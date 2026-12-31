@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import errno
 import hashlib
 import json
@@ -16,6 +17,7 @@ import stat
 import subprocess
 import tempfile
 import time
+import tomllib
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -517,6 +519,21 @@ def _classify_mod_json(
 
 def _has_mod_manifest(folder: Path) -> bool:
     return any((folder / name).is_file() for name in MOD_MANIFESTS)
+
+
+def _mod_id(read: Any) -> str | None:
+    """The id in the manifest that `_classify_folder` goes by (a Flame or Shrouded Engine Tweaks mod has its own in its
+    mod.json); `read` as `_folder_reader`'s. None: the mod names none."""
+    for name in MOD_MANIFESTS:
+        data = read(name, MAX_MANIFEST_READ)
+        if data is None:
+            continue
+        try:
+            doc = tomllib.loads(data.decode("utf-8-sig")) if name == "pack.toml" else _json_doc(data) or {}
+        except ValueError:
+            return None
+        return doc["id"] if isinstance(doc.get("id"), str) and doc["id"] else None
+    return None
 
 
 def _classify_folder(folder: Path, explicit_root: str | None = None) -> str | None:
@@ -1029,8 +1046,8 @@ def is_settings_file(rel: str) -> bool:
 
 
 def _files_under(folder: Path) -> list[str]:
-    """The files in a folder, relative and with `/`, without Kiln's own markers. Raises for a link in it and for a
-    folder that cannot be read: what cannot be seen must not be taken for nothing."""
+    """The files in a folder, relative and with `/`, without Kiln's own markers and what a stop left of them. Raises for
+    a link in it and for a folder that cannot be read: what cannot be seen must not be taken for nothing."""
 
     def fail(exc: OSError) -> None:
         raise exc
@@ -1039,7 +1056,7 @@ def _files_under(folder: Path) -> list[str]:
     if not folder.is_dir():
         return []
     rels = [Path(d, f).relative_to(folder).as_posix() for d, _dirs, files in os.walk(folder, onerror=fail) for f in files]
-    return sorted(r for r in rels if "/.kiln-" not in f"/{r}")
+    return sorted(r for r in rels if not re.search(r"/\.\.?kiln-", f"/{r}"))
 
 
 def _names(rels: list[str]) -> str:
@@ -1163,12 +1180,17 @@ def _owner_files(folder: Path, unit: str, placed: dict[str, Any] | None) -> list
     return out
 
 
+def _kept_meta(kept: Path) -> dict[str, Any]:
+    return _json_doc(_read_capped(kept / KEPT_META_FILE, MAX_MANIFEST_READ)) or {}
+
+
 def _keep_owner_files(server_dir: Path, state_dir: Path, unit: str, placed: dict[str, Any] | None) -> list[str]:
     """Copies the owner's files of a unit's folder to `mods-kept`, before the folder is replaced or removed. Raises when
     one cannot be copied: the caller then leaves the folder as it is."""
     kept = state_dir / KEPT_DIR_NAME / unit
     waiting = _files_under(kept)
     rels = _owner_files(server_dir / unit, unit, placed)
+    copied = []
     for rel in rels:
         src, dst = server_dir / unit / rel, kept / rel
         if rel in waiting:
@@ -1180,12 +1202,13 @@ def _keep_owner_files(server_dir: Path, state_dir: Path, unit: str, placed: dict
             os.rename(dst, aside)
             _log_unit(unit, f"an earlier kept {rel} is now {rel}.kept-{n} in {kept}")
         _copy_file(src, dst)
+        copied.append(rel)
     if rels:
         # "changed": the list says these are the owner's, so they win over a new version's file of the same name
-        meta = _json_doc(_read_capped(kept / KEPT_META_FILE, MAX_MANIFEST_READ)) or {}
-        changed = set(meta.get("changed", [])) - set(rels) | set(rels if placed is not None else [])
-        values = (placed or {}).get(SF_EXTENSION) if SF_EXTENSION in rels else meta.get("shroudforge")
-        doc = {"changed": sorted(changed), "shroudforge": values}
+        meta, known = _kept_meta(kept), rels if placed is not None else []
+        changed = set(meta.get("changed", [])) - set(copied) | set(known)
+        values = (placed or {}).get(SF_EXTENSION) if SF_EXTENSION in [*known, *copied] else meta.get("shroudforge")
+        doc = {"id": _mod_id(_folder_reader(server_dir / unit)), "changed": sorted(changed), "shroudforge": values}
         write_text_atomic(kept / KEPT_META_FILE, json.dumps(doc, indent=2) + "\n")
     return rels
 
@@ -1194,7 +1217,7 @@ def _put_back(state_dir: Path, unit: str, new: Path) -> tuple[list[str], list[st
     """Copies what waits in `mods-kept` for a unit into its new folder, before that is swapped in. Returns (put back,
     identical to the new version's, left in mods-kept)."""
     kept = state_dir / KEPT_DIR_NAME / unit
-    meta = _json_doc(_read_capped(kept / KEPT_META_FILE, MAX_MANIFEST_READ)) or {}
+    meta = _kept_meta(kept)
     shipped = {rel.casefold(): rel for rel in _files_under(new)}  # Wine finds a file whatever its case
     back: list[str] = []
     same: list[str] = []
@@ -1241,11 +1264,11 @@ def _drop_kept(state_dir: Path, unit: str, rels: list[str]) -> None:
         for rel in rels:
             (kept / rel).unlink()
             _prune_empty((kept / rel).parent, kept)
-        if os.listdir(kept) == [KEPT_META_FILE]:
-            (kept / KEPT_META_FILE).unlink()
+        if not _files_under(kept):
+            shutil.rmtree(kept, ignore_errors=True)
     except OSError:
         pass
-    _prune_empty(kept, state_dir)
+    _prune_empty(kept.parent, state_dir)
 
 
 def _open_stage(server_dir: Path, unit: str) -> Path:
@@ -1304,31 +1327,37 @@ def _list_source(server_dir: Path, src_path: Path, inner: str, unit: str) -> dic
 
 
 def _place_folder(
-    server_dir: Path, state_dir: Path, src_path: Path, inner: str, unit: str, placed: dict[str, Any] | None
-) -> dict[str, Any]:
-    """Places a unit's folder from a source and returns its list (`_placed_files`): unpacked in a stage, the owner's files
-    put in, swapped by rename. An error before the swap leaves the old folder as it is. `placed`: the old folder's list."""
+    server_dir: Path, state_dir: Path, src_path: Path, inner: str, unit: str, lists: dict[str, dict[str, Any]], olds: list[str]
+) -> tuple[dict[str, Any], list[str]]:
+    """Places a unit's folder from a source: unpacked in a stage, the owner's files put in, swapped by rename. An error
+    before the swap leaves the old folder as it is. `lists`: the units' `_placed_files`; `olds`: the units whose place it
+    takes, whose files go into it as its own old folder's do. Returns (its list, the files `mods-kept` can drop now)."""
     dst, kept = server_dir / unit, state_dir / KEPT_DIR_NAME / unit
     stage = _open_stage(server_dir, unit)
     new = stage / "new"
     try:
         _unpack(src_path, inner, new)
         files = _placed_files(new, unit)
+        for old in olds:
+            if (server_dir / old).is_dir():
+                _keep_owner_files(server_dir, state_dir, old, lists.get(old))
+            if not _files_under(kept):
+                shutil.rmtree(kept, ignore_errors=True)  # at most a marker
+                os.rename(state_dir / KEPT_DIR_NAME / old, kept)
         if dst.is_dir() and not dst.is_symlink():
-            _keep_owner_files(server_dir, state_dir, unit, placed)
+            _keep_owner_files(server_dir, state_dir, unit, lists.get(unit))
         back, same, left = _put_back(state_dir, unit, new)
         if os.path.lexists(dst):
             os.rename(dst, stage / "old")
         os.rename(new, dst)
     finally:
         _close_stage(server_dir, unit, stage)
-    _drop_kept(state_dir, unit, back + same)
     notes = [f"put back {_names(back)} from {kept}"] if back else []
     if left:
         notes.append(f"kept {_names(left)} in {kept}: the new version has its own, or they may be the old version's")
     if notes:
         _log_unit(unit, "; ".join(notes))
-    return files
+    return files, back + same
 
 
 def _place_file(server_dir: Path, src_path: Path, unit: str, inner: str | None) -> None:
@@ -1466,7 +1495,7 @@ def sync_mods_directory(
             if rel_dst.startswith("emf/mods/"):
                 shutil.rmtree(target)
             else:
-                kept = _keep_owner_files(server_dir, state_dir, rel_dst, lists.get(rel_dst))
+                kept = [] if rel_dst in taken_over else _keep_owner_files(server_dir, state_dir, rel_dst, lists.get(rel_dst))
                 stage = _open_stage(server_dir, rel_dst)
                 try:
                     os.rename(target, stage / "gone")  # a stop while it is deleted must not leave half a mod in place
@@ -1481,10 +1510,61 @@ def sync_mods_directory(
         log_info(f"Removed {rel_dst} ({why})")
         return True
 
+    ours = {d for entry in prev_entries.values() for d in _entry_dests(entry)}
+    taken_over: set[str] = set()
+    kept_root = state_dir / KEPT_DIR_NAME
+
+    def same_mod(src_path: Path, inner: str, unit: str) -> list[str]:
+        """The units whose settings a new unit takes over: the same mod (by its folder kind and id) under another name, as
+        a zip without a top folder makes `Mod-1.0.8` of what was `Mod-1.0.7`, that no source places any more. [] also when
+        it is not clear whose settings these would be: they stay where the log says."""
+        if unit in ours:
+            return []
+        read = (_zip_reader if src_path.is_file() else _folder_reader)(src_path)
+        mod_id = _mod_id(lambda rel, cap: read(f"{inner}/{rel}" if inner else rel, cap))
+        root = unit.rsplit("/", 1)[0] + "/"
+        here = {u for u in ours if u.startswith(root) and _mod_id(_folder_reader(server_dir / u)) == mod_id}
+        waiting = {root + p.name for p in (kept_root / root).glob("*") if _kept_meta(p).get("id") == mod_id}
+        others = here | {u for u in waiting if u != unit and not (server_dir / u).exists()}
+        if mod_id is None or not others:
+            return []
+        stay = set(protected)
+        for rel, path, explicit in mod_sources(mods_dir):
+            try:
+                stay.update(source_dests(path, explicit))
+            except Exception:  # a source that fails keeps what it placed
+                stay.update(_entry_dests(prev_entries.get(rel)))
+        for u in sorted(others & stay):
+            _log_unit(unit, f"the same mod is also in {server_dir / u}, which keeps its own settings")
+
+        def files(u: str) -> set[tuple[str, str]]:
+            own = _owner_files(server_dir / u, u, lists.get(u)) if u in here else []
+            paths = [(rel, server_dir / u / rel) for rel in own] + [(rel, kept_root / u / rel) for rel in _files_under(kept_root / u)]
+            return {(rel, sha256_file(path)) for rel, path in paths}
+
+        found = {u: have for u in sorted(others - stay) if (have := files(u))}
+        olds = sorted(found, key=lambda u: -len(found[u]))
+        # after a stop half way its own kept folder has them all already
+        most = files(unit) or (found[olds[0]] if olds else set())
+        if all(have <= most for have in found.values()):
+            return olds
+        where = ", ".join(str(kept_root / u) for u in olds)
+        _log_unit(unit, f"other versions of this mod left different settings, nothing is taken over; they wait in {where}")
+        return []
+
     def place_folder(src_path: Path, inner: str, unit: str) -> None:
-        lists[unit] = _place_folder(server_dir, state_dir, src_path, inner, unit, lists.get(unit))
+        olds = same_mod(src_path, inner, unit)
+        lists[unit], done = _place_folder(server_dir, state_dir, src_path, inner, unit, lists, olds)
         # at once: after a stop the next sync must not take this version's files for the owner's
         write_json_atomic(manifest_path, {**prev_doc, "placedFiles": lists})
+        for old in olds:
+            _log_unit(unit, f"took over the settings of {old}, the same mod")
+            taken_over.add(old)
+            shutil.rmtree(kept_root / old, ignore_errors=True)  # there only when it holds the same files once more
+            with contextlib.suppress(OSError):  # the removal at the end tries again and says why
+                if remove_unit(old, f"{unit} takes its place"):
+                    removed.append(old)
+        _drop_kept(state_dir, unit, done)
 
     _close_left_stages(server_dir)
     if mods_dir.exists():
@@ -1492,6 +1572,7 @@ def sync_mods_directory(
 
     new_entries: dict[str, dict[str, Any]] = {}
     synced: list[str] = []
+    removed: list[str] = []
     skipped: list[str] = []
     left_out_all: list[str] = []
     keep_emf: set[str] = set()
@@ -1504,7 +1585,6 @@ def sync_mods_directory(
             deferred.add(src)
             skipped.append(f"{src}: EMF changes wait for the server to stop")
 
-    ours = {d for entry in prev_entries.values() for d in _entry_dests(entry)}
     for rel_src, src_path, explicit_root in (mod_sources(mods_dir) if mods_dir.exists() else []):
         planned: list[str] = []
         copies: dict[str, str] = {}
@@ -1598,7 +1678,6 @@ def sync_mods_directory(
             if src not in new_entries and any(u.startswith("emf/mods/") for u in _entry_dests(old)):
                 defer(src)
     active_dests = {d for v in new_entries.values() for d in _entry_dests(v)}
-    removed = []
     for old_src, old_entry in prev_entries.items():
         for old_dst in _entry_dests(old_entry):
             if old_dst in active_dests or old_dst in protected or old_dst in removed or old_dst in keep_emf:

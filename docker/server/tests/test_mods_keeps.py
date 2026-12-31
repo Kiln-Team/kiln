@@ -749,17 +749,37 @@ class ModSettingsFaultTests(unittest.TestCase):
         write_zip(self.m.mods / f"{name}.zip", files, top=name)
         return files
 
-    def killed_sync(self, target: Any, name: str, dies: Any) -> None:
-        """A sync in a process of its own that ends (`os._exit(9)`, so nothing cleans up) inside the patched call."""
+    def sync_apart(self, patch: Any) -> int:
+        """A sync in a process of its own, where `patch` can end it (`os._exit(9)`: a kill, nothing cleans up). Its code;
+        0: it came to its end."""
         pid = os.fork()
         if pid == 0:
+            code = 1
             try:
-                with open(os.devnull, "w") as null, redirect_stdout(null), redirect_stderr(null):
-                    with mock.patch.object(target, name, dies):
-                        self.m.sync()
+                with open(os.devnull, "w") as null, redirect_stdout(null), redirect_stderr(null), patch:
+                    self.m.sync()
+                code = 0
             finally:
-                os._exit(1)
-        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 9, "stopped where the test wants it")
+                os._exit(code)
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+    def killed_sync(self, target: Any, name: str, dies: Any) -> None:
+        self.assertEqual(self.sync_apart(mock.patch.object(target, name, dies)), 9, "stopped where the test wants it")
+
+    def killed_at(self, nth: int) -> bool:
+        """A sync that dies just before its nth rename, replace or delete. False: it has fewer."""
+        calls: list[int] = []
+
+        def dying(real: Any) -> Any:
+            def call(*a: Any, **kw: Any) -> Any:
+                calls.append(1)
+                return os._exit(9) if len(calls) == nth else real(*a, **kw)
+
+            return call
+
+        code = self.sync_apart(mock.patch.multiple(os, **{n: dying(getattr(os, n)) for n in ("rename", "replace", "unlink")}))
+        self.assertIn(code, (0, 9))
+        return code == 9
 
     def kill_in_the_swap(self) -> None:
         """Dies when the old folder is out and the new one is not in yet."""
@@ -1016,6 +1036,177 @@ class ModSettingsFaultTests(unittest.TestCase):
         write_zip(self.m.mods / "sf-tweaks.zip", {**files, "src/mod.lua": b"return {v=2}\n"}, top="sf-tweaks")
         self.m.sync()
         self.assertEqual(ext_path.read_text(), '{"enabled": true}')
+
+    def put_version(self, version: str, more: dict[str, bytes] | None = None, folder: bool = False) -> str:
+        """`Mod-<version>` in /data/mods, its files at the top of the zip (or a folder of that name): the version is part
+        of the unit's name. Returns the unit."""
+        files = {**greeneye_files("mod"), "mod.dll": pe_dll(["GreeneyeModStart"], version.encode()), **(more or {})}
+        if folder:
+            write_tree(self.m.mods / f"Mod-{version}", files)
+        else:
+            write_zip(self.m.mods / f"Mod-{version}.zip", files)
+        return f"greeneye/Mod-{version}"
+
+    def take(self, name: str) -> None:
+        path = self.m.mods / name
+        shutil.rmtree(path) if path.is_dir() else path.unlink()
+
+    def kept(self) -> list[str]:
+        base = self.m.state / "mods-kept"
+        return sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file() and p.name != ".kiln-kept.json")
+
+    def test_a_version_in_the_name_keeps_the_settings_and_back_again(self) -> None:
+        for folder, syncs in ((False, 1), (False, 2), (True, 1)):
+            with self.subTest(folder=folder, syncs=syncs):
+                self.setUp()
+                end = "" if folder else ".zip"
+                old = self.put_version("1.0.7", {"speed.ini": b"x=1\n", "sound.ini": b"y=1\n"}, folder)
+                self.m.sync()
+                write_tree(self.m.server / old, {"speed.ini": b"x=owner\n", "minimap.ini": b"zoom=4\n", "extra.bin": b"mine"})
+                self.take(f"Mod-1.0.7{end}")
+                if syncs == 2:
+                    self.assertEqual(self.m.sync()["removed"], [old])
+                new = self.put_version("1.0.8", {"speed.ini": b"x=2\n", "sound.ini": b"y=2\n", "extra.bin": b"theirs"}, folder)
+                res, logs = _capture_logs(self.m.sync)
+                self.assertEqual((res["synced"], res["removed"]), ([new], [old] if syncs == 1 else []))
+                self.assertIn(f"{new}: took over the settings of {old}", logs)
+                unit = self.m.server / new
+                self.assertEqual({n: (unit / n).read_bytes() for n in ("speed.ini", "sound.ini", "minimap.ini", "extra.bin")},
+                                 {"speed.ini": b"x=owner\n", "sound.ini": b"y=2\n", "minimap.ini": b"zoom=4\n", "extra.bin": b"theirs"})
+                self.assertFalse((self.m.server / old).exists())
+                self.assertEqual(self.kept(), [f"{new}/extra.bin"], "one kept folder, under the new name")
+                self.assertTrue(self.m.in_sync())
+                # back to the old version: the settings go back with it, with what was changed since
+                (unit / "minimap.ini").write_bytes(b"zoom=5\n")
+                self.take(f"Mod-1.0.8{end}")
+                self.put_version("1.0.7", {"speed.ini": b"x=1\n", "sound.ini": b"y=1\n"}, folder)
+                self.assertEqual(self.m.sync()["synced"], [old])
+                unit = self.m.server / old
+                self.assertEqual({n: (unit / n).read_bytes() for n in ("speed.ini", "sound.ini", "minimap.ini", "extra.bin")},
+                                 {"speed.ini": b"x=owner\n", "sound.ini": b"y=1\n", "minimap.ini": b"zoom=5\n", "extra.bin": b"mine"})
+                self.assertEqual(self.kept(), [])
+
+    def test_a_shroudforge_mod_with_the_version_in_its_name(self) -> None:
+        def ext(speed: int, label: str) -> dict[str, Any]:
+            return {"enabled": False, "settings": {"speed": {"value": speed, "label": label}, "scale": {"value": speed}}}
+
+        for syncs in (1, 2):
+            with self.subTest(syncs=syncs):
+                self.setUp()
+                write_zip(self.m.mods / "Tweaks-1.0.7.zip", _sf_files("1.0.7", ext(1, "old")))
+                self.m.sync()
+                path = self.m.server / "mods" / "Tweaks-1.0.7" / "extended.mod.json"
+                doc = json.loads(path.read_text())
+                doc["enabled"], doc["settings"]["speed"]["value"] = True, 7
+                path.write_text(json.dumps(doc))
+                self.take("Tweaks-1.0.7.zip")
+                if syncs == 2:
+                    self.m.sync()
+                write_zip(self.m.mods / "Tweaks-1.0.8.zip", _sf_files("1.0.8", ext(2, "new")))
+                self.m.sync()
+                doc = json.loads((self.m.server / "mods" / "Tweaks-1.0.8" / "extended.mod.json").read_text())
+                self.assertEqual(doc, {"enabled": True, "settings": {"speed": {"value": 7, "label": "new"}, "scale": {"value": 2}}})
+                self.assertEqual(self.kept(), [])
+
+    def test_an_old_version_that_stays_keeps_its_settings(self) -> None:
+        for protected in (False, True):
+            with self.subTest(protected=protected):
+                self.setUp()
+                old = self.put_version("1.0.7")
+                self.m.sync()
+                write_tree(self.m.server / old, {"minimap.ini": b"zoom=4\n"})
+                if protected:
+                    self.take("Mod-1.0.7.zip")
+                    self.m.protected = {old}
+                new = self.put_version("1.0.8")
+                res, logs = _capture_logs(self.m.sync)
+                self.assertEqual((res["synced"], res["removed"]), ([new], []))
+                self.assertIn(f"the same mod is also in {self.m.server / old}, which keeps its own settings", logs)
+                self.assertEqual((self.m.server / old / "minimap.ini").read_bytes(), b"zoom=4\n")
+                self.assertFalse((self.m.server / new / "minimap.ini").exists())
+
+    def test_two_old_versions_are_not_guessed_between(self) -> None:
+        for same in (False, True):
+            for syncs in (1, 2):
+                with self.subTest(same=same, syncs=syncs):
+                    self.setUp()
+                    olds = [self.put_version("1.0.6"), self.put_version("1.0.7")]
+                    self.m.sync()
+                    for n, old in enumerate(olds):
+                        write_tree(self.m.server / old, {"minimap.ini": b"zoom=4\n" if same else b"zoom=%d\n" % n})
+                    self.take("Mod-1.0.6.zip")
+                    self.take("Mod-1.0.7.zip")
+                    if syncs == 2:
+                        self.m.sync()
+                    new = self.put_version("1.0.8")
+                    _, logs = _capture_logs(self.m.sync)
+                    taken = self.m.server / new / "minimap.ini"
+                    if same:
+                        self.assertEqual(taken.read_bytes(), b"zoom=4\n")
+                        self.assertEqual(self.kept(), [])
+                    else:
+                        self.assertFalse(taken.exists())
+                        self.assertEqual(self.kept(), [f"{old}/minimap.ini" for old in olds])
+                        for old in olds:
+                            self.assertIn(str(self.m.state / "mods-kept" / old), logs)
+
+    def test_only_the_same_id_takes_over(self) -> None:
+        old = self.put_version("1.0.7")
+        self.m.sync()
+        write_tree(self.m.server / old, {"minimap.ini": b"zoom=4\n"})
+        self.take("Mod-1.0.7.zip")
+        write_zip(self.m.mods / "Mod-1.0.8.zip", greeneye_files("another"))
+        nameless = {**greeneye_files("mod"), "mod.json": b'{"loader": "greeneye"}'}
+        write_zip(self.m.mods / "Mod-1.0.9.zip", nameless)
+        self.assertEqual(self.m.sync()["synced"], ["greeneye/Mod-1.0.8", "greeneye/Mod-1.0.9"])
+        self.assertEqual(self.kept(), [f"{old}/minimap.ini"])
+
+    def test_the_id_comes_from_the_manifest_the_loader_reads(self) -> None:
+        for files, want in (
+            ({"kiln.mod.json": b'{"id": "k"}', "mod.json": b'{"id": "other"}'}, "k"),
+            ({"native.json": b'{"id": "n"}'}, "n"),
+            ({"pack.toml": b'id = "e"\n[side]\nid = "x"\n', "mod.json": b'{"id": "other"}'}, "e"),
+            ({"pack.toml": b"id = broken"}, None),
+            ({"flame.json": b"{}", "mod.json": b'{"id": "f"}'}, "f"),
+            ({"init.lua": b"return {}", "mod.json": b'{"id": "s"}'}, "s"),
+            ({"mod.json": b'{"id": 5}'}, None),
+            ({"init.lua": b"return {}"}, None),
+        ):
+            folder = Path(tempfile.mkdtemp(dir=self.root))
+            self.assertEqual(mods_sync._mod_id(mods_sync._folder_reader(write_tree(folder, files))), want, files)
+
+    def test_a_kill_at_any_step_of_an_update_is_repaired(self) -> None:
+        # Mod-1.0.7 to Mod-1.0.7 (the same unit) and to Mod-1.0.8 (the settings change their unit)
+        for version in ("1.0.7", "1.0.8"):
+            for nth in range(1, 100):
+                self.setUp()
+                old = self.put_version("1.0.7", {"speed.ini": b"x=1\n"})
+                self.m.sync()
+                write_tree(self.m.server / old, {"speed.ini": b"x=owner\n", "minimap.ini": b"zoom=4\n"})
+                self.take("Mod-1.0.7.zip")
+                new = self.put_version(version, {"speed.ini": b"x=2\n"})
+                if not self.killed_at(nth):
+                    break
+                self.m.sync()
+                with self.subTest(version=version, step=nth):
+                    self.assertEqual((self.m.server / new / "speed.ini").read_bytes(), b"x=owner\n")
+                    self.assertEqual((self.m.server / new / "minimap.ini").read_bytes(), b"zoom=4\n")
+                    self.assertEqual(self.m.server_files(), sorted(
+                        f"{new}/{rel}" for rel in [*greeneye_files("mod"), "speed.ini", "minimap.ini"]))
+                    self.assertEqual((self.kept(), _leftovers(self.m), self.m.in_sync()), ([], [], True))
+            self.assertGreater(nth, 12)
+
+    def test_a_new_name_at_the_first_start_after_an_older_image(self) -> None:
+        old = self.put_version("1.0.7", {"speed.ini": b"x=1\n"})
+        self.m.sync()
+        write_tree(self.m.server / old, {"minimap.ini": b"zoom=4\n"})
+        _as_an_older_image_left_it(self.m)
+        self.take("Mod-1.0.7.zip")
+        new = self.put_version("1.0.8", {"speed.ini": b"x=2\n"})
+        self.m.sync()
+        self.assertEqual((self.m.server / new / "minimap.ini").read_bytes(), b"zoom=4\n")
+        self.assertEqual((self.m.server / new / "speed.ini").read_bytes(), b"x=2\n")
+        self.assertEqual(self.kept(), [f"{new}/speed.ini"], "not known to be the owner's: it waits")
 
     def test_a_broken_emf_update_does_not_end_its_updates(self) -> None:
         def emf(body: bytes) -> dict[str, bytes]:
