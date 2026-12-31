@@ -26,8 +26,8 @@
 [KILNX037]Kiln.SpringBlock.Drag.get -> double
 [KILNX037]Kiln.SpringBlock.Drag.init -> void
 [KILNX037]Kiln.SpringBlock.Equals(Kiln.SpringBlock? other) -> bool
-[KILNX037]Kiln.SpringBlock.Gravity.get -> double
-[KILNX037]Kiln.SpringBlock.Gravity.init -> void
+[KILNX037]Kiln.SpringBlock.GravityScale.get -> double
+[KILNX037]Kiln.SpringBlock.GravityScale.init -> void
 [KILNX037]Kiln.SpringBlock.Inertia.get -> Kiln.SpringInertia
 [KILNX037]Kiln.SpringBlock.Inertia.init -> void
 [KILNX037]Kiln.SpringBlock.MaxOffset.get -> System.Numerics.Vector3
@@ -38,13 +38,13 @@
 [KILNX037]Kiln.SpringBlock.MaxTilt.init -> void
 [KILNX037]Kiln.SpringBlock.MinOffset.get -> System.Numerics.Vector3
 [KILNX037]Kiln.SpringBlock.MinOffset.init -> void
-[KILNX037]Kiln.SpringBlock.Omega.get -> double
-[KILNX037]Kiln.SpringBlock.Omega.init -> void
 [KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.get -> bool
 [KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.init -> void
 [KILNX037]Kiln.SpringBlock.SpringBlock() -> void
 [KILNX037]Kiln.SpringBlock.Squash.get -> double
 [KILNX037]Kiln.SpringBlock.Squash.init -> void
+[KILNX037]Kiln.SpringBlock.Stiffness.get -> double
+[KILNX037]Kiln.SpringBlock.Stiffness.init -> void
 [KILNX037]Kiln.SpringBlock.Tilt.get -> double
 [KILNX037]Kiln.SpringBlock.Tilt.init -> void
 [KILNX037]Kiln.SpringBlock.Wind.get -> double

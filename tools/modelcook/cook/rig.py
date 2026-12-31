@@ -33,10 +33,10 @@ SCALE_WITH_BONE_SIZE = 1
 
 # The numbers of a spring in the file's order: (field, how many, lowest, highest, default). Four more follow them, the frame's turn.
 SETTINGS = (
-    ("omega", 1, 0.5, 200.0, 16.0),
+    ("stiffness", 1, 0.5, 200.0, 16.0),
     ("damping", 1, 0.05, 4.0, 0.85),
     ("inertia", 3, 0.0, 10.0, 1.0),
-    ("gravity", 1, -10.0, 10.0, 0.0),
+    ("gravityScale", 1, -10.0, 10.0, 0.0),
     ("wind", 1, 0.0, 10.0, 0.0),
     ("drag", 1, 0.0, 50.0, 0.0),
     ("tilt", 1, 0.0, 90.0, 0.0),

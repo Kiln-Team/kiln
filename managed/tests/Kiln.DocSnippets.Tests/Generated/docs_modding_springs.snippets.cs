@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_springs_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 167 "docs/kiln/modding/springs.md"
+#line 168 "docs/kiln/modding/springs.md"
 // 0.6 is a short ear, 1 the one you made, 1.8 a long one
 private static void SetEars(float length)
 {
@@ -14,8 +14,8 @@ private static void SetEars(float length)
     var ear = new BoneAdjustment { Scale = new(1, length, 1) };
     var bones = new Dictionary<string, BoneAdjustment>(look.Shape.OwnBones)
     {
-        ["elf-ears:ears/ear_L"] = ear,
-        ["elf-ears:ears/ear_R"] = ear,
+        ["elf-ears:ear-bones/ear_L"] = ear,
+        ["elf-ears:ear-bones/ear_R"] = ear,
     };
     CharacterEditor.SetDraft(look with { Shape = look.Shape with { OwnBones = bones } });
 }
@@ -29,8 +29,8 @@ namespace DocSnippets.docs_modding_springs_2
     {
         public async Task Run()
         {
-#line 259 "docs/kiln/modding/springs.md"
-_ = CharacterBones.SetSpringStrength("ears", 0.5f);    // half as far; 0 switches them off
+#line 260 "docs/kiln/modding/springs.md"
+_ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 switches them off
 #line default
         }
     }
@@ -42,8 +42,8 @@ namespace DocSnippets.docs_modding_springs_3
     {
         public async Task Run()
         {
-#line 290 "docs/kiln/modding/springs.md"
-Blocks.Define("ears", new BoneSetBlock
+#line 291 "docs/kiln/modding/springs.md"
+Blocks.Define("ear-bones", new BoneSetBlock
 {
     Name = "Elf Ears", Model = "models/elf_ears.glb",
     FollowProportions = true,
@@ -51,8 +51,8 @@ Blocks.Define("ears", new BoneSetBlock
     Bones = new Dictionary<string, BoneRules> { ["horn"] = new() { FollowProportions = false } },
     Springs =
     [
-        new SpringBlock { Bone = "ear_L", Omega = 26, Damping = 0.6, Tilt = 10, MaxTilt = 12, MinOffset = new(-0.004f, -0.01f, -0.01f), MaxOffset = new(0.004f, 0.006f, 0.01f) },
-        new SpringBlock { Bone = "ear_R", Omega = 26, Inertia = new SpringInertia { Angular = 0.6 } },
+        new SpringBlock { Bone = "ear_L", Stiffness = 26, Damping = 0.6, Tilt = 10, MaxTilt = 12, MinOffset = new(-0.004f, -0.01f, -0.01f), MaxOffset = new(0.004f, 0.006f, 0.01f) },
+        new SpringBlock { Bone = "ear_R", Stiffness = 26, Inertia = new SpringInertia { Angular = 0.6 } },
     ],
 });
 foreach (var set in CharacterBones.Sets)

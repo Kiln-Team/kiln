@@ -2308,10 +2308,10 @@ fn bone_set_springs_have_one_table_and_errors_name_the_field() {
         (r#""rest":"models/r.glb""#.to_string(), "", "rest is only for bone sets with strands, followProportions, adjustable or springs"),
         (r#""female":{"rest":"models/r.glb"}"#.to_string(), "", "female is only for bone sets with strands, followProportions, adjustable or springs"),
         (format!(r#""adjustable":true,"female":{{"strands":{line}}}"#), "", "the set has no strands of its own"),
-        (r#""springs":[{"bone":"b0","omega":300}]"#.to_string(), "/springs/0/omega", "200"),
+        (r#""springs":[{"bone":"b0","stiffness":300}]"#.to_string(), "/springs/0/stiffness", "200"),
         (r#""springs":[{"bone":"b0","wind":1}]"#.to_string(), "/springs/0/wind", "wind takes hold through drag: give drag a number above 0"),
         (r#""female":{"springs":[{"bone":"b0","wind":1,"drag":0}]}"#.to_string(), "/female/springs/0/wind", "wind takes hold through drag: give drag a number above 0"),
-        (r#""springs":[{"bone":"b0","omga":18}]"#.to_string(), "/springs/0/omga", "omega"),
+        (r#""springs":[{"bone":"b0","stifness":18}]"#.to_string(), "/springs/0/stifness", "stiffness"),
     ]
     .iter()
     .enumerate()
@@ -2345,6 +2345,23 @@ fn springs_guide_examples_pass() {
         assert_eq!(refuses(&lint_as(&dir, &format!("f{i}/{name}"), &text), &[]), Vec::<String>::new(), "fence {i}: {fence}");
     }
     assert_eq!((files, springs), (1, 1), "the examples this test looks for");
+    // the first example as the whole mod it tells the reader to make: only then two blocks of one name show (KL305)
+    let fence = |key: &str| doc.split("```json\n").skip(1).map(|s| s.split("```").next().unwrap()).find(|f| f.contains(key)).unwrap_or_else(|| panic!("no example with {key}"));
+    let errors = |name: &str, blocks: &str| -> Vec<String> {
+        let root = dir.join(name);
+        for (file, text) in [("kiln.mod.json", fence("\"apiVersion\"")), ("blocks/ears.json", blocks), ("models/elf_ears.glb", "")] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let r = run(&[root], &opts());
+        assert_eq!(r.checked.len(), 2, "{:?}", r.checked);
+        r.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect()
+    };
+    let blocks = fence("\"boneSets\"");
+    assert_eq!(errors("elf-ears", blocks), Vec::<String>::new());
+    let clash = errors("one-name", &blocks.replace("ear-bones", "ears"));
+    assert!(clash.len() == 1 && clash[0].starts_with("KL305 "), "a set and a place of one name: {clash:?}");
     // the table of a spring's fields has every one of them, with the schema's range
     let schema: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("schema/kiln-blocks.schema.json")).unwrap()).unwrap();
     for (field, p) in schema["$defs"]["spring"]["properties"].as_object().unwrap() {
@@ -2447,7 +2464,7 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"strands":[{"rootJoint":"a0","tipJoint":"a0"}]}"#, false), // female semantic rule
         (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"bogus":1}"#, false), // unknown key in female
         // bones that follow the body, can be adjusted or spring (0.2.0-dev.33.46)
-        (r#""model":"models/ears.glb","followProportions":true,"adjustable":true,"bones":{"horn":{"followProportions":false}},"rest":"models/ears_rest.glb","springs":[{"bone":"ear_L","omega":18,"inertia":{"linear":1,"angular":0.6},"tilt":2,"minOffset":[-0.004,-0.01,0],"maxOffset":[0.004,0.006,0.01],"scaleWithBoneSize":true}],"female":{"rest":"models/ears_f.glb","springs":[]}"#, true),
+        (r#""model":"models/ears.glb","followProportions":true,"adjustable":true,"bones":{"horn":{"followProportions":false}},"rest":"models/ears_rest.glb","springs":[{"bone":"ear_L","stiffness":18,"inertia":{"linear":1,"angular":0.6},"tilt":2,"minOffset":[-0.004,-0.01,0],"maxOffset":[0.004,0.006,0.01],"scaleWithBoneSize":true}],"female":{"rest":"models/ears_f.glb","springs":[]}"#, true),
         (r#""model":"models/ears.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"springs":[{"bone":"b0","inertia":0.5}]"#, true),
         (r#""model":"models/ears.glb","female":{"springs":[{"bone":"b0"}]}"#, true),
         (r#""model":"models/ears.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}],"followProportions":false,"springs":[],"bones":{}"#, true),
@@ -2457,10 +2474,10 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         (r#""model":"models/ears.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}],"springs":[{"bone":"b0"}]"#, false), // swing with springs
         (r#""model":"models/ears.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}],"adjustable":true"#, false), // swing with adjustable
         (r#""model":"models/ears.glb","springs":[{"bone":"b0"},{"bone":"b0"}]"#, false), // two springs on a bone
-        (r#""model":"models/ears.glb","springs":[{"bone":"b0","omega":0.4}]"#, false),
+        (r#""model":"models/ears.glb","springs":[{"bone":"b0","stiffness":0.4}]"#, false),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","minOffset":[0,0.1,0]}]"#, false),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","frame":[0,0,0,1]}]"#, false), // the cook makes the frame
-        (r#""model":"models/ears.glb","springs":[{"omega":10}]"#, false),
+        (r#""model":"models/ears.glb","springs":[{"stiffness":10}]"#, false),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","wind":0.5,"drag":1}]"#, true),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","wind":0.5}]"#, false), // wind takes hold through drag
         (r#""model":"models/ears.glb","bones":{"a0":{"spring":true}}"#, false),
