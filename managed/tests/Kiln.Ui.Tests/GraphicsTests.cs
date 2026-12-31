@@ -156,6 +156,38 @@ public unsafe class GraphicsTests : IDisposable
     }
 
     [Fact]
+    public void The_spring_strength_is_written_only_once_it_is_said_and_told_at_once()
+    {
+        Assert.Equal(1f, GraphicsTools.Parse("{ \"graphics\": { \"fpsCap\": 60 } }").SpringStrength);
+        Assert.Equal(2.5f, GraphicsTools.Parse("{ \"graphics\": { \"springStrength\": 2.5 } }").SpringStrength);
+        Assert.Equal(4f, GraphicsTools.Parse("{ \"graphics\": { \"springStrength\": 40 } }").SpringStrength);
+        Assert.Equal(0f, GraphicsTools.Parse("{ \"graphics\": { \"springStrength\": -1 } }").SpringStrength);
+        Assert.Equal(1f, GraphicsTools.Parse("{ \"graphics\": { \"springStrength\": \"much\" } }").SpringStrength);
+
+        // a player who never touched it: the file as every Kiln before 0.2.0-dev.33.46 writes it
+        var capped = GraphicsSettings.Default with { FpsCap = 60 };
+        Assert.DoesNotContain("springStrength", GraphicsTools.Splice("", capped));
+        Assert.DoesNotContain("springStrength", GraphicsTools.Splice("{ \"graphics\": { \"fpsCap\": 30 } }", capped));
+        var springy = capped with { SpringStrength = 0.5f };
+        var text = GraphicsTools.Splice("", springy);
+        Assert.Contains("\"springStrength\": 0.5", text);
+        Assert.Equal(springy, GraphicsTools.Parse(text));
+        Assert.Contains("\"springStrength\": 1", GraphicsTools.Splice(text, capped));   // said once: 1 is written over it
+        Assert.Equal("frame cap 60 fps, springing bones at 0.5", GraphicsTools.Describe(springy));
+
+        // also with a kiln.ui without the graphics tail, where nothing has read the file yet
+        GraphicsTools.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(GraphicsTools.PathOverride, "{ \"graphics\": { \"fpsCap\": 72 } }");
+        var told = new List<float>();
+        GraphicsTools.SpringStrengthApplied = told.Add;
+        GraphicsTools.Change(GraphicsTools.CurrentRead() with { SpringStrength = 3 });
+        Assert.Equal(3f, told[^1]);
+        GraphicsTools.FlushSave();
+        var saved = GraphicsTools.Read(GraphicsTools.PathOverride);
+        Assert.Equal((72, 3f), (saved.FpsCap, saved.SpringStrength));
+    }
+
+    [Fact]
     public void The_look_and_the_graphics_settings_write_kiln_json_under_one_lock()
     {
         // each reads the file, changes its own section and writes the file back: two at once would lose one's change

@@ -258,8 +258,9 @@ internal static unsafe class BodyShapeSync
     {
         if (entity.IsNone) return;
         EnsureStarted();
-        // kiln:bodies carries the factors alone; the proportions go on kiln:body-proportions (ProportionSync.cs)
-        if (shape?.Proportions is not null) shape = shape with { Proportions = null };
+        // kiln:bodies carries the factors alone; the proportions go on kiln:body-proportions (ProportionSync.cs), the own bones on
+        // kiln:own-bone-shapes (OwnBoneShapeSync.cs)
+        shape = shape?.FactorsOnly;
         var normal = shape is null || shape.IsNormal;
         lock (Gate)
         {
@@ -279,7 +280,8 @@ internal static unsafe class BodyShapeSync
     internal static void SetServerPhysics(EntityId entity, BodyShape? shape)
     {
         if (entity.IsNone) return;
-        var row = new BodyShapeRow(entity.Value, shape is null || shape.IsNormal ? BodyShape.Normal : shape);
+        var factors = shape?.FactorsOnly;   // proportions and own bones have no colliders
+        var row = new BodyShapeRow(entity.Value, factors is null || factors.IsNormal ? BodyShape.Normal : factors);
         NativePhysics(BodyPhysicsNative.ScopeServer, [row], replace: false);
     }
 

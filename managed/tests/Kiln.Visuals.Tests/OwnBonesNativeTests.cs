@@ -21,6 +21,9 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
     private static OwnBonesNative.RestJointRow[] _restJoints = [];
     private static uint _restRowSize;
     private static uint _entity, _playing, _turning;
+    private static readonly List<(int Target, OwnBonesNative.ShapeRow[] Rows)> Shapes = [], Previews = [];  // by entity, by save slot
+    private static readonly List<(uint Set, float Strength)> Strengths = [];
+    private static readonly List<string> Order = [];
 
     private readonly OwnBonesNative.Table* _table;
     private readonly FakeBoneHost _host = new();
@@ -38,6 +41,10 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         _restJoints = [];
         _restRowSize = 0;
         _entity = _playing = _turning = 0;
+        Shapes.Clear();
+        Previews.Clear();
+        Strengths.Clear();
+        Order.Clear();
         _table = (OwnBonesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(OwnBonesNative.Table));
         _table->Header = new ServiceHeader { Size = (uint)sizeof(OwnBonesNative.Table), Version = OwnBonesNative.Version };
         _table->SetSets = &SetSets;
@@ -47,6 +54,9 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         _table->SetTurns = &SetTurns;
         _table->Drawn = &DrawnOf;
         _table->SetPlayerRest = &SetPlayerRest;
+        _table->SetShapes = &SetShapes;
+        _table->SetPreviewShapes = &SetPreviewShapes;
+        _table->SetSpringStrength = &SetSpringStrength;
     }
 
     public void Dispose()
@@ -69,6 +79,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
             broken |= f->Size == 0 || f->Bytes[0] == (byte)'X';
         }
         calls.Add(numbers);
+        Order.Add("files");
         return broken ? -1 : OwnBonesNative.Ok;
     }
 
@@ -113,6 +124,28 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         return Turns.Any(r => r.Offset.X > 1000) ? 1 : OwnBonesNative.Ok;
     }
 
+    private static int Take(List<(int, OwnBonesNative.ShapeRow[])> calls, int target, OwnBonesNative.ShapeRow* rows, uint count, uint rowSize)
+    {
+        var list = new OwnBonesNative.ShapeRow[count];
+        for (var i = 0; i < count; i++) list[i] = *(OwnBonesNative.ShapeRow*)((byte*)rows + i * rowSize);
+        calls.Add((target, list));
+        Order.Add("shapes");
+        return rowSize == 48 && list.All(r => r is { Reserved: 0, Joint: >= 102 } && r.Set != 0) ? OwnBonesNative.Ok : 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetShapes(ulong owner, uint entity, OwnBonesNative.ShapeRow* rows, uint count, uint rowSize) => Take(Shapes, (int)entity, rows, count, rowSize);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetPreviewShapes(ulong owner, int slot, OwnBonesNative.ShapeRow* rows, uint count, uint rowSize) => Take(Previews, slot, rows, count, rowSize);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetSpringStrength(ulong owner, uint set, float strength)
+    {
+        Strengths.Add((set, strength));
+        return OwnBonesNative.Ok;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int DrawnOf(uint entity, uint set, uint joint, OwnBonesNative.DrawnRow* row)
     {
@@ -147,8 +180,17 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         Assert.Equal(16, (int)Marshal.OffsetOf<OwnBonesNative.RestJointRow>(nameof(OwnBonesNative.RestJointRow.Position)));
         Assert.Equal(28, (int)Marshal.OffsetOf<OwnBonesNative.RestJointRow>(nameof(OwnBonesNative.RestJointRow.Scale)));
         Assert.Equal(72u, OwnBonesNative.Table.V1BaseSize);
-        Assert.Equal(80, sizeof(OwnBonesNative.Table));
+        Assert.Equal(80u, OwnBonesNative.RestSize);
+        Assert.Equal(104, sizeof(OwnBonesNative.Table));
         Assert.Equal(72, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetPlayerRest)));
+        Assert.Equal(80, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetShapes)));
+        Assert.Equal(88, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetPreviewShapes)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<OwnBonesNative.Table>(nameof(OwnBonesNative.Table.SetSpringStrength)));
+        Assert.Equal(48, sizeof(OwnBonesNative.ShapeRow));
+        Assert.Equal(4, (int)Marshal.OffsetOf<OwnBonesNative.ShapeRow>(nameof(OwnBonesNative.ShapeRow.Joint)));
+        Assert.Equal(8, (int)Marshal.OffsetOf<OwnBonesNative.ShapeRow>(nameof(OwnBonesNative.ShapeRow.Turn)));
+        Assert.Equal(24, (int)Marshal.OffsetOf<OwnBonesNative.ShapeRow>(nameof(OwnBonesNative.ShapeRow.Offset)));
+        Assert.Equal(36, (int)Marshal.OffsetOf<OwnBonesNative.ShapeRow>(nameof(OwnBonesNative.ShapeRow.Scale)));
         Assert.Equal(32, (int)Marshal.OffsetOf<OwnBonesNative.ClipRow>(nameof(OwnBonesNative.ClipRow.StartMs)));
         Assert.Equal(16, (int)Marshal.OffsetOf<OwnBonesNative.TurnRow>(nameof(OwnBonesNative.TurnRow.Turn)));
         Assert.Equal(48, (int)Marshal.OffsetOf<OwnBonesNative.DrawnRow>(nameof(OwnBonesNative.DrawnRow.LocalPosition)));
@@ -226,6 +268,153 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
             (bone.LocalPosition, bone.LocalRotation, bone.LocalScale));
     }
 
+    private static OwnBoneRow Shape(uint set, ushort joint, float size = 2) => new(set, joint, new(0, 0.6f, 0, 0.8f), new(0.1f, 0.2f, 0.3f), new(1, size, 1));
+
+    // A sink beside BoneRuntime, as OwnBonesNative.EnsureStarted sets it, with a set the catalogue has.
+    private OwnBonesNative Shaping(out BoneSetEntry elf)
+    {
+        BoneCatalog.Reset();
+        elf = BoneEntries.Set("elf", "head", ["ear_L", "ear_R"]) with { Cooked = File("head.kbones", "good") };
+        BoneCatalog.Register(elf);
+        var sink = new OwnBonesNative(_table);
+        BoneSinks.Own = sink;
+        return sink;
+    }
+
+    [Fact]
+    public void AdjustedBonesReachNativeAfterTheirSetAndWithoutTheRowsItWouldRefuse()
+    {
+        var sink = Shaping(out var elf);
+        try
+        {
+            sink.Shapes(5, [Shape(elf.Number, 102), Shape(elf.Number, 103, 3), Shape(elf.Number, 104), Shape(77, 102), Shape(elf.Number, 101), Shape(elf.Number, 102, 0)]);
+            Assert.Equal("files", Order[0]);
+            var (entity, rows) = Assert.Single(Shapes);
+            Assert.Equal((5, 2), (entity, rows.Length));   // 104: a bone this version of the set doesn't have; 77: a set that isn't here
+            Assert.Equal((elf.Number, (ushort)103, new Quaternion(0, 0.6f, 0, 0.8f), new Vector3(0.1f, 0.2f, 0.3f), new Vector3(1, 3, 1)),
+                (rows[1].Set, rows[1].Joint, rows[1].Turn, rows[1].Offset, rows[1].Scale));
+            sink.Shapes(5, []);
+            Assert.Empty(Shapes[^1].Rows);
+            Assert.Empty(_host.Logs);
+        }
+        finally
+        {
+            BoneSinks.Own = null;
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Fact]
+    public void PreviewsAreTheFiguresAndTheListsAndComeAgainWithTheSets()
+    {
+        var sink = Shaping(out var elf);
+        try
+        {
+            sink.Preview(OwnBonesNative.Figure, []);
+            sink.Preview(3, []);
+            Assert.Empty(Previews);                          // nothing adjusted: native hears nothing
+            sink.Preview(OwnBonesNative.Figure, [Shape(elf.Number, 102)]);
+            Assert.Equal("files", Order[0]);
+            sink.Preview(0, [Shape(elf.Number, 103)]);
+            sink.Preview(2, [Shape(elf.Number, 103), Shape(77, 102)]);
+            Assert.Equal([(-1, 1), (0, 1), (2, 1)], Previews.Select(p => (p.Target, p.Rows.Length)));
+
+            Previews.Clear();                                // set 77's mod loads: what was asked for is drawn now
+            BoneCatalog.Register(new BoneSetEntry("ram", "horns", 77, "Horns", ["left"], new Dictionary<string, int> { ["left"] = 102 },
+                new HashSet<string>(), File("horns.kbones", "good")));
+            BoneRuntime.TellFiles();
+            Assert.Equal([(-1, 1), (0, 1), (2, 2)], Previews.Select(p => (p.Target, p.Rows.Length)).Order());
+
+            Previews.Clear();
+            sink.ClearSlots();
+            Assert.Equal([(0, 0), (2, 0)], Previews.Select(p => (p.Target, p.Rows.Length)).Order());
+            sink.ClearSlots();
+            Assert.Equal(2, Previews.Count);                 // once
+            sink.Preview(OwnBonesNative.Figure, []);
+            sink.Preview(OwnBonesNative.Figure, []);
+            Assert.Equal((-1, 0), (Previews[^1].Target, Previews[^1].Rows.Length));
+            Assert.Equal(3, Previews.Count);
+        }
+        finally
+        {
+            BoneSinks.Own = null;
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Theory]
+    [InlineData(72)]
+    [InlineData(80)]
+    [InlineData(103)]
+    public void AnOlderCoreIsNotAskedForShapesAndIsSaidOnce(int size)
+    {
+        var previous = Backend.Current;
+        var sink = Shaping(out var elf);
+        var log = new List<string>();
+        try
+        {
+            _table->Header.Size = (uint)size;
+            Backend.Current = new BonesBackend(previous, (nint)_table) { OnLog = log.Add };
+            sink.Strength(0, 2);
+            sink.Shapes(5, []);
+            Assert.Empty(log);
+            sink.Shapes(5, [Shape(elf.Number, 102)]);
+            sink.Preview(OwnBonesNative.Figure, [Shape(elf.Number, 102)]);
+            Assert.Empty(Shapes);
+            Assert.Empty(Previews);
+            Assert.Empty(Strengths);
+            Assert.Contains("is not drawn here", Assert.Single(log, l => l.Contains("looks change")));
+        }
+        finally
+        {
+            Backend.Current = previous;
+            BoneSinks.Own = null;
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Fact]
+    public void SpringStrengthsComeAgainWithTheSets()
+    {
+        var sink = Shaping(out var elf);
+        try
+        {
+            sink.Strength(0, 0.5f);
+            sink.Strength(elf.Number, 2);
+            Assert.Equal([(0u, 0.5f), (elf.Number, 2f)], Strengths);
+            Strengths.Clear();
+            sink.Sets([new(elf.Number, elf.Cooked)]);
+            Assert.Equal([(0u, 0.5f), (elf.Number, 2f)], Strengths);
+        }
+        finally
+        {
+            BoneSinks.Own = null;
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Fact]
+    public void ASetWithoutStrandsButWithTheRigBlockIsHandedOverInTheMenuToo()
+    {
+        BoneCatalog.Reset();
+        try
+        {
+            var path = Path.Combine(_folder, "rig.kbones");
+            System.IO.File.WriteAllBytes(path, OwnBoneShapeTests.Cooked("elf:head", ["ear_L"], "KRG1"));
+            BoneCatalog.Register(BoneEntries.Set("elf", "head", ["ear_L"]) with { Cooked = path });
+            Assert.True(BoneCatalog.FigureStrands);
+            System.IO.File.WriteAllBytes(path, OwnBoneShapeTests.Cooked("elf:head", ["ear_L"]));   // an old file: as before
+            OwnBoneFiles.ResetForTests();
+            BoneCatalog.Reset();
+            BoneCatalog.Register(BoneEntries.Set("elf", "head", ["ear_L"]) with { Cooked = path });
+            Assert.False(BoneCatalog.FigureStrands);
+        }
+        finally
+        {
+            BoneCatalog.Reset();
+        }
+    }
+
     [Fact]
     public void ThePlayerSkeletonsRootHasNoParent()
     {
@@ -246,7 +435,12 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         public bool IsTickThread => inner.IsTickThread;
         public bool OnServerWorldThread => inner.OnServerWorldThread;
         public bool HasFeature(string name) => inner.HasFeature(name);
-        public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
+        public Action<string>? OnLog;
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            OnLog?.Invoke(text);
+            inner.Log(owner, level, text);
+        }
         public int ResourceLookups;
         public nint Service(string name, uint minVersion)
         {

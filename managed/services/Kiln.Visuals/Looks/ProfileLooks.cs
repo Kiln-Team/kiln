@@ -105,7 +105,7 @@ internal sealed class ProfileLooks : IServerCharacterLooks
 
     public ShapeFactors? CaptureShape(CharacterKey key) =>
         AppearanceRuntime.CarriedShape(key) is { IsNormal: false } s
-            ? new ShapeFactors(s.Height, s.Width, s.Labels, s.Colliders, s.Step, s.Camera, FactorsOf(s.Proportions))
+            ? new ShapeFactors(s.Height, s.Width, s.Labels, s.Colliders, s.Step, s.Camera, FactorsOf(s.Proportions), FactorsOf(s.OwnBones))
             : null;
 
     public void ValidateShape(ShapeFactors shape)
@@ -123,7 +123,19 @@ internal sealed class ProfileLooks : IServerCharacterLooks
             Hands = SizeOf(p.Hands), Legs = SizeOf(p.Legs), Feet = SizeOf(p.Feet),
             Bones = p.Bones?.ToDictionary(b => b.Key, b => SizeOf(b.Value)!, StringComparer.Ordinal)!,
         },
+        OwnBones = f.OwnBones?.ToDictionary(b => b.Key, b => AdjustmentOf(b.Key, b.Value), StringComparer.Ordinal)!,
     };
+
+    // As strict as the rest of a profile, where a saved look reads leniently: what isn't a number of the bone is refused.
+    private static BoneAdjustment AdjustmentOf(string bone, BoneFactors? f)
+    {
+        var value = f is null ? null : new LookBoneValue { Offset = f.Offset, Rotation = f.Rotation, Scale = f.Scale };
+        return value is { Valid: true } ? value.ToAdjustment()
+            : throw new ArgumentException($"own bone '{bone}': offset is three numbers (metres, at most 100 long), rotation four (x, y, z, w), scale three (each above 0, at most 1000)");
+    }
+
+    private static Dictionary<string, BoneFactors>? FactorsOf(IReadOnlyDictionary<string, BoneAdjustment> bones) =>
+        LookBoneValue.From(bones)?.ToDictionary(b => b.Key, b => new BoneFactors(b.Value.Offset, b.Value.Rotation, b.Value.Scale), StringComparer.Ordinal);
 
     private static BoneSize? SizeOf(SizeFactors? f) => f is null ? null : new BoneSize(f.Length, f.Thickness);
 

@@ -234,6 +234,113 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Single(_changing);
     }
 
+    // ---- the bones of mods' sets (0.2.0-dev.33.46) ----
+
+    private static BodyShape Eared(float y, params string[] more) => Tall with
+    {
+        OwnBones = new[] { "elf:head/ear_L" }.Concat(more).ToDictionary(n => n, _ => new BoneAdjustment { Scale = new(1, y, 1) }),
+    };
+
+    [Fact]
+    public void A_draft_carries_own_bones_also_of_a_mod_the_server_does_not_have()
+    {
+        Assert.True(CharacterBody.Set(P, Eared(1.2f, "gone:set/tail")));
+        CharacterEditorDraftNet.OwnShapeChanged(P, Eared(1.2f, "gone:set/tail"));
+        AppearanceRuntime.Pump(1);
+        CharacterEditorDraftNet.OnOwnSize(_server!, Assert.Single(_sizes).Size);
+        _editor.OwnShape = CharacterEditorDraftNet.OwnShape!;
+        Assert.Equal(Eared(1.2f, "gone:set/tail"), _editor.OwnShape);          // told whole, by name
+        OpenBarber();
+        // an ear slider, as a mod's page moves it
+        var now = CharacterEditor.CurrentLook!;
+        var bones = new Dictionary<string, BoneAdjustment>(now.Shape.OwnBones) { ["elf:head/ear_L"] = new() { Scale = new(1, 1.7f, 1) } };
+        CharacterEditor.SetDraft(now with { Shape = now.Shape with { OwnBones = bones } });
+        Assert.Equal(1.7f, CharacterEditor.CurrentLook!.Shape.OwnBones["elf:head/ear_L"].Scale.Y);
+        Close();
+        Submit(Assert.Single(_drafts));
+        AppearanceRuntime.Pump(1);
+        var saved = _looks.Store[Key].ShapeOf();
+        Assert.Equal(1.7f, saved.OwnBones["elf:head/ear_L"].Scale.Y);
+        Assert.Equal(1.2f, saved.OwnBones["gone:set/tail"].Scale.Y);           // nothing lost
+        Assert.Equal(saved, Appearance.Of(P)!.Shape);
+    }
+
+    [Fact]
+    public void A_barber_visit_that_names_no_size_keeps_the_own_bones()
+    {
+        Assert.True(CharacterBody.Set(P, Eared(1.2f, "gone:set/tail")));
+        OpenBarber();
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Hair = new(ModLooksTests.Braid) });
+        Close();
+        foreach (var d in _drafts) Submit(d);
+        GameHalf();
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Eared(1.2f, "gone:set/tail"), Appearance.Of(P)!.Shape);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_older_clients_size_leaves_the_own_bones_and_a_newer_ones_empty_list_takes_them_off(bool newer)
+    {
+        Assert.True(CharacterBody.Set(P, Eared(1.2f)));
+        // what 0.2.0-dev.33.45 writes for a size: no word of own bones
+        var layer = newer ? "{\"Shape\":{\"Height\":1.1,\"OwnBones\":{}}}" : "{\"Shape\":{\"Height\":1.1}}";
+        Submit(new EditorBarberDraft(1, Component(_original), layer));
+        AppearanceRuntime.Pump(1);
+        var shape = Appearance.Of(P)!.Shape;
+        Assert.Equal(1.1f, shape.Height);
+        Assert.Equal(newer ? 0 : 1, shape.OwnBones.Count);
+        Assert.Equal(!newer, Saved(_looks.Store[Key]).Contains("OwnBones", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Taking_the_last_own_bone_off_in_the_barber_reaches_the_server()
+    {
+        Assert.True(CharacterBody.Set(P, Eared(1.2f)));
+        _editor.OwnShape = Eared(1.2f);
+        OpenBarber();
+        var now = CharacterEditor.CurrentLook!;
+        CharacterEditor.SetDraft(now with { Shape = now.Shape with { OwnBones = new Dictionary<string, BoneAdjustment>() } });
+        Close();
+        Submit(Assert.Single(_drafts));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Tall, Appearance.Of(P)!.Shape);
+    }
+
+    [Theory]
+    [InlineData("{\"elf:head/ear_L\":{\"s\":[1,-1,1]}}")]
+    [InlineData("{\"elf:head/ear_L\":{\"o\":[0,101,0]}}")]
+    [InlineData("{\"elf:head/ear_L\":{\"r\":[0,0,0,0]}}")]
+    [InlineData("{\"elf:head/ear_L\":null}")]
+    [InlineData("many")]
+    public void Own_bones_that_are_none_leave_the_size_and_cost_no_haircut(string bones)
+    {
+        if (bones == "many") bones = "{" + string.Join(",", Enumerable.Range(0, 257).Select(i => $"\"elf:head/b{i}\":{{\"s\":[2,2,2]}}")) + "}";
+        Assert.True(CharacterBody.Set(P, Eared(1.2f)));
+        Submit(new EditorBarberDraft(1, Component(_original), $"{{\"Hair\":{ModLooksTests.Braid},\"Shape\":{{\"Height\":1.1,\"OwnBones\":{bones}}}}}"));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Eared(1.2f), Appearance.Of(P)!.Shape);
+        Assert.Equal(ModLooksTests.Braid, Appearance.Of(P)!.Hair.Value);
+        Assert.Single(_editor.Logs, line => line.Contains("size", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_size_with_more_own_bones_than_a_message_holds_goes_without_them()
+    {
+        var name = new string('b', 100);
+        var many = Tall with
+        {
+            OwnBones = Enumerable.Range(0, 256).ToDictionary(i => $"elf:head/{name}{i}", i => new BoneAdjustment { Offset = new(0.123456f, i * 0.1f, 0.654321f), Scale = new(1.1f, 2, 3) }),
+        };
+        CharacterEditorDraftNet.OwnShapeChanged(P, many);
+        AppearanceRuntime.Pump(1);
+        var size = Assert.Single(_sizes).Size;
+        CharacterEditorDraftNet.OnOwnSize(_server!, Wire(size, EditorOwnSize.Encode, EditorOwnSize.Decode));
+        Assert.Equal(Tall, CharacterEditorDraftNet.OwnShape);
+        Assert.Single(_editor.Logs, l => l.Contains("256 adjusted own bones", StringComparison.Ordinal));
+    }
+
     // ---- what is saved ----
 
     // As LiveAppearanceHost stores a look. No word is new: 0.2.0-dev.33.41 and 1.0 read what a draft saved, and the other way round.

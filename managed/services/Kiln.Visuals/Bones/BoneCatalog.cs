@@ -125,7 +125,9 @@ internal static class BoneCatalog
 
     internal static bool FigureStrands => _figureStrands;
 
-    private static bool CookedStrands(BoneSetEntry set) => set.Cooked.Length != 0 && set.Strands is { Count: > 0 };
+    // Sets native poses itself, in the menu's figures too: those with strands, and those whose bones follow the body, are adjusted by a
+    // look or spring (the cooked file's KRG1 block).
+    private static bool CookedStrands(BoneSetEntry set) => set.Cooked.Length != 0 && (set.Strands is { Count: > 0 } || OwnBoneFiles.HasRig(set.Cooked));
 
     /// <summary>Changes with every registration and removal.</summary>
     internal static int Version => Volatile.Read(ref _version);

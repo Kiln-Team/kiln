@@ -398,6 +398,31 @@ public sealed class ServerCharacterCodecTests
     }
 
     [Fact]
+    public void AShapesOwnBonesAreTypedCheckedWithTheProfileAndNotWrittenWithoutAny()
+    {
+        var looks = new ShapeLooks();
+        var codec = new ServerCharacterCodec { LooksOverride = looks };
+        void Validate(string shape) => codec.Validate(CharacterPart.Appearance, Set("{\"shape\":" + shape + "}"));
+
+        Validate("{\"ownBones\":{\"elf:head/ear_L\":{\"offset\":[0,0.02,0],\"rotation\":[0,0.6,0,0.8],\"scale\":[1,1.3,1]}}}");
+        var bone = Assert.Single(looks.Checked).OwnBones!["elf:head/ear_L"];
+        Assert.Equal([0, 0.02f, 0], bone.Offset!);
+        Assert.Equal([0, 0.6f, 0, 0.8f], bone.Rotation!);
+        Assert.Equal([1, 1.3f, 1], bone.Scale!);
+        foreach (var bad in new[]
+        {
+            "{\"ownBones\":{\"elf:head/ear_L\":{\"size\":[1,1,1]}}}", "{\"ownBones\":[]}", "{\"ownBones\":{\"elf:head/ear_L\":{\"scale\":2}}}",
+        })
+            Assert.ThrowsAny<Exception>(() => Validate(bad));
+
+        // a shape without them is written as 0.2.0-dev.33.45 wrote it, and takes no part in the check of its factors
+        Assert.Equal("{\"height\":1.2,\"width\":0.9}", JsonSerializer.Serialize(new ShapeFactors(1.2f, 0.9f), ServerCharacterCodec.Json));
+        Assert.True(new ShapeFactors().IsNormal);
+        Assert.False(new ShapeFactors(OwnBones: new() { ["elf:head/ear_L"] = new(Scale: [2, 2, 2]) }).IsNormal);
+        Assert.Equal([1f], new ShapeFactors(OwnBones: new() { ["elf:head/ear_L"] = new(Scale: [2, 2, 2]) }).All());
+    }
+
+    [Fact]
     public void NamedAppearancePartsValidateAndCommitLookOverlayWithoutDirtyingGameBytes()
     {
         var bytes = Progressed().Write();

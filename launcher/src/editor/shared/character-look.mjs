@@ -191,9 +191,25 @@ export function layerShape(value) {
   return shapeOf(Object.entries(value).find(([k]) => k.toLowerCase() === 'shape')?.[1]);
 }
 
+/** What a stored `Shape` holds beside the six factors: the members this editor doesn't show and only keeps (Proportions, the
+ *  own bones of mods' sets in OwnBones, what a newer Kiln adds). null when there are none. */
+function shapeRest(shape) {
+  const rest = Object.entries(shape ?? {}).filter(([k, v]) => v != null && !SHAPE_FACTORS.some((f) => f.toLowerCase() === k.toLowerCase()));
+  return rest.length ? Object.fromEntries(rest) : null;
+}
+
+/** What a server profile's shape holds beside its six factors, as [`shapeRest`] (its names start small). null: nothing. */
+export function shapeExtras(shape) {
+  const { proportions, ownBones } = shape ?? {};
+  return proportions || ownBones ? { ...(proportions && { proportions }), ...(ownBones && { ownBones }) } : null;
+}
+
+/** The game's size with `rest` kept; null when there is nothing to keep. */
+const gameSize = (rest) => (rest ? { ...Object.fromEntries(SHAPE_FACTORS.map((f) => [f, null])), Height: 1, ...rest } : null);
+
 /** The layer with its body size's height and width set (`width` null: it follows the height), the other factors as they
- *  are; `size` null takes the size out (the game's normal size). A size that draws as the game's is none. null when the
- *  layer is left empty. */
+ *  are; `size` null takes the size out (the game's normal size). A size that draws as the game's is none. What the editor
+ *  doesn't show of the body (proportions, bones of mods' sets) stays either way. null when the layer is left empty. */
 export function withShape(layer, size) {
   const base = layer ?? noLayer();
   let shape = null;
@@ -201,7 +217,7 @@ export function withShape(layer, size) {
     shape = { ...(layer?.shape ?? Object.fromEntries(SHAPE_FACTORS.map((f) => [f, null]))), Height: size.height ?? 1, Width: size.width ?? null };
     if (!shapeOf(shape)) shape = null;
   }
-  const out = { ...base, shape };
+  const out = { ...base, shape: shape ?? gameSize(shapeRest(layer?.shape)) };
   return layerEmpty(out) ? null : out;
 }
 

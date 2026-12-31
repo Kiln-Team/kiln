@@ -5,6 +5,7 @@
 // step height through kiln.internal.body_physics without writing CurrentTransform.scale, and sends all six factors to Kiln
 // clients on kiln:bodies (BodyShapeSync.cs). Each Kiln client draws the size and labels (body_scale.cpp) and applies client
 // prediction step height and local 3C camera scaling (body_physics.cpp). Players without Kiln see the normal size.
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -30,6 +31,9 @@ namespace Kiln;
 /// and thickness of the body's bones (<see cref="CharacterBody.ProportionsCapability"/>; not yet seen in a real game). They
 /// have no physics effect: colliders, step height and camera follow the factors as before. The game's size of a preview is
 /// the launcher's: it uses <see cref="Height"/> on all three axes.</para>
+/// <para>Since 0.2.0-dev.33.46 (mod API 0.2.86), <see cref="OwnBones"/> moves, turns and sizes bones of mods' own bone sets: ears,
+/// horns, a tail. It shows only on models that were cooked with that set (the game's own models have no such bones), and it has no
+/// physics effect either.</para>
 /// </remarks>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyShape
@@ -37,6 +41,10 @@ public sealed record BodyShape
     private readonly float _height = 1f;
     private readonly float? _width, _labels, _colliders, _step, _camera;
     private readonly BodyProportions? _proportions;
+    private readonly IReadOnlyDictionary<string, BoneAdjustment> _ownBones = NoOwnBones;
+
+    // before Normal, which is made with it
+    private static readonly IReadOnlyDictionary<string, BoneAdjustment> NoOwnBones = ReadOnlyDictionary<string, BoneAdjustment>.Empty;
 
     /// <summary>The game's size: every factor 1.</summary>
     public static BodyShape Normal { get; } = new();
@@ -113,13 +121,29 @@ public sealed record BodyShape
         init => _proportions = value is { IsEmpty: true } ? null : value;
     }
 
-    /// <summary>True when every factor is 1 (as given, or through <see cref="Height"/>) and <see cref="Proportions"/> are the
-    /// game's: the game's size.</summary>
-    public bool IsNormal => _height == 1f && (_width ?? 1f) == 1f && (_labels ?? 1f) == 1f && (_colliders ?? 1f) == 1f &&
-                            (_step ?? 1f) == 1f && (_camera ?? 1f) == 1f && (_proportions is null || _proportions.IsNormal);
+    /// <summary>What this character's look changes about bones of mods' own bone sets, by the bone's full name
+    /// <c>mod:set/bone</c>. Never null, copied when it is set; one that changes nothing (<see cref="BoneAdjustment.IsNormal"/>) is
+    /// left out. Only the bones a set makes <c>adjustable</c> in its block take one: <c>BoneSetInfo.AdjustableBones</c> of
+    /// <see cref="CharacterBones.Sets"/> lists them. A name nobody knows here (its mod is missing, or an older version of it) stays
+    /// in the look and in the save, isn't drawn, and works again when the mod is back. While the mod is loaded, kiln.log says once
+    /// for each name that isn't there or isn't adjustable. Drawn on Kiln clients by models cooked with the set, in the world and in
+    /// the game's character previews; colliders, step height and camera do not follow. Since 0.2.0-dev.33.46 (mod API 0.2.86, not yet seen in a real game).</summary>
+    /// <exception cref="ArgumentException">Set with a name that isn't <c>mod:set/bone</c>, with a null adjustment, or with more than
+    /// 256 bones.</exception>
+    public IReadOnlyDictionary<string, BoneAdjustment> OwnBones
+    {
+        get => _ownBones;
+        init => _ownBones = CopyBones(value);
+    }
 
-    /// <summary>A short description, never null or empty: "Normal size", or the height, every factor given and the
-    /// proportions ("Height 1.2, width 1.1").</summary>
+    /// <summary>True when every factor is 1 (as given, or through <see cref="Height"/>), <see cref="Proportions"/> are the
+    /// game's and no own bone is adjusted (<see cref="OwnBones"/>): the game's size.</summary>
+    public bool IsNormal => _height == 1f && (_width ?? 1f) == 1f && (_labels ?? 1f) == 1f && (_colliders ?? 1f) == 1f &&
+                            (_step ?? 1f) == 1f && (_camera ?? 1f) == 1f && (_proportions is null || _proportions.IsNormal) &&
+                            _ownBones.Count == 0;
+
+    /// <summary>A short description, never null or empty: "Normal size", or the height, every factor given, the
+    /// proportions and the first own bones ("Height 1.2, width 1.1").</summary>
     public string DisplayName
     {
         get
@@ -132,12 +156,40 @@ public sealed record BodyShape
             if (_step is { } st) s += ", step " + F(st);
             if (_camera is { } cam) s += ", camera " + F(cam);
             if (_proportions is { } p) s += ", " + p.DisplayName;
+            foreach (var (name, a) in _ownBones.OrderBy(b => b.Key, StringComparer.Ordinal).Take(3)) s += $", {name} ({a.DisplayName})";
+            if (_ownBones.Count > 3) s += $", {_ownBones.Count - 3} more own bones";
             return s;
         }
     }
 
     /// <summary><see cref="DisplayName"/>.</summary>
     public override string ToString() => DisplayName;
+
+    /// <summary>Equal when every factor and the proportions are, and the own bones hold the same names with the same adjustments
+    /// (in any order).</summary>
+    public bool Equals(BodyShape? other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        if (other is null || _height != other._height || _width != other._width || _labels != other._labels ||
+            _colliders != other._colliders || _step != other._step || _camera != other._camera || _proportions != other._proportions ||
+            _ownBones.Count != other._ownBones.Count)
+            return false;
+        if (ReferenceEquals(_ownBones, other._ownBones)) return true;
+        foreach (var (name, a) in _ownBones)
+            if (!other._ownBones.TryGetValue(name, out var theirs) || theirs != a) return false;
+        return true;
+    }
+
+    /// <summary>A hash of the factors, the proportions and the own bones (the same for equal shapes).</summary>
+    public override int GetHashCode()
+    {
+        var bones = 0;
+        foreach (var (name, a) in _ownBones) bones ^= HashCode.Combine(name, a);
+        return HashCode.Combine(HashCode.Combine(_height, _width, _labels, _colliders, _step, _camera), _proportions, _ownBones.Count, bones);
+    }
+
+    /// <summary>The shape without what kiln:bodies and the server's physics don't know: its six factors.</summary>
+    internal BodyShape FactorsOnly => _proportions is null && _ownBones.Count == 0 ? this : this with { Proportions = null, OwnBones = NoOwnBones };
 
     /// <summary>The sideways factor: <see cref="Width"/>, else <see cref="Height"/>. Against the height it is the bones'
     /// thickness (<see cref="BodyProportions.Rows"/>).</summary>
@@ -163,6 +215,23 @@ public sealed record BodyShape
         Valid(v) ? v : throw new ArgumentOutOfRangeException(name, v, "a body shape factor is finite and above 0");
 
     private static float? CheckOpt(float? v, string name) => v is { } f ? Check(f, name) : null;
+
+    private static IReadOnlyDictionary<string, BoneAdjustment> CopyBones(IReadOnlyDictionary<string, BoneAdjustment>? bones)
+    {
+        if (bones is null || bones.Count == 0) return NoOwnBones;
+        var copy = new Dictionary<string, BoneAdjustment>(bones.Count, StringComparer.Ordinal);
+        foreach (var (name, a) in bones)
+        {
+            if (!OwnBoneNames.TrySplit(name, out _, out _))
+                throw new ArgumentException($"'{name}' names no bone of a mod's set: write mod:set/bone, as in elf:ears/ear_L (a bone of " +
+                    "the player's body belongs in Proportions)", nameof(OwnBones));
+            if (a is null) throw new ArgumentException($"'{name}' has no adjustment", nameof(OwnBones));
+            if (!a.IsNormal) copy[name] = a;
+        }
+        if (copy.Count > OwnBoneNames.MaxBones)
+            throw new ArgumentException($"{copy.Count} adjusted bones: a character has at most {OwnBoneNames.MaxBones}", nameof(OwnBones));
+        return copy.Count == 0 ? NoOwnBones : new ReadOnlyDictionary<string, BoneAdjustment>(copy);
+    }
 }
 
 /// <summary>

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Native interop for kiln.internal.own_bones v1 (native/core/abi/services/kiln_own_bones.h): the sink for the bones of
-// mods' own sets. It reads the cooked files and hands them over, passes on what each character plays and which bones code
-// turns, and reads where a bone is. own_pose.cpp makes and fills the poses.
+// mods' own sets. It reads the cooked files and hands them over, passes on what each character plays, which bones code
+// turns and which ones a character's look adjusts (in the world and in the game's previews), how strongly bones spring, and
+// reads where a bone is. own_pose.cpp makes and fills the poses.
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Kiln;
 
-internal sealed unsafe class OwnBonesNative : IBoneSink
+internal sealed unsafe class OwnBonesNative : IBoneSink, IOwnShapeSink, ISpringSink
 {
     public const string Service = "kiln.internal.own_bones";
     public const uint Version = 1;
@@ -75,7 +76,17 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         public Vector3 Scale;
     }
 
-    /// <summary>KilnOwnBonesApi v1 (72 B base; 80 B with SetPlayerRest tail).</summary>
+    /// <summary>KilnOwnBonesShape (48 B).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ShapeRow
+    {
+        public uint Set;
+        public ushort Joint, Reserved;
+        public Quaternion Turn;
+        public Vector3 Offset, Scale;
+    }
+
+    /// <summary>KilnOwnBonesApi v1 (72 B base; 80 B with SetPlayerRest; 104 B with the shapes and the spring strength).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -90,9 +101,19 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         public delegate* unmanaged[Cdecl]<uint, uint, uint, DrawnRow*, int> Drawn;
         public delegate* unmanaged[Cdecl]<ulong, int> ClearOwner;
         public delegate* unmanaged[Cdecl]<void*, int> Status;
-        // Appended after v1's initial 72-byte table: read only when Header.Size >= sizeof(Table).
+        // Appended after v1's initial 72-byte table: read only when Header.Size >= RestSize.
         public delegate* unmanaged[Cdecl]<ulong, RestJointRow*, uint, uint, int> SetPlayerRest;
+        // Since 0.2.0-dev.33.46, together: read only when Header.Size >= sizeof(Table).
+        public delegate* unmanaged[Cdecl]<ulong, uint, ShapeRow*, uint, uint, int> SetShapes;
+        public delegate* unmanaged[Cdecl]<ulong, int, ShapeRow*, uint, uint, int> SetPreviewShapes;
+        public delegate* unmanaged[Cdecl]<ulong, uint, float, int> SetSpringStrength;
     }
+
+    // kiln-game-value: not a game value: KilnOwnBonesApi v1 table size with set_player_rest (bytes)
+    internal const uint RestSize = 80;
+
+    /// <summary>The save slot that stands for the figure of the editor, the barber, the inventory and the dye window.</summary>
+    internal const int Figure = -1;
 
     private static readonly OwnBonesNative Instance = new(null);
     private readonly Table* _given;  // tests give their own
@@ -105,7 +126,9 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     private bool _skeletonSent;
     private bool _restSent;
     private bool _restWarned;
-    private bool _usesStrands;
+    private bool _usesRest;
+    private readonly Dictionary<int, OwnBoneRow[]> _previews = [];  // by save slot, as asked for: a set that isn't here yet too
+    private readonly Dictionary<uint, float> _strengths = [];
     private long _retryRestAt = long.MaxValue;
 
     static OwnBonesNative() => ServiceCaps.WhenFound(Service, () => Instance.Found());
@@ -118,7 +141,19 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     {
         if (Client.Available && !Client.IsClient) return;
         BoneSinks.Own = Instance;
+        BoneSinks.Shapes = Instance;
+        BoneSinks.Springs = Instance;
+        SpringStrengths.TellAll();
     }
+
+    /// <summary>The own bones of the figure in the game's own character preview (none: as their mods made them).</summary>
+    internal static void ShowInPreview(OwnBoneRow[] rows) => Instance.Preview(Figure, rows);
+
+    /// <summary>The own bones of one figure of the main menu's character list.</summary>
+    internal static void ShowInPreviewSlot(ushort saveSlot, OwnBoneRow[] rows) => Instance.Preview(saveSlot, rows);
+
+    /// <summary>Clears every figure of the main menu's character list.</summary>
+    internal static void ClearPreviewSlots() => Instance.ClearSlots();
 
     private Table* T
     {
@@ -137,7 +172,10 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     }
 
     private static bool HasPlayerRest(Table* t) =>
-        t != null && t->Header.Size >= (uint)sizeof(Table) && t->SetPlayerRest != null;
+        t != null && t->Header.Size >= RestSize && t->SetPlayerRest != null;
+
+    private static bool HasShapes(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) && t->SetShapes != null &&
+        t->SetPreviewShapes != null && t->SetSpringStrength != null;
 
     private ulong Owner => _owner != 0 ? _owner : _owner = Backend.Current.OwnerCreate("kiln.visuals.bones");
 
@@ -154,7 +192,9 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             SendSets();
             SayStrands();
             SendClips();
+            SendKept();
         }
+        OwnBoneShapeSync.GiveAgain();
     }
 
     public void Sets(IReadOnlyList<BoneSetFile> sets)
@@ -162,10 +202,11 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         lock (_gate)
         {
             _sets = sets;
-            _usesStrands = sets.Any(s => BoneCatalog.FindSet(s.Set)?.Strands is { Count: > 0 });
+            _usesRest = sets.Any(s => BoneCatalog.FindSet(s.Set)?.Strands is { Count: > 0 } || OwnBoneFiles.HasRig(s.Path));
             SendSkeleton();
             SendSets();
             SayStrands();
+            SendKept();
         }
     }
 
@@ -218,6 +259,91 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
                 Refused("turned bones", entity, kept.Select(r => $"{BoneCatalog.FindSet(r.Set)?.Full ?? $"number {r.Set}"} bone {r.Joint}"));
     }
 
+    public void Shapes(uint entity, IReadOnlyList<OwnBoneRow> rows)
+    {
+        var t = T;
+        if (t == null || entity == 0 || !CanShape(t, rows.Count)) return;
+        BoneRuntime.TellFiles();   // the sets first: a row names one
+        var native = Native(rows);
+        fixed (ShapeRow* p = native)
+            if (t->SetShapes(Owner, entity, p, (uint)native.Length, (uint)sizeof(ShapeRow)) == InvalidArgument)
+                Refused("adjusted bones", entity, rows.Select(Name));
+    }
+
+    internal void Preview(int slot, OwnBoneRow[] rows)
+    {
+        if (rows.Length != 0) BoneRuntime.TellFiles();   // outside the gate: it tells this sink the sets, also in the menu
+        lock (_gate)
+        {
+            if (rows.Length == 0 && !_previews.Remove(slot)) return;
+            if (rows.Length != 0) _previews[slot] = rows;
+            SendPreview(slot, rows);
+        }
+    }
+
+    internal void ClearSlots()
+    {
+        lock (_gate)
+            foreach (var slot in _previews.Keys.Where(static s => s != Figure).ToList())
+            {
+                SendPreview(slot, []);
+                _previews.Remove(slot);
+            }
+    }
+
+    public void Strength(uint set, float strength)
+    {
+        lock (_gate)
+        {
+            _strengths[set] = strength;
+            var t = T;
+            if (HasShapes(t)) t->SetSpringStrength(Owner, set, strength);
+        }
+    }
+
+    // Under _gate: what doesn't come again by itself, after native's table or the sets came.
+    private void SendKept()
+    {
+        var t = T;
+        if (!HasShapes(t)) return;
+        foreach (var (slot, rows) in _previews) SendPreview(slot, rows);
+        foreach (var (set, strength) in _strengths) t->SetSpringStrength(Owner, set, strength);
+    }
+
+    private void SendPreview(int slot, OwnBoneRow[] rows)
+    {
+        var t = T;
+        if (t == null || !CanShape(t, rows.Length)) return;
+        var native = Native(rows);
+        fixed (ShapeRow* p = native)
+            if (t->SetPreviewShapes(Owner, slot, p, (uint)native.Length, (uint)sizeof(ShapeRow)) == InvalidArgument)
+                Warn($"the adjusted bones of a character preview are not drawn: {string.Join(", ", rows.Select(Name).Take(8))}");
+    }
+
+    private bool _shapesMissed;
+
+    private bool CanShape(Table* t, int rows)
+    {
+        if (HasShapes(t)) return true;
+        if (rows != 0 && !_shapesMissed)
+        {
+            _shapesMissed = true;
+            Backend.Current.Log(0, LogLevel.Info, "visuals: bones: what looks change about mods' bones is not drawn here: native kiln.visuals " +
+                "can't do it (an older core or another game build)");
+        }
+        return false;
+    }
+
+    // Native takes a list whole or not at all: a row it would refuse stays here. That is one of a set this game doesn't have (its rows
+    // come again when the catalogue changes), and one of a bone this game's version of the set doesn't have.
+    private static ShapeRow[] Native(IReadOnlyList<OwnBoneRow> rows) =>
+    [
+        .. rows.Where(static r => r.Valid && BoneCatalog.FindSet(r.Set) is { Cooked.Length: > 0 } set && r.Joint < PlayerJoints + set.Joints.Count)
+            .Select(static r => new ShapeRow { Set = r.Set, Joint = r.Joint, Turn = r.Turn, Offset = r.Offset, Scale = r.Scale }),
+    ];
+
+    private static string Name(OwnBoneRow r) => $"{BoneCatalog.FindSet(r.Set)?.Full ?? $"number {r.Set}"} bone {r.Joint}";
+
     public bool Drawn(uint entity, uint set, uint joint, out BoneDrawnRow bone)
     {
         bone = default;
@@ -245,7 +371,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     private void SendSkeleton()
     {
         var t = T;
-        var needRest = _usesStrands && !_restSent && HasPlayerRest(t);
+        var needRest = _usesRest && !_restSent && HasPlayerRest(t);
         Volatile.Write(ref _retryRestAt, needRest ? BoneRuntime.Host.TickMs + 1000 : long.MaxValue);
         if (t == null || (_skeletonSent && !needRest) || !ReflectedResources.Available) return;
         try

@@ -15,6 +15,7 @@ heights are older.
 | Long hair, a beard, a tail or ribbons that hang, swing and stay out of the body | a `boneSets` block with `strands`, `bones` in a look | [Hair that moves](strands.md) |
 | Another posture or movement over the game's own animation, on the player's bones or yours | a `boneClips` block (with `while`, no code at all), `CharacterBones.Play` | [Clips](character-bones.md#clips) |
 | One bone turned, moved or sized from code, every frame if you like | `CharacterBones.Set` | [Code](character-bones.md#code) |
+| Bones of your own shaped for each character: longer ears, bigger horns, with a slider in the creator | `BodyShape.OwnBones`, `CharacterBody.Set` or `CharacterEditor.SetDraft` | [An ear slider and a horn slider](#an-ear-slider-and-a-horn-slider-since-020-dev3346) |
 | Longer legs, thicker arms, a bigger head | `BodyShape.Proportions`, `CharacterBody.Set` | [Proportions](../services/appearance.md#proportions-since-020-dev3334) |
 | The whole character larger or smaller, wider or narrower | `BodyShape.Uniform`, `CharacterBody.Set` | [Appearance](../services/appearance.md) |
 | Other colours of skin, hair, eyes; whole looks to pick | `characterColors`, `characterPresets`, `Appearance.Set` | [Mod looks](../services/appearance.md#mod-looks) |
@@ -65,11 +66,73 @@ CharacterBones.Stop(player.Entity, "fin-up");
 CharacterBody.Set(player.Entity, shape with { Proportions = null });
 ```
 
+## An ear slider and a horn slider (since 0.2.0-dev.33.46)
+
+Each player picks how long their character's ears and how big its horns are. The shape is part of the look, so it should show in
+the creator at once, be saved with the character and reach every player with Kiln. It shows **only on models you cooked with
+the bone set**: the game's own ears have no such bones. Not yet seen in a real game.
+
+You need a head with two ears and two horns, weighted to bones of your own ([Making the file](character-bones.md#making-the-file)):
+
+```jsonc
+// blocks/elf.json
+{ "format": 1,
+  "boneSets":  { "elf": { "name": "Elf", "model": "models/elf.glb", "adjustable": true } },
+  "bodyParts": { "elf-head": { "name": "Elf Head", "part": "head", "look": { "model": "models/elf.glb", "bones": "elf" } } } }
+```
+
+`"adjustable": true` lets a character's look change the set's bones. A bone's full name is `mod-id:set/bone`. The tab, on the
+client:
+
+```csharp
+private IDisposable? _elfTab;
+
+[Subscribe]
+private void EditorOpened(CharacterEditorOpenedEvent e) => ShowElfTab();
+
+[Subscribe]
+private void DraftReset(CharacterEditorDraftResetEvent e) => ShowElfTab();     // the sliders go back with the draft
+
+private void ShowElfTab()
+{
+    if (!CharacterEditor.NativeTabsAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    float Size(string bone) => look.Shape.OwnBones.TryGetValue(bone, out var a) ? a.Scale.Y : 1f;
+
+    _elfTab = CharacterEditor.SetTab(new EditorTab("elf", "Elf",
+    [
+        new EditorSliderRow("ears", "Ear Length", 0.6f, 1.8f, Size("my-mod:elf/ear_L"),
+            OnChange: v => Adjust(new() { Scale = new(1, v, 1) }, "my-mod:elf/ear_L", "my-mod:elf/ear_R")),
+        new EditorSliderRow("horns", "Horn Size", 0.5f, 2f, Size("my-mod:elf/horn_L"),
+            OnChange: v => Adjust(new() { Scale = new(v, v, v) }, "my-mod:elf/horn_L", "my-mod:elf/horn_R")),
+    ], CharacterEditorShow.Both, Camera: CharacterEditorCamera.Head));
+}
+
+private static void Adjust(BoneAdjustment change, params string[] names)
+{
+    if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
+    var bones = new Dictionary<string, BoneAdjustment>(look.Shape.OwnBones);   // the other sliders and mods keep theirs
+    foreach (var name in names) bones[name] = change;
+    CharacterEditor.SetDraft(look with { Shape = look.Shape with { OwnBones = bones } });
+}
+```
+
+1. **Start from `CurrentLook`** and copy its bones, as `Adjust` does. A new dictionary with only yours in it would take the other
+   mods' changes off.
+2. **`Scale`** is along the bone's own three axes. Blender's bones point along their Y, so `(1, v, 1)` makes one longer and
+   `(v, v, v)` larger all round. A size passes on to the bones that hang on it. So give an uneven size (three different numbers) to the last bone
+   of a line only: the bones below it would be skewed.
+3. **A turn or a place instead of a size:** `BoneAdjustment.Euler(0, 0, 15)` turns by degrees, `new BoneAdjustment { Offset = new(0,
+   0.01f, 0) }` moves by a centimetre. The axes are the game's, as for `CharacterBones.Set` ([Code](character-bones.md#code)).
+4. **Nothing else to do.** Finishing the creator or the barber saves the draft. A server the player only joined takes it too.
+
+To set it without the editor, call `CharacterBody.Set` on the server ([Bones of mods'
+sets](../services/appearance.md#bones-of-mods-sets-since-020-dev3346)).
+
 ## Who decides, who sees it, what is saved
 
 | | Set where | Players with Kiln see it | Saved with the character |
 |---|---|---|---|
-| Parts in slots and places, regions, size, proportions, colours | the server | yes, also who joins later | yes |
+| Parts in slots and places, regions, size, proportions, the shape of your own bones, colours | the server | yes, also who joins later | yes |
 | Clips | the server | yes, also who joins later, at the same point | no: start them again when a player joins (`while` does it by itself) |
 | Turns (`CharacterBones.Set`), `BodyPlaces.TryOn` | each PC for itself | only this PC | no |
 
@@ -82,10 +145,11 @@ CharacterBody.Set(player.Entity, shape with { Proportions = null });
   choose sends its own request and lets the server decide.
 - **Players without Kiln** see the game's own body and are sent nothing of this. A Kiln before 0.2.0-dev.33.34 shows the same.
 - **The server's hits, reach and collision** go by the game's own pose and body. `BodyShape`'s height and width also scale the
-  capsule; proportions, parts, clips and turns change nothing there.
+  capsule; proportions, the shape of your own bones, parts, clips and turns change nothing there.
 - **Without the mod** a character keeps what it wears in its save. It isn't drawn meanwhile, and is there again with the mod.
   **A Kiln before 0.2.0-dev.33.34 does lose it:** once the character has been in a world of an older Kiln (a server, or your own
-  game after going back), that Kiln saves the look without the places, hidden regions and proportions it doesn't know.
+  game after going back), that Kiln saves the look without the places, hidden regions and proportions it doesn't know. A Kiln
+  before 0.2.0-dev.33.46 loses the shape of your own bones in the same way.
 
 ## What a mod needs
 
@@ -113,7 +177,7 @@ name when only one loaded mod uses it. Renaming a block? Keep its old name in `w
 
 ## Not there yet
 
-A whole skeleton of your own with the game's animations on it; your own bones, with the parts bound to them, in the game's
-own previews (a [body shape](../services/character-editor.md#body-shape-in-the-preview-since-020-dev3342) and all other
+A whole skeleton of your own with the game's animations on it; clips and `swing` lines on your own bones in the game's
+own previews (sets with [`strands`](strands.md), and since 0.2.0-dev.33.46 sets with `adjustable` bones, should show there; a [body shape](../services/character-editor.md#body-shape-in-the-preview-since-020-dev3342) and all other
 [parts](../services/character-editor.md#body-parts-in-the-preview-since-020-dev3342) show there since 0.2.0-dev.33.42); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
 each page above.
