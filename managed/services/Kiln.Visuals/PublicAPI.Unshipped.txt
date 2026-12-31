@@ -74,9 +74,9 @@
 [KILNX037]static Kiln.BoneAdjustment.operator !=(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
 [KILNX037]static Kiln.BoneAdjustment.operator ==(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
 [KILNX037]static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
+[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.get -> float
+[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.set -> void
 [KILNX037]static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
-[KILNX037]static Kiln.CharacterBones.SpringStrength.get -> float
-[KILNX037]static Kiln.CharacterBones.SpringStrength.set -> void
 [KILNX037]static Kiln.CharacterEditor.ClearHiddenTabs() -> void
 [KILNX037]static Kiln.CharacterEditor.HiddenTabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
 [KILNX037]static Kiln.CharacterEditor.HideTabs(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! tabs, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> Kiln.EditorTabHideResult!

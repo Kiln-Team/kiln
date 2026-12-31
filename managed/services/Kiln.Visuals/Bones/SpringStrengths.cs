@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// How strongly bones spring on this PC (CharacterBones.SpringStrength and SetSpringStrength): the player's own setting, which
+// How strongly bones spring on this PC (CharacterBones.PlayerSpringStrength and SetSpringStrength): the player's own setting, which
 // kiln.json keeps (graphics.springStrength), and what each mod said for its own sets, which lasts until the mod unloads.
 namespace Kiln;
 

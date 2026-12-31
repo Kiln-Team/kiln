@@ -64,7 +64,7 @@ internal sealed record GraphicsSettings(int FpsCap, string DlssPreset, DlssScale
     public AmdUpscalerMode AmdUpscaler { get; init; }
 
     /// <summary>How strongly the bones of mods' sets spring (<c>graphics.springStrength</c>, 0 to 4, 0: not at all;
-    /// CharacterBones.SpringStrength): kiln.visuals gets it, not kiln.ui.</summary>
+    /// CharacterBones.PlayerSpringStrength): kiln.visuals gets it, not kiln.ui.</summary>
     public float SpringStrength { get; init; } = 1f;
 
     public GraphicsSettings Clamped() => this with

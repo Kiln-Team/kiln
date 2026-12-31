@@ -83,7 +83,7 @@ namespace DocSnippets.docs_modding_character_bones_4
 #line 256 "docs/kiln/modding/character-bones.md"
 CharacterBones.SetSpringStrength("elf", 0.5f);                          // your own set, until your mod unloads
 var half = CharacterBones.GetSpringStrength("elf");                     // 0.5: without the player's own setting
-Log.Info($"{half} of the mod's, {CharacterBones.SpringStrength} of the player's");
+Log.Info($"{half} of the mod's, {CharacterBones.PlayerSpringStrength} of the player's");
 #line default
         }
     }
