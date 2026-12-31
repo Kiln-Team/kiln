@@ -19,6 +19,18 @@ use crate::Result;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+/// The site's project as a mod's source.
+pub(super) fn source_info(project: &str) -> SourceInfo {
+    SourceInfo {
+        provider: Provider::Catalog,
+        destination: source_of(project),
+        origin: SourceOrigin::Receipt,
+        authenticated: false,
+        spec: None,
+        crucible: None,
+    }
+}
+
 /// The page of a project.
 pub(super) fn page(slug: &str) -> String {
     format!("https://kiln.nexus/mods/{slug}")
@@ -150,15 +162,7 @@ impl Site<'_> {
     }
 
     fn status(&self, t: &Target, claim: &Claim, feed: Option<&Feed>, failed: Option<UnknownReason>, opts: &CheckOptions) -> ModUpdateStatus {
-        let source = SourceInfo {
-            provider: Provider::Catalog,
-            destination: source_of(claim.project),
-            origin: SourceOrigin::Receipt,
-            authenticated: false,
-            spec: None,
-            crucible: None,
-        };
-        let mut s = ModUpdateStatus::new(t.library_ref.clone(), &t.name, Some(source));
+        let mut s = ModUpdateStatus::new(t.library_ref.clone(), &t.name, Some(source_info(claim.project)));
         s.page_url = claim.copy.and_then(|c| c.slug.as_deref()).map(page);
         let Some(feed) = feed else { return s.unknown(failed.unwrap_or(UnknownReason::NotChecked)) };
         s.checked_at = Some(crate::util::rfc3339(feed.checked / 1000));

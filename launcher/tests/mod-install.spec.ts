@@ -165,6 +165,28 @@ test("what it brings, needs and leaves is said before the button", async ({ page
   await expect(row(page)).toContainText("It comes from someone else now.");
 });
 
+/** An add-on beside a main mod that is too old for it: that one is updated with it, and what it brings goes in. */
+const OLD_MAIN: Case = { updates: [{ kind: "kiln", id: "weather-plus", version: "2.0.0" }], view: { also: [
+  { name: "Weather Plus", version: "2.0.0", neededBy: "Night Lamp", have: "1.4.2" }, { name: "Cloud Layer", version: "2.0.0", neededBy: "Weather Plus", have: "1.4.0", part: true },
+  { name: "Cloud Core", version: "1.0.0", neededBy: "Weather Plus" }] } };
+
+for (const deck of [false, true]) {
+  test(`an older mod it needs is updated with it: both versions first, one button, one Undo${deck ? " (Deck)" : ""}`, async ({ page }) => {
+    if (deck) await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, { deck, cases: { [A]: OLD_MAIN } });
+    const also = inside(page, "mi-also");
+    await expect(also.locator("p").first()).toHaveText("Also updates:");
+    await expect(also.locator("li")).toHaveText(["Weather Plus 1.4.2 → 2.0.0 · needed by Night Lamp", "Cloud Layer 1.4.0 → 2.0.0 · comes with Weather Plus", "Cloud Core 1.0.0 · needed by Weather Plus"]);
+    await expect(also).toContainText("Also installs:");
+    expect(await calls(page, "mod_install_start")).toEqual([]);
+    if (deck) return;
+    await inside(page, "mi-go").click();
+    await expect.poll(async () => [await versionOf(page, "night-lamp"), await versionOf(page, "weather-plus")]).toEqual(["1.0.0", "2.0.0"]);
+    await toast(page, "Night Lamp installed").getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => [await versionOf(page, "night-lamp"), await versionOf(page, "weather-plus")]).toEqual([null, "1.4.2"]);
+  });
+}
+
 test("the site's text is text, however long and whichever way it reads", async ({ page }) => {
   const title = `مصباح الليل ${"Verylongname".repeat(20)}`;
   await open(page, { cases: { [A]: { look: { title, maker: "<b>Ember</b>", summary: `<img src=x onerror="window.__ran = 1"> ${"lamp ".repeat(80)}`, picture: false } } } });

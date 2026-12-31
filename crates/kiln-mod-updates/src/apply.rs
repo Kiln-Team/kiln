@@ -12,9 +12,12 @@
 
 mod download;
 #[cfg(feature = "catalog")]
-pub(crate) use download::{alone, drop_old, pinned_file};
+pub(crate) use download::{alone, drop_old, fixed, pinned_file};
+pub(crate) use download::satisfies;
 mod env;
 mod planning;
+#[cfg(feature = "catalog")]
+pub(crate) use planning::needed_newer;
 #[cfg(feature = "catalog")]
 mod site;
 /// The same for a server's mods.
@@ -216,6 +219,9 @@ pub struct PlanMod {
     #[serde(default)]
     pub confirmed: bool,
     pub page_url: Option<String>,
+    /// The name of the mod whose new version cannot use the version the profile has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needed_by: Option<String>,
 }
 
 /// Mods that go in together, or not at all.

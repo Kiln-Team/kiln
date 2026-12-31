@@ -1422,6 +1422,14 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
     kiln_manage::server::add::add_with(d, &lab, &[r], Default::default(), &mut kiln_manage::task::NoProgress).unwrap();
     let folder = server_mods("lab").into_iter().find(|m| m.id == "local-tweaks").unwrap().folder;
     let doomed = instance::get("doomed").unwrap().dir.unwrap();
+    // a profile with the mod library_remove takes out, and one that needs it
+    put(&f.root.join("src/trash-lamp/kiln.mod.json"), r#"{"id": "trash-lamp", "name": "Trash Lamp", "version": "1.0.0", "apiVersion": "0.2", "dependencies": {"trash-mod": ">=0.1"}}"#);
+    kiln_manage::library::import(d, &[f.root.join("src/trash-lamp")], &mut kiln_manage::task::NoProgress).unwrap();
+    let mut lamps = kiln_manage::profile::create(d, "Lamps", None).unwrap();
+    for e in kiln_manage::library::list(d, None).unwrap().into_iter().filter(|e| e.id.starts_with("trash-")) {
+        lamps.mods.kiln.push(kiln_manage::profile::ProfileMod { id: e.id, version: e.versions[0].version.clone(), hash: e.versions[0].hash.clone(), enabled: true });
+    }
+    let lamps = kiln_manage::profile::save(d, &lamps).unwrap().id;
     // Undo the exact repair created by the preceding consent case.
     let chain = f.client.join("kiln/chain.ini");
     const CHAIN_ON: &str = "[chain]\nchain\\gone-loader.dll\n";
@@ -1478,6 +1486,9 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
         assert_eq!(asked["key"], *key, "{tool}: {asked}");
         assert_eq!(asked["tool"], *tool);
         assert!(!asked["title"].as_str().unwrap().starts_with("title."), "{tool}: an English title: {asked}");
+        if *tool == "library_remove" {
+            assert!(asked["lines"].as_array().unwrap().iter().any(|l| l["key"] == "neededBy" && l["args"]["mods"] == "Trash Lamp"), "{asked}");
+        }
         assert!(untouched(), "{tool} ran after No");
         // no answer in time
         {
@@ -1535,6 +1546,7 @@ fn every_destructive_tool_needs_confirm_and_the_players_yes_and_runs_on_yes() {
     assert!(h.iter().any(|r| r.by == "mcp" && r.action == "chain-off" && r.state == kiln_manage::doctor::RecordState::Undone), "{h:?}");
     std::fs::remove_file(&chain).unwrap();
     std::fs::remove_dir_all(doctor_history.parent().unwrap()).unwrap();
+    kiln_manage::profile::delete(d, &lamps).unwrap();
     mcp::stop(None, false);
 }
 

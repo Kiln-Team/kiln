@@ -292,6 +292,60 @@ fn pictures_and_links_from_elsewhere_are_left_out() {
     assert_eq!(page.page, "https://kiln.nexus/mods/steady-lanterns");
 }
 
+/// An add-on's page names its main mod, and that one's page its add-ons. What of them cannot be read is not there; the
+/// page is.
+#[test]
+fn a_page_has_its_add_ons_and_its_main_mod_as_far_as_they_can_be_read() {
+    let read = |p: &Value| {
+        let b = bench("add-ons");
+        let slug = p["slug"].as_str().unwrap();
+        b.site.put(&format!("{NEXUS}/projects/{slug}"), ok(p.to_string()));
+        b.client().browse_project(slug).unwrap_or_else(|t| panic!("{t:?}")).data
+    };
+    let (main, addon) = (json("project-addons.json"), json("project-addon.json"));
+    let page = read(&addon);
+    let of = page.card.addon_of.clone().unwrap();
+    assert_eq!((of.id.as_str(), of.slug.as_str(), of.title.as_str(), of.icon.is_some()), (main["id"].as_str().unwrap(), "wildfold", "Wildfold", true));
+    assert!(page.addons.is_empty());
+
+    let page = read(&main);
+    assert_eq!((page.card.addon_of.clone(), page.addons.len()), (None, 1));
+    let shown = serde_json::to_value(&page.addons[0]).unwrap();
+    for field in ["id", "slug", "title", "icon", "summary", "adult", "team", "version"] {
+        assert_eq!(shown[field], main["addons"][0][field], "{field}");
+    }
+    assert_eq!(shown["owner"], json!({"id": "10000000000000003", "name": "Mossgate"}));
+
+    // a site that does not know of add-ons yet
+    let old = read(&without(without(main.clone(), "/addons"), "/addonOf"));
+    assert_eq!((old.card.addon_of, old.addons), (None, Vec::new()));
+
+    // a team's, with nothing known of its size and mod API; a picture from elsewhere is none, and a title is one line
+    let mut p = main.clone();
+    let one = &mut p["addons"][0];
+    (one["owner"], one["team"]) = (Value::Null, json!({"slug": "wilds", "name": "The Wilds", "icon": null}));
+    (one["version"]["size"], one["version"]["api"]) = (Value::Null, Value::Null);
+    (one["icon"], one["title"]) = ("https://example.org/x.png".into(), "Saddles\n\u{202e}!".into());
+    let page = read(&p);
+    let one = &page.addons[0];
+    assert_eq!((one.team.as_ref().map(|t| t.name.as_str()), one.version.size, one.version.api.as_deref(), one.about.icon.as_deref()), (Some("The Wilds"), None, None, None));
+    assert!(one.owner.is_none() && !one.about.title.contains(['\n', '\u{202e}']), "{:?}", one.about.title);
+
+    // what is no add-on is left out, the others stay; no more than the site may send
+    let good = main["addons"][0].clone();
+    let with = |field: &str, v: Value| { let mut x = good.clone(); x[field] = v; x };
+    let mut p = main.clone();
+    p["addonOf"] = json!({"id": "../me", "slug": "wildfold", "title": "Wildfold", "icon": null});
+    p["addons"] = json!([with("slug", "../me".into()), with("version", Value::Null), with("version", json!({"id": "mv_short", "version": "1", "channel": "release", "side": "both"})),
+        with("adult", "no".into()), 7, good]);
+    let page = read(&p);
+    assert_eq!((page.card.addon_of, page.addons.len()), (None, 1));
+    p["addons"] = Value::Array(vec![good; 60]);
+    assert_eq!(read(&p).addons.len(), 50);
+    p["addons"] = json!({"later": true});
+    assert!(read(&p).addons.is_empty());
+}
+
 #[test]
 fn cleaned_clips_keep_the_still_and_only_the_catalog_video_host() {
     let b = bench("clips");
