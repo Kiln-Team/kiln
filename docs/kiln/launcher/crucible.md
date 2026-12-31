@@ -496,12 +496,14 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   remembers the pack per profile (the "Pack changed" pill: mods added, updated or switched, removed); a share stopped
   midway is finished by the next press (`POST /uploads` for the same files).
 - **Sizes** (33.43): Save as file has only the pack's own limits. A share says what is too large before a file is sent, as
-  `refused` with `detail {shareLimit, bytes, limitBytes, fileLimitBytes?}`: `signIn` (without an account Crucible takes
-  packs up to 512 MiB with files up to 256 MiB; the panel offers the sign-in), `link` (a link made without an account keeps
-  those limits), `pack` (over 4 GiB, or over what the service answers) and `file` (the service's limit a file). The
-  service's 422 `bad-index` about a size is read into the same detail, and never leads to a new pack. A pack over
+  `refused` with `detail {shareLimit, bytes, limitBytes, fileLimitBytes?, file?: {name, bytes}}`: `signIn` (without an
+  account Crucible takes packs up to 512 MiB with files up to 256 MiB; the panel offers the sign-in), `link` (a link made
+  without an account keeps those limits; the panel offers the sign-in, then "Make a new link", which sends `newLink: true`:
+  a new link of the account for the same profile, the old link stays as it is for friends who have it), `pack` (over
+  4 GiB, or over what the service answers) and `file` (the service's limit a file). The service's 422 `bad-index` about a size is read into the same detail, and never leads to a new pack. A pack over
   0.2.0-dev.33.42's limits (512 MiB a file, stored archive or packaged entry, 2 GiB packed, or 4 GiB unpacked) asks for
   Kiln `>=0.2.0-dev.33.43` instead of `>=0.2.0-dev`.
+  Since 0.2.0-dev.33.47 `file` names the largest file over the limit without an account, and the message speaks of it.
 - **Large files** (33.43): a file sent in parts is put together and read whole by the service before `complete` answers.
   A timeout, 502, 504 or 409 `incomplete` there is asked again every 10 s for at most 10 minutes ("Crucible is checking
   the file"; Cancel works); any 2xx is the end. After that: `busy` with `detail {uploadUnconfirmed: true}`, and the next

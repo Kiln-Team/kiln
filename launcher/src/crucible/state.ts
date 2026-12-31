@@ -98,6 +98,8 @@ export const useCrucibleUi = create<CrucibleUi>((set) => ({
 /** The share that runs now (or ran last), by profile: it outlives the popover (closing it keeps uploading). */
 export interface ShareRun {
   profileId: ProfileId; taskId: string | null; result: CrucibleShareResult | null; error: KilnError | null; copied: boolean | null; seen: boolean;
+  /** Replacing an anonymous link with a new account-owned link (kept across sign-in retries of this attempt). */
+  newLink?: boolean;
 }
 export const useShareRun = create<{ runs: Record<string, ShareRun>; set: (r: ShareRun) => void; clear: (pid: string) => void }>((set) => ({
   runs: {},
@@ -142,9 +144,13 @@ export const shareLine = (message: string | null | undefined): string =>
 export function crucibleError(e: unknown, share = false): string {
   const k = api.toKilnError(e);
   const why = shareLimitOf(k);
-  const d = (k.detail ?? {}) as { bytes?: unknown; limitBytes?: unknown; fileLimitBytes?: unknown; uploadUnconfirmed?: unknown };
+  const d = (k.detail ?? {}) as { bytes?: unknown; limitBytes?: unknown; fileLimitBytes?: unknown; file?: unknown; uploadUnconfirmed?: unknown };
   if (why && typeof d.bytes === "number" && typeof d.limitBytes === "number") {
     const fileLimit = typeof d.fileLimitBytes === "number" ? d.fileLimitBytes : d.limitBytes;
+    const f = d.file && typeof d.file === "object" ? (d.file as { name?: unknown; bytes?: unknown }) : null;
+    if ((why === "signIn" || why === "link") && typeof f?.name === "string" && f.name && typeof f.bytes === "number") {
+      return t(`crucible.share.tooLarge.${why}File`, { name: f.name, size: fmtBytes(f.bytes), fileLimit: fmtBytes(fileLimit) });
+    }
     return t(`crucible.share.tooLarge.${why}`, { size: fmtBytes(d.bytes), limit: fmtBytes(d.limitBytes), fileLimit: fmtBytes(fileLimit) });
   }
   if (d.uploadUnconfirmed === true) return t("crucible.share.unconfirmed");

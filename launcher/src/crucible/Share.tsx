@@ -47,14 +47,15 @@ export function useShareEstimate(profileId: ProfileId) {
 /** Which popover of the dock is open (one at a time). */
 export const useDock = create<{ open: "share" | "code" | null; set: (o: "share" | "code" | null) => void }>((set) => ({ open: null, set: (open) => set({ open }) }));
 
-/** Starts (or restarts) the share of a profile; the result is copied and remembered in useShareRun. */
-export async function startShare(qc: QueryClient, profileId: ProfileId) {
+/** Starts (or restarts) the share of a profile; the result is copied and remembered in useShareRun. `newLink`: a new link of
+ *  the account takes the place of one that was made without signing in. */
+export async function startShare(qc: QueryClient, profileId: ProfileId, newLink = false) {
   const runs = useShareRun.getState();
   const current = runs.runs[profileId];
   if (current && !current.result && !current.error) return;
-  runs.set({ profileId, taskId: null, result: null, error: null, copied: null, seen: false });
+  runs.set({ profileId, taskId: null, result: null, error: null, copied: null, seen: false, newLink });
   try {
-    const id = await api.crucibleShare({ profile: profileId }, useGameSel.getState().gameId);
+    const id = await api.crucibleShare({ profile: profileId, ...(newLink ? { newLink: true } : {}) }, useGameSel.getState().gameId);
     useShareRun.getState().set({ ...useShareRun.getState().runs[profileId], taskId: id });
     const r = await waitTask<api.CrucibleShareResult>(id);
     const copied = await copyText(r.pack.url);
@@ -67,7 +68,7 @@ export async function startShare(qc: QueryClient, profileId: ProfileId) {
   } catch (e) {
     const err = api.toKilnError(e);
     useShareRun.getState().set({ ...useShareRun.getState().runs[profileId], error: err });
-    if (!notifyLibraryChanged(qc, err, () => void startShare(qc, profileId)) && err.code !== "auth_failed" && useDock.getState().open !== "share")
+    if (!notifyLibraryChanged(qc, err, () => void startShare(qc, profileId, newLink)) && err.code !== "auth_failed" && useDock.getState().open !== "share")
       toast.error(crucibleError(err, true), t("crucible.share.failed"));
   }
 }
@@ -217,7 +218,11 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
     );
   }
   // A cached status may still say signed in after the server rejected the session.
-  const signInAndShare = () => useCommunityUi.getState().openSignIn(false, () => void startShare(qc, profileId));
+  const signInAndShare = (newLink = false) =>
+    useCommunityUi.getState().openSignIn(false, () => {
+      void qc.invalidateQueries({ queryKey: crk.status });
+      void startShare(qc, profileId, newLink);
+    });
   if (run?.error && run.error.code !== "auth_failed") {
     const limit = shareLimitOf(run.error);
     return (
@@ -225,8 +230,12 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
         <p className="kcr-p k-tone-err" data-testid="crucible-share-error">{libraryChangedOf(run.error) ? run.error.message : crucibleError(run.error, true)}</p>
         <div className="kcr-pop-actions">
           {limit === "signIn"
-            ? <Button size="s" variant="primary" onClick={signInAndShare} data-testid="crucible-signin">{t("crucible.share.signIn")}</Button>
-            : <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</Button>}
+            ? <Button size="s" variant="primary" onClick={() => signInAndShare(false)} data-testid="crucible-signin">{t("crucible.share.signIn")}</Button>
+            : limit === "link"
+              ? (signedIn
+                ? <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId, true)} data-testid="crucible-new-link">{t("crucible.share.newLink")}</Button>
+                : <Button size="s" variant="primary" onClick={() => signInAndShare(true)} data-testid="crucible-signin">{t("crucible.share.signIn")}</Button>)
+              : <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId, !!run.newLink)} data-testid="crucible-share-retry">{t("common.retry")}</Button>}
           {saveButton}
         </div>
       </Panel>
@@ -266,7 +275,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
       <Panel title={t("crucible.share.button")} testid="crucible-share-pop">
         <p className="kcr-p" data-testid="crucible-share-signin">{t("crucible.share.signInText")}</p>
         <div className="kcr-pop-actions">
-          <Button size="s" variant="primary" onClick={signInAndShare}
+          <Button size="s" variant="primary" onClick={() => signInAndShare(!!run?.newLink)}
             data-testid="crucible-signin">{t("crucible.share.signIn")}</Button>
           <Button size="s" variant="ghost" loading={saving} onClick={() => void save()} data-testid="crucible-save-file">{t("crucible.share.saveInstead")}</Button>
         </div>
@@ -285,7 +294,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
           {needSignIn ? (
             <div className="kcr-pop-actions">
               <p className="k-hint">{t("crucible.share.signInText")}</p>
-              <Button size="s" variant="primary" onClick={signInAndShare}>{t("crucible.share.signIn")}</Button>
+              <Button size="s" variant="primary" onClick={() => signInAndShare(!!run?.newLink)}>{t("crucible.share.signIn")}</Button>
             </div>
           ) : <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId)} data-testid="crucible-update-link">{t("crucible.share.updateLink")}</Button>}
         </div>
