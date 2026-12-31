@@ -52,11 +52,11 @@ export function formatEta(seconds: number, st: SiteT): string {
 /** Pure view-model builder shared by InstallWindow, TaskProgress, and Browse cards. */
 export function describeInstallProgress(
   snap: ProgressSnapshot | null,
-  task: Pick<Task, "kind" | "stage" | "progress"> | undefined,
+  task: Pick<Task, "kind" | "stage"> | undefined,
   st: SiteT,
   placeName?: string | null,
 ): DescribedProgress {
-  const rawStage = snap?.stage ?? task?.stage ?? (task?.kind === "mod_install_link" ? "link" : null);
+  const rawStage = snap?.stage ?? task?.stage ?? (task?.kind === "mod_install_link" ? "link" : task?.kind === "server_mods_add" ? "switch" : null);
   const stage = rawStage ?? (snap && snap.total > 0 && snap.done < snap.total ? "download" : "working");
 
   let stepText: string;
@@ -102,14 +102,16 @@ export function describeInstallProgress(
   if (isDownload && snap) {
     if (snap.stalledSeconds !== null) {
       stalled = true;
-      rateText = st("install.progress.stalled", { seconds: snap.stalledSeconds });
+      // (an update may come from GitHub or Nexus Mods)
+      rateText = st(task?.kind === "mod_updates_update" ? "install.progress.stalledAny" : "install.progress.stalled", { seconds: snap.stalledSeconds });
     } else if (snap.speedBps !== null) {
       const speed = formatSpeed(snap.speedBps);
       rateText = snap.etaSeconds !== null ? `${speed} · ${formatEta(snap.etaSeconds, st)}` : speed;
     }
   }
 
-  // Never show a bar stuck at 100% while work continues without a word.
+  // Never show a bar stuck at 100% while work continues without a word. Checking and unpacking have no share of their
+  // own (the task still holds the download's last one), so their bar only moves.
   let percent: number | null = null;
   if (isDownload && snap && snap.total > 0) {
     if (snap.done < snap.total) {
@@ -118,8 +120,6 @@ export function describeInstallProgress(
       // Download bytes reached 100%; until the engine announces check/import/switch, keep the bar moving rather than frozen at 100%.
       percent = null;
     }
-  } else if ((stage === "check" || stage === "import") && task?.progress !== null && task?.progress !== undefined && task.progress > 0 && task.progress < 1) {
-    percent = Math.round(task.progress * 100);
   }
 
   const parts = [stepText];
@@ -176,11 +176,17 @@ export function useInstallTaskDetail(task: Task | undefined): TaskDetail | null 
 
 /** Live progress block rendered inside InstallWindow in place of the old spinner line (desktop & Deck). */
 export function InstallActivity({ taskId, placeName }: { taskId: TaskId | null; placeName?: string | null }) {
-  const info = useDescribedInstallProgress(taskId, placeName);
+  const st = useSiteT();
+  // (between two tasks, as before the first, the window works on without one)
+  const info = useDescribedInstallProgress(taskId, placeName) ?? describeInstallProgress(null, undefined, st, placeName);
+  const block = useRef<HTMLDivElement>(null);
   const [announced, setAnnounced] = useState("");
   const lastStage = useRef("");
-  const stageKey = info?.stageKey ?? "";
-  const announceText = info ? (info.stalled && info.rateText ? info.rateText : info.itemText ? `${info.stepText}, ${info.itemText}` : info.stepText) : "";
+  const { stageKey } = info;
+  const announceText = info.stalled && info.rateText ? info.rateText : info.itemText ? `${info.stepText}, ${info.itemText}` : info.stepText;
+
+  // It comes last in a window that scrolls: seen at once, also below several places.
+  useEffect(() => { block.current?.scrollIntoView({ block: "nearest" }); }, []);
 
   // Quiet aria-live: announce step changes (and first entering a stall) ONLY, never byte/speed/ETA/second ticks.
   useEffect(() => {
@@ -190,7 +196,6 @@ export function InstallActivity({ taskId, placeName }: { taskId: TaskId | null; 
     }
   }, [stageKey, announceText]);
 
-  if (!info) return null;
   const barValue = info.percent === null
     ? {}
     : {
@@ -201,7 +206,7 @@ export function InstallActivity({ taskId, placeName }: { taskId: TaskId | null; 
       };
 
   return (
-    <div className="k-mi-act" data-testid="mi-activity" data-stage={info.stageKey.split(":")[0]}>
+    <div ref={block} className="k-mi-act" data-testid="mi-activity" data-stage={info.stageKey.split(":")[0]}>
       <div className="k-mi-act-head">
         <span className="k-mi-act-step" data-testid="mi-act-step">{info.stepText}</span>
         {info.itemText && <span className="k-hint" data-testid="mi-act-item">{info.itemText}</span>}
@@ -215,13 +220,11 @@ export function InstallActivity({ taskId, placeName }: { taskId: TaskId | null; 
       >
         <div className="k-mi-bar-fill" style={info.percent === null ? undefined : { width: `${Math.max(2, info.percent)}%` }} />
       </div>
-      {(info.amountText || info.rateText || info.resumedText) && (
-        <div className="k-mi-act-meta" data-testid="mi-act-meta">
-          {info.amountText && <span data-testid="mi-act-amount">{info.amountText}</span>}
-          {info.rateText && <span className={info.stalled ? "k-mi-act-stall" : "k-hint"} data-testid={info.stalled ? "mi-act-stall" : "mi-act-rate"}>{info.rateText}</span>}
-          {info.resumedText && <span className="k-hint" data-testid="mi-act-resumed">{info.resumedText}</span>}
-        </div>
-      )}
+      <div className="k-hint k-mi-act-meta" data-testid="mi-act-meta">
+        {info.amountText && <span className="k-mi-act-amount" data-testid="mi-act-amount">{info.amountText}</span>}
+        {info.rateText && <span className={info.stalled ? "k-mi-act-stall" : undefined} data-testid={info.stalled ? "mi-act-stall" : "mi-act-rate"}>{info.rateText}</span>}
+        {info.resumedText && <span data-testid="mi-act-resumed">{info.resumedText}</span>}
+      </div>
       <span className="k-sr" aria-live="polite" aria-atomic="true" data-testid="mi-act-live">{announced}</span>
     </div>
   );

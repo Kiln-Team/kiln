@@ -26,6 +26,12 @@ async function open(page: Page, seed: Seed = {}) {
   }
 }
 
+/** The amount and the speed stand side by side in one size. */
+async function sameSize(page: Page) {
+  const size = (id: string) => inside(page, id).evaluate((e) => getComputedStyle(e).fontSize);
+  expect(await size("mi-act-amount")).toBe(await size("mi-act-rate"));
+}
+
 const arrive = (page: Page, link: string) =>
   page.evaluate((l) => (window as unknown as { __kilnInstallMock: { link: (x: string) => void } }).__kilnInstallMock.link(l), link);
 
@@ -52,6 +58,7 @@ test("shows downloading step, amount, speed, time left, unpacking, putting into 
   await expect(inside(page, "mi-act-amount")).toContainText("of 157 MB");
   await expect(inside(page, "mi-act-rate")).toContainText(/MB\/s/, { timeout: 5_000 });
   await expect(inside(page, "mi-act-rate")).toContainText(/left/);
+  await sameSize(page);
   await expect(bar).toHaveAttribute("aria-valuenow", /\d+/);
   // Quiet aria-live announces the step ONLY (never byte/speed numbers).
   await expect(inside(page, "mi-act-live")).toHaveText("Downloading");
@@ -246,6 +253,7 @@ test("Deck look: progressbar with real values and quiet step-only aria-live whil
   await expect(inside(page, "mi-act-bar")).toHaveAttribute("role", "progressbar");
   await expect(inside(page, "mi-act-bar")).toHaveAttribute("aria-valuenow", /\d+/, { timeout: 5_000 });
   await expect(inside(page, "mi-act-rate")).toContainText(/MB\/s/, { timeout: 5_000 });
+  await sameSize(page);
   await expect(inside(page, "mi-act-live")).toHaveText("Downloading");
   await expect(frame(page)).toHaveCount(0, { timeout: 12_000 });
 });

@@ -203,7 +203,7 @@
       "skippedHead": "Nicht installiert",
       "changed": "Hier hat sich etwas geändert, deshalb wurde nichts installiert.",
       "lookAgain": "Nochmal ansehen",
-      "serverAsks": "Heruntergeladen. Dieser Server hat vorher noch eine Frage.",
+      "serverAsks": "Heruntergeladen. Vorher gibt es noch eine Frage.",
       "installed": "Installiert",
       "undone": "Rückgängig gemacht",
       "working": "Wird in {place} installiert …",
@@ -227,7 +227,8 @@
       "etaSec": "noch etwa {n} s",
       "etaMin": "noch etwa {n} Min.",
       "etaHour": "noch etwa {h} Std. {m} Min.",
-      "stalled": "Seit {seconds} Sekunden keine Daten von kiln.nexus, es wird weiter versucht"
+      "stalled": "Seit {seconds} Sekunden keine Daten von kiln.nexus, es wird weiter versucht",
+      "stalledAny": "Seit {seconds} Sekunden keine Daten, es wird weiter versucht"
     }
   },
   "pack": {

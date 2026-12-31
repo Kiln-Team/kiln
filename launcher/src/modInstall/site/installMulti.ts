@@ -65,6 +65,8 @@ export function classifyView(v: View): MultiPlaceKind {
   if (v.stopped || v.gameOnly) return "skip";
   // "same" with `from` links the existing file to kiln.nexus without a download; without `from` nothing is needed.
   if (v.row === "same") return v.from ? "install" : "same";
+  // a copy of the player's own that is newer is decided on its own, as a newer one from kiln.nexus is
+  if (v.row === "elsewhere" && v.newer) return "skip";
   if (v.row === "new" || v.row === "in-library" || v.row === "older" || v.row === "elsewhere") return "install";
   return "skip";
 }

@@ -112,7 +112,7 @@ export function needsAnswer(plan: Plan, key: string): boolean {
     || group.mods.some((m) => m.fit !== "compatible" || m.sharedWithServer || m.dataTooBig || needsYes(m));
 }
 
-const notesOf = (s: Switched) => [...s.notes, ...s.notActivated].join(" ");
+export const notesOf = (s: Switched) => [...s.notes, ...s.notActivated].join(" ");
 
 /** The message after updates went in, with Undo. `said`: its title, for what was no update. */
 export function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = false, said?: string) {

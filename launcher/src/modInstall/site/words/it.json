@@ -203,7 +203,7 @@
       "skippedHead": "Non installato",
       "changed": "Qui è cambiato qualcosa, quindi non è stato installato nulla.",
       "lookAgain": "Guarda di nuovo",
-      "serverAsks": "Scaricato. Questo server ha prima una domanda.",
+      "serverAsks": "Scaricato. Prima c'è una domanda.",
       "installed": "Installato",
       "undone": "Annullato",
       "working": "Installazione in {place}…",
@@ -227,7 +227,8 @@
       "etaSec": "circa {n} s rimanenti",
       "etaMin": "circa {n} min rimanenti",
       "etaHour": "circa {h} h {m} min rimanenti",
-      "stalled": "Nessun dato da kiln.nexus da {seconds} secondi, tentativo in corso"
+      "stalled": "Nessun dato da kiln.nexus da {seconds} secondi, Kiln continua a provare",
+      "stalledAny": "Nessun dato da {seconds} secondi, Kiln continua a provare"
     }
   },
   "pack": {

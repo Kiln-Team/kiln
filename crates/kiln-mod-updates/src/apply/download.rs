@@ -327,6 +327,32 @@ fn github_file(ctx: &Ctx, m: &PlanMod, repository: &str, tag: &str, asset: &str,
     pinned_file(ctx.dirs, &client, &pinned, "GitHub", "its release lists", progress)
 }
 
+/// A mod's download names its step: from its first count of bytes on it is "download".
+struct Fetching<'p>(&'p mut dyn Progress);
+
+impl Progress for Fetching<'_> {
+    fn report(&mut self, fraction: Option<f32>, message: &str) {
+        self.0.report(fraction, message);
+    }
+
+    fn stage(&mut self, id: &str) {
+        self.0.stage(id);
+    }
+
+    fn transfer(&mut self, done: u64, total: u64, resumed: u64) {
+        self.0.stage("download");
+        self.0.transfer(done, total, resumed);
+    }
+
+    fn item(&mut self, index: u32, total: u32, name: &str) {
+        self.0.item(index, total, name);
+    }
+
+    fn canceled(&self) -> bool {
+        self.0.canceled()
+    }
+}
+
 /// A file a source lists with its size and SHA-256, downloaded into `<data>/updates/download/<sha256, 16 characters>`
 /// (one already there with those bytes is used). The caller holds [`alone`]. `from`: who answered; `listed`: what names
 /// the file.
@@ -347,7 +373,9 @@ pub(crate) fn pinned_file(dirs: &DataDirs, client: &Client, pinned: &PinnedFile,
         .filter(|m| m.is_file() && m.len() <= size).map_or(0, |m| m.len());
     crate::mod_size::room(&folder, size - held, 0, false, 1)?;
     std::fs::create_dir_all(&folder).map_err(crate::util::io_at(&folder, "creating"))?;
-    crate::fetch::fetch(&folder, pinned, client, Meter { done: 0, total: size }, progress).map_err(|stop| match stop {
+    // (what an earlier try left is read first, then the rest comes)
+    if held > 0 { progress.stage("check"); }
+    crate::fetch::fetch(&folder, pinned, client, Meter { done: 0, total: size }, &mut Fetching(progress)).map_err(|stop| match stop {
         Stop::Canceled => Error::new(ErrorCode::Canceled, "The update was canceled."),
         Stop::TooLong | Stop::Short(_) | Stop::Mismatch => Error::new(ErrorCode::HashMismatch,
             format!("The download of {name} isn't the file {listed}, so Kiln didn't install it. Try again later.")),
@@ -622,10 +650,11 @@ mod tests {
     use crate::net::{Policy, Response, Transport, WireRequest};
 
     #[derive(Default)]
-    struct Stages { stages: Vec<String>, cancel_after_wait: bool }
+    struct Stages { stages: Vec<String>, counts: Vec<(u64, u64, u64)>, cancel_after_wait: bool }
     impl Progress for Stages {
         fn report(&mut self, _: Option<f32>, _: &str) {}
-        fn stage(&mut self, id: &str) { self.stages.push(id.to_string()); }
+        fn stage(&mut self, id: &str) { if self.stages.last().is_none_or(|s| s != id) { self.stages.push(id.to_string()); } }
+        fn transfer(&mut self, done: u64, total: u64, resumed: u64) { self.counts.push((done, total, resumed)); }
         fn canceled(&self) -> bool { self.cancel_after_wait && self.stages.iter().any(|s| s == "waiting") }
     }
 
@@ -637,7 +666,7 @@ mod tests {
         let _guard = alone(&dirs, &mut first).unwrap();
         assert!(first.stages.is_empty());
 
-        let mut second = Stages { stages: Vec::new(), cancel_after_wait: true };
+        let mut second = Stages { cancel_after_wait: true, ..Default::default() };
         let err = alone(&dirs, &mut second).unwrap_err();
         assert_eq!(err.code, ErrorCode::Canceled);
         assert_eq!(second.stages, vec!["waiting"]);
@@ -663,5 +692,40 @@ mod tests {
         let got = pinned_file(&dirs, &client, &pinned, "kiln.nexus", "kiln.nexus lists", &mut log).unwrap();
         assert_eq!(got, folder.join("mod.zip"));
         assert_eq!(log.stages, vec!["check"]);
+    }
+
+    #[test]
+    fn a_download_says_it_checks_what_was_there_and_then_downloads_the_rest() {
+        struct Host(Vec<u8>);
+        impl Transport for Host {
+            fn exchange(&self, _: WireRequest) -> Result<Response> { unreachable!() }
+            fn download(&self, req: WireRequest, sink: &mut dyn std::io::Write) -> Result<Response> {
+                let from: Option<usize> = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("range"))
+                    .map(|(_, r)| r.strip_prefix("bytes=").and_then(|r| r.strip_suffix('-')).unwrap().parse().unwrap());
+                sink.write_all(&self.0[from.unwrap_or(0)..]).unwrap();
+                let headers = from.map(|n| ("Content-Range".to_string(), format!("bytes {n}-{}/{}", self.0.len() - 1, self.0.len()))).into_iter().collect();
+                Ok(Response { status: if from.is_some() { 206 } else { 200 }, headers, body: Vec::new() })
+            }
+        }
+        let body = b"a mod's archive, as its site lists it".to_vec();
+        let (sha, size) = (crate::hash::sha256_hex(&body), body.len() as u64);
+        let host = Host(body.clone());
+        let client = Client::new(Policy::new("test").plain_host("cdn.example"), &host, "kiln-test");
+        let pinned = PinnedFile { name: "mod.zip", label: "Mod", url: "https://cdn.example/mod.zip", size, sha256: &sha, redirects: &[] };
+        for (held, stages) in [(0, vec!["download"]), (10, vec!["check", "download"])] {
+            let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-pinned-steps").unwrap();
+            let dirs = DataDirs::at(temp.path());
+            let folder = download_dir(&dirs).join(&sha[..16]);
+            if held > 0 {
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::write(pinned.part(&folder), &body[..held]).unwrap();
+            }
+            let mut log = Stages::default();
+            let got = pinned_file(&dirs, &client, &pinned, "kiln.nexus", "kiln.nexus lists", &mut log).unwrap();
+            assert_eq!(std::fs::read(got).unwrap(), body);
+            assert_eq!(log.stages, stages);
+            assert_eq!(log.counts.first(), Some(&(held as u64, size, held as u64)));
+            assert_eq!(log.counts.last(), Some(&(size, size, held as u64)));
+        }
     }
 }

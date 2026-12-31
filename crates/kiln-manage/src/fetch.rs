@@ -193,9 +193,7 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
     let mut file = open_partial(part)?;
     let mut hasher = sha2::Sha256::new();
     let mut have = 0u64;
-    let existing = file.metadata().map(|m| m.len()).unwrap_or(0);
-    if existing > 0 {
-        progress.stage("check");
+    {
         file.seek(std::io::SeekFrom::Start(0)).map_err(crate::util::io_at(part, "reading"))?;
         let mut buf = vec![0u8; 256 * 1024];
         loop {
@@ -220,7 +218,7 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
         return Ok((Outcome::Restart, 0));
     }
     let start = have;
-    progress.stage("download");
+    // (no stage here: whoever fetches names its own, as "runtime_download")
     progress.transfer(meter.done + start, meter.total, start);
     let mut req = Request::get(f.url).header("Accept-Encoding", "identity").max_response(f.size - start).allow_redirect_to(f.redirects);
     if start > 0 {
@@ -393,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn fresh_and_resumed_fetches_report_stages_and_resume_offset() {
+    fn fresh_and_resumed_fetches_count_from_where_they_start_and_name_no_stage() {
         use crate::net::{Policy, Transport, WireRequest};
 
         struct Fake { data: Vec<u8> }
@@ -427,22 +425,22 @@ mod tests {
         let transport = Fake { data: body.clone() };
         let client = Client::new(Policy::new("test").plain_host("cdn.example"), &transport, "kiln-test");
 
-        // Fresh download: goes straight to "download" (no "check"), resumed == 0, reaches full size.
+        // A fresh download counts from 0 to its whole size. The stage is the caller's: the runtime's download has its own.
         let temp1 = crate::library::TempDir::new(&std::env::temp_dir(), "km-fetch-fresh").unwrap();
         let mut log1 = Log::default();
         let fetched = fetch(temp1.path(), &pinned, &client, Meter { done: 0, total: body.len() as u64 }, &mut log1).unwrap();
         assert_eq!(fetched, body.len() as u64);
-        assert_eq!(log1.stages, vec!["download"]);
+        assert!(log1.stages.is_empty(), "{:?}", log1.stages);
         assert_eq!(log1.transfers.first().copied(), Some((0, body.len() as u64, 0)));
         assert_eq!(log1.transfers.last().copied(), Some((body.len() as u64, body.len() as u64, 0)));
 
-        // Resumed download: hashes partial file under "check", then "download" with resumed == 10.
+        // A continued one counts from what was there.
         let temp2 = crate::library::TempDir::new(&std::env::temp_dir(), "km-fetch-resume").unwrap();
         std::fs::write(pinned.part(temp2.path()), &body[..10]).unwrap();
         let mut log2 = Log::default();
         let fetched2 = fetch(temp2.path(), &pinned, &client, Meter { done: 0, total: body.len() as u64 }, &mut log2).unwrap();
         assert_eq!(fetched2, (body.len() - 10) as u64);
-        assert_eq!(log2.stages, vec!["check", "download"]);
+        assert!(log2.stages.is_empty(), "{:?}", log2.stages);
         assert_eq!(log2.transfers.first().copied(), Some((10, body.len() as u64, 10)));
         assert_eq!(log2.transfers.last().copied(), Some((body.len() as u64, body.len() as u64, 10)));
     }

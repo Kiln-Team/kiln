@@ -1,7 +1,7 @@
 // The window of "Install with Kiln" for one mod of kiln.nexus, in the desktop looks and on the Deck. It opens at once,
 // asks what the site says of the link and what that means for where it goes, and writes only at its main button.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import * as commands from "../../api/commands";
@@ -16,7 +16,7 @@ import { addAsk, askEmpty, askOf, withReplaced } from "../../pages/servers/serve
 import { checkModUpdates } from "../../shell/modUpdates";
 import { Badge, Button, Spinner, Toggle, errorText, fmtBytes, runTask, toast, waitTask } from "../../ui";
 import { serverProfile, type Failed, type Ready, type Switched, type UpdateResult } from "../api";
-import { askPage, cancelWaiting, goBack, manage, openWindow, refresh, sayResult, sayUpdated, sayWaiting, type Target as FlowTarget } from "../flows";
+import { askPage, cancelWaiting, goBack, manage, notesOf, openWindow, refresh, sayResult, sayUpdated, sayWaiting, type Target as FlowTarget } from "../flows";
 import { Frame, useOnDeck } from "../Frame";
 import { handOver, sayStaged, takeBack } from "../onServer";
 import { failedSentence, isQuestion, plainNotes, serverError, serverSays } from "../words";
@@ -106,6 +106,8 @@ interface PlaceOutcome {
   shownView?: View;
   state: "done" | "waiting" | "already" | "asks" | "failed" | "changed" | "skipped";
   reason?: string;
+  /** Not installed because the player canceled. */
+  canceled?: boolean;
   yes?: boolean;
   at?: FlowTarget;
   done?: Switched[];
@@ -117,6 +119,9 @@ interface PlaceOutcome {
   serverAdd?: DeferredServer;
   updateAsk?: { at: FlowTarget; result: UpdateResult; keepsNone: boolean };
 }
+
+/** What there is to say about a place it went into, such as a mod that could not be switched on in the game. */
+const notesIn = (o: PlaceOutcome) => (o.done ?? []).map(notesOf).filter(Boolean).join(" ");
 
 /** Whether a press on one of the window's buttons is meant for it: a link can open the window under the mouse, a newer
  *  one can take its place, and an answer brings other buttons, all while the player presses something else. So the
@@ -217,7 +222,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const held = useRef<number | null>(null);
   const tokenHolders = useRef<Map<number, number>>(new Map());
   const handledAsks = useRef<Set<string>>(new Set());
-  const toastedAsks = useRef<Set<string>>(new Set());
+  const toastedAsks = useRef<Map<string, number>>(new Map());
   const pickedKeysRef = useRef<Set<string>>(new Set());
   const requestedViews = useRef<Map<string, string>>(new Map());
   const viewSeq = useRef<Record<string, number>>({});
@@ -341,16 +346,18 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
 
   // the profile in use is picked at the start, else the first there is; again when a picked one is deleted meanwhile
   useEffect(() => {
-    if (fixed || working || summary || !profiles || (!deck && known === undefined) || loading || (gameId && active.isPending)) return;
+    if (fixed || working || summary || !profiles || loading || (gameId && active.isPending)) return;
     const there = (x: Target) => (x.kind === "profile" ? profiles : servers)?.some((y) => y.id === x.id) ?? true;
     const defaultPick = (): Target | null => {
       const myProfile = [active.data?.profileId, profiles[0]?.id].find((id) => profiles.some((p) => p.id === id));
       return myProfile ? { kind: "profile", id: myProfile } : servers?.[0] ? { kind: "server", id: servers[0].id } : null;
     };
     if (!initialized.current) {
+      // (with no profile at all, once the servers are listed)
       const next = defaultPick();
+      if (!next) return;
       initialized.current = true;
-      if (next) setPicked([next]);
+      setPicked([next]);
       return;
     }
     const kept = picked.filter(there);
@@ -364,7 +371,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       setChanged(true);
       setStay(false);
     }
-  }, [fixed, working, summary, picked, profiles, servers, deck, known, active.data, active.isPending, gameId, loading]);
+  }, [fixed, working, summary, picked, profiles, servers, active.data, active.isPending, gameId, loading]);
 
   // Keep per-place views in sync with picked places; discard any late answer for a place no longer picked.
   const activeTargets = useMemo(() => (fixed ? [fixed.target] : picked), [fixed, picked]);
@@ -544,6 +551,8 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     const key = entry.place.key;
     if (handledAsks.current.has(key)) return;
     handledAsks.current.add(key);
+    const said = toastedAsks.current.get(key);
+    if (said !== undefined) toast.dismiss(said);
     for (const other of otherAsks) {
       if (other.place.key !== key) offerAskToast(other);
     }
@@ -574,16 +583,41 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const offerAskToast = (entry: PlaceOutcome) => {
     const key = entry.place.key;
     if (!about || handledAsks.current.has(key) || toastedAsks.current.has(key)) return;
-    toastedAsks.current.add(key);
-    toast.info(s("browse.done.asks", { name: about.title, server: entry.place.label }), undefined, {
+    toastedAsks.current.set(key, toast.info(s("browse.done.asks", { name: about.title, server: entry.place.label }), undefined, {
       ms: 0,
       actions: [{ label: s("browse.done.look"), onClick: () => openDeferred(entry) }],
-    });
+    }));
+  };
+  // The window goes, closed or because a newer link takes its place: a place that still asks is offered as a message.
+  const asksLeft = useRef<() => void>(() => {});
+  asksLeft.current = () => { for (const o of summary ?? []) if (o.state === "asks") offerAskToast(o); };
+  useEffect(() => () => asksLeft.current(), []);
+
+  /** How places ended whose window was closed meanwhile, as messages. */
+  const tellAway = (list: PlaceOutcome[]) => {
+    if (!about) return;
+    const done = list.filter((o) => o.state === "done");
+    const failed = list.filter((o) => o.state === "failed" || o.state === "changed");
+    const notes = done.flatMap((o) => { const said = notesIn(o); return said ? [`${o.place.label}: ${said}`] : []; });
+    for (const o of list) if (o.state === "waiting" && o.waiting?.length) sayWaiting(qc, o.waiting);
+    if (failed.length && !done.length && failed.every((o) => o.canceled)) toast.info(about.title, t("modInstall.window.canceled"));
+    else if (failed.length) {
+      toast.info(s("install.multi.partialToast", { name: about.title, done: done.length, failed: failed.length }),
+        [...failed.map((o) => `${o.place.label}: ${o.reason ?? ""}`), ...notes].join(" "), { ms: 0 });
+    } else if (done.length) {
+      toast.ok(s("install.multi.doneToast", { name: about.title, count: done.length }),
+        notes.length ? notes.join(" ") : done.map((o) => o.place.label).join(", "), notes.length ? { ms: 0 } : {});
+    }
+    for (const o of list) if (o.state === "asks") offerAskToast(o);
   };
 
   /** Runs one place inside a multi-place install (or Retry of one failed place). */
   const runOnePlace = async (tok: number, place: LabeledPlace, shownView: View, askFresh: boolean, forceConfirmed: boolean): Promise<PlaceOutcome> => {
     if (!about) return { place, shownView, state: "failed", reason: s("install.failed") };
+    const broke = (e: unknown): PlaceOutcome =>
+      STALE.includes(reasonOf(e) as string) ? { place, shownView, state: "changed", reason: s("install.multi.changed") }
+        : commands.toKilnError(e).code === "canceled" ? { place, shownView, state: "failed", canceled: true, reason: t("modInstall.window.canceled") }
+          : { place, shownView, state: "failed", reason: needsKiln(e) ? t("modInstall.fail.needsKiln") : errorText(serverError(t, e)) };
     let activeView = shownView;
     if (askFresh) {
       try {
@@ -592,13 +626,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           return { place, shownView, state: "changed", reason: s("install.multi.changed") };
         }
         activeView = fresh;
-      } catch (e) {
-        const said = serverError(t, e);
-        if (STALE.includes(reasonOf(e) as string)) {
-          return { place, shownView, state: "changed", reason: s("install.multi.changed") };
-        }
-        return { place, shownView, state: "failed", reason: errorText(said) };
-      }
+      } catch (e) { return broke(e); }
     }
     const confirmed = forceConfirmed || activeView.withdrawn || activeView.newOwner || activeView.row === "elsewhere"
       || (activeView.row === "same" && !!activeView.from);
@@ -661,9 +689,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
             commands.serverMods(place.t.id),
           ]);
           items = withReplaced(checked, nowMods);
-        } catch (e) {
-          return { place, shownView, state: "failed", reason: errorText(serverError(t, e)) };
-        }
+        } catch (e) { return broke(e); }
         const refused = items.filter((i) => i.action === "refused");
         const go = items.filter((i) => i.action === "new" || i.action === "update");
         if (!refused.length && !go.length) {
@@ -675,15 +701,16 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           const entries = go.map((i) => i.entry);
           const options: commands.ServerAddOptions | undefined = askEmpty(addAsk(go)) ? undefined : { replaceByHand: true, changesCharacters: false };
           try {
-            await runTask(() => commands.serverModsAdd(place.t.id, entries, options), { quiet: true });
+            const put = await runInstallTask<commands.ServerAddResult>(() => commands.serverModsAdd(place.t.id, entries, options));
             await api.added(tok, place.t.id).catch(() => {});
             await refresh(qc, serverProfile(place.t.id)).catch(() => {});
             if (older && stay) await stayAfterAdd(qc, place.t.id, refs[0], about.title, about.version);
-            return { place, shownView, state: "done", live: running ? "staged" : "direct" };
+            // (as the server's page says it: what goes live in the running server waits for no restart)
+            const hot = put.live && go.every((i) => i.live === "hot" || i.live === null);
+            const restart = running && !hot && go.some((i) => i.live === "restart" || i.live === "hot");
+            return { place, shownView, state: "done", live: restart ? "staged" : "direct" };
           } catch (e) {
-            if (!askOf(e)) {
-              return { place, shownView, state: "failed", reason: errorText(serverError(t, e)) };
-            }
+            if (!askOf(e)) return broke(e);
           }
         }
         retainToken(tok);
@@ -692,13 +719,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           serverAdd: { kind: "addFlow", token: tok, serverId: place.t.id, name: place.label, refs, own, running },
         };
       }
-    } catch (e) {
-      const said = serverError(t, e);
-      if (STALE.includes(reasonOf(e) as string)) {
-        return { place, shownView, state: "changed", reason: s("install.multi.changed") };
-      }
-      return { place, shownView, state: "failed", reason: needsKiln(e) ? t("modInstall.fail.needsKiln") : errorText(said) };
-    }
+    } catch (e) { return broke(e); }
   };
 
   /** Multi-place install: sequential, one download, fresh view before every place after the first. */
@@ -737,29 +758,18 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         const outcome = await runOnePlace(token, item.place, item.view, i > 0, forceConfirmed);
         outcomes.set(item.place.key, outcome);
         setLiveStatus((prev) => ({ ...prev, [item.place.key]: outcome.state }));
+        if (outcome.canceled) {
+          // (canceled is canceled: it does not start over for the next place)
+          for (const left of ordered.slice(i + 1)) outcomes.set(left.place.key, { ...outcome, place: left.place, shownView: left.view });
+          break;
+        }
       }
       const finalList = orderedPicked.map((p) => outcomes.get(p.key)).filter((x): x is PlaceOutcome => !!x);
-      const asksList = finalList.filter((o) => o.state === "asks");
-      const doneList = finalList.filter((o) => o.state === "done" || o.state === "waiting");
-      const failedList = finalList.filter((o) => o.state === "failed" || o.state === "changed");
-
-      if (!here()) {
-        // Window closed in the background: report results as toasts.
-        for (const o of finalList) {
-          if (o.state === "waiting" && o.waiting?.length) sayWaiting(qc, o.waiting);
-        }
-        if (failedList.length) {
-          const details = failedList.map((o) => `${o.place.label}: ${o.reason ?? ""}`).join(" ");
-          toast.info(s("install.multi.partialToast", { name: about.title, done: doneList.length, failed: failedList.length }), details, { ms: 0 });
-        } else if (doneList.length) {
-          toast.ok(s("install.multi.doneToast", { name: about.title, count: doneList.length }), doneList.map((o) => o.place.label).join(", "));
-        }
-        for (const ask of asksList) offerAskToast(ask);
-      } else {
+      if (!here()) tellAway(finalList);
+      else {
         setSummary(finalList);
-        if (asksList.length > 1) {
-          for (const ask of asksList) offerAskToast(ask);
-        }
+        const asking = finalList.filter((o) => o.state === "asks");
+        if (asking.length > 1) asking.forEach(offerAskToast);
       }
     } finally {
       rest();
@@ -768,13 +778,18 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
 
   /** Retries one failed place inside the summary. */
   const retryPlace = async (entry: PlaceOutcome, confirmQuestion = false) => {
-    if (token === null || !entry.shownView || summaryBusy) return;
+    if (token === null || !entry.shownView || summaryBusy || pressed.current) return;
+    pressed.current = true;
     setSummaryBusy(entry.place.key);
+    setWorking("install");
+    useInstallStore.getState().setBusy(true);
     try {
       const next = await runOnePlace(token, entry.place, entry.shownView, true, confirmQuestion);
-      setSummary((prev) => prev ? prev.map((o) => (o.place.key === entry.place.key ? next : o)) : prev);
+      if (here()) setSummary((prev) => prev ? prev.map((o) => (o.place.key === entry.place.key ? next : o)) : prev);
+      else tellAway([next]);
     } finally {
       setSummaryBusy(null);
+      rest();
     }
   };
 
@@ -787,14 +802,6 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     setPicked([entry.place.t]);
     initialized.current = true;
     void anew();
-  };
-
-  /** Closes the summary, ensuring any unhandled asking server is offered as a toast. */
-  const closeSummary = () => {
-    if (summary) {
-      for (const o of summary.filter((x) => x.state === "asks")) offerAskToast(o);
-    }
-    leave();
   };
 
   const showIt = () => {
@@ -884,30 +891,28 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     if (v.gameOnly) return s("install.gameOnly");
     const st = stoppedOf(v);
     if (st) return [st.text, st.detail].filter(Boolean).join(" ");
+    if (v.row === "elsewhere" && v.newer) return s("install.row.newer", { have: v.have ?? "" });
     return saysFor(v, isServer) ?? "";
   };
 
   /** Short per-place line when several places are picked. */
   const shortLineOf = (v: View, isServer: boolean): string => {
-    if (v.gameOnly) return s("install.gameOnly");
-    const st = stoppedOf(v);
-    if (st) return [st.text, st.detail].filter(Boolean).join(" ");
+    if (classifyView(v) === "skip") return skipReason(v, isServer);
     if (v.row === "same" && !v.from) return s("install.multi.already");
     const main = v.row === "new" ? s("install.multi.new")
       : v.row === "in-library" ? s("install.multi.inLibrary")
       : saysFor(v, isServer) ?? "";
     const extras: string[] = [];
     if (v.row === "elsewhere" && v.have && !v.parts.length) extras.push(`${v.have} → ${about!.version}`);
-    if (v.row === "elsewhere" && v.newer) extras.push(s("install.row.newer", { have: v.have ?? "" }));
-    if (v.running && !isServer && classifyView(v) === "install") extras.push(s("install.running"));
-    if (v.running && v.update && !v.stopped) extras.push(s("install.serverStaged"));
-    if (v.unknownFit && !v.stopped && classifyView(v) === "install") {
+    if (v.running && !isServer) extras.push(s("install.running"));
+    if (v.running && v.update) extras.push(s("install.serverStaged"));
+    if (v.unknownFit) {
       extras.push(t(isServer ? "modInstall.server.unknownFit" : "modInstall.ask.unknownFit", { name: about!.title, version: about!.version }));
     }
     if ((v.leaves?.length ?? 0) > 0) extras.push(s(isServer ? "install.leavesServer" : "install.leaves", { names: v.leaves!.join(", ") }));
-    if (isServer && (v.players?.length ?? 0) > 0 && classifyView(v) === "install") extras.push(s("install.players", { names: v.players!.join(", ") }));
-    if (v.serverBound && classifyView(v) === "install") extras.push(t("modInstall.ask.serverProfile"));
-    if (v.keepsNone && classifyView(v) === "install") extras.push(t("modInstall.ask.keepsNone"));
+    if (isServer && (v.players?.length ?? 0) > 0) extras.push(s("install.players", { names: v.players!.join(", ") }));
+    if (v.serverBound) extras.push(t("modInstall.ask.serverProfile"));
+    if (v.keepsNone) extras.push(t("modInstall.ask.keepsNone"));
     return [main, ...extras].filter(Boolean).join(" · ");
   };
 
@@ -1051,20 +1056,20 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     );
   };
 
-  const summaryFailed = summary?.filter((o) => o.state === "failed" || o.state === "changed") ?? [];
+  const summaryFailed = summary?.filter((o) => !o.canceled && (o.state === "failed" || o.state === "changed")) ?? [];
   const summaryDone = summary?.filter((o) => o.state === "done" || o.state === "waiting") ?? [];
   const summaryAlready = summary?.filter((o) => o.state === "already") ?? [];
   const summaryAsks = summary?.filter((o) => o.state === "asks") ?? [];
-  const summarySkipped = summary?.filter((o) => o.state === "skipped") ?? [];
+  const summarySkipped = summary?.filter((o) => o.canceled || o.state === "skipped") ?? [];
 
   // (the Deck's hint for B says the same word)
-  const leaves = summary ? t("common.done")
-    : working === "install" ? t("modInstall.window.background")
+  const leaves = working === "install" ? t("modInstall.window.background")
+    : summary ? t("common.done")
     : view || multi || working ? t("common.cancel")
     : t("common.close");
 
   const footer = summary ? (
-    <Button variant="primary" data-testid="mi-close" data-deck-autofocus={summaryFailed.length ? undefined : ""} onClick={() => { if (closes(true)) closeSummary(); }}>{t("common.done")}</Button>
+    <Button variant={working ? "ghost" : "primary"} data-testid="mi-close" data-deck-autofocus={summaryFailed.length ? undefined : ""} onClick={() => { if (closes(true)) leave(); }}>{leaves}</Button>
   ) : (
     <>
       <Button variant="ghost" data-testid="mi-close" onClick={() => { if (closes(true)) leave(); }}>{leaves}</Button>
@@ -1072,11 +1077,31 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     </>
   );
 
+  /** Under a place of the summary that did not go in: once more, with how far it is while it runs. */
+  const onceMore = (o: PlaceOutcome, first: boolean) => {
+    const mine = summaryBusy === o.place.key;
+    const at = `${o.place.t.kind}-${o.place.t.id}`;
+    return (
+      <>
+        <div className="k-mi-actions">
+          {o.yes && (deck
+            ? <HoldButton id={`mi-anyway-${at}`} disabled={summaryBusy !== null} onConfirm={() => void retryPlace(o, true)}>{s("install.anyway")}</HoldButton>
+            : <Button size="s" data-testid={`mi-anyway-${at}`} disabled={summaryBusy !== null} onClick={() => void retryPlace(o, true)}>{s("install.anyway")}</Button>)}
+          <Button size="s" data-testid={`mi-retry-${at}`} data-deck-autofocus={first ? "" : undefined} loading={mine}
+            disabled={summaryBusy !== null && !mine} onClick={() => void retryPlace(o)}>
+            {t("modInstall.tryAgain")}
+          </Button>
+        </div>
+        {mine && <InstallActivity taskId={activeTaskId} placeName={o.place.label} />}
+      </>
+    );
+  };
+
   const activePlaceLabel = activePlace ? (placeMap.get(activePlace)?.label ?? activePlace) : null;
   const singlePlaceLabel = !multi && target ? (fixed?.name ?? placeMap.get(placeKey(target))?.label ?? null) : null;
 
   return (
-    <Frame onClose={() => { if (closes()) { if (summary) closeSummary(); else leave(); } }} title={s("install.title")} width={600} footer={footer} backLabel={leaves} full>
+    <Frame onClose={() => { if (closes()) leave(); }} title={s("install.title")} width={600} footer={footer} backLabel={leaves} full>
       <div ref={box} className="k-mi k-mi-install" data-testid="install-window">
         {changed && <p className="k-mi-note warn" role="alert" data-testid="mi-changed">{s("install.changed")}</p>}
         {!about && name && <h3 className="k-mi-install-card k-mi-install-name" dir="auto">{name}</h3>}
@@ -1117,6 +1142,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                                   : staged ? s("install.serverStaged")
                                   : s("install.multi.installed")}
                               </p>
+                              {!o.undone && notesIn(o) && <p className="k-mi-note" dir="auto">{notesIn(o)}</p>}
                             </div>
                             {o.state === "done" && canUndo && last.length === 1 && (
                               <Button size="s" data-testid={`mi-undo-${o.place.t.kind}-${o.place.t.id}`}
@@ -1194,31 +1220,15 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                         <li key={o.place.key} className="k-mi-item" data-testid={`mi-result-${o.place.t.kind}-${o.place.t.id}`}>
                           <p><strong><bdi>{o.place.label}</bdi></strong></p>
                           {o.reason && <p className="k-mi-bad" dir="auto">{o.reason}</p>}
-                          <div className="k-mi-actions">
-                            {o.state === "changed" ? (
+                          {o.state === "changed" ? (
+                            <div className="k-mi-actions">
                               <Button size="s" data-testid={`mi-look-again-${o.place.t.kind}-${o.place.t.id}`}
                                 data-deck-autofocus={idx === 0 ? "" : undefined} disabled={summaryBusy !== null}
                                 onClick={() => lookAgainPlace(o)}>
                                 {s("install.multi.lookAgain")}
                               </Button>
-                            ) : (
-                              <>
-                                {o.yes && (
-                                  <Button size="s" data-testid={`mi-anyway-${o.place.t.kind}-${o.place.t.id}`}
-                                    loading={summaryBusy === o.place.key} disabled={summaryBusy !== null && summaryBusy !== o.place.key}
-                                    onClick={() => void retryPlace(o, true)}>
-                                    {s("install.anyway")}
-                                  </Button>
-                                )}
-                                <Button size="s" data-testid={`mi-retry-${o.place.t.kind}-${o.place.t.id}`}
-                                  data-deck-autofocus={idx === 0 ? "" : undefined}
-                                  loading={summaryBusy === o.place.key} disabled={summaryBusy !== null && summaryBusy !== o.place.key}
-                                  onClick={() => void retryPlace(o, false)}>
-                                  {t("modInstall.tryAgain")}
-                                </Button>
-                              </>
-                            )}
-                          </div>
+                            </div>
+                          ) : onceMore(o, idx === 0)}
                         </li>
                       ))}
                     </ul>
@@ -1232,6 +1242,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                         <li key={o.place.key} className="k-mi-item" data-testid={`mi-result-${o.place.t.kind}-${o.place.t.id}`}>
                           <p><strong><bdi>{o.place.label}</bdi></strong></p>
                           {o.reason && <p className="k-hint" dir="auto">{o.reason}</p>}
+                          {o.canceled && onceMore(o, false)}
                         </li>
                       ))}
                     </ul>
@@ -1275,7 +1286,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                 {!fixed && paneled.length > 0 && <p className="k-hint" data-testid="mi-away">{s("install.otherServers", { names: paneled.map((x) => x.name).join(", ") })}</p>}
                 {!fixed && profiles && !mine.length && !hosted.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
                 <div className="k-mi-row" aria-live="polite">
-                  {!fixed && picked.length === 0 && mine.length + hosted.length > 0 && (
+                  {!fixed && initialized.current && picked.length === 0 && mine.length + hosted.length > 0 && (
                     <p className="k-hint" data-testid="mi-pick-one">{s("install.pickOne")}</p>
                   )}
                   {multi ? (
@@ -1291,6 +1302,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                               <div className="k-mi-place-head">
                                 {live === "working" && <Spinner />}
                                 {(live === "done" || live === "waiting") && <Check className="k-mi-place-ok" size={14} aria-hidden />}
+                                {(live === "failed" || live === "changed") && <X className="k-mi-place-bad" size={14} aria-hidden />}
                                 <strong><bdi>{p.label}</bdi></strong>
                               </div>
                               {!v && !err && <p className="k-hint">{t("modInstall.window.planning")}</p>}
