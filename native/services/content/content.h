@@ -466,6 +466,9 @@ size_t store_flush(std::string* error);
 size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten);
 std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
+// Whether one of the entry's slots does (its MODIFIED flag), without a walk: mods find an entry, write it and find the next. The
+// sorted copy of a sub-sequence's events (kGdSubOrder) is no change of its entry.
+bool store_entry_changed(uint32_t kind, uint32_t id);
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
 // live-balance 4d: +1 once per store batch (store_flush) that changed a value of gamedata section 8, balance (any of its leaves;
 // restoration, owner removal and sync included); identical values, failed writes and other sections never move it. Any thread
@@ -560,6 +563,7 @@ bool gd_item_config_slot(const Entry& e, const std::string& path, GdValueSlot* o
 // attr-gear R1: the store slot `sub`s kiln.gamedata gives a configs list header (its added configs) and a list of rows (tooltip rows)
 // it puts in place whole: the content sync sends an added config by its path and a list of rows whole, Conflicts names them.
 constexpr int32_t kGdSubAdd = 200, kGdSubUi = 202;
+constexpr int32_t kGdSubOrder = 201;  // the events header of a sub-sequence (its sorted copy): no change of its entry (store_entry_changed)
 // An item's tooltip rows (uiValues, keen::ImpactUiValue): the list's 8-byte header (a self-relative offset, a count) and a row's
 // size and members (byte offsets in a row; is_signed -1: none), the slots' kind and id and the header's field (kiln.gamedata
 // names it for the content sync). Store lock held inside.

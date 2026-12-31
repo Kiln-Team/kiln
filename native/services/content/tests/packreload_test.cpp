@@ -978,9 +978,9 @@ void run() {
 }
 
 // review2 S5 remainder: Content.Entry.Modified (KilnContentEntry.flags) follows registry layers. A registry write goes
-// through the shared store, never through Content's setters, so only the store's generation tells fill_entry's cache
-// (refresh_modified) that it changed: a registry layer makes the entry modified, its drop makes it unmodified again,
-// with no Content call in between.
+// through the shared store, never through Content's setters: the store itself counts an entry's changed slots
+// (store_entry_changed): a registry layer makes the entry modified, its drop makes it unmodified again, with no Content call in
+// between, and finding an entry after a write walks nothing (a mod that finds and sets a thousand entries in a row).
 bool modified(const char* name) {
     KilnContentEntry e{};
     e.size = sizeof e;
@@ -1004,7 +1004,17 @@ void modified_follows_registry_layers() {
         store_flush(&err);
     }
     check(fake::read32(kWood) == 40, "the registry layer is written (40)");
-    check(modified("Wood") && !modified("Stone"), "Modified: Wood is modified by the registry layer alone (the store's generation, no Content setter)");
+    check(modified("Wood") && !modified("Stone"), "Modified: Wood is modified by the registry layer alone (the store's count, no Content setter)");
+    timing_report(true);
+    for (uint32_t i = 0; i < 100; ++i) {
+        std::lock_guard lock(store_mutex());
+        const uint32_t n = 41 + i;
+        std::memcpy(b, &n, 4);
+        store_put(kRegistry, registry_seq(1), KILN_CONTENT_ITEMS, wood->id, 0, -1, kWood, 4, b, "registry");
+        store_flush(&err);
+        check(modified("Wood") && !modified("Stone"), "Modified: found again after each write");
+    }
+    check(timing_report(false).find("store scan") == std::string::npos, "Modified: 200 entries found after 100 writes, the store walked for none");
     {
         std::lock_guard lock(store_mutex());
         store_drop_owner(kRegistry);

@@ -380,7 +380,19 @@ void no_errors(const std::string& what) {
 }
 Pack A(gjson rule) { return {"a", 21, std::move(rule)}; }
 Pack B(gjson rule) { return {"b", 22, std::move(rule)}; }
+// An entry's MODIFIED flag is the store's count of its slots that differ (store_entry_changed): what a walk of the slots says.
+void modified_is_what_the_slots_say(const char* when) {
+    std::set<std::pair<uint32_t, uint32_t>> want;
+    store_for_each([&](uintptr_t, const Slot& s) {
+        if (s.kind >= GD_KIND_BASE && s.sub != kGdSubOrder && std::memcmp(s.current, s.original, s.n) != 0) want.insert({s.kind - GD_KIND_BASE, s.id});
+    });
+    for (uint32_t section = KILN_GD_TEMPLATES; section <= KILN_GD_BALANCE; ++section)
+        for (const GEntry& e : greg(section).entries)
+            check(entry_modified(section, e.id) == (want.count({section, e.id}) != 0), std::string(when) + ": MODIFIED of " + e.name);
+}
+
 void clean() {
+    modified_is_what_the_slots_say("before taking everything off");
     apply_packs({});
     std::lock_guard lock(store_mutex());
     std::string err;
@@ -760,6 +772,27 @@ void a_graph_nothing_has() {
 
 }  // namespace
 
+// The sorted copy of a sub-sequence's events is Kiln's own order of the same list, no change of the sequence.
+void an_events_order_is_no_change() {
+    alignas(8) static uint8_t cells[16] = {};
+    constexpr uint32_t kSequence = 0x5e9;
+    const uint8_t b[4] = {1, 2, 3, 4};
+    std::string err;
+    std::lock_guard lock(store_mutex());
+    const auto put = [&](int32_t sub, size_t at) {
+        return store_put(31, next_code_seq(), GD_KIND_BASE + KILN_GD_SEQUENCES, kSequence, 0, sub, reinterpret_cast<uintptr_t>(cells) + at, 4, b, "test");
+    };
+    check(put(kGdSubOrder, 0), "an events header");
+    store_flush(&err);
+    check(store_changed() == 1 && !entry_modified(KILN_GD_SEQUENCES, kSequence), "its order moved: not modified");
+    check(put(-1, 8), "a value of it");
+    store_flush(&err);
+    check(entry_modified(KILN_GD_SEQUENCES, kSequence), "a value of it: modified");
+    store_drop(31, reinterpret_cast<uintptr_t>(cells) + 8);
+    store_flush(&err);
+    check(!entry_modified(KILN_GD_SEQUENCES, kSequence), "the value went: its order alone is no change");
+}
+
 int main() {
     // a game client (before the first reference: parse_leaf reads it once). A dedicated server checks no model or UI image: the
     // typedef'd UI image is there because a client's kiln.assets has it.
@@ -776,7 +809,8 @@ int main() {
                                                      {"once a rule", a_rule_says_it_once},
                                                      {"sync", the_sync_sends_both},
                                                      {"a joined client", a_joined_client},
-                                                     {"a graph nothing has", a_graph_nothing_has}};
+                                                     {"a graph nothing has", a_graph_nothing_has},
+                                                     {"an events order", an_events_order_is_no_change}};
     for (const auto& [name, fn] : all) {
         const size_t before = failures.size();
         fn();

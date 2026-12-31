@@ -435,7 +435,7 @@ void signature_has_the_band() {
     check(at(LOGS) == 2000 && store_slot_signature(LOGS) != s0, "another band, another signature");
 }
 
-// P2-4: g_owner_slots / g_evals / g_changed_count stay exact across put, put_eval, put_prepared_many,
+// P2-4: g_owner_slots / g_evals / g_changed_count / g_changed_entries stay exact across put, put_eval, put_prepared_many,
 // drop, drop_many, drop_band_many (keeping owner when the other band stays), drop_owner, mark_evals, and reset.
 void owner_slots_index_consistency() {
     fresh();
@@ -444,10 +444,13 @@ void owner_slots_index_consistency() {
     auto verify_index = [&](const char* stage) {
         std::map<KilnOwner, std::set<uintptr_t>> expected;
         uint32_t expected_changed = 0;
+        std::map<std::pair<uint32_t, uint32_t>, bool> entries{{{1, 1}, false}, {{1, 2}, false}};  // whether one of its slots differs
         store_for_each([&](uintptr_t addr, const Slot& s) {
             for (const Layer& l : s.layers) expected[l.owner].insert(addr);
-            if (std::memcmp(s.current, s.original, s.n) != 0) ++expected_changed;
+            if (std::memcmp(s.current, s.original, s.n) != 0) ++expected_changed, entries[{s.kind, s.id}] = true;
         });
+        for (const auto& [entry, changed] : entries)
+            check(store_entry_changed(entry.first, entry.second) == changed, std::string(stage) + ": store_entry_changed matches scan");
         std::vector<KilnOwner> expected_owners;
         for (const auto& [o, _] : expected) expected_owners.push_back(o);
         check(store_owners() == expected_owners, std::string(stage) + ": store_owners matches scan");
