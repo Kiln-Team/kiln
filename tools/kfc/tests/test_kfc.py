@@ -4,6 +4,7 @@ synthetic PE, reflected decode/encode, vertex codecs.
 
     python3 -m unittest discover -s tools/kfc/tests -v
 """
+import json
 import struct
 import sys
 import tempfile
@@ -634,6 +635,17 @@ class SkinTests(unittest.TestCase):
         for i in range(4):
             for j in range(4):
                 self.assertAlmostEqual(ident[i][j], 1.0 if i == j else 0.0, places=6)
+        # as a file: the bones, and a mesh only where there is one
+        tri = mesh.Tris()
+        with tempfile.TemporaryDirectory() as tmp:
+            for has_mesh in (False, True):
+                if has_mesh:
+                    tri.submeshes.append({"positions": [(0, 0, 0), (1, 0, 0), (0, 1, 0)], "indices": [0, 1, 2], "joints": [(0, 0, 0, 0)] * 3, "weights": [(1, 0, 0, 0)] * 3})
+                mesh.write_gltf(tri, Path(tmp) / "m.gltf", name="part", skeleton=sk)
+                doc = json.loads((Path(tmp) / "m.gltf").read_text())
+                self.assertEqual([n["name"] for n in doc["nodes"]], ["part"] * has_mesh + ["j0", "j1"])
+                self.assertEqual((doc["scenes"][0]["nodes"], doc["skins"][0]["joints"]), ([0, 1], [1, 2]) if has_mesh else ([0], [0, 1]))
+                self.assertEqual(("meshes" in doc, "materials" in doc, doc["nodes"][0].get("skin")), (has_mesh, has_mesh, 0 if has_mesh else None))
 
 
 if __name__ == "__main__":

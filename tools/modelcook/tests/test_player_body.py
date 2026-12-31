@@ -267,6 +267,23 @@ class Mistakes(Body):
         self.assertEqual(len(said), 2, said)
         self.assertTrue(all("the game's own body" in w and "delete it" in w for w in said))
 
+    def test_a_skeleton_written_without_a_body_has_none(self):
+        """`kiln skeleton player --body none`, bones of one's own added to the file: nothing in it to leave out, and nothing said of a body."""
+        root = self.whole()
+        f = root / "models" / "set.gltf"
+        said = steps.player_reference(self.k, self.types, f, None)
+        doc = json.loads(f.read_text())
+        self.assertEqual((said["joints"], said["body_parts"], len(doc["nodes"]), len(doc["skins"][0]["joints"])), (102, 0, 102, 102))
+        self.assertFalse({"meshes", "materials"} & doc.keys())
+        self.assertNotIn("reference_body", f.read_text())
+        at = {n["name"].partition("_")[0]: i for i, n in enumerate(doc["nodes"])}
+        for name, parent, place in LINE + STILL:
+            at[name] = len(doc["nodes"])
+            doc["nodes"][at[parent if parent in at else parent.partition("_")[0]]].setdefault("children", []).append(at[name])
+            doc["nodes"].append({"name": name, **(place if isinstance(place, dict) else {"translation": list(place)})})
+        f.write_text(json.dumps(doc))
+        self.assertEqual(next(s for s in self.cook(root)["steps"] if s["op"] == "boneSet")["warnings"], [])
+
     def test_a_later_definition_of_a_name_is_the_one_that_counts(self):
         """As in the block loader: the game would look for the later file's bones."""
         root = self.whole()

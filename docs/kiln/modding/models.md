@@ -730,7 +730,7 @@ tails and ribbons: [strands.md](strands.md).
    153 of them. Keep scale 1 (Ctrl+A, All Transforms).
 3. Keep all 102 of the player's bones, each on its parent. Where one is more than 2 mm from where the game has it, the cook warns: your bones are
    placed against the game's.
-4. Export as glTF. A mesh in this file isn't read, but it ships with the file: leave `reference_body` out of the export.
+4. Export as glTF. A mesh in this file isn't read, but it ships with the file: if you took a body, leave `reference_body` out of the export.
 
 Name the file in a blocks file, or declare the set in code and give it a step in `assets/cook.json`
 (`{ "op": "boneSet", "name": "tufts", "model": "models/tufts_bones.gltf", "swing": [ … ] }`):

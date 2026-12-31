@@ -36,7 +36,8 @@ pub fn run(a: SkeletonArgs, json: bool) -> Result<i32> {
     if json {
         out::print_json(&serde_json::json!({"ok": ok, "file": a.out}));
     } else if ok {
-        out::say(json, format!("kiln: {} written: weight to its j<index> bones, model around reference_body; keep it out of your mod's repository", a.out.display()));
+        let body = if a.body == "none" { "" } else { ", model around reference_body; keep that mesh out of your mod" };
+        out::say(json, format!("kiln: {} written: weight to its j<index> bones{body}", a.out.display()));
     }
     Ok(if ok { 0 } else { 1 })
 }
