@@ -117,7 +117,8 @@ The bytes of mods' pictures lie in Kiln's content file on Windows 11, and in mem
 | 2048², 5.4 MiB | 2.7 / 76 ms | 5.1 / 6.4 ms | about 65 ms |
 | 4096², 21.4 MiB | 9.2 / 24 ms | 13 / 28 ms | about 0.2 s |
 
-The hard disk is 12 ms to find it plus 110 MB/s, with nothing else reading; none is in this PC. While the game streams the world, a
+The hard disk is 12 ms to find it plus 110 MB/s, with nothing else reading; none is in this PC. For whole effects of the mods in §6 that makes
+38 ms in the middle, 139 ms for nine of ten and 441 ms for the largest (11 pictures, 32.4 MiB). While the game streams the world, a
 request waits its turn among up to 128. The second time Windows has the file in memory.
 
 ## 6. What real mods bring **[data] [log]**
