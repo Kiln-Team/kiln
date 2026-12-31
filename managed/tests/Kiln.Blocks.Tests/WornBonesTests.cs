@@ -27,6 +27,30 @@ public sealed class WornBonesTests
         Assert.Equal("bones", Assert.Throws<BlockError>(() => Lower(new WornLook { Like = "Stone", Bones = "tufts" })).Field);
     }
 
+    /// <summary>The cook makes a model on a set of its own mod, so the game says so on a server too, where nothing is cooked. A look another mod wrote keeps that mod's sets.</summary>
+    [Fact]
+    public void A_look_on_another_mods_set_is_refused()
+    {
+        WornLook On(string set) => new() { Model = "models/plume.glb", Bones = set };
+        Lower(On("own-mod:tufts"));
+        Action[] all =
+        [
+            () => Lower(On("other-mod:tufts")),
+            () => Compiler.Lower(New(), "plume", new CosmeticBlock { Name = "Plume", Slot = CosmeticSlot.Head, Look = On("other-mod:tufts") }),
+            () => Compiler.Lower(New(), "plume", new HairBlock { Name = "Plume", Look = On("other-mod:tufts") }),
+            () => Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Part = BodyPartSlot.Chest, Look = On("other-mod:tufts") }),
+            () => Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Place = "back", Look = On("other-mod:tufts") }),
+        ];
+        foreach (var lower in all)
+        {
+            var e = Assert.Throws<BlockError>(lower);
+            Assert.Equal("bones", e.Field);
+            Assert.Contains("a bone set of its own mod, and \"other-mod\" is another one: define the set under boneSets in own-mod", e.Problem);
+            Assert.Contains("say \"tufts\"", e.Problem);
+        }
+        static ModBlocks New() => new(Mod, 1) { ManifestClients = "mod" };
+    }
+
     [Fact]
     public void The_set_a_look_names_is_the_set_its_file_was_cooked_for()
     {
