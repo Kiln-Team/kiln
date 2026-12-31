@@ -10,6 +10,8 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "game.h"
@@ -32,6 +34,7 @@ struct SimFx {
     // the instance's 64-byte user parameter block (slot+0x74 in the game), and what a new instance starts from: the start block
     // when the start passed one (FxParams.has), else the VFX's defaults (VfxCreateInstance's rule)
     int res = -1;
+    int64_t value = -1;  // its place in the system's table
     uint32_t start[16] = {};
     uint32_t block[16] = {};
 };
@@ -202,7 +205,37 @@ public:
         }
         return ++next_instance_;
     }
-    void preload(const Frame&, const uint8_t*) override { ++preloads; }
+    void preload(const Frame&, const uint8_t* guid) override {
+        ++preloads;
+        loaded_.emplace(reinterpret_cast<const char*>(guid), 16);
+    }
+    // as the game: loaded while something plays it or a preload keeps it (what the game keeps idle is not simulated)
+    int load_state(const uint8_t guid[16]) override {
+        const int64_t slot = map_slot(map(nullptr), guid);
+        if (slot < 0) return -1;
+        bool there = loaded_.contains(std::string(reinterpret_cast<const char*>(guid), 16));
+        for (const auto& kv : fx_) there = there || (!kv.second.dead && kv.second.instance && kv.second.value == int64_t{values_[slot]});
+        return there ? KILN_VFX_LOADED : KILN_VFX_UNLOADED;
+    }
+    bool pictures_of(const uint8_t guid[16], uint32_t* count, uint64_t* bytes) const override {
+        if (guid[0] != with_pictures_) return false;
+        *count = 2;
+        *bytes = 3 << 16;
+        return true;
+    }
+    bool picture_use(KilnVfxPictureUse* out) const override {
+        if (with_pictures_ < 0) return false;
+        out->takes_turns = 1;
+        out->pool_bytes = 300ull << 20, out->free_bytes = 20ull << 20, out->mod_bytes = 80ull << 20, out->held_bytes = 40ull << 20;
+        out->slots = 512, out->slots_used = 200;
+        return true;
+    }
+    std::set<std::string> loaded_;
+    uint32_t last_fx_ = 0;
+    void lose(uint32_t fx) {
+        if (const auto it = fx_.find(fx); it != fx_.end()) it->second.instance = 0;
+    }
+    int with_pictures_ = -1;  // the first byte of the GUIDs that have textures
     int64_t data_bytes(void*, const uint8_t guid[16]) override { return map_find(map(nullptr), guid) == 1 ? data_bytes_ : -1; }
     uint32_t hold_limit() const override { return hold_limit_; }
     bool holds(const uint8_t guid[16]) const override { return guid[0] != not_held_; }
@@ -375,7 +408,9 @@ private:
         SimFx fx;
         fx.has_end = d.has != 0;
         fx.end = d.has ? f.now + d.ns : 0;
-        if (const int64_t slot = map_slot(map(nullptr), guid); slot >= 0 && values_[slot] < kSimKnown) {
+        const int64_t slot = map_slot(map(nullptr), guid);
+        if (slot >= 0) fx.value = values_[slot];
+        if (slot >= 0 && values_[slot] < kSimKnown) {
             fx.res = static_cast<int>(values_[slot]);
             if (p.has) std::memcpy(fx.start, p.data, sizeof fx.start);
             else std::memcpy(fx.start, res_[fx.res] + ResLayout{}.defaults, sizeof fx.start);
@@ -389,6 +424,7 @@ private:
             fx.instance = ++next_instance_;
         }
         fx_[h] = fx;
+        last_fx_ = h;
         return h;
     }
 
@@ -432,6 +468,9 @@ void sim_set_data_bytes(int64_t bytes) { sim()->data_bytes_ = bytes; }
 void sim_set_data_missing(uint32_t bytes) { sim()->data_missing_ = bytes; }
 void sim_set_hold_limit(uint32_t bytes) { sim()->hold_limit_ = bytes; }
 void sim_set_not_held(int first_byte) { sim()->not_held_ = first_byte; }
+void sim_lose_last() { sim()->lose(sim()->last_fx_); }
+void sim_end_last() { sim()->stop(Frame{nullptr, 0}, sim()->last_fx_, true); }
+void sim_set_with_pictures(int first_byte) { sim()->with_pictures_ = first_byte; }
 void sim_set_data_use(const datastore::Use* use) {
     sim()->data_use_set_ = use != nullptr;
     if (use) sim()->data_use_ = *use;

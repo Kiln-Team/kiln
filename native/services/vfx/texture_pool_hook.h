@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "services/kiln_vfx.h"
 #include "texture_pool.h"
 
 namespace kvx::texpool {
@@ -28,6 +29,16 @@ bool hold_textures();
 // Whether it may hold this one: everything fits, or it is one the plan holds beside the room for the others' turns. Never an effect
 // whose author wants it loaded when it plays.
 bool holds(const uint8_t guid[16]);
+
+// A preload keeps this one: its textures count as held from now on.
+void note_held(const uint8_t guid[16]);
+
+// For Vfx.LoadInfo and Vfx.Usage, on any thread. Where the effect at a place of the system's table is (KILN_VFX_UNLOADED..; -1: not known
+// on this build, or not readable); how many textures an effect Kiln built has and what they take in this pool (false: not one of those);
+// and how full the pool is (false: no textures of mods, or no frame has read it).
+int load_state(uintptr_t sys, uint32_t index);
+bool pictures_of(const uint8_t guid[16], uint32_t* count, uint64_t* bytes);
+bool picture_use(KilnVfxPictureUse* out);
 
 // Whether make_room has anything to do: mods bring effect textures and the game's loader was made with Kiln watching.
 bool makes_room();

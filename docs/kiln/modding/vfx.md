@@ -450,6 +450,9 @@ C#: `Load = VfxLoad.Start` on the `VfxBlock`.
 | `start` | At the start, before all others. For a hit that has to show the moment it lands. When more ask for it than fit, those with the smallest textures stay loaded, and kiln.log says how many of which mod don't |
 | `play` | When it plays, also while everything fits. For a rare effect with large textures, so that it leaves the room to others |
 
+For an effect that is needed soon, code can ask early instead: [`Vfx.Prepare(storm, seconds: 60)`](../services/vfx.md#is-it-loaded-since-111), and
+`Vfx.LoadInfo(storm)` says whether it is loaded and whether it stays.
+
 An older Kiln refuses an effect that has `load`, so write `"kiln": ">=1.1.1"` under `dependencies` ([KL329](lint.md#kl329-vfx-kiln)).
 
 ### Effect data

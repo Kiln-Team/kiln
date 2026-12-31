@@ -403,6 +403,42 @@ void when_it_plays() {
     tp::set_mods({}, e);
     check(tp::hold_textures() && !tp::holds(guid(3)) && tp::holds(guid(4)), "nor without textures of mods");
 }
+void what_is_read() {
+    start();
+    a_world();
+    auto e = effects(40);
+    e.push_back({"More Spells", {40, 0, 1}, {"t0", "t1", "t1"}});
+    e.push_back({"More Spells", {41, 0, 1}, {}});
+    tp::set_mods(textures(40), e);
+    uint32_t count = 9;
+    uint64_t bytes = 9;
+    KilnVfxPictureUse use{};
+    check(!tp::pictures_of(guid(0), &count, &bytes) && tp::pictures_of(guid(41), &count, &bytes) && !count && !bytes, "before the pool is made: only that one has none");
+    game_makes(kEffects);
+    check(tp::pictures_of(guid(0), &count, &bytes) && count == 1 && bytes == 1408 * 1024, "a texture's bytes, without the driver's room");
+    check(tp::pictures_of(guid(40), &count, &bytes) && count == 2 && bytes == 2816 * 1024, "one it names twice counts once");
+    check(!tp::pictures_of(guid(999), &count, &bytes) && !tp::picture_use(&use), "not an effect of Kiln's; and no frame has read the pool yet");
+    frame(false);
+    check(tp::picture_use(&use) && !use.takes_turns && use.pool_bytes == 332 * MiB && use.free_bytes == 3 * 4096 && use.mod_bytes == 55 * MiB && !use.held_bytes &&
+              use.slots == 512 && use.slots_used == 412, "the pool's numbers");
+    tp::note_held(guid(0)), tp::note_held(guid(0)), tp::note_held(guid(40)), tp::note_held(guid(999));
+    check(tp::picture_use(&use) && use.held_bytes == 2816 * 1024, "what is held: each texture once");
+    put<uint8_t>(g_table, 0xe, 2);
+    const uintptr_t sys = reinterpret_cast<uintptr_t>(g_sys);
+    check(tp::load_state(sys, 0) == KILN_VFX_LOADED && tp::load_state(sys, 1) == KILN_VFX_LOADING, "there, and on its way");
+}
+void read_without_mods() {
+    start();
+    a_world();
+    const uintptr_t sys = reinterpret_cast<uintptr_t>(g_sys);
+    check(tp::load_state(sys, 0) == KILN_VFX_UNLOADED && tp::load_state(0, 0) == -1 && !g_installs && !g_try_handler, "an effect's state is there to read without mods, and nothing is hooked for it");
+}
+void read_unknown_build() {
+    g_no_turns = true;
+    start();
+    a_world();
+    check(tp::load_state(reinterpret_cast<uintptr_t>(g_sys), 0) == -1, "a build where the places are not known: not known");
+}
 void turns_in_the_games_pool() {
     start();
     auto e = effects(40);
@@ -432,7 +468,8 @@ int main() {
     const std::pair<const char*, void (*)()> cases[] = {{"without mods", without_mods}, {"with mods", with_mods}, {"refused", refused},
         {"refused twice", refused_twice}, {"no room on the card", no_room_on_the_card}, {"memory unknown", memory_unknown}, {"unreadable", unreadable},
         {"strange settings", strange_settings}, {"taken back", taken_back}, {"hook refused", hook_refused}, {"unknown build", unknown_build},
-        {"never seen", never_seen}, {"a texture without room", a_texture_without_room}, {"no log", no_log}, {"when it plays", when_it_plays}, {"turns in the game's pool", turns_in_the_games_pool},
+        {"never seen", never_seen}, {"a texture without room", a_texture_without_room}, {"no log", no_log}, {"when it plays", when_it_plays}, {"turns in the game's pool", turns_in_the_games_pool}, {"what is read", what_is_read},
+        {"read without mods", read_without_mods}, {"read on an unknown build", read_unknown_build},
         {"takes turns", takes_turns}, {"room ahead", room_ahead}, {"nothing left", nothing_left}, {"slots full", slots_full}, {"cannot turn", cannot_turn}, {"turns refused", turns_refused}};
     int failed = 0;
     for (const auto& [name, run] : cases) {
