@@ -21,7 +21,7 @@ A picture is what most of its draws agree on (settled()).
   --cost draws no checks: it times the unchanged and the grafted shaders in turns.
   --flicker draws no checks either: it counts how often the shadow pass doesn't draw the same picture three times in a row, with the game's shader and
   the grafted one, each without a colour target (as in the game) and with one. None on AMD's chip in the test PC (RADV) and on an RX 6900 XT under Windows,
-  though the first runs on that chip had some (docs/re/shader-cut-and-pictures.md, section 5).
+  though full runs on that chip have some (docs/re/shader-cut-and-pictures.md, section 5).
 Exit code 0 means every check held.
 """
 import argparse
@@ -369,7 +369,7 @@ part = "part 1, the same pictures for both"
 
 
 def settled(kind, pipe, instances, after=None):
-    """The picture most draws agree on, pixel by pixel. In the first runs AMD's chip in the test PC now and then gave a small blob of cut pixels wrong,
+    """The picture most draws agree on, pixel by pixel. AMD's chip in the test PC now and then gives a small blob of cut pixels wrong,
     with the game's unchanged shaders too: the last lines of the output count it."""
     runs = [draw(kind, pipe, instances, after) for _ in range(3)]
     count = RESTLESS.setdefault((part, "unchanged" if pipe in stock.values() else "grafted"), [0, 0, 0])
