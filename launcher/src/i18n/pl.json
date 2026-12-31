@@ -11947,7 +11947,7 @@
       "gone": "Tego nie można cofnąć.",
       "profileMods": "Jego lista modów znika; mody zostają w Bibliotece.",
       "usedBy": "Używany przez: {users}",
-      "neededBy": "Potrzebują go: {mods}",
+      "neededBy": "Wymagany przez: {mods}",
       "settings": "Jego ustawienia też znikną (kopia zostaje w kopiach zapasowych launchera).",
       "packProfile": "Profil paczki i jej własne pliki znikną; mody używane przez inne profile zostają w Bibliotece.",
       "serverMods": "Usuwane: {names}",

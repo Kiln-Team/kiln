@@ -77,8 +77,8 @@
       "other": "{mods} richiedono {target} e non funzioneranno senza questa mod."
     },
     "removeNeededMany": {
-      "one": "{mods} richiede alcune di queste mod e non funzionerà senza.",
-      "other": "{mods} richiedono alcune di queste mod e non funzioneranno senza."
+      "one": "{mods} richiede alcune di queste mod e non funzionerà senza di esse.",
+      "other": "{mods} richiedono alcune di queste mod e non funzioneranno senza di esse."
     }
   },
   "updates": {

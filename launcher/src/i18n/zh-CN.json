@@ -77,8 +77,8 @@
       "other": "{mods} 需要 {target}，没有它就无法运行。"
     },
     "removeNeededMany": {
-      "one": "{mods} 需要其中一些模组，没有它们就无法运行。",
-      "other": "{mods} 需要其中一些模组，没有它们就无法运行。"
+      "one": "{mods} 需要这些模组中的一些，没有它们就无法运行。",
+      "other": "{mods} 需要这些模组中的一些，没有它们就无法运行。"
     }
   },
   "updates": {

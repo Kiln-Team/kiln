@@ -11377,7 +11377,7 @@
       "gone": "Das lässt sich nicht rückgängig machen.",
       "profileMods": "Seine Mod-Liste verschwindet; die Mods bleiben in der Bibliothek.",
       "usedBy": "Verwendet von: {users}",
-      "neededBy": "Gebraucht von: {mods}",
+      "neededBy": "Benötigt von: {mods}",
       "settings": "Auch ihre Einstellungen gehen (eine Kopie bleibt in den Sicherungen des Launchers).",
       "packProfile": "Das Profil des Packs und seine eigenen Dateien verschwinden; Mods, die andere Profile nutzen, bleiben in der Bibliothek.",
       "serverMods": "Entfernt: {names}",
