@@ -768,9 +768,9 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(1, Value(Store, 0));
     }
 
-    /// <summary>A backup that fails after its copy began (here the finished folder cannot take its name: a file is in
-    /// the way) leaves no scratch copy of the world behind: nothing ever deleted one, each a whole world kept for good.
-    /// The next backup still works.</summary>
+    /// <summary>A backup that fails after its copy began (here the characters of the world cannot be read) leaves no
+    /// scratch copy of the world behind: nothing ever deleted one, each a whole world kept for good. The next backup still
+    /// works.</summary>
     [Fact]
     public void A_backup_that_fails_part_way_leaves_no_scratch_copy()
     {
@@ -780,13 +780,42 @@ public class WriterOrderTests : IDisposable
         FiveBundles(17);
         _h.Save(1);
         var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
-        Directory.CreateDirectory(backups);
-        var now = DateTimeOffset.UtcNow;
-        for (var s = -2; s <= 30; s++)
-            File.WriteAllText(Path.Combine(backups, $"{now.AddSeconds(s):yyyyMMdd-HHmmss}-blocked"), "in the way");
+        var blocker = Path.Combine(_h.Root, ServerCharacterStore.Folder);
+        File.WriteAllText(blocker, "not a directory");
         Assert.ThrowsAny<IOException>(() => SavesBackups.Create("blocked", 1, 1001, SaveReason.Backup));
         Assert.Empty(Directory.GetDirectories(backups, "_*.partial"));
+        File.Delete(blocker);
         Assert.Equal("good", SavesBackups.Create("good", 1, 1001, SaveReason.Backup).Name);
+    }
+
+    /// <summary>(kiln#478) A file with the name of the backup is as much in its way as a folder: the backup takes the next
+    /// free name, and neither is written over.</summary>
+    [Fact]
+    public void A_backup_takes_a_free_name_when_a_file_or_a_folder_has_its_own()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
+        Directory.CreateDirectory(backups);
+        var now = DateTimeOffset.UtcNow;
+        var files = new List<string>();
+        for (var s = -2; s <= 30; s++)
+        {
+            var taken = Path.Combine(backups, $"{now.AddSeconds(s):yyyyMMdd-HHmmss}-taken");
+            files.Add(taken);
+            files.Add(taken + "-3");
+            Directory.CreateDirectory(taken + "-2");
+        }
+        foreach (var f in files) File.WriteAllText(f, "in the way");
+        var backup = SavesBackups.Create("taken", 1, 1001, SaveReason.Backup);
+        Assert.Equal("taken", backup.Name);
+        Assert.EndsWith("-taken-4", backup.Directory);
+        Assert.Equal(backup.Directory, Assert.Single(SavesBackups.List()).Directory);
+        Assert.All(files, f => Assert.Equal("in the way", File.ReadAllText(f)));
+        Assert.All(Directory.GetDirectories(backups, "*-taken-2"), d => Assert.Empty(Directory.GetFileSystemEntries(d)));
     }
 
     /// <summary>A scratch copy a crash left (the process died mid-backup) goes at the next backup, once it is ten minutes

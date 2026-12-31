@@ -644,7 +644,10 @@ list's right-click menu have Open folder for a server on this PC.
   with what was there before the restore. The exception is a new world the game made because it found none, saved for ten
   minutes at most: that one gives way to the world from before. (`<server folder>/.kiln-restore.json` is
   there while a restore moves files. If what it put aside cannot be found, the start is refused and says which disk or
-  folder is missing, unless the world's files changed since.) The records are exchanged with the save,
+  folder is missing, unless the world's files changed since.) A restore that was cut off before that, while it still
+  unpacked, changed nothing, but left a whole copy of the backup in `<server folder>/.kiln-restore-<uuid>/`: the next start
+  through the launcher or `kilnctl` deletes it and says so (since 1.0.2-beta.1; before, only the next restore did), never
+  while a restore is still at work. The records are exchanged with the save,
   also when the backup lacks them: `kiln/data/worlds`, and with a tarball `worldtables/worlds`, `kiln.build/regions`,
   `kiln.build/transient`, `kiln.terrain` and `spawn` too. A Kiln.Saves backup does not include `kiln.build/transient` or
   `spawn` (use a stopped-server tarball when those must travel); restoring one leaves them as they are and says so. While running, a Kiln.Saves backup is staged

@@ -384,7 +384,7 @@ fn a_tarball_restores_and_keeps_everything_it_replaces() {
     let name = s.backup();
     s.play_on();
     // left by a restore that was killed: deleted by the next one
-    s.put(".kiln-restore-killed/savegame/3ad85aea", b"half a world");
+    s.put(".kiln-restore-0f8fad5b-d9cb-469f-a165-70867728950e/savegame/3ad85aea", b"half a world");
     let (r, last) = s.restore(&name);
     r.unwrap();
     assert!(last.starts_with(&format!("restored {name}; what it replaced is in ")), "{last}");
@@ -2517,4 +2517,97 @@ fn a_backup_folder_without_locks_still_gets_the_backup() {
     let made = std::fs::File::open(s.backups().join(name)).unwrap();
     // (the world is noise, which gzip does not make smaller)
     assert!(made.metadata().unwrap().len() > noise(1).len() as u64);
+}
+
+impl Server {
+    /// Restores `name` up to where the whole backup is unpacked and nothing of the server was touched yet, with all of a
+    /// restore's locks held, and does `then` there.
+    fn unpacked(&self, name: &str, then: impl Fn()) -> Result<String> {
+        let asked = Cell::new(0);
+        let stopped = || {
+            asked.set(asked.get() + 1);
+            if asked.get() == 2 { then() }
+            Ok(())
+        };
+        restore_over(&self.dir, &self.dir.join("savegame"), &self.backups(), "local", &Source::Tarball(self.backups().join(name)),
+            &stopped, &mut crate::task::NoProgress)
+    }
+
+    /// A restore of `name` that is killed there: its staging folder.
+    fn killed_unpacking(&self, name: &str) -> PathBuf {
+        let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.unpacked(name, || std::panic::panic_any("killed"))));
+        assert!(killed.is_err());
+        assert!(!self.dir.join(MARKER).exists());
+        self.only_staging()
+    }
+
+    fn only_staging(&self) -> PathBuf {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(&self.dir).unwrap().map(|e| e.unwrap().path())
+            .filter(|p| p.join("savegame/3ad85aea").is_file() && p.file_name().unwrap().to_string_lossy().starts_with(STAGING)).collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found.remove(0)
+    }
+}
+
+/// (kiln#452) Killed while it unpacks, a restore leaves a whole copy of the backup and no record: the next start deletes
+/// it, and nothing else that only looks like it.
+#[test]
+fn a_copy_left_by_a_restore_cut_while_it_unpacks_goes_at_the_next_start() {
+    let s = Server::new();
+    let name = s.backup();
+    s.play_on();
+    let own = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    s.put(".kiln-restore-mine/world", b"somebody's own folder");
+    s.put(&format!(".kiln-restore-{own}-old/world"), b"somebody's own folder");
+    s.put(&format!(".kiln-restore-{}/world", own.to_uppercase()), b"somebody's own folder");
+    s.put(".kiln-restore-7c9e6679-7425-40de-944b-e07fc1f90ae7", b"a file");
+    #[cfg(unix)]
+    {
+        std::fs::create_dir(s.root.join("elsewhere")).unwrap();
+        std::fs::write(s.root.join("elsewhere/world"), b"another world").unwrap();
+        std::os::unix::fs::symlink(s.root.join("elsewhere"), s.dir.join(format!(".kiln-restore-{own}"))).unwrap();
+    }
+    let before = s.everything();
+
+    let left = s.killed_unpacking(&name);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(s.root.join("elsewhere"), left.join("link")).unwrap();
+    let said = s.start().unwrap().unwrap_or_default();
+    assert!(!left.exists(), "the copy is still there; the start said: {said}");
+    assert_eq!(s.everything(), before);
+    assert!(said.contains("unpacked copy of the backup") && said.contains("it is deleted"), "{said}");
+    #[cfg(unix)]
+    assert_eq!(std::fs::read(s.root.join("elsewhere/world")).unwrap(), b"another world");
+    assert!(!s.start().unwrap().unwrap_or_default().contains("unpacked copy"), "said once");
+}
+
+/// The start never takes the folder from a restore at work: it needs each lock a restore holds, and no record of a
+/// restore may be there.
+#[test]
+fn a_start_leaves_the_copy_a_restore_is_still_unpacking() {
+    let s = Server::new();
+    let name = s.backup();
+    s.play_on();
+    s.unpacked(&name, || {
+        let at_work = s.only_staging();
+        assert_eq!(s.start().unwrap_err().code, ErrorCode::Busy);
+        assert!(at_work.join("savegame/3ad85aea").is_file());
+    }).unwrap();
+    s.assert_restored();
+
+    let left = s.killed_unpacking(&name);
+    let world = crate::saves::server_world_write_lock(&s.backups(), "local").unwrap();
+    s.start().unwrap();
+    assert!(left.exists());
+    drop(world);
+    let core = crate::saves::new_build_lock(&s.dir).unwrap().expect("kiln dir exists");
+    s.start().unwrap();
+    assert!(left.exists());
+    drop(core);
+    // a record that cannot be read: the start is refused, and only one without any record deletes the copy
+    s.put(MARKER, b"{broken");
+    s.start().unwrap_err();
+    assert!(left.exists());
+    s.start().unwrap();
+    assert!(!left.exists());
 }
