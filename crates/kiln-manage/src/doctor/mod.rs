@@ -326,6 +326,9 @@ pub struct Scan {
     /// Checks that could not look, and why (English).
     #[serde(default)]
     pub skipped: Vec<String>,
+    /// Checks that finished and have nothing to do, with what is normal here (English): no fault, and not unfinished.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// Unified component inventory for the game folder (`crate::mixed_inventory`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inventory: Option<crate::mixed_inventory::ComponentInventory>,
@@ -383,6 +386,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     let steam = steam_state(install);
     let steam_updating = matches!(steam, Ok(true));
     let mut skipped = Vec::new();
+    let mut notes = Vec::new();
     let mut findings = Vec::new();
     let profile = crate::profile::read_game_profile(game);
     if let Ok(file) = &profile {
@@ -413,6 +417,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
                 }
                 verified = live_ok;
             }
+            Err(why) if why == SHROUDFORGE_WRITES_DATA => notes.push(why),
             Err(why) => skipped.push(why),
         }
     }
@@ -500,7 +505,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
         }
     }
     let inventory = (!inv.components.is_empty() || !inv.issues.is_empty()).then_some(inv);
-    Scan { game_id: install.id.clone(), at: crate::util::now_rfc3339(), game_running: running, steam_updating, findings, history, skipped, inventory }
+    Scan { game_id: install.id.clone(), at: crate::util::now_rfc3339(), game_running: running, steam_updating, findings, history, skipped, notes, inventory }
 }
 
 /// The finding `id` of a fresh check (None: not found now).
@@ -599,7 +604,8 @@ fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootSta
     game_data(input, true, log_boot, None)
 }
 
-/// Why the data files are not held against Steam's while ShroudForge's own loader starts with the game.
+/// Why the data files are not held against Steam's while ShroudForge's own loader starts with the game. The check is
+/// done then ([`Scan::notes`]): it is no check that could not finish.
 const SHROUDFORGE_WRITES_DATA: &str = "ShroudForge's own loader prepares the game's data files itself, so they differ from Steam's. That is normal, and Kiln did not check them.";
 
 /// A step of the check before Play that its time cut short ([`quick::Quick::skipped`]).
