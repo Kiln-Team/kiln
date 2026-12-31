@@ -175,6 +175,7 @@
     "serverStaged": "Il server resta acceso. Si attiva al prossimo riavvio.",
     "working": "Installazione…",
     "done": "{name} installata",
+    "linked": "{name}: gli aggiornamenti ora arrivano da kiln.nexus",
     "failed": "Non è stato installato nulla",
     "pickOne": "Scegli almeno una destinazione.",
     "multi": {

@@ -53,13 +53,16 @@ pub enum Ask {
 pub enum Press {
     Go,
     Ask(Ask),
+    /// The target has this exact file from elsewhere: linking it switches its updates to kiln.nexus without a download.
+    TakeOver,
     /// The target has this very version.
     Have,
 }
 
 fn of_row(row: &Row) -> Option<Press> {
     match row {
-        Row::Same { .. } => Some(Press::Have),
+        Row::Same { from: Some(_), .. } => Some(Press::TakeOver),
+        Row::Same { from: None, .. } => Some(Press::Have),
         Row::Newer { .. } => Some(Press::Ask(Ask::Newer)),
         Row::Elsewhere { .. } => Some(Press::Ask(Ask::Elsewhere)),
         Row::Pack { .. } => Some(Press::Ask(Ask::Pack)),

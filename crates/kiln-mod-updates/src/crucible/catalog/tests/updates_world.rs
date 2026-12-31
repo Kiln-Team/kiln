@@ -83,8 +83,13 @@ pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
-/// what the first one's manifest says it needs, each in the versions it names.
+/// what the first one's manifest says it needs, each in the versions it names. `repo`: when set, every mod's manifest
+/// names that GitHub repository as its update source.
 fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str, left_out: bool) -> Vec<u8> {
+    zip_with_updates(mods, version, salt, own, depends, side, left_out, None)
+}
+
+pub fn zip_with_updates(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str, left_out: bool, repo: Option<&str>) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut w = zip::ZipWriter::new(&mut out);
     let o = zip::write::SimpleFileOptions::default();
@@ -92,6 +97,9 @@ fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depend
         let version = own.iter().find(|(m, _)| m == id).map_or(version, |(_, v)| v);
         let mut manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": "0.2", "side": side,
             "entryAssembly": "M.dll", "authors": ["Ember"]});
+        if let Some(repo) = repo {
+            manifest["updates"] = json!({"provider": "github", "repository": repo});
+        }
         if i == 0 && !depends.is_empty() {
             manifest["dependencies"] = depends.iter().map(|(d, range)| (d.to_string(), json!(range))).collect::<serde_json::Map<_, _>>().into();
         }
@@ -390,6 +398,26 @@ impl World {
         }
         let owner = client.last_check().ok().and_then(|f| f.project(&record.project).ok().flatten().and_then(|p| p.o.clone()));
         record_install(&self.b.dirs, &refs, &record, owner.as_deref(), How::Install).unwrap();
+        refs
+    }
+
+    /// Publishes `zip` as version `v` on the site and returns `(version_id, sha256)`.
+    pub fn publish_bytes(&mut self, v: New, zip: Vec<u8>) -> (String, String) {
+        let sha = crate::hash::sha256_hex(&zip);
+        let size = zip.len() as u64;
+        self.b.site.put(&format!("https://cdn.frostdev.io/f/{sha}.zip"), ok(zip));
+        (self.publish_file(v, sha.clone(), size), sha)
+    }
+
+    /// Imports raw archive bytes into the Library and adds every mod in it to the active profile.
+    pub fn import_bytes(&self, name: &str, zip: &[u8]) -> Vec<LibraryRef> {
+        let path = self.b.dirs.root.parent().unwrap().join(format!("{name}.zip"));
+        std::fs::write(&path, zip).unwrap();
+        let report = library::import(&self.b.dirs, &[path], &mut NoProgress).unwrap();
+        let refs: Vec<LibraryRef> = report.imported.into_iter().chain(report.existing).collect();
+        for r in &refs {
+            self.add_to(&self.pid, r);
+        }
         refs
     }
 

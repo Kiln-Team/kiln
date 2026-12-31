@@ -2,7 +2,7 @@
 // asks what the site says of the link and what that means for where it goes, and writes only at its main button.
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import * as commands from "../../api/commands";
 import { qk, useActiveProfile, useGame, useGameStatus, useProfiles } from "../../api/hooks";
@@ -13,6 +13,7 @@ import { safeExternalUrl } from "../../pages/mods/details";
 import { useServers } from "../../pages/servers/serverApi";
 import { addToServer } from "../../pages/servers/serverModsFlows";
 import { addAsk, askEmpty, askOf, withReplaced } from "../../pages/servers/serverModsModel";
+import { checkModUpdates } from "../../shell/modUpdates";
 import { Badge, Button, Spinner, Toggle, errorText, fmtBytes, runTask, toast, waitTask } from "../../ui";
 import { serverProfile, type Failed, type Ready, type Switched, type UpdateResult } from "../api";
 import { askPage, cancelWaiting, goBack, manage, openWindow, refresh, sayResult, sayUpdated, sayWaiting, type Target as FlowTarget } from "../flows";
@@ -112,6 +113,7 @@ interface PlaceOutcome {
   live?: UpdateResult["live"];
   keepsNone?: boolean;
   undone?: boolean;
+  linked?: boolean;
   serverAdd?: DeferredServer;
   updateAsk?: { at: FlowTarget; result: UpdateResult; keepsNone: boolean };
 }
@@ -324,11 +326,11 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   }, [multi, token, orderedPicked, views, viewErrors]);
 
   const { ready, meant, closes } = useMeant(box, [look, view, singleFailure, multiStamp]);
-  // Re-arm the Deck settle guard only when async content arrives unprompted (look, single-place view, failure),
-  // never when the player toggles chips into multi-select.
-  useEffect(() => { if (deck && look) unsettle(); }, [deck, look]);
-  useEffect(() => { if (deck && view) unsettle(); }, [deck, view]);
-  useEffect(() => { if (deck && singleFailure) unsettle(); }, [deck, singleFailure]);
+  // Re-arm the Deck settle guard synchronously at commit time so async content arriving unprompted (look, single-place
+  // view, failure) is already settled before the next paint or input, never when the player toggles chips into multi-select.
+  useLayoutEffect(() => { if (deck && look) unsettle(); }, [deck, look]);
+  useLayoutEffect(() => { if (deck && view) unsettle(); }, [deck, view]);
+  useLayoutEffect(() => { if (deck && singleFailure) unsettle(); }, [deck, singleFailure]);
 
   useEffect(() => {
     if (token === null || !about?.picture) return;
@@ -452,6 +454,15 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     useInstallStore.getState().setBusy(true);
     try {
       if (fixed) await verifyDestination(fixed);
+      if (view.row === "same" && view.from) {
+        await runInstallTask(() => startPlaceInstall(token, target, confirmed, gameId, !!older && stay));
+        const profile = target.kind === "server" ? serverProfile(target.id) : target.id;
+        await refresh(qc, profile).catch(() => {});
+        void checkModUpdates(qc, { offline: true }).catch(() => {});
+        toast.ok(s("install.linked", { name: about.title }));
+        leave();
+        return;
+      }
       // a server's older copy, and a server on another computer, take it the update's way, as a profile does
       if (target.kind === "profile" || view.update) {
         const server = target.kind === "server" ? target.id : null;
@@ -589,8 +600,16 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         return { place, shownView, state: "failed", reason: errorText(said) };
       }
     }
-    const confirmed = forceConfirmed || activeView.withdrawn || activeView.newOwner || activeView.row === "elsewhere";
+    const confirmed = forceConfirmed || activeView.withdrawn || activeView.newOwner || activeView.row === "elsewhere"
+      || (activeView.row === "same" && !!activeView.from);
     try {
+      if (activeView.row === "same" && activeView.from) {
+        await runInstallTask(() => startPlaceInstall(tok, place.t, confirmed, gameId, !!older && stay));
+        const profile = place.t.kind === "server" ? serverProfile(place.t.id) : place.t.id;
+        await refresh(qc, profile).catch(() => {});
+        void checkModUpdates(qc, { offline: true }).catch(() => {});
+        return { place, shownView, state: "done", linked: true };
+      }
       if (place.t.kind === "profile" || activeView.update) {
         const serverId = place.t.kind === "server" ? place.t.id : null;
         const at: FlowTarget = { gameId: gameId ?? "", profile: serverId ? serverProfile(serverId) : place.t.id, flush: async () => true };
@@ -839,7 +858,9 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   /** What the row says for any place's view. */
   const saysFor = (v: View, isServer: boolean): string | null => {
     switch (v.row) {
-      case "same": return s("install.row.same");
+      case "same": return v.from
+        ? s(v.from === "github" ? "install.row.github" : v.from === "nexus" ? "install.row.nexus" : "install.row.file")
+        : s("install.row.same");
       case "in-library": return s("install.row.inLibrary");
       case "older": return v.have === about!.version ? t("modInstall.newUploadOf", { version: about!.version }) : `${v.have ?? ""} → ${about!.version}`;
       case "newer": return s("install.row.newer", { have: v.have ?? "" });
@@ -871,7 +892,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     if (v.gameOnly) return s("install.gameOnly");
     const st = stoppedOf(v);
     if (st) return [st.text, st.detail].filter(Boolean).join(" ");
-    if (v.row === "same") return s("install.multi.already");
+    if (v.row === "same" && !v.from) return s("install.multi.already");
     const main = v.row === "new" ? s("install.multi.new")
       : v.row === "in-library" ? s("install.multi.inLibrary")
       : saysFor(v, isServer) ?? "";
@@ -916,8 +937,10 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     button("kiln", s("install.updateKiln"), from === "game" ? getKiln : () => void updateLauncher(), { primary: true });
   const retry = () => button("retry", t("modInstall.tryAgain"), () => { setChanged(false); void load(); }, { primary: true });
   const newest = () => button("newest", s("install.newest"), () => useInstallStore.getState().open(newestOf(link)));
-  /** Single place for the "same" row's button (1.1.1 may show "Save" when optional files differ). */
-  const sameAction = () => [button("show", s("install.show"), showIt, { primary: true })];
+  /** Single place for the "same" row's button (1.1.1 may also show "Save" when optional files differ). */
+  const sameAction = () => view?.from
+    ? [button("go", s("install.replace"), () => void install(true), { primary: true, held: true })]
+    : [button("show", s("install.show"), showIt, { primary: true })];
 
   /** The buttons of the row, beside Close. */
   const actions = (): ReactNode[] => {
@@ -986,7 +1009,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   /** Nothing stands in the way: a press on the row's button installs this version. */
   const goes = multi
     ? !multiLoaded.loading && multiLoaded.installable.length > 0
-    : !!view && !view.stopped && !view.gameOnly && !["same", "pack", "no-kiln", "needs-kiln", "older-kiln"].includes(view.row);
+    : !!view && !view.stopped && !view.gameOnly && (!["same", "pack", "no-kiln", "needs-kiln", "older-kiln"].includes(view.row) || (view.row === "same" && !!view.from));
 
   // Deduplicated mod-level parts and dependencies shown once in multi-place mode
   const multiOnce = useMemo(() => {
@@ -1089,6 +1112,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                               <p><strong><bdi>{o.place.label}</bdi></strong></p>
                               <p className="k-hint">
                                 {o.undone ? s("install.multi.undone")
+                                  : o.linked ? s("install.linked", { name: about.title })
                                   : o.state === "waiting" ? t("modInstall.waiting")
                                   : staged ? s("install.serverStaged")
                                   : s("install.multi.installed")}

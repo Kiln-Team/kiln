@@ -171,6 +171,7 @@
     "serverStaged": "服务器会继续运行，下次重启后生效。",
     "working": "正在安装…",
     "done": "已安装 {name}",
+    "linked": "{name}：之后的更新来自 kiln.nexus",
     "failed": "没有安装任何内容",
     "pickOne": "请至少选择一个位置。",
     "multi": {

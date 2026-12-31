@@ -63,14 +63,15 @@ export type MultiPlaceKind = "install" | "same" | "skip";
 /** Classifies a resolved View for the common multi-place button. Call only after api.view has answered. */
 export function classifyView(v: View): MultiPlaceKind {
   if (v.stopped || v.gameOnly) return "skip";
-  if (v.row === "same") return "same";
+  // "same" with `from` links the existing file to kiln.nexus without a download; without `from` nothing is needed.
+  if (v.row === "same") return v.from ? "install" : "same";
   if (v.row === "new" || v.row === "in-library" || v.row === "older" || v.row === "elsewhere") return "install";
   return "skip";
 }
 
-/** Profiles first, then servers using the update path, then local servers that may open an add-flow question. */
+/** Profiles first, then servers using the update or direct link path, then local servers that may open an add-flow question. */
 export function orderInstallTargets<T extends { t: Target; view: View }>(items: T[]): T[] {
-  const rank = (x: T) => (x.t.kind === "profile" ? 0 : x.view.update ? 1 : 2);
+  const rank = (x: T) => (x.t.kind === "profile" ? 0 : x.view.update || (x.view.row === "same" && !!x.view.from) ? 1 : 2);
   return [...items].sort((a, b) => rank(a) - rank(b));
 }
 

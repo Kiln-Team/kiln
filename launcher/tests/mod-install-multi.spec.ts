@@ -291,6 +291,45 @@ test("a late view answer for a place that was turned off is thrown away", async 
   await expect(frame(page)).not.toContainText("9.9.9");
 });
 
+test("same with from (GitHub) counts as something to do and links without downloading or a speed line; plain same stays skipped", async ({ page }) => {
+  await open(page, {
+    start: [],
+    cases: {
+      [A]: {
+        views: {
+          "profile/ember-run": { row: "same", key: "kiln/night-lamp", from: "github" },
+          "profile/vanilla-plus": { row: "same", key: "kiln/night-lamp" },
+        },
+        transfer: { placeMs: 900 },
+      },
+    },
+  });
+  const thirdId = await createProfile(page, "Co-op Run");
+  await page.evaluate(([url, id]) => {
+    const seed = (window as unknown as { __kilnInstallSeed: { links: { cases: Record<string, { views: Record<string, unknown> }> } } }).__kilnInstallSeed;
+    seed.links.cases[url].views[`profile/${id}`] = { row: "same", key: "kiln/night-lamp", from: "file" };
+  }, [A, thirdId]);
+  await arrive(page, A);
+  await inside(page, "mi-into-profile-vanilla-plus").click();
+  await inside(page, `mi-into-profile-${thirdId}`).click();
+  await expect(inside(page, "mi-place-profile-ember-run")).toContainText("Replaces your copy from GitHub");
+  await expect(inside(page, "mi-place-profile-vanilla-plus")).toContainText("Already there");
+  await expect(inside(page, `mi-place-profile-${thirdId}`)).toContainText("Replaces your copy from a file");
+  await expect(inside(page, "mi-go")).toHaveText("Install in 2 places");
+  await inside(page, "mi-go").click();
+
+  await expect(inside(page, "mi-act-step")).toHaveText("Linking to kiln.nexus");
+  await expect(inside(page, "mi-act-amount")).toHaveCount(0);
+  await expect(inside(page, "mi-act-rate")).toHaveCount(0);
+  await expect(inside(page, "mi-summary")).toBeVisible({ timeout: 10_000 });
+  await expect(inside(page, "mi-summary-done")).toContainText("Ember run");
+  await expect(inside(page, "mi-summary-done")).toContainText("Co-op Run");
+  await expect(inside(page, "mi-summary-done")).toContainText("updates now come from kiln.nexus");
+  await expect(inside(page, "mi-summary-already")).toContainText("Vanilla plus");
+  // Zero downloads happened for linking same-file copies.
+  expect(await downloads(page)).toEqual({});
+});
+
 test.describe("Deck", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 

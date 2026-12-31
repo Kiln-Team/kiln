@@ -183,6 +183,7 @@
     "serverStaged": "Serwer działa dalej. Zacznie działać po następnym restarcie.",
     "working": "Instalowanie…",
     "done": "Zainstalowano {name}",
+    "linked": "{name}: aktualizacje pochodzą teraz z kiln.nexus",
     "failed": "Nic nie zainstalowano",
     "pickOne": "Wybierz co najmniej jedno miejsce.",
     "multi": {

@@ -196,13 +196,18 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         ({ outcomes: [{ state: "failed", group: `${mod.kind}/${mod.id}`, names: [about.title], mods: [`${mod.kind}/${mod.id}`], error }], asks: [] });
       const previewNow = over(link, c, target, viewOf(c, about, target, entry.afterFirst));
       const tr = c.transfer;
-      const isLibraryOnly = !tr?.bytes && !tr?.items?.length && (previewNow.row === "in-library" || previewNow.downloadBytes === 0);
-      const taskKind = target.kind === "server" && !previewNow.update ? "mod_install_fetch" : "mod_install";
+      const isLink = previewNow.row === "same" && !!previewNow.from;
+      const isLibraryOnly = !isLink && !tr?.bytes && !tr?.items?.length && (previewNow.row === "in-library" || previewNow.downloadBytes === 0);
+      const taskKind = isLink ? "mod_install_link" : target.kind === "server" && !previewNow.update ? "mod_install_fetch" : "mod_install";
 
       // Compute timeline of `kiln://mod-browse-bytes` emissions and total duration so `startTask` finishes right after.
       const timeline: { at: number; payload: Record<string, unknown> }[] = [];
       let totalMs = c.installMs ?? 120;
-      if (isLibraryOnly) {
+      if (isLink) {
+        const placeMs = tr?.placeMs ?? (c.installMs ?? 120);
+        timeline.push({ at: 0, payload: { done: 0, total: 0, stage: "link" } });
+        totalMs = Math.max(80, placeMs);
+      } else if (isLibraryOnly) {
         const placeMs = tr?.placeMs ?? (c.installMs ?? 120);
         timeline.push({ at: 0, payload: { done: 0, total: 0, stage: "switch" } });
         totalMs = Math.max(80, placeMs);
@@ -258,11 +263,12 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         totalMs = stepMs;
       }
 
-      const steps = isLibraryOnly ? ["Putting it in"] : ["Downloading", "Unpacking"];
+      const steps = isLink ? ["Linking to kiln.nexus"] : isLibraryOnly ? ["Putting it in"] : ["Downloading", "Unpacking"];
       const stepMs = Math.max(40, Math.round(totalMs / steps.length));
       let finishedTask = false;
       const timers: ReturnType<typeof setTimeout>[] = [];
-      const task = deps.startTask(taskKind, `${taskKind === "mod_install_fetch" ? "Downloading" : "Installing"} ${about.title}`, steps, () => {
+      const taskTitle = isLink ? `Linking ${about.title}` : `${taskKind === "mod_install_fetch" ? "Downloading" : "Installing"} ${about.title}`;
+      const task = deps.startTask(taskKind, taskTitle, steps, () => {
         finishedTask = true;
         for (const tm of timers) clearTimeout(tm);
         if (res === "changed") {
@@ -275,6 +281,11 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         const now = over(link, c, target, viewOf(c, about, target, entry.afterFirst));
         if (said && !sameAsShown(said, now)) {
           throw { code: "conflict", message: "Something changed while this window was open, so nothing was installed.", detail: { reason: "changed" } };
+        }
+        if (now.row === "same" && now.from) {
+          if (a.stay) deps.stay(mod.kind + "/" + mod.id);
+          entry.afterFirst = true;
+          return { linked: true };
         }
         const newerKiln = { code: "unsupported", message: "Night Lamp 1.0.0 needs a newer Kiln (Kiln >=1.1.0). Update Kiln first.", detail: { needsKiln: ">=1.1.0" } };
         if (target.kind === "server") {

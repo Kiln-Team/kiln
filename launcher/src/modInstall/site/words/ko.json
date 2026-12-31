@@ -171,6 +171,7 @@
     "serverStaged": "서버는 계속 켜져 있습니다. 다음에 다시 시작하면 적용됩니다.",
     "working": "설치 중…",
     "done": "{name} 설치됨",
+    "linked": "{name}: 이제 업데이트는 kiln.nexus에서 옵니다",
     "failed": "아무것도 설치되지 않았습니다",
     "pickOne": "설치할 곳을 하나 이상 선택하세요.",
     "multi": {
