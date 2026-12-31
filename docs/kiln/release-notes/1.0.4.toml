@@ -17,3 +17,15 @@ nexus = "off"
 name     = "the server labs and the one full check ran on this commit"
 file     = "all-in.txt"
 must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "notes.md"
+finding = "line 65 matches entry 6 of words.banned"
+reason = "the thanks credit the contributor of pull request 518 by their public GitHub name"
+
+[[accept]]
+check = "check-commit-words"
+file = "RELEASE-NOTES.md"
+finding = "line 65 matches entry 6 of words.banned"
+reason = "the thanks credit the contributor of pull request 518 by their public GitHub name"
