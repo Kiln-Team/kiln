@@ -4884,6 +4884,7 @@ mod tests {
         assert!(super::super::layers::content_files(temp.path()).is_err());
     }
 
+    #[cfg(feature = "zip")]
     #[test]
     fn a_pack_with_a_linked_mod_asks_for_1_0_0_and_its_betas_count() {
         assert_eq!(LINKS_KILN, "1.0.0");
@@ -4897,6 +4898,7 @@ mod tests {
         assert!(!kiln_takes(">=1.0.0-beta", "0.2.0-dev.33.26"), "a Kiln before the betas");
     }
 
+    #[cfg(feature = "zip")]
     #[test]
     fn a_mod_asks_for_the_oldest_kiln_that_runs_it() {
         // held against a Kiln 1.3 with mod API 1.2.1
