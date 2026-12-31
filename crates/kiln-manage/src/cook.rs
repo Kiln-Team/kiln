@@ -30,7 +30,7 @@ pub(crate) use crate::install::installed_kiln;
 use crate::semver::{SemVersion, VersionRange};
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -285,9 +285,19 @@ struct Tree {
     own_group: bool,
 }
 
-/// This process behind everything else: nice 19, on Linux the idle I/O class too (macOS: throttled disk I/O), and the
-/// end of the launcher ends it (a tool of a background cook must not go on writing after the launcher closed). What it
-/// starts inherits the CPU and I/O priorities.
+/// The end of the launcher ends this process, however it ended: a tool of a cook must not go on writing into a mod after
+/// that. (Windows: the tool's job does it.)
+#[cfg(unix)]
+pub(crate) fn end_with_parent() {
+    // SAFETY: a plain system call on this process; what it answers is not needed.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+    }
+}
+
+/// This process behind everything else: nice 19, on Linux the idle I/O class too (macOS: throttled disk I/O), and
+/// [`end_with_parent`]. What it starts inherits the CPU and I/O priorities.
 #[cfg(unix)]
 pub(crate) fn lower_priority() {
     // SAFETY: plain system calls on this process; what they answer is not needed.
@@ -298,7 +308,6 @@ pub(crate) fn lower_priority() {
             const IOPRIO_WHO_PROCESS: libc::c_int = 1;
             const IOPRIO_IDLE: libc::c_int = 3 << 13;
             libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_IDLE);
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
         }
         #[cfg(target_os = "macos")]
         {
@@ -311,6 +320,7 @@ pub(crate) fn lower_priority() {
             setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);
         }
     }
+    end_with_parent();
 }
 
 impl Tree {
@@ -321,11 +331,11 @@ impl Tree {
             cmd.process_group(0);
         }
         #[cfg(unix)]
-        if low {
+        if limited || low {
             use std::os::unix::process::CommandExt;
             // SAFETY: only system calls, which are safe between fork and exec.
-            unsafe { cmd.pre_exec(|| {
-                lower_priority();
+            unsafe { cmd.pre_exec(move || {
+                if low { lower_priority() } else { end_with_parent() }
                 Ok(())
             }) };
         }
@@ -1964,6 +1974,10 @@ pub struct CookedState {
     pub format: u32,
     #[serde(default)]
     pub mods: BTreeMap<String, CookedMod>,
+    /// The mods that were due in a run that is not finished yet: a start of the game, a Cancel or the launcher's end came
+    /// first. The rest goes on with their number, so the player sees how far it is ([`done_before`]). Since 1.1.2.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unfinished: BTreeSet<String>,
 }
 
 /// The last cook of one mod for one game.
@@ -2189,7 +2203,7 @@ pub fn read_state(game_dir: &Path) -> CookedState {
         .flatten()
         .and_then(|bytes| serde_json::from_slice::<CookedState>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok())
         .filter(|s| s.format == 1)
-        .unwrap_or(CookedState { format: 1, mods: BTreeMap::new() })
+        .unwrap_or(CookedState { format: 1, ..CookedState::default() })
 }
 
 fn write_state(game_dir: &Path, state: &CookedState) -> Result<()> {
@@ -2210,6 +2224,35 @@ pub(crate) fn record_mod(game_dir: &Path, id: String, entry: CookedMod) -> Resul
     let mut state = read_state(game_dir);
     state.mods.insert(id, entry);
     write_state(game_dir, &state)
+}
+
+/// The first of `due` is done, and more are to come ([`CookedState::unfinished`]). It is about the number the player sees
+/// alone: a record that cannot be written stops no cook here.
+pub(crate) fn run_begins<'a>(game_dir: &Path, due: impl Iterator<Item = &'a CookJob>) {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = read_state(game_dir);
+    let before = state.unfinished.len();
+    state.unfinished.extend(due.map(|j| j.id.clone()));
+    if state.unfinished.len() != before {
+        let _ = write_state(game_dir, &state);
+    }
+}
+
+/// Nothing of the run is left.
+pub(crate) fn run_ends(game_dir: &Path) {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = read_state(game_dir);
+    if !state.unfinished.is_empty() {
+        state.unfinished.clear();
+        let _ = write_state(game_dir, &state);
+    }
+}
+
+/// Those of `jobs` that a run which was cut off had done: nothing of them is made again, and what is left counts on
+/// from them.
+pub(crate) fn done_before(game_dir: &Path, jobs: &[CookJob]) -> Vec<String> {
+    let run = read_state(game_dir).unfinished;
+    jobs.iter().filter(|j| j.reason.is_none() && j.last.as_ref().is_some_and(|l| l.ok) && run.contains(&j.id)).map(|j| j.id.clone()).collect()
 }
 
 /// A mod of the game's profile that has something to cook.
@@ -2730,8 +2773,9 @@ pub(crate) fn cook_one_mod(
     if !ok && gave_way && (stop() || refuse(job).is_some() || !job.there()) {
         return Err(Error::new(ErrorCode::Canceled, "preparing the mods was stopped"));
     }
-    // An interrupted cook was rolled back. In particular it must never count as a failed server recipe.
-    if !ok && stop() && install.kind == crate::game::GameKind::Server {
+    // An interrupted cook was rolled back. It is no failed one: the background goes on with the mod, and a server's recipe
+    // is tried again.
+    if !ok && stop() {
         return Err(Error::new(ErrorCode::Canceled, "preparing the mods was stopped"));
     }
     // The identity after the cook is the one before it: a cook writes only into assets/cooked. For a package whose
@@ -2747,9 +2791,6 @@ pub(crate) fn cook_one_mod(
         .then(|| crate::server::autocook::retry_key(install));
     record_mod(&install.path, job.id.clone(), CookedMod { identity, game_build: build.to_owned(),
         at: crate::util::now_rfc3339(), ok, files, error: error.clone(), kiln, retry_key })?;
-    if !ok && stop() {
-        return Err(Error::new(ErrorCode::Canceled, "preparing the mods was stopped"));
-    }
     Ok(ModCook { id: job.id.clone(), name: job.name.clone(), reason, ok, error })
 }
 
@@ -2821,6 +2862,20 @@ pub enum CookProgress<'a> {
     End { index: usize, total: usize, active: usize, done: usize, failed: usize, job: &'a CookJob, ok: bool },
 }
 
+impl CookProgress<'_> {
+    /// The same with `first` mods done before it.
+    fn after(mut self, first: usize) -> Self {
+        match &mut self {
+            CookProgress::Start { index, total, done, .. } | CookProgress::Line { index, total, done, .. } | CookProgress::End { index, total, done, .. } => {
+                *index += first;
+                *total += first;
+                *done += first;
+            }
+        }
+        self
+    }
+}
+
 /// [`cook_due`] after a background cook Play joined ([`crate::cook_ahead::Ahead::join`]). `before`: what that one
 /// cooked, each with the identity it was due with: a mod that failed there is not tried a second time at once (unless
 /// it changed since), and all of them are part of the result.
@@ -2862,8 +2917,24 @@ pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstal
     jobs.retain(|j| !before.iter().any(|(m, identity)| !m.ok && m.id == j.id && *identity == j.identity));
     let earlier = |cooked: &[ModCook]| before.iter().map(|(m, _)| m).filter(|m| !cooked.iter().any(|c| c.id == m.id)).cloned().collect::<Vec<_>>();
     if jobs.iter().all(|j| j.reason.is_none()) {
+        if only.is_none() {
+            run_ends(&install.path);
+        }
         return Ok(CookRun { mods: earlier(&[]), activation });
     }
+    // what a run that was cut off had done counts too; the caller counts `before` itself
+    let first = match only {
+        Some(_) => 0,
+        None => done_before(&install.path, &jobs).iter().filter(|id| !before.iter().any(|(m, _)| m.id == **id)).count(),
+    };
+    let mut noted = only.is_some();
+    let on_event = &mut |ev: CookProgress<'_>| {
+        if !noted && matches!(ev, CookProgress::End { done, total, .. } if done > 0 && done < total) {
+            noted = true;
+            run_begins(&install.path, jobs.iter().filter(|j| j.reason.is_some()));
+        }
+        on_event(ev.after(first));
+    };
     let tools = crate::cooktools::locate(locate);
     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER, leave_out: true,
         ..CookOptions::default() };
@@ -2876,6 +2947,9 @@ pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstal
                 Some(l) => on_event(CookProgress::Line { index: i, total, active: 1, done: i, failed: i, job, line: l }),
             }, stop, false)?,
     };
+    if only.is_none() {
+        run_ends(&install.path);
+    }
     let mut mods = earlier(&run.mods);
     mods.append(&mut run.mods);
     run.mods = mods;
