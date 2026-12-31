@@ -465,6 +465,7 @@ pub fn run(program: &'static program::Program) {
             commands::app::app_render_force_set,
             commands::app::app_render_report,
             commands::app::app_render_stall,
+            commands::app::app_rest,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
             commands::app::app_desktop_set,

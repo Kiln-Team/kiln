@@ -10,6 +10,8 @@
 /* its three layers (Festive.tsx): under the garland, the garland (still), what moves; each its own, so a flame's frame
    never draws the garland's needles again */
 .k-fest-mantel > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; will-change: transform; }
+/* a game: nothing of it moves, so no layers of its own */
+.k-app[data-game-active] .k-fest-mantel > svg { will-change: auto; }
 .k-fest-mantel .kf-light { mix-blend-mode: screen; }
 /* the threshold's diyas stand in front of the Play button (after it, as high): they take no clicks */
 .k-fest-hearth { z-index: 4; }

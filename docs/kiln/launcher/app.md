@@ -1411,6 +1411,10 @@ page never answers.
   pauses for games, and nudges WebView2 once after five seconds without a frame in the local foreground window.
   If a second check fails and no edits or work are at risk, Kiln can restart once with `--disable-gpu` until WebView2
   or the graphics driver changes, unless you choose a mode in **Settings > Advanced > Drawing the launcher**.
+- **While a game runs** (1.1.2, all systems; `src/shell/gpuRest.ts`), the launcher gives graphics memory back. The fire
+  and the 3D character are off for the whole run. Once the window is left (3 s) or unused (a minute), big pictures and
+  clips go too, the admin map draws its flat tiles instead of the relief, and WebView2 is asked to use less memory.
+  Everything is back at the first focus, click, key or wheel, and when the game has ended. Nothing typed is lost.
 - **Closing always works** (Linux and Windows; on macOS Tauri and the page's close guard close the window as before
   31.13): while the page is dead (ended, not yet started again) or the fallback is up, closing the window quits at once.
   Otherwise the page gets the close and its listener answers first (`app_close_seen`): `asking` when it asks about

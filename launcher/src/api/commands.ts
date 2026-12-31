@@ -2315,6 +2315,8 @@ export type StallAction = "skip" | "check" | "watch" | "stop";
 export const appRenderReport = (report: PageRender) => call<null>("app_render_report", { report });
 /** Windows WebView2 frame-stall report (shell/frameWatch.ts, src-tauri/src/winframes.rs). */
 export const appRenderStall = (report: FrameStallReport) => call<StallAction>("app_render_stall", { report });
+/** A game runs and nobody uses the window, or that is over (shell/gpuRest.ts): WebView2's memory usage target. */
+export const appRest = (on: boolean) => call<null>("app_rest", { on });
 /** Settings, "Draw the launcher without the GPU": sets or clears the marker for the next start (Linux and Windows). */
 export const appRenderSet = (software: boolean) => call<RenderInfo>("app_render_set", { software });
 /** Settings, "Switch to X11 when drawing is slow on Wayland": on lets the launcher switch by itself, off keeps Wayland (Linux). */
@@ -4205,7 +4207,7 @@ export const COMMANDS = [
   "report_save", "report_summary", "report_preview", "report_note",
   "data_folder_get", "data_folder_size", "data_folder_check", "data_folder_move", "data_folder_use", "data_folder_reset",
   "data_folder_notice_ack", "data_folder_restart",
-  "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report", "app_render_stall",
+  "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report", "app_render_stall", "app_rest",
   "updates_check",
   "updates_crucible_install",
   "mod_updates_rows",

@@ -705,6 +705,14 @@ pub async fn app_render_stall(
         .map_err(|e| Error::new(ErrorCode::Internal, format!("frame-stall worker failed: {e}")))
 }
 
+/// A client game runs and nobody uses the window (`on`), or that is over (launcher/src/shell/gpuRest.ts): WebView2's
+/// memory usage target, low or normal. Nothing off Windows.
+#[tauri::command]
+pub async fn app_rest(window: tauri::WebviewWindow, on: bool) -> Result<(), Error> {
+    crate::winframes::memory_target(&window, on);
+    Ok(())
+}
+
 /// Settings, "Draw the launcher without the GPU": sets (`software`) or clears the marker; applies at the next start.
 /// Linux and Windows only (else `unsupported`).
 #[tauri::command]
