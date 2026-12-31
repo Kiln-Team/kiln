@@ -225,10 +225,10 @@ public sealed unsafe class TransferRulesTests : IDisposable
             Assert.True(ev.Involves(player) && ev.Involves(Chest) && ev.Involves(station));
             Assert.False(ev.Involves(default));
             Assert.Equal(DepositOutcome.Done, result.Outcome);
-            Assert.Equal(7UL, result.Entries[0].Count);
+            Assert.Equal(7, result.Entries[0].Count);
             Assert.Equal(Chest, result.Entries[0].Chest);
             Assert.Equal(DepositReason.Kept, result.Entries[1].Reason);
-            Assert.Equal(4UL, result.Entries[1].Count);
+            Assert.Equal(4, result.Entries[1].Count);
             var mod = HostAccess.CreateContext(new ModInfo("deposit", "deposit", "1.0.0", "."), 953, ".");
             var previous = HostAccess.Current;
             Task<AreaDepositResult> pending;
