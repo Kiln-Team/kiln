@@ -214,8 +214,8 @@ void final_frame() {
 void upright() {
     constexpr float cot = 1.5f, near = .1f, far = 1000;
     auto t = target;
+    t.camera.projection = {};
     auto& p = t.camera.projection.v;
-    p.fill(0);
     p[0] = cot * float(t.height) / float(t.width); p[5] = cot; p[11] = 1;
     p[10] = -near / (far - near); p[14] = near * far / (far - near);
     const auto row = [&](const Vertex& v) { return (v.clip[1] / v.clip[3] * .5f + .5f) * float(t.height); };
