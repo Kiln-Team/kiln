@@ -174,26 +174,53 @@ internal static class MoveRuntime
         };
     }
 
+    // The sequences of the content-ready pass that runs now (InOnePass), or null.
+    private static SubSequences? _pass;
+
+    /// <summary>Runs the checks of one content-ready pass (BlockRuntime.ApplyRules): their <see cref="Reader"/>s share one look at the
+    /// game's sequences. Before 0.2.0-dev.33.46 each looked at all of them (over 2,000), so a mod with a hundred spells made the game
+    /// wait at the world's start. Tick thread.</summary>
+    internal static void InOnePass(Action checks)
+    {
+        var outer = _pass;
+        _pass = new();
+        try { checks(); }
+        finally { _pass = outer; }   // the entries are not kept: the next pass may be another world's
+    }
+
+    /// <summary>The game's sequence entries by their sequence's GUID, in the registry's order.</summary>
+    private sealed class SubSequences
+    {
+        private readonly Dictionary<Guid, List<GameDataEntry>> _byGuid = new();
+        private int _count = -1;
+
+        public IReadOnlyList<GameDataEntry> Of(GameDataEntry e)
+        {
+            var all = Content.Sequences;
+            var count = all.Count;
+            if (count != _count)   // the first look, or a check of this pass added a clone (the registry only grows while a world runs)
+            {
+                _byGuid.Clear();
+                for (var i = 0; i < count; i++)
+                {
+                    var x = all[i];
+                    if (!_byGuid.TryGetValue(x.Guid, out var l)) _byGuid[x.Guid] = l = new();
+                    l.Add(x);
+                }
+                _count = count;
+            }
+            return _byGuid.TryGetValue(e.Guid, out var list) ? list : [e];
+        }
+    }
+
     /// <summary>A sequence's sub-sequences by name or GUID: the game's registry holds each sub-sequence as an entry with its sequence's GUID.</summary>
     private static Func<string, IReadOnlyList<SubSequence>?> Reader()
     {
-        Dictionary<Guid, List<GameDataEntry>>? byGuid = null;
+        var sequences = _pass ?? new SubSequences();
         return key =>
         {
             if (Content.Sequences.Get(key) is not { } e) return null;
-            if (byGuid == null)
-            {
-                byGuid = new();
-                var all = Content.Sequences;
-                for (var i = 0; i < all.Count; i++)
-                {
-                    var x = all[i];
-                    if (!byGuid.TryGetValue(x.Guid, out var l)) byGuid[x.Guid] = l = new();
-                    l.Add(x);
-                }
-            }
-            var subs = byGuid.TryGetValue(e.Guid, out var list) ? list : [e];
-            return subs.Select((s, i) =>
+            return sequences.Of(e).Select((s, i) =>
             {
                 var seen = new Dictionary<string, int>();
                 var events = Original(s.GetJson("events")) is JsonArray a ? a.OfType<JsonObject>().Select(ev => Row(ev, seen)).ToList() : [];
