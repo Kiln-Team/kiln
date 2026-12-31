@@ -985,6 +985,54 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void VisualsLocalPreviewOfABodyPart_ShowsInTheCreator_UnderSetPreview()
+    {
+        const uint chest = 0x71000001, other = 0x71000002;
+        (uint, uint)[] Shown() => _host.PreviewParts.Count == 0 ? [] : _host.PreviewParts[^1].Items;
+        (uint, uint)[] Chest(uint item) => [((uint)VisualSlot.BodyChest, item)];
+        void Preview(uint item) => Visuals.SetLocalPreview(VisualOverride.Show(VisualSlot.BodyChest, new ItemId(item)));
+        void Open(uint mode)
+        {
+            _host.EnqueueOpened(mode, mode == CharacterEditorNative.ModeCreator ? NewCharGuid : Guid.Empty, "", BaseLook());
+            CharacterEditorRuntime.Pump();
+        }
+
+        Preview(chest);   // before the creator opens: not on the new character
+        Open(CharacterEditorNative.ModeCreator);
+        Assert.Empty(Shown());
+        CharacterEditor.SetDraft(BaseLook().WithPart(BodyPartSlot.Chest, new(other)));
+        Preview(chest);
+        Assert.Equal(Chest(chest), Shown());
+        CharacterEditor.SetPreview(VisualOverride.Hide(VisualSlot.BodyChest));
+        Preview(chest);
+        Assert.Equal(Chest(0), Shown());
+        CharacterEditor.ClearPreview();
+        Assert.Equal(Chest(chest), Shown());
+        CharacterEditor.SetPreview(BaseLook().WithPart(BodyPartSlot.Chest, new(other)));
+        Assert.Equal(Chest(other), Shown());
+        CharacterEditor.SetPreview((CharacterLook?)null);
+        Assert.Equal(Chest(chest), Shown());
+        Visuals.ClearLocalPreview(VisualSlot.BodyChest);
+        Assert.Equal(Chest(other), Shown());
+        Visuals.SetLocalPreview([VisualOverride.Hide(VisualSlot.BodyChest), VisualOverride.Hide(VisualSlot.BodyFeet)]);
+        Assert.Equal(2, Shown().Length);
+        Visuals.ClearAllLocalPreview();
+        Assert.Equal(Chest(other), Shown());
+        Preview(chest);
+        VisualsRuntime.OnOwnerUnloaded(_owner);
+        Assert.Equal(Chest(other), Shown());
+        Preview(chest);
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: false, NewCharGuid, "");
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(Shown());
+
+        // At the barber the character itself wears it: the figure takes it from there.
+        Open(CharacterEditorNative.ModeBarber);
+        Preview(chest);
+        Assert.Empty(Shown());
+    }
+
+    [Fact]
     public void VisualsLayer0_FromAnotherWorldSession_IsClearedWhenTheBarberOpens()
     {
         _host.ClientWorldSession = 1;

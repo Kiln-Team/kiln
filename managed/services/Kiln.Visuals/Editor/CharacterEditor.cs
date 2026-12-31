@@ -65,7 +65,7 @@ public static class CharacterEditor
     public static bool PreviewShapeAvailable => CharacterEditorRuntime.IsPreviewShapeAvailable();
 
     /// <summary>True on a game client when the figure in the game's character previews (the creator, the barber, the inventory
-    /// and character pages) wears mods' body parts: a look a mod shows with <see cref="SetPreview(CharacterLook)"/>, the draft's,
+    /// and character pages) wears mods' body parts: those a mod shows with <c>SetPreview</c>, the draft's,
     /// or what the character wears in the world. Not yet seen in a running game. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     [AnyThread, CapabilityGuard(PreviewPartsCapability)]
     public static bool PreviewPartsAvailable => CharacterEditorRuntime.IsPreviewPartsAvailable();
@@ -194,8 +194,17 @@ public static class CharacterEditor
     public static void SetPreview(CharacterLook? look) => CharacterEditorRuntime.SetPreview(look, Assembly.GetCallingAssembly());
 
     /// <summary>Previews a body-slot override (<see cref="VisualSlot.Skin"/>, <see cref="VisualSlot.EyeBrows"/>,
-    /// <see cref="VisualSlot.Eyes"/>, <see cref="VisualSlot.Hair"/>, or <see cref="VisualSlot.Beard"/>) on the
+    /// <see cref="VisualSlot.Eyes"/>, <see cref="VisualSlot.Hair"/>, <see cref="VisualSlot.Beard"/>, and since
+    /// 0.2.0-dev.33.46 (mod API 0.2.86) a body part, <see cref="VisualSlot.BodyHead"/> to <see cref="VisualSlot.BodyFeet"/>) on the
     /// creator/barber 3D model without modifying the saved draft. Clears automatically when the editor closes.</summary>
+    /// <remarks>A body part lies over the draft's, over that of a look shown with <see cref="SetPreview(CharacterLook)"/> and over
+    /// what the character wears; the draft's <see cref="CharacterLook.Shape"/> goes on shaping the figure. Of several mods the one
+    /// that called last shows. It takes an item or <see cref="VisualOverride.Hide"/>, and <see cref="VisualOverride.Clear"/> takes
+    /// it back. <see cref="VisualOverrideFlags.ApplyWhenEmpty"/> and <see cref="VisualOverride.Priority"/> change nothing here: the
+    /// part also shows where the body has none. Not yet seen in a running game.</remarks>
+    /// <exception cref="ArgumentException">Another slot, or a body part with colours, a dye or a flag of worn gear.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="PreviewAvailable"/> is false, or for a body part
+    /// <see cref="PreviewPartsAvailable"/>.</exception>
     [ClientOnly, AnyThread, RequiresCapability(PreviewCapability)]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetPreview(VisualOverride entry) => CharacterEditorRuntime.SetPreview(entry, Assembly.GetCallingAssembly());
