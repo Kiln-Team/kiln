@@ -22,9 +22,12 @@ and the latest going back to the release before. `pipe run publish-ask` asks eve
 import hashlib
 import json
 import os
+import posixpath
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.dont_write_bytecode = True
@@ -92,9 +95,17 @@ def wrong_assets(r, want):
     return up, [n for n in have if n not in want]
 
 
+def page_text(body, repo, tag):
+    """The notes for the release's page. Their links count from docs/kiln/release-notes, and on that page they would lead nowhere."""
+    def whole(m):
+        path, mark, place = m[1].partition("#")
+        return f"](https://github.com/{repo}/blob/{tag}/{posixpath.normpath('docs/kiln/release-notes/' + path)}{mark}{place})"
+    return re.sub(r"\]\((?![a-z][a-z0-9+.-]*:|#|/)([^)\s]+)\)", whole, body)
+
+
 def draft(look, repo, tag, commit, title, notes, folder):
     with open(notes, encoding="utf-8") as f:
-        body = f.read()
+        body = page_text(f.read(), repo, tag)
     want = {n: digest(f"{folder}/{n}") for n in sorted(os.listdir(folder))}
     with open(f"{folder}/SHA256SUMS", encoding="utf-8") as f:
         listed = {n: f"sha256:{h}" for h, n in (line.rstrip("\n").split("  ", 1) for line in f)}
@@ -110,9 +121,12 @@ def draft(look, repo, tag, commit, title, notes, folder):
         return f"{tag} is published already, with these {len(want)} files"
     if look and not r:
         raise Missing(f"no draft of {tag}")
+    text = tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8")
+    text.write(body)
+    text.flush()
     if not r:
         # without files first: should this be killed, the next look finds one draft and fills it
-        gh("release", "create", tag, "--repo", repo, "--draft", "--prerelease", "--target", commit, "--title", title, "--notes-file", notes)
+        gh("release", "create", tag, "--repo", repo, "--draft", "--prerelease", "--target", commit, "--title", title, "--notes-file", text.name)
         for _ in range(30):
             r = one(repo, tag)
             if r:
@@ -123,7 +137,7 @@ def draft(look, repo, tag, commit, title, notes, folder):
     if r["target_commitish"] != commit or r["name"] != title or not same_text(r["body"], body):
         if look:
             raise Missing(f"the draft of {tag} has another commit, title or text")
-        gh("release", "edit", tag, "--repo", repo, "--draft", "--target", commit, "--title", title, "--notes-file", notes)
+        gh("release", "edit", tag, "--repo", repo, "--draft", "--target", commit, "--title", title, "--notes-file", text.name)
     up, extra = wrong_assets(r, want)
     if look and (up or extra):
         raise Missing(f"the draft of {tag} lacks {len(up)} files and has {len(extra)} it should not have")
