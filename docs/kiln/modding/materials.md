@@ -83,8 +83,8 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `translucent` | Light through from behind (warns above 1) | by kind |
 | `dissolve` | `true` or `{"color", "width", "noiseTiling", "noiseBlend"}`: the game can fade it in and out with an edge glow | off |
 | `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap | 1 |
-| `shader` | `transparent` only, and required there: the compiled surface hook, a `.spv` relative to your mod's folder. Any other kind refuses it | |
-| `shaderConstants` | `transparent` only: up to 16 numbers the hook reads, in order | none |
+| `shader` | Compiled surface hook, a `.spv` relative to your mod's folder. Required for `transparent` (since 1.0); optional on solid kinds (since 1.1.0, see [Solid surface shaders](#solid-surface-shaders)). Not allowed with `edits` | |
+| `shaderConstants` | Up to 16 finite numbers `shader` reads, in order (requires `shader` on the same material). Since 1.0 for `transparent`; since 1.1.0 for solid kinds | none |
 | `was` | The old name after a rename: the id stays | |
 | [`subsurface`](#light-under-the-skin) | `true` for skin, `false` or an object | off |
 | [`edits`](#change-one-of-the-games-own-materials) | GUID of a game material to give `subsurface` | |
@@ -403,6 +403,140 @@ The result of defining a transparent material from code carries `shader`. `linke
 None of it has been seen in a game client yet, so `vfx.surface_transparent` has not been available in a real game.
 
 **Limit:** the game keeps 128 grid records alive at once, shared with the building grid it draws while you build. Once they are taken, models that need another one do not draw, the game's own included; the game does not stop, so Kiln warns and still loads the mod ([limits](limits.md#known-to-work-and-above-it)). How many the building grid takes while a world runs is not measured, so the room the builder reports is an upper bound. A game update that changes the grid record or the model records it is drawn from turns transparent materials off alone, with a line naming the type; Pbr materials and VFX stay on.
+
+## Solid surface shaders
+Since 1.1.0. Any solid `MaterialBlock` kind (`opaque`, `metal`, `cutout`, `foliage`, `cloth`, `emissive`, `dithered`, including `replaces`, excluding `edits`) may carry an optional `shader` and `shaderConstants`:
+
+```json
+{ "materials": { "magma_stone": { "kind": "opaque", "albedo": "textures/basalt.png", "normal": "textures/basalt_n.png",
+                                  "tint": "#ff6a18", "shader": "surfaces/build/lava_cracks.spv", "shaderConstants": [3.5, 0.25, 6.0] } } }
+```
+
+Your function runs inside the game's solid model G-buffer pass (`Model_GBuffer_*GpuCulling2*`, rigid and skinned/bending models alike — items, worn armour, props and creatures) right after the game has sampled the material's own textures (albedo, normal, metallic, roughness, AO, emissive, tint masks and dissolve) and before the game's highlight, weather (wetness, frost and snow) and G-buffer packing run. The surface keeps all of the game's direct and indirect lighting, shadows, fog and wetness.
+
+### Writing and building a solid hook
+Put your HLSL file under `surfaces/` and build it with `kiln-vfxcook surface build --mod <your mod>`, which detects `#include "kiln_solid.hlsl"` / `kiln_solid_main.hlsl` automatically and writes `surfaces/build/<name>.spv`. As with transparent hooks, `Kiln.Sdk` copies and packs `surfaces/**/*.spv` automatically and warns (`KILN045`) when a named `.spv` is missing. `kiln-vfxcook surface check <file>` runs the same verifier standalone.
+
+Your function has the signature `void fn(inout KilnSolid s, KilnSolidContext c)` and is registered with `#define KILN_SOLID fn` followed by `#include "kiln_solid_main.hlsl"`.
+
+`KilnSolid` starts with the material's own sampled values and holds what your hook may modify:
+
+| Field | Type | Meaning and sanitization |
+|---|---|---|
+| `color` | `float3` | Linear RGB albedo (clamped to `0..1`, non-finite becomes `0`) |
+| `normal` | `float3` | World-space unit normal (re-normalised; falls back to the pre-hook normal if zero or non-finite) |
+| `roughness` | `float` | Perceptual roughness (`0..1`) |
+| `metallic` | `float` | Metalness (`0..1`) |
+| `emissive` | `float3` | Linear HDR glow (`0..65408`, non-finite becomes `0`) |
+| `ao` | `float` | Ambient occlusion (`0..1`) |
+| `reflectance` | `float` | Non-metal specular reflectance (`0..1`, default `0.503`) |
+
+`KilnSolidContext` is read-only and gives your hook the pixel's geometry, material parameters and time:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `uv`, `uvFootprint` | `float2`, `float2` | Texture coordinates and `fwidth(uv)` for anti-aliased UV patterns |
+| `worldPosition`, `worldFootprint` | `float3`, `float` | World-space position in metres and pixel footprint (`length(fwidth(worldPosition))`) |
+| `modelPosition`, `modelFootprint` | `float3`, `float` | Local/bind-pose model position in metres (stays anchored as characters, armour or weapons move and bend) and its pixel footprint |
+| `viewDirection` | `float3` | Unit vector from the surface towards the camera (world space) |
+| `geometricNormal`, `tangent`, `bitangent` | `float3` | World-space triangle basis (`geometricNormal` is flipped on back faces when `flipBackNormals` is true) |
+| `vertexColor` | `float4` | Model vertex colour (`RGBA`) |
+| `coverage` | `float` | Layer-0 albedo alpha (read-only; cutouts and dithered materials cut in the depth pass) |
+| `time`, `exposure` | `float`, `float` | Game time in seconds and camera exposure factor (`lerp(1.0, c.exposure, 0.75)` matches the game's own emissive scaling) |
+| `frontFacing` | `float` | `+1` on front faces, `-1` on back faces |
+| `tint` | `float3` | The material's `tint` in linear RGB |
+| `c0`, `c1`, `c2`, `c3` | `float4` | `shaderConstants[0..15]`, padded with `0` past the end of the list |
+
+Helpers in `kiln_solid.hlsl`: `kiln_constant(c, i)`, `kiln_line(x, spacing, width, footprint)`, `kiln_fade(size, footprint)`, `kiln_fade2(size, footprint2)`, `kiln_hash2`, `kiln_noise2`, `kiln_hash3`, `kiln_noise3`, `kiln_fresnel(normal, viewDir, power)`, `kiln_tangent_normal(c, tn)` and `kiln_srgb(rgb)`.
+
+### Ready-to-copy solid shaders
+
+**1. Glowing lava cracks** (`shaderConstants`: `[scale, flowSpeed, glowStrength]`):
+```hlsl
+#include "kiln_solid.hlsl"
+void lava_cracks(inout KilnSolid s, KilnSolidContext c)
+{
+    float scale = max(c.c0.x, 0.1f);
+    float speed = c.c0.y;
+    float glow = c.c0.z;
+    float3 p = c.modelPosition * scale + float3(0.0f, c.time * speed, 0.0f);
+    float n = abs(kiln_noise3(p));
+    float crack = smoothstep(0.18f, 0.02f, n) * kiln_fade(0.25f / scale, c.modelFootprint);
+    float pulse = 0.75f + 0.25f * sin(c.time * 3.0f + kiln_noise3(p * 0.5f) * 6.0f);
+    float expScale = lerp(1.0f, c.exposure, 0.75f);
+    s.color = lerp(s.color, float3(0.05f, 0.02f, 0.01f), crack * 0.7f);
+    s.roughness = lerp(s.roughness, 0.2f, crack);
+    s.emissive += c.tint * (crack * pulse * glow * expScale);
+}
+#define KILN_SOLID lava_cracks
+#include "kiln_solid_main.hlsl"
+```
+
+**2. Creeping frost** (`shaderConstants`: `[amount, scale, rimStrength]`):
+```hlsl
+#include "kiln_solid.hlsl"
+void creeping_frost(inout KilnSolid s, KilnSolidContext c)
+{
+    float amount = saturate(c.c0.x);
+    float scale = max(c.c0.y, 0.1f);
+    float rim = c.c0.z;
+    float n = 0.5f + 0.5f * kiln_noise3(c.modelPosition * scale);
+    float edge = saturate((n - (1.0f - amount)) * 6.0f);
+    float fresnel = kiln_fresnel(s.normal, c.viewDirection, 3.0f);
+    float3 iceColor = kiln_srgb(float3(0.75f, 0.90f, 1.0f));
+    s.color = lerp(s.color, iceColor, edge * 0.85f);
+    s.roughness = lerp(s.roughness, 0.12f, edge);
+    s.metallic = lerp(s.metallic, 0.0f, edge);
+    s.reflectance = lerp(s.reflectance, 0.8f, edge);
+    s.emissive += iceColor * (edge * fresnel * rim * lerp(1.0f, c.exposure, 0.75f));
+}
+#define KILN_SOLID creeping_frost
+#include "kiln_solid_main.hlsl"
+```
+
+**3. Moving glowing runes on a blade** (`shaderConstants`: `[speed, glowStrength, bandSpacing]`):
+```hlsl
+#include "kiln_solid.hlsl"
+void blade_runes(inout KilnSolid s, KilnSolidContext c)
+{
+    float speed = c.c0.x;
+    float strength = c.c0.y;
+    float spacing = max(c.c0.z, 0.05f);
+    float wave = 0.5f + 0.5f * sin(c.modelPosition.y * 12.0f - c.time * speed * 6.2831853f);
+    float glyph = kiln_line(c.uv.y - c.time * speed * 0.15f, spacing, spacing * 0.22f, c.uvFootprint.y);
+    float mask = glyph * smoothstep(0.35f, 0.95f, wave) * kiln_fade2(spacing * 0.3f, c.uvFootprint);
+    float expScale = lerp(1.0f, c.exposure, 0.75f);
+    s.emissive += c.tint * (mask * strength * expScale);
+    s.roughness = lerp(s.roughness, 0.15f, mask);
+}
+#define KILN_SOLID blade_runes
+#include "kiln_solid_main.hlsl"
+```
+
+### Rules, limits and fallbacks
+- **Arithmetic only.** Like transparent hooks, a solid hook may not bind extra textures or buffers, use derivatives (`ddx`/`fwidth` — use the footprints in `KilnSolidContext`) or call `discard`. It works with what the material's own PNG maps supply in `KilnSolid`. Every loop is capped and every array index is clamped at boot; up to 8,191 solid materials may carry distinct hooks per start.
+- **No dynamic hole-cutting yet.** Cutout, foliage and dithered materials cut holes in the game's separate depth/visibility and shadow passes before the G-buffer pass runs (`EarlyFragmentTests`), and those passes do not bind world position, normals or time. Dynamic shader-driven cutting is left out of 1.1; `c.coverage` is read-only.
+- **Always falls back to stock PBR.** A missing, unreadable, invalid or disabled solid shader leaves the material served with its own textures on the game's own shaders, logging one warning that names the mod, file and reason. Mods' shaders can be turned off in `kiln/config/vfx.json` (`"shaders": false`, or `"skipShaderMods"`).
+- **4-layer Vulkan safety and composition.** At boot kiln.vfx links every valid solid hook into one module and tags each hooked material's `PbrRfxRenderMaterial.flags` bits 18..30 (which stock shaders never read). When the game creates a `Model_GBuffer_*GpuCulling2*` fragment shader, kiln.ui composes the graft on top of held-weapon glow, light under the skin and character overlays with its own independent crash guard (`kiln/state/solid-surface-patch.trying`) and refusal list (`kiln/state/solid-surface-patch.off`, keyed by original shader + grafted module hash so a changed hook set retries automatically). A solid-shader refusal falls back to the inner layers (or stock) in the same Vulkan call without turning off glow, overlays or subsurface lighting. Players can disable the solid patch alone with `"ui": {"solidSurfacePatch": false}` in `kiln.json` or `KILN_SOLID_SURFACE_PATCH=0` (`1` overrides `kiln.json`).
+- **Non-mod cost.** When no mod uses a solid surface shader, the game's G-buffer shaders are untouched (0% cost). When at least one mod does, untagged materials skip the dispatch via a single branch on `tag != 0` and produce bit-for-bit identical output across all six G-buffer targets (measured +1.74% to +2.60% on a synthetic 268.4M-pixel full-screen worst-case benchmark on RTX 3080 Ti; ~3–4 µs per 1440p frame).
+
+Capability `vfx.surface_solid` describes the client's Model_GBuffer solid-hook pass:
+
+| Unavailable reason | When it applies |
+|---|---|
+| `policy` | The solid patch is off (`ui.solidSurfacePatch` / `KILN_SOLID_SURFACE_PATCH=0`), shaders are off (`vfx.json "shaders": false`), or `skipShaderMods` covers every solid material with a shader. |
+| `service-missing` | Kiln lacks `kiln.ui` or `kiln.vfx`. Dedicated servers check the definitions without a renderer and report the row off. |
+| `service-older` | An older `kiln-vfx.dll` lacks solid surface shader support. |
+| `faulted` | No enabled solid hook passed and linked, the build or graft failed, the driver refused a G-buffer variant, or a crash marker matched the same hooks. |
+
+Defining a solid material with a `shader` from code reports `"shader": "linked"`, `"stock"`, or `"pending"` (with a warning if the hook changed after boot and will update at the next start).
+
+**Status:** tested offline:
+- All four reachable game `Model_GBuffer_*GpuCulling2*` fragment shader variants (Instanced and Meshlet, both build variants) take the graft cleanly (alone and composed over held-weapon glow, subsurface mark and character overlays) and pass `spirv-val` (`tools/vfxcook/tests/test_solid_surface.py`).
+- On a real GPU, headless (`tools/vfxcook/tests/solid_gpu.py`), hooked solid materials produce their shader output across G-buffer targets, hostile hooks (endless loop, NaN, Inf, huge/zero normals) terminate and clamp cleanly, and every non-mod material comes out bit-for-bit identical across all six G-buffer targets to the unchanged game shader.
+- `kiln.ui`'s patch layer is tested over a fake driver for refusals, crash marker, switches, lost device, and independent fallback with held-weapon glow and light under the skin (`native/services/ui/tests/solid_shader_test.cpp`).
+
+None of it has been seen in a live game client yet, so `vfx.surface_solid` has not been verified in-game.
 
 ## On a particle
 A sprite draws with the game's transparent shaders, not a surface's, so a particle takes what fits: `"material": "frost_steel"` gives it the albedo as its texture, the tint in its colour, and `lit`. What the particle says itself wins. It names a material of its own mod.

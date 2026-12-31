@@ -21,6 +21,7 @@
     <None Include="blocks/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="content/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="textures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="surfaces/**/*.spv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

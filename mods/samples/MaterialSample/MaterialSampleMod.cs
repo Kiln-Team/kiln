@@ -26,6 +26,8 @@ public sealed class MaterialSampleMod : Mod
             MetallicRoughness = "textures/steel_mr.png",
             Tint = "#dff2ff",
             Emissive = new EmissiveBlock { Map = "textures/runes.png", Color = "#7fd4ff", Strength = 8 },
+            Shader = "surfaces/build/blade_runes.spv",
+            ShaderConstants = [1.5f, 4.0f, 0.35f],
         });
         Log.Info($"MaterialSample: frost_steel-code is {code.Guid}, {code.Status}");
         if (Content.Available)
@@ -33,6 +35,7 @@ public sealed class MaterialSampleMod : Mod
             {
                 foreach (var name in new[] { "frost_steel", "frost_grip", "ember_sword.blade", "ember_sword.grip" })
                     Log.Info(Blocks.Find(name) is MaterialBlockHandle h ? $"MaterialSample: {name} is {h.Guid}, {h.Status}" : $"MaterialSample: {name} is not defined: run build-assets.sh before deploying");
+                Log.Info($"MaterialSample: vfx.surface_solid is {Capabilities.Get("vfx.surface_solid").State}");
             });
         if (Client.Available && Client.IsClient)
             KeyBindings.Register("materialsample.sparks", "Ctrl+9", () => Client.Post(Sparks), "MaterialSample: sparks that take their look from a material");
