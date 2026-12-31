@@ -19,6 +19,7 @@ public sealed unsafe class RemapDefinitionsTests : IDisposable
         public readonly Dictionary<string, nint> Served = new(StringComparer.Ordinal);
         public string Version => "test";
         public bool IsTickThread => true;
+        public bool OnServerWorldThread { get; set; } = true;  // false: the menu, or a game that joined another machine's world
         public bool HasFeature(string name) => false;
         public void Log(ulong owner, LogLevel level, string text) { }
         public nint Service(string name, uint minVersion) => Served.GetValueOrDefault(name);
@@ -112,6 +113,30 @@ public sealed unsafe class RemapDefinitionsTests : IDisposable
     }
 
     [Fact]
+    public void A_game_that_hosted_and_joined_a_server_leaves_the_table_alone_until_it_hosts_again()
+    {
+        ServeRevision();
+        _net->Peers = &FakePeers;
+        _net->RemapPeers = &FakeRemapPeers;
+        Set(typeof(ReplNetNative), "_table", Pointer.Box(_net, typeof(ReplNetNative.Table*)));
+        Set(typeof(ItemRemap), "_tick", 0);
+        Set(typeof(ItemRemap), "_items", -1);
+        Set(typeof(ItemRemap), "_required", true);  // the admission rule belongs to kiln.net, which is not here
+        ItemRemap.Tick();
+        Assert.Equal((1, 1), (_reads, _installs));
+
+        _backend.OnServerWorldThread = false;
+        Define((Sword, "registered"), (Bow, "registered"));  // the server's content
+        for (var i = 0; i < 500; i++) ItemRemap.Tick();
+        Assert.Equal((1, 1), (_reads, _installs));
+
+        _backend.OnServerWorldThread = true;
+        ItemRemap.Tick();
+        Assert.Equal((2, 2), (_reads, _installs));
+        Assert.Equal([Sword, Bow], _remapped);
+    }
+
+    [Fact]
     public void A_mod_loaded_late_reaches_the_table_at_the_next_due_step()
     {
         ServeRevision();
@@ -195,6 +220,16 @@ public sealed unsafe class RemapDefinitionsTests : IDisposable
         if (count > 0) _installs++;
         return ReplNative.Ok;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakePeers(uint* peers, byte* flags, uint cap, uint* count)
+    {
+        *count = 0;  // nobody is connected
+        return ReplNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeRemapPeers(uint* peers, uint count) => ReplNative.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeRemapStats(ReplNetNative.RemapStats* stats)
