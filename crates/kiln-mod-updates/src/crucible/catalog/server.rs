@@ -317,7 +317,9 @@ pub fn view_on_with(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host, tick
     let mut needed = Ok(Needed::default());
     if let Some(there) = there.as_ref().filter(|_| !update) {
         let place = Place { ctx, profile: &as_profile(instance, &have), games: &there.games, others: &[] };
-        let files = std::iter::once(0).chain(picks.picked.iter().copied()).collect();
+        // (the files that put something there: a main one that only the game runs asks nothing of a server)
+        let files = mods.iter().filter(|(k, id)| !present.iter().any(|m| m.is(*k, id) && is_this(m)))
+            .filter_map(|(k, id)| of_record(record, *k, id)).map(|of| of.file).collect();
         needed = site.needed(&place, record, &files, &found.title(), stays_on(&here), &all);
         // a mod there that has to be another version for it: the update's way changes both, and there is a way back
         update = needed.as_ref().is_ok_and(|n| !n.mods.is_empty());
