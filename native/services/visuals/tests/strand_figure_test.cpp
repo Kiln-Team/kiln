@@ -2220,6 +2220,27 @@ void test_springs_on_a_figure() {
     t -= 5'000'000'000LL;
     CHECK(update() < 1e-6f && most(20) < 1e-6f && mgr.stats(preview.preview_id()).spring_steps > 0);
 
+    // Every figure there is: inventory and dye window, barber, creator, a character of the main menu's list. Each from rest after
+    // the one before, and the list's with the shape of its own save slot.
+    (void)most(10, 0.15f);
+    CHECK(game.table->preview_shapes(1, 2, {row}));
+    for (ksf::SubjectMode mode : {ksf::SubjectMode::None, ksf::SubjectMode::Barber, ksf::SubjectMode::Creator, ksf::SubjectMode::Selection}) {
+        const bool listed = mode == ksf::SubjectMode::Selection;
+        opt.subject = {mode, uint16_t(listed ? 2 : 0), 1, 3, 0};
+        game.save_slot = listed ? 2 : kop::kFigure;
+        const auto swing = [&](int frames, float turn_by) {  // from where this figure's shape has the bone
+            float m = 0;
+            for (int i = 0; i < frames; ++i) {
+                opt.turn_rad += turn_by;
+                (void)update();
+                for (int a = 0; a < 3; ++a)
+                    m = std::max(m, std::fabs(now.place[a] - file->bodies[0].rest[0].place[a] - (listed ? row.offset[a] : 0.f)));
+            }
+            return m;
+        };
+        CHECK(swing(20, 0) < 1e-5f && swing(10, 0.15f) > 0.02f);
+    }
+
     opt.valid = false;
     preview.update(mgr, game, routes.get(), opt, 0, 0);
     CHECK(!mgr.has_live_resources() && preview.scene.live_pose_count() == 0 && models.total_refs() == 0);
