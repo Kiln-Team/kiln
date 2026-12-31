@@ -1,4 +1,4 @@
-// Smoke (browser mock): the beta channel (dev.29). Settings > Updates names the channels Release, Dev builds and Beta (test builds);
+// Smoke (browser mock): the beta channel (dev.29). Settings > Updates names the channels Release and Beta (test builds);
 // choosing the other one asks first (worlds, multiplayer), installs that build now and restarts, both ways: to a test
 // build and back to the release, with the "before beta" copy put back when asked. A test build shows "Beta <n>" in the
 // header (one click back) and on the Deck; the Nexus build only says where test builds are.
@@ -28,11 +28,11 @@ const switches = (page: Page) => mock(page, "switches") as Promise<{ channel: st
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { opened: () => string[] } }).__kilnMock.opened());
 const updatesCard = (page: Page) => page.locator(".k-card", { has: page.getByRole("heading", { name: "Updates" }) });
 
-test("Settings names the channels for players: Release first, then the dev builds and Beta (test builds)", async ({ page }) => {
+test("Settings names the channels for players: Release first, then Beta (test builds)", async ({ page }) => {
   await open(page, "/settings/online");
   const select = updatesCard(page).getByLabel("Channel");
-  await expect(select).toHaveValue("stable");
-  await expect(select.locator("option")).toHaveText(["Release", "Dev builds", "Beta (test builds)"]);
+  await expect(select).toHaveValue("dev");
+  await expect(select.locator("option")).toHaveText(["Release", "Beta (test builds)"]);
   await expect(page.getByTestId("beta-mark")).toHaveCount(0);
 });
 
@@ -50,7 +50,7 @@ test("to the beta and back: one click each way, worlds and servers said first", 
   // Cancel changes nothing
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toHaveCount(0);
-  await expect(card.getByLabel("Channel")).toHaveValue("stable");
+  await expect(card.getByLabel("Channel")).toHaveValue("dev");
   expect(await switches(page)).toEqual([]);
 
   await card.getByLabel("Channel").selectOption("beta");
@@ -89,10 +89,10 @@ test("to the beta and back: one click each way, worlds and servers said first", 
   const readyBack = page.getByRole("dialog", { name: "Ready: 0.2.0-dev.41" });
   await expect(readyBack).toBeVisible({ timeout: 8000 });
   await expect(readyBack).toContainText("your profiles and settings from before the beta go back first");
-  expect((await switches(page)).at(-1)).toEqual({ channel: "stable", restore: true });
+  expect((await switches(page)).at(-1)).toEqual({ channel: "dev", restore: true });
   await readyBack.getByRole("button", { name: "Restart now" }).click();
   await expect(mark).toHaveCount(0);
-  await expect(card.getByLabel("Channel")).toHaveValue("stable");
+  await expect(card.getByLabel("Channel")).toHaveValue("dev");
   await expect(card.getByTestId("beta-build")).toHaveCount(0);
 });
 
@@ -143,7 +143,7 @@ test.describe("Deck mode", () => {
     await expect(back).toContainText("Mods you added in the beta stay in the Library");
     await back.getByRole("button", { name: "Switch back, put back my setup" }).click();
     await expect(page.getByRole("dialog", { name: "Ready: 0.2.0-dev.41" })).toBeVisible({ timeout: 8000 });
-    expect((await switches(page)).at(-1)).toEqual({ channel: "stable", restore: true });
+    expect((await switches(page)).at(-1)).toEqual({ channel: "dev", restore: true });
     await page.getByRole("dialog", { name: "Ready: 0.2.0-dev.41" }).getByRole("button", { name: "Restart now" }).click();
     await expect(page.getByTestId("deck-beta-mark")).toHaveCount(0);
   });
