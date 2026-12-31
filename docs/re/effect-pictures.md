@@ -26,7 +26,7 @@ disk, on all six builds (below); **[gpu]** run on graphics cards without the gam
 | 1 | `VfxResolve 0x1a2510` | GUID to index, one reference more. If the effect is not in use: pending bit set, `Activate` at once. Two callers: an effect's start (`0x19a0f0`), and the frame update for the 11 global effects |
 | 2 | `Activate 0x1b1d90` | asks for all of it together: pipelines, meshes, data block, pictures. Not ready is no error: the effect stays pending |
 | 3 | `TextureAcquire 0x18b020` | a record per picture (64 bytes), shared by all effects that name it. New: `TextureTryCreate` at once |
-| 4 | `TextureTryCreate 0x18c6d0` | image, view, memory in the pool, then **one request to the streaming threads**. Answers false for "again next frame": the resource is not loaded, or the queue has no place |
+| 4 | `TextureTryCreate 0x18c6d0` | image, view, memory in the pool, then **one request to the streaming threads**. Answers false for "again next frame": the resource is not loaded, the queue has no place, **or the bytes are still on their way**; true once they are there |
 | 5 | `GraphicsStreaming`, `GraphicsTransfer` threads | read the bytes, copy them to the card. Up to 128 requests at a time and 128 MiB of upload buffer. Effects and the world's textures have the same priority |
 | 6 | `VfxFrameUpdate 0x1b3850`, once a frame | `LoaderUpdate 0x18c590`: takes back freed room, tries waiting pictures again, takes over finished ones. Then `Activate` for every pending effect |
 | 7 | `Activate` again | when **everything** is there: writes the pictures' places into the effect's data, clears the pending bit |
@@ -73,12 +73,14 @@ So today textures take turns only by accident: when the 512 slots or the data st
 pictures' room comes back too. A picture that was refused before stays refused.
 
 ### What heals it
-Two small parts, both tried on the game's own code in the test:
+Two small parts. The test runs Kiln's own code for them (`texture_turns.cpp`) around the game's:
 
 1. **In front of `TextureTryCreate`, for the effects' loader:** if the original answers true with 0x26 or 0x27, put 0 there and answer false.
    That is the game's own "again next frame". Unless more pages are free than at that picture's last refusal, answer false without
    calling: the image is not made again and the game's log line comes once. With fewer free a call every 250 ms is enough: they may lie
-   in one piece now, but in a full pool their number changes in every frame.
+   in one piece now, but in a full pool their number changes in every frame. Every other answer ends the refusal: a picture that got its
+   room is answered false too while it is read, and the game has to be asked every frame until it says true, or its effect never shows.
+   An error that was there before the call is a failed read's (`0x18cc40` puts it there, and nothing clears it): not "no room".
 2. **Once a frame, from the effects' update:** while the ring is empty and less than a working room is free, `Evict` idle effects *of mods*,
    the longest idle first, until it is. If a picture was refused although that much is free, the room lies in pieces: as much again.
 
@@ -94,6 +96,8 @@ kiln.vfx does both since 1.1.1 (`native/services/vfx/texture_turns.h`; sigdb fea
 | free, but in two pieces | asked for after 2 frames |
 | the game's own effect is the longest idle | it stays; the longest idle one of the mods goes |
 | given up while its picture is read, or after it was refused | `Evict` clears it, everything comes back, it loads at the next play |
+| the waiting picture takes just the room that came back | it starts, and nobody else goes for it |
+| everything in the pool plays | nobody goes; the one that waits starts when one of them ends |
 
 ## 4. What it costs the frame's thread **[gpu]**
 `run_late_picture.sh` does steps 4 to 8 the game's way without the game: one memory block, a table of 512 textures that frames in flight use,
