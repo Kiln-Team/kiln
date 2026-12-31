@@ -75,28 +75,35 @@ impl Built {
     }
 }
 
-/// The generation's catalog, built from its reference catalog the first time (module docs).
+/// The generation's catalog, built from its reference catalog the first time (module docs). A build that could not read
+/// the archive's files (a virus scan held one for a moment) answers its own call and is not kept: the next call reads again.
 fn materialized(generation: &Generation, backing: &ArchiveBacking) -> Arc<Materialized> {
     if let Some(built) = generation.attributes.get() {
         return built.clone();
     }
-    let built = Arc::new(build(generation, backing));
+    let (built, unread) = build(generation, backing);
+    let built = Arc::new(built);
+    if unread {
+        return built;
+    }
     generation.attributes.get_or_init(|| built).clone()
 }
 
-fn build(generation: &Generation, backing: &ArchiveBacking) -> Materialized {
+/// The catalog, and whether it failed over a resource that could not be read.
+fn build(generation: &Generation, backing: &ArchiveBacking) -> (Materialized, bool) {
     let registry = generation
         .registry
         .as_ref()
         .expect("a generation with an archive keeps its registry");
     // the catalog decodes through the codec's session types (Rc): a copy of the generation's registry
     let types = Rc::new((**registry).clone());
+    let unread = std::cell::Cell::new(false);
     let catalog = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        Catalog::load(&types, backing.reference(), |id| backing.reference_bytes(id))
+        Catalog::load(&types, backing.reference(), |id| backing.reference_bytes(id).inspect_err(|_| unread.set(true)))
     })) {
         Ok(Ok(catalog)) => catalog,
-        Ok(Err(reason)) => return Materialized::Failed(cause(reason)),
-        Err(_) => return Materialized::Failed(cause("the attribute catalog could not be built".into())),
+        Ok(Err(reason)) => return (Materialized::Failed(cause(reason)), unread.get()),
+        Err(_) => return (Materialized::Failed(cause("the attribute catalog could not be built".into())), unread.get()),
     };
     let entries: BTreeMap<u32, String> = catalog
         .entries
@@ -110,11 +117,12 @@ fn build(generation: &Generation, backing: &ArchiveBacking) -> Materialized {
         entries.values().cloned().collect::<Vec<_>>().join(","),
         layouts.join(",")
     );
-    Materialized::Built(Built {
+    let built = Built {
         catalog: Mutex::new(catalog),
         reply: Arc::from(reply.into_bytes()),
         entries,
-    })
+    };
+    (Materialized::Built(built), false)
 }
 
 /// A JSON value as the neutral tagged tree (common.schema.json `value`): an unsigned integer is `u64`, a negative one
