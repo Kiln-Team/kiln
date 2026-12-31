@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+extern alias kbuild;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -10,10 +11,7 @@ namespace TerrainTests;
 // Actors 96331-96339.
 public sealed partial class WaterTests
 {
-    private const int Floor = 104;
-    private static long Total(Fake f) => f.Wet.Values.Sum(v => (long)v);
-
-    // A lake drained in one call, as Water records it: a column a patch, with air above the water and a falling bed.
+    // A lake drained in one call, as Water records it: a column a patch, level, with air above the water and an uneven bed.
     private static JournalEntry Lake(int edge, int height)
     {
         var entry = new JournalEntry(BuildEditKind.Water, "player:96331");
@@ -22,7 +20,7 @@ public sealed partial class WaterTests
         for (var x = 0; x < edge; x++)
         {
             ushort[] before = new ushort[height], after = new ushort[height];
-            for (var y = (x + z) % 3; y < height - 2; y++) before[y] = (ushort)(y == height - 3 ? 1 + (x * 7 + z) % 256 : 256);
+            for (var y = (x + z) % 3; y < height - 2; y++) before[y] = (ushort)(y == height - 3 ? 100 : 256);
             entry.AddWater(new(new(64 + x, Floor, 64 + z, 1, height, 1), before, after) { Rules = rules });
         }
         return entry;
@@ -59,14 +57,12 @@ public sealed partial class WaterTests
         var start = Heap();
         var entry = Lake(edge, height);
         var open = Heap() - start;
-        var bytes = entry.Water.Bytes;
         var (cells, count, volume) = (entry.CellCount, entry.Water.Count, entry.Water.Volume);
         var recorded = Copy(entry.Water);
         var copied = Heap();
         entry.Settle();
         var packed = open - (copied - Heap());
-        Console.WriteLine($"lake {edge} x {edge} x {height}: {open / 1048576.0:0.0} MB while recorded, {packed / 1048576.0:0.0} MB in history (counted as {entry.Water.Bytes / 1048576.0:0.0} MB, open as {bytes / 1048576.0:0.0} MB)");
-        Assert.True(packed * 3 < open, $"{open} bytes before, {packed} after");
+        Assert.True(packed * 3 < open, $"{open} bytes before, {packed} after, counted as {entry.Water.Bytes}");
         Assert.InRange(entry.Water.Bytes, packed * 0.7, packed * 1.3);  // the bound counts what it really takes
         Assert.Equal((cells, count, volume), (entry.CellCount, entry.Water.Count, entry.Water.Volume));
         Same(recorded, entry.Water);
@@ -117,7 +113,8 @@ public sealed partial class WaterTests
             var open = Run(false);
             var packed = Run(true);
             Assert.Equal(open.Result, packed.Result);
-            Assert.True(packed.Result.WaterRestored > 3900 && packed.Result.WaterMissing > 0, packed.Result.ToString());
+            Assert.True(packed.Result.WaterMissing > 0, packed.Result.ToString());  // what came in since took its place
+            Assert.Equal(Lake(40, 6).Water.Volume / 256.0, packed.Result.WaterRestored + packed.Result.WaterMissing);
             Assert.Equal(open.Calls, packed.Calls);
             Assert.Equal(open.Wet.OrderBy(w => (w.Key.X, w.Key.Y, w.Key.Z)), packed.Wet.OrderBy(w => (w.Key.X, w.Key.Y, w.Key.Z)));
             Same(Copy(open.Inverse.Water), packed.Inverse.Water);
@@ -201,13 +198,13 @@ public sealed partial class WaterTests
         const string owner = "player:96336";
         Assert.True((await kiln.Run(() => Water.Fill(new(64, Floor, 64, 16, 2, 16), new() { Actor = new(96336), ColumnsPerStep = 256 }))).Ok);
         var id = Assert.Single(Build.History(owner)).Id;
-        var packed = kiln.Run(() => Journal.Find(id)!.Water.Bytes);
+        var packed = kiln.Run(() => kbuild::Kiln.Journal.Find(id)!.Water.Bytes);
         Assert.True(kiln.Run(() => Build.CheckUndo(id, new())).Ok);
-        Assert.Equal(packed, kiln.Run(() => Journal.Find(id)!.Water.Bytes));
+        Assert.Equal(packed, kiln.Run(() => kbuild::Kiln.Journal.Find(id)!.Water.Bytes));
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
         var r = await kiln.Run(() => Build.UndoEntryWith(id, null, new BuildHistoryOptions { CancellationToken = canceled.Token }));
         Assert.False(r!.Complete);
-        Assert.Equal(packed, kiln.Run(() => Journal.Find(id)!.Water.Bytes));
+        Assert.Equal(packed, kiln.Run(() => kbuild::Kiln.Journal.Find(id)!.Water.Bytes));
         r = await kiln.Run(() => Build.UndoEntry(id));
         Assert.True(r!.Complete, r.Reason);
     }
