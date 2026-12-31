@@ -6,7 +6,7 @@
 //! here writes into a server's folder.
 
 use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, stays_on, wrong_kiln};
-use super::updates::{Needed, Place, Site, mods_of, of_record};
+use super::updates::{Needed, Place, Site, lists, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, RunSide, Side};
@@ -31,7 +31,7 @@ pub struct ServerView {
     pub leaves: Vec<String>,
     /// Only the game runs this download: a server takes none of it.
     pub game_only: bool,
-    /// Mods of the download that run in the game too: whoever joins may need them.
+    /// Mods of the download, and those that change with it, that run in the game too: whoever joins may need them.
     pub players: Vec<String>,
     pub stopped: Option<Stopped>,
     pub new_owner: bool,
@@ -253,6 +253,7 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
     let mut plan = ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new(), kiln };
     let mut also = Vec::new();
     let mut leaves = Vec::new();
+    let mut players: Vec<String> = mods.iter().filter(|(k, id)| side_of(*k, id) == Side::Both).map(|(k, id)| found.name(*k, id)).collect();
     let mut stopped = None;
     let mut trouble = None;
     let mut new_owner = false;
@@ -279,6 +280,8 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
             m.data_too_big = false;
             m.shared_with_server |= there.players.contains(&(m.kind, m.id.clone()));
         }
+        // (whoever joins needs the new version of those that change with it too)
+        players.extend(c.group.mods.iter().filter(|m| m.shared_with_server && !lists(&all, m.kind, &m.id)).map(|m| m.name.clone()));
         (also, new_owner, stopped) = (c.also, c.new_owner, c.stopped);
         leaves = c.group.leaves.iter().map(|l| l.name.clone()).collect();
         if stopped.is_none()
@@ -346,7 +349,6 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
     sizes.dedup();
 
     let parts = found.parts(|kind, id| changing.iter().find(|m| m.kind == kind && m.id.eq_ignore_ascii_case(id)).map(|m| version(m)));
-    let players = mods.iter().filter(|(k, id)| side_of(*k, id) == Side::Both).map(|(k, id)| found.name(*k, id)).collect();
     let running = host.running();
     let view = ServerView {
         row,

@@ -13,6 +13,7 @@
 mod download;
 #[cfg(feature = "catalog")]
 pub(crate) use download::{alone, drop_old, fixed, pinned_file};
+pub(crate) use download::satisfies;
 mod env;
 mod planning;
 #[cfg(feature = "catalog")]

@@ -180,7 +180,7 @@ pub(in crate::crucible::catalog) struct Place<'a> {
     /// A profile, or a server's mods read as one.
     pub profile: &'a Profile,
     pub games: &'a [Runtime],
-    /// The mods the other groups of the same plan change.
+    /// The mods the other groups of the same plan change or bring.
     pub others: &'a [(ModKind, String)],
 }
 
@@ -191,7 +191,7 @@ pub(in crate::crucible::catalog) struct Needed {
     pub brings: Vec<Addition>,
     /// The ones there in a version it does not work with, and what goes with their new version.
     pub mods: Vec<PlanMod>,
-    /// One of those that another group of the plan changes: the two go together.
+    /// One of either that another group of the plan changes or brings: the two go together.
     pub with: Option<(ModKind, String)>,
 }
 
@@ -318,6 +318,10 @@ impl Site<'_> {
             if lists(planned, kind, &dep.mod_id) || out.has(kind, &dep.mod_id) {
                 continue;
             }
+            if lists(at.others, kind, &dep.mod_id) {
+                out.with = Some((kind, dep.mod_id));
+                return Ok(out);
+            }
             if out.brings.len() + out.mods.len() >= MAX_NEEDED {
                 return Err(manual());
             }
@@ -325,10 +329,6 @@ impl Site<'_> {
                 let have = LibraryRef { kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() };
                 // (as the player's list calls it)
                 let name = Some(name_of(self.client.dirs, &have)).filter(|n| *n != have.id).unwrap_or(name);
-                if lists(at.others, kind, &have.id) {
-                    out.with = Some((kind, have.id));
-                    return Ok(out);
-                }
                 let newer = self.newer_needed(at, &feed, &Unmet { dep: &dep, name: &name, by: &needed_by, have })?;
                 for m in newer.into_iter().filter(|m| !lists(planned, m.kind, &m.id)) {
                     if lists(at.others, m.kind, &m.id) {
@@ -582,6 +582,11 @@ impl Site<'_> {
     }
 }
 
+/// The mods a group changes or brings.
+fn touched(group: &Group) -> Vec<(ModKind, String)> {
+    group.mods.iter().map(|m| (m.kind, m.id.clone())).chain(group.brings.iter().map(|a| (a.kind, a.id.clone()))).collect()
+}
+
 /// The mods of one download are one group, whatever their kinds.
 fn one_group_each(groups: &mut Vec<Group>) {
     let mut i = 0;
@@ -727,8 +732,13 @@ impl SiteSteps for Site<'_> {
         let mut done: Vec<std::result::Result<Group, Stopped>> = Vec::new();
         while let Some(group) = asked.get(done.len()) {
             let mut group = group.clone();
-            let others: Vec<(ModKind, String)> = asked.iter().enumerate().filter(|(i, _)| *i != done.len())
-                .flat_map(|(_, g)| g.mods.iter().map(|m| (m.kind, m.id.clone()))).collect();
+            // (a group that is put together already has what it needs too: two that need the same mod go together)
+            let theirs: Vec<Vec<(ModKind, String)>> = asked.iter().enumerate().map(|(i, asked)| match done.get(i) {
+                _ if i == done.len() => Vec::new(),
+                Some(Ok(whole)) => touched(whole),
+                _ => touched(asked),
+            }).collect();
+            let others = theirs.concat();
             let arranged = match self.held_back(profile, &group, &plan.blocked) {
                 Some(why) => Err(why),
                 None => self.arrange(&Place { ctx, profile, games, others: &others }, &mut group, BTreeSet::new()),
@@ -740,7 +750,7 @@ impl SiteSteps for Site<'_> {
                     continue;
                 }
             };
-            let Some(other) = with.and_then(|(kind, id)| asked.iter().position(|g| g.mods.iter().any(|m| m.kind == kind && m.id == id))) else {
+            let Some(other) = with.and_then(|(kind, id)| theirs.iter().position(|mods| lists(mods, kind, &id))) else {
                 done.push(Ok(group));
                 continue;
             };

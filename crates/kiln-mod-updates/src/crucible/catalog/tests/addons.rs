@@ -296,6 +296,107 @@ fn a_main_mod_that_is_not_automatic_keeps_its_addon_from_updating_itself() {
     assert_eq!(w.mods(), ["heights 2.0.0", "riders 2.1.0"]);
 }
 
+/// Only the add-on needs the other one: the main mod does not wait for it.
+#[test]
+fn a_main_mod_on_automatic_updates_itself_beside_an_addon_that_is_not() {
+    let w = both_old("addon-auto-main");
+    w.automatic("riders");
+    let report = pass(&w);
+    assert_eq!((report.updated.len(), &report.waiting[..]), (1, &[][..]), "{report:?}");
+    assert_eq!(w.mods(), ["heights 1.0.0", "riders 2.0.0"]);
+
+    // the copy of the add-on that is here would stop loading beside the new one: those two only go together
+    let mut w = world("addon-auto-main-old");
+    let riders = w.publish(new("riders", "1.0.0", &["riders"]));
+    let addon = w.publish(heights("1.0.0", &[("riders", "<2.0.0")]));
+    w.install(&riders);
+    w.install(&addon);
+    w.publish(new("riders", "2.0.0", &["riders"]));
+    w.publish(heights("2.0.0", NEW_RIDERS));
+    w.automatic("riders");
+    let had = w.downloads();
+    let report = pass(&w);
+    assert!(report.updated.is_empty(), "{report:?}");
+    assert_eq!((report.waiting[0].id.as_str(), &report.waiting[0].rules[..], report.waiting[0].with.as_deref()), ("riders", &[Rule::GroupWaits][..], Some("HEIGHTS")));
+    assert_eq!((w.mods(), w.downloads()), (vec!["heights 1.0.0".to_string(), "riders 1.0.0".into()], had));
+}
+
+/// A second add-on of "riders".
+fn trails<'a>(version: &'a str, range: &'a [(&'a str, &'a str)]) -> New<'a> {
+    New { project: "trails", mods: &["trails"], ..heights(version, range) }
+}
+
+#[test]
+fn two_addons_that_need_the_same_new_main_mod_are_one_group() {
+    let mut w = both_old("addon-two");
+    let old = w.publish(trails("1.0.0", &[]));
+    w.install(&old);
+    w.publish(trails("2.0.0", NEW_RIDERS));
+    // the player went back from the new "riders", so the plan does not have it by itself
+    w.undo(updated(&w.update(&w.plan(&["riders"]))));
+    let plan = w.plan(&["riders", "heights", "trails"]);
+    assert_eq!(plan.blocked.iter().map(|b| (b.id.as_str(), b.why)).collect::<Vec<_>>(), [("riders", Why::Undone)]);
+    let mut mods: Vec<&str> = plan.groups.iter().flat_map(|g| &g.mods).map(|m| m.id.as_str()).collect();
+    mods.sort();
+    assert_eq!((plan.groups.len(), mods), (1, vec!["heights", "riders", "trails"]), "each once");
+    let id = updated(&w.update(&plan));
+    assert_eq!(w.mods(), ["heights 2.0.0", "riders 2.0.0", "trails 2.0.0"]);
+    w.undo(id);
+    assert_eq!(w.mods(), ["heights 1.0.0", "riders 1.0.0", "trails 1.0.0"]);
+}
+
+#[test]
+fn two_addons_on_a_server_take_their_main_mod_once() {
+    // "saddle" is not there at all, "riders" is too old
+    for (tag, needs) in [("addon-server-two", "riders"), ("addon-server-two-new", "saddle")] {
+        let mut w = world(tag);
+        let to = w.server();
+        let folder = to.dir.clone().unwrap();
+        for slug in ["riders", "heights", "trails"] {
+            w.publish(new(slug, "1.0.0", &[slug]));
+            w.onto(&to, slug, AddOptions::default()).unwrap();
+        }
+        w.publish(new(needs, "2.0.0", &[needs]));
+        let ranges = [(needs, ">=2.0.0")];
+        let deps = [(needs, Some(needs))];
+        for slug in ["heights", "trails"] {
+            w.publish(New { needs: &deps, ranges: &ranges, stated: true, ..new(slug, "2.0.0", &[slug]) });
+        }
+        let host = Live::new(to.clone());
+        let wanted = w.wanted(&["heights", "trails"]);
+        let done: Vec<Outcome> = w.with_ctx(false, |ctx, _| {
+            let plan = servers::plan(ctx, &host, &wanted, &mut NoProgress).unwrap();
+            let fetched = servers::fetch(ctx, &host, &plan, None, &mut NoProgress).unwrap();
+            fetched.ready.iter().map(|r| servers::put(ctx, &host, r, false, false, &mut NoProgress).unwrap()).collect()
+        });
+        let id = history(&done);
+        let old = ["heights 1.0.0", "riders 1.0.0", "trails 1.0.0"];
+        let now = on(&folder);
+        assert!(now.contains(&format!("{needs} 2.0.0")) && now.contains(&"heights 2.0.0".into()) && now.contains(&"trails 2.0.0".into()), "{now:?}");
+        w.with_ctx(false, |ctx, _| servers::take_back(ctx, &host, id, &mut NoProgress).map(drop).unwrap());
+        assert_eq!(on(&folder), old);
+    }
+}
+
+#[test]
+fn a_main_mod_that_is_off_on_a_server_is_off_again_after_the_way_back() {
+    let mut w = world("addon-server-off");
+    let to = w.server();
+    let folder = to.dir.clone().unwrap();
+    w.publish(new("riders", "1.0.0", &["riders"]));
+    w.onto(&to, "riders", AddOptions::default()).unwrap();
+    let off = folder.join("kiln/mods/riders/.disabled");
+    std::fs::write(&off, b"").unwrap();
+    w.publish(new("riders", "2.0.0", &["riders"]));
+    w.publish(heights("1.0.0", NEW_RIDERS));
+    let host = Live::new(to.clone());
+    let (found, view, _) = w.said(&host, "heights");
+    let id = history(&w.onto_update(&host, &found, &view, false).unwrap());
+    assert_eq!((on(&folder), off.exists()), (vec!["heights 1.0.0".to_string(), "riders 2.0.0".into()], false));
+    w.with_ctx(false, |ctx, _| servers::take_back(ctx, &host, id, &mut NoProgress).map(drop).unwrap());
+    assert_eq!((on(&folder), off.exists()), (vec!["riders 1.0.0".to_string()], true));
+}
+
 #[test]
 fn a_server_gets_both_as_one_with_its_settings_and_a_way_back() {
     let mut w = world("addon-server");
@@ -313,6 +414,7 @@ fn a_server_gets_both_as_one_with_its_settings_and_a_way_back() {
     let (found, view, _) = w.said(&host, "heights");
     assert_eq!((view.row.clone(), view.update, view.stopped.is_none()), (Row::New, true, true), "{view:?}");
     assert_eq!(view.also, [also("RIDERS", Some("1.0.0"), "2.0.0", "HEIGHTS")]);
+    assert_eq!(view.players, ["HEIGHTS", "RIDERS"], "whoever joins needs the new one of both");
     assert_eq!(w.downloads(), had, "looking downloads nothing");
     let id = history(&w.onto_update(&host, &found, &view, false).unwrap());
     assert_eq!(on(&folder), ["heights 1.0.0", "riders 2.0.0"]);

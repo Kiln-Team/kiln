@@ -434,7 +434,7 @@ pub(super) fn changed(profile: &Profile, mods: &[ReadyMod], leaving: &[LeavingMo
     out
 }
 
-pub(super) fn satisfies(version: &str, range: &str) -> bool {
+pub(crate) fn satisfies(version: &str, range: &str) -> bool {
     match (VersionRange::try_parse(range), version_of(version)) {
         (Ok(range), Some(v)) => range.satisfies(&v),
         _ => true,
