@@ -33,9 +33,12 @@ KilnResult KILN_CALL preview_slot_set(KilnOwner owner, uint32_t save_slot, float
 bool preview_draws();
 // Per-joint thickness factor for the 102 player joints of the preview figure (false when unsized or off).
 bool preview_thickness(const void* preview, float out[102]);
-// Publishes a preview strand pose's local buffer for matrix thickening right after Submit, before first visible use.
+// All of the figure's lengths and thicknesses, for the places of bones that follow the body (false when unsized or off).
+bool preview_sizes(const void* preview, kbl::Sizes* out);
+// Publishes a preview strand pose's local buffer for matrix thickening right after Submit, before first visible use. `own_flags`:
+// one per own joint, which of them follow the body, or null: none. Both arrays belong to `set_file`.
 void publish_preview_pose_thickness(const void* preview, uint32_t pose_handle, uintptr_t locals_at, uint32_t total_joints,
-                                    const uint16_t* own_parents, std::shared_ptr<const void> set_file);
+                                    const uint16_t* own_parents, const uint8_t* own_flags, std::shared_ptr<const void> set_file);
 // Removes one strand pose (pose_handle != 0) or all strand poses (pose_handle == 0) for `preview` from the thickness table.
 void clear_preview_pose_thickness(const void* preview, uint32_t pose_handle = 0);
 void preview_retire(KilnOwner owner);

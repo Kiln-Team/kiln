@@ -27,6 +27,7 @@
 #include "../../owner_retire.h"
 #include "body_places.h"
 #include "body_places_core.h"
+#include "body_proportions_core.h"
 #include "body_regions.h"
 #include "bone_layer.h"
 #include "bone_layer_core.h"
@@ -45,6 +46,7 @@
 #include "services/kiln_own_bones.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+#include "spring_set.h"
 #include "strand_file_core.h"
 #include "strand_slots.h"
 
@@ -90,10 +92,14 @@ void parts_fault(const char*) {}
 
 static int g_thickness_published = 0;
 static const void* g_thickness_file = nullptr;
+static const uint8_t* g_thickness_flags = nullptr;
+static bool g_big_head = false;  // the character's head is twice as long and as thick
 namespace kbl {
 bool entity_thickness(uint32_t, float[102]) { return false; }
-void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void> file, uint64_t) {
+bool entity_sizes(uint32_t, Sizes* out) { return g_big_head && out->set(kHead, 2.f, 2.f); }
+void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, const uint8_t* own_flags, std::shared_ptr<const void> file, uint64_t) {
     g_thickness_file = file.get();
+    g_thickness_flags = own_flags;
     ++g_thickness_published;
 }
 void withdraw_pose_thickness(uint32_t, const void* file) {
@@ -777,6 +783,34 @@ void run_stage(int32_t prog, uint64_t step, SliceData& sd) {
     flush_posted();
 }
 
+// The cooked set again with a KRG1 in its KST1's place: the same bones, rests and first route, no strands. The first two bones
+// follow the body, the first can be adjusted.
+std::vector<uint8_t> as_rig(const std::vector<uint8_t>& cooked, const kst::File& f, uint16_t version) {
+    size_t names_end = kop::kSetHeaderBytes + f.own() * kop::kSetBoneBytes;
+    for (const std::string& name : f.names) names_end += name.size() + 1;
+    std::vector<uint8_t> payload, out(cooked.begin(), cooked.begin() + static_cast<ptrdiff_t>(names_end));
+    const auto put = [](std::vector<uint8_t>& to, const void* p, size_t n) {
+        const auto* b = static_cast<const uint8_t*>(p);
+        to.insert(to.end(), b, b + n);
+    };
+    const uint16_t bodies[2] = {1, 0}, versions[2] = {version, 1};
+    const uint32_t head[3] = {1 /* its own rests */, 1 /* route */, 0}, no_springs = 0;
+    put(payload, bodies, sizeof bodies);
+    put(payload, head, sizeof head);
+    for (uint32_t i = 0; i < f.own(); ++i) payload.push_back(i == 0 ? kop::kFollows | kop::kAdjustable : i == 1 ? kop::kFollows : 0);
+    while (payload.size() % 4) payload.push_back(0);
+    for (const kop::Joint& j : f.bind) put(payload, j.turn, 16), put(payload, j.place, 12);
+    put(payload, &no_springs, 4);
+    put(payload, f.routes[0].source.data(), 16);
+    put(payload, f.routes[0].companion.data(), 16);
+    const auto size = static_cast<uint32_t>(payload.size());
+    put(out, "KRG1", 4);
+    put(out, versions, sizeof versions);
+    put(out, &size, 4);
+    put(out, payload.data(), payload.size());
+    return out;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -789,6 +823,10 @@ int main(int argc, char** argv) {
     kst::File parsed{};
     const char* why = nullptr;
     assert(kst::parse(kbones.data(), kbones.size(), parsed, &why) && parsed.has_strands && !parsed.routes.empty());
+    if (mode == "springs") {
+        kbones = with_a_spring(kbones, parsed);
+        assert(!parsed.has_strands && parsed.bodies[0].springs.size() == 1);
+    }
     g_comp_skel = parsed.set.skeleton;
     g_parsed_own = parsed.own();
 
@@ -825,7 +863,9 @@ int main(int argc, char** argv) {
         rest[i].position[1] = (i == 0) ? 0.9f : 0.02f;
         rest[i].scale[0] = rest[i].scale[1] = rest[i].scale[2] = 1.0f;
     }
-    CHECK(g_own_bones->set_player_rest(kModOwner, rest, 102, sizeof rest[0]) == KILN_OK);
+    const bool rig = mode == "rig";
+    // only strands need the player's resting skeleton
+    if (!rig) CHECK(g_own_bones->set_player_rest(kModOwner, rest, 102, sizeof rest[0]) == KILN_OK);
 
     // Send the real cooked KST1 .kbones file via own_bones->set_sets!
     const std::string set_name = "testmod:hair";
@@ -853,6 +893,36 @@ int main(int argc, char** argv) {
         CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
         CHECK(!kop::is_strand_set(bf.number) && g_posted.empty() && g_log_warns == 0);
         return g_fails != 0;
+    }
+    std::vector<uint8_t> rig_bytes;
+    if (rig || mode == "rig_broken") {
+        rig_bytes = as_rig(kbones, parsed, rig ? 1 : 2);
+        bf.bytes = rig_bytes.data();
+        bf.size = static_cast<uint32_t>(rig_bytes.size());
+    }
+    if (mode == "rig_broken") {
+        // A block this Kiln can't read: the set stays, its parts keep the resting model, and the log names the file.
+        CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
+        CHECK(kop::is_strand_set(bf.number));
+        CHECK(g_log_warns == 1 && g_last_warning.find("testmod:hair.kbones") != std::string::npos &&
+              g_last_warning.find("KRG1 rig block version") != std::string::npos &&
+              g_last_warning.find("rest model") != std::string::npos);
+        flush_posted();
+        g_comp_ready = true;
+        for (auto& [cb, u] : g_res_ready_cbs) cb(u);
+        fire_pre(1);
+        CHECK(!kss::has_strand_routes() && g_wraps.empty() && kss::strands_available());
+        return g_fails != 0;
+    }
+    if (rig) {
+        g_big_head = true;
+        KilnOwnBonesShape up{};
+        up.set = bf.number;
+        up.joint = 102;
+        up.turn[3] = 1.f;
+        up.offset[1] = 0.01f;
+        up.scale[0] = up.scale[1] = up.scale[2] = 1.f;
+        CHECK(g_own_bones->set_shapes(kModOwner, kEntity, &up, 1, sizeof up) == KILN_OK);
     }
     g_refuse_post = mode == "post";
     CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
@@ -952,7 +1022,61 @@ int main(int argc, char** argv) {
     drawn.size = sizeof drawn;
     CHECK(g_own_bones->drawn(kEntity, parsed.set.number, 102, &drawn) == KILN_OK);
     CHECK(std::fabs(drawn.position[0] - 10.0) < 1.0 && std::fabs(drawn.position[2] - 5.0) < 1.0);
+    CHECK((g_thickness_flags != nullptr) == (rig || mode == "springs"));
+    if (rig) {
+        const auto high = [&](uint32_t joint) {
+            KilnOwnBonesDrawn d{};
+            d.size = sizeof d;
+            return g_own_bones->drawn(kEntity, parsed.set.number, joint, &d) == KILN_OK ? d.local_position[1] : 1e9f;
+        };
+        const auto is = [](float a, float b) { return std::fabs(a - b) < 1e-6f; };
+        CHECK(g_thickness_flags[0] == (kop::kFollows | kop::kAdjustable) && g_thickness_flags[1] == kop::kFollows && !g_thickness_flags[2]);
+        // 5 cm down at rest; the character's own shape lifts the first by one, then the head's size counts for the two that follow
+        CHECK(is(high(102), -0.08f) && is(high(103), -0.10f) && is(high(104), -0.05f));
+        CHECK(g_own_bones->set_shapes(kModOwner, kEntity, nullptr, 0, sizeof(KilnOwnBonesShape)) == KILN_OK);
+        env.live_inst(eq.handles[1])->set_views(kAllViews);
+        run_stage(20, 3, sd);
+        run_stage(10, 3, sd);
+        CHECK(is(high(102), -0.10f) && env.live_inst(eq.handles[1])->views() == 0);
+        g_big_head = false;
+        env.live_inst(eq.handles[1])->set_views(kAllViews);
+        run_stage(20, 4, sd);
+        run_stage(10, 4, sd);
+        CHECK(is(high(102), -0.05f) && is(high(103), -0.05f));
+    }
 
+    if (mode == "springs") {
+        // The whole way: the set's file, the character's place, the shape and the strength through the real service.
+        double x = 10;
+        uint64_t step = 2;
+        const kop::Joint& rest = parsed.bodies[0].rest[0];
+        const auto off = [&](double speed, int axis = 0) {
+            x += speed / 60;
+            tf.xyz[0] = static_cast<int64_t>(x * 4294967296.0);
+            ++step;
+            run_stage(20, step, sd);
+            env.live_inst(eq.handles[1])->set_views(kAllViews);
+            run_stage(10, step, sd);
+            CHECK(env.live_inst(comp_h) && env.live_inst(comp_h)->views() == kAllViews && !env.live_inst(eq.handles[1])->views());
+            CHECK(g_own_bones->drawn(kEntity, parsed.set.number, 102, &drawn) == KILN_OK);
+            return drawn.local_position[axis] - rest.place[axis];
+        };
+        const auto most = [&](double speed, int frames) {
+            float m = 0;
+            for (int i = 0; i < frames; ++i) m = std::max(m, std::fabs(off(speed)));
+            return m;
+        };
+        CHECK(most(0, 10) == 0);
+        CHECK(off(3) == 0 || off(3) < 0);
+        CHECK(most(3, 20) > 0.02f && most(3, 100) > 0 && most(3, 5) < 1e-4f && off(0) > 0 && most(0, 20) > 0.02f);
+        CHECK(g_own_bones->set_spring_strength(kModOwner, 0, 0) == KILN_OK && most(3, 20) == 0 && most(0, 20) == 0);
+        CHECK(g_own_bones->set_spring_strength(kModOwner, 0, 1) == KILN_OK && most(0, 5) == 0 && most(3, 20) > 0.02f && most(0, 120) > 0);
+        const KilnOwnBonesShape slider{parsed.set.number, 102, 0, {0, 0, 0, 1}, {0, 0.04f, 0}, {1, 1, 1}};
+        CHECK(g_own_bones->set_shapes(kModOwner, kEntity, &slider, 1, sizeof slider) == KILN_OK);
+        for (int i = 0; i < 20; ++i) CHECK(std::fabs(off(0, 1) - 0.04f) < 1e-5f);
+        kss::strands_unload();
+        return g_fails != 0;
+    }
     if (mode == "unload") {
         // Drawn can run on a mod thread while the client is shutting down.
         std::atomic<bool> started{false}, stop{false};

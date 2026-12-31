@@ -456,6 +456,135 @@ void where_a_bone_is() {
           "its turn and size, and its own");
     check(t.drawn(5, 1, 103, &d) && near(d.position[1], 5.5f), "the next bone of the line");
     check(!t.drawn(5, 1, 105, &d) && !t.drawn(6, 1, 102, &d) && !t.drawn(5, 2, 102, &d), "no such bone, character or set");
+
+    // A parent with three different sizes, turned: each size runs along the parent's own axis, as the engine has it.
+    t.turns(1, 5, {kop::TurnRow{1, 102, kbc::kTurn | kbc::kSize, 0, 1, {0, 0, kHalf, kHalf}, {}, {3, 1, 1}},
+                   kop::TurnRow{1, 103, kbc::kTurn, 0, 1, {0, 0, kHalf, kHalf}, {}, {1, 1, 1}}});
+    s.finished[16] = {{0, 0, 0, 1}, {0, 0.5f, 0, 0}, {1, 1, 1, 0}};
+    step(t, s, 2, {5});
+    check(t.drawn(5, 1, 103, &d) && near(d.position[0], 1) && near(d.position[1], 1.5f + 3), "three times as far along its parent's x, which points up");
+    check(near(d.rotation[2], 1) && near(d.scale[0], 3), "its turn is two quarter turns");
+}
+
+kop::ShapeRow shape(uint32_t set, uint16_t joint, float x, float scale = 1) {
+    return {set, joint, 0, {0, 0, 0, 1}, {x, 0, 0}, {scale, scale, scale}};
+}
+
+void shapes_are_kept() {
+    // what a row has to be
+    const kop::ShapeRow good = shape(1, 102, 0.5f, 1.5f);
+    check(kop::valid(good), "a row");
+    const auto bad = [&](auto&& change, const char* msg) {
+        kop::ShapeRow r = good;
+        change(r);
+        check(!kop::valid(r), msg);
+    };
+    bad([](auto& r) { r.set = 0; }, "no set");
+    bad([](auto& r) { r.joint = 101; }, "a player bone");
+    bad([](auto& r) { r.joint = 255; }, "past the last joint there can be");
+    bad([](auto& r) { r.reserved = 1; }, "the reserved field");
+    bad([](auto& r) { r.scale[1] = 0; }, "a scale of 0");
+    bad([](auto& r) { r.scale[1] = -1; }, "a scale below 0");
+    bad([](auto& r) { r.scale[2] = 1000.5f; }, "a scale over 1000");
+    bad([](auto& r) { r.scale[0] = std::nanf(""); }, "a scale that is no number");
+    bad([](auto& r) { r.offset[2] = -100.5f; }, "an offset over 100 m");
+    bad([](auto& r) { r.offset[2] = std::nanf(""); }, "an offset that is no number");
+    bad([](auto& r) { r.turn[3] = 0; }, "a turn without direction");
+    bad([](auto& r) { r.turn[0] = HUGE_VALF; }, "a turn that is no number");
+
+    // by owner and character, and by owner and preview
+    kop::Table t;
+    check(t.shapes(1, 5, {shape(1, 102, 1), shape(2, 102, 2)}) && t.shapes(2, 5, {shape(1, 102, 3)}), "two owners");
+    auto rows = t.shapes_of(5, 1);
+    check(rows.size() == 2 && rows[0].offset[0] == 1 && rows[1].offset[0] == 3, "a set's rows, the later owner's last");
+    check(t.shapes_of(6, 1).empty() && t.shapes_of(5, 3).empty() && t.preview_shapes_of(kop::kFigure, 1).empty(), "nobody else's");
+    check(t.preview_shapes(1, kop::kFigure, {shape(1, 103, 4)}) && t.preview_shapes(1, 0, {shape(1, 103, 5)}), "the figure and the first slot");
+    check(t.preview_shapes_of(kop::kFigure, 1).at(0).offset[0] == 4 && t.preview_shapes_of(0, 1).at(0).offset[0] == 5 &&
+              t.preview_shapes_of(1, 1).empty(),
+          "each preview its own");
+    check(t.shapes(1, 5, {}) && t.shapes_of(5, 1).size() == 1 && t.shapes_of(5, 2).empty(), "an empty list takes the owner's away");
+
+    // the springs' strength: the player's for every set times the mod's for its own
+    check(t.spring_strength(1) == 1, "nobody set one");
+    check(t.set_spring_strength(1, 0, 0.5f) && t.set_spring_strength(2, 1, 3.f), "the player's and a mod's");
+    check(near(t.spring_strength(1), 1.5f) && near(t.spring_strength(2), 0.5f), "one times the other");
+    check(t.set_spring_strength(1, 0, 4.f) && t.spring_strength(1) == kop::kMaxSpringStrength, "never over the most");
+    check(t.set_spring_strength(1, 0, 0.f) && t.spring_strength(1) == 0, "off is off");
+
+    t.retire(1);
+    check(t.preview_shapes_of(kop::kFigure, 1).empty() && t.shapes_of(5, 1).size() == 1 && near(t.spring_strength(1), 3.f), "an owner's go with it");
+    t.retire(2);
+    check(t.shapes_of(5, 1).empty() && t.spring_strength(1) == 1, "and the other's");
+}
+
+// Rest, clips, shape, turns by code: always in this order, and only bones the set lets be adjusted.
+void the_shape_lies_between_clips_and_turns() {
+    kop::Table t;
+    kop::Set set = *tail();
+    set.bone_flags = {kop::kAdjustable, 0, kop::kAdjustable};
+    kop::Clips clips;
+    clips[1] = turning(7, {102}, 90);
+    t.set_clips(1, std::move(clips));
+    std::vector<kop::Joint> game(102, kop::Joint{{0, 0, 0, 1}, {}, {1, 1, 1, 0}}), pose;
+    const auto build = [&](const kop::Joint* rest = nullptr) -> const std::vector<kop::Joint>& {
+        t.build_for_entity(5, set, game.data(), rest, 9000, pose);
+        return pose;
+    };
+    const auto same = [](const kop::Joint& a, const kop::Joint& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+
+    kop::ShapeRow row = shape(1, 102, 0.25f, 1.5f);
+    row.turn[2] = row.turn[3] = kHalf * 1.2f;  // a quarter about z, not of length 1
+    t.shapes(1, 5, {shape(1, 102, 7, 7), row, shape(1, 103, 1), shape(1, 104, 1), shape(2, 102, 1), shape(1, 200, 1)});
+    build();
+    check(near(z_degrees(pose[102]), 90, 0.02f) && near(pose[102].place[0], 1.25f) && near(pose[102].size[1], 1.5f), "turned, moved and sized, by the later row");
+    check(same(pose[103], set.rest[1]), "not a bone that isn't adjustable");
+    check(same(pose[104], set.rest[2]), "nor one the game swings");
+
+    // while a clip plays it holds, on top of the clip; code comes last
+    t.playing(1, 5, {kop::ClipRow{1, 0, 1, 1, 0.5f, 0, 0, 0, 0}});
+    check(near(z_degrees(build()[102]), 135, 0.05f), "the clip's 45 and the shape's 90");
+    kop::TurnRow turned{1, 102, kbc::kTurn | kbc::kPlace, 0, 1, {0, 0, 0, 1}, {0.5f, 0, 0}, {1, 1, 1}};
+    t.turns(1, 5, {turned});
+    check(near(build()[102].place[0], 1.75f), "a turn by code is added to the shape");
+    turned.flags |= kbc::kReplaces;
+    t.turns(1, 5, {turned});
+    check(near(z_degrees(build()[102]), 0) && near(pose[102].place[0], 0.5f) && near(pose[102].size[0], 1.5f), "or takes its place, channel by channel");
+    t.playing(1, 5, {}), t.turns(1, 5, {});
+
+    // another body's rest under the same shape
+    std::vector<kop::Joint> female = set.rest;
+    female[0].place[1] = 2;
+    check(near(build(female.data())[102].place[0], 1.25f) && pose[102].place[1] == 2, "the shape starts from the body's own rest");
+
+    // the previews: their own rows and nothing of the world's
+    t.preview_shapes(1, kop::kFigure, {shape(1, 102, 2)});
+    t.preview_shapes(1, 3, {shape(1, 102, 3)});
+    const auto preview = [&](int32_t slot) {
+        t.build_for_preview(slot, set, game.data(), female.data(), pose);
+        return pose[102].place[0];
+    };
+    check(near(preview(kop::kFigure), 3) && near(preview(3), 4) && preview(4) == 1 && pose[102].place[1] == 2, "the figure, a character of the list, and one without a shape");
+    t.shapes(1, 5, {});
+
+    // a set without the block keeps its pose, whatever rows there are
+    set.bone_flags.clear();
+    t.shapes(1, 5, {row}), t.preview_shapes(1, kop::kFigure, {row});
+    check(same(build()[102], set.rest[0]), "no block in the file, no shape");
+    t.build_for_preview(kop::kFigure, set, game.data(), nullptr, pose);
+    check(same(pose[102], set.rest[0]), "nor in a preview");
+}
+
+// A set the strands' runtime poses (strands or a rig block) has no pose here, and its models hang on the character's own.
+void companions_are_posed_elsewhere() {
+    kop::Table t;
+    Scene s;
+    kop::Set set = *tail();
+    set.has_companions = true;
+    t.set_sets(1, {std::make_shared<const kop::Set>(set)});
+    s.asks = {{5, 1}};
+    step(t, s, 1, {5});
+    step(t, s, 2, {5});
+    check(t.pose_for(5, 1) == s.normal && s.live.empty() && s.last.empty(), "the character's own pose, and none made");
 }
 
 // Nothing is cut: every character and set that is asked for gets its pose.
@@ -497,6 +626,11 @@ void racing() {
         for (int i = 0; !stop.load(); ++i) {
             t.playing(1, 5, {kop::ClipRow{1, 0, 1, 1, std::nanf(""), 0, 0, 0, 0}});
             t.turns(1, 5, {kop::TurnRow{1, 102, kbc::kTurn, 0, 1, {0, 0, 0, 1}, {}, {1, 1, 1}}});
+            t.shapes(1, 5, {shape(1, 102, 0.1f)});
+            t.preview_shapes(1, i & 1 ? kop::kFigure : 0, {shape(1, 102, 0.1f)});
+            t.set_spring_strength(1, 1, static_cast<float>(i & 3));
+            (void)t.preview_shapes_of(0, 1);
+            (void)t.spring_strength(1);
             if (i & 1) (void)t.pose_for(6, 1);
             if (i % 64 == 0) t.set_sets(1, {set});
             (void)t.drawn(5, 1, 102, &d);
@@ -524,6 +658,9 @@ int main(int argc, char** argv) {
         sets_change_and_swing();
         clips_and_turns();
         where_a_bone_is();
+        shapes_are_kept();
+        the_shape_lies_between_clips_and_turns();
+        companions_are_posed_elsewhere();
         as_many_as_are_asked_for();
         racing();
     }

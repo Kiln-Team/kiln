@@ -161,6 +161,10 @@ KILN_OUT=$KILN_OUT bash "$here/body_feet_test.sh"
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_proportions_test.cpp" -o "$out/body-proportions-asan"
 "$out/body-proportions-asan"
+# Mods' bones that follow the body's proportions (own_follow_core.h): no seam to the skin for any pose, turn, depth and size
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/own_follow_test.cpp" -o "$out/own-follow-asan"
+"$out/own-follow-asan"
 # The rows the managed side hands over (data/bone_rows.txt) and those it is handed (bone_drawn_rows.txt), byte for byte: the
 # managed tests BoneSeamTests.cs and BoneRowBytesTests.cs read the same two files
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
@@ -198,6 +202,15 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     "$here/strand_motion_test.cpp" -o "$out/strand-motion-bench"
 "$out/strand-motion-bench" --bench
 
+# Springs on own bones (spring_motion_core.h): the closed form, one path at every frame rate, limits, from rest, step time
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/spring_motion_test.cpp" -o "$out/spring-motion-asan"
+"$out/spring-motion-asan"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/spring_motion_test.cpp" -o "$out/spring-motion-bench"
+"$out/spring-motion-bench" --bench
+
 # Strand slot handoff (strand_slots_core.h): Option C companion handoff, routes, conflicts, lifetime, Pre recovery, ASan/UBSan + TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." \
@@ -212,7 +225,7 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
     "$here/strand_slots_service_test.cpp" "$here/../strand_slots.cpp" "$here/../own_pose.cpp" \
     "$here/../body_places.cpp" "$here/../body_regions.cpp" -o "$out/strand-slots-service-asan"
-for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload; do
+for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload rig rig_broken springs; do
     "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones" "$scenario"
 done
 
@@ -241,6 +254,7 @@ for job in "${sf_jobs[@]}"; do wait "$job"; done
 "$cxx" "${sf_flags[@]}" "${sf_objs[@]}" -o "$out/strand-figure-service-asan"
 "$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones"
 "$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones" --rest-only
+"$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones" --springs
 
 # The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"

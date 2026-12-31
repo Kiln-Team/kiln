@@ -5,6 +5,8 @@
 // runs along a bone in this skeleton). The head is one block: its own two factors scale everything below it about it. Legs of
 // another length move the hips so that the lower foot stays where the game put it.
 // Thickness: in the model matrices, the bone's two axes across it (head and shoulders: all three). Nothing is inherited.
+// A mod's own bone that follows the body (since 0.2.0-dev.33.46) is thickened along the axes of the player's bone it hangs on,
+// whatever its own turn is; where it sits is own_follow_core.h's.
 #pragma once
 #include <cmath>
 #include <cstddef>
@@ -176,37 +178,68 @@ struct Thickness {
     uint32_t joints = 0;  // of the hierarchy the pose was made with; another count: left alone
     float factor[kMaxJoints];
     bool round[kMaxJoints];  // all three axes
+    // Of a mod's bone that follows the body: the player's bone whose axes it is thickened along. 0 (never such a bone): its own.
+    uint8_t along[kMaxJoints];
 };
 
 inline bool in_head(uint32_t joint) { return joint >= kHead && joint <= kHeadLast; }
 inline bool round_joint(uint32_t joint) { return in_head(joint) || joint == kShoulderL || joint == kShoulderR; }
 
+// kiln-game-value: not a game value: a .kbones KRG1's flag of a bone that follows the body's proportions (own_pose_core.h)
+constexpr uint8_t kOwnFollows = 1;
+
 // `own_parents`: of the bones after the player's (numbers in the set's skeleton), for a pose of a mod's bone set; the
 // ones under the head take the head's factor, the others stay. Null and joints == kJoints: the player's own pose.
-inline bool thickness_of(const Sizes& s, uint32_t joints, const uint16_t* own_parents, Thickness& out) {
+// `own_flags`: one per such bone, or null: none follows the body. One that does takes the factor of the nearest player's bone
+// above it, along that bone's axes.
+inline bool thickness_of(const Sizes& s, uint32_t joints, const uint16_t* own_parents, Thickness& out,
+                         const uint8_t* own_flags = nullptr) {
     if (joints < kJoints || joints > kMaxJoints || (joints > kJoints && !own_parents)) return false;
     out.joints = joints;
-    bool head[kMaxJoints] = {};
+    uint8_t nearest[kMaxJoints] = {};  // the player's bone each hangs on; the head for all of its block
     for (uint32_t j = 0; j < kJoints; ++j) {
         out.factor[j] = s.thickness[j];
         out.round[j] = round_joint(j);
-        head[j] = in_head(j);
+        out.along[j] = 0;
+        nearest[j] = static_cast<uint8_t>(in_head(j) ? kHead : j);
     }
     bool any = s.any_thickness();
     for (uint32_t j = kJoints; j < joints; ++j) {
         const uint16_t up = own_parents[j - kJoints];
-        head[j] = up < j && head[up];
-        out.factor[j] = head[j] ? s.thickness[kHead] : 1.f;
-        out.round[j] = head[j];
+        nearest[j] = up < j ? nearest[up] : 0;
+        const uint8_t a = nearest[j];
+        const bool follows = own_flags && (own_flags[j - kJoints] & kOwnFollows);
+        out.factor[j] = a == kHead || follows ? s.thickness[a] : 1.f;
+        out.round[j] = round_joint(a);
+        out.along[j] = follows && !out.round[j] ? a : 0;
     }
     return any;
 }
 
+// The axis rows `m` of a bone that follows `a`, thickened across a's own axis. With N the bone's turn and size from a, and T
+// a's thickness (1, t, t), the rows are N x A and have to become N x T x A, which is (N x T x N^-1) x m: the part of each row
+// that runs along a's X stays, the rest grows. That part is read off a's rows as they were before their own thickness.
+inline void thicken_along(float* m, const float* a, float t) {
+    const double x[3] = {a[0], a[1], a[2]}, y[3] = {a[4], a[5], a[6]}, z[3] = {a[8], a[9], a[10]};
+    const double c[3] = {y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]};
+    const double volume = x[0] * c[0] + x[1] * c[1] + x[2] * c[2];
+    if (!(std::fabs(volume) > 1e-30) || !std::isfinite(volume)) return;  // a bone with no size: nothing of it is drawn
+    for (uint32_t row = 0; row < 3; ++row) {
+        float* v = m + row * kFloats;
+        const double kept = (1.0 - double{t}) * (v[0] * c[0] + v[1] * c[1] + v[2] * c[2]) / volume;
+        for (uint32_t i = 0; i < 3; ++i) v[i] = static_cast<float>(double{t} * v[i] + kept * x[i]);
+    }
+}
+
 // The axis rows of each joint's model matrix times its factor. The place row stays.
 inline void thicken(float* matrices, const Thickness& t) {
+    // the mods' bones first: they need the player's rows as the game made them
+    for (uint32_t j = kJoints; j < t.joints; ++j)
+        if (t.along[j] && t.factor[j] != 1.f)
+            thicken_along(matrices + size_t{j} * kMatrixFloats, matrices + size_t{t.along[j]} * kMatrixFloats, t.factor[j]);
     for (uint32_t j = 0; j < t.joints; ++j) {
         const float f = t.factor[j];
-        if (f == 1.f) continue;
+        if (f == 1.f || t.along[j]) continue;
         float* m = matrices + size_t{j} * kMatrixFloats;
         for (uint32_t row = t.round[j] ? 0 : 1; row < 3; ++row)
             for (uint32_t i = 0; i < 3; ++i) m[row * kFloats + i] *= f;
