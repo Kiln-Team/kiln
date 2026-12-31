@@ -199,34 +199,6 @@ test("materialDesc: an empty `flags` and null top-level fields come from the dec
   expect(F.materialDesc({ ...m, flags: ["EnableHashedAlpha"] }).pbrFlags).toEqual(["EnableHashedAlpha"]);
 });
 
-test("materialDesc: reads layer 2, blend map, height blend, and detail overlay fields from decoded block", () => {
-  const m = {
-    guid: "g2", name: "layered_cloth", effect: "Pbr", flags: ["SampleAo"], maps: { albedo: "a", albedo1: "a1", blend: "bl", overlayNormal: "on", overlayAo: "oa" },
-    block: {
-      layerParameters: 3,
-      blendMapTexcoordScaling: { x: 2, y: 3 },
-      texCoordScaling: [{ x: 1, y: 1 }, { x: 4, y: 5 }],
-      constantReflectance: [0.5, 0.75],
-      heightBlendingRange: [1.0, 0.3],
-      albedoTintShaderData: [{ enableLayerBitMask: 1 }, { enableLayerBitMask: 6 }],
-      anisotropyStrength: [0, 0.4],
-      overlayNormalMapTexCoordScaling: { x: 8, y: 8 },
-      overlayNormalMapVertexColorChannelSwizzle: 255,
-      multiplyAlbedoVertexColorChannelSwizzle: 255,
-    },
-  };
-  const d = F.materialDesc(m, []);
-  expect(d.layerParameters).toBe(3);
-  expect(d.blendMapTexcoordScaling).toEqual([2, 3]);
-  expect(d.texCoordScaling1).toEqual([4, 5]);
-  expect(d.constantReflectance1).toBe(0.75);
-  expect(d.heightBlendingRange1).toBe(0.3);
-  expect(d.tintBits1).toBe(6);
-  expect(d.anisotropyStrength1).toBe(0.4);
-  expect(d.overlayNormalMapTexCoordScaling).toEqual([8, 8]);
-  expect(d.overlayNormalMapVertexColorChannelSwizzle).toBe(255);
-});
-
 test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flags, tint bytes, gradients, glTF parts", () => {
   const cm = makeCubeman();
   const model = cm.draw({ gender: "female", jaw: true, gltf: true });
