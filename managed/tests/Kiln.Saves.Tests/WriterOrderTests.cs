@@ -720,6 +720,72 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(1, Value(Store, 0));
     }
 
+    /// <summary>A backup that fails after its copy began (here the finished folder cannot take its name: a file is in
+    /// the way) leaves no scratch copy of the world behind: nothing ever deleted one, each a whole world kept for good.
+    /// The next backup still works.</summary>
+    [Fact]
+    public void A_backup_that_fails_part_way_leaves_no_scratch_copy()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
+        Directory.CreateDirectory(backups);
+        var now = DateTimeOffset.UtcNow;
+        for (var s = -2; s <= 30; s++)
+            File.WriteAllText(Path.Combine(backups, $"{now.AddSeconds(s):yyyyMMdd-HHmmss}-blocked"), "in the way");
+        Assert.ThrowsAny<IOException>(() => SavesBackups.Create("blocked", 1, 1001, SaveReason.Backup));
+        Assert.Empty(Directory.GetDirectories(backups, "_*.partial"));
+        Assert.Equal("good", SavesBackups.Create("good", 1, 1001, SaveReason.Backup).Name);
+    }
+
+    /// <summary>A scratch copy a crash left (the process died mid-backup) goes at the next backup, once it is ten minutes
+    /// old; a younger one (another backup may still be writing it) and a folder that only looks like one stay.</summary>
+    [Fact]
+    public void The_next_backup_clears_scratch_copies_a_crash_left()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
+        string Scratch(string folder, TimeSpan age, bool marked = true)
+        {
+            var d = Path.Combine(backups, folder);
+            Directory.CreateDirectory(Path.Combine(d, "savegame"));
+            File.WriteAllText(Path.Combine(d, "savegame", "w"), "a world");
+            if (marked)
+            {
+                var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("a world"u8));
+                File.WriteAllText(Path.Combine(d, ".kiln-copy"), $"{folder}\n{hash} savegame/w\n");
+            }
+            Directory.SetLastWriteTimeUtc(d, DateTime.UtcNow - age);
+            return d;
+        }
+        var old = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        var young = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromMinutes(1));
+        var lookalike = Scratch("_mine.partial", TimeSpan.FromHours(1));
+        var mine = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1), marked: false);
+        var edited = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        File.WriteAllText(Path.Combine(edited, "savegame", "w"), "my own world");
+        var finished = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        File.WriteAllText(Path.Combine(finished, "backup.json"), "{}");
+        Directory.SetLastWriteTimeUtc(finished, DateTime.UtcNow.AddHours(-1));
+        var writing = Scratch($"_{Guid.NewGuid():N}.partial", TimeSpan.FromHours(1));
+        using var writer = File.Open(Path.Combine(writing, ".kiln-copy"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        SavesBackups.Create("next", 1, 1001, SaveReason.Backup);
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(young));
+        Assert.True(Directory.Exists(lookalike));
+        Assert.True(File.Exists(Path.Combine(mine, "savegame", "w")));
+        Assert.True(File.Exists(Path.Combine(finished, "savegame", "w")));
+        Assert.True(File.Exists(Path.Combine(writing, "savegame", "w")));
+        Assert.Equal("my own world", File.ReadAllText(Path.Combine(edited, "savegame", "w")));
+    }
+
     [Theory]
     [InlineData("world name")]
     [InlineData("folder name")]

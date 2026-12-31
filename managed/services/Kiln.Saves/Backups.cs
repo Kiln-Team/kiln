@@ -62,61 +62,152 @@ internal static class SavesBackups
         if (folder.EndsWith('.') || folder.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) folder += "-1";
         var dest = Path.Combine(Dir, folder);
         for (var n = 2; Directory.Exists(dest); n++) dest = Path.Combine(Dir, folder = $"{created:yyyyMMdd-HHmmss}-{name}-{n}");
+        SweepScratch();
         var tmp = Path.Combine(Dir, $"_{Guid.NewGuid():N}.partial");
-        Directory.CreateDirectory(Path.Combine(tmp, "savegame"));
-        var files = new JsonArray();
-        long bytes = 0;
-        void Add(string src, string rel)
+        var journal = Path.Combine(tmp, ".kiln-copy");
+        var ours = new List<string>();
+        // whatever stops it (a file it cannot read, a full disk, a check of the copy, the move), the scratch copy goes:
+        // nothing else ever deletes one, and each is a whole world
+        try
         {
-            var to = Path.Combine(tmp, rel);
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            var data = File.ReadAllBytes(src);
-            File.WriteAllBytes(to, data);
-            bytes += data.Length;
-            files.Add(new JsonObject { ["path"] = rel.Replace('\\', '/'), ["size"] = data.Length, ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(data)) });
+            Directory.CreateDirectory(Path.Combine(tmp, "savegame"));
+            using var copy = new StreamWriter(new FileStream(journal, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { AutoFlush = true };
+            ours.Add(journal);
+            copy.WriteLine(Path.GetFileName(tmp));
+            var files = new JsonArray();
+            long bytes = 0;
+            void WriteNew(string path, byte[] data)
+            {
+                using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                ours.Add(path);
+                output.Write(data);
+            }
+            void Add(string src, string rel)
+            {
+                var to = Path.Combine(tmp, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                var data = File.ReadAllBytes(src);
+                var hash = Convert.ToHexStringLower(SHA256.HashData(data));
+                rel = rel.Replace('\\', '/');
+                copy.WriteLine($"{hash} {rel}");
+                WriteNew(to, data);
+                bytes += data.Length;
+                files.Add(new JsonObject { ["path"] = rel, ["size"] = data.Length, ["sha256"] = hash });
+            }
+            var worldName = Path.GetFileName(world);
+            Add(world, Path.Combine("savegame", worldName));
+            var copied = WorldStore.ReadHeader(Path.Combine(tmp, "savegame", worldName));
+            if (copied != h) throw new InvalidOperationException("the world file changed while it was copied");
+            var bundles = 0;
+            Add(manifest, Path.Combine("worlds", id, "manifests", Path.GetFileName(manifest)));
+            var copiedBlobs = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var blob in store.BlobsOf(manifest))
+            {
+                bundles++;
+                if (!copiedBlobs.Add(blob)) continue;
+                Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
+            }
+            ServerCharacterStore.Backup(root, id, Add);
+            var info = new JsonObject
+            {
+                ["format"] = 1,
+                ["name"] = name,
+                ["created"] = created.ToString("O"),
+                ["worldId"] = id,
+                ["revision"] = rev,
+                ["worldUnix"] = h.Unix,
+                ["reason"] = Saves.Text(reason),
+                ["saveFiles"] = new JsonArray(worldName),
+                ["dataManifest"] = Path.GetFileName(manifest),
+                ["dataBundles"] = bundles,
+                ["files"] = files,
+                ["bytes"] = bytes,
+                ["kiln"] = Game.KilnVersion,
+            };
+            WriteNew(Path.Combine(tmp, "backup.json"), JsonSerializer.SerializeToUtf8Bytes(info, new JsonSerializerOptions { WriteIndented = true }));
+            // Check the finished copy. A source that changed between selection and copying
+            // must not turn into a completed but unusable backup.
+            copy.Dispose();
+            File.Delete(journal);
+            ours.RemoveAt(0);
+            ValidateRestore(Read(tmp) ?? throw new InvalidDataException("Unreadable backup index"));
+            Directory.Move(tmp, dest);
+            ours.Clear();
+            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: backup {folder}: {worldName} revision {rev} + mod data generation " +
+                                            $"{rev} ({bundles} bundles), {files.Count} files, {bytes / 1024} KB");
+            return Read(dest)!;
         }
-        var worldName = Path.GetFileName(world);
-        Add(world, Path.Combine("savegame", worldName));
-        var copied = WorldStore.ReadHeader(Path.Combine(tmp, "savegame", worldName));
-        if (copied != h)
+        catch
         {
-            Directory.Delete(tmp, true);
-            throw new InvalidOperationException("the world file changed while it was copied");
+            try
+            {
+                if (ours.Count != 0) RemoveCopy(tmp, ours);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: backup '{name}' failed and its scratch folder {tmp} could not be deleted: {e.Message}");
+            }
+            throw;
         }
-        var bundles = 0;
-        Add(manifest, Path.Combine("worlds", id, "manifests", Path.GetFileName(manifest)));
-        var copiedBlobs = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var blob in store.BlobsOf(manifest))
+    }
+
+    // Delete only files we created. A directory that gained another file stays.
+    private static void RemoveCopy(string dir, List<string> files)
+    {
+        foreach (var file in files.AsEnumerable().Reverse()) File.Delete(file);
+        foreach (var sub in Directory.EnumerateDirectories(dir, "*", new EnumerationOptions
+                 { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).OrderByDescending(p => p.Length))
+            Directory.Delete(sub);
+        Directory.Delete(dir);
+    }
+
+    // A name and age alone cannot tell us who owns a folder. No journal, an open writer, a finished index,
+    // a link, or a file different from the one we copied means leave the whole folder alone.
+    private static bool Abandoned(string dir)
+    {
+        if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint) || File.Exists(Path.Combine(dir, "backup.json"))) return false;
+        var journal = Path.Combine(dir, ".kiln-copy");
+        if (!File.Exists(journal) || File.GetAttributes(journal).HasFlag(FileAttributes.ReparsePoint)) return false;
+        var files = new List<string> { journal };
+        using (var reader = new StreamReader(new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.None)))
         {
-            bundles++;
-            if (!copiedBlobs.Add(blob)) continue;
-            Add(blob, Path.Combine("worlds", id, "blobs", Path.GetFileName(Path.GetDirectoryName(blob))!, Path.GetFileName(blob)));
+            if (reader.ReadLine() != Path.GetFileName(dir)) return false;
+            var copied = new HashSet<string>(StringComparer.Ordinal);
+            while (reader.ReadLine() is { } line) copied.Add(line);
+            // Never follow a path from the journal. Compare against the directory entries themselves.
+            foreach (var path in Inventory(dir))
+            {
+                if (path == journal) continue;
+                using var input = File.OpenRead(path);
+                var hash = Convert.ToHexStringLower(SHA256.HashData(input));
+                if (!copied.Contains($"{hash} {Path.GetRelativePath(dir, path).Replace('\\', '/')}")) return false;
+                files.Add(path);
+            }
         }
-        ServerCharacterStore.Backup(root, id, Add);
-        var info = new JsonObject
+        RemoveCopy(dir, files);
+        return true;
+    }
+
+    private static void SweepScratch()
+    {
+        string[] candidates;
+        try { candidates = Directory.Exists(Dir) ? Directory.GetDirectories(Dir, "_*.partial") : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+        var before = DateTime.UtcNow - TimeSpan.FromMinutes(10);
+        foreach (var d in candidates)
         {
-            ["format"] = 1,
-            ["name"] = name,
-            ["created"] = created.ToString("O"),
-            ["worldId"] = id,
-            ["revision"] = rev,
-            ["worldUnix"] = h.Unix,
-            ["reason"] = Saves.Text(reason),
-            ["saveFiles"] = new JsonArray(worldName),
-            ["dataManifest"] = Path.GetFileName(manifest),
-            ["dataBundles"] = bundles,
-            ["files"] = files,
-            ["bytes"] = bytes,
-            ["kiln"] = Game.KilnVersion,
-        };
-        File.WriteAllText(Path.Combine(tmp, "backup.json"), info.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        // Check the finished copy. A source that changed between selection and copying
-        // must not turn into a completed but unusable backup.
-        ValidateRestore(Read(tmp) ?? throw new InvalidDataException("Unreadable backup index"));
-        Directory.Move(tmp, dest);
-        SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: backup {folder}: {worldName} revision {rev} + mod data generation " +
-                                        $"{rev} ({bundles} bundles), {files.Count} files, {bytes / 1024} KB");
-        return Read(dest)!;
+            var n = Path.GetFileName(d);
+            if (n.Length != 41 || n.AsSpan(1, 32).IndexOfAnyExcept("0123456789abcdef") >= 0) continue;
+            try
+            {
+                if (Directory.GetLastWriteTimeUtc(d) > before || !Abandoned(d)) continue;
+                SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: deleted {n}, the scratch copy of a backup that never finished");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: the scratch copy {d} of a backup that never finished could not be deleted: {e.Message}");
+            }
+        }
     }
 
     internal static BackupInfo? Read(string dir)

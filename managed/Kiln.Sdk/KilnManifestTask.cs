@@ -158,7 +158,8 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         if (manifest.Icon is { } icon && ProjectDirectory.Length > 0 && IconProblem(Path.Combine(ProjectDirectory, icon)) is { } why)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"kiln.mod.json: icon '{icon}' {why}: the mod shows the default Kiln emblem (docs/kiln/modding/manifest.md, \"icon\")");
-        if (!SemVersion.TryParse(manifest.Version, out var v) || manifest.Version.Split('-')[0].Split('.').Length != 3)
+        // MAJOR.MINOR.PATCH before any pre-release or build metadata (both may hold dots: 1.0.0-rc.1+build.5)
+        if (!SemVersion.TryParse(manifest.Version, out var v) || manifest.Version.Split('+')[0].Split('-')[0].Split('.').Length != 3)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"version '{manifest.Version}' is not a full semantic version (MAJOR.MINOR.PATCH); Kiln reads it as {v}");
 

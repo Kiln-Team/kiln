@@ -1028,16 +1028,27 @@ internal sealed unsafe partial class WorldStore
     internal static void WriteAtomic(string path, byte[] data, ref DiskTime disk, Durability how)
     {
         var force = how == Durability.Forced;
-        var tmp = $"{path}.tmp-{Environment.ProcessId}-{Interlocked.Increment(ref _tmpCounter)}";
+        string tmp;
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
         Io("create");
         // The complete temp file is renamed with this handle still open. A forced manifest's ONE flush must cover its
         // installed name too, not only the temp file's data. Readers only see the complete bytes after the rename.
-        var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete, 1 << 16,
-                                how == Durability.Lazy ? FileOptions.None : FileOptions.WriteThrough);
+        FileStream fs;
+        while (true)
+        {
+            tmp = $"{path}.tmp-{Environment.ProcessId}-{Interlocked.Increment(ref _tmpCounter)}";
+            try
+            {
+                fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, 1 << 16,
+                                    how == Durability.Lazy ? FileOptions.None : FileOptions.WriteThrough);
+                break;
+            }
+            catch (IOException) when (File.Exists(tmp)) { } // a previous process with this id left a file
+        }
         var ms = Since(t);
         disk.CreateMs += ms;
         disk.Note("creating", path, ms);
+        var installed = false;
         try
         {
             t = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1053,6 +1064,7 @@ internal sealed unsafe partial class WorldStore
                 MoveThrough(tmp, path);
             else
                 File.Move(tmp, path, overwrite: true);
+            installed = true;
             ms = Since(t);
             disk.RenameMs += ms;
             disk.Note("renaming", path, ms);
@@ -1080,7 +1092,13 @@ internal sealed unsafe partial class WorldStore
         finally
         {
             t = System.Diagnostics.Stopwatch.GetTimestamp();
-            fs.Dispose();
+            try { fs.Dispose(); }
+            finally
+            {
+                if (!installed)
+                    try { File.Delete(tmp); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
             ms = Since(t);
             disk.CloseMs += ms;
             disk.Note("closing", path, ms);
