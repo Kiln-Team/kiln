@@ -212,6 +212,7 @@ KilnResult set_recipe_stacks(KilnOwner, uint64_t, const Entry&, uint32_t, const 
     return KILN_ERR_UNAVAILABLE;
 }
 uint32_t store_changed() { return 0; }
+bool store_entry_changed(uint32_t, uint32_t) { return false; }
 std::vector<Conflict> store_conflicts() { return {}; }
 uint32_t store_drop_owner(KilnOwner) { return 0; }
 bool store_drop(KilnOwner, uintptr_t) { return false; }
