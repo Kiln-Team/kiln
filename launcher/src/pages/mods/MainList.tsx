@@ -1279,8 +1279,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <div className="k-d6-load-head">
             <div className="k-d6-load-titlewrap">
               <h2 className="k-d6-load-title">{t("newLook.modsTitle")}</h2>
-              {visibleRows.length > 0 && (
-                <LitCount on={mods.count.on} total={visibleRows.length} />
+              {/* of the mods the count counts: a second copy and what is no mod have a row, and are none of them */}
+              {mods.count.on + mods.count.off > 0 && (
+                <LitCount on={mods.count.on} total={mods.count.on + mods.count.off} />
               )}
             </div>
             <div className="k-d6-load-tools">
