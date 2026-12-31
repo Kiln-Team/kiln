@@ -91,7 +91,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `albedo` | [materialPng](#materialpng) |  | Colour, sRGB. Its alpha is what a cutout cuts by. |
-| `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. |
+| `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. A shader that cuts holes (KILN_CUT, since 1.1.1) needs it, or the kind cutout, foliage or dithered. |
 | `anisotropy` | [unit](#unit) or [materialPng](#materialpng) or object |  | The shine along the strands, as on the game's hair: a strength (strands along the texture's V), a direction map, or both. A surface that has it can't glow. Default none. Since 0.2.0-dev.33.42. |
 | `contactShadows` | boolean |  | Default true. |
 | `detail` | [materialDetail](#materialdetail) |  | Fine repeating detail normal and/or ambient occlusion layered over the surface. Pbr kinds only. Since 1.1.0. |
