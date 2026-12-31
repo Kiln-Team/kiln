@@ -36,6 +36,8 @@ test("the list has a side filter: All, Server, Both, Client and Unknown, each wi
 test("Server, Both and Client each keep only the mods that run there; All brings every mod back", async ({ page }) => {
   await desktop(page);
   await expect(row(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  // the game folder's mods come after the Library's: the list is whole once both are read
+  await expect(row(page, "Hoarder's Helper")).toBeVisible({ timeout: 10_000 });
   const all = await list(page).getByRole("listitem").count();
 
   await chip(page, "Server").click();
@@ -223,7 +225,7 @@ test.describe("the Deck's Mods screen", () => {
     await expect(page.locator('[data-deck-id="mod-kiln-big-stacks"]')).toBeVisible();
     await expect(page.locator('[data-deck-id="mod-kiln-new-items"]')).toHaveCount(0);
     await pad(page, "right");
-    expect(await focused(page)).toBe("side-both");
+    await expect.poll(() => focused(page)).toBe("side-both");
     await pad(page, "a");
     await expect(rows(page)).toHaveCount(10);
     // Down goes back into the list
