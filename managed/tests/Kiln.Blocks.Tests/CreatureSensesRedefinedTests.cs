@@ -90,9 +90,10 @@ public sealed unsafe class CreatureSensesRedefinedTests : IDisposable
         _npc.Dispose();
     }
 
-    private static NpcCreature Creature(string name) => new()
+    private NpcCreature Creature(string name) => new()
     {
-        Mod = "senses-table", Name = name, Variant = $"senses-table:{name}", Template = "clone", Owner = Creatures.OwnerKey.Named("mod:senses-table"),
+        Mod = "senses-table", Name = name, Variant = $"senses-table:{name}", Template = "clone",
+        Owner = new Creatures.OwnerKey(_context.Owner, _context, "senses-table"),
     };
     private static AIBlock Senses(Relation wildlife = Relation.Neutral) => new()
     {
