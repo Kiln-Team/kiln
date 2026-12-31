@@ -100,6 +100,7 @@ Kiln.AltarClassResult.Ok.get -> bool
 Kiln.AltarClassResult.Reason.get -> string?
 Kiln.AltarClassResult.Status.get -> Kiln.AltarClassStatus
 Kiln.AltarClassStatus
+Kiln.AltarClassStatus.ModUnloaded = 4 -> Kiln.AltarClassStatus
 Kiln.AltarClassStatus.NotAnAltar = 2 -> Kiln.AltarClassStatus
 Kiln.AltarClassStatus.NotFound = 1 -> Kiln.AltarClassStatus
 Kiln.AltarClassStatus.Ok = 0 -> Kiln.AltarClassStatus
@@ -163,6 +164,10 @@ Kiln.EffectiveRules
 Kiln.EffectiveRules.<Clone>$() -> Kiln.EffectiveRules!
 Kiln.EffectiveRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules
 Kiln.EffectiveRules.ActiveAltarPlacement.init -> void
+Kiln.EffectiveRules.AirJumpSpeed.get -> double?
+Kiln.EffectiveRules.AirJumpSpeed.init -> void
+Kiln.EffectiveRules.AirJumps.get -> int?
+Kiln.EffectiveRules.AirJumps.init -> void
 Kiln.EffectiveRules.BuildCost.get -> double
 Kiln.EffectiveRules.BuildCost.init -> void
 Kiln.EffectiveRules.BuildInShroud.get -> bool
@@ -211,6 +216,8 @@ Kiln.EffectiveRules.GlideSink.get -> double
 Kiln.EffectiveRules.GlideSink.init -> void
 Kiln.EffectiveRules.GlideSteer.get -> Kiln.GlideSteerRule?
 Kiln.EffectiveRules.GlideSteer.init -> void
+Kiln.EffectiveRules.GlideTurn.get -> Kiln.GlideTurnRule?
+Kiln.EffectiveRules.GlideTurn.init -> void
 Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.get -> bool
 Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.init -> void
 Kiln.EffectiveRules.IgnoreAreaOccupied.get -> bool
@@ -227,6 +234,8 @@ Kiln.EffectiveRules.IgnoreTerrainMaterial.get -> bool
 Kiln.EffectiveRules.IgnoreTerrainMaterial.init -> void
 Kiln.EffectiveRules.IgnoreTooFarAway.get -> bool
 Kiln.EffectiveRules.IgnoreTooFarAway.init -> void
+Kiln.EffectiveRules.InstantPickup.get -> bool
+Kiln.EffectiveRules.InstantPickup.init -> void
 Kiln.EffectiveRules.Invulnerable.get -> bool
 Kiln.EffectiveRules.Invulnerable.init -> void
 Kiln.EffectiveRules.IsDefault.get -> bool
@@ -234,6 +243,8 @@ Kiln.EffectiveRules.KeepBuildsOutsideBases.get -> bool
 Kiln.EffectiveRules.KeepBuildsOutsideBases.init -> void
 Kiln.EffectiveRules.KeepConsumables.get -> bool
 Kiln.EffectiveRules.KeepConsumables.init -> void
+Kiln.EffectiveRules.LootReach.get -> Kiln.LootReachRule?
+Kiln.EffectiveRules.LootReach.init -> void
 Kiln.EffectiveRules.MinHealth.get -> double
 Kiln.EffectiveRules.MinHealth.init -> void
 Kiln.EffectiveRules.MinMana.get -> double
@@ -250,6 +261,8 @@ Kiln.EffectiveRules.NoFallDamage.get -> bool
 Kiln.EffectiveRules.NoFallDamage.init -> void
 Kiln.EffectiveRules.NoGlider.get -> bool
 Kiln.EffectiveRules.NoGlider.init -> void
+Kiln.EffectiveRules.NoLandingRoll.get -> bool
+Kiln.EffectiveRules.NoLandingRoll.init -> void
 Kiln.EffectiveRules.OvergrowthRadius.get -> double
 Kiln.EffectiveRules.OvergrowthRadius.init -> void
 Kiln.EffectiveRules.Player.get -> Kiln.EntityId
@@ -265,8 +278,20 @@ Kiln.EffectiveRules.RakeRadius.init -> void
 Kiln.EffectiveRules.SameAs(Kiln.EffectiveRules! o) -> bool
 Kiln.EffectiveRules.SkillCost.get -> double
 Kiln.EffectiveRules.SkillCost.init -> void
+Kiln.EffectiveRules.TravelFromShroud.get -> bool
+Kiln.EffectiveRules.TravelFromShroud.init -> void
+Kiln.EffectiveRules.TravelUnderWater.get -> bool
+Kiln.EffectiveRules.TravelUnderWater.init -> void
+Kiln.EffectiveRules.TravelWaitForGround.get -> bool
+Kiln.EffectiveRules.TravelWaitForGround.init -> void
+Kiln.EffectiveRules.TravelWhileFalling.get -> bool
+Kiln.EffectiveRules.TravelWhileFalling.init -> void
+Kiln.EffectiveRules.TravelWhileGliding.get -> bool
+Kiln.EffectiveRules.TravelWhileGliding.init -> void
 Kiln.EffectiveRules.UnlimitedGliding.get -> bool
 Kiln.EffectiveRules.UnlimitedGliding.init -> void
+Kiln.EffectiveRules.UpdraftsPerFlight.get -> int?
+Kiln.EffectiveRules.UpdraftsPerFlight.init -> void
 Kiln.EffectiveRules.Water.get -> Kiln.WaterRule?
 Kiln.EffectiveRules.Water.init -> void
 Kiln.FlightPose
@@ -280,6 +305,10 @@ Kiln.GlideBoostRule.Climb.get -> double
 Kiln.GlideBoostRule.Climb.init -> void
 Kiln.GlideBoostRule.Coast.get -> double
 Kiln.GlideBoostRule.Coast.init -> void
+Kiln.GlideBoostRule.DiveMaxSpeed.get -> double
+Kiln.GlideBoostRule.DiveMaxSpeed.init -> void
+Kiln.GlideBoostRule.DiveThrust.get -> double
+Kiln.GlideBoostRule.DiveThrust.init -> void
 Kiln.GlideBoostRule.Equals(Kiln.GlideBoostRule? other) -> bool
 Kiln.GlideBoostRule.GlideBoostRule() -> void
 Kiln.GlideBoostRule.Lift.get -> double
@@ -288,6 +317,8 @@ Kiln.GlideBoostRule.MaxSpeed.get -> double
 Kiln.GlideBoostRule.MaxSpeed.init -> void
 Kiln.GlideBoostRule.MaxStrength.get -> double?
 Kiln.GlideBoostRule.MaxStrength.init -> void
+Kiln.GlideBoostRule.MinSpeed.get -> double
+Kiln.GlideBoostRule.MinSpeed.init -> void
 Kiln.GlideBoostRule.Thrust.get -> double
 Kiln.GlideBoostRule.Thrust.init -> void
 Kiln.GlideSteerRule
@@ -296,6 +327,31 @@ Kiln.GlideSteerRule.Equals(Kiln.GlideSteerRule? other) -> bool
 Kiln.GlideSteerRule.GlideSteerRule() -> void
 Kiln.GlideSteerRule.MaxClimbAngle.get -> double
 Kiln.GlideSteerRule.MaxClimbAngle.init -> void
+Kiln.GlideSteerRule.PullUpFactor.get -> double?
+Kiln.GlideSteerRule.PullUpFactor.init -> void
+Kiln.GlideTurnRule
+Kiln.GlideTurnRule.<Clone>$() -> Kiln.GlideTurnRule!
+Kiln.GlideTurnRule.DiveOnHeldForward.get -> bool
+Kiln.GlideTurnRule.DiveOnHeldForward.init -> void
+Kiln.GlideTurnRule.Equals(Kiln.GlideTurnRule? other) -> bool
+Kiln.GlideTurnRule.Factor.get -> double?
+Kiln.GlideTurnRule.Factor.init -> void
+Kiln.GlideTurnRule.FactorWhileBack.get -> double?
+Kiln.GlideTurnRule.FactorWhileBack.init -> void
+Kiln.GlideTurnRule.GlideTurnRule() -> void
+Kiln.LootReachRule
+Kiln.LootReachRule.<Clone>$() -> Kiln.LootReachRule!
+Kiln.LootReachRule.Chests.get -> double?
+Kiln.LootReachRule.Chests.init -> void
+Kiln.LootReachRule.Corpses.get -> double?
+Kiln.LootReachRule.Corpses.init -> void
+Kiln.LootReachRule.Deconstruct(out double? Loose, out double? Corpses, out double? Chests, out double? Plants) -> void
+Kiln.LootReachRule.Equals(Kiln.LootReachRule? other) -> bool
+Kiln.LootReachRule.Loose.get -> double?
+Kiln.LootReachRule.Loose.init -> void
+Kiln.LootReachRule.LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null) -> void
+Kiln.LootReachRule.Plants.get -> double?
+Kiln.LootReachRule.Plants.init -> void
 Kiln.NoClip
 Kiln.NoClipEnd
 Kiln.NoClipEnd.Death = 1 -> Kiln.NoClipEnd
@@ -345,6 +401,10 @@ Kiln.PlayerRules
 Kiln.PlayerRules.<Clone>$() -> Kiln.PlayerRules!
 Kiln.PlayerRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules?
 Kiln.PlayerRules.ActiveAltarPlacement.init -> void
+Kiln.PlayerRules.AirJumpSpeed.get -> double?
+Kiln.PlayerRules.AirJumpSpeed.init -> void
+Kiln.PlayerRules.AirJumps.get -> int?
+Kiln.PlayerRules.AirJumps.init -> void
 Kiln.PlayerRules.BuildCost.get -> double?
 Kiln.PlayerRules.BuildCost.init -> void
 Kiln.PlayerRules.BuildInShroud.get -> bool?
@@ -388,6 +448,8 @@ Kiln.PlayerRules.GlideSink.get -> double?
 Kiln.PlayerRules.GlideSink.init -> void
 Kiln.PlayerRules.GlideSteer.get -> Kiln.GlideSteerRule?
 Kiln.PlayerRules.GlideSteer.init -> void
+Kiln.PlayerRules.GlideTurn.get -> Kiln.GlideTurnRule?
+Kiln.PlayerRules.GlideTurn.init -> void
 Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.get -> bool?
 Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.init -> void
 Kiln.PlayerRules.IgnoreAreaOccupied.get -> bool?
@@ -404,12 +466,16 @@ Kiln.PlayerRules.IgnoreTerrainMaterial.get -> bool?
 Kiln.PlayerRules.IgnoreTerrainMaterial.init -> void
 Kiln.PlayerRules.IgnoreTooFarAway.get -> bool?
 Kiln.PlayerRules.IgnoreTooFarAway.init -> void
+Kiln.PlayerRules.InstantPickup.get -> bool?
+Kiln.PlayerRules.InstantPickup.init -> void
 Kiln.PlayerRules.Invulnerable.get -> bool?
 Kiln.PlayerRules.Invulnerable.init -> void
 Kiln.PlayerRules.KeepBuildsOutsideBases.get -> bool?
 Kiln.PlayerRules.KeepBuildsOutsideBases.init -> void
 Kiln.PlayerRules.KeepConsumables.get -> bool?
 Kiln.PlayerRules.KeepConsumables.init -> void
+Kiln.PlayerRules.LootReach.get -> Kiln.LootReachRule?
+Kiln.PlayerRules.LootReach.init -> void
 Kiln.PlayerRules.MinHealth.get -> double?
 Kiln.PlayerRules.MinHealth.init -> void
 Kiln.PlayerRules.MinMana.get -> double?
@@ -426,6 +492,8 @@ Kiln.PlayerRules.NoFallDamage.get -> bool?
 Kiln.PlayerRules.NoFallDamage.init -> void
 Kiln.PlayerRules.NoGlider.get -> bool?
 Kiln.PlayerRules.NoGlider.init -> void
+Kiln.PlayerRules.NoLandingRoll.get -> bool?
+Kiln.PlayerRules.NoLandingRoll.init -> void
 Kiln.PlayerRules.OvergrowthRadius.get -> double?
 Kiln.PlayerRules.OvergrowthRadius.init -> void
 Kiln.PlayerRules.PlayerCompassDistance.get -> float?
@@ -441,8 +509,20 @@ Kiln.PlayerRules.RakeRadius.init -> void
 Kiln.PlayerRules.SkillCost.get -> double?
 Kiln.PlayerRules.SkillCost.init -> void
 Kiln.PlayerRules.ToJson() -> string!
+Kiln.PlayerRules.TravelFromShroud.get -> bool?
+Kiln.PlayerRules.TravelFromShroud.init -> void
+Kiln.PlayerRules.TravelUnderWater.get -> bool?
+Kiln.PlayerRules.TravelUnderWater.init -> void
+Kiln.PlayerRules.TravelWaitForGround.get -> bool?
+Kiln.PlayerRules.TravelWaitForGround.init -> void
+Kiln.PlayerRules.TravelWhileFalling.get -> bool?
+Kiln.PlayerRules.TravelWhileFalling.init -> void
+Kiln.PlayerRules.TravelWhileGliding.get -> bool?
+Kiln.PlayerRules.TravelWhileGliding.init -> void
 Kiln.PlayerRules.UnlimitedGliding.get -> bool?
 Kiln.PlayerRules.UnlimitedGliding.init -> void
+Kiln.PlayerRules.UpdraftsPerFlight.get -> int?
+Kiln.PlayerRules.UpdraftsPerFlight.init -> void
 Kiln.PlayerRules.Water.get -> Kiln.WaterRule?
 Kiln.PlayerRules.Water.init -> void
 Kiln.PlayerRules.With(Kiln.PlayerRules! other) -> Kiln.PlayerRules!
@@ -609,6 +689,7 @@ Kiln.RuleZoneResult.Ok.get -> bool
 Kiln.RuleZoneResult.Reason.get -> string?
 Kiln.RuleZoneResult.Status.get -> Kiln.RuleZoneStatus
 Kiln.RuleZoneStatus
+Kiln.RuleZoneStatus.ModUnloaded = 5 -> Kiln.RuleZoneStatus
 Kiln.RuleZoneStatus.NoAltar = 3 -> Kiln.RuleZoneStatus
 Kiln.RuleZoneStatus.NotFound = 1 -> Kiln.RuleZoneStatus
 Kiln.RuleZoneStatus.Ok = 0 -> Kiln.RuleZoneStatus
@@ -671,6 +752,14 @@ Kiln.RulesPolicy.AllowNoClip.get -> bool
 Kiln.RulesPolicy.AllowNoClip.set -> void
 Kiln.RulesPolicy.AllowNoFallDamage.get -> bool
 Kiln.RulesPolicy.AllowNoFallDamage.set -> void
+Kiln.RulesPolicy.AllowTravelFromShroud.get -> bool
+Kiln.RulesPolicy.AllowTravelFromShroud.set -> void
+Kiln.RulesPolicy.AllowTravelUnderWater.get -> bool
+Kiln.RulesPolicy.AllowTravelUnderWater.set -> void
+Kiln.RulesPolicy.AllowTravelWhileFalling.get -> bool
+Kiln.RulesPolicy.AllowTravelWhileFalling.set -> void
+Kiln.RulesPolicy.AllowTravelWhileGliding.get -> bool
+Kiln.RulesPolicy.AllowTravelWhileGliding.set -> void
 Kiln.RulesPolicy.AllowUnlimitedGliding.get -> bool
 Kiln.RulesPolicy.AllowUnlimitedGliding.set -> void
 Kiln.RulesPolicy.AllowWater.get -> bool
@@ -702,6 +791,8 @@ Kiln.RulesStatus.ActiveAltarPlacement.get -> bool
 Kiln.RulesStatus.ActiveAltarPlacement.init -> void
 Kiln.RulesStatus.ActiveAltarRemoval.get -> bool
 Kiln.RulesStatus.ActiveAltarRemoval.init -> void
+Kiln.RulesStatus.AirJumps.get -> bool
+Kiln.RulesStatus.AirJumps.init -> void
 Kiln.RulesStatus.BuildingZone.get -> bool
 Kiln.RulesStatus.BuildingZone.init -> void
 Kiln.RulesStatus.CharacterFlight.get -> bool
@@ -740,10 +831,14 @@ Kiln.RulesStatus.FreeCrafting.get -> bool
 Kiln.RulesStatus.FreeCrafting.init -> void
 Kiln.RulesStatus.GlideChanged.get -> ulong
 Kiln.RulesStatus.GlideChanged.init -> void
+Kiln.RulesStatus.GlideDive.get -> bool
+Kiln.RulesStatus.GlideDive.init -> void
 Kiln.RulesStatus.GlideSteer.get -> bool
 Kiln.RulesStatus.GlideSteer.init -> void
 Kiln.RulesStatus.GlideSteered.get -> ulong
 Kiln.RulesStatus.GlideSteered.init -> void
+Kiln.RulesStatus.GlideTurn.get -> bool
+Kiln.RulesStatus.GlideTurn.init -> void
 Kiln.RulesStatus.Gliding.get -> bool
 Kiln.RulesStatus.Gliding.init -> void
 Kiln.RulesStatus.KeptConsumables.get -> bool
@@ -762,6 +857,8 @@ Kiln.RulesStatus.NoClip.get -> bool
 Kiln.RulesStatus.NoClip.init -> void
 Kiln.RulesStatus.NoGlider.get -> bool
 Kiln.RulesStatus.NoGlider.init -> void
+Kiln.RulesStatus.NoLandingRoll.get -> bool
+Kiln.RulesStatus.NoLandingRoll.init -> void
 Kiln.RulesStatus.Placement.get -> bool
 Kiln.RulesStatus.Placement.init -> void
 Kiln.RulesStatus.Players.get -> int
@@ -779,6 +876,8 @@ Kiln.RulesStatus.ToolsScaled.get -> ulong
 Kiln.RulesStatus.ToolsScaled.init -> void
 Kiln.RulesStatus.ToolsSkipped.get -> ulong
 Kiln.RulesStatus.ToolsSkipped.init -> void
+Kiln.RulesStatus.Updrafts.get -> bool
+Kiln.RulesStatus.Updrafts.init -> void
 Kiln.RulesStatus.ZoneForced.get -> ulong
 Kiln.RulesStatus.ZoneForced.init -> void
 Kiln.WaterRule
@@ -847,6 +946,12 @@ override Kiln.GlideBoostRule.ToString() -> string!
 override Kiln.GlideSteerRule.Equals(object? obj) -> bool
 override Kiln.GlideSteerRule.GetHashCode() -> int
 override Kiln.GlideSteerRule.ToString() -> string!
+override Kiln.GlideTurnRule.Equals(object? obj) -> bool
+override Kiln.GlideTurnRule.GetHashCode() -> int
+override Kiln.GlideTurnRule.ToString() -> string!
+override Kiln.LootReachRule.Equals(object? obj) -> bool
+override Kiln.LootReachRule.GetHashCode() -> int
+override Kiln.LootReachRule.ToString() -> string!
 override Kiln.NoClipResult.Equals(object? obj) -> bool
 override Kiln.NoClipResult.GetHashCode() -> int
 override Kiln.NoClipResult.ToString() -> string!
@@ -943,6 +1048,10 @@ static Kiln.GlideBoostRule.operator ==(Kiln.GlideBoostRule? left, Kiln.GlideBoos
 static Kiln.GlideSteerRule.Default.get -> Kiln.GlideSteerRule!
 static Kiln.GlideSteerRule.operator !=(Kiln.GlideSteerRule? left, Kiln.GlideSteerRule? right) -> bool
 static Kiln.GlideSteerRule.operator ==(Kiln.GlideSteerRule? left, Kiln.GlideSteerRule? right) -> bool
+static Kiln.GlideTurnRule.operator !=(Kiln.GlideTurnRule? left, Kiln.GlideTurnRule? right) -> bool
+static Kiln.GlideTurnRule.operator ==(Kiln.GlideTurnRule? left, Kiln.GlideTurnRule? right) -> bool
+static Kiln.LootReachRule.operator !=(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool
+static Kiln.LootReachRule.operator ==(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool
 static Kiln.NoClip.Available.get -> bool
 static Kiln.NoClip.Of(Kiln.EntityId player) -> Kiln.NoClipState!
 static Kiln.NoClip.Set(Kiln.EntityId player, bool on) -> Kiln.NoClipResult!

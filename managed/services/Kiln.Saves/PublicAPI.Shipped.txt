@@ -24,6 +24,42 @@ Kiln.BackupInfo.WorldId.get -> string!
 Kiln.BackupInfo.WorldId.init -> void
 Kiln.BackupInfo.WorldUnix.get -> uint
 Kiln.BackupInfo.WorldUnix.init -> void
+Kiln.CarriedItemStatus
+Kiln.CarriedItemStatus.<Clone>$() -> Kiln.CarriedItemStatus!
+Kiln.CarriedItemStatus.CanTravel.get -> bool
+Kiln.CarriedItemStatus.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemStatus.DisplayName.get -> string!
+Kiln.CarriedItemStatus.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemStatus.Equals(Kiln.CarriedItemStatus? other) -> bool
+Kiln.CarriedItemStatus.ParkedCount.get -> int
+Kiln.CarriedItemStatus.Pending.get -> bool
+Kiln.CarriedItemStatus.Reason.get -> string!
+Kiln.CarriedItemStatus.Revision.get -> ulong
+Kiln.CarriedItemValue
+Kiln.CarriedItemValue.DisplayName.get -> string!
+Kiln.CarriedItemValue.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemValue.Item.get -> Kiln.ItemInstanceRef
+Kiln.CarriedItemValue.Json.get -> string!
+Kiln.CarriedItemValue.Key.get -> string!
+Kiln.CarriedItemValue.Mod.get -> string!
+Kiln.CarriedItemsImportedEvent
+Kiln.CarriedItemsImportedEvent.Applied.get -> System.Collections.Generic.IReadOnlyList<Kiln.CarriedItemValue!>!
+Kiln.CarriedItemsImportedEvent.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemsImportedEvent.DisplayName.get -> string!
+Kiln.CarriedItemsImportedEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemsImportedEvent.Kept.get -> int
+Kiln.CarriedItemsImportedEvent.Player.get -> Kiln.EntityId
+Kiln.CarriedItemsImportedEvent.Revision.get -> ulong
+Kiln.CarriedItemsImportingEvent
+Kiln.CarriedItemsImportingEvent.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemsImportingEvent.DisplayName.get -> string!
+Kiln.CarriedItemsImportingEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemsImportingEvent.Player.get -> Kiln.EntityId
+Kiln.CarriedItemsImportingEvent.Reason.get -> string!
+Kiln.CarriedItemsImportingEvent.Reason.set -> void
+Kiln.CarriedItemsImportingEvent.Revision.get -> ulong
+Kiln.CarriedItemsImportingEvent.Values.get -> System.Collections.Generic.IReadOnlyList<Kiln.CarriedItemValue!>!
+Kiln.CarriedItemsImportingEvent.WorldRevision.get -> ulong
 Kiln.CharAck
 Kiln.CharAck.<Clone>$() -> Kiln.CharAck!
 Kiln.CharAck.CharAck(System.Guid Character, long Revision) -> void
@@ -433,6 +469,7 @@ Kiln.PaidChangeRecoveredEvent
 Kiln.PaidChangeRecoveredEvent.Result.get -> Kiln.PaidChangeResult!
 Kiln.PaidChangeRefusal
 Kiln.PaidChangeRefusal.Cost = 1 -> Kiln.PaidChangeRefusal
+Kiln.PaidChangeRefusal.ModUnloaded = 4 -> Kiln.PaidChangeRefusal
 Kiln.PaidChangeRefusal.None = 0 -> Kiln.PaidChangeRefusal
 Kiln.PaidChangeRefusal.NotKept = 3 -> Kiln.PaidChangeRefusal
 Kiln.PaidChangeRefusal.RequestConflict = 2 -> Kiln.PaidChangeRefusal
@@ -682,12 +719,21 @@ Kiln.WorldSavingEvent.Revision.get -> uint
 Kiln.WorldSavingEvent.Step.get -> ulong
 Kiln.WorldSavingEvent.WorldFile.get -> string?
 Kiln.WorldSavingEvent.WorldId.get -> string?
+Kiln.WorldSavingStoppedEvent
+Kiln.WorldSavingStoppedEvent.DisplayName.get -> string!
+Kiln.WorldSavingStoppedEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.WorldSavingStoppedEvent.Reason.get -> string!
+Kiln.WorldSavingStoppedEvent.Since.get -> System.DateTimeOffset
 [KILNX001]static Kiln.Saves.LabCloseWorld() -> void
 [KILNX001]static Kiln.Saves.LabWorldLoaded(string? worldId, uint revision, uint worldUnix = 0, bool newWorld = false) -> void
 const Kiln.InstanceChanges.MaxChanges = 16 -> int
 override Kiln.BackupInfo.Equals(object? obj) -> bool
 override Kiln.BackupInfo.GetHashCode() -> int
 override Kiln.BackupInfo.ToString() -> string!
+override Kiln.CarriedItemStatus.Equals(object? obj) -> bool
+override Kiln.CarriedItemStatus.GetHashCode() -> int
+override Kiln.CarriedItemStatus.ToString() -> string!
+override Kiln.CarriedItemValue.ToString() -> string!
 override Kiln.CharAck.Equals(object? obj) -> bool
 override Kiln.CharAck.GetHashCode() -> int
 override Kiln.CharAck.ToString() -> string!
@@ -788,8 +834,11 @@ override Kiln.WorldQuestResetResult.GetHashCode() -> int
 override Kiln.WorldQuestResetResult.ToString() -> string!
 override Kiln.WorldSavedEvent.ToString() -> string!
 override Kiln.WorldSavingEvent.ToString() -> string!
+override Kiln.WorldSavingStoppedEvent.ToString() -> string!
 static Kiln.BackupInfo.operator !=(Kiln.BackupInfo? left, Kiln.BackupInfo? right) -> bool
 static Kiln.BackupInfo.operator ==(Kiln.BackupInfo? left, Kiln.BackupInfo? right) -> bool
+static Kiln.CarriedItemStatus.operator !=(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
+static Kiln.CarriedItemStatus.operator ==(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
 static Kiln.CharAck.operator !=(Kiln.CharAck? left, Kiln.CharAck? right) -> bool
 static Kiln.CharAck.operator ==(Kiln.CharAck? left, Kiln.CharAck? right) -> bool
 static Kiln.CharHello.operator !=(Kiln.CharHello? left, Kiln.CharHello? right) -> bool
@@ -858,6 +907,7 @@ static Kiln.EntityData.Waiting.get -> int
 static Kiln.InstanceClaimResult.operator !=(Kiln.InstanceClaimResult? left, Kiln.InstanceClaimResult? right) -> bool
 static Kiln.InstanceClaimResult.operator ==(Kiln.InstanceClaimResult? left, Kiln.InstanceClaimResult? right) -> bool
 static Kiln.InstanceData.All<T>(Kiln.InstanceKey<T!>! key) -> System.Collections.Generic.IReadOnlyList<(Kiln.ItemInstanceRef Item, T! Value)>!
+static Kiln.InstanceData.CarriedStatus(Kiln.EntityId player) -> Kiln.CarriedItemStatus!
 static Kiln.InstanceData.Claim<T>(Kiln.ParkedInstance<T!>! parked, Kiln.ItemInstanceRef item) -> Kiln.InstanceClaimResult!
 static Kiln.InstanceData.ClaimUid(Kiln.ParkedItemUid! parked, Kiln.ItemInstanceRef item) -> Kiln.ItemUidClaimResult!
 static Kiln.InstanceData.Discard<T>(Kiln.ParkedInstance<T!>! parked) -> bool
@@ -892,6 +942,8 @@ static Kiln.OwnedEntityReceipt.operator !=(Kiln.OwnedEntityReceipt? left, Kiln.O
 static Kiln.OwnedEntityReceipt.operator ==(Kiln.OwnedEntityReceipt? left, Kiln.OwnedEntityReceipt? right) -> bool
 static Kiln.OwnedEntityRecord.operator !=(Kiln.OwnedEntityRecord? left, Kiln.OwnedEntityRecord? right) -> bool
 static Kiln.OwnedEntityRecord.operator ==(Kiln.OwnedEntityRecord? left, Kiln.OwnedEntityRecord? right) -> bool
+static Kiln.OwnedEntityRecords.Bodies.get -> System.Collections.Generic.IReadOnlyList<Kiln.OwnedEntityBodyDefinition!>!
+static Kiln.OwnedEntityRecords.Body(string! id) -> Kiln.OwnedEntityBodyDefinition?
 static Kiln.OwnedEntityRecords.Create(Kiln.CharacterKey owner, string! definition, string! displayName, uint payloadVersion, string! payloadJson, bool desiredPresence) -> Kiln.OwnedEntityChange!
 static Kiln.OwnedEntityRecords.DefineBody(Kiln.OwnedEntityBodyDefinition! definition) -> void
 static Kiln.OwnedEntityRecords.Delete(Kiln.OwnedEntityRecord! expected) -> Kiln.OwnedEntityChange?
@@ -930,6 +982,7 @@ static Kiln.Saves.PlayerStoragePersistenceFailure.get -> string?
 static Kiln.Saves.Request() -> System.Threading.Tasks.Task<Kiln.SaveResult!>!
 static Kiln.Saves.RestoreOnNextStart(string! name) -> Kiln.BackupInfo!
 static Kiln.Saves.SaveDirectory.get -> string?
+static Kiln.Saves.SavingStopped.get -> Kiln.WorldSavingStoppedEvent?
 static Kiln.Saves.SnapshotStagingAvailable.get -> bool
 static Kiln.Saves.Status.get -> Kiln.SaveStatus?
 static Kiln.Saves.WorldDataReady.get -> bool
