@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Screen effects from a server: the Kiln channel "kiln:screen" v1 (required: false, so it never blocks a join; vanilla clients have no channel and
 // see nothing). Each play carries the whole effect, so a client needs Kiln, not the mod that played it. A hosting client draws its own player's.
+// An effect on the world alone goes in a message of its own (since 1.1.1): a Kiln client from before doesn't know it and shows nothing, where the
+// old message would have put the effect over its HUD.
 // A client stops what the server started when it leaves the server, so nothing a server started outlives the session.
 namespace Kiln;
 
@@ -11,15 +13,17 @@ internal static unsafe class ScreenRelay
     public const uint RemoteBit = 0x8000_0000;
     public const byte ToAll = 0, ToPlayer = 1, ToNear = 2;
 
-    private const ushort MsgPlay = 1, MsgStop = 2, MsgStrength = 3;
+    private const ushort MsgPlay = 1, MsgStop = 2, MsgStrength = 3, MsgPlayPlaced = 4;
     private const int Fields_ = 24;  // the effect after its size, in the header's order
 
     internal sealed record PlayMsg(uint Token, float[] Effect);
+    internal sealed record PlayPlacedMsg(uint Token, float[] Effect, uint Place, float From, float Full, float Sky, uint Around);
     internal sealed record StopMsg(uint Token, bool Immediate);
     internal sealed record StrengthMsg(uint Token, float Strength);
 
     private sealed class Sent_(ModContext? owner, double? ends, float strength)
     {
+        public ScreenNative.PlacedEffect Effect;  // as it was sent, for EffectOf
         public ModContext? Owner { get; } = owner;
         public double? Ends { get; } = ends;
         public ScreenHandle Host;
@@ -75,11 +79,15 @@ internal static unsafe class ScreenRelay
     /// <summary>kiln:screen's messages, on the channel <see cref="Start"/> opens (tests: on one of their own).</summary>
     internal static NetChannel Register(NetChannel ch) => ch
         .Register<PlayMsg>(MsgPlay, static (m, w) => WriteEffect(w.UInt32(m.Token), m.Effect), static (ref NetReader r) => new PlayMsg(r.UInt32(), ReadEffect(ref r)),
-            static (m, ctx) => { if (!FromOwnServer()) OnPlay(m, ctx); }, NetDirection.ToClient)
+            static (m, ctx) => { if (!FromOwnServer()) OnPlay(m.Token, new ScreenNative.PlacedEffect { V1 = ToNative(m.Effect) }); }, NetDirection.ToClient)
         .Register<StopMsg>(MsgStop, static (m, w) => w.UInt32(m.Token).Bool(m.Immediate), static (ref NetReader r) => new StopMsg(r.UInt32(), r.Bool()),
             static (m, ctx) => { if (!FromOwnServer()) OnStop(m, ctx); }, NetDirection.ToClient)
         .Register<StrengthMsg>(MsgStrength, static (m, w) => w.UInt32(m.Token).Single(m.Strength), static (ref NetReader r) => new StrengthMsg(r.UInt32(), r.Single()),
-            static (m, ctx) => { if (!FromOwnServer()) OnStrength(m, ctx); }, NetDirection.ToClient);
+            static (m, ctx) => { if (!FromOwnServer()) OnStrength(m, ctx); }, NetDirection.ToClient)
+        .Register<PlayPlacedMsg>(MsgPlayPlaced,
+            static (m, w) => WriteEffect(w.UInt32(m.Token), m.Effect).UInt32(m.Place).Single(m.From).Single(m.Full).Single(m.Sky).UInt32(m.Around),
+            static (ref NetReader r) => new PlayPlacedMsg(r.UInt32(), ReadEffect(ref r), r.UInt32(), r.Single(), r.Single(), r.Single(), r.UInt32()),
+            static (m, ctx) => { if (!FromOwnServer()) OnPlay(m.Token, ToNative(m)); }, NetDirection.ToClient);
 
     // ---- the wire: the native effect's fields, in the header's order ----
 
@@ -98,6 +106,16 @@ internal static unsafe class ScreenRelay
         f[18] = n.VignetteRadius;
         f[19] = n.VignetteSoftness;
         return f;
+    }
+
+    private static PlayPlacedMsg Placed(uint token, float[] fields, in ScreenNative.PlacedEffect n) =>
+        new(token, fields, n.Place, n.DistanceFrom, n.DistanceFull, n.DistanceSky, n.DistanceAround);
+
+    private static ScreenNative.PlacedEffect ToNative(PlayPlacedMsg m)
+    {
+        var n = new ScreenNative.PlacedEffect { V1 = ToNative(m.Effect), Place = m.Place, DistanceFrom = m.From, DistanceFull = m.Full, DistanceSky = m.Sky, DistanceAround = m.Around };
+        n.V1.Size = (uint)sizeof(ScreenNative.PlacedEffect);
+        return n;
     }
 
     private static ScreenNative.Effect ToNative(float[] f)
@@ -164,19 +182,14 @@ internal static unsafe class ScreenRelay
         if (!ScreenEffects.TryCaller(api, out var owner)) return ScreenHandle.None;
         Start();
         var token = NextToken();
-        var fields = Fields(ScreenNative.From(effect));
-        var sent = new Sent_(owner, effect.Length is { } l ? Now + l : null, fields[1]);
+        var native = ScreenNative.Placed(effect);
+        var fields = Fields(native.V1);
+        var sent = new Sent_(owner, effect.Length is { } l ? Now + l : null, fields[1]) { Effect = native };
         var n = 0;
         if (_channel is { } ch)
         {
             Services.RequireTickThread("ScreenEffects (server relay)");
-            var m = new PlayMsg(token, fields);
-            n = to switch
-            {
-                ToPlayer => ch.SendTo(player, m) ? 1 : 0,
-                ToNear => ch.SendNear(at, radius, m),
-                _ => ch.SendToAll(m),
-            };
+            n = native.Place == (uint)ScreenPlace.Screen ? Send(ch, new PlayMsg(token, fields)) : Send(ch, Placed(token, fields, native));
             Interlocked.Add(ref _sent, n);
         }
         // a hosting client plays it here, at once; the copy the channel sends its own player is dropped on arrival (FromOwnServer)
@@ -194,6 +207,13 @@ internal static unsafe class ScreenRelay
         lock (Lock) Tokens[token] = sent;
         ScreenLog.Debug($"relay {(to == ToPlayer ? $"for {player}" : to == ToNear ? $"near {at} ({radius} m)" : "to all")} -> {n} Kiln client(s){(host ? " + the host" : "")} (token {token & ~RemoteBit})");
         return new ScreenHandle(token);
+
+        int Send<T>(NetChannel ch, T m) where T : notnull => to switch
+        {
+            ToPlayer => ch.SendTo(player, m) ? 1 : 0,
+            ToNear => ch.SendNear(at, radius, m),
+            _ => ch.SendToAll(m),
+        };
     }
 
     // Stop and SetStrength: off the tick thread with the relay open they throw before anything changes, so the server still holds what
@@ -230,6 +250,18 @@ internal static unsafe class ScreenRelay
     public static float? StrengthOf(uint token)
     {
         lock (Lock) return Tokens.TryGetValue(token, out var s) && Plays(s) ? s.Strength : null;
+    }
+
+    /// <summary>The effect as it was sent, with the last strength sent for it, while it plays; else null.</summary>
+    public static ScreenNative.PlacedEffect? EffectOf(uint token)
+    {
+        lock (Lock)
+        {
+            if (!Tokens.TryGetValue(token, out var s) || !Plays(s)) return null;
+            var e = s.Effect;
+            e.V1.Strength = s.Strength;
+            return e;
+        }
     }
 
     /// <summary>The copy a hosting client plays on its own screen, while it plays; else none (a dedicated server, or not for the host).</summary>
@@ -361,20 +393,19 @@ internal static unsafe class ScreenRelay
         return true;
     }
 
-    private static void OnPlay(PlayMsg m, NetContext ctx)
+    private static void OnPlay(uint token, ScreenNative.PlacedEffect n)
     {
         Interlocked.Increment(ref _received);
         var t = ScreenNative.T;
         if (t == null || !ScreenEffects.LocalAvailable) return;
-        var n = ToNative(m.Effect);
-        var h = new ScreenHandle(t->Play(0, &n));
+        var h = ScreenEffects.PlayNative(t, 0, n);
         lock (Lock)
         {
             if (Received.Count > 256)
                 foreach (var k in Received.Where(kv => t->IsPlaying(kv.Value.Value) == 0).Select(kv => kv.Key).ToList()) Received.Remove(k);
-            if (!h.IsNone) Received[m.Token] = h;
+            if (!h.IsNone) Received[token] = h;
         }
-        ScreenLog.Debug($"server screen effect {m.Token & ~RemoteBit} -> {h}");
+        ScreenLog.Debug($"server screen effect {token & ~RemoteBit} -> {h}");
     }
 
     private static void OnStop(StopMsg m, NetContext ctx)

@@ -4,7 +4,8 @@ using Kiln;
 namespace ScreenEffects;
 
 /// <summary>
-/// Screen effects as blocks: one a status shows while a player has it, one an effect shows for a moment, one written in place.
+/// Screen effects as blocks: one a status shows while a player has it, one an effect shows for a moment, one written in place, and one on the
+/// world alone, by the distance.
 /// blocks/twins.json says the same in data. Each play is sent to the Kiln clients that should see it; a vanilla client just doesn't.
 /// </summary>
 public sealed class ScreenEffectsMod : Mod
@@ -46,5 +47,9 @@ public sealed class ScreenEffectsMod : Mod
             Name = "Bleeding", Seconds = 6, TickEvery = 2,
             OnTick = [new EffectBlock { Damage = Damage.Pierce(3), Flinch = Flinch.None, Screen = new ScreenEffectBlock { Tint = "#ff2020", Seconds = 0.3f, FadeOut = 0.5f } }],
         });
+
+        // since 1.1.1: a haze on the world alone, the HUD stays clear. It begins 20 metres from the player, all of it from 40 on
+        var haze = Blocks.Define("haze", new ScreenEffectBlock { Fill = new ScreenColor("#a8bccb", 0.7f), Distance = 20, FadeIn = 2, FadeOut = 2 });
+        Blocks.Define("mist-walk", new StatusBlock { Name = "Mist Walk", Description = "The world beyond arm's reach goes white.", Seconds = 30, Screen = haze });
     }
 }

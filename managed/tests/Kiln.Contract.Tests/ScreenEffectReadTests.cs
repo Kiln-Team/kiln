@@ -10,7 +10,7 @@ namespace Kiln.Contract.Tests;
 /// row (appended after the backdrop's slots, used only when the header covers it) on a client, the relay's last value sent on a
 /// server, and a hosting client's own copy of what it relays. kiln.screen is a fake that keeps each effect's strength and answers
 /// half of it as shown; the real effect list's numbers are native/services/screen/tests/test_core.cpp's.</summary>
-public sealed unsafe class ScreenEffectReadTests : FakeTableTest
+public sealed unsafe partial class ScreenEffectReadTests : FakeTableTest
 {
     private const int NotFound = 2;  // KILN_ERR_NOT_FOUND
     private const uint HostHandle = 9;
@@ -55,6 +55,8 @@ public sealed unsafe class ScreenEffectReadTests : FakeTableTest
     private static uint FakePlay(ulong owner, ScreenNative.Effect* e)
     {
         Live[HostHandle] = e->Strength;
+        _played = e->Size >= sizeof(ScreenNative.PlacedEffect) ? *(ScreenNative.PlacedEffect*)e : new ScreenNative.PlacedEffect { V1 = *e };
+        _plays++;
         return HostHandle;
     }
 
@@ -86,6 +88,8 @@ public sealed unsafe class ScreenEffectReadTests : FakeTableTest
     {
         Live.Clear();
         _infoSize = _infoCalls = 0;
+        _plays = 0;
+        _played = default;
         _phase = 1;
         Swap(typeof(ScreenRelay), nameof(ScreenRelay.NowOverride), 1000.0);
     }

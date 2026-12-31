@@ -1,1 +1,57 @@
 #nullable enable
+Kiln.ScreenAround
+Kiln.ScreenAround.Camera = 1 -> Kiln.ScreenAround
+Kiln.ScreenAround.Player = 0 -> Kiln.ScreenAround
+Kiln.ScreenDistance
+Kiln.ScreenDistance.<Clone>$() -> Kiln.ScreenDistance!
+Kiln.ScreenDistance.Around.get -> Kiln.ScreenAround?
+Kiln.ScreenDistance.Around.init -> void
+Kiln.ScreenDistance.Equals(Kiln.ScreenDistance? other) -> bool
+Kiln.ScreenDistance.From.get -> float?
+Kiln.ScreenDistance.From.init -> void
+Kiln.ScreenDistance.Full.get -> float?
+Kiln.ScreenDistance.Full.init -> void
+Kiln.ScreenDistance.ScreenDistance() -> void
+Kiln.ScreenDistance.Sky.get -> float?
+Kiln.ScreenDistance.Sky.init -> void
+Kiln.ScreenEffect.Distance.get -> Kiln.ScreenDistance?
+Kiln.ScreenEffect.Distance.init -> void
+Kiln.ScreenEffect.Place.get -> Kiln.ScreenPlace?
+Kiln.ScreenEffect.Place.init -> void
+Kiln.ScreenPlace
+Kiln.ScreenPlace.Screen = 0 -> Kiln.ScreenPlace
+Kiln.ScreenPlace.World = 1 -> Kiln.ScreenPlace
+Kiln.ScreenStatus.World.get -> Kiln.ScreenWorldStatus!
+Kiln.ScreenStatus.World.init -> void
+Kiln.ScreenWorldStatus
+Kiln.ScreenWorldStatus.<Clone>$() -> Kiln.ScreenWorldStatus!
+Kiln.ScreenWorldStatus.Available.get -> bool
+Kiln.ScreenWorldStatus.Available.init -> void
+Kiln.ScreenWorldStatus.Deconstruct(out bool Available, out int Playing, out long Frames, out int Width, out int Height, out double GpuMs, out string! Reason) -> void
+Kiln.ScreenWorldStatus.Equals(Kiln.ScreenWorldStatus? other) -> bool
+Kiln.ScreenWorldStatus.Frames.get -> long
+Kiln.ScreenWorldStatus.Frames.init -> void
+Kiln.ScreenWorldStatus.GpuMs.get -> double
+Kiln.ScreenWorldStatus.GpuMs.init -> void
+Kiln.ScreenWorldStatus.Height.get -> int
+Kiln.ScreenWorldStatus.Height.init -> void
+Kiln.ScreenWorldStatus.Playing.get -> int
+Kiln.ScreenWorldStatus.Playing.init -> void
+Kiln.ScreenWorldStatus.Reason.get -> string!
+Kiln.ScreenWorldStatus.Reason.init -> void
+Kiln.ScreenWorldStatus.ScreenWorldStatus(bool Available, int Playing, long Frames, int Width, int Height, double GpuMs, string! Reason) -> void
+Kiln.ScreenWorldStatus.Width.get -> int
+Kiln.ScreenWorldStatus.Width.init -> void
+override Kiln.ScreenDistance.Equals(object? obj) -> bool
+override Kiln.ScreenDistance.GetHashCode() -> int
+override Kiln.ScreenDistance.ToString() -> string!
+override Kiln.ScreenWorldStatus.Equals(object? obj) -> bool
+override Kiln.ScreenWorldStatus.GetHashCode() -> int
+override Kiln.ScreenWorldStatus.ToString() -> string!
+static Kiln.ScreenDistance.implicit operator Kiln.ScreenDistance!(float from) -> Kiln.ScreenDistance!
+static Kiln.ScreenDistance.operator !=(Kiln.ScreenDistance? left, Kiln.ScreenDistance? right) -> bool
+static Kiln.ScreenDistance.operator ==(Kiln.ScreenDistance? left, Kiln.ScreenDistance? right) -> bool
+static Kiln.ScreenEffects.EffectOf(Kiln.ScreenHandle h) -> Kiln.ScreenEffect?
+static Kiln.ScreenEffects.WorldAvailable.get -> bool
+static Kiln.ScreenWorldStatus.operator !=(Kiln.ScreenWorldStatus? left, Kiln.ScreenWorldStatus? right) -> bool
+static Kiln.ScreenWorldStatus.operator ==(Kiln.ScreenWorldStatus? left, Kiln.ScreenWorldStatus? right) -> bool

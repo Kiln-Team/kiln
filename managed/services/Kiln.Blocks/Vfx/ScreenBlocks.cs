@@ -97,6 +97,13 @@ internal static class ScreenBlocks
             ["fill"] = Colour(s.Fill?.Color ?? "#000000", s.Fill?.Amount ?? 0),
             ["range"] = s.Range ?? DefaultRange,
         };
+        if (s.Place == ScreenPlace.World || s.Distance != null) o["place"] = "world";  // else over everything, as every effect before 1.1.1
+        if (s.Distance is { } d)
+            o["distance"] = new JsonObject
+            {
+                ["from"] = d.From ?? 0, ["full"] = d.Full ?? Math.Min(2 * (d.From ?? 0), 10000), ["sky"] = d.Sky ?? (d.Full < (d.From ?? 0) ? 0 : 1),
+                ["around"] = d.Around == ScreenAround.Camera ? "camera" : "player",
+            };
         return o;
         static JsonObject Colour(string c, float a) => new() { ["color"] = c.ToLowerInvariant(), ["amount"] = a };
     }

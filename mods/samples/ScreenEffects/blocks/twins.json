@@ -4,9 +4,11 @@
   "format": 1,
   "screenEffects": {
     "cold-json": { "temperature": -0.6, "saturation": 0.7, "vignette": { "color": "#10243a", "amount": 0.6 }, "fadeIn": 1, "fadeOut": 1 },
-    "flash-json": { "fill": "#ffffff", "seconds": 0.2, "fadeOut": 1.5 }
+    "flash-json": { "fill": "#ffffff", "seconds": 0.2, "fadeOut": 1.5 },
+    "haze-json": { "fill": { "color": "#a8bccb", "amount": 0.7 }, "distance": 20, "fadeIn": 2, "fadeOut": 2 }
   },
   "statuses": {
+    "mist-walk-json": { "name": "Mist Walk", "description": "The world beyond arm's reach goes white.", "seconds": 30, "screen": "haze-json" },
     "frozen-json": { "name": "Frozen", "description": "Slow, and the world goes pale.", "seconds": 10, "modifies": { "move-speed": -0.4 }, "screen": "cold-json" },
     "bleed-json": {
       "name": "Bleeding", "seconds": 6, "tickEvery": 2,

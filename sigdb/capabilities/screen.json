@@ -19,6 +19,10 @@
         {
           "what": "a screen effect over the game's picture",
           "at": "native/core/abi/services/kiln_screen.h#KILN_SCREEN_SERVICE"
+        },
+        {
+          "what": "a screen effect on the finished picture of the world, before the game's UI is drawn on it",
+          "at": "native/core/abi/services/kiln_screen.h#KILN_SCREEN_PLACE_WORLD"
         }
       ],
       "evidence": [
@@ -26,7 +30,7 @@
         "native/services/ui/ui.cpp#report_drawing_off"
       ],
       "confidence": "guess",
-      "note": "screen effects (backdrop dim and blur, fades) drawn over the game"
+      "note": "screen effects (backdrop dim and blur, fades) drawn over the game; those on the world alone need render.finished_frame too and are refused without it, the others go on"
     }
   }
 }

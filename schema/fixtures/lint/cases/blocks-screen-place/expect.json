@@ -1,0 +1,61 @@
+{
+  "description": "A screen effect's place and distance (since 1.1.1): the short form, the object, the near side alone and the world without a distance pass; an unknown place, a distance over everything, one that begins at 0 without an end, an unknown field and a share above 1 don't.",
+  "diagnostics": [
+    {
+      "code": "KL105",
+      "col": 29,
+      "file": "blocks/a.json",
+      "line": 8,
+      "message": "\"hud\" is not one of \"screen\", \"world\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "blocks/a.json",
+      "line": 9,
+      "message": "an effect over everything has no distance: leave place out, or say \"world\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL107",
+      "col": 31,
+      "file": "blocks/a.json",
+      "line": 10,
+      "message": "0 must be greater than 0",
+      "severity": "error"
+    },
+    {
+      "code": "KL104",
+      "col": 19,
+      "file": "blocks/a.json",
+      "line": 11,
+      "message": "full is needed when the distance begins at 0: how far away all of the effect shows",
+      "severity": "error"
+    },
+    {
+      "code": "KL102",
+      "col": 45,
+      "file": "blocks/a.json",
+      "line": 12,
+      "message": "\"to\" is not allowed here (allowed: around, from, full, sky)",
+      "severity": "error"
+    },
+    {
+      "code": "KL107",
+      "col": 50,
+      "file": "blocks/a.json",
+      "line": 13,
+      "message": "2 is above the maximum 1",
+      "severity": "error"
+    },
+    {
+      "code": "KL329",
+      "col": 1,
+      "file": "kiln.mod.json",
+      "line": 1,
+      "message": "screen effect \"haze\" in blocks/a.json has \"distance\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect and what uses it. Write \"kiln\": \">=1.1.1\" under \"dependencies\"",
+      "severity": "warning"
+    }
+  ]
+}

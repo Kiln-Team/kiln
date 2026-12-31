@@ -1,14 +1,18 @@
 <Project>
   <!-- Sample: screen effects (docs/kiln/modding/screen-effects.md). A cold tint while a status is on a player, a white flash where a spell lands,
-       and a red pulse on each Bleeding status tick. blocks/twins.json is the same in data. The screen effect itself asks nothing of players' games; the spell does (kiln). -->
+       a red pulse on each Bleeding status tick, and a haze on the world alone from 20 metres on (Kiln 1.1.1). blocks/twins.json is the same in data. The screen effect itself asks nothing of players' games; the spell does (kiln). -->
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
   <PropertyGroup>
     <KilnModId>screen-effects</KilnModId>
     <KilnModName>Screen effects (sample)</KilnModName>
     <Version>0.1.0</Version>
-    <Description>A cold tint while frozen, a white flash where a flash spell lands, and a red pulse on each Bleeding status tick. blocks/twins.json is the same in data.</Description>
+    <Description>A cold tint while frozen, a white flash where a flash spell lands, a red pulse on each Bleeding status tick, and a haze in the distance. blocks/twins.json is the same in data.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <KilnServices>Blocks;Vfx</KilnServices>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- place and distance are new in Kiln 1.1.1; an older one refuses the block -->
+    <KilnDependency Include="kiln" Version=">=1.1.1" />
+  </ItemGroup>
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
 </Project>

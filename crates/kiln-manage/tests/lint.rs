@@ -458,6 +458,34 @@ fn a_material_of_1_1_wants_kiln_1_1() {
     }
 }
 
+/// KL329: a screen effect on the world or by the distance (1.1.1), named or written in place, while an older Kiln may load the mod.
+#[test]
+fn a_screen_effect_on_the_world_wants_kiln_1_1_1() {
+    let dir = tmp("screen-kiln");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let lint = |kiln: &str, blocks: &str| {
+        std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{ "id": "fx", "version": "1.0.0", "apiVersion": "1.0", "license": "MIT", "dependencies": {{ "kiln": "{kiln}" }} }}"#)).unwrap();
+        std::fs::write(dir.join("blocks/s.json"), format!(r#"{{ "format": 1, {blocks} }}"#)).unwrap();
+        codes_of(&run(&[dir.clone()], &opts()), "KL329")
+    };
+    for (blocks, says) in [
+        (r#""screenEffects": { "red": { "exposure": 1 }, "haze": { "exposure": 1, "distance": 20 } }"#, "screen effect \"haze\" in blocks/s.json has \"distance\""),
+        (r#""screenEffects": { "under": { "exposure": 1, "place": "world" } }"#, "screen effect \"under\" in blocks/s.json has \"place\""),
+        (r#""effects": { "hit": { "screen": { "exposure": 1, "seconds": 1, "distance": 20 } } }"#, "a screen effect in blocks/s.json has \"distance\""),
+        (r#""statuses": { "wet": { "name": "Wet", "seconds": 5, "onTick": [ { "screen": { "exposure": 1, "seconds": 1, "place": "world" } } ] } }"#, "a screen effect in blocks/s.json has \"place\""),
+    ] {
+        for kiln in [">=1.0.0", ">=1.1.0"] {
+            let found = lint(kiln, blocks);
+            assert_eq!(found.len(), 1, "{kiln} {blocks}");
+            assert!(found[0].2.starts_with(says) && found[0].2.contains("\">=1.1.1\""), "{}", found[0].2);
+        }
+        for kiln in [">=1.1.1", ">=1.1.1-beta.1", "^1.2.0"] {
+            assert!(lint(kiln, blocks).is_empty(), "{kiln} {blocks}");
+        }
+    }
+    assert!(lint(">=1.0.0", r#""screenEffects": { "red": { "exposure": 1 } }, "effects": { "hit": { "screen": "red" } }"#).is_empty());
+}
+
 fn tmp(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint").join(name);
     let _ = std::fs::remove_dir_all(&d);

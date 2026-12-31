@@ -2303,17 +2303,19 @@ Type: string or object
 
 ## screenEffect
 
-A full-screen effect. Every field left out changes nothing. Graded in linear light: exposure and temperature, contrast, saturation, gamma, tint, vignette, fill; then mixed in by strength and the fades. Drawn over the frame the game presents, so over the game's UI too.
+A full-screen effect. Every field left out changes nothing. Graded in linear light: exposure and temperature, contrast, saturation, gamma, tint, vignette, fill; then mixed in by strength and the fades. Drawn over the frame the game presents, so over the game's UI too, unless its place is the world.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `contrast` | number |  | Around mid grey. Default 1. min 0.05 max 4 |
+| `distance` | number or object |  | Only what is far away, or only what is near: where it begins in metres (20: all of it from 40 on), or { from, full, sky, around }. Only on the world. Since 1.1.1. |
 | `exposure` | number |  | Stops: 1 is twice as bright. Default 0. min -8 max 8 |
 | `fadeIn` | number |  | Seconds to reach full. Default 0. min 0 max 60 |
 | `fadeOut` | number |  | Seconds to fade once it ends or is stopped. Default 0. min 0 max 60 |
 | `fill` | [screenColor](#screencolor) |  | The whole picture goes to this colour by its amount: a fade to black, or a flash with a fade out. |
 | `gamma` | number |  | Above 1 lifts the mid tones. Default 1. min 0.1 max 5 |
 | `order` | integer |  | Several playing at once run lower first. |
+| `place` | `"screen"` \| `"world"` |  | screen: over all the game shows, its HUD too. world: on the world alone, under the HUD. Default screen; world with a distance. Since 1.1.1; a client whose Kiln is older doesn't show an effect on the world. |
 | `range` | number |  | Metres: when an effect plays it at a place, the players this near see it. Default 30. |
 | `saturation` | number |  | 0 is grey. Default 1. min 0 max 4 |
 | `seconds` | number |  | Seconds at full. Left out: until stopped; an effect's screen effect needs it. 0 with a fade out is a flash. min 0 max 3600 |
