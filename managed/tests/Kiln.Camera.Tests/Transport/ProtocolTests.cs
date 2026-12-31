@@ -202,6 +202,34 @@ public sealed class ProtocolTests
         }
     }
 
+    // Its share while the player looks around, the same: 0.2.0-dev.33.46 and 1.0.3 show the turn without it.
+    [Theory]
+    [InlineData(0ul)]
+    [InlineData(CameraWireAbi.CapLocalTurnWhileLooking)]                           // 0.2.0-dev.33.46 and 1.0.3
+    [InlineData(CameraWireAbi.CapLocalTurnWhileLooking | CameraWireAbi.CapLocalTurn)]
+    [InlineData(CameraWireAbi.CapLocalTurn)]                                       // no such Kiln: a share of no turn is none
+    public void A_turn_that_goes_on_reaches_an_older_client_as_one_that_waits(ulong missing)
+    {
+        var rig = new Rig(clientCaps: CameraWireAbi.RemoteParts & ~missing);
+        rig.Bind();
+        Assert.Equal(CameraWireAbi.RemoteParts & ~missing, rig.Server.ClientCaps);
+        var orbit = (missing & CameraWireAbi.CapLocalTurn) != 0;
+        CameraWireRequest Want(CameraWireRequest r) => orbit ? Requests.Orbit() : missing == 0 ? r
+            : r with { Parts = r.Parts & ~CameraWireAbi.PartTurnWhileLooking, TurnWhileLooking = 0, TurnPitch = Math.Clamp(r.TurnPitch, -85, 85) };
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Looking());
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.True(Want(Requests.Looking()).SameAs(Assert.Single(rig.Endpoint.Started).Request));
+        ulong revision = 1;
+        foreach (var next in new[] { Requests.Looking() with { TurnWhileLooking = 1 }, Requests.Turn(), Requests.Looking() with { TurnPitch = -150 }, Requests.Looking() })
+        {
+            rig.Submit(TransportOp.UpdatePreserve, lease: 1000, revision: ++revision, request: next);
+            rig.Tick();
+            Assert.True(Last(rig).Ok);
+            Assert.True(Want(next).SameAs(rig.Endpoint.Started[^1].Request));
+        }
+    }
+
     // 0.2.0-dev.33.28: a push. Sent once, never answered, and it touches nothing of the lease.
     [Fact]
     public void A_push_reaches_the_shown_camera_once_and_is_no_request()

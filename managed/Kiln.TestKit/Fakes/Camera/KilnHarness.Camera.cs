@@ -120,7 +120,7 @@ public sealed class HarnessCamera
     public void KilnClient(EntityId player, ulong parts = 30)
     {
         if (player.IsNone) throw new ArgumentException("a player is required", nameof(player));
-        if ((parts & ~CameraAbi.LocalParts) != 0) throw new ArgumentException("only the local part bits 2, 4, 8, 16, 256, 512, 1024, 2048, 4096 and 32768", nameof(parts));
+        if ((parts & ~CameraAbi.LocalParts) != 0) throw new ArgumentException("only the local part bits 2, 4, 8, 16, 256, 512, 1024, 2048, 4096, 32768 and 65536", nameof(parts));
         lock (State.Lock)
         {
             if (parts == 0) State.KilnClients.Remove(player.Value);

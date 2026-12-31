@@ -2042,7 +2042,7 @@
             "size": 0,
             "state": 4
           },
-          "size": 576
+          "size": 584
         },
         "KilnCameraMotion": {
           "align": 4,
@@ -2108,13 +2108,15 @@
             "priority": 32,
             "profile": 48,
             "reserved": 46,
+            "reserved2": 524,
             "shake": 100,
             "size": 0,
             "tilt": 424,
             "transition_override": 45,
-            "turn": 504
+            "turn": 504,
+            "turn_while_looking": 520
           },
-          "size": 520
+          "size": 528
         },
         "KilnCameraResult": {
           "align": 8,
@@ -2212,7 +2214,7 @@
           "size": 136
         }
       },
-      "sha256": "31e52695e157365fe859e3910e43f7d4f3368b16aab2020f7068105a75266d72"
+      "sha256": "0d53162846cc3b1e40d27f0386918b69db2d17940df135692828c924756aa05e"
     },
     "native/core/abi/services/kiln_capacity.h": {
       "function_macros": [],
@@ -20432,7 +20434,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "16d05495c4516fa75af158649a15c199b1dea8c7bf73dbf194ea4e95d64d5c99",
+    "src/layout.rs": "3faf3e98e4435248d861541d4b63d4a97f7e30a09f8279eb78050e6c2798d463",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -20449,7 +20451,7 @@
     "src/services/kiln_buff_room.rs": "60e6cb8c609bb18816dc3327eff62af36bd2e2fbb0237fc79de4dff30adf5d97",
     "src/services/kiln_build.rs": "1b8241c74b02be90cdc002655815d3b1eadb85bc3b534dc1259d0d9cb243fbfb",
     "src/services/kiln_build_materials.rs": "f8653c12dfe4f84efb9b2cc9c3e1a3b01803fe27965773bf0142f8e5941ee030",
-    "src/services/kiln_camera.rs": "82f9b74d8bf403b93b4fe0bce64d85055331bdb55c0cc053b0ae153ca47a51eb",
+    "src/services/kiln_camera.rs": "5aa5ed706fdd193feb2025090e7e5b60d05f72c25922f487bee118fac2fc0f0f",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
     "src/services/kiln_character_editor.rs": "b590ee3e12a31ebf8d24990e727aff2987e75dfefeb633080669192ecd671c47",

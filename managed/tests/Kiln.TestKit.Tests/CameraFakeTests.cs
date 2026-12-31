@@ -46,10 +46,10 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(520, sizeof(CameraAbi.Request));
+        Assert.Equal(528, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
-        Assert.Equal(576, sizeof(CameraAbi.LeaseInfo));
+        Assert.Equal(584, sizeof(CameraAbi.LeaseInfo));
         Assert.Equal((112, 24), (sizeof(CameraAbi.Table), sizeof(CameraAbi.Push)));
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(CameraAbi.Table), ((uint*)T)[0]);  // header: size, version
@@ -105,6 +105,12 @@ public sealed unsafe class CameraFakeTests
             info->Request.TurnYawDegrees = 77;
             Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
             Assert.Equal((504u, 77f), (info->Request.Size, info->Request.TurnYawDegrees));
+            info->Size = 576;   // 1.0.3, before the turn's share while the player looks around
+            info->Request.TurnWhileLooking = 0.7f;
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
+            Assert.Equal((520u, 0f, 0.7f), (info->Request.Size, info->Request.TurnYawDegrees, info->Request.TurnWhileLooking));
+            info->Size = 580;
+            Assert.Equal(FakeTables.InvalidArgument, T->LeaseInfo(*lease, info, null, 0));
             info->Size = (uint)sizeof(CameraAbi.LeaseInfo);
             Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
             Assert.Equal((0.02f, 500f), (info->Request.NearPlane, info->Request.FarPlane));
@@ -367,7 +373,7 @@ public sealed unsafe class CameraFakeTests
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(1ul, *mask);
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.Local, 0, mask));
-            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.CapLocalAim | CameraAbi.LocalCloser | CameraAbi.LocalMotion | CameraAbi.LocalKick | CameraAbi.LocalTilt | CameraAbi.LocalCut | CameraAbi.LocalDetail | CameraAbi.LocalTurn, *mask);
+            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.CapLocalAim | CameraAbi.LocalCloser | CameraAbi.LocalMotion | CameraAbi.LocalKick | CameraAbi.LocalTilt | CameraAbi.LocalCut | CameraAbi.LocalDetail | CameraAbi.LocalTurn | CameraAbi.LocalTurnWhileLooking, *mask);
             kiln.Capabilities.Override(CameraFake.ModeRow, false, "switched off by the test");
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(0ul, *mask);

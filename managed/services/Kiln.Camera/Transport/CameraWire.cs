@@ -50,9 +50,13 @@ internal static class CameraWireAbi
     // since 0.2.0-dev.33.46, the same for its extra turn, behind the tilt
     public const uint PartTurn = 128;
     public const int TurnBytes = 16;             // yaw, pitch, degrees a second f32, rests ms u32
-    public const float MaxTurnYaw = 180f, MaxTurnPitch = 85f, MinTurnRate = 5f, MaxTurnRate = 90f;   // KILN_CAMERA_TURN_*
+    public const float MaxTurnYaw = 180f, MaxTurnPitch = 170f, MinTurnRate = 5f, MaxTurnRate = 90f;   // KILN_CAMERA_TURN_* (the pitch: MOST_ASKED_PITCH)
+    public const float MaxShownTurnPitch = 85f;  // KILN_CAMERA_TURN_MOST_PITCH; a client before 1.0.4 refuses a request with more
     public const uint MaxTurnRestMs = 5000;
-    public const uint KnownParts = PartMode | PartPath | PartProfile | PartShake | PartLens | PartMotion | PartTilt | PartTurn;
+    // since 1.0.4, behind the turn and only with it: the share of its rate while the player looks round (0 is not sent)
+    public const uint PartTurnWhileLooking = 256;
+    public const int TurnWhileLookingBytes = 4;  // f32
+    public const uint KnownParts = PartMode | PartPath | PartProfile | PartShake | PartLens | PartMotion | PartTilt | PartTurn | PartTurnWhileLooking;
     // input policy, lens source, rotation mode, collision, transition, update timing
     public const byte VisualOnly = 0, StockMode = 1, AimToo = 2;
     public const byte LensNone = 0, LensConstant = 1, LensKeys = 2;
@@ -71,7 +75,9 @@ internal static class CameraWireAbi
     public const ulong CapLocalKick = 1ul << 11;     // the message Kick
     public const ulong CapLocalTilt = 1ul << 12;     // and PartTilt
     public const ulong CapLocalTurn = 1ul << 15;     // and PartTurn (since 0.2.0-dev.33.46)
-    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalAim | CapLocalCloser | CapLocalMotion | CapLocalKick | CapLocalTilt | CapLocalTurn;
+    public const ulong CapLocalTurnWhileLooking = 1ul << 16;   // and PartTurnWhileLooking, and a turn's pitch past MaxShownTurnPitch (since 1.0.4)
+    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalAim | CapLocalCloser | CapLocalMotion | CapLocalKick | CapLocalTilt | CapLocalTurn
+        | CapLocalTurnWhileLooking;
     // results
     public const byte CommitNone = 0, CommitServerState = 1, CommitClientFrame = 2;
     public const uint FlagMayHaveApplied = 1, FlagAlreadyEnded = 2;
@@ -159,6 +165,7 @@ internal sealed record CameraWireRequest
     public float TurnPitch { get; init; }
     public float TurnRate { get; init; }
     public uint TurnRestMs { get; init; }
+    public float TurnWhileLooking { get; init; }
     // LENS (constant)
     public float FovDegrees { get; init; }
     // SHAKE
@@ -248,7 +255,11 @@ internal static class CameraWire
                 TiltPerRate = 0, TiltMost = 0, TiltEaseMs = 0, TrembleHz = 0,
             };
         if (r.Has(CameraWireAbi.PartTurn) && (caps & CameraWireAbi.CapLocalTurn) == 0)
-            r = r with { Parts = r.Parts & ~CameraWireAbi.PartTurn, TurnYaw = 0, TurnPitch = 0, TurnRate = 0, TurnRestMs = 0 };
+            r = r with { Parts = r.Parts & ~(CameraWireAbi.PartTurn | CameraWireAbi.PartTurnWhileLooking), TurnYaw = 0, TurnPitch = 0, TurnRate = 0, TurnRestMs = 0, TurnWhileLooking = 0 };
+        if (r.Has(CameraWireAbi.PartTurnWhileLooking) && (caps & CameraWireAbi.CapLocalTurnWhileLooking) == 0)
+            r = r with { Parts = r.Parts & ~CameraWireAbi.PartTurnWhileLooking, TurnWhileLooking = 0 };
+        if (Math.Abs(r.TurnPitch) > CameraWireAbi.MaxShownTurnPitch && (caps & CameraWireAbi.CapLocalTurnWhileLooking) == 0)
+            r = r with { TurnPitch = Math.Clamp(r.TurnPitch, -CameraWireAbi.MaxShownTurnPitch, CameraWireAbi.MaxShownTurnPitch) };
         return r;
     }
 
@@ -278,6 +289,7 @@ internal static class CameraWire
         }
         if (r.Has(CameraWireAbi.PartTilt)) n += CameraWireAbi.TiltBytes + (Trembles(r) ? (long)r.SpeedRows.Length * CameraWireAbi.TrembleBytes : 0);
         if (r.Has(CameraWireAbi.PartTurn)) n += CameraWireAbi.TurnBytes;
+        if (r.Has(CameraWireAbi.PartTurnWhileLooking)) n += CameraWireAbi.TurnWhileLookingBytes;
         return n > int.MaxValue ? -1 : (int)n;
     }
 
@@ -337,6 +349,11 @@ internal static class CameraWire
             if (!r.Has(CameraWireAbi.PartProfile) || r.RotationMode != CameraWireAbi.FreeOrbit || !Finite(r.TurnYaw, r.TurnPitch, r.TurnRate)) return bad;
             if (Math.Abs(r.TurnYaw) > CameraWireAbi.MaxTurnYaw || Math.Abs(r.TurnPitch) > CameraWireAbi.MaxTurnPitch) return bounds;
             if (r.TurnRate is < CameraWireAbi.MinTurnRate or > CameraWireAbi.MaxTurnRate || r.TurnRestMs > CameraWireAbi.MaxTurnRestMs) return bounds;
+        }
+        if (r.Has(CameraWireAbi.PartTurnWhileLooking))
+        {
+            if (!r.Has(CameraWireAbi.PartTurn) || !float.IsFinite(r.TurnWhileLooking)) return bad;
+            if (r.TurnWhileLooking is <= 0f or > 1f) return bounds;
         }
         if (lens && r.LensSource == CameraWireAbi.LensConstant)
         {
@@ -472,6 +489,7 @@ internal static class CameraWire
             F32(s, ref at, r.TurnRate);
             U32(s, ref at, r.TurnRestMs);
         }
+        if (r.Has(CameraWireAbi.PartTurnWhileLooking)) F32(s, ref at, r.TurnWhileLooking);
     }
 
     // Reads a blob from s[at..end] (end = the body's end): the structure first, the key count against the bytes left and
@@ -556,6 +574,11 @@ internal static class CameraWire
         {
             if (s.Length - at < CameraWireAbi.TurnBytes) return null;
             r = r with { TurnYaw = RF32(s, ref at), TurnPitch = RF32(s, ref at), TurnRate = RF32(s, ref at), TurnRestMs = RU32(s, ref at) };
+        }
+        if ((parts & CameraWireAbi.PartTurnWhileLooking) != 0)
+        {
+            if (s.Length - at < CameraWireAbi.TurnWhileLookingBytes) return null;
+            r = r with { TurnWhileLooking = RF32(s, ref at) };
         }
         return Validate(r, maxKeys) == CameraReasons.None ? r : null;
     }

@@ -135,12 +135,13 @@ internal static class CameraJson
 
     private static CameraTurn ReadTurn(JsonElement t)
     {
-        Fields(t, "turn", "yawDegrees", "pitchDegrees", "degreesPerSecond", "restsFor");
+        Fields(t, "turn", "yawDegrees", "pitchDegrees", "degreesPerSecond", "restsFor", "whileLooking");
         var absent = new CameraTurn();
         return new CameraTurn
         {
             YawDegrees = Optional(t, "yawDegrees", Float, absent.YawDegrees), PitchDegrees = Optional(t, "pitchDegrees", Float, absent.PitchDegrees),
             DegreesPerSecond = Optional(t, "degreesPerSecond", Float, absent.DegreesPerSecond), RestsFor = Optional(t, "restsFor", Time, absent.RestsFor),
+            WhileLooking = Optional(t, "whileLooking", Float, absent.WhileLooking),
         };
     }
 
@@ -324,6 +325,7 @@ internal static class CameraJson
                     w.WriteNumber("pitchDegrees", turn.PitchDegrees);
                     w.WriteNumber("degreesPerSecond", turn.DegreesPerSecond);
                     w.WriteNumber("restsFor", Ms(turn.RestsFor));
+                    if (turn.WhileLooking != 0f) w.WriteNumber("whileLooking", turn.WhileLooking);   // a Kiln before 1.0.4 refuses the name
                     w.WriteEndObject();
                 }
                 w.WriteEndObject();

@@ -2,6 +2,7 @@
 Kiln.CameraCapability.LocalCut = 8192 -> Kiln.CameraCapability
 Kiln.CameraCapability.LocalDetail = 16384 -> Kiln.CameraCapability
 Kiln.CameraCapability.LocalTurn = 32768 -> Kiln.CameraCapability
+Kiln.CameraCapability.LocalTurnWhileLooking = 65536 -> Kiln.CameraCapability
 Kiln.CameraOverride.CutAbove.get -> float?
 Kiln.CameraOverride.CutAbove.init -> void
 Kiln.CameraOverride.CutSlope.get -> Kiln.CameraCutSlope?
@@ -32,6 +33,8 @@ Kiln.CameraTurn.PitchDegrees.get -> float
 Kiln.CameraTurn.PitchDegrees.init -> void
 Kiln.CameraTurn.RestsFor.get -> System.TimeSpan
 Kiln.CameraTurn.RestsFor.init -> void
+Kiln.CameraTurn.WhileLooking.get -> float
+Kiln.CameraTurn.WhileLooking.init -> void
 Kiln.CameraTurn.YawDegrees.get -> float
 Kiln.CameraTurn.YawDegrees.init -> void
 Kiln.CameraVisualSnapshot.TurnPitchDegrees.get -> float

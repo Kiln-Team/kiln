@@ -195,6 +195,12 @@ public sealed unsafe class LeaseReadTests
         kiln.Step();
         Assert.True(set.Result.Ok);
         Assert.Equal(asked, Camera.InfoOf(set.Result.Lease)!.Request);
+        // and with the share of its rate that it keeps while the player looks around
+        var looking = asked with { Profile = profile with { Turn = profile.Turn with { WhileLooking = 0.4f, PitchDegrees = -150 } } };
+        var goes = kiln.As(mod, () => Camera.Update(set.Result.Lease, looking));
+        kiln.Step();
+        Assert.True(goes.Result.Ok);
+        Assert.Equal(looking, Camera.InfoOf(set.Result.Lease)!.Request);
         var plain = asked with { Profile = profile with { Turn = null } };
         var held = kiln.As(mod, () => Camera.Update(set.Result.Lease, plain));
         kiln.Step();

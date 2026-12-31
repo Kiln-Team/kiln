@@ -45,7 +45,7 @@ internal static partial class CameraBridge
         byte inputPolicy = CameraWireAbi.VisualOnly)
     {
         const uint visual = CameraWireAbi.PartPath | CameraWireAbi.PartProfile | CameraWireAbi.PartLens | CameraWireAbi.PartShake |
-            CameraWireAbi.PartMotion | CameraWireAbi.PartTilt | CameraWireAbi.PartTurn;
+            CameraWireAbi.PartMotion | CameraWireAbi.PartTilt | CameraWireAbi.PartTurn | CameraWireAbi.PartTurnWhileLooking;
         if (parts == 0 || (parts & ~visual) != 0 || (parts & (CameraWireAbi.PartPath | CameraWireAbi.PartProfile)) == (CameraWireAbi.PartPath | CameraWireAbi.PartProfile))
             throw new ArgumentException("the camera bridge takes a validated visual request, not Mode or unknown parts", nameof(parts));
         if (!Enum.IsDefined(peer)) throw new ArgumentOutOfRangeException(nameof(peer));

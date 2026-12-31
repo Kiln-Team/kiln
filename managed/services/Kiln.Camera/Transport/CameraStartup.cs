@@ -313,12 +313,13 @@ namespace Kiln.CameraTransport
             var tilt = profile ? q->Tilt : default;                   // and a tilt of nothing, and a tremble nobody asks for
             var feels = tilt.DegreesPerTurnRate != 0 || rows.Any(row => row.Tremble != 0);
             var turn = profile ? q->Turn : default;                   // one of 0 degrees is one: it says how to go back
+            var looking = turn.DegreesPerSecond != 0 ? q->TurnWhileLooking : 0;
             return new CameraWireRequest
             {
                 SpeedRows = rows, SpeedEaseMs = motion.SpeedEaseMs, LeadSeconds = motion.LeadSeconds, LeadMostMetres = motion.LeadMostMetres, LeadEaseMs = motion.LeadEaseMs,
                 TiltPerRate = tilt.DegreesPerTurnRate, TiltMost = tilt.MostDegrees, TiltEaseMs = tilt.EaseMs, TrembleHz = motion.TrembleHz,
-                TurnYaw = turn.YawDegrees, TurnPitch = turn.PitchDegrees, TurnRate = turn.DegreesPerSecond, TurnRestMs = turn.RestsMs,
-                Parts = q->Parts | (moves ? CameraWireAbi.PartMotion : 0) | (feels ? CameraWireAbi.PartTilt : 0) | (turn.DegreesPerSecond != 0 ? CameraWireAbi.PartTurn : 0), InputPolicy = (byte)q->InputPolicy, DurationMs = q->DurationMs, BlendInMs = q->BlendInMs, BlendOutMs = q->BlendOutMs,
+                TurnYaw = turn.YawDegrees, TurnPitch = turn.PitchDegrees, TurnRate = turn.DegreesPerSecond, TurnRestMs = turn.RestsMs, TurnWhileLooking = looking,
+                Parts = q->Parts | (moves ? CameraWireAbi.PartMotion : 0) | (feels ? CameraWireAbi.PartTilt : 0) | (turn.DegreesPerSecond != 0 ? CameraWireAbi.PartTurn : 0) | (looking != 0 ? CameraWireAbi.PartTurnWhileLooking : 0), InputPolicy = (byte)q->InputPolicy, DurationMs = q->DurationMs, BlendInMs = q->BlendInMs, BlendOutMs = q->BlendOutMs,
                 Priority = q->Priority, LensSource = (byte)q->LensSource, CameraId = q->CameraId, Transition = q->Transition,
                 FollowEntity = profile ? q->Profile.Follow : 0, RotationMode = profile ? (byte)q->Profile.RotationMode : (byte)0,
                 Collision = profile ? (byte)q->Profile.Collision : (byte)0, Distance = profile ? q->Profile.Distance : 0,
@@ -344,7 +345,7 @@ namespace Kiln.CameraTransport
             }
             var q = new CameraNative.Request
             {
-                Size = (uint)sizeof(CameraNative.Request), Parts = r.Parts & ~(CameraWireAbi.PartMotion | CameraWireAbi.PartTilt | CameraWireAbi.PartTurn), Endpoint = CameraNative.EndpointLocal, Player = 0, InputPolicy = r.InputPolicy,
+                Size = (uint)sizeof(CameraNative.Request), Parts = r.Parts & ~(CameraWireAbi.PartMotion | CameraWireAbi.PartTilt | CameraWireAbi.PartTurn | CameraWireAbi.PartTurnWhileLooking), Endpoint = CameraNative.EndpointLocal, Player = 0, InputPolicy = r.InputPolicy,
                 DurationMs = r.DurationMs, BlendInMs = r.BlendInMs, BlendOutMs = r.BlendOutMs, Priority = r.Priority, LensSource = r.LensSource,
                 FovDegrees = r.FovDegrees, CameraId = r.CameraId, Transition = r.Transition, KeyCount = (uint)r.Keys.Length,
             };
@@ -373,6 +374,7 @@ namespace Kiln.CameraTransport
                 q.Motion.TrembleHz = r.TrembleHz;
                 q.Tilt = new CameraNative.Tilt { DegreesPerTurnRate = r.TiltPerRate, MostDegrees = r.TiltMost, EaseMs = r.TiltEaseMs };
                 q.Turn = new CameraNative.Turn { YawDegrees = r.TurnYaw, PitchDegrees = r.TurnPitch, DegreesPerSecond = r.TurnRate, RestsMs = r.TurnRestMs };
+                q.TurnWhileLooking = r.TurnWhileLooking;
                 for (var i = 0; i < r.SpeedRows.Length; i++)
                     q.Motion.Rows[i] = new CameraNative.SpeedRow { Speed = r.SpeedRows[i].Speed, Metres = r.SpeedRows[i].Metres, Degrees = r.SpeedRows[i].Degrees, TrembleMetres = r.SpeedRows[i].Tremble };
             }

@@ -1420,7 +1420,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraKick, metres) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraKick, rise_ms) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraKick, fall_ms) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraRequest>() == 520);
+    assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraRequest>() == 528);
     assert!(core::mem::align_of::<crate::services::kiln_camera::KilnCameraRequest>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraRequest, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraRequest, parts) == 4);
@@ -1453,6 +1453,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraRequest, cut_rise_x) == 496);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraRequest, cut_rise_z) == 500);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraRequest, turn) == 504);
+    assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraRequest, turn_while_looking) == 520);
+    assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraRequest, reserved2) == 524);
     assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraResult>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_camera::KilnCameraResult>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraResult, size) == 0);
@@ -1503,7 +1505,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraVisual, reserved2) == 124);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraVisual, turn_yaw_degrees) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraVisual, turn_pitch_degrees) == 132);
-    assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraLeaseInfo>() == 576);
+    assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraLeaseInfo>() == 584);
     assert!(core::mem::align_of::<crate::services::kiln_camera::KilnCameraLeaseInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraLeaseInfo, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraLeaseInfo, state) == 4);

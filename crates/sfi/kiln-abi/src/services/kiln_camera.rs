@@ -20,6 +20,7 @@ pub const KILN_CAMERA_CAP_LOCAL_PROFILE: u64 = 8;
 pub const KILN_CAMERA_CAP_LOCAL_SHAKE: u64 = 16;
 pub const KILN_CAMERA_CAP_LOCAL_TILT: u64 = 4096;
 pub const KILN_CAMERA_CAP_LOCAL_TURN: u64 = 32768;
+pub const KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING: u64 = 65536;
 pub const KILN_CAMERA_CAP_REMOTE: u64 = 64;
 pub const KILN_CAMERA_CAP_RENDERED_SNAPSHOT: u64 = 32;
 pub const KILN_CAMERA_CAP_RESOURCE_PROFILE: u64 = 128;
@@ -116,6 +117,7 @@ pub const KILN_CAMERA_TRANSITION_BLINK: i32 = 1;
 pub const KILN_CAMERA_TRANSITION_LERP: i32 = 2;
 pub const KILN_CAMERA_TRANSITION_NONE: i32 = 0;
 pub const KILN_CAMERA_TURN_LEAST_RATE: f32 = 5.0;
+pub const KILN_CAMERA_TURN_MOST_ASKED_PITCH: f32 = 170.0;
 pub const KILN_CAMERA_TURN_MOST_PITCH: f32 = 85.0;
 pub const KILN_CAMERA_TURN_MOST_RATE: f32 = 90.0;
 pub const KILN_CAMERA_TURN_MOST_REST_MS: u32 = 5000;
@@ -254,6 +256,8 @@ pub struct KilnCameraRequest {
     pub cut_rise_x: f32,
     pub cut_rise_z: f32,
     pub turn: KilnCameraTurn,
+    pub turn_while_looking: f32,
+    pub reserved2: u32,
 }
 
 #[repr(C)]

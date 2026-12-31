@@ -264,15 +264,22 @@ public sealed class RequestTests
         Assert.Equal(new CameraNative.Turn { YawDegrees = 180, PitchDegrees = -85, DegreesPerSecond = 5 },
             Of(new CameraTurn { YawDegrees = 180, PitchDegrees = -85, DegreesPerSecond = 5, RestsFor = TimeSpan.Zero }));
 
+        foreach (var pitch in new[] { 85.1f, 120f, -150f, 170f, -170f }) Assert.Equal(pitch, Of(new CameraTurn { PitchDegrees = pitch }).PitchDegrees);   // since 1.0.4: more than is shown
+        // its share of the rate while the player looks around lies behind the turn, not in it
+        float Share(CameraTurn? turn) => Local(Follow(p with { Turn = turn })).Request.TurnWhileLooking;
+        Assert.Equal((0f, 0f, 0.4f, 1f), (Share(null), Share(new CameraTurn()), Share(new CameraTurn { WhileLooking = 0.4f }), Share(new CameraTurn { WhileLooking = 1 })));
+        Assert.Equal(Of(new CameraTurn { YawDegrees = 5 }), Of(new CameraTurn { YawDegrees = 5, WhileLooking = 0.4f }));
+
         void Refused(string names, CameraTurn turn, CameraProfile? of = null)
         {
             var e = Assert.Throws<ArgumentException>(() => Local(Follow((of ?? p) with { Turn = turn })));
             Assert.Contains(names, e.Message);
         }
         foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 180.1f, -181f }) Refused("Turn.YawDegrees", new CameraTurn { YawDegrees = bad });
-        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 85.1f, -86f }) Refused("Turn.PitchDegrees", new CameraTurn { PitchDegrees = bad });
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 170.1f, -171f, 171f }) Refused("Turn.PitchDegrees", new CameraTurn { PitchDegrees = bad });
         foreach (var bad in new[] { float.NaN, float.PositiveInfinity, 0f, -25f, 4.9f, 90.1f }) Refused("Turn.DegreesPerSecond", new CameraTurn { DegreesPerSecond = bad });
         foreach (var bad in new[] { TimeSpan.FromMilliseconds(-1), TimeSpan.FromTicks(5), TimeSpan.FromMilliseconds(5001) }) Refused("Turn.RestsFor", new CameraTurn { RestsFor = bad });
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -0.001f, 1.001f, 25f }) Refused("Turn.WhileLooking", new CameraTurn { WhileLooking = bad });
         foreach (var mode in new[] { CameraRotationMode.FollowHeading, CameraRotationMode.FixedWorld }) Refused("RotationMode.FreeOrbit", new CameraTurn { YawDegrees = 5 }, p with { RotationMode = mode });
         // a free orbit still refuses a rotation of its own, with a turn too
         Refused("Profile.Rotation", new CameraTurn { YawDegrees = 5 }, p with { Rotation = Quaternion.CreateFromYawPitchRoll(0.5f, 0, 0) });

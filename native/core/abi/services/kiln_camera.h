@@ -145,6 +145,8 @@ enum { KILN_CAMERA_MAY_HAVE_APPLIED = 1, KILN_CAMERA_ALREADY_ENDED = 2 };
 #define KILN_CAMERA_CAP_LOCAL_TILT        (UINT64_C(1) << 12) /* KilnCameraRequest.tilt and the rows' tremble (since 0.2.0-dev.33.28) */
 /* bits 13 and 14 belong to 1.0 (KILN_CAMERA_CAP_LOCAL_CUT, KILN_CAMERA_CAP_LOCAL_DETAIL) */
 #define KILN_CAMERA_CAP_LOCAL_TURN        (UINT64_C(1) << 15) /* KilnCameraRequest.turn (since 0.2.0-dev.33.46) */
+#define KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING (UINT64_C(1) << 16) /* KilnCameraRequest.turn_while_looking, and more than
+                                                                        KILN_CAMERA_TURN_MOST_PITCH asked for (since 1.0.4) */
 
 #define KILN_CAMERA_MAX_KEYS 256u
 #define KILN_CAMERA_MAX_DURATION_MS 120000u
@@ -226,18 +228,19 @@ typedef struct KilnCameraTilt {
 
 /* PROFILE with FREE_ORBIT: the view turns this much further than the player's own: yaw about the world's up (positive: to the
  * right, toward +X from +Z), pitch about the view's right (positive: up). The horizon stays level, and the player's pitch and
- * the turn's together stay within KILN_CAMERA_TURN_MOST_PITCH degrees up or down. It goes there at most degrees_per_second
- * fast, softly at both ends, once the player has left the view alone for rests_ms, and stands still while they turn it. Yaw
- * goes the short way round. An update goes on from where the turn is and how fast it goes; one without a turn leads it back to
- * nothing with the rate and the rest it had. Only the picture turns. All zero (degrees_per_second 0): none. Needs
- * KILN_CAMERA_CAP_LOCAL_TURN. */
-#define KILN_CAMERA_TURN_MOST_PITCH 85.0f
+ * the turn's together stay within KILN_CAMERA_TURN_MOST_PITCH degrees up or down, whatever is asked. It goes there at most
+ * degrees_per_second fast, softly at both ends, once the player has left the view alone for rests_ms, and stands still while
+ * they turn it (KilnCameraRequest.turn_while_looking: or goes on slower). Yaw goes the short way round. An update goes on from
+ * where the turn is and how fast it goes; one without a turn leads it back to nothing with the rate, the rest and the share of
+ * the rate it had. Only the picture turns. All zero (degrees_per_second 0): none. Needs KILN_CAMERA_CAP_LOCAL_TURN. */
+#define KILN_CAMERA_TURN_MOST_PITCH 85.0f        /* that is shown */
+#define KILN_CAMERA_TURN_MOST_ASKED_PITCH 170.0f /* that may be asked for (since 1.0.4; before, no more than is shown) */
 #define KILN_CAMERA_TURN_LEAST_RATE 5.0f
 #define KILN_CAMERA_TURN_MOST_RATE 90.0f
 #define KILN_CAMERA_TURN_MOST_REST_MS 5000u
 typedef struct KilnCameraTurn {
     float yaw_degrees;        /* -180 to 180 */
-    float pitch_degrees;      /* -KILN_CAMERA_TURN_MOST_PITCH to KILN_CAMERA_TURN_MOST_PITCH */
+    float pitch_degrees;      /* -KILN_CAMERA_TURN_MOST_ASKED_PITCH to KILN_CAMERA_TURN_MOST_ASKED_PITCH */
     float degrees_per_second; /* KILN_CAMERA_TURN_LEAST_RATE to KILN_CAMERA_TURN_MOST_RATE; 0: no turn, and the rest 0 too */
     uint32_t rests_ms;        /* 0 to KILN_CAMERA_TURN_MOST_REST_MS */
 } KilnCameraTurn;
@@ -280,6 +283,11 @@ typedef struct KilnCameraRequest {
     float cut_rise_x, cut_rise_z;
     /* ---- since 0.2.0-dev.33.46 ---- */
     KilnCameraTurn turn; /* PROFILE with FREE_ORBIT */
+    /* ---- since 1.0.4 (a smaller `size`: 0) ---- */
+    float turn_while_looking; /* with turn: 0 to 1, the share of its degrees_per_second at which it goes on while the player turns
+                                 the view and until rests_ms are over, added to what the player does. 0: it stands still then.
+                                 Without it (or KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING on the client) the turn works as with 0 */
+    uint32_t reserved2;       /* 0 */
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {

@@ -62,6 +62,10 @@ public enum CameraCapability : ulong
     /// <summary>A follow profile turns its view softly further than the player's own (<see cref="CameraProfile.Turn"/>). Without
     /// it a client shows the same profile without the turn. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
     LocalTurn = 1 << 15,
+    /// <summary>That turn can go on, slower, while the player turns the view (<see cref="CameraTurn.WhileLooking"/>). Without it a
+    /// client shows the turn as with 0: it waits. It also stands for a <see cref="CameraTurn.PitchDegrees"/> of more than 85,
+    /// which such a client gets as 85. Since 1.0.4.</summary>
+    LocalTurnWhileLooking = 1 << 16,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -346,15 +350,17 @@ public sealed record CameraTilt
 
 /// <summary>A soft extra turn of a <see cref="CameraRotationMode.FreeOrbit"/> follow camera (<see cref="CameraProfile.Turn"/>):
 /// the view is the player's own, turned this much further. The horizon stays level and only the picture turns: aim, input and
-/// everything the game takes from the player's view stay where they are. It moves only while the player leaves the view alone,
-/// and an update goes on from where the turn is and how fast it goes. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+/// everything the game takes from the player's view stay where they are. It moves only while the player leaves the view alone
+/// (or slower meanwhile: <see cref="WhileLooking"/>), and an update goes on from where the turn is and how fast it goes. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
 public sealed record CameraTurn
 {
     /// <summary>To the right, about the world's up, in degrees: -180 to 180. Negative: to the left. It goes the short way
     /// round.</summary>
     public float YawDegrees { get; init; }
-    /// <summary>Up, about the view's right, in degrees: -85 to 85. Negative: down. The player's own pitch and this one together
-    /// stay within 85 degrees up or down.</summary>
+    /// <summary>Up, about the view's right, in degrees: -170 to 170 (before 1.0.4: -85 to 85). Negative: down. What is shown, the
+    /// player's own pitch and this one together, stays within 85 degrees up or down: more than 85 is for a player who looks up
+    /// against a turn that goes down, or the other way round. A player's Kiln before 1.0.4 gets no more than 85
+    /// (<see cref="CameraCapability.LocalTurnWhileLooking"/>).</summary>
     public float PitchDegrees { get; init; }
     /// <summary>The fastest it turns, both angles together, in degrees a second: 5 to 90. It starts and ends softly. 25 unless
     /// set.</summary>
@@ -362,6 +368,11 @@ public sealed record CameraTurn
     /// <summary>How long the player has to leave the view alone before it turns, in whole milliseconds: 0 to 5 s. Less than
     /// 0.1 s counts as 0.1 s. 600 ms unless set.</summary>
     public TimeSpan RestsFor { get; init; } = TimeSpan.FromMilliseconds(600);
+    /// <summary>The share of <see cref="DegreesPerSecond"/> at which it goes on while the player turns the view and until
+    /// <see cref="RestsFor"/> is over: 0 to 1. What the player does counts in full, the turn is added to it, and between the two
+    /// speeds it changes softly. 0 unless set: it stands still then. A player's Kiln before 1.0.4 shows it as with 0
+    /// (<see cref="CameraCapability.LocalTurnWhileLooking"/>). Since 1.0.4.</summary>
+    public float WhileLooking { get; init; }
 }
 
 /// <summary>A camera that follows an entity at a fixed distance.</summary>

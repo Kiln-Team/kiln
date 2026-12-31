@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_camera_7
     {
         public async Task Run()
         {
-#line 719 "docs/kiln/services/camera.md"
+#line 727 "docs/kiln/services/camera.md"
 var key = GateKey.World;
 var near = Gate.Read(LocalCamera.Near, key);
 var far = Gate.Read(LocalCamera.Far, key);
@@ -28,7 +28,7 @@ namespace DocSnippets.docs_services_camera_8
     {
         public async Task Run()
         {
-#line 741 "docs/kiln/services/camera.md"
+#line 749 "docs/kiln/services/camera.md"
 var centre = new WorldPosition(100, 10, 170);
 var eye = new WorldPosition(centre.X, centre.Y + 40, centre.Z);
 var pose = CameraPose.LookAt(eye, centre, System.Numerics.Vector3.UnitZ);
