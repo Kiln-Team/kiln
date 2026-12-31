@@ -10639,7 +10639,7 @@
   ],
   "upcoming": [
     {
-      "version": "1.0.7",
+      "version": "1.0.4",
       "status": "next",
       "title": "A mod API that stays",
       "summary": "Kiln 1.0 ends early access and freezes the C# mod API: a mod built for 1.0 keeps working on every later 1.x. New for players: item data that travels with a character, mod updates from the launcher with undo, and villagers that walk to places and work.",
@@ -11003,73 +11003,5 @@
       "note": "Not planned. Requires physics in the game client."
     }
   ],
-  "milestones": [
-    {
-      "title": "Kiln 1.0",
-      "after": null,
-      "text": "Kiln 1.0.0 will end early access and freeze the C# modding API at 1.0.0. Future releases can add to the API while keeping mods built for 1.0 working. The goal is for compatible 0.x mods to load without repackaging. Kiln will still check explicit version ranges, required features, game build compatibility and dependencies.",
-      "items": [
-        {
-          "title": "Which registries become stable",
-          "text": "Decide which experimental registries become stable, from items and loot to the player's map and camera. Stable registries will only gain new features.",
-          "area": "api",
-          "note": "In progress"
-        },
-        {
-          "title": "Unavailable parts of the API",
-          "text": "Some options are reserved, including villager tasks at a specific place or station. Each needs an implementation or a clear notice that it remains unavailable. New terrain and biome tools can follow 1.0.",
-          "area": "api",
-          "note": "In progress"
-        },
-        {
-          "title": "Experimental features",
-          "text": "Review experimental features such as the in-game UI kit and spell preview numbers. Decide which to include in the freeze.",
-          "area": "api",
-          "note": "In progress"
-        },
-        {
-          "title": "Character appearance",
-          "text": "Mods can already add presets, body shapes and tabs to the character creator. Finish the editor work and stabilize the API for these features.",
-          "area": "api",
-          "note": "In progress"
-        },
-        {
-          "title": "Item data between worlds",
-          "text": "Today, mod data on an item stays in one world. With support in both worlds and on the player's PC, it could travel with saved gear. The new world could decline it.",
-          "area": "api",
-          "note": "In progress"
-        },
-        {
-          "title": "Transparent shaders of your own",
-          "text": "Mods could draw rigid models with their own transparent shaders. Today, Kiln reserves the shader setting but rejects custom surface shaders.",
-          "area": "content",
-          "note": "In progress"
-        },
-        {
-          "title": "Live fog",
-          "text": "Mods could change fog as you play, including height fog. Today, changes need a restart and leave height fog alone.",
-          "area": "content",
-          "note": "In progress"
-        },
-        {
-          "title": "Chests and doors on a mod's own model",
-          "text": "Mods could animate a chest lid or a swinging door on their own models. Chests already hold items. Lids and doors already move on the game's models.",
-          "area": "content",
-          "note": "Planned"
-        },
-        {
-          "title": "Rules for sending mod icons to players",
-          "text": "Set the rules for how mods declare item icons and what players see if an icon is missing. Servers already send item and recipe definitions. Sending the icons themselves can come later.",
-          "area": "servers",
-          "note": "Planned"
-        },
-        {
-          "title": "A smaller launcher download",
-          "text": "The launcher would fetch the compressed Kiln runtime when needed. This would also shrink the Linux AppImage.",
-          "area": "launcher",
-          "note": "Planned"
-        }
-      ]
-    }
-  ]
+  "milestones": []
 }

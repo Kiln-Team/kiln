@@ -1,14 +1,14 @@
 // The launcher's update channels as players see them (selfupdate/feed.rs, Channel). The stored values stay "stable",
 // "dev" and "beta" (settings.json `updateChannel`; a 0.2.0-dev.28 launcher reads "stable" and "dev" as before and
-// follows its own channel for "beta"). Every public release so far is a dev build (`X.Y.Z-dev.N`), so the dev line is
-// the release players have: it is called "Release" until a stable release exists (STABLE_RELEASED). "Stable" is offered
-// only where it is already chosen (it has no builds yet).
+// follows its own channel for "beta"). Up to 33.x every public release was a dev build (`X.Y.Z-dev.N`), so the dev line
+// was the release players had and was called "Release". Since the first stable release, 1.0.4, STABLE_RELEASED is true:
+// "stable" is the Release, and the dev line is "Dev builds".
 import { formatLocale, t } from "../i18n";
 import type { UpdateChannel } from "./commands";
 
 /** Is there a stable release (an `X.Y.Z` without `-dev.N`)? Flip with the first one: then "stable" is the Release and
  *  the dev line becomes "Dev builds". */
-export const STABLE_RELEASED = false;
+export const STABLE_RELEASED = true;
 
 /** The channel's name in the UI. */
 export function channelName(ch: UpdateChannel): string {
