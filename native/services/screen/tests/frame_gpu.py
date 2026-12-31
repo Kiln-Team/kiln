@@ -4,9 +4,10 @@
 
     python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--part picture|far|distance|short] [--ratio N] [--validate] [--cost] [--picture DIR]
 
-Needs glslc, g++, numpy and a Vulkan device. It plays the game around the code Kiln ships (world_pass.cpp, core.cpp, shaders/build/world_*.spv,
-through worldgpu.cpp). With KILN_GAME (read only) the game's own two last steps run around Kiln's: PostUpscale before it and, in HDR,
-CompositeFrame after it. Without it a plain picture stands in for them and those checks are left out.
+Needs glslc, g++, numpy and a Vulkan device; on Windows vfx/shaders/gpu/windows.py starts it and brings what is missing. It plays the game
+around the code Kiln ships (world_pass.cpp, core.cpp, shaders/build/world_*.spv, through worldgpu.cpp). With KILN_GAME (read only) the game's
+own two last steps run around Kiln's: PostUpscale before it and, in HDR, CompositeFrame after it. Without it a plain picture stands in for them
+and those checks are left out.
 What it shows:
   1. How the picture is encoded where Kiln draws: SDR and HDR, from the game's own shader.
   2. The order works out: PostUpscale, Kiln's two steps, then the UI. The world has the effect, an opaque pixel of the UI is the same to the bit
@@ -49,8 +50,9 @@ ap.add_argument("--picture")
 args = ap.parse_args()
 OUT = Path(os.environ.setdefault("KILN_OUT", str(Path(tempfile.gettempdir()) / "kiln-vfx-gpu")))
 OUT.mkdir(parents=True, exist_ok=True)
-for script in (VFX / "gpu" / "build.sh", HERE / "build.sh"):
-    subprocess.run([str(script)], check=True, stdout=subprocess.DEVNULL)
+import hosts  # noqa: E402
+hosts.build("vfxgpu", OUT)
+WORLD = hosts.build("worldgpu", OUT)
 
 import gpu  # noqa: E402
 
@@ -262,7 +264,7 @@ class Kiln:
     LAG = 2
 
     def __init__(self):
-        self.lib = lib = ctypes.CDLL(str(OUT / "libworldgpu.so"))
+        self.lib = lib = ctypes.CDLL(str(WORLD))
         lib.wg_open.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32]
         lib.wg_play.argtypes = [ctypes.POINTER(Effect)]
         lib.wg_clock.argtypes = [ctypes.c_double]
