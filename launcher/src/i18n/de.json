@@ -11018,7 +11018,7 @@
       },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
-        "text": "Es waren mehr Effekte gleichzeitig zu sehen, als in deinen Grafikspeicher passen. Manche, vom Spiel oder von einem Mod, blieben in dem Moment unsichtbar.",
+        "text": "Es waren mehr Effekte gleichzeitig zu sehen, als in deinen Grafikspeicher passen. Manche, vom Spiel oder von einer Mod, blieben in dem Moment unsichtbar.",
         "texture": "Als erste fehlte: {texture}.",
         "mods": "Mods mit den meisten Effekttexturen: {mods}."
       },
