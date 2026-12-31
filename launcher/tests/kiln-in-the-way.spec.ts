@@ -16,6 +16,18 @@ async function open(page: Page, url = "/?look=new#/") {
   await expect(stat(page)).toContainText("Ready");
 }
 
+/** The language, as Settings sets it (kept in the mock's settings, so a later settings read keeps it) and at once. */
+async function language(page: Page, tag: string) {
+  await page.evaluate(async (t) => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { appSettingsGet: () => Promise<Record<string, unknown>>; appSettingsSet: (s: unknown) => Promise<unknown> };
+    await api.appSettingsSet({ ...(await api.appSettingsGet()), language: t });
+    const i18n = (await import("/src/i18n/index.ts")) as unknown as { ensureLanguage: (p: string) => Promise<void>; setLanguage: (p: string) => void };
+    await i18n.ensureLanguage(t);
+    i18n.setLanguage(t);
+  }, tag);
+  await expect.poll(() => page.evaluate(() => document.documentElement.lang.toLowerCase())).toBe(tag.toLowerCase());
+}
+
 test("Play: another dinput8.dll is said beside Kiln Runtime, and a click opens Runtime with its Repair", async ({ page }) => {
   await open(page);
   await sf(page, "old");
@@ -44,12 +56,11 @@ test("Play: Kiln's dinput8.dll is gone", async ({ page }) => {
 for (const [w, h, lang] of [[1024, 700, "en"], [1024, 700, "ru"], [1280, 800, "de"], [1600, 900, "pl"]] as const) {
   test(`the sentence stays inside its row (${lang}, ${w} px)`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
-    await page.addInitScript((l) => { localStorage.setItem("kiln.language", l); }, lang);
-    await page.goto("/?look=new#/");
-    await page.locator(".k-splash").waitFor({ state: "detached" });
-    await expect(stat(page)).toBeVisible({ timeout: 10_000 });
+    await open(page);
+    await language(page, lang);
     await sf(page, "old");
     await expect(stat(page)).toHaveClass(/in-way/);
+    await (lang === "en" ? expect(stat(page)) : expect(stat(page)).not).toContainText(SF);
     const fit = await stat(page).evaluate((el) => {
       const row = el.getBoundingClientRect(), val = el.querySelector(".k-d6-stat-val")!.getBoundingClientRect(), label = el.querySelector(".k-d6-stat-label")!.getBoundingClientRect();
       return { inside: val.right <= row.right + 1 && val.top >= row.top - 1 && val.bottom <= row.bottom + 1, apart: label.right <= val.left + 1, card: el.closest(".k-d6-card")!.scrollWidth <= el.closest(".k-d6-card")!.clientWidth + 1 };
