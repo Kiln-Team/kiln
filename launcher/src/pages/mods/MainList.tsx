@@ -938,9 +938,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ...(hiddenClashes > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: hiddenClashes }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
     // (33.12 R16) the rows' height: a pick here is kept; without one a short window gets compact rows (./density.ts)
     ...(newLook && visibleRows.length > 0 ? [
-      { label: t("newLook.density.comfortable"), icon: density === "comfortable" ? <Check aria-hidden /> : undefined, sep: true,
+      { label: t("newLook.density.comfortable"), checked: density === "comfortable", sep: true,
         title: t("newLook.density.hint"), onSelect: () => setDensity("comfortable") },
-      { label: t("newLook.density.compact"), icon: density === "compact" ? <Check aria-hidden /> : undefined,
+      { label: t("newLook.density.compact"), checked: density === "compact",
         title: densityChoice ? t("newLook.density.hint") : t("newLook.density.autoHint"), onSelect: () => setDensity("compact") },
     ] : []),
   ];
