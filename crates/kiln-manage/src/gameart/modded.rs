@@ -35,15 +35,17 @@ use std::rc::Rc;
 /// 4: `looks.json` covers enabled mods without content too ([`ModdedInputs::looks`]) and says what the save editor's pickers
 /// need (names, previews, preset looks, unlock rules, the mods whose looks Kiln has not read yet).
 /// 5: packaged mods (`.kiln`) are read like folders; a mod that cannot be read is named in `problems`.
-pub const MODDED_RECIPE: u32 = 5;
+/// 6: `looks.json` carries mod material blocks (shrunk preview textures) and enabled mods' character model overrides,
+/// and raises limits for large mods.
+pub const MODDED_RECIPE: u32 = 6;
 pub const DIR: &str = "modded";
 /// guid -> icon file stem (`<debugName>`) of every extracted item icon, written by the editor extraction.
 pub const ICON_INDEX: &str = ".icon-index.json";
 
 /// The largest data file (`content/*.json`, `assets/assets.json`) and PNG icon read.
-const MAX_DATA: u64 = 64 << 20;
-/// The largest picture decoded (8192 x 8192 pixels of 4 bytes): a PNG of a few KB can claim many GB.
-const MAX_PIXELS: usize = 256 << 20;
+const MAX_DATA: u64 = 256 << 20;
+/// The largest picture decoded (16384 x 16384 pixels of 4 bytes): a PNG of a few KB can claim many GB.
+const MAX_PIXELS: usize = 1 << 30;
 
 /// A mod to read data packs and `assets/assets.json` from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +72,14 @@ pub struct ModdedInputs {
     /// cooked files are there.
     #[serde(default)]
     pub data: Option<PathBuf>,
+    /// `<data>/character-assets/index.json`: which game models the 3D character figure uses, so model overrides copy
+    /// only character models.
+    #[serde(default)]
+    pub character_index: Option<PathBuf>,
+    /// Enabled mods in Kiln's load order (active profile enabled mods, then `kiln/mods` drop-ins when allowed): used
+    /// for model overrides (only switched-on mods apply; later wins). `None` falls back to non-library `look_sources`.
+    #[serde(default)]
+    pub active_mods: Option<Vec<ModSource>>,
     /// For Windows-side paths in exports (`Z:\…` under Proton).
     #[serde(skip)]
     pub game: Option<crate::game::GameInstall>,
@@ -586,7 +596,11 @@ struct LibModGroup {
 /// The inputs for a client: its runtime export and mods (active profile, `kiln/mods`), plus profile-referenced
 /// library versions and only the newest version of each unreferenced library mod.
 pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::GameInstall>) -> ModdedInputs {
-    let mut inp = ModdedInputs { game: game.cloned(), ..Default::default() };
+    let mut inp = ModdedInputs {
+        character_index: Some(dirs.root.join("character-assets").join(super::character::INDEX)),
+        game: game.cloned(),
+        ..Default::default()
+    };
     if let Some(g) = game {
         let exp = g.path.join("kiln/state/content-definitions.json");
         if exp.is_file() {
@@ -602,6 +616,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
     let mut ref_dirs: HashSet<PathBuf> = HashSet::new();
     let mut ref_mod_ids: HashSet<String> = HashSet::new();
     if let Some(g) = game {
+        let mut active: Vec<ModSource> = Vec::new();
         let profile = read_game_profile_kiln(&g.path);
         // as crate::cook's data_dir, which cooks a package's files there
         inp.data = match profile.as_ref().and_then(|p| p.data_dir.as_str()).filter(|d| !d.is_empty()) {
@@ -616,8 +631,10 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
         // as Kiln.Host: a folder wins over a package of its id, also one the profile lists, switched off or not
         let folder_ids: HashSet<String> =
             folders.iter().filter(|d| has_manifest(d)).map(|d| mod_id_of(d).to_ascii_lowercase()).collect();
+        let mut scan_dropins = true;
         if let Some(p) = profile {
             let dropins = p.dropins == Value::Bool(true) || p.dropins.as_array().is_some_and(|kinds| kinds.iter().any(|k| k == "kiln"));
+            scan_dropins = dropins;
             for m in &p.mods.kiln {
                 let host = crate::winpath::to_host(&m.path, g).ok();
                 let lib = lib_lookup.as_mut().and_then(|lk| {
@@ -628,6 +645,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                 } else if m.enabled {
                     let mut active_exists = false;
                     let mut pushed = None;
+                    let mut active_dir: Option<PathBuf> = None;
                     if let Some(host_dir) = &host {
                         if let Some((lib_dir, lib_key)) = &lib
                             && host_dir == lib_dir
@@ -635,6 +653,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                             active_exists = true;
                             ref_dirs.insert(lib_key.clone());
                             let root = library_root(host_dir);
+                            active_dir = Some(root.clone());
                             if has_content(&root) {
                                 pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, root, lib_key.clone(), "profile");
                             } else {
@@ -644,6 +663,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                             active_exists = true;
                             let hk = path_key(host_dir);
                             ref_dirs.insert(hk.clone());
+                            active_dir = Some(host_dir.clone());
                             if has_content(host_dir) {
                                 pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, host_dir.clone(), hk, "profile");
                             } else {
@@ -653,6 +673,9 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     }
                     if let Some(id) = &pushed {
                         ref_mod_ids.insert(id.to_ascii_lowercase());
+                        if let Some(dir) = active_dir {
+                            active.push(ModSource { id: id.clone(), dir, origin: "profile".into() });
+                        }
                     }
                     if let Some((_, lib_key)) = lib {
                         active_exists = true;
@@ -709,12 +732,19 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                 continue;
             }
             if has_content(&d) {
+                let d_copy = d.clone();
                 if let Some(id) = push_mod_with_key(&mut inp.mods, &mut seen_dirs, d, key, "game") {
                     ref_mod_ids.insert(id.to_ascii_lowercase());
+                    if scan_dropins {
+                        active.push(ModSource { id, dir: d_copy, origin: "game".into() });
+                    }
                 }
             } else if d.join("kiln.mod.json").is_file() {
-                ref_mod_ids.insert(mod_id_of(&d).to_ascii_lowercase());
-                push_looks(&mut inp.looks, &mut seen_dirs, &d, key, "game");
+                let id = mod_id_of(&d);
+                ref_mod_ids.insert(id.to_ascii_lowercase());
+                if push_looks(&mut inp.looks, &mut seen_dirs, &d, key, "game").is_some() && scan_dropins {
+                    active.push(ModSource { id, dir: d, origin: "game".into() });
+                }
             }
         }
         // and the profile's entry of an id wins over a drop-in package: each mod once
@@ -725,15 +755,23 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
             }
             let key = path_key(&p);
             if has_content(&p) {
-                if push_mod_with_key(&mut inp.mods, &mut seen_dirs, p, key, "game").is_some() {
+                let p_copy = p.clone();
+                if let Some(orig_id) = push_mod_with_key(&mut inp.mods, &mut seen_dirs, p, key, "game") {
                     ref_mod_ids.insert(id);
+                    if scan_dropins {
+                        active.push(ModSource { id: orig_id, dir: p_copy, origin: "game".into() });
+                    }
                 }
-            } else if push_looks(&mut inp.looks, &mut seen_dirs, &p, key, "game").is_some() {
+            } else if let Some(orig_id) = push_looks(&mut inp.looks, &mut seen_dirs, &p, key, "game") {
                 ref_mod_ids.insert(id);
+                if scan_dropins {
+                    active.push(ModSource { id: orig_id, dir: p, origin: "game".into() });
+                }
             } else if !has_manifest(&p) {
                 inp.problems.push(no_manifest(&p));
             }
         }
+        inp.active_mods = Some(active);
     }
     if let Some(mut lk) = lib_lookup {
         // Collect versions referenced by any launcher profile so saves from older pinned profiles keep their art.
@@ -905,6 +943,14 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
     let mut s = format!("modded {MODDED_RECIPE}\n");
     if let Some(src) = art_source {
         s.push_str(&format!("art {} {}\n", src.extracted, src.game.as_ref().map(|g| g.kfc_version.as_str()).unwrap_or_default()));
+    }
+    if let Some(ci) = &inp.character_index {
+        s.push_str(&stat_line(ci).unwrap_or_default());
+    }
+    if let Some(active) = &inp.active_mods {
+        for m in active {
+            s.push_str(&format!("active {} {}\n", m.id, m.dir.display()));
+        }
     }
     for e in &inp.exports {
         s.push_str(&stat_line(e).unwrap_or_default());
@@ -1194,7 +1240,7 @@ pub fn decode_png(path: &Path) -> Result<Rgba> {
     decode_png_bytes(&bytes).map_err(|e| Error::new(e.code, format!("{}: {}", path.display(), e.message)))
 }
 
-fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
+pub(super) fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
@@ -1370,7 +1416,18 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         crate::util::write_json_atomic(&tmp.join("items.json"), &overlay)?;
         p.report(None, "Reading mod character looks");
         let game = inp.game.as_ref().map(|g| g.path.as_path());
-        let looks = super::modded_looks::write(&look_sources(inp), game, inp.data.as_deref(), &tmp, &mut trees, &inp.problems)?;
+        let char_path = inp.character_index.clone().or_else(|| editor_dest.parent().map(|d| d.join("character-assets").join(super::character::INDEX)));
+        let char_models = char_path.as_deref().and_then(super::modded_looks::character_model_guids);
+        let looks = super::modded_looks::write(
+            &look_sources(inp),
+            inp.active_mods.as_deref(),
+            game,
+            inp.data.as_deref(),
+            char_models.as_ref(),
+            &tmp,
+            &mut trees,
+            &inp.problems,
+        )?;
         // a mod whose looks could not be read or copied is skipped there; say why with the rest
         let mut problems = problems;
         let said: HashSet<String> = problems.iter().cloned().collect();
@@ -1578,7 +1635,7 @@ mod tests {
         let src = art.join("modded/source.json");
         let mut old: Value = crate::util::read_json(&src).unwrap().unwrap();
         old["recipe"] = 2.into();
-        old["fingerprint"] = old["fingerprint"].as_str().unwrap().replacen("modded 5\n", "modded 3\n", 1).into();
+        old["fingerprint"] = old["fingerprint"].as_str().unwrap().replacen(&format!("modded {MODDED_RECIPE}\n"), "modded 3\n", 1).into();
         crate::util::write_json_atomic(&src, &old).unwrap();
         assert!(!current(&inp, &art));
         std::fs::remove_dir_all(&root).unwrap();

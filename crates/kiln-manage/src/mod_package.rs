@@ -704,9 +704,9 @@ pub(crate) struct Reader {
 
 #[cfg(feature = "zip")]
 impl Reader {
-    /// The editor and artwork previews can retain several entries in memory. Keep their cumulative read budget
-    /// independent of the package size. Installation, copying and cooking do not use this reader.
-    const MAX_READ: u64 = 1 << 30;
+    /// The editor and artwork previews read entries one at a time (shrinking pictures before writing), so live memory
+    /// stays bounded while packages up to ~10 GB can be read through. Installation, copying and cooking do not use this reader.
+    const MAX_READ: u64 = 16 << 30;
 
     /// `stop`: as [`archive_until`] asks it.
     pub(crate) fn open(path: &Path, stop: &dyn Fn() -> bool) -> Result<Reader> {
@@ -1793,7 +1793,7 @@ mod reader_tests {
         let mut r = Reader::open(&at, &|| false).unwrap();
         r.spent = Reader::MAX_READ - 1500;
         assert_eq!(r.read("a.bin", 4096).unwrap().len(), 1000);
-        assert!(r.read("a.bin", 4096).unwrap_err().message.contains("at most 1024 MB"));
+        assert!(r.read("a.bin", 4096).unwrap_err().message.contains(&format!("at most {} MB", Reader::MAX_READ >> 20)));
     }
 
     #[test]

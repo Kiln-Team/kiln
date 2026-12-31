@@ -25,13 +25,14 @@
 //! No report (the game has not loaded the mod yet, or there is no game): the mod has no looks here. A look (or one of its
 //! `visualModels`) whose model is not found has `model: null`; the preview then draws the game's own look there
 //! (look-parts.js falls back, never blank, and says so).
+use super::image::{self, Rgba};
 use super::mod_tree::{inside, is_package, read_capped, ModTree, Trees};
-use super::modded::{item_id, ModSource};
+use super::modded::{decode_png_bytes, item_id, ModSource};
 use super::work::write_file;
 use crate::Result;
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -40,17 +41,61 @@ pub const FILE: &str = "looks.json";
 pub const DIR: &str = "looks";
 /// Kiln.Blocks' BlockIds namespace (6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77), big-endian.
 const NS: [u8; 16] = [0x6f, 0x6d, 0x2a, 0x44, 0x53, 0xc1, 0x5c, 0x52, 0x9d, 0x51, 0x0a, 0x3c, 0x6e, 0x1f, 0x2b, 0x77];
-/// The largest file copied (a model or one of a .gltf's buffers or images).
-const MAX_FILE: u64 = 64 << 20;
-/// The most one mod copies in all, and the most files one model names (its buffers and images).
-const MAX_MOD_BYTES: u64 = 256 << 20;
-const MAX_DEPS: usize = 256;
+/// The largest single file read (a model, a buffer, or a material PNG).
+const MAX_FILE: u64 = 256 << 20;
+/// The most one mod copies in all (preview glTFs and shrunk WebP textures), and the most files one model names.
+const MAX_MOD_BYTES: u64 = 10 << 30;
+const MAX_DEPS: usize = 1024;
 /// The largest block report and cooked sidecar read (both JSON Kiln writes; a bigger one is not Kiln's).
-const MAX_REPORT: u64 = 32 << 20;
-const MAX_SIDECAR: u64 = 1 << 20;
+const MAX_REPORT: u64 = 256 << 20;
+const MAX_SIDECAR: u64 = 8 << 20;
 /// How many folder entries the search for a mod's glTF files looks at, and how deep.
-const MAX_WALK: usize = 4000;
-const MAX_DEPTH: usize = 6;
+const MAX_WALK: usize = 65_536;
+const MAX_DEPTH: usize = 16;
+/// Preview textures are shrunk to the character art's cap before writing, a few at a time.
+const TEX_CAP: u32 = super::character::TEX_CAP;
+const BAKE_BATCH: usize = 4;
+
+/// A canonical lowercase UUID string (with hyphens, without braces), or None.
+fn norm_guid(s: &str) -> Option<String> {
+    let t = s.trim().trim_matches(['{', '}']);
+    let b = t.as_bytes();
+    if b.len() != 36 {
+        return None;
+    }
+    for (i, &c) in b.iter().enumerate() {
+        let dash = matches!(i, 8 | 13 | 18 | 23);
+        if dash && c != b'-' || !dash && !c.is_ascii_hexdigit() {
+            return None;
+        }
+    }
+    Some(t.to_ascii_lowercase())
+}
+
+/// Whether an error or problem string indicates a mod hit a size or file-count limit.
+fn is_size_limit(msg: &str) -> bool {
+    msg.contains("larger than")
+        || msg.contains("at most")
+        || msg.contains("too large")
+        || msg.contains("are over ")
+        || msg.contains("names more than")
+}
+
+/// Model GUIDs (lower case) in `<data>/character-assets/index.json` (`models[*].guid`): the game models the 3D
+/// character figure draws. None when the character art has not been extracted yet or cannot be read.
+pub fn character_model_guids(index_path: &Path) -> Option<HashSet<String>> {
+    let bytes = read_capped(index_path, MAX_REPORT).ok()?;
+    let doc: Value = serde_json::from_slice(&bytes).ok()?;
+    let mut out = HashSet::new();
+    if let Some(models) = doc.get("models").and_then(Value::as_object) {
+        for m in models.values() {
+            if let Some(g) = m.get("guid").and_then(Value::as_str).and_then(norm_guid) {
+                out.insert(g);
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
 
 /// `BlockIds.Derive(mod, kind, name)`: a UUIDv5 of "<mod>:<kind>:<name>" in Kiln.Blocks' namespace, as GUID text.
 pub fn derive_guid(mod_id: &str, kind: &str, name: &str) -> String {
@@ -381,8 +426,8 @@ fn sidecar_single_material(v: &Value) -> Option<BTreeMap<String, String>> {
 }
 
 /// One mod's models: its glTF files by derived GUID and the cooked sidecars', copied once each.
-struct Models<'a> {
-    mod_id: &'a str,
+struct Models {
+    mod_id: String,
     tree: Rc<ModTree>,
     dest: PathBuf,
     url: String,
@@ -399,10 +444,12 @@ struct Models<'a> {
     files: usize,
     /// What it has copied, in bytes (at most MAX_MOD_BYTES).
     bytes: u64,
+    /// Set when any file or copy of this mod hit a size or count limit.
+    too_large: bool,
 }
 
-impl<'a> Models<'a> {
-    fn new(tree: Rc<ModTree>, mod_id: &'a str, folder: &str, out: &Path, data: Option<&Path>) -> Self {
+impl Models {
+    fn new(tree: Rc<ModTree>, mod_id: &str, folder: &str, out: &Path, data: Option<&Path>) -> Self {
         let files = tree.gltf_files(MAX_WALK, MAX_DEPTH);
         let mut by_guid: HashMap<String, NamedModel> = HashMap::new();
         let lower: HashMap<String, String> = files.iter().map(|f| (model_name(f).to_ascii_lowercase(), f.clone())).collect();
@@ -493,7 +540,7 @@ impl<'a> Models<'a> {
         }
         let rigs = if boned.is_empty() { HashMap::new() } else { bone_set_models(&tree) };
         Models {
-            mod_id,
+            mod_id: mod_id.to_string(),
             tree,
             dest: out.join(DIR).join(folder),
             url: format!("{}/{DIR}/{}", super::modded::DIR, url_path(folder)),
@@ -505,6 +552,7 @@ impl<'a> Models<'a> {
             copied: HashSet::new(),
             files: 0,
             bytes: 0,
+            too_large: false,
         }
     }
 
@@ -564,11 +612,14 @@ impl<'a> Models<'a> {
 
     /// The file at `rel` (already free of `..` and absolute forms, [`inside`]), read only when it really is in the mod
     /// ([`ModTree::read_inside`]).
-    fn read(&self, rel: &str, problems: &mut Vec<String>) -> Option<Vec<u8>> {
+    fn read(&mut self, rel: &str, problems: &mut Vec<String>) -> Option<Vec<u8>> {
         match self.tree.read_inside(rel, MAX_FILE) {
             Ok(b) => Some(b),
             Err(e) => {
                 let why = e.unwrap_or_else(|| "not a file in the mod's folder".into());
+                if is_size_limit(&why) {
+                    self.too_large = true;
+                }
                 problems.push(format!("{}: {rel}: {why}", self.mod_id));
                 None
             }
@@ -580,6 +631,7 @@ impl<'a> Models<'a> {
             return true;
         }
         if self.bytes + bytes.len() as u64 > MAX_MOD_BYTES {
+            self.too_large = true;
             problems.push(format!("{}: {rel}: the mod's looks are over {} MB; not copied", self.mod_id, MAX_MOD_BYTES >> 20));
             return false;
         }
@@ -626,6 +678,7 @@ impl<'a> Models<'a> {
                     match inside(&joined).filter(|_| plain_uri(uri)) {
                         Some(d) if deps.contains(&d) => {}
                         Some(_) if deps.len() >= MAX_DEPS => {
+                            self.too_large = true;
                             problems.push(format!("{}: {rel}: names more than {MAX_DEPS} files", self.mod_id));
                             return None;
                         }
@@ -641,10 +694,14 @@ impl<'a> Models<'a> {
             // never more in memory than the mod may still copy
             let mut got = Vec::new();
             let mut sum = bytes.len() as u64;
-            for d in deps.into_iter().filter(|d| !self.copied.contains(d)) {
+            for d in deps {
+                if self.copied.contains(&d) {
+                    continue;
+                }
                 let b = self.read(&d, problems)?;
                 sum += b.len() as u64;
                 if self.bytes + sum > MAX_MOD_BYTES {
+                    self.too_large = true;
                     problems.push(format!("{}: {rel}: the mod's looks are over {} MB; not copied", self.mod_id, MAX_MOD_BYTES >> 20));
                     return None;
                 }
@@ -671,11 +728,11 @@ fn names(v: Option<&Value>) -> Option<Value> {
 const TABLE: &str = include_str!("../../../../managed/services/Kiln.Visuals/Data/character-looks.tsv");
 /// The largest `blocks/*.json` and `kiln.mod.json` read, the largest `assets/cook.json` recipe read,
 /// and the largest entry DLL looked into.
-const MAX_BLOCKS: u64 = 4 << 20;
-const MAX_RECIPE: u64 = 32 << 20;
-const MAX_DLL: u64 = 64 << 20;
+const MAX_BLOCKS: u64 = 64 << 20;
+const MAX_RECIPE: u64 = 256 << 20;
+const MAX_DLL: u64 = 256 << 20;
 /// The largest preview picture copied.
-const MAX_PICTURE: u64 = 8 << 20;
+const MAX_PICTURE: u64 = 64 << 20;
 /// The block sections of `blocks/*.json` that make looks (FurnitureModel's hair, beards, bodyParts and bodyPlaces;
 /// CharacterLookBlocks).
 const LOOK_SECTIONS: [&str; 6] = ["characterColors", "characterPresets", "hair", "beards", "bodyParts", "bodyPlaces"];
@@ -771,7 +828,7 @@ fn mod_name(tree: &ModTree, id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
-impl Models<'_> {
+impl Models {
     /// A preview picture the block names (relative to the mod's folder): copied beside the models when it is a PNG inside
     /// the folder; its url, or None.
     fn picture(&mut self, rel: Option<&Value>, problems: &mut Vec<String>) -> Value {
@@ -782,14 +839,27 @@ impl Models<'_> {
         if let Some(e) = self.done.get(&format!("picture:{rel}")) {
             return e.clone();
         }
-        let got = self.tree.read_inside(&rel, MAX_PICTURE).ok().filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let got = match self.tree.read_inside(&rel, MAX_PICTURE) {
+            Ok(b) if b.starts_with(b"\x89PNG\r\n\x1a\n") => Some(b),
+            Ok(_) => {
+                problems.push(format!("{}: {rel}: not a PNG picture in the mod's folder", self.mod_id));
+                None
+            }
+            Err(Some(why)) => {
+                if is_size_limit(&why) {
+                    self.too_large = true;
+                }
+                problems.push(format!("{}: {rel}: {why}", self.mod_id));
+                None
+            }
+            Err(None) => {
+                problems.push(format!("{}: {rel}: not a PNG picture in the mod's folder", self.mod_id));
+                None
+            }
+        };
         let url = match got {
             Some(b) if self.put(&rel, &b, problems) => json!(format!("{}/{}", self.url, url_path(&rel))),
-            Some(_) => Value::Null,
-            None => {
-                problems.push(format!("{}: {rel}: not a PNG picture in the mod's folder", self.mod_id));
-                Value::Null
-            }
+            _ => Value::Null,
         };
         self.done.insert(format!("picture:{rel}"), url.clone());
         url
@@ -801,21 +871,646 @@ fn unlock_of(v: Option<&Value>) -> Value {
     v.filter(|u| u.as_str().is_some_and(|s| !s.is_empty() && s != "Always")).cloned().unwrap_or(Value::Null)
 }
 
+// ---- mod MaterialBlock baking (preview textures shrunk to <= 1024 px WebP, in bounded batches) ----
+
+fn parse_hex_color(s: &str) -> Option<[f32; 3]> {
+    let t = s.trim().strip_prefix('#').unwrap_or(s.trim());
+    let (r, g, b) = match t.len() {
+        3 => {
+            let d = |i| u8::from_str_radix(&t[i..i + 1], 16).ok().map(|v| v * 17);
+            (d(0)?, d(1)?, d(2)?)
+        }
+        6 => {
+            let d = |i| u8::from_str_radix(&t[i..i + 2], 16).ok();
+            (d(0)?, d(2)?, d(4)?)
+        }
+        _ => return None,
+    };
+    Some([srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)])
+}
+
+fn srgb_to_linear(u: u8) -> f32 {
+    let x = u as f32 / 255.0;
+    if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+}
+
+fn linear_to_srgb_byte(v: f32) -> u8 {
+    let v = v.clamp(0.0, 1.0);
+    let s = if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+fn unit_byte(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+fn solid_rgba(r: u8, g: u8, b: u8, a: u8) -> Rgba {
+    Rgba { w: 1, h: 1, px: vec![r, g, b, a] }
+}
+
+struct ParsedMat {
+    albedo: Option<String>,
+    tint: [f32; 3],
+    tint_mask: Option<String>,
+    normal: Option<String>,
+    normal_strength: f32,
+    normal_y_down: bool,
+    params: Option<String>,
+    metallic_roughness: Option<String>,
+    occlusion: Option<String>,
+    metallic: f32,
+    has_metallic: bool,
+    roughness: f32,
+    has_roughness: bool,
+    reflectance: f32,
+    reflectance_from_params: bool,
+    emissive_map: Option<String>,
+    emissive_color: [f32; 3],
+    emissive_strength: f32,
+    has_emissive: bool,
+    alpha_test: bool,
+    alpha_cutoff: f32,
+    hashed: bool,
+    double_sided: bool,
+    flip_back_normals: bool,
+    vertex_color: bool,
+    vertex_alpha: bool,
+    gradient: bool,
+    anisotropy: f32,
+    uv_scale: [f32; 2],
+}
+
+fn parse_material_def(def: &Value) -> ParsedMat {
+    let kind = def.get("kind").and_then(Value::as_str).unwrap_or("opaque");
+    let mut m = ParsedMat {
+        albedo: None,
+        tint: [1.0, 1.0, 1.0],
+        tint_mask: None,
+        normal: None,
+        normal_strength: 1.0,
+        normal_y_down: false,
+        params: None,
+        metallic_roughness: None,
+        occlusion: None,
+        metallic: 0.0,
+        has_metallic: false,
+        roughness: 0.7,
+        has_roughness: false,
+        reflectance: 0.5,
+        reflectance_from_params: false,
+        emissive_map: None,
+        emissive_color: [1.0, 1.0, 1.0],
+        emissive_strength: 1.0,
+        has_emissive: false,
+        alpha_test: false,
+        alpha_cutoff: 0.5,
+        hashed: false,
+        double_sided: false,
+        flip_back_normals: true,
+        vertex_color: false,
+        vertex_alpha: false,
+        gradient: false,
+        anisotropy: 0.0,
+        uv_scale: [1.0, 1.0],
+    };
+    match kind {
+        "metal" => {
+            m.metallic = 1.0;
+            m.roughness = 0.35;
+        }
+        "cutout" => m.alpha_test = true,
+        "foliage" => {
+            m.alpha_test = true;
+            m.double_sided = true;
+            m.roughness = 0.8;
+        }
+        "cloth" => {
+            m.double_sided = true;
+            m.roughness = 0.85;
+        }
+        "emissive" => {
+            m.has_emissive = true;
+            m.emissive_strength = 4.0;
+        }
+        "dithered" => m.hashed = true,
+        _ => {}
+    }
+    let str_of = |k: &str| def.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    m.albedo = str_of("albedo");
+    if let Some(c) = def.get("tint").and_then(Value::as_str).and_then(parse_hex_color) {
+        m.tint = c;
+    }
+    m.tint_mask = str_of("tintMask");
+    if let Some(n) = def.get("normal") {
+        if let Some(s) = n.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            m.normal = Some(s.to_string());
+        } else if let Some(o) = n.as_object() {
+            m.normal = o.get("map").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            if let Some(s) = o.get("strength").and_then(Value::as_f64).filter(|x| x.is_finite() && *x >= 0.0) {
+                m.normal_strength = s as f32;
+            }
+            if let Some(y) = o.get("yDown").and_then(Value::as_bool) {
+                m.normal_y_down = y;
+            }
+        }
+    }
+    m.params = str_of("params");
+    m.metallic_roughness = str_of("metallicRoughness");
+    m.occlusion = str_of("occlusion");
+    if let Some(r) = def.get("roughness").and_then(Value::as_f64).filter(|x| x.is_finite() && (0.0..=1.0).contains(x)) {
+        m.roughness = r as f32;
+        m.has_roughness = true;
+    }
+    if let Some(mt) = def.get("metallic").and_then(Value::as_f64).filter(|x| x.is_finite() && (0.0..=1.0).contains(x)) {
+        m.metallic = mt as f32;
+        m.has_metallic = true;
+    }
+    if let Some(r) = def.get("reflectance") {
+        if r.as_str() == Some("params") && m.params.is_some() {
+            m.reflectance_from_params = true;
+        } else if let Some(v) = r.as_f64().filter(|x| x.is_finite() && *x >= 0.0) {
+            m.reflectance = (v as f32).clamp(0.0, 1.0);
+        }
+    }
+    if let Some(em) = def.get("emissive") {
+        m.has_emissive = true;
+        if let Some(s) = em.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(c) = parse_hex_color(s) {
+                m.emissive_color = c;
+            } else {
+                m.emissive_map = Some(s.to_string());
+            }
+        } else if let Some(o) = em.as_object() {
+            m.emissive_map = o.get("map").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            if let Some(c) = o.get("color").and_then(Value::as_str).and_then(parse_hex_color) {
+                m.emissive_color = c;
+            }
+            if let Some(s) = o.get("strength").and_then(Value::as_f64).filter(|x| x.is_finite() && *x >= 0.0) {
+                m.emissive_strength = s as f32;
+            }
+        }
+    } else if kind == "emissive" {
+        m.emissive_map = m.albedo.clone();
+        m.emissive_color = m.tint;
+    }
+    if let Some(at) = def.get("alphaTest") {
+        if let Some(b) = at.as_bool() {
+            m.alpha_test = b;
+        } else if let Some(c) = at.as_f64().filter(|x| x.is_finite() && *x > 0.0 && *x <= 1.0) {
+            m.alpha_test = true;
+            m.alpha_cutoff = c as f32;
+        }
+    }
+    if let Some(b) = def.get("doubleSided").and_then(Value::as_bool) {
+        m.double_sided = b;
+    }
+    if let Some(b) = def.get("flipBackNormals").and_then(Value::as_bool) {
+        m.flip_back_normals = b;
+    }
+    if let Some(b) = def.get("vertexColor").and_then(Value::as_bool) {
+        m.vertex_color = b;
+    }
+    if let Some(b) = def.get("vertexAlpha").and_then(Value::as_bool) {
+        m.vertex_alpha = b;
+    }
+    if let Some(b) = def.get("gradient").and_then(Value::as_bool) {
+        m.gradient = b;
+    }
+    if let Some(an) = def.get("anisotropy") {
+        if let Some(v) = an.as_f64().filter(|x| x.is_finite() && (0.0..=1.0).contains(x)) {
+            m.anisotropy = v as f32;
+        } else if an.is_string() {
+            m.anisotropy = 1.0;
+        } else if let Some(o) = an.as_object() {
+            m.anisotropy = o.get("strength").and_then(Value::as_f64).filter(|x| x.is_finite() && (0.0..=1.0).contains(x)).map_or(1.0, |x| x as f32);
+        }
+    }
+    if let Some(uv) = def.get("uvScale") {
+        if let Some(x) = uv.as_f64().filter(|x| x.is_finite() && *x > 0.0) {
+            m.uv_scale = [x as f32, x as f32];
+        } else if let Some(a) = uv.as_array().filter(|a| a.len() >= 2) {
+            if let (Some(u), Some(v)) = (a[0].as_f64().filter(|x| x.is_finite() && *x > 0.0), a[1].as_f64().filter(|x| x.is_finite() && *x > 0.0)) {
+                m.uv_scale = [u as f32, v as f32];
+            }
+        }
+    }
+    m
+}
+
+struct MatDef {
+    mod_id: String,
+    mod_lower: String,
+    folder: String,
+    name: String,
+    key: String,
+    guid: String,
+    def: Value,
+    tree: Rc<ModTree>,
+    enabled: bool,
+    replaces: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum BakeKind {
+    Albedo { path: Option<String>, tint: [u32; 3], cutoff: u32 },
+    Normal { path: String, strength: u32, y_down: bool },
+    ParamsDirect { path: String, metal: u32, rough: u32 },
+    ParamsPacked { mr: Option<String>, ao: Option<String>, metal: u32, rough: u32 },
+    ParamsSolid { metal: u8, rough: u8 },
+    TintMask { path: String },
+    Emissive { path: Option<String>, color: [u32; 3] },
+}
+
+impl BakeKind {
+    fn hash_stem(&self) -> String {
+        let mut s = String::new();
+        match self {
+            BakeKind::Albedo { path, tint, cutoff } => {
+                s.push_str(&format!("albedo|{}|{:08x},{:08x},{:08x}|{:08x}", path.as_deref().unwrap_or(""), tint[0], tint[1], tint[2], cutoff));
+            }
+            BakeKind::Normal { path, strength, y_down } => {
+                s.push_str(&format!("normal|{path}|{:08x}|{}", strength, u8::from(*y_down)));
+            }
+            BakeKind::ParamsDirect { path, metal, rough } => {
+                s.push_str(&format!("params|{path}|{:08x}|{:08x}", metal, rough));
+            }
+            BakeKind::ParamsPacked { mr, ao, metal, rough } => {
+                s.push_str(&format!("packed|{}|{}|{:08x}|{:08x}", mr.as_deref().unwrap_or(""), ao.as_deref().unwrap_or(""), metal, rough));
+            }
+            BakeKind::ParamsSolid { metal, rough } => {
+                s.push_str(&format!("solid|{metal}|{rough}"));
+            }
+            BakeKind::TintMask { path } => {
+                s.push_str(&format!("tint|{path}"));
+            }
+            BakeKind::Emissive { path, color } => {
+                s.push_str(&format!("emissive|{}|{:08x},{:08x},{:08x}", path.as_deref().unwrap_or(""), color[0], color[1], color[2]));
+            }
+        }
+        crate::hash::sha256_hex(s.as_bytes())[..16].to_string()
+    }
+}
+
+enum BakeOutput {
+    One(Vec<u8>),
+    Tints([Option<Vec<u8>>; 3]),
+}
+
+fn multiply_srgb_rgb(img: &mut Rgba, tint: [f32; 3]) {
+    if (tint[0] - 1.0).abs() < 1e-6 && (tint[1] - 1.0).abs() < 1e-6 && (tint[2] - 1.0).abs() < 1e-6 {
+        return;
+    }
+    for p in img.px.chunks_exact_mut(4) {
+        p[0] = linear_to_srgb_byte(srgb_to_linear(p[0]) * tint[0]);
+        p[1] = linear_to_srgb_byte(srgb_to_linear(p[1]) * tint[1]);
+        p[2] = linear_to_srgb_byte(srgb_to_linear(p[2]) * tint[2]);
+    }
+}
+
+fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::result::Result<BakeOutput, String> {
+    let decode_fit = |bytes: &[u8]| -> std::result::Result<Rgba, String> {
+        let img = decode_png_bytes(bytes).map_err(|e| e.message)?;
+        Ok(image::downscale_fit(&img, TEX_CAP))
+    };
+    match kind {
+        BakeKind::Albedo { tint, cutoff, .. } => {
+            let t = [f32::from_bits(tint[0]), f32::from_bits(tint[1]), f32::from_bits(tint[2])];
+            let cut = f32::from_bits(*cutoff);
+            let mut img = match raw0 {
+                Some(b) => decode_fit(b)?,
+                None => solid_rgba(linear_to_srgb_byte(t[0]), linear_to_srgb_byte(t[1]), linear_to_srgb_byte(t[2]), 255),
+            };
+            if raw0.is_some() {
+                multiply_srgb_rgb(&mut img, t);
+                if (cut - 0.5).abs() > 1e-6 && cut > 0.0 {
+                    let scale = 0.5 / cut;
+                    for p in img.px.chunks_exact_mut(4) {
+                        p[3] = unit_byte((p[3] as f32 / 255.0) * scale);
+                    }
+                }
+            }
+            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+        }
+        BakeKind::Normal { strength, y_down, .. } => {
+            let st = f32::from_bits(*strength);
+            let mut img = decode_fit(raw0.ok_or("missing normal")?)?;
+            for p in img.px.chunks_exact_mut(4) {
+                let x = (p[0] as f32 / 255.0 - 0.5) * st + 0.5;
+                let mut y = (p[1] as f32 / 255.0 - 0.5) * st + 0.5;
+                if *y_down {
+                    y = 1.0 - y;
+                }
+                p[0] = unit_byte(x);
+                p[1] = unit_byte(y);
+                p[2] = 0;
+                p[3] = 255;
+            }
+            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+        }
+        BakeKind::ParamsDirect { metal, rough, .. } => {
+            let (ms, rs) = (f32::from_bits(*metal), f32::from_bits(*rough));
+            let mut img = decode_fit(raw0.ok_or("missing params")?)?;
+            if (ms - 1.0).abs() > 1e-6 || (rs - 1.0).abs() > 1e-6 {
+                for p in img.px.chunks_exact_mut(4) {
+                    p[0] = unit_byte((p[0] as f32 / 255.0) * ms);
+                    p[1] = unit_byte((p[1] as f32 / 255.0) * rs);
+                }
+            }
+            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+        }
+        BakeKind::ParamsPacked { mr, ao, metal, rough } => {
+            let (ms, rs) = (f32::from_bits(*metal), f32::from_bits(*rough));
+            let same = mr.is_some() && mr == ao;
+            if same {
+                let mut img = decode_fit(raw0.ok_or("missing metallicRoughness")?)?;
+                for p in img.px.chunks_exact_mut(4) {
+                    let occ = p[0];
+                    let rgh = unit_byte((p[1] as f32 / 255.0) * rs);
+                    let mtl = unit_byte((p[2] as f32 / 255.0) * ms);
+                    p[0] = mtl;
+                    p[1] = rgh;
+                    p[2] = occ;
+                    p[3] = 255;
+                }
+                return image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message);
+            }
+            let mut mr_img = match raw0 { Some(b) => Some(decode_fit(b)?), None => None };
+            let mut ao_img = match raw1 { Some(b) => Some(decode_fit(b)?), None => None };
+            let (w, h) = match (&mr_img, &ao_img) {
+                (Some(a), Some(b)) => (a.w.max(b.w), a.h.max(b.h)),
+                (Some(a), None) => (a.w, a.h),
+                (None, Some(b)) => (b.w, b.h),
+                (None, None) => return Err("missing params inputs".into()),
+            };
+            if let Some(a) = &mut mr_img && (a.w != w || a.h != h) { *a = image::resize(a, w, h); }
+            if let Some(b) = &mut ao_img && (b.w != w || b.h != h) { *b = image::resize(b, w, h); }
+            let mut out = Rgba::new(w, h);
+            let n = (w * h) as usize;
+            for i in 0..n {
+                let k = i * 4;
+                let occ = ao_img.as_ref().map_or(255, |b| b.px[k]);
+                let mtl = unit_byte(mr_img.as_ref().map_or(1.0, |a| a.px[k + 2] as f32 / 255.0) * ms);
+                let rgh = unit_byte(mr_img.as_ref().map_or(1.0, |a| a.px[k + 1] as f32 / 255.0) * rs);
+                out.px[k] = mtl;
+                out.px[k + 1] = rgh;
+                out.px[k + 2] = occ;
+                out.px[k + 3] = 255;
+            }
+            image::encode_webp(&out).map(BakeOutput::One).map_err(|e| e.message)
+        }
+        BakeKind::ParamsSolid { metal, rough } => {
+            image::encode_webp(&solid_rgba(*metal, *rough, 255, 255)).map(BakeOutput::One).map_err(|e| e.message)
+        }
+        BakeKind::TintMask { .. } => {
+            let img = decode_fit(raw0.ok_or("missing tintMask")?)?;
+            let grey = img.px.chunks_exact(4).all(|p| p[3] == 0 || (p[0] == p[1] && p[0] == p[2]));
+            let mut out: [Option<Vec<u8>>; 3] = [None, None, None];
+            for (c, slot) in out.iter_mut().enumerate() {
+                if c > 0 && grey {
+                    continue;
+                }
+                let mut ch = Rgba::new(img.w, img.h);
+                let mut any = false;
+                for (dst, src) in ch.px.chunks_exact_mut(4).zip(img.px.chunks_exact(4)) {
+                    let m = ((src[c] as u32 * src[3] as u32 + 127) / 255) as u8;
+                    any |= m != 0;
+                    dst[0] = m;
+                    dst[1] = m;
+                    dst[2] = m;
+                    dst[3] = 255;
+                }
+                if any {
+                    *slot = Some(image::encode_webp(&ch).map_err(|e| e.message)?);
+                }
+            }
+            Ok(BakeOutput::Tints(out))
+        }
+        BakeKind::Emissive { color, .. } => {
+            let c = [f32::from_bits(color[0]), f32::from_bits(color[1]), f32::from_bits(color[2])];
+            let mut img = match raw0 {
+                Some(b) => {
+                    let mut x = decode_fit(b)?;
+                    multiply_srgb_rgb(&mut x, c);
+                    x
+                }
+                None => solid_rgba(linear_to_srgb_byte(c[0]), linear_to_srgb_byte(c[1]), linear_to_srgb_byte(c[2]), 255),
+            };
+            for p in img.px.chunks_exact_mut(4) {
+                p[3] = 255;
+            }
+            image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
+        }
+    }
+}
+
+/// Collects non-`edits` MaterialBlock definitions from a mod's `blocks/*.json` & `blocks/generated/*.json`, for any
+/// block not already collected from its block report.
+fn collect_block_materials(
+    mod_id: &str,
+    folder: &str,
+    tree: &Rc<ModTree>,
+    enabled: bool,
+    existing: &HashSet<String>,
+    out: &mut Vec<MatDef>,
+    problems: &mut Vec<String>,
+    too_large: &mut HashSet<String>,
+) {
+    let mut from_files: BTreeMap<String, Value> = BTreeMap::new();
+    for f in block_files(tree) {
+        let doc = match jsonc(tree, &f, MAX_BLOCKS) {
+            Ok(d) => d,
+            Err(e) => {
+                if is_size_limit(&e) {
+                    too_large.insert(mod_id.to_ascii_lowercase());
+                }
+                problems.push(format!("{mod_id}: {f}: {e}"));
+                continue;
+            }
+        };
+        let Some(mats) = doc.get("materials").and_then(Value::as_object) else { continue };
+        for (name, def) in mats {
+            if def.is_object() {
+                from_files.insert(name.clone(), def.clone());
+            }
+        }
+    }
+    let mod_lower = mod_id.to_ascii_lowercase();
+    for (name, def) in from_files {
+        if existing.contains(&name.to_ascii_lowercase()) || def.get("edits").is_some() {
+            continue;
+        }
+        let replaces = def.get("replaces").and_then(Value::as_str).and_then(norm_guid);
+        let was = def.get("was").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let guid = replaces.clone().unwrap_or_else(|| derive_guid(mod_id, "material", was.unwrap_or(&name)));
+        out.push(MatDef {
+            mod_id: mod_id.to_string(),
+            mod_lower: mod_lower.clone(),
+            folder: folder.to_string(),
+            key: format!("{mod_id}:{name}"),
+            name,
+            guid,
+            def,
+            tree: tree.clone(),
+            enabled,
+            replaces: replaces.is_some(),
+        });
+    }
+}
+
+// ---- enabled mods' character model overrides (`mode: "override"` steps in `assets/cook.json`) ----
+
+struct OverrideSpec {
+    mod_id: String,
+    folder: String,
+    tree: Rc<ModTree>,
+    gltf_rel: String,
+    attach: Option<String>,
+    materials: BTreeMap<String, String>,
+    bones: Option<String>,
+}
+
+fn resolve_input_ref(raw: &str, inputs: &HashMap<String, String>) -> Option<String> {
+    let s = raw.trim();
+    if let Some(name) = s.strip_prefix('@') {
+        inputs.get(name).cloned()
+    } else {
+        norm_guid(s)
+    }
+}
+
+fn resolve_material_ref(raw: &str, inputs: &HashMap<String, String>) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(name) = s.strip_prefix('@') {
+        inputs.get(name).cloned()
+    } else {
+        Some(s.to_string())
+    }
+}
+
+/// Scans enabled mods in Kiln's load order (later mod wins, later step wins) for `mode: "override"` model steps
+/// replacing a model GUID that the 3D character figure actually uses (`char_models`).
+fn collect_overrides(
+    active: &[ModSource],
+    char_models: &HashSet<String>,
+    trees: &mut Trees,
+    problems: &mut Vec<String>,
+    too_large: &mut HashSet<String>,
+) -> BTreeMap<String, OverrideSpec> {
+    let mut winners = BTreeMap::new();
+    for m in active {
+        let mid = m.id.trim();
+        if mid.is_empty() || !safe_id(mid) {
+            continue;
+        }
+        let Ok(tree) = trees.get(&m.dir, &|| false) else { continue };
+        if !tree.has(Path::new("assets/cook.json")) {
+            continue;
+        }
+        let recipe = match jsonc(&tree, "assets/cook.json", MAX_RECIPE) {
+            Ok(v) => v,
+            Err(e) => {
+                if is_size_limit(&e) {
+                    too_large.insert(mid.to_ascii_lowercase());
+                }
+                problems.push(format!("{mid}: assets/cook.json: {e}"));
+                continue;
+            }
+        };
+        let mut inputs = HashMap::new();
+        for (name, v) in recipe.get("inputs").and_then(Value::as_object).into_iter().flatten() {
+            if let Some(g) = v.get("guid").and_then(Value::as_str).and_then(norm_guid) {
+                inputs.insert(name.clone(), g);
+            }
+        }
+        let default_tool = recipe.get("tool").and_then(Value::as_str).unwrap_or("modelcook");
+        let folder = look_dir(mid);
+        for step in recipe.get("steps").and_then(Value::as_array).into_iter().flatten() {
+            let tool = step.get("tool").and_then(Value::as_str).unwrap_or(default_tool);
+            if tool != "modelcook" || step.get("op").and_then(Value::as_str) != Some("model") {
+                continue;
+            }
+            let base_guid = step
+                .get("base")
+                .and_then(Value::as_str)
+                .and_then(|b| inputs.get(b.trim().strip_prefix('@').unwrap_or(b.trim())).cloned().or_else(|| norm_guid(b)));
+            let step_guid = step.get("guid").and_then(Value::as_str).and_then(|g| resolve_input_ref(g, &inputs));
+            let Some(out_guid) = step_guid.or_else(|| base_guid.clone()) else { continue };
+            let mode = step
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or(if base_guid.as_deref() == Some(out_guid.as_str()) { "override" } else { "new" });
+            if mode != "override" || !char_models.contains(&out_guid) {
+                continue;
+            }
+            let gltf_str = step.get("gltf").and_then(|g| g.as_str().or_else(|| g.as_array().and_then(|a| a.first()).and_then(Value::as_str)));
+            let Some(gltf_str) = gltf_str.map(str::trim).filter(|s| !s.is_empty()) else { continue };
+            // `gltf` in a `model` step is relative to `assets/cook.json` (`assets/`).
+            let Some(gltf_rel) = inside(&format!("assets/{gltf_str}")) else {
+                problems.push(format!("{mid}: override {out_guid}: {gltf_str} is outside the mod's folder"));
+                continue;
+            };
+            let mut materials = BTreeMap::new();
+            for (k, val) in step.get("materialMap").and_then(Value::as_object).into_iter().flatten() {
+                if let Some(target) = val.as_str().and_then(|s| resolve_material_ref(s, &inputs)) {
+                    materials.insert(k.clone(), target);
+                }
+            }
+            if let Some(target) = step.get("material").and_then(Value::as_str).and_then(|s| resolve_material_ref(s, &inputs)) {
+                materials.insert("*".into(), target);
+            }
+            let attach = step.get("attach").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            let bones = step.get("bones").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            winners.insert(
+                out_guid,
+                OverrideSpec { mod_id: mid.to_string(), folder: folder.clone(), tree: tree.clone(), gltf_rel, attach, materials, bones },
+            );
+        }
+    }
+    winners
+}
+
 /// The looks of the installed mods (the first of an id wins, any case; an id that is not a plain file name is skipped
 /// with a problem), their models and preview pictures copied into `<out>/looks/<folder>/` ([`look_dir`]). `mods` are the
 /// overlay's mods and the enabled ones without content (`ModdedInputs::looks`), in the order [`super::modded::look_sources`]
 /// gives (enabled first). Returns `looks.json`'s content: `{format: 1, mods, items, placed, places, regions, colors,
-/// presets, problems}` (look-parts.js readModLooks): `items` are the looks of the game's own slots, `placed` the parts in
-/// mods' places. `mods[]` says for each mod whether the game loads it (`enabled`: not only in the library),
-/// whether its looks are known (`report`) and, when not, whether it has looks Kiln has not read yet (`pending`: start the
-/// game once with it on).
+/// presets, materials, overrides, problems}` (look-parts.js readModLooks): `items` are the looks of the game's own slots,
+/// `placed` the parts in mods' places, `materials` the baked mod `MaterialBlock`s referenced by looks or overrides, and
+/// `overrides` enabled mods' replacements for game character models. `mods[]` says for each mod whether the game loads it
+/// (`enabled`: not only in the library), whether its looks are known (`report`), when not whether it has looks Kiln has
+/// not read yet (`pending`: start the game once with it on), and `tooLarge` when it hit a preview size limit.
 pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
-    build_with(mods, game, None, out, &mut Trees::default(), &[])
+    build_with(mods, None, game, None, None, out, &mut Trees::default(), &[])
+}
+
+/// [`build`] with explicit enabled-mod load order (`active`) and the game's character model GUIDs (`char_models`,
+/// [`character_model_guids`]) for collecting model overrides.
+pub fn build_with_character(
+    mods: &[ModSource],
+    active: Option<&[ModSource]>,
+    game: Option<&Path>,
+    data: Option<&Path>,
+    char_models: Option<&HashSet<String>>,
+    out: &Path,
+) -> Value {
+    build_with(mods, active, game, data, char_models, out, &mut Trees::default(), &[])
 }
 
 /// [`build`] with the folder the game's mods keep their data in, the mods the overlay has opened already, and the
 /// problems it found before them.
-fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out: &Path, trees: &mut Trees, found: &[String]) -> Value {
+#[allow(clippy::too_many_arguments)]
+fn build_with(
+    mods: &[ModSource],
+    active: Option<&[ModSource]>,
+    game: Option<&Path>,
+    data: Option<&Path>,
+    char_models: Option<&HashSet<String>>,
+    out: &Path,
+    trees: &mut Trees,
+    found: &[String],
+) -> Value {
     let mut items = Vec::new();
     let mut placed = Vec::new();
     let mut places = Vec::new();
@@ -826,6 +1521,14 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
     let mut problems: Vec<String> = found.to_vec();
     let mut seen = HashSet::new();
     let mut folders = HashSet::new();
+    let mut too_large: HashSet<String> = HashSet::new();
+    let mut mod_models: HashMap<String, Models> = HashMap::new();
+    let mut mat_defs: Vec<MatDef> = Vec::new();
+
+    let fallback_active: Vec<ModSource> = mods.iter().filter(|m| m.origin != "library").cloned().collect();
+    let active_list: &[ModSource] = active.unwrap_or(&fallback_active);
+    let active_ids: Option<HashSet<String>> = active.map(|list| list.iter().map(|m| m.id.trim().to_ascii_lowercase()).collect());
+
     for m in mods {
         // the first of an id wins, any case (as the launcher's mod list: unique_mod_ids)
         let mid = m.id.trim();
@@ -835,6 +1538,9 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
         let tree = match trees.get(&m.dir, &|| false) {
             Ok(tree) => tree,
             Err(e) => {
+                if is_size_limit(&e) {
+                    too_large.insert(mid.to_ascii_lowercase());
+                }
                 problems.push(e);
                 continue;
             }
@@ -850,7 +1556,7 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
             problems.push(format!("{mid}: another mod's looks have the folder {folder}; its looks are skipped"));
             continue;
         }
-        let enabled = m.origin != "library";
+        let enabled = active_ids.as_ref().map_or(m.origin != "library", |s| s.contains(&mid.to_ascii_lowercase()));
         let report = report_of(&m.dir, game, mid);
         let doc = match read_capped(&report, MAX_REPORT) {
             Ok(t) => match serde_json::from_slice::<Value>(&t) {
@@ -861,6 +1567,9 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
                 }
             },
             Err(e) if report.exists() => {
+                if is_size_limit(&e) {
+                    too_large.insert(mid.to_ascii_lowercase());
+                }
                 problems.push(format!("{}: {e}", report.display()));
                 None
             }
@@ -872,128 +1581,512 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
         let files = ModFiles::read(mid, &tree, enabled && blocks.is_none(), &mut problems);
         listed.push(json!({ "id": mid, "name": mod_name(&tree, mid), "enabled": enabled, "report": blocks.is_some(),
             "pending": enabled && blocks.is_none() && files.has_looks }));
-        let Some(blocks) = blocks else { continue };
-        let blocks: BTreeMap<&String, &Value> = blocks.iter().collect();
-        let mut models: Option<Models> = None;
-        let named = |name: &str| files.names.get(name).map(|n| json!(n)).unwrap_or(Value::Null);
-        for (name, b) in blocks {
-            let key = format!("{mid}:{name}");
-            let in_place = b.get("placedPart").filter(|p| p.get("place").is_some_and(Value::is_string));
-            let look = match (b.get("bodyLook").and_then(Value::as_str), b.get("bodyPart").and_then(Value::as_str)) {
-                (Some(k @ ("hair" | "beard")), _) => Some(k),
-                (_, Some(_)) => Some("part"),
-                _ => in_place.map(|_| "placed"),
-            };
-            if let Some(kind) = look {
-                let item = b.pointer("/items/0");
-                let Some(id) = item.and_then(|i| i.get("guid")).and_then(Value::as_str).and_then(item_id) else {
-                    problems.push(format!("{key}: no item GUID"));
-                    continue;
-                };
-                let worn = b.get("worn").cloned().unwrap_or(Value::Null);
-                let item_mats = read_materials(worn.get("materials"));
-                let ms = models.get_or_insert_with(|| Models::new(tree.clone(), mid, &folder, out, data));
-                let model = ms.entry(worn.get("model"), &format!("{name}.model"), &item_mats, &mut problems);
-                let mut variants = Vec::new();
-                for (i, v) in worn.get("visualModels").and_then(Value::as_array).into_iter().flatten().enumerate() {
-                    // one whose file is not found stays, with no model: the preview falls back for that fit rather than
-                    // drawing the plain file where the game would draw the variant
-                    let e = ms.entry(v.get("model"), &format!("{name}.visualModels[{i}]"), &item_mats, &mut problems);
-                    variants.push(json!({ "mask": names(v.get("mask")).unwrap_or(json!([])), "model": e }));
-                }
-                let layer = b.get("lookLayer");
-                let like = worn.get("like").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
-                let mut o = Map::new();
-                o.insert("id".into(), json!(format!("{id:08x}")));
-                o.insert("key".into(), json!(key));
-                o.insert("mod".into(), json!(mid));
-                o.insert("kind".into(), json!(kind));
-                o.insert("slot".into(), b.get("bodyPart").cloned().unwrap_or(Value::Null));
-                o.insert("name".into(), item.and_then(|i| i.get("name")).cloned().unwrap_or(Value::Null));
-                // what pickers call it: the block's display name, else the name its blocks file gives it
-                let display = item.and_then(|i| i.get("displayName")).filter(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()));
-                o.insert("displayName".into(), display.cloned().unwrap_or_else(|| named(name)));
-                o.insert("enabled".into(), json!(enabled));
-                // a style's base: the game style it is like (what the game's bytes keep under it)
-                let base = like.as_str().filter(|_| kind != "part").and_then(|l| game_styles().get(&l.to_ascii_lowercase()));
-                o.insert("base".into(), base.map(|b| json!(format!("{b:08x}"))).unwrap_or(Value::Null));
-                o.insert("like".into(), like);
-                o.insert("model".into(), model);
-                o.insert("visualModels".into(), Value::Array(variants));
-                o.insert("colors".into(), names(layer.and_then(|l| l.get("colors"))).unwrap_or(json!([])));
-                o.insert("unlock".into(), unlock_of(layer.and_then(|l| l.get("unlock"))));
-                o.insert("preview".into(), ms.picture(layer.and_then(|l| l.get("preview")), &mut problems));
-                // left out when the block leaves them out: a look `Like` an item takes that item's
-                if let Some(h) = names(worn.get("hides")) {
-                    o.insert("hides".into(), h);
-                }
-                if let Some(f) = names(worn.get("fits")) {
-                    o.insert("fits".into(), f);
-                }
-                // the regions of the body it hides, by full name
-                if let Some(r) = names(worn.get("hidesRegions")) {
-                    o.insert("regions".into(), r);
-                }
-                let Some(p) = in_place else {
-                    items.push(Value::Object(o));
-                    continue;
-                };
-                // a part in a place: no slot of the game's, and what hides it and which gradient it takes
-                for k in ["kind", "slot", "base", "colors", "unlock"] {
-                    o.remove(k);
-                }
-                o.insert("place".into(), p["place"].clone());
-                for k in ["hiddenWith", "hiddenBy", "hiddenFor"] {
-                    if let Some(v) = names(p.get(k)) {
-                        o.insert(k.into(), v);
+        let mut report_mat_names = HashSet::new();
+        if let Some(blocks) = blocks {
+            let blocks: BTreeMap<&String, &Value> = blocks.iter().collect();
+            let mid_lower = mid.to_ascii_lowercase();
+            let named = |name: &str| files.names.get(name).map(|n| json!(n)).unwrap_or(Value::Null);
+            for (name, b) in blocks {
+                if let (Some(guid), Some(def)) = (
+                    b.get("material").and_then(Value::as_str).and_then(norm_guid),
+                    b.get("definition").filter(|v| v.is_object()),
+                ) {
+                    report_mat_names.insert(name.to_ascii_lowercase());
+                    if def.get("edits").is_none() {
+                        mat_defs.push(MatDef {
+                            mod_id: mid.to_string(),
+                            mod_lower: mid_lower.clone(),
+                            folder: folder.clone(),
+                            key: format!("{mid}:{name}"),
+                            name: name.clone(),
+                            guid,
+                            def: def.clone(),
+                            tree: tree.clone(),
+                            enabled,
+                            replaces: def.get("replaces").is_some(),
+                        });
                     }
+                    continue;
                 }
-                if let Some(g @ ("hair" | "beard")) = p.get("gradient").and_then(Value::as_str) {
-                    o.insert("gradient".into(), json!(g));
+                let key = format!("{mid}:{name}");
+                let in_place = b.get("placedPart").filter(|p| p.get("place").is_some_and(Value::is_string));
+                let look = match (b.get("bodyLook").and_then(Value::as_str), b.get("bodyPart").and_then(Value::as_str)) {
+                    (Some(k @ ("hair" | "beard")), _) => Some(k),
+                    (_, Some(_)) => Some("part"),
+                    _ => in_place.map(|_| "placed"),
+                };
+                if let Some(kind) = look {
+                    let item = b.pointer("/items/0");
+                    let Some(id) = item.and_then(|i| i.get("guid")).and_then(Value::as_str).and_then(item_id) else {
+                        problems.push(format!("{key}: no item GUID"));
+                        continue;
+                    };
+                    let worn = b.get("worn").cloned().unwrap_or(Value::Null);
+                    let item_mats = read_materials(worn.get("materials"));
+                    let ms = mod_models.entry(mid_lower.clone()).or_insert_with(|| Models::new(tree.clone(), mid, &folder, out, data));
+                    let model = ms.entry(worn.get("model"), &format!("{name}.model"), &item_mats, &mut problems);
+                    let mut variants = Vec::new();
+                    for (i, v) in worn.get("visualModels").and_then(Value::as_array).into_iter().flatten().enumerate() {
+                        // one whose file is not found stays, with no model: the preview falls back for that fit rather than
+                        // drawing the plain file where the game would draw the variant
+                        let e = ms.entry(v.get("model"), &format!("{name}.visualModels[{i}]"), &item_mats, &mut problems);
+                        variants.push(json!({ "mask": names(v.get("mask")).unwrap_or(json!([])), "model": e }));
+                    }
+                    let layer = b.get("lookLayer");
+                    let like = worn.get("like").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+                    let mut o = Map::new();
+                    o.insert("id".into(), json!(format!("{id:08x}")));
+                    o.insert("key".into(), json!(key));
+                    o.insert("mod".into(), json!(mid));
+                    o.insert("kind".into(), json!(kind));
+                    o.insert("slot".into(), b.get("bodyPart").cloned().unwrap_or(Value::Null));
+                    o.insert("name".into(), item.and_then(|i| i.get("name")).cloned().unwrap_or(Value::Null));
+                    // what pickers call it: the block's display name, else the name its blocks file gives it
+                    let display = item.and_then(|i| i.get("displayName")).filter(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()));
+                    o.insert("displayName".into(), display.cloned().unwrap_or_else(|| named(name)));
+                    o.insert("enabled".into(), json!(enabled));
+                    // a style's base: the game style it is like (what the game's bytes keep under it)
+                    let base = like.as_str().filter(|_| kind != "part").and_then(|l| game_styles().get(&l.to_ascii_lowercase()));
+                    o.insert("base".into(), base.map(|b| json!(format!("{b:08x}"))).unwrap_or(Value::Null));
+                    o.insert("like".into(), like);
+                    o.insert("model".into(), model);
+                    o.insert("visualModels".into(), Value::Array(variants));
+                    o.insert("colors".into(), names(layer.and_then(|l| l.get("colors"))).unwrap_or(json!([])));
+                    o.insert("unlock".into(), unlock_of(layer.and_then(|l| l.get("unlock"))));
+                    o.insert("preview".into(), ms.picture(layer.and_then(|l| l.get("preview")), &mut problems));
+                    // left out when the block leaves them out: a look `Like` an item takes that item's
+                    if let Some(h) = names(worn.get("hides")) {
+                        o.insert("hides".into(), h);
+                    }
+                    if let Some(f) = names(worn.get("fits")) {
+                        o.insert("fits".into(), f);
+                    }
+                    // the regions of the body it hides, by full name
+                    if let Some(r) = names(worn.get("hidesRegions")) {
+                        o.insert("regions".into(), r);
+                    }
+                    let Some(p) = in_place else {
+                        items.push(Value::Object(o));
+                        continue;
+                    };
+                    // a part in a place: no slot of the game's, and what hides it and which gradient it takes
+                    for k in ["kind", "slot", "base", "colors", "unlock"] {
+                        o.remove(k);
+                    }
+                    o.insert("place".into(), p["place"].clone());
+                    for k in ["hiddenWith", "hiddenBy", "hiddenFor"] {
+                        if let Some(v) = names(p.get(k)) {
+                            o.insert(k.into(), v);
+                        }
+                    }
+                    if let Some(g @ ("hair" | "beard")) = p.get("gradient").and_then(Value::as_str) {
+                        o.insert("gradient".into(), json!(g));
+                    }
+                    placed.push(Value::Object(o));
+                    continue;
                 }
-                placed.push(Value::Object(o));
-                continue;
+                if let Some(p) = b.get("bodyPlace").filter(|p| p.is_object()) {
+                    // its full name is the block's report key (a renamed block keeps its earlier one)
+                    let key = p.get("key").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| key.clone());
+                    places.push(json!({ "key": key, "mod": mid, "name": p.get("name"), "description": p.get("description"),
+                        "unlock": unlock_of(p.get("unlock")), "enabled": enabled }));
+                }
+                if let Some(r) = b.get("bodyRegion").filter(|r| r.is_object()) {
+                    let key = r.get("key").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| key.clone());
+                    regions.push(json!({ "key": key, "mod": mid, "name": r.get("name"), "of": r.get("of"), "enabled": enabled }));
+                }
+                if let Some(c) = b.get("characterColor").filter(|c| c.is_object()) {
+                    colors.push(json!({ "id": c.get("id"), "key": key, "mod": mid, "kind": c.get("kind"), "color": c.get("color"),
+                        "tips": c.get("tips"), "base": c.get("base"), "name": named(name), "unlock": unlock_of(c.get("unlock")),
+                        "enabled": enabled }));
+                }
+                if let Some(p) = b.get("characterPreset").filter(|p| p.is_object()) {
+                    let ms = mod_models.entry(mid_lower.clone()).or_insert_with(|| Models::new(tree.clone(), mid, &folder, out, data));
+                    let preview = ms.picture(p.get("preview"), &mut problems);
+                    presets.push(json!({ "id": p.get("id"), "key": key, "mod": mid, "base": p.get("base"), "parts": p.get("parts"),
+                        "name": named(name), "group": p.get("group").filter(|g| g.as_str().is_some_and(|s| !s.trim().is_empty())),
+                        "look": p.get("look").filter(|l| l.is_string()), "unlock": unlock_of(p.get("unlock")), "preview": preview,
+                        "enabled": enabled }));
+                }
             }
-            if let Some(p) = b.get("bodyPlace").filter(|p| p.is_object()) {
-                // its full name is the block's report key (a renamed block keeps its earlier one)
-                let key = p.get("key").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| key.clone());
-                places.push(json!({ "key": key, "mod": mid, "name": p.get("name"), "description": p.get("description"),
-                    "unlock": unlock_of(p.get("unlock")), "enabled": enabled }));
+        }
+        collect_block_materials(mid, &folder, &tree, enabled, &report_mat_names, &mut mat_defs, &mut problems, &mut too_large);
+    }
+
+    // ---- enabled mods' character model overrides (`mode: "override"` steps in `assets/cook.json`) ----
+    let mut overrides_out = Map::new();
+    if let Some(char_guids) = char_models.filter(|s| !s.is_empty()) {
+        let winners = collect_overrides(active_list, char_guids, trees, &mut problems, &mut too_large);
+        for (target_guid, ov) in winners {
+            let mid_lower = ov.mod_id.to_ascii_lowercase();
+            // Ensure an override-only mod (not in `mods` or without a report) still has its blocks/*.json materials collected.
+            if !seen.contains(&mid_lower) {
+                seen.insert(mid_lower.clone());
+                listed.push(json!({ "id": ov.mod_id, "name": mod_name(&ov.tree, &ov.mod_id), "enabled": true, "report": false, "pending": false }));
+                collect_block_materials(&ov.mod_id, &ov.folder, &ov.tree, true, &HashSet::new(), &mut mat_defs, &mut problems, &mut too_large);
             }
-            if let Some(r) = b.get("bodyRegion").filter(|r| r.is_object()) {
-                let key = r.get("key").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| key.clone());
-                regions.push(json!({ "key": key, "mod": mid, "name": r.get("name"), "of": r.get("of"), "enabled": enabled }));
+            let ms = mod_models
+                .entry(mid_lower)
+                .or_insert_with(|| Models::new(ov.tree.clone(), &ov.mod_id, &ov.folder, out, data));
+            let entry = match ms.copy(&ov.gltf_rel, &mut problems) {
+                Some((url, morphs)) => {
+                    let mut e = json!({ "mod": ov.mod_id, "gltf": url, "morphs": morphs, "attach": ov.attach });
+                    if !ov.materials.is_empty() {
+                        e["materials"] = json!(ov.materials);
+                    }
+                    if let Some(set) = ov.bones.as_deref() {
+                        e["bones"] = json!(true);
+                        if e["attach"].is_string() {
+                            if ms.rigs.is_empty() {
+                                ms.rigs = bone_set_models(&ov.tree);
+                            }
+                            let short = set.rsplit(':').next().unwrap_or_default();
+                            if let Some(rig_file) = ms.rigs.get(short).cloned() {
+                                if let Some((rig_url, _)) = ms.copy(&rig_file, &mut problems) {
+                                    e["rig"] = json!(rig_url);
+                                }
+                            }
+                        }
+                    }
+                    e
+                }
+                None => json!({ "mod": ov.mod_id, "gltf": null }),
+            };
+            overrides_out.insert(target_guid, entry);
+        }
+    }
+
+    // ---- bake only the mod MaterialBlocks referenced by looks or overrides (shrunk <= 1024 px, in bounded batches) ----
+    let mut mat_by_key: HashMap<(String, String), usize> = HashMap::new();
+    let mut mat_by_guid: HashMap<String, usize> = HashMap::new();
+    for (i, md) in mat_defs.iter().enumerate() {
+        mat_by_key.entry((md.mod_lower.clone(), md.name.to_ascii_lowercase())).or_insert(i);
+        if md.replaces {
+            // Only enabled mods may replace a game material GUID; later enabled mod wins.
+            if md.enabled {
+                mat_by_guid.insert(md.guid.clone(), i);
             }
-            if let Some(c) = b.get("characterColor").filter(|c| c.is_object()) {
-                colors.push(json!({ "id": c.get("id"), "key": key, "mod": mid, "kind": c.get("kind"), "color": c.get("color"),
-                    "tips": c.get("tips"), "base": c.get("base"), "name": named(name), "unlock": unlock_of(c.get("unlock")),
-                    "enabled": enabled }));
+        } else {
+            mat_by_guid.entry(md.guid.clone()).or_insert(i);
+        }
+    }
+    let resolve_mat = |owner_mod: &str, target: &str| -> Option<usize> {
+        let t = target.trim();
+        if let Some((m, n)) = t.split_once(':') {
+            return mat_by_key.get(&(m.trim().to_ascii_lowercase(), n.trim().to_ascii_lowercase())).copied();
+        }
+        if let Some(&i) = mat_by_key.get(&(owner_mod.to_ascii_lowercase(), t.to_ascii_lowercase())) {
+            return Some(i);
+        }
+        norm_guid(t).and_then(|g| mat_by_guid.get(&g).copied())
+    };
+    let mut used_mats: Vec<usize> = Vec::new();
+    let mut used_set: HashSet<usize> = HashSet::new();
+    let mut scan_model_mats = |owner_mod: &str, model: &Value| {
+        for target in model.get("materials").and_then(Value::as_object).into_iter().flat_map(Map::values).filter_map(Value::as_str) {
+            if let Some(i) = resolve_mat(owner_mod, target) && used_set.insert(i) {
+                used_mats.push(i);
             }
-            if let Some(p) = b.get("characterPreset").filter(|p| p.is_object()) {
-                let ms = models.get_or_insert_with(|| Models::new(tree.clone(), mid, &folder, out, data));
-                let preview = ms.picture(p.get("preview"), &mut problems);
-                presets.push(json!({ "id": p.get("id"), "key": key, "mod": mid, "base": p.get("base"), "parts": p.get("parts"),
-                    "name": named(name), "group": p.get("group").filter(|g| g.as_str().is_some_and(|s| !s.trim().is_empty())),
-                    "look": p.get("look").filter(|l| l.is_string()), "unlock": unlock_of(p.get("unlock")), "preview": preview,
-                    "enabled": enabled }));
+        }
+    };
+    for item in items.iter().chain(&placed) {
+        let owner = item.get("mod").and_then(Value::as_str).unwrap_or("");
+        if let Some(m) = item.get("model") {
+            scan_model_mats(owner, m);
+        }
+        for v in item.get("visualModels").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(m) = v.get("model") {
+                scan_model_mats(owner, m);
             }
         }
     }
+    for ov in overrides_out.values() {
+        let owner = ov.get("mod").and_then(Value::as_str).unwrap_or("");
+        scan_model_mats(owner, ov);
+    }
+
+    let mut materials_out = Map::new();
+    if !used_mats.is_empty() {
+        struct MatPlan {
+            def_idx: usize,
+            parsed: ParsedMat,
+            albedo_job: Option<usize>,
+            normal_job: Option<usize>,
+            params_job: usize,
+            tint_job: Option<usize>,
+            emissive_job: Option<usize>,
+        }
+        struct UniqueJob {
+            mod_lower: String,
+            mod_id: String,
+            folder: String,
+            tree: Rc<ModTree>,
+            kind: BakeKind,
+            stem: String,
+        }
+        let mut jobs: Vec<UniqueJob> = Vec::new();
+        let mut job_idx: HashMap<(String, BakeKind), usize> = HashMap::new();
+        let mut add_job = |md: &MatDef, kind: BakeKind| -> usize {
+            let key = (md.mod_lower.clone(), kind.clone());
+            if let Some(&i) = job_idx.get(&key) {
+                return i;
+            }
+            let i = jobs.len();
+            let stem = kind.hash_stem();
+            jobs.push(UniqueJob {
+                mod_lower: md.mod_lower.clone(),
+                mod_id: md.mod_id.clone(),
+                folder: md.folder.clone(),
+                tree: md.tree.clone(),
+                kind,
+                stem,
+            });
+            job_idx.insert(key, i);
+            i
+        };
+        let mut plans = Vec::with_capacity(used_mats.len());
+        for &idx in &used_mats {
+            let md = &mat_defs[idx];
+            let p = parse_material_def(&md.def);
+            let tint_bits_arr = [p.tint[0].to_bits(), p.tint[1].to_bits(), p.tint[2].to_bits()];
+            let white_tint = (p.tint[0] - 1.0).abs() < 1e-6 && (p.tint[1] - 1.0).abs() < 1e-6 && (p.tint[2] - 1.0).abs() < 1e-6;
+            let cutoff = if p.albedo.is_some() && (p.alpha_test || p.hashed) && (p.alpha_cutoff - 0.5).abs() > 1e-6 {
+                p.alpha_cutoff
+            } else {
+                0.5
+            };
+            let albedo_job = if p.albedo.is_some() || !white_tint {
+                Some(add_job(md, BakeKind::Albedo { path: p.albedo.clone(), tint: tint_bits_arr, cutoff: cutoff.to_bits() }))
+            } else {
+                None
+            };
+            let normal_job = p.normal.as_ref().map(|path| {
+                add_job(md, BakeKind::Normal { path: path.clone(), strength: p.normal_strength.to_bits(), y_down: p.normal_y_down })
+            });
+            let params_job = if let Some(path) = &p.params {
+                let metal = if p.has_metallic { p.metallic } else { 1.0 };
+                let rough = if p.has_roughness { p.roughness } else { 1.0 };
+                add_job(md, BakeKind::ParamsDirect { path: path.clone(), metal: metal.to_bits(), rough: rough.to_bits() })
+            } else if p.metallic_roughness.is_some() || p.occlusion.is_some() {
+                let metal = if p.metallic_roughness.is_none() || p.has_metallic { p.metallic } else { 1.0 };
+                let rough = if p.metallic_roughness.is_none() || p.has_roughness { p.roughness } else { 1.0 };
+                add_job(
+                    md,
+                    BakeKind::ParamsPacked {
+                        mr: p.metallic_roughness.clone(),
+                        ao: p.occlusion.clone(),
+                        metal: metal.to_bits(),
+                        rough: rough.to_bits(),
+                    },
+                )
+            } else {
+                add_job(md, BakeKind::ParamsSolid { metal: unit_byte(p.metallic), rough: unit_byte(p.roughness) })
+            };
+            let tint_job = p.tint_mask.as_ref().map(|path| add_job(md, BakeKind::TintMask { path: path.clone() }));
+            let emissive_job = if p.has_emissive {
+                let col = [p.emissive_color[0].to_bits(), p.emissive_color[1].to_bits(), p.emissive_color[2].to_bits()];
+                Some(add_job(md, BakeKind::Emissive { path: p.emissive_map.clone(), color: col }))
+            } else {
+                None
+            };
+            plans.push(MatPlan { def_idx: idx, parsed: p, albedo_job, normal_job, params_job, tint_job, emissive_job });
+        }
+
+        enum BakedUrls {
+            None,
+            One(String),
+            Tints([Option<String>; 3]),
+        }
+        let mut results: Vec<BakedUrls> = (0..jobs.len()).map(|_| BakedUrls::None).collect();
+        // Process in bounded batches so at most BAKE_BATCH decoded images live in RAM at once.
+        for chunk_start in (0..jobs.len()).step_by(BAKE_BATCH) {
+            let chunk_end = (chunk_start + BAKE_BATCH).min(jobs.len());
+            let mut inputs: Vec<Option<(Option<Vec<u8>>, Option<Vec<u8>>)>> = Vec::with_capacity(chunk_end - chunk_start);
+            for j in &jobs[chunk_start..chunk_end] {
+                let ms = mod_models
+                    .entry(j.mod_lower.clone())
+                    .or_insert_with(|| Models::new(j.tree.clone(), &j.mod_id, &j.folder, out, data));
+                let mut read_opt = |rel: Option<&str>| -> std::result::Result<Option<Vec<u8>>, ()> {
+                    let Some(rel) = rel else { return Ok(None) };
+                    let Some(clean) = inside(rel) else {
+                        problems.push(format!("{}: {rel}: outside the mod's folder", ms.mod_id));
+                        return Err(());
+                    };
+                    ms.read(&clean, &mut problems).map(Some).ok_or(())
+                };
+                let loaded = match &j.kind {
+                    BakeKind::Albedo { path, .. } | BakeKind::Emissive { path, .. } => read_opt(path.as_deref()).map(|a| (a, None)),
+                    BakeKind::Normal { path, .. } | BakeKind::ParamsDirect { path, .. } | BakeKind::TintMask { path } => {
+                        read_opt(Some(path.as_str())).map(|a| (a, None))
+                    }
+                    BakeKind::ParamsPacked { mr, ao, .. } => {
+                        if mr.is_some() && mr == ao {
+                            read_opt(mr.as_deref()).map(|a| (a, None))
+                        } else {
+                            read_opt(mr.as_deref()).and_then(|a| read_opt(ao.as_deref()).map(|b| (a, b)))
+                        }
+                    }
+                    BakeKind::ParamsSolid { .. } => Ok((None, None)),
+                };
+                inputs.push(loaded.ok());
+            }
+            let baked: Vec<Option<std::result::Result<BakeOutput, String>>> = std::thread::scope(|s| {
+                let handles: Vec<_> = (chunk_start..chunk_end)
+                    .zip(inputs.iter())
+                    .map(|(gi, inp)| {
+                        let kind = &jobs[gi].kind;
+                        s.spawn(move || inp.as_ref().map(|(r0, r1)| bake_job(kind, r0.as_deref(), r1.as_deref())))
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Some(Err("texture decode panic".into())))).collect()
+            });
+            drop(inputs);
+            for (offset, res) in baked.into_iter().enumerate() {
+                let gi = chunk_start + offset;
+                let j = &jobs[gi];
+                let Some(ms) = mod_models.get_mut(&j.mod_lower) else { continue };
+                match res {
+                    Some(Ok(BakeOutput::One(webp))) => {
+                        let rel = format!("_mat/{}.webp", j.stem);
+                        if ms.put(&rel, &webp, &mut problems) {
+                            results[gi] = BakedUrls::One(format!("{}/{}", ms.url, url_path(&rel)));
+                        }
+                    }
+                    Some(Ok(BakeOutput::Tints(chs))) => {
+                        let mut urls: [Option<String>; 3] = [None, None, None];
+                        for (c, data_opt) in chs.into_iter().enumerate() {
+                            if let Some(webp) = data_opt {
+                                let rel = format!("_mat/{}_t{c}.webp", j.stem);
+                                if ms.put(&rel, &webp, &mut problems) {
+                                    urls[c] = Some(format!("{}/{}", ms.url, url_path(&rel)));
+                                }
+                            }
+                        }
+                        results[gi] = BakedUrls::Tints(urls);
+                    }
+                    Some(Err(e)) => {
+                        if is_size_limit(&e) {
+                            ms.too_large = true;
+                        }
+                        problems.push(format!("{}: material texture: {e}", ms.mod_id));
+                    }
+                    None => {}
+                }
+            }
+        }
+
+        for plan in plans {
+            let md = &mat_defs[plan.def_idx];
+            let p = &plan.parsed;
+            let mut maps = Map::new();
+            if let Some(i) = plan.albedo_job && let BakedUrls::One(u) = &results[i] {
+                maps.insert("albedo".into(), json!(u));
+            }
+            if let Some(i) = plan.normal_job && let BakedUrls::One(u) = &results[i] {
+                maps.insert("normal".into(), json!(u));
+            }
+            if let BakedUrls::One(u) = &results[plan.params_job] {
+                maps.insert("params".into(), json!(u));
+            }
+            let mut tint_bits: u32 = 0;
+            if let Some(i) = plan.tint_job && let BakedUrls::Tints(urls) = &results[i] {
+                for (c, u) in urls.iter().enumerate() {
+                    if let Some(u) = u {
+                        maps.insert(format!("tint{c}"), json!(u));
+                        tint_bits |= 1u32 << c;
+                    }
+                }
+            }
+            if let Some(i) = plan.emissive_job && let BakedUrls::One(u) = &results[i] {
+                maps.insert("emissive".into(), json!(u));
+            }
+            let mut render_flags = Vec::new();
+            let mut pbr_flags = Vec::new();
+            if p.double_sided {
+                render_flags.push("DoubleSided");
+                if p.flip_back_normals {
+                    pbr_flags.push("FlipBackfaceNormals");
+                }
+            }
+            if p.alpha_test || p.hashed {
+                render_flags.push("AlphaTested");
+                pbr_flags.push("SampleOpacity");
+            }
+            if p.hashed {
+                render_flags.push("HashedAlpha");
+                pbr_flags.push("EnableHashedAlpha");
+            }
+            if p.params.is_some() || p.occlusion.is_some() {
+                pbr_flags.push("SampleAo");
+            }
+            if p.gradient {
+                pbr_flags.push("EnableGradientMap");
+            }
+            if p.anisotropy > 0.0 {
+                pbr_flags.push("EnableAnisotropicSpecular");
+            }
+            if p.vertex_alpha {
+                pbr_flags.push("MultiplyAlphaByVertexAlpha");
+            }
+            let mut rec = json!({
+                "guid": md.guid,
+                "name": md.name,
+                "mod": md.mod_id,
+                "pbrFlags": pbr_flags,
+                "renderFlags": render_flags,
+                "tintBits": tint_bits,
+                "texCoordScaling": p.uv_scale,
+                "constantReflectance": if p.reflectance_from_params { -1.0 } else { p.reflectance },
+                "albedoVertexColorSwizzle": if p.vertex_color { 0 } else { 255 },
+                "anisotropyStrength": p.anisotropy,
+                "maps": maps,
+            });
+            if p.has_emissive {
+                rec["emissiveStrength"] = json!(p.emissive_strength);
+            }
+            materials_out.insert(md.key.clone(), rec);
+        }
+    }
+
+    for (mid_lower, ms) in &mod_models {
+        if ms.too_large {
+            too_large.insert(mid_lower.clone());
+        }
+    }
+    if !too_large.is_empty() {
+        for entry in &mut listed {
+            if let Some(id) = entry.get("id").and_then(Value::as_str) && too_large.contains(&id.to_ascii_lowercase()) {
+                entry["tooLarge"] = json!(true);
+            }
+        }
+    }
+
     problems.truncate(50);
     json!({ "format": 1, "mods": listed, "items": items, "placed": placed, "places": places, "regions": regions,
-        "colors": colors, "presets": presets, "problems": problems })
+        "colors": colors, "presets": presets, "materials": materials_out, "overrides": overrides_out, "problems": problems })
 }
 
 /// Writes `<out>/looks.json` (and the models under `<out>/looks/`): `out` is the new `modded/` folder being made.
-pub(super) fn write(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out: &Path, trees: &mut Trees, found: &[String]) -> Result<Value> {
-    let v = build_with(mods, game, data, out, trees, found);
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write(
+    mods: &[ModSource],
+    active: Option<&[ModSource]>,
+    game: Option<&Path>,
+    data: Option<&Path>,
+    char_models: Option<&HashSet<String>>,
+    out: &Path,
+    trees: &mut Trees,
+    found: &[String],
+) -> Result<Value> {
+    let v = build_with(mods, active, game, data, char_models, out, trees, found);
     crate::util::write_json_atomic(&out.join(FILE), &v)?;
     Ok(v)
 }
 
 /// What `modded/` depends on for the looks: each mod's block report (rewritten when the game loads the mods), the
-/// `blocks/*.json` its names come from, the cooked models' sidecars and the cook recipe (a cook may run after the overlay was
-/// made), and for a mod without a report its DLLs (whether it has looks to read). `data`: [`super::modded::ModdedInputs::data`].
+/// `blocks/*.json` its names and materials come from (plus referenced material PNGs for folder mods), the cooked
+/// models' sidecars and the cook recipe (plus override glTFs for folder mods), and for a mod without a report its DLLs
+/// (whether it has looks to read). `data`: [`super::modded::ModdedInputs::data`].
 pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>) -> Vec<PathBuf> {
     let Some(g) = game else { return Vec::new() };
     let mut v = Vec::new();
@@ -1008,9 +2101,15 @@ pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>, data: Option<&
             }
             continue;
         }
-        if has {
-            v.extend(Some(m.dir.join("assets/cook.json")).filter(|f| f.is_file()));
-            v.extend(sidecar_files(&m.dir.join(crate::hash::COOKED)));
+        let cook = m.dir.join("assets/cook.json");
+        let has_cook = cook.is_file();
+        if has || has_cook {
+            if has_cook {
+                v.push(cook.clone());
+            }
+            if has {
+                v.extend(sidecar_files(&m.dir.join(crate::hash::COOKED)));
+            }
         }
         let tree = |sub: &str, ext: &str| {
             std::fs::read_dir(m.dir.join(sub))
@@ -1019,10 +2118,58 @@ pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>, data: Option<&
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)))
-                .collect::<std::collections::BTreeSet<_>>()
+                .collect::<BTreeSet<_>>()
         };
-        v.extend(tree("blocks", "json"));
-        v.extend(tree("blocks/generated", "json"));
+        let b1 = tree("blocks", "json");
+        let b2 = tree("blocks/generated", "json");
+        let mut extra: BTreeSet<PathBuf> = BTreeSet::new();
+        for bf in b1.iter().chain(&b2) {
+            if let Ok(bytes) = read_capped(bf, 4 << 20)
+                && let Ok(doc) = super::modded::parse_jsonc(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'))
+            {
+                for def in doc.get("materials").and_then(Value::as_object).into_iter().flat_map(Map::values) {
+                    let mut add_png = |s: Option<&str>| {
+                        if let Some(rel) = s.and_then(inside) {
+                            let p = m.dir.join(&rel);
+                            if p.is_file() {
+                                extra.insert(p);
+                            }
+                        }
+                    };
+                    for k in ["albedo", "tintMask", "params", "metallicRoughness", "occlusion"] {
+                        add_png(def.get(k).and_then(Value::as_str));
+                    }
+                    if let Some(n) = def.get("normal") {
+                        add_png(n.as_str().or_else(|| n.get("map").and_then(Value::as_str)));
+                    }
+                    if let Some(e) = def.get("emissive") {
+                        add_png(e.as_str().filter(|s| !s.starts_with('#')).or_else(|| e.get("map").and_then(Value::as_str)));
+                    }
+                }
+            }
+        }
+        if has_cook
+            && let Ok(bytes) = read_capped(&cook, 4 << 20)
+            && let Ok(doc) = super::modded::parse_jsonc(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'))
+        {
+            for step in doc.get("steps").and_then(Value::as_array).into_iter().flatten() {
+                if step.get("op").and_then(Value::as_str) == Some("model")
+                    && (step.get("mode").and_then(Value::as_str) == Some("override")
+                        || (step.get("mode").is_none() && step.get("base").is_some()))
+                {
+                    let gltf = step.get("gltf").and_then(|g| g.as_str().or_else(|| g.as_array().and_then(|a| a.first()).and_then(Value::as_str)));
+                    if let Some(rel) = gltf.and_then(|s| inside(&format!("assets/{s}"))) {
+                        let p = m.dir.join(&rel);
+                        if p.is_file() {
+                            extra.insert(p);
+                        }
+                    }
+                }
+            }
+        }
+        v.extend(b1);
+        v.extend(b2);
+        v.extend(extra);
         if !has && m.origin != "library" {
             v.extend(tree("", "dll"));
         }
@@ -1405,7 +2552,7 @@ mod tests {
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let out = root.join("out/modded");
         let mods = [ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }];
-        let v = write(&mods, Some(&game), None, &out, &mut Trees::default(), &[]).unwrap();
+        let v = write(&mods, None, Some(&game), None, None, &out, &mut Trees::default(), &[]).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(out.join(FILE)).unwrap()).unwrap(), v);
         let item = |k: &str| v["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{id}:{k}")).cloned().unwrap();
         let braids_v = item("braids");
@@ -1755,6 +2902,228 @@ mod tests {
         assert_eq!(sets.get("mane_set").map(String::as_str), Some("models/mane.glb"));
         let models = named_models(&tree);
         assert!(models.iter().any(|(name, _, _, bones, _)| name == "mount" && bones.as_ref().and_then(Option::as_deref) == Some("mane_set")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn png_bytes(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(px).unwrap();
+        }
+        out
+    }
+
+    fn solid_png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..(w * h) {
+            px.extend_from_slice(&rgba);
+        }
+        png_bytes(w, h, &px)
+    }
+
+    #[test]
+    fn mod_material_blocks_are_baked_shrunk_and_deduplicated() {
+        let root = tmp("mat-bake");
+        let game = root.join("game");
+        let dir = root.join("mods/bodies");
+        let id = "bodies";
+        let blank = glb(&json!({ "asset": { "version": "2.0" } }));
+        for m in ["body", "body-strong", "head", "lashes", "glass", "escape-mat"] {
+            put(&dir.join(format!("models/{m}.glb")), &blank);
+        }
+        // 2048x2048 albedo to verify shrinking to <= 1024; normal with yDown; shared ORM; RGB & greyscale tint masks
+        put(&dir.join("textures/skin-albedo.png"), &solid_png(2048, 2048, [220, 180, 150, 255]));
+        put(&dir.join("textures/skin-normal.png"), &solid_png(8, 8, [160, 64, 255, 255]));
+        put(&dir.join("textures/skin-orm.png"), &solid_png(8, 8, [200, 128, 30, 255])); // R=ao(200), G=rough(128), B=metal(30)
+        put(&dir.join("textures/head-tint.png"), &solid_png(8, 8, [255, 128, 0, 255])); // R+G => tint0 + tint1
+        put(&dir.join("textures/grey-tint.png"), &solid_png(8, 8, [200, 200, 200, 255])); // greyscale => tint0 only
+        put(&dir.join("textures/lashes-albedo.png"), &solid_png(8, 8, [30, 20, 15, 200]));
+        put(&root.join("mods/outside.png"), &solid_png(4, 4, [255, 0, 0, 255]));
+        // Also write blocks/*.json with the skin material so fingerprint_lines picks up the PNGs
+        put(&dir.join("blocks/body.json"), br#"{ "format": 1, "materials": { "skin-base": { "kind": "opaque", "albedo": "textures/skin-albedo.png" } } }"#);
+        let g = |p: &str| derive_guid(id, "model", p);
+        let mg = |n: &str| derive_guid(id, "material", n);
+        let report = json!({ "format": 1, "mod": id, "blocks": {
+            "skin-base": { "material": mg("skin-base"), "definition": {
+                "kind": "opaque", "albedo": "textures/skin-albedo.png",
+                "normal": { "map": "textures/skin-normal.png", "yDown": true },
+                "metallicRoughness": "textures/skin-orm.png", "occlusion": "textures/skin-orm.png",
+                "tintMask": "textures/head-tint.png", "subsurface": { "color": "#ff6e40", "radius": 6, "strength": 1 }
+            } },
+            "skin-strong": { "material": mg("skin-strong"), "definition": {
+                "kind": "opaque", "albedo": "textures/skin-albedo.png",
+                "normal": { "map": "textures/skin-normal.png", "yDown": true },
+                "metallicRoughness": "textures/skin-orm.png", "occlusion": "textures/skin-orm.png",
+                "tintMask": "textures/head-tint.png", "subsurface": { "color": "#ff6e40", "radius": 12, "strength": 1 }
+            } },
+            "skin-grey": { "material": mg("skin-grey"), "definition": {
+                "kind": "opaque", "albedo": "textures/skin-albedo.png", "tintMask": "textures/grey-tint.png"
+            } },
+            "lashes-mat": { "material": mg("lashes-mat"), "definition": {
+                "kind": "dithered", "doubleSided": true, "flipBackNormals": false, "roughness": 0.6,
+                "albedo": "textures/lashes-albedo.png"
+            } },
+            "glass-mat": { "material": mg("glass-mat"), "definition": {
+                "kind": "transparent", "tint": "#33aa66", "shader": "shaders/glass.spv"
+            } },
+            "bad-mat": { "material": mg("bad-mat"), "definition": {
+                "kind": "opaque", "albedo": "../outside.png"
+            } },
+            "edit-only": { "material": "4d36a5d5-4db8-4339-a90a-fd3623e66b1a", "definition": {
+                "edits": "4d36a5d5-4db8-4339-a90a-fd3623e66b1a", "subsurface": { "color": "#ff6e40", "radius": 6, "strength": 1 }
+            } },
+            "unused-mat": { "material": mg("unused-mat"), "definition": {
+                "kind": "opaque", "albedo": "textures/does-not-exist.png"
+            } },
+            "part-body": { "items": [{ "guid": "41111111-2222-3333-4444-555555555551", "name": "B1" }], "bodyPart": "Chest",
+                "worn": { "model": g("models/body"), "materials": { "skin": "skin-base" } } },
+            "part-strong": { "items": [{ "guid": "41111111-2222-3333-4444-555555555552", "name": "B2" }], "bodyPart": "Waist",
+                "worn": { "model": g("models/body-strong"), "materials": { "skin": "skin-strong" } } },
+            "part-head": { "items": [{ "guid": "41111111-2222-3333-4444-555555555553", "name": "H1" }], "bodyPart": "Head",
+                "worn": { "model": g("models/head"), "materials": { "skin": mg("skin-grey"), "lashes": "lashes-mat" } } },
+            "part-glass": { "items": [{ "guid": "41111111-2222-3333-4444-555555555554", "name": "G1" }], "bodyPart": "Hands",
+                "worn": { "model": g("models/glass"), "materials": { "*": "glass-mat" } } },
+            "part-bad": { "items": [{ "guid": "41111111-2222-3333-4444-555555555555", "name": "E1" }], "bodyPart": "Feet",
+                "worn": { "model": g("models/escape-mat"), "materials": { "*": "bad-mat" } } }
+        } });
+        put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
+        let out = root.join("out/modded");
+        let mods = [ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }];
+        let v = build(&mods, Some(&game), &out);
+        let mats = v["materials"].as_object().unwrap();
+        assert!(mats.contains_key("bodies:skin-base"), "{v}");
+        assert!(mats.contains_key("bodies:skin-strong"), "{v}");
+        assert!(mats.contains_key("bodies:skin-grey"), "{v}");
+        assert!(mats.contains_key("bodies:lashes-mat"), "{v}");
+        assert!(mats.contains_key("bodies:glass-mat"), "{v}");
+        assert!(!mats.contains_key("bodies:edit-only"));
+        assert!(!mats.contains_key("bodies:unused-mat"));
+        // skin-base & skin-strong deduplicate to the same WebP paths
+        assert_eq!(mats["bodies:skin-base"]["maps"], mats["bodies:skin-strong"]["maps"]);
+        // 2048x2048 albedo shrunk to 1024x1024 WebP
+        let alb_url = mats["bodies:skin-base"]["maps"]["albedo"].as_str().unwrap();
+        let alb_img = image::decode_webp(&std::fs::read(out.join(alb_url.strip_prefix("modded/").unwrap())).unwrap()).unwrap();
+        assert_eq!((alb_img.w, alb_img.h), (1024, 1024));
+        // normal: yDown flipped (64 -> 191), B=0
+        let nrm_url = mats["bodies:skin-base"]["maps"]["normal"].as_str().unwrap();
+        let nrm_img = image::decode_webp(&std::fs::read(out.join(nrm_url.strip_prefix("modded/").unwrap())).unwrap()).unwrap();
+        assert_eq!((nrm_img.px[0], nrm_img.px[1], nrm_img.px[2]), (160, 191, 0));
+        // ORM packed: R=metal(30), G=rough(128), B=ao(200), SampleAo flag set
+        let prm_url = mats["bodies:skin-base"]["maps"]["params"].as_str().unwrap();
+        let prm_img = image::decode_webp(&std::fs::read(out.join(prm_url.strip_prefix("modded/").unwrap())).unwrap()).unwrap();
+        assert_eq!((prm_img.px[0], prm_img.px[1], prm_img.px[2]), (30, 128, 200));
+        assert!(mats["bodies:skin-base"]["pbrFlags"].as_array().unwrap().iter().any(|x| x == "SampleAo"));
+        // RGB tintMask -> tint0 + tint1 (tintBits 3); greyscale tintMask -> tint0 only (tintBits 1)
+        assert_eq!(mats["bodies:skin-base"]["tintBits"], json!(3));
+        assert!(mats["bodies:skin-base"]["maps"].get("tint0").is_some() && mats["bodies:skin-base"]["maps"].get("tint1").is_some() && mats["bodies:skin-base"]["maps"].get("tint2").is_none());
+        assert_eq!(mats["bodies:skin-grey"]["tintBits"], json!(1));
+        assert!(mats["bodies:skin-grey"]["maps"].get("tint0").is_some() && mats["bodies:skin-grey"]["maps"].get("tint1").is_none());
+        // dithered lashes: AlphaTested + HashedAlpha + DoubleSided, NO FlipBackfaceNormals, 1x1 solid params with rough ~0.6
+        assert_eq!(mats["bodies:lashes-mat"]["renderFlags"], json!(["DoubleSided", "AlphaTested", "HashedAlpha"]));
+        assert!(!mats["bodies:lashes-mat"]["pbrFlags"].as_array().unwrap().iter().any(|x| x == "FlipBackfaceNormals"));
+        let lash_prm = image::decode_webp(&std::fs::read(out.join(mats["bodies:lashes-mat"]["maps"]["params"].as_str().unwrap().strip_prefix("modded/").unwrap())).unwrap()).unwrap();
+        assert_eq!((lash_prm.w, lash_prm.h, lash_prm.px[0], lash_prm.px[1]), (1, 1, 0, 153));
+        // transparent surface still gets a colour picture (solid #33aa66), never clay
+        let glass_alb = image::decode_webp(&std::fs::read(out.join(mats["bodies:glass-mat"]["maps"]["albedo"].as_str().unwrap().strip_prefix("modded/").unwrap())).unwrap()).unwrap();
+        assert_eq!((glass_alb.w, glass_alb.h, glass_alb.px[0], glass_alb.px[1], glass_alb.px[2]), (1, 1, 0x33, 0xaa, 0x66));
+        // outside PNG refused
+        assert!(mats["bodies:bad-mat"]["maps"].get("albedo").is_none());
+        assert!(v["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("outside.png")));
+        // fingerprint tracks material PNGs in blocks/*.json
+        assert!(fingerprint_lines(&mods, Some(&game), None).contains(&dir.join("textures/skin-albedo.png")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn character_model_overrides_follow_load_order_and_skip_non_character_models() {
+        let root = tmp("overrides");
+        let game = root.join("game");
+        let blank = glb(&json!({ "asset": { "version": "2.0" }, "meshes": [{ "extras": { "targetNames": ["Female"] } }] }));
+        let head_guid = "11111111-1111-4111-8111-111111111111";
+        let body_guid = "22222222-2222-4222-8222-222222222222";
+        let sword_guid = "33333333-3333-4333-8333-333333333333";
+
+        let mod_a = root.join("mods/mod-a");
+        put(&mod_a.join("kiln.mod.json"), br#"{ "id": "mod-a", "name": "Mod A" }"#);
+        put(&mod_a.join("assets/src/head_a.glb"), &blank);
+        put(&mod_a.join("assets/src/sword_a.glb"), &blank);
+        put(&mod_a.join("assets/cook.json"), serde_json::to_vec(&json!({
+            "format": 1, "tool": "modelcook",
+            "inputs": {
+                "van_head": { "guid": head_guid, "type": "keen::RenderModel" },
+                "van_sword": { "guid": sword_guid, "type": "keen::RenderModel" }
+            },
+            "steps": [
+                { "op": "model", "gltf": "src/head_a.glb", "base": "van_head", "guid": "@van_head", "mode": "override" },
+                { "op": "model", "gltf": "src/sword_a.glb", "base": "van_sword", "guid": "@van_sword", "mode": "override" }
+            ]
+        })).unwrap().as_slice());
+
+        let mod_b = root.join("mods/mod-b");
+        put(&mod_b.join("kiln.mod.json"), br#"{ "id": "mod-b", "name": "Mod B" }"#);
+        put(&mod_b.join("models/head_b.glb"), &blank);
+        put(&mod_b.join("assets/src/body_b.glb"), &blank);
+        put(&mod_b.join("textures/b-skin.png"), &solid_png(4, 4, [210, 170, 140, 255]));
+        put(&mod_b.join("blocks/mats.json"), br#"{ "format": 1, "materials": { "skin-b": { "kind": "opaque", "albedo": "textures/b-skin.png" } } }"#);
+        put(&mod_b.join("assets/cook.json"), serde_json::to_vec(&json!({
+            "format": 1, "tool": "modelcook",
+            "inputs": {
+                "van_head": { "guid": head_guid, "type": "keen::RenderModel" },
+                "van_body": { "guid": body_guid, "type": "keen::RenderModel" }
+            },
+            "steps": [
+                { "op": "model", "gltf": "../models/head_b.glb", "base": "van_head", "guid": "@van_head", "mode": "override", "materialMap": { "skin": "skin-b" } },
+                { "op": "model", "gltf": "src/body_b.glb", "base": "van_body", "guid": "@van_body" }
+            ]
+        })).unwrap().as_slice());
+
+        let mod_off = root.join("mods/mod-off");
+        put(&mod_off.join("kiln.mod.json"), br#"{ "id": "mod-off", "name": "Mod Off" }"#);
+        put(&mod_off.join("assets/src/head_off.glb"), &blank);
+        put(&mod_off.join("assets/cook.json"), serde_json::to_vec(&json!({
+            "format": 1, "tool": "modelcook",
+            "inputs": { "van_head": { "guid": head_guid, "type": "keen::RenderModel" } },
+            "steps": [{ "op": "model", "gltf": "src/head_off.glb", "base": "van_head", "guid": "@van_head", "mode": "override" }]
+        })).unwrap().as_slice());
+
+        let src = |id: &str, dir: &Path, origin: &str| ModSource { id: id.into(), dir: dir.to_path_buf(), origin: origin.into() };
+        let all = [src("mod-a", &mod_a, "profile"), src("mod-b", &mod_b, "profile"), src("mod-off", &mod_off, "library")];
+        let active = [src("mod-a", &mod_a, "profile"), src("mod-b", &mod_b, "profile")];
+        let char_models: HashSet<String> = [head_guid.to_string(), body_guid.to_string()].into_iter().collect();
+        let out = root.join("out/modded");
+        let v = build_with_character(&all, Some(&active), Some(&game), None, Some(&char_models), &out);
+        let ovs = v["overrides"].as_object().unwrap();
+        // mod-b wins over mod-a for head; mod-a's losing glb and non-character sword are never copied; disabled mod-off is ignored
+        assert_eq!(ovs.len(), 2, "{v}");
+        assert_eq!(ovs[head_guid]["mod"], "mod-b");
+        assert_eq!(ovs[head_guid]["gltf"], "modded/looks/mod-b/models/head_b.glb");
+        assert_eq!(ovs[head_guid]["morphs"], json!(["Female"]));
+        assert_eq!(ovs[head_guid]["materials"], json!({ "skin": "skin-b" }));
+        assert_eq!(ovs[body_guid]["mod"], "mod-b");
+        assert_eq!(ovs[body_guid]["gltf"], "modded/looks/mod-b/assets/src/body_b.glb");
+        assert!(!ovs.contains_key(sword_guid));
+        assert!(!out.join("looks/mod-a/assets/src/head_a.glb").exists());
+        assert!(!out.join("looks/mod-a/assets/src/sword_a.glb").exists());
+        assert!(!out.join("looks/mod-off").exists());
+        // mod-b's MaterialBlock referenced by the override was baked even without a block report
+        assert!(v["materials"].get("mod-b:skin-b").is_some(), "{v}");
+        // fingerprint tracks cook.json and override glTF even without a block report
+        let fp = fingerprint_lines(&active, Some(&game), None);
+        assert!(fp.contains(&mod_b.join("assets/cook.json")) && fp.contains(&mod_b.join("models/head_b.glb")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn too_large_mod_is_flagged_in_looks_json() {
+        let root = tmp("too-large");
+        let dir = root.join("mods/huge");
+        let many: Vec<Value> = (0..=MAX_DEPS).map(|i| json!({ "uri": format!("t{i}.png") })).collect();
+        let v = one_gltf(&root, "huge", &dir, &json!({ "asset": { "version": "2.0" }, "images": many }));
+        assert_eq!(v["items"][0]["model"], Value::Null, "{v}");
+        assert_eq!(v["mods"][0]["tooLarge"], json!(true), "{v}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

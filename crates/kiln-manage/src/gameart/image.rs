@@ -28,6 +28,55 @@ pub fn fit_within(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     (((w as f64 * s).round() as u32).clamp(1, max_w), ((h as f64 * s).round() as u32).clamp(1, max_h))
 }
 
+/// Shrinks `src` to fit within `max_side` x `max_side` keeping the aspect ratio, never upscaling. Halves with a 2x2 box
+/// filter (premultiplied when non-opaque) while dimensions stay even and at least twice the target, then finishes with
+/// [`resize`]: keeps 4K mod textures fast and memory-light before WebP encoding.
+pub fn downscale_fit(src: &Rgba, max_side: u32) -> Rgba {
+    let (tw, th) = fit_within(src.w, src.h, max_side, max_side);
+    if src.w == tw && src.h == th {
+        return src.clone();
+    }
+    let mut cur = src.clone();
+    let opaque = cur.opaque();
+    while cur.w >= tw.saturating_mul(2) && cur.h >= th.saturating_mul(2) && cur.w % 2 == 0 && cur.h % 2 == 0 {
+        let (nw, nh) = (cur.w / 2, cur.h / 2);
+        let sw = cur.w as usize;
+        let mut next = Rgba::new(nw, nh);
+        for y in 0..nh as usize {
+            let r0 = (2 * y) * sw * 4;
+            let r1 = (2 * y + 1) * sw * 4;
+            for x in 0..nw as usize {
+                let i00 = r0 + (2 * x) * 4;
+                let i01 = i00 + 4;
+                let i10 = r1 + (2 * x) * 4;
+                let i11 = i10 + 4;
+                let o = (y * nw as usize + x) * 4;
+                if opaque {
+                    for c in 0..3 {
+                        let s = cur.px[i00 + c] as u32 + cur.px[i01 + c] as u32 + cur.px[i10 + c] as u32 + cur.px[i11 + c] as u32;
+                        next.px[o + c] = ((s + 2) / 4) as u8;
+                    }
+                    next.px[o + 3] = 255;
+                } else {
+                    let idxs = [i00, i01, i10, i11];
+                    let a_sum: u32 = idxs.iter().map(|&i| cur.px[i + 3] as u32).sum();
+                    if a_sum == 0 {
+                        next.px[o..o + 4].fill(0);
+                    } else {
+                        for c in 0..3 {
+                            let weighted: u32 = idxs.iter().map(|&i| cur.px[i + c] as u32 * cur.px[i + 3] as u32).sum();
+                            next.px[o + c] = ((weighted + a_sum / 2) / a_sum).min(255) as u8;
+                        }
+                        next.px[o + 3] = ((a_sum + 2) / 4) as u8;
+                    }
+                }
+            }
+        }
+        cur = next;
+    }
+    if cur.w != tw || cur.h != th { resize(&cur, tw, th) } else { cur }
+}
+
 fn cubic(x: f32) -> f32 {
     const A: f32 = -0.5;
     let x = x.abs();
