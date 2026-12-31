@@ -102,6 +102,7 @@ constexpr bool wants(uint32_t mode, size_t mods_rows) {
 // While the menu is not wrapped, no probe is placed once a row's height is known: the game draws its own menu, with
 // Kiln's rows in it and nothing else.
 inline constexpr float kGapRows = 2.0f;      // the game's gaps between the groups, in rows (at most 80 + 40 of 60)
+// kiln-game-value: not a game value: Kiln's own threshold, in rows
 inline constexpr float kOver = 0.25f;        // rows: taller than the space by more than this: wrap (the margin is half a row)
 inline constexpr float kBand = 1.0f / 12;    // rows: unwrap only when this much below that limit
 inline constexpr float kUnderQuit = 1.0f / 6;  // rows: the least the column holds below Quit (12.5 units, or 20)
