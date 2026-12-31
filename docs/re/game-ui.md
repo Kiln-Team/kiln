@@ -181,9 +181,22 @@ of 5d9ef2f1. Helper: `kx.py` (copied from the NoClip research) over the exe as a
   80 + 40; the 13 game rows alone are 900. **[rt]** (pixels) **[hyp]** (the 1080-unit UI; the parts of the 87 units
   below Quit). Kiln does not rely on these numbers: it reads the column's rectangle and the top of an empty,
   zero-sized stack it opens after the last entry (the same `UiVStack` / `UiNodeSize` / `UiFrameEnd` as its own stack
-  in the view; the probe's top is the rows' bottom), and wraps when the rows are taller than the column
-  (`menu_scroll.h`). That the probe is laid out like any child (a rectangle at the rows' bottom, no height) is a
-  reading of the layout rules above, for the client pass to confirm (kiln.log's `ui: the pause menu's entries: ...`).
+  in the view; the probe's top is the rows' bottom).
+- **The height, read in 46 players' logs (33.8 to 33.44 and 1.0.0, looked at on 2026-12-31).** What the lines "the
+  pause menu's height" and "the pause menu scrolls" say, in UI units **[rt]**:
+  - A row is 60 in all of them, the column at y 30 and 1020 tall, or 1140 (a canvas of 1200).
+  - Not wrapped, the first trusted reading (the third builder call) is not the settled one: 15 rows read 920 of 1020
+    and a moment later 1020 of 1040. Settled, 14 rows read 1000 of 1020, 15 read 1020 of 1040 or 1008 of 1020, 16 read
+    1035 of 1048. So the column grows with its content, the gaps are 80 + 40 in one look of the menu and 50 + 25 in the
+    other (the 40 or 25 of "menuLayouter", twice and once), 20 or 12.5 units lie below the last probe, and all of the
+    column's free space lies between the first and the last probe. Which node takes it is not known: without Kiln's
+    probes the game centres the rows (a player's vanilla picture, 13 rows, the first 90 units from the top). The build
+    number takes no height in the column.
+  - Wrapped, n rows read n x 60 (up to 33 more with some mods' entries), and 142 or 89 units of the column stay beside
+    the view: the gaps, the fixed spacer and the two flexible spacers' share. So the gaps between the groups are not
+    drawn in the scroll view.
+  - From dev.29 to 1.0.3 Kiln compared the settled reading with the column less one row: every menu wrapped, read less,
+    came back within the flip window and stayed a scroll view. Since 1.0.4 the rows are counted (`menu_scroll.h`).
 - **Cost and risk:** the game's layout asserts are fatal (`0xcb4c38`: "SmallDynamicArray is out of elements", then
   `0x8a0d90`): a wrong nesting ends the game on the first scrolled frame, which no run-time check can rule out before
   it. Kiln's crash guard limits that to one start per Kiln version and game build. A game update moves every one of
