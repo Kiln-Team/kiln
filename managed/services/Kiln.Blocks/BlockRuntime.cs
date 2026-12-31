@@ -539,6 +539,23 @@ internal static class BlockRuntime
             BlocksBridge.Log(LogLevel.Warn, $"blocks: the game's damage seed {curve.Seed} is not a whole number: Kiln keeps {shipped.Seed}");
     }
 
+    private static readonly System.Text.Json.JsonSerializerOptions ReportJson = new() { WriteIndented = true };
+
+    internal static string FormatReport(ModBlocks mod)
+    {
+        var blocks = new JsonObject();
+        foreach (var (name, lowered) in mod.Lowered.OrderBy(x => x.Key, StringComparer.Ordinal)) blocks[name] = lowered.DeepClone();
+        var programs = new JsonObject();
+        foreach (var (guid, (key, _, listing)) in mod.Programs.OrderBy(x => x.Value.Key, StringComparer.Ordinal).ThenBy(x => x.Key))
+            programs[guid.ToString()] = new JsonObject { ["key"] = key, ["listing"] = listing };
+        static JsonArray Texts(List<string> list)
+        {
+            lock (list) return new JsonArray(list.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
+        }
+        var doc = new JsonObject { ["format"] = 1, ["mod"] = mod.Id, ["blocks"] = blocks, ["programs"] = programs, ["errors"] = Texts(mod.Errors), ["warnings"] = Texts(mod.Warnings) };
+        return doc.ToJsonString(ReportJson);
+    }
+
     // What `kiln blocks` reads: each mod's blocks as they were lowered, with their programs as listings and what went wrong.
     internal static void WriteReports()
     {
@@ -548,20 +565,11 @@ internal static class BlockRuntime
             mod.ReportDirty = false;
             try
             {
-                var blocks = new JsonObject();
-                foreach (var (name, lowered) in mod.Lowered.OrderBy(x => x.Key, StringComparer.Ordinal)) blocks[name] = lowered.DeepClone();
-                var programs = new JsonObject();
-                foreach (var (guid, (key, _, listing)) in mod.Programs.OrderBy(x => x.Value.Key, StringComparer.Ordinal))
-                    programs[guid.ToString()] = new JsonObject { ["key"] = key, ["listing"] = listing };
-                JsonArray Texts(List<string> list)
-                {
-                    lock (list) return new JsonArray(list.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
-                }
-                var doc = new JsonObject { ["format"] = 1, ["mod"] = mod.Id, ["blocks"] = blocks, ["programs"] = programs, ["errors"] = Texts(mod.Errors), ["warnings"] = Texts(mod.Warnings) };
+                var text = FormatReport(mod);
                 var file = BlocksBridge.BlockReportFile(mod.Id);
                 var id = mod.Id;
-                // off the tick (HTR, 2026-12-10: a write on the server tick waits for the disk); a report that waits is replaced
-                OffTickWriter.Write(file, doc.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }),
+                // off the tick (HTR, 2026-12-10: a write on the server tick waits for the disk); skip rewrite when unchanged
+                OffTickWriter.WriteIfChanged(file, text,
                     e => BlocksBridge.Log(LogLevel.Warn, $"blocks: {id}: the report for `kiln blocks` was not written: {e.Message}"));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)

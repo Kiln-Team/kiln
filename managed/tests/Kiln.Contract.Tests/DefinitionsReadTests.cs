@@ -201,6 +201,30 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
     }
 
     [Fact]
+    public void Restart_with_unchanged_definitions_does_not_rewrite_the_file()
+    {
+        Setup(6);
+        var path = DefinitionsExport.FilePath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var oldStamp = "2026-01-01T00:00:00Z";
+        File.WriteAllText(path, $"{{\"format\": 1, \"written\": \"{oldStamp}\", \"definitions\": {_list}}}\n");
+        var oldTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(path, oldTime);
+
+        // Fresh game boot (ResetForTests ran in Setup) with identical definitions -> must not touch the file.
+        DefinitionsExport.Tick(12);
+        Assert.Equal(oldTime, File.GetLastWriteTimeUtc(path));
+        Assert.Contains(oldStamp, Written(), StringComparison.Ordinal);
+
+        // Real definition change -> rewrites with new content and fresh stamp.
+        _list = List("chest", "anvil");
+        _revision++;
+        DefinitionsExport.Tick(37);
+        Assert.Contains("\"anvil\"", Written(), StringComparison.Ordinal);
+        Assert.DoesNotContain(oldStamp, Written(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Without_the_export_revision_the_launchers_file_is_compared_at_every_look()
     {
         Setup(5);

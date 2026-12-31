@@ -14,7 +14,7 @@ namespace Kiln;
 /// right after the call.</remarks>
 internal static class OffTickWriter
 {
-    private sealed record Item(string? Text, Action<Exception>? Failed, Action? Work = null);
+    private sealed record Item(string? Text, Action<Exception>? Failed, Action? Work = null, bool OnlyIfChanged = false, Func<string, bool>? SameContent = null);
 
     private static readonly object Lock = new();
     private static readonly Dictionary<string, Item> Waiting = new(StringComparer.Ordinal);
@@ -24,17 +24,26 @@ internal static class OffTickWriter
 
     /// <summary>Writes <paramref name="text"/> (UTF-8, no BOM) to <paramref name="path"/>, creating its folder, through
     /// <c>path.tmp</c>. <paramref name="failed"/> (any thread) hears an I/O failure; without it the failure is logged.</summary>
-    public static void Write(string path, string text, Action<Exception>? failed = null)
+    public static void Write(string path, string text, Action<Exception>? failed = null) =>
+        Enqueue(path, new Item(text, failed));
+
+    /// <summary>Like <see cref="Write"/>, but skips rewriting <paramref name="path"/> when it already exists with the
+    /// same content (checked off the tick thread; <paramref name="sameContent"/> overrides exact equality, e.g. to ignore
+    /// a write timestamp).</summary>
+    public static void WriteIfChanged(string path, string text, Action<Exception>? failed = null, Func<string, bool>? sameContent = null) =>
+        Enqueue(path, new Item(text, failed, OnlyIfChanged: true, SameContent: sameContent));
+
+    private static void Enqueue(string path, Item item)
     {
         if (OffTickPoller.InlineForTests)
         {
-            WriteNow(path, new Item(text, failed));
+            WriteNow(path, item);
             return;
         }
         lock (Lock)
         {
             if (!Waiting.ContainsKey(path)) Order.Enqueue(path);
-            Waiting[path] = new Item(text, failed);
+            Waiting[path] = item;
             if (_working) return;
             _working = true;
         }
@@ -130,6 +139,21 @@ internal static class OffTickWriter
 
     private static void WriteNow(string path, Item item)
     {
+        if (item.OnlyIfChanged && File.Exists(path))
+        {
+            try
+            {
+                var existing = File.ReadAllText(path, new UTF8Encoding(false));
+                var same = item.SameContent is { } check
+                    ? check(existing)
+                    : string.Equals(existing, item.Text, StringComparison.Ordinal);
+                if (same) return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Unreadable existing file: fall through and write fresh.
+            }
+        }
         var tmp = path + ".tmp";
         try
         {
