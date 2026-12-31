@@ -1618,9 +1618,10 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
 
     // ---- a creature block (its variant's definition) ----
 
-    private static NpcCreature Creature(string name) => new()
+    private NpcCreature Creature(string name) => new()
     {
-        Mod = "mind-table", Name = name, Variant = $"mind-table:{name}", Template = "clone", Owner = Creatures.OwnerKey.Named("mod:mind-table"),
+        Mod = "mind-table", Name = name, Variant = $"mind-table:{name}", Template = "clone",
+        Owner = new Creatures.OwnerKey(_context.Owner, _context, "mind-table"),
     };
     private static AIBlock Senses(Relation wildlife = Relation.Neutral) => new()
     {
