@@ -27,6 +27,24 @@ struct GpuFrame {
 };
 static_assert(sizeof(GpuEffect) == 96 && sizeof(GpuFrame) == 16 + 96 * KILN_SCREEN_MAX_EFFECTS);
 
+// Where an effect in the world is to be seen (kiln_screen.h distance_*). Effects with the same one share its cost.
+struct Distance {
+    float from = 0, full = 0, sky = 1;
+    uint32_t around = KILN_SCREEN_AROUND_PLAYER;
+    bool operator==(const Distance&) const = default;
+};
+// The distances one frame has been measured for. An effect draws through layer i + 1, 0 is everywhere (GpuEffect.shape[2]).
+struct Layers {
+    uint32_t count = 0;
+    Distance at[KILN_SCREEN_MAX_EFFECTS];
+    // 0: not among them
+    uint32_t of(const Distance& d) const {
+        for (uint32_t i = 0; i < count; ++i)
+            if (at[i] == d) return i + 1;
+        return 0;
+    }
+};
+
 // What a caller handed over, which may be built against an older header: the fields its size covers, the defaults for the rest. False: too
 // small to be one.
 bool take_effect(const KilnScreenEffect* from, KilnScreenEffect* to);
@@ -62,9 +80,12 @@ public:
     // built still plays whole. Returns frame.count: 0 can also mean only that everything is faded out this instant.
     // The effects over all the game shows; those between the world and the UI have a frame of their own:
     uint32_t compose(double now, GpuFrame& frame);
-    // where the game records its frame (world_pass.cpp),
-    uint32_t compose_world(double now, GpuFrame& frame);
-    // and while the game draws no world (a menu, a loading screen) this ends those whose time is up. One no frame has shown yet waits.
+    // where the game records its frame (world_pass.cpp). One with a distance this frame wasn't measured for isn't drawn; if it hasn't begun it
+    // goes on waiting.
+    uint32_t compose_world(double now, const Layers& layers, GpuFrame& frame);
+    // The different distances of what plays in the world.
+    Layers distances() const;
+    // While the game draws no world (a menu, a loading screen) this ends those whose time is up.
     void pass_time_without_world(double now);
 
 private:
@@ -84,8 +105,8 @@ private:
         double seen = 0;
     };
     static float level(Live& l, double now, bool* done);
-    template <class Draw>
-    void run(uint32_t place, double now, bool start, Draw&& draw);
+    template <class Start, class Draw>
+    void run(uint32_t place, double now, Start&& start, Draw&& draw);
 
     mutable std::mutex mu_;
     std::vector<Live> live_;  // in the order they run

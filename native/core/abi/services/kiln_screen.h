@@ -31,6 +31,9 @@ extern "C" {
 /* KilnScreenEffect.place (since 1.1.1) */
 #define KILN_SCREEN_PLACE_SCREEN 0u /* over all the game shows, its UI too */
 #define KILN_SCREEN_PLACE_WORLD 1u  /* on the finished picture of the world, under the game's UI. Runs before every effect of the other place */
+/* KilnScreenEffect.distance_around (since 1.1.1) */
+#define KILN_SCREEN_AROUND_PLAYER 0u /* from 1 m above the player's feet; from the camera while the game shows no player */
+#define KILN_SCREEN_AROUND_CAMERA 1u
 
 /* Values outside the ranges below are clamped, and a NaN reads as the field's "no change". KilnScreenEffect zeroed is not "no change":
  * start from kiln_screen_effect_defaults. Colours are sRGB, as in #rrggbb, 0..1.
@@ -54,6 +57,13 @@ typedef struct KilnScreenEffect {
     float fill[4];          /* rgb the whole picture goes to this colour, a how much (0..1): a fade or a flash. a = 0 */
     /* since 1.1.1 */
     uint32_t place;         /* KILN_SCREEN_PLACE_*. SCREEN */
+    /* With KILN_SCREEN_PLACE_WORLD the effect can follow the distance: none of it at distance_from, all of it at distance_full and on, softly
+     * in between. full above from: on what is far; full below from: on what is near. Water counts where its surface is; smoke, flames and
+     * glass count as what is behind them. A frame whose depth Kiln can't read leaves such an effect out. */
+    float distance_from;    /* metres, 0..10000. 0 */
+    float distance_full;    /* metres, 0..10000; less than 0: no distance, the effect is everywhere. -1 */
+    float distance_sky;     /* how much of it the sky gets, 0..1. 1 */
+    uint32_t distance_around; /* KILN_SCREEN_AROUND_*. PLAYER */
 } KilnScreenEffect;
 
 typedef struct KilnScreenStatus {
@@ -226,6 +236,10 @@ static inline KilnScreenEffect kiln_screen_effect_defaults(void) {
     e.fill[0] = e.fill[1] = e.fill[2] = 0.0f;
     e.fill[3] = 0.0f;
     e.place = KILN_SCREEN_PLACE_SCREEN;
+    e.distance_from = 0.0f;
+    e.distance_full = -1.0f;
+    e.distance_sky = 1.0f;
+    e.distance_around = KILN_SCREEN_AROUND_PLAYER;
     return e;
 }
 

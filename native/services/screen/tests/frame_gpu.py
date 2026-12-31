@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """kiln.screen's effects between the finished world and the game's UI, on a real graphics card and headless (docs/re/frame-order.md).
 
-    python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--part picture|distance] [--validate] [--cost] [--picture DIR]
+    python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--part picture|far|distance] [--validate] [--cost] [--picture DIR]
 
 Needs glslc, g++, numpy and a Vulkan device. It plays the game around the code Kiln ships (world_pass.cpp, core.cpp, shaders/build/world_*.spv,
 through worldgpu.cpp). With KILN_GAME (read only) the game's own two last steps run around Kiln's: PostUpscale before it and, in HDR,
@@ -11,7 +11,9 @@ What it shows:
   1. How the picture is encoded where Kiln draws: SDR and HDR, from the game's own shader.
   2. The order works out: PostUpscale, Kiln's two steps, then the UI. The world has the effect, an opaque pixel of the UI is the same to the bit
      with and without it, in SDR and in HDR, and nothing changes while nothing plays, while Kiln still builds and after the end.
-  3. The distance meets the bigger picture: depth at 1/1, 1/1.5, 1/1.72, 1/2 and 1/3 of the output size, sampled with a jitter that changes
+  3. An effect with a distance: what is near keeps the game's bits, what is far and the sky have all of it, and between it is as much as the
+     formula says; the near side alone, the sky left out, from the player, several distances at once, and a frame without a depth.
+  4. The distance meets the bigger picture: depth at 1/1, 1/1.5, 1/1.72, 1/2 and 1/3 of the output size, sampled with a jitter that changes
      every frame. Against 64 rays per pixel, once it has settled: how much a pixel's amount moves from frame to frame, how far it is off at
      edges, and that while the view turns no pixel has an amount that isn't there within 2.5 depth texels (a trail). The plain ways
      (nearest texel, filters without a memory) are measured beside it, and one that does trail, to see that it is noticed.
@@ -23,7 +25,6 @@ import argparse
 import ctypes
 import math
 import os
-import statistics
 import struct
 import subprocess
 import sys
@@ -40,7 +41,7 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--device", default="NVIDIA")
 ap.add_argument("--cost", action="store_true")
 ap.add_argument("--validate", action="store_true")
-ap.add_argument("--part", choices=("picture", "distance"), help="1 and 2, or 3, alone")
+ap.add_argument("--part", choices=("picture", "far", "distance"), help="1 and 2, 3, or 4 alone")
 ap.add_argument("--picture")
 args = ap.parse_args()
 OUT = Path(os.environ.setdefault("KILN_OUT", str(Path(tempfile.gettempdir()) / "kiln-vfx-gpu")))
@@ -93,10 +94,12 @@ def places(w, h, dx=0.0, dy=0.0):
     return np.meshgrid(u * W / H, -v)
 
 
-def amount(z, x, y):
+def amount(z, x, y, begin=FROM, full=FULL, centre=(0, 0, 0)):
+    """How much, by the distance from a place `centre` metres beside the camera (right, up, forward)."""
     t = math.tan(FOV / 2)
-    far = np.where(np.isinf(z), 1e9, z) * np.sqrt((x * t) ** 2 + (y * t) ** 2 + 1)
-    s = np.clip((far - FROM) / (FULL - FROM), 0, 1)
+    z = np.where(np.isinf(z), 1e9, z)
+    far = np.sqrt((z * x * t - centre[0]) ** 2 + (z * y * t - centre[1]) ** 2 + (z - centre[2]) ** 2)
+    s = np.clip((far - begin) / (full - begin), 0, 1)
     return s * s * (3 - 2 * s)
 
 
@@ -116,13 +119,13 @@ def depth_at(w, h, jitter, turn=(0, 0)):
     return reverse_z(seen(x, y, turn))
 
 
-def truth(turn=(0, 0), rays=8):
+def truth(turn=(0, 0), rays=8, **how):
     """Per pixel over rays x rays rays: the mean, the lowest and the highest amount."""
     total, low, high = np.zeros((H, W)), np.ones((H, W)), np.zeros((H, W))
     for j in range(rays):
         for i in range(rays):
             x, y = places(W, H, (i + 0.5) / rays - 0.5, (j + 0.5) / rays - 0.5)
-            one = amount(seen(x, y, turn), x, y)
+            one = amount(seen(x, y, turn), x, y, **how)
             total, low, high = total + one, np.minimum(low, one), np.maximum(high, one)
     return total / rays ** 2, low, high
 
@@ -170,40 +173,21 @@ def read(img, w, h, fmt):
     return a.reshape(h, w) if a.size == w * h else a.reshape(h, w, 4)
 
 
-def without_format(code):
-    """The result image without a format (glslc gives HLSL's RWTexture2D<float4> Rgba32f), and the capability that writing such an image needs."""
-    words = list(struct.unpack(f"<{len(code) // 4}I", code))
-    out, at = words[:5], 5
-    while at < len(words):
-        op, n = words[at] & 0xFFFF, words[at] >> 16
-        one = words[at:at + n]
-        if op == 25 and one[7] == 2 and one[8] == 1:     # OpTypeImage, a storage image, Rgba32f
-            one[8] = 0
-        out += one
-        if op == 17 and one[1] == 1:                     # after OpCapability Shader: StorageImageWriteWithoutFormat
-            out += [2 << 16 | 17, 56]
-        at += n
-    return struct.pack(f"<{len(out)}I", *out)
-
-
-VS, PS = compiled("vertex", "vs_main"), compiled("fragment", "ps_copy")
-CS = {e: without_format(compiled("compute", e)) for e in ("cs_copy", "cs_world")} | {"cs_amount": compiled("compute", "cs_amount")}
-SETS = [[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (0, 1, 0), (3, 1, 0)]]
+VS, PS, AMOUNT = compiled("vertex", "vs_main"), compiled("fragment", "ps_copy"), compiled("compute", "cs_amount")
+SETS = [[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (0, 1, 0)]]
 
 
 class Steps:
-    """Kiln's two dispatches on a picture of one size and format: copy it, then work out the amounts and write what changes."""
+    """The test's own: a picture drawn onto one of a size and format, and the other ways to an amount."""
 
-    def __init__(self, w, h, fmt, target=None):
-        self.w, self.h, self.fmt, self.target = w, h, fmt, target
-        self.copy = image(w, h, fmt, 6)
+    def __init__(self, w, h, fmt):
+        self.w, self.h, self.fmt = w, h, fmt
         self.kept = image(w, h, R16F, 5)
         self.frame, self.frame_map = DEV.buffer(16 + 8 * 96)
         self.view, self.view_map = DEV.buffer(64)
-        self.copying, self.world = self.layout(target, self.copy), self.layout(self.copy, target)
-        self.pipes = {e: DEV.compute(self.world, code, e.encode(), e) for e, code in CS.items()}
+        self.frame_map[:16] = struct.pack("<2f2I", w, h, 0, 1)
 
-    def layout(self, source, result=None):
+    def layout(self, source=None):
         lay = DEV.layout(SETS, 0)
         DEV.ok(LIB.vg_bind_buffer(lay, 0, 0, self.frame), "frame")
         DEV.ok(LIB.vg_bind_buffer(lay, 0, 4, self.view), "view")
@@ -211,8 +195,6 @@ class Steps:
         DEV.ok(LIB.vg_bind_image(lay, 0, 3, 0, self.kept), "kept")
         if source is not None:
             DEV.ok(LIB.vg_bind_image(lay, 0, 1, 0, source), "source")
-        if result is not None:
-            DEV.ok(LIB.vg_bind_image(lay, 0, 6, 0, result), "result")
         return lay
 
     def draws(self, layout, blend):
@@ -220,34 +202,10 @@ class Steps:
         return DEV.ok(LIB.vg_graphics_pipeline(layout, VS, len(VS), b"vs_main", PS, len(PS), b"ps_copy", 1, (ctypes.c_int * 1)(self.fmt),
                                                (ctypes.c_int * 5)(*blend), 0, 7, 0, 0, 0, ctypes.byref(ms)), "ps_copy")
 
-    def effect(self, exposure=1.0, saturation=1.0, tint=(1, 1, 1, 0), fill=(0, 0, 0, 0), strength=1.0, count=1):
-        one = struct.pack("<24f", exposure, 1, saturation, 1, 1, 1, 1, 1, *tint, 0, 0, 0, 0, 0, 1, 0, strength, *fill)
-        self.frame_map[:16 + 96] = struct.pack("<2f2I", self.w, self.h, count, 1) + one
-
-    def set_depth(self, img, w, h, jitter, width, keep, hdr=0.0, loose=0.0):
-        t = math.tan(FOV / 2)
-        DEV.ok(LIB.vg_bind_image(self.world, 0, 2, 0, img), "depth")
-        self.view_map[:60] = struct.pack("<15f", w, h, *jitter, t * self.w / self.h, t, NEAR, FAR, FROM, FULL, 1.0, width, keep, hdr, loose)
-
-    def dispatch(self, entry, layout):
-        LIB.vg_cmd_bind_compute(self.pipes[entry], layout)
-        LIB.vg_cmd_dispatch((self.w + 7) // 8, (self.h + 7) // 8, 1)
-        LIB.vg_cmd_barrier()
-
     def draw(self, target, pipe, layout, keep=1):
         LIB.vg_cmd_pass_begin(1, (ctypes.c_int * 1)(target), -1, keep, (ctypes.c_float * 4)())
         LIB.vg_cmd_draw(pipe, layout, 3, 1, 0, 0)
         LIB.vg_cmd_pass_end()
-
-    def record_copy(self):
-        LIB.vg_cmd_sample(self.target)
-        LIB.vg_cmd_storage(self.copy)
-        self.dispatch("cs_copy", self.copying)
-
-    def record_world(self):
-        LIB.vg_cmd_sample(self.copy)
-        LIB.vg_cmd_storage(self.target)
-        self.dispatch("cs_world", self.world)
 
 
 # ---- what Kiln ships ----------------------------------------------------------------------------------------------------
@@ -255,7 +213,8 @@ class Effect(ctypes.Structure):      # KilnScreenEffect
     _fields_ = [("size", ctypes.c_uint32), ("order", ctypes.c_int32)] + [(n, ctypes.c_float) for n in (
         "strength", "fade_in", "seconds", "fade_out", "exposure", "contrast", "saturation", "gamma", "temperature")] + [
         ("tint", ctypes.c_float * 4), ("vignette", ctypes.c_float * 4), ("vignette_radius", ctypes.c_float), ("vignette_softness", ctypes.c_float),
-        ("fill", ctypes.c_float * 4), ("place", ctypes.c_uint32)]
+        ("fill", ctypes.c_float * 4), ("place", ctypes.c_uint32), ("distance_from", ctypes.c_float), ("distance_full", ctypes.c_float),
+        ("distance_sky", ctypes.c_float), ("distance_around", ctypes.c_uint32)]
 
 
 class Picture(ctypes.Structure):     # KilnFinishedPicture
@@ -263,7 +222,33 @@ class Picture(ctypes.Structure):     # KilnFinishedPicture
                 ("view", ctypes.c_void_p), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32), ("format", ctypes.c_uint32), ("hdr", ctypes.c_uint32)]
 
 
+class Depth(ctypes.Structure):       # KilnFinishedDepth
+    _fields_ = [("size", ctypes.c_uint32), ("player", ctypes.c_uint32), ("frame", ctypes.c_uint64), ("completed", ctypes.c_uint64), ("cmd", ctypes.c_void_p),
+                ("view", ctypes.c_void_p), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32), ("tex_width", ctypes.c_uint32), ("tex_height", ctypes.c_uint32),
+                ("near_plane", ctypes.c_float), ("far_plane", ctypes.c_float), ("jitter", ctypes.c_float * 2), ("tan_x", ctypes.c_float), ("tan_y", ctypes.c_float),
+                ("centre", ctypes.c_float * 3), ("reserved", ctypes.c_uint32)]
+
+
+PLAYER, CAMERA = 0, 1
 READ, WRITE = 1, 2
+
+
+class Seen:
+    """The scene's depth as the game has it: a part of an image, and beyond that part what an earlier frame left there."""
+
+    def __init__(self, w, h, jitter, turn=(0, 0), room=0, player=None):
+        d = np.full((h + room, w + room), reverse_z(np.float64(1.0)), np.float32)
+        d[:h, :w] = depth_at(w, h, jitter, turn)
+        self.w, self.h, self.tw, self.th, self.jitter, self.player = w, h, w + room, h + room, jitter, player
+        self.image = image(self.tw, self.th, R32F, 0, d)
+
+    def record(self, call, number, done, cmd):
+        t = math.tan(FOV / 2)
+        LIB.vg_cmd_sample(self.image)
+        call(ctypes.byref(Depth(ctypes.sizeof(Depth), self.player is not None, number, done, cmd, LIB.vg_image_view(self.image), self.w, self.h, self.tw, self.th,
+                                NEAR, FAR, self.jitter, t * W / H, t, self.player or (0, 0, 0))))
+
+
 LIB.vg_handles.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
 LIB.vg_image_view.restype = ctypes.c_void_p
 
@@ -279,6 +264,7 @@ class Kiln:
         lib.wg_play.argtypes = [ctypes.POINTER(Effect)]
         lib.wg_clock.argtypes = [ctypes.c_double]
         lib.wg_picture.argtypes = [ctypes.POINTER(Picture)]
+        lib.wg_depth.argtypes = [ctypes.POINTER(Depth)]
         lib.wg_release.argtypes = [ctypes.c_uint64]
         lib.wg_log.restype = ctypes.c_char_p
         if lib.wg_effect_size() != ctypes.sizeof(Effect):
@@ -299,12 +285,14 @@ class Kiln:
     def stop(self, handle):
         self.lib.wg_stop(handle, 1)
 
-    def record(self, target, w, h, fmt, hdr=False, lag=None):
-        """Both steps of a frame, the target's layouts moved as the game does it."""
+    def record(self, target, w, h, fmt, hdr=False, lag=None, depth=None):
+        """Kiln's steps of a frame, the target's layouts moved as the game does it. Without a depth: a frame whose depth Kiln couldn't read."""
         self.number += 1
         self.now += 1 / 60
         self.lib.wg_clock(self.now)
         done = max(0, self.number - 1 - (self.LAG if lag is None else lag))
+        if depth:
+            depth.record(self.lib.wg_depth, self.number, done, self.handles[3])
         for step in (READ, WRITE):
             LIB.vg_cmd_sample(target) if step == READ else LIB.vg_cmd_storage(target)
             self.lib.wg_picture(ctypes.byref(Picture(ctypes.sizeof(Picture), step, self.number, done, self.handles[3], LIB.vg_image_view(target), w, h, fmt, hdr)))
@@ -376,7 +364,7 @@ class Game:
         world, self.z = synthetic_world()
         scene = np.concatenate([world, np.ones((H, W, 1))], 2)
         self.target = target = image(W, H, self.fmt, 6)
-        self.steps = steps = Steps(W, H, self.fmt, target)
+        self.steps = steps = Steps(W, H, self.fmt)
         expected = srgb(world @ TO_2020.T if hdr else world)
         self.expected = expected = expected if hdr else np.clip(expected, 0, 1)
         self.fill = self.composite = self.post = None
@@ -525,7 +513,7 @@ def formats(kiln):
         w, h = 200, 120
         given = rng.integers(0, 2 ** 32, (h, w), np.uint32) if fmt != RGBA16F else rng.random((h, w, 4)).astype(np.float16)
         source, target = image(w, h, fmt, 0, given), image(w, h, fmt, 6)
-        steps = Steps(w, h, fmt, target)
+        steps = Steps(w, h, fmt)
         layout = steps.layout(source)
         pipe = steps.draws(layout, [0, 0, 0, 0, 0])
 
@@ -590,49 +578,203 @@ def shader_entry(code):
     raise SystemExit("no entry point")
 
 
-# ---- 3: distance against the bigger picture ----------------------------------------------------------------------------
-WAYS = [("nearest texel", 0.0, 0.0, 0), ("filter 1 texel", 1.0, 0.0, 0), ("filter 3 texels", 3.0, 0.0, 0), ("remembers freely", 1.0, 0.9, 1), ("1 texel, remembers", 1.0, 0.9, 0)]
+# ---- 3: an effect with a distance ---------------------------------------------------------------------------------------
+def far(game, kiln):
+    print(f"{'HDR' if game.hdr else 'SDR'}: from {FROM:g} m on, all of it from {FULL:g} m", flush=True)
+    same = np.array_equal
+    kiln.lib.wg_release(kiln.number)     # it starts with images for one distance
+    ratio, me = 1.5, (0.6, -0.7, 5.0)    # where the player stands
+    dw, dh = round(W / ratio), round(H / ratio)
+    eye = Seen(dw, dh, (0.31, -0.22), room=40, player=me)
+    draw = lambda: kiln.record(game.target, W, H, game.fmt, game.hdr, depth=eye)
+    plain, plain_ui = game.frame(), game.frame(ui=True)
+    light = game.linear(plain)
+    sky = np.isinf(game.z)
+    reach = math.ceil(2.5 * ratio)
+
+    def around(**how):
+        """Amounts per pixel; where they are 0 and 1 all around; where they hardly change, so that the filter doesn't matter."""
+        mean, low, high = truth(**how)
+        low, high = within(low, high, reach)
+        return mean, high == 0, low == 1, high - low < 0.12
+
+    def play(**fields):
+        h = kiln.play(**fields)
+        game.frame(draw)
+        kiln.ready()
+        return h
+
+    whole_sky = within(sky, sky, reach)[0] == 1
+    much, none, everything, even = around()
+    h = play(**HAZE, distance_from=FROM, distance_full=FULL, distance_around=CAMERA)
+    for _ in range(3):
+        got = game.frame(draw)
+    check("what is near keeps the game's bits", same(got[none], plain[none]), f"{none.sum()} pixels")
+    off = game.off_by(got, hazed(light))[everything]
+    check("what is far and the sky have all of it", off.max() < 0.006, f"{everything.sum()} pixels, largest difference {off.max():.5f}")
+    mixed = lambda c, to, a: c + (to - c) * a[..., None]
+    between = even & ~none & ~everything
+    off = game.off_by(got, mixed(light, hazed(light), much))[between]
+    check("between it is as much as the formula says", off.max() < 0.03 and between.sum() > 5000, f"{between.sum()} pixels, largest difference {off.max():.5f}")
+    if game.shows_ui:
+        b = game.frame(draw, ui=True)
+        solid = game.ui[..., 3] == 255
+        check("an opaque pixel of the UI is the same to the bit", same(plain_ui[solid], b[solid]))
+        if args.picture and not game.hdr:
+            Path(args.picture).mkdir(parents=True, exist_ok=True)
+            png(Path(args.picture) / "frame-far.png", np.ascontiguousarray(b[..., :3]))
+    check("a frame without a depth is the game's", same(game.frame(lambda: kiln.record(game.target, W, H, game.fmt, game.hdr)), plain) and kiln.lib.wg_playing(h))
+    check("and the next one has it again", same(game.frame(draw)[none], plain[none]) and not same(game.frame(draw), plain))
+    kiln.stop(h)
+
+    h = play(**HAZE, distance_from=FROM, distance_full=FULL, distance_around=CAMERA, distance_sky=0.0)
+    got = game.frame(draw)
+    check("the sky left out: its bits stay, the far ground has all of it", same(got[whole_sky], plain[whole_sky]) and whole_sky.sum() > 5000 and
+          game.off_by(got, hazed(light))[everything & within(~sky, ~sky, reach)[0]].max() < 0.006)
+    kiln.stop(h)
+
+    h = play(**HAZE, distance_from=FULL, distance_full=FROM, distance_around=CAMERA, distance_sky=0.0)
+    got = game.frame(draw)
+    off = game.off_by(got, hazed(light))[none]
+    check("the near side alone: what is near has all of it, what is far keeps its bits", off.max() < 0.006 and same(got[everything], plain[everything]), f"largest difference {off.max():.5f}")
+    kiln.stop(h)
+
+    h = play(**HAZE, distance_from=12.0, distance_full=12.0, distance_around=CAMERA)
+    got = game.frame(draw)
+    _, none12, all12, _ = around(begin=12.0, full=12.001)
+    check("a hard edge", same(got[none12], plain[none12]) and game.off_by(got, hazed(light))[all12].max() < 0.006 and none12.sum() > 5000)
+    kiln.stop(h)
+
+    near_me, none_me, all_me, even_me = around(begin=2.0, full=6.0, centre=me)
+    h = play(**HAZE, distance_from=2.0, distance_full=6.0)
+    got = game.frame(draw)
+    off = game.off_by(got, mixed(light, hazed(light), near_me))[even_me]
+    check("from the player", same(got[none_me], plain[none_me]) and none_me.sum() > 1000 and off.max() < 0.03, f"{none_me.sum()} pixels near the player, largest difference {off.max():.5f}")
+    eye.player = None
+    _, none_eye, all_eye, _ = around(begin=2.0, full=6.0)
+    got = [game.frame(draw) for _ in range(2)][1]
+    check("no player there: from the camera", same(got[none_eye], plain[none_eye]) and game.off_by(got, hazed(light))[all_eye].max() < 0.006)
+    eye.player = me
+    # a second distance beside it, and one effect everywhere
+    grey = kiln.play(saturation=0.0, order=-1)
+    red = kiln.play(fill=(1, 0, 0, 0.5), distance_from=FROM, distance_full=FULL, distance_around=CAMERA, order=1)
+    lum = np.repeat((light @ np.array([0.2126, 0.7152, 0.0722]))[..., None], 3, 2)
+    first = mixed(lum, hazed(lum), near_me)
+    got = [game.frame(draw) for _ in range(2)][1]
+    off = game.off_by(got, first)[even_me]
+    check("a new distance waits for its images, the others go on", off.max() < 0.03 and kiln.lib.wg_playing(red), f"largest difference {off.max():.5f}")
+    kiln.ready()
+    got = [game.frame(draw) for _ in range(2)][1]
+    off = game.off_by(got, mixed(first, first + (np.array([1.0, 0, 0]) - first) * 0.5, much))[even_me & even]
+    check("two distances and one everywhere, in their order", off.max() < 0.04, f"largest difference {off.max():.5f}")
+    for one in (h, grey, red):
+        kiln.stop(one)
+    check("stopped: the game's picture to the bit", same(game.frame(draw), plain))
 
 
-def distance():
+def memory(kiln):
+    """What is kept from frame to frame belongs to one distance: a new one starts without it, and one that stays isn't disturbed."""
+    print("what is kept from frame to frame", flush=True)
+    dw, dh = round(W / 2), round(H / 2)
+    views = [Seen(dw, dh, j) for j in jitters(2.0)[:6]]
+    scope = Amounts(kiln)
+    here = dict(distance_from=FROM, distance_full=FULL)
+    other = dict(distance_from=3.0, distance_full=8.0)
+
+    def run(before, then, beside=None):
+        """The amounts of `then` in its first and its sixth frame, after `before` has played."""
+        scope.play(**before)
+        if beside:      # changes nothing, but has its distance
+            kiln.play(distance_around=CAMERA, **beside)
+        scope.frame(views[0], False)
+        kiln.ready()
+        for v in views:
+            scope.frame(v, False)
+        scope.play(**then)
+        got = [scope.frame(v) for v in views[::-1]]
+        kiln.lib.wg_stop_all()
+        return got
+    a, b = run(other, here), run(dict(distance_from=60.0, distance_full=90.0), here)
+    check("a new distance takes nothing over", all(np.array_equal(x, y) for x, y in zip(a, b)))
+    c = run(other, here, beside=here)
+    check("one that plays on keeps its own", not np.array_equal(a[0], c[0]) and np.abs(a[0] - c[0]).max() > 0.02, f"{np.abs(a[0] - c[0]).max():.3f} where it remembers")
+
+
+# ---- 4: distance against the bigger picture ----------------------------------------------------------------------------
+class Amounts:
+    """What amount each pixel gets from Kiln: white over black in light above 1's encoding, read back."""
+
+    def __init__(self, kiln):
+        self.kiln, self.target, self.handle = kiln, image(W, H, RGBA16F, 6), 0
+
+    def play(self, **fields):
+        if self.handle:
+            self.kiln.stop(self.handle)
+        self.handle = self.kiln.play(fill=(1, 1, 1, 1), distance_around=CAMERA, **fields)
+
+    def frame(self, seen, want=True):
+        DEV.begin()
+        LIB.vg_cmd_pass_begin(1, (ctypes.c_int * 1)(self.target), -1, 0, (ctypes.c_float * 4)(0, 0, 0, 1))
+        LIB.vg_cmd_pass_end()
+        self.kiln.record(self.target, W, H, RGBA16F, True, depth=seen)
+        DEV.submit()
+        return from_srgb(read(self.target, W, H, RGBA16F)[..., 1].astype(float)) if want else None
+
+
+WAYS = [("nearest texel", 0.0, 0.0), ("filter 1 texel", 1.0, 0.0), ("filter 3 texels", 3.0, 0.0), ("remembers freely", 1.0, 0.9), ("Kiln", None, None)]
+
+
+def distance(kiln):
     print(f"distance from {FROM:g} to {FULL:g} m at {W}x{H}, against 64 rays per pixel", flush=True)
-    print(f"  {'depth size':16} {'way':20} {'a pixel moves by':>26} {'off at edges':>13} {'off elsewhere':>14} {'turning: stray':>15}")
+    print(f"  {'depth size':16} {'way':17} {'a pixel moves by':>26} {'off at edges':>13} {'off elsewhere':>14} {'turning: stray':>15}")
     steps = Steps(W, H, RGBA8)
-    steps.effect()
+    layout = steps.layout()
+    pipe = DEV.compute(layout, AMOUNT, b"cs_amount", "cs_amount")
+    scope = Amounts(kiln)
     still, low, high = truth()
     TURN, FRAMES = (3.0, 2.0), 24     # output pixels per frame: a slow turn, where something left behind would be seen best
     _, turned_low, turned_high = truth((TURN[0] * FRAMES, TURN[1] * FRAMES))
     for ratio in (1.0, 1.5, 1.72, 2.0, 3.0):
         dw, dh = round(W / ratio), round(H / ratio)
         js = jitters(ratio)
-        depths = [image(dw, dh, R32F, 0, depth_at(dw, dh, j)) for j in js]
-        moving = [image(dw, dh, R32F, 0, depth_at(dw, dh, js[k % len(js)], (TURN[0] * (k + 1), TURN[1] * (k + 1)))) for k in range(FRAMES)]
+        depths = [Seen(dw, dh, j) for j in js]
+        moving = [Seen(dw, dh, js[k % len(js)], (TURN[0] * (k + 1), TURN[1] * (k + 1))) for k in range(FRAMES)]
         reach = math.ceil(2.5 * ratio)
         a, b = within(low, high, reach)
         edges = b - a > 0.15
         a, b = within(turned_low, turned_high, reach)
-        for name, width, keep, loose in WAYS:
-            def frame(img, j, want=True):
-                steps.set_depth(img, dw, dh, j, width, keep, loose=loose)
+        for name, width, keep in WAYS:
+            def other(d, want=True):
+                t = math.tan(FOV / 2)
+                DEV.ok(LIB.vg_bind_image(layout, 0, 2, 0, d.image), "depth")
+                steps.view_map[:48] = struct.pack("<12f", dw, dh, *d.jitter, t * W / H, t, NEAR, FAR, FROM, FULL, width, keep)
                 DEV.begin()
-                steps.dispatch("cs_amount", steps.world)
+                LIB.vg_cmd_bind_compute(pipe, layout)
+                LIB.vg_cmd_dispatch((W + 7) // 8, (H + 7) // 8, 1)
                 DEV.submit()
                 return read(steps.kept, W, H, R16F).astype(np.float32) if want else None
-            settle = (math.ceil(60 / len(js)) if keep else 0) * len(js)
-            for i in range(settle):
-                frame(depths[i % len(js)], js[i % len(js)], False)
-            cycle = np.stack([frame(depths[i], j) for i, j in enumerate(js)])
+            frame = other
+            if name == "Kiln":
+                frame = scope.frame
+                scope.play(distance_from=FROM, distance_full=FULL)
+                frame(depths[-1], False)
+                kiln.ready()
+            for i in range(math.ceil(60 / len(js)) * len(js) if keep != 0 else 0):   # it settles
+                frame(depths[i % len(js)], False)
+            cycle = np.stack([frame(d) for d in depths])
             swing = np.abs(np.diff(cycle, axis=0)).max(0)
             off = np.abs(cycle.mean(0) - still)
             for k in range(FRAMES):
-                last = frame(moving[k], js[k % len(js)], k == FRAMES - 1)
+                last = frame(moving[k], k == FRAMES - 1)
             # How far an amount is outside of everything there is within 2.5 depth texels: more than nothing would be a trail.
             stray = np.maximum(np.maximum(a - last, last - b), 0).max()
             largest, most = swing.max(), np.percentile(swing[edges], 99)
-            print(f"  {f'{dw}x{dh} (1/{ratio:g})':16} {name:20} {f'{largest:.3f} (99 %: {most:.3f})':>26} {off[edges].mean():13.3f} {off[~edges].max():14.4f} {stray:15.4f}", flush=True)
-            if loose:
+            print(f"  {f'{dw}x{dh} (1/{ratio:g})':16} {name:17} {f'{largest:.3f} (99 %: {most:.3f})':>26} {off[edges].mean():13.3f} {off[~edges].max():14.4f} {stray:15.4f}", flush=True)
+            if name == "filter 3 texels":
+                wide = off[edges].mean()
+            elif name == "remembers freely":
                 check(f"1/{ratio:g}: a trail would be noticed", stray > 0.1, f"{stray:.4f} when last frame's value isn't held within this frame's texels")
-            elif keep:
+            elif name == "Kiln":
                 if ratio < 3:
                     check(f"1/{ratio:g}: no pixel's amount jumps between frames", largest < 0.1, f"{largest:.3f}")
                 else:   # a blade thinner than one depth texel is in one frame's depth and gone from the next: nothing here can know better
@@ -640,38 +782,33 @@ def distance():
                 check(f"1/{ratio:g}: right away from edges", off[~edges].max() < 0.02, f"{off[~edges].max():.4f}")
                 check(f"1/{ratio:g}: nothing trails when the view turns", stray < 0.01, f"{stray:.4f}")
                 check(f"1/{ratio:g}: closer to the truth at edges than the wide filter", off[edges].mean() < wide, f"{off[edges].mean():.3f} against {wide:.3f}")
-            elif width == 3.0:
-                wide = off[edges].mean()
+    kiln.lib.wg_stop_all()
 
 
 # ---- --cost ------------------------------------------------------------------------------------------------------------
 def cost():
+    """Kiln's own measuring: what its steps take on the GPU, the median of 31 frames."""
     w, h = 3840, 2160
-    print(f"cost at {w}x{h}, median of 60 submits (a submit that does nothing is taken off)", flush=True)
-    global W, H
+    print(f"cost at {w}x{h}", flush=True)
+    kiln = Kiln()
     for fmt, label in ((RGBA8, "SDR"), (RGBA16F, "HDR")):
-        steps = Steps(w, h, fmt, image(w, h, fmt, 6))
-        steps.effect(exposure=0.8, saturation=0.35, tint=(0.7, 0.85, 1, 1), fill=(0.5, 0.6, 0.75, 0.55))
+        target = image(w, h, fmt, 6)
         for ratio in (1.5, 2.0):
-            dw, dh = round(w / ratio), round(h / ratio)
-            small, (W, H) = (W, H), (w, h)
-            depth = image(dw, dh, R32F, 0, depth_at(dw, dh, (0.2, -0.1)))
-            W, H = small
-            steps.set_depth(depth, dw, dh, (0.2, -0.1), 1.0, 0.9, float(fmt == RGBA16F))
-
-            def timed(record):
-                ms = []
-                for _ in range(70):
+            seen = Seen(round(w / ratio), round(h / ratio), (0.2, -0.1))
+            took = []
+            for count in (0, 1, 2, 4, 8):       # different distances; 0: one effect everywhere
+                for i in range(max(count, 1)):
+                    kiln.play(**HAZE, **(dict(distance_from=FROM + i, distance_full=FULL + i, distance_around=CAMERA) if count else {}))
+                for k in range(45):
                     DEV.begin()
-                    record()
-                    ms.append(DEV.submit())
-                return statistics.median(ms[10:])
-
-            idle = timed(lambda: None)
-            both = lambda: (steps.record_copy(), steps.record_world())
-            parts = [("copy", steps.record_copy), ("distance and effect", steps.record_world), ("both", both),
-                     ("distance alone", lambda: steps.dispatch("cs_amount", steps.world))]
-            print(f"  {label}, depth {dw}x{dh}: " + ", ".join(f"{n} {timed(f) - idle:.3f} ms" for n, f in parts), flush=True)
+                    kiln.record(target, w, h, fmt, fmt == RGBA16F, depth=seen)
+                    DEV.submit()
+                    if k == 0:
+                        kiln.ready()
+                took.append(f"{count or 'no'} distance{'s' if count != 1 else ''} {kiln.status()[2]:.3f} ms")
+                kiln.lib.wg_stop_all()
+            print(f"  {label}, depth {seen.w}x{seen.h}: " + ", ".join(took), flush=True)
+    kiln.lib.wg_close()
 
 
 if args.cost:
@@ -684,6 +821,7 @@ elif args.validate:
         game = Game(hdr)
         whole(game, kiln)
         in_flight(game, kiln)
+        far(game, kiln)
     formats(kiln)
     kiln.lib.wg_close()
     found = [f for f in DEV.validation() if f["severity"] == "error"]
@@ -694,13 +832,17 @@ else:
     if not gpu.have_game():
         print("KILN_GAME isn't set: the game's own steps are left out", flush=True)
     kiln = Kiln()
-    if args.part != "distance":
+    if args.part in (None, "picture"):
         for hdr in (False, True):
             whole(Game(hdr), kiln)
         in_flight(Game(False), kiln)
         formats(kiln)
-    if args.part != "picture":
-        distance()
+    if args.part in (None, "far"):
+        for hdr in (False, True):
+            far(Game(hdr), kiln)
+        memory(kiln)
+    if args.part in (None, "distance"):
+        distance(kiln)
     kiln.lib.wg_close()
 print("FAILED: " + "; ".join(failures) if failures else "all held", flush=True)
 sys.exit(1 if failures else 0)

@@ -7,4 +7,4 @@ set_source_files_properties(pass.cpp PROPERTIES OBJECT_DEPENDS
 set_source_files_properties(chain.cpp PROPERTIES OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/screen_vs.spv;${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/backdrop_fs.spv")
 set_source_files_properties(world_pass.cpp PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/world_copy.spv;${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/world_draw.spv")
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/world_amount.spv;${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/world_copy.spv;${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/world_plain.spv;${CMAKE_CURRENT_SOURCE_DIR}/shaders/build/world_draw.spv")

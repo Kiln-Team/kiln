@@ -32,8 +32,11 @@ int wants = 0;
 uint32_t bits = 0;
 bool available = true, want_ok = true;
 void(KILN_CALL* picture)(const KilnFinishedPicture*, void*) = nullptr;
+void(KILN_CALL* depth)(const KilnFinishedDepth*, void*) = nullptr;
+kscreen::Layers measured;  // by the world's pass in this frame
 
-KilnResult KILN_CALL attach(void(KILN_CALL*)(const KilnFinishedDepth*, void*), void(KILN_CALL* p)(const KilnFinishedPicture*, void*), void*) {
+KilnResult KILN_CALL attach(void(KILN_CALL* d)(const KilnFinishedDepth*, void*), void(KILN_CALL* p)(const KilnFinishedPicture*, void*), void*) {
+    depth = d;
     picture = p;
     return KILN_OK;
 }
@@ -70,6 +73,10 @@ void at(double seconds) { g_test_microseconds = static_cast<long long>(seconds *
 // one frame of the game: its finished picture, when it draws a world, and its present
 bool frame(double seconds, bool with_world = true) {
     at(seconds);
+    if (with_world && bits & KILN_FINISHED_DEPTH) {
+        KilnFinishedDepth d{};
+        depth(&d, nullptr);
+    }
     if (with_world && bits) {
         KilnFinishedPicture p{};
         p.step = KILN_FINISHED_READ;
@@ -108,10 +115,11 @@ struct WorldPass::Impl {};
 WorldPass::WorldPass(LogFn, Clock) {}
 WorldPass::~WorldPass() = default;
 void WorldPass::prepare(const KilnUiPreOverlay&) { ++fake::world_prepared; }
+void WorldPass::depth(const KilnFinishedDepth&, const Mixer& m) { fake::measured = m.distances(); }
 void WorldPass::picture(const KilnFinishedPicture&, Mixer& m) {
     fake::seen = now_seconds();
     fake::last = {};
-    m.compose_world(fake::seen, fake::last);
+    m.compose_world(fake::seen, std::exchange(fake::measured, {}), fake::last);
 }
 bool WorldPass::release(uint64_t completed) { return completed == 77 && fake::may_release && ++fake::released; }
 void WorldPass::gone(void*) { ++fake::world_gone; }
@@ -217,10 +225,46 @@ int main() {
         frame(116);
         check(world_prepared == before && !frame(117), "nothing runs any more");
     }
+    {   // a distance: the depth, and the player's place when it is measured from there, for as long as one needs them
+        frame(117.1);
+        const uint32_t h = t->play(2, &e);
+        check(bits == KILN_FINISHED_PICTURE, "without a distance no depth is asked for");
+        KilnScreenEffect d = e;
+        d.distance_from = 20;
+        d.distance_full = 40;
+        d.distance_around = KILN_SCREEN_AROUND_CAMERA;
+        const uint32_t camera = t->play(2, &d);
+        check(camera && bits == (KILN_FINISHED_PICTURE | KILN_FINISHED_DEPTH), "from the camera: the depth");
+        frame(117.2);
+        check(last.count == 2 && last.effects[1].shape[2] == 1, "and it is drawn through its distance");
+        d.distance_around = KILN_SCREEN_AROUND_PLAYER;
+        const uint32_t player = t->play(2, &d);
+        const uint32_t all = KILN_FINISHED_PICTURE | KILN_FINISHED_DEPTH | KILN_FINISHED_PLAYER;
+        check(player && bits == all, "from the player: the player's place as well");
+        const int many = wants;
+        for (double at = 117.3; at < 121; at += 0.1) frame(at);
+        check(wants == many, "nothing is asked for again while nothing changes");
+        t->stop(player, 1);
+        t->stop(camera, 1);
+        frame(121.1);
+        check(bits == all, "they end: for a few seconds all stays as it is");
+        for (double at = 121.2; at < 125; at += 0.1) frame(at);
+        check(bits == KILN_FINISHED_PICTURE && wants == many + 1 && t->is_playing(h) == 1, "then the picture alone is wanted");
+        want_ok = false;
+        check(t->play(2, &d) == 0 && t->is_playing(h) == 1 && bits == KILN_FINISHED_PICTURE, "the depth can't be had: that one is refused, the other plays on");
+        want_ok = true;
+        KilnScreenEffect got{};
+        got.size = sizeof got;
+        const uint32_t again = t->play(2, &d);
+        check(t->effect_of(again, &got) == KILN_OK && got.distance_from == 20 && got.distance_full == 40 && got.distance_sky == 1 && got.distance_around == KILN_SCREEN_AROUND_PLAYER, "and it reads back");
+        t->stop_owner(2, 1);
+        for (double at = 125; at < 130; at += 0.1) frame(at);
+        check(!bits && demand == 0, "at the end nothing is wanted");
+    }
     {   // the two places don't depend on each other
         pass_off = true;
         const uint32_t h = t->play(2, &e);
-        frame(120);
+        frame(130);
         check(h && last.count == 1 && demand == 1 && t->is_playing(h) == 1, "the present's pass is off: the world's effect plays on");
         KilnScreenEffect over = e;
         over.place = KILN_SCREEN_PLACE_SCREEN;
@@ -228,7 +272,7 @@ int main() {
         pass_off = false;
         world_off = true;
         const int lines = logged("ended:");
-        frame(121.5);
+        frame(131.5);
         check(t->is_playing(h) == 0 && logged("ended:") == lines + 1 && logged("the world's pass is off"), "the world's pass fails: its effects end, with one line why");
         check(t->play(2, &e) == 0 && t->play(2, &e) == 0 && logged("no effect can play between") == 1, "a play there is refused, with one line for all of them");
         check(t->status(&s) == KILN_OK && !s.world_available && std::string(s.world_reason) == "the world's pass is off" && s.enabled, "the status has the reason");
@@ -237,6 +281,7 @@ int main() {
         world_off = false;
     }
     {   // kiln.ui can't
+        for (double at = 131.6; at < 135; at += 0.1) frame(at);
         available = false;
         check(t->play(2, &e) == 0 && t->status(&s) == KILN_OK && !s.world_available && std::string(s.world_reason) == "a reason of kiln.ui's", "a game version without the place: refused");
         available = true;
@@ -244,12 +289,12 @@ int main() {
         check(t->play(2, &e) == 0 && g_mixer.count() == 0, "the link can't be made: refused, and it isn't left behind");
         want_ok = true;
         const uint32_t h = t->play(2, &e);
-        frame(130);
+        frame(135);
         available = false;
-        frame(131.5);
+        frame(136.5);
         check(h && t->is_playing(h) == 0, "it breaks while one plays: that one ends");
         available = true;
-        for (double at = 132; at < 137; at += 0.1) frame(at);
+        for (double at = 137; at < 142; at += 0.1) frame(at);
         check(demand == 0 && bits == 0, "and nothing is asked for any more");
     }
     {   // the device goes
@@ -261,7 +306,7 @@ int main() {
     {   // a play that is stopped before a present saw it leaves nothing asked for
         t->stop(t->play(2, &e), 1);
         check(bits && demand == 1, "played and stopped at once");
-        for (double at = 140; at < 145; at += 0.1) frame(at);
+        for (double at = 145; at < 150; at += 0.1) frame(at);
         check(!bits && demand == 0, "the present cleans up behind it");
     }
     std::printf("service: %d checks, %d failed\n", checks, failures);

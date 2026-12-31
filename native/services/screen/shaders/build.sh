@@ -15,4 +15,6 @@ compile fragment ps_main screen_fs
 compile fragment ps_main backdrop_fs backdrop.hlsl
 # the effects between the world and the UI (world_pass.cpp)
 compile compute cs_copy world_copy world.hlsl picture
+compile compute cs_plain world_plain world.hlsl picture
 compile compute cs_world world_draw world.hlsl picture
+compile compute cs_amount world_amount world.hlsl

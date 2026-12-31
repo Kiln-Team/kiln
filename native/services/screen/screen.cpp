@@ -46,7 +46,7 @@ namespace {
 
 constexpr uint32_t kTransferSrcUsage = 0x1;  // VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 // Kiln.Vfx's mirror (ScreenNative.cs) checks the same sizes; effect_info since 1.0.
-static_assert(offsetof(KilnScreenEffect, place) == 100 && sizeof(KilnScreenEffect) == 104);
+static_assert(offsetof(KilnScreenEffect, place) == 100 && sizeof(KilnScreenEffect) == 120);
 static_assert(offsetof(KilnScreenStatus, world_available) == 192 && sizeof(KilnScreenStatus) == 384);
 static_assert(sizeof(KilnScreenApi) == 88 && offsetof(KilnScreenApi, effect_of) == 80);
 static_assert(sizeof(KilnScreenEffectInfo) == 24 && offsetof(KilnScreenApi, effect_info) == 72);
@@ -69,6 +69,8 @@ const KilnRenderApi* g_render = nullptr;
 std::mutex g_world_mu;                // what is wanted of kiln.ui; taken before g_demand_mu, never waited for by the present
 std::atomic<bool> g_world_on{false};  // something is wanted, or images are held. Set by a play (under g_demand_mu), cleared by the present
 double g_world_active = 0, g_world_asked = 0;
+uint32_t g_world_bits = 0;            // KILN_FINISHED_*, as last asked for; under g_world_mu
+double g_world_needed = 0;            // when all of them were needed last
 std::atomic<bool> g_warned_world{false};
 bool g_enabled = false;
 const char* g_reason = "kiln.ui is not ready yet";  // why it is off before the pass says anything
@@ -115,7 +117,7 @@ void set_demand(uint32_t n) {
 
 // ---- between the world and the UI ----
 void KILN_CALL on_picture(const KilnFinishedPicture* p, void*) { world().picture(*p, g_mixer); }
-void KILN_CALL on_depth(const KilnFinishedDepth*, void*) {}
+void KILN_CALL on_depth(const KilnFinishedDepth* p, void*) { world().depth(*p, g_mixer); }
 
 // Whether an effect can play there; why not, or what the last frame lacked.
 bool world_available(char (&why)[160]) {
@@ -129,8 +131,21 @@ bool world_available(char (&why)[160]) {
     return s.available != 0;
 }
 
-// Under g_world_mu: what the effects playing there need of kiln.ui.
-bool world_want(bool any) { return g_finished->want(any ? KILN_FINISHED_PICTURE : 0) == KILN_OK; }
+// Under g_world_mu: asks kiln.ui for what the effects playing there need. More at once, less after a few seconds: an effect that comes and goes
+// shouldn't link and unlink each time.
+bool world_want(bool any) {
+    uint32_t bits = any ? KILN_FINISHED_PICTURE : 0;
+    const kscreen::Layers l = g_mixer.distances();
+    for (uint32_t i = 0; any && i < l.count; ++i)
+        bits |= KILN_FINISHED_DEPTH | (l.at[i].around == KILN_SCREEN_AROUND_PLAYER ? KILN_FINISHED_PLAYER : 0);
+    const double now = now_seconds();
+    if (bits == g_world_bits) g_world_needed = now;
+    if (any && (bits & ~g_world_bits) == 0 && now - g_world_needed <= kLingerSeconds) return true;
+    if (g_finished->want(bits) != KILN_OK) return false;
+    g_world_bits = bits;
+    g_world_needed = now;
+    return true;
+}
 
 uint32_t play_world(KilnOwner owner, const KilnScreenEffect& effect, char (&why)[160]) {
     std::lock_guard<std::mutex> one(g_world_mu);
@@ -170,6 +185,7 @@ bool world_present(const KilnUiPreOverlay& p, double now) {
         return g_world_on.load();
     }
     g_world_active = now;
+    world_want(true);
     world().prepare(p);
     if (now - world().last_picture() > kNoWorldSeconds) g_mixer.pass_time_without_world(now);
     if (world().off() || now - g_world_asked > 1.0) {

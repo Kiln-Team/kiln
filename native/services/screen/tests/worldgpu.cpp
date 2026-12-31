@@ -43,6 +43,7 @@ uint32_t wg_effect_size(void) { return sizeof(KilnScreenEffect); }
 void wg_defaults(KilnScreenEffect* e) { *e = kiln_screen_effect_defaults(); }
 uint32_t wg_play(const KilnScreenEffect* e) { return g_mixer->play(1, *e); }
 int wg_stop(uint32_t h, int immediate) { return g_mixer->stop(h, immediate != 0); }
+void wg_stop_all(void) { g_mixer->clear(); }
 int wg_playing(uint32_t h) { return g_mixer->playing(h); }
 void wg_clock(double seconds) { g_now = seconds; }
 
@@ -55,6 +56,7 @@ int wg_present(int wait) {
     }
     return 0;
 }
+void wg_depth(const KilnFinishedDepth* p) { g_pass->depth(*p, *g_mixer); }
 void wg_picture(const KilnFinishedPicture* p) { g_pass->picture(*p, *g_mixer); }
 int wg_release(uint64_t completed) { return g_pass->release(completed); }
 void wg_status(uint64_t* frames, uint64_t* skipped, float* gpu_ms, int* off) {

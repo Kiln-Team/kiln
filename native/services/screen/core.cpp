@@ -50,8 +50,24 @@ KilnScreenEffect sanitize(const KilnScreenEffect& raw) {
     e.vignette_softness = safe(e.vignette_softness, d.vignette_softness, 0.001f, 2);
     safe_colour(e.fill, d.fill);
     if (e.place != KILN_SCREEN_PLACE_WORLD) e.place = KILN_SCREEN_PLACE_SCREEN;
+    if (e.place == KILN_SCREEN_PLACE_SCREEN || !(e.distance_full >= 0)) {  // no distance
+        e.distance_from = d.distance_from;
+        e.distance_full = d.distance_full;
+        e.distance_sky = d.distance_sky;
+        e.distance_around = d.distance_around;
+        return e;
+    }
+    e.distance_from = safe(e.distance_from, d.distance_from, 0, 10000);
+    e.distance_full = safe(e.distance_full, 10000, 0, 10000);
+    e.distance_sky = safe(e.distance_sky, d.distance_sky, 0, 1);
+    if (e.distance_around != KILN_SCREEN_AROUND_CAMERA) e.distance_around = KILN_SCREEN_AROUND_PLAYER;
     return e;
 }
+
+namespace {
+bool has_distance(const KilnScreenEffect& e) { return e.distance_full >= 0; }
+Distance distance_of(const KilnScreenEffect& e) { return {e.distance_from, e.distance_full, e.distance_sky, e.distance_around}; }
+}  // namespace
 
 GpuEffect to_gpu(const KilnScreenEffect& e, float weight) {
     GpuEffect g{};
@@ -211,11 +227,12 @@ float Mixer::level(Live& l, double now, bool* done) {
     return l.fade_from * (1.0f - static_cast<float>(gone / e.fade_out));
 }
 
-// Moves the effects of one place to `now` and hands each that shows to draw. start: one that hasn't begun begins now, else it goes on waiting.
-template <class Draw>
-void Mixer::run(uint32_t place, double now, bool start, Draw&& draw) {
+// Moves the effects of one place to `now` and hands each that shows to draw. start(one): one that hasn't begun begins now, else it goes on
+// waiting.
+template <class Start, class Draw>
+void Mixer::run(uint32_t place, double now, Start&& start, Draw&& draw) {
     for (auto it = live_.begin(); it != live_.end();) {
-        if (it->e.place != place || (!it->started && !start)) {
+        if (it->e.place != place || (!it->started && !start(*it))) {
             ++it;
             continue;
         }
@@ -243,24 +260,35 @@ void Mixer::run(uint32_t place, double now, bool start, Draw&& draw) {
 uint32_t Mixer::compose(double now, GpuFrame& frame) {
     std::lock_guard<std::mutex> lk(mu_);
     frame.count = 0;
-    run(KILN_SCREEN_PLACE_SCREEN, now, true, [&](const Live& l, float weight) {
+    run(KILN_SCREEN_PLACE_SCREEN, now, [](const Live&) { return true; }, [&](const Live& l, float weight) {
         if (frame.count < KILN_SCREEN_MAX_EFFECTS) frame.effects[frame.count++] = to_gpu(l.e, weight);
     });
     return frame.count;
 }
 
-uint32_t Mixer::compose_world(double now, GpuFrame& frame) {
+uint32_t Mixer::compose_world(double now, const Layers& layers, GpuFrame& frame) {
     std::lock_guard<std::mutex> lk(mu_);
     frame.count = 0;
-    run(KILN_SCREEN_PLACE_WORLD, now, true, [&](const Live& l, float weight) {
-        if (frame.count < KILN_SCREEN_MAX_EFFECTS) frame.effects[frame.count++] = to_gpu(l.e, weight);
+    const auto measured = [&](const Live& l) { return !has_distance(l.e) || layers.of(distance_of(l.e)); };
+    run(KILN_SCREEN_PLACE_WORLD, now, measured, [&](const Live& l, float weight) {
+        if (frame.count >= KILN_SCREEN_MAX_EFFECTS || !measured(l)) return;
+        GpuEffect& g = frame.effects[frame.count++] = to_gpu(l.e, weight);
+        if (has_distance(l.e)) g.shape[2] = static_cast<float>(layers.of(distance_of(l.e)));
     });
     return frame.count;
+}
+
+Layers Mixer::distances() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    Layers l;
+    for (const Live& one : live_)
+        if (has_distance(one.e) && !l.of(distance_of(one.e))) l.at[l.count++] = distance_of(one.e);
+    return l;
 }
 
 void Mixer::pass_time_without_world(double now) {
     std::lock_guard<std::mutex> lk(mu_);
-    run(KILN_SCREEN_PLACE_WORLD, now, false, [](const Live&, float) {});
+    run(KILN_SCREEN_PLACE_WORLD, now, [](const Live&) { return false; }, [](const Live&, float) {});
 }
 
 }  // namespace kscreen
