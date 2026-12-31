@@ -241,7 +241,7 @@ def _known(kw):
         return False
     if target is not None and target.rest_bake:
         return False
-    if attach is not None and target is not None and (target.bone_set or {}).get("hasStrands"):
+    if attach is not None and target is not None and target.kiln_poses:
         return False
     return target is not None if attach is not None or kw.get("shaped_in_pose") else True
 

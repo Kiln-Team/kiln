@@ -66,6 +66,14 @@ public sealed class WornBonesTests
     }
 
     [Fact]
+    public void One_of_the_games_slots_takes_a_set_whose_bones_follow_can_be_adjusted_or_spring()
+    {
+        const string rig = """{"name":"own-mod:ears","number":9,"hash":"00","swingsOnly":false,"hasRig":true,"companion":"11111111-2222-3333-4444-555555555555"}""";
+        Check("ears", rig, gameSlot: true);
+        Check("own-mod:ears", rig, gameSlot: false);
+    }
+
+    [Fact]
     public void The_step_an_uncooked_look_in_code_is_told_to_add_says_all_the_look_says()
     {
         var look = new WornLook

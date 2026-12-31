@@ -1156,11 +1156,15 @@ Kiln.BonePlayOptions.Speed.init -> void
 Kiln.BonePlayOptions.Weight.get -> float?
 Kiln.BonePlayOptions.Weight.init -> void
 Kiln.BoneSetInfo
+Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.BoneSetInfo.DisplayName.get -> string!
+Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 Kiln.BoneSetInfo.Mod.get -> string!
 Kiln.BoneSetInfo.Name.get -> string!
+Kiln.BoneSetInfo.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
 Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
 Kiln.BoneSize
 Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
@@ -1830,6 +1834,35 @@ Kiln.SlotLook.Shown.init -> void
 Kiln.SlotLook.Slot.get -> Kiln.ExtraEquipmentSlot!
 Kiln.SlotLook.Slot.init -> void
 Kiln.SlotLook.SlotLook(Kiln.ExtraEquipmentSlot! Slot, Kiln.VisualSlot Shown, Kiln.VisualOverrideFlags Flags) -> void
+Kiln.SpringInertia
+Kiln.SpringInertia.Angular.get -> double
+Kiln.SpringInertia.Angular.init -> void
+Kiln.SpringInertia.Deconstruct(out double Linear, out double Vertical, out double Angular) -> void
+Kiln.SpringInertia.Equals(Kiln.SpringInertia other) -> bool
+Kiln.SpringInertia.Linear.get -> double
+Kiln.SpringInertia.Linear.init -> void
+Kiln.SpringInertia.SpringInertia() -> void
+Kiln.SpringInertia.SpringInertia(double Linear, double Vertical, double Angular) -> void
+Kiln.SpringInertia.SpringInertia(double all) -> void
+Kiln.SpringInertia.Vertical.get -> double
+Kiln.SpringInertia.Vertical.init -> void
+Kiln.SpringInfo
+Kiln.SpringInfo.<Clone>$() -> Kiln.SpringInfo!
+Kiln.SpringInfo.Bone.get -> string!
+Kiln.SpringInfo.Damping.get -> double
+Kiln.SpringInfo.Drag.get -> double
+Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
+Kiln.SpringInfo.Gravity.get -> double
+Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
+Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
+Kiln.SpringInfo.MaxSquash.get -> double
+Kiln.SpringInfo.MaxTilt.get -> double
+Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
+Kiln.SpringInfo.Omega.get -> double
+Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
+Kiln.SpringInfo.Squash.get -> double
+Kiln.SpringInfo.Tilt.get -> double
+Kiln.SpringInfo.Wind.get -> double
 Kiln.StrandInfo
 Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
 Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
@@ -2021,6 +2054,10 @@ override Kiln.SeenGearChangedEvent.ToString() -> string!
 override Kiln.SlotLook.Equals(object? obj) -> bool
 override Kiln.SlotLook.GetHashCode() -> int
 override Kiln.SlotLook.ToString() -> string!
+override Kiln.SpringInertia.GetHashCode() -> int
+override Kiln.SpringInfo.Equals(object? obj) -> bool
+override Kiln.SpringInfo.GetHashCode() -> int
+override Kiln.SpringInfo.ToString() -> string!
 override Kiln.StrandInfo.Equals(object? obj) -> bool
 override Kiln.StrandInfo.GetHashCode() -> int
 override Kiln.StrandInfo.ToString() -> string!
@@ -2257,6 +2294,11 @@ static Kiln.SeenGear.operator ==(Kiln.SeenGear left, Kiln.SeenGear right) -> boo
 static Kiln.SeenGearStateNames.DisplayName(this Kiln.SeenGearState state) -> string!
 static Kiln.SlotLook.operator !=(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
 static Kiln.SlotLook.operator ==(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
+static Kiln.SpringInertia.implicit operator Kiln.SpringInertia(double all) -> Kiln.SpringInertia
+static Kiln.SpringInertia.operator !=(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
 static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
@@ -2309,4 +2351,6 @@ virtual Kiln.EditorRow.PrintMembers(System.Text.StringBuilder! builder) -> bool
 ~override Kiln.HiddenRegion.ToString() -> string
 ~override Kiln.LookItemRef.Equals(object obj) -> bool
 ~override Kiln.SeenGear.Equals(object obj) -> bool
+~override Kiln.SpringInertia.Equals(object obj) -> bool
+~override Kiln.SpringInertia.ToString() -> string
 ~override Kiln.VoicePackRef.Equals(object obj) -> bool

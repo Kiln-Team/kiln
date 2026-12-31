@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Bone sets with strands that only a step of assets/cook.json names. The game moves a set's swinging lines by itself, from the cooked
-// model, so such a set never needed a block. Strands are moved by Kiln, which has to know the set: the cooked file says all it needs.
+// Bone sets with strands, springs, or bones that follow the body or can be adjusted, that only a step of assets/cook.json names. The game
+// moves a set's swinging lines by itself, from the cooked model, so such a set never needed a block. These are posed by Kiln, which has to
+// know the set: the cooked file says all it needs.
 // A mod that also declares the set (blocks/*.json or Blocks.Define) keeps its own entry, whichever comes first.
 namespace Kiln;
 
@@ -48,10 +49,10 @@ internal static class StrandSetFiles
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Warn(mod, $"assets/cooked can't be read ({e.Message}): hair that only assets/cook.json names stays still");
+            Warn(mod, $"assets/cooked can't be read ({e.Message}): bone sets that only assets/cook.json names stay still");
         }
         if (sets.Count > 0)
-            BlocksBridge.Log(LogLevel.Info, $"blocks: {mod}: {sets.Count} bone set(s) with strands from assets/cook.json, for {sets.Sum(s => s.StrandModels)} model(s)");
+            BlocksBridge.Log(LogLevel.Info, $"blocks: {mod}: {sets.Count} bone set(s) from assets/cook.json for Kiln to move, on {sets.Sum(s => s.StrandModels)} model(s)");
         return sets;
     }
 
@@ -64,26 +65,26 @@ internal static class StrandSetFiles
         {
             if (new FileInfo(path).Length > OwnBonesNative.MaxFileBytes) throw new InvalidDataException("the bone set is larger than 32 MiB");
             var set = BoneCooked.ReadSet(File.ReadAllBytes(path));
-            if (!set.HasStrands) return null;
+            if (!set.HasStrands && !set.HasRig) return null;
             if (set.Number != BoneCatalog.Number(full))
             {
-                Warn(mod, $"assets/cooked/{name}.kbones was cooked for another name than {full}, so its strands stay still: run kiln cook");
+                Warn(mod, $"assets/cooked/{name}.kbones was cooked for another name than {full}, so its bones stay still: run kiln cook");
                 return null;
             }
             if (BoneCatalog.Claim(clip: false, set.Number, full) is { } other)
             {
-                Warn(mod, $"the bone sets {full} and {other} come to the same number, so the strands of {full} stay still: rename one of them");
+                Warn(mod, $"the bone sets {full} and {other} come to the same number, so the bones of {full} stay still: rename one of them");
                 return null;
             }
             var joints = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < set.Bones.Count; i++) joints[set.Bones[i]] = BodyBoneNames.Joints + i;
             return new BoneSetEntry(mod, name, set.Number, name, set.Bones, joints, set.Swinging, path,
                 Strands: [.. set.Strands.Select(s => new StrandInfo(set.Bones[s.RootJoint - BodyBoneNames.Joints], set.Bones[s.TipJoint - BodyBoneNames.Joints]))],
-                StrandModels: set.Routes.Count);
+                StrandModels: set.Routes.Count, Rig: BoneRig.Entry(set));
         }
         catch (Exception e) when (BoneGltf.Unreadable(e))
         {
-            Warn(mod, $"assets/cooked/{name}.kbones can't be read ({e.Message}), so its strands stay still: run kiln cook");
+            Warn(mod, $"assets/cooked/{name}.kbones can't be read ({e.Message}), so its bones stay still: run kiln cook");
             return null;
         }
     }

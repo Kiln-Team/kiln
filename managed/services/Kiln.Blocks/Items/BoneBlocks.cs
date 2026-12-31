@@ -31,20 +31,39 @@ public sealed record BoneSetBlock : IBlock
     /// Cannot be set together with <see cref="Swing"/>. Not yet seen in a real game.</summary>
     public IReadOnlyList<StrandBlock> Strands { get; init; } = [];
 
-    /// <summary>Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed;
-    /// only for sets with <see cref="Strands"/>). Null: use the bind pose from <see cref="Model"/>. Not yet seen in a real game.</summary>
+    /// <summary>Whether its bones follow the body's proportions: a longer or thicker bone of the player's moves and thickens the own bones on
+    /// it, so that no seam opens. <see cref="Bones"/> can say otherwise for single ones. Cannot be used with <see cref="Swing"/>. Since
+    /// 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
+    public bool FollowProportions { get; init; }
+
+    /// <summary>Whether a character's look may move, turn and size its bones, each character's by itself: what a slider needs.
+    /// <see cref="Bones"/> can say otherwise for single ones. Cannot be used with <see cref="Swing"/>. Since 0.2.0-dev.33.46 (mod API 0.2.86).
+    /// Not yet seen in a real game.</summary>
+    public bool Adjustable { get; init; }
+
+    /// <summary>What single bones do differently from <see cref="FollowProportions"/> and <see cref="Adjustable"/>, by the bone's name. Since
+    /// 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
+    public IReadOnlyDictionary<string, BoneRules> Bones { get; init; } = new Dictionary<string, BoneRules>();
+
+    /// <summary>Springs on its bones, one a bone. Cannot be used with <see cref="Swing"/>, and not on a bone of <see cref="Strands"/>. Since
+    /// 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
+    public IReadOnlyList<SpringBlock> Springs { get; init; } = [];
+
+    /// <summary>Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed; only for
+    /// sets with <see cref="Strands"/>, <see cref="FollowProportions"/>, <see cref="Adjustable"/> or <see cref="Springs"/>). Null: use the
+    /// bind pose from <see cref="Model"/>. Not yet seen in a real game.</summary>
     public string? Rest { get; init; }
 
-    /// <summary>Optional per-body overrides for the female body on a set with <see cref="Strands"/>: a female resting pose file,
-    /// a female strand list, or both (either omitted keeps the set's own). Not yet seen in a real game.</summary>
+    /// <summary>Optional overrides for the female body, on the sets <see cref="Rest"/> is for: a resting pose file, springs or strands of its
+    /// own (what is left out stays as the set's). Not yet seen in a real game.</summary>
     public BoneSetFemaleBlock? Female { get; init; }
 
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
 }
 
-/// <summary>Per-body overrides for the female body on a <see cref="BoneSetBlock"/> with <see cref="BoneSetBlock.Strands"/>.
-/// Either <see cref="Rest"/> or <see cref="Strands"/> may be left null to keep the set's own. Not yet seen in a real game.</summary>
+/// <summary>What the female body has of its own on a <see cref="BoneSetBlock"/> with strands, springs, or bones that follow the body or can
+/// be adjusted. What is left null stays as the set's. Not yet seen in a real game.</summary>
 public sealed record BoneSetFemaleBlock
 {
     /// <summary>Optional glTF or GLB file in the mod's folder holding the female resting pose (no mesh needed).
@@ -52,8 +71,12 @@ public sealed record BoneSetFemaleBlock
     public string? Rest { get; init; }
 
     /// <summary>Optional strand list for the female body (1 to 76 strands over the same own bones).
-    /// Null: use the set's own strands.</summary>
+    /// Null: use the set's own strands. Only for a set that has <see cref="BoneSetBlock.Strands"/>.</summary>
     public IReadOnlyList<StrandBlock>? Strands { get; init; }
+
+    /// <summary>Optional springs for the female body; an empty list gives it none. Null: use the set's own springs. Since 0.2.0-dev.33.46
+    /// (mod API 0.2.86).</summary>
+    public IReadOnlyList<SpringBlock>? Springs { get; init; }
 }
 
 /// <summary>A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Kiln plays it while the
@@ -187,6 +210,7 @@ internal static partial class Compiler
             if (bones.Count > MaxOwnBones) throw new BlockError(ctx.Block, "model", $"{s.Model} has {bones.Count} bones of its own: a set takes {MaxOwnBones}");
         }
         CheckSwing(ctx, s, gltf, swinging);
+        BoneRig.Check(ctx, s, gltf);
         BoneStrands.Check(ctx, s, gltf);
         if (s.Rest is not null)
         {
@@ -219,6 +243,8 @@ internal static partial class Compiler
                         ctx.Warn("model", $"assets/cooked/{name}.kbones was cooked for another name than {full}: run kiln cook");
                     else if ((s.Strands.Count > 0) != set.HasStrands)
                         ctx.Warn("model", $"assets/cooked/{name}.kbones was cooked {(set.HasStrands ? "with" : "without")} strands, and the block says {(s.Strands.Count > 0 ? "strands" : "none")}: run kiln cook");
+                    else if (BoneRig.Used(s) != set.HasRig)
+                        ctx.Warn("model", $"assets/cooked/{name}.kbones was cooked {(set.HasRig ? "with" : "without")} followProportions, adjustable or springs, and the block says {(set.HasRig ? "none of them" : "one of them")}: run kiln cook");
                     else
                     {
                         cooked = path;
@@ -237,7 +263,8 @@ internal static partial class Compiler
         var number = BoneNumber(ctx, clip: false, full);
         var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was,
             [.. s.Swing.Select(l => new SwingingLine(l.RootJoint, l.TipJoint, l.Wind ?? 0))],
-            [.. s.Strands.Select(st => new StrandInfo(st.RootJoint, st.TipJoint, st.Preset ?? BoneStrands.DefaultPreset))], strandModels);
+            [.. s.Strands.Select(st => new StrandInfo(st.RootJoint, st.TipJoint, st.Preset ?? BoneStrands.DefaultPreset))], strandModels,
+            BoneRig.Entry(s, bones));
         var handle = new BlockHandle<BoneSetBlock>(mod, name, BlockIds.Derive(mod, "bone-set", s.Was ?? name), $"{mod}.{name}", s);
         BoneSetsCompiled.AddOrUpdate(handle, entry);
         low.Json["boneSet"] = new JsonObject
@@ -245,6 +272,12 @@ internal static partial class Compiler
             ["number"] = number, ["bones"] = bones.Count, ["swinging"] = swinging.Count, ["strands"] = s.Strands.Count,
             ["cooked"] = cooked.Length > 0, ["windy"] = s.Swing.Count(l => l.Wind > 0),
         };
+        if (entry.Rig is { } rig)
+        {
+            low.Json["boneSet"]!["following"] = rig.Following.Count;
+            low.Json["boneSet"]!["adjustable"] = rig.Adjustable.Count;
+            low.Json["boneSet"]!["springs"] = rig.Springs.Count;
+        }
         low.AfterCommit(() => BoneCatalog.Register(entry));
         return handle;
     }
