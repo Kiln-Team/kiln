@@ -87,6 +87,7 @@ A kind says what the surface is, and where the other fields start from. A field 
 | [`detail`](#fine-detail-and-two-blended-layers) | Fine repeating detail normal map and optional ambient occlusion (scratches, weave, pores). Since 1.1.0 | none |
 | `shader` | Compiled surface hook, a `.spv` relative to your mod's folder. Required for `transparent` (since 1.0); optional on solid kinds (since 1.1.0, see [Solid surface shaders](#solid-surface-shaders)). Not allowed with `edits` | |
 | `shaderConstants` | Up to 16 finite numbers `shader` reads, in order (requires `shader` on the same material). Since 1.0 for `transparent`; since 1.1.0 for solid kinds | none |
+| [`pictures`](#pictures-of-its-own) | Up to 4 PNGs `shader` reads itself, each a path or `{"map", "color"}` (requires `shader` on the same material). Solid kinds, without `secondLayer`. Since 1.1.1 | none |
 | `was` | The old name after a rename: the id stays | |
 | [`subsurface`](#light-under-the-skin) | `true` for skin, `false` or an object | off |
 | [`edits`](#change-one-of-the-games-own-materials) | GUID of a game material to give `subsurface` | |
@@ -565,7 +566,7 @@ Your function has the signature `void fn(inout KilnSolid s, KilnSolidContext c)`
 | `tint` | `float3` | The material's `tint` in linear RGB |
 | `c0`, `c1`, `c2`, `c3` | `float4` | `shaderConstants[0..15]`, padded with `0` past the end of the list |
 
-Helpers in `kiln_solid.hlsl`: `kiln_constant(c, i)`, `kiln_line(x, spacing, width, footprint)`, `kiln_fade(size, footprint)` (takes `modelFootprint`, `worldFootprint` or `uvFootprint`), `kiln_hash2`, `kiln_noise2`, `kiln_hash3`, `kiln_noise3`, `kiln_fresnel(normal, viewDir, power)`, `kiln_tangent_normal(c, tn)` and `kiln_srgb(rgb)`.
+Helpers in `kiln_solid.hlsl`: `kiln_constant(c, i)`, `kiln_line(x, spacing, width, footprint)`, `kiln_fade(size, footprint)` (takes `modelFootprint`, `worldFootprint` or `uvFootprint`), `kiln_hash2`, `kiln_noise2`, `kiln_hash3`, `kiln_noise3`, `kiln_fresnel(normal, viewDir, power)`, `kiln_tangent_normal(c, tn)` and `kiln_srgb(rgb)`. Since 1.1.1 also `kiln_picture(slot, uv)`, `kiln_picture(slot, uv, footprint)` and `kiln_flipbook(uv, columns, rows, frame)`: [Pictures of its own](#pictures-of-its-own).
 
 ### Ready-to-copy solid shaders
 
@@ -631,8 +632,81 @@ void moving_bands(inout KilnSolid s, KilnSolidContext c)
 #include "kiln_solid_main.hlsl"
 ```
 
+### Pictures of its own
+Since 1.1.1. A material can bring up to four more PNGs that only its shader reads, at any place, size and speed your code works out: rust or frost that you painted, noise that drifts, a strip of flame frames.
+
+```jsonc
+{ "format": 1,
+  "materials": {
+    "rusty_plate": {
+      "kind": "metal",
+      "albedo": "textures/plate.png",
+      "shader": "surfaces/build/painted_rust.spv",
+      "shaderConstants": [2, 0.5],
+      "pictures": ["textures/rust.png", { "map": "textures/noise.png", "color": false }]
+    } } }
+```
+```csharp
+var plate = Blocks.Define("rusty_plate", new MaterialBlock
+{
+    Kind = MaterialKind.Metal,
+    Albedo = "textures/plate.png",
+    Shader = "surfaces/build/painted_rust.spv",
+    ShaderConstants = [2f, 0.5f],
+    Pictures = ["textures/rust.png", new MaterialPicture("textures/noise.png", Color: false)],
+});
+```
+
+The first picture in the list is slot 0. This shader reads both (`shaderConstants`: `[repeats, amount]`):
+```hlsl
+#include "kiln_solid.hlsl"
+void painted_rust(inout KilnSolid s, KilnSolidContext c)
+{
+    float4 rust = kiln_picture(0, c.uv * c.c0.x);                                   // slot 0: your painted rust, repeated
+    float noise = kiln_picture(1, c.uv * 3.0f + float2(c.time * 0.02f, 0.0f)).r;    // slot 1: noise that drifts slowly
+    float amount = smoothstep(0.45f, 0.55f, noise + c.c0.y - 0.5f) * rust.a;
+    s.color = lerp(s.color, rust.rgb, amount);
+    s.metallic *= 1.0f - amount;
+    s.roughness = lerp(s.roughness, 0.9f, amount);
+}
+#define KILN_SOLID painted_rust
+#include "kiln_solid_main.hlsl"
+```
+
+And this one plays a picture of 4 by 4 flames as a loop that glows (`shaderConstants`: `[frames a second, strength]`, for example `[12, 6]`):
+```hlsl
+#include "kiln_solid.hlsl"
+void flame_loop(inout KilnSolid s, KilnSolidContext c)
+{
+    float2 uv = kiln_flipbook(c.uv, 4, 4, c.time * c.c0.x);
+    float4 flame = kiln_picture(0, uv, c.uvFootprint / 4.0f);     // a frame is a quarter of the picture in each direction
+    s.emissive += flame.rgb * (flame.a * c.c0.y * lerp(1.0f, c.exposure, 0.75f));
+}
+#define KILN_SOLID flame_loop
+#include "kiln_solid_main.hlsl"
+```
+
+| Function | What it gives |
+|---|---|
+| `kiln_picture(slot, uv)` | All four channels of the picture at `uv`, filtered. Use it **outside** of an `if` and a loop |
+| `kiln_picture(slot, uv, footprint)` | The same, with how much of the picture one pixel covers in u and in v: `c.uvFootprint`, times what you scaled `c.uv` by. Works anywhere |
+| `kiln_flipbook(uv, columns, rows, frame)` | The place of one frame in a picture of many, counted from the top left along the rows. Past the last it starts again. Takes a `frame` with a fraction |
+
+- **`"color": true` (the default) is for pictures of colours:** your shader gets linear RGB, as in `s.color`. Give `"color": false` to a picture whose numbers mean something, such as a mask, noise or a height: they arrive as they stand in the PNG, 0 to 1. Alpha is the same in both.
+- **Pictures always repeat.** `uv` may be below 0 or above 1. `c.uv` is the model's own UV: the material's `uvScale` doesn't change it.
+- **Which of the two to call.** A picture that is far away has to be read from a smaller copy, or it flickers. The short form works out how small from the neighbouring pixels. Inside an `if` or a loop it can only guess, and where `uv` jumps (`frac`, a flipbook) it draws a line. `kiln-vfxcook surface build` prints a note that names the function when it finds such a guess.
+- **A slot the material leaves out reads 0** in all four channels. A slot above 3 reads the last. Slots can be worked out by your code, also a different one in every pixel.
+- **Give the frames of a flipbook a small empty edge.** Filtering mixes in a little of the next frame there.
+- **The same rules as for every PNG of a material:** a power of two on both sides, 4 to 16384, packed by the build from any folder. Each picture is one streamed texture ([limits](#limits)). Seen from close up it takes about 1.3 bytes of graphics memory a pixel. Two materials that name the same PNG in the same way share it.
+- **Not with `secondLayer`:** the pictures lie where the second layer's maps would. The game start, C# and `kiln lint` refuse a material with both. `detail` and `subsurface` go with pictures. A `transparent` material takes none.
+- **What a read costs**, measured on an RTX 3080 Ti for a whole 2560×1440 screen: one or two are next to nothing (under 30 µs), four about 50 µs, eight about 120 µs. A material without a shader pays up to 16 µs more while a mod with pictures is installed. For Kiln's limit on the length of a shader one read counts as 64 instructions.
+- **Your manifest needs `"kiln": ">=1.1.1"`** under `dependencies`. An older Kiln refuses the material.
+- In C# `handle.Block.Pictures` gives the list back.
+
+**Status:** tested in the game's own four shaders on an NVIDIA and an AMD chip, offscreen (`tools/vfxcook/tests/picture_gpu.py`): every picture is where the shader puts it, in the right size and in every slot, and materials without a shader stay bit for bit as they were. Not yet seen in the game.
+
 ### Rules, limits and fallbacks
-- **Arithmetic only.** Like transparent hooks, a solid hook may not bind extra textures or buffers, use derivatives (`ddx`/`fwidth` — use the footprints in `KilnSolidContext`) or call `discard`. It works with what the material's own PNG maps supply in `KilnSolid`. Every loop is capped and every array index is clamped at boot. The game's own [room for materials](#limits) is the limit on how many can carry a shader.
+- **Arithmetic and your own pictures.** Like transparent hooks, a solid hook may not bind textures or buffers itself, use derivatives (`ddx`/`fwidth` — use the footprints in `KilnSolidContext`) or call `discard`. It works with what the material's own PNG maps supply in `KilnSolid` and, since 1.1.1, with its [`pictures`](#pictures-of-its-own). Every loop is capped and every array index is clamped at boot. The game's own [room for materials](#limits) is the limit on how many can carry a shader.
 - **No dynamic hole-cutting yet.** Cutout, foliage and dithered materials cut holes in the game's separate depth/visibility and shadow passes before the G-buffer pass runs (`EarlyFragmentTests`), and those passes do not bind world position, normals or time. Dynamic shader-driven cutting is left out of 1.1; `c.coverage` is read-only.
 - **Always falls back to stock PBR.** A missing, unreadable, invalid or disabled solid shader leaves the material served with its own textures on the game's own shaders, logging one warning that names the mod, file and reason. Mods' shaders can be turned off in `kiln/config/vfx.json` (`"shaders": false`, or `"skipShaderMods"`).
 - **4-layer Vulkan safety and composition.** At boot kiln.vfx links every valid solid hook into one module and tags each hooked material's `PbrRfxRenderMaterial.flags` bits 18..30 (which stock shaders never read). When the game creates a `Model_GBuffer_*GpuCulling2*` fragment shader, kiln.ui composes the graft on top of held-weapon glow, light under the skin and character overlays with its own independent crash guard (`kiln/state/solid-surface-patch.trying`) and refusal list (`kiln/state/solid-surface-patch.off`, keyed by original shader + grafted module hash so a changed hook set retries automatically). A solid-shader refusal falls back to the inner layers (or stock) in the same Vulkan call without turning off glow, overlays or subsurface lighting. Players can disable the solid patch alone with `"ui": {"solidSurfacePatch": false}` in `kiln.json` or `KILN_SOLID_SURFACE_PATCH=0` (`1` overrides `kiln.json`).

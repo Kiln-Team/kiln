@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_materials_2
     {
         public async Task Run()
         {
-#line 112 "docs/kiln/modding/materials.md"
+#line 113 "docs/kiln/modding/materials.md"
 Blocks.Define("coat-cloth", new MaterialBlock { Kind = MaterialKind.Cloth, Albedo = "textures/coat.png", TintMask = "textures/coat_mask.png" });
 Blocks.Define("coat", new CosmeticBlock
 {
@@ -26,7 +26,7 @@ namespace DocSnippets.docs_modding_materials_3
     {
         public async Task Run()
         {
-#line 168 "docs/kiln/modding/materials.md"
+#line 169 "docs/kiln/modding/materials.md"
 Blocks.Define("strands", new MaterialBlock
 {
     Kind = MaterialKind.Dithered, Albedo = "textures/strands.png", Normal = "textures/strands_n.png", Roughness = 0.45f,
@@ -45,7 +45,7 @@ namespace DocSnippets.docs_modding_materials_5
     {
         public async Task Run()
         {
-#line 363 "docs/kiln/modding/materials.md"
+#line 364 "docs/kiln/modding/materials.md"
 Blocks.Define("woven_cloth", new MaterialBlock
 {
     Kind = MaterialKind.Cloth,
@@ -67,6 +67,26 @@ Blocks.Define("frosted_steel", new MaterialBlock
         Roughness = 0.85f,
         Metallic = 0f,
     },
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_materials_6
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 650 "docs/kiln/modding/materials.md"
+var plate = Blocks.Define("rusty_plate", new MaterialBlock
+{
+    Kind = MaterialKind.Metal,
+    Albedo = "textures/plate.png",
+    Shader = "surfaces/build/painted_rust.spv",
+    ShaderConstants = [2f, 0.5f],
+    Pictures = ["textures/rust.png", new MaterialPicture("textures/noise.png", Color: false)],
 });
 #line default
         }

@@ -383,6 +383,8 @@ class Kit(unittest.TestCase):
             "doc_lava": blocks[1],
             "doc_frost": blocks[2],
             "doc_blade": blocks[3],
+            "doc_rust": blocks[4],
+            "doc_flames": blocks[5],
             "sample_blade": sample_src,
         })
         for name, (code, r) in built.items():
@@ -391,6 +393,8 @@ class Kit(unittest.TestCase):
             self.assertIn(b"kiln-vfx-solid-%d" % ABI, code)
             if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
                 self.assertEqual(r.get("validated"), "spirv-val passed", (name, r))
+            self.assertEqual(r["pictures"], {"doc_rust": 2, "doc_flames": 1}.get(name, 0), name)
+            self.assertNotIn("note", r, name)   # the page shows no read that guesses
 
     def test_the_pages_first_shader_works_as_written(self):
         """docs/kiln/modding/materials.md, "Solid surface shaders": its steps 1 to 3, with nothing added."""

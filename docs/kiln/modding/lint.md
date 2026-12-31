@@ -774,11 +774,12 @@ Fix: use the animation's name as the file has it, or add the animation or the fi
 ### KL328 material-kiln
 Warning. A material in `blocks/*.json` has `secondLayer`, `detail` or, on a solid kind, `shader`
 ([new in 1.1](materials.md#fine-detail-and-two-blended-layers)), and the manifest still lets an older Kiln load the mod. That Kiln refuses the
-material, so what wears it doesn't look as you made it. A material written in code is not checked.
+material, so what wears it doesn't look as you made it. A material written in code is not checked. The same for
+[`pictures`](materials.md#pictures-of-its-own), which came with 1.1.1.
 ```text
 kiln.mod.json:6:29: warning KL328: material "frost_blade" in blocks/materials.json has "secondLayer", new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material. Write "kiln": ">=1.1.0" under "dependencies"
 ```
-Fix: `"dependencies": { "kiln": ">=1.1.0" }`.
+Fix: `"dependencies": { "kiln": ">=1.1.0" }`, or `>=1.1.1` where the line says so.
 
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
