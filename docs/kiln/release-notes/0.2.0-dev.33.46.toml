@@ -1,0 +1,19 @@
+schema   = 1
+version  = "0.2.0-dev.33.46"
+api      = "0.2.86"
+channels = ["dev"]
+headline = "Parts that mods add to your body should now follow your proportions, get sliders of their own and swing softly."
+summary  = "Kiln, the framework for Enshrouded mods, a patch: parts that mods add to your body should follow your proportions, get sliders of their own and swing softly, and Kiln should cost less time while you play."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.46, a patch: parts that mods add to your body should follow your proportions, get sliders of their own and swing softly, and Kiln should cost less time while you play."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]

@@ -177,16 +177,16 @@ id     = "a chest of 200 slots has the game's most, 128, and its last slot holds
 expect = 'fresh_run.LOOK_HUGE.generic == 128 and fresh_run.LOOK_HUGE.slots == 128 and fresh_run.FILL_HUGE.last == "done" and after_run.LOOK_HUGE.items == fresh_run.LOOK_HUGE.items and after_run.LOOK_HUGE.used == 2'
 
 [[control]]
-id     = "under the last release the chest of 30 slots had none"
-expect = "old_run.LOOK_ODD.found and old_run.LOOK_ODD.slots == 0 and not old_run.LOOK_ODD.initialized"
+id     = "the last release already gave the chest of 30 slots 32 slots"
+expect = "old_run.LOOK_ODD.found and old_run.LOOK_ODD.slots == 32 and old_run.LOOK_ODD.initialized"
 
 [[control]]
-id     = "under the last release the cabinet was no chest, and nobody could sit on the vase or lie on the cabinet"
-expect = '"InventorySetup" not in placed.INSPECT.blocks.cabinet.has and not old_run.USE_CABINET.offered and not old_run.USE_SEAT.offered and not old_run.USE_BED.offered'
+id     = "the last release already gave the cabinet chest parts and offered the cabinet, vase seat and cabinet bed"
+expect = '"InventorySetup" in placed.INSPECT.blocks.cabinet.has and old_run.USE_CABINET.offered and old_run.USE_SEAT.offered and old_run.USE_BED.offered'
 
 [[control]]
-id     = "the last release had the upgrade component, and the server carried out the request"
-expect = '"UpgradeStorage" in placed.INSPECT.blocks.plain.has and upgraded.UPGRADE_PLAIN.taken and upgraded.UPGRADE_PLAIN.old_gone and upgraded.UPGRADE_LARGE.old_gone and not upgraded.UPGRADE_LARGE.canceled'
+id     = "the last release already kept the upgrade component off mod chests and canceled the request"
+expect = '"UpgradeStorage" not in placed.INSPECT.blocks.plain.has and upgraded.UPGRADE_PLAIN.taken and upgraded.UPGRADE_PLAIN.canceled and not upgraded.UPGRADE_PLAIN.old_gone and upgraded.UPGRADE_LARGE.taken and upgraded.UPGRADE_LARGE.canceled and not upgraded.UPGRADE_LARGE.old_gone'
 
 [[control]]
 id     = "each start loaded the save of the one before"
