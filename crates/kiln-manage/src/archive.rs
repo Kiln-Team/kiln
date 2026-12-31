@@ -41,7 +41,23 @@ fn sevenz_error(path: &Path, e: sevenz_rust2::Error) -> Error {
         E::MaxMemLimited { .. } => Error::new(ErrorCode::Refused, format!("{name} needs too much memory to unpack (its dictionary is larger than 256 MiB).")),
         E::UnsupportedCompressionMethod(m) => Error::new(ErrorCode::Unsupported,
             format!("{name} uses the compression method {m}, which Kiln can't read. Extract it first, then drop the folder.")),
+        e if sevenz_cut_off(&e) => Error::new(ErrorCode::Parse, format!("{name} is not a readable 7z: {}. If it is one part of a split \
+            archive, extract it with its other parts first, then drop the folder.", crate::util::CUT_OFF)),
         other => Error::new(ErrorCode::Parse, format!("{name} is not a readable 7z ({other:?}). It may be damaged or only one part of a split archive.")),
+    }
+}
+
+/// Whether a 7z ends before its header, which stands at the end and is named by the first 32 bytes: a download that
+/// stopped early (or one part of a split archive). No 7z signature at all (an error page saved under the name) and a
+/// header whose checksum differs count too, as `util::zip_says` takes a zip without its end record.
+#[cfg(feature = "sevenz")]
+fn sevenz_cut_off(e: &sevenz_rust2::Error) -> bool {
+    use sevenz_rust2::Error as E;
+    match e {
+        E::BadSignature(_) | E::ChecksumVerificationFailed | E::NextHeaderCrcMismatch => true,
+        E::Io(e, _) => e.kind() == std::io::ErrorKind::UnexpectedEof,
+        E::Other(why) => matches!(why.as_ref(), "next header offset out of range" | "Cannot handle next_header_size"),
+        _ => false,
     }
 }
 
@@ -423,6 +439,28 @@ mod sevenz_name_tests {
         let fine = dir.join("fine.7z");
         archive(&fine, &["mods/m/a.dll", "mods/m/b.dll", "mods/console/c.txt"]);
         super::validate_sevenz(&fine).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A 7z that was not downloaded completely says so, wherever it stops; before, the player read the library's own
+    /// error (`Other("next header offset out of range")`).
+    #[test]
+    fn a_7z_cut_off_while_downloading_says_to_download_it_again() {
+        let dir = std::env::temp_dir().join(format!("kiln-7z-cut-{}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("mod.7z");
+        archive(&p, &["mods/m/a.dll", "mods/m/b.dll"]);
+        super::validate_sevenz(&p).unwrap();
+        let whole = std::fs::read(&p).unwrap();
+        let page = b"<html>Too many requests, try again later</html>".as_slice();
+        for cut in (0..whole.len()).map(|n| &whole[..n]).chain([page]) {
+            std::fs::write(&p, cut).unwrap();
+            for e in [super::validate_sevenz(&p).unwrap_err(), unpack_sevenz(&p, &dir, 1, &mut crate::task::NoProgress).unwrap_err()] {
+                assert_eq!(e.code, ErrorCode::Parse);
+                assert!(e.message.starts_with("mod.7z is not a readable 7z: this file is incomplete or damaged, download it again."),
+                    "{} of {} bytes: {}", cut.len(), whole.len(), e.message);
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

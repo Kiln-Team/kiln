@@ -325,7 +325,7 @@ pub fn audit(zip: &Path, input: &AuditInput) -> Result<AuditReport> {
         return refuse("too-large", None, policy::ASSET_LIMIT);
     }
     f.rewind().map_err(crate::util::io_at(zip, "reading"))?;
-    let mut a = zip::ZipArchive::new(f).map_err(unreadable)?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| unreadable(crate::util::zip_says(&e)))?;
     let entries = list(&mut a)?;
     if entries.len() == 1 && !entries[0].is_dir && crate::mod_package::is_package(Path::new(&entries[0].name)) {
         let mut report = crate::mod_package::audit_release(&mut a, input)?;
@@ -490,7 +490,7 @@ pub fn audit(zip: &Path, input: &AuditInput) -> Result<AuditReport> {
 /// still has to pass [`audit`].
 pub fn normalize_root(src: &Path, dst: &Path) -> Result<bool> {
     let f = open_zip_source(src)?;
-    let mut a = zip::ZipArchive::new(f).map_err(unreadable)?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| unreadable(crate::util::zip_says(&e)))?;
     let entries = list(&mut a)?;
     let top = entries.iter().find(|e| !e.is_dir && is_manifest_name(&e.name));
     let Some(top) = top else { return Ok(false) };

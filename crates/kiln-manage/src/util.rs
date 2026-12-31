@@ -194,11 +194,15 @@ pub fn human_duration(d: Duration) -> String {
     }
 }
 
+/// What a player reads about a mod or pack archive that a download left cut off.
+#[cfg(any(feature = "zip", feature = "sevenz"))]
+pub(crate) const CUT_OFF: &str = "this file is incomplete or damaged, download it again";
+
 /// A zip library's error in words a player can use: a download that stopped early has no end record ("Could not find EOCD").
 #[cfg(feature = "zip")]
 pub(crate) fn zip_says(e: &zip::result::ZipError) -> String {
     let words = e.to_string();
-    if words.contains("EOCD") { "this file is incomplete or damaged, download it again".into() } else { words }
+    if words.contains("EOCD") { CUT_OFF.into() } else { words }
 }
 
 pub fn human_size(n: u64) -> String {
