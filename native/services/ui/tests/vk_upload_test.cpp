@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../first_calls.h"
 #include "../imgui_vulkan_memory.h"
 #include "../vk_memory_budget.h"
 #include "../vk_external.h"
@@ -951,6 +952,12 @@ bool guarded_draw(VkQueue q, const VkPresentInfoKHR* p, VkSemaphore* wait, uint6
     return drew;
 }
 void guarded_collect_external() {}
+// the lines about the game's first presents (vk.cpp CallNote): their text needs Windows' module names
+kui::FirstCalls g_first_presents;
+struct CallNote {
+    CallNote(kui::FirstCalls&, const char*, const void*) {}
+    VkResult done(VkResult r) { return r; }
+};
 #include "upload_result_under_test.inc"
 #include "upload_present_under_test.inc"
 
