@@ -1087,3 +1087,151 @@ if mode == 'exit-same-round':
     );
     assert_eq!(out, Outcome::Applied { took_ms: 42, mods: Some(1) });
 }
+
+static LAUNCHER_LOG_LINES: std::sync::LazyLock<Mutex<Vec<(String, String)>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn capture_launcher_log(area: &str, message: &str) {
+    LAUNCHER_LOG_LINES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((area.to_owned(), message.to_owned()));
+}
+
+#[test]
+fn cook_ahead_prepass_failure_logs_reason_once_and_marks_round_failed() {
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the helper is started through a made-up Wine");
+        return;
+    }
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    kiln_manage::logs::use_launcher_log(capture_launcher_log);
+
+    let s = scratch("fail-log");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let game = setup_install(&s.0, "log-game", GameKind::Client, Platform::Wine);
+
+    let ctl = s.0.join("ctl");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let fake_wine_dir = s.0.join("fake-wine");
+    make_exec(
+        &fake_wine_dir.join("bin/wine"),
+        &format!(
+            r#"#!{}
+import json, pathlib, sys, time
+ctl = pathlib.Path({:?})
+game = pathlib.Path({:?})
+print(json.dumps({{"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":1}}), flush=True)
+(ctl / 'started').write_text('1')
+stop = game / 'kiln' / 'state' / 'prepass.stop'
+deadline = time.time() + 30
+while (ctl / 'hold').exists() and time.time() < deadline:
+    if stop.exists():
+        print(json.dumps({{"type":"result","status":"stopped","reason":"stopped"}}), flush=True)
+        sys.exit(11)
+    time.sleep(0.02)
+if (ctl / 'fail').exists():
+    print(json.dumps({{"type":"result","status":"failed","reason":"disk full\nextra detail"}}), flush=True)
+    sys.exit(1)
+print(json.dumps({{"type":"result","status":"done","applied":True,"tookMs":120,"mods":1}}), flush=True)
+sys.exit(0)
+"#,
+            py.display(),
+            ctl,
+            game.path
+        ),
+    );
+    kiln_manage::game::write_record(&dirs, &game, None).unwrap();
+    kiln_manage::game::set_start(
+        &dirs,
+        &game.id,
+        &StartSettings { mode: Some(StartMode::Direct), runner: Some(fake_wine_dir), prefix: None },
+        &[],
+    )
+    .unwrap();
+
+    let logs_for_game = || -> Vec<(String, String)> {
+        LAUNCHER_LOG_LINES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|(_, msg)| msg.contains(&game.id))
+            .cloned()
+            .collect()
+    };
+
+    let ahead = Arc::new(Ahead::default());
+    let locate = Locate::default();
+
+    // 1. Good preparation: not marked failed and leaves no failure line in launcher.log.
+    let ok_round = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(ok_round.stop, Stop::Done);
+    assert!(!ok_round.prepass_failed);
+    assert!(logs_for_game().is_empty(), "good prepass must not log a failure: {:?}", logs_for_game());
+
+    // 2. Not-due second pass: still no log line.
+    let not_due = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(not_due.stop, Stop::Done);
+    assert!(!not_due.prepass_failed);
+    assert!(logs_for_game().is_empty());
+
+    // 3. Failing preparation: reported as failed and logs the reason once on one line.
+    ahead.forget();
+    put(ctl.join("fail"), "1");
+    let fail_round = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(fail_round.stop, Stop::Done);
+    assert!(fail_round.prepass_failed, "failed prepass must be reported on Round");
+    let lines = logs_for_game();
+    assert_eq!(lines.len(), 1, "expected exactly one log line for failed prepass, got {lines:?}");
+    assert_eq!(lines[0].0, "cook");
+    assert!(lines[0].1.contains("disk full"), "log line must include failure reason: {:?}", lines[0]);
+    assert!(!lines[0].1.contains('\n') && !lines[0].1.contains('\r'), "log line must be single-line: {:?}", lines[0]);
+
+    // 4. Same failed state is not retried and does not log again.
+    ahead.forget();
+    let repeat_round = ahead.pass(&dirs, &game, &locate, &mut |_, _, _, _| {}, &|| false);
+    assert_eq!(repeat_round.stop, Stop::Done);
+    assert!(!repeat_round.prepass_failed);
+    assert_eq!(logs_for_game().len(), 1, "unchanged failed state must not log again: {:?}", logs_for_game());
+
+    // 5. Asked to stop (give_way) and Canceled after input change leave no new log lines.
+    let _ = std::fs::remove_file(ctl.join("fail"));
+    put(game.path.join("mods/alpha/src/mod.lua"), "return { step = 2 }");
+    put(ctl.join("hold"), "1");
+    let _ = std::fs::remove_file(ctl.join("started"));
+    let a1 = ahead.clone();
+    let d1 = dirs.clone();
+    let g1 = game.clone();
+    let bg1 = std::thread::spawn(move || a1.pass(&d1, &g1, &Locate::default(), &mut |_, _, _, _| {}, &|| false));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ctl.join("started").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ctl.join("started").exists());
+    let asked = give_way::ask(&game.path);
+    let r_asked = bg1.join().unwrap();
+    drop(asked);
+    assert_eq!(r_asked.stop, Stop::Asked);
+    assert!(!r_asked.prepass_failed);
+    assert_eq!(logs_for_game().len(), 1, "asked-to-stop must not log a failure: {:?}", logs_for_game());
+
+    let _ = std::fs::remove_file(ctl.join("started"));
+    let a2 = ahead.clone();
+    let d2 = dirs.clone();
+    let g2 = game.clone();
+    let bg2 = std::thread::spawn(move || a2.pass(&d2, &g2, &Locate::default(), &mut |_, _, _, _| {}, &|| false));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ctl.join("started").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ctl.join("started").exists());
+    ahead.stop(Duration::from_secs(10));
+    let r_canceled = bg2.join().unwrap();
+    let _ = std::fs::remove_file(ctl.join("hold"));
+    assert_eq!(r_canceled.stop, Stop::Canceled);
+    assert!(!r_canceled.prepass_failed);
+    assert_eq!(logs_for_game().len(), 1, "canceled pass must not log a failure: {:?}", logs_for_game());
+}
