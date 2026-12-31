@@ -82,12 +82,21 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `static operator !=(MaterialAlphaTest left, MaterialAlphaTest right) -> bool`
 - `static operator ==(MaterialAlphaTest left, MaterialAlphaTest right) -> bool`
 
+## MaterialBlendBlock `1.1.0` — How a second material layer blends over the first: a PNG mask (`"textures/mask.png"`), a `VertexChannel` (`"r"`, `"g"`, `"b"`, `"a"`), or an object with...
+- `HeightRange { get; init; } -> float?` — Transition width for height blending, above 0 up to 1.
+- `static implicit operator MaterialBlendBlock(VertexChannel vertexChannel) -> MaterialBlendBlock` — Blend by a channel of the model's vertex colour.
+- `static implicit operator MaterialBlendBlock(string mapOrChannel) -> MaterialBlendBlock` — Blend by a PNG mask, or by a vertex colour channel (`"r"`, `"g"`, `"b"` or `"a"`).
+- `Map { get; init; } -> string?` — Blend mask PNG in your mod, linear, in R: black shows the first layer, white shows the second layer.
+- `UvScale { get; init; } -> MaterialUvScale?` — Repeats of `MaterialBlendBlock.Map`: a number, or `(u, v)`.
+- `VertexChannel { get; init; } -> VertexChannel?` — Read the blend weight from this channel of the model's vertex colour instead of a PNG mask.
+
 ## MaterialBlock — A surface on the game's own shaders.
 - `Albedo { get; init; } -> string?` — Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 16384 (tested up to 4096; larger warns).
 - `AlphaTest { get; init; } -> MaterialAlphaTest?` — Cut where the albedo's alpha is under this: true is 0.5.
 - `Anisotropy { get; init; } -> AnisotropyBlock?` `0.2.82` — The shine along the strands, as on the game's hair and fur: a strength from 0 to 1 (strands along the texture's V)...
 - `Comment { init; }` — Data files may say it.
 - `ContactShadows { get; init; } -> bool?` — Default true.
+- `Detail { get; init; } -> MaterialDetailBlock?` `1.1.0` — Fine repeating detail (normal map and optional ambient occlusion) layered over the surface for close-up scratches...
 - `Dissolve { get; init; } -> DissolveBlock?` — The game can fade it in and out with an edge glow, as it does to creatures and placed objects: true, or a...
 - `DoubleSided { get; init; } -> bool?` — Draw both faces, with the normal turned on the back.
 - `Edits { get; init; } -> string?` `0.2.82` — The GUID of a game material to keep, adding only `MaterialBlock.Subsurface`.
@@ -105,8 +114,9 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `Reflectance { get; init; } -> MaterialReflectance?` — Non-metal specular, 0 to 1, or `MaterialReflectance.FromParams`.
 - `Replaces { get; init; } -> string?` — The GUID of one of the game's materials: this block draws in its place on every model that uses it, items, props and...
 - `Roughness { get; init; } -> float?` — 0 to 1: the value without a map, a factor with one.
-- `Shader { get; init; } -> string?` — For `MaterialKind.Transparent`, and required there: its compiled surface hook, a `.spv` in your mod's folder by a...
-- `ShaderConstants { get; init; } -> IReadOnlyList<float>?` `1.0.0` — For `MaterialKind.Transparent`: up to 16 finite numbers its `MaterialBlock.Shader` reads, in order.
+- `SecondLayer { get; init; } -> MaterialLayerBlock?` `1.1.0` — A second surface layer blended over the first by a mask PNG or a vertex colour channel, with optional height blending.
+- `Shader { get; init; } -> string?` — A compiled surface hook, a `.spv` in your mod's folder by a relative path.
+- `ShaderConstants { get; init; } -> IReadOnlyList<float>?` `1.0.0` — Up to 16 finite numbers `MaterialBlock.Shader` reads, in order (requires `MaterialBlock.Shader` on the same material).
 - `Shadows { get; init; } -> bool?` — Casts a shadow.
 - `Snow { get; init; } -> bool?` — Takes snow.
 - `Subsurface { get; init; } -> SubsurfaceBlock?` `0.2.82` — Light under the skin on a model.
@@ -122,8 +132,33 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 ## MaterialBlockHandle — What `Blocks.Define` gives back.
 - `Status { get; } -> VfxBlockStatus` — Whether this game has it now.
 
+## MaterialDetailBlock `1.1.0` — Fine repeating detail layered over a material (scratches, cloth weave, skin pores).
+- `static implicit operator MaterialDetailBlock(string normalMap) -> MaterialDetailBlock` — A repeating detail normal map from a PNG at default UV scale 1.
+- `Normal { get; init; } -> NormalMap?` — Repeating tangent-space normal map, green up as in glTF and Blender.
+- `Occlusion { get; init; } -> string?` — Repeating ambient occlusion: a PNG, linear, in R, multiplied onto the surface's occlusion.
+- `UvScale { get; init; } -> MaterialUvScale?` — Repeats of the detail maps: a number, or `(u, v)`.
+- `VertexChannel { get; init; } -> VertexChannel?` — Optional vertex colour channel that weights the detail effect (0 none, 1 full).
+
 ## MaterialKind — What a material is.
 enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `1.0.0`
+
+## MaterialLayerBlock `1.1.0` — A second surface layer blended over a `MaterialBlock`'s first layer.
+- `Albedo { get; init; } -> string?` — Colour: a PNG in your mod's folder, sRGB.
+- `Anisotropy { get; init; } -> AnisotropyBlock?` — The shine along the strands on the second layer: a strength from 0 to 1, a PNG, or an `AnisotropyBlock`.
+- `Blend { get; init; } -> MaterialBlendBlock?` — Required: how this layer blends over the first layer (a PNG mask, a `VertexChannel`, or a `MaterialBlendBlock`).
+- `Comment { init; }` — Data files may say it.
+- `Emissive { get; init; } -> EmissiveBlock?` — What glows on the second layer: a PNG, `#rrggbb`, or an `EmissiveBlock`.
+- `Height { get; init; } -> string?` — Height map for height blending (with `MaterialBlendBlock.HeightRange` below 1) and rain wetness: a PNG, linear, in R.
+- `Metallic { get; init; } -> float?` — 0 to 1: the value without a map, a factor with one.
+- `MetallicRoughness { get; init; } -> string?` — A PNG in glTF's layout, linear: G roughness, B metallic.
+- `Normal { get; init; } -> NormalMap?` — A tangent-space normal map, green up as in glTF and Blender.
+- `Occlusion { get; init; } -> string?` — Ambient occlusion: a PNG, linear, in R.
+- `Params { get; init; } -> string?` — A PNG in the game's layout, linear: R metallic, G roughness, B occlusion, and A reflectance if...
+- `Reflectance { get; init; } -> MaterialReflectance?` — Non-metal specular, 0 to 1, or `MaterialReflectance.FromParams`.
+- `Roughness { get; init; } -> float?` — 0 to 1: the value without a map, a factor with one.
+- `Tint { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies `MaterialLayerBlock.Albedo`, or is the colour without one.
+- `TintMask { get; init; } -> string?` — Where the second layer takes the colours of who wears it: a PNG, linear, R/G/B for colours 0, 1 and 2.
+- `UvScale { get; init; } -> MaterialUvScale?` — Repeats of the second layer's maps: a number, or `(u, v)`.
 
 ## MaterialRef — A material of this mod: its name, or the handle from `Blocks.Define`.
 - `MaterialRef()`
@@ -257,6 +292,9 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 - `Radius { get; init; } -> double?` — Distance in millimetres, 0.5 to 64.
 - `Strength { get; init; } -> double?` — How much of the light spreads, 0 to 1.
 - `Thickness { get; init; } -> string?` — PNG in your mod, red channel.
+
+## VertexChannel `1.1.0` — One channel of a model's vertex colour: red, green, blue or alpha.
+enum: R, G, B, A
 
 ## VfxBlock — One effect: particles, a light, decals on the ground.
 - `Comment { init; }` — Data files may say it.
