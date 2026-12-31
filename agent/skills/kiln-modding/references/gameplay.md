@@ -60,7 +60,7 @@ normal, velocity before and after; what happens then is the mod's. A ground crea
 Events.On<EntityDyingEvent>(e => { e.SurvivalHealth = 1; e.Cancel(); }, EventFilter.ForEntity(player));
 Events.On<ItemPickingUpEvent>(e => { if (e.Item == bannedItem) e.Cancel(); }, EventFilter.ForEntity(player));
 Events.On<PlayerEquippingEvent>(e => { if (e.Change is SingleEquipmentChange { Slot: EquipmentSlot.Ring0 }) e.Cancel(); });
-Events.On<PiecePlacingEvent>(e => { if (e.Item == bannedPiece) e.Cancel(); }, EventFilter.ForEntity(player)); // upcoming
+Events.On<PiecePlacingEvent>(e => { if (e.Item == bannedPiece) e.Cancel(); }, EventFilter.ForEntity(player)); // since 1.0.0
 ```
 `PiecePlacingEvent` (a player's block, blueprint piece or prop, `events.build.pieces`) comes before the game pays for or
 places anything; a piece allowed goes back to the game's own checks once and is dropped if the player moved the aim
