@@ -231,7 +231,7 @@ void on_finish_after_cb(gf::routines::finishState::AfterEvent& ev) {
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     const Engine::FinishFrame frame = top.frame;
     --t_finish_depth;
-    if (!ev.cancelled()) g_engine.on_finish_state_after(ev.ctx, ev.condition, frame);
+    if (!ev.cancelled() && !ev.unwinding()) g_engine.on_finish_state_after(ev.ctx, ev.condition, frame);  // unwinding: it finished nothing
 }
 
 void on_sleep_override_cb(gf::routines::sleepCheck::OverrideEvent& ev) {
