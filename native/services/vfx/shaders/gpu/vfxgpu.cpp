@@ -336,7 +336,7 @@ int vg_init(const char* name, int validate, char* info, int cap)
     CHECK(vkAllocateCommandBuffers(g_dev, &ai, &g_cmd), "cmd");
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     CHECK(vkCreateFence(g_dev, &fi, nullptr, &g_fence), "fence");
-    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 70000},
+    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 280000},
                                     {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 512}, {VK_DESCRIPTOR_TYPE_SAMPLER, 2048}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 128;
@@ -1008,12 +1008,16 @@ void vg_cmd_draw(int pipeline, int layout, uint32_t vertices, uint32_t instances
 }
 
 // 32-bit indices.
-void vg_cmd_draw_indexed(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances)
+void vg_cmd_draw_indexed_from(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances, uint32_t firstInstance)
 {
     vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelines[pipeline]);
     bindSets(layout, VK_PIPELINE_BIND_POINT_GRAPHICS);
     vkCmdBindIndexBuffer(g_cmd, g_buffers[indexBuf].buf, 0, VK_INDEX_TYPE_UINT32);
-    vkCmdDrawIndexed(g_cmd, indices, instances, 0, 0, 0);
+    vkCmdDrawIndexed(g_cmd, indices, instances, 0, 0, firstInstance);
+}
+void vg_cmd_draw_indexed(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances)
+{
+    vg_cmd_draw_indexed_from(pipeline, layout, indexBuf, indices, instances, 0);
 }
 
 // Copies a colour target into a buffer as part of this command buffer: read the buffer's mapping after vg_submit_wait.
