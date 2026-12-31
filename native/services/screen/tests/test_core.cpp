@@ -252,7 +252,7 @@ int main() {
         check(m.compose_world(2, held, f) == 4 && f.effects[0].shape[2] == 0 && f.effects[1].shape[2] == 3 && f.effects[2].shape[2] == 3 && f.effects[3].shape[2] == 2,
               "distance: each draws through its layer");
         held.count = 2;
-        check(m.compose_world(3, held, f) == 2 && f.effects[1].shape[2] == 2 && info_of(m, b, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING, "distance: begun and not measured this time: left out, its time goes on");
+        check(m.compose_world(3, held, f) == 2 && f.effects[1].shape[2] == 2 && info_of(m, b, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING && i.shown == 0, "distance: begun and not measured this time: left out and not shown, its time goes on");
         m.stop(a, true);
         m.stop(b, true);
         check(m.distances().count == 1 && m.playing(c), "distance: what ended needs none");
@@ -272,6 +272,39 @@ int main() {
         check(made_safe(5, 2, 0.5f, 1) == std::vector<float>({5, 2, 0.5f, 1}), "distance: full below from stays, it is the near side");
         check(made_safe(-5, 1e9f, 7, 9) == std::vector<float>({0, 10000, 1, 0}) && made_safe(nan, 3, nan, 0) == std::vector<float>({0, 3, 1, 0}), "distance: into its range");
         check(made_safe(5, -0.5f, 0, 1) == none && made_safe(5, nan, 0, 1) == none && made_safe(5, 6, 0, 1, KILN_SCREEN_PLACE_SCREEN) == none, "distance: none, and none over everything");
+    }
+    {
+        // a distance no frame is measured for: no depth to read, or no memory for one more. It waits, and then its time runs
+        Mixer m;
+        GpuFrame f{};
+        KilnScreenEffectInfo i;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.place = KILN_SCREEN_PLACE_WORLD;
+        e.seconds = 1;
+        e.distance_from = 10;
+        e.distance_full = 20;
+        const uint32_t drawn = m.play(1, e);
+        const Layers one = m.distances();
+        e.distance_from = 5;
+        const uint32_t left_out = m.play(1, e);
+        const double patience = Mixer::kPatience;
+        m.compose_world(10, one, f);
+        check(f.count == 1 && info_of(m, drawn, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING && i.shown == 1 && info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_WAITING,
+              "no room: the other one waits");
+        m.compose_world(10 + patience - 0.1, one, f);
+        check(info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_WAITING && !m.playing(drawn), "no room: it waits its full patience");
+        m.pass_time_without_world(30);  // a loading screen in between: the wait begins anew
+        m.compose_world(40, one, f);
+        check(info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_WAITING, "no room: time without a world doesn't count");
+        m.compose_world(40 + patience, one, f);
+        check(f.count == 0 && info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING && i.shown == 0, "no room: then it runs, not drawn and not said to be");
+        const uint32_t late = m.play(1, e);
+        m.compose_world(40 + patience + 0.5, m.distances(), f);
+        check(f.count == 2 && f.effects[1].shape[2] == 1 && info_of(m, left_out, &i) && i.shown == 1, "room again: drawn for what is left of its time");
+        m.compose_world(41 + patience, {}, f);
+        check(!m.playing(left_out) && m.playing(late), "no room: it ends and leaves its place to others");
+        m.compose_world(42 + patience, m.distances(), f);
+        check(!m.playing(late), "and one that was drawn ends as ever");
     }
     {
         // a caller from before 1.1.1 hands over 100 bytes; what lies behind them isn't read

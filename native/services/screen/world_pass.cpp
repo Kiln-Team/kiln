@@ -146,7 +146,7 @@ struct WorldPass::Impl {
     VkSampler edge = VK_NULL_HANDLE;
     // the picture's
     Shape wanted;
-    uint32_t room = kLayers;     // how many distances the graphics memory has room for; less once images for more could not be made
+    uint32_t room = kLayers;     // how many distances the graphics memory has room for: less once images for more could not be made
     std::unique_ptr<Images> images, next;  // next: just built, taken when a frame begins and never within one
     std::vector<std::unique_ptr<Images>> retired;
     Layers held;                 // what each layer measures
@@ -344,12 +344,12 @@ struct WorldPass::Impl {
         return r;
     }
 
-    // No memory for that many distances: what plays goes on with half of them, and the next present builds that if it isn't there already.
+    // No memory for that many distances: what plays goes on with half of them, without one at last. The next present builds that if it isn't there.
     void fewer(uint32_t layers) {  // under mu
         room = layers;
         wanted.layers = std::min(wanted.layers, room);
-        logf(KILN_LOG_WARN, "screen: the graphics memory has room for %u different distance%s of effects in the world: effects with another one aren't drawn meanwhile",
-             layers, layers == 1 ? "" : "s");
+        if (layers) logf(KILN_LOG_WARN, "screen: the graphics memory has room for %u different distance%s of effects in the world at once: one more isn't drawn", layers, layers == 1 ? "" : "s");
+        else logf(KILN_LOG_WARN, "screen: the graphics memory has no room for effects that follow the distance: they aren't drawn, the others in the world are");
     }
 
     void build(bool all, Shape shape) {
@@ -368,10 +368,13 @@ struct WorldPass::Impl {
             std::lock_guard<std::mutex> lk(mu);
             if (ready) stats.ready = made = true;
             if (r == VK_SUCCESS) {
-                if (fresh) next = std::move(fresh);
+                if (fresh) {
+                    if (next) destroy(*next);  // no frame has taken them
+                    next = std::move(fresh);
+                }
             } else {
                 if (fresh) destroy(*fresh);
-                if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY && ready && shape.layers > 1) fewer(shape.layers / 2);
+                if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY && ready && shape.layers) fewer(shape.layers / 2);
                 else turn_off(what, r);
             }
         }
@@ -448,7 +451,7 @@ struct WorldPass::Impl {
         if (!next) return;
         if (images) retired.push_back(std::move(images));
         images = std::move(next);
-        std::fill(std::begin(warm), std::end(warm), false);
+        held = Layers{};  // nothing is kept in them yet, and they can have fewer layers than the ones before
     }
 
     // Which layer measures what. A distance keeps its layer while an effect has it, or what is kept of it would start anew. More of them than
@@ -629,7 +632,7 @@ struct WorldPass::Impl {
         }
         if (s->step > kMeasured) return;
         GpuFrame frame{};
-        if (!effects.compose_world(clock(), s->step == kMeasured ? held : Layers{}, held.count >= room, frame)) return;
+        if (!effects.compose_world(clock(), s->step == kMeasured ? held : Layers{}, frame)) return;
         s->layered = std::any_of(frame.effects, frame.effects + frame.count, [](const GpuEffect& e) { return e.shape[2] > 0; });
         frame.resolution[0] = static_cast<float>(p.width);
         frame.resolution[1] = static_cast<float>(p.height);

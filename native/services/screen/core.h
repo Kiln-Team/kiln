@@ -80,9 +80,10 @@ public:
     // built still plays whole. Returns frame.count: 0 can also mean only that everything is faded out this instant.
     // The effects over all the game shows; those between the world and the UI have a frame of their own:
     uint32_t compose(double now, GpuFrame& frame);
-    // where the game records its frame (world_pass.cpp). One with a distance this frame wasn't measured for isn't drawn; if it hasn't begun it
-    // goes on waiting. full: there is no room for more distances than these, so it doesn't wait for one: its time runs, or it would never end.
-    uint32_t compose_world(double now, const Layers& layers, bool full, GpuFrame& frame);
+    // where the game records its frame (world_pass.cpp). One with a distance this frame wasn't measured for isn't drawn. If it hasn't begun it
+    // waits, but no longer than kPatience of such frames: with no depth to read, or no memory for one more distance, it would never end.
+    uint32_t compose_world(double now, const Layers& layers, GpuFrame& frame);
+    static constexpr double kPatience = 2;  // seconds; the images for a distance are there within a few frames
     // The different distances of what plays in the world.
     Layers distances() const;
     // While the game draws no world (a menu, a loading screen) this ends those whose time is up.
@@ -95,6 +96,8 @@ private:
         KilnScreenEffect e;
         bool started = false;
         double start = 0;
+        bool waiting = false;       // for a frame measured for its distance
+        double waiting_since = 0;
         bool stopping = false;      // asked to stop, and compose has not yet seen it
         bool fading = false;
         double fade_start = 0;

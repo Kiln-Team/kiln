@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <utility>
 
 namespace kscreen {
 namespace {
@@ -227,8 +228,8 @@ float Mixer::level(Live& l, double now, bool* done) {
     return l.fade_from * (1.0f - static_cast<float>(gone / e.fade_out));
 }
 
-// Moves the effects of one place to `now` and hands each that shows to draw. start(one): one that hasn't begun begins now, else it goes on
-// waiting.
+// Moves the effects of one place to `now` and hands each that shows to draw, which says whether this frame has it. start(one): one that hasn't
+// begun begins now, else it goes on waiting.
 template <class Start, class Draw>
 void Mixer::run(uint32_t place, double now, Start&& start, Draw&& draw) {
     for (auto it = live_.begin(); it != live_.end();) {
@@ -247,12 +248,11 @@ void Mixer::run(uint32_t place, double now, Start&& start, Draw&& draw) {
             continue;
         }
         // for info: what this frame shows of it and where its envelope stands
-        it->shown = weight;
+        it->shown = weight > 0 && draw(*it, weight) ? weight : 0;
         it->seen = now;
         if (it->fading) it->phase = KILN_SCREEN_PHASE_FADING_OUT;
         else if (it->e.fade_in > 0 && now - it->start < it->e.fade_in) it->phase = KILN_SCREEN_PHASE_FADING_IN;
         else it->phase = KILN_SCREEN_PHASE_HOLDING;
-        if (weight > 0) draw(*it, weight);
         ++it;
     }
 }
@@ -261,19 +261,27 @@ uint32_t Mixer::compose(double now, GpuFrame& frame) {
     std::lock_guard<std::mutex> lk(mu_);
     frame.count = 0;
     run(KILN_SCREEN_PLACE_SCREEN, now, [](const Live&) { return true; }, [&](const Live& l, float weight) {
-        if (frame.count < KILN_SCREEN_MAX_EFFECTS) frame.effects[frame.count++] = to_gpu(l.e, weight);
+        if (frame.count >= KILN_SCREEN_MAX_EFFECTS) return false;
+        frame.effects[frame.count++] = to_gpu(l.e, weight);
+        return true;
     });
     return frame.count;
 }
 
-uint32_t Mixer::compose_world(double now, const Layers& layers, bool full, GpuFrame& frame) {
+uint32_t Mixer::compose_world(double now, const Layers& layers, GpuFrame& frame) {
     std::lock_guard<std::mutex> lk(mu_);
     frame.count = 0;
     const auto measured = [&](const Live& l) { return !has_distance(l.e) || layers.of(distance_of(l.e)); };
-    run(KILN_SCREEN_PLACE_WORLD, now, [&](const Live& l) { return full || measured(l); }, [&](const Live& l, float weight) {
-        if (frame.count >= KILN_SCREEN_MAX_EFFECTS || !measured(l)) return;
+    const auto start = [&](Live& l) {
+        if (measured(l)) return true;
+        if (!std::exchange(l.waiting, true)) l.waiting_since = now;
+        return now - l.waiting_since >= kPatience;
+    };
+    run(KILN_SCREEN_PLACE_WORLD, now, start, [&](const Live& l, float weight) {
+        if (frame.count >= KILN_SCREEN_MAX_EFFECTS || !measured(l)) return false;
         GpuEffect& g = frame.effects[frame.count++] = to_gpu(l.e, weight);
         if (has_distance(l.e)) g.shape[2] = static_cast<float>(layers.of(distance_of(l.e)));
+        return true;
     });
     return frame.count;
 }
@@ -288,7 +296,11 @@ Layers Mixer::distances() const {
 
 void Mixer::pass_time_without_world(double now) {
     std::lock_guard<std::mutex> lk(mu_);
-    run(KILN_SCREEN_PLACE_WORLD, now, [](const Live&) { return false; }, [](const Live&, float) {});
+    const auto start = [](Live& l) {  // one that hasn't begun waits for the world's frames, and only those count against its patience
+        l.waiting = false;
+        return false;
+    };
+    run(KILN_SCREEN_PLACE_WORLD, now, start, [](const Live&, float) { return true; });
 }
 
 }  // namespace kscreen
