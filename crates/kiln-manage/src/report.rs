@@ -142,6 +142,12 @@ pub const SUMMARY_MAX: usize = 192 * 1024;
 const EMBERVALE_RENAMED_MAX: usize = 8;
 /// report.json, outside [`TOTAL_MAX`] ([`report_json`]; the relay takes 512 KiB; the largest of 130 real reports: 3 KB).
 pub const REPORT_JSON_MAX: usize = 64 * 1024;
+/// What the relay lets stand at the top of a report, and the folders it knows (`TOP_FILES` and `TOP_DIRS` in kilnbot
+/// relay/zipcheck.mjs). It refuses the whole report for any other name, so a new one goes live there before a Kiln writes
+/// it: limits.txt came the other way round, and nobody on 0.2.0-dev.33.45 could send a report until the relay knew it.
+const RELAY_TOP_FILES: [&str; 3] = ["summary.txt", "report.json", "limits.txt"];
+const RELAY_TOP_DIRS: [&str; 5] = ["game", "launcher", "listings", "greeneye-mods", "mod-data"];
+
 /// Entries in the zip, summary.txt and report.json among them: the relay refuses more than 300. Kiln.Host writes a
 /// `kiln/state/mod-files-<pid>.json` at each game start, deletes those of ended games at the next start (under Wine only
 /// those over a day old), and each is a state file.
@@ -3332,6 +3338,10 @@ impl Ctx<'_> {
                 format!("{name}: cut, the report reached its size limit")
             });
         }
+        debug_assert!(
+            name.split_once('/').map_or(RELAY_TOP_FILES.contains(&name), |(dir, _)| RELAY_TOP_DIRS.contains(&dir)),
+            "{name}: the relay does not know this name and would refuse the whole report (RELAY_TOP_FILES)"
+        );
         self.total += t.len();
         self.files.push((name.to_string(), t.into_bytes()));
     }
