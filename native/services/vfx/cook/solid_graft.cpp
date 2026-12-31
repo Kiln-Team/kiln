@@ -960,13 +960,13 @@ private:
         orig_vals_[5] = metallic;
         orig_vals_[6] = reflectance;
 
-        // Verify all 7 are distinct, defined strictly before insert_inst_idx_, and have ZERO uses before insert_inst_idx_!
+        // All 7 are distinct, made on every way to the insertion site, and have no use before it. What the hook only reads is there too.
         std::set<uint32_t> uniq(orig_vals_, orig_vals_ + 7);
         if (uniq.size() != 7) return "surface SSA values are not distinct";
-        for (uint32_t id : orig_vals_) {
-            const auto dit = f_.def_inst.find(id);
-            if (dit == f_.def_inst.end() || dit->second >= insert_inst_idx_) return "surface value not defined before insertion site";
-        }
+        for (uint32_t id : orig_vals_)
+            if (!reaches_site(id)) return "surface value not defined before insertion site";
+        for (uint32_t id : {v_tangent_, v_bitangent_, v_vertex_n_, v_exposure_, v_albedo0_})
+            if (!reaches_site(id)) return "tangent frame, exposure or layer-0 albedo sample not defined before insertion site";
         for (size_t bi = 0; bi <= site_block_idx_; ++bi) {
             const size_t stop = (bi == site_block_idx_) ? insert_inst_idx_ : fn_->blocks[bi].body_end;
             for (size_t i = fn_->blocks[bi].body_begin; i < stop; ++i) {
@@ -980,6 +980,36 @@ private:
             }
         }
         return "";
+    }
+
+    // Whether every way from the start of fs_main to the insertion site passes the instruction that makes `id`.
+    bool reaches_site(uint32_t id) const {
+        const auto it = f_.def_inst.find(id);
+        if (it == f_.def_inst.end() || it->second < fn_->blocks[0].body_begin || it->second >= insert_inst_idx_) return false;
+        size_t from = 0;
+        while (from < fn_->blocks.size() && it->second >= fn_->blocks[from].body_end) ++from;
+        if (from == 0 || from == site_block_idx_) return true;
+        std::unordered_map<uint32_t, size_t> by_label;
+        for (size_t bi = 0; bi < fn_->blocks.size(); ++bi) by_label[fn_->blocks[bi].label] = bi;
+        std::vector<uint8_t> seen(fn_->blocks.size(), 0);
+        std::vector<size_t> todo{0};
+        seen[0] = seen[from] = 1;  // around `from`
+        while (!todo.empty()) {
+            const RawBlock& b = fn_->blocks[todo.back()];
+            todo.pop_back();
+            if (b.body_end == b.body_begin) return false;
+            const RawInst& t = f_.insts[b.body_end - 1];
+            const uint32_t* x = f_.at(b.body_end - 1);
+            const auto go = [&](uint32_t label) {
+                const auto to = by_label.find(label);
+                if (to != by_label.end() && !seen[to->second]) seen[to->second] = 1, todo.push_back(to->second);
+            };
+            if (t.op == OpBranch) go(x[1]);
+            else if (t.op == OpBranchConditional) go(x[2]), go(x[3]);
+            else if (t.op == OpSwitch)
+                for (uint32_t k = 2; k < t.wc; k += 2) go(x[k]);  // the default, then every label after its 32-bit literal
+        }
+        return !seen[site_block_idx_];
     }
 
     // ---- 3. Verify linked solid surface module & find reachable functions from kiln_solid_dispatch

@@ -573,6 +573,56 @@ class Cooked(unittest.TestCase):
                 self.assertEqual((r["verdict"], r["rc"], out), ("not_gbuffer", 1, None), (name, r))
 
     @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_values_the_hook_reads_must_be_there(self):
+        """A game version that makes the tangent, exposure or first picture only in a branch, or after the hook's place: refused, on all four."""
+        gb, _ = game_shaders()
+        for name, fs in gb.items():
+            w = struct.unpack(f"<{len(fs) // 4}I", fs)
+            insts, i = [], 5
+            while i < len(w):
+                insts.append(list(w[i : i + (w[i] >> 16)]))
+                i += w[i] >> 16
+            op = lambda x: x[0] & 0xFFFF  # noqa: E731
+            defs = {x[2]: x for x in insts if op(x) in (43, 61, 65, 81, 86)}
+
+            records = {x[1] for x in insts if op(x) == 71 and x[2:] == [6, 244]}                        # the materials' array, by its stride
+            record = next(x[2] for x in insts if op(x) == 29 and x[1] in records)
+            albedo = next(x[2] for x in insts if op(x) == 72 and x[1] == record and x[3:] == [35, 0x14])
+
+            def first_layer(x):
+                """A sample of the picture at material.albedo[0]."""
+                image = defs.get(defs[x[3]][3]) if op(defs.get(x[3], [0])) == 86 else None
+                chain = defs.get(image[3]) if image and op(image) == 61 else None
+                handle = defs.get(chain[-1]) if chain else None
+                layer = defs.get(handle[3]) if handle and op(handle) == 81 else None
+                maps = defs.get(layer[3]) if layer and op(layer) == 81 else None
+                return bool(maps) and op(maps) == 81 and maps[4:] == [albedo] and handle[4:] == [0] and layer[4:] == [0]
+
+            floats = {x[1] for x in insts if op(x) == 22}
+            label = {x[1]: n for n, x in enumerate(insts) if op(x) == 248}
+            v255 = {x[2] for x in insts if op(x) == 43 and x[3] == 255 and x[1] not in floats}
+            site = next(n for n, x in enumerate(insts) if op(x) == 199 and (x[3] in v255 or x[4] in v255) and op(insts[n + 1]) == 171
+                        and op(insts[n + 2]) == 247 and op(insts[n + 3]) == 250)  # the highlight's test, where the hook goes in
+            found = {
+                "tangent": next(n for n, x in enumerate(insts) if op(x) == 79 and len(x) == 8 and x[3] == x[4] and x[5:] == [0, 1, 2]
+                                and any(op(y) == 12 and y[4] == 68 and y[6] == x[2] for y in insts)),
+                "exposure": next(n for n, x in enumerate(insts) if op(x) == 61 and x[1] in floats and op(defs.get(x[3], [0])) == 65 and len(defs[x[3]]) == 6
+                                 and [defs[k][3] for k in defs[x[3]][4:] if k in defs] == [18, 5]),
+                "first picture": next(n for n, x in enumerate(insts) if op(x) == 87 and first_layer(x)),
+            }
+            branch = next(n for n in range(max(found.values()) + 1, site) if op(insts[n]) == 250)   # one before the hook's place
+            places = {"in a branch before it": label[insts[branch][2]], "after it": label[insts[site + 3][2]]}
+            for what, n in found.items():
+                self.assertLess(n, site, what)
+                for where, at in places.items():
+                    with self.subTest(shader=name, value=what, where=where):
+                        moved = insts[:n] + insts[n + 1 : at + 1] + [insts[n]] + insts[at + 1 :]
+                        flat = [*w[:5], *(v for x in moved for v in x)]
+                        r, out = graft(struct.pack(f"<{len(flat)}I", *flat), self.code)
+                        self.assertEqual(r["verdict"], "refused", r)
+                        self.assertRegex(r["why"], "not defined before insertion site|could not match tangent frame")
+                        self.assertIsNone(out)
+
     def test_mutated_gbuffer_flags_read_and_old_version_are_refused(self):
         gb, _ = game_shaders()
         fs = next(iter(gb.values()))
