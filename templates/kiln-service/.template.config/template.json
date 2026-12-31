@@ -43,7 +43,7 @@
     "kilnSdkVersion": {
       "type": "parameter",
       "datatype": "text",
-      "defaultValue": "1.0.4",
+      "defaultValue": "1.1.0",
       "description": "unused; kept in step with Kiln.Sdk"
     }
   }
