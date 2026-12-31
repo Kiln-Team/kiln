@@ -41,7 +41,7 @@ namespace DocSnippets.docs_services_audio_4
     {
         public async Task Run()
         {
-#line 291 "docs/kiln/services/audio.md"
+#line 295 "docs/kiln/services/audio.md"
 // client code: the hooves of one creature at a third of their volume, its other sounds as they are
 var listening = Audio.OnGameSound(e =>
 {
@@ -66,7 +66,7 @@ namespace DocSnippets.docs_services_audio_5
     {
         public async Task Run()
         {
-#line 330 "docs/kiln/services/audio.md"
+#line 334 "docs/kiln/services/audio.md"
 // client code. horses: your horses and how fast each goes (0..1), which your mod keeps up to date; hooves: the cues of
 // their clips; dust: your own effect (a VfxBlock); ground: the colour your mod holds for what they walk on
 var steps = new System.Collections.Concurrent.ConcurrentQueue<(EntityId Horse, WorldPosition At)>();
@@ -102,7 +102,7 @@ namespace DocSnippets.docs_services_audio_6
     {
         public async Task Run()
         {
-#line 365 "docs/kiln/services/audio.md"
+#line 369 "docs/kiln/services/audio.md"
 using var quiet = Audio.HoldGameMusic(0, TimeSpan.FromMilliseconds(300),
     TimeSpan.FromSeconds(1), timeout: TimeSpan.FromMinutes(5), reason: "boss fight");
 var music = Audio.GameMusic;
