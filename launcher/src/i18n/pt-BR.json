@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "Outro mod com o mesmo nome usa outro motor e continua na sua lista: {others}. Somente os mods listados serão removidos.",
       "other": "Outros mods com o mesmo nome usam outro motor e continuam na sua lista: {others}. Somente os mods listados serão removidos."
+    },
+    "removeNeeded": {
+      "one": "{mods} precisa de {target} e não funcionará sem esse mod.",
+      "other": "{mods} precisam de {target} e não funcionarão sem esse mod."
+    },
+    "removeNeededMany": {
+      "one": "{mods} precisa de alguns destes mods e não funcionará sem eles.",
+      "other": "{mods} precisam de alguns destes mods e não funcionarão sem eles."
     }
   },
   "updates": {
@@ -11369,6 +11377,7 @@
       "gone": "Não dá para desfazer.",
       "profileMods": "A lista de mods dele some; os mods ficam na Biblioteca.",
       "usedBy": "Usado por: {users}",
+      "neededBy": "Necessário para: {mods}",
       "settings": "As configurações dele também saem (uma cópia fica nos backups do launcher).",
       "packProfile": "O perfil do pacote e os arquivos próprios dele somem; mods que outros perfis usam ficam na Biblioteca.",
       "serverMods": "Removidos: {names}",

@@ -52,6 +52,14 @@ export interface Person { id: string; name: string }
 /** Exactly one of a project's `owner` and `team` is set. */
 export interface TeamRef { slug: string; name: string; icon: string | null }
 export interface ProjectRef { id: string; slug: string; title: string }
+/** The mod an add-on belongs to. */
+export interface MainMod extends ProjectRef { icon: string | null }
+/** A mod of its own that works only with the mod whose page lists it. `version`: its latest release, or the latest beta
+ *  when there is none; `size` and `api` null: the site does not say. */
+export interface Addon extends MainMod {
+  summary: string; adult: boolean; owner: Person | null; team: TeamRef | null;
+  version: { id: string; version: string; channel: Channel; size: number | null; side: SideId | "both" | (string & {}); api: string | null };
+}
 /** `needs`: what a mod of this kind needs, in plain words. Both extras only where the site gives them. */
 export interface KindLabel { id: KindId; label: string; needs?: string | null; kilnMin?: string | null }
 export interface Compat { state: "verified" | "failed" | "stale" | (string & {}); kiln?: string | null; api?: string | null; at?: string | null; reason?: string | null }
@@ -69,6 +77,8 @@ export interface ModCard {
   kinds: KindLabel[]; sides: SideId[]; categories: string[];
   adult: boolean; downloads: number; upvotes: number; comments: number;
   published: string | null; updated: string; latest: LatestShort | null;
+  /** Null or missing: it is no add-on, or the site does not say. */
+  addonOf?: MainMod | null;
 }
 
 /** `works`: what "Works with my Kiln" was asked with, the target's own Kiln. Null: it was not asked for, or that Kiln
@@ -124,6 +134,8 @@ export interface Project extends ModCard {
   created: string;
   /** Its page on kiln.nexus: "Open on kiln.nexus", and where Report is. */
   page: string;
+  /** Its add-ons, at most 50. Missing: a site that does not know them. */
+  addons?: Addon[];
 }
 
 /** A line of the Versions tab, for the target asked about. */

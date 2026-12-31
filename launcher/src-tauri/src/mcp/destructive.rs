@@ -206,7 +206,20 @@ async fn ask_library_remove(a: Value) -> Result<Question, Error> {
     let users = library::library_users(r.clone()).await?;
     let q = Question::new("library_remove", &[("name", &name), ("version", &r.version)]);
     let q = if users.is_empty() { q } else { q.line("usedBy", &[("users", &users.join(", "))]) };
+    let needing = needed_by(users.clone(), r).await?;
+    let q = q.line_if(!needing.is_empty(), "neededBy", &[("mods", &needing.join(", "))]);
     Ok(q.line_if(opt_bool(&a, "settings")?.unwrap_or(false), "settings", &[]).line("gone", &[]).keep(json!(users)))
+}
+
+/// The mods that need it in the profiles that use it (`users`: profiles, and games by their own words, which name no mods).
+async fn needed_by(users: Vec<String>, r: LibraryRef) -> Result<Vec<String>, Error> {
+    crate::state::blocking(move || {
+        let dirs = crate::state::dirs()?;
+        let mut names: Vec<String> = users.iter().filter_map(|u| kiln_manage::profile::needed_by(&dirs, u, &r).ok()).flatten().collect();
+        names.sort();
+        names.dedup();
+        Ok(names)
+    }).await
 }
 
 async fn library_remove(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {

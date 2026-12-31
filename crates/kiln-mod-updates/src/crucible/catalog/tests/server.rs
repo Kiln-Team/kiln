@@ -197,7 +197,7 @@ impl Host for Staging {
 }
 
 /// `id version` of the mods in the server's folder.
-fn on(folder: &Path) -> Vec<String> {
+pub(super) fn on(folder: &Path) -> Vec<String> {
     let mut v: Vec<String> = names(&folder.join("kiln/mods")).iter().map(|f| {
         let m = read_json(&folder.join("kiln/mods").join(f).join("kiln.mod.json")).unwrap();
         format!("{} {}", m["id"].as_str().unwrap(), m["version"].as_str().unwrap())
@@ -225,7 +225,7 @@ impl World {
     }
 }
 
-fn history(outcomes: &[Outcome]) -> u64 {
+pub(super) fn history(outcomes: &[Outcome]) -> u64 {
     match outcomes {
         [Outcome::Updated(s)] => s.history,
         other => panic!("{other:?}"),

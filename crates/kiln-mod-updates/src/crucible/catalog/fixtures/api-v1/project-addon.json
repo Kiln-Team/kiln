@@ -1,0 +1,122 @@
+{
+  "id": "prj_y7bnsmj7qk6ohh7zgvfuzynskt",
+  "slug": "wildfold-saddles",
+  "url": "https://kiln.nexus/mods/wildfold-saddles",
+  "title": "Wildfold Saddles",
+  "summary": "Three saddles for the beasts of Wildfold.",
+  "icon": "https://cdn.frostdev.io/im/3a40f4bb1c916a5b302a4fb0c10559a4fafa2d4ec9c7cab4b18431a372d7ee76",
+  "cover": {
+    "thumb": "https://cdn.frostdev.io/im/8be2fad4b38b0dfc9fd96f16563ab9461bb11b34e2fa90a4fb4e88630c34c5b9",
+    "width": 1920,
+    "height": 1080
+  },
+  "owner": {
+    "id": "10000000000000003",
+    "name": "Mossgate",
+    "avatarUrl": null
+  },
+  "team": null,
+  "kinds": [
+    {
+      "id": "emf",
+      "label": "EMF mod",
+      "needs": "Kiln runs it through its EMF support"
+    }
+  ],
+  "sides": [
+    "client",
+    "server"
+  ],
+  "categories": [
+    "world"
+  ],
+  "adult": false,
+  "downloads": 120,
+  "published": "2026-12-17T12:00:00.000Z",
+  "updated": "2026-12-18T12:00:00.000Z",
+  "latest": {
+    "id": "mv_bkwwlmd5sz65sktsc7rbcfyqmr",
+    "version": "1.1.0",
+    "channel": "release",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "compat": {
+      "state": "verified"
+    }
+  },
+  "upvotes": 0,
+  "comments": 0,
+  "addonOf": {
+    "id": "prj_oprr2re5lk7rpkcbncfvq67kiq",
+    "slug": "wildfold",
+    "title": "Wildfold",
+    "icon": "https://cdn.frostdev.io/im/23115a26ba6baf89087d28596c65c1eabc841a7ca3210607a1389b1615e0291a"
+  },
+  "lang": "en",
+  "body": "## Wildfold Saddles\n\nThree saddles for the beasts of Wildfold.\n\n- Works in single player and on servers.\n- Settings in the Kiln menu.\n\n**Thanks** to everyone who tested.",
+  "images": [
+    {
+      "id": "img_p5hoc7ywzyhz5woox2axpxz3rs",
+      "url": "https://cdn.frostdev.io/im/606ba2c1d40255511b0f52a4950c7f6464ab04cdef787d534a60bbf5b0ae8178",
+      "thumb": "https://cdn.frostdev.io/im/8be2fad4b38b0dfc9fd96f16563ab9461bb11b34e2fa90a4fb4e88630c34c5b9",
+      "width": 1920,
+      "height": 1080,
+      "caption": "In the hall at night"
+    },
+    {
+      "id": "img_q6rap2a53mwb6mbykknixne5r6",
+      "url": "https://cdn.frostdev.io/im/2f09b0c63653ad6faa6093aad41197f272e0ad6cca122f0ed2b70fe649e7696b",
+      "thumb": "https://cdn.frostdev.io/im/f2c3ba887d36eb2a96c03112319d2e1a62310acbeaf99690abdeabe3b1c12d70",
+      "width": 1920,
+      "height": 1080,
+      "caption": null
+    }
+  ],
+  "banner": null,
+  "links": {
+    "source": "https://example.org/source",
+    "issues": "https://example.org/issues",
+    "wiki": null,
+    "discord": null,
+    "donate": null,
+    "homepage": null
+  },
+  "licence": {
+    "spdx": "MIT",
+    "name": "MIT",
+    "url": null
+  },
+  "members": [
+    {
+      "user": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "role": "owner",
+      "credit": "code"
+    }
+  ],
+  "latestRelease": {
+    "id": "mv_bkwwlmd5sz65sktsc7rbcfyqmr",
+    "version": "1.1.0",
+    "channel": "release",
+    "published": "2026-12-18T12:00:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "both",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-18T12:01:10.000Z"
+    }
+  },
+  "latestBeta": null,
+  "created": "2026-12-16T12:00:00.000Z",
+  "addons": []
+}
