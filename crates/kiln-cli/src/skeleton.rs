@@ -52,11 +52,13 @@ pub fn run(a: SkeletonArgs, json: bool) -> Result<i32> {
         out::print_json(&serde_json::json!({"ok": ok, "file": a.out}));
     } else if ok {
         let how = if wing {
-            "model the wing in this pose, weight it to the j<index> bones and cook it with \"shapedInPose\": true; the meshes and animations named reference_* are the game's"
+            "model the wing in this pose, weight it to the j<index> bones and cook it with \"shapedInPose\": true; the meshes and animations named reference_* are the game's; keep the file out of your mod's repository"
+        } else if a.body == "none" {
+            "weight to its j<index> bones"
         } else {
-            "weight to its j<index> bones, model around reference_body"
+            "weight to its j<index> bones, model around reference_body; keep that mesh out of your mod"
         };
-        out::say(json, format!("kiln: {} written: {how}; keep it out of your mod's repository", a.out.display()));
+        out::say(json, format!("kiln: {} written: {how}", a.out.display()));
     }
     Ok(if ok { 0 } else { 1 })
 }

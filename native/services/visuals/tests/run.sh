@@ -210,6 +210,11 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -pthread \
     -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/spring_motion_test.cpp" -o "$out/spring-motion-bench"
 "$out/spring-motion-bench" --bench
+# The cook's own bone sets (tools/modelcook/tests/fixtures/bone-rig) in the native reader, their springs pushed to every limit
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/bone_rig_files_test.cpp" -o "$out/bone-rig-files-asan"
+"$out/bone-rig-files-asan" "$here/../../../../tools/modelcook/tests/fixtures/bone-rig"
 
 # Strand slot handoff (strand_slots_core.h): Option C companion handoff, routes, conflicts, lifetime, Pre recovery, ASan/UBSan + TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \

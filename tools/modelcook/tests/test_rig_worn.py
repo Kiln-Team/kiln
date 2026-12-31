@@ -61,7 +61,7 @@ class FourSlots(unittest.TestCase):
             stem = slot.lower()
             for file, weigh in zip((stem, f"{stem}_f"), bodies):
                 for level, most in (("", 3), ("_1", 2), ("_2", 1)):
-                    TS._strand_gltf(mod / f"models/{file}{level}.glb", [], weigh[-most:], world_pos_own=BONES, multi_weight=not level)
+                    TS._strand_gltf(mod / f"models/{file}{level}.glb", [], weigh[-most:], world_pos_own=BONES, multi_weight=True)
             look = {"model": f"models/{stem}.glb", "female": f"models/{stem}_f.glb", "lods": [f"models/{stem}_1.glb", f"models/{stem}_2.glb"],
                     "bones": "body", "materials": {"*": fakegame.MATERIAL}}
             parts[stem] = {"name": slot, "part": slot, "look": look}

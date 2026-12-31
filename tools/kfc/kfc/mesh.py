@@ -474,7 +474,7 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None, beside=
     """glTF 2.0 with an embedded buffer (data URI; a .glb path gets the binary container): positions, normals, tangents, uv0, colour, u32 indices, morph targets;
     one primitive per submesh. `tri` must already be right-handed (to_rh). With `skeleton` (skeleton_rh()), the joints become nodes "j<index>" (or joint_names[index]) and a skin; submeshes
     with joints get JOINTS_0 / WEIGHTS_0. beside: [(node name, right-handed Tris)], meshes that stand there without a skin. animations: [(name, frames a second, [[(translation, rotation,
-    scale) per joint] per frame])] of the skeleton, right-handed and parent-relative."""
+    scale) per joint] per frame])] of the skeleton, right-handed and parent-relative. A `tri` without a submesh makes no mesh and no node for one: the file is the skeleton and what stands beside it."""
     import base64
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -534,9 +534,9 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None, beside=
             prims.append(prim)
         return {"name": name, "primitives": prims, **({"extras": {"targetNames": morph_names}} if morph_names else {})}
 
-    meshes = [mesh_of(tri, name, bool(skeleton))]
-    nodes = [{"mesh": 0, "name": name}]
-    roots = [0]
+    meshes = [mesh_of(tri, name, bool(skeleton))] if tri.submeshes else []
+    nodes = [{"mesh": 0, "name": name}] if meshes else []
+    roots = list(range(len(nodes)))
     skins = []
     if skeleton:
         first = len(nodes)
@@ -553,7 +553,8 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None, beside=
         skins.append({"joints": list(range(first, first + len(skeleton))),
                       "inverseBindMatrices": add(ibm, None, 5126, "MAT4", len(skeleton))})
         views[-1].pop("target", None)
-        nodes[0]["skin"] = 0
+        if meshes:
+            nodes[0]["skin"] = 0
     for label, still in beside:
         roots.append(len(nodes))
         nodes.append({"mesh": len(meshes), "name": label})
@@ -579,7 +580,7 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None, beside=
     doc = {
         "asset": {"version": "2.0", "generator": "kiln tools/kfc"},
         "scene": 0, "scenes": [{"nodes": roots}], "nodes": nodes,
-        "meshes": meshes, "materials": materials,
+        **({"meshes": meshes, "materials": materials} if meshes else {}),
         "buffers": [{"byteLength": len(blob),
                      "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(blob)).decode()}],
         "bufferViews": views, "accessors": accessors,

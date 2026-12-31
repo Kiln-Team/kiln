@@ -42,7 +42,7 @@ namespace DocSnippets.docs_modding_springs_3
     {
         public async Task Run()
         {
-#line 291 "docs/kiln/modding/springs.md"
+#line 293 "docs/kiln/modding/springs.md"
 Blocks.Define("ear-bones", new BoneSetBlock
 {
     Name = "Elf Ears", Model = "models/elf_ears.glb",

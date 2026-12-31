@@ -47,6 +47,14 @@ public sealed class WornBonesTests
             Assert.Contains("a bone set of its own mod, and \"other-mod\" is another one: define the set under boneSets in own-mod", e.Problem);
             Assert.Contains("say \"tufts\"", e.Problem);
         }
+        // a look of that mod, taken by its name: the set is its own
+        var other = new ModBlocks("other-mod", 1) { ManifestClients = "mod" };
+        other.Handles["hood"] = Compiler.Lower(other, "hood", On("other-mod:tufts")).Handle;
+        var mods = (System.Collections.Concurrent.ConcurrentDictionary<string, ModBlocks>)typeof(Compiler).Assembly.GetType("Kiln.Blocks")!.GetField("Mods_",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        Assert.True(mods.TryAdd("other-mod", other));
+        try { Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Part = BodyPartSlot.Chest, Look = "other-mod:hood" }); }
+        finally { mods.TryRemove("other-mod", out _); }
         static ModBlocks New() => new(Mod, 1) { ManifestClients = "mod" };
     }
 
