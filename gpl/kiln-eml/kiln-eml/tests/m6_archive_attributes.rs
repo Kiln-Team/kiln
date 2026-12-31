@@ -417,6 +417,24 @@ fn owners_missing_archives_and_failed_catalogs() {
     assert_eq!(catalog(OWNER, staged_view).unwrap_err().result, KILN_ERR_UNAVAILABLE);
 }
 
+// An archive the disk does not give for a moment (a virus scan holds it): that call fails, the next one has the catalog.
+#[test]
+fn a_catalog_that_could_not_be_read_is_built_at_the_next_call() {
+    let (registry, resources) = attribute_archive();
+    let root = game_with("g30a-unread", &registry, &resources);
+    let game = root.0.join("game");
+    let (_, view) = generation(game.as_std_path(), registry, Vec::new());
+    let files = [format!("{STEM}.kfc_resources"), format!("{STEM}.kfc_resources.bak")];
+    for file in &files {
+        fs::rename(game.join(file), game.join(format!("{file}.away"))).unwrap();
+    }
+    assert_eq!(cause(OWNER, &catalog(OWNER, view).unwrap_err()).0, KILN_ERR_UNAVAILABLE);
+    for file in &files {
+        fs::rename(game.join(format!("{file}.away")), game.join(file)).unwrap();
+    }
+    assert!(catalog(OWNER, view).is_ok());
+}
+
 // The group is in the table with its rows: AVAILABLE with its three member rows.
 #[test]
 fn the_attribute_group_is_published_with_its_rows() {

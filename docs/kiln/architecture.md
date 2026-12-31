@@ -179,7 +179,9 @@ consumers run under a structured-exception guard: a faulting subscriber is remov
 - Control folder `kiln/control/<name>.cmd` → `<name>.result.json`: `mods`, `load <folder>`, `unload <id>`,
   `refresh-metadata <id>` or `refresh-metadata --all` (re-read Installed Mods details on a worker),
   `reload <id>`, `reload-test <id> <n>` (one reload per step, then a leak check), `gc`, and since 0.2.0-dev.32 `gate show <ref>`
-  (one field's Gate journal for one key, as JSON in `data`; `kilnctl gate show`) and `gate report` (the Gate's report). A `reload` (or an `unload` and a
+  (one field's Gate journal for one key, as JSON in `data`; `kilnctl gate show`) and `gate report` (the Gate's report). The last
+  argument is the rest of the line, so a folder or a test filter with a space needs no quotes; double quotes around an argument
+  work too (since 1.0.2). A `reload` (or an `unload` and a
   `load`) takes the mod's data layers off and applies its current files again: data packs, Kiln.Quests' `quests/*.json` and
   Kiln.Blocks' `blocks/*.json` follow the mod's load, not only its id (0.2.0-dev.31.13; services/content.md "Reloads and edits").
   What a reload covers, key by key, and what waits for a restart: [below](#what-reload-id-covers).

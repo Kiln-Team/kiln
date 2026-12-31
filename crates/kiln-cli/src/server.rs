@@ -130,7 +130,8 @@ pub fn run(a: RunArgs, json: bool) -> Result<i32> {
             return Ok(0);
         }
     }
-    if state(&s)? {
+    let already = state(&s)?;
+    if already {
         out::say(json, format!("{} is already running", s.dir.display()));
     } else {
         start(&s, json)?;
@@ -138,7 +139,8 @@ pub fn run(a: RunArgs, json: bool) -> Result<i32> {
     let mut lines = Vec::new();
     let mut loaded = None;
     if a.wait > 0 {
-        let (l, ok) = wait_for_mods(follower, Duration::from_secs(a.wait), json)?;
+        let timeout = Duration::from_secs(a.wait);
+        let (l, ok) = if already { mods_of_running(&log, timeout, json)? } else { wait_for_mods(follower, timeout, json)? };
         lines = l;
         loaded = Some(ok);
     }
@@ -184,7 +186,9 @@ pub fn stop(s: &Server, json: bool) -> Result<()> {
         let repo = tools::need_repo("labs")?;
         let mut c = std::process::Command::new(repo.join("tools/lab/lab.sh"));
         c.arg("stop").arg(l);
-        tools::run_passthrough(&mut c, json)?;
+        if !tools::run_passthrough(&mut c, json)?.success() {
+            return Err(CliError::new("stop_failed", format!("lab.sh stop {l} failed")).into());
+        }
         return Ok(());
     }
     if let Some(i) = &s.instance {
@@ -203,35 +207,75 @@ impl kiln_manage::task::Progress for Say {
     }
 }
 
-/// Follows kiln.log (`f`, opened before the server started) until the loader's summary (`mods: N loaded, ...`, at whatever
-/// level: it is a warning when a mod failed) and the world start, or timeout.
-fn wait_for_mods(mut f: kiln_manage::logs::Follower, timeout: Duration, json: bool) -> Result<(Vec<String>, bool)> {
+/// What a start says in kiln.log: the loader's summary (`mods: N loaded, ...`, at whatever level: it is a warning when a
+/// mod failed) and the world start, with the lines worth showing on the way there.
+#[derive(Default)]
+struct Loading {
+    keep: Vec<String>,
+    summary: bool,
+    started: bool,
+}
+
+impl Loading {
+    fn line(&mut self, line: &str, json: bool) {
+        let Some(l) = kiln_manage::logs::parse_line(line) else { return };
+        let interesting = (l.source == "host" && (l.message.starts_with("mod ") || l.message.starts_with("mods: ")))
+            || l.message.contains("ServerStarted")
+            || l.message.starts_with("lifecycle: ")
+            || l.source.starts_with("native")
+            || (l.level == 'E');
+        if interesting {
+            out::say(json, line);
+            self.keep.push(line.to_string());
+        }
+        self.summary |= l.source == "host" && l.message.starts_with("mods: ");
+        self.started |= l.message.contains("server started") || l.message.contains("ServerStarted");
+    }
+
+    fn done(&self) -> bool {
+        self.summary && self.started
+    }
+}
+
+/// Follows kiln.log (`f`, opened before the server started) until the mods have loaded and the world started, or timeout.
+fn wait_for_mods(f: kiln_manage::logs::Follower, timeout: Duration, json: bool) -> Result<(Vec<String>, bool)> {
+    follow(Loading::default(), f, timeout, json)
+}
+
+/// The same for a server that ran before the command: Kiln begins a new kiln.log at each start, so the lines waited for may
+/// be in it already, far behind its end. Read from its first line up to them; what is missing is waited for.
+fn mods_of_running(log: &Path, timeout: Duration, json: bool) -> Result<(Vec<String>, bool)> {
+    let mut seen = Loading::default();
+    let mut at = 0;
+    while let Ok(chunk) = kiln_manage::logs::read_path(log, Some(at), None) {
+        for line in chunk.text.lines() {
+            seen.line(line, json);
+            if seen.done() {
+                return Ok((seen.keep, true));
+            }
+        }
+        if chunk.next <= at {
+            break;
+        }
+        at = chunk.next;
+    }
+    follow(seen, kiln_manage::logs::Follower::open_at(log, at)?, timeout, json)
+}
+
+fn follow(mut seen: Loading, mut f: kiln_manage::logs::Follower, timeout: Duration, json: bool) -> Result<(Vec<String>, bool)> {
     let log = f.path().to_path_buf();
     let start = Instant::now();
-    let mut keep = Vec::new();
-    let (mut summary, mut started) = (false, false);
     while start.elapsed() < timeout {
         for line in f.poll()? {
-            let Some(l) = kiln_manage::logs::parse_line(&line) else { continue };
-            let interesting = (l.source == "host" && (l.message.starts_with("mod ") || l.message.starts_with("mods: ")))
-                || l.message.contains("ServerStarted")
-                || l.message.starts_with("lifecycle: ")
-                || l.source.starts_with("native")
-                || (l.level == 'E');
-            if interesting {
-                out::say(json, &line);
-                keep.push(line.clone());
-            }
-            summary |= l.source == "host" && l.message.starts_with("mods: ");
-            started |= l.message.contains("server started") || l.message.contains("ServerStarted");
+            seen.line(&line, json);
         }
-        if summary && started {
-            return Ok((keep, true));
+        if seen.done() {
+            return Ok((seen.keep, true));
         }
         std::thread::sleep(Duration::from_millis(250));
     }
     out::say(json, format!("kiln: no mod load summary in {} within {} s", log.display(), timeout.as_secs()));
-    Ok((keep, summary))
+    Ok((seen.keep, seen.summary))
 }
 
 #[cfg(test)]

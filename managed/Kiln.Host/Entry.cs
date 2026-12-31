@@ -1459,10 +1459,11 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 string text;
                 try
                 {
-                    text = File.ReadAllText(file).Trim();
+                    if (ControlCommand.Read(file) is not { } read) continue;
+                    text = read;
                     if (!stepping)
                     {
-                        var args = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                        var args = ControlCommand.Split(text);
                         if (args.Length < 2 || args[0] is not ("reload" or "reload-test") ||
                             !_reloadableNativeFolders.Any(m => m.Id == args[1])) continue;
                         File.Delete(file);
@@ -1551,7 +1552,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
 
     private void Execute(string command, string resultFile, bool hotloadStatus = false)
     {
-        var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var args = ControlCommand.Split(command);
         if (args.Length == 0) throw new ArgumentException("empty command");
         Log(LogLevel.Info, $"control: {command}");
         if (RefusedWhileDebugging(args, DebuggerAttached()) is { } refused)

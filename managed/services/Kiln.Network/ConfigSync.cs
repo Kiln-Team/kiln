@@ -120,6 +120,7 @@ public static class ConfigSync
     public const string ChannelVersion = "1";
     internal const ushort Format = 1;
     private const ushort MsgState = 0, MsgAck = 1, MsgLocks = 2;
+    /// <summary>The most configs one message holds: all that a client older than 1.0.2 reads of one.</summary>
     internal const int MaxConfigs = 512;
     /// <summary>What a LOCKS part keeps free of the channel's message limit (header, framing).</summary>
     internal const int PartMargin = 1024;
@@ -143,9 +144,11 @@ public static class ConfigSync
         {
             var format = r.UInt16();
             var id = r.UInt32();
-            var n = (int)Math.Min(r.VarUInt(), MaxConfigs);
-            var items = new List<Item>(n);
-            for (var k = 0; k < n; k++) items.Add(new Item(r.String(256), r.String(256), (ConfigKind)r.Byte(), r.String(1 << 20)));
+            // every config the server sent (one older than 1.0.2 puts any number into a STATE, and a client kept the first
+            // 512 without a word). The channel's message limit bounds them: a count over what is there is a NetFormatException
+            var n = r.VarUInt();
+            var items = new List<Item>((int)Math.Min(n, MaxConfigs));
+            for (ulong k = 0; k < n; k++) items.Add(new Item(r.String(256), r.String(256), (ConfigKind)r.Byte(), r.String(1 << 20)));
             return new State(format, id, items);
         }
     }
@@ -227,6 +230,30 @@ public static class ConfigSync
         return [.. groups.Select((g, k) => new Locks(Format, stateId, (ushort)k, parts, g))];
     }
 
+    /// <summary>The [Synced] configs as messages. When one message holds them all: a STATE, and no parts. Else the STATE has
+    /// those that fit, and <c>Pages</c> has all of them as LOCKS parts, which a client takes instead of the STATE (since
+    /// 0.2.0-dev.32.37). A config that fits no part is named in <paramref name="skipped"/>.</summary>
+    internal static (State State, List<Locks>? Pages) Page(uint stateId, List<Item> items, int budget, out List<string> skipped)
+    {
+        var size = 2 + 4 + 3;
+        var fit = new List<Item>();
+        foreach (var i in items)
+        {
+            if (fit.Count >= MaxConfigs) break;
+            var n = Locks.Size(i);
+            if (size + n > budget) continue;
+            fit.Add(i);
+            size += n;
+        }
+        skipped = [];
+        return fit.Count == items.Count
+            ? (new State(Format, stateId, items), null)
+            : (new State(Format, stateId, fit), Split(LocksId(stateId), items, budget, out skipped));
+    }
+
+    /// <summary>The id of a LOCKS state from its items' hash: never 0, which means that nothing is locked.</summary>
+    private static uint LocksId(uint hash) => hash == 0x9e3779b9u ? 1 : hash ^ 0x9e3779b9u;
+
     internal sealed record Ack(uint StateId, int Applied, int Errors, string Detail)
     {
         public void Encode(NetWriter w) => w.UInt32(StateId).VarUInt((ulong)Applied).VarUInt((ulong)Errors).String(Wire.Cut(Detail, 4096));
@@ -239,6 +266,7 @@ public static class ConfigSync
 
     // server role (tick thread)
     private static State? _state;
+    private static List<Locks>? _pages;   // the [Synced] configs in parts, when one STATE does not hold them
     private static List<Locks>? _locks;   // null: nothing locked beyond [Synced] (lock state id 0)
     private static uint _locksId;
     private static int _offlineSeen = -1;
@@ -381,7 +409,7 @@ public static class ConfigSync
                     SentLocks[p.Id] = locksId;
                     Log(LogLevel.Info, locks is null
                         ? $"locked settings: none now, sent to {p.Name}"
-                        : $"locked settings {locksId:x8} ({locks.Sum(l => l.Items.Count)} config(s) in {locks.Count} part(s)) sent to {p.Name}");
+                        : $"{(rules.IsEmpty ? "config state in parts" : "locked settings")} {locksId:x8} ({locks.Sum(l => l.Items.Count)} config(s) in {locks.Count} part(s)) sent to {p.Name}");
                 }
                 if (!stateSent && SendSafe(p, st))
                 {
@@ -413,25 +441,26 @@ public static class ConfigSync
             if (rules.IsEmpty || n > 0) items.Add(new Item(f.Id, f.ModId, f.Kind, values));
         }
         var id = Hash(items);
+        var budget = Math.Max(4096, (_channel?.MaxMessageBytes ?? 256 * 1024) - PartMargin);
         if (_state is null || _state.StateId != id)
         {
-            _state = new State(Format, id, items);
+            (_state, _pages) = Page(id, items, budget, out var left);
             if (items.Count > 0)
                 Log(LogLevel.Info, $"config state {id:x8}: {items.Count} config(s) with [Synced] entries ({string.Join(", ", items.Select(i => i.Id))})");
+            if (left.Count > 0 && rules.IsEmpty)
+                Log(LogLevel.Warn, $"config state {id:x8}: not sent, over kiln:config's message limit ({budget} bytes; maxMessageBytes in kiln/config/network.json): {string.Join(", ", left)}");
         }
         if (rules.IsEmpty)
         {
-            _locks = null;
-            _locksId = 0;
+            _locks = _pages;
+            _locksId = _pages is null ? 0 : _pages[0].StateId;
             ConfigLocks.Serving = null;
             return;
         }
         var locked = ConfigLocks.Build(rules, Config.All, ConfigLocks.Offline)
             .Select(l => new Item(l.Id, l.ModId, l.Kind, l.Values)).ToList();
-        var lid = Hash(locked) ^ 0x9e3779b9u;
-        if (lid == 0) lid = 1;
-        if (_locks is not null && _locksId == lid) return;
-        var budget = Math.Max(4096, (_channel?.MaxMessageBytes ?? 256 * 1024) - PartMargin);
+        var lid = LocksId(Hash(locked));
+        if (_locks is not null && _locksId == lid && ConfigLocks.Serving is not null) return;
         _locks = Split(lid, locked, budget, out var skipped);
         _locksId = lid;
         ConfigLocks.Serving = (lid, locked.Count - skipped.Count, skipped);
