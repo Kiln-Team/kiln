@@ -446,8 +446,8 @@ public sealed partial record CameraOverride(CameraModeRequest? Mode = null, Came
     public CameraCutSlope? CutSlope { get; init; }
     /// <summary>Build fine terrain around this world point for the local view. Ground near the player may get coarser.
     /// Since 1.0.</summary>
-    public WorldPosition? DetailCentre { get; init; }
-    /// <summary>Minimum full-detail radius in metres around <see cref="DetailCentre"/>. Must be positive.
+    public WorldPosition? DetailCenter { get; init; }
+    /// <summary>Minimum full-detail radius in metres around <see cref="DetailCenter"/>. Must be positive.
     /// Large radii cost frames. Omit to use the local or distant default. Since 1.0.</summary>
     public float? DetailRadius { get; init; }
 }

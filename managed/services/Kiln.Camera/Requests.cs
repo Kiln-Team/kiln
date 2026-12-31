@@ -46,9 +46,9 @@ internal static class CameraRequests
             r.NearPlane = near;
             r.FarPlane = far;
         }
-        if (request.CutAbove.HasValue || request.CutSlope.HasValue || request.DetailCentre.HasValue || request.DetailRadius.HasValue)
+        if (request.CutAbove.HasValue || request.CutSlope.HasValue || request.DetailCenter.HasValue || request.DetailRadius.HasValue)
         {
-            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, CutSlope, DetailCentre and DetailRadius belong to the local camera only");
+            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, CutSlope, DetailCenter and DetailRadius belong to the local camera only");
             if (request.CutAbove is { } cut)
             {
                 if (!float.IsFinite(cut)) throw Bad("CutAbove needs a finite world height");
@@ -63,16 +63,16 @@ internal static class CameraRequests
                 r.Parts |= CameraNative.PartSlope;
                 (r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) = slope;
             }
-            if (request.DetailCentre is { } centre)
+            if (request.DetailCenter is { } centre)
             {
-                CheckPosition(centre, "DetailCentre", api);
+                CheckPosition(centre, "DetailCenter", api);
                 r.Parts |= CameraNative.PartDetail;
                 (r.DetailX, r.DetailY, r.DetailZ) = (centre.X, centre.Y, centre.Z);
             }
             if (request.DetailRadius is { } radius)
             {
-                if (!request.DetailCentre.HasValue || !float.IsFinite(radius) || radius <= 0)
-                    throw Bad("DetailRadius needs a DetailCentre and a positive finite distance");
+                if (!request.DetailCenter.HasValue || !float.IsFinite(radius) || radius <= 0)
+                    throw Bad("DetailRadius needs a DetailCenter and a positive finite distance");
                 r.Parts |= CameraNative.PartRadius;
                 r.DetailRadius = radius;
             }
@@ -223,7 +223,7 @@ internal static class CameraRequests
         {
             CutAbove = (r.Parts & CameraNative.PartCut) != 0 ? r.CutAbove : null,
             CutSlope = (r.Parts & CameraNative.PartSlope) != 0 ? new CameraCutSlope(r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) : null,
-            DetailCentre = (r.Parts & CameraNative.PartDetail) != 0 ? new WorldPosition(r.DetailX, r.DetailY, r.DetailZ) : null,
+            DetailCenter = (r.Parts & CameraNative.PartDetail) != 0 ? new WorldPosition(r.DetailX, r.DetailY, r.DetailZ) : null,
             DetailRadius = (r.Parts & CameraNative.PartRadius) != 0 ? r.DetailRadius : null,
             NearPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.NearPlane : null,
             FarPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.FarPlane : null,

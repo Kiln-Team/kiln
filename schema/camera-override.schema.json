@@ -23,7 +23,7 @@
         "riseZ": { "type": "number", "description": "A finite single-precision rise in metres per metre." }
       }
     },
-    "detailCentre": { "$ref": "#/$defs/position" },
+    "detailCenter": { "$ref": "#/$defs/position" },
     "detailRadius": { "type": "number", "exclusiveMinimum": 0 },
     "nearPlane": { "type": "number", "exclusiveMinimum": 0 },
     "farPlane": { "type": "number", "exclusiveMinimum": 0 },
@@ -33,14 +33,14 @@
     "blend": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/blend" }] },
     "inputPolicy": { "enum": ["VisualOnly", "StockMode", "AimToo"], "default": "VisualOnly", "description": "VisualOnly: the picture only. AimToo: also the player's input camera follows the pose a frame showed (visual parts only; a client needs camera.local_aim). StockMode: a Mode lock, which may not take AimToo. Never silently remapped." }
   },
-  "dependentRequired": { "cutSlope": ["cutAbove"], "detailRadius": ["detailCentre"], "nearPlane": ["farPlane"], "farPlane": ["nearPlane"] },
+  "dependentRequired": { "cutSlope": ["cutAbove"], "detailRadius": ["detailCenter"], "nearPlane": ["farPlane"], "farPlane": ["nearPlane"] },
   "anyOf": [
     { "required": ["mode"], "properties": { "mode": { "type": "object" } } },
     { "required": ["profile"], "properties": { "profile": { "type": "object" } } },
     { "required": ["path"], "properties": { "path": { "type": "object" } } },
     { "required": ["lens"], "properties": { "lens": { "type": "object" } } },
     { "required": ["cutAbove"] },
-    { "required": ["detailCentre"] },
+    { "required": ["detailCenter"] },
     { "required": ["nearPlane", "farPlane"] },
     { "required": ["shake"], "properties": { "shake": { "type": "object" } } }
   ],
@@ -51,7 +51,7 @@
         "required": ["inputPolicy"],
         "properties": {
           "profile": { "type": "null" }, "path": { "type": "null" }, "lens": { "type": "null" }, "shake": { "type": "null" },
-          "nearPlane": false, "farPlane": false, "cutAbove": false, "cutSlope": false, "detailCentre": false, "detailRadius": false,
+          "nearPlane": false, "farPlane": false, "cutAbove": false, "cutSlope": false, "detailCenter": false, "detailRadius": false,
           "inputPolicy": { "enum": ["StockMode", "AimToo"] },
           "blend": { "anyOf": [{ "type": "null" }, { "properties": { "in": { "const": 0 }, "out": { "const": 0 } } }] }
         }
