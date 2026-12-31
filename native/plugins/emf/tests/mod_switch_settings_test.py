@@ -56,7 +56,7 @@ bool file_newer(const std::filesystem::path& a, const std::filesystem::path& b) 
 void logf(int, const char*, ...) {}
 bool defer_io = false;
 std::vector<std::function<void()>> jobs;
-void io_post(const char*, std::function<void()> job) { if (defer_io) jobs.push_back(std::move(job)); else job(); }
+void io_post_latest(const char*, std::string, std::function<void()> job) { if (defer_io) jobs.push_back(std::move(job)); else job(); }
 ''' + part("using Section =", "// ---------------------------------------------------------------------------------------------- values") + part("bool parse_bool(", "// Checks / normalizes") + part("Store* store_of(", "const SettingDef* def_of(") + part("Store& make_store(", "// Adds or replaces") + r'''
 const SettingDef* def_of(const Store*, std::string_view) { return nullptr; }
 bool normalize(const SettingDef&, std::string_view, bool, std::string*, std::string*, int32_t* = nullptr) { return false; }

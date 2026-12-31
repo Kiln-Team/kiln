@@ -107,6 +107,7 @@ bool write_file_atomic(const std::filesystem::path& p, std::string_view data) {
     return static_cast<bool>(f);
 }
 void io_post(const char*, std::function<void()> job) { job(); }
+void io_post_latest(const char*, std::string, std::function<void()> job) { job(); }
 }  // namespace kemf
 using namespace kemf;
 

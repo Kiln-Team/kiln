@@ -107,6 +107,24 @@ void worker_tests() {
               "a write queued behind a job is not merged into the one before the job (both written)");
         w.stop(1000);
     }
+    {  // post_latest: a waiting job of the same key is replaced, across other such jobs; never across a write or a plain job
+        FakeDisk d;
+        kemf::io::Worker w(hooks(d));  // not started: what waits stays until pump
+        std::string ran;
+        const auto say = [&ran](const char* s) { return [&ran, s] { ran += s; }; };
+        w.post_latest("a", "a", say("a1 "));
+        w.post_latest("b", "b", say("b1 "));
+        w.post_latest("a", "a", say("a2 "));
+        check(w.waiting() == 2 && w.coalesced() == 1, "one job of a key waits");
+        w.post("read", say("read "));
+        w.post_latest("a", "a", say("a3 "));
+        w.write("x.json", "1");
+        w.post_latest("a", "a", say("a4 "));
+        w.write("x.json", "2");
+        w.pump();
+        check(ran == "a2 b1 read a3 a4 ", "the newest job of a key ran in the place of the first, the others in order");
+        check(d.writes.size() == 2, "the writes around such a job both ran");
+    }
     {  // the poll runs while idle; a failed write is told; stop drains what waits
         FakeDisk d;
         std::vector<std::string> failed;
