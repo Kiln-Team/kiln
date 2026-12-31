@@ -103,6 +103,33 @@ inline bool overlaps(const Box& b, const double qmin[3], const double qmax[3]) {
     return true;
 }
 
+// Furthest corner of a valid local box from its origin, at scale 1. False if the box is invalid.
+inline bool box_local_reach(const float lmin[3], const float lmax[3], double* out) {
+    double m[3];
+    for (int a = 0; a < 3; ++a) {
+        if (!std::isfinite(lmin[a]) || !std::isfinite(lmax[a]) || lmin[a] > lmax[a]) return false;
+        m[a] = std::max(std::fabs(double{lmin[a]}), std::fabs(double{lmax[a]}));
+    }
+    const double r = std::hypot(m[0], m[1], m[2]);
+    if (!std::isfinite(r)) return false;
+    *out = r;
+    return true;
+}
+
+// World cube enclosing any rotation of a local shape/box of radius `world_reach` around `pose.pos`.
+// Padded slightly so floating-point rounding in world_box/shape_box cannot step outside it.
+inline bool bound_cube(const Pose& pose, double world_reach, Box* out) {
+    if (!valid_pose(pose) || !std::isfinite(world_reach) || world_reach < 0) return false;
+    const double pos_eps = std::max({std::fabs(pose.pos[0]), std::fabs(pose.pos[1]), std::fabs(pose.pos[2]), 1.0}) * 1e-12;
+    const double r = world_reach * (1.0 + 1e-9) + pos_eps + 1e-9;
+    if (!std::isfinite(r)) return false;
+    for (int a = 0; a < 3; ++a) {
+        out->min[a] = pose.pos[a] - r;
+        out->max[a] = pose.pos[a] + r;
+    }
+    return finite3(out->min) && finite3(out->max);
+}
+
 // ---- one prop's parts -----------------------------------------------------------------------------------------------
 
 // What the resolver said about one part's model (kiln.internal.model_ref, a TEMPLATE reference).

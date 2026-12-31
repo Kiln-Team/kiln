@@ -420,7 +420,8 @@ bool candidate_kind(const KilnBuildPropInfo& info, const EntityClass& cls, uint3
 
 bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* captured = nullptr,
                bool* classified = nullptr, bool* save_known = nullptr, RootPose* pose = nullptr,
-               const uint32_t* placed_item = nullptr, EntityClass* cls_out = nullptr) {
+               const uint32_t* placed_item = nullptr, EntityClass* cls_out = nullptr,
+               const RootPose* preloaded_pose = nullptr) {
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
@@ -435,13 +436,24 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* c
     out->scale[0] = out->scale[1] = out->scale[2] = 1.f;
     bool readable = true;
     if (g_world) {
-        KilnTransform t{};
-        if (g_world->transform(e, &t) == KILN_OK) {
-            std::memcpy(out->scale, t.scale, sizeof out->scale);
-            if (pose) {
-                *pose = {t, true};
-                out->position = t.position;
-                std::memcpy(out->rotation, t.rotation, sizeof out->rotation);
+        if (preloaded_pose) {
+            if (preloaded_pose->placed) {
+                std::memcpy(out->scale, preloaded_pose->transform.scale, sizeof out->scale);
+                if (pose) {
+                    if (pose != preloaded_pose) *pose = *preloaded_pose;
+                    out->position = preloaded_pose->transform.position;
+                    std::memcpy(out->rotation, preloaded_pose->transform.rotation, sizeof out->rotation);
+                }
+            }
+        } else {
+            KilnTransform t{};
+            if (g_world->transform(e, &t) == KILN_OK) {
+                std::memcpy(out->scale, t.scale, sizeof out->scale);
+                if (pose) {
+                    *pose = {t, true};
+                    out->position = t.position;
+                    std::memcpy(out->rotation, t.rotation, sizeof out->rotation);
+                }
             }
         }
         uint32_t sz = 0;
@@ -804,7 +816,17 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
 // template (entity_info), its pose (kiln.world transform: CurrentTransform in metres, the world frame for parts too),
 // its Hide.isHidden (kiln.types) and its template's model box (kiln.internal.model_ref, a TEMPLATE reference: the
 // template's ModelResource.model and the resident cooked keen::RenderModel.boundingBox). Never prefiltered by origin.
+#ifdef KILN_BUILD_PROP_BOUNDS_TEST
+uint32_t g_measure_calls = 0;
+#endif
+
 namespace {
+
+struct CachedModel {
+    kpb::Part part{};
+    double reach = 0;
+    bool reach_ok = false;
+};
 
 struct HideView {
     bool ok = false;
@@ -906,7 +928,7 @@ struct Scan {
     std::unordered_map<KilnEntity, Row> rows;
     std::unordered_map<KilnEntity, std::vector<KilnEntity>> children;
     // Only immutable local model facts, scoped to this synchronous call. Pose and Hide remain per entity.
-    std::map<std::array<uint8_t, 16>, kpb::Part> models;
+    std::map<std::array<uint8_t, 16>, CachedModel> models;
     std::map<std::array<uint8_t, 16>, kpb::Collider> colliders;
     const KilnAssetsApi* assets = assets_api();
     bool unreadable = false, incomplete = false;
@@ -1039,15 +1061,37 @@ void part_model(const KilnModelRefApi* mr, const KilnEntitySnapshot& snap, kpb::
     part->geometry = (d.flags & KILN_MODEL_HAS_GEOMETRY) != 0;
 }
 
+const CachedModel& cached_model(Scan& scan, const KilnModelRefApi* mr, const std::array<uint8_t, 16>& key,
+                                const KilnEntitySnapshot& snap) {
+    auto [it, added] = scan.models.try_emplace(key);
+    if (added) {
+        part_model(mr, snap, &it->second.part);
+        if (it->second.part.model == kpb::PartModel::Bounds)
+            it->second.reach_ok = kpb::box_local_reach(it->second.part.lmin, it->second.part.lmax, &it->second.reach);
+    }
+    return it->second;
+}
+
+bool read_root_pose(KilnEntity e, RootPose* out) {
+    *out = {};
+    if (!g_world || g_world->transform(e, &out->transform) != KILN_OK) return false;
+    out->placed = true;
+    return true;
+}
+
+void to_kpb_pose(const KilnTransform& t, kpb::Pose* out) {
+    out->pos[0] = t.position.x, out->pos[1] = t.position.y, out->pos[2] = t.position.z;
+    std::memcpy(out->rot, t.rotation, sizeof out->rot);
+    std::memcpy(out->scale, t.scale, sizeof out->scale);
+}
+
 bool part_pose(KilnEntity e, const RootPose* root, kpb::Pose* pose) {
     KilnTransform t{};
     if (root) {
         if (!root->placed) return false;
         t = root->transform;
     } else if (g_world->transform(e, &t) != KILN_OK) return false;
-    pose->pos[0] = t.position.x, pose->pos[1] = t.position.y, pose->pos[2] = t.position.z;
-    std::memcpy(pose->rot, t.rotation, sizeof pose->rot);
-    std::memcpy(pose->scale, t.scale, sizeof pose->scale);
+    to_kpb_pose(t, pose);
     return true;
 }
 
@@ -1061,9 +1105,7 @@ kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const R
     if (row.snap.has_template) {
         std::array<uint8_t, 16> key{};
         std::memcpy(key.data(), row.snap.template_guid.b, key.size());
-        auto [it, added] = scan.models.try_emplace(key);
-        if (added) part_model(mr, row.snap, &it->second);
-        p = it->second;
+        p = cached_model(scan, mr, key, row.snap).part;
     } else {
         part_model(mr, row.snap, &p);
     }
@@ -1071,6 +1113,67 @@ kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const R
     p.placed = part_pose(e, root, &p.pose);
     p.hidden = hidden_of(e);
     return p;
+}
+
+// True only when this part is certain not to reach [qmin, qmax], with no pose/model/collider error that would make the
+// prop undecided. Any missing pose, invalid pose, unknown template or overlap returns false so the caller measures it.
+bool part_provably_outside(Scan& scan, const KilnModelRefApi* mr, const KilnGamedataApi* gd, KilnEntity p,
+                           const Row& row, const RootPose* root_pose, const double qmin[3], const double qmax[3]) {
+    if (scan.life && !row.readable) return false;
+    if (row.link) return true;
+    if (!row.snap.has_template) return false;
+    RootPose local_pose{};
+    const RootPose& rp = root_pose ? *root_pose : (read_root_pose(p, &local_pose), local_pose);
+    if (!rp.placed) return false;
+    kpb::Pose pose{};
+    to_kpb_pose(rp.transform, &pose);
+    if (!kpb::valid_pose(pose)) return false;
+    std::array<uint8_t, 16> key{};
+    std::memcpy(key.data(), row.snap.template_guid.b, key.size());
+    if (gd) {
+        auto [it, added] = scan.colliders.try_emplace(key);
+        if (added) it->second = g_colliders.read(gd, scan.assets, key.data());
+        const auto& c = it->second;
+        if (!c.known && !c.bounded) return false;
+        if (c.known && c.shapes.empty()) return true;
+        kpb::Box b{};
+        if (c.bounded) {
+            if (!kpb::reach_box(c.reach, pose, &b)) return false;
+        } else {
+            const double wr = std::fabs(double{pose.scale[0]}) * c.reach;
+            if (!kpb::bound_cube(pose, wr, &b)) return false;
+        }
+        return !kpb::overlaps(b, qmin, qmax);
+    }
+    const auto& cm = cached_model(scan, mr, key, row.snap);
+    const auto& part = cm.part;
+    if (part.model == kpb::PartModel::Unknown) return false;
+    if (part.model == kpb::PartModel::None || (part.geometry_known && !part.geometry)) return true;
+    if (!cm.reach_ok) return false;
+    const double max_scale = std::max({std::fabs(double{pose.scale[0]}), std::fabs(double{pose.scale[1]}),
+                                       std::fabs(double{pose.scale[2]})});
+    kpb::Box b{};
+    if (!kpb::bound_cube(pose, max_scale * cm.reach, &b)) return false;
+    return !kpb::overlaps(b, qmin, qmax);
+}
+
+// True only when root and every loaded part below it are certain not to reach [qmin, qmax] and kept their incarnations.
+bool prop_provably_outside(Scan& scan, const KilnModelRefApi* mr, const KilnGamedataApi* gd, KilnEntity root,
+                           const Row& root_row, const RootPose& root_pose, const double qmin[3], const double qmax[3],
+                           std::vector<KilnEntity>& part_scratch) {
+    if (scan.children.find(root) == scan.children.end()) {
+        if (!part_provably_outside(scan, mr, gd, root, root_row, &root_pose, qmin, qmax)) return false;
+        return !scan.life || root_row.unchanged(scan.life, root);
+    }
+    if (!parts_of(scan, root, &part_scratch)) return false;
+    for (KilnEntity p : part_scratch) {
+        const Row& pr = scan.rows.at(p);
+        if (!part_provably_outside(scan, mr, gd, p, pr, p == root ? &root_pose : nullptr, qmin, qmax)) return false;
+    }
+    if (scan.life)
+        for (KilnEntity p : part_scratch)
+            if (!scan.rows.at(p).unchanged(scan.life, p)) return false;
+    return true;
 }
 
 uint32_t core_reason(uint32_t r) {
@@ -1114,6 +1217,9 @@ uint32_t add_colliders(Scan& scan, const KilnGamedataApi* gd, KilnEntity e, cons
 // Exactly one reader is supplied. Never replace missing models with colliders or vice versa.
 kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, const KilnGamedataApi* gd, KilnEntity root, const RootPose& pose,
                          KilnBuildPropGeometry* out) {
+#ifdef KILN_BUILD_PROP_BOUNDS_TEST
+    ++g_measure_calls;
+#endif
     std::vector<KilnEntity> ids;
     bool whole = parts_of(scan, root, &ids);
     kpb::Extent extent{};
@@ -1304,30 +1410,36 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
     uint32_t incomplete = coverage_of(q->min, q->max);
     if (scan.incomplete) incomplete |= KILN_BUILD_OVERLAP_PARTS;
     kpb::Seen seen;
+    std::vector<KilnEntity> part_scratch;
     uint32_t hits = 0;
     for (KilnEntity e : scan.order) {
         if (is_player_entity(e)) continue;
         const Row& row = scan.rows.at(e);
         if (row.effective_parent) continue;
-        KilnBuildPropGeometry g{};
-        g.size = sizeof g;
-        geometry_init(&g, e);
         uint32_t item = 0;
+        bool used_faulted = false;
         const bool placed_only = (q->filter & KILN_BUILD_PROPS_PLACED) != 0;
         if (placed_only) {
             uint32_t size = 0;
             const void* used = g_world->component(e, kUsedItem, &size);
             if (!used) continue;
-            if (size < sizeof item || !seh_copy(&item, used, sizeof item)) {
-                incomplete |= KILN_BUILD_OVERLAP_PARTS;
-                continue;
-            }
-            if (!item) continue;
+            if (size < sizeof item || !seh_copy(&item, used, sizeof item)) used_faulted = true;
+            else if (!item) continue;
         }
+        RootPose pose{};
+        read_root_pose(e, &pose);
+        if (prop_provably_outside(scan, mr, gd, e, row, pose, qmin, qmax, part_scratch)) continue;
+        if (used_faulted) {
+            incomplete |= KILN_BUILD_OVERLAP_PARTS;
+            continue;
+        }
+        KilnBuildPropGeometry g{};
+        g.size = sizeof g;
+        geometry_init(&g, e);
         bool classified = false, save_known = false;
-        RootPose pose;
         EntityClass cls{};
-        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known, &pose, placed_only ? &item : nullptr, &cls)) {
+        if (!fill_info(e, &g.prop, &row.snap, &classified, &save_known, &pose, placed_only ? &item : nullptr, &cls,
+                       &pose)) {
             incomplete |= unknown;
             continue;
         }

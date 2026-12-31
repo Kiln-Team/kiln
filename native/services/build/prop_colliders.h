@@ -31,7 +31,7 @@ struct Collider {
     bool known = false;
     std::vector<Shape> shapes;
     bool bounded = false;
-    double reach = 0;  // bounded: the furthest point of any shape, of any mode, from its slot; metres at scale 1
+    double reach = 0;  // furthest point of any shape from its origin (known) or slot (bounded); metres at scale 1
 };
 
 // The furthest point of a shape from the origin its offset is from, however the two are turned.
@@ -93,8 +93,8 @@ inline Collider decode_collider(std::string_view text) {
                     if (s.kind != Shape::Sphere)
                         if (!num(shape.at("length"), &s.length)) return {};
                 }
+                result.reach = std::max(result.reach, shape_reach(s));
                 if (placeable) result.shapes.push_back(s);
-                else result.reach = std::max(result.reach, shape_reach(s));
             }
         }
         return result;
