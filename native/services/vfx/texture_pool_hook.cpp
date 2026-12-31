@@ -13,6 +13,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -53,6 +54,8 @@ std::mutex g_mu;  // everything below
 std::vector<Texture> g_textures;
 std::vector<Effect> g_effects;
 std::map<std::array<uint8_t, 16>, size_t> g_place;   // a GUID's place in g_effects
+std::map<std::string, size_t> g_texture_at;           // an id's place in g_textures
+std::set<size_t> g_held;                             // of g_textures, those a preload keeps
 std::string g_missed;                                // the last texture the game's log named as without room
 uint64_t g_slot_first_ms = 0, g_slot_last_ms = 0;    // its lines about a full slot table, without a break
 Plan g_plan;          // what the effects' loader was made with
@@ -166,8 +169,8 @@ void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
     if (first_miss({text.ptr, text.len}, g_warned, &miss)) warn(miss);
 }
 
-// What it takes to make room while a world runs. Without it the pool is sized as before, and a texture without room stays away.
-bool install_turns() {
+// Where the game keeps what turns and Vfx.LoadInfo read. false: not all of it is known on this build.
+bool find_layout(TurnsLayout* to) {
     TurnsLayout at;
     const std::pair<const char*, int64_t*> constants[] = {
         {"vfx/sys.texture_loader", &at.loader}, {"vfx/sys.vfx_table", &at.table}, {"caps/vfx.table_stride", &at.stride},
@@ -176,11 +179,18 @@ bool install_turns() {
         {"vfx/texture_loader.records", &at.records}, {"vfx/texture_loader.page", &at.page}, {"vfx/texture_loader.pool", &at.pool},
         {"vfx/texture_loader.free_slots", &at.free_slots}, {"vfx/texture_record.error", &at.error},
         {"vfx/texture_record.generation", &at.generation}, {"vfx/gpu_pool.ring_head", &at.ring_head}, {"vfx/gpu_pool.ring_tail", &at.ring_tail}};
+    bool known = g_api->feature(ks(kTurnsFeature)) != 0;
+    for (const auto& [name, value] : constants) known = known && g_api->constant(ks(name), value) == KILN_OK && *value > 0;
+    if (known) *to = at;
+    return known;
+}
+
+// What it takes to make room while a world runs. Without it the pool is sized as before, and a texture without room stays away.
+bool install_turns() {
+    TurnsLayout at;
     uintptr_t create = 0, evict = 0;
-    bool known = g_api->feature(ks(kTurnsFeature)) && g_api->symbol(ks("vfx/TextureTryCreate"), &create) == KILN_OK &&
-                 g_api->symbol(ks("vfx/EffectEvict"), &evict) == KILN_OK && evict;
-    for (const auto& [name, to] : constants) known = known && g_api->constant(ks(name), to) == KILN_OK && *to > 0;
-    if (!known) {
+    if (!find_layout(&at) || g_api->symbol(ks("vfx/TextureTryCreate"), &create) != KILN_OK ||
+        g_api->symbol(ks("vfx/EffectEvict"), &evict) != KILN_OK || !evict) {
         KV_W("effect textures: effects can't take turns in the game's pool on this game build: what finds no room stays invisible");
         return false;
     }
@@ -236,6 +246,9 @@ void set_mods(std::vector<Texture> textures, std::vector<Effect> effects) {
         g_effects = std::move(effects);
         g_place.clear();
         for (size_t i = 0; i < g_effects.size(); ++i) g_place.try_emplace(g_effects[i].guid, i);
+        g_texture_at.clear();
+        for (size_t i = 0; i < g_textures.size(); ++i) g_texture_at.try_emplace(g_textures[i].id, i);
+        g_held.clear();
     }
     g_mods.store(any, std::memory_order_relaxed);
     if (!any || !g_api) return;  // no real game (the simulated one of labs): no pool
@@ -245,6 +258,26 @@ void set_mods(std::vector<Texture> textures, std::vector<Effect> effects) {
     }
     if (!g_on) KV_W("%s", off_line(need).c_str());
 }
+
+namespace {
+// The effect of a mod (g_mu held), and the different textures it names.
+auto find_effect(const uint8_t guid[16]) {
+    std::array<uint8_t, 16> key;
+    std::copy_n(guid, key.size(), key.begin());
+    return g_place.find(key);
+}
+std::set<size_t> textures_of(const Effect& e) {
+    std::set<size_t> out;
+    for (const std::string& id : e.pictures)
+        if (const auto it = g_texture_at.find(id); it != g_texture_at.end()) out.insert(it->second);
+    return out;
+}
+uint64_t bytes_of(const std::set<size_t>& textures) {
+    uint64_t bytes = 0;
+    for (const size_t t : textures) bytes += texture_bytes(g_textures[t], g_plan.game.skip);
+    return bytes;
+}
+}  // namespace
 
 bool hold_textures() {
     bool unseen = false, hold = false;
@@ -262,15 +295,61 @@ bool hold_textures() {
 }
 
 bool holds(const uint8_t guid[16]) {
-    std::array<uint8_t, 16> key;
-    std::copy_n(guid, key.size(), key.begin());
     std::lock_guard lock(g_mu);
-    const auto it = g_place.find(key);
+    const auto it = find_effect(guid);
     if (it != g_place.end() && g_effects[it->second].load == Load::play) return false;
     if (g_textures.empty()) return true;
     if (!g_made) return false;
     // an effect Kiln did not build (the game's, or one a mod brings in another way) counts nowhere: only while everything fits
     return g_plan.fits() || (g_plan.turns && it != g_place.end() && it->second < g_plan.held.size() && g_plan.held[it->second]);
+}
+
+void note_held(const uint8_t guid[16]) {
+    std::lock_guard lock(g_mu);
+    if (const auto it = find_effect(guid); it != g_place.end()) g_held.merge(textures_of(g_effects[it->second]));
+}
+
+int load_state(uintptr_t sys, uint32_t index) {
+    // Apart from g_turns: an effect's state is there to read without textures of mods too.
+    static Turns reader;
+    static const bool known = [] {
+        TurnsLayout at;
+        if (!g_api || !find_layout(&at)) return false;
+        reader.set(at, {&guarded_read, {}, {}});
+        return true;
+    }();
+    if (!known) return -1;
+    switch (reader.loaded(sys, index)) {
+        case Loaded::no: return KILN_VFX_UNLOADED;
+        case Loaded::loading: return KILN_VFX_LOADING;
+        case Loaded::yes: return KILN_VFX_LOADED;
+        default: return -1;
+    }
+}
+
+bool pictures_of(const uint8_t guid[16], uint32_t* count, uint64_t* bytes) {
+    std::lock_guard lock(g_mu);
+    const auto it = find_effect(guid);
+    if (it == g_place.end()) return false;
+    const std::set<size_t> textures = textures_of(g_effects[it->second]);
+    if (!textures.empty() && !g_made) return false;  // how many levels this card leaves out is not known
+    *count = static_cast<uint32_t>(textures.size());
+    *bytes = bytes_of(textures);
+    return true;
+}
+
+bool picture_use(KilnVfxPictureUse* out) {
+    const Room room = g_turns.room();
+    std::lock_guard lock(g_mu);
+    if (!room.known || !g_made) return false;
+    out->takes_turns = g_plan.turns;
+    out->pool_bytes = g_plan.pool;
+    out->free_bytes = room.free_bytes;
+    out->mod_bytes = g_plan.need.bytes;
+    out->held_bytes = bytes_of(g_held);
+    out->slots = g_plan.game.slots;
+    out->slots_used = g_plan.game.slots - std::min(g_plan.game.slots, room.free_slots);
+    return true;
 }
 
 bool makes_room() { return g_turns.active(); }

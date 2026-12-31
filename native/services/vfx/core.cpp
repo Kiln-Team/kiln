@@ -33,6 +33,10 @@ namespace {
 // pool for effects and sounds, which can fill first: such a play ends as StartFailed. (1,024 before 0.2.0-dev.33.37.)
 constexpr uint32_t kMaxLive = 16384;
 constexpr uint32_t kMaxStartsPerUpdate = 64;
+constexpr float kPrepareMaxS = 600.f;
+constexpr size_t kMaxPrepared = 1024;      // each takes an instance of the game's, which has room for a few thousand
+constexpr uint64_t kPrepareAgainMs = 1000; // a prepared VFX that ended by itself is played again, not more often than this
+constexpr float kPrepareHeightM = 1e6f;    // kiln-game-value: not a game value: Kiln's own choice, far above every place and past every distance an effect is drawn from
 constexpr uint64_t kPendingTimeoutMs = 10000;
 // A hosting player's own server world has a new entity (an open wing) a few steps before their game's world gets its copy. A play on it
 // waits this long for the copy: far more than the steps it takes, and short enough that no loop starts long after the mod asked for it.
@@ -118,6 +122,17 @@ bool g_held_unsaid = false;
 std::vector<uint32_t> g_held_indices;
 datastore::Watch g_watch;
 uint64_t g_watch_ms = 0;
+std::set<std::string> g_held_guids;
+// Vfx.Prepare, by GUID: one play far out of sight keeps the VFX loaded, as the game keeps one that plays. Only the game counts who uses it.
+struct Prepared {
+    std::map<KilnOwner, uint64_t> until;  // of now_ms()
+    void* fxc = nullptr;
+    uint32_t fx = 0;
+    uint64_t started_ms = 0;
+};
+std::map<std::string, Prepared> g_prepared;
+std::set<KilnOwner> g_prepare_retired;
+bool g_prepared_full_said = false;
 KilnVfx g_next = 1;
 uint32_t g_live = 0;
 std::set<KilnOwner> g_live_warned, g_age_warned;
@@ -895,6 +910,7 @@ void hold(Game& game, const Frame& f, const uint8_t guid[16]) {
         return;
     }
     game.preload(f, guid);
+    g_held_guids.emplace(reinterpret_cast<const char*>(guid), 16);
     g_held_bytes += bytes;
     ++g_held;
     g_watch.hold(now_ms());
@@ -902,6 +918,41 @@ void hold(Game& game, const Frame& f, const uint8_t guid[16]) {
     char g[40];
     guid_text(guid, g);
     KV_D("vfx: preload %s: reference held for the session (%u B)", g, bytes);
+}
+
+// Starts, keeps and ends the plays behind Vfx.Prepare (g_mu held).
+void update_prepared(Game& game, const Frame& f) {
+    const uint64_t now = now_ms();
+    uint32_t starts = 0;
+    for (auto it = g_prepared.begin(); it != g_prepared.end();) {
+        const uint8_t* guid = reinterpret_cast<const uint8_t*>(it->first.data());
+        Prepared& p = it->second;
+        std::erase_if(p.until, [now](const auto& u) { return u.second <= now; });
+        uint32_t instance = 0;
+        if (p.fx && (p.fxc != f.fxc || !game.lookup(f, p.fx, &instance))) p.fx = 0;
+        bool gone = p.until.empty();
+        // The play is there and the VFX is not: its instance ended by itself, and nobody holds the VFX any more. So once more.
+        const bool lost = p.fx && now - p.started_ms >= kPrepareAgainMs && game.load_state(guid) == KILN_VFX_UNLOADED;
+        if (p.fx && (gone || lost)) {
+            game.stop(f, p.fx, true);
+            p.fx = 0;
+        }
+        if (!gone && !p.fx && !g_held_guids.count(it->first) && starts < kMaxStartsPerUpdate && (!p.started_ms || now - p.started_ms >= kPrepareAgainMs)) {
+            const int known = core_build_refuses(guid) ? 0 : game.is_registered(f.fxc, guid);
+            if (known == 1) {
+                ++starts;
+                // No end time for the game: past an effect's draw distance it would throw one that has it away at once (docs/re/vfx.md 4.1).
+                WorldTransform at{};
+                at.pos[1] = m_to_fixed(kPrepareHeightM);
+                at.rot[3] = at.scale[0] = at.scale[1] = at.scale[2] = 1.f;
+                p.fx = game.play_at(f, guid, at, FxParams{}, FxTiming{});
+                p.fxc = f.fxc;
+                p.started_ms = now;
+            }
+            gone = known == 0;
+        }
+        it = gone ? g_prepared.erase(it) : std::next(it);
+    }
 }
 
 // How the store is doing: when the held effects are ready, how full it gets and what stays out (g_mu held).
@@ -992,6 +1043,7 @@ void core_update(void* fxc, int64_t now) {
             KV_I("%s", datastore::held_line(g_held, g_held_bytes, g_later).c_str());
         }
     }
+    if (!g_prepared.empty() && game->can_play()) update_prepared(*game, f);
     if (prev != fxc) g_watch.forget_pending();
     watch_store(*game, fxc);
     if (!g_entries.empty()) {
@@ -1050,6 +1102,7 @@ void core_world_ended() {
         g_usage_ms = 0;
     }
     std::lock_guard lk(g_mu);
+    g_prepared.clear();  // the plays go with the world
     uint32_t n = 0;
     for (auto& [id, e] : g_entries) {
         if (final_state(e.state)) continue;
@@ -1068,6 +1121,69 @@ KilnResult core_usage(KilnVfxUsage* out) {
     const uint32_t size = out->size;
     *out = g_usage;
     out->size = size;
+    return KILN_OK;
+}
+
+KilnResult core_prepare(KilnOwner owner, const uint8_t guid[16], float seconds) {
+    if (!owner || !valid_guid(guid) || !(seconds >= 0.f && seconds <= kPrepareMaxS)) return KILN_ERR_INVALID_ARGUMENT;
+    Game* game = core_game();
+    if (!game || !game->can_play()) return KILN_ERR_UNAVAILABLE;
+    if (seconds > 0.f && core_is_registered(guid) == 0) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lk(g_mu);
+    if (g_prepare_retired.contains(owner)) return KILN_ERR_REVOKED;
+    const std::string key = distance_key(guid);
+    const auto it = g_prepared.find(key);
+    if (seconds == 0.f) {
+        if (it != g_prepared.end()) it->second.until.erase(owner);  // the next update ends the play, when nobody else wants it
+        return KILN_OK;
+    }
+    if (it == g_prepared.end() && g_prepared.size() >= kMaxPrepared) {
+        if (!g_prepared_full_said) {
+            g_prepared_full_said = true;
+            KV_W("vfx: prepare: %zu VFX are prepared already: this one and any more load when they play", g_prepared.size());
+        }
+        return KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    g_prepared[key].until[owner] = now_ms() + std::max<uint64_t>(1, static_cast<uint64_t>(seconds * 1000.0));
+    return KILN_OK;
+}
+
+void core_prepare_retire(KilnOwner owner) {
+    std::lock_guard lk(g_mu);
+    g_prepare_retired.insert(owner);
+    for (auto& [_, p] : g_prepared) p.until.erase(owner);
+}
+
+KilnResult core_load_info(KilnOwner owner, const uint8_t guid[16], KilnVfxLoadInfo* out) {
+    if (!valid_guid(guid) || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    Game* game = core_game();
+    if (!game) return KILN_ERR_UNAVAILABLE;
+    if (core_is_registered(guid) == 0) return KILN_ERR_NOT_FOUND;
+    const int state = game->load_state(guid);
+    if (state < 0) return KILN_ERR_UNAVAILABLE;
+    KilnVfxLoadInfo info{};
+    info.size = sizeof info;
+    info.state = static_cast<uint32_t>(state);
+    if (game->pictures_of(guid, &info.pictures, &info.picture_bytes)) info.flags |= KILN_VFX_LOAD_PICTURES;
+    {
+        std::lock_guard lk(g_mu);
+        const std::string key = distance_key(guid);
+        if (g_held_guids.count(key)) info.flags |= KILN_VFX_LOAD_HELD;
+        if (const auto it = g_prepared.find(key); it != g_prepared.end())
+            if (const auto mine = it->second.until.find(owner); mine != it->second.until.end())
+                if (const uint64_t now = now_ms(); mine->second > now) info.prepared_ms = static_cast<uint32_t>(mine->second - now);
+    }
+    *out = info;
+    return KILN_OK;
+}
+
+KilnResult core_picture_use(KilnVfxPictureUse* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    const Game* game = core_game();
+    KilnVfxPictureUse use{};
+    use.size = sizeof use;
+    if (!game || !game->picture_use(&use)) return KILN_ERR_UNAVAILABLE;
+    *out = use;
     return KILN_OK;
 }
 

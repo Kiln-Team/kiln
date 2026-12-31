@@ -30,6 +30,9 @@ void sim_set_data_bytes(int64_t bytes);
 void sim_set_data_missing(uint32_t bytes);
 void sim_set_hold_limit(uint32_t bytes);
 void sim_set_not_held(int first_byte);  // VFX whose GUID starts so are not to stay loaded (-1: all may)
+void sim_lose_last(); // the last FX started keeps its entry and has no instance any more
+void sim_end_last();  // the last FX started ends by itself
+void sim_set_with_pictures(int first_byte);  // VFX whose GUID starts so have textures of a mod (-1: none has)
 void sim_set_data_use(const datastore::Use* use);
 FxParams sim_last_start_params();  // the parameter block of the last simulated start
 FxTiming sim_last_start_timing();  // and its timing (since 1.0)

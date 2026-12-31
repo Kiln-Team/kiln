@@ -610,7 +610,7 @@
         "native/services/vfx/texture_turns.cpp#Turns::frame",
         "docs/re/effect-pictures.md#3-no-room-in-the-pool-dis-code-run"
       ],
-      "note": "Only when mods bring effect textures. Room is made with the game's own routine (vfx/EffectEvict), for idle effects of mods only, from the FxController's update. Without it a texture that finds no room stays away for the session, as in the game."
+      "note": "Only when mods bring effect textures. Room is made with the game's own routine (vfx/EffectEvict), for idle effects of mods only, from the FxController's update. Without it a texture that finds no room stays away for the session, as in the game. Vfx.LoadInfo and Vfx.Usage.Pictures read an effect's state and the pool's free room through the same constants."
     },
     "vfx.data_use": {
       "kind": "sigdb-feature",

@@ -54,6 +54,9 @@ disk, on all six builds (below); **[gpu]** run on graphics cards without the gam
 - A picture whose last user is gone frees its pages when the card is done with the frame: a ring (loader `+0x558` head, `+0x560` tail),
   taken back two frames later in step 6.
 - Pipelines go with the last effect that uses them, and are made again off the frame's thread (vfx.md §6.3).
+- **Kiln's `Vfx.Prepare`** (`native/services/vfx/core.cpp`, `update_prepared`) uses step 1 and the first line of this section as they are: it plays
+  the effect 1,000 km up and stops it when the time is over. The reference is taken at the start (`0x19a0f0`), before any distance is looked at.
+  The play gets no end time, since past `cullingDistanceMax` the game destroys an instance that has one (vfx.md §4.1). **[dis]**, not seen in a game.
 
 ## 3. No room in the pool **[dis] [code-run]**
 `TextureTryCreate` asks the pool's allocator (loader `+0x38`; `+0x48` u32 free pages). A page is the **alignment** the driver asks for a
@@ -139,6 +142,7 @@ of settings for them. The five together need 253 of the **365 slots** the game's
 out after one or two more mods like these.
 
 ## 7. Only a running game can show
+- That an effect played 1,000 km up stays loaded for as long as Kiln keeps it (`Vfx.Prepare`), as the code says.
 - That a late first play looks right to a player, and how late it is while the world streams from a slow disk.
 - That the game's threads really are where the code says while Kiln evicts (the code allows no other reading, nobody has seen it).
 - What Windows drivers for AMD and Intel cards take for step 4, and how often the pool's free room lies in pieces after hours.
