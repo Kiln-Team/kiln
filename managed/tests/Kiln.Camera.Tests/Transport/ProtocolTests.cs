@@ -760,6 +760,57 @@ public sealed class ProtocolTests
         Assert.True(Last(rig).Ok);
     }
 
+    // Lease 2000 replaced 1000 on the client, but the server has not heard so when it ends 1000. That End cancels 2000.
+    private static Rig CancelledAfterItApplied()
+    {
+        var rig = Bound();
+        var profile = Requests.Profile() with { DurationMs = 60_000 };
+        rig.Submit(TransportOp.Apply, lease: 1000, request: profile);
+        rig.Tick();
+        rig.Endpoint.Auto = false;
+        rig.DropToServer = (id, _) => id is CameraMessage.Ack or CameraMessage.Ended;
+        rig.Submit(TransportOp.Apply, lease: 2000, owner: 6, request: profile with { Priority = 100 });
+        rig.Pump();
+        rig.Client.LocalEnded(1000, CameraEndReasons.Superseded, CameraReasons.None, 600);
+        rig.Client.Complete(rig.Endpoint.Started[^1].Serial, new NativeOutcome(true, CameraReasons.None, CameraWireAbi.CommitClientFrame, 0, 600));
+        rig.Pump();
+        rig.Endpoint.Auto = true;
+        rig.DropToServer = (_, _) => false;
+        Assert.Equal(2000ul, rig.Client.ActiveLease);
+        rig.Submit(TransportOp.End, lease: 1000);
+        return rig;
+    }
+
+    [Fact]
+    public void A_camera_cancelled_by_another_leases_End_is_ended_on_the_client_at_once()
+    {
+        var rig = CancelledAfterItApplied();
+        rig.Tick();
+        var cancelled = Assert.Single(rig.Results, r => r.Lease == 2000);
+        Assert.Equal((false, CameraReasons.Cancelled, true), (cancelled.Ok, cancelled.Reason, cancelled.MayHaveApplied));
+        Assert.Equal((true, 1000ul), (Last(rig).Ok, Last(rig).Lease));
+        Assert.Equal(0ul, rig.Client.ActiveLease);
+        Assert.Equal((CameraMessage.End, 2000ul), (rig.Endpoint.Started[^1].Kind, rig.Endpoint.Started[^1].Lease));
+    }
+
+    [Fact]
+    public void A_camera_the_server_let_go_ends_with_the_next_heartbeat_also_when_that_names_another_request()
+    {
+        var rig = CancelledAfterItApplied();
+        // the End of 2000 is lost, the one of 1000 arrives
+        rig.DropToClient = (id, body) => id == CameraMessage.End &&
+            CameraWire.TryMutation(id, body, CameraWireAbi.MaxBody, CameraWireAbi.MaxKeys, out var end) && end!.Header.Lease == 2000;
+        rig.Tick();
+        Assert.Equal(2000ul, rig.Client.ActiveLease);
+        // Another mod's Apply is in flight when the heartbeat leaves the server, so it does not say that nothing is held.
+        rig.Endpoint.Refuse = r => r.Kind == CameraMessage.Apply ? CameraReasons.Busy : CameraReasons.None;
+        rig.Advance(950);
+        rig.Submit(TransportOp.Apply, lease: 3000, owner: 7);
+        rig.Advance(50);
+        Assert.Equal((2000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
+        Assert.Equal(0ul, rig.Client.ActiveLease);
+    }
+
     [Fact]
     public void A_camera_works_again_after_a_Hello_the_server_never_took_comes_late()
     {

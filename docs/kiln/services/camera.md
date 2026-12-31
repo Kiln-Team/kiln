@@ -386,7 +386,9 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   `Camera.Changed`'s `Frame` is the client's). No answer within 3 s (two resends of the same request) is
   `TransportTimeout` with `MayHaveApplied`, and the client is told to let go: a timed-out apply never becomes a lease (end
   it anyway if you keep its number), a timed-out update ends its lease `TransportTimeout` (`Changed` `Ended`), so the
-  player's camera is free again. The client lets go by itself at the lease's duration, when the
+  player's camera is free again. An `End` goes ahead of a request still waiting for its answer. That request is refused
+  `Cancelled`, with `MayHaveApplied` if it was already sent. If it was an apply for another lease, the client is told to
+  let go of that lease too. The client lets go by itself at the lease's duration, when the
   server's heartbeat is missing for 3 s, and when the connection or a world ends; it reports its own end, which arrives as
   `Changed` `Ended` with the client's reason (`Expired`, `TargetLost`, `SafetyRejected` ...). If the client's reports no
   longer name the lease and no such report of its end arrives within 3 s, the server ends it as `AuthorityTimeout`. After

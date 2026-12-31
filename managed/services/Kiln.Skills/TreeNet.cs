@@ -230,6 +230,8 @@ internal static class TalentNet
         if (!reply.Ok && reply.Message.Length > 0) Hud.Toast(reply.Message, ToastKind.Warning, 3);
     }
 
+    internal static bool IsHostEntity(EntityId entity) => !entity.IsNone && HostPlayer() == entity;
+
     /// <summary>The hosting player in the server world: slot 0, else the only player.</summary>
     private static EntityId HostPlayer()
     {

@@ -656,7 +656,31 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   what no root reaches (without it the game resets the whole tree)"). Since 0.2.0-dev.32.37 the repair takes out only the
   forced nodes no root reaches (before, the game reset the whole tree, as vanilla does). A forced path has to include every link
   to stay (one such tree left out the double jump node `0xffd5f940`, and `0x4475e8dd` hangs on it). A forced tree over its points
-  is still the game's whole reset.
+  gives back levels the same way as any other ([below](#a-tree-over-its-skill-points-since-020-dev3345)).
+
+#### A tree over its skill points (since 0.2.0-dev.33.45)
+A mod that made skills cheaper is gone, or a node's cost went up: the character's tree now costs more than their skill points.
+The game would reset the whole tree for free. The login guard gives back **one level at a time** instead, and the game's own
+join check judges the tree again each step, until it passes. The rest of the tree stays.
+
+- **What goes first:** the node farthest from a root, then the last one learned. A node with several levels loses its top one.
+  A node leaves the tree only when nothing learned hangs on it. A node that would give no points back (a free one) stays,
+  unless it hangs on a node that has to go. When only such nodes are left to choose from, the one with the least hanging on it
+  goes.
+- **Nodes past the game's caps:** a game node that holds one of a mod's own shadow nodes goes last of all. The shadow node then
+  goes with it (`GameNodesRefundedEvent` names both).
+- **How long it takes:** one level a server step, about 30 a second, while the player is still joining. A tree 60 levels over
+  its points waits about two seconds.
+- **A copy first:** before anything changes, the tree as it was is written to `kiln.log` and to
+  `kiln/data/kiln.skills/trees/<date>-<time>-<n>.txt` (node id and level per line). The line "player entity N joined with a
+  skill tree over its points" says which file is whose.
+- **What is reported:** `GameNodesRefundedEvent` and `strips()` say which nodes and how many levels. Once in the world, the
+  player reads "Your skills now cost more than your skill points, so N skill levels were given back": in chat in the server's
+  language, the player who hosts on their own screen.
+- **A mod that wants the whole reset** can do it from that event (`Progression.Respec`, [recipe](#respec-and-loadout-mods-a-recipe)).
+- Only the server needs this Kiln. A vanilla server, or an older Kiln, resets the whole tree as before. If Kiln can't take a
+  step (the game's sum can't be read), the game's own reset happens and `kiln.log` says why.
+- Host-tested (`tests/test_trim_afford.cpp`, `trim_afford.h`); **not confirmed in a real game**.
 
 ### What vanilla clients see
 They draw from their own 243-node tree. The screen ignores mask bits past its own count (its loop is bounded by
