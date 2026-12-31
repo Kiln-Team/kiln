@@ -100,7 +100,7 @@ export function modInstallOf(at: Target, data: Rows, report: ReturnType<typeof u
   const packs = by(data.packs);
   const backs = by(data.goBack);
   const waits = by(data.waiting);
-  const queued = new Map(data.queued.flatMap((r) => r.mods.map((m) => [keyOf(m), r] as const)));
+  const queued = new Map(data.queued.flatMap((r) => [...r.mods, ...(r.leaving ?? [])].map((m) => [keyOf(m), r] as const)));
   const statuses = new Map((report?.mods ?? []).map((s) => [keyOf({ kind: s.libraryRef.kind, id: s.libraryRef.id }), s]));
   const state = (m: RowMod): RowState => {
     const key = rowKey(m);

@@ -36,11 +36,12 @@ const toast = (page: Page, text: string) => page.locator(".k-toast").filter({ ha
 const calls = async (page: Page, command: string) =>
   (await page.evaluate(() => (window as unknown as W).__kilnInstallMock.calls())).filter((c) => c.command === command);
 const arrive = (page: Page) => page.evaluate((x) => (window as unknown as W).__kilnInstallMock.link(x), LINK);
-/** The mods of the lamp's in the profile. */
-const lamps = (page: Page) => page.evaluate(async () => {
+const kilnMods = (page: Page) => page.evaluate(async () => {
   const api = (await import("/src/api/commands.ts")) as unknown as { profileGet: (p: string) => Promise<{ mods: Record<string, { id: string }[]> }> };
-  return (await api.profileGet("ember-run")).mods.kiln.map((m) => m.id).filter((id) => id.includes("lamp-") || id === "night-lamp").sort();
+  return (await api.profileGet("ember-run")).mods.kiln.map((m) => m.id);
 });
+/** The mods of the lamp's in the profile. */
+const lamps = async (page: Page) => (await kilnMods(page)).filter((id) => id.includes("lamp-") || id === "night-lamp").sort();
 const list = (page: Page) => page.locator(".k-hero, .k-d6-load");
 const menu = async (page: Page, item: string | RegExp) => {
   await list(page).getByRole("list", { name: "Mods" }).getByRole("listitem").filter({ has: page.getByText("night-lamp", { exact: true }).or(page.getByText("Night Lamp", { exact: true })) }).first()
@@ -241,3 +242,39 @@ for (const look of ["new", "classic", "deck"] as const) {
     expect(bad).toEqual([]);
   });
 }
+
+test("an update that only takes a mod out can be pressed, says what went, and has its Undo", async ({ page }) => {
+  await page.addInitScript((s) => { (window as unknown as W).__kilnInstallSeed = s; },
+    { mods: { "kiln/weather-plus": { offer: "1.5.0" } }, site: { from: { "kiln/weather-plus": { gone: true } } } });
+  await page.goto("/?look=new#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const row = list(page).getByRole("list", { name: "Mods" }).getByRole("listitem").filter({ has: page.getByText("Weather Plus", { exact: true }) });
+  // (the list also shows what is only in the Library)
+  const has = async () => (await kilnMods(page)).includes("weather-plus");
+  const running = (on: boolean) => page.evaluate((x) => (window as unknown as { __kilnInstallMock: { running: (on: boolean) => void } }).__kilnInstallMock.running(x), on);
+  const update = async () => {
+    await row.getByTestId("row-update").click();
+    const window = page.getByTestId("update-window");
+    await expect(window.getByTestId("site-leaves")).toHaveText("Takes out Weather Plus: the new version no longer has it.");
+    await expect(page.getByRole("dialog", { name: "Update Weather Plus" })).toBeVisible();
+    await page.getByTestId("update-go").click();
+  };
+  await update();
+  await expect.poll(has).toBe(false);
+  await toast(page, "Weather Plus removed").getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page, "Weather Plus is back on 1.4.2")).toBeVisible();
+  expect(await has()).toBe(true);
+
+  // while the game runs: the row says what will become of it, with Cancel
+  await running(true);
+  await update();
+  await expect(toast(page, "Removed when you close the game.")).toContainText("Weather Plus");
+  await expect(row.getByTestId("row-waiting")).toContainText("Removed when you close the game.");
+  await row.getByTestId("row-waiting").getByRole("button", { name: "Cancel" }).click();
+  await expect(row.getByTestId("row-update")).toBeVisible();
+  await update();
+  await expect(row.getByTestId("row-waiting")).toBeVisible();
+  await running(false);
+  await expect.poll(has).toBe(false);
+  await expect(toast(page, "Weather Plus removed").last()).toBeVisible();
+});

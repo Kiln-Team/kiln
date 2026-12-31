@@ -15,7 +15,7 @@ import { acceptSource, cancelWaiting, detailsOf, goBack, manage, openWindow, set
 import { DetailsHome } from "./site/browse/Mine";
 import { leadsToUpdate, noteOf, SiteDetails, SiteRowNote, SiteTogether } from "./site/Notes";
 import type { ModInstall, RowMod } from "./useModInstall";
-import { blockedSentence, shortWhy, waitingSentence } from "./words";
+import { blockedSentence, shortWhy, waitingSentence, waitWords } from "./words";
 
 const open = (url: string) => {
   const safe = safeExternalUrl(url);
@@ -61,7 +61,7 @@ function UpdateLine({ mi, mod, detail }: { mi: ModInstall; mod: RowMod; detail?:
   if (state.is === "queued") {
     return (
       <span className="k-mi-note" data-testid="row-waiting">
-        <span title={detail ? undefined : t("modInstall.waiting")}>{t("modInstall.waiting")}</span>
+        <span title={detail ? undefined : waitWords(t, state.ready, key)}>{waitWords(t, state.ready, key)}</span>
         <button type="button" className="k-link" onClick={() => void cancelWaiting(qc, mi.at.profile, state.ready.group)}>{t("common.cancel")}</button>
       </span>
     );

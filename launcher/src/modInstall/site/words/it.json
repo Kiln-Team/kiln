@@ -80,7 +80,8 @@
     "returns": "Torna: {names}",
     "takenDown": "{name} {version} è stata rimossa dal sito, quindi Kiln non la rimette. Aggiornala o rimuovila.",
     "takenDownPack": "{name} {version} è stata rimossa dal sito, quindi Kiln non torna indietro. Aggiorna il pacchetto o rimuovi la mod.",
-    "removed": "{name} rimossa"
+    "removed": "{name} rimossa",
+    "removedLater": "Rimossa quando chiudi il gioco."
   },
   "server": {
     "recalled": "Questo aggiornamento è stato rimosso dal sito prima del riavvio del server, quindi Kiln l'ha ritirato. Il server resta com'è.",

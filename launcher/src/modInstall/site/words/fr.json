@@ -80,7 +80,8 @@
     "returns": "Remis en place : {names}",
     "takenDown": "{name} {version} a été retiré : Kiln ne le remet donc pas. Mettez-le à jour ou retirez-le.",
     "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod.",
-    "removed": "{name} retiré"
+    "removed": "{name} retiré",
+    "removedLater": "Retiré quand vous fermez le jeu."
   },
   "server": {
     "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l'a donc annulée. Le serveur reste tel qu'il est.",

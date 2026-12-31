@@ -80,7 +80,8 @@
     "returns": "Volta: {names}",
     "takenDown": "{name} {version} foi removido do site, então o Kiln não o coloca de volta. Atualize o mod ou remova-o.",
     "takenDownPack": "{name} {version} foi removido do site, então o Kiln não volta atrás. Atualize o pacote ou remova o mod.",
-    "removed": "{name} removido"
+    "removed": "{name} removido",
+    "removedLater": "Sai quando você fechar o jogo."
   },
   "server": {
     "recalled": "Esta atualização foi removida do site antes de o servidor reiniciar, então o Kiln a retirou. O servidor continua como está.",

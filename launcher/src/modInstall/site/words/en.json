@@ -80,7 +80,8 @@
     "returns": "Brought back: {names}",
     "takenDown": "{name} {version} was taken down, so Kiln doesn't put it back. Update it, or remove it.",
     "takenDownPack": "{name} {version} was taken down, so Kiln doesn't go back. Update the pack, or remove the mod.",
-    "removed": "{name} removed"
+    "removed": "{name} removed",
+    "removedLater": "Removed when you close the game."
   },
   "server": {
     "recalled": "This update was taken down before the server restarted, so Kiln took it back. The server stays as it is.",
