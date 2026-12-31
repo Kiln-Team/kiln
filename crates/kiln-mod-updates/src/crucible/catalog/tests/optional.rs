@@ -17,7 +17,7 @@ use crate::modpack::{pack, studio};
 use crate::library;
 use crate::manifest::ModKind;
 use crate::server::add::AddOptions;
-use crate::task::NoProgress;
+use crate::task::{NoProgress, Progress};
 use crate::updates::apply::server::{self as servers, Host, Live};
 use crate::updates::apply::{Outcome, Plan, Why};
 use crate::updates::auto::Rule;
@@ -591,6 +591,89 @@ fn a_stopped_server_takes_adds_updates_and_drops_them_too() {
     assert_eq!((view.row.clone(), list(&view.optional)), (Row::Older { have: "1.0.0".into() }, names(&["+Night*"])));
     history(&w.onto_update(&host, &found, &view, false).unwrap());
     assert_eq!(on(&folder), ["lamp 1.1.0", "night 2.1.0", "stars 1.0.0"]);
+}
+
+/// What the window is told of the download: which file of how many.
+#[derive(Default)]
+struct Items(Vec<String>);
+
+impl Progress for Items {
+    fn report(&mut self, _fraction: Option<f32>, _message: &str) {}
+    fn item(&mut self, index: u32, total: u32, name: &str) {
+        self.0.push(format!("{index} of {total}: {name}"));
+    }
+}
+
+#[test]
+fn the_download_says_which_file_of_how_many_it_is_in_a_profile_and_on_a_server() {
+    let mut w = world("optional-items");
+    let to = with_kiln(&w);
+    w.publish(new("oil", "1.0.0", &["oil"]));
+    w.publish_with(New { needs: &[("oil", Some("oil"))], ..new("lamps", "1.0.0", &["lamp"]) }, &[CHIMES, NIGHT]);
+    let host = Live::new(to.clone());
+    let fetch = |titles: &[&str]| {
+        let mut said = Items::default();
+        let (found, view) = at(&w, &host, titles);
+        assert!(!view.update, "the server's add flow: {view:?}");
+        let refs = w.with_ctx(false, |ctx, site| {
+            let plan = server::as_shown(ctx, site, &found, &to, &view, false).unwrap();
+            server::fetch(ctx, site, &plan, &mut said).unwrap()
+        });
+        (said.0, refs.len())
+    };
+    // (Night holds two mods and is one download)
+    assert_eq!(fetch(&["Chimes", "Night"]), (names(&["1 of 4: lamps", "2 of 4: Chimes", "3 of 4: night", "4 of 4: oil"]), 5));
+
+    // a profile counts the mods, also those the Library has by now
+    let (found, view, _) = w.ticked("lamps", &["Chimes"]);
+    let mut said = Items::default();
+    updated(&w.with_ctx(false, |ctx, site| {
+        let plan = install::as_shown(ctx, site, &found, &w.pid, &view, false).unwrap();
+        install::install(ctx, &plan, false, &mut said).unwrap()
+    }));
+    assert_eq!(said.0, ["1 of 3: lamps", "2 of 3: Chimes", "3 of 3: oil"]);
+}
+
+#[test]
+fn one_file_alone_is_not_counted() {
+    let mut w = world("optional-one-item");
+    let to = with_kiln(&w);
+    w.publish_with(new("lamps", "1.0.0", &["lamp"]), &[CHIMES]);
+    let (found, view) = at(&w, &Live::new(to.clone()), &[]);
+    let mut said = Items::default();
+    w.with_ctx(false, |ctx, site| {
+        let plan = server::as_shown(ctx, site, &found, &to, &view, false).unwrap();
+        server::fetch(ctx, site, &plan, &mut said).unwrap()
+    });
+    assert!(said.0.is_empty(), "{:?}", said.0);
+}
+
+#[test]
+fn a_place_whose_optional_files_changed_since_the_window_looked_is_left_as_it_is() {
+    let w = lamps("optional-changed");
+    let changed = |e: crate::Error| e.detail.is_some_and(|d| d["reason"] == "changed");
+    w.choose("lamps", &["Chimes"]);
+    let (found, said, _) = w.ticked("lamps", &["Chimes", "Night"]);
+    // (somebody took one of them out meanwhile)
+    w.take_out("chimes");
+    let press = |said: &View| w.with_ctx(false, |ctx, site| install::as_shown(ctx, site, &found, &w.pid, said, false).map(drop));
+    assert!(changed(press(&said).unwrap_err()));
+    assert_eq!(w.mods(), ["lamp 1.0.0"]);
+
+    // two places with the same ticks: each keeps its own way back
+    let to = with_kiln(&w);
+    let host = Live::new(to.clone());
+    let (on_server, view) = at(&w, &host, &["Night"]);
+    let refs = w.with_ctx(false, |ctx, site| {
+        let plan = server::as_shown(ctx, site, &on_server, &to, &view, false).unwrap();
+        server::fetch(ctx, site, &plan, &mut NoProgress).unwrap()
+    });
+    crate::server::add::add_with(&w.b.dirs, &to, &refs, AddOptions::default(), &mut NoProgress).unwrap();
+    let id = w.choose("lamps", &["Night"]);
+    let folder = to.dir.clone().unwrap();
+    assert_eq!((w.mods(), on(&folder)), (names(&["lamp 1.0.0", "night 2.0.0", "stars 1.0.0"]), names(&["lamp 1.0.0", "night 2.0.0", "stars 1.0.0"])));
+    w.undo(id);
+    assert_eq!((w.mods(), on(&folder).len()), (names(&["lamp 1.0.0"]), 3));
 }
 
 #[test]

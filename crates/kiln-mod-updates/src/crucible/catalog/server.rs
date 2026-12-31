@@ -503,13 +503,20 @@ pub fn as_shown_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host, said:
 /// look at that, and the server would not load it.
 pub fn fetch(ctx: &Ctx, site: &Site, plan: &ServerPlan, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
     let mut entries = plan.library.clone();
-    let mut had: Vec<(&str, &str)> = Vec::new();
+    // (one file of the site can hold several of the mods)
+    let mut files: Vec<(&str, &Source)> = Vec::new();
     for (name, source) in &plan.site {
         let Source::Catalog { version_id, sha256, .. } = source else { continue };
-        if !had.contains(&(version_id.as_str(), sha256.as_str())) {
-            had.push((version_id, sha256));
-            entries.extend(site.fetch(ctx, name, source, progress)?);
+        if !files.iter().any(|(_, had)| matches!(had, Source::Catalog { version_id: v, sha256: s, .. } if v == version_id && s == sha256)) {
+            files.push((name, source));
         }
+    }
+    let total = files.len() as u32;
+    for (i, (name, source)) in files.into_iter().enumerate() {
+        if total > 1 {
+            progress.item(i as u32 + 1, total, name);
+        }
+        entries.extend(site.fetch(ctx, name, source, progress)?);
     }
     let refs = plan.mods.iter().map(|(kind, id)| {
         entries.iter().find(|r| r.kind == *kind && r.id.eq_ignore_ascii_case(id)).cloned()
