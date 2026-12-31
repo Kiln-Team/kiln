@@ -94,6 +94,7 @@ internal sealed class PetFollower
     private double _requestRetryAt = double.NegativeInfinity;
     private string? _routeRefusal;
     private bool _stopped;
+    private bool _running;   // it runs since it was farther than RunDistance; ended by a halt and by somebody else who drives the body
 
     /// <summary>The most one step counts toward the stuck and no-route times: a server stall (a long save, a loaded host)
     /// moves nothing and tries nothing, so a step that took longer is no more stuck time than this.</summary>
@@ -211,7 +212,11 @@ internal sealed class PetFollower
             CatchUp(body, at.Value, owner, def, m, now);   // also a body whose lease waits for somebody near it
             return;
         }
-        if (!m.CanDrive(body)) return;   // Pending, or Preempted by a rider: never a write without authority
+        if (!m.CanDrive(body))   // Pending, or Preempted by a rider: never a write without authority
+        {
+            _running = false;
+            return;
+        }
         if (distance <= def.Movement.FollowDistance)
         {
             Arrived(body, m, now, at.Value);
@@ -279,6 +284,7 @@ internal sealed class PetFollower
 
     private void Halt(PetBody body, IPetMover m)
     {
+        _running = false;
         if (!m.CanDrive(body)) return;
         m.Write(body, Vector3.Zero, Vector3.Zero, Stop);
         _stopped = true;
@@ -434,7 +440,11 @@ internal sealed class PetFollower
         }
         dir = Vector3.Normalize(dir);
         if (!m.CanDrive(body)) return;
-        m.Write(body, dir, dir, distance > def.Movement.RunDistance ? Run : Walk);
+        // It runs past RunDistance and goes on until it is halfway in to FollowDistance. An owner faster than its walk and slower
+        // than its run keeps it right at RunDistance: one line for both would change its gait at every step or two there, and
+        // an animation that starts over that often stands still while the body slides along.
+        _running = distance > (_running ? (def.Movement.FollowDistance + def.Movement.RunDistance) / 2 : def.Movement.RunDistance);
+        m.Write(body, dir, dir, _running ? Run : Walk);
         if (_stopped || _progressFrom is null)
         {
             _progressFrom = at;
