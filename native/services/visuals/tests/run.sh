@@ -216,7 +216,7 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
     "$here/strand_slots_service_test.cpp" "$here/../strand_slots.cpp" "$here/../own_pose.cpp" \
     "$here/../body_places.cpp" "$here/../body_regions.cpp" -o "$out/strand-slots-service-asan"
-for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload; do
+for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload rig rig_broken; do
     "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones" "$scenario"
 done
 
