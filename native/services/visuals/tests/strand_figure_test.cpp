@@ -489,7 +489,7 @@ struct FakePreviewGame {
     std::map<kop::Uuid, uint32_t>* skel_joints = nullptr;
     ksm::PlayerRest rest{};
     bool have_rest = true;
-    std::shared_ptr<kop::Table> shapes = std::make_shared<kop::Table>();  // set_preview_shapes' rows
+    std::shared_ptr<kop::Table> table = std::make_shared<kop::Table>();  // set_preview_shapes' rows, the springs' strength
     int32_t save_slot = kop::kFigure;
     kbl::Sizes sizes;  // the figure's lengths and thicknesses
 
@@ -579,14 +579,21 @@ struct FakePreviewGame {
     // Preview never queries the world's clips/turns entity table: own joints start from body(female).rest.
     void build_own_rest(uint32_t, const kop::Set& set, const kop::Joint* game_102, const kop::Joint* own_rest, int64_t,
                         std::vector<kop::Joint>& out) {
-        shapes->build_for_preview(save_slot, set, game_102, own_rest, out);
+        table->build_for_preview(save_slot, set, game_102, own_rest, out);
     }
     bool entity_sizes(uint32_t, kbl::Sizes* out) {
         if (!sizes.any()) return false;
         *out = sizes;
         return true;
     }
-    bool player_parents(uint16_t*) { return false; }
+    bool know_parents = false;  // every joint hangs on the first
+    bool player_parents(uint16_t* out) {
+        std::fill_n(out, kop::kGameJoints, uint16_t{0});
+        out[0] = 0xffff;
+        return know_parents;
+    }
+    std::vector<kop::ShapeRow> shapes(uint32_t, uint32_t set) { return table->preview_shapes_of(save_slot, set); }
+    float spring_strength(uint32_t set) { return table->spring_strength(set); }
 
     bool entity_thickness(uint32_t, float out[kop::kGameJoints]) {
         if (!has_shape_thickness) return false;
@@ -2102,7 +2109,7 @@ void test_rig_set_shapes_and_proportions() {
     // A slider: at once, also in an update that takes no time, and gone when the shape is.
     kop::ShapeRow row{70, 102, 0, {0, 0, 0, 1}, {0, 0.03f, 0}, {1.5f, 1.2f, 1.f}}, listed = row;
     listed.offset[1] = 0.05f;
-    CHECK(game.shapes->preview_shapes(1, kop::kFigure, {row}) && game.shapes->preview_shapes(1, 2, {listed}));
+    CHECK(game.table->preview_shapes(1, kop::kFigure, {row}) && game.table->preview_shapes(1, 2, {listed}));
     CHECK(std::fabs(update(0)[102].place[1] - (file->set.rest[0].place[1] + 0.03f)) < 1e-6f);
     pose = update();
     CHECK(pose[102].size[0] == 1.5f && pose[102].size[1] == 1.2f && same(pose[103], file->set.rest[1]));
@@ -2129,12 +2136,93 @@ void test_rig_set_shapes_and_proportions() {
     game.save_slot = 1;
     CHECK(same(update()[102], file->set.rest[0]));
     game.save_slot = kop::kFigure;
-    CHECK(game.shapes->preview_shapes(1, kop::kFigure, {}) && same(update()[102], file->set.rest[0]));
+    CHECK(game.table->preview_shapes(1, kop::kFigure, {}) && same(update()[102], file->set.rest[0]));
 
     opt.valid = false;
     preview.update(mgr, game, routes.get(), opt, 0, 0);
     CHECK(!mgr.has_live_resources() && preview.scene.live_instance_count() == 0 && preview.scene.live_pose_count() == 0);
     CHECK(models.total_refs() == 0 && game.published_thickness.empty());
+}
+
+// Springs on a figure: it is turned about, sliders are pulled, and the same moment is drawn twice.
+void test_springs_on_a_figure() {
+    FakeModelManager models;
+    const kpl::Guid src = make_guid(150, 0x1000), comp = make_guid(250, 0x2000);
+    auto file = std::const_pointer_cast<kst::File>(make_strand_file(71, "testmod:horns", 710, {{src, comp}}));
+    file->has_strands = false;
+    file->has_rig = file->set.has_companions = true;
+    file->ext_version = file->solver_version = 0;
+    file->set.bone_flags.assign(4, kop::kFollows | kop::kAdjustable);
+    kst::Spring spring{};
+    spring.joint = 102;
+    spring.settings.omega = 14, spring.settings.damping = 0.7f, spring.settings.inertia = {1, 1, 1}, spring.settings.drag = 1, spring.settings.wind = 10;
+    spring.settings.min_offset = {-0.1f, -0.1f, -0.1f}, spring.settings.max_offset = {0.1f, 0.1f, 0.1f};
+    spring.settings.frame = {0, 0, 0, 1};
+    for (kst::Body& b : file->bodies) b.strands.clear(), b.springs = {spring};
+    std::map<kop::Uuid, uint32_t> skel_joints{{file->set.skeleton, 4}};
+    const auto routes = build_routes({file});
+
+    FakePreview preview(&models);
+    FakePreviewGame game{};
+    game.skel_joints = &skel_joints;
+    game.have_rest = false;
+    game.know_parents = true;
+    ksf::FigureManager mgr;
+    FakePreview::Options opt{};
+    opt.subject = {ksf::SubjectMode::Creator, 0, 1, 1, 0};
+    opt.wanted_models[kHairSlot] = src;
+    int64_t t = 1'000'000'000LL;
+    const kss::SlotKey slot{kss::SlotKind::GameSlot, kHairSlot};
+    kop::Joint now{};
+    const auto update = [&](int64_t elapsed = 16'666'667LL) {
+        t += elapsed;
+        preview.update(mgr, game, routes.get(), opt, t, elapsed);
+        const uint32_t c = mgr.companion_handle(preview.preview_id(), slot);
+        std::array<kop::Joint, 106> out{};
+        CHECK(c != 0 && preview.scene.live_inst(c) && game.read_pose_locals(preview.scene.live_inst(c)->pose, out.data(), 106));
+        for (uint32_t i = 1; i < 4; ++i) CHECK(std::memcmp(&out[102 + i], &file->bodies[0].rest[i], sizeof now) == 0);
+        now = out[102];
+        float off = 0;
+        for (int a = 0; a < 3; ++a) off = std::max(off, std::fabs(now.place[a] - file->bodies[0].rest[0].place[a]));
+        return off;
+    };
+    const auto most = [&](int frames, float turn_by = 0) {
+        float m = 0;
+        for (int i = 0; i < frames; ++i) opt.turn_rad += turn_by, m = std::max(m, update());
+        return m;
+    };
+    preview.update(mgr, game, routes.get(), opt, t, 16'666'667LL);
+    CHECK(most(30) == 0 && game.world_wind_calls == 0);  // no wind indoors: the rest, bit for bit
+    CHECK(most(10, 0.15f) > 0.02f);                      // the player turns the figure
+    const kop::Joint was = now;
+    CHECK(update(0) > 0 && std::memcmp(&was, &now, sizeof now) == 0);  // the same moment once more
+    (void)most(120);
+    CHECK(most(5) < 1e-5f);
+
+    // A slider moves the bone and is no movement, neither in an update of its own nor in one that takes no time.
+    kop::ShapeRow row{71, 102, 0, {0, 0, 0, 1}, {0.03f, 0.05f, 0}, {1, 1, 1}};
+    for (int64_t elapsed : {16'666'667LL, 0LL}) {
+        CHECK(game.table->preview_shapes(1, kop::kFigure, {row}));
+        (void)update(elapsed);
+        for (int i = 0; i < 20; ++i)
+            CHECK(std::fabs(update() - 0.05f) < 1e-5f && std::fabs(now.place[0] - file->bodies[0].rest[0].place[0] - 0.03f) < 1e-5f);
+        CHECK(game.table->preview_shapes(1, kop::kFigure, {}));
+        (void)update(elapsed);
+        CHECK(most(20) < 1e-5f);
+    }
+
+    // The player's strength counts here too. Another character in the preview, and a clock that goes back: from rest.
+    CHECK(game.table->set_spring_strength(1, 0, 0) && most(10, 0.15f) == 0);
+    CHECK(game.table->set_spring_strength(1, 0, 1) && most(60) < 1e-5f && most(10, 0.15f) > 0.02f);
+    opt.subject.figure_generation = 2;
+    CHECK(update() < 1e-6f && most(20) < 1e-6f);
+    CHECK(most(10, 0.15f) > 0.02f);
+    t -= 5'000'000'000LL;
+    CHECK(update() < 1e-6f && most(20) < 1e-6f && mgr.stats(preview.preview_id()).spring_steps > 0);
+
+    opt.valid = false;
+    preview.update(mgr, game, routes.get(), opt, 0, 0);
+    CHECK(!mgr.has_live_resources() && preview.scene.live_pose_count() == 0 && models.total_refs() == 0);
 }
 
 int main(int argc, char** argv) {
@@ -2149,6 +2237,7 @@ int main(int argc, char** argv) {
         test_time_graphs_cancel_unwind_and_budget();
         test_lifecycle_world_isolation_no_strands_and_faults();
         test_rig_set_shapes_and_proportions();
+        test_springs_on_a_figure();
     }
     std::printf("strand_figure_test (%s): %d checks, %d failed\n", threads_only ? "tsan" : "core", g_checks, g_fail);
     return g_fail != 0 ? 1 : 0;

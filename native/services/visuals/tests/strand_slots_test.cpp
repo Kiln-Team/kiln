@@ -9,6 +9,7 @@
 //   despawn, missed rows/slices, repeated step numbers, 30/60/144 Hz, Budget (last() on new 102 joints), two characters /
 //   two sets / two slots on one set, placed parts with strands, reload/unload, world change, shutdown, Pre watchdog
 //   recovery, fault in every game call, legacy regression, and TSan concurrency (--threads-only).
+// - Springs (KRG1) in sets with and without strands: beside a ksp::Motion stepped on its own, near and far, from rest without a kick
 #include "strand_slots_core.h"
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -98,6 +100,17 @@ ksm::PlayerRest make_player_rest() {
 
 // The runtime's whole life again with sets that have a rig block (KRG1) and no strands: main() turns this on for a second run.
 bool g_rig = false;
+bool g_springs = false;  // and for a third, with a spring on their first bone
+
+kst::Spring spring_on(uint16_t joint) {
+    kst::Spring s{};
+    s.joint = joint;
+    s.settings.omega = 16, s.settings.damping = 0.85f, s.settings.inertia = {1, 1, 1};
+    s.settings.max_tilt = 10, s.settings.max_squash = 0.05f;
+    s.settings.min_offset = {-0.05f, -0.05f, -0.05f}, s.settings.max_offset = {0.05f, 0.05f, 0.05f};
+    s.settings.frame = {0, 0, 0, 1};  // the made-up player's joints stand upright
+    return s;
+}
 
 // The same set as a file with a KRG1 and no KST1 gives it.
 void make_rig(kst::File& f, uint8_t flags) {
@@ -210,6 +223,8 @@ std::shared_ptr<const kst::File> make_strand_file(uint32_t set_number, const std
         f->routes.push_back(r);
     }
     if (g_rig) make_rig(*f, 0);
+    if (g_springs)
+        for (kst::Body& b : f->bodies) b.springs = {spring_on(102)};
     return f;
 }
 
@@ -594,7 +609,8 @@ struct FakeGame {
     std::vector<std::pair<uint32_t, uint32_t>> published_thickness;  // (entity, pose)
     const uint8_t* published_flags = nullptr;                        // of the last one
     std::map<uint32_t, kbl::Sizes> sizes;                            // bodies of other proportions
-    std::vector<uint16_t> parents;                                   // the player skeleton's; empty: unknown
+    std::vector<uint16_t> parents = known_parents();                 // the player skeleton's; empty: unknown
+    std::function<void()> between_stages;                            // once: what a mod changes after stage 1 made the pose
     kop::Table* kop_table = nullptr;  // optional clips/turns source
 
     std::string fault_on;
@@ -663,6 +679,16 @@ struct FakeGame {
         if (it == sizes.end() || !it->second.any()) return false;
         *out = it->second;
         return true;
+    }
+    std::vector<uint16_t> known_parents() const {
+        return g_springs ? std::vector<uint16_t>(rest.parents, rest.parents + kop::kGameJoints) : std::vector<uint16_t>{};
+    }
+    std::vector<kop::ShapeRow> shapes(uint32_t entity, uint32_t set) {
+        return kop_table ? kop_table->shapes_of(entity, set) : std::vector<kop::ShapeRow>{};
+    }
+    float spring_strength(uint32_t set) {
+        if (between_stages) std::exchange(between_stages, nullptr)();
+        return kop_table ? kop_table->spring_strength(set) : 1.f;
     }
     bool player_parents(uint16_t out[kop::kGameJoints]) {
         if (parents.size() != kop::kGameJoints) return false;
@@ -2346,6 +2372,345 @@ void test_sets_without_strands() {
 }
 
 // =========================================================================
+// Test 9c: Springs (KRG1), the last layer before the strands, in the world
+// =========================================================================
+
+// One character with one set on two slots, walking along x.
+struct Walker {
+    std::shared_ptr<kst::File> file;
+    uint32_t own, set;
+    kpl::Guid ears = make_guid(3101), ears_worn = make_guid(3201), horns = make_guid(3102), horns_worn = make_guid(3202);
+    kss::RouteTable routes;
+    std::shared_ptr<const kss::RouteSnapshot> snap;
+    kop::Table table;
+    FakeModelManager mgr;
+    std::unique_ptr<FakeScene> scene = std::make_unique<FakeScene>(1);
+    FakeGame game;
+    FakeCharacter ch{60, game.rest};
+    std::vector<FakeCharacter*> chars{&ch};
+    kss::Runtime rt;
+    uint64_t step = 0;
+    double x = 40;
+    float yaw = 0;
+    double player_at[3] = {40, 1, 2};
+    std::vector<kss::LogMessage> logs;
+    std::vector<kop::Joint> pose;  // the last frame's
+
+    // a step of a ksp::Motion of the test's own, on the same pose, for comparison
+    std::unique_ptr<ksp::Motion> beside;
+    ksm::Scratch scratch;
+
+    explicit Walker(std::shared_ptr<kst::File> f, int64_t budget_us = ksm::kBudgetLimitUs)
+        : file(std::move(f)), own(file->own()), set(file->set.number), rt(budget_us) {
+        for (const auto& [a, b] : {std::pair{ears, ears_worn}, std::pair{horns, horns_worn}}) {
+            kst::Route r{};
+            a.put(r.source.data()), b.put(r.companion.data());
+            file->routes.push_back(r);
+        }
+        load();
+        game.scene = scene.get();
+        game.models = &mgr;
+        game.kop_table = &table;
+        game.parents.assign(game.rest.parents, game.rest.parents + kop::kGameJoints);
+        uint64_t skeleton = 0;
+        std::memcpy(&skeleton, file->set.skeleton.data(), 8);
+        game.skeleton_own_counts[static_cast<uint32_t>(skeleton)] = own;
+        ch.wanted_models[1] = ears;
+        ch.wanted_models[3] = horns;
+    }
+    void load() {
+        routes.set_sets(1, {{set, 0, "m:ears", "m", file}});
+        routes.rebuild([](const kpl::Guid&) { return kss::SourceOwner{kss::SourceOwnerKind::Game, ""}; },
+                       [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
+        snap = routes.snapshot();
+    }
+    bool shown() const {
+        return rt.slot_state(60, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched &&
+               rt.slot_state(60, {kss::SlotKind::GameSlot, 3}) == kss::SlotState::Switched;
+    }
+    // One picture at `speed` metres a second.
+    const std::vector<kop::Joint>& walk(double speed, int64_t dt_ns = 16'666'667) {
+        x += speed * static_cast<double>(dt_ns) * 1e-9;
+        ch.transform = make_transform(x, 1, 2, yaw);
+        tick_frame(*scene, mgr, game, rt, snap, chars, ++step, dt_ns, true, 1, player_at, true, &logs);
+        pose.assign(102 + own, {});
+        if (const uint32_t h = rt.pose_handle(60, set)) CHECK(scene->read_pose_locals(h, pose.data(), 102 + own));
+        return pose;
+    }
+    // The springs' bones as a motion of its own makes them out of `layers` (own joints of layers 1 to 5) at the same place.
+    std::vector<kop::Joint> reckon(const std::vector<kop::Joint>& layers, const float* shape_sizes = nullptr, const float* thickness = nullptr,
+                                   float strength = 1, int64_t dt_ns = 16'666'667) {
+        if (!beside) {
+            const char* why = nullptr;
+            beside = std::make_unique<ksp::Motion>(ksp::Style::make(*file, game.rest.parents, false, &why));
+            CHECK(beside->valid() && scratch.reserve(beside->style()->workspace_bytes()));
+        }
+        std::vector<kop::Joint> full = ch.graph_102;
+        full.insert(full.end(), layers.begin(), layers.end());
+        ksp::Frame f{};
+        f.seconds = static_cast<double>(dt_ns) * 1e-9;
+        f.pose = full.data(), f.count = static_cast<uint32_t>(full.size());
+        for (int i = 0; i < 3; ++i) f.world.at[i] = static_cast<double>(ch.transform.xyz[i]) / 4294967296.0;
+        const auto& t = ch.transform;
+        f.world.turn[0] = t.turn.x, f.world.turn[1] = t.turn.y, f.world.turn[2] = t.turn.z, f.world.turn[3] = t.turn.w;
+        f.world.size[0] = t.scale.x, f.world.size[1] = t.scale.y, f.world.size[2] = t.scale.z;
+        f.strength = strength, f.shape_sizes = shape_sizes, f.thickness = thickness;
+        CHECK(beside->step(f, full.data() + 102, scratch));
+        return {full.begin() + 102, full.end()};
+    }
+    float off(uint32_t joint, int axis = 0) const { return pose[joint].place[axis] - file->bodies[0].rest[joint - 102].place[axis]; }
+};
+
+void test_springs() {
+    const auto same = [](const kop::Joint& a, const kop::Joint& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+    // An ear on the head, a bone after it at rest, one on a spring again, and a last one at rest.
+    const auto ears = [] {
+        auto f = std::const_pointer_cast<kst::File>(make_strand_file(95, "m:ears", 95, {}));
+        make_rig(*f, kop::kFollows | kop::kAdjustable);
+        f->bodies[0].springs = {spring_on(102), spring_on(104)};
+        f->bodies[0].springs[0].settings.tilt = 2, f->bodies[0].springs[0].settings.squash = 0.1f;
+        f->bodies[0].springs[1].scale_with_bone_size = true;
+        f->bodies[1].springs = {spring_on(102)};
+        f->bodies[1].springs[0].settings.omega = 30;
+        return f;
+    };
+    {
+        Walker w(ears());
+        const std::vector<kop::Joint> rest = w.file->bodies[0].rest;
+        w.game.have_player_rest = false;  // only strands wait for it
+        for (int i = 0; i < 5; ++i) (void)w.walk(0), (void)w.reckon(rest);
+        CHECK(w.shown());
+        for (uint32_t i = 0; i < 4; ++i) CHECK(same(w.pose[102 + i], rest[i]));  // standing: the rest, bit for bit
+
+        // Off, on at a steady pace, and to a stop: exactly as the motion beside it, once a visit for two slots.
+        uint64_t steps = w.rt.stats().spring_steps;
+        float behind = 0, ahead = 0;
+        const auto as_reckoned = [&](double speed) {
+            (void)w.walk(speed);
+            const auto want = w.reckon(rest);
+            for (uint32_t i = 0; i < 4; ++i) CHECK(same(w.pose[102 + i], want[i]));
+            CHECK(same(w.pose[103], rest[1]) && same(w.pose[105], rest[3]));  // bones without a spring
+        };
+        for (int i = 0; i < 150; ++i) as_reckoned(3), behind = std::min(behind, w.off(102));
+        CHECK(behind < -0.03f && std::fabs(w.off(102)) < 1e-5f && std::fabs(w.off(104)) < 1e-5f);
+        for (int i = 0; i < 12; ++i) as_reckoned(0), ahead = std::max(ahead, w.off(102));
+        CHECK(ahead > 0.03f && w.pose[102].turn[2] != 0);
+        CHECK(w.rt.stats().spring_steps == steps + 162 && w.rt.stats().solver_steps == 0);
+        KilnOwnBonesDrawn drawn{};
+        CHECK(w.rt.drawn(60, 95, 102, w.game.rest.parents, &drawn));  // what is drawn is what mods are told
+        CHECK(std::fabs(drawn.position[0] - (w.x + w.off(102))) < 1e-4 && drawn.local_position[0] == w.pose[102].place[0]);
+
+        // One slot under armour: the other goes on as if nothing were. Both: no step, and back without a kick.
+        w.ch.wanted_hide = 1u << 1;
+        for (int i = 0; i < 40; ++i) as_reckoned(i < 20 ? 2 : 0);
+        w.ch.wanted_hide = (1u << 1) | (1u << 3);
+        steps = w.rt.stats().spring_steps;
+        for (int i = 0; i < 30; ++i) (void)w.walk(4);
+        CHECK(w.rt.stats().spring_steps == steps);
+        w.ch.wanted_hide = 0;
+        float most = 0;
+        const auto steady = [&](double speed, int frames) {
+            most = 0;
+            for (int i = 0; i < frames; ++i) {
+                (void)w.walk(speed);
+                for (int a = 0; a < 3; ++a) most = std::max({most, std::fabs(w.off(102, a)), std::fabs(w.off(104, a))});
+            }
+            return most;
+        };
+        CHECK(steady(4, 30) < 1e-5f && w.shown() && w.rt.stats().spring_steps == steps + 30);
+
+        // Strength 0: bones at rest and no step. More than 0 again in the middle of a run: from rest. Twice as far at 2.
+        CHECK(w.table.set_spring_strength(7, 95, 0));
+        steps = w.rt.stats().spring_steps;
+        CHECK(steady(4, 10) == 0 && steady(0, 10) == 0 && steady(4, 10) == 0 && w.rt.stats().spring_steps == steps);
+        CHECK(w.table.set_spring_strength(7, 95, 1) && steady(4, 30) < 1e-5f && w.rt.stats().spring_steps == steps + 30);
+        CHECK(steady(0, 60) > 0.03f);
+        const auto swing = [&](double speed) {  // of the first spring alone: what hangs on it is moved by its tilt too
+            float m = 0;
+            for (int i = 0; i < 60; ++i) (void)w.walk(speed), m = std::max(m, std::fabs(w.off(102)));
+            return m;
+        };
+        CHECK(w.table.set_spring_strength(7, 0, 0.5f));  // everybody's sets
+        const float half = swing(1);
+        CHECK(w.table.set_spring_strength(7, 0, 1));
+        const float whole = swing(0);
+        CHECK(half > 0.01f && std::fabs(whole - 2 * half) < 1e-4f);
+
+        // Put elsewhere, 2 m off, with the game's word for it; the same without it is a run at 120 m/s.
+        w.ch.teleport = true;
+        w.x += 2;
+        CHECK(steady(0, 1) < 1e-6f);
+        w.ch.teleport = false;
+        CHECK(steady(0, 20) < 1e-6f);
+        w.x += 2;
+        CHECK(steady(0, 20) < 1e-6f);
+
+        // Slower pictures keep their time, a long pause starts from rest.
+        for (int i = 0; i < 30; ++i) (void)w.walk(0);
+        w.beside.reset();
+        for (int i = 0; i < 3; ++i) (void)w.walk(0), (void)w.reckon(rest);
+        for (int64_t ms : {30, 7, 50, 16, 90, 33, 12}) {
+            (void)w.walk(2.5, ms * 1'000'000);
+            const auto want = w.reckon(rest, nullptr, nullptr, 1, ms * 1'000'000);
+            CHECK(same(w.pose[102], want[0]) && same(w.pose[104], want[2]));
+        }
+        (void)w.walk(6, 400'000'000);
+        CHECK(std::fabs(w.off(102)) < 1e-6f);
+    }
+    {
+        // The shape and the proportions move a bone and are no movement, also when a mod sets them between the two stages.
+        Walker w(ears());
+        std::vector<kop::Joint> rest = w.file->bodies[0].rest;
+        for (int i = 0; i < 5; ++i) (void)w.walk(0);
+        const kop::ShapeRow slider{95, 102, 0, {0, 0, 0, 1}, {0.04f, 0.03f, 0}, {1, 1, 1}};
+        const auto stays = [&](float dx, float dy, double wide = 1) {
+            for (int i = 0; i < 20; ++i) {
+                (void)w.walk(0);
+                if (i < 1) continue;  // the change itself may show a picture later
+                CHECK(std::fabs(w.pose[102].place[0] - (rest[0].place[0] + dx)) < 1e-6f &&
+                      std::fabs(w.pose[102].place[1] - float((rest[0].place[1] + dy) * wide)) < 1e-6f);
+                CHECK(std::fabs(w.pose[104].place[1] - float(rest[2].place[1] * wide)) < 1e-6f);
+            }
+        };
+        CHECK(w.table.shapes(7, 60, {slider}));
+        stays(0.04f, 0.03f);
+        w.game.between_stages = [&] { CHECK(w.table.shapes(7, 60, {})); };
+        stays(0, 0);
+        w.game.between_stages = [&] { CHECK(w.table.shapes(7, 60, {slider})); };
+        stays(0.04f, 0.03f);
+        CHECK(w.table.shapes(7, 60, {}));
+        stays(0, 0);
+        w.game.sizes[60].set(17, 1.25f, 1.25f);
+        stays(0, 0, 1.25);
+        w.game.between_stages = [&] { w.game.sizes.clear(); };
+        stays(0, 0);
+
+        // scaleWithBoneSize takes the shape's scale and the thickness, as the motion beside it is given them.
+        const kop::ShapeRow large{95, 104, 0, {0, 0, 0, 1}, {0, 0, 0}, {2, 1, 1}};
+        CHECK(w.table.shapes(7, 60, {large}));
+        auto& thick = w.game.entity_thick[60];
+        thick.fill(1);
+        thick[17] = 1.5f;
+        const float shape[12] = {1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1};
+        rest[2].size[0] = 2;
+        for (int i = 0; i < 6; ++i) (void)w.walk(0), (void)w.reckon(rest, shape, thick.data());
+        float most = 0;
+        for (int i = 0; i < 30; ++i) {
+            (void)w.walk(3);
+            const auto want = w.reckon(rest, shape, thick.data());
+            CHECK(same(w.pose[102], want[0]) && same(w.pose[104], want[2]));
+            most = std::max(most, std::fabs(w.off(104)));
+        }
+        CHECK(most > 0.055f);  // past what an unsized one may do
+    }
+    {
+        // Another body, another set file and another world: from rest at any speed, with what the new one has.
+        Walker w(ears());
+        for (int i = 0; i < 60; ++i) (void)w.walk(5);
+        const auto rests = [&](const kst::Body& body, int frames) {
+            for (int i = 0; i < frames; ++i) {
+                (void)w.walk(5);
+                if (!w.shown()) continue;
+                for (int a = 0; a < 3; ++a) CHECK(std::fabs(w.pose[102].place[a] - body.rest[0].place[a]) < 1e-5f);
+            }
+            CHECK(w.shown());
+        };
+        const auto stop = [&] {  // how far it swings
+            float most = 0;
+            for (int i = 0; i < 40; ++i) (void)w.walk(0), most = std::max(most, std::fabs(w.off(102)));
+            for (int i = 0; i < 40; ++i) (void)w.walk(0);
+            return most;
+        };
+        rests(w.file->bodies[0], 5);
+        w.ch.wanted_blend = kpl::kFemale;
+        rests(w.file->bodies[1], 30);
+        w.x += 0.5;
+        CHECK(stop() > 0.02f);
+        for (int i = 0; i < 90; ++i) (void)w.walk(5);
+        w.ch.wanted_blend = 0;
+        rests(w.file->bodies[0], 30);
+        auto stiff = std::make_shared<kst::File>(*w.file);
+        stiff->bodies[0].springs = {spring_on(102)};
+        stiff->bodies[0].springs[0].settings.max_offset = {0.01f, 0.01f, 0.01f};
+        w.file = stiff;
+        w.load();
+        rests(w.file->bodies[0], 30);
+        CHECK(std::fabs(stop() - 0.01f) < 1e-5f);
+        for (int i = 0; i < 90; ++i) (void)w.walk(5);
+        w.scene->alive = false;
+        auto next = std::make_unique<FakeScene>(2);
+        w.game.scene = next.get();
+        std::swap(w.scene, next);
+        w.ch.eq = {};
+        rests(w.file->bodies[0], 30);
+    }
+    {
+        // Until somebody has said how the player's joints hang together the bones rest; then they swing.
+        Walker w(ears());
+        w.game.parents.clear();
+        for (int i = 0; i < 20; ++i) (void)w.walk(i < 10 ? 0 : 3);
+        CHECK(w.shown() && w.rt.stats().spring_steps == 0 && same(w.pose[102], w.file->bodies[0].rest[0]));
+        w.game.parents.assign(w.game.rest.parents, w.game.rest.parents + kop::kGameJoints);
+        for (int i = 0; i < 5; ++i) (void)w.walk(3);
+        (void)w.walk(0), (void)w.walk(0);
+        CHECK(w.rt.stats().spring_steps == 7 && w.off(102) > 0.01f && w.logs.empty());
+
+        // Wind takes a bone along that has drag.
+        auto light = ears();
+        light->bodies[0].springs[0].settings.drag = 5, light->bodies[0].springs[0].settings.wind = 1;
+        Walker blown(light);
+        blown.game.wind[2] = 4;
+        float most = 0;
+        for (int i = 0; i < 120; ++i) (void)blown.walk(0), most = std::max(most, blown.off(102, 2));
+        CHECK(most > 0.01f && std::fabs(blown.off(102, 0)) < 1e-3f && same(blown.pose[104], light->bodies[0].rest[2]));
+
+        // Springs nobody can use: said once, and the bones rest.
+        auto wrong = ears();
+        wrong->bodies[0].springs[0].settings.omega = 0;
+        Walker r(wrong);
+        for (int i = 0; i < 20; ++i) (void)r.walk(i < 10 ? 0 : 3);
+        CHECK(r.shown() && r.rt.stats().spring_steps == 0 && same(r.pose[102], wrong->bodies[0].rest[0]));
+        CHECK(r.logs.size() == 1 && r.logs[0].text.find("springs: bone set m:ears") == 0);
+    }
+    for (bool far : {false, true}) {
+        // A set with both: a strand (103 to 106) hangs on a spring's bone. The spring steps on every visit, also on those the
+        // strand sits out, and the strand steps on where the spring has put the bone.
+        auto f = std::const_pointer_cast<kst::File>(make_strand_file(96, "m:tail", 96, {}, false, 5));
+        f->has_rig = true;
+        f->rig_version = kst::kRigVersion;
+        f->spring_solver_version = kst::kSpringSolverVersion;
+        f->set.bone_flags.assign(5, 0);
+        f->bodies[0].strands[0].root_joint = 103;
+        f->bodies[0].springs = {spring_on(102)};
+        Walker w(f);
+        if (far) w.player_at[0] = 5000;
+        const std::vector<kop::Joint> rest = f->bodies[0].rest;
+        for (int i = 0; i < 8; ++i) (void)w.walk(0), (void)w.reckon(rest);
+        CHECK(w.shown());
+        float most = 0, swung = 0;
+        for (int i = 0; i < 90; ++i) {
+            (void)w.walk(i < 30 || i >= 60 ? 0 : 4);
+            CHECK(same(w.pose[102], w.reckon(rest)[0]));
+            most = std::max(most, std::fabs(w.off(102)));
+            swung = std::max(swung, 1 - std::fabs(w.pose[103].turn[3]));
+        }
+        CHECK(most > 0.03f && swung > 1e-4f && w.rt.stats().spring_steps >= 90);
+        CHECK((w.rt.stats().solver_skips_distant > 20) == far && w.rt.stats().solver_steps > 40);
+        // The strands hold a jump until they have time; the springs' is over with their next step.
+        w.ch.teleport = true;
+        w.x += 1;
+        (void)w.walk(0);
+        w.ch.teleport = false;
+        for (int i = 0; i < 20; ++i) CHECK(std::fabs((w.walk(0), w.off(102))) < 1e-6f);
+    }
+    // A set with strands and no springs asks for none.
+    Walker plain(std::const_pointer_cast<kst::File>(make_strand_file(97, "m:hair", 97, {}, false)));
+    plain.game.between_stages = [] { CHECK(!"asked for the springs' strength"); };
+    for (int i = 0; i < 20; ++i) (void)plain.walk(3);
+    CHECK(plain.shown() && plain.rt.stats().spring_steps == 0 && plain.rt.stats().solver_steps > 10);
+}
+
+// =========================================================================
 // Test 10: Concurrency (TSan): RouteTable + Runtime::own_poses / drawn / needs_pose_prepare racing Stage 1 & Stage 2
 // =========================================================================
 void test_threads() {
@@ -2431,16 +2796,20 @@ int main(int argc, char** argv) {
         test_zero_cost_and_legacy_regression();
         test_threads();
         test_sets_without_strands();
+        test_springs();
         g_rig = true;
-        test_slow_failed_refused_and_late_pose();
-        test_appearance_hat_hood_hidden_first_person_and_variants();
-        test_same_guid_new_pose_barber_female_size_teleport_and_drawn();
-        test_placed_parts_with_strands();
-        test_reload_despawn_world_change_and_pre_recovery();
-        test_fault_in_every_call();
-        test_stale_stage_and_handles();
-        test_many_slices_and_skipped_teleport();
-        test_threads();
+        for (bool springs : {false, true}) {
+            g_springs = springs;
+            test_slow_failed_refused_and_late_pose();
+            test_appearance_hat_hood_hidden_first_person_and_variants();
+            test_same_guid_new_pose_barber_female_size_teleport_and_drawn();
+            test_placed_parts_with_strands();
+            test_reload_despawn_world_change_and_pre_recovery();
+            test_fault_in_every_call();
+            test_stale_stage_and_handles();
+            test_many_slices_and_skipped_teleport();
+            test_threads();
+        }
     }
     if (g_fail) {
         std::fprintf(stderr, "strand_slots_test: %d failure(s) out of %d checks\n", g_fail, g_checks);

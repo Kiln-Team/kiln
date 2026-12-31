@@ -15,6 +15,7 @@ struct File;
 namespace kop {
 struct Joint;
 struct Set;
+struct ShapeRow;
 
 // The pose a model on this bone set is bound to. 0: there is none yet (don't draw it). A set whose bones all swing by
 // themselves uses the character's normal pose. Asking counts as "wanted" for two steps. Simulation step only.
@@ -55,4 +56,8 @@ void build_for_entity(uint32_t entity, const Set& set, const Joint* game_102, co
 // `save_slot`: a character of the main menu's list, or -1: the figure of the editor, barber, inventory and dye window.
 void build_for_preview(int32_t save_slot, const Set& set, const Joint* game_102, const Joint* own_rest, std::vector<Joint>& out);
 bool copy_player_parents(uint16_t out[102]);
+// For a set's springs (spring_motion_core.h): the shape a character or a preview's figure has, and what they are multiplied by.
+std::vector<ShapeRow> shapes_of(uint32_t entity, uint32_t set);
+std::vector<ShapeRow> preview_shapes_of(int32_t save_slot, uint32_t set);
+float spring_strength(uint32_t set);
 }  // namespace kop
