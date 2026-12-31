@@ -82,7 +82,7 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `vertexAlpha` | Multiply the albedo's alpha by the model's vertex alpha. For a material that cuts by alpha. Since 0.2.0-dev.33.42 | false |
 | `translucent` | Light through from behind (warns above 1) | by kind |
 | `dissolve` | `true` or `{"color", "width", "noiseTiling", "noiseBlend"}`: the game can fade it in and out with an edge glow | off |
-| `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap | 1 |
+| `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap. `secondLayer` and `detail` have their own | 1 |
 | [`secondLayer`](#fine-detail-and-two-blended-layers) | A second surface blended over the first by a mask PNG or a vertex colour channel, with optional height blending. Since 1.1.0 | none |
 | [`detail`](#fine-detail-and-two-blended-layers) | Fine repeating detail normal map and optional ambient occlusion (scratches, weave, pores). Since 1.1.0 | none |
 | `shader` | `transparent` only, and required there: the compiled surface hook, a `.spv` relative to your mod's folder. Any other kind refuses it | |
@@ -354,8 +354,7 @@ Start with `detail` for close-up grain, or add `secondLayer` with a mask PNG (`b
         "tint": "#d8ecff",
         "roughness": 0.85,
         "metallic": 0
-      },
-      "detail": { "normal": "textures/micro_n.png", "uvScale": 12 }
+      }
     }
   }
 }
@@ -382,9 +381,19 @@ Blocks.Define("frosted_steel", new MaterialBlock
         Roughness = 0.85f,
         Metallic = 0f,
     },
-    Detail = new MaterialDetailBlock { Normal = "textures/micro_n.png", UvScale = 12 },
 });
 ```
+
+The pictures are in `mods/samples/MaterialSample/textures`, to start from:
+
+| Picture | What it shows |
+|---|---|
+| `weave_n.png`, `weave_ao.png` | One small patch of weave that repeats without a seam: its slopes, and how dark it is between the threads |
+| `steel.png`, `steel_n.png`, `steel_mr.png` | The steel: colour, slopes, metal and roughness |
+| `steel_h.png` | How high the steel stands, in grey: white is high. With `heightRange` below 1 the frost fills the low places first |
+| `frost_mask.png` | Where the frost lies: black is bare steel, white is all frost, grey a mix |
+
+Then name the blocks in your model step, `"materialMap": { "blade": "frosted_steel", "grip": "woven_cloth" }` ([On a model](#on-a-model)), and cook. The sample's Frosted Sword wears both.
 
 ### `detail` fields
 Short form: `"detail": "textures/pores_n.png"` sets `normal` at `uvScale` 1 and full strength everywhere.
@@ -412,6 +421,8 @@ Short form: `"detail": "textures/pores_n.png"` sets `normal` at `uvScale` 1 and 
 
 **How the game draws both:**
 - Every map shares the model's single UV set (`TEXCOORD_0`), multiplied by its own `uvScale` (first layer, second layer, blend map and detail each tile independently, always wrap).
+- A model without vertex colours counts as white, 1 in every channel: `"blend": "r"` then shows the second layer alone, and `detail.vertexChannel` changes nothing. A glTF whose colours have no alpha has 1 in `a`. Paint the channel in your 3D program first, or use a mask PNG.
+- On the back of a double-sided surface (`cloth` and `foliage` are, by default) the slopes of `detail.normal`, and those of the maps under it, count only about a third. `"flipBackNormals": false` keeps them in full.
 - On `cutout`, `foliage` and `dithered` materials, alpha cut and dithering always come from the first layer's `albedo` alone.
 - `anisotropy` and `emissive` still share one G-buffer slot across the whole material: setting `anisotropy` on either layer disables glow on both (with a warning).
 - Each distinct texture counts toward the shared 16,383 streamed-texture budget (plain constant maps are shared across layers and materials). Each UV group keeps its own feedback list of up to 8 textures.
