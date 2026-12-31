@@ -5282,7 +5282,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** Another mod's dinput8.dll over an installed Kiln's. */
   setProxy: (kind: ProxyClass["kind"], gameId = "client-steam") => {
     const st = runtime[gameId];
-    if (st) runtime[gameId] = { ...st, proxy: { kind, version: null, abi: null, sha256: hex(kind), size: 70_000, detail: null }, modified: kind === "kiln" ? [] : ["dinput8.dll"] };
+    if (st) runtime[gameId] = { ...st, proxy: { kind, version: null, abi: null, sha256: hex(kind), size: 70_000, detail: null }, modified: kind === "kiln" ? [] : ["dinput8.dll"], shroudforgeStartsKiln: undefined };
     emitGame(gameId, "status");
   },
   /** Receipt files gone from the game folder (an antivirus or ShroudForge's Updater took them): missing, and changed as
