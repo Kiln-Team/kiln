@@ -480,6 +480,7 @@ struct PublishedThickness {
     uint32_t total_joints = 0;
     std::vector<uint16_t> parents;
     uint64_t step = 0;
+    bool has_flags = false;
 };
 
 struct FakePreviewGame {
@@ -488,6 +489,9 @@ struct FakePreviewGame {
     std::map<kop::Uuid, uint32_t>* skel_joints = nullptr;
     ksm::PlayerRest rest{};
     bool have_rest = true;
+    std::shared_ptr<kop::Table> shapes = std::make_shared<kop::Table>();  // set_preview_shapes' rows
+    int32_t save_slot = kop::kFigure;
+    kbl::Sizes sizes;  // the figure's lengths and thicknesses
 
     bool has_shape_thickness = false;
     float shape_thickness[kop::kGameJoints]{};
@@ -550,7 +554,7 @@ struct FakePreviewGame {
     }
 
     void publish_pose_thickness(uint32_t, uint32_t pose, uint32_t total_joints, const uint16_t* own_parents,
-                                std::shared_ptr<const void>, uint64_t step) {
+                                const uint8_t* own_flags, std::shared_ptr<const void>, uint64_t step) {
         ++thickness_publishes;
         PublishedThickness pt{};
         pt.pose = pose;
@@ -558,6 +562,7 @@ struct FakePreviewGame {
         if (own_parents && total_joints > kop::kGameJoints)
             pt.parents.assign(own_parents, own_parents + (total_joints - kop::kGameJoints));
         pt.step = step;
+        pt.has_flags = own_flags != nullptr;
         published_thickness[pose] = std::move(pt);
     }
 
@@ -574,10 +579,14 @@ struct FakePreviewGame {
     // Preview never queries the world's clips/turns entity table: own joints start from body(female).rest.
     void build_own_rest(uint32_t, const kop::Set& set, const kop::Joint* game_102, const kop::Joint* own_rest, int64_t,
                         std::vector<kop::Joint>& out) {
-        out.resize(kop::kGameJoints + set.own());
-        std::memcpy(out.data(), game_102, kop::kGameJoints * sizeof(kop::Joint));
-        std::memcpy(out.data() + kop::kGameJoints, own_rest ? own_rest : set.rest.data(), set.own() * sizeof(kop::Joint));
+        shapes->build_for_preview(save_slot, set, game_102, own_rest, out);
     }
+    bool entity_sizes(uint32_t, kbl::Sizes* out) {
+        if (!sizes.any()) return false;
+        *out = sizes;
+        return true;
+    }
+    bool player_parents(uint16_t*) { return false; }
 
     bool entity_thickness(uint32_t, float out[kop::kGameJoints]) {
         if (!has_shape_thickness) return false;
@@ -2050,6 +2059,84 @@ void test_tsan_concurrency() {
 
 }  // namespace
 
+// ---- A set with a KRG1 and no strands on the figure: its shape, the list's own shapes, proportions, another body ----
+void test_rig_set_shapes_and_proportions() {
+    FakeModelManager models;
+    const kpl::Guid src = make_guid(140, 0x1000), comp = make_guid(240, 0x2000);
+    auto file = std::const_pointer_cast<kst::File>(make_strand_file(70, "testmod:ears", 700, {{src, comp}}));
+    file->has_strands = false;
+    file->has_rig = file->set.has_companions = true;
+    file->ext_version = file->solver_version = 0;
+    file->set.bone_flags.assign(4, kop::kFollows | kop::kAdjustable);
+    for (kst::Body& b : file->bodies) b.strands.clear();
+    std::map<kop::Uuid, uint32_t> skel_joints{{file->set.skeleton, 4}};
+    const auto routes = build_routes({file});
+    CHECK(routes->routes.size() == 1);
+
+    FakePreview preview(&models);
+    FakePreviewGame game{};
+    game.skel_joints = &skel_joints;
+    game.have_rest = false;  // only strands need the player's
+    ksf::FigureManager mgr;
+    FakePreview::Options opt{};
+    opt.subject = {ksf::SubjectMode::Creator, 0, 1, 1, 0};
+    opt.wanted_models[kHairSlot] = src;
+    int64_t t = 1'000'000'000LL;
+    constexpr int64_t dt = 16'666'667LL;
+    const kss::SlotKey slot{kss::SlotKind::GameSlot, kHairSlot};
+    // One update. `elapsed` 0: the game draws the same moment again.
+    const auto update = [&](int64_t elapsed = 16'666'667LL) {
+        t += elapsed;
+        preview.update(mgr, game, routes.get(), opt, t, elapsed);
+        const uint32_t c = mgr.companion_handle(preview.preview_id(), slot);
+        CHECK(preview.visible_count_for_slot(kHairSlot, c) == 1);
+        std::array<kop::Joint, 106> out{};
+        CHECK(c != 0 && preview.scene.live_inst(c) && game.read_pose_locals(preview.scene.live_inst(c)->pose, out.data(), 106));
+        return out;
+    };
+    const auto same = [](const kop::Joint& a, const kop::Joint& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+    preview.update(mgr, game, routes.get(), opt, t, dt);  // a new base pose is waited for once
+    auto pose = update();
+    for (uint32_t i = 0; i < 4; ++i) CHECK(same(pose[102 + i], file->bodies[0].rest[i]));
+
+    // A slider: at once, also in an update that takes no time, and gone when the shape is.
+    kop::ShapeRow row{70, 102, 0, {0, 0, 0, 1}, {0, 0.03f, 0}, {1.5f, 1.2f, 1.f}}, listed = row;
+    listed.offset[1] = 0.05f;
+    CHECK(game.shapes->preview_shapes(1, kop::kFigure, {row}) && game.shapes->preview_shapes(1, 2, {listed}));
+    CHECK(std::fabs(update(0)[102].place[1] - (file->set.rest[0].place[1] + 0.03f)) < 1e-6f);
+    pose = update();
+    CHECK(pose[102].size[0] == 1.5f && pose[102].size[1] == 1.2f && same(pose[103], file->set.rest[1]));
+
+    // The barber's other body: its own rest, the same shape.
+    opt.blend_mask = kpl::kFemale;
+    (void)update();
+    pose = update();
+    CHECK(std::fabs(pose[102].turn[0] - file->bodies[1].rest[0].turn[0]) < 1e-6f && pose[102].turn[0] > 0.1f && pose[102].size[0] == 1.5f);
+    opt.blend_mask = 0;
+    (void)update();
+
+    // Proportions: the places here, the matrices by what is published with the pose.
+    game.sizes.set(17, 1.25f, 1.25f);
+    pose = update();
+    CHECK(std::fabs(pose[102].place[2] - file->set.rest[0].place[2] * 1.25f) < 1e-6f);
+    CHECK(std::fabs(pose[103].place[1] - file->set.rest[1].place[1] * 1.25f) < 1e-6f && pose[102].size[0] == 1.5f);
+    CHECK(game.published_thickness.size() == 1 && game.published_thickness.begin()->second.has_flags);
+    game.sizes = {};
+
+    // A character of the main menu's list has its own.
+    game.save_slot = 2;
+    CHECK(std::fabs(update()[102].place[1] - (file->set.rest[0].place[1] + 0.05f)) < 1e-6f);
+    game.save_slot = 1;
+    CHECK(same(update()[102], file->set.rest[0]));
+    game.save_slot = kop::kFigure;
+    CHECK(game.shapes->preview_shapes(1, kop::kFigure, {}) && same(update()[102], file->set.rest[0]));
+
+    opt.valid = false;
+    preview.update(mgr, game, routes.get(), opt, 0, 0);
+    CHECK(!mgr.has_live_resources() && preview.scene.live_instance_count() == 0 && preview.scene.live_pose_count() == 0);
+    CHECK(models.total_refs() == 0 && game.published_thickness.empty());
+}
+
 int main(int argc, char** argv) {
     const bool threads_only = argc > 1 && std::strcmp(argv[1], "--threads-only") == 0;
     if (threads_only) {
@@ -2061,6 +2148,7 @@ int main(int argc, char** argv) {
         test_appearance_body_hat_turn_thickness();
         test_time_graphs_cancel_unwind_and_budget();
         test_lifecycle_world_isolation_no_strands_and_faults();
+        test_rig_set_shapes_and_proportions();
     }
     std::printf("strand_figure_test (%s): %d checks, %d failed\n", threads_only ? "tsan" : "core", g_checks, g_fail);
     return g_fail != 0 ? 1 : 0;

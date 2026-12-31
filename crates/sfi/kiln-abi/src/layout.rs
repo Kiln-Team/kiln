@@ -6682,6 +6682,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesTurn, turn) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesTurn, offset) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesTurn, scale) == 44);
+    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesShape>() == 48);
+    assert!(core::mem::align_of::<crate::services::kiln_own_bones::KilnOwnBonesShape>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesShape, set) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesShape, joint) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesShape, reserved) == 6);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesShape, turn) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesShape, offset) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesShape, scale) == 36);
     assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesDrawn>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_own_bones::KilnOwnBonesDrawn>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesDrawn, size) == 0);
@@ -6705,7 +6713,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesRestJoint, orientation) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesRestJoint, position) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesRestJoint, scale) == 28);
-    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesApi>() == 80);
+    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesApi>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_own_bones::KilnOwnBonesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, set_sets) == 8);
@@ -6717,6 +6725,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, clear_owner) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, status) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, set_player_rest) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, set_shapes) == 80);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, set_preview_shapes) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, set_spring_strength) == 96);
     assert!(core::mem::size_of::<crate::services::kiln_pacing::KilnPacingLoopWait>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_pacing::KilnPacingLoopWait>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_pacing::KilnPacingLoopWait, size) == 0);

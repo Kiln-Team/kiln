@@ -92,7 +92,8 @@ static int g_thickness_published = 0;
 static const void* g_thickness_file = nullptr;
 namespace kbl {
 bool entity_thickness(uint32_t, float[102]) { return false; }
-void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void> file, uint64_t) {
+bool entity_sizes(uint32_t, Sizes*) { return false; }
+void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, const uint8_t*, std::shared_ptr<const void> file, uint64_t) {
     g_thickness_file = file.get();
     ++g_thickness_published;
 }

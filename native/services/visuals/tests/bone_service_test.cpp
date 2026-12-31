@@ -972,6 +972,20 @@ void drawn() {
     assert(g_own->set_player_rest(kMod, rest_joints, kJ, sizeof rest_joints[0]) == KILN_ERR_INVALID_ARGUMENT);
     assert(ksm::player_rest(&rest_out) && std::fabs(rest_out.bind[17].size[0] - 1.0f) < 1e-6f);
 
+    // The adjustments of own bones and the springs' strength: what is no row, no preview and no strength is refused whole.
+    KilnOwnBonesShape shapes[257]{};
+    for (auto& r : shapes) r = {1, kJ, 0, {0, 0, 0, 1}, {0, 0.1f, 0}, {1, 2, 1}};
+    constexpr uint32_t row = sizeof shapes[0];
+    assert(g_own->set_shapes(kMod, 1000, shapes, 256, row) == KILN_OK && g_own->set_shapes(kMod, 1000, nullptr, 0, 0) == KILN_OK);
+    assert(g_own->set_shapes(kMod, 1000, shapes, 257, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_shapes(kMod, 0, shapes, 1, row) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_shapes(kMod, 1000, nullptr, 1, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_shapes(kMod, 1000, shapes, 1, row - 4) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_preview_shapes(kMod, -1, shapes, 1, row) == KILN_OK && g_own->set_preview_shapes(kMod, 3, shapes, 1, row) == KILN_OK);
+    assert(g_own->set_preview_shapes(kMod, -2, shapes, 1, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_preview_shapes(kMod, 65536, shapes, 1, row) == KILN_ERR_INVALID_ARGUMENT);
+    shapes[1].scale[0] = 0;
+    assert(g_own->set_shapes(kMod, 1000, shapes, 2, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_preview_shapes(kMod, -1, shapes, 2, row) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_spring_strength(kMod, 0, 0) == KILN_OK && g_own->set_spring_strength(kMod, 1, 4) == KILN_OK);
+    for (float bad : {-0.1f, 4.1f, NAN}) assert(g_own->set_spring_strength(kMod, 0, bad) == KILN_ERR_INVALID_ARGUMENT);
+
     stop();
     assert(!ksm::player_rest(&rest_out));  // unload clears the stored rest pose
 }

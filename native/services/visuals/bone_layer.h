@@ -21,9 +21,13 @@ void layer_unload();
 bool layer_draws_sizes();
 // Per-joint thickness factor for the 102 player joints of a sized entity (false when unsized or off).
 bool entity_thickness(uint32_t entity, float out[102]);
-// Publishes a strand pose's local buffer for matrix thickening right after Submit, before first visible use.
+struct Sizes;
+// All of a sized entity's lengths and thicknesses, for the places of bones that follow the body (false when unsized or off).
+bool entity_sizes(uint32_t entity, Sizes* out);
+// Publishes a strand pose's local buffer for matrix thickening right after Submit, before first visible use. `own_flags`: one per
+// own joint, which of them follow the body, or null: none. Both arrays belong to `set_file`.
 void publish_pose_thickness(uint32_t entity, uintptr_t locals_at, uint32_t total_joints, const uint16_t* own_parents,
-                            std::shared_ptr<const void> set_file, uint64_t step);
+                            const uint8_t* own_flags, std::shared_ptr<const void> set_file, uint64_t step);
 void withdraw_pose_thickness(uint32_t entity, const void* set_file);
 
 }  // namespace kbl
