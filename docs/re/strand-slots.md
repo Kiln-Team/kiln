@@ -65,6 +65,7 @@ clean-up. "Is it ours to pose" is `kst::File::is_ours()`: strands or a rig block
 
 - Both stages make the pose with `Runtime::build_input`: rest, clips, the character's shape, turns, proportions. Stage 1 prepares
   it, stage 2 takes it while the player's joints under it are still the same, and makes it again otherwise.
+  A set that no slot showed on its last visit is left out by stage 1; stage 2 makes its pose on the first visit that shows it.
 - Without strands there is no `ksm::Motion`, no resting player skeleton (`set_player_rest`) and no share of the solver's budget:
   every visit submits. A set with strands needs all three, as before.
 - Springs have one place, in stage 2, after the visit's time is known and before the strands. The figure's stage goes through the
