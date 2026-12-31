@@ -198,6 +198,15 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     "$here/strand_motion_test.cpp" -o "$out/strand-motion-bench"
 "$out/strand-motion-bench" --bench
 
+# Springs on own bones (spring_motion_core.h): the closed form, one path at every frame rate, limits, from rest, step time
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/spring_motion_test.cpp" -o "$out/spring-motion-asan"
+"$out/spring-motion-asan"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/spring_motion_test.cpp" -o "$out/spring-motion-bench"
+"$out/spring-motion-bench" --bench
+
 # Strand slot handoff (strand_slots_core.h): Option C companion handoff, routes, conflicts, lifetime, Pre recovery, ASan/UBSan + TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." \
