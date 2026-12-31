@@ -2668,7 +2668,7 @@ pub fn error_text(text: &str, why: &str) -> String {
 /// no tool can run (no Python, no zstd): every mod is then reported as not cooked with that one sentence, and nothing
 /// else happens. `on_event(index, total, job, line)`
 /// gets the start of each mod (`line` None) and every line its tools print. When `stop()` says stop, the mod being
-/// cooked is recorded as not cooked and no other starts: Err(`Canceled`).
+/// cooked is put back, keeps its last record, and no other starts: Err(`Canceled`).
 pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<(), String>,
                  cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                  on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
@@ -3222,6 +3222,33 @@ mod tests {
         let mut c = Command::new("sh");
         c.arg("-c").arg(script);
         c
+    }
+
+    /// A tool of a cook ends with the launcher, however that ended: it must not go on writing into a mod. The system
+    /// sends the signal when the thread that started the tool is gone, so a thread stands in for the launcher here.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_tool_ends_with_the_launcher_that_started_it() {
+        use std::os::unix::process::ExitStatusExt;
+        for low in [false, true] {
+            let start = move || {
+                let mut cmd = Command::new("sleep");
+                cmd.arg("600");
+                Tree::prepare(&mut cmd, true, low);
+                cmd.spawn().unwrap()
+            };
+            let mut child = std::thread::spawn(start).join().unwrap();
+            let until = Instant::now() + Duration::from_secs(10);
+            let end = loop {
+                if let Some(end) = child.try_wait().unwrap() { break end }
+                if Instant::now() > until {
+                    let _ = child.kill();
+                    panic!("the tool still runs after the end of what started it");
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            assert_eq!(end.signal(), Some(libc::SIGKILL));
+        }
     }
 
     /// A tool that hangs, that hangs without a word, or that leaves a process holding its output: each is stopped
