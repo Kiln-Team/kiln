@@ -195,6 +195,16 @@ MATERIALS = {
         },
         "detail": {"normal": "detail_n.png", "occlusion": "detail_ao.png", "uvScale": 4},
     },
+    "scales": {  # every map group at its own scale: the mask twice across, the second layer four times
+        "tint": "#c82828", "uvScale": 3,
+        "secondLayer": {"blend": {"map": "blend_quarters.png", "uvScale": [2, 1]}, "albedo": "albedo.png", "metallicRoughness": "mr.png", "uvScale": [4, 1]},
+    },
+    "blend_vtx_g": {"tint": "#c82828", "secondLayer": {"blend": "g", "tint": "#2850e0"}},
+    "blend_vtx_b": {"tint": "#c82828", "secondLayer": {"blend": "b", "tint": "#2850e0"}},
+    "shine_layers": {"anisotropy": 0.8, "secondLayer": {"blend": "r", "anisotropy": {"strength": 0.2, "rotation": 90}}},
+    "shine_second": {"secondLayer": {"blend": "r", "anisotropy": 0.6}},
+    "back_detail": {"doubleSided": True, "detail": {"normal": "detail_n.png", "uvScale": 4}},
+    "back_detail_kept": {"doubleSided": True, "flipBackNormals": False, "detail": {"normal": "detail_n.png", "uvScale": 4}},
     "cutout_layers": {
         "kind": "cutout", "albedo": "albedo.png",
         "secondLayer": {"blend": "blend_quarters.png", "tint": "#2050e0"},
@@ -605,6 +615,31 @@ def run_gbuffer():
     check("cutout_layers q0 (left, t=0): layer 0 albedo", values(g_cut, 32, 128)["albedo"], LEFT_ALBEDO, 3)
     check("cutout_layers q1 (left, t=85/255): blended albedo", values(g_cut, 96, 128)["albedo"],
           srgb_rgb(mix3(tuple(to_linear(c / 255.0) for c in LEFT_ALBEDO), l1_base_lin, 85 / 255.0)), 3)
+
+    # 7. Each group of maps at its own scale. The first layer's scale (3) moves neither the mask (32 px a step) nor the second layer (64 px a tile, left and right half).
+    g_sc = gbuffer("scales")
+    for x, w, right in ((16, 0, False), (48, 85, True), (80, 170, False), (112, 255, True), (176, 85, True), (208, 170, False)):
+        t, v = w / 255, values(g_sc, x, 128)
+        l1 = tuple(to_linear(k / 255) for k in (RIGHT_ALBEDO if right else LEFT_ALBEDO))
+        check(f"scales x={x}: albedo", v["albedo"], srgb_rgb(mix3(l0_alb, l1, t)), 4)
+        check(f"scales x={x}: metallic", v["metallic"], 0 if right else 255 * t, 3)
+
+    # 8. The other two vertex colour channels: G = uv.y, B = 1 - uv.x
+    for name, at, t in (("blend_vtx_g", (128, 64), 64.5 / SIZE), ("blend_vtx_g", (128, 192), 192.5 / SIZE), ("blend_vtx_b", (64, 128), 1 - 64.5 / SIZE), ("blend_vtx_b", (192, 128), 1 - 192.5 / SIZE)):
+        check(f"{name} at {at}: albedo", values(gbuffer(name, pipe_vc), *at)["albedo"], srgb_rgb(mix3(vc0, vc1, t)), 3)
+
+    # 9. The shine of two layers: its strength is mixed, and one on the second layer alone fades in with it
+    for name, s0, s1 in (("shine_layers", 0.8, 0.2), ("shine_second", 0.0, 0.6)):
+        g_sh = gbuffer(name, pipe_vc)
+        for x in (64, 192):
+            t, v = (x + 0.5) / SIZE, values(g_sh, x, 128)
+            check(f"{name} x={x}: the G-buffer says so, and how strong", (v["flags"] & 2, shine(v)[1]), (2, s0 * (1 - t) + s1 * t), 0.01)
+
+    # 10. Detail on the back of a double-sided surface. The shader takes the vertex normal off as it was before the flip, so with a flipped normal the detail's slope counts a third
+    # (z is -1 - 1 - oz, not -oz). With "flipBackNormals": false it counts in full. x = 48 is the tilted half of a tile.
+    for name, want in (("back_detail", (ov_tilt[0], ov_tilt[1], 2 + ov_tilt[2])), ("back_detail_kept", ov_tilt)):
+        v = values(gbuffer(name), 48, 128)
+        check(f"{name}, the back face: normal oct", (v["nx"], v["ny"]), oct_xy(norm3(*want)), 0.02)
 
     # A picture, for looking at: albedo of the map material.
     res = Path(args.out) if args.out else KILN_OUT / "material-gpu"
