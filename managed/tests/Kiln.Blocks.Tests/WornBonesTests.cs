@@ -38,7 +38,7 @@ public sealed class WornBonesTests
             () => Compiler.Lower(New(), "plume", new CosmeticBlock { Name = "Plume", Slot = CosmeticSlot.Head, Look = On("other-mod:tufts") }),
             () => Compiler.Lower(New(), "plume", new HairBlock { Name = "Plume", Look = On("other-mod:tufts") }),
             () => Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Part = BodyPartSlot.Chest, Look = On("other-mod:tufts") }),
-            () => Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Place = "back", Look = On("other-mod:tufts") }),
+            () => Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Place = "other-mod:back", Look = On("other-mod:tufts") }),
         ];
         foreach (var lower in all)
         {
