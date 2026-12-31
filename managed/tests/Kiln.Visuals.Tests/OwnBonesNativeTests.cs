@@ -268,7 +268,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
             (bone.LocalPosition, bone.LocalRotation, bone.LocalScale));
     }
 
-    private static OwnBoneRow Shape(uint set, ushort joint, float size = 2) => new(set, joint, new(0, 0.6f, 0, 0.8f), new(0.1f, 0.2f, 0.3f), new(1, size, 1));
+    private static OwnBoneRow Shape(uint set, ushort joint, float size = 2) => new(set, joint, 0, new(0, 0.6f, 0, 0.8f), new(0.1f, 0.2f, 0.3f), new(1, size, 1));
 
     // A sink beside BoneRuntime, as OwnBonesNative.EnsureStarted sets it, with a set the catalogue has.
     private OwnBonesNative Shaping(out BoneSetEntry elf)

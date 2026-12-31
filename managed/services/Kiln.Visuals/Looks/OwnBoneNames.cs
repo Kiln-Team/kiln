@@ -14,7 +14,9 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>One own bone's adjustment as native and the wire take it.</summary>
-internal readonly record struct OwnBoneRow(uint Set, ushort Joint, Quaternion Turn, Vector3 Offset, Vector3 Scale)
+/// <param name="Name">What <see cref="OwnBoneNames.Check"/> says of the bone's name, for a game that gets the row from another PC. Native
+/// doesn't take it.</param>
+internal readonly record struct OwnBoneRow(uint Set, ushort Joint, ushort Name, Quaternion Turn, Vector3 Offset, Vector3 Scale)
 {
     /// <summary>What a frame and native's table take (the reader of kiln:own-bone-shapes holds a frame to it).</summary>
     internal bool Valid => Set != 0 && Joint >= BodyBoneNames.Joints && MathF.Abs(Turn.LengthSquared() - 1f) <= 1e-3f &&
@@ -72,9 +74,35 @@ internal static class OwnBoneNames
             // the name the set has now wins over the one it had before (the block's "was")
             var key = (s.Number, (ushort)joint);
             if (!rows.TryGetValue(key, out var had) || had.Former && !s.Former)
-                rows[key] = (new OwnBoneRow(s.Number, (ushort)joint, a.Rotation, a.Offset, a.Scale), s.Former);
+                rows[key] = (new OwnBoneRow(s.Number, (ushort)joint, Check(bone), a.Rotation, a.Offset, a.Scale), s.Former);
         }
         return [.. rows.Values.Select(r => r.Row).OrderBy(r => r.Set).ThenBy(r => r.Joint)];
+    }
+
+    /// <summary>The low 16 bits of the FNV-1a 32 of a bone's name: two versions of a mod can give one joint to different bones.</summary>
+    internal static ushort Check(string bone) => unchecked((ushort)BoneCatalog.Number(bone));
+
+    /// <summary>The rows another PC sent that name the same bone here. One whose joint is another bone in this game's version of the set, or
+    /// none, is left out, and its set goes to <paramref name="differs"/>. Rows of a set that isn't here, or isn't cooked, stay: nothing
+    /// is drawn of them until it is.</summary>
+    internal static OwnBoneRow[] Fitting(OwnBoneRow[] rows, ICollection<BoneSetEntry> differs)
+    {
+        var fit = new List<OwnBoneRow>(rows.Length);
+        foreach (var group in rows.GroupBy(static r => r.Set))
+        {
+            if (BoneCatalog.FindSet(group.Key) is not { Joints.Count: not 0 } set)
+            {
+                fit.AddRange(group);
+                continue;
+            }
+            var names = set.Joints.ToDictionary(static j => j.Value, static j => Check(j.Key));
+            var fits = true;
+            foreach (var r in group)
+                if (names.TryGetValue(r.Joint, out var name) && name == r.Name) fit.Add(r);
+                else fits = false;
+            if (!fits) differs.Add(set);
+        }
+        return fit.Count == rows.Length ? rows : [.. fit];
     }
 
     /// <summary>The adjustments <paramref name="rows"/> stand for, by the names this game's catalogue has: what a joined client knows
