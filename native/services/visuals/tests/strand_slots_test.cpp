@@ -2326,8 +2326,11 @@ void test_sets_without_strands() {
     submits = rt.stats().pose_submits;
     ch.wanted_hide = (1u << 1) | (1u << 3);
     (void)frame();
-    CHECK(rt.stats().pose_submits == submits);  // both hidden: nothing is made
+    const int builds = game.builds;
+    for (int i = 0; i < 5; ++i) (void)frame();
+    CHECK(rt.stats().pose_submits == submits && game.builds == builds);  // both hidden: nothing is made, in neither stage
     ch.wanted_hide = 0;
+    CHECK(same(frame()[102], shaped[102]) && rt.slot_state(60, ear_slot) == kss::SlotState::Switched && game.builds == builds + 1);
 
     // Another body: the female rest under the same shape, in the same pose.
     ch.wanted_blend = kpl::kFemale;
@@ -2703,6 +2706,21 @@ void test_springs() {
         (void)w.walk(0);
         w.ch.teleport = false;
         for (int i = 0; i < 20; ++i) CHECK(std::fabs((w.walk(0), w.off(102))) < 1e-6f);
+    }
+    // Armour over a set with strands: its joints are made in neither stage, and it is back on the first visit that shows it.
+    {
+        Walker hair(std::const_pointer_cast<kst::File>(make_strand_file(98, "m:hair", 98, {}, false)));
+        for (int i = 0; i < 10; ++i) (void)hair.walk(1);
+        CHECK(hair.shown());
+        hair.ch.wanted_hide = (1u << 1) | (1u << 3);
+        (void)hair.walk(1);
+        const int builds = hair.game.builds;
+        for (int i = 0; i < 10; ++i) (void)hair.walk(1);
+        CHECK(hair.game.builds == builds);
+        hair.ch.wanted_hide = 0;
+        const uint64_t solved = hair.rt.stats().solver_steps;
+        (void)hair.walk(1);
+        CHECK(hair.shown() && hair.rt.stats().solver_steps == solved + 1);
     }
     // A set with strands and no springs asks for none.
     Walker plain(std::const_pointer_cast<kst::File>(make_strand_file(97, "m:hair", 97, {}, false)));
