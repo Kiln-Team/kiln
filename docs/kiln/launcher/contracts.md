@@ -925,12 +925,13 @@ when the server never answers (outcome `vanilla`).
 
 ### 5.9 State files (`<game>/kiln/state/`)
 All written atomically; a file whose `pid` is not a live process is stale.
-- `cooked.json` (dev.27, the launcher: `kiln_manage::cook`): `{format: 1, mods: {<mod id>: {identity, gameBuild, at, ok, files, error?, kiln?}}}`,
+- `cooked.json` (dev.27, the launcher: `kiln_manage::cook`): `{format: 1, mods: {<mod id>: {identity, gameBuild, at, ok, files, error?, kiln?}}, unfinished?: [<mod id>]}`,
   the last cook of each mod for this game: the mod's identity and the game's build then (`steam:<build id>`, else
   `file:<data file>:<size>:<mtime>`), whether it ended well, whether it made files (its receipts list some), and a
   failed cook's last lines. `kiln` (0.2.0-dev.33.28): the Kiln version of the cook tools that made it; a mod whose
   manifest asks for a newer Kiln than that is cooked again (`newerKiln`), and a record without it is an older Kiln's.
-  `cook::needs_cook` reads it; a file that cannot be read means everything is cooked again.
+  `cook::needs_cook` reads it; a file that cannot be read means everything is cooked again. `unfinished` (1.1.2): the mods
+  of a run that was cut off before all were done, so the next one counts on from them; gone once nothing is due.
 - `cook-receipts/<key>.json` (dev.27, written by the cook tools when Kiln runs them: `KILN_COOK_RECEIPT=1`,
   tools/modelcook/cook/cookpaths.py `receipt`): `{format: 1, tool, mod: <mod folder as given>, recipe: <relative to it>,
   at, files: {"cooked/<file>": <sha256 hex>}}`, one per mod folder, recipe and tool (`key`: 24 hex of the SHA-256 of

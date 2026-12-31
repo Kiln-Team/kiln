@@ -509,6 +509,19 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   Its task's Cancel stops all running mods; that game's cook then waits for the next Play or the next change. While it
   waits the task says so (its stage is then `<game>/`, so no row says "Preparing"). Closing the launcher, or its restart
   into an update, ends the tools first, and nothing half done counts.
+- **It goes on where it was cut off** (what is counted and said: since 1.1.2). Each mod is recorded the moment it is
+  done, so a start of the game, a Cancel, the end of the launcher, a crash or a power cut costs only the mods that were
+  in the middle: they get back the files they had, and begin again. Everything finished stays, unless the mod or the game
+  changed. The count goes on too: with 12 of 64 mods done, the next round, also of a launcher started later, says "13 of
+  64" and not "1 of 52" (`unfinished` in `cooked.json`; a mod added after everything was done is "1 of 1"). The task that
+  was cut off ends with "12 of 64 mods are ready. Preparing goes on when you close the game." (or "after Steam's
+  update"). A mod that was in the middle when Play's own preparation was stopped is no failed one: the background goes on
+  with it. On Linux the tools of Play's preparation now end with the launcher too, as those of the background did.
+- **The last step begins again.** After the mods' own files the background may change the game's archives ahead of the next
+  start, for ShroudForge mods (`kiln_manage::prepass`). That is one piece of work: the archives are put back to the game's
+  own, all mods are applied, and the result is written at once, so there is never a game with half of its mods in it. Cut
+  off, it is taken back and begins again, by the game as it starts or by the launcher afterwards; finished, it is used as
+  long as nothing changed. The task then says "The last step was cut off and begins again. Mods that are ready stay ready."
 - **No endless work.** Interrupted again and again it starts less and less often (every two seconds five times, then
   twice as long each time, at most five minutes; a mod that got done, or a change, starts that over). A cook that ran and
   then ended in an error (its record could not be written: a full disk, a folder that cannot be written) is not

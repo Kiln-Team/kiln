@@ -109,6 +109,7 @@ const EXACT_MESSAGES: Record<string, string> = {
   "Paused while the game runs": "shell.cook.taskPausedRunning",
   "Paused while the game starts": "shell.cook.taskPausedStarting",
   "Paused while Steam updates the game": "shell.cook.taskPausedSteam",
+  "The last step was cut off and begins again. Mods that are ready stay ready.": "shell.cook.taskLastStepAgain",
   "Preparing mods for the next start": "shell.cook.prepNextStart",
   "Mods prepared for the next start": "shell.cook.prepNextStartDone",
   "ShroudForge's startup pass failed": "deck.home.sfPassTitle",
@@ -153,6 +154,8 @@ const MESSAGE_PATTERNS: readonly [RegExp, (m: RegExpMatchArray, tr: TFunction) =
   [/^Preparing (\d+) mods \((\d+) of (\d+) done\)$/, (m, tr) => tr("shell.cook.taskMulti", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]) })],
   // one mod's cook: after the ShroudForge lines above, which begin the same way
   [/^Preparing (.+) \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.cook.taskOneOf", { name: m[1], n: Number(m[2]), total: Number(m[3]) })],
+  [/^(\d+) of (\d+) mods are ready\. Preparing goes on when you close the game\.$/, (m, tr) => tr("shell.cook.taskRestGame", { ready: Number(m[1]), total: Number(m[2]) })],
+  [/^(\d+) of (\d+) mods are ready\. Preparing goes on after Steam's update\.$/, (m, tr) => tr("shell.cook.taskRestSteam", { ready: Number(m[1]), total: Number(m[2]) })],
   [/^(\d+) prepared, (\d+) failed \((.+)\)$/, (m, tr) => tr("shell.cook.taskDoneFailed", { done: Number(m[1]), failed: Number(m[2]), names: m[3] })],
   [/^(\d+) prepared$/, (m, tr) => tr("shell.cook.taskDone", { count: Number(m[1]) })],
 ];
