@@ -55,7 +55,8 @@ ap.add_argument("--variant", type=int, choices=range(4))
 args = ap.parse_args()
 
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
-subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})
+import hosts  # noqa: E402
+hosts.build("vfxgpu", KILN_OUT)
 
 import gpu  # noqa: E402
 from test_solid_surface import build_composer  # noqa: E402
