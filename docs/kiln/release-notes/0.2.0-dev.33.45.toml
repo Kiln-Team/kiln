@@ -47,3 +47,15 @@ check = "check-commit-words"
 file = "notes.md"
 finding = "line 21 matches entry 9 of words.banned"
 reason = "the notes credit the contributor of pull request 518 by their public GitHub name"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit e7cb0439a263 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "I read the message: it means the behaviour of the game's own creatures, and credits nobody."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit e7cb0439a263 of kiln"
+finding = "line 3 matches entry 5 of words.attribution"
+reason = "I read the message: it means the behaviour of the game's own creatures, and credits nobody."
