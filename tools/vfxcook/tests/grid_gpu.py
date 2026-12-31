@@ -49,7 +49,8 @@ args = ap.parse_args()
 
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
 KILN_OUT.mkdir(parents=True, exist_ok=True)
-subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})
+import hosts  # noqa: E402
+hosts.build("vfxgpu", KILN_OUT)
 
 import gpu  # noqa: E402
 import test_surface as surf  # noqa: E402  surface hooks built and grafted through kiln-vfxcook
