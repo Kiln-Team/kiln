@@ -711,7 +711,7 @@ mod tests {
         assert_eq!(parse_probe("Python was not found; run without arguments to install from the Microsoft Store"), None);
         assert_eq!(parse_probe(""), None);
         let p = Path::new("/usr/bin/python3");
-        assert!(unusable(p, (3, 9), &Some("libzstd".into())).unwrap().contains("need Python 3.10"));
+        assert!(unusable(p, (3, 9), &Some("libzstd".into())).unwrap().contains("needs Python 3.10"));
         assert!(unusable(p, (3, 11), &None).unwrap().contains("libzstd"));
         assert_eq!(unusable(p, (3, 10), &Some("libzstd".into())), None);
         assert_eq!(unusable(p, (3, 14), &Some("stdlib".into())), None);

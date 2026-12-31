@@ -739,7 +739,7 @@ fn a_copy_that_is_being_cooked_is_neither_replaced_nor_removed() {
     let mut p = profile::save(&dirs, &p).unwrap();
     let e = profile::activate(&dirs, &p.id, &inst).unwrap_err();
     assert_eq!(e.code, ErrorCode::Busy, "{e}");
-    assert!(e.message.contains("cooking blades"), "{}", e.message);
+    assert!(e.message.contains("preparing blades"), "{}", e.message);
     assert!(std::fs::read_to_string(copy.join("kiln.mod.json")).unwrap().contains("1.0.0"), "the copy is as the cook found it");
     assert!(copy.join("assets/.kiln-cooked-prev-0123456789ab/cooked/a.bin").is_file(), "its set-aside is there");
     // a profile without the mod keeps the copy while it is cooked, and says so

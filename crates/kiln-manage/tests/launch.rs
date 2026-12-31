@@ -238,7 +238,7 @@ fn a_start_with_mods_never_overlaps_a_cook_of_the_game() {
     let t = std::time::Instant::now();
     let e = launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&[]), &opener).unwrap_err();
     assert_eq!(e.code, kiln_manage::ErrorCode::Busy, "{e}");
-    assert!(e.message.contains("cooking"), "{}", e.message);
+    assert!(e.message.contains("preparing"), "{}", e.message);
     assert!(t.elapsed() >= std::time::Duration::from_secs(4), "it waited for the cook a moment");
     assert!(opened.borrow().is_empty(), "Steam was not asked");
     launch::play_with(&dirs, &inst, &req(LaunchMode::Vanilla), Some(&[]), &opener).unwrap();
