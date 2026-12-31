@@ -178,21 +178,6 @@ void mark_all_pending(uint32_t reason) {
     for (ReadySub& s : g_subs) s.pending = true;
 }
 
-// ---- modified entries (for KilnContentEntry.flags) ----
-std::unordered_set<uint64_t> g_modified;
-bool g_modified_stale = true;
-void refresh_modified() {
-    static uint64_t generation = ~0ull;
-    // Registry transactions write through the shared store, not Content's table setters.
-    if (!g_modified_stale && generation == store_generation()) return;
-    generation = store_generation();
-    g_modified.clear();
-    store_for_each([](uintptr_t, const Slot& s) {
-        if (std::memcmp(s.current, s.original, s.n) != 0) g_modified.insert((uint64_t(s.kind) << 32) | s.id);
-    });
-    g_modified_stale = false;
-}
-
 // ---- packs ----
 void log_report(const PacksReport& rep, double ms, bool reload) {
     uint32_t applied = 0, errors = 0;
@@ -282,7 +267,6 @@ void apply_packs(bool reload) {
         LOGW("data packs of %s skipped: Kiln.Host did not load the mod (its \"mod ... not loaded\" / \"skipped\" line above and kiln/logs/mods.txt say why)", m.c_str());
     g_report = report_json(rep);
     g_generation.store(rep.generation);
-    g_modified_stale = true;
     log_report(rep, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), reload);
     mark_all_pending(reload ? KILN_CONTENT_PACKS_RELOADED : KILN_CONTENT_WORLD_LOADED);
 }
@@ -416,7 +400,6 @@ void probe_owners() {
 #if KC_GAMEDATA
             gd::buffs_sync();
 #endif
-            g_modified_stale = true;
         }
         {
             std::lock_guard lock(g_sub_mu);
@@ -454,8 +437,6 @@ void world_reset(bool revert, const char* why) {
         drops_clear_rules();
         Registry& D = reg(KILN_CONTENT_DROPS);
         D.entries.clear(), D.by_id.clear(), D.by_name.clear(), D.by_lower.clear(), D.by_addr.clear();
-        g_modified.clear();
-        g_modified_stale = true;
     }
 #if KC_GAMEDATA
     gd_world_reset();
@@ -750,7 +731,6 @@ void note_table(const uint8_t guid[16], uintptr_t data) {
     drops_table_loaded(D.entries.back());  // old packs' drop rules, new items' stacks, the registry's layers (registry_live.cpp)
     std::string err;
     store_flush(&err);
-    g_modified_stale = true;
     seen();  // after the flush: a caller that finds the table seen walks the patched table
     if (!err.empty()) LOGW("drop table %s: %s", e.name.c_str(), err.c_str());
 }
@@ -797,11 +777,10 @@ KilnResult common(uint32_t kind) {
 }
 
 void fill_entry(const Registry& r, const Entry& e, KilnContentEntry* out) {
-    refresh_modified();
     out->size = sizeof *out;
     out->kind = r.kind;
     out->id = e.id;
-    out->flags = g_modified.count((uint64_t(r.kind) << 32) | e.id) ? KILN_CONTENT_MODIFIED : 0;
+    out->flags = store_entry_changed(r.kind, e.id) ? KILN_CONTENT_MODIFIED : 0;
     out->name = KilnStr{e.name.data(), e.name.size()};
     out->address = e.addr;
     std::memcpy(out->guid, e.guid, 16);
@@ -994,7 +973,7 @@ void gate_fallback(KilnOwner owner, uint32_t kind, uint32_t id, const std::strin
     if (locate(kind, id, p, &e, &f, &sub) == KILN_OK) {
         gate_kept(mod, std::string(gate_registry(kind)) + " " + e.name + "." + p, gwhy);
         const std::string src = owner_label(owner) + ": " + reg(kind).label + " " + e.name + "." + p;
-        if (set_field(owner, next_code_seq(), kind, e, *f, v, src, &why, sub) == KILN_OK) return void(g_modified_stale = true);
+        if (set_field(owner, next_code_seq(), kind, e, *f, v, src, &why, sub) == KILN_OK) return;
         LOGD("set %s.%s refused: %s", e.name.c_str(), p.c_str(), why.c_str());
     }
     LOGW("content: %s (built for the Gate): %s %08x.%s did not land (%s; the registry: %s); its write had returned OK, waiting for the "
@@ -1038,7 +1017,6 @@ KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr 
                                            : v->type == KILN_CV_INT  ? nlohmann::ordered_json(v->i)
                                                                      : nlohmann::ordered_json(v->f);
         if (codefront::set_field(owner, mod, "items", en->name, field, value, &gwhy, en->guid)) {  // (its deferred writes land first)
-            g_modified_stale = true;
             return KILN_OK;
         }
         gate_kept(mod, "items " + en->name + "." + field, gwhy);  // GearStats writes the members then, in the code band
@@ -1061,7 +1039,6 @@ KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr 
             if (codefront::defer(owner, mod, gate_registry(kind), e.name, p, value, codefront::Spot{f->offset, f->bytes}, std::move(fallback), &gwhy, e.guid))
                 return KILN_OK;
         } else if (!value.is_null() && codefront::set(owner, mod, gate_registry(kind), e.name, p, value, &gwhy, e.guid)) {
-            g_modified_stale = true;
             return KILN_OK;
         }
         gate_kept(mod, std::string(gate_registry(kind)) + " " + e.name + "." + p, gwhy);
@@ -1076,7 +1053,6 @@ KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr 
     std::string err;
     store_flush(&err);
     if (!err.empty()) LOGW("set %s.%s: %s", reg(kind).get(id)->name.c_str(), p.c_str(), err.c_str());
-    g_modified_stale = true;
     return KILN_OK;
 }
 
@@ -1092,7 +1068,6 @@ KilnResult KILN_CALL t_reset(KilnOwner owner, uint32_t kind, uint32_t id, KilnSt
         const auto* en = reg(kind).get(id);
         if (!en || !codefront::gate_owner(owner, &mod)) return KILN_ERR_NOT_FOUND;
         const size_t n = codefront::reset_fields(owner, "items", en->name, std::vector<std::string>(std::begin(kGearKeyFields), std::end(kGearKeyFields)), en->guid);
-        g_modified_stale = true;
         return n ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
     if (KilnResult rc = locate(kind, id, str(path), &e, &f, &sub)) return rc;
@@ -1102,7 +1077,6 @@ KilnResult KILN_CALL t_reset(KilnOwner owner, uint32_t kind, uint32_t id, KilnSt
     const bool had = store_drop(owner, e.addr + f->offset) || gate_had;
     std::string err;
     store_flush(&err);
-    g_modified_stale = true;
     return had ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
@@ -1154,7 +1128,6 @@ KilnResult KILN_CALL t_set_stacks(KilnOwner owner, uint32_t kind, uint32_t id, u
     }
     std::string err;
     store_flush(&err);
-    g_modified_stale = true;
     return err.empty() ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
@@ -1201,7 +1174,6 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
         } else {
             ok = apply_pack(owner, sync_seq_base(owner, src), str(text), src, &r);
         }
-        g_modified_stale = true;
     }
     copy_out(apply_result_json(r), report, cap, len);
     if (!ok) return KILN_ERR_INVALID_ARGUMENT;
@@ -1228,7 +1200,6 @@ uint32_t revert_owner_locked(KilnOwner owner) {
 #if KC_GAMEDATA
     gd::buffs_sync();
 #endif
-    g_modified_stale = true;
     return n;
 }
 
@@ -1268,7 +1239,6 @@ KilnResult KILN_CALL t_txn_end(uint64_t txn, uint32_t rollback, char* report, si
                 gd::after_changes();
 #endif
             }, &owner, &fields, &why);
-            g_modified_stale = true;
             r["fields"] = fields;
             if (o == TxnOutcome::Restored) {
                 r["outcome"] = "restored";
@@ -1450,7 +1420,6 @@ KilnResult KILN_CALL t_set_ref(KilnOwner owner, uint32_t kind, uint32_t id, Kiln
         std::string err;
         store_flush(&err);
         if (!err.empty()) problems.push_back(err);
-        g_modified_stale = true;
     }
     nlohmann::ordered_json r = {{"ok", rc == KILN_OK}, {"problems", problems}};
     copy_out(r.dump(), report, cap, len);
