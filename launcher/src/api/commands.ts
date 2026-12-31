@@ -3781,6 +3781,8 @@ export interface WorldNeeds {
   file: string;
   /** .NET mods, never empty. */
   mods: { id: string; name: string }[];
+  /** The other switched-off mods these need to load, as `kiln/<id>` or `native/<id>`: switched on with them. */
+  also?: string[];
 }
 export const savesWorldNeeds = (gameId: GameId, profileId: ProfileId) =>
   call<WorldNeeds[]>("saves_world_needs", { gameId, profileId });

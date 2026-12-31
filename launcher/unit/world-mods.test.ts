@@ -30,8 +30,16 @@ test("switching on takes the mod's settings part along, as the Mods page does, u
   const profile = { id: "p", mods: { kiln: [m("chairs", false), m("other", false)], greeneye: [m("chairs-settings", false)] } } as unknown as Profile;
   const library = [{ kind: "kiln", id: "chairs", versions: [{ version: "1.0.0", hash: "chairs", companion: { kind: "greeneye", id: "chairs-settings", version: "1.0.0", hash: "chairs-settings" } }] }] as unknown as LibraryEntry[];
   const on = (p: Profile) => Object.values(p.mods).flat().filter((x) => x.enabled).map((x) => x.id);
-  expect(on(switchedOn(profile, new Set(["chairs"]), library))).toEqual(["chairs", "chairs-settings"]);
-  expect(on(switchedOn({ ...profile, companionOptOuts: ["greeneye/chairs-settings"] }, new Set(["chairs"]), library))).toEqual(["chairs"]);
-  expect(on(switchedOn(profile, new Set(["chairs"]), []))).toEqual(["chairs"]);
+  expect(on(switchedOn(profile, [world("a", "chairs")], library))).toEqual(["chairs", "chairs-settings"]);
+  expect(on(switchedOn({ ...profile, companionOptOuts: ["greeneye/chairs-settings"] }, [world("a", "chairs")], library))).toEqual(["chairs"]);
+  expect(on(switchedOn(profile, [world("a", "chairs")], []))).toEqual(["chairs"]);
   expect(on(profile)).toEqual([]);
+});
+
+test("the mods a needed one needs to load go on with it, and no other", () => {
+  const m = (id: string) => ({ id, version: "1.0.0", hash: id, enabled: false });
+  const profile = { id: "p", mods: { kiln: [m("chairs"), m("wood"), m("other")], native: [m("tools"), m("wood")] } } as unknown as Profile;
+  const p = switchedOn(profile, [{ ...world("a", "chairs"), also: ["kiln/wood", "native/tools"] }], []);
+  expect(p.mods.kiln.map((x) => x.enabled)).toEqual([true, true, false]);
+  expect(p.mods.native!.map((x) => x.enabled)).toEqual([true, false]);
 });

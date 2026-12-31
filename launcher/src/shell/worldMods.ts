@@ -41,10 +41,11 @@ export function askAgain(store: PlayedStore = pageStore): void {
 export const neededMods = (worlds: readonly WorldNeeds[]) =>
   [...new Map(worlds.flatMap((w) => w.mods).map((m) => [m.id, m])).values()];
 
-/** `profile` with these mods on, and with each its settings part that went off with it, as the Mods page's switch does. */
-export function switchedOn(profile: Profile, ids: ReadonlySet<string>, library: readonly api.LibraryEntry[]): Profile {
-  const on = new Set([...ids].map((id) => `kiln/${id}`));
-  for (const m of profile.mods.kiln.filter((x) => ids.has(x.id))) {
+/** `profile` with these worlds' mods on, with the mods those need to load, and with each its settings part that went off
+ *  with it, as the Mods page's switch does. */
+export function switchedOn(profile: Profile, worlds: readonly WorldNeeds[], library: readonly api.LibraryEntry[]): Profile {
+  const on = new Set(worlds.flatMap((w) => [...w.mods.map((m) => `kiln/${m.id}`), ...(w.also ?? [])]));
+  for (const m of profile.mods.kiln.filter((x) => on.has(`kiln/${x.id}`))) {
     const part = library.find((e) => e.kind === "kiln" && e.id === m.id)?.versions.find((v) => v.version === m.version && v.hash === m.hash)?.companion;
     if (part && !hasCompanionOptOut(profile.companionOptOuts, `${part.kind}/${part.id}`)) on.add(`${part.kind}/${part.id}`);
   }
@@ -55,7 +56,7 @@ export function switchedOn(profile: Profile, ids: ReadonlySet<string>, library: 
 
 async function switchOn(profileId: ProfileId, worlds: readonly WorldNeeds[], qc?: QueryClient): Promise<void> {
   const [profile, library] = await Promise.all([api.profileGet(profileId), api.libraryList().catch(() => [])]);
-  await api.profileSave(switchedOn(profile, new Set(neededMods(worlds).map((m) => m.id)), library));
+  await api.profileSave(switchedOn(profile, worlds, library));
   for (const k of [qk.profile(profileId), qk.profiles, ["profile_resolve", profileId], ["found_scan"], ["mod_folders"]]) void qc?.invalidateQueries({ queryKey: k });
 }
 
