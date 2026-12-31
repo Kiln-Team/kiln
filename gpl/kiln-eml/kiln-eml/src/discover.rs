@@ -634,8 +634,7 @@ pub fn shroudforge_switch(dir: &Utf8Path, server: bool) -> Result<(), Off> {
             Ok(_) => Some(std::fs::read_to_string(&file).map_err(|e| Off::Refused(format!("its {NAME} cannot be read ({e})")))?),
         }
     } else {
-        let mut zip = std::fs::File::open(dir).ok().and_then(|f| zip::ZipArchive::new(f).ok())
-            .ok_or_else(|| Off::Refused("it is not a readable zip".into()))?;
+        let mut zip = open_zip(dir).map_err(|e| Off::Refused(format!("it cannot be read ({e})")))?;
         match zip.by_name(NAME) {
             Err(_) => None,
             Ok(f) if f.size() > 1024 * 1024 => return Err(Off::Refused(format!("its {NAME} is larger than ShroudForge reads"))),
@@ -949,6 +948,16 @@ const KILN_MOD_LOOSE: &str = "part of a Kiln mod unzipped loose into EML's mods 
     it): remove the loose files there and add the mod's zip in the Kiln Launcher (Library, Add mods; on a server, unzip it into \
     kiln/mods/<mod>/)";
 
+/// The zip at `path`, or why it is none. A download that stopped early has no end record ("Could not find EOCD").
+fn open_zip(path: &Utf8Path) -> Result<zip::ZipArchive<std::fs::File>, String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("{e}"))?;
+    zip::ZipArchive::new(file).map_err(|e| {
+        let why = e.to_string();
+        let why = if why.contains("EOCD") { "this file is incomplete or damaged, download it again" } else { &why };
+        format!("not a readable zip: {why}")
+    })
+}
+
 /// The manifest of an EML mod, or why the folder/zip is not one EML runs.
 pub fn classify(path: &Utf8Path) -> Result<ModManifest, String> {
     if path.is_dir() {
@@ -985,8 +994,7 @@ pub fn classify(path: &Utf8Path) -> Result<ModManifest, String> {
         }
         Ok(manifest)
     } else if path.is_file() {
-        let file = std::fs::File::open(path).map_err(|e| format!("{e}"))?;
-        let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("not a readable zip: {e}"))?;
+        let mut zip = open_zip(path)?;
         // the loader's own check (unsafe paths, links, passwords, unread methods, size limits), so a zip this lets through opens
         mod_loader::check_mod_zip(&mut zip)?;
         fn text(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Result<String, String> {
@@ -1687,6 +1695,27 @@ mod tests {
             }
             z.finish().unwrap();
             assert!(classify(&path).is_err());
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A mod zip that was not downloaded completely says so, not the zip library's "Could not find EOCD".
+    #[test]
+    fn a_zip_cut_off_while_downloading_says_to_download_it_again() {
+        use std::io::Write;
+        let d = tmp("zip-cut");
+        let path = d.join("mod.zip");
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, text) in [("mod.json", "{\"id\":\"a\",\"name\":\"a\",\"version\":\"1.0.0\"}"), ("src/mod.lua", "")] {
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap(); z.write_all(text.as_bytes()).unwrap();
+        }
+        let whole = z.finish().unwrap().into_inner();
+        std::fs::write(&path, &whole).unwrap();
+        classify(&path).unwrap();
+        for cut in [&whole[..whole.len() - 30], &whole[..whole.len() / 2], b"<html>Too many requests</html>".as_slice()] {
+            std::fs::write(&path, cut).unwrap();
+            assert_eq!(classify(&path).unwrap_err(), "not a readable zip: this file is incomplete or damaged, download it again");
+            assert!(matches!(shroudforge_switch(&path, false), Err(Off::Refused(why)) if why.contains("download it again")));
         }
         std::fs::remove_dir_all(d).unwrap();
     }
