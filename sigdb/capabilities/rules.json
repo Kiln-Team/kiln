@@ -1442,7 +1442,7 @@
           ],
           "literals": [
             "native/services/rules/rules.cpp#load world bounds 10240 x 2560 m, margin 1000",
-            "native/services/rules/rules.cpp#store kMaxRay 1000 m"
+            "native/services/rules/rules.cpp#store_slot kMaxRay 1000 m"
           ],
           "at": "native/services/rules/rules.cpp#in_world"
         }

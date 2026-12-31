@@ -199,6 +199,9 @@
     "native/services/rules/cursor.cpp#hk_altar_removal": [
       "void hk_altar_removal"
     ],
+    "native/services/rules/cursor.cpp#hk_altar_removal_build_area": [
+      "void hk_altar_removal_build_area"
+    ],
     "native/services/rules/cursor.cpp#hk_reported": [
       "void hk_reported(const"
     ],
@@ -219,8 +222,10 @@
       "g_subs.reported = ReportedTap"
     ],
     "native/services/rules/cursor.cpp#removal": [
-      "void removal(const RemovalTap",
-      "if ((type == 0 && item"
+      "void removal(const RemovalTap"
+    ],
+    "native/services/rules/cursor.cpp#removal_build_area": [
+      "void removal_build_area"
     ],
     "native/services/rules/cursor.cpp#waived": [
       "uint32_t waived(const"
@@ -480,7 +485,7 @@
     "native/services/rules/rules.cpp#shroud_guarded": [
       "void shroud_guarded("
     ],
-    "native/services/rules/rules.cpp#store": [
+    "native/services/rules/rules.cpp#store_slot": [
       "if (now_altar && !was_altar"
     ],
     "native/services/rules/rules.cpp#sym": [
