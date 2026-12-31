@@ -22,7 +22,7 @@ import { ReportBug } from "./ReportBug";
 import { DeckMine } from "./Mine";
 import { copyDetails, hasCopy, useAddons, useCurrentCopy } from "./detail";
 import { openPack, usePackInside } from "./Pack";
-import { byName, doWords, many, PlaceMark, short } from "./parts";
+import { byName, doWords, fileFacts, many, PlaceMark, short } from "./parts";
 import { GalleryMedia, MediaMark } from "./GalleryMedia";
 import { Cover, Img, ModIcon, PackPicture } from "./Picture";
 import { useInstall, usePress, usePressFeed, windowAsks } from "./press";
@@ -367,6 +367,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
   const { current, mine } = useCurrentCopy(mod.id, places, mark);
   const latest = mod.latestRelease ?? mod.latestBeta;
   const version = useVersion(latest?.id ?? null).data?.data;
+  const optional = version?.files.filter((f) => f.role === "optional") ?? [];
   const addons = useAddons(mod, places);
   const parts: Part[] = ["about", ...(addons.list.length ? ["addons" as const] : []), ...(mod.images.length ? ["pictures" as const] : []), "versions", "changes"];
   return (
@@ -397,6 +398,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
           <ReportBug key={mod.id} deck mod={mod} installed={mark?.have === "installed" ? mark.version : null} />
           <div className="deck-bw-text">{mod.body.trim() ? <Markdown text={mod.body} pictures={mod.images} deck /> : <p className="deck-note">{st("browse.mod.noText")}</p>}</div>
           {!!version?.deps.length && <><h3 className="deck-bw-h">{st("browse.mod.needs")}</h3><div className="deck-list">{version.deps.map((d) => needRow(st, d, nav))}</div></>}
+          {!!optional.length && <><h3 className="deck-bw-h">{st("install.optional.title")}</h3><ul className="k-bw-found" data-testid="deck-files">{optional.map((f, i) => <li key={i}><span dir="auto">{f.title ?? f.name}</span>{f.about && <small dir="auto">{f.about}</small>}<small>{fileFacts(st, f)}</small></li>)}</ul></>}
           {version && <><h3 className="deck-bw-h">{st("install.checks.title")}</h3><ul className="k-bw-found">{findings(st, version).map((f) => <li key={f.id}><span dir="auto">{f.text}</span></li>)}</ul></>}
         </>
       )}

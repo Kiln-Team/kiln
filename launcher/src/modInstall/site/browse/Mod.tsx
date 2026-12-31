@@ -1,7 +1,7 @@
 // A mod's page in Browse: what it looks like, what it does, its versions and what changed, what it needs and what the
 // checks found, and its add-ons. Every Install is about the place named at the top, as on the list.
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BookOpen, Bug, Check, CircleCheck, Clock, Code2, ExternalLink, Flag, Globe, HeartHandshake, MessageCircle, Package2, Scale, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, Bug, Check, CircleCheck, Clock, Code2, ExternalLink, FilePlus2, Flag, Globe, HeartHandshake, MessageCircle, Package2, Scale, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, fmtAgo, fmtBytes, fmtDay, Modal, Page, Skeleton, Tabs, Toggle } from "../../../ui";
@@ -10,7 +10,7 @@ import { bk, type Addon, type Dependency, type Mark, type ModVersion, type Proje
 import { ReportBug } from "./ReportBug";
 import { Checks } from "./Checks";
 import { useAddons } from "./detail";
-import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, InstallButton, KindChip, PlacePicker, Stat, Upvotes } from "./parts";
+import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, fileFacts, InstallButton, KindChip, PlacePicker, Stat, Upvotes } from "./parts";
 import { Cover, ModIcon } from "./Picture";
 import { PictureGrid, Viewer } from "./Pictures";
 import { Markdown, openLink } from "./Markdown";
@@ -290,6 +290,7 @@ function Side({ mod, installed, version, trouble }: { mod: Project; installed: s
   const latest = mod.latestRelease ?? mod.latestBeta;
   const builds = useLists().data?.data.builds ?? [];
   const deps = version?.deps ?? [];
+  const optional = version?.files.filter((f) => f.role === "optional") ?? [];
   const links = Object.entries(mod.links).filter((x): x is [string, string] => !!x[1]);
   const size = version?.files.filter((f) => f.role === "primary").reduce((n, f) => n + f.size, 0) ?? 0;
   const [now, setNow] = useState(false);
@@ -301,6 +302,14 @@ function Side({ mod, installed, version, trouble }: { mod: Project; installed: s
       {deps.length > 0 && (
         <section data-testid="browse-needs"><h2>{st("browse.mod.needs")}</h2>
           <ul className="k-bw-deps">{deps.map((d) => <Needs key={`${d.type} ${d.kind}/${d.mod}`} dep={d} />)}</ul>
+        </section>
+      )}
+      {optional.length > 0 && (
+        <section data-testid="browse-files"><h2>{st("install.optional.title")}</h2>
+          <ul className="k-bw-deps">{optional.map((f, i) => (
+            <li key={i}><FilePlus2 aria-hidden /><span><span dir="auto">{f.title ?? f.name}</span>
+              {f.about && <small dir="auto">{f.about}</small>}<small>{fileFacts(st, f)}</small></span></li>
+          ))}</ul>
         </section>
       )}
       {version && <section><h2>{st("install.checks.title")}</h2><Checks version={version} /></section>}

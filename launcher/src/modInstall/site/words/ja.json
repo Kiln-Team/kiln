@@ -76,7 +76,8 @@
   "undo": {
     "returns": "更新で取り除かれたため、元に戻します: {names}",
     "takenDown": "{name} {version} は取り下げられたため、Kiln は元に戻しません。更新するか、削除してください。",
-    "takenDownPack": "{name} {version} は取り下げられたため、Kiln は元に戻しません。パックを更新するか、モッドを削除してください。"
+    "takenDownPack": "{name} {version} は取り下げられたため、Kiln は元に戻しません。パックを更新するか、モッドを削除してください。",
+    "removed": "{name} を削除"
   },
   "server": {
     "recalled": "この更新はサーバーの再起動前に取り下げられたため、Kiln が取り消しました。サーバーは今のままです。",
@@ -171,8 +172,20 @@
     "serverStaged": "サーバーは動いたままです。次の再起動で反映されます。",
     "working": "インストール中…",
     "done": "{name} をインストールしました",
-    "linked": "{name}: 以後の更新は kiln.nexus から届きます",
-    "failed": "何もインストールされませんでした"
+    "failed": "何もインストールされませんでした",
+    "optional": {
+      "title": "任意のファイル",
+      "needs": "{names} が必要",
+      "github": "GitHub から入れた {name} {version} を置き換えます。",
+      "nexus": "Nexus Mods から入れた {name} {version} を置き換えます。",
+      "file": "ファイルから入れた {name} {version} を置き換えます。",
+      "newerKiln": "新しい Kiln が必要です。",
+      "olderKiln": "古い Kiln 向けです。",
+      "byHand": "モッドのページに、手動でダウンロードするファイルがほかにもあります。",
+      "unknown": "任意のファイルを今は確認できませんでした。",
+      "menu": "任意のファイル…",
+      "done": "{name} の任意のファイルを変更しました"
+    }
   },
   "pack": {
     "linked.one": "{count} 個のモッドは kiln.nexus のそのモッドのページから入手します。",

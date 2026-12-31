@@ -81,14 +81,15 @@ export function serverMock(deps: ServerMockDeps) {
     return entry;
   };
   const moved = (m: ReadyMod): ServerEntry["mods"][number] => ({ kind: m.kind, id: m.id, name: m.name, folder: m.id, from: m.from, to: m.to, switchedOn: m.switchOn, removed: false });
-  const goes = (m: NonNullable<Ready["leaving"]>[number]): ServerEntry["mods"][number] => ({ kind: m.kind, id: m.id, name: m.name, folder: m.id, from: m.from, to: m.from, switchedOn: false, removed: true });
+  const goes = (m: NonNullable<Ready["leaving"]>[number]): ServerEntry["mods"][number] => ({ kind: m.kind, id: m.id, name: m.name, folder: m.id, from: m.from, to: m.from, switchedOn: false, removed: true, chosen: m.chosen });
   const put = (id: string, ready: Ready, automatic = false) => {
+    const gone = [...leaving(id, ready), ...(ready.leaving ?? []).filter((m) => m.chosen)];
     const how = reach(id);
     // (the connection broke in the middle: the list keeps it, marked so)
     const part = problem === "part";
     const list = ready.mods.map(moved);
     if (brings) list.push({ kind: "kiln", id: "lamp-oil", name: "Lamp Oil", folder: "lamp-oil", from: null, to: { kind: "kiln", id: "lamp-oil", version: "1.0.0", hash: "2".repeat(64) }, switchedOn: false, removed: false });
-    list.push(...leaving(id, ready).map(goes));
+    list.push(...gone.map(goes));
     const entry = record(id, how, list, { automatic, part });
     if (part) {
       return { state: "failed" as const, group: ready.group, names: ready.mods.map((m) => m.name), mods: ready.mods.map((m) => `${m.kind}/${m.id}`), api: null,
@@ -208,6 +209,7 @@ export function serverMock(deps: ServerMockDeps) {
         changes: e.mods.flatMap((m) => (m.from && !m.removed ? [{ kind: m.kind, id: m.id, from: m.from, to: m.to }] : [])),
         server: { state: e.state, how: e.how, problems: e.problems, automatic: e.automatic, backOf: e.backOf, backup: e.backup, part: e.part, quiet: e.quiet, pulled: !!e.pulled,
           removed: e.mods.filter((m) => m.removed).map((m) => m.name) },
+        removed: e.mods.flatMap((m) => (m.removed ? [{ kind: m.kind, id: m.id, name: m.name, chosen: m.chosen }] : [])),
       }))),
       mod_updates_set: (a) => {
         const c = a.change as Change;
@@ -233,16 +235,20 @@ export function serverMock(deps: ServerMockDeps) {
     };
   };
 
+  const refOf = (id: string, key: string) => {
+    const old = copies(id).find((x) => x.key === key);
+    return old ? { kind: old.kind, id: old.id, version: old.version, hash: old.hash } : null;
+  };
+
   return {
     answers,
+    has: refOf,
     /** "Install with Kiln" over an older copy, or onto a server on another computer (./site/installMock.ts): the
      *  update's own way, so it is in the server's list of updates and can be taken back. */
-    install(id: string, mod: { kind: ModKind; id: string; name: string; to: ReadyMod["to"] }) {
+    install(id: string, list: { kind: ModKind; id: string; name: string; to: ReadyMod["to"] }[], leaving: NonNullable<Ready["leaving"]> = []) {
       check();
       const profile = `@server.${id}`;
-      const old = copies(id).find((x) => x.id === mod.id && x.kind === mod.kind);
-      const from = old ? { kind: old.kind, id: old.id, version: old.version, hash: old.hash } : null;
-      const ready: Ready = { profile, created: "", group: `${mod.kind}/${mod.id}`, notes: [], mods: [{ ...mod, from, switchOn: false }] };
+      const ready: Ready = { profile, created: "", group: `mock/${id}`, notes: [], leaving, mods: list.map((mod) => ({ ...mod, from: refOf(id, `${mod.kind}/${mod.id}`), switchOn: false })) };
       const live = reach(id);
       return live === "rented" ? { outcomes: [], asks: [], handOver: [ready], live } : { outcomes: [put(id, ready)], asks: [], handOver: [], live };
     },
