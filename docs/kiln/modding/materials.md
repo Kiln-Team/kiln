@@ -596,7 +596,7 @@ For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared 
 
 ## Not yet
 - Two blended layers and overlay normals. The writer carries them, since the game's own materials use them; a block can't say them yet.
-- A transparent material's hook seen in a game client: the graft runs on the game's own shader on a headless GPU, not yet in a running game. Opaque surface shaders come after.
+- Transparent and solid material hooks seen in a game client: both grafts run on the game's own shaders on a headless GPU, not yet in a running game. Dynamic hole-cutting in depth/shadow passes and extra custom textures inside a solid hook are not in 1.1.
 - A particle that draws a model with a material needs a particle module of its own.
 
 The sample is `mods/samples/MaterialSample`. Format research: `docs/re/vfx.md` section 5.

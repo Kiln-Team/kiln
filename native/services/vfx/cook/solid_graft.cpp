@@ -800,9 +800,22 @@ private:
         hl_merge_blk = block_by_label.at(hl_merge_label);
         hl_body_blk = block_by_label.at(hl_body_label);
 
-        // Extract albedo, emissive, ao from hl_merge, and normal from hl_body
+        // Extract albedo, emissive, ao from hl_merge (or its OpSelectionMerge target when mesh_glow split hl_merge), and normal from hl_body
         uint32_t hl_albedo = 0, hl_emissive = 0, hl_ao = 0;
         uint32_t albedo = 0, emissive = 0, ao = 0, normal = 0;
+        auto scan_hl_ao = [&](size_t blk) {
+            for (size_t i = fn_->blocks[blk].body_begin; i < fn_->blocks[blk].body_end; ++i) {
+                const RawInst& in = f_.insts[i];
+                const uint32_t* x = f_.at(i);
+                if (in.op == OpSelect && in.wc == 6 && x[1] == f32_ && x[3] == hl_cond && !hl_ao) {
+                    float half = 0.0f;
+                    if (f_.const_f32(x[4], &half) && half == 0.5f) {
+                        ao = x[5];
+                        hl_ao = x[2];
+                    }
+                }
+            }
+        };
         for (size_t i = fn_->blocks[hl_merge_blk].body_begin; i < fn_->blocks[hl_merge_blk].body_end; ++i) {
             const RawInst& in = f_.insts[i];
             const uint32_t* x = f_.at(i);
@@ -820,11 +833,14 @@ private:
                     albedo = from_site;
                     hl_albedo = x[2];
                 }
-            } else if (in.op == OpSelect && in.wc == 6 && x[1] == f32_ && x[3] == hl_cond && !hl_ao) {
-                float half = 0.0f;
-                if (f_.const_f32(x[4], &half) && half == 0.5f) {
-                    ao = x[5];
-                    hl_ao = x[2];
+            }
+        }
+        scan_hl_ao(hl_merge_blk);
+        if (!hl_ao) {
+            for (size_t i = fn_->blocks[hl_merge_blk].body_begin; i < fn_->blocks[hl_merge_blk].body_end; ++i) {
+                if (f_.insts[i].op == OpSelectionMerge && f_.insts[i].wc == 3) {
+                    const auto it = block_by_label.find(f_.at(i)[1]);
+                    if (it != block_by_label.end()) scan_hl_ao(it->second);
                 }
             }
         }

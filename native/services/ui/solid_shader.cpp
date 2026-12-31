@@ -21,6 +21,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -99,13 +101,18 @@ bool write_trying_locked() {
     return shader_swap::write_text(g_trying_path, text, false);
 }
 
-void load_files() {
+bool load_files() {
     const std::filesystem::path off_path = shader_swap::state_file(kOffFile);
     const std::filesystem::path trying_path = shader_swap::state_file(kTryingFile);
+    if (off_path.empty() || trying_path.empty()) return false;
     bool crashed = false;
     std::error_code ec;
-    if (!trying_path.empty() && std::filesystem::exists(trying_path, ec)) {
-        const std::string trying = shader_swap::read_text(trying_path);
+    if (std::filesystem::exists(trying_path, ec)) {
+        if (std::filesystem::is_directory(trying_path, ec)) return false;
+        std::ifstream in(trying_path, std::ios::binary);
+        if (!in) return false;
+        const std::string trying((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (in.bad()) return false;
         std::string append_lines;
         for (size_t at = 0; at < trying.size();) {
             size_t end = trying.find('\n', at);
@@ -122,17 +129,24 @@ void load_files() {
             at = end + 1;
         }
         if (crashed) {
-            if (!shader_swap::write_text(off_path, append_lines, true))
+            if (!shader_swap::write_text(off_path, append_lines, true)) {
                 logf(KILN_LOG_WARN,
                      "ui: solid surface patch: the game ended while a grafted G-buffer pipeline was compiling last time, "
-                     "and kiln/state/%s could not be written", kOffFile);
-            else
-                logf(KILN_LOG_WARN,
-                     "ui: solid surface patch: the game ended while a pipeline with the grafted G-buffer shader was being "
-                     "compiled last time: the game's shader stays for those hooks (delete kiln/state/%s to try again)",
-                     kOffFile);
+                     "and kiln/state/%s could not be written (record stays in kiln/state/%s)",
+                     kOffFile, kTryingFile);
+                return false;
+            }
+            logf(KILN_LOG_WARN,
+                 "ui: solid surface patch: the game ended while a pipeline with the grafted G-buffer shader was being "
+                 "compiled last time: the game's shader stays for those hooks (delete kiln/state/%s to try again)",
+                 kOffFile);
         }
         shader_swap::remove_file(trying_path);
+    }
+    if (std::filesystem::exists(off_path, ec)) {
+        if (std::filesystem::is_directory(off_path, ec)) return false;
+        std::ifstream in(off_path, std::ios::binary);
+        if (!in) return false;
     }
     std::lock_guard<std::mutex> lk(g_files_mu);
     g_off_path = off_path;
@@ -148,6 +162,7 @@ void load_files() {
             g_off_list.push_back(s);
         at = end + 1;
     }
+    return true;
 }
 
 void tell_vfx(uint32_t state, uint32_t reason, const std::string& why) {
@@ -253,12 +268,16 @@ bool wanted() {
         watch.store(false, std::memory_order_relaxed);
         return false;
     }
+    bool files_ok = false;
     try {
-        load_files();
+        files_ok = load_files();
     } catch (...) {
+        files_ok = false;
+    }
+    if (!files_ok) {
         g_gate.store(Gate::off, std::memory_order_release);
         lk.unlock();
-        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln/state/solid-surface-patch files could not be read");
+        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln/state/solid-surface-patch files could not be read or updated");
         return false;
     }
     g_gate.store(Gate::on, std::memory_order_release);

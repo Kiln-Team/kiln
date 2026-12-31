@@ -45,6 +45,28 @@
       "confidence": "guess",
       "note": "sites of the VFX capacity expansion (vfx.expanded_room asks it before it writes)"
     },
+    "kiln.internal.vfx.solid": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.vfx"
+        ]
+      },
+      "api": [],
+      "evidence": [
+        "native/services/vfx/kiln_vfx_solid_internal.h#KILN_VFX_SOLID_INTERNAL_SERVICE",
+        "native/services/vfx/vfx.cpp#kiln_plugin_main",
+        "native/services/vfx/solid_surface.cpp#t_graft"
+      ],
+      "confidence": "checked",
+      "note": "Private table for kiln.ui: the start's solid surface module grafted into a Model_GBuffer fragment shader kiln.ui hands it (copies only, no game memory), and kiln.ui's report of how the driver took it, which sets vfx.surface_solid. The core publishes no row for kiln.internal.* names."
+    },
     "kiln.internal.vfx.surface": {
       "kind": "service",
       "sides": [
@@ -433,6 +455,48 @@
       ],
       "confidence": "guess",
       "note": "VFX requests relayed over Kiln's channel"
+    },
+    "vfx.surface_solid": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.vfx",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.internal.vfx.solid",
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the game's Model_GBuffer_*GpuCulling2* fragment shaders (matched by interface and shape, never by name or hash) handed to the driver with Kiln's solid surface module grafted in behind a DontFlatten tag check on PbrRfxRenderMaterial.flags bits 18..30, so any non-mod material draws bit-for-bit as before",
+          "at": "native/services/vfx/cook/solid_graft.cpp#graft_solid_surface"
+        },
+        {
+          "what": "kiln.ui's layered Model_GBuffer vkCreateShaderModule/vkCreateGraphicsPipelines wrapper: solid graft composed over mesh glow, subsurface mark and character overlays with independent 4-layer safety (structural match, solid-surface-patch.off, solid-surface-patch.trying, kiln.json ui.solidSurfacePatch / KILN_SOLID_SURFACE_PATCH)",
+          "at": "native/services/ui/solid_shader.cpp#graft"
+        }
+      ],
+      "api": [
+        "MaterialBlock.Shader",
+        "MaterialBlock.ShaderConstants"
+      ],
+      "evidence": [
+        "native/services/vfx/solid_surface.cpp#kRow",
+        "native/services/vfx/solid_surface.cpp#t_report",
+        "native/services/vfx/boot.cpp#build_on_ready",
+        "native/services/vfx/solid_surface.cpp#publish_build",
+        "native/services/vfx/tests/test_solid_surface_state.cpp",
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SolidSurfaceRow",
+        "native/services/ui/tests/solid_shader_test.cpp",
+        "tools/vfxcook/tests/solid_gpu.py",
+        "tools/vfxcook/tests/test_solid_surface.py"
+      ],
+      "confidence": "guess",
+      "note": "Pending without solid materials using shader or while a linked module waits for a Model_GBuffer pipeline. Available when the driver builds it. A variant refusal stays faulted for the session. Switches disabling all hooks give policy, a failed build or no usable enabled hook gives faulted, and a missing UI or VFX service gives service-missing. Dedicated servers report it off through Kiln.Vfx. Host tests, TSan, spirv-val and headless GPU draws verified all four Model_GBuffer_*GpuCulling2* variants with bit-identical non-mod G-buffers and hostile hook clamping. In-game rendering remains unverified."
     },
     "vfx.surface_transparent": {
       "kind": "service-row",
