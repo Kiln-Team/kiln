@@ -19,7 +19,7 @@ const repo = new URL("../../", import.meta.url).pathname;
 const catalog = join(repo, "crates/kiln-mod-updates/src/crucible/catalog");
 
 /** Kiln's own Rust, without its test files. */
-function rust(): string[] {
+export function rust(): string[] {
   const roots = [...["crates", "runner"].flatMap((group) => readdirSync(join(repo, group)).map((name) => join(repo, group, name, "src"))),
     join(repo, "launcher/src-tauri/src")].filter((root) => existsSync(root));
   return roots.flatMap((root) => files(root)).filter((f) => f.endsWith(".rs") && !/\/tests(\.rs|\/)|_tests\.rs$|\/e2e\.rs$/.test(f));
