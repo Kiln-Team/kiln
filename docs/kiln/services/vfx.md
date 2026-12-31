@@ -34,7 +34,8 @@ Vfx.Preload(Boom);                                                              
 ```
 - **Preload** keeps the VFX loaded for the session while there is room for it; else it loads when it first plays. The effect blocks Kiln preloads itself
   follow the same rule. Room is two things the game limits, both counted since 0.2.0-dev.33.28: its effect texture pool (while the mods' effect textures
-  do not all fit it, Kiln holds no reference, so that textures can take turns; [effect textures](../modding/vfx.md#effect-textures)), and its store for
+  do not all fit it, Kiln holds the effect blocks that fit beside a room in which the others take turns, since 1.1.1, and none of the game's own effects;
+  [when not everything fits](../modding/vfx.md#when-not-everything-fits)), and its store for
   effect data, which Kiln makes bigger by what the mods' effects bring ([effect data](../modding/vfx.md#effect-data)). Preloads of the game's own
   effects count the same. Without mod effects the store stays as the game made it, and Kiln holds at most 128 KiB of it.
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first

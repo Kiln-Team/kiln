@@ -1184,6 +1184,7 @@ sides and its inputs.
 | `render.fog_live`, `render.fog_height` | 33.22 | fog edits while the game runs (client); not seen |
 | `visuals.model_colors`, `ui.model_colors` | 33.28 | one creature's tint and glow: `Visuals.SetModelColors`; not seen |
 | `vfx.texture_pool`, `vfx.data_store` | 33.28 | larger stores for effect pictures and effect data ([vfx.md](vfx.md)) |
+| `vfx.texture_turns` | 1.1.1 | effects of mods take turns in a full store for effect pictures ([when not everything fits](../modding/vfx.md#when-not-everything-fits)) |
 | `render.night_light`, `render.night_fog_glow`, `kiln.nightlight` | 33.34 | `NightLight` and `ClientNightLight` ([nightlight.md](nightlight.md)); not seen |
 | `visuals.body_places`, `visuals.body_regions`, `visuals.body_proportions`, `visuals.bone_layer`, `visuals.own_bones` | 33.34 | places for mod body parts, hidden pieces of the body, proportions and bones; not seen |
 | `visuals.figure_lines` | 33.42 | room for 256 swinging lines (bone chains) on the character in the inventory, at the barber and in character creation, instead of 32 ([models.md](../modding/models.md#limits)). Off on a game version Kiln has not measured, or when another mod changed the same code: then the game's own room stays, and lines past it can crash the game there. If only the room could not be changed, the row says that lines past 32 are left out safely; not seen |

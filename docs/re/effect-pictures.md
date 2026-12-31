@@ -69,8 +69,6 @@ allocator says no, the game logs
 So today textures take turns only by accident: when the 512 slots or the data store run out, the game throws out idle effects, and their
 pictures' room comes back too. A picture that was refused before stays refused.
 
-(vfx.md §10 names 14 as the error. That is the answer when the image or its view cannot be made; without room it is 0x27.)
-
 ### What heals it
 Two small parts, both tried on the game's own code in the test:
 
@@ -79,6 +77,9 @@ Two small parts, both tried on the game's own code in the test:
    calling: the image is not made again and the game's log line comes once.
 2. **Once a frame, from the effects' update:** while the ring is empty and less than a working room is free, `Evict` idle effects *of mods*,
    the longest idle first, until it is. If a picture was refused although that much is free, the room lies in pieces: as much again.
+
+kiln.vfx does both since 1.1.1 (`native/services/vfx/texture_turns.h`; sigdb feature `vfx.texture_turns`, whose places and values
+`tests/texture_turns_sigdb_test.py` compares on the six builds).
 
 | Case (tiny pool, all six builds) | Result |
 |---|---|
