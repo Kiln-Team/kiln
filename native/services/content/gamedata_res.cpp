@@ -328,11 +328,15 @@ void build_resources(GRegistry& r, const char* name_field) {
 }
 
 // The elements of a BlobArray field of the one resource of `coll` (buffs, skill nodes, arsenals).
-bool build_collection(GRegistry& r, const char* coll, const char* array, const std::function<void(GEntry&)>& name) {
+using CollectionPick = const std::array<uint8_t, 16>* (*)(const std::vector<std::array<uint8_t, 16>>& listed);
+bool build_collection(GRegistry& r, const char* coll, const char* array, const std::function<void(GEntry&)>& name,
+                      CollectionPick pick = nullptr) {
     const TType* ct = type_named(coll);
     std::vector<std::array<uint8_t, 16>> guids;
     if (!ct || !r.type || !res_list(ct->hash, &guids) || guids.empty()) return false;
-    const uintptr_t base = res_data(guids[0].data(), ct->hash);
+    const std::array<uint8_t, 16>* key = pick ? pick(guids) : &guids[0];
+    if (!key) return false;
+    const uintptr_t base = res_data(key->data(), ct->hash);
     const TField* af = ct->field(array);
     uintptr_t data = 0;
     uint32_t n = 0;
@@ -452,7 +456,7 @@ bool build_sections(uintptr_t world, std::string* why) {
         build_collection(r, "keen::BuffTypeCollectionResource", "buffs", [&](GEntry& e) {
             if (idf) rdv(e.addr + idf->offset, e.id);
             e.name = hex_name("buff_", e.id);
-        });
+        }, &game_buff_collection);
     }
     {
         GRegistry& r = g_regs[KILN_GD_SKILLS];
