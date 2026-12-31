@@ -1139,12 +1139,23 @@ fn missing_for(dirs: &DataDirs, profile: &Profile, added: &[ProfileChange]) -> R
 /// undone (and a profile made for it removed) before the error returns; rollback failures are included in the
 /// error, and the library keeps what it imported.
 pub fn add(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, paths, &|| Ok(crate::proc::check_game(install)?.is_some()), |_, _| Ok(()), progress)
+    add_impl(dirs, install, paths, &|| Ok(crate::proc::check_game(install)?.is_some()), |_, _| Ok(()), false, progress)
+}
+
+/// [`add`] for a file of a mod page, where a mod's update is the same Add of its newer file: refused while the mod's
+/// version in the profile runs and the new one needs a newer Kiln than the game has ([`refuse_newer_kiln`]).
+/// `running`: None asks the system.
+pub(crate) fn add_from_page(dirs: &DataDirs, install: &GameInstall, path: &Path, running: Option<bool>, progress: &mut dyn Progress) -> Result<AddReport> {
+    let is_running = || match running {
+        Some(r) => Ok(r),
+        None => Ok(crate::proc::check_game(install)?.is_some()),
+    };
+    add_impl(dirs, install, &[path.to_path_buf()], &is_running, |_, _| Ok(()), true, progress)
 }
 
 /// [`add`] with the game's running state given (tests).
 pub fn add_with(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], running: bool, progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, paths, &|| Ok(running), |_, _| Ok(()), progress)
+    add_impl(dirs, install, paths, &|| Ok(running), |_, _| Ok(()), false, progress)
 }
 
 #[cfg(feature = "datapack-links")]
@@ -1154,7 +1165,7 @@ pub(crate) fn add_datapack(dirs: &DataDirs, install: &GameInstall, path: PathBuf
             return Err(Error::new(ErrorCode::Conflict, "The profile or its copy of this pack changed. Review the updated details before trying again."));
         }
         datapack_id_available(dirs, id)
-    }, progress)
+    }, false, progress)
 }
 
 /// Reserve direct packages in drop order against one reading per volume. A failed
@@ -1212,7 +1223,7 @@ fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &mut Ve
 }
 
 fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_running: &dyn Fn() -> Result<bool>,
-    check: impl Fn(&DataDirs, &Dest) -> Result<()>, progress: &mut dyn Progress) -> Result<AddReport> {
+    check: impl Fn(&DataDirs, &Dest) -> Result<()>, keep_what_runs: bool, progress: &mut dyn Progress) -> Result<AddReport> {
     if paths.is_empty() {
         return Err(Error::invalid("Nothing to add."));
     }
@@ -1268,6 +1279,9 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     if needs_activation(&dest) && running {
         return Err(running_error(&dest));
     }
+    if keep_what_runs && let Dest::Active(p) | Dest::Resume(p) = &dest {
+        refuse_newer_kiln(dirs, install, &p.mods, &refs, &report.import)?;
+    }
     let target = match dest {
         Dest::Active(p) => Target { profile: p, created: false, activation: None, resumed: false },
         Dest::Make => {
@@ -1298,6 +1312,37 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     report.applied = target.created || target.resumed;
     put_in_profile(dirs, install, &target, &refs, running, progress, &mut report)?;
     Ok(report)
+}
+
+/// A version that needs a newer Kiln than the game has would leave the mod off from the next start on. While the version
+/// in the profile runs on this Kiln, that one stays: nothing changes, and what this import brought leaves the Library
+/// again (there it would count as the update being installed, which is then never offered again).
+fn refuse_newer_kiln(dirs: &DataDirs, install: &GameInstall, mods: &ProfileMods, refs: &[LibraryRef], import: &ImportReport) -> Result<()> {
+    let Some(has) = crate::cook::installed_kiln(install) else { return Ok(()) };
+    let manifest = |r: &LibraryRef| library::path_of(dirs, r).and_then(|dir| crate::manifest::read_kiln(&dir)).ok();
+    let waits = |m: &crate::manifest::KilnManifest| crate::cook::waits_for_kiln(m.kiln_range(), Some(&has)).is_some();
+    for new in refs.iter().filter(|r| r.kind == ModKind::Kiln) {
+        let Some(old) = mods.kiln.iter().find(|m| m.id == new.id && m.version != new.version) else { continue };
+        let old = LibraryRef { kind: ModKind::Kiln, id: old.id.clone(), version: old.version.clone(), hash: old.hash.clone() };
+        let (Some(newer), Some(kept)) = (manifest(new), manifest(&old)) else { continue };
+        if !waits(&newer) || waits(&kept) { continue; }
+        let range = newer.kiln_range().unwrap_or_default();
+        let first = crate::semver::VersionRange::try_parse(range).ok().and_then(|r| r.first_kiln_after(&has));
+        let needs = first.as_ref().map_or_else(|| range.to_owned(), |v| format!("{v} or newer"));
+        let name = named(dirs, new)?.name;
+        let mut detail = serde_json::json!({ "name": name, "version": new.version, "kept": old.version, "hasKiln": has.to_string() });
+        if let Some(v) = first { detail["needsKiln"] = v.to_string().into(); }
+        let mut message = format!("{name} {} needs Kiln {needs}, and this game has Kiln {has}. {name} {} stays installed. Update Kiln first, then update the mod.",
+            new.version, old.version);
+        for r in &import.imported {
+            // just imported, under the lock every add and activation takes: no game reads it yet
+            if let Err(e) = library::remove_with(dirs, r, false, &mut |_, _| Ok(None)) {
+                message.push_str(&format!(" {} {} is still in your Library: {}", r.id, r.version, e.message));
+            }
+        }
+        return Err(Error::new(ErrorCode::Unsupported, message).with_detail(detail));
+    }
+    Ok(())
 }
 
 /// What decides between two entries of one mod in one drop, best first (`Ord`: the greater wins).

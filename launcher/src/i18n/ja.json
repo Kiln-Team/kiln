@@ -11726,6 +11726,7 @@
   },
   "errors": {
     "diskSpace": "ディスクの空き容量が不足しています（必要: {needed}、空き: {free}）。空き容量を確保してもう一度お試しください。",
+    "needsNewerKiln": "{name} {version} には Kiln {needed} 以降が必要ですが、このゲームの Kiln は {has} です。{name} {kept} はそのまま残ります。先に Kiln を更新してから、モッドを更新してください。",
     "importLimit": {
       "dll": "単体の DLL または ASI ファイルが大きすぎます（上限: 512 MiB）。",
       "modSize": "MOD が大きすぎます（上限: 1 ファイルあたり 64 GiB、合計 128 GiB）。",

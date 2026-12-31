@@ -389,7 +389,6 @@ pub fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key: Option
     let (path, sha, size) = got.ok_or_else(|| last_err.unwrap_or_else(|| Error::new(ErrorCode::Network, "no download link worked")))?;
     // a download the checks refuse is not kept: up to several GiB each try, and nothing else deletes it (download() made its
     // own folder for it, download-<random>)
-    let attempt = path.parent().map(Path::to_path_buf);
     let checked = (|| -> Result<Downloaded> {
         progress.report(Some(0.82), "Checking the file");
         let mut check = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
@@ -411,12 +410,15 @@ pub fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key: Option
         }
         Ok(Downloaded { version, name, path: path.clone(), check })
     })();
-    if checked.is_err()
-        && let Some(a) = attempt.filter(|a| a.starts_with(dir) && a.file_name().is_some_and(|n| n.to_string_lossy().starts_with("download-")))
-    {
+    if checked.is_err() { forget(&path, dir); }
+    checked
+}
+
+/// Deletes the folder [`download`] made in `dir` for this one file (download-<random>), and no other.
+fn forget(path: &Path, dir: &Path) {
+    if let Some(a) = path.parent().filter(|a| a.starts_with(dir) && a.file_name().is_some_and(|n| n.to_string_lossy().starts_with("download-"))) {
         let _ = std::fs::remove_dir_all(a);
     }
-    checked
 }
 
 /// What Kiln remembers of a Nexus Mods install: the catalog's record, and the same facts as update-check receipts.
@@ -453,10 +455,10 @@ pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &Ins
     let mut quiet = |_: Option<f32>, _: &str| {};
     // an add-on (crate::addons) names no title or version of its own: the page's and the file's
     let hints = crate::library::ImportHints { title: Some(name.clone()), version: Some(version.version.clone()), ..Default::default() };
-    let mut add = crate::library::with_import_hints(hints, || match running {
-        Some(r) => crate::quick::add_with(dirs, game, std::slice::from_ref(&path), r, &mut quiet),
-        None => crate::quick::add(dirs, game, std::slice::from_ref(&path), &mut quiet),
-    })?;
+    let added = crate::library::with_import_hints(hints, || crate::quick::add_from_page(dirs, game, &path, running, &mut quiet));
+    // an update this game's Kiln is too old for: the version that runs stays, and the file is downloaded again later
+    if added.as_ref().is_err_and(|e| e.detail.as_ref().is_some_and(|d| d.get("hasKiln").is_some())) { forget(&path, &dir); }
+    let mut add = added?;
     let refs: Vec<_> = add.import.imported.iter().chain(add.import.existing.iter()).cloned().collect();
     // a file that says nothing of itself is still known by the page it came from (crate::outside_mods)
     if add.import.outside.is_empty()

@@ -11995,6 +11995,7 @@
   },
   "errors": {
     "diskSpace": "Espace disque insuffisant : {needed} requis, {free} disponible. Libérez de l’espace et réessayez.",
+    "needsNewerKiln": "{name} {version} nécessite Kiln {needed} ou plus récent, et ce jeu a Kiln {has}. {name} {kept} reste installé. Mettez d’abord Kiln à jour, puis le mod.",
     "importLimit": {
       "dll": "Le fichier DLL ou ASI isolé est trop volumineux (limite : 512 MiB).",
       "modSize": "Le mod est trop volumineux (limite : 64 GiB par fichier, 128 GiB au total).",

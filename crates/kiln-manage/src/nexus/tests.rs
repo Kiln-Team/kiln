@@ -508,6 +508,73 @@ fn a_nexus_update_removes_the_replaced_version_with_the_setting_on() {
     assert_eq!(p.mods.kiln.iter().map(|x| x.version.as_str()).collect::<Vec<_>>(), ["1.3.0"]);
 }
 
+/// An update whose `kiln` range asks for more than the game's Kiln: the version that runs stays in the profile, the
+/// Library and the install record, the player reads which Kiln it needs, and the update is still offered. The next file
+/// goes in as ever, and so does the update once the game has that Kiln.
+#[test]
+fn a_nexus_update_for_a_newer_kiln_leaves_the_version_that_runs() {
+    let (m, cat, t) = setup(Some(KEY));
+    let (d, g) = (dirs(&t), game(&t.0));
+    let has = |v: &str| std::fs::write(g.path.join("kiln/.install.json"),
+        json!({"format": 1, "installId": "t", "installed": "2026-12-30T00:00:00Z", "runtime": {"version": v}, "side": "client", "files": []}).to_string()).unwrap();
+    let version = |vgsid: &str, version: &str, kiln: &str| {
+        let manifest = json!({"id": "lantern-glow", "name": "Lantern Glow", "version": version, "apiVersion": "0.2", "entryAssembly": "LanternGlow.dll",
+            "side": "both", "dependencies": {"kiln": kiln}}).to_string();
+        serve_download(&m, "310", vgsid, zip_of(&[("lantern-glow/kiln.mod.json", manifest.as_bytes()), ("lantern-glow/LanternGlow.dll", version.as_bytes())]),
+            &[("lantern-glow/kiln.mod.json", manifest.len() as u64), ("lantern-glow/LanternGlow.dll", version.len() as u64)], false);
+    };
+    let add = |file: &str| install::install(&cat, &d, &g, &InstallRequest { mod_id: "310".into(), file_id: file.into(), key: None, expires: None, source: "catalog".into() },
+        Some(false), &mut crate::task::NoProgress);
+    let library = || crate::library::list(&d, None).unwrap().iter().flat_map(|e| e.versions.iter().map(|v| v.version.clone())).collect::<Vec<_>>();
+    let downloads = || std::fs::read_dir(cat.root().join("downloads")).unwrap().flatten().flat_map(|e| std::fs::read_dir(e.path()).unwrap().flatten()).count();
+    has("0.2.0-dev.33.44");
+    version("1001", "1.2.0", ">=0.2.0-dev.33.40");
+    version("1009", "1.3.0", ">=0.2.0-dev.33.45");
+    version("1010", "1.2.1", ">=0.2.0-dev.33.44");
+    let profile = add("1001").unwrap().add.profile_id.unwrap();
+    let in_profile = || crate::profile::get(&d, &profile).unwrap().mods.kiln.iter().map(|x| (x.version.clone(), x.enabled)).collect::<Vec<_>>();
+    let kept = downloads();
+
+    let e = add("1009").unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unsupported, "{e:?}");
+    assert_eq!(e.message, "Lantern Glow 1.3.0 needs Kiln 0.2.0-dev.33.45 or newer, and this game has Kiln 0.2.0-dev.33.44. Lantern Glow 1.2.0 stays installed. \
+        Update Kiln first, then update the mod.");
+    assert_eq!(e.detail, Some(json!({"name": "Lantern Glow", "version": "1.3.0", "kept": "1.2.0", "hasKiln": "0.2.0-dev.33.44", "needsKiln": "0.2.0-dev.33.45"})));
+    assert_eq!(in_profile(), [("1.2.0".to_string(), true)]);
+    assert_eq!(library(), ["1.2.0"], "the refused version would count as the update being installed");
+    assert_eq!(downloads(), kept, "a refused download is not kept");
+    std::fs::write(cat.root().join("latest.json"), json!({"90310": {"version": "1.3.0", "versionGsid": "1009", "checked": crate::util::now_unix()}}).to_string()).unwrap();
+    let inst = cat.installed(&d).unwrap();
+    assert_eq!((inst[0].record.version.as_str(), inst[0].info.in_library, inst[0].info.update_available), ("1.2.0", true, true), "{:?}", inst[0].info);
+
+    // the refusal stops nothing after it
+    add("1010").unwrap();
+    assert_eq!(in_profile(), [("1.2.1".to_string(), true)]);
+    has("0.2.0-dev.33.45");
+    add("1009").unwrap();
+    assert_eq!(in_profile(), [("1.3.0".to_string(), true)]);
+}
+
+/// Nothing that runs would be kept: a mod that is not in the profile yet, and one whose version there needs the newer
+/// Kiln too, go in as before (they wait for the update of Kiln, and the launcher says so).
+#[test]
+fn a_nexus_file_for_a_newer_kiln_goes_in_where_no_version_runs() {
+    let (m, cat, t) = setup(Some(KEY));
+    let (d, g) = (dirs(&t), game(&t.0));
+    std::fs::write(g.path.join("kiln/.install.json"),
+        json!({"format": 1, "installId": "t", "installed": "2026-12-30T00:00:00Z", "runtime": {"version": "0.2.0-dev.33.44"}, "side": "client", "files": []}).to_string()).unwrap();
+    for (vgsid, version) in [("1001", "1.2.0"), ("1009", "1.3.0")] {
+        let manifest = json!({"id": "lantern-glow", "name": "Lantern Glow", "version": version, "apiVersion": "0.2", "entryAssembly": "LanternGlow.dll",
+            "side": "both", "dependencies": {"kiln": ">=0.2.0-dev.33.45"}}).to_string();
+        serve_download(&m, "310", vgsid, zip_of(&[("lantern-glow/kiln.mod.json", manifest.as_bytes()), ("lantern-glow/LanternGlow.dll", b"dll")]),
+            &[("lantern-glow/kiln.mod.json", manifest.len() as u64), ("lantern-glow/LanternGlow.dll", 3)], false);
+        let req = InstallRequest { mod_id: "310".into(), file_id: vgsid.into(), key: None, expires: None, source: "catalog".into() };
+        let r = install::install(&cat, &d, &g, &req, Some(false), &mut crate::task::NoProgress).unwrap();
+        let p = crate::profile::get(&d, r.add.profile_id.as_deref().unwrap()).unwrap();
+        assert_eq!(p.mods.kiln.iter().map(|x| x.version.as_str()).collect::<Vec<_>>(), [version]);
+    }
+}
+
 #[test]
 fn a_mod_numbered_otherwise_on_nexus_keeps_its_update() {
     let (_m, cat, t) = setup(Some(KEY));

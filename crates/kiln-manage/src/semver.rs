@@ -370,6 +370,14 @@ impl VersionRange {
         !self.satisfies_kiln(has) && !self.admits_kiln_before(has)
     }
 
+    /// The oldest Kiln above `has` that a `kiln` dependency with this range names and accepts: what to tell a player whose
+    /// Kiln is too old for the mod. None when it names none (`>` a version only says what it does not take).
+    pub(crate) fn first_kiln_after(&self, has: &SemVersion) -> Option<SemVersion> {
+        self.sets.iter().flatten().map(|c| &c.version)
+            .filter(|v| v.compare(has) == Ordering::Greater && self.satisfies_kiln(v))
+            .min_by(|a, b| a.compare(b)).cloned()
+    }
+
     pub fn is_any(&self) -> bool {
         self.sets.iter().any(|s| s.is_empty())
     }
