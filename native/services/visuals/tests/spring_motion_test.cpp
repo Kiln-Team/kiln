@@ -481,7 +481,7 @@ void test_pressed() {
             s.omega = omega, s.damping = 0.3f;
             Worn w(c, {s});
             double t = 0;
-            for (int i = 0; t < 2; ++i) {
+            while (t < 2) {
                 t += dt;
                 c.stand({0, 0, 6 * t * t});  // 12 m/s^2 ahead; the spring at its limit pulls with 6.5 at most
                 w.step(dt);
