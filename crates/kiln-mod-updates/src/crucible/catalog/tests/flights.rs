@@ -65,6 +65,7 @@ fn a_newer_search_ends_the_older_wait_and_no_other() {
     until(|| STARTED.load(Ordering::SeqCst) == 3);
     let (new_go, new) = held(f, Some("list"), "lamp", &STARTED);
     assert_eq!(get(&old), Landed::Canceled);
+    until(|| STARTED.load(Ordering::SeqCst) == 4); // on a busy machine the next one would cancel it before it has asked
     // the older request still runs: going back to it waits for that one
     let (_none, again) = held(f, Some("list"), "lam", &STARTED);
     assert_eq!(get(&new), Landed::Canceled);
