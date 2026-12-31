@@ -773,6 +773,36 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(Path.GetFileName(good.Directory), SavesBackups.PendingRestore());
     }
 
+    /// <summary>(kiln#478) A file with the name of the backup is as much in its way as a folder: the backup takes the next
+    /// free name, and neither is written over.</summary>
+    [Fact]
+    public void A_backup_takes_a_free_name_when_a_file_or_a_folder_has_its_own()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        var backups = FakeSavesTable.Paths[SavesNative.PathBackups];
+        Directory.CreateDirectory(backups);
+        var now = DateTimeOffset.UtcNow;
+        var files = new List<string>();
+        for (var s = -2; s <= 30; s++)
+        {
+            var taken = Path.Combine(backups, $"{now.AddSeconds(s):yyyyMMdd-HHmmss}-taken");
+            files.Add(taken);
+            files.Add(taken + "-3");
+            Directory.CreateDirectory(taken + "-2");
+        }
+        foreach (var f in files) File.WriteAllText(f, "in the way");
+        var backup = SavesBackups.Create("taken", 1, 1001, SaveReason.Backup);
+        Assert.Equal("taken", backup.Name);
+        Assert.EndsWith("-taken-4", backup.Directory);
+        Assert.Equal(backup.Directory, Assert.Single(SavesBackups.List()).Directory);
+        Assert.All(files, f => Assert.Equal("in the way", File.ReadAllText(f)));
+        Assert.All(Directory.GetDirectories(backups, "*-taken-2"), d => Assert.Empty(Directory.GetFileSystemEntries(d)));
+    }
+
     [Theory]
     [InlineData("close")]
     [InlineData("failed")]
