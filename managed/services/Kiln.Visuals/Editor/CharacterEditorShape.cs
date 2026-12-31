@@ -11,16 +11,19 @@ using System.Reflection;
 
 namespace Kiln;
 
-/// <summary>A shape as native draws it: the height, and every bone that isn't the game's size.</summary>
-internal readonly record struct DrawnShape(float Height, BoneSizeRow[] Bones)
+/// <summary>A shape as native draws it: the height, every bone that isn't the game's size, and every bone of a mod's set that the look
+/// adjusts.</summary>
+internal readonly record struct DrawnShape(float Height, BoneSizeRow[] Bones, OwnBoneRow[]? OwnBones = null)
 {
     internal static readonly DrawnShape Game = new(1f, []);
+    internal OwnBoneRow[] Own => OwnBones ?? [];
     internal bool Unusual => Out(Height) || Bones.Any(static b => Out(b.Length) || Out(b.Thickness));
     private static bool Out(float factor) => factor is < 0.5f or > 2f;
-    internal bool IsGame => Height == 1f && Bones.Length == 0;
-    internal static DrawnShape Of(BodyShape? shape) => shape is null || shape.IsNormal ? Game : new(shape.Height, BodyProportions.Rows(shape));
-    public bool Equals(DrawnShape o) => Height == o.Height && Bones.AsSpan().SequenceEqual(o.Bones);
-    public override int GetHashCode() => HashCode.Combine(Height, Bones.Length);
+    internal bool IsGame => Height == 1f && Bones.Length == 0 && Own.Length == 0;
+    internal static DrawnShape Of(BodyShape? shape) => shape is null || shape.IsNormal ? Game
+        : new(shape.Height, BodyProportions.Rows(shape), OwnBoneNames.Rows(shape.OwnBones));
+    public bool Equals(DrawnShape o) => Height == o.Height && Bones.AsSpan().SequenceEqual(o.Bones) && Own.AsSpan().SequenceEqual(o.Own);
+    public override int GetHashCode() => HashCode.Combine(Height, Bones.Length, Own.Length);
 }
 
 internal static class CharacterEditorShape
@@ -35,7 +38,7 @@ internal static class CharacterEditorShape
     private static long _screen;
     private static (CharacterEditorMode Mode, HudScreen Hud, bool LocalPreview, uint Session, EntityId Player, bool SameEditor) _seen;
     private static volatile bool _watch;
-    private static int _changed, _wanted;
+    private static int _changed, _wanted, _catalog;
     private static bool _warned;
 
     /// <summary>The HUD pages whose figure is the player's own character. Others can show somebody else.</summary>
@@ -108,6 +111,9 @@ internal static class CharacterEditorShape
     internal static void OnUiFrame(HudScreen hud, CharacterEditorMode mode)
     {
         var localPreview = CharacterEditorRuntime.Host.HasLocalPreview;
+        // A mod's bones came, changed or went: the names in a shape stand for other rows now.
+        var catalog = BoneCatalog.Version;
+        if (Interlocked.Exchange(ref _catalog, catalog) != catalog) Volatile.Write(ref _changed, 1);
         if (!_watch && Volatile.Read(ref _changed) == 0 && hud == _hud && mode == _seen.Mode && localPreview == _seen.LocalPreview) return;
         lock (Deciding)
         {
@@ -170,6 +176,7 @@ internal static class CharacterEditorShape
         _watch = false;
         _changed = 0;
         _wanted = 0;
+        _catalog = 0;
         _warned = false;
     }
 }

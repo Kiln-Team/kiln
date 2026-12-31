@@ -151,6 +151,37 @@ public sealed class CharacterSelectionLooksTests : IDisposable
     }
 
     [Fact]
+    public void Own_bones_show_in_the_list_and_follow_their_mod()
+    {
+        BoneCatalog.Reset();
+        try
+        {
+            var id = new Guid(21, 0, 0, new byte[8]);
+            _sidecars[id] = (new LookOverlayValue
+            {
+                Shape = LookShapeValue.From(new BodyShape { OwnBones = new Dictionary<string, BoneAdjustment> { ["elf:head/horn"] = new() { Scale = new(1, 2, 1) } } }),
+            }, 100);
+            _host.SelectionSlots.Add(new(4, 3, id, EncodeSetup(BaseLook)));
+            _host.SelectionSlotsGen = 1;
+            Tick();
+            Assert.False(_host.AppliedSelectionShapes.ContainsKey(4));   // its mod isn't here (yet)
+            BoneEntries.Set("elf", "head", ["ear_L", "horn"]);
+            Tick();
+            Assert.Equal(103, Assert.Single(_host.AppliedSelectionShapes[4].Own).Joint);
+            var calls = _host.SelectionShapeCalls;
+            for (var i = 0; i < 5; i++) Tick();
+            Assert.Equal(calls, _host.SelectionShapeCalls);
+            BoneCatalog.Forget("elf");
+            Tick();
+            Assert.False(_host.AppliedSelectionShapes.ContainsKey(4));
+        }
+        finally
+        {
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Fact]
     public void Slot_without_a_look_stays_vanilla()
     {
         var idWithLook = new Guid(3, 0, 0, new byte[8]);

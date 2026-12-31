@@ -51,6 +51,21 @@ internal interface IProportionSink
     void Proportions(uint entity, IReadOnlyList<BoneSizeRow> rows);
 }
 
+/// <summary>Draws what characters' looks change about the bones of mods' sets (OwnBonesNative, own_pose.cpp). Client.</summary>
+internal interface IOwnShapeSink
+{
+    /// <summary>Every own bone of one character that its look adjusts (empty: all are as their mods made them), by set number and
+    /// joint. A row of a set that isn't here is left out, and comes again when the catalogue changes.</summary>
+    void Shapes(uint entity, IReadOnlyList<OwnBoneRow> rows);
+}
+
+/// <summary>Takes how strongly bones spring (OwnBonesNative). Client.</summary>
+internal interface ISpringSink
+{
+    /// <summary>The strength of one set's springs, or with set 0 the player's own setting for all of them.</summary>
+    void Strength(uint set, float strength);
+}
+
 /// <summary>One bone's factors of the game's length and thickness.</summary>
 internal readonly record struct BoneSizeRow(ushort Joint, float Length, float Thickness);
 
@@ -60,4 +75,6 @@ internal static class BoneSinks
     public static IBoneSink? Own { get; set; }
     public static IBoneSink? Player { get; set; }
     public static IProportionSink? Proportions { get; set; }
+    public static IOwnShapeSink? Shapes { get; set; }
+    public static ISpringSink? Springs { get; set; }
 }

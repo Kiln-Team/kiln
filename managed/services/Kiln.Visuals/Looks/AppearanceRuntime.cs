@@ -269,17 +269,24 @@ internal sealed class LookShapeValue
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LookProportionsValue? Proportions { get; set; }
 
+    /// <summary>Since 0.2.0-dev.33.46: the bones of mods' sets by full name. Null when there are none, and then not written, so a shape
+    /// without them saves as before. In a barber draft null says that the draft doesn't speak of them (a Kiln before 33.46 made it) and
+    /// an empty list that there are none (<see cref="AppearanceRuntime.BarberDraftLook"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, LookBoneValue>? OwnBones { get; set; }
+
     internal LookShapeValue Copy()
     {
         var copy = (LookShapeValue)MemberwiseClone();
         copy.Proportions = Proportions?.Copy();
+        copy.OwnBones = OwnBones is null ? null : new(OwnBones, StringComparer.Ordinal);
         return copy;
     }
 
     internal static LookShapeValue? From(BodyShape shape) => shape.IsNormal ? null : new LookShapeValue
     {
         Height = shape.Height, Width = shape.Width, Labels = shape.Labels, Colliders = shape.Colliders, Step = shape.Step,
-        Camera = shape.Camera, Proportions = LookProportionsValue.From(shape.Proportions),
+        Camera = shape.Camera, Proportions = LookProportionsValue.From(shape.Proportions), OwnBones = LookBoneValue.From(shape.OwnBones),
     };
 
     /// <summary>The shape; a saved factor that isn't finite and above 0 (an edited file) reads as the game's size there.</summary>
@@ -287,7 +294,7 @@ internal sealed class LookShapeValue
     {
         Height = BodyShape.Valid(Height) ? Height : 1f,
         Width = Opt(Width), Labels = Opt(Labels), Colliders = Opt(Colliders), Step = Opt(Step), Camera = Opt(Camera),
-        Proportions = Proportions?.ToProportions(),
+        Proportions = Proportions?.ToProportions(), OwnBones = LookBoneValue.ToBones(OwnBones),
     };
 
     private static float? Opt(float? v) => v is { } f && BodyShape.Valid(f) ? f : null;
@@ -532,6 +539,7 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         {
             BodyShapeSync.Set(entity, shape);
             ProportionSync.Set(entity, shape);   // its proportions and width (kiln:body-proportions)
+            OwnBoneShapeSync.Set(entity, shape);   // its own bones (kiln:own-bone-shapes)
             CharacterEditorDraftNet.OwnShapeChanged(entity, shape);   // whole, to its own player (the barber's sliders)
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
@@ -548,6 +556,7 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
     {
         BodyShapeSync.ClearAll();
         ProportionSync.ClearAll();
+        OwnBoneShapeSync.ClearAll();
     }
 
     public void DrawPlaces(EntityId entity, PlacedDraw? draw)
@@ -1374,7 +1383,7 @@ internal static class AppearanceRuntime
     /// without each field the barber picked anew in the game's bytes (as <see cref="Barber"/>: a new preset also drops the
     /// custom parts), then each field <paramref name="draft"/> sets: even the same preset replaces the held
     /// looks and parts (the size stays, as in a profile; a draft from WithPreset carries the preset's own parts), parts
-    /// merge slot by slot, a size replaces the held one. All of it
+    /// merge slot by slot, a size replaces the held one (its own bones only when the draft speaks of them). All of it
     /// over <paramref name="finalGame"/>, the draft's game bytes.</summary>
     internal static CharacterLook BarberDraftLook(LookOverlayValue? held, CharacterLook heldGame, LookOverlayValue draft,
         CharacterLook finalGame)
@@ -1419,7 +1428,13 @@ internal static class AppearanceRuntime
         }
         foreach (var (place, v) in draft.Places ?? [])
             (o.Places ??= new(StringComparer.Ordinal))[place] = v.Copy();
-        if (draft.Shape is { } shape) o.Shape = shape.Copy();
+        if (draft.Shape is { } shape)
+        {
+            // An older Kiln's draft can't name the own bones, and what it can't name isn't its to take off.
+            var bones = o.Shape?.OwnBones;
+            o.Shape = shape.Copy();
+            o.Shape.OwnBones ??= bones;
+        }
         return o.Over(finalGame);
     }
 
