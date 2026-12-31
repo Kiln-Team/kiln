@@ -218,18 +218,30 @@ int main() {
         auto unknown = scoped;
         unknown.active_altar_placement = 1u << 31;
         check(read_in(&unknown, &out) && is_default(out), "unknown-only ABI input cannot reserve an extra entity slot");
-        check(g_altar_slots.load() == 0, "no scoped snapshots are published before the first grant");
+        check(g_altar_slots.load() == 0 && g_altar_placement_slots.load() == 0 &&
+                  (g_active_rule_kinds.load() & kRuleAltarPlacement) == 0,
+              "no scoped snapshots are published before the first grant");
+        store(g_local, &unknown);
+        check(g_altar_slots.load() == 0 && g_altar_placement_slots.load() == 0 &&
+                  (g_active_rule_kinds.load() & kRuleAltarPlacement) == 0,
+              "unknown-only scoped placement bits do not activate altar placement");
         scoped.active_altar_placement |= 1u << 31;
         store(g_local, &scoped);
         load(g_local, &out);
         check(out.active_altar_placement == KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT, "native ignores unknown scoped bits");
-        check(g_altar_slots.load() == 1, "a placement grant activates the scoped callbacks");
+        check(g_altar_slots.load() == 1 && g_altar_placement_slots.load() == 1 &&
+                  (g_active_rule_kinds.load() & kRuleAltarPlacement) != 0,
+              "a placement grant activates the scoped callbacks and placement rule kind");
         scoped.active_altar_placement = 0;
         scoped.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
         store(g_local, &scoped);
-        check(g_altar_slots.load() == 1, "replacing placement with removal keeps a single active snapshot");
+        check(g_altar_slots.load() == 1 && g_altar_placement_slots.load() == 0 &&
+                  (g_active_rule_kinds.load() & kRuleAltarPlacement) == 0,
+              "replacing placement with removal keeps a single scoped snapshot and clears placement rule kind");
         store(g_local, nullptr);
-        check(g_altar_slots.load() == 0, "clearing the final grant returns both scoped callbacks to idle");
+        check(g_altar_slots.load() == 0 && g_altar_placement_slots.load() == 0 &&
+                  (g_active_rule_kinds.load() & kRuleAltarPlacement) == 0,
+              "clearing the final grant returns both scoped callbacks to idle");
     }
     input = kDefault;
     input.flags = KILN_RULES_GLIDE_BOOST;
@@ -393,8 +405,9 @@ int main() {
         r1.glide_sink = 0.5f;
         r1.build_cost = 0.5f;
         r1.fall_speed = 0.5f;
+        r1.active_altar_placement = KILN_RULES_ALTAR_IGNORE_NO_BUILD_ZONES;
         const uint32_t all_kinds = kRuleFly | kRuleZone | kRuleGlideSink | kRuleGlideStam | kRuleGlideStep |
-                                   kRuleShroud | kRuleCosts | kRuleDig | kRuleFallSpeed;
+                                   kRuleShroud | kRuleCosts | kRuleDig | kRuleFallSpeed | kRuleAltarPlacement;
         store(g_players[1], &r1);
         check(g_active_rule_kinds.load() == all_kinds, "setting all rule kinds activates every corresponding bit");
         r2.flags = KILN_RULES_FLY_ANYWHERE;
@@ -402,9 +415,10 @@ int main() {
         r2.dig_damage = 2.0f;
         r2.build_refund = 0.5f;
         r2.glide_sink = 0.0f;
+        r2.active_altar_placement = KILN_RULES_ALTAR_REQUIRE_FULL_COVERAGE;
         store(g_players[2], &r2);
         store(g_players[1], nullptr);
-        check(g_active_rule_kinds.load() == (kRuleFly | kRuleShroud | kRuleDig | kRuleCosts | kRuleGlideSink | kRuleGlideStep),
+        check(g_active_rule_kinds.load() == (kRuleFly | kRuleShroud | kRuleDig | kRuleCosts | kRuleGlideSink | kRuleGlideStep | kRuleAltarPlacement),
               "clearing player 1 keeps only kinds still held by player 2");
         store(g_players[2], nullptr);
         check(g_active_rule_kinds.load() == 0u, "clearing final player returns active rule kinds to zero");

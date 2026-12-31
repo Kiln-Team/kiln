@@ -142,14 +142,19 @@ constexpr uint32_t kRuleShroud = 1u << 5;
 constexpr uint32_t kRuleCosts = 1u << 6;
 constexpr uint32_t kRuleDig = 1u << 7;
 constexpr uint32_t kRuleFallSpeed = 1u << 8;
+constexpr uint32_t kRuleAltarPlacement = 1u << 9;
 std::atomic<uint32_t> g_active_rule_kinds{0};
 // The glider's gravity tap is subscribed (sync_rule_hooks): FallSpeed's top speed (falls.cpp FallLimit) applies only with
 // it, its falling-gravity half (falls.cpp:187); set after the subscription, cleared before it goes.
 std::atomic<bool> g_grav_armed{false};
 std::atomic<uint32_t> g_fly_slots{0}, g_zone_slots{0}, g_glide_sink_slots{0}, g_glide_stam_slots{0},
-    g_glide_step_slots{0}, g_shroud_slots{0}, g_costs_slots{0}, g_dig_slots{0};
+    g_glide_step_slots{0}, g_shroud_slots{0}, g_costs_slots{0}, g_dig_slots{0}, g_altar_placement_slots{0};
 std::mutex g_rule_sync_mu;
 std::atomic<void (*)()> g_on_local_rules_changed{nullptr};
+using AltarSyncFn = bool (*)(bool want);
+std::atomic<AltarSyncFn> g_altar_sync{nullptr};
+std::atomic<uint32_t>* g_altar_hooks_out = nullptr;  // protected by g_rule_sync_mu
+bool g_altar_capable = false;                        // protected by g_rule_sync_mu
 
 uint32_t rule_kinds_of(const KilnRulesPlayer& p) {
     uint32_t k = 0;
@@ -162,6 +167,7 @@ uint32_t rule_kinds_of(const KilnRulesPlayer& p) {
     if (p.build_cost != 1.0f || p.build_refund != 1.0f) k |= kRuleCosts;
     if ((p.flags & KILN_RULES_MINE_ANY) || p.dig_damage != 1.0f) k |= kRuleDig;
     if (p.fall_speed != 1.0f) k |= kRuleFallSpeed;
+    if (p.active_altar_placement != 0) k |= kRuleAltarPlacement;
     return k;
 }
 
@@ -176,10 +182,32 @@ uint32_t recompute_active_rule_kinds() {
     if (g_costs_slots.load(std::memory_order_acquire) != 0) k |= kRuleCosts;
     if (g_dig_slots.load(std::memory_order_acquire) != 0) k |= kRuleDig;
     if (g_fall_slots.load(std::memory_order_acquire) != 0) k |= kRuleFallSpeed;
+    if (g_altar_placement_slots.load(std::memory_order_acquire) != 0) k |= kRuleAltarPlacement;
     return k;
 }
 
 void sync_rule_hooks();
+
+void sync_altar_locked(uint32_t mask) {
+    if (!g_altar_capable) return;
+    const auto fn = g_altar_sync.load(std::memory_order_acquire);
+    if (!fn) return;
+    if (!fn((mask & kRuleAltarPlacement) != 0)) {
+        g_altar_capable = false;
+        if (g_altar_hooks_out) g_altar_hooks_out->fetch_and(~KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT, std::memory_order_relaxed);
+    }
+}
+
+void register_altar_placement(uint32_t altar_hooks, std::atomic<uint32_t>* hooks_out, AltarSyncFn fn) {
+    {
+        std::lock_guard lock(g_rule_sync_mu);
+        g_altar_sync.store(fn, std::memory_order_release);
+        g_altar_hooks_out = hooks_out;
+        g_altar_capable = (altar_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) != 0;
+        if (hooks_out && altar_hooks) hooks_out->fetch_or(altar_hooks, std::memory_order_relaxed);
+    }
+    if (altar_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) sync_rule_hooks();
+}
 
 constexpr float kMaxGlideSink = 10.0f;
 constexpr float kMaxGlideAccel = 100.0f;
@@ -299,6 +327,7 @@ void store(Slot& s, const KilnRulesPlayer* r) {
         inc_kind(kRuleCosts, g_costs_slots);
         inc_kind(kRuleDig, g_dig_slots);
         inc_kind(kRuleFallSpeed, g_fall_slots);
+        inc_kind(kRuleAltarPlacement, g_altar_placement_slots);
         if (added_k) g_active_rule_kinds.fetch_or(added_k, std::memory_order_release);
         s.value = d;
         if (was_altar && !now_altar) g_altar_slots.fetch_sub(1, std::memory_order_relaxed);
@@ -315,6 +344,7 @@ void store(Slot& s, const KilnRulesPlayer* r) {
         dec_kind(kRuleCosts, g_costs_slots);
         dec_kind(kRuleDig, g_dig_slots);
         dec_kind(kRuleFallSpeed, g_fall_slots);
+        dec_kind(kRuleAltarPlacement, g_altar_placement_slots);
     }
     if (need_sync) sync_rule_hooks();
     if (local_vr_changed) {
@@ -2145,6 +2175,9 @@ void sync_rule_hooks() {
         g_subs.glide_before.reset();
         g_subs.glide_after.reset();
     }
+
+    // 7. active altar placement (AltarPlacementFinal before AltarPlacementCapture when arming, reverse when disarming)
+    sync_altar_locked(mask);
 }
 
 void install() {
@@ -2340,6 +2373,7 @@ void sync_rule_hooks() {
     const uint32_t mask = recompute_active_rule_kinds();
     g_active_rule_kinds.store(mask, std::memory_order_release);
     g_grav_armed.store((mask & (kRuleGlideSink | kRuleFallSpeed)) != 0, std::memory_order_release);  // as if it hooked
+    sync_altar_locked(mask);
 }
 #endif  // !KILN_RULES_HOST_TEST
 
@@ -2364,8 +2398,11 @@ void KILN_CALL on_ready(void*) {
     if (sitting >= 0 && sitting < 64) g_sitting = static_cast<int>(sitting);
     const uint32_t hooks = g_hooks.load(std::memory_order_relaxed);
     const bool common = gf::world::currentEntityId::is_resolved() && gf::items::jobStorage::is_resolved() && L.storage_kind >= 0;
-    if (common) g_hooks |= kiln_rules_cursor::install_altar(g_api, g_owner, types,
-        (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0);
+    const uint32_t altar_hooks = common
+        ? kiln_rules_cursor::install_altar(g_api, g_owner, types,
+              (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0)
+        : 0;
+    register_altar_placement(altar_hooks, &g_hooks, &kiln_rules_cursor::sync_altar_placement);
     LOGI("active altar placement %s, removal %s", g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "on" : "OFF",
          g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL ? "on" : "OFF");
     {  // since 0.2.0-dev.32.17: the landing read, where the build's reflection agrees with sigdb
@@ -2443,6 +2480,7 @@ bool any_tool_radius() { return g_tune_slots.load(std::memory_order_relaxed) != 
 void set_local_rules_hook(void (*fn)()) { g_on_local_rules_changed.store(fn, std::memory_order_release); }
 #ifndef KILN_RULES_HOST_TEST
 bool any_altar_rules() { return g_altar_slots.load(std::memory_order_relaxed) != 0; }
+bool any_altar_placement() { return g_altar_placement_slots.load(std::memory_order_relaxed) != 0; }
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }
 bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
 bool actor_gliding(void* actor) { return actor_state_of(actor, kHangGliding); }
