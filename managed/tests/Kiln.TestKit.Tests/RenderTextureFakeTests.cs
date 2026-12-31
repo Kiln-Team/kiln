@@ -315,7 +315,7 @@ public sealed class RenderTextureFakeTests
         var view = kiln.As(mod, () => Render.CreateView(eye, Quaternion.Identity, new() { Width = 512, Height = 256, Every = 2 }));
         kiln.Step();
         var r = kiln.As(mod, view.Read);
-        Assert.Equal((RenderViewState.Waiting, ViewRoomReason.NeedsRestart, (long?)null), (r.State, r.Reason, r.Age));
+        Assert.Equal((RenderViewState.Waiting, ViewRoomReason.NeedsRestart, (long?)null), (r.State, r.Reason, r.AgeFrames));
         Assert.NotEmpty(r.Detail);
         kiln.RenderTextures.ViewRoom = new() { State = ViewRoomState.Ready, Room = 1 };
         kiln.Step(5);
