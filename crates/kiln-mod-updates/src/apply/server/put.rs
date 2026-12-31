@@ -17,7 +17,6 @@ use crate::task::Progress;
 use crate::updates::apply::env::{self, Runtime};
 use crate::updates::apply::{download, for_an_older_kiln, needs_newer_kiln, planning::canceled, switching, Ctx, Failed, Fetched, LeavingMod, Outcome, Plan,
     Ready, ReadyMod, Switched};
-use crate::updates::choice;
 use crate::{Error, ErrorCode, Result};
 use serde_json::{json, Value};
 
@@ -39,13 +38,7 @@ pub fn fetch(ctx: &Ctx, host: &dyn Host, plan: &Plan, groups: Option<&[String]>,
         match download::download_group(ctx, &here.profile, group, progress) {
             Ok(g) => got.push(g),
             Err(e) if e.code == ErrorCode::Canceled => return Err(e),
-            Err(error) => out.failed.push(Failed {
-                group: group.id.clone(),
-                names: group.names(),
-                mods: group.mods.iter().map(|m| choice::key(m.kind, &m.id)).collect(),
-                error,
-                api: None,
-            }),
+            Err(error) => out.failed.push(group.failed(error)),
         }
     }
     for mut group in download::merged(ctx.dirs, got)? {
@@ -276,7 +269,8 @@ fn put_in(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bo
         }
     })?;
     record::take_out(ctx.dirs, instance, |e| e.mods.is_empty())?;
-    Ok(Switched { profile: ready.profile.clone(), group: ready.group.clone(), mods: ready.mods.clone(), notes: ready.notes.clone(),
+    let leaving = leaving.into_iter().cloned().collect();
+    Ok(Switched { profile: ready.profile.clone(), group: ready.group.clone(), mods: ready.mods.clone(), leaving, notes: ready.notes.clone(),
         activated: Vec::new(), not_activated: Vec::new(), history: id })
 }
 
@@ -511,7 +505,7 @@ pub fn record_written(ctx: &Ctx, host: &dyn Host, ready: &[Ready], backup: Optio
     let entry = Entry { backup, state: State::Done, told: true, ..Entry::waiting(Reach::Rented, mods.chain(gone).collect()) };
     let history = record::add(ctx.dirs, host.instance(), entry)?;
     for r in ready {
-        let done = Switched { profile: r.profile.clone(), group: r.group.clone(), mods: r.mods.clone(), notes: r.notes.clone(),
+        let done = Switched { profile: r.profile.clone(), group: r.group.clone(), mods: r.mods.clone(), leaving: r.leaving.clone(), notes: r.notes.clone(),
             activated: Vec::new(), not_activated: Vec::new(), history };
         switching::went_in(ctx, r, &Outcome::Updated(done));
     }

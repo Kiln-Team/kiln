@@ -67,13 +67,7 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
         match download_group(ctx, &profile, group, progress) {
             Ok(g) => got.push(g),
             Err(e) if e.code == ErrorCode::Canceled => return Err(e),
-            Err(error) => out.failed.push(Failed {
-                group: group.id.clone(),
-                names: group.names(),
-                mods: group.mods.iter().map(|m| choice::key(m.kind, &m.id)).collect(),
-                error,
-                api: None,
-            }),
+            Err(error) => out.failed.push(group.failed(error)),
         }
     }
     let games = env::games(ctx, &profile.id)?;
