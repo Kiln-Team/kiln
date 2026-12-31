@@ -130,9 +130,7 @@ public static partial class Build
             var bases = BuildWaterWorld.ReadBases();
             if (bases is null) return new("Protected", "Player-base coverage is unavailable.");
             foreach (var b in bases)
-                if (max.X >= b.Center.X - b.Half.X && min.X <= b.Center.X + b.Half.X &&
-                    max.Y >= b.Center.Y - b.Half.Y && min.Y <= b.Center.Y + b.Half.Y &&
-                    max.Z >= b.Center.Z - b.Half.Z && min.Z <= b.Center.Z + b.Half.Z)
+                if (BuildWaterWorld.InBase(b, min, max))
                     return new("Protected", $"The site touches base {b.Altar}.", CellOf(b.Center));
         }
         var actor = plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor;
@@ -206,7 +204,7 @@ public static partial class Build
         return Gameplay.ZoneInBox(actor, a, b, GameplayActions.Build | GameplayActions.Terraform);
     }
 
-    private static (WorldPosition Low, WorldPosition High) Inward(WorldPosition low, WorldPosition high)
+    internal static (WorldPosition Low, WorldPosition High) Inward(WorldPosition low, WorldPosition high)
     {
         static (double, double) Axis(double a, double b)
         {

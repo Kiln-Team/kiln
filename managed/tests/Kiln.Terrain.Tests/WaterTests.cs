@@ -214,6 +214,28 @@ public sealed partial class WaterTests
     }
 
     [Fact]
+    public void Water_that_only_shares_a_face_with_a_base_is_outside_it()
+    {
+        using var kiln = Start(out _);
+        var world = new BuildWaterWorld();
+        // 30..34 m on x and z, 50..54 m on y: cells 60..67 and 100..107
+        FakeBuildTable.WaterBases = [new(new(777), new(32, 52, 32), new(2, 2, 2), false)];
+        kiln.Run(() =>
+        {
+            var one = new CellBox(64, 104, 64, 1, 1, 1);
+            foreach (var outside in new[] { one with { X = 59 }, one with { X = 68 }, one with { Y = 99 }, one with { Y = 108 },
+                one with { Z = 59 }, one with { Z = 68 }, new CellBox(59, 99, 59, 1, 1, 1) })
+            {
+                Assert.Equal("", world.Check(outside, new()));
+                Assert.Equal("", world.Check(outside, new() { Flags = BuildFlags.InBases, BasePermission = _ => false }));
+            }
+            foreach (var inside in new[] { one with { X = 60 }, one with { X = 67 }, one with { Y = 100 }, one with { Y = 107 },
+                one with { Z = 60 }, one with { Z = 67 } })
+                Assert.Contains("base", world.Check(inside, new()));
+        });
+    }
+
+    [Fact]
     public async Task Fill_checks_the_native_pour_fringe_not_just_the_selected_column()
     {
         using var kiln = Start(out var f);
