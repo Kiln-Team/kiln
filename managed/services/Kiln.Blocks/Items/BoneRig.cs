@@ -3,7 +3,6 @@
 // followProportions, adjustable, bones and springs of a boneSets block, their checks, and the KRG1 block they become in the cooked
 // <set>.kbones. The table of a spring's numbers has a twin in tools/modelcook/cook/rig.py, which writes the files, and one in
 // native/services/visuals/strand_file_core.h, which reads them. docs/kiln/modding/springs.md.
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 
