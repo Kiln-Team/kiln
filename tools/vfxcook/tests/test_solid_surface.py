@@ -31,7 +31,7 @@ sys.path.insert(0, str(REPO / "native" / "services" / "vfx" / "shaders" / "test"
 
 from spvsim import Buffer, Sim, f2u, u2f  # noqa: E402
 from test_material import MatMod, block_fields, decoded  # noqa: E402
-from test_vfxcook import cook, run  # noqa: E402
+from test_vfxcook import Mod, cook, run  # noqa: E402
 
 HAVE_GLSLANG = shutil.which("glslangValidator") is not None
 HAVE_SPIRV_VAL = shutil.which("spirv-val") is not None
@@ -325,6 +325,24 @@ class Kit(unittest.TestCase):
             self.assertIn(b"kiln-vfx-solid-%d" % ABI, code)
             if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
                 self.assertEqual(r.get("validated"), "spirv-val passed", (name, r))
+
+    def test_the_pages_first_shader_works_as_written(self):
+        """docs/kiln/modding/materials.md, "Solid surface shaders": its steps 1 to 3, with nothing added."""
+        page = (REPO / "docs" / "kiln" / "modding" / "materials.md").read_text(encoding="utf-8").split("\n## Solid surface shaders\n")[1].split("\n## ")[0]
+        block = json.loads(re.search(r"```json\n(.*?)```", page, flags=re.S)[1])
+        (name, material), = block["materials"].items()
+        shader = Path(material["shader"]).stem
+        source = next(h for h in re.findall(r"```hlsl\n(.*?)```", page, flags=re.S) if f"void {shader}(" in h)
+        with tempfile.TemporaryDirectory() as t:
+            m = Mod(t, "beginner", None, raw_doc=json.dumps({"format": 1, **block}))
+            (m.dir / "surfaces").mkdir()
+            (m.dir / "surfaces" / f"{shader}.hlsl").write_text(source)
+            built = json.loads(run("surface", "build", "--mod", str(m.dir), ok=(0,)).stdout)
+            self.assertTrue((m.dir / material["shader"]).is_file(), built)
+            c = cook(m, tmp=t)
+            self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
+            got, = c.report["materials"]
+            self.assertEqual((got["name"], got["shader"], got["shaderConstants"], got["hook"]), (name, material["shader"], material["shaderConstants"], True))
 
     def test_refused(self):
         bad = build({

@@ -387,10 +387,23 @@ passes, driver shader disk caches disabled, flat 64×64 L1-cached textures so st
 | NVIDIA GeForce RTX 3080 Ti (`0x9b154080`, 1.4.357) | 11.585–11.599 ms (sd 0.11 ms) | 11.801–11.806 ms (**+1.74% to +1.91%**, +3 µs / 1440p screen) | 11.817–11.900 ms (**+2.01% to +2.60%**, +4 µs / 1440p screen) | 88–103 ms -> 102–149 ms |
 | AMD Ryzen 7 7800X3D iGPU (RADV RAPHAEL_MENDOCINO, 2 CUs, `0x6803001`, 1.4.363) | 224.74–224.83 ms (sd 0.03 ms) | 227.20–227.26 ms (**+1.08% to +1.10%**, +33 µs / 1440p screen) | 229.85–229.92 ms (**+2.26% to +2.27%**, +70 µs / 1440p screen) | 15.5–17.0 ms -> 28.6–36.4 ms |
 
-On non-mod pixels (`tag == 0`), all 6 G-buffer render targets match the unchanged shader **bit for bit**. Even in this zero-cache-miss
-synthetic microbenchmark, the grafted fast path adds ~3–4 µs per full 1440p screen of 100% solid-model coverage on an RTX 3080 Ti
-(< 0.05% of a real frame); when no mod uses a solid shader on a start, `Model_GBuffer` is not grafted at all (0.00% cost). Pipeline
-compile overhead is one-time and cached by `vk_pipeline_cache.bin`.
+**All four shaders, RTX 3080 Ti, measured again on 2026-12-31** (`solid_gpu.py --cost`, 268.4M pixels, 6 interleaved rounds, each shader
+compiled twice). The time is for a whole 2560x1440 screen, against the game's own shader:
+
+| Shader | Ordinary, 1 hook | Second layer, 1 hook | Second layer, 8 hooks | Empty hook | Sample's blade |
+|---|---|---|---|---|---|
+| Instanced v0 | -1 to 0 µs | +1 µs | -6 µs | +46 µs | +73 µs |
+| Instanced v1 | -5 to -2 µs | -165 µs | -131 µs | +57 µs | +78 µs |
+| Meshlet v0 | +4 µs | +30 µs | +200 µs | +54 µs | +76 µs |
+| Meshlet v1 | +1 to +7 µs | +4 µs | +162 µs | +58 µs | +76 µs |
+
+The second layer's numbers come from the driver's register count for the whole shader (`VK_KHR_pipeline_executable_properties`): 80 is quick, 93 to
+96 is slow. The game's own Instanced v1 has 95 and is slow; the graft happens to bring it to 80. Eight hooks bring Meshlet v0 from 80 to 95. The
+older patches do the same (held-weapon glow alone: Meshlet v1 from 80 to 96, +136 µs). It stays the same every time the shader is compiled. 22
+of the game's 3,471 materials have a second layer.
+
+On non-mod pixels (`tag == 0`), all 6 G-buffer render targets match the unchanged shader **bit for bit**. When no mod uses a solid shader on a
+start, `Model_GBuffer` is not grafted at all. Compiling takes 175 to 221 ms per shader with eight hooks instead of 83 to 121 ms, once; `vk_pipeline_cache.bin` keeps it.
 
 ### 8.4 Depth and shadow passes (cutting holes) **[spv] [data]**
 `Model_GBuffer_*` runs with `EarlyFragmentTests`, `depthWriteEnable = False`, and `depthComparisonFunction = Equal`; depth was already
