@@ -32,6 +32,7 @@
 .k-mi-file:has(:disabled) { cursor: default; }
 .k-mi-file-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .k-mi-file-title { font-weight: 600; }
+.k-mi-file-size { white-space: nowrap; }
 .k-mi-file .k-mi-note { display: inline; }
 .deck .deck-dialog.k-mi-deck .k-mi-files { gap: .25rem; }
 .deck .deck-dialog.k-mi-deck .k-mi-file { gap: 1rem; min-height: 3rem; padding: .5rem 0; scroll-margin: 1rem; }
