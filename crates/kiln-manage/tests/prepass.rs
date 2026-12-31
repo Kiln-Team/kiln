@@ -887,3 +887,203 @@ sys.exit(0)
         "unrelated Kiln mod cook must NOT respawn prepass when SF inputs did not change"
     );
 }
+
+#[test]
+fn run_command_allows_long_pass_while_progress_advances() {
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    let s = scratch("stall-progress");
+    let client = setup_install(&s.0, "progress-client", GameKind::Client, Platform::Proton);
+    let Plan::Due(due) = prepass::plan(&client) else { panic!("expected Due") };
+
+    let fake = s.0.join("fake_steady.py");
+    put(
+        fake.clone(),
+        r#"import json, sys, time
+print(json.dumps({"type":"progress","stage":"prepare","modId":"","modName":"","current":0,"total":8}), flush=True)
+time.sleep(0.25)
+for i in range(1, 9):
+    print(json.dumps({"type":"progress","stage":"mod","modId":f"mod-{i}","modName":f"Mod {i}","current":i,"total":8}), flush=True)
+    time.sleep(0.25)
+print(json.dumps({"type":"progress","stage":"commit","modId":"","modName":"","current":8,"total":8}), flush=True)
+time.sleep(0.25)
+print(json.dumps({"type":"result","status":"done","applied":True,"tookMs":2500,"mods":8}), flush=True)
+sys.exit(0)
+"#,
+    );
+
+    let cmd = PrepassCmd {
+        program: py,
+        args: vec![fake.as_os_str().to_os_string()],
+        env: Vec::new(),
+        env_remove: Vec::new(),
+        cwd: client.path.clone(),
+        platform: "test",
+    };
+
+    let stall_limit = Duration::from_secs(1);
+    let mut events = Vec::<ProgressEvent>::new();
+    let t0 = Instant::now();
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd,
+        true,
+        stall_limit,
+        &mut |ev| events.push(ev.clone()),
+        &|| false,
+    );
+    assert_eq!(out, Outcome::Applied { took_ms: 2500, mods: Some(8) });
+    assert!(
+        t0.elapsed() > stall_limit,
+        "steady pass must exceed stall_limit in total elapsed time: {:?}",
+        t0.elapsed()
+    );
+    assert_eq!(events.len(), 10);
+}
+
+#[test]
+fn run_command_stops_stalled_or_repeating_helper_and_recovers_stage() {
+    let Some(py) = python_bin() else {
+        eprintln!("skipped: no python3");
+        return;
+    };
+    let s = scratch("stall-stop");
+    let client = setup_install(&s.0, "stall-client", GameKind::Client, Platform::Proton);
+    let Plan::Due(due) = prepass::plan(&client) else { panic!("expected Due") };
+
+    let fake = s.0.join("fake_stall.py");
+    put(
+        fake.clone(),
+        r#"import json, pathlib, sys, time
+mode = sys.argv[1]
+game = pathlib.Path(sys.argv[2])
+def dirty_stage():
+    stage = game / '.enshrouded.shroudforge-stage'
+    stage.mkdir(parents=True, exist_ok=True)
+    (stage / 'enshrouded.kfc.rollback').write_bytes(b'ORIGINAL-KFC')
+    (stage / 'enshrouded.kfc_resources.rollback').write_bytes(b'ORIGINAL-RES')
+    (stage / 'pending.json').write_text('[["enshrouded.kfc_resources",true],["enshrouded.kfc",true]]')
+    (game / 'enshrouded.kfc_resources').write_bytes(b'HALF-WRITTEN-STALLED')
+
+if mode == 'one-step-then-still':
+    dirty_stage()
+    print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":2}), flush=True)
+    time.sleep(60)
+if mode == 'repeat-same-line':
+    dirty_stage()
+    stop = game / 'kiln' / 'state' / 'prepass.stop'
+    for _ in range(300):
+        if stop.exists():
+            print(json.dumps({"type":"result","status":"stopped","reason":"stopped"}), flush=True)
+            sys.exit(11)
+        print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":2}), flush=True)
+        time.sleep(0.1)
+    sys.exit(1)
+if mode == 'stop-wins':
+    print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":2}), flush=True)
+    stop = game / 'kiln' / 'state' / 'prepass.stop'
+    for _ in range(300):
+        if stop.exists():
+            print(json.dumps({"type":"result","status":"stopped","reason":"stopped"}), flush=True)
+            sys.exit(11)
+        time.sleep(0.02)
+    sys.exit(1)
+if mode == 'exit-same-round':
+    print(json.dumps({"type":"progress","stage":"mod","modId":"alpha","modName":"Alpha Stacker","current":1,"total":1}), flush=True)
+    print(json.dumps({"type":"result","status":"done","applied":True,"tookMs":42,"mods":1}), flush=True)
+    sys.exit(0)
+"#,
+    );
+
+    let cmd_for = |mode: &str| PrepassCmd {
+        program: py.clone(),
+        args: vec![
+            fake.as_os_str().to_os_string(),
+            OsString::from(mode),
+            client.path.as_os_str().to_os_string(),
+        ],
+        env: Vec::new(),
+        env_remove: Vec::new(),
+        cwd: client.path.clone(),
+        platform: "test",
+    };
+
+    let stall_limit = Duration::from_secs(1);
+
+    // 1. Reports one step and then stands still: stopped after stall_limit and stage is recovered.
+    let mut events = Vec::<ProgressEvent>::new();
+    let t0 = Instant::now();
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("one-step-then-still"),
+        true,
+        stall_limit,
+        &mut |ev| events.push(ev.clone()),
+        &|| false,
+    );
+    assert!(
+        matches!(out, Outcome::Failed(ref msg) if msg.contains("no progress") && msg.contains("1 s")),
+        "expected stall failure mentioning no progress for 1 s, got {out:?}"
+    );
+    assert_eq!(events.len(), 1);
+    assert!(t0.elapsed() >= stall_limit && t0.elapsed() < Duration::from_secs(10));
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc")).unwrap(), b"ORIGINAL-KFC");
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(), b"ORIGINAL-RES");
+    assert!(!client.path.join(".enshrouded.shroudforge-stage").exists());
+    assert!(!client.path.join(STOP_REL).exists());
+
+    // 2. Repeating the same progress line does not reset the stall clock.
+    let mut repeated = Vec::<ProgressEvent>::new();
+    let t1 = Instant::now();
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("repeat-same-line"),
+        true,
+        stall_limit,
+        &mut |ev| repeated.push(ev.clone()),
+        &|| false,
+    );
+    assert!(
+        matches!(out, Outcome::Failed(ref msg) if msg.contains("no progress") && msg.contains("1 s")),
+        "repeating identical progress lines must still time out as stalled, got {out:?}"
+    );
+    assert!(repeated.len() >= 3, "expected repeated progress lines, got {}", repeated.len());
+    assert!(t1.elapsed() >= stall_limit.saturating_sub(Duration::from_millis(100)) && t1.elapsed() < Duration::from_secs(10));
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc")).unwrap(), b"ORIGINAL-KFC");
+    assert_eq!(std::fs::read(client.path.join("enshrouded.kfc_resources")).unwrap(), b"ORIGINAL-RES");
+    assert!(!client.path.join(".enshrouded.shroudforge-stage").exists());
+    assert!(!client.path.join(STOP_REL).exists());
+
+    // 3. A requested stop wins over the stall limit in the same loop round.
+    let stop_now = AtomicBool::new(false);
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("stop-wins"),
+        true,
+        stall_limit,
+        &mut |_| {
+            std::thread::sleep(stall_limit + Duration::from_millis(150));
+            stop_now.store(true, Ordering::SeqCst);
+        },
+        &|| stop_now.load(Ordering::SeqCst),
+    );
+    assert_eq!(out, Outcome::Canceled);
+
+    // 4. A helper that ends by itself in the same round counts as ended even if stall_limit elapsed in that round.
+    let out = prepass::run_command(
+        &client,
+        &due,
+        &cmd_for("exit-same-round"),
+        true,
+        stall_limit,
+        &mut |_| std::thread::sleep(stall_limit + Duration::from_millis(150)),
+        &|| false,
+    );
+    assert_eq!(out, Outcome::Applied { took_ms: 42, mods: Some(1) });
+}
