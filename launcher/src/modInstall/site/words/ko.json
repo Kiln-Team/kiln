@@ -74,7 +74,7 @@
     "leaves": "{name}은(는) 빠집니다. 새 버전에는 없습니다."
   },
   "undo": {
-    "returns": "업데이트가 뺐던 것이라 다시 넣습니다: {names}",
+    "returns": "다시 넣습니다: {names}",
     "takenDown": "{name} {version}은(는) 내려져서 Kiln이 다시 넣지 않습니다. 업데이트하거나 제거하세요.",
     "takenDownPack": "{name} {version}은(는) 내려져서 Kiln이 되돌리지 않습니다. 팩을 업데이트하거나 모드를 제거하세요.",
     "removed": "{name} 제거됨"

@@ -801,7 +801,7 @@ test("an update that takes a mod out: the row, the report, What changed and the 
   await page.getByRole("complementary", { name: "Selected mod" }).getByTestId("details-goback").click();
   const back = page.getByTestId("server-back-window");
   await expect(back).toContainText("Isle Guard goes back to 1.0.0.");
-  await expect(back).toContainText("Brought back, because the update took it out: Tide Clock");
+  await expect(back).toContainText("Brought back: Tide Clock");
 });
 
 /** What waits for a restart, and what was there before an update, was taken down on its site. */

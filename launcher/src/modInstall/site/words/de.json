@@ -77,7 +77,7 @@
     "leaves": "Nimmt {name} heraus: Die neue Version enthält sie nicht mehr."
   },
   "undo": {
-    "returns": "Wieder dabei, weil das Update sie herausgenommen hat: {names}",
+    "returns": "Wieder dabei: {names}",
     "takenDown": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Version nicht wieder ins Profil. Aktualisiere die Mod oder entferne sie.",
     "takenDownPack": "{name} {version} wurde zurückgezogen, deshalb geht Kiln nicht zurück. Aktualisiere das Pack oder entferne die Mod.",
     "removed": "{name} entfernt"

@@ -83,7 +83,7 @@
     "leaves": "Usuwa {name}: nowa wersja już go nie ma."
   },
   "undo": {
-    "returns": "Wraca, bo usunęła go aktualizacja: {names}",
+    "returns": "Wraca: {names}",
     "takenDown": "{name} {version} zdjęto ze strony, więc Kiln nie przywróci tej wersji. Zaktualizuj moda albo go usuń.",
     "takenDownPack": "{name} {version} zdjęto ze strony, więc Kiln nie cofnie zmian. Zaktualizuj paczkę albo usuń moda.",
     "removed": "Usunięto {name}"
