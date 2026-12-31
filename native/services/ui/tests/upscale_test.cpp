@@ -119,7 +119,7 @@ static void aside_game_xess(const std::string& tmp) {
     // the known copy alone: no step aside, taken for the game's own, and not read (no SHA-256): the size says it is the
     // game's copy's; the same when the swap is not wanted
     CHECK(gfx::check_copy(game / "libxess.dll", "libxess.dll", false, known, 1).copy == gfx::Copy::unchecked);
-    const std::string sized = "libxess.dll (" + std::to_string(game_copy.size()) + " bytes, the size of the copy the game ships)";
+    const std::string sized = "libxess.dll (" + std::to_string(game_copy.size()) + " bytes, the size of the copy Kiln knows)";
     auto a = gfx::detect_aside_files(game, false, false, true, known, 1);
     CHECK(a.bits == 0 && a.files.empty() && a.game_own.empty() && a.xess_alone == sized && a.xess_alone_sized);
     a = gfx::detect_aside_files(game, false, false, false, known, 1);
@@ -171,6 +171,20 @@ static void aside_game_xess(const std::string& tmp) {
     a = gfx::detect_aside_files(game, false, false);
     CHECK(a.bits == 0 && a.files.empty() && !a.xess_alone.empty());
     fs::remove_all(game);
+
+    // kiln#528: the lines in kiln.log name the file and what Kiln does about it. That the game uses it, Kiln does not know
+    gfx::AsideFiles files;
+    CHECK(gfx::kept_lines(files, true).empty());
+    files.xess_alone = "libxess.dll (77795704 bytes, the size of the copy Kiln knows)", files.xess_alone_sized = true;
+    CHECK(gfx::kept_lines(files, true) == std::vector<std::string>{
+        "libxess.dll (77795704 bytes, the size of the copy Kiln knows) lies next to the game, and no other upscaler tool's file does. Kiln's "
+        "upscaler does not step aside for it"});
+    files.game_own = {"libxess.dll"}, files.xess_alone_sized = false;
+    for (const bool swap : {false, true}) {
+        const auto lines = gfx::kept_lines(files, swap);
+        CHECK(lines.size() == 2 && (lines[1].find("a size Kiln does not know") != std::string::npos) == swap);
+        for (const auto& l : lines) CHECK(l.find("game's own") == std::string::npos && l.find("the game ships") == std::string::npos);
+    }
 }
 
 // A description and input struct as the game fills them (B0's values: 960x540 -> 1920x1080).

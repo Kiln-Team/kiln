@@ -54,7 +54,8 @@ inline constexpr const char* kUpscalerFiles[] = {
 
 // (0.2.0-dev.33.1) The copies of kUpscalerFiles Kiln knows by their contents (size and SHA-256): the game's own files. Since
 // its 2026-12-01 patch (Steam build 27234833) the game ships Intel's libxess.dll of the XeSS SDK 3.0.2 in its folder and
-// loads it by name for its own XeSS option; it is byte for byte the file of Kiln's intel-xess download (vendor_pins.h). A
+// has code to load it by name (whether it does on a PC, Kiln does not know); it is byte for byte the file of Kiln's
+// intel-xess download (vendor_pins.h). A
 // file named here with this size and SHA-256 is the game's, whoever put it there: never a reason to step aside. Another
 // tool is still found by its other files (OptiScaler's own DLL, libxess_dx11.dll, the FidelityFX DLLs, ...).
 // Add an entry when the game ships another upscaler file (its size and SHA-256 from a clean install). Kept equal to the
@@ -157,7 +158,7 @@ struct AsideFiles {
     std::vector<std::string> game_own;  // upscaler files Kiln knows as the game's own (kKnownUpscalerFiles): no reason
     std::string xess_alone;             // a kGameXessFile with no other tool's upscaler file (nor OptiScaler) next to it,
                                         // taken for the game's own (not read): "libxess.dll (N bytes[, the size of the
-                                        // copy the game ships][, SHA-256 x])"
+                                        // copy Kiln knows][, SHA-256 x])"
     bool xess_alone_sized = false;      // its size is that of a copy in kKnownUpscalerFiles
 };
 
@@ -210,7 +211,7 @@ inline AsideFiles detect_aside_files(const std::filesystem::path& game, bool opt
         } else if (!tool && is_xess(f.name)) {
             out.xess_alone_sized = f.check.copy == Copy::unchecked;
             out.xess_alone = std::string(f.name) + " (" + std::to_string(f.check.size) + " bytes" +
-                             (out.xess_alone_sized ? ", the size of the copy the game ships" : "") +
+                             (out.xess_alone_sized ? ", the size of the copy Kiln knows" : "") +
                              (f.check.sha256.empty() ? std::string() : ", SHA-256 " + f.check.sha256) + ")";
         } else {
             out.files.emplace_back(f.name);
@@ -218,6 +219,19 @@ inline AsideFiles detect_aside_files(const std::filesystem::path& game, bool opt
             out.bits |= kAsideUpscaler;
         }
     }
+    return out;
+}
+
+// kiln.log's lines for the upscaler files next to the game that are no reason to step aside. They say what Kiln knows, the
+// file and what Kiln does about it, and nothing about whether the game uses the file. `swap`: an upscaler of Kiln's is chosen.
+inline std::vector<std::string> kept_lines(const AsideFiles& files, bool swap) {
+    std::vector<std::string> out;
+    for (const auto& f : files.game_own)
+        out.push_back(f + " lies next to the game (Kiln knows this copy by its size and SHA-256). Kiln's upscaler does not step aside for it");
+    if (!files.xess_alone.empty())
+        out.push_back(files.xess_alone + " lies next to the game, and no other upscaler tool's file does. Kiln's upscaler does not step aside for it" +
+                      (files.xess_alone_sized || !swap ? "" : ". It has a size Kiln does not know: if Kiln's upscaler misbehaves, a Kiln report with "
+                      "this line helps"));
     return out;
 }
 
