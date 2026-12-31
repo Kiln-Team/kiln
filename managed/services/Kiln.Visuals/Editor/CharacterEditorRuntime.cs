@@ -144,7 +144,12 @@ internal static unsafe class CharacterEditorRuntime
         public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
         public bool InGame => Client.InGame;
         public bool PreviewShapeAvailable => PlayerBonesNative.PreviewDrawn;
-        public bool ShowPreviewShape(DrawnShape shape) => PlayerBonesNative.ShowInPreview(shape.Height, shape.Bones);
+        public bool ShowPreviewShape(DrawnShape shape)
+        {
+            if (!PlayerBonesNative.ShowInPreview(shape.Height, shape.Bones)) return false;
+            OwnBonesNative.ShowInPreview(shape.Own);
+            return true;
+        }
 
         public bool PreviewPartsAvailable => CharacterEditorPartsNative.T != null && Capabilities.Is(CharacterEditor.PreviewPartsCapability);
         public bool ShowPreviewParts(FigureParts parts, out bool left) => CharacterEditorPartsNative.Show(parts, out left);
@@ -204,9 +209,18 @@ internal static unsafe class CharacterEditorRuntime
             _cachedSlots = result;
             return result;
         }
-        public bool ShowSelectionShape(ushort saveSlot, DrawnShape shape) =>
-            !PlayerBonesNative.PreviewSlotDrawn ? shape.IsGame : PlayerBonesNative.ShowInPreviewSlot(saveSlot, shape.Height, shape.Bones);
-        public bool ClearSelectionShapes() => PlayerBonesNative.ClearPreviewSlots();
+        public bool ShowSelectionShape(ushort saveSlot, DrawnShape shape)
+        {
+            if (!PlayerBonesNative.PreviewSlotDrawn) return shape.IsGame;
+            if (!PlayerBonesNative.ShowInPreviewSlot(saveSlot, shape.Height, shape.Bones)) return false;
+            OwnBonesNative.ShowInPreviewSlot(saveSlot, shape.Own);
+            return true;
+        }
+        public bool ClearSelectionShapes()
+        {
+            OwnBonesNative.ClearPreviewSlots();
+            return PlayerBonesNative.ClearPreviewSlots();
+        }
         public bool ShowSelectionFigure(ushort saveSlot, SelectionFigureParts? parts, out bool left)
         {
             left = false;
@@ -270,8 +284,11 @@ internal static unsafe class CharacterEditorRuntime
             {
                 var player = LocalPlayer;
                 if (player.IsNone) return BodyShape.Normal;
-                return (IsHosting ? AppearanceRuntime.HeldShape(player)
-                    : CharacterEditorDraftNet.OwnShape ?? BodyShapeSync.ClientShapeOf(player)) ?? BodyShape.Normal;
+                if (IsHosting) return AppearanceRuntime.HeldShape(player);
+                var told = CharacterEditorDraftNet.OwnShape ?? BodyShapeSync.ClientShapeOf(player) ?? BodyShape.Normal;
+                // Own bones that didn't fit in the server's word are here as everybody's rows, by the names this game has for them.
+                return told.OwnBones.Count == 0 && OwnBoneShapeSync.ClientRowsOf(player) is { Length: > 0 } rows
+                    ? told with { OwnBones = OwnBoneNames.Named(rows) } : told;
             }
         }
 
@@ -282,7 +299,7 @@ internal static unsafe class CharacterEditorRuntime
                 var player = LocalPlayer;
                 if (player.IsNone) return DrawnShape.Game;
                 return IsHosting ? DrawnShape.Of(AppearanceRuntime.HeldShape(player))
-                    : new(BodyShapeSync.ClientShapeOf(player)?.Height ?? 1f, ProportionSync.ClientRowsOf(player));
+                    : new(BodyShapeSync.ClientShapeOf(player)?.Height ?? 1f, ProportionSync.ClientRowsOf(player), OwnBoneShapeSync.ClientRowsOf(player));
             }
         }
 
@@ -1852,6 +1869,8 @@ internal static unsafe class CharacterEditorRuntime
         if (!look.ShapeNamed) overlay.Shape = null;
         else if (look.Shape.IsNormal && st.Mode == CharacterEditorNative.ModeBarber)
             (overlay.Shape, overlay.NormalShape) = (new LookShapeValue(), true);
+        // A barber draft that names a size speaks of the own bones too, also when there are none (LookShapeValue.OwnBones).
+        if (st.Mode == CharacterEditorNative.ModeBarber && overlay.Shape is { } named) named.OwnBones ??= new(StringComparer.Ordinal);
         var key = DraftKey.For(in st);
 
         // EncodeComponent writes the look fields only. Keep the remaining bytes of the current setup.

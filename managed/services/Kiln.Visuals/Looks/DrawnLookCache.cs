@@ -197,7 +197,8 @@ internal static class DrawnLookCache
             }
         }
 
-        // Shape + proportions: exact BodyShape on host, or reconstructed Height + per-joint BoneSizeRows on joined client.
+        // Shape + proportions + own bones: exact BodyShape on host, or reconstructed Height + per-joint BoneSizeRows + OwnBoneRows on
+        // joined client.
         var shape = ReconstructDrawnShape(host);
         if (!shape.IsNormal) overlay.Shape = LookShapeValue.From(shape);
 
@@ -221,7 +222,8 @@ internal static class DrawnLookCache
         if (host.IsHosting) return host.OwnShape;
         var drawn = host.OwnDrawnShape;
         if (drawn.IsGame) return BodyShape.Normal;
-        if (drawn.Bones.Length == 0) return new BodyShape { Height = drawn.Height };
+        var own = OwnBoneNames.Named(drawn.Own);
+        if (drawn.Bones.Length == 0) return new BodyShape { Height = drawn.Height, OwnBones = own };
         var bones = new Dictionary<string, BoneSize>(drawn.Bones.Length, StringComparer.Ordinal);
         foreach (var row in drawn.Bones)
         {
@@ -232,6 +234,7 @@ internal static class DrawnLookCache
         {
             Height = drawn.Height,
             Proportions = bones.Count > 0 ? new BodyProportions { Bones = bones } : null,
+            OwnBones = own,
         };
     }
 

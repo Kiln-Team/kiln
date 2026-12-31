@@ -724,6 +724,14 @@ internal static class BoneRuntime
         if (BoneSinks.Own is OwnBonesNative native) native.RetryPlayerRest();
     }
 
+    /// <summary>The sinks hear of the sets and clips now, when the catalogue changed since they last did: before a list that names
+    /// one of them, also in the menu, where no step runs.</summary>
+    internal static void TellFiles()
+    {
+        if (!_host.IsClient) return;
+        lock (Gate) TellSinksLocked();
+    }
+
     /// <summary>Tells a sink that is new, or both after the catalogue changed, everything again. While no mod has a set or a
     /// clip, they hear nothing.</summary>
     internal static void TellSinksLocked()

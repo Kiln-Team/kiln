@@ -259,6 +259,51 @@ public static class CharacterBones
             ? BoneRuntime.Drawn(character.Value, joints[0].Set, joints[0].Joint) : null;
     }
 
+    /// <summary>How strongly the bones of mods' sets spring on this PC, 0 (they don't) to 4, 1 as their mods made them: the player's own
+    /// setting for every mod, kept in <c>kiln.json</c> (<c>graphics.springStrength</c>). It multiplies what a mod says for its own sets
+    /// (<see cref="SetSpringStrength"/>). 1 on a dedicated server. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not a number from 0 to 4.</exception>
+    /// <exception cref="InvalidOperationException">Set on a dedicated server.</exception>
+    public static float SpringStrength
+    {
+        get => BoneRuntime.Host.IsClient ? SpringStrengths.Player : 1f;
+        set
+        {
+            RequireClient("CharacterBones.SpringStrength");
+            Strength(value, nameof(value));
+            SpringStrengths.Player = value;
+        }
+    }
+
+    /// <summary>How strongly one of the calling mod's own sets springs on this PC, 0 (not at all) to 4, 1 as made, until the mod
+    /// unloads. For a mod's own setting: it is not saved. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
+    /// <param name="strength">0 to 4.</param>
+    /// <returns>False when the calling mod has no such set.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Not a number from 0 to 4.</exception>
+    /// <exception cref="InvalidOperationException">On a dedicated server, or outside mod code.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool SetSpringStrength(string set, float strength)
+    {
+        RequireClient("CharacterBones.SetSpringStrength");
+        Strength(strength, nameof(strength));
+        if (Caller("CharacterBones.SetSpringStrength", Assembly.GetCallingAssembly()) is not { } mod) return false;
+        if (string.IsNullOrEmpty(set) || BoneCatalog.FindSet(set.Contains(':') ? set : $"{mod}:{set}") is not { } own || own.Mod != mod) return false;
+        SpringStrengths.Set(own, strength);
+        return true;
+    }
+
+    /// <summary>What <see cref="SetSpringStrength"/> last said for a set on this PC: 1 when nobody said anything. The player's own
+    /// <see cref="SpringStrength"/> is not in it. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    /// <param name="set">The set's full name <c>mod:set</c>, or its name in the calling mod.</param>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static float GetSpringStrength(string set)
+    {
+        if (string.IsNullOrEmpty(set)) return 1f;
+        if (set.Contains(':')) return SpringStrengths.Of(set);
+        return Caller("CharacterBones.GetSpringStrength", Assembly.GetCallingAssembly()) is { } mod ? SpringStrengths.Of($"{mod}:{set}") : 1f;
+    }
+
     // ---- names, checks, the calling mod ----
 
     private static void RequireServer(string api)
@@ -276,6 +321,11 @@ public static class CharacterBones
     private static void Share(float? v, string name)
     {
         if (v is { } x && !(x is >= 0f and <= 1f)) throw new ArgumentOutOfRangeException(name, x, "a number from 0 to 1");
+    }
+
+    private static void Strength(float v, string name)
+    {
+        if (!(v is >= 0f and <= SpringStrengths.Max)) throw new ArgumentOutOfRangeException(name, v, "a number from 0 to 4");
     }
 
     private static void NotNegative(float? v, string name)
@@ -350,7 +400,11 @@ public static class CharacterBones
             if (!Watched.TryGetValue(mod, out _))
             {
                 var id = mod.Info.Id;
-                if (!mod.TryOnRetiring(() => BoneRuntime.OnModUnloaded(id))) return null;
+                if (!mod.TryOnRetiring(() =>
+                    {
+                        BoneRuntime.OnModUnloaded(id);
+                        SpringStrengths.Forget(id);
+                    })) return null;
                 Watched.Add(mod, mod);
             }
         return mod.Info.Id;

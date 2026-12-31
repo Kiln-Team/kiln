@@ -1102,6 +1102,8 @@ Kiln.BodyShape.Height.init -> void
 Kiln.BodyShape.IsNormal.get -> bool
 Kiln.BodyShape.Labels.get -> float?
 Kiln.BodyShape.Labels.init -> void
+Kiln.BodyShape.OwnBones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneAdjustment!>!
+Kiln.BodyShape.OwnBones.init -> void
 Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
 Kiln.BodyShape.Proportions.init -> void
 Kiln.BodyShape.Step.get -> float?
@@ -1111,6 +1113,18 @@ Kiln.BodyShape.Width.init -> void
 Kiln.BodyType
 Kiln.BodyType.Female = 0 -> Kiln.BodyType
 Kiln.BodyType.Male = 1 -> Kiln.BodyType
+Kiln.BoneAdjustment
+Kiln.BoneAdjustment.<Clone>$() -> Kiln.BoneAdjustment!
+Kiln.BoneAdjustment.BoneAdjustment() -> void
+Kiln.BoneAdjustment.DisplayName.get -> string!
+Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
+Kiln.BoneAdjustment.IsGameShape.get -> bool
+Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
+Kiln.BoneAdjustment.Offset.init -> void
+Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion
+Kiln.BoneAdjustment.Rotation.init -> void
+Kiln.BoneAdjustment.Scale.get -> System.Numerics.Vector3
+Kiln.BoneAdjustment.Scale.init -> void
 Kiln.BoneClipEndedEvent
 Kiln.BoneClipEndedEvent.Character.get -> Kiln.EntityId
 Kiln.BoneClipEndedEvent.Clip.get -> string!
@@ -1899,6 +1913,9 @@ override Kiln.BodyRegionRef.ToString() -> string!
 override Kiln.BodyShape.Equals(object? obj) -> bool
 override Kiln.BodyShape.GetHashCode() -> int
 override Kiln.BodyShape.ToString() -> string!
+override Kiln.BoneAdjustment.Equals(object? obj) -> bool
+override Kiln.BoneAdjustment.GetHashCode() -> int
+override Kiln.BoneAdjustment.ToString() -> string!
 override Kiln.BoneClipInfo.ToString() -> string!
 override Kiln.BonePlayOptions.Equals(object? obj) -> bool
 override Kiln.BonePlayOptions.GetHashCode() -> int
@@ -2052,6 +2069,9 @@ static Kiln.BodyShape.Normal.get -> Kiln.BodyShape!
 static Kiln.BodyShape.Uniform(float factor) -> Kiln.BodyShape!
 static Kiln.BodyShape.operator !=(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
 static Kiln.BodyShape.operator ==(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
+static Kiln.BoneAdjustment.Euler(float x, float y, float z) -> Kiln.BoneAdjustment!
+static Kiln.BoneAdjustment.operator !=(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+static Kiln.BoneAdjustment.operator ==(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
 static Kiln.BonePlayOptions.operator !=(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
 static Kiln.BonePlayOptions.operator ==(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
 static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
@@ -2067,12 +2087,16 @@ static Kiln.CharacterBones.Clear(Kiln.EntityId character, string! bone) -> bool
 static Kiln.CharacterBones.ClearAll(Kiln.EntityId character) -> void
 static Kiln.CharacterBones.Clips.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneClipInfo!>!
 static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.DrawnBone?
+static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
 static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!
 static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool
 static Kiln.CharacterBones.Playing(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayingBoneClip!>!
 static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool
 static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool
+static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
 static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!
+static Kiln.CharacterBones.SpringStrength.get -> float
+static Kiln.CharacterBones.SpringStrength.set -> void
 static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
 static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
 static Kiln.CharacterCatalog.AllParts.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!

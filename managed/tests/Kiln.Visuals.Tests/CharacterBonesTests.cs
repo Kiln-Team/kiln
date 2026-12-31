@@ -465,4 +465,81 @@ public sealed class CharacterBonesTests : IDisposable
         Assert.True(started.Involves(P));
         Assert.False(started.Involves(new EntityId(11)));
     }
+
+    // ---- how strongly bones spring (0.2.0-dev.33.46) ----
+
+    private sealed class Springs : ISpringSink
+    {
+        public readonly List<(uint Set, float Strength)> Calls = [];
+        public void Strength(uint set, float strength) => Calls.Add((set, strength));
+    }
+
+    [Fact]
+    public void A_mod_sets_the_strength_of_its_own_sets_only_and_it_ends_with_the_mod()
+    {
+        var springs = new Springs();
+        BoneSinks.Springs = springs;
+        try
+        {
+            var frill = Frill();
+            var other = BoneEntries.Set("x", "tail", ["a"]);
+            Assert.Equal(1f, CharacterBones.GetSpringStrength("frill"));
+            Assert.True(CharacterBones.SetSpringStrength("frill", 0.5f));
+            Assert.Equal((0.5f, 0.5f), (CharacterBones.GetSpringStrength("frill"), CharacterBones.GetSpringStrength("m:frill")));
+            Assert.True(CharacterBones.SetSpringStrength("m:frill", 4));
+            Assert.False(CharacterBones.SetSpringStrength("x:tail", 2));         // another mod's
+            Assert.False(CharacterBones.SetSpringStrength("nothing", 2));
+            Assert.False(CharacterBones.SetSpringStrength("", 2));
+            Assert.Equal(1f, CharacterBones.GetSpringStrength("x:tail"));
+            foreach (var bad in new[] { -0.1f, 4.1f, float.NaN, float.PositiveInfinity })
+                Assert.Throws<ArgumentOutOfRangeException>(() => CharacterBones.SetSpringStrength("frill", bad));
+            Assert.Equal([(frill.Number, 0.5f), (frill.Number, 4f)], springs.Calls);
+            _mod = "x";
+            Assert.True(CharacterBones.SetSpringStrength("tail", 0));
+            SpringStrengths.Forget("m");                                        // its mod unloads
+            Assert.Equal((frill.Number, 1f), springs.Calls[^1]);
+            Assert.Equal((1f, 0f), (CharacterBones.GetSpringStrength("m:frill"), CharacterBones.GetSpringStrength("x:tail")));
+            Assert.Equal((other.Number, 0f), springs.Calls[^2]);
+            _host.IsClient = false;
+            Assert.Throws<InvalidOperationException>(() => CharacterBones.SetSpringStrength("tail", 1));
+        }
+        finally
+        {
+            BoneSinks.Springs = null;
+            SpringStrengths.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public void The_players_strength_is_theirs_and_kept_in_kiln_json()
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-spring-strength").FullName;
+        var springs = new Springs();
+        BoneSinks.Springs = springs;
+        GraphicsTools.ResetForTests();
+        GraphicsTools.PathOverride = Path.Combine(dir, "kiln.json");
+        try
+        {
+            File.WriteAllText(GraphicsTools.PathOverride, "{ \"graphics\": { \"fpsCap\": 72, \"springStrength\": 0.5 } }");
+            SpringStrengths.TellAll();                                          // as kiln.visuals starts
+            Assert.Equal([(0u, 0.5f)], springs.Calls);
+            Assert.Equal(0.5f, CharacterBones.SpringStrength);
+            CharacterBones.SpringStrength = 2;
+            Assert.Equal(((0u, 2f), 2), (springs.Calls[^1], springs.Calls.Count));   // at once
+            Assert.Equal(2f, CharacterBones.SpringStrength);
+            foreach (var bad in new[] { -1f, 4.5f, float.NaN }) Assert.Throws<ArgumentOutOfRangeException>(() => CharacterBones.SpringStrength = bad);
+            GraphicsTools.FlushSave();
+            var saved = GraphicsTools.Read(GraphicsTools.PathOverride);
+            Assert.Equal((72, 2f), (saved.FpsCap, saved.SpringStrength));       // the player's other settings stay theirs
+            _host.IsClient = false;                                             // a dedicated server has no player
+            Assert.Equal(1f, CharacterBones.SpringStrength);
+            Assert.Throws<InvalidOperationException>(() => CharacterBones.SpringStrength = 1);
+        }
+        finally
+        {
+            GraphicsTools.ResetForTests();
+            BoneSinks.Springs = null;
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

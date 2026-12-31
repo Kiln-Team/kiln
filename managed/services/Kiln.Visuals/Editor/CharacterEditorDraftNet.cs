@@ -415,7 +415,7 @@ internal static class CharacterEditorDraftNet
                 }
                 try
                 {
-                    var sent = SendOwn(peer, new(shape.IsNormal ? "" : JsonSerializer.Serialize(LookShapeValue.From(shape), CharacterEditorRuntime.OverlayJsonOptions)));
+                    var sent = SendOwn(peer, new(OwnSizeText(player, shape)));
                     if (!sent && CharacterEditorOpenNet.Now() - since < OwedMs) continue;
                     if (sent && shape.IsNormal) Told.Remove(player);
                     else if (sent) Told.Add(player);
@@ -425,6 +425,19 @@ internal static class CharacterEditorDraftNet
             else if (CharacterEditorOpenNet.Now() - since < OwedMs) continue;  // still joining; or it has no Kiln 1.0
             Owed.Remove(player);
         }
+    }
+
+    // The message holds as much as a draft. Own bones that don't fit are left out: that player's client has them as rows too, and
+    // takes them from there (CharacterEditorRuntime's OwnShape).
+    private static string OwnSizeText(EntityId player, BodyShape shape)
+    {
+        if (shape.IsNormal) return "";
+        var value = LookShapeValue.From(shape)!;
+        var text = JsonSerializer.Serialize(value, CharacterEditorRuntime.OverlayJsonOptions);
+        if (value.OwnBones is not { } bones || Encoding.UTF8.GetByteCount(text) <= EditorBarberDraft.LayerBytes) return text;
+        Log(LogLevel.Info, $"player {player.Value}: {bones.Count} adjusted own bones are more than one message holds: the size goes without them");
+        value.OwnBones = null;
+        return JsonSerializer.Serialize(value, CharacterEditorRuntime.OverlayJsonOptions);
     }
 
     internal static void OnPeerLeft(NetPeer peer)
@@ -516,6 +529,8 @@ internal static class CharacterEditorDraftNet
         {
             var size = shape.ToShape();
             o.Shape = LookShapeValue.From(size) ?? new();
+            // no word of own bones (an older Kiln) isn't "none": the character keeps what it has (BarberDraftLook)
+            o.Shape.OwnBones = shape.OwnBones is null ? null : o.Shape.OwnBones ?? new(StringComparer.Ordinal);
             o.NormalShape = size.IsNormal;
         }
         // A mod's preset may name one of the game's parts: then this server's own copy of the preset defines it, for that slot.
@@ -556,7 +571,8 @@ internal static class CharacterEditorDraftNet
         return BodyShape.Valid(shape.Height) && Optional(shape.Width) && Optional(shape.Labels) &&
             Optional(shape.Colliders) && Optional(shape.Step) && Optional(shape.Camera) &&
             (shape.Proportions is not { } p || Valid(p.Head) && Valid(p.Neck) && Valid(p.Torso) && Valid(p.Arms) &&
-                Valid(p.Hands) && Valid(p.Legs) && Valid(p.Feet) && (p.Bones is null || p.Bones.Values.All(Valid)));
+                Valid(p.Hands) && Valid(p.Legs) && Valid(p.Feet) && (p.Bones is null || p.Bones.Values.All(Valid))) &&
+            (shape.OwnBones is not { } own || own.Count <= OwnBoneNames.MaxBones && own.Values.All(static b => b is { Valid: true }));
     }
 
     internal static void ResetForTests()
