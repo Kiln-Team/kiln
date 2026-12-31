@@ -603,11 +603,11 @@ class State:
 
 
 @contextlib.contextmanager
-def working(state, who, wait=0.0):
+def working(state, who, wait=0.0, lock="work.lock"):
     """One command at a time works on a release. Yields False when another one is still at it after `wait` seconds (only with wait)."""
     import fcntl  # as above
     os.makedirs(state.path, exist_ok=True)
-    fd = os.open(f"{state.path}/work.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    fd = os.open(f"{state.path}/{lock}", os.O_RDWR | os.O_CREAT, 0o644)
     until, mine = time.monotonic() + wait, False
     try:
         while not mine:
