@@ -13,6 +13,7 @@
 //   own x { u16 parent (a joint number before this one's); u16 flags (1: swings); f32 rot[4], pos[3], scale[3];
 //           u32 name_offset }                                                                                     48 bytes
 //   the names (native code reads none: mods' names are the managed side's)
+//   blocks for strands (KST1) and for shapes, proportions and springs (KRG1): strand_file_core.h
 #pragma once
 #include "../owner_retire.h"
 #include <algorithm>
@@ -55,6 +56,9 @@ static_assert(sizeof(Joint) == 48, "the game's joint is 48 bytes: turn, place, s
 
 using Uuid = std::array<uint8_t, 16>;
 
+// kiln-game-value: not a game value: what a .kbones KRG1 says of an own bone (strand_file_core.h reads it)
+constexpr uint8_t kFollows = 1, kAdjustable = 2;
+
 struct Set {
     uint32_t number = 0;
     std::string name;  // "mod:set" from the managed side, for the log; empty: unknown
@@ -64,8 +68,10 @@ struct Set {
     std::vector<uint16_t> parents;  // one per own joint, numbers in the set's skeleton
     std::vector<uint8_t> swings;    // one per own joint
     std::vector<Joint> rest;        // one per own joint
+    std::vector<uint8_t> bone_flags;  // kFollows | kAdjustable, one per own joint; empty: the set's file has no KRG1
 
     uint32_t own() const { return static_cast<uint32_t>(rest.size()); }
+    bool has(uint32_t own_bone, uint8_t flag) const { return own_bone < bone_flags.size() && (bone_flags[own_bone] & flag); }
     std::string called() const { return name.empty() ? "number " + std::to_string(number) : name; }
 
     // False with a reason: the file is refused whole and `out` is left as it was.

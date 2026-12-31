@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Host unit + mutation tests for strand_file_core.h (.kbones KBN1 + optional KST1 strand block with bind and 1-2 bodies).
+// Host unit + mutation tests for strand_file_core.h (.kbones KBN1 + optional KST1 strand block with bind and 1-2 bodies +
+// optional KRG1 rig block with bone flags, springs and, without a KST1, the bind pose, the rests and the routes).
 // Built and run under ASan+UBSan by native/services/visuals/tests/run.sh.
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -18,6 +20,7 @@
 #include "strand_file_core.h"
 
 static_assert(kst::kSettingsFloats == 32, "solver v1 Settings has 32 floats");
+static_assert(kst::kSpringFloats == 22, "spring motion v1 has 18 settings and the frame's four floats");
 
 namespace {
 
@@ -258,6 +261,78 @@ Bytes build_kst1_block(const std::vector<BoneDef>& bones, const std::vector<Stra
 Bytes append_bytes(Bytes a, const Bytes& b) {
     a.insert(a.end(), b.begin(), b.end());
     return a;
+}
+
+struct SpringDef {
+    uint16_t joint = 102;
+    kst::SpringSettings settings = {};
+    uint32_t flags = 0;
+    std::vector<float> extra_settings = {};
+    int count = -1;  // the number written; -1: as many as there are
+};
+
+// DESIGN's defaults, and a frame that is a turn of 90 degrees about x.
+kst::SpringSettings ear_spring() {
+    kst::SpringSettings s{};
+    s.omega = 16.0f;
+    s.damping = 0.85f;
+    s.inertia = {1.0f, 1.0f, 1.0f};
+    s.max_tilt = 10.0f;
+    s.max_squash = 0.05f;
+    s.min_offset = {-0.02f, -0.02f, -0.02f};
+    s.max_offset = {0.02f, 0.02f, 0.02f};
+    s.frame = {std::sqrt(0.5f), 0.0f, 0.0f, std::sqrt(0.5f)};
+    return s;
+}
+
+struct RigDef {
+    std::vector<uint8_t> bone_flags;
+    std::vector<std::vector<SpringDef>> bodies = {{}};
+    bool has_rests = true;
+    std::vector<PoseDef> bind = {}, female = {};  // written when has_rests
+    std::vector<kst::Route> routes = {};
+    uint16_t version = kst::kRigVersion, solver = kst::kSpringSolverVersion, reserved16 = 0, body_reserved = 0;
+    uint32_t extra_flags = 0, reserved32 = 0;
+    uint8_t padding = 0;
+};
+
+// The block as DESIGN describes it, written here without the reader's own constants where a number is part of the format.
+Bytes build_krg1(const RigDef& d) {
+    Bytes payload;
+    push_u16(payload, static_cast<uint16_t>(d.bodies.size()));
+    push_u16(payload, d.reserved16);
+    push_u32(payload, (d.has_rests ? 1u : 0u) | d.extra_flags);
+    push_u32(payload, static_cast<uint32_t>(d.routes.size()));
+    push_u32(payload, d.reserved32);
+    payload.insert(payload.end(), d.bone_flags.begin(), d.bone_flags.end());
+    while (payload.size() % 4) payload.push_back(d.padding);
+    if (d.has_rests) {
+        push_pose(payload, d.bind);
+        if (d.bodies.size() > 1) push_pose(payload, d.female);
+    }
+    for (const auto& springs : d.bodies) {
+        push_u16(payload, static_cast<uint16_t>(springs.size()));
+        push_u16(payload, d.body_reserved);
+        for (const SpringDef& sp : springs) {
+            std::array<float, kst::kSpringFloats> flat{};
+            kst::pack_spring(sp.settings, flat);
+            push_u16(payload, sp.joint);
+            push_u16(payload, static_cast<uint16_t>(sp.count >= 0 ? static_cast<size_t>(sp.count) : 22 + sp.extra_settings.size()));
+            push_u32(payload, sp.flags);
+            for (float f : flat) push_f32(payload, f);
+            for (float f : sp.extra_settings) push_f32(payload, f);
+        }
+    }
+    for (const kst::Route& r : d.routes) {
+        payload.insert(payload.end(), r.source.begin(), r.source.end());
+        payload.insert(payload.end(), r.companion.begin(), r.companion.end());
+    }
+    Bytes block;
+    block.insert(block.end(), {'K', 'R', 'G', '1'});
+    push_u16(block, d.version);
+    push_u16(block, d.solver);
+    push_u32(block, static_cast<uint32_t>(payload.size()));
+    return append_bytes(std::move(block), payload);
 }
 
 void expect_refuse(const Bytes& data, const char* label, const char* expect_substr = nullptr) {
@@ -792,9 +867,256 @@ void test_refusals() {
                   "duplicate route source refused", "duplicated");
 }
 
+// Two ears and a tail: ear_l 102, ear_l_tip 103, ear_r 104, tail_1 105, tail_2 106.
+const std::vector<BoneDef> kRigBones = {
+    {"ear_l", 17, 0, {0.0f, 0.1f, 0.02f}}, {"ear_l_tip", 102}, {"ear_r", 17}, {"tail_1", 1}, {"tail_2", 105}};
+
+RigDef rig_def() {
+    RigDef d;
+    d.bone_flags = {3, 1, 0, 2, 1};
+    d.bind = d.female = bind_from_bones(kRigBones);
+    d.female[0].place[1] = 0.12f;
+    SpringDef ear{102, ear_spring(), 1u}, tip{103, ear_spring()};
+    tip.settings.omega = 24.0f;
+    d.bodies = {{ear, tip}, {SpringDef{105, ear_spring()}}};
+    d.routes = {{make_uuid(1), make_uuid(2)}, {make_uuid(3), make_uuid(2)}};
+    return d;
+}
+
+void test_rig_without_strands() {
+    const RigDef d = rig_def();
+    const Bytes raw = append_bytes(build_kbn1(kRigBones), build_krg1(d));
+    kst::File f;
+    const char* why = nullptr;
+    check(kst::parse(raw.data(), raw.size(), f, &why), why ? why : "a rig without strands parses");
+    check(f.has_rig && !f.has_strands && f.is_ours() && f.rig_version == 1 && f.spring_solver_version == 1, "a rig, and no strands");
+    check(f.set.bone_flags == d.bone_flags, "the bones' flags");
+    check(f.set.has(0, kop::kFollows) && f.set.has(0, kop::kAdjustable) && !f.set.has(1, kop::kAdjustable) &&
+              !f.set.has(2, kop::kFollows) && !f.set.has(3, kop::kFollows) && !f.set.has(5, kop::kFollows),
+          "a bone's flags are asked by its number");
+    check(f.bind.size() == 5 && f.bodies.size() == 2 && f.bodies[0].rest.size() == 5 && f.bodies[1].rest.size() == 5, "bind and two rests");
+    check(near(f.bodies[0].rest[0].place[1], 0.1f) && near(f.bodies[1].rest[0].place[1], 0.12f), "the male rest is KBN1's, the female KRG1's");
+    check(f.body(false).strands.empty() && f.body(false).colliders.empty(), "no strands in the bodies");
+    check(f.body(false).springs.size() == 2 && f.body(true).springs.size() == 1 && f.body(true).springs[0].joint == 105, "each body's springs");
+    const kst::Spring& ear = f.body(false).springs[0];
+    check(ear.joint == 102 && ear.scale_with_bone_size && !f.body(false).springs[1].scale_with_bone_size, "a spring's joint and flag");
+    check(near(ear.settings.omega, 16.f) && near(ear.settings.damping, 0.85f) && near(ear.settings.max_tilt, 10.f) &&
+              near(ear.settings.max_squash, 0.05f) && near(ear.settings.min_offset.y, -0.02f) && near(ear.settings.max_offset.z, 0.02f) &&
+              near(ear.settings.frame.x, std::sqrt(0.5f)) && near(ear.settings.frame.w, std::sqrt(0.5f)),
+          "a spring's settings");
+    check(f.routes.size() == 2 && f.find_route(make_uuid(3)) && f.find_route(make_uuid(3))->companion == make_uuid(2), "the routes");
+
+    // every setting is read from its own place in the table of section 2
+    SpringDef numbered{102};
+    Bytes one = build_krg1([&] { RigDef n = d; n.bodies = {{numbered}}; return n; }());
+    const size_t settings_at = 12 + 16 + 8 + 5 * 28 + 4 + 8;
+    const float values[22] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0.1f, 0.2f, -0.3f, -0.4f, -0.5f, 0.6f, 0.7f, 0.8f, 0.5f, 0.5f, 0.5f, 0.5f};
+    for (size_t i = 0; i < 22; ++i) patch_f32(one, settings_at + i * 4, values[i]);
+    const Bytes table = append_bytes(build_kbn1(kRigBones), one);
+    kst::File ft;
+    check(kst::parse(table.data(), table.size(), ft, &why), why ? why : "a spring of 22 different settings");
+    if (ft.body(false).springs.size() == 1) {
+        const auto& t = ft.body(false).springs[0].settings;
+        check(t.omega == 1 && t.damping == 2 && t.inertia.x == 3 && t.inertia.y == 4 && t.inertia.z == 5 && t.gravity == 6 && t.wind == 7 &&
+                  t.drag == 8 && t.tilt == 9 && t.max_tilt == 10 && t.squash == 0.1f && t.max_squash == 0.2f && t.min_offset.x == -0.3f &&
+                  t.min_offset.y == -0.4f && t.min_offset.z == -0.5f && t.max_offset.x == 0.6f && t.max_offset.y == 0.7f &&
+                  t.max_offset.z == 0.8f && near(t.frame.y, 0.5f),
+              "each setting from its own place");
+    }
+
+    // settings of a later version are read over, and must be numbers
+    RigDef later = d;
+    later.bodies[0][0].extra_settings = {1.0f, -1.0e9f};
+    const Bytes more = append_bytes(build_kbn1(kRigBones), build_krg1(later));
+    check(kst::parse(more.data(), more.size(), f, &why), why ? why : "extra settings are ignored");
+    check(f.body(false).springs.size() == 2 && f.body(false).springs[1].joint == 103, "what follows extra settings is found");
+    later.bodies[0][0].extra_settings = std::vector<float>(42, 0.0f);
+    const Bytes most = append_bytes(build_kbn1(kRigBones), build_krg1(later));
+    check(kst::parse(most.data(), most.size(), f, &why), why ? why : "64 settings");
+
+    // one body, no spring, no route, no flag; and the largest set with a spring on every bone and 16384 routes
+    RigDef least;
+    least.bone_flags = {0, 0, 0, 0, 0};
+    least.bind = bind_from_bones(kRigBones);
+    const Bytes small = append_bytes(build_kbn1(kRigBones), build_krg1(least));
+    check(kst::parse(small.data(), small.size(), f, &why) && f.is_ours() && f.bodies.size() == 1 && f.body(true).springs.empty(), "the least rig");
+
+    std::vector<BoneDef> many;
+    RigDef full;
+    full.bodies = {{}, {}};
+    for (uint32_t i = 0; i < kst::kMaxOwn; ++i) {
+        many.push_back({"b" + std::to_string(i), static_cast<uint16_t>(i ? 101 + i : 17)});
+        full.bone_flags.push_back(3);
+        for (auto& body : full.bodies) body.push_back({static_cast<uint16_t>(102 + i), ear_spring()});
+    }
+    full.bind = full.female = bind_from_bones(many);
+    for (uint32_t i = 0; i < 16384; ++i) {
+        kst::Route r{make_uuid(5), make_uuid(9)};
+        r.source[0] = static_cast<uint8_t>(i >> 8), r.source[1] = static_cast<uint8_t>(i & 0xff);
+        full.routes.push_back(r);
+    }
+    const Bytes big = append_bytes(build_kbn1(many), build_krg1(full));
+    check(kst::parse(big.data(), big.size(), f, &why), why ? why : "153 bones, 306 springs, 16384 routes");
+    check(f.routes.size() == 16384 && f.body(true).springs.size() == 153, "all of them are there");
+    full.routes.push_back(full.routes.back());
+    full.routes.back().source[0] = 0xff;
+    expect_refuse(append_bytes(build_kbn1(many), build_krg1(full)), "16385 routes refused", "route count");
+}
+
+void test_rig_with_strands() {
+    // the tail is a strand, the ears have springs; the rests and routes are KST1's
+    const Bytes base = build_kbn1(kRigBones);
+    BodyDef b0{{}, {{105, 106}}, {}}, b1{bind_from_bones(kRigBones), {{105, 106}}, {}};
+    b1.rest[0].turn[0] = std::sqrt(0.5f), b1.rest[0].turn[3] = std::sqrt(0.5f);
+    const std::vector<kst::Route> routes = {{make_uuid(7), make_uuid(8)}};
+    const Bytes strands = append_bytes(base, build_kst1_bodies(bind_from_bones(kRigBones), {b0, b1}, routes));
+    RigDef d = rig_def();
+    d.has_rests = false;
+    d.routes.clear();
+    d.bodies = {{{102, ear_spring()}, {104, ear_spring()}}, {{104, ear_spring()}}};
+    const Bytes both = append_bytes(strands, build_krg1(d));
+    kst::File only, f;
+    const char* why = nullptr;
+    check(kst::parse(strands.data(), strands.size(), only, &why), why ? why : "the strands alone");
+    check(!only.has_rig && only.is_ours() && only.set.bone_flags.empty() && only.body(false).springs.empty(), "a file of today has no rig");
+    check(kst::parse(both.data(), both.size(), f, &why), why ? why : "strands and a rig parse");
+    check(f.has_rig && f.has_strands && f.is_ours() && f.bodies.size() == 2 && f.routes.size() == 1 && f.bind.size() == 5, "both blocks");
+    check(f.body(false).strands.size() == 1 && f.body(false).springs.size() == 2 && f.body(true).springs.size() == 1 &&
+              near(f.body(true).rest[0].turn[0], std::sqrt(0.5f)),
+          "strands, springs and rests side by side");
+    // the KST1 gives the same with and without a KRG1 behind it
+    check(f.body(false).strands[0].tip_joint == only.body(false).strands[0].tip_joint &&
+              std::memcmp(f.bind.data(), only.bind.data(), f.bind.size() * sizeof f.bind[0]) == 0,
+          "the strand block reads the same with a rig after it");
+
+    auto refuse = [&](const RigDef& bad, const char* label, const char* reason) {
+        expect_refuse(append_bytes(strands, build_krg1(bad)), label, reason);
+    };
+    RigDef bad = d;
+    bad.has_rests = true;
+    bad.bind = bad.female = bind_from_bones(kRigBones);
+    refuse(bad, "rests beside KST1's refused", "beside KST1");
+    bad = d, bad.routes = routes;
+    refuse(bad, "routes beside KST1's refused", "beside KST1");
+    bad = d, bad.bodies.pop_back();
+    refuse(bad, "one body beside two refused", "different body counts");
+    bad = d, bad.bodies[0] = {{106, ear_spring()}};
+    refuse(bad, "a spring on a strand's bone refused", "strand's bone");
+    expect_refuse(append_bytes(both, build_krg1(d)), "two KRG1 refused", "payload length");
+    expect_refuse(append_bytes(append_bytes(base, build_krg1(rig_def())), build_kst1_block(kRigBones, {{105, 106}}, {}, {})),
+                  "KST1 after KRG1 refused", "payload length");
+    expect_refuse(append_bytes(strands, build_kst1_block(kRigBones, {{105, 106}}, {}, {})), "two KST1 refused", "payload length");
+    for (size_t cut = strands.size() + 1; cut < both.size(); ++cut)
+        expect_refuse(Bytes(both.begin(), both.begin() + static_cast<ptrdiff_t>(cut)), "a cut KRG1 after KST1 refused");
+}
+
+void test_rig_refusals() {
+    const Bytes base = build_kbn1(kRigBones);
+    auto refuse = [&](const char* label, const char* reason, auto&& change) {
+        RigDef d = rig_def();
+        change(d);
+        expect_refuse(append_bytes(base, build_krg1(d)), label, reason);
+    };
+    const Bytes valid = append_bytes(base, build_krg1(rig_def()));
+    for (size_t cut = base.size() + 1; cut < valid.size(); ++cut)
+        expect_refuse(Bytes(valid.begin(), valid.begin() + static_cast<ptrdiff_t>(cut)), "a cut KRG1 refused");
+    Bytes longer = valid;
+    longer.push_back(0);
+    expect_refuse(longer, "a byte behind KRG1 refused", "payload length");
+    patch_u32(longer, base.size() + 8, static_cast<uint32_t>(longer.size() - base.size() - 12));
+    expect_refuse(longer, "a byte left over in KRG1 refused", "unread");
+
+    refuse("KRG1 version 2 refused", "version is not 1", [](RigDef& d) { d.version = 2; });
+    refuse("spring solver version 2 refused", "motion version", [](RigDef& d) { d.solver = 2; });
+    refuse("no body refused", "body count", [](RigDef& d) { d.bodies.clear(); });
+    refuse("three bodies refused", "body count", [](RigDef& d) { d.bodies.resize(3); });
+    refuse("reserved after the bodies refused", "reserved", [](RigDef& d) { d.reserved16 = 1; });
+    refuse("reserved after the routes refused", "reserved", [](RigDef& d) { d.reserved32 = 1; });
+    refuse("reserved in a body refused", "reserved", [](RigDef& d) { d.body_reserved = 1; });
+    refuse("an unknown flag refused", "flags this Kiln", [](RigDef& d) { d.extra_flags = 2; });
+    refuse("no rests without KST1 refused", "must have the bind pose", [](RigDef& d) { d.has_rests = false; });
+    refuse("an unknown bone flag refused", "bone has flags", [](RigDef& d) { d.bone_flags[1] = 4; });
+    refuse("padding refused", "padding", [](RigDef& d) { d.padding = 1; });
+    refuse("a bind turn without direction refused", "direction", [](RigDef& d) { std::fill_n(d.bind[2].turn, 4, 0.f); });
+    refuse("a female place that is no number refused", "usable number", [](RigDef& d) { d.female[2].place[0] = std::nanf(""); });
+    refuse("a female place 101 m away refused", "100 m", [](RigDef& d) { d.female[2].place[0] = 101.f; });
+    refuse("a bind place 101 m away refused", "100 m", [](RigDef& d) { d.bind[2].place[2] = -101.f; });
+
+    refuse("a spring on a player bone refused", "own bone", [](RigDef& d) { d.bodies[0][0].joint = 17; });
+    refuse("a spring past the last bone refused", "own bone", [](RigDef& d) { d.bodies[0][1].joint = 107; });
+    refuse("two springs on a bone refused", "same bone", [](RigDef& d) { d.bodies[0][1].joint = 102; });
+    refuse("springs out of order refused", "order", [](RigDef& d) { std::swap(d.bodies[0][0].joint, d.bodies[0][1].joint); });
+    refuse("more springs than bones refused", "more springs", [](RigDef& d) { d.bodies[0].resize(6, d.bodies[0][0]); });
+    refuse("21 settings refused", "settings count", [](RigDef& d) { d.bodies[0][0].count = 21; });
+    refuse("65 settings refused", "settings count", [](RigDef& d) { d.bodies[0][0].extra_settings.assign(43, 0.f); });
+    refuse("an unknown spring flag refused", "spring has flags", [](RigDef& d) { d.bodies[0][0].flags = 2; });
+    refuse("an extra setting that is no number refused", "extra spring", [](RigDef& d) { d.bodies[0][0].extra_settings = {std::nanf("")}; });
+    refuse("a frame that is no turn refused", "frame", [](RigDef& d) { d.bodies[0][0].settings.frame = {0.f, 0.f, 0.f, 0.5f}; });
+    refuse("a frame that is no number refused", "frame", [](RigDef& d) { d.bodies[0][0].settings.frame.x = std::nanf(""); });
+
+    // each setting's range, both ends in and a little past them out
+    constexpr float ranges[18][2] = {{0.5f, 200.f}, {0.05f, 4.f}, {0.f, 10.f}, {0.f, 10.f}, {0.f, 10.f}, {-10.f, 10.f}, {0.f, 10.f}, {0.f, 50.f}, {0.f, 90.f},
+                                     {0.f, 90.f},   {0.f, 1.f},   {0.f, 0.5f}, {-1.f, 0.f}, {-1.f, 0.f}, {-1.f, 0.f},   {0.f, 1.f},  {0.f, 1.f},  {0.f, 1.f}};
+    const size_t settings_at = base.size() + 12 + 16 + 8 + 10 * 28 + 4 + 8;
+    for (size_t i = 0; i < 18; ++i)
+        for (int end = 0; end < 2; ++end) {
+            Bytes at_end = valid;
+            patch_f32(at_end, settings_at + i * 4, ranges[i][end]);
+            kst::File f;
+            const char* why = nullptr;
+            check(kst::parse(at_end.data(), at_end.size(), f, &why), why ? why : "a setting at its limit");
+            for (float v : {ranges[i][end] + (end ? 0.01f : -0.01f), std::nanf(""), std::numeric_limits<float>::infinity()}) {
+                patch_f32(at_end, settings_at + i * 4, v);
+                expect_refuse(at_end, "a setting past its limit refused", "out of range");
+            }
+        }
+
+    refuse("a zero source refused", "source GUID is zero", [](RigDef& d) { d.routes[0].source = {}; });
+    refuse("a zero companion refused", "companion GUID is zero", [](RigDef& d) { d.routes[0].companion = {}; });
+    refuse("a route to itself refused", "equal", [](RigDef& d) { d.routes[0].companion = d.routes[0].source; });
+    refuse("a source twice refused", "duplicated", [](RigDef& d) { d.routes[1].source = d.routes[0].source; });
+    refuse("routes out of order refused", "order", [](RigDef& d) { std::swap(d.routes[0], d.routes[1]); });
+
+    // swinging bones and a scaled rest go with neither block
+    const std::vector<BoneDef> swinging = {{"a0", 17, 0}, {"a1", 102, 1}};
+    RigDef two;
+    two.bone_flags = {1, 1};
+    two.bind = bind_from_bones(swinging);
+    expect_refuse(append_bytes(build_kbn1(swinging), build_krg1(two)), "swing and a rig refused", "swinging");
+    const std::vector<BoneDef> all_swing = {{"a0", 17, 1}, {"a1", 102, 1}};
+    expect_refuse(append_bytes(build_kbn1(all_swing, 1), build_krg1(two)), "a set that only swings and a rig refused", "swing");
+    Bytes scaled = valid;
+    patch_f32(scaled, 48 + 32, 2.f);
+    expect_refuse(scaled, "a rest scale no KRG1 record can hold refused", "scale");
+
+    // one bone named like the block is text
+    const std::vector<BoneDef> named = {{"KRG1", 17}};
+    const Bytes plain = build_kbn1(named);
+    kst::File f;
+    check(kst::parse(plain.data(), plain.size(), f, nullptr) && !f.is_ours(), "a bone named KRG1 is no block");
+}
+
 void verify_invariants(const kst::File& f) {
     check(f.own() >= 1 && f.own() <= kst::kMaxOwn, "fuzz: own count in range");
     check(f.names.size() == f.own(), "fuzz: names count == own");
+    check(f.set.bone_flags.size() == (f.has_rig ? f.own() : 0u), "fuzz: a flag byte per bone of a rig");
+    if (f.has_rig) {
+        check(!f.set.swings_only && f.bind.size() == f.own() && !f.bodies.empty() && f.bodies.size() <= 2, "fuzz: a rig's bodies");
+        check(f.routes.size() <= (f.has_strands ? kst::kMaxRoutes : kst::kMaxRigRoutes), "fuzz: a rig's routes");
+        for (const auto& body : f.bodies) {
+            check(body.rest.size() == f.own() && body.springs.size() <= f.own(), "fuzz: a rig's rest and springs");
+            uint32_t last = 101;
+            for (const auto& sp : body.springs) {
+                check(sp.joint > last && sp.joint < 102 + f.own(), "fuzz: springs ascend");
+                last = sp.joint;
+                std::array<float, kst::kSpringFloats> flat{};
+                kst::pack_spring(sp.settings, flat);
+                check(std::all_of(flat.begin(), flat.end(), [](float v) { return std::isfinite(v); }), "fuzz: a spring's numbers");
+                for (size_t i = 0; i < body.strands.size(); ++i)
+                    for (uint16_t j : f.strand_bones(body, i)) check(j != sp.joint, "fuzz: no spring on a strand's bone");
+            }
+        }
+    }
     if (!f.has_strands) return;
     check(!f.set.swings_only, "fuzz: no swings_only with strands");
     check(f.bind.size() == f.own(), "fuzz: bind count == own");
@@ -858,11 +1180,25 @@ void test_fuzz() {
         build_kbn1(bones),
         build_kst1_bodies(bind, {b0, b1}, {{make_uuid(1), make_uuid(2)}, {make_uuid(3), make_uuid(4)}}));
 
-    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    RigDef rig = rig_def();
+    const Bytes rig_alone = append_bytes(build_kbn1(kRigBones), build_krg1(rig));
+    rig.has_rests = false;
+    rig.routes.clear();
+    rig.bone_flags = {3, 3, 3, 3, 3};
+    rig.bodies = {{}, {SpringDef{105, ear_spring()}, SpringDef{106, ear_spring()}}};
+    const Bytes seeds[] = {seed_file, rig_alone, append_bytes(seed_file, build_krg1(rig))};
+    for (const Bytes& seed : seeds) {
+        kst::File f;
+        const char* why = nullptr;
+        check(kst::parse(seed.data(), seed.size(), f, &why), why ? why : "fuzz: a seed parses");
+        verify_invariants(f);
+    }
+
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(900);
     std::mt19937_64 rng(0x57a4d5123456789ull);
     uint64_t rounds = 0, accepted = 0;
     while (!g_fail && std::chrono::steady_clock::now() < until) {
-        const Bytes broken = mutate(seed_file, rng);
+        const Bytes broken = mutate(seeds[rounds % std::size(seeds)], rng);
         kst::File f;
         const char* why = nullptr;
         if (kst::parse(broken.data(), broken.size(), f, &why)) {
@@ -984,6 +1320,9 @@ int main(int argc, char** argv) {
     test_dependent_strands();
     test_extra_settings_forward_compat();
     test_refusals();
+    test_rig_without_strands();
+    test_rig_with_strands();
+    test_rig_refusals();
     test_fuzz();
     if (argc > 1) test_cooked_file(argv[1]);
     if (argc > 2) test_all_presets_file(argv[2]);

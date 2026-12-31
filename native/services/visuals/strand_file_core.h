@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-// gate: binder visuals (game-free reader for .kbones KBN1 files with an optional KST1 strand block; docs/re/bone-layer.md,
-// tests/strand_file_test.cpp)
+// gate: binder visuals (game-free reader for .kbones KBN1 files with an optional KST1 strand block and an optional KRG1 rig
+// block; docs/re/bone-layer.md, tests/strand_file_test.cpp)
 //
-// Plain KBN1 bone sets end right after their NUL-terminated bone names (`has_strands == false`). Sets authored with
-// `strands` append one tagged `KST1` block immediately after the last bone name's NUL byte. Existing `kop::Set::parse`
-// stops after the bone table and ignores the extension; `kst::parse` validates the full KBN1 file, the names blob, and
-// the KST1 block when present (including the own bones' bind pose and 1 or 2 body configurations).
+// Plain KBN1 bone sets end right after their NUL-terminated bone names (`has_strands` and `has_rig` false). Tagged blocks may
+// follow the last bone name's NUL byte, each at most once and in this order: `KST1` for sets with `strands`, and since
+// 0.2.0-dev.33.46 (mod API 0.2.86) `KRG1` for sets with `followProportions`, `adjustable` or `springs`. Existing
+// `kop::Set::parse` stops after the bone table and ignores both; `kst::parse` validates the full KBN1 file, the names blob, and
+// the blocks. Whichever block holds the bind pose, the female rest and the routes, `File` gives them in the same members.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -47,6 +48,14 @@ constexpr uint32_t kMaxOwnCollidersWithBody = kMaxColliders - kBodyColliderSlots
 constexpr uint32_t kMaxRoutes = 4096;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kMaxSettingsFloats = 256;
+// kiln-game-value: not a game value: KRG1 binary format versions, limits and record sizes
+constexpr uint16_t kRigVersion = 1, kSpringSolverVersion = 1;
+// kiln-game-value: not a game value: KRG1 binary format versions, limits and record sizes
+constexpr uint32_t kMaxRigRoutes = 16384, kMaxSpringFloats = 64;
+// kiln-game-value: not a game value: KRG1 binary format versions, limits and record sizes
+constexpr size_t kRigHeaderBytes = 16, kSpringHeaderBytes = 8;
+// kiln-game-value: not a game value: KRG1 flag bits (the block's, a spring's)
+constexpr uint32_t kRigHasRests = 1u, kSpringScalesWithBone = 1u;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint16_t kAllBodyShapes = 0xffffu;
 // kiln-game-value: not a game value: KST1 strand support kind tags
@@ -79,6 +88,22 @@ constexpr float kMaxColliderCoord = 100.0f, kMinColliderRadius = 0.01f, kMaxColl
     SCALAR(lift, -4.0f, 4.0f)                    \
     VEC3(axis_response, 0.0f, 32.0f)
 
+// The same for a spring's settings in KRG1 (docs/re/bone-layer.md has them with their units); the quaternion that follows them
+// turns the anchor's axes at the bind pose into the character's upright ones.
+#define KST_SPRING_FIELDS(SCALAR, VEC3)  \
+    SCALAR(omega, 0.5f, 200.0f)          \
+    SCALAR(damping, 0.05f, 4.0f)         \
+    VEC3(inertia, 0.0f, 10.0f)           \
+    SCALAR(gravity, -10.0f, 10.0f)       \
+    SCALAR(wind, 0.0f, 10.0f)            \
+    SCALAR(drag, 0.0f, 50.0f)            \
+    SCALAR(tilt, 0.0f, 90.0f)            \
+    SCALAR(max_tilt, 0.0f, 90.0f)        \
+    SCALAR(squash, 0.0f, 1.0f)           \
+    SCALAR(max_squash, 0.0f, 0.5f)       \
+    VEC3(min_offset, -1.0f, 0.0f)        \
+    VEC3(max_offset, 0.0f, 1.0f)
+
 struct Curve {
     float root = 0.0f;
     float middle = 0.0f;
@@ -95,6 +120,8 @@ struct Vec3 {
 #define KST_COUNT_SCALAR(name, lo, hi) +1u
 #define KST_COUNT_VEC3(name, lo, hi) +3u
 constexpr uint32_t kSettingsFloats = 0u KST_SETTINGS_FIELDS(KST_COUNT_CURVE, KST_COUNT_SCALAR, KST_COUNT_VEC3);
+// kiln-game-value: not a game value: the frame quaternion's four floats end a spring's settings
+constexpr uint32_t kSpringFloats = 0u KST_SPRING_FIELDS(KST_COUNT_SCALAR, KST_COUNT_VEC3) + 4u;
 #undef KST_COUNT_CURVE
 #undef KST_COUNT_SCALAR
 #undef KST_COUNT_VEC3
@@ -107,6 +134,22 @@ struct Settings {
 #undef KST_FIELD_CURVE
 #undef KST_FIELD_SCALAR
 #undef KST_FIELD_VEC3
+};
+
+struct SpringSettings {
+#define KST_FIELD_SCALAR(name, lo, hi) float name = 0.0f;
+#define KST_FIELD_VEC3(name, lo, hi) Vec3 name{};  // inertia: linear (level), vertical, angular
+    KST_SPRING_FIELDS(KST_FIELD_SCALAR, KST_FIELD_VEC3)
+#undef KST_FIELD_SCALAR
+#undef KST_FIELD_VEC3
+    kbc::Quat frame{};  // of length 1
+};
+
+// One own bone that a spring moves. Its anchor is the bone's parent.
+struct Spring {
+    uint16_t joint = 0;
+    bool scale_with_bone_size = false;
+    SpringSettings settings{};
 };
 
 struct Strand {
@@ -147,6 +190,7 @@ struct Body {
     std::vector<kop::Joint> rest;  // own bones, relative to parent, game space
     std::vector<Strand> strands;
     std::vector<Collider> colliders;
+    std::vector<Spring> springs;  // ascending by joint, so a parent comes first; none of them is a strand's bone
 };
 
 struct File {
@@ -155,11 +199,17 @@ struct File {
     bool has_strands = false;
     uint16_t ext_version = 0;
     uint16_t solver_version = 0;
-    std::vector<kop::Joint> bind;  // own bones, relative to parent, game space (empty when !has_strands)
-    std::vector<Body> bodies;      // 1 or 2 entries when has_strands: [0] default/male, [1] optional female
+    bool has_rig = false;  // a KRG1: set.bone_flags is filled, and a body may have springs
+    uint16_t rig_version = 0;
+    uint16_t spring_solver_version = 0;
+    std::vector<kop::Joint> bind;  // own bones, relative to parent, game space (empty when !is_ours())
+    std::vector<Body> bodies;      // 1 or 2 entries when is_ours(): [0] default/male, [1] optional female
     std::vector<Route> routes;
 
     uint32_t own() const noexcept { return set.own(); }
+
+    // Kiln makes the pose of such a set and swaps its companion in: it has strands or a rig block.
+    bool is_ours() const noexcept { return has_strands || has_rig; }
 
     const Body& body(bool female) const noexcept {
         static const Body empty{};
@@ -256,7 +306,7 @@ inline double local_length(const kop::Joint& joint) noexcept {
 }
 
 inline bool read_pose_joints(Cursor& cur, uint32_t own, std::vector<kop::Joint>& out, const char* what,
-                             const char** why) {
+                             const char** why, bool rig = false) {
     auto refuse = [&](const char* reason) {
         if (why) *why = reason;
         return false;
@@ -269,10 +319,11 @@ inline bool read_pose_joints(Cursor& cur, uint32_t own, std::vector<kop::Joint>&
         float v[7];
         for (float& f : v) {
             cur.take_f32(f);
-            if (!(std::fabs(f) <= kMaxPoseCoord)) return refuse("KST1 pose joint value is not a usable number");
+            if (!(std::fabs(f) <= kMaxPoseCoord))
+                return refuse(rig ? "KRG1 pose joint value is not a usable number" : "KST1 pose joint value is not a usable number");
         }
         if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3] < 0.25f)
-            return refuse("KST1 pose joint turn has no direction");
+            return refuse(rig ? "KRG1 pose joint turn has no direction" : "KST1 pose joint turn has no direction");
         const kbc::Quat q = kbc::normalized({v[0], v[1], v[2], v[3]});
         out.push_back({{q.x, q.y, q.z, q.w}, {v[4], v[5], v[6], 0.0f}, {1.0f, 1.0f, 1.0f, 0.0f}});
     }
@@ -317,7 +368,189 @@ inline bool decode_settings(const float* src, Settings& out, const char** why) n
     return idx == kSettingsFloats;
 }
 
+inline bool decode_spring(const float* src, SpringSettings& out, const char** why) noexcept {
+    size_t idx = 0;
+    auto refuse = [&](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
+#define KST_DECODE_SCALAR(name, lo, hi)                                                                  \
+    out.name = src[idx++];                                                                               \
+    if (!in_range(out.name, lo, hi)) return refuse("KRG1 spring setting " #name " is out of range");
+#define KST_DECODE_VEC3(name, lo, hi)                                                                    \
+    out.name = {src[idx], src[idx + 1], src[idx + 2]};                                                   \
+    idx += 3;                                                                                            \
+    if (!in_range(out.name.x, lo, hi) || !in_range(out.name.y, lo, hi) || !in_range(out.name.z, lo, hi)) \
+        return refuse("KRG1 spring setting " #name " is out of range");
+    KST_SPRING_FIELDS(KST_DECODE_SCALAR, KST_DECODE_VEC3)
+#undef KST_DECODE_SCALAR
+#undef KST_DECODE_VEC3
+    const kbc::Quat q{src[idx], src[idx + 1], src[idx + 2], src[idx + 3]};
+    // Of length 1, but for the rounding of four floats.
+    if (!in_range(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w, 0.999f, 1.001f))
+        return refuse("KRG1 spring frame is not a turn of length 1");
+    out.frame = kbc::normalized(q);
+    return true;
+}
+
+inline bool is_rig_tag(const uint8_t* data, size_t size, size_t at) noexcept {
+    return size >= at && size - at >= 4 && std::memcmp(data + at, "KRG1", 4) == 0;
+}
+
+// Routes of either block. A KRG1's come in order, so a source twice is seen by its neighbour.
+inline bool read_routes(Cursor& cur, uint32_t count, std::vector<Route>& out, bool rig, const char** why) {
+    auto refuse = [&](const char* kst1, const char* krg1) {
+        if (why) *why = rig ? krg1 : kst1;
+        return false;
+    };
+    if (!cur.has(static_cast<size_t>(count) * kRouteBytes)) return refuse("KST1 routes are truncated", "KRG1 routes are truncated");
+    out.reserve(count);
+    std::set<kop::Uuid> seen_sources;
+    const kop::Uuid zero_uuid{};
+    for (uint32_t ri = 0; ri < count; ++ri) {
+        Route r{};
+        cur.take_bytes(r.source.data(), r.source.size());
+        cur.take_bytes(r.companion.data(), r.companion.size());
+        if (r.source == zero_uuid) return refuse("KST1 route source GUID is zero", "KRG1 route source GUID is zero");
+        if (r.companion == zero_uuid) return refuse("KST1 route companion GUID is zero", "KRG1 route companion GUID is zero");
+        if (r.source == r.companion)
+            return refuse("KST1 route source and companion GUIDs are equal", "KRG1 route source and companion GUIDs are equal");
+        if (rig) {
+            if (!out.empty() && r.source == out.back().source) return refuse("", "KRG1 route source GUID is duplicated");
+            if (!out.empty() && r.source < out.back().source) return refuse("", "KRG1 routes are not in the order of their source GUIDs");
+        } else if (!seen_sources.insert(r.source).second) {
+            return refuse("KST1 route source GUID is duplicated", "");
+        }
+        out.push_back(r);
+    }
+    return true;
+}
+
+// The KRG1 block, from its tag to the end of the file, into `parsed`, which has the KBN1 and, when there was one, the KST1.
+inline bool read_rig(Cursor& cur, File& parsed, const char** why) {
+    auto refuse = [&](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    const uint32_t own = parsed.set.own();
+    char tag[4];
+    uint32_t payload_len = 0;
+    if (!cur.has(kExtHeaderBytes)) return refuse("the KRG1 rig block header is truncated");
+    cur.take_bytes(tag, sizeof tag);
+    cur.take_u16(parsed.rig_version);
+    cur.take_u16(parsed.spring_solver_version);
+    cur.take_u32(payload_len);
+    if (parsed.rig_version != kRigVersion) return refuse("KRG1 rig block version is not 1");
+    if (parsed.spring_solver_version != kSpringSolverVersion) return refuse("KRG1 spring motion version is not 1");
+    if (static_cast<uint64_t>(payload_len) != cur.remaining())
+        return refuse("KRG1 payload length does not match the end of the file");
+
+    if (!cur.has(kRigHeaderBytes)) return refuse("KRG1 set header is truncated");
+    uint16_t body_count = 0, reserved16 = 0;
+    uint32_t flags = 0, route_count = 0, reserved32 = 0;
+    cur.take_u16(body_count);
+    cur.take_u16(reserved16);
+    cur.take_u32(flags);
+    cur.take_u32(route_count);
+    cur.take_u32(reserved32);
+    if (body_count < kMinBodies || body_count > kMaxBodies) return refuse("KRG1 body count must be 1 or 2");
+    if (reserved16 != 0 || reserved32 != 0) return refuse("KRG1 reserved field must be 0");
+    if (flags & ~kRigHasRests) return refuse("KRG1 set has flags this Kiln doesn't know");
+    if (route_count > kMaxRigRoutes) return refuse("KRG1 route count exceeds 16384");
+    if (parsed.has_strands) {
+        if (flags & kRigHasRests) return refuse("KRG1 has rests of its own beside KST1's");
+        if (route_count != 0) return refuse("KRG1 has routes of its own beside KST1's");
+        if (body_count != parsed.bodies.size()) return refuse("KRG1 and KST1 have different body counts");
+    } else if (!(flags & kRigHasRests)) {
+        return refuse("KRG1 without KST1 must have the bind pose and the rests");
+    }
+
+    const size_t flag_bytes = (static_cast<size_t>(own) + 3u) & ~size_t{3};
+    if (!cur.has(flag_bytes)) return refuse("KRG1 bone flags are truncated");
+    parsed.set.bone_flags.resize(own);
+    for (size_t i = 0; i < flag_bytes; ++i) {
+        uint8_t f = 0;
+        cur.take_u8(f);
+        if (i >= own) {
+            if (f != 0) return refuse("KRG1 padding after the bone flags must be 0");
+            continue;
+        }
+        if (f & ~(kop::kFollows | kop::kAdjustable)) return refuse("KRG1 bone has flags this Kiln doesn't know");
+        parsed.set.bone_flags[i] = f;
+    }
+
+    if (flags & kRigHasRests) {
+        if (!read_pose_joints(cur, own, parsed.bind, "KRG1 bind pose is truncated", why, true)) return false;
+        parsed.bodies.resize(body_count);
+        parsed.bodies[0].rest = parsed.set.rest;
+        if (body_count == 2 &&
+            !read_pose_joints(cur, own, parsed.bodies[1].rest, "KRG1 female rest pose is truncated", why, true))
+            return false;
+        auto too_far = [](const std::vector<kop::Joint>& joints) {
+            return std::any_of(joints.begin(), joints.end(), [](const kop::Joint& j) {
+                return std::fabs(j.place[0]) > 100.f || std::fabs(j.place[1]) > 100.f || std::fabs(j.place[2]) > 100.f;
+            });
+        };
+        if (too_far(parsed.bind) || std::any_of(parsed.bodies.begin(), parsed.bodies.end(), [&](const Body& b) { return too_far(b.rest); }))
+            return refuse("KRG1 local joint position exceeds 100 m");
+    }
+
+    float raw[kMaxSpringFloats];
+    for (Body& body : parsed.bodies) {
+        uint16_t spring_count = 0, body_reserved = 0;
+        if (!cur.take_u16(spring_count) || !cur.take_u16(body_reserved)) return refuse("KRG1 body header is truncated");
+        if (spring_count > own) return refuse("KRG1 body has more springs than the set has bones");
+        if (body_reserved != 0) return refuse("KRG1 body reserved field must be 0");
+        std::vector<uint8_t> in_strand(own, 0);
+        for (size_t si = 0; si < body.strands.size(); ++si)
+            for (uint16_t j : parsed.strand_bones(body, si)) in_strand[j - kGameJoints] = 1;
+        body.springs.reserve(spring_count);
+        for (uint16_t i = 0; i < spring_count; ++i) {
+            if (!cur.has(kSpringHeaderBytes)) return refuse("KRG1 spring record header is truncated");
+            Spring sp{};
+            uint16_t count = 0;
+            uint32_t spring_flags = 0;
+            cur.take_u16(sp.joint);
+            cur.take_u16(count);
+            cur.take_u32(spring_flags);
+            if (sp.joint < kGameJoints || sp.joint >= kGameJoints + own)
+                return refuse("KRG1 spring joint is not an own bone of this set");
+            if (!body.springs.empty() && sp.joint == body.springs.back().joint) return refuse("KRG1 two springs move the same bone");
+            if (!body.springs.empty() && sp.joint < body.springs.back().joint)
+                return refuse("KRG1 springs are not in the order of their joints");
+            if (in_strand[sp.joint - kGameJoints]) return refuse("KRG1 spring moves a strand's bone");
+            if (count < kSpringFloats || count > kMaxSpringFloats) return refuse("KRG1 spring settings count is out of range");
+            if (spring_flags & ~kSpringScalesWithBone) return refuse("KRG1 spring has flags this Kiln doesn't know");
+            if (!cur.has(static_cast<size_t>(count) * sizeof(float))) return refuse("KRG1 spring settings are truncated");
+            for (uint16_t f = 0; f < count; ++f) cur.take_f32(raw[f]);
+            if (!decode_spring(raw, sp.settings, why)) return false;
+            for (uint16_t f = kSpringFloats; f < count; ++f)
+                if (!std::isfinite(raw[f])) return refuse("KRG1 extra spring setting is not a finite number");
+            sp.scale_with_bone_size = (spring_flags & kSpringScalesWithBone) != 0;
+            body.springs.push_back(sp);
+        }
+    }
+
+    if (!parsed.has_strands && !read_routes(cur, route_count, parsed.routes, true, why)) return false;
+    if (cur.remaining() != 0) return refuse("KRG1 payload has unread trailing bytes");
+    parsed.has_rig = true;
+    return true;
+}
+
 }  // namespace detail
+
+inline void pack_spring(const SpringSettings& in, std::array<float, kSpringFloats>& out) noexcept {
+    size_t idx = 0;
+#define KST_PACK_SCALAR(name, lo, hi) out[idx++] = in.name;
+#define KST_PACK_VEC3(name, lo, hi) \
+    out[idx++] = in.name.x;         \
+    out[idx++] = in.name.y;         \
+    out[idx++] = in.name.z;
+    KST_SPRING_FIELDS(KST_PACK_SCALAR, KST_PACK_VEC3)
+#undef KST_PACK_SCALAR
+#undef KST_PACK_VEC3
+    for (float f : {in.frame.x, in.frame.y, in.frame.z, in.frame.w}) out[idx++] = f;
+}
 
 inline void pack_settings(const Settings& in, std::array<float, kSettingsFloats>& out) noexcept {
     size_t idx = 0;
@@ -336,7 +569,7 @@ inline void pack_settings(const Settings& in, std::array<float, kSettingsFloats>
 #undef KST_PACK_VEC3
 }
 
-// Parse a .kbones file (KBN1 plus optional KST1 strand extension).
+// Parse a .kbones file (KBN1 plus an optional KST1 strand block and an optional KRG1 rig block).
 // On failure returns false, sets *why to a human-readable reason, and leaves `out` untouched.
 inline bool parse(const uint8_t* data, size_t size, File& out, const char** why) {
     auto refuse = [&](const char* reason) {
@@ -352,7 +585,7 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
     const uint32_t total_joints = kGameJoints + own;
     const size_t table_end = kop::kSetHeaderBytes + static_cast<size_t>(own) * kop::kSetBoneBytes;
 
-    // Validate bone names blob and locate `names_end` (the exact start of any optional KST1 block).
+    // Validate bone names blob and locate `names_end` (the exact start of any block).
     size_t names_end = table_end;
     parsed.names.reserve(own);
     std::set<std::string_view> seen_names;
@@ -379,37 +612,51 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         names_end = nul + 1;
     }
 
-    // Plain KBN1 without KST1 extension.
+    // Plain KBN1 without a block.
     if (names_end == size) {
         parsed.has_strands = false;
         out = std::move(parsed);
         return true;
     }
 
-    // Any bytes past `names_end` must be a valid KST1 block, and swing must not be active.
-    if (parsed.set.swings_only) return refuse("a bone set cannot use both swing and strands");
+    // Any bytes past `names_end` must be a KST1 block, a KRG1 block or both, and swing must not be active.
+    const bool rig_alone = detail::is_rig_tag(data, size, names_end);
+    if (parsed.set.swings_only)
+        return refuse(rig_alone ? "a bone set cannot use swing with followProportions, adjustable or springs"
+                                : "a bone set cannot use both swing and strands");
     for (uint8_t sw : parsed.set.swings)
-        if (sw != 0) return refuse("a bone set with strands cannot also mark bones as swinging");
+        if (sw != 0)
+            return refuse(rig_alone ? "a bone set with followProportions, adjustable or springs cannot also mark bones as swinging"
+                                    : "a bone set with strands cannot also mark bones as swinging");
     for (const auto& joint : parsed.set.rest)
         for (int axis = 0; axis < 3; ++axis)
-            if (joint.size[axis] != 1.f) return refuse("KST1 requires unit bone rest scale");
+            if (joint.size[axis] != 1.f)
+                return refuse(rig_alone ? "KRG1 requires unit bone rest scale" : "KST1 requires unit bone rest scale");
 
-    detail::Cursor cur(data, size, names_end);
-    if (!cur.has(kExtHeaderBytes)) return refuse("the KST1 strand block header is truncated");
+    detail::Cursor whole(data, size, names_end);
+    if (rig_alone) {
+        if (!detail::read_rig(whole, parsed, why)) return false;
+        out = std::move(parsed);
+        return true;
+    }
+    if (!whole.has(kExtHeaderBytes)) return refuse("the KST1 strand block header is truncated");
 
     char tag[4];
     uint16_t ext_ver = 0, solver_ver = 0;
     uint32_t payload_len = 0;
-    cur.take_bytes(tag, sizeof tag);
-    cur.take_u16(ext_ver);
-    cur.take_u16(solver_ver);
-    cur.take_u32(payload_len);
+    whole.take_bytes(tag, sizeof tag);
+    whole.take_u16(ext_ver);
+    whole.take_u16(solver_ver);
+    whole.take_u32(payload_len);
 
-    if (std::memcmp(tag, "KST1", 4) != 0) return refuse("unknown trailing data after bone names (expected KST1)");
+    if (std::memcmp(tag, "KST1", 4) != 0) return refuse("unknown trailing data after bone names (expected KST1 or KRG1)");
     if (ext_ver != kExtVersion) return refuse("KST1 strand block version is not 1");
     if (solver_ver != kSolverVersion) return refuse("KST1 solver motion version is not 1");
-    if (static_cast<uint64_t>(payload_len) != cur.remaining())
-        return refuse("KST1 payload length does not match the end of the file");
+    if (!whole.has(payload_len)) return refuse("KST1 payload length does not match the end of the file");
+    const size_t kst1_end = whole.pos() + payload_len;
+    if (kst1_end != size && !detail::is_rig_tag(data, size, kst1_end))
+        return refuse("KST1 payload length does not match the end of the file or the start of a KRG1 block");
+    detail::Cursor cur(data, kst1_end, whole.pos());
 
     // Set header (12 bytes): u16 body_count (1 or 2), u16 route_count, u32 flags (0), u32 reserved (0).
     if (!cur.has(kSetBodyHeaderBytes)) return refuse("KST1 set header is truncated");
@@ -611,23 +858,13 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         parsed.bodies.push_back(std::move(body));
     }
 
-    // Routes.
-    if (!cur.has(static_cast<size_t>(route_count) * kRouteBytes)) return refuse("KST1 routes are truncated");
-    parsed.routes.reserve(route_count);
-    std::set<kop::Uuid> seen_sources;
-    const kop::Uuid zero_uuid{};
-    for (uint16_t ri = 0; ri < route_count; ++ri) {
-        Route r{};
-        cur.take_bytes(r.source.data(), r.source.size());
-        cur.take_bytes(r.companion.data(), r.companion.size());
-        if (r.source == zero_uuid) return refuse("KST1 route source GUID is zero");
-        if (r.companion == zero_uuid) return refuse("KST1 route companion GUID is zero");
-        if (r.source == r.companion) return refuse("KST1 route source and companion GUIDs are equal");
-        if (!seen_sources.insert(r.source).second) return refuse("KST1 route source GUID is duplicated");
-        parsed.routes.push_back(r);
-    }
-
+    if (!detail::read_routes(cur, route_count, parsed.routes, false, why)) return false;
     if (cur.remaining() != 0) return refuse("KST1 payload has unread trailing bytes");
+
+    if (kst1_end != size) {
+        detail::Cursor rig(data, size, kst1_end);
+        if (!detail::read_rig(rig, parsed, why)) return false;
+    }
 
     out = std::move(parsed);
     return true;
