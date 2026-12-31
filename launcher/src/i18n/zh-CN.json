@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "列表中还有另一个同名但引擎不同的模组会保留：{others}。只会移除所列出的模组。",
       "other": "列表中还有其他同名但引擎不同的模组会保留：{others}。只会移除所列出的模组。"
+    },
+    "removeNeeded": {
+      "one": "{mods} 需要 {target}，没有它就无法运行。",
+      "other": "{mods} 需要 {target}，没有它就无法运行。"
+    },
+    "removeNeededMany": {
+      "one": "{mods} 需要其中一些模组，没有它们就无法运行。",
+      "other": "{mods} 需要其中一些模组，没有它们就无法运行。"
     }
   },
   "updates": {
@@ -11126,6 +11134,7 @@
       "gone": "此操作无法撤销。",
       "profileMods": "它的模组列表会消失；模组会留在库中。",
       "usedBy": "使用者：{users}",
+      "neededBy": "需要它的模组：{mods}",
       "settings": "它的设置也会被移除（副本会保留在启动器的备份中）。",
       "packProfile": "整合包的配置方案和它自己的文件会被移除；其他配置方案使用的模组会留在库中。",
       "serverMods": "移除：{names}",

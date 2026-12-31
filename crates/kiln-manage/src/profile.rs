@@ -1137,6 +1137,28 @@ pub fn delete(dirs: &DataDirs, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// The names of the mods of profile `id` that need `r` to load, as the manifests of the copies it uses say: for a question
+/// about removing `r`. Kiln mods and plain DLLs name the ones they need by id, whichever of the two they are.
+pub fn needed_by(dirs: &DataDirs, id: &str, r: &LibraryRef) -> Result<Vec<String>> {
+    let kinds = [ModKind::Kiln, ModKind::Native];
+    let p = get(dirs, id)?;
+    let mut out = Vec::new();
+    for kind in kinds.into_iter().filter(|_| kinds.contains(&r.kind)) {
+        for m in p.mods.list(kind).iter().filter(|m| m.id != r.id) {
+            let entry = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+            let Ok(folder) = crate::library::path_of(dirs, &entry) else { continue };
+            let manifest = match kind {
+                ModKind::Kiln => crate::manifest::read_kiln(&folder).ok(),
+                _ => crate::manifest::read_native(&folder).ok().map(|n| native_as_manifest(&n)),
+            };
+            if manifest.is_some_and(|x| x.dependencies.iter().any(|d| !d.optional && d.id == r.id)) {
+                out.push(crate::library::record(dirs, &entry).ok().and_then(|x| x.name).unwrap_or(entry.id));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// A native.json as the resolver's manifest (same rules: requires = dependency, after/before, incompatible, the
 /// `kiln` range as a `kiln` dependency).
 #[doc(hidden)]

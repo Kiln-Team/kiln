@@ -10,9 +10,9 @@ import * as api from "../api/commands";
 import type { LibraryRef, ModKind, Profile, ProfileSummary, SettingsRemoval } from "../api/commands";
 import { useProfiles } from "../api/hooks";
 import { NOT_RUNNING_KINDS } from "../api/kinds";
-import { hasCompanionOptOut, names, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
+import { activeVersionForRow, hasCompanionOptOut, names, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
 import { forgetSelected } from "./selection";
-import { t } from "../i18n";
+import { currentLocale, t } from "../i18n";
 
 export interface RemoveTarget {
   row: ModRow;
@@ -159,6 +159,45 @@ export function removalSameNameNote(
   return removing.length === 1
     ? t("companions.removeSameName", { count: others.length, others: otherLabels, target: rowLabel(removing[0], shared) })
     : t("companions.removeSameNameMany", { count: others.length, others: otherLabels });
+}
+
+/** The ids a mod can't do without, as the manifest of the copy its row uses says: Kiln's `dependencies`, a plain DLL's
+ *  `requires`, EMF's `depends`. An optional one is no need. Other engines' mods name none. */
+function needsOf(row: ModRow): Set<string> {
+  const manifest = activeVersionForRow(row)?.manifest as Record<string, unknown> | null | undefined;
+  const raw = row.kind === "kiln" ? manifest?.dependencies : row.kind === "native" ? manifest?.requires : row.kind === "emf" ? manifest?.depends ?? manifest?.dependencies : null;
+  if (!raw || typeof raw !== "object") return new Set();
+  const all: [unknown, unknown][] = Array.isArray(raw) ? raw.map((x) => (typeof x === "string" ? [x, null] : [(x as { id?: unknown } | null)?.id, x])) : Object.entries(raw);
+  return new Set(all.flatMap(([id, spec]) => (typeof id === "string" && (spec as { optional?: unknown } | null)?.optional !== true ? [id.toLowerCase()] : [])));
+}
+/** Mods name the ones they need by id, among their own kind: a Kiln mod's may be a plain DLL. */
+const engineOf = (r: ModRow) => (r.kind === "kiln" || r.kind === "native" ? "kiln" : r.kind === "emf" ? "emf" : null);
+
+/** The mods of the profile that need one of `removing` and stay behind without it, named before the removal; it forbids
+ *  nothing. Declared companions have their own sentence (`coveredPairs`). `keepsCopy`: the mod itself stays usable. */
+export function removalNeededNote(
+  removing: readonly ModRow[],
+  allRows: readonly ModRow[],
+  coveredPairs: readonly CompanionPair[],
+  shared: ReadonlySet<string>,
+  keepsCopy = false,
+): string | null {
+  if (keepsCopy) return null;
+  const quiet = new Set([...removing, ...coveredPairs.flatMap((p) => p.settings)].map((r) => r.key));
+  const needed = new Set<ModRow>();
+  const needing = allRows.filter((row) => {
+    if (!row.entry || quiet.has(row.key)) return false;
+    const needs = needsOf(row);
+    const hits = removing.filter((r) => engineOf(r) === engineOf(row) && [r.id, activeVersionForRow(r)?.manifestId].some((id) => !!id && needs.has(id.toLowerCase())));
+    hits.forEach((r) => needed.add(r));
+    return hits.length > 0;
+  });
+  if (!needing.length) return null;
+  // (every one of them: the player decides by their names)
+  const mods = new Intl.ListFormat(currentLocale(), { style: "long", type: "conjunction" }).format(needing.map((r) => rowLabel(r, shared)));
+  return needed.size === 1
+    ? t("companions.removeNeeded", { count: needing.length, mods, target: rowLabel([...needed][0], shared) })
+    : t("companions.removeNeededMany", { count: needing.length, mods });
 }
 
 /** The settings removal's notes (what stayed, why), or null when it took everything it found. */

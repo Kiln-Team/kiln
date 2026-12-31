@@ -71,6 +71,14 @@
     "removeSameNameMany": {
       "one": "Eine weitere Mod mit demselben Namen nutzt eine andere Engine und bleibt in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt.",
       "other": "Weitere Mods mit demselben Namen nutzen eine andere Engine und bleiben in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt."
+    },
+    "removeNeeded": {
+      "one": "{mods} braucht {target} und läuft ohne diese Mod nicht.",
+      "other": "{mods} brauchen {target} und laufen ohne diese Mod nicht."
+    },
+    "removeNeededMany": {
+      "one": "{mods} braucht einige dieser Mods und läuft ohne sie nicht.",
+      "other": "{mods} brauchen einige dieser Mods und laufen ohne sie nicht."
     }
   },
   "updates": {
@@ -11371,6 +11379,7 @@
       "gone": "Das lässt sich nicht rückgängig machen.",
       "profileMods": "Seine Mod-Liste verschwindet; die Mods bleiben in der Bibliothek.",
       "usedBy": "Verwendet von: {users}",
+      "neededBy": "Gebraucht von: {mods}",
       "settings": "Auch ihre Einstellungen gehen (eine Kopie bleibt in den Sicherungen des Launchers).",
       "packProfile": "Das Profil des Packs und seine eigenen Dateien verschwinden; Mods, die andere Profile nutzen, bleiben in der Bibliothek.",
       "serverMods": "Entfernt: {names}",

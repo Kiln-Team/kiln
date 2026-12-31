@@ -244,6 +244,21 @@ span.k-bw-do { cursor: default; }
 .k-bw-deps li[data-type="incompatible"] > svg { color: var(--k-warn); }
 .k-bw-makers small { color: var(--k-text-2); }
 
+/* an add-on's main mod above its title, and a mod's add-ons */
+.k-bw-addon-of { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-bottom: 3px; color: var(--k-text-1); font-size: var(--bw-f-s); text-decoration: none; }
+.k-bw-addon-of > span:last-child { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--k-line-hot); text-underline-offset: 3px; }
+.k-bw-addon-of:hover { color: var(--k-ember-300); }
+.k-bw-addon-of .k-bw-icon { width: 24px; height: 24px; border-radius: 6px; font-size: 10px; }
+.k-bw-addons-lead { margin-bottom: 8px; }
+.k-bw-addons { margin: 0; padding: 0; list-style: none; }
+.k-bw-addons > li { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 13px 4px; border-bottom: 1px solid var(--k-line); }
+.k-bw-addons > li > .k-bw-do { margin-left: auto; }
+.k-bw-addon-text { flex: 1 1 260px; min-width: 0; display: grid; gap: 3px; }
+.k-bw-addon-text h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin: 0; font: 640 calc(var(--bw-f) + 1px)/1.3 var(--k-font-ui); }
+.k-bw-addon-text h3 a { min-width: 0; color: var(--k-text-0); text-decoration: none; overflow-wrap: anywhere; }
+.k-bw-addon-text h3 a:hover { color: var(--k-ember-300); text-decoration: underline; text-underline-offset: 3px; }
+.k-bw-addon-text p { margin: 0; font-size: var(--bw-f-s); line-height: 1.4; color: var(--k-text-1); overflow-wrap: anywhere; }
+
 /* the author's text */
 .k-bw-md { max-width: 76ch; font-size: calc(var(--bw-f) + .5px); line-height: 1.62; color: var(--k-text-1); overflow-wrap: anywhere; }
 .k-bw-md > :first-child { margin-top: 0; }
@@ -340,6 +355,10 @@ span.k-bw-do { cursor: default; }
 .deck-bw-gap { flex: 1; }
 .deck-bw-n { min-width: 1.5rem; padding: .0625rem .4375rem; border-radius: 99px; background: rgba(255, 190, 140, .18); font-size: 1rem; }
 .deck-bw-clip { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.deck-bw-clip.wide { max-width: 26rem; }
+.deck-bw-hero .deck-btn .k-bw-icon { width: 2rem; height: 2rem; border-radius: .5625rem; font-size: .875rem; }
+.deck-row .deck-row-icon > .k-bw-icon { width: 3rem; height: 3rem; border-radius: .75rem; font-size: 1.125rem; }
+.deck-bw-addon-sum { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck .k-bw-place-mark { width: 2rem; height: 2rem; border-radius: .5625rem; font-size: .875rem; }
 .deck-bw-scroll > * + * { margin-top: .875rem; }
 .deck-bw-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }

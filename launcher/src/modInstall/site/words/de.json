@@ -507,6 +507,7 @@
       "tabs": "Teile dieser Seite",
       "tab": {
         "about": "Beschreibung",
+        "addons": "Add-ons",
         "pictures": "Bilder",
         "versions": "Versionen",
         "changes": "Änderungen"
@@ -529,6 +530,10 @@
       "open": "Auf kiln.nexus öffnen",
       "report": "Melden",
       "reportHint": "Öffnet die Seite der Mod in deinem Browser, wo du sie melden kannst"
+    },
+    "addons": {
+      "lead": "Extras für {title}. Jedes ist eine eigene Mod und läuft nur mit ihr.",
+      "for": "Add-on für {title}"
     },
     "version": {
       "here": "Du hast diese",
