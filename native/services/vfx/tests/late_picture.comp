@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MIT
+// late_picture_gpu.cpp: reads one texel of every block of one picture out of the texture table and counts the right ones.
+#version 460
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D table[];
+layout(set = 0, binding = 1) buffer Result { uvec4 seen[]; };  // right, wrong, gone through
+layout(push_constant) uniform Push { uint slot, there, side, frame; };
+void main() {
+    atomicAdd(seen[frame].z, 1u);
+    if (there == 0u) return;
+    const uvec2 b = gl_GlobalInvocationID.xy;
+    const uint grey = (b.x * 7u + b.y * 13u) % 127u + 1u;
+    const float want = float(grey * 2u + grey / 64u) / 255.0;  // seven bits per colour become eight
+    const vec4 t = texelFetch(table[nonuniformEXT(slot)], ivec2(b * 4u + 1u), 0);
+    if (all(lessThan(abs(t - vec4(want, want, want, 1.0)), vec4(0.003)))) atomicAdd(seen[frame].x, 1u);
+    else atomicAdd(seen[frame].y, 1u);
+}
