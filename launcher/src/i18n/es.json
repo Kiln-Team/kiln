@@ -11379,7 +11379,7 @@
       "gone": "No se puede deshacer.",
       "profileMods": "Su lista de mods desaparece; los mods se quedan en la Biblioteca.",
       "usedBy": "Lo usa: {users}",
-      "neededBy": "Lo necesita: {mods}",
+      "neededBy": "Necesario para: {mods}",
       "settings": "Su configuración también se quita (queda una copia en las copias de seguridad del launcher).",
       "packProfile": "El perfil del pack y sus propios archivos desaparecen; los mods que usan otros perfiles se quedan en la Biblioteca.",
       "serverMods": "Se quitan: {names}",
