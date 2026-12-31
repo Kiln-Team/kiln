@@ -1641,7 +1641,7 @@ pub(crate) fn mod_archive_with(dirs: &DataDirs, r: &LibraryRef, out: &Path, prog
     let _asked = crate::give_way::ask(&dirs.root);
     let at = crate::library::path_of(dirs, r)?;
     let (files, _) = library_files(dirs, r, &at, progress)?;
-    archive_files(&files, &format!("{} {}", r.kind.as_str(), r.id), out, progress)
+    archive_files(&files, r.kind, &r.hash, &format!("{} {}", r.kind.as_str(), r.id), out, progress)
 }
 
 /// Only the files attested by this Library import travel. Reuse the Library's conservative proof of new runtime
@@ -1676,12 +1676,13 @@ fn library_files(dirs: &DataDirs, r: &LibraryRef, at: &Path, progress: &mut dyn 
 pub fn folder_archive(kind: ModKind, dir: &Path, out: &Path) -> Result<(StoredFile, String)> {
     let files = super::mod_files(kind, dir)?;
     let hash = crate::hash::of_mod_records(kind, records(&files)?)?;
-    Ok((archive_files(&files, &dir.display().to_string(), out, &mut crate::task::NoProgress)?, hash))
+    Ok((archive_files(&files, kind, &hash, &dir.display().to_string(), out, &mut crate::task::NoProgress)?, hash))
 }
 
 /// The deterministic archive writer of [`mod_archive`] and [`folder_archive`].
 #[cfg(feature = "zip")]
-fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: &mut dyn Progress) -> Result<StoredFile> {
+fn archive_files(files: &[(String, PathBuf)], kind: ModKind, expected: &str, what: &str, out: &Path,
+                 progress: &mut dyn Progress) -> Result<StoredFile> {
     use std::io::Write;
     let mut seen = BTreeSet::new();
     for (rel, _) in files {
@@ -1719,8 +1720,29 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: 
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
-    crate::util::rename_replace(&tmp, out).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    // A hash of the zip alone cannot tell if a source changed between selection and packing.
+    let mut zip = open_pack_zip(&tmp)?;
+    let mut records = Vec::with_capacity(zip.len());
+    let mut buffer = vec![0; 128 << 10];
+    for i in 0..zip.len() {
+        if progress.canceled() { return Err(err(ErrorCode::Canceled, "canceled")); }
+        let mut entry = zip.by_index(i).map_err(|e| err(ErrorCode::Parse, e.to_string()))?;
+        let path = entry.name().map_err(|e| err(ErrorCode::Parse, e.to_string()))?.into_owned();
+        let size = entry.size();
+        let (sha256, _) = crate::mod_package::copy_hashed_until(&mut entry, &mut std::io::sink(), size, &mut buffer, &|| progress.canceled())?;
+        records.push(crate::hash::Record { path, size, sha256 });
+    }
+    drop(zip);
+    let actual = if kind == ModKind::Plugin && records.len() == 1 && !expected.starts_with(crate::hash::KDH1_PREFIX) {
+        records[0].sha256.clone()
+    } else {
+        crate::hash::of_mod_records(kind, records)?
+    };
+    if actual != expected {
+        return Err(err(ErrorCode::HashMismatch, format!("{what}: files changed while packing")));
+    }
+    let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress)?;
+    crate::util::rename_replace(&tmp, out)?;
     Ok(StoredFile { sha256, size, url: None })
 }
 
@@ -2279,7 +2301,19 @@ struct OverrideWrite {
 }
 
 fn read_override(target: &Path) -> Result<Option<Vec<u8>>> {
-    crate::util::read_bytes_with_retry(target, std::time::Duration::from_millis(100))
+    // A player's own settings may be larger than the small patch a pack applies to them.
+    // A failed read must never be taken for an absent file when merging an update.
+    crate::util::read_with_retry(target, std::time::Duration::from_millis(100), || {
+        use std::io::Read;
+        let file = std::fs::File::open(target)?;
+        let limit = crate::mod_size::INSPECT;
+        let too_large = || std::io::Error::new(std::io::ErrorKind::InvalidData, "settings exceed 512 MiB");
+        if file.metadata()?.len() > limit { return Err(too_large()); }
+        let mut bytes = Vec::new();
+        file.take(limit + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit { return Err(too_large()); }
+        Ok(bytes)
+    })
 }
 
 /// Keep the exact bytes each edit was based on. A file two overrides change has two edits, the second based on the first.
@@ -2330,10 +2364,9 @@ fn put_back(w: &OverrideWrite) -> Result<()> {
 /// `profiles/<pid>/pack/base/`: the index and the overrides of the version installed (the merge base of the next update).
 fn write_base(dirs: &DataDirs, pid: &str, r: &ReadPack, written: &Written) -> Result<()> {
     let base = pack_dir(dirs, pid).join("base");
-    let tmp = pack_dir(dirs, pid).join("base.tmp");
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).map_err(crate::util::io_at(&tmp, "creating"))?;
-    crate::util::write_json_atomic(&tmp.join(super::MANIFEST), &r.index)?;
+    let stage = crate::library::TempDir::scratch(&pack_dir(dirs, pid), "pack-base")?;
+    let tmp = stage.path();
+    super::write_record(&tmp.join(super::MANIFEST), &r.index)?;
     for ((side, path), bytes) in &r.overrides {
         let p = tmp.join(side.dir()).join(path);
         if let Some(d) = p.parent() {
@@ -2342,28 +2375,75 @@ fn write_base(dirs: &DataDirs, pid: &str, r: &ReadPack, written: &Written) -> Re
         std::fs::write(&p, bytes).map_err(crate::util::io_at(&p, "writing"))?;
     }
     // what Kiln has written into the config files: the next update tells the player's values from Kiln's by it
-    crate::util::write_json_atomic(&tmp.join(WRITTEN), written)?;
-    swap_in(&tmp, &base)
+    super::write_record(&tmp.join(WRITTEN), written)?;
+    swap_in(tmp, &base)
 }
 
-/// Moves a staged folder into place: the old one moves aside to <dest>.old first and comes back if the new one cannot
-/// take its place, so there is always one (read_base falls back to base.old).
-pub(crate) fn swap_in(staged: &Path, dest: &Path) -> Result<()> {
-    let old = crate::util::with_suffix(dest, ".old");
-    // A crash may have stopped the previous swap after the first rename. In that
-    // case the backup is still the installed version, including any local edits.
-    if dest.try_exists()? {
-        if old.try_exists()? { std::fs::remove_dir_all(&old).map_err(crate::util::io_at(&old, "removing"))?; }
-        std::fs::rename(dest, &old).map_err(crate::util::io_at(dest, "moving"))?;
+// One private backup per destination. A marker distinguishes an interrupted
+// swap from an unrelated sibling. Nothing is removed just because of its name.
+fn backup_dir(dest: &Path) -> PathBuf {
+    crate::util::with_suffix(dest, ".kiln-previous")
+}
+
+fn owned_backup(dir: &Path) -> bool {
+    let plain = |m: std::fs::Metadata| m.is_dir() && !crate::quick::import_is_link(&m);
+    std::fs::symlink_metadata(dir).is_ok_and(plain)
+        && std::fs::symlink_metadata(dir.join(".pack-swap")).is_ok_and(|m| m.is_file() && m.len() == 0)
+}
+
+/// A live folder wins. A previous version might have stopped between renames.
+pub(super) fn current_dir(dest: &Path) -> PathBuf {
+    if !dest.exists() {
+        let backup = backup_dir(dest);
+        if owned_backup(&backup) && backup.join("tree").is_dir() { return backup.join("tree"); }
+        let suffix = match dest.file_name().and_then(|s| s.to_str()) {
+            Some("base" | "local") => ".old",
+            Some("config") => ".undo-old",
+            _ => return dest.to_path_buf(),
+        };
+        let old = crate::util::with_suffix(dest, suffix);
+        if old.is_dir() { return old; }
     }
-    if let Err(e) = std::fs::rename(staged, dest) {
-        if old.try_exists()? {
-            std::fs::rename(&old, dest).map_err(crate::util::io_at(&old, "restoring"))?;
-        }
-        return Err(crate::util::io_at(dest, "moving")(e));
+    dest.to_path_buf()
+}
+
+pub(super) fn recover_dir(dest: &Path) -> Result<()> {
+    let previous = current_dir(dest);
+    if previous != dest {
+        crate::engine_mods::refuse_symlink_path(&previous, &previous)?;
+        std::fs::rename(&previous, dest).map_err(crate::util::io_at(&previous, "restoring"))?;
     }
-    let _ = std::fs::remove_dir_all(&old);
     Ok(())
+}
+
+pub(crate) fn swap_in(staged: &Path, dest: &Path) -> Result<()> {
+    recover_dir(dest)?;
+    if !dest.try_exists()? {
+        return std::fs::rename(staged, dest).map_err(crate::util::io_at(dest, "moving"));
+    }
+    let backup = backup_dir(dest);
+    if owned_backup(&backup) {
+        std::fs::remove_dir_all(&backup).map_err(crate::util::io_at(&backup, "removing"))?;
+    }
+    // A process that stopped before it wrote the marker left an empty folder. One with content is not ours and stays.
+    let _ = std::fs::remove_dir(&backup);
+    std::fs::create_dir(&backup).map_err(crate::util::io_at(&backup, "creating"))?;
+    std::fs::File::create_new(backup.join(".pack-swap"))?;
+    let old = backup.join("tree");
+    std::fs::rename(dest, &old).map_err(crate::util::io_at(dest, "moving"))?;
+    let result = std::fs::rename(staged, dest);
+    if result.is_err() {
+        std::fs::rename(&old, dest).map_err(crate::util::io_at(&old, "restoring"))?;
+    }
+    let _ = std::fs::remove_dir_all(&backup);
+    result.map_err(crate::util::io_at(dest, "moving"))
+}
+
+pub(super) fn replace_tree(src: &Path, dest: &Path) -> Result<()> {
+    let parent = dest.parent().ok_or_else(|| Error::invalid("missing destination folder"))?;
+    let stage = crate::library::TempDir::scratch(parent, "pack-restore")?;
+    crate::util::copy_tree(src, stage.path())?;
+    swap_in(stage.path(), dest)
 }
 
 /// Cached and installed overrides may predate the size field in the index. Bound the actual read too.
@@ -2382,11 +2462,7 @@ pub(crate) fn read_pack_override(path: &Path, total: &mut u64) -> Result<Vec<u8>
 
 /// The installed version (index + overrides) of an instance.
 fn read_base(dirs: &DataDirs, pid: &str) -> Result<(PackIndex, BTreeMap<(PartSide, String), Vec<u8>>)> {
-    let mut base = pack_dir(dirs, pid).join("base");
-    // a write_base cut off between its two renames left the installed version in base.old
-    if !base.exists() && pack_dir(dirs, pid).join("base.old").join(super::MANIFEST).is_file() {
-        base = pack_dir(dirs, pid).join("base.old");
-    }
+    let base = current_dir(&pack_dir(dirs, pid).join("base"));
     let ix: PackIndex = crate::util::read_json(&base.join(super::MANIFEST))?
         .ok_or_else(|| Error::not_found(format!("profile {pid} has no pack base (pack/base/{})", super::MANIFEST)))?;
     let mut ov = BTreeMap::new();
@@ -2442,7 +2518,7 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
             updated: None,
             previous: None,
         };
-        crate::util::write_json_atomic(&pack_dir(dirs, &pid).join(INSTANCE_FILE), &inst)?;
+        super::write_record(&pack_dir(dirs, &pid).join(INSTANCE_FILE), &inst)?;
         Ok((profile, inst, written))
     })();
     let (profile, instance, overrides) = match made {
@@ -2835,7 +2911,7 @@ fn written_now(config_dir: &Path, ix: &PackIndex, ov: &BTreeMap<(PartSide, Strin
     }
     for path in client_paths(ix) {
         let Some((mode, leaves)) = side_leaves(ix, ov, &path)? else { continue };
-        let text = std::fs::read(config_dir.join(&path)).ok().map(|b| crate::manifest::decode_text(&b));
+        let text = read_override(&config_dir.join(&path))?.map(|b| crate::manifest::decode_text(&b));
         let list = out.entry(path.clone()).or_default();
         for k in leaves.keys() {
             let v = merge::value_at(mode, text.as_deref(), k);
@@ -2851,7 +2927,7 @@ fn written_now(config_dir: &Path, ix: &PackIndex, ov: &BTreeMap<(PartSide, Strin
 /// What Kiln wrote (None: an instance from before Kiln kept it).
 fn read_written(dirs: &DataDirs, pid: &str) -> Option<Written> {
     let pd = pack_dir(dirs, pid);
-    let base = if pd.join("base").join(super::MANIFEST).is_file() { pd.join("base") } else { pd.join("base.old") };
+    let base = current_dir(&pd.join("base"));
     crate::util::read_json(&base.join(WRITTEN)).ok().flatten()
 }
 
@@ -2949,11 +3025,13 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         mods.kiln.push(e);
     }
     // config files (client side), base U theirs; a renamed file is merged into its new name
-    let config_dir = dirs.profile(&profile.id).join("config");
+    let config_dir = current_dir(&dirs.profile(&profile.id).join("config"));
     let renamed = renames(&base, &base_ov, theirs, &new.overrides)?;
     let written = read_written(dirs, &profile.id);
     let paths: BTreeSet<String> = client_paths(&base).union(&client_paths(theirs)).filter(|p| !renamed.values().any(|f| f == *p)).cloned().collect();
-    let read_live = |p: &str| std::fs::read(config_dir.join(p)).ok().map(|b| crate::manifest::decode_text(&b));
+    let read_live = |p: &str| -> Result<Option<String>> {
+        Ok(read_override(&config_dir.join(p))?.map(|b| crate::manifest::decode_text(&b)))
+    };
     let mut files = Vec::new();
     let mut merges = Vec::new();
     let mut conflicts = 0usize;
@@ -2963,7 +3041,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         let b = side_leaves(&base, &base_ov, &mine_path)?;
         let t = side_leaves(theirs, &new.overrides, &path)?;
         let mode = t.as_ref().or(b.as_ref()).map(|x| x.0).unwrap_or(OverrideMode::for_path(&path));
-        let live = read_live(&mine_path);
+        let live = read_live(&mine_path)?;
         let mine = |k: &[String]| merge::value_at(mode, live.as_deref(), k);
         let empty = Vec::new();
         let kiln_wrote = written.as_ref().map(|w| w.get(&mine_path).unwrap_or(&empty));
@@ -2973,7 +3051,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         let m = merge::three_way_since(b.as_ref().map(|x| &x.1), t.as_ref().map(|x| &x.1), &mine, written_fn);
         let (mut start, mut carry) = (None, Vec::new());
         if from.is_some() {
-            let here = read_live(&path);
+            let here = read_live(&path)?;
             if here.is_none() && from.as_deref().map(base_name).is_some_and(|f| f.eq_ignore_ascii_case(base_name(&path))) {
                 // the same file moved: it starts as a copy of the player's (their other keys come along)
                 start = live.clone();
@@ -3010,7 +3088,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         changed: base.layer.as_ref().map(|l| &l.hash) != theirs.layer.as_ref().map(|l| &l.hash),
     };
     // the player layer: kept; the fields the new pack layer sets too are listed (the player's value still wins)
-    let local_files = super::layers::content_files(&super::layers::local_dir(dirs, &profile.id))?;
+    let local_files = super::layers::content_files(&current_dir(&super::layers::local_dir(dirs, &profile.id)))?;
     // only a player layer the profile uses: edits never saved (pack_local_save) stay unsaved
     let local_plan = if !mods.kiln.iter().any(|m| m.id == local) {
         None
@@ -3127,6 +3205,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     // every merge first: a file that cannot be merged (a live file that does not parse) stops the update here, before
     // anything is imported or written
     let config_dir = dirs.profile(&profile.id).join("config");
+    let before = current_dir(&config_dir);
     let mut writes: Vec<(PathBuf, String)> = Vec::new();
     for f in &c.files {
         let mut edits = f.take.clone();
@@ -3146,7 +3225,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
         let target = config_dir.join(&f.path);
         let live = match &f.start {
             Some(s) => Some(s.clone()),
-            None => std::fs::read(&target).ok().map(|b| crate::manifest::decode_text(&b)),
+            None => read_override(&before.join(&f.path))?.map(|b| crate::manifest::decode_text(&b)),
         };
         let out = if edits.is_empty() { live.unwrap_or_default() } else { merge::apply(f.mode, &f.path, live.as_deref(), &edits)? };
         writes.push((target, out));
@@ -3160,13 +3239,16 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     // the instance as it is now, staged: it becomes the undo copy once the update stands, and puts the instance back if
     // a step fails (a profile changed meanwhile, a file that cannot be written), so a failed update changes nothing
     let pd = pack_dir(dirs, &profile.id);
-    let staged = pd.join("undo.new");
     // Undo and Update replace the same record, base and snapshot. Keep downloads outside the lock.
     let _held = crate::quick::hold(dirs)?;
     if crate::util::read_json::<Instance>(&pd.join(INSTANCE_FILE))?.as_ref() != Some(&inst) {
         return Err(Error::new(ErrorCode::Conflict, "This pack changed during the update. Reload it and try again."));
     }
-    snapshot_undo(dirs, &profile.id, &staged)?;
+    recover_dir(&config_dir)?;
+    // A snapshot can become the only surviving copy. Never sweep it as disposable scratch.
+    let snapshot = crate::library::TempDir::create_new(pd.join(format!(".undo-{}", crate::util::uuid_v4()?)))?;
+    let staged = snapshot.path();
+    snapshot_undo(dirs, &profile.id, staged)?;
     let (mut mods_saved, mut config_written) = (false, false);
     let applied = (|| -> Result<(Profile, Instance)> {
         let mut p = profile.clone();
@@ -3185,7 +3267,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
                 std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
             }
             config_written = true;
-            crate::util::write_atomic(target, out.as_bytes())?;
+            crate::util::write_atomic_exclusive(target, out.as_bytes())?;
         }
         write_base(dirs, &profile.id, &r, &written_now(&config_dir, &r.index, &r.overrides, read_written(dirs, &profile.id).or_else(|| Some(Written::new())), &c.renamed)?)?;
         let mut optional = inst.optional.clone();
@@ -3205,19 +3287,20 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
             previous: Some(inst.version.clone()),
             ..inst.clone()
         };
-        crate::util::write_json_atomic(&pd.join(INSTANCE_FILE), &new_inst)?;
+        super::write_record(&pd.join(INSTANCE_FILE), &new_inst)?;
         Ok((saved, new_inst))
     })();
     let (saved, new_inst) = match applied {
         Ok(x) => x,
         Err(e) => {
-            if let Err(back) = restore_from(dirs, &profile.id, &staged, mods_saved, config_written) {
-                // the copy stays as the undo copy: pack undo tries again
-                let _ = std::fs::remove_dir_all(pd.join("undo"));
-                let _ = std::fs::rename(&staged, pd.join("undo"));
+            if let Err(back) = restore_from(dirs, &profile.id, staged, mods_saved, config_written) {
+                if let Err(save) = swap_in(staged, &pd.join("undo")) {
+                    let path = staged.display().to_string();
+                    snapshot.keep();
+                    return Err(Error::new(e.code, format!("{} (restore failed: {back}, undo copy kept at {path}: {save})", e.message)));
+                }
                 return Err(Error::new(e.code, format!("{} (putting the instance back failed too: {}; Undo tries again)", e.message, back.message)));
             }
-            let _ = std::fs::remove_dir_all(&staged);
             return Err(e);
         }
     };
@@ -3225,9 +3308,9 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     unqueue(dirs, &profile.id);
     // its copy replaces the last undo copy
     let undo = pd.join("undo");
-    let _ = std::fs::remove_dir_all(&undo);
-    if let Err(e) = std::fs::rename(&staged, &undo) {
-        progress.report(None, &format!("updated, but the undo copy could not be kept: {e}"));
+    if let Err(e) = swap_in(staged, &undo) {
+        progress.report(None, &format!("updated, but the undo copy had to stay at {}: {e}", staged.display()));
+        snapshot.keep();
     }
     progress.report(Some(1.0), &format!("pack {} updated {} -> {}", r.index.name, c.plan.from, c.plan.to));
     Ok(UpdateResult { plan: c.plan, profile: saved, instance: new_inst, imported, backups })
@@ -3236,16 +3319,14 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
 /// A copy of the instance as it is (profile meta.json, instance.json, config/, base/, the player layer's local/) in dest.
 fn snapshot_undo(dirs: &DataDirs, pid: &str, dest: &Path) -> Result<()> {
     let pd = pack_dir(dirs, pid);
-    let _ = std::fs::remove_dir_all(dest);
-    std::fs::create_dir_all(dest).map_err(crate::util::io_at(dest, "creating"))?;
     std::fs::copy(dirs.profile(pid).join(crate::profile::META), dest.join(crate::profile::META)).map_err(crate::util::io_at(dest, "copying into"))?;
     std::fs::copy(pd.join(INSTANCE_FILE), dest.join(INSTANCE_FILE)).map_err(crate::util::io_at(dest, "copying into"))?;
     let config = dirs.profile(pid).join("config");
     if config.is_dir() {
         crate::util::copy_tree(&config, &dest.join("config"))?;
     }
-    crate::util::copy_tree(&pd.join("base"), &dest.join("base"))?;
-    let local = super::layers::local_dir(dirs, pid);
+    crate::util::copy_tree(&current_dir(&pd.join("base")), &dest.join("base"))?;
+    let local = current_dir(&super::layers::local_dir(dirs, pid));
     if local.is_dir() {
         crate::util::copy_tree(&local, &dest.join(super::layers::LOCAL_DIR))?;
     }
@@ -3295,36 +3376,19 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
         let local = super::layers::local_dir(dirs, pid);
         let copy = snap.join(super::layers::LOCAL_DIR);
         if copy.is_dir() {
-            let tmp = pd.join("local.tmp");
-            let _ = std::fs::remove_dir_all(&tmp);
-            crate::util::copy_tree(&copy, &tmp)?;
-            swap_in(&tmp, &local)?;
+            replace_tree(&copy, &local)?;
         }
     }
     if config {
         let live = dirs.profile(pid).join("config");
-        let old = dirs.profile(pid).join("config.undo-old");
-        let _ = std::fs::remove_dir_all(&old);
-        if live.exists() {
-            std::fs::rename(&live, &old).map_err(crate::util::io_at(&live, "moving"))?;
+        let stage = crate::library::TempDir::scratch(&dirs.profile(pid), "pack-config")?;
+        if snap.join("config").is_dir() {
+            crate::util::copy_tree(&snap.join("config"), stage.path())?;
         }
-        let laid = if snap.join("config").is_dir() {
-            crate::util::copy_tree(&snap.join("config"), &live).map(|_| ())
-        } else {
-            std::fs::create_dir_all(&live).map_err(crate::util::io_at(&live, "creating"))
-        };
-        if let Err(e) = laid {
-            let _ = std::fs::remove_dir_all(&live);
-            let _ = std::fs::rename(&old, &live);
-            return Err(e);
-        }
-        let _ = std::fs::remove_dir_all(&old);
+        swap_in(stage.path(), &live)?;
     }
-    let tmp = pd.join("base.tmp");
-    let _ = std::fs::remove_dir_all(&tmp);
-    crate::util::copy_tree(&snap.join("base"), &tmp)?;
-    swap_in(&tmp, &pd.join("base"))?;
-    crate::util::write_atomic(&record, &bytes)?;
+    replace_tree(&snap.join("base"), &pd.join("base"))?;
+    crate::util::write_atomic_exclusive(&record, &bytes)?;
     Ok(p)
 }
 
@@ -3332,12 +3396,13 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
 /// before it (after a save backup of each game the instance is active on).
 pub fn undo(dirs: &DataDirs, pid: &str) -> Result<Profile> {
     let undo = pack_dir(dirs, pid).join("undo");
-    if !undo.join(crate::profile::META).is_file() {
+    if !current_dir(&undo).join(crate::profile::META).is_file() {
         crate::profile::get(dirs, pid)?;
         return Err(Error::not_found(format!("profile {pid} has no update to undo")));
     }
     backup_active(dirs, pid, "before undoing a pack update")?;
     let _held = crate::quick::hold(dirs)?;
+    recover_dir(&undo)?;
     let p = restore_from(dirs, pid, &undo, true, true)?;
     let _ = std::fs::remove_dir_all(&undo);
     Ok(p)
@@ -3378,7 +3443,7 @@ pub struct Queued {
 pub fn queue(dirs: &DataDirs, pid: &str, q: &Queued) -> Result<()> {
     instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
     let before = queued_of(dirs, pid);
-    crate::util::write_json_atomic(&pack_dir(dirs, pid).join(QUEUED_FILE), q)?;
+    super::write_record(&pack_dir(dirs, pid).join(QUEUED_FILE), q)?;
     // A caller can queue the very same source again. Keep it in that case.
     let path = |q: &Queued| match &q.source {
         ModpackSource::Path { path, .. } => Some(path.clone()),
@@ -4071,6 +4136,31 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 mod tests {
     use super::*;
 
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_changed_split_input_preserves_the_last_archive() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-split-retry").unwrap();
+        let file = temp.path().join("data");
+        let out = temp.path().join("out.zip");
+        std::fs::write(&file, "first").unwrap();
+        let files = vec![("data".to_owned(), file.clone())];
+        let expected = crate::hash::of_mod_records(ModKind::Kiln, records(&files).unwrap()).unwrap();
+        std::fs::write(&out, "keep").unwrap();
+        std::fs::write(file, "later").unwrap();
+        let result = archive_files(&files, ModKind::Kiln, &expected, "mod", &out, &mut crate::task::NoProgress);
+        assert_eq!(result.unwrap_err().code, ErrorCode::HashMismatch);
+        assert_eq!(std::fs::read(out).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn oversized_player_settings_are_never_treated_as_missing() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-player-settings").unwrap();
+        let path = temp.path().join("settings.json");
+        assert_eq!(read_override(&path).unwrap(), None);
+        std::fs::File::create_new(&path).unwrap().set_len(crate::mod_size::INSPECT + 1).unwrap();
+        assert!(read_override(&path).unwrap_err().to_string().contains("512 MiB"));
+    }
+
     #[test]
     fn pack_review_failed_retry_preserves_the_only_pack_base() {
         let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-pack-retry").unwrap();
@@ -4080,6 +4170,31 @@ mod tests {
         std::fs::write(old.join("saved"), "intact").unwrap();
         assert!(swap_in(&temp.path().join("missing"), &base).is_err());
         assert_eq!(std::fs::read_to_string(base.join("saved")).unwrap(), "intact");
+    }
+
+    #[test]
+    fn a_swap_ignores_unowned_backups_and_restores_a_previous_move() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-pack-swap").unwrap();
+        let dest = temp.path().join("undo");
+        let backup = backup_dir(&dest);
+        let saved = backup.join("tree");
+        std::fs::create_dir_all(&saved).unwrap();
+        std::fs::write(saved.join("before"), "intact").unwrap();
+        std::fs::File::create(backup.join(".pack-swap")).unwrap();
+        let stage = temp.path().join("stage");
+        assert!(swap_in(&stage, &dest).is_err());
+        assert_eq!(std::fs::read(dest.join("before")).unwrap(), b"intact");
+        std::fs::create_dir(&backup).unwrap();
+        std::fs::write(backup.join("other"), "keep").unwrap();
+        std::fs::create_dir(&stage).unwrap();
+        assert!(swap_in(&stage, &dest).is_err());
+        assert_eq!(std::fs::read(backup.join("other")).unwrap(), b"keep");
+        assert_eq!(std::fs::read(dest.join("before")).unwrap(), b"intact");
+        std::fs::remove_file(backup.join("other")).unwrap();
+        std::fs::write(stage.join("after"), "new").unwrap();
+        swap_in(&stage, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("after")).unwrap(), b"new");
+        assert!(!backup.exists());
     }
 
     #[test]

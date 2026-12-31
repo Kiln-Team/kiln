@@ -470,19 +470,8 @@ fn inspect_archive(path: &Path, mode: InspectMode<'_>, workers: usize, stop: &dy
         // here the change time does count: what is handed on to the cook must be the very file that was read
         let id = Some(reader.identity()).filter(fast_read::FileIdentity::is_strong);
         id.and_then(|id| {
-            let mut r = reader.clone();
-            let cd_start = zip.central_directory_start();
-            let end = reader.len().min(cd_start.saturating_add(64 << 20));
-            let mut h = <sha2::Sha256 as sha2::Digest>::new();
-            let mut buf = vec![0u8; 32 * 1024];
-            let mut off = cd_start;
-            while off < end {
-                let want = ((end - off) as usize).min(buf.len());
-                r.read_exact_at(off, &mut buf[..want]).ok()?;
-                sha2::Digest::update(&mut h, &buf[..want]);
-                off += want as u64;
-            }
-            (fast_read::FileIdentity::of_path(path) == Some(id)).then(|| (id, crate::hash::hex(&sha2::Digest::finalize(h))))
+            let hash = hash_directory(reader.clone(), zip.central_directory_start())?;
+            (fast_read::FileIdentity::of_path(path) == Some(id)).then_some((id, hash))
         })
     } else {
         None
@@ -792,13 +781,22 @@ pub(crate) fn peek(_: &Path, _: u64) -> Option<(Vec<String>, Option<Vec<u8>>)> {
 /// two packages of the same size and time apart without reading them. None: not a zip that can be read.
 #[cfg(feature = "zip")]
 pub(crate) fn directory_hash(path: &Path) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path).ok()?;
+    let file = std::fs::File::open(path).ok()?;
     let at = zip::ZipArchive::new(file.try_clone().ok()?).ok()?.central_directory_start();
-    file.seek(SeekFrom::Start(at)).ok()?;
-    let mut directory = Vec::new();
-    file.take(64 << 20).read_to_end(&mut directory).ok()?;
-    Some(crate::hash::sha256_hex(&directory))
+    hash_directory(file, at)
+}
+
+#[cfg(feature = "zip")]
+fn hash_directory(mut file: impl std::io::Read + std::io::Seek, at: u64) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    file.seek(std::io::SeekFrom::Start(at)).ok()?;
+    let mut digest = Sha256::new();
+    let mut buf = [0; 32 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 { return Some(crate::hash::hex(&digest.finalize())); }
+        digest.update(&buf[..n]);
+    }
 }
 #[cfg(not(feature = "zip"))]
 pub(crate) fn directory_hash(_: &Path) -> Option<String> { None }
@@ -904,7 +902,7 @@ fn cook_output(name: &str, dir: bool) -> bool {
 }
 
 #[cfg(feature = "zip")]
-fn copy_hashed_until(
+pub(crate) fn copy_hashed_until(
     from: &mut impl std::io::Read,
     to: &mut impl std::io::Write,
     declared: u64,
@@ -918,7 +916,7 @@ fn copy_hashed_until(
     loop {
         let n = match reader.read(buf) {
             Ok(0) if size == declared => return Ok((crate::hash::hex(&digest.finalize()), size)),
-            Ok(n) if n == 0 || n as u64 > declared - size => return Err(Error::invalid(".kiln entry size mismatch")),
+            Ok(n) if n == 0 || n as u64 > declared - size => return Err(Error::invalid("archive entry size mismatch")),
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e.into()),
@@ -1220,13 +1218,13 @@ impl Content {
         };
         not_in_use()?;
         let expanded = self.entries.values().flatten().map(|(_, size)| *size).sum();
-        crate::mod_size::room(root, 0, expanded, self.cookable() && !self.ships_cooked(), self.entries.len() as u64)?;
         let parent = root.parent().ok_or_else(|| Error::invalid("no package folder"))?;
-        std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
         if std::fs::symlink_metadata(parent).is_ok_and(|m| m.file_type().is_symlink() || crate::hash::is_reparse_point(&m)) {
             return Err(Error::new(ErrorCode::Refused, format!("{}: the package folder is a link", parent.display())));
         }
-        let staging = crate::library::TempDir::new(parent, "tmp")?;
+        let staging = crate::library::TempDir::scratch_checked(parent, "kiln-expand", || {
+            crate::mod_size::room(root, 0, expanded, self.cookable() && !self.ships_cooked(), self.entries.len() as u64)
+        })?;
         // Header/structure checks without unpacking, then one pass that writes and hashes every entry.
         let zip = inspect_archive(package, InspectMode::HeadersOnly, workers, stop, None)?.zip;
         let zip_len = zip.len();
@@ -1284,18 +1282,7 @@ impl Content {
         )?;
         // what is there (damaged, or a link: moved as a link, never followed) goes once the new folder is in its place
         not_in_use()?;
-        let damaged = staging.path().with_extension("old");
-        let replaced = std::fs::symlink_metadata(root).is_ok();
-        if replaced {
-            std::fs::rename(root, &damaged).map_err(crate::util::io_at(root, "moving aside"))?;
-        }
-        std::fs::rename(staging.path(), root).map_err(crate::util::io_at(root, "creating"))?;
-        staging.keep();
-        if replaced {
-            let _ = crate::util::make_tree_writable(&damaged);
-            let _ = std::fs::remove_dir_all(&damaged).or_else(|_| std::fs::remove_file(&damaged));
-        }
-        Ok(())
+        install_unpacked_tree(staging.path(), root)
     }
     #[cfg(not(feature = "zip"))]
     pub fn unpack(&self, _: &Path, _: &Path) -> Result<()> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
@@ -1303,6 +1290,30 @@ impl Content {
     pub(crate) fn unpack_until(&self, _: &Path, _: &Path, _: usize, _: &dyn Fn() -> bool) -> Result<()> {
         Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
     }
+}
+
+// The existing cache can include cooked files. Never discard it on a failed second rename.
+// Keep a failed rollback separate from disposable staging so the next cleanup cannot erase it.
+#[cfg(feature = "zip")]
+fn install_unpacked_tree(staged: &Path, root: &Path) -> Result<()> {
+    let create = crate::util::io_at(root, "creating");
+    match std::fs::symlink_metadata(root) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return std::fs::rename(staged, root).map_err(create),
+        Err(e) => return Err(crate::util::io_at(root, "checking")(e)),
+        Ok(_) => {}
+    }
+    let backup = crate::library::TempDir::create_new(crate::util::with_suffix(staged, ".old"))?;
+    let damaged = backup.path().join("tree");
+    std::fs::rename(root, &damaged).map_err(crate::util::io_at(root, "moving aside"))?;
+    if let Err(e) = std::fs::rename(staged, root) {
+        if let Err(restore) = std::fs::rename(&damaged, root) {
+            backup.keep();
+            return Err(crate::util::io_at(&damaged, "restoring")(restore));
+        }
+        return Err(create(e));
+    }
+    let _ = crate::util::make_tree_writable(&damaged);
+    Ok(())
 }
 
 /// Prepare an internal Library folder, without unpacking executable code or content. The ordinary Library import
@@ -1612,6 +1623,29 @@ mod large_tests;
 #[cfg(all(test, feature = "zip"))]
 mod reader_tests {
     use super::*;
+
+    #[test]
+    fn a_failed_unpack_move_restores_the_previous_cache() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-unpack-swap").unwrap();
+        let root = temp.path().join("previous");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("data"), "previous").unwrap();
+        assert!(install_unpacked_tree(&temp.path().join("missing"), &root).is_err());
+        assert_eq!(std::fs::read(root.join("data")).unwrap(), b"previous");
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn the_stamp_includes_the_end_of_a_large_directory() {
+        use std::io::{Seek, Write};
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-stamp").unwrap();
+        let mut file = std::fs::File::create_new(temp.path().join("directory")).unwrap();
+        file.set_len(3 + (64 << 20)).unwrap();
+        let before = hash_directory(&mut file, 3).unwrap();
+        file.seek(std::io::SeekFrom::End(0)).unwrap();
+        file.write_all(b"!").unwrap();
+        assert_ne!(before, hash_directory(&mut file, 3).unwrap());
+    }
 
     #[test]
     fn ten_gib_entry_uses_worker_buffers_and_counts_past_four_gib() {
