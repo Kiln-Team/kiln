@@ -1150,6 +1150,49 @@ class ModSettingsFaultTests(unittest.TestCase):
                         for old in olds:
                             self.assertIn(str(self.m.state / "mods-kept" / old), logs)
 
+    def running_beside_a_waiting(self, mine: dict[str, bytes]) -> tuple[str, str, list[str]]:
+        """Mod-1.0.6 and Mod-1.0.7 stood side by side with settings of their own (1.0.7: `mine`) until 1.0.6 was taken out.
+        Returns the units and what waits in mods-kept."""
+        waits, runs = self.put_version("1.0.6"), self.put_version("1.0.7", {"speed.ini": b"x=1\n"})
+        self.m.sync()
+        write_tree(self.m.server / waits, {"minimap.ini": b"zoom=1\n", "only6.ini": b"a=1\n"})
+        write_tree(self.m.server / runs, mine)
+        self.take("Mod-1.0.6.zip")
+        self.m.sync()
+        kept = [f"{waits}/minimap.ini", f"{waits}/only6.ini"]
+        self.assertEqual(self.kept(), kept)
+        return waits, runs, kept
+
+    def test_the_version_in_the_server_wins_over_one_that_waits(self) -> None:
+        waits, old, kept = self.running_beside_a_waiting({"minimap.ini": b"zoom=4\n"})
+        for zoom, version in ((4, "1.0.8"), (5, "1.0.9"), (6, "1.0.6")):  # the last: back to the one that waits itself
+            write_tree(self.m.server / old, {"minimap.ini": b"zoom=%d\n" % zoom})
+            self.take(f"Mod-{old.rpartition('-')[2]}.zip")
+            new = self.put_version(version)
+            _, logs = _capture_logs(self.m.sync)
+            self.assertIn(f"{new}: took over the settings of {old}", logs)
+            self.assertEqual((self.m.server / new / "minimap.ini").read_bytes(), b"zoom=%d\n" % zoom)
+            self.assertFalse((self.m.server / new / "only6.ini").exists())
+            if new == waits:
+                kept = [rel.replace(waits, f"{waits}.kept-1") for rel in kept]
+                self.assertIn(f"they wait in {self.m.state / 'mods-kept' / waits}.kept-1", logs)
+            self.assertEqual(self.kept(), kept)
+            old = new
+
+    def test_older_settings_do_not_come_back_past_the_version_in_the_server(self) -> None:
+        # 1.0.7 ran without settings of its own; and of two new versions only the first takes something over
+        for mine in ({}, {"minimap.ini": b"zoom=4\n"}):
+            with self.subTest(mine=mine):
+                self.setUp()
+                _, _, kept = self.running_beside_a_waiting(mine)
+                self.take("Mod-1.0.7.zip")
+                first, second = self.put_version("1.0.8"), self.put_version("1.0.9")
+                self.m.sync()
+                self.assertEqual(self.m.server_files(), sorted(
+                    [f"{unit}/{rel}" for unit in (first, second) for rel in greeneye_files("mod")]
+                    + [f"{first}/{rel}" for rel in mine]))
+                self.assertEqual(self.kept(), kept)
+
     def test_only_the_same_id_takes_over(self) -> None:
         old = self.put_version("1.0.7")
         self.m.sync()
@@ -1176,25 +1219,33 @@ class ModSettingsFaultTests(unittest.TestCase):
             self.assertEqual(mods_sync._mod_id(mods_sync._folder_reader(write_tree(folder, files))), want, files)
 
     def test_a_kill_at_any_step_of_an_update_is_repaired(self) -> None:
-        # Mod-1.0.7 to Mod-1.0.7 (the same unit) and to Mod-1.0.8 (the settings change their unit)
-        for version in ("1.0.7", "1.0.8"):
+        # Mod-1.0.7 to Mod-1.0.7 (the same unit) and to Mod-1.0.8 (the settings change their unit); then while older
+        # settings wait in Mod-1.0.6: to 1.0.8, back to 1.0.6 itself, and to 1.0.8 without settings in 1.0.7
+        owners = {"speed.ini": b"x=owner\n", "minimap.ini": b"zoom=4\n"}
+        for version, waiting, mine in (("1.0.7", False, owners), ("1.0.8", False, owners),
+                                       ("1.0.8", True, owners), ("1.0.6", True, owners), ("1.0.8", True, {})):
             for nth in range(1, 100):
                 self.setUp()
-                old = self.put_version("1.0.7", {"speed.ini": b"x=1\n"})
-                self.m.sync()
-                write_tree(self.m.server / old, {"speed.ini": b"x=owner\n", "minimap.ini": b"zoom=4\n"})
+                kept: list[str] = []
+                if waiting:
+                    waits, _, kept = self.running_beside_a_waiting(mine)
+                    if version == "1.0.6":
+                        kept = [rel.replace(waits, f"{waits}.kept-1") for rel in kept]
+                else:
+                    old = self.put_version("1.0.7", {"speed.ini": b"x=1\n"})
+                    self.m.sync()
+                    write_tree(self.m.server / old, mine)
                 self.take("Mod-1.0.7.zip")
                 new = self.put_version(version, {"speed.ini": b"x=2\n"})
                 if not self.killed_at(nth):
                     break
                 self.m.sync()
-                with self.subTest(version=version, step=nth):
-                    self.assertEqual((self.m.server / new / "speed.ini").read_bytes(), b"x=owner\n")
-                    self.assertEqual((self.m.server / new / "minimap.ini").read_bytes(), b"zoom=4\n")
-                    self.assertEqual(self.m.server_files(), sorted(
-                        f"{new}/{rel}" for rel in [*greeneye_files("mod"), "speed.ini", "minimap.ini"]))
-                    self.assertEqual((self.kept(), _leftovers(self.m), self.m.in_sync()), ([], [], True))
-            self.assertGreater(nth, 12)
+                with self.subTest(version=version, waiting=waiting, mine=bool(mine), step=nth):
+                    want = {"speed.ini": b"x=2\n", **mine}
+                    self.assertEqual({rel: (self.m.server / new / rel).read_bytes() for rel in want}, want)
+                    self.assertEqual(self.m.server_files(), sorted(f"{new}/{rel}" for rel in [*greeneye_files("mod"), *want]))
+                    self.assertEqual((self.kept(), _leftovers(self.m), self.m.in_sync()), (kept, [], True))
+            self.assertGreater(nth, 12 if mine else 5)
 
     def test_a_new_name_at_the_first_start_after_an_older_image(self) -> None:
         old = self.put_version("1.0.7", {"speed.ini": b"x=1\n"})
