@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Tests for preserving owner/mod-written settings across updates, disable/enable, removal,
-crash/error recovery, parked conflicts, older manifests, folder sources, and ShroudForge mods."""
+"""A mod's settings (files the mod or the owner wrote into its folder, settings files the owner changed) over an update,
+switching off and removing: also after an error or a kill half way, from an older image's manifest, for a folder source
+and for ShroudForge mods; and what must not come back: the old version's own files."""
 
 from __future__ import annotations
 
@@ -51,6 +52,20 @@ def _sf_files(version: str, ext_doc: dict[str, Any], lua: bytes = b"return {}\n"
         "extended.mod.json": (json.dumps(ext_doc, indent=2) + "\n").encode(),
         "src/mod.lua": lua,
     }
+
+
+def _as_an_older_image_left_it(m: _Mods) -> None:
+    """The manifest without the lists of placed files, signed by the older image's rules."""
+    path = m.state / "mods-sync-manifest.json"
+    doc = json.loads(path.read_text())
+    del doc["placedFiles"]
+    with mock.patch.object(mods_sync, "SYNC_RULES", 3):
+        doc["sourcesSig"] = mods_sync.mods_signature(m.mods, m.protected)
+    path.write_text(json.dumps(doc))
+
+
+def _leftovers(m: _Mods) -> list[str]:
+    return [p.name for p in m.server.rglob(".kiln-*")]
 
 
 def _bump_mtime(path: Path, delta_ns: int = 10_000_000_000) -> None:
@@ -254,12 +269,9 @@ class ModSettingsKeepTests(unittest.TestCase):
             (unit_dir / "runtime.ini").write_bytes(b"rt=1\n")
             (unit_dir / "custom.bin").write_bytes(b"bin")
 
-            # Rewrite manifest in the older format (no placedFiles)
             manifest_path = m.state / "mods-sync-manifest.json"
-            doc = json.loads(manifest_path.read_text())
-            doc.pop("placedFiles", None)
-            manifest_path.write_text(json.dumps(doc))
-            self.assertFalse(m.in_sync(), "missing placedFiles triggers one-time backfill")
+            _as_an_older_image_left_it(m)
+            self.assertFalse(m.in_sync(), "the new image makes the list once")
 
             # First sync backfills placedFiles from the source without rewriting the placed folder
             res1 = m.sync()
@@ -274,7 +286,7 @@ class ModSettingsKeepTests(unittest.TestCase):
             self.assertTrue(m.in_sync())
 
             # Second unchanged sync does NOT re-read the source to rebuild the list
-            with mock.patch.object(mods_sync, "_placed_from_source", side_effect=AssertionError("should not rebuild")):
+            with mock.patch.object(mods_sync, "_list_source", side_effect=AssertionError("should not rebuild")):
                 res2 = m.sync()
             self.assertEqual((res2["synced"], res2["removed"]), ([], []))
 
@@ -304,10 +316,7 @@ class ModSettingsKeepTests(unittest.TestCase):
             (unit_dir / "extra.bin").write_bytes(b"non-settings")
 
             # Older manifest without placedFiles, and source is already v2
-            manifest_path = m.state / "mods-sync-manifest.json"
-            doc = json.loads(manifest_path.read_text())
-            doc.pop("placedFiles", None)
-            manifest_path.write_text(json.dumps(doc))
+            _as_an_older_image_left_it(m)
 
             v2 = greeneye_files("deshrouded")
             v2["deshrouded.dll"] = pe_dll(["GreeneyeModStart"], b"v2")
@@ -373,10 +382,7 @@ class ModSettingsKeepTests(unittest.TestCase):
             self.assertTrue(res2["skipped"])
             self.assertEqual((unit_dir / "deshrouded.dll").read_bytes(), v1_dll)
             self.assertEqual((unit_dir / "minimap_config.ini").read_text(), "zoom=4\n")
-            self.assertEqual(
-                [p.name for p in (m.server / "greeneye").iterdir() if p.name.startswith(mods_sync.SYNC_STAGE_PREFIX)],
-                [],
-            )
+            self.assertEqual(_leftovers(m), [])
 
             # Replacing the broken zip with a valid v2 updates cleanly and keeps settings
             write_zip(v2_path, v2)
@@ -400,7 +406,7 @@ class ModSettingsKeepTests(unittest.TestCase):
             v2["deshrouded.dll"] = pe_dll(["GreeneyeModStart"], b"v2")
             write_zip(m.mods / "deshrouded.zip", v2, top="deshrouded")
             with mock.patch.object(
-                mods_sync, "_keep_unit_owner_files", side_effect=OSError(errno.ENOSPC, "No space left on device")
+                mods_sync, "_keep_owner_files", side_effect=OSError(errno.ENOSPC, "No space left on device")
             ):
                 res, logs = _capture_logs(m.sync)
             self.assertEqual(res["synced"], [])
@@ -413,7 +419,7 @@ class ModSettingsKeepTests(unittest.TestCase):
             # Failure during removal
             (m.mods / "deshrouded.zip").unlink()
             with mock.patch.object(
-                mods_sync, "_keep_unit_owner_files", side_effect=OSError(errno.ENOSPC, "No space left on device")
+                mods_sync, "_keep_owner_files", side_effect=OSError(errno.ENOSPC, "No space left on device")
             ):
                 res_rm, logs_rm = _capture_logs(m.sync)
             self.assertEqual(res_rm["removed"], [])
@@ -458,15 +464,15 @@ class ModSettingsKeepTests(unittest.TestCase):
             kept_file = m.state / mods_sync.KEPT_DIR_NAME / "greeneye" / "deshrouded" / "minimap_config.ini"
             self.assertEqual(kept_file.read_text(), "zoom=7\n")
 
-            # Case 2: simulate hard crash where dst is gone and a leftover .kiln-sync-* staging folder remains
+            # Case 2: simulate hard crash where dst is gone and a half unpacked staging folder remains
             shutil.rmtree(unit_dir)
-            stale_stage = m.server / "greeneye" / f"{mods_sync.SYNC_STAGE_PREFIX}deadbeef1234"
+            stale_stage = m.server / mods_sync.STAGE_DIR_NAME / "greeneye" / "deshrouded"
             (stale_stage / "new").mkdir(parents=True)
             (stale_stage / "new" / "half.dll").write_bytes(b"half")
 
             res_recover = m.sync()
             self.assertEqual(res_recover["synced"], ["greeneye/deshrouded"])
-            self.assertFalse(stale_stage.exists(), "leftover staging folder is cleaned up")
+            self.assertEqual(_leftovers(m), [], "leftover staging folder is cleaned up")
             self.assertEqual((unit_dir / "deshrouded.dll").read_bytes(), v2["deshrouded.dll"])
             self.assertEqual((unit_dir / "minimap_config.ini").read_text(), "zoom=7\n")
             self.assertFalse((m.state / mods_sync.KEPT_DIR_NAME).exists())
@@ -620,12 +626,8 @@ class ModSettingsKeepTests(unittest.TestCase):
             self.assertEqual(after_on["settings"]["untouched"]["value"], "v2-default")
             self.assertFalse((m.state / mods_sync.KEPT_DIR_NAME).exists())
 
-            # Older manifest without sfDefaults / placedFiles still carries owner SF values and switch on update
-            manifest_path = m.state / "mods-sync-manifest.json"
-            doc = json.loads(manifest_path.read_text())
-            doc.pop("placedFiles", None)
-            doc.pop("sfDefaults", None)
-            manifest_path.write_text(json.dumps(doc))
+            # Older manifest without placedFiles still carries owner SF values and switch on update
+            _as_an_older_image_left_it(m)
             ext_v3 = dict(ext_v2)
             write_zip(m.mods / "sf-tweaks.zip", _sf_files("3.0.0", ext_v3, b"return {v=3}\n"), top="sf-tweaks")
             m.sync()
@@ -649,9 +651,7 @@ class ModSettingsKeepTests(unittest.TestCase):
 
             # Strip placedFiles to test folder-source backfill when unchanged
             manifest_path = m.state / "mods-sync-manifest.json"
-            doc = json.loads(manifest_path.read_text())
-            doc.pop("placedFiles", None)
-            manifest_path.write_text(json.dumps(doc))
+            _as_an_older_image_left_it(m)
             self.assertEqual(m.sync()["synced"], [])
             self.assertEqual(
                 json.loads(manifest_path.read_text())["placedFiles"]["greeneye/deshrouded"]["defaults.ini"],
@@ -730,6 +730,306 @@ class ModSettingsKeepTests(unittest.TestCase):
             self.assertIn("greeneye/deshrouded", manifest["placedFiles"])
             self.assertNotIn("kiln/mods/one.kiln", manifest["placedFiles"])
             self.assertNotIn("emf/mods/emf-mod", manifest["placedFiles"])
+
+
+class ModSettingsFaultTests(unittest.TestCase):
+    """Stops, mixed sources and other engines' files: each of these once lost, damaged or brought back something."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.m = _Mods(self.root)
+        self.unit_dir = self.m.server / "greeneye" / "deshrouded"
+        self.kept_dir = self.m.state / "mods-kept" / "greeneye" / "deshrouded"
+
+    def put(self, version: str, more: dict[str, bytes] | None = None, name: str = "deshrouded") -> dict[str, bytes]:
+        """`<name>.zip` in /data/mods holds this version of the Greeneye mod `name`."""
+        files = {**greeneye_files(name), f"{name}.dll": pe_dll(["GreeneyeModStart"], version.encode()), **(more or {})}
+        write_zip(self.m.mods / f"{name}.zip", files, top=name)
+        return files
+
+    def killed_sync(self, target: Any, name: str, dies: Any) -> None:
+        """A sync in a process of its own that ends (`os._exit(9)`, so nothing cleans up) inside the patched call."""
+        pid = os.fork()
+        if pid == 0:
+            try:
+                with open(os.devnull, "w") as null, redirect_stdout(null), redirect_stderr(null):
+                    with mock.patch.object(target, name, dies):
+                        self.m.sync()
+            finally:
+                os._exit(1)
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 9, "stopped where the test wants it")
+
+    def kill_in_the_swap(self) -> None:
+        """Dies when the old folder is out and the new one is not in yet."""
+        real = os.rename
+
+        def dies(src: Any, dst: Any) -> None:
+            if Path(dst) == self.unit_dir:
+                os._exit(9)
+            real(src, dst)
+
+        self.killed_sync(mods_sync.os, "rename", dies)
+        self.assertFalse(self.unit_dir.exists())
+
+    def test_the_old_mod_comes_back_after_a_kill_in_the_swap(self) -> None:
+        v1 = self.put("v1")
+        self.m.sync()
+        (self.unit_dir / "minimap.ini").write_text("zoom=4\n")
+        self.put("v2")
+        self.kill_in_the_swap()
+        # the only copy of the mod waits in the stage, and the source is no help any more
+        (self.m.mods / "deshrouded.zip").write_bytes(b"cut short")
+        _capture_logs(self.m.sync)
+        self.assertEqual((self.unit_dir / "deshrouded.dll").read_bytes(), v1["deshrouded.dll"])
+        self.assertEqual((self.unit_dir / "minimap.ini").read_text(), "zoom=4\n")
+        self.assertEqual(_leftovers(self.m), [])
+        self.put("v2")
+        self.assertEqual(self.m.sync()["synced"], ["greeneye/deshrouded"])
+        self.assertEqual((self.unit_dir / "minimap.ini").read_text(), "zoom=4\n")
+
+    def test_the_launchers_own_stage_is_never_deleted(self) -> None:
+        # kiln-manage's server control stages in `<mod folder>/.kiln-sync-<hex>`, also while the manager syncs, and
+        # leaves a mod's only copy there when it could not put it back
+        only_copy = self.m.server / "greeneye" / ".kiln-sync-0a1b2c3d4e5f" / "old"
+        write_tree(only_copy, greeneye_files("hollow"))
+        self.put("v1")
+        self.m.sync()
+        self.assertTrue((only_copy / "hollow.dll").is_file())
+
+    def test_no_loader_can_find_a_folder_that_is_swapped_or_removed(self) -> None:
+        # Flame, Shroudtopia, Enshwick and Kiln's hosts read every folder in theirs, one with a dot too
+        ext = {"enabled": True, "settings": {}}
+        write_zip(self.m.mods / "sf-tweaks.zip", _sf_files("1.0.0", ext), top="sf-tweaks")
+        self.m.sync()
+        unit, seen = self.m.server / "mods" / "sf-tweaks", []
+        real_rename, real_rmtree = os.rename, shutil.rmtree
+
+        def look() -> None:
+            seen.extend(p for p in (self.m.server / "mods").rglob("*") if p.is_file() and unit not in p.parents)
+
+        def rename(src: Any, dst: Any) -> None:
+            real_rename(src, dst)
+            look()
+
+        def rmtree(path: Any, **kw: Any) -> None:
+            look()
+            real_rmtree(path, **kw)
+
+        with mock.patch.object(mods_sync.os, "rename", rename), mock.patch.object(mods_sync.shutil, "rmtree", rmtree):
+            write_zip(self.m.mods / "sf-tweaks.zip", _sf_files("2.0.0", ext), top="sf-tweaks")
+            self.assertEqual(self.m.sync()["synced"], ["mods/sf-tweaks"])
+            (self.m.mods / "sf-tweaks.zip").unlink()
+            self.assertEqual(self.m.sync()["removed"], ["mods/sf-tweaks"])
+        self.assertEqual(seen, [])
+
+    def test_a_mod_folder_on_a_mount_of_its_own(self) -> None:
+        mount, real = self.m.server / "greeneye", os.rename
+
+        def rename(src: Any, dst: Any) -> None:
+            if (mount in Path(src).parents) != (mount in Path(dst).parents):
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            real(src, dst)
+
+        with mock.patch.object(mods_sync.os, "rename", rename):
+            self.put("v1")
+            self.m.sync()
+            (self.unit_dir / "minimap.ini").write_text("zoom=4\n")
+            v2 = self.put("v2")
+            self.kill_in_the_swap()
+            self.assertEqual(self.m.sync()["synced"], ["greeneye/deshrouded"])
+            self.assertEqual((self.unit_dir / "deshrouded.dll").read_bytes(), v2["deshrouded.dll"])
+            self.assertEqual((self.unit_dir / "minimap.ini").read_text(), "zoom=4\n")
+            self.assertEqual(_leftovers(self.m), [])
+            (self.m.mods / "deshrouded.zip").unlink()
+            self.assertEqual(self.m.sync()["removed"], ["greeneye/deshrouded"])
+            self.assertEqual((self.kept_dir / "minimap.ini").read_text(), "zoom=4\n")
+
+    def test_a_linked_mod_folder_still_updates(self) -> None:
+        (self.root / "drive").mkdir()
+        (self.m.server / "greeneye").symlink_to(self.root / "drive")
+        self.put("v1")
+        self.m.sync()
+        (self.unit_dir / "minimap.ini").write_text("zoom=4\n")
+        v2 = self.put("v2")
+        self.assertEqual(self.m.sync()["synced"], ["greeneye/deshrouded"])
+        self.assertEqual((self.root / "drive" / "deshrouded" / "deshrouded.dll").read_bytes(), v2["deshrouded.dll"])
+        self.assertEqual((self.unit_dir / "minimap.ini").read_text(), "zoom=4\n")
+
+    def test_a_version_placed_before_a_stop_is_not_taken_for_the_owners(self) -> None:
+        self.put("v1", {"defaults.ini": b"x=1\n"})
+        self.put("v1", name="hollow")
+        self.m.sync()
+        (self.unit_dir / "minimap.ini").write_text("zoom=4\n")
+        self.put("v2", {"defaults.ini": b"x=2\n", "v2-only.bin": b"v2"})
+        self.put("v2", name="hollow")
+        real = mods_sync.extract_zip_safely
+
+        def dies(zip_path: Path, *a: Any, **kw: Any) -> Any:
+            return os._exit(9) if zip_path.name == "hollow.zip" else real(zip_path, *a, **kw)
+
+        self.killed_sync(mods_sync, "extract_zip_safely", dies)
+        self.put("v3", {"defaults.ini": b"x=3\n"})
+        self.m.sync()
+        self.assertEqual((self.unit_dir / "defaults.ini").read_bytes(), b"x=3\n")
+        self.assertFalse((self.unit_dir / "v2-only.bin").exists())
+        self.assertEqual((self.unit_dir / "minimap.ini").read_text(), "zoom=4\n")
+        self.assertFalse(self.kept_dir.exists())
+
+    def test_two_files_for_the_same_mod_in_one_sync_do_not_mix(self) -> None:
+        old = {**greeneye_files("deshrouded"), "old.ini": b"old=1\n", "defaults.ini": b"x=1\n"}
+        new = {**greeneye_files("deshrouded"), "defaults.ini": b"x=2\n"}
+        write_zip(self.m.mods / "Deshrouded-1.zip", old, top="deshrouded")
+        write_zip(self.m.mods / "Deshrouded-2.zip", new, top="deshrouded")
+        self.m.sync()
+        self.assertEqual(self.m.server_files(), sorted(f"greeneye/deshrouded/{rel}" for rel in new))
+        self.assertEqual((self.unit_dir / "defaults.ini").read_bytes(), b"x=2\n")
+        self.assertFalse(self.kept_dir.exists())
+
+    def test_a_broken_source_at_the_first_start_does_not_sync_for_ever(self) -> None:
+        v1 = self.put("v1")
+        self.m.sync()
+        _as_an_older_image_left_it(self.m)
+        (self.m.mods / "deshrouded.zip").write_bytes(b"cut short")
+        _capture_logs(self.m.sync)
+        self.assertEqual((self.unit_dir / "deshrouded.dll").read_bytes(), v1["deshrouded.dll"])
+        self.assertTrue(self.m.in_sync())
+
+    def test_an_owners_file_name_that_is_not_utf8(self) -> None:
+        self.put("v1")
+        self.m.sync()
+        odd = os.path.join(os.fsencode(self.unit_dir), b"caf\xe9.ini")
+        with open(odd, "wb") as handle:
+            handle.write(b"x=1\n")
+        self.put("v2")
+        with redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):  # strict, as the container's own output
+            self.assertEqual(self.m.sync()["synced"], ["greeneye/deshrouded"])
+            self.assertEqual(self.m.sync()["synced"], [])
+        self.assertTrue(os.path.isfile(odd))
+
+    def test_wine_finds_one_settings_file_whatever_its_case(self) -> None:
+        self.put("v1")
+        self.m.sync()
+        (self.unit_dir / "Config.ini").write_bytes(b"x=owner\n")
+        self.put("v2", {"config.ini": b"x=2\n"})
+        self.m.sync()
+        self.assertEqual((self.unit_dir / "config.ini").read_bytes(), b"x=owner\n")
+        self.assertFalse((self.unit_dir / "Config.ini").exists())
+
+    def test_a_private_file_stays_private(self) -> None:
+        self.put("v1")
+        self.m.sync()
+        secret = self.unit_dir / "webhook.ini"
+        secret.write_bytes(b"token=1\n")
+        secret.chmod(0o600)
+        self.put("v2")
+        self.m.sync()
+        self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
+        self.m.change(action="disable", dest="greeneye/deshrouded")
+        self.assertEqual((self.kept_dir / "webhook.ini").stat().st_mode & 0o777, 0o600)
+
+    def test_an_unknown_settings_file_stays_unknown_after_a_stop(self) -> None:
+        self.put("v1", {"defaults.ini": b"x=1\n"})
+        self.m.sync()
+        _as_an_older_image_left_it(self.m)
+        self.put("v2", {"defaults.ini": b"x=2\n"})
+        real = os.replace
+
+        def dies(src: Any, dst: Any) -> None:  # the file is copied, what is known about it is not written yet
+            if Path(dst).name == ".kiln-kept.json":
+                os._exit(9)
+            real(src, dst)
+
+        self.killed_sync(mods_sync.os, "replace", dies)
+        self.m.sync()
+        # nobody can tell v1's own defaults.ini from an owner's: v2's stays, the other one waits
+        self.assertEqual((self.unit_dir / "defaults.ini").read_bytes(), b"x=2\n")
+        self.assertEqual((self.kept_dir / "defaults.ini").read_bytes(), b"x=1\n")
+
+    def kiln_mod(self, version: str, more: dict[str, bytes]) -> None:
+        files = {"kiln.mod.json": json.dumps({"id": "bricks", "version": version}).encode(), **more}
+        write_zip(self.m.mods / "bricks.zip", files, top="bricks")
+
+    def test_an_old_versions_cook_does_not_come_back(self) -> None:
+        unit = self.m.server / "kiln" / "mods" / "bricks"
+        self.kiln_mod("1.0.0", {"assets/assets.json": b"{}", "blocks/red.json": b'{"v": 1}'})
+        self.m.sync()
+        # the server's own cook writes into the mod's folder (Kiln.Host ServerCookTransaction)
+        write_tree(unit, {"assets/cooked/red.bin": b"v1", "assets/assets.json": b'{"red": 1}',
+                          "assets/cook.json": b"{}", "blocks/red.materials.json": b"{}", "notes.txt": b"mine"})
+        self.kiln_mod("2.0.0", {"assets/assets.json": b"{ }", "blocks/red.json": b'{"v": 2}'})
+        self.m.sync()
+        self.assertEqual(sorted(p.relative_to(unit).as_posix() for p in unit.rglob("*") if p.is_file()),
+                         ["assets/assets.json", "blocks/red.json", "kiln.mod.json", "notes.txt"])
+        self.assertEqual((unit / "assets" / "assets.json").read_bytes(), b"{ }")
+
+    def test_an_old_versions_data_files_do_not_come_back_from_an_older_image(self) -> None:
+        unit, kept = self.m.server / "kiln" / "mods" / "bricks", self.m.state / "mods-kept" / "kiln" / "mods" / "bricks"
+        self.kiln_mod("1.0.0", {"blocks/old.json": b"{}"})
+        self.m.sync()
+        write_tree(unit, {"settings.json": b'{"mine": 1}', "world.dat": b"\x01"})
+        _as_an_older_image_left_it(self.m)
+        self.kiln_mod("2.0.0", {"blocks/new.json": b"{}"})
+        _, logs = _capture_logs(self.m.sync)
+        # Kiln would load blocks/old.json again; it may be the owner's, so it waits
+        self.assertFalse((unit / "blocks" / "old.json").exists())
+        self.assertTrue((kept / "blocks" / "old.json").is_file())
+        self.assertIn("kept 1 file (blocks/old.json)", logs)
+        self.assertEqual((unit / "settings.json").read_bytes(), b'{"mine": 1}')
+        self.assertEqual((unit / "world.dat").read_bytes(), b"\x01")
+
+    def test_shroudforge_values_the_new_version_refuses_keep_its_own(self) -> None:
+        ext_path = self.m.server / "mods" / "sf-tweaks" / "extended.mod.json"
+
+        def settings(speed: dict[str, Any], mode: dict[str, str], name: dict[str, Any], levels: dict[str, str]) -> dict[str, Any]:
+            return {"enabled": True, "settings": {
+                "speed": {"value": 2, **speed}, "mode": {"value": "a", "options": mode}, "name": {"value": "me", **name},
+                "level": {"value": 1, "options": levels}, "tags": {"value": [1], "options": levels}, "scale": {"value": 1.5, "max": 3},
+            }}
+
+        write_zip(self.m.mods / "sf-tweaks.zip", _sf_files("1.0.0", settings(
+            {"max": 100}, {"a": "A", "b": "B"}, {}, {"1": "One", "2": "Two", "3": "Three"})), top="sf-tweaks")
+        self.m.sync()
+        doc = json.loads(ext_path.read_text())
+        for key, value in {"speed": 50, "mode": "b", "name": "a long name", "level": 2, "tags": [2, 3], "scale": 3}.items():
+            doc["settings"][key]["value"] = value
+        ext_path.write_text(json.dumps(doc))
+        # ShroudForge refuses the whole mod for one value out of its range, length or options
+        write_zip(self.m.mods / "sf-tweaks.zip", _sf_files("2.0.0", settings(
+            {"max": 10}, {"a": "A", "c": "C"}, {"maxLength": 4}, {"1": "One", "2": "Two"})), top="sf-tweaks")
+        _, logs = _capture_logs(self.m.sync)
+        values = {k: s["value"] for k, s in json.loads(ext_path.read_text())["settings"].items()}
+        self.assertEqual(values, {"speed": 2, "mode": "a", "name": "me", "level": 2, "tags": [1], "scale": 3.0})
+        self.assertIsInstance(values["scale"], float)
+        self.assertIn("speed=50: out of range", logs)
+        self.assertIn("mode='b': not among the options", logs)
+
+    def test_a_shroudforge_switch_the_mod_did_not_ship(self) -> None:
+        # ShroudForge writes extended.mod.json itself for a mod without one; without it the mod does not run
+        files = _sf_files("1.0.0", {})
+        del files["extended.mod.json"]
+        write_zip(self.m.mods / "sf-tweaks.zip", files, top="sf-tweaks")
+        self.m.sync()
+        ext_path = self.m.server / "mods" / "sf-tweaks" / "extended.mod.json"
+        ext_path.write_text('{"enabled": true}')
+        write_zip(self.m.mods / "sf-tweaks.zip", {**files, "src/mod.lua": b"return {v=2}\n"}, top="sf-tweaks")
+        self.m.sync()
+        self.assertEqual(ext_path.read_text(), '{"enabled": true}')
+
+    def test_a_broken_emf_update_does_not_end_its_updates(self) -> None:
+        def emf(body: bytes) -> dict[str, bytes]:
+            return {"mod.json": json.dumps({"id": "one", "version": "1.0.0", "main": "main.lua"}).encode(), "main.lua": body}
+
+        placed = self.m.server / "emf" / "mods" / "one" / "main.lua"
+        write_zip(self.m.mods / "one.zip", emf(b"-- 1"), top="one")
+        self.m.sync()
+        (self.m.mods / "one.zip").write_bytes(b"cut short")
+        _capture_logs(self.m.sync)
+        self.assertEqual(placed.read_bytes(), b"-- 1")
+        write_zip(self.m.mods / "one.zip", emf(b"-- 2"), top="one")
+        self.assertEqual(self.m.sync()["synced"], ["emf/mods/one"])
+        self.assertEqual(placed.read_bytes(), b"-- 2")
 
 
 if __name__ == "__main__":
