@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """kiln.screen's effects between the finished world and the game's UI, on a real graphics card and headless (docs/re/frame-order.md).
 
-    python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--part picture|far|distance] [--validate] [--cost] [--picture DIR]
+    python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--part picture|far|distance|short] [--ratio N] [--validate] [--cost] [--picture DIR]
 
 Needs glslc, g++, numpy and a Vulkan device. It plays the game around the code Kiln ships (world_pass.cpp, core.cpp, shaders/build/world_*.spv,
 through worldgpu.cpp). With KILN_GAME (read only) the game's own two last steps run around Kiln's: PostUpscale before it and, in HDR,
@@ -16,7 +16,9 @@ What it shows:
   4. The distance meets the bigger picture: depth at 1/1, 1/1.5, 1/1.72, 1/2 and 1/3 of the output size, sampled with a jitter that changes
      every frame. Against 64 rays per pixel, once it has settled: how much a pixel's amount moves from frame to frame, how far it is off at
      edges, and that while the view turns no pixel has an amount that isn't there within 2.5 depth texels (a trail). The plain ways
-     (nearest texel, filters without a memory) are measured beside it, and one that does trail, to see that it is noticed.
+     (nearest texel, filters without a memory) are measured beside it, and one that does trail, to see that it is noticed. --ratio takes one
+     of the sizes (1, 1.5, 1.72, 2, 3).
+  5. Graphics memory for some of the distances only: that many are drawn, the others wait, end in time and give their place back; nothing goes off.
   --validate runs the shipped steps alone under Khronos' validation layer with its synchronization checks. --cost times the steps at 3840x2160
   instead. --picture writes the synthetic scene with and without the effect as PNG.
 What it can't show: the steps inside the game's frame, the game's jitter and depth, or how it looks there. Exit code 0: every check held.
@@ -41,7 +43,8 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--device", default="NVIDIA")
 ap.add_argument("--cost", action="store_true")
 ap.add_argument("--validate", action="store_true")
-ap.add_argument("--part", choices=("picture", "far", "distance"), help="1 and 2, 3, or 4 alone")
+ap.add_argument("--part", choices=("picture", "far", "distance", "short"), help="1 and 2, 3, 4 or 5 alone")
+ap.add_argument("--ratio", type=float, choices=(1.0, 1.5, 1.72, 2.0, 3.0), help="4 at this depth size alone")
 ap.add_argument("--picture")
 args = ap.parse_args()
 OUT = Path(os.environ.setdefault("KILN_OUT", str(Path(tempfile.gettempdir()) / "kiln-vfx-gpu")))
@@ -734,7 +737,7 @@ def distance(kiln):
     still, low, high = truth()
     TURN, FRAMES = (3.0, 2.0), 24     # output pixels per frame: a slow turn, where something left behind would be seen best
     _, turned_low, turned_high = truth((TURN[0] * FRAMES, TURN[1] * FRAMES))
-    for ratio in (1.0, 1.5, 1.72, 2.0, 3.0):
+    for ratio in (args.ratio,) if args.ratio else (1.0, 1.5, 1.72, 2.0, 3.0):
         dw, dh = round(W / ratio), round(H / ratio)
         js = jitters(ratio)
         depths = [Seen(dw, dh, j) for j in js]
@@ -785,6 +788,47 @@ def distance(kiln):
     kiln.lib.wg_stop_all()
 
 
+# ---- 5: not enough graphics memory ---------------------------------------------------------------------------------------
+def short(kiln):
+    print("graphics memory for some of the distances only", flush=True)
+    target = image(W, H, RGBA16F, 6)
+    eye = Seen(W // 2, H // 2, (0.2, -0.1))
+    half = dict(exposure=-1.0, distance_around=CAMERA)     # each halves the light everywhere: all there is lies beyond its `full`
+
+    def drawn(frames=4):
+        """How many of them each pixel has in the last of these frames."""
+        for _ in range(frames):
+            DEV.begin()
+            LIB.vg_cmd_pass_begin(1, (ctypes.c_int * 1)(target), -1, 0, (ctypes.c_float * 4)(1, 1, 1, 1))
+            LIB.vg_cmd_pass_end()
+            kiln.record(target, W, H, RGBA16F, True, depth=eye)
+            DEV.submit()
+            kiln.ready()
+        return -np.log2(from_srgb(read(target, W, H, RGBA16F)[..., :3].astype(float)))
+    kiln.lib.wg_most(4)
+    some = [kiln.play(**half, distance_from=0.1 * i, distance_full=1 + 0.1 * i, seconds=-1.0 if i < 4 else 1.0) for i in range(8)]
+    many = drawn(8)
+    check("room for four of eight distances: every pixel has four effects", np.allclose(many, 4, atol=0.05), f"{many.min():.3f} to {many.max():.3f}")
+    check("one line says so", kiln.lib.wg_log().decode().count("has room for 4 different distances") == 1)
+    kiln.stop(some[0])
+    many = drawn()
+    check("one ends: another has its room", np.allclose(many, 4, atol=0.05), f"{many.min():.3f} to {many.max():.3f}")
+    for _ in range(3):
+        kiln.now += 3
+        many = drawn(1)
+    check("those with a length end, drawn or not", np.allclose(many, 3, atol=0.05) and [bool(kiln.lib.wg_playing(h)) for h in some] == [i in (1, 2, 3) for i in range(8)],
+          f"{many.min():.3f} to {many.max():.3f}")
+    kiln.lib.wg_stop_all()
+    kiln.lib.wg_release(kiln.number)
+    kiln.lib.wg_most(0)
+    kiln.play(**half, distance_from=0.0, distance_full=1.0)
+    kiln.play(exposure=-1.0)
+    many = drawn()
+    check("room for none: the one without a distance is drawn, nothing is off", np.allclose(many, 1, atol=0.05) and not kiln.status()[3], f"{many.min():.3f} to {many.max():.3f}")
+    kiln.lib.wg_stop_all()
+    kiln.lib.wg_release(kiln.number)
+
+
 # ---- --cost ------------------------------------------------------------------------------------------------------------
 def cost():
     """Kiln's own measuring: what its steps take on the GPU, the median of 31 frames."""
@@ -823,6 +867,7 @@ elif args.validate:
         in_flight(game, kiln)
         far(game, kiln)
     formats(kiln)
+    short(kiln)
     kiln.lib.wg_close()
     found = [f for f in DEV.validation() if f["severity"] == "error"]
     for f in found:
@@ -843,6 +888,8 @@ else:
         memory(kiln)
     if args.part in (None, "distance"):
         distance(kiln)
+    if args.part in (None, "short"):   # the last: this Kiln has room for fewer distances afterwards
+        short(kiln)
     kiln.lib.wg_close()
 print("FAILED: " + "; ".join(failures) if failures else "all held", flush=True)
 sys.exit(1 if failures else 0)

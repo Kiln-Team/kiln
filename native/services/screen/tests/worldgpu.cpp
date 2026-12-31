@@ -20,6 +20,15 @@ std::string g_log;
 std::unique_ptr<kscreen::Mixer> g_mixer;
 std::unique_ptr<kscreen::WorldPass> g_pass;
 KilnUiPreOverlay g_present{};
+uint32_t g_most = ~0u;  // distances the graphics memory has room for: an array of more layers finds none
+
+VKAPI_ATTR VkResult VKAPI_CALL create_image(VkDevice device, const VkImageCreateInfo* i, const VkAllocationCallbacks* a, VkImage* out) {
+    if (i->format == VK_FORMAT_R16_SFLOAT && i->arrayLayers > g_most) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    return vkCreateImage(device, i, a, out);
+}
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice device, const char* name) {
+    return std::strcmp(name, "vkCreateImage") ? vkGetDeviceProcAddr(device, name) : reinterpret_cast<PFN_vkVoidFunction>(&create_image);
+}
 }  // namespace
 
 extern "C" {
@@ -30,8 +39,10 @@ void wg_open(void* const* handles, uint32_t family) {
     g_present.physical_device = handles[1];
     g_present.device = handles[2];
     g_present.get_instance_proc_addr = reinterpret_cast<void*>(&vkGetInstanceProcAddr);
-    g_present.get_device_proc_addr = reinterpret_cast<void*>(&vkGetDeviceProcAddr);
+    g_present.get_device_proc_addr = reinterpret_cast<void*>(&device_proc);
     g_present.queue_family = family;
+    g_most = ~0u;
+    g_log.clear();
     g_mixer = std::make_unique<kscreen::Mixer>();
     g_pass = std::make_unique<kscreen::WorldPass>([](int, const char* text) { g_log += std::string(text) + "\n"; }, [] { return g_now; });
 }
@@ -45,6 +56,7 @@ uint32_t wg_play(const KilnScreenEffect* e) { return g_mixer->play(1, *e); }
 int wg_stop(uint32_t h, int immediate) { return g_mixer->stop(h, immediate != 0); }
 void wg_stop_all(void) { g_mixer->clear(); }
 int wg_playing(uint32_t h) { return g_mixer->playing(h); }
+void wg_most(uint32_t distances) { g_most = distances; }
 void wg_clock(double seconds) { g_now = seconds; }
 
 // One present. wait: presents until all that was asked for is there; 0: it never got there.

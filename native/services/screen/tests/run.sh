@@ -28,7 +28,7 @@ python3 -I - "$here/.." "$out/pass_src" <<'PY'
 import pathlib, re, sys
 src, out = map(pathlib.Path, sys.argv[1:])
 out.mkdir(parents=True, exist_ok=True)
-for name in ("pass.cpp", "chain.cpp"):
+for name in ("pass.cpp", "chain.cpp", "world_pass.cpp"):
     text = (src / name).read_text()
     (out / name).write_text(re.sub(r'#embed "([^"]+)"', lambda m: ",".join(map(str, (src / m[1]).read_bytes())), text))
 PY
@@ -36,6 +36,11 @@ g++ -std=c++2b -O1 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=a
     -I"$here/../../../core/abi" -I"$here/../../../third_party/imgui/vulkan-headers/include" -I"$here/.." \
     "$here/test_pass.cpp" "$out/pass_src/pass.cpp" "$out/pass_src/chain.cpp" "$here/../core.cpp" "$here/../backdrop.cpp" "$here/../exposure.cpp" -o "$out/test_pass_asan"
 "$out/test_pass_asan"
+# the pass between the world and the UI (world_pass.cpp) over a fake of its own: graphics memory that runs short
+g++ -std=c++2b -O1 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
+    -I"$here/../../../core/abi" -I"$here/../../../third_party/imgui/vulkan-headers/include" -I"$here/.." \
+    "$here/test_world_pass.cpp" "$out/pass_src/world_pass.cpp" "$here/../core.cpp" -o "$out/test_world_pass_asan"
+"$out/test_world_pass_asan"
 # the service itself (screen.cpp), with kiln.ui and the clock played by the test: the two places an effect can go to
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
     -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" -I"$here/.." \
