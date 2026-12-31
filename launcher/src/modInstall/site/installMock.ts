@@ -111,6 +111,11 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
           moved.add(link);
           throw { code: "conflict", message: "Something changed while this window was open, so nothing was installed.", detail: { reason: "changed" } };
         }
+        const v = viewOf(c, target);
+        if (v.row === "same" && v.from) {
+          if (a.stay) deps.stay(mod.kind + "/" + mod.id);
+          return { linked: true };
+        }
         const newerKiln = { code: "unsupported", message: "Night Lamp 1.0.0 needs a newer Kiln (Kiln >=1.1.0). Update Kiln first.", detail: { needsKiln: ">=1.1.0" } };
         if (target.kind === "server") {
           if (c.result === "needs-kiln") throw newerKiln;
