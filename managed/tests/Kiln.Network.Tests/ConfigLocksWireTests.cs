@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln:config message LOCKS (server-locked mod settings, docs/kiln/server-locked-settings.md): the encoding round-trips,
 // and a large lock state is split into parts that each stay under the channel's message limit and the 512 configs a
-// client reads of one message; a config that alone is over the limit is left out and named.
+// client reads of one message; a config that alone is over the limit is left out and named. [Synced] configs that one
+// STATE does not hold go out in the same parts.
 using Xunit;
 
 namespace Kiln.Network.Tests;
@@ -31,6 +32,70 @@ public sealed class ConfigLocksWireTests
         Assert.Equal((ushort)3, back.Parts);
         Assert.Equal(m.Items, back.Items);
         Assert.Equal(bytes.Length, 2 + 4 + 2 + 2 + 1 + m.Items.Sum(ConfigSync.Locks.Size));
+    }
+
+    [Fact]
+    public void Every_synced_config_of_a_state_is_read_also_past_512()
+    {
+        var items = Enumerable.Range(0, 1300).Select(k => I("c" + k, 20, ConfigKind.Server)).ToList();
+        var w = new NetWriter();
+        new ConfigSync.State(ConfigSync.Format, 7, items).Encode(w);
+        var r = new NetReader(w.ToArray());
+        var back = ConfigSync.State.Decode(ref r);
+        Assert.Equal(items, back.Items);
+        Assert.True(r.End);
+    }
+
+    [Theory]
+    [InlineData(1300, 20)]  // more configs than a client before 1.0.2 reads of one message
+    [InlineData(200, 5000)] // more bytes than one message holds
+    public void Synced_configs_over_one_message_go_out_in_parts(int count, int bytes)
+    {
+        const int budget = 256 * 1024 - 1024;
+        var items = Enumerable.Range(0, count).Select(k => I("c" + k, bytes, ConfigKind.Server)).ToList();
+        var (state, pages) = ConfigSync.Page(7, items, budget, out var skipped);
+        Assert.Empty(skipped);
+        Assert.NotNull(pages);
+        var w = new NetWriter();
+        state.Encode(w);
+        Assert.InRange(w.ToArray().Length, 1, budget);  // STATE still goes out, with what fits
+        Assert.InRange(state.Items.Count, 1, 512);
+        var have = new Dictionary<ushort, ConfigSync.Locks>();
+        Dictionary<string, System.Text.Json.JsonElement>? done = null;
+        foreach (var page in pages)
+        {
+            var sent = Encode(page);
+            Assert.InRange(sent.Length, 1, budget);
+            Assert.InRange(page.Items.Count, 1, 512);
+            var r = new NetReader(sent);
+            done = ConfigSync.Assemble(have, ConfigSync.Locks.Decode(ref r), out var refused);
+            Assert.Null(refused);
+        }
+        Assert.NotNull(done);
+        Assert.Equal(items.Select(i => i.Id).Order(), done.Keys.Order());
+    }
+
+    [Fact]
+    public void Synced_configs_that_fit_one_message_stay_one_STATE()
+    {
+        var items = Enumerable.Range(0, 512).Select(k => I("c" + k, 20, ConfigKind.Server)).ToList();
+        var (state, pages) = ConfigSync.Page(7, items, 256 * 1024 - 1024, out var skipped);
+        Assert.Null(pages);
+        Assert.Empty(skipped);
+        Assert.Equal(items, state.Items);
+    }
+
+    [Fact]
+    public void A_state_that_announces_more_configs_than_it_holds_is_refused()
+    {
+        var w = new NetWriter();
+        w.UInt16(ConfigSync.Format).UInt32(7).VarUInt(ulong.MaxValue).String("a").String("m").Byte((byte)ConfigKind.Server).String("{}");
+        var bytes = w.ToArray();
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var r = new NetReader(bytes);
+            ConfigSync.State.Decode(ref r);
+        });
     }
 
     [Fact]

@@ -296,8 +296,10 @@ Now:
   each under the channel's message limit (`maxMessageBytes` in `kiln/config/network.json`, default 256 KiB) minus 1 KiB
   and at most 512 configs, at most 64 parts and 16 Mi characters of values in all. A config that alone is over the limit,
   or that no longer fits in the state, is not sent; the server log names it (`not sent, over kiln:config's message
-  limit`) and so does the admin view (`serving.skipped`). Without rules no LOCKS is sent; rules
-  that go away send one empty state (`parts` 0) to clients that had one.
+  limit`) and so does the admin view (`serving.skipped`). Rules
+  that go away send one empty state (`parts` 0) to clients that had one. Without rules no LOCKS is sent, unless the `[Synced]`
+  configs are more than one STATE holds (512 configs, or the message limit): since 1.0.2 all of them go out in such parts, and
+  STATE has those that fit.
 - **Client**: once a LOCKS state arrived (all its parts), it replaces STATE: each of its configs takes the server's value
   for every entry it holds, in configs of every kind; STATE is used again after an empty LOCKS state. A part numbered
   past its count, more than 64 parts, or parts over 16 Mi characters of values in all are refused (what was received of
@@ -366,7 +368,7 @@ Channels `kiln:content` v1, `kiln:config` v1 and `kiln:personal` v1, opened by K
 | content 1 ACK | client → server | u32 state id, u8 result (0 applied, 1 failed, 2 hosting, 3 refused, 4 deferred), varint applied, reset, errors, ms, str detail. With `kiln.content.own-buffs` only, an optional trailing u32 marks a pending list (4, value 1) or identifies the matching list (3, report number) |
 | content 2 RESEND | client → server | u32 state id, u16 parts, varint count, that many varint part indices. With `kiln.content.own-buffs`, zero parts and zero indices request the withheld state again after reconnecting |
 | content 6 OWN BUFFS | client → server | u32 state id, u8 why (0 = the server does not send it, 1 = `acceptContent` off, 2 = over this game's `maxContentKiB`), varint count (at most 4096), that many 16-byte GUIDs, nonzero u32 report number (since 0.2.0-dev.33.43) |
-| config 0 STATE | server → client | u16 format (1), u32 state id, configs `[str id, str mod, u8 kind, str values JSON]` (at most 512) |
+| config 0 STATE | server → client | u16 format (1), u32 state id, configs `[str id, str mod, u8 kind, str values JSON]` (at most 512, under the channel's message limit; since 1.0.2, when there are more, it has those that fit and all of them go out as LOCKS parts too) |
 | config 1 ACK | client → server | u32 state id (the LOCKS state's when one is in use), varint applied, varint refused, str detail |
 | config 2 LOCKS | server → client | u16 format (1), u32 lock state id, u16 part (from 0), u16 parts (0 = nothing locked: use STATE), configs `[str id, str mod, u8 kind, str values JSON]` (at most 512 per part; each part under the channel's message limit) |
 | personal 0 SETTINGS | client → server | u16 format (1), configs `[str id, str values JSON]` (at most 128, 131072 characters of values): the entries marked `[Personal(ServerReads = true)]` of mods the server has, all of them each time (since 0.2.0-dev.33.28, docs/kiln/config.md) |
