@@ -50,6 +50,6 @@ public sealed class ScreenEffectsMod : Mod
 
         // since 1.1.1: a haze on the world alone, the HUD stays clear. It begins 20 metres from the player, all of it from 40 on
         var haze = Blocks.Define("haze", new ScreenEffectBlock { Fill = new ScreenColor("#a8bccb", 0.7f), Distance = 20, FadeIn = 2, FadeOut = 2 });
-        Blocks.Define("mist-walk", new StatusBlock { Name = "Mist Walk", Description = "The world beyond arm's reach goes white.", Seconds = 30, Screen = haze });
+        Blocks.Define("mist-walk", new StatusBlock { Name = "Mist Walk", Description = "The world goes pale in the distance.", Seconds = 30, Screen = haze });
     }
 }
