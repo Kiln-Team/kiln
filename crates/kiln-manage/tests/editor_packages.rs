@@ -443,7 +443,7 @@ fn an_update_of_the_same_size_and_time_is_no_longer_current() {
 /// "Install the mod again" is what a damaged package's problem says: the good one has the same size and directory.
 #[test]
 fn a_damaged_package_that_is_installed_again_is_read_again() {
-    let s = setup("damaged", PathMode::Copy);
+    let s = setup("reinstalled", PathMode::Copy);
     let at = s.game.path.join("kiln/mods").join(format!("{ID}.kiln"));
     pack_stored(&mod_files("1.0.0"), &at);
     let good = std::fs::read(&at).unwrap();
