@@ -770,10 +770,16 @@ fn on_server(to: &ServerInstance) -> Vec<String> {
 
 /// The window over a link with the server chosen, its button, and the server's add flow.
 fn onto(h: &Home, to: &ServerInstance, slug: &str) -> Value {
+    onto_with(h, to, slug, &[])
+}
+/// The same with these optional files ticked.
+fn onto_with(h: &Home, to: &ServerInstance, slug: &str, titles: &[&str]) -> Value {
     let look = h.look(&format!("kiln://crucible/mod/{slug}"));
     assert_eq!(look["state"], "found", "{look}");
     let token = look["token"].as_u64().unwrap();
-    let view = wait(mod_install::mod_install_view(token, mod_install::Target::Server { id: to.id.clone() }, h.gid(), None)).unwrap();
+    let window = |optional| wait(mod_install::mod_install_view(token, mod_install::Target::Server { id: to.id.clone() }, h.gid(), optional)).unwrap();
+    let mut view = window(None);
+    if !titles.is_empty() { view = window(ticks(&view, titles)); }
     let out = mod_install::server_download(&h.d, h.gid().as_deref(), token, to.id.clone(), false, &mut NoProgress)
         .unwrap_or_else(|e| panic!("{slug} for the server: {e:?}\n{view}"));
     let refs: Vec<LibraryRef> = serde_json::from_value(out["refs"].clone()).unwrap();
@@ -1476,4 +1482,88 @@ fn s18_the_pages_themselves_over_the_real_commands() {
     let run = ctl("page", json!({ "at": at }));
     note(run["out"].as_str().unwrap_or_default().lines().filter(|l| l.contains('\u{2713}') || l.contains("passed")).map(str::trim).collect::<Vec<_>>().join(" | "));
     assert_eq!(run["code"], 0, "{}", run["out"].as_str().unwrap_or_default());
+}
+
+// ---- 19 -----------------------------------------------------------------------------------------------------------------
+
+/// The window's optional files: `+` before one that is ticked, `*` after one that is there.
+fn files_of(view: &Value) -> Vec<String> {
+    view["optional"].as_array().unwrap_or_else(|| panic!("no list: {view}")).iter()
+        .map(|f| format!("{}{}{}", if f["ticked"] == true { "+" } else { "" }, f["title"].as_str().unwrap(), if f["have"] == true { "*" } else { "" })).collect()
+}
+/// What the window sends for these ticks.
+fn ticks(view: &Value, titles: &[&str]) -> Option<Vec<String>> {
+    Some(titles.iter().map(|t| view["optional"].as_array().unwrap().iter().find(|f| f["title"] == *t).unwrap_or_else(|| panic!("no {t}: {view}"))["id"]
+        .as_str().unwrap().to_string()).collect())
+}
+/// The window over `slug` with these files ticked and no other, and its button.
+fn choose(h: &Home, slug: &str, titles: &[&str]) {
+    let (token, view) = h.window(&format!("kiln://crucible/mod/{slug}"));
+    let target = mod_install::Target::Profile { id: h.pid.clone() };
+    let view = wait(mod_install::mod_install_view(token, target, h.gid(), ticks(&view, titles))).unwrap();
+    let done = h.press(token, false).unwrap_or_else(|e| panic!("{slug} with {titles:?}: {e:?}\nview {view}"));
+    assert_updated(&done, &view);
+}
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s19_optional_files_are_ticked_kept_through_updates_and_put_on_a_server() {
+    let h = home();
+    let chimes = |v: &str| json!({ "name": format!("wind-chimes-{v}.zip"), "title": "Wind chimes", "about": "Soft bells for every porch.", "version": v,
+        "mods": [{ "id": "wind-chimes", "deps": { "lamp-set": ">=1.0.0" } }] });
+    let dawn = |v: &str| json!({ "name": format!("dawn-{v}.zip"), "title": "Dawn", "version": v, "mods": [{ "id": "dawn-lamps" }] });
+    let set = |v: &str, optional: Vec<Value>| json!({ "slug": "lamp-set", "version": v, "mods": [{ "id": "lamp-set" }], "optional": optional });
+    let night = json!({ "name": "lamp-night-1.0.0.zip", "mods": [{ "id": "night-lamps" }, { "id": "night-stars" }] });
+    let spec = set("1.0.0", vec![chimes("1.0.0"), night, json!({ "name": "patterns.zip" })]);
+    let first = published(ctl("publish", spec));
+
+    // the site's own record: two files Kiln installs, one with its title and one with its name, and one by hand
+    let since = mark();
+    let (_, view) = h.window("kiln://crucible/mod/lamp-set");
+    assert_eq!(files_of(&view), ["Wind chimes", "lamp-night-1.0.0.zip"], "{view}");
+    assert_eq!((&view["byHand"], &view["unknownFiles"], &view["optional"][0]["about"]), (&json!(true), &json!(false), &json!("Soft bells for every porch.")));
+    choose(&h, "lamp-set", &["Wind chimes"]);
+    assert_eq!(h.mods(), ["lamp-set 1.0.0", "wind-chimes 1.0.0"], "the main file and the ticked one");
+    assert_eq!((h.history().len(), wait_counted(since, 1).len()), (1, 1), "one change, counted once");
+
+    // its author gives the other file a title: the record changes under the same version, and the launcher reads it anew
+    let changed = ctl("describe", json!({ "slug": "lamp-set", "version": first.mv, "files": [{ "name": "lamp-night-1.0.0.zip", "title": "Night lights" }] }));
+    note(format!("the record after the new title: {changed}"));
+    later(11 * MINUTE);
+    let (_, view) = h.window("kiln://crucible/mod/lamp-set");
+    assert_eq!(files_of(&view), ["+Wind chimes*", "Night lights"], "{view}");
+    assert_eq!(view["nothing"], true, "as it is there now: {view}");
+
+    // an update takes the chosen file along, and no new one
+    publish_spec(set("1.1.0", vec![chimes("1.1.0"), dawn("1.1.0")]));
+    later(11 * MINUTE);
+    let rows = h.rows();
+    assert!(offers(&rows, "lamp-set", "1.1.0"), "the row says Update: {rows}");
+    assert_updated(&h.update(&["kiln/lamp-set"]), &rows);
+    let both = ["lamp-set 1.1.0", "wind-chimes 1.1.0"];
+    assert_eq!(h.mods(), both);
+
+    // later in the window: one more, one less, and Undo
+    choose(&h, "lamp-set", &["Dawn"]);
+    assert_eq!(h.mods(), ["dawn-lamps 1.1.0", "lamp-set 1.1.0"]);
+    h.undo(h.latest()).unwrap();
+    assert_eq!(h.mods(), both);
+
+    // the new version no longer has it: it leaves with the update, and Undo brings it back
+    publish_spec(set("1.2.0", vec![dawn("1.2.0")]));
+    later(11 * MINUTE);
+    let rows = h.rows();
+    let done = h.update(&["kiln/lamp-set"]);
+    note(format!("the update that takes it out: {done}"));
+    assert_updated(&done, &rows);
+    assert_eq!(h.mods(), ["lamp-set 1.2.0"]);
+    h.undo(h.latest()).unwrap();
+    assert_eq!(h.mods(), both);
+
+    // on a server
+    let to = server(&h, "server");
+    let view = onto_with(&h, &to, "lamp-set", &["Dawn"]);
+    assert_eq!(files_of(&view), ["+Dawn"], "{view}");
+    assert_eq!(on_server(&to), ["dawn-lamps 1.2.0", "lamp-set 1.2.0"]);
+    assert_eq!(h.mods(), both, "the profile stays as it was");
 }

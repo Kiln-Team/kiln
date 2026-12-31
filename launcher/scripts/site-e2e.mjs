@@ -396,27 +396,47 @@ function build(spec) {
     code: { managed: [], native: [], scripts: [], touches: [], evidence: [] } } };
 }
 
+/** One optional file of a version: x: { name, title?, about?, version?, mods? }, its mods in the form of the main file's; without
+ *  mods it is a download by hand. -> as build() */
+function beside(spec, x) {
+  if (x.mods?.length) {
+    const made = build({ slug: spec.slug, version: x.version ?? spec.version, note: x.name, mods: x.mods });
+    // the real checker knows neither the main mod of a project's first version nor the other optional files, and fails
+    // the file for it: the site itself finds them
+    const missing = made.check.deps.filter((d) => d.resolution === 'missing');
+    return { ...made, name: x.name, check: { ...made.check, name: x.name, ...(missing.length && { answer: 'fail',
+      checks: [{ code: 'read', state: 'pass', ok: true, reason: 'Kiln read the file.' }, ...missing.map((d) => ({ code: 'dep', state: 'fail', ok: false, reason: d.reason }))] }) } };
+  }
+  const text = Buffer.from(`${x.name} of ${spec.slug} ${spec.version}: for reading.`);
+  return { name: x.name, bytes: makeZip([{ name: 'read-me.txt', data: text }]),
+    check: { type: 'zip', name: x.name, files: [{ path: 'read-me.txt', size: text.length, sha256: sha256(text), type: 'text', code: false }], mods: [], answer: 'unknown' } };
+}
+
 /**
- * spec: { slug, title?, version, channel?, changelog?, note?, api?, mods | raw }. Publishes it and waits until the signed
- * list names it. -> { project, slug, version (mv_), sha256, size }
+ * spec: { slug, title?, version, channel?, changelog?, note?, api?, mods | raw, optional? }. Publishes it and waits until
+ * the signed list names it. -> { project, slug, version (mv_), sha256, size, optional: [sha256 of each optional file] }
  */
 async function publish(spec) {
   const project = await projectOf(spec.slug, spec.title);
   const file = build(spec);
   const sha = sha256(file.bytes);
   specs.set(sha, file.check);
+  const extras = (spec.optional ?? []).map((x) => ({ ...beside(spec, x), title: x.title, about: x.about }));
+  for (const x of extras) specs.set(x.sha = sha256(x.bytes), x.check);
   if (file.check.kiln) checker = file.check.kiln;
   // a file with several mods needs its author to name the main one
   const main = spec.mods?.length > 1 ? { main: { kind: 'kiln', mod: spec.mods[0].id } } : {};
   const made = ok(await api('POST', `/projects/${project.id}/versions`, { token: project.token, body: {
     ...main,
-    files: [{ name: file.name, size: file.bytes.length, role: 'primary', sha256: sha }], version: spec.version, channel: spec.channel ?? 'release',
+    files: [{ name: file.name, size: file.bytes.length, role: 'primary', sha256: sha },
+      ...extras.map((x) => ({ name: x.name, size: x.bytes.length, role: 'optional', sha256: x.sha, title: x.title, about: x.about }))], version: spec.version, channel: spec.channel ?? 'release',
     changelog: spec.changelog ?? `Version ${spec.version}.`, publish: 'auto', side: spec.side ?? 'both',
   } }), `version ${spec.slug} ${spec.version}`);
   const id = made.version.id;
   for (const u of made.uploads ?? []) {
     const at = new URL(u.url);
-    const put = await request('PUT', Number(at.port), `${at.pathname}${at.search}`, { headers: { host: at.host, ...u.headers }, body: file.bytes });
+    const put = await request('PUT', Number(at.port), `${at.pathname}${at.search}`, { headers: { host: at.host, ...u.headers },
+      body: extras.find((x) => x.sha === u.sha256)?.bytes ?? file.bytes });
     if (put.status !== 200) throw new Error(`upload: ${put.status} ${put.body.toString('utf8').slice(0, 400)}`);
   }
   ok(await api('POST', `/mod-versions/${id}/finish`, { token: project.token, body: {} }), 'finish');
@@ -455,7 +475,7 @@ async function publish(spec) {
   // the same bytes, for a test that brings them from elsewhere
   const copy = path.join(dir, `${sha}-${file.name}`);
   writeFileSync(copy, file.bytes);
-  return { project: project.id, slug: spec.slug, version: id, sha256: sha, size: file.bytes.length, file: copy };
+  return { project: project.id, slug: spec.slug, version: id, sha256: sha, size: file.bytes.length, file: copy, optional: extras.map((x) => x.sha) };
 }
 
 // ---- what the tests ask for -------------------------------------------------------------------------------------------
@@ -487,6 +507,14 @@ const actions = {
     project.token = ok(await api('POST', '/me/tokens', { cookie: to.session, body: { name: 'e2e', scopes: ['projects:read', 'projects:write', 'versions:write', 'versions:publish'] } }), "the new owner's token").token;
     await until('the list with its new owner', async () => (await list()).replace(/"(seq|generated)":\d+/g, '') !== before.replace(/"(seq|generated)":\d+/g, ''));
     return {};
+  },
+  // the author's title and line about optional files that are out already: the record is signed again with the next `rev`
+  describe: async ({ slug, version, files }) => {
+    const entry = async () => (await list()).split('\n').filter(Boolean).flatMap((part) => JSON.parse(part).projects ?? []).map((p) => p.release).find((r) => r?.mv === version);
+    const before = (await entry())?.rev ?? 0;
+    ok(await api('PATCH', `/mod-versions/${version}`, { token: projects.get(slug).token, body: { files } }), 'describe');
+    await until('the list naming the changed record', async () => ((await entry())?.rev ?? 0) > before);
+    return { rev: (await entry()).rev };
   },
   bundling: async ({ slug, packs }) => {
     const project = projects.get(slug);
