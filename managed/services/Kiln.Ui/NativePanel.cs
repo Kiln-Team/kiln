@@ -220,7 +220,7 @@ public sealed class NativeUiTextFieldOptions
     public float Height { get; init; } = 40f;
 
     /// <summary>Maximum UTF-8 byte length accepted (1..1023, default 255).</summary>
-    public int MaxChars { get; init; } = 255;
+    public int MaxBytes { get; init; } = 255;
 
     /// <summary>Text field mode and keyboard release flags.</summary>
     public NativeUiTextFieldFlags Flags { get; init; }
@@ -661,7 +661,7 @@ public sealed unsafe partial class NativeUiDraw
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(text);
         Guard();
-        var cap = Math.Clamp(options.MaxChars, 1, 1023) + 1;
+        var cap = Math.Clamp(options.MaxBytes, 1, 1023) + 1;
         var buf = new byte[cap];
         // Leave the terminator and any incomplete UTF-8 sequence out of the input.
         Encoding.UTF8.GetEncoder().Convert(text.AsSpan(), buf.AsSpan(0, cap - 1), true,

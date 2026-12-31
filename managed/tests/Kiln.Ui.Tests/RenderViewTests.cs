@@ -235,7 +235,7 @@ public sealed unsafe class RenderViewTests : IDisposable
         using var view = Render.CreateView(Eye, Quaternion.Identity);
         _state = new() { Reason = 4, Age = ulong.MaxValue, DrawingMs = -1, AverageMs = -1 };
         var r = view.Read();
-        Assert.Equal((RenderViewState.Waiting, ViewRoomReason.NoWorld, (long?)null, "Waiting (NoWorld)", Quaternion.Identity), (r.State, r.Reason, r.Age, r.DisplayName, r.Rotation));
+        Assert.Equal((RenderViewState.Waiting, ViewRoomReason.NoWorld, (long?)null, "Waiting (NoWorld)", Quaternion.Identity), (r.State, r.Reason, r.AgeFrames, r.DisplayName, r.Rotation));
         Assert.True(r.DrawingTime is null && r.AverageTime is null);
         _state = new()
         {
@@ -244,7 +244,7 @@ public sealed unsafe class RenderViewTests : IDisposable
         };
         (_state.Position[0], _state.Position[2], _state.Rotation[3]) = (7, 9, 1);
         r = view.Read();
-        Assert.Equal((RenderViewState.Live, "Live", 12L, 2L, (long?)1, 640, 448), (r.State, r.DisplayName, r.Drawings, r.Skipped, r.Age, r.UsedWidth, r.UsedHeight));
+        Assert.Equal((RenderViewState.Live, "Live", 12L, 2L, (long?)1, 640, 448), (r.State, r.DisplayName, r.Drawings, r.Skipped, r.AgeFrames, r.UsedWidth, r.UsedHeight));
         Assert.Equal((3, 0.625f, new WorldPosition(7, 0, 9), Quaternion.Identity, 2), (r.Every, r.Scale, r.Position, r.Rotation, r.TimesMade));
         Assert.Equal((90f, 0.1f, 4000f, new Vector2(0.25f, -0.5f), RenderViewFeatures.Standard), (MathF.Round(r.FieldOfViewDegrees, 3), r.NearPlane, r.FarPlane, r.LensShift, r.Features));
         Assert.Equal((3.0, 1.0, 0.5, 0.75), (r.DrawingTime!.Value.TotalMilliseconds, r.AverageTime!.Value.TotalMilliseconds, r.StepTime.TotalMilliseconds, r.RecordTime.TotalMilliseconds));
