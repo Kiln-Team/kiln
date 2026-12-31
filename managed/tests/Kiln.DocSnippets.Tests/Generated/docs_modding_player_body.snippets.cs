@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_player_body_1
     {
         public async Task Run()
         {
-#line 49 "docs/kiln/modding/player-body.md"
+#line 50 "docs/kiln/modding/player-body.md"
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:fin");             // worn from now on, saved with the character
 foreach (var (place, part) in BodyPlaces.Of(player.Entity))
     Log.Info($"{place.DisplayName}: {part.DisplayName}");
@@ -40,9 +40,47 @@ namespace DocSnippets.docs_modding_player_body_2
 {
     public sealed partial class Snippet : Mod
     {
+#line 88 "docs/kiln/modding/player-body.md"
+private IDisposable? _elfTab;
+
+[Subscribe]
+private void EditorOpened(CharacterEditorOpenedEvent e) => ShowElfTab();
+
+[Subscribe]
+private void DraftReset(CharacterEditorDraftResetEvent e) => ShowElfTab();     // the sliders go back with the draft
+
+private void ShowElfTab()
+{
+    if (!CharacterEditor.NativeTabsAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    float Size(string bone) => look.Shape.OwnBones.TryGetValue(bone, out var a) ? a.Scale.Y : 1f;
+
+    _elfTab = CharacterEditor.SetTab(new EditorTab("elf", "Elf",
+    [
+        new EditorSliderRow("ears", "Ear Length", 0.6f, 1.8f, Size("my-mod:elf/ear_L"),
+            OnChange: v => Adjust(new() { Scale = new(1, v, 1) }, "my-mod:elf/ear_L", "my-mod:elf/ear_R")),
+        new EditorSliderRow("horns", "Horn Size", 0.5f, 2f, Size("my-mod:elf/horn_L"),
+            OnChange: v => Adjust(new() { Scale = new(v, v, v) }, "my-mod:elf/horn_L", "my-mod:elf/horn_R")),
+    ], CharacterEditorShow.Both, Camera: CharacterEditorCamera.Head));
+}
+
+private static void Adjust(BoneAdjustment change, params string[] names)
+{
+    if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
+    var bones = new Dictionary<string, BoneAdjustment>(look.Shape.OwnBones);   // the other sliders and mods keep theirs
+    foreach (var name in names) bones[name] = change;
+    CharacterEditor.SetDraft(look with { Shape = look.Shape with { OwnBones = bones } });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_player_body_3
+{
+    public sealed partial class Snippet : Mod
+    {
         public async Task Run()
         {
-#line 102 "docs/kiln/modding/player-body.md"
+#line 166 "docs/kiln/modding/player-body.md"
 var parts = Capabilities.Is(BodyPlaces.Capability);                     // parts in places
 var regions = Capabilities.Is(BodyRegions.Capability);                  // hidden regions
 var bones = Capabilities.Is(CharacterBones.OwnBonesCapability);         // bones of mods' own
@@ -54,9 +92,9 @@ if (!parts) Log.Info(Capabilities.Why(BodyPlaces.Capability));          // the r
     }
 }
 
-namespace DocSnippets.docs_modding_player_body_3
+namespace DocSnippets.docs_modding_player_body_4
 {
-    using static DocSnippets.docs_modding_player_body_3.Stubs;
+    using static DocSnippets.docs_modding_player_body_4.Stubs;
     internal static class Stubs
     {
         public static Player player => default!;
@@ -65,7 +103,7 @@ namespace DocSnippets.docs_modding_player_body_3
     {
         public async Task Run()
         {
-#line 122 "docs/kiln/modding/player-body.md"
+#line 186 "docs/kiln/modding/player-body.md"
 var holster = new PlayerAttachment("j15_Chest", EquipmentSlot.RangedWeapon)
 {
     Offset = new System.Numerics.Vector3(0.08f, 0, -0.18f),
@@ -80,9 +118,9 @@ if (PlayerAttachments.Of(player.Entity, "my-mod:back") is { } current)
     }
 }
 
-namespace DocSnippets.docs_modding_player_body_4
+namespace DocSnippets.docs_modding_player_body_5
 {
-    using static DocSnippets.docs_modding_player_body_4.Stubs;
+    using static DocSnippets.docs_modding_player_body_5.Stubs;
     internal static class Stubs
     {
         public static Player player => default!;
@@ -93,7 +131,7 @@ namespace DocSnippets.docs_modding_player_body_4
     {
         public async Task Run()
         {
-#line 164 "docs/kiln/modding/player-body.md"
+#line 228 "docs/kiln/modding/player-body.md"
 var roll = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitZ, radians);
 if (doingTrick)
     GliderWing.Set(player.Entity, roll);
@@ -105,9 +143,9 @@ var lastTurn = GliderWing.Of(player.Entity);
     }
 }
 
-namespace DocSnippets.docs_modding_player_body_5
+namespace DocSnippets.docs_modding_player_body_6
 {
-    using static DocSnippets.docs_modding_player_body_5.Stubs;
+    using static DocSnippets.docs_modding_player_body_6.Stubs;
     internal static class Stubs
     {
         public static Player player => default!;
@@ -118,7 +156,7 @@ namespace DocSnippets.docs_modding_player_body_5
     {
         public async Task Run()
         {
-#line 187 "docs/kiln/modding/player-body.md"
+#line 251 "docs/kiln/modding/player-body.md"
 if (castingStarted)
     CharacterBones.Play(player.Entity, "cast", new() { Fade = 0.08f });
 if (interrupted)

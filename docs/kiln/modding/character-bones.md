@@ -16,6 +16,7 @@ else a mod can do to the body: [player-body.md](player-body.md).
 | Bones of your own that you animate | a bone set and [clips](#clips) |
 | The player's own bones posed or animated over what the game plays | a clip without a set |
 | A bone turned, moved or sized from code | [`CharacterBones`](#code) |
+| Bones of your own shaped for each character and saved with it (longer ears, bigger horns) | [`BodyShape.OwnBones`](#the-characters-shape) |
 
 ## Making the file
 
@@ -239,6 +240,20 @@ away keeps the turns. If the game unloads a distant character and later creates 
 see the same entity id. A respawn with a new id also ends the old character's turns. See
 [Try-ons and turns](player-body.md) for local respawns and gaps in the client's entity events.
 
+**Springs** (client, since 0.2.0-dev.33.46, mod API 0.2.86, not yet seen in a real game). How strongly the springs of mods' sets move is a
+number from 0 (not at all) to 4, 1 as made. The player has one for all mods, `CharacterBones.SpringStrength`, kept in
+`kiln/kiln.json` as `graphics.springStrength`. Your mod can have one for each of its own sets. The two are multiplied, up to 4.
+
+```csharp
+CharacterBones.SetSpringStrength("elf", 0.5f);                          // your own set, until your mod unloads
+var half = CharacterBones.GetSpringStrength("elf");                     // 0.5: without the player's own setting
+Log.Info($"{half} of the mod's, {CharacterBones.SpringStrength} of the player's");
+```
+
+It isn't saved: keep the number in your mod's settings and set it again when it loads. `SetSpringStrength` returns false for a set
+that isn't your mod's. Leave `SpringStrength` to the player: set it only from a control they moved. It has nothing to do with
+`swing` and `strands`.
+
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and
 `DisplayName`. A joined client also gets a start for clips that already played when it learned of them. **Ended is raised when a
 clip begins to fade out**, so it is still drawn for its `fade`; it also comes when the character is gone or the clip's mod
@@ -258,14 +273,28 @@ since 0.2.0-dev.33.43 its `Strands` should list its strands (`RootBone`, `TipBon
 Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
 `Capabilities.Is(CharacterBones.LayerCapability)` (the player's).
 
+## The character's shape
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86), not yet seen in a real game. A turn by code is this PC's own and is gone with the world. What belongs to
+one character for good, such as the length of its ears, is part of its look: `BodyShape.OwnBones` maps a bone's full name to a
+`BoneAdjustment` with an `Offset`, a `Rotation` and a `Scale`. The server sets it, it is saved with the character, and every
+player with Kiln should see it. The bone's set must say `"adjustable": true`, and only models cooked with the set have the bone.
+
+- [An ear slider and a horn slider](player-body.md#an-ear-slider-and-a-horn-slider-since-020-dev3346) in the character creator: the
+  example to start from.
+- [All the rules](../services/appearance.md#bones-of-mods-sets-since-020-dev3346): limits, missing mods, what is saved.
+
 ## The order of motion
 
 1. The game's pose, with its own body retarget and foot placement.
 2. Clips of mods, by `order`, then mod id, each blended by its weight.
 3. Code turns, in the order of the mod ids.
 4. [Proportions](../services/appearance.md#proportions-since-020-dev3334), then held items and slots, then the body.
-5. Your own bones: rest, clips, code.
-6. Swinging bones and strands, which hang from the last moved one.
+5. Your own bones: rest, clips, the character's shape, code turns, then the body's proportions where the set follows them.
+6. Springs, on top of all of that.
+7. Swinging bones and strands, which hang from the last moved one.
+
+The shape lies over the clips, so a longer ear stays longer while a clip moves it.
 
 **Two mods on one bone:** clips blend; for code turns the later one wins. `Of` shows both and Kiln logs it once.
 
@@ -274,7 +303,8 @@ Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCa
 Nothing of the bones. It holds which clips play and tells the clients. Hits, reach and collision are the game's pose: a clip
 that raises an arm does not move where a blow lands.
 
-Clips and turns are never saved. Removing the mod leaves nothing behind in a save.
+Clips and turns are never saved. The [character's shape](#the-characters-shape) is: a few numbers per bone under its full name, in the
+look. Without the mod they stay there, do nothing, and work again when it is back.
 
 ## Limits
 
@@ -287,6 +317,7 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 | Simulated models the game swings at once | 1,024 per frame |
 | Sets of characters with a pose of their own | 1,024 at once (the game's scene holds 4,096 poses) |
 | One clip file | 32 MiB, 36 minutes |
+| Own bones one character's shape changes | 256, of all mods together |
 
 **Costs** are estimates, not measurements: about 5 KB copied and one more chain of bones per character and set every frame. For
 16 players with two sets each, about 0.2 to 0.3 ms of CPU time per frame, spread over the game's threads. A mod that uses none of this

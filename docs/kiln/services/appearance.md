@@ -15,6 +15,7 @@ of their own as blocks ([Mod looks](#mod-looks)).
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
 | `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs`, `Looks/BodyPhysicsNative.cs` | A character's size: `Height`, `Width`, `Labels`, `Colliders`, `Step`, `Camera`; `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
 | `BodyProportions`, `BoneSize` | `Looks/BodyProportions.cs`, `Looks/ProportionSync.cs` | The length and thickness of parts of the body and of single bones: `BodyShape.Proportions` ([below](#proportions-since-020-dev3334)) |
+| `BoneAdjustment` | `Looks/BoneAdjustment.cs`, `Looks/OwnBoneNames.cs`, `Looks/OwnBoneShapeSync.cs` | What a look changes about bones of mods' own sets: `BodyShape.OwnBones` ([below](#bones-of-mods-sets-since-020-dev3346)) |
 | Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, and `VisualSlot.BodyHead`..`VisualSlot.BodyFeet`: tints of any colour and drawn styles or body parts that don't change the look |
 | Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
 | Creator & barber | [character-editor.md](character-editor.md) | `CharacterEditor`, `EditorTab`, `EditorRow`, `CharacterEditorOpenedEvent` / `FinishedEvent`: native creator/barber tabs, 3D draft preview and live draft edits |
@@ -244,7 +245,7 @@ var legs = CharacterBody.Of(player.Entity)?.Proportions?.Legs;               // 
   `Shoulders`, `Neck`, `Head`, `ArmL`, `ArmR`, `HandL`, `HandR`, `LegL`, `LegR`, `FootL`, `FootR`, `Arms`, `Hands`,
   `Legs`, `Feet` and `Body` (all of them). Names are case-sensitive. A name wins over the part, a narrower group over a
   wider one, a single bone over every group. A name the body doesn't have is an `ArgumentException`. Bones of a mod's
-  own are not named here.
+  own are not named here: they have [`OwnBones`](#bones-of-mods-sets-since-020-dev3346).
 - **Width.** `Width` against `Height` is the thickness of every bone that has no `BoneSize`. A part or bone that has one
   has exactly its thickness, also 1.
 - **Legs and hips.** Other leg lengths lower or raise the hips while the character stands, walks or swims, so that the
@@ -258,6 +259,47 @@ var legs = CharacterBody.Of(player.Entity)?.Proportions?.Legs;               // 
 - **Kiln clients** get a list per bone on `kiln:body-proportions` (a channel of its own: a Kiln without it draws the
   height alone); a host draws its own world. Players without Kiln see the game's body. It is drawn where
   `CharacterBody.ProportionsCapability` (`visuals.body_proportions`) is available. Mods that use none of it cost nothing.
+
+### Bones of mods' sets (since 0.2.0-dev.33.46)
+
+A shape can also move, turn and size the bones of a mod's own [bone set](../modding/character-bones.md#bone-sets): longer ears,
+bigger horns, a tail set lower. It shows **only on models that were cooked with that set**; the game's own models have no such
+bones. Mod API 0.2.86, **not yet seen in a real game**. With a slider in the creator:
+[player-body.md](../modding/player-body.md#an-ear-slider-and-a-horn-slider-since-020-dev3346).
+
+```csharp
+var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;
+var bones = new Dictionary<string, BoneAdjustment>(shape.OwnBones)           // what is set already stays
+{
+    ["my-mod:elf/ear_L"] = new() { Scale = new(1, 1.4f, 1) },                // longer
+    ["my-mod:elf/horn_L"] = BoneAdjustment.Euler(0, 0, 12),                  // turned, in degrees
+    ["my-mod:elf/tail_1"] = new() { Offset = new(0, -0.02f, 0), Scale = new(1.2f, 1.2f, 1.2f) },
+};
+CharacterBody.Set(player.Entity, shape with { OwnBones = bones });
+
+foreach (var (bone, change) in CharacterBody.Of(player.Entity)?.OwnBones ?? BodyShape.Normal.OwnBones)
+    Log.Info($"{bone}: {change.DisplayName}");                              // "my-mod:elf/ear_L: size 1 1.4 1"
+```
+
+- **Names** are full: `mod-id:set/bone`, case-sensitive. A bone of the player's own body doesn't go here: `Proportions` sizes it.
+- **`Offset`** is in metres along the axes of the bone it hangs on, at most 100 m long. **`Rotation`** is in the bone's own frame.
+  **`Scale`** has three axes, each above 0 and at most 1000. All three mean what they mean in a
+  [`BoneTurn`](../modding/character-bones.md#code) that adds to the pose. Numbers outside that throw.
+- **At most 256 bones** on one character, of all mods together. An adjustment that changes nothing is left out.
+- **Which bones:** those a set makes `adjustable` in its block. The `AdjustableBones` of a set in `CharacterBones.Sets` list them, so
+  a mod can offer sliders for another mod's set. An adjustment of another bone, or of one the set doesn't have, stays in the look and
+  draws nothing: kiln.log says so once for each name.
+- **Over clips, under turns:** a clip that moves the ear moves the longer one, and `CharacterBones.Set` comes on top.
+- **Uneven sizes** (three different numbers) belong on the last bone of a line. The bones below take their parent's size, and are skewed
+  by an uneven one. How light falls on an unevenly sized part is not known yet.
+- **A mod that is missing, or another version of it:** a name nobody knows stays in the look and in the save, is not sent and
+  not drawn, and works again when the mod is back. The log is silent about a mod that isn't loaded.
+- **Like the rest of the shape** it is part of the look: the same events, saved with the character, compared by value. Colliders, step
+  height, camera and labels don't follow it, nor do hits and reach.
+- **Kiln clients** get it on `kiln:own-bone-shapes`, a channel of its own: a Kiln without it draws the rest of the look. A host draws its own world.
+  A dedicated server needs the mod's cooked files, as it reads the bones' numbers in `assets/cooked/<set>.kbones`.
+- It is drawn where own bones are (`CharacterBones.OwnBonesCapability`, `visuals.own_bones`), in the world and
+  [in the game's previews](character-editor.md#body-shape-in-the-preview-since-020-dev3342).
 
 ## Mod looks
 
@@ -582,7 +624,11 @@ is in the character's carried data (`kiln/data/characters/<id>.json`, [character
 or missing: the game's), and optional `Parts` (an object mapping `BodyPartSlot` names to unsigned item IDs, where 0
 hides the slot) and `Shape` (null or missing: the game's size; else an object with `Height` and the optional
 `Width`, `Labels`, `Colliders`, `Step` and `Camera`, as `BodyShape`; a factor that is not finite and above 0 reads as 1). A
-save editor that shows a character's look puts the layer's set fields over the bytes.
+`Shape` can also hold `Proportions` (since 0.2.0-dev.33.34) and `OwnBones` (since 0.2.0-dev.33.46): an object that maps a bone's full name
+(`"my-mod:elf/ear_L"`) to an object with `o` (offset: x, y, z in metres), `r` (rotation: a quaternion x, y, z, w) and `s` (size: x, y, z),
+each only when it isn't the default. Both are missing when a shape has none. A
+save editor that shows a character's look puts the layer's set fields over the bytes, and keeps what it doesn't know: also the
+bones of mods that aren't installed.
 
 ## Not yet
 

@@ -1118,7 +1118,7 @@ Kiln.BoneAdjustment.<Clone>$() -> Kiln.BoneAdjustment!
 Kiln.BoneAdjustment.BoneAdjustment() -> void
 Kiln.BoneAdjustment.DisplayName.get -> string!
 Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
-Kiln.BoneAdjustment.IsGameShape.get -> bool
+Kiln.BoneAdjustment.IsNormal.get -> bool
 Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
 Kiln.BoneAdjustment.Offset.init -> void
 Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion

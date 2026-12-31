@@ -110,12 +110,12 @@ public sealed class OwnBoneShapeTests : IDisposable
     {
         var none = new BoneAdjustment();
         Assert.Equal((Vector3.Zero, Quaternion.Identity, Vector3.One), (none.Offset, none.Rotation, none.Scale));
-        Assert.True(none.IsGameShape);
+        Assert.True(none.IsNormal);
         Assert.Equal("Unchanged", none.DisplayName);
         Assert.Equal("size 1.5", new BoneAdjustment { Scale = new(1.5f) }.DisplayName);
         Assert.Equal("moved 0 0.02 0 m, turned 15°, size 1 1.3 1",
             (BoneAdjustment.Euler(15, 0, 0) with { Offset = new(0, 0.02f, 0), Scale = new(1, 1.3f, 1) }).ToString());
-        Assert.False(BoneAdjustment.Euler(1, 0, 0).IsGameShape);
+        Assert.False(BoneAdjustment.Euler(1, 0, 0).IsNormal);
         Assert.Equal(Long(2), Long(2));
         Assert.NotEqual(Long(2), Long(3));
     }
@@ -240,12 +240,12 @@ public sealed class OwnBoneShapeTests : IDisposable
     {
         var elf = Elf();
         var ram = BoneEntries.Set("ram", "horns", ["left"]);
-        var missing = new List<string>();
+        var idle = new List<(string Name, string Why)>();
         var shape = Shape(("ram:horns/left", Long(3)), ("elf:head/horn", Long(2)), ("elf:head/ear_L", Long(1.5f)), ("elf:head/nose", Long(2)), ("gone:set/tail", Long(2)));
-        var rows = OwnBoneNames.Rows(shape.OwnBones, missing);
+        var rows = OwnBoneNames.Rows(shape.OwnBones, idle);
         Assert.Equal(new (uint, ushort, float)[] { (elf.Number, 102, 1.5f), (elf.Number, 104, 2), (ram.Number, 102, 3) }.OrderBy(r => r.Item1).ThenBy(r => r.Item2),
             rows.Select(r => (r.Set, r.Joint, r.Scale.Y)));
-        Assert.Equal(["elf:head/nose", "gone:set/tail"], missing);
+        Assert.Equal(("elf:head/nose", "the set has no such bone"), Assert.Single(idle));   // "gone" isn't loaded: nobody's mistake
         var named = OwnBoneNames.Named(rows);
         Assert.Equal(["elf:head/ear_L", "elf:head/horn", "ram:horns/left"], named.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(shape.OwnBones["elf:head/horn"], named["elf:head/horn"]);
@@ -280,13 +280,16 @@ public sealed class OwnBoneShapeTests : IDisposable
         w.Write(BoneCatalog.Number(full));
         w.Write(new byte[48 * bones.Length]);
         foreach (var b in bones) { w.Write(Encoding.UTF8.GetBytes(b)); w.Write((byte)0); }
-        foreach (var tag in blocks)
+        foreach (var block in blocks)                                              // "KRG1:horn": the bones a look adjusts
         {
+            var (tag, adjustable) = (block[..4], block.Length > 4 ? block[5..].Split(',') : []);
+            var body = tag == "KRG1" ? new byte[16 + bones.Length + 3 & ~3] : new byte[8];
+            foreach (var b in adjustable) body[16 + Array.IndexOf(bones, b)] = 3;
             w.Write(Encoding.ASCII.GetBytes(tag));
             w.Write((ushort)1);
             w.Write((ushort)1);
-            w.Write(8u);
-            w.Write(0ul);
+            w.Write((uint)body.Length);
+            w.Write(body);
         }
         w.Flush();
         return s.ToArray();
@@ -305,6 +308,11 @@ public sealed class OwnBoneShapeTests : IDisposable
     {
         var file = OwnBoneFiles.Parse(new MemoryStream(Cooked("elf:head", ["ear_L", "horn"], "KST1", "KRG1")))!;
         Assert.Equal((BoneCatalog.Number("elf:head"), 102, 103, true), (file.Number, file.Joints["ear_L"], file.Joints["horn"], file.Rig));
+        Assert.Empty(file.Adjustable!);
+        var some = Cooked("elf:head", ["ear_L", "horn", "tip"], "KST1", "KRG1:ear_L,tip");
+        Assert.Equal(["ear_L", "tip"], OwnBoneFiles.Parse(new MemoryStream(some))!.Adjustable!.Order(StringComparer.Ordinal));
+        var cut = OwnBoneFiles.Parse(new MemoryStream(some[..^2]))!;                                          // the block is cut off: not known
+        Assert.Equal((true, true), (cut.Rig, cut.Adjustable is null));
         Assert.False(OwnBoneFiles.Parse(new MemoryStream(Cooked("elf:head", ["ear_L"], "KST1")))!.Rig);
         Assert.False(OwnBoneFiles.Parse(new MemoryStream(Cooked("elf:head", ["ear_L"])))!.Rig);
         var good = Cooked("elf:head", ["ear_L", "horn"], "KRG1");
@@ -321,10 +329,11 @@ public sealed class OwnBoneShapeTests : IDisposable
         var shape = Ears(1.5f);
         OwnBoneShapeSync.Set(P, shape);                                           // neither the set nor a file: nothing to send
         Assert.Empty(_host.Broadcasts);
-        Assert.Contains(_host.Logs, l => l.StartsWith("Info") && l.Contains("elf:head/ear_L") && l.Contains("its mod is not here"));
+        Assert.Contains(_host.Logs, l => l.StartsWith("Warn") && l.Contains("elf:head/ear_L") && l.Contains("no such bone set"));
+        Assert.Equal(2, _host.Logs.Count);                                        // two ears
 
         OwnBoneShapeSync.ServerTick();
-        Mod("elf", "head", Cooked("elf:head", ["ear_L", "ear_R"]));               // cooked while the server runs
+        Mod("elf", "head", Cooked("elf:head", ["ear_L", "ear_R"], "KRG1:ear_L,ear_R"));   // cooked while the server runs
         OwnBoneShapeSync.ServerTick();
         Assert.Empty(_host.Broadcasts);                                           // looked up a moment ago
         _host.TickMs += 1000;
@@ -336,7 +345,7 @@ public sealed class OwnBoneShapeTests : IDisposable
         OwnBoneShapeSync.ServerTick();
         Assert.Single(_host.Broadcasts);                                          // the same rows
 
-        Mod("elf", "head", Cooked("elf:head", ["horn", "ear_L", "ear_R"]));       // a new version of the mod: other joints
+        Mod("elf", "head", Cooked("elf:head", ["horn", "ear_L", "ear_R"], "KRG1:ear_L,ear_R"));   // a new version of the mod: other joints
         _host.TickMs += 1000;
         OwnBoneShapeSync.ServerTick();
         Assert.Equal(new ushort[] { 103, 104 }, Assert.Single(Decode(_host.Broadcasts[^1].Body)).Rows.Select(r => r.Joint));
@@ -345,7 +354,38 @@ public sealed class OwnBoneShapeTests : IDisposable
         _host.TickMs += 1000;
         OwnBoneShapeSync.ServerTick();
         Assert.Equal(OwnBoneWire.MsgClear, _host.Broadcasts[^1].Message);
-        Assert.Single(_host.Logs);                                                // each set is said once
+        Assert.Equal(4, _host.Logs.Count);                                        // now the set is known, and isn't cooked
+        Assert.Contains(_host.Logs, l => l.Contains("elf:head/ear_R") && l.Contains("the set isn't cooked here"));
+        _host.TickMs += 1000;
+        OwnBoneShapeSync.ServerTick();
+        Assert.Equal(4, _host.Logs.Count);                                        // each once
+    }
+
+    [Fact]
+    public void The_log_says_once_which_bones_a_look_cannot_adjust()
+    {
+        OwnBoneFiles.DirectoryOf = id => id == "elf" ? Path.Combine(_folder, "elf") : null;
+        Mod("elf", "head", Cooked("elf:head", ["ear_L", "ear_R", "horn"], "KRG1:ear_L"));
+        var shape = Shape(("elf:head/ear_L", Long(2)), ("elf:head/horn", Long(2)), ("elf:head/nose", Long(2)), ("gone:set/tail", Long(2)));
+        for (var turn = 0; turn < 3; turn++)
+        {
+            OwnBoneShapeSync.Set(P, shape);
+            Assert.Equal(2, DrawnShape.Of(shape).Own.Length);                     // the preview says nothing again
+            OwnBoneShapeSync.Set(P, null);
+        }
+        Assert.Equal(2, _host.Logs.Count);
+        Assert.Contains(_host.Logs, l => l.StartsWith("Warn") && l.Contains("elf:head/horn,") && l.Contains("adjustable"));
+        Assert.Contains(_host.Logs, l => l.StartsWith("Warn") && l.Contains("elf:head/nose,") && l.Contains("no such bone"));
+        Assert.Equal(4, shape.OwnBones.Count);                                    // the look keeps them all
+
+        // a game that draws: the joints come from the list of sets, what may be adjusted from the same file
+        _host.Logs.Clear();
+        OwnBoneShapeSync.Reset(_host);
+        var elf = Elf();
+        BoneCatalog.Reset();
+        BoneCatalog.Register(elf with { Cooked = Path.Combine(_folder, "elf", "assets", "cooked", "head.kbones") });
+        Assert.Equal(2, DrawnShape.Of(shape).Own.Length);
+        Assert.Equal(2, _host.Logs.Count);
     }
 
     [Theory]

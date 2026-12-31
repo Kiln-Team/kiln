@@ -45,9 +45,9 @@ internal static class OwnBoneNames
         return true;
     }
 
-    /// <summary>The rows of a shape's own bones, by set number and joint. A name nobody knows here goes to
-    /// <paramref name="missing"/>.</summary>
-    internal static OwnBoneRow[] Rows(IReadOnlyDictionary<string, BoneAdjustment>? bones, ICollection<string>? missing = null)
+    /// <summary>The rows of a shape's own bones, by set number and joint. A name that draws nothing goes to <paramref name="idle"/>
+    /// with the reason, unless its mod isn't loaded: that is nobody's mistake.</summary>
+    internal static OwnBoneRow[] Rows(IReadOnlyDictionary<string, BoneAdjustment>? bones, ICollection<(string Name, string Why)>? idle = null)
     {
         if (bones is null || bones.Count == 0) return [];
         var sets = new Dictionary<string, SetJoints?>(StringComparer.Ordinal);
@@ -55,12 +55,20 @@ internal static class OwnBoneNames
         foreach (var (name, a) in bones.OrderBy(b => b.Key, StringComparer.Ordinal))
         {
             if (!TrySplit(name, out var set, out var bone)) continue;
-            if (!sets.TryGetValue(set, out var here)) sets[set] = here = JointsOf(set);
-            if (here is not { } s || !s.Joints.TryGetValue(bone, out var joint) || joint is < BodyBoneNames.Joints or > ushort.MaxValue)
+            if (!sets.TryGetValue(set, out var here)) sets[set] = here = JointsOf(set, withFile: idle is not null);
+            if (here is not { } s)
             {
-                missing?.Add(name);
+                if (idle is not null && WhyNoSet(set) is { } why) idle.Add((name, why));
                 continue;
             }
+            if (!s.Joints.TryGetValue(bone, out var joint) || joint is < BodyBoneNames.Joints or > ushort.MaxValue)
+            {
+                idle?.Add((name, "the set has no such bone"));
+                continue;
+            }
+            // native keeps such a row and draws nothing of it; another player's version of the mod may draw it
+            if (s.File is { Adjustable: { } adjustable } && !adjustable.Contains(bone))
+                idle?.Add((name, "the set doesn't make this bone adjustable (\"adjustable\" in its boneSets block)"));
             // the name the set has now wins over the one it had before (the block's "was")
             var key = (s.Number, (ushort)joint);
             if (!rows.TryGetValue(key, out var had) || had.Former && !s.Former)
@@ -85,16 +93,28 @@ internal static class OwnBoneNames
         return bones;
     }
 
-    private readonly record struct SetJoints(uint Number, IReadOnlyDictionary<string, int> Joints, bool Former);
+    // Null for a set of a mod that isn't loaded.
+    private static string? WhyNoSet(string set) =>
+        BoneCatalog.FindSet(set) is not null ? "the set isn't cooked here (kiln cook)"
+        : OwnBoneFiles.DirectoryOf(set[..set.IndexOf(':')]) is { Length: > 0 } ? "the mod has no such bone set, or it isn't cooked here (kiln cook)"
+        : null;
 
-    private static SetJoints? JointsOf(string set)
+    /// <param name="Number">The set's number.</param>
+    /// <param name="Joints">The joint of each of its bones.</param>
+    /// <param name="Former">It was found by the name it had before.</param>
+    /// <param name="File">Its cooked file, when it was asked for or needed, and could be read.</param>
+    private readonly record struct SetJoints(uint Number, IReadOnlyDictionary<string, int> Joints, bool Former, OwnBoneFile? File);
+
+    private static SetJoints? JointsOf(string set, bool withFile)
     {
         var entry = BoneCatalog.FindSet(set);
-        if (entry is { Joints.Count: not 0 }) return new(entry.Number, entry.Joints, entry.Full != set);
+        if (entry is { Joints.Count: not 0 })
+            return new(entry.Number, entry.Joints, entry.Full != set, withFile && entry.Cooked.Length != 0 ? OwnBoneFiles.At(entry.Cooked) : null);
         var colon = set.IndexOf(':');
         var (mod, name) = entry is null ? (set[..colon], set[(colon + 1)..]) : (entry.Mod, entry.Name);
         var number = BoneCatalog.Number($"{mod}:{name}");
-        return OwnBoneFiles.Of(mod, name) is { } file && file.Number == number ? new(number, file.Joints, entry is not null && entry.Full != set) : null;
+        return OwnBoneFiles.Of(mod, name) is { } file && file.Number == number
+            ? new(number, file.Joints, entry is not null && entry.Full != set, file) : null;
     }
 }
 
@@ -103,11 +123,12 @@ internal static class OwnBoneNames
 /// <param name="Number">The number of "mod:set" it was cooked for.</param>
 /// <param name="Joints">The joint of each own bone.</param>
 /// <param name="Rig">It has a <c>KRG1</c> block: bones that follow the body, that a look adjusts, or that spring.</param>
-internal sealed record OwnBoneFile(uint Number, IReadOnlyDictionary<string, int> Joints, bool Rig);
+/// <param name="Adjustable">The bones a look adjusts; null when the block is one this Kiln can't read.</param>
+internal sealed record OwnBoneFile(uint Number, IReadOnlyDictionary<string, int> Joints, bool Rig, IReadOnlySet<string>? Adjustable);
 
 internal static class OwnBoneFiles
 {
-    private const int Header = 48, Bone = 48, BlockHeader = 12, MaxName = 1024;
+    private const int Header = 48, Bone = 48, BlockHeader = 12, RigHeader = 16, MaxName = 1024;
 
     private static readonly object Gate = new();
     private static readonly Dictionary<string, (long Length, DateTime Written, OwnBoneFile? File)> Read = new(StringComparer.Ordinal);
@@ -159,7 +180,8 @@ internal static class OwnBoneFiles
 
     // KBN1 version 1: magic, u16 version, u16 player joints, u16 own bones, u16 flags, the skeleton's guid (16), ..., u32 number at 44; a 48
     // byte record per bone, parents first; then the names, zero-terminated, in the same order; then tagged blocks (KST1, KRG1), each
-    // tag[4], u16 version, u16 solver version, u32 payload bytes. Kiln.Blocks and native check the rest.
+    // tag[4], u16 version, u16 solver version, u32 payload bytes. KRG1's payload: 16 bytes, then a byte per bone, bit 1 for adjustable.
+    // Kiln.Blocks and native check the rest.
     internal static OwnBoneFile? Parse(Stream s)
     {
         Span<byte> head = stackalloc byte[Header];
@@ -181,14 +203,22 @@ internal static class OwnBoneFiles
             }
             if (b < 0 || n == 0 || !joints.TryAdd(Encoding.UTF8.GetString(name, 0, n), BodyBoneNames.Joints + i)) return null;
         }
-        var rig = false;
         Span<byte> block = stackalloc byte[BlockHeader];
-        while (!rig && s.ReadAtLeast(block, BlockHeader, throwOnEndOfStream: false) == BlockHeader)
+        while (s.ReadAtLeast(block, BlockHeader, throwOnEndOfStream: false) == BlockHeader)
         {
-            rig = block[..4].SequenceEqual("KRG1"u8);
-            if (!rig && !Skip(s, BinaryPrimitives.ReadUInt32LittleEndian(block[8..]))) break;
+            var payload = BinaryPrimitives.ReadUInt32LittleEndian(block[8..]);
+            if (block[..4].SequenceEqual("KRG1"u8))
+                return new OwnBoneFile(number, joints, true, U16(block, 4) == 1 && payload >= RigHeader + own ? AdjustableIn(s, joints) : null);
+            if (!Skip(s, payload)) break;
         }
-        return new OwnBoneFile(number, joints, rig);
+        return new OwnBoneFile(number, joints, false, new HashSet<string>());
+    }
+
+    private static HashSet<string>? AdjustableIn(Stream s, Dictionary<string, int> joints)
+    {
+        var flags = new byte[joints.Count];
+        if (!Skip(s, RigHeader) || s.ReadAtLeast(flags, flags.Length, throwOnEndOfStream: false) < flags.Length) return null;
+        return [.. joints.Where(j => (flags[j.Value - BodyBoneNames.Joints] & 2) != 0).Select(static j => j.Key)];
     }
 
     private static ushort U16(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadUInt16LittleEndian(b[at..]);

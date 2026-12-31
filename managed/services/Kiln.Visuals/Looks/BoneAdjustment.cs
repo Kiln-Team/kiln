@@ -68,7 +68,7 @@ public sealed record BoneAdjustment
 
     /// <summary>True when it changes nothing: the bone as the mod made it. <see cref="BodyShape.OwnBones"/> leaves such a one
     /// out.</summary>
-    public bool IsGameShape => _offset == Vector3.Zero && _rotation == Quaternion.Identity && _scale == Vector3.One;
+    public bool IsNormal => _offset == Vector3.Zero && _rotation == Quaternion.Identity && _scale == Vector3.One;
 
     /// <summary>A short description, never null or empty: "Unchanged", or what it does ("moved 0 0.02 0 m, turned 15°, size 1
     /// 1.3 1").</summary>
@@ -76,7 +76,7 @@ public sealed record BoneAdjustment
     {
         get
         {
-            if (IsGameShape) return "Unchanged";
+            if (IsNormal) return "Unchanged";
             var says = new List<string>(3);
             if (_offset != Vector3.Zero) says.Add($"moved {F(_offset)} m");
             if (_rotation != Quaternion.Identity)
@@ -154,7 +154,7 @@ internal sealed class LookBoneValue
             {
                 if (value is null || !OwnBoneNames.TrySplit(name, out _, out _)) continue;
                 var a = value.ToAdjustment();
-                if (a.IsGameShape) continue;
+                if (a.IsNormal) continue;
                 bones[name] = a;
                 if (bones.Count == OwnBoneNames.MaxBones) break;
             }
