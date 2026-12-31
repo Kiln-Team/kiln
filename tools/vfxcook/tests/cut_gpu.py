@@ -313,7 +313,14 @@ def pipeline(kind, vs, fs, depth_compare=4, write=1, target=False):
 mask, bits = (dev.ok(lib.vg_image(SIZE, SIZE, 1, R32, 4, 1, None), "target") for _ in range(2))
 depth = dev.ok(lib.vg_image(SIZE, SIZE, 1, D32, 4, 4, None), "depth")
 targets = [dev.ok(lib.vg_image(SIZE, SIZE, 1, f, b, 1, None), "target") for f, b in GBUFFER]
-back = [dev.buffer(SIZE * SIZE * 4) for _ in range(3)]
+
+
+def read_buffer(size):
+    i = dev.ok(lib.vg_buffer_readback(ctypes.c_uint64(size)), "buffer")
+    return i, memoryview((ctypes.c_char * size).from_address(lib.vg_buffer_map(i))).cast("B")
+
+
+back = [read_buffer(SIZE * SIZE * 4) for _ in range(3)]
 dev.ok(lib.vg_bind_image(show_layout, 0, 0, 0, depth), "show")
 show = pipeline("show", glsl(SHOW_VS, "vertex"), glsl(SHOW_FS, "fragment"))
 ZERO = (F * 4)(0, 0, 0, 0)
@@ -634,19 +641,25 @@ if args.cost:
 if args.flicker:
     _, _, vs, vs2, fs, g = passes[-1]
     ways = {(who, target): pipeline("shadow", v, f, target=target) for target in (False, True) for who, v, f in (("the game's shader", vs, fs), ("Kiln's graft", vs2, g))}
-    count = {w: [0, 0, 0] for w in ways}
+    count, cut_away = {w: [0, 0, 0] for w in ways}, 0
     for r in range(args.rounds):
         for k, (material, *_) in enumerate(own):
             for s, state in enumerate(states):
-                place(0, material, bent=bool((k + s) & 1), **state)
                 camera("shadow", (ortho(0.4), perspective(-0.3))[s & 1], 1.7)
+                place(0, "whole", bent=bool((k + s) & 1))
+                whole = draw("shadow", ways[("the game's shader", False)], 1)[1]
+                place(0, material, bent=bool((k + s) & 1), **state)
+                if not r:   # a picture without a cut in it couldn't be restless
+                    seen = draw("shadow", ways[("the game's shader", False)], 1)[1]
+                    cut_away += bool(seen.any() and ((whole != 0) & (seen == 0)).any())
                 for w in sorted(ways, key=str, reverse=bool((r + s) & 1)):
                     first, *more = (draw("shadow", ways[w], 1, target=w[1])[1] for _ in range(3))
                     off = max(int((first != m).sum()) for m in more)
                     count[w] = [count[w][0] + 1, count[w][1] + (off > 0), max(count[w][2], off)]
-    for (who, target), (pictures, restless, most) in count.items():
-        print(f"FLICKER shadow pass {'with' if target else 'without'} a colour target, {who}: {restless} of {pictures} pictures weren't the same three times in a row; "
-              f"the most pixels that changed: {most} of {SIZE * SIZE}", flush=True)
+        print(f"FLICKER {cut_away} of the {len(own) * len(states)} pictures of a round show a surface with something cut out of it", flush=True)
+        for (who, target), (pictures, restless, most) in count.items():   # after every round, for a run that is ended early
+            print(f"FLICKER after round {r + 1}, shadow pass {'with' if target else 'without'} a colour target, {who}: {restless} of {pictures} pictures weren't the same "
+                  f"three times in a row; the most pixels that changed: {most} of {SIZE * SIZE} ({monotonic() - started:.0f} s)", flush=True)
 
 for (where, who), (pictures, restless, most) in RESTLESS.items():
     print(f"{where}, {who} shaders: {restless} of {pictures} pictures weren't the same three times in a row; the most pixels that changed: {most} of {SIZE * SIZE}", flush=True)
