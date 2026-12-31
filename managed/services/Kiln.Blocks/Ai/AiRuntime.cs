@@ -31,13 +31,14 @@ internal static class AiRuntime
     private static readonly HashSet<string> LifetimeWarnings = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Watched = new(StringComparer.Ordinal);
     private static IDisposable? _tick;
+    private static bool _redefined;   // under Gate: a variant's definition changed since the last look at Live
     private static long _now;
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
 
     /// <summary>Counters for tests and <c>/npcai</c>: filter calls, pairs set neutral, rows written, summons made, casts run.</summary>
     internal static long FilterCalls, FilterRefused, RowsWritten, SummonsMade, CastsRun;
 
-    private sealed class Tracked
+    internal sealed class Tracked
     {
         public required AiCreature Creature;
         public required EntityId Entity;
@@ -65,11 +66,9 @@ internal static class AiRuntime
         }
         lock (Gate)
         {
-            if (row == null && filter == null)
-            {
-                ByVariant.Remove(info.Variant);
-                return;
-            }
+            // what the old definition set on living creatures goes on the next tick (Redefined); its queued looks end now (Current)
+            _redefined |= ByVariant.Remove(info.Variant);
+            if (row == null && filter == null) return;
             ByVariant[info.Variant] = new AiCreature { Info = info, Row = row, Filter = filter, Context = ai.SenseFilterName is { } fn ? FilterContext(info.Mod, fn) ?? info.Owner.Mod : info.Owner.Mod, Every = ai.SenseEvery ?? 0.5, Range = Math.Max(ai.Sight ?? info.Sight, 8) * 1.25 };
         }
         if (filter != null) ObserveUnload(info.Mod, filter);
@@ -114,15 +113,15 @@ internal static class AiRuntime
         lock (Gate) _tick ??= BlocksBridge.AddTick("kiln creature ai", OnTick);
     }
 
-    private static unsafe void Track(AiCreature c, EntityId e)
+    private static unsafe bool Track(AiCreature c, EntityId e)
     {
         var lifetime = AiNative.Lifetime(e);
-        if (lifetime == 0) return;
+        if (lifetime == 0) return false;
         lock (Gate)
         {
             if (Live.TryGetValue(e.Value, out var old))
             {
-                if (old.Lifetime == lifetime && ReferenceEquals(old.Creature, c)) return;
+                if (old.Lifetime == lifetime && ReferenceEquals(old.Creature, c)) return true;
                 Forget(old);
             }
         }
@@ -137,6 +136,7 @@ internal static class AiRuntime
             }
         }
         lock (Gate) Live[e.Value] = new Tracked { Creature = c, Entity = e, Lifetime = lifetime };
+        return true;
     }
 
     // ---- the tick ----
@@ -148,6 +148,7 @@ internal static class AiRuntime
         BeginBudget();
         _now = Clock.ElapsedMilliseconds;
         CheckMods();
+        Redefined();
         if (step % 24 == 11) Poll();
         List<Tracked> live;
         lock (Gate) live = Live.Values.ToList();
@@ -168,8 +169,7 @@ internal static class AiRuntime
                     context.Scheduler.Post(() =>
                     {
                         tr.LookPending = false;
-                        if (NpcServerSide.Now && World.Exists(tr.Entity) && tr.Lifetime == AiNative.Lifetime(tr.Entity) &&
-                            Live.TryGetValue(tr.Entity.Value, out var current) && ReferenceEquals(current, tr)) Look(tr, filter);
+                        if (World.Exists(tr.Entity) && Current(tr)) Look(tr, filter);
                     });
                 }
             }
@@ -179,11 +179,67 @@ internal static class AiRuntime
 
     private static bool Dead(EntityId e) => Creatures.Of(e).Inspect() is { HealthMax: > 0, Health: <= 0 };
 
+    private static bool Current(Tracked tr)
+    {
+        if (!NpcServerSide.Now || tr.Lifetime != AiNative.Lifetime(tr.Entity)) return false;
+        lock (Gate) return Live.TryGetValue(tr.Entity.Value, out var current) && ReferenceEquals(current, tr) && Defined(tr.Creature);
+    }
+
+    // Under Gate.
+    private static bool Defined(AiCreature c) => ReferenceEquals(ByVariant.GetValueOrDefault(c.Info.Variant), c);
+
+    /// <summary>Creature blocks defined again: their living creatures drop what the old definition set (its row and its filter's answers,
+    /// not the pairs the same mod set with Factions.RelatePair) and take the new one. Where that has a filter too, the old answers stand until
+    /// it has looked: without them a creature would take whom it ignores for an enemy in between.</summary>
+    internal static void Redefined()
+    {
+        List<(Tracked Old, AiCreature? Now)> changed;
+        lock (Gate)
+        {
+            if (!_redefined) return;
+            _redefined = false;
+            changed = Live.Values.Where(x => !Defined(x.Creature)).Select(x => (x, ByVariant.GetValueOrDefault(x.Creature.Info.Variant))).ToList();
+        }
+        foreach (var (old, now) in changed)
+        {
+            lock (Gate) Live.Remove(old.Entity.Value);
+            if (old.Lifetime != AiNative.Lifetime(old.Entity)) continue;   // the entity went, and its settings with it
+            GiveBackRow(old);
+            if (now?.Filter == null) GiveBackPairs(old);
+            if (now == null || !Track(now, old.Entity)) continue;
+            lock (Gate)
+                if (Live.TryGetValue(old.Entity.Value, out var tr)) tr.Refused.UnionWith(old.Refused);
+        }
+    }
+
+    /// <summary>The mod set this pair itself (Factions.RelatePair): it is no answer of its filter's any more, to be given back as one.</summary>
+    internal static void Related(string mod, EntityId who, EntityId other)
+    {
+        lock (Gate)
+            if (Live.TryGetValue(who.Value, out var tr) && tr.Creature.Info.Mod == mod) tr.Refused.Remove(other.Value);
+    }
+
+    private static unsafe void GiveBackRow(Tracked tr)
+    {
+        var t = AiNative.T;
+        if (t != null && tr.Creature.Row != null) t->EntityRow(AiNative.Owner(tr.Creature.Info.Mod), tr.Entity.Value, null);
+    }
+
+    private static unsafe void GiveBackPairs(Tracked tr)
+    {
+        var t = AiNative.T;
+        if (t == null) return;
+        var o = AiNative.Owner(tr.Creature.Info.Mod);
+        foreach (var other in tr.Refused) t->PairSet(o, tr.Entity.Value, other, (uint)Relation.Game, 0);
+        tr.Refused.Clear();
+    }
+
     private static unsafe void Forget(Tracked tr)
     {
         lock (Gate) Live.Remove(tr.Entity.Value);
         var t = AiNative.T;
-        if (t == null) return;
+        // a body that went took its settings with it (npcai.cpp on_destroy_entity): what is there now is another body's
+        if (t == null || tr.Lifetime != AiNative.Lifetime(tr.Entity)) return;
         var o = AiNative.Owner(tr.Creature.Info.Mod);
         t->EntityRow(o, tr.Entity.Value, null);
         t->PairClear(o, tr.Entity.Value);
@@ -279,34 +335,12 @@ internal static class AiRuntime
         if (!NpcServerSide.Now) return;
         var t = AiNative.T;
         if (t == null || !World.TryGetPosition(tr.Entity, out var at)) return;
-        var owner = AiNative.Owner(tr.Creature.Info.Mod);
-        var view = new NpcView(tr.Entity);
         var seen = new HashSet<uint>();
         var hold = (float)Math.Clamp(tr.Creature.Every * 4, 2, LongestAnswer);
         void Ask(EntityId other)
         {
             if (tr.FilterFailed || seen.Count >= 256 || other == tr.Entity || !seen.Add(other.Value)) return;
-            bool ok;
-            Interlocked.Increment(ref FilterCalls);
-            try { ok = filter(view, other); }
-            catch (Exception x)
-            {
-                BlocksBridge.Log(LogLevel.Error, $"blocks: creature {tr.Creature.Info.Name}: its sense filter threw, and is off for {tr.Entity}: {x.Message}");
-                tr.FilterFailed = true;
-                tr.Refused.Clear();
-                t->PairClear(owner, tr.Entity.Value);
-                return;
-            }
-            if (!ok)
-            {
-                Interlocked.Increment(ref FilterRefused);
-                t->PairSet(owner, tr.Entity.Value, other.Value, (uint)Relation.Neutral, hold);
-                tr.Refused.Add(other.Value);
-            }
-            else if (tr.Refused.Remove(other.Value))
-            {
-                t->PairSet(owner, tr.Entity.Value, other.Value, (uint)Relation.Game, 0);
-            }
+            AiRuntime.Ask(tr, filter, other, hold);
         }
         foreach (var p in Players.All)
             if (!p.Entity.IsNone && World.TryGetPosition(p.Entity, out var pp) && pp.DistanceTo(at) <= tr.Creature.Range)
@@ -314,6 +348,37 @@ internal static class AiRuntime
         foreach (var e in Creatures.Near(at, tr.Creature.Range)) Ask(e);
         // out of range now: what it refused before is forgotten (the pair runs out by itself)
         tr.Refused.RemoveWhere(x => !seen.Contains(x));
+    }
+
+    /// <summary>Asks the filter about one it could notice, and sets or gives back that pair by the answer.</summary>
+    internal static unsafe void Ask(Tracked tr, Func<NpcView, EntityId, bool> filter, EntityId other, float hold)
+    {
+        var t = AiNative.T;
+        if (t == null || !Current(tr)) return;
+        var owner = AiNative.Owner(tr.Creature.Info.Mod);
+        bool ok;
+        Interlocked.Increment(ref FilterCalls);
+        try { ok = filter(new NpcView(tr.Entity), other); }
+        catch (Exception x)
+        {
+            BlocksBridge.Log(LogLevel.Error, $"blocks: creature {tr.Creature.Info.Name}: its sense filter threw, and is off for {tr.Entity}: {x.Message}");
+            if (!Current(tr)) return;
+            tr.FilterFailed = true;
+            GiveBackPairs(tr);
+            return;
+        }
+        // The callback may retire its mod, redefine the block or replace the body.
+        if (!Current(tr)) return;
+        if (!ok)
+        {
+            Interlocked.Increment(ref FilterRefused);
+            t->PairSet(owner, tr.Entity.Value, other.Value, (uint)Relation.Neutral, hold);
+            tr.Refused.Add(other.Value);
+        }
+        else if (tr.Refused.Remove(other.Value))
+        {
+            t->PairSet(owner, tr.Entity.Value, other.Value, (uint)Relation.Game, 0);
+        }
     }
 
     // ---- conditions that read the world ----

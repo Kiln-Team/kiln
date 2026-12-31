@@ -18,6 +18,7 @@
 #include "rider_landing.h"
 #include "placement_origins_api.h"
 #include "rider_focus.h"
+#include "../owner_retire.h"
 
 namespace kw {
 
@@ -538,6 +539,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!hooked) F.programs = F.teleport = false;
     gate_frame_declare_ai_target();
     wraps_define_row(F.programs);
+    if (F.teleport && !kiln::retire::attach(api, owner, [](KilnOwner gone, void*) { teleport_owner_retiring(gone); }))
+        KW_W("teleport: no owner-retiring observer here; a mod that unloads must cancel its teleports itself");
     if (hooked) {
         // kiln.world's own program: no entity query, no access; pushes teleport records and proves the world runs.
         KilnProgramDesc d{};
