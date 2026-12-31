@@ -1,7 +1,7 @@
 // Automatic game-art scheduling (components/GameArt.tsx) and quiet mod-only task tray filtering (ui/TaskProgress.tsx).
 import { expect, test } from "bun:test";
 import type { AssetsStatus, Task, TaskId } from "../src/api/commands";
-import { ART_SETTLE_MS, ArtAutoScheduler, artWork, hasArtWriter } from "../src/components/GameArt";
+import { ART_DEFER_MS, ART_SETTLE_MS, ArtAutoScheduler, artWork, hasArtWriter, nextArtWork, stuckArtWork } from "../src/components/GameArt";
 import { nextQuietRevealMs, QUIET_MODDED_MS, shownTasks, type TaskTiming } from "../src/ui/TaskProgress";
 
 function makeClock() {
@@ -169,6 +169,66 @@ test("scheduler resumes cleanly after dispose (React StrictMode remount)", async
   scheduler.dispose();
 });
 
+test("a canceled or refused run starts again at a later check, a failed one after ten minutes", async () => {
+  for (const how of ["defer", "recordFailure"] as const) {
+    const clock = makeClock();
+    let starts = 0;
+    const input = { enabled: true, gameActive: false, artRunning: false, writersBusy: false, work: { kind: "editor" as const, sig: "editor|1" } };
+    const scheduler: ArtAutoScheduler = new ArtAutoScheduler({
+      refreshStatus: () => {},
+      start: async (_kind, sig) => { starts++; scheduler[how](sig); },
+      setTimeout: clock.setTimeout,
+      clearTimeout: clock.clearTimeout,
+      now: clock.now,
+    });
+    scheduler.update(input);
+    clock.advance(ART_SETTLE_MS);
+    await flush();
+    expect(starts).toBe(1);
+    // the status is read again right after the run, and nothing changed: it does not start over and over
+    scheduler.update(input);
+    clock.advance(ART_DEFER_MS - 1);
+    await flush();
+    expect(starts).toBe(1);
+    // the next check, a minute after the first
+    clock.advance(ART_DEFER_MS);
+    scheduler.update(input);
+    clock.advance(ART_SETTLE_MS);
+    await flush();
+    expect(starts).toBe(how === "defer" ? 2 : 1);
+    clock.advance(10 * 60 * 1000);
+    scheduler.update(input);
+    clock.advance(ART_SETTLE_MS);
+    await flush();
+    expect(starts).toBe(how === "defer" ? 3 : 2);
+    scheduler.dispose();
+  }
+});
+
+test("only the mods' overlay waits for installs and cooks; the game's own art does not", () => {
+  const kinds = ["editor", "admin", "character"] as const;
+  const mods = makeStatus();
+  expect(nextArtWork(mods, kinds, false)?.kind).toBe("editor");
+  expect(nextArtWork(mods, kinds, true)).toBeNull();
+  // the map or the character's art is not held up by the overlay that waits
+  expect(nextArtWork({ ...mods, admin: { ...mods.admin, map: false } }, kinds, true)?.kind).toBe("admin");
+  // the first start after an install, and a game update: made at once also while the mods cook
+  const first = { ...mods, editor: { ...mods.editor, present: false, source: null, modded: null } } as AssetsStatus;
+  expect(nextArtWork(first, kinds, true)?.kind).toBe("editor");
+  expect(nextArtWork({ ...mods, editor: { ...mods.editor, current: false } }, kinds, true)?.kind).toBe("editor");
+  expect(nextArtWork(makeStatus({ current: true }), kinds, false)).toBeNull();
+});
+
+test("an overlay that is still out of date after its run is not made again and again", () => {
+  const after = makeStatus({ version: "newver", inputFingerprint: "fp-1" });
+  after.editor.task = "the run itself";
+  // the state the next status check finds
+  expect(stuckArtWork("fp-1", after)).toBe(artWork(makeStatus({ version: "newver", inputFingerprint: "fp-1" }), "editor"));
+  expect(stuckArtWork("fp-1", makeStatus({ inputFingerprint: "fp-2" }))).toBeNull(); // a mod changed meanwhile
+  expect(stuckArtWork("fp-1", makeStatus({ current: true }))).toBeNull();
+  expect(stuckArtWork(undefined, after)).toBeNull();
+});
+
 test("hasArtWriter detects running background cook, installs, and direct profile activations", () => {
   const mk = (id: string, kind: string, state: Task["state"] = "running"): Task =>
     ({ id, kind, title: kind, state, progress: null, message: null, started: "2026-12-31T00:00:00Z", finished: null });
@@ -179,6 +239,7 @@ test("hasArtWriter detects running background cook, installs, and direct profile
   expect(hasArtWriter({ a: mk("a", "library_add", "queued") }, {})).toBe(true);
   expect(hasArtWriter({ a: mk("a", "modpack_install", "running") }, {})).toBe(true);
   expect(hasArtWriter({ a: mk("a", "runtime_install", "running") }, {})).toBe(true);
+  for (const kind of ["crucible_install", "crucible_own_update", "crucible_repair"]) expect(hasArtWriter({ a: mk("a", kind) }, {})).toBe(true);
   expect(hasArtWriter({ a: mk("a", "app_assets_import", "running") }, {})).toBe(false);
   expect(hasArtWriter({}, { "client-steam": true })).toBe(true);
 });

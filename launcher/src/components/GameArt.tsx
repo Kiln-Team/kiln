@@ -3,9 +3,10 @@
 // <GameArtAuto/> (the shell) checks the status every 60 s while focused and on window focus (when stale past 30 s), and
 // runs the work in the background when: the art is missing, the installed game's build changed, or the mods' content
 // changed (active profile, library, kiln/mods, block reports, kiln/state/content-definitions.json without its "written"
-// stamp; hashed by content with an in-memory stat cache so untouched files and unchanged rewrites do no work). While a
-// background cook, install, update, or profile activation is writing files, <GameArtAuto/> waits until it ends and
-// files stay quiet for ART_SETTLE_MS (coalescing rapid changes into one run). A mod-only refresh that finishes within
+// stamp, and every file the overlay read; by content, so unchanged rewrites do no work). While a background cook,
+// install, update, or profile activation is writing files, the mods' overlay waits until it ends and files stay quiet
+// for ART_SETTLE_MS (coalescing rapid changes into one run; the save editor says "Preparing game art…" meanwhile); the
+// game's own art needs none of those files and does not wait. A mod-only refresh that finishes within
 // ~3 s stays hidden from the header's task tray; longer ones, the game's own art, and errors show in the tray (with
 // cancel). Nothing starts while a client game starts or runs (shell/gameActive.ts), and a character extraction running
 // then is canceled (it keeps the old art; it starts again after the game). Errors: a toast (once per state),
@@ -34,9 +35,12 @@ const TITLES: Record<ArtKind, readonly string[]> = {
 };
 const FAILED_TEXT: Record<ArtKind, string> = { editor: "gameArt.editorFailed", admin: "gameArt.mapFailed", character: "gameArt.characterFailed" };
 const RETRY_MS = 10 * 60 * 1000;
+/** A canceled or refused run (Steam updates the game, the game starts) is no failure: the next status check (every 60 s)
+ *  may start it again, and nothing before. */
+export const ART_DEFER_MS = 30_000;
 
-/** Task kinds that write mod, cook, profile, or runtime files read by game-art overlays: automatic art work waits until
- *  none of these run and the workspace stays quiet for `ART_SETTLE_MS`. */
+/** Task kinds that write mod, cook, profile, or runtime files read by the mods' overlay: it waits until none of these run
+ *  and the workspace stays quiet for `ART_SETTLE_MS`. */
 export const ART_WAIT_TASKS: readonly string[] = [
   "cook_ahead",
   "cook_run",
@@ -55,7 +59,10 @@ export const ART_WAIT_TASKS: readonly string[] = [
   "pack_update",
   "pack_apply_queued",
   "updates_crucible_install",
+  "crucible_install",
   "crucible_update",
+  "crucible_own_update",
+  "crucible_repair",
   "runtime_install",
   "runtime_rollback",
   "runtime_uninstall",
@@ -123,14 +130,16 @@ export function useExtractTask(st?: AssetsStatus, kind: ArtKind = "editor"): Tas
   });
 }
 
+/** Whether the editor's own art is missing or from another game build (else only the mods' overlay can need work). */
+const needsOwnArt = (e: AssetsStatus["editor"]) => !!e.canExtract && (!(e.source || e.present) || e.current === false);
+
 /** What needs doing for `kind`, as a state signature (null: nothing). */
 export function artWork(st: AssetsStatus, kind: ArtKind): string | null {
   if (kind === "editor") {
     const e = st.editor;
     if (e.task) return null;
-    const art = !!e.canExtract && (!(e.source || e.present) || e.current === false);
     const mods = !!e.modded && !e.modded.current;
-    return art || mods
+    return needsOwnArt(e) || mods
       ? `editor|${e.gameId ?? ""}@${e.gameBuild ?? ""}|${e.modded?.version ?? ""}|${e.modded?.inputFingerprint ?? ""}|${(e.modded?.mods ?? []).join(",")}`
       : null;
   }
@@ -143,6 +152,24 @@ export function artWork(st: AssetsStatus, kind: ArtKind): string | null {
   const a = st.admin;
   if (a.task || !a.canExtract) return null;
   return !a.map || a.current === false ? `admin|${a.gameBuild ?? ""}` : null;
+}
+
+/** The first of `kinds` with work that may run now. While files are being written (`writing`) the mods' overlay waits. */
+export function nextArtWork(st: AssetsStatus, kinds: readonly ArtKind[], writing: boolean): { kind: ArtKind; sig: string } | null {
+  for (const kind of kinds) {
+    if (writing && kind === "editor" && !needsOwnArt(st.editor)) continue;
+    const sig = artWork(st, kind);
+    if (sig) return { kind, sig };
+  }
+  return null;
+}
+
+/** The state an editor run that ended well left behind, when it is still out of date though nothing changed since
+ *  `before` (the inputs' digest at its start): starting it again would not help. Null otherwise. */
+export function stuckArtWork(before: string | null | undefined, after: AssetsStatus | null | undefined): string | null {
+  const m = after?.editor?.modded;
+  if (!m || m.current || !before || m.inputFingerprint !== before) return null;
+  return artWork({ ...after, editor: { ...after.editor, task: null } }, "editor");
 }
 
 export interface ArtAutoInput {
@@ -175,7 +202,8 @@ export class ArtAutoScheduler {
   private inFlight = false;
   private disposed = false;
   private lastInput: ArtAutoInput | null = null;
-  private failed = new Map<string, number>();
+  /** Signature -> until when it is not started again. */
+  private notBefore = new Map<string, number>();
 
   constructor(private readonly cb: ArtAutoCallbacks) {}
 
@@ -208,8 +236,14 @@ export class ArtAutoScheduler {
     this.pendingSig = null;
   }
 
+  /** The run of `sig` failed: the same state is not tried again for `retryMs`. */
   recordFailure(sig: string) {
-    this.failed.set(sig, this.now());
+    this.notBefore.set(sig, this.now() + this.retryMs());
+  }
+
+  /** The run of `sig` was canceled or refused: not again before the next status check ({@link ART_DEFER_MS}). */
+  defer(sig: string) {
+    this.notBefore.set(sig, this.now() + ART_DEFER_MS);
   }
 
   resume() {
@@ -268,8 +302,7 @@ export class ArtAutoScheduler {
       this.cancelTimer();
       return;
     }
-    const failedAt = this.failed.get(work.sig);
-    if (failedAt !== undefined && this.now() - failedAt < this.retryMs()) {
+    if (this.now() < (this.notBefore.get(work.sig) ?? 0)) {
       this.settledAfterWrite = false;
       this.cancelTimer();
       return;
@@ -329,11 +362,16 @@ export function GameArtAuto({ only }: { only?: ArtKind | readonly ArtKind[] } = 
       refreshStatus: () => qc.invalidateQueries({ queryKey: ASSETS_KEY }),
       start: async (kind, sig) => {
         if (kind === "character") noteArtFailed("character", null);
+        const before = qc.getQueryData<AssetsStatus>(ASSETS_KEY)?.editor.modded?.inputFingerprint;
         try {
-          await runTask<AssetsStatus>(() => api.appAssetsImport(kind, null), { quiet: true });
+          const after = await runTask<AssetsStatus>(() => api.appAssetsImport(kind, null), { quiet: true });
+          const stuck = kind === "editor" ? stuckArtWork(before, after) : null;
+          if (stuck) schedulerRef.current?.recordFailure(stuck);
         } catch (e) {
           const err = e as KilnError;
-          if (err?.code !== "steam_updating" && err?.code !== "canceled" && err?.code !== "game_running") {
+          if (err?.code === "steam_updating" || err?.code === "canceled" || err?.code === "game_running") {
+            schedulerRef.current?.defer(sig);
+          } else {
             schedulerRef.current?.recordFailure(sig);
             if (kind === "character") noteArtFailed("character", sig);
             toast.error(err, t(FAILED_TEXT[kind]));
@@ -359,13 +397,12 @@ export function GameArtAuto({ only }: { only?: ArtKind | readonly ArtKind[] } = 
   useEffect(() => {
     const scheduler = schedulerRef.current;
     if (!scheduler) return;
-    const kind = st ? kinds.find((k) => artWork(st, k)) ?? null : null;
-    const work = st && kind ? { kind, sig: artWork(st, kind)! } : null;
+    const work = st ? nextArtWork(st, kinds, writersBusy) : null;
     scheduler.update({
       enabled: autoHere(),
       gameActive: game || isGameActive(),
       artRunning: !!(editorTask || adminTask || characterTask),
-      writersBusy,
+      writersBusy: writersBusy && !work,
       work,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
