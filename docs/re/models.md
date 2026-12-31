@@ -477,6 +477,13 @@ Of the game's 117 player-skeleton cloth models (40 without own colliders, 77 wit
 (including all ten largest, 28–32 counted, never above 32), while 33 of the 41 without the flag have at most 4 and 8 have
 5–8 without the flag. globalScale multiplies centers/radii; do not scale bind geometry twice.
 
+Tuning of worn cloth [data] (client 27410447, SVN 1326332): 323 cloth meshes, 179 on the player's skeleton, 102 of them long hanging pieces (0.5 m or
+more tall and from pin to tip). Those have most often: wind 1.5 (44; 1 on 35, 2 on 19), drag 0.6 (86), lift 0.3 (90), linear/angular/centrifugal
+inertia 0.3 (37/39/38), tether 0.9 (15, also the median), compression 1 (80), stretch 1 (98), motion stiffness 1 (101), friction 0.3 (50), 300 Hz
+(102), maximum radius 1 m (71). Unlimited/maximum radius: 1/1 and 10/1 on 27 each, but with wind 1.5 1/1 on 15 and 3/1 on 8, never 10/1. A radius
+of 4 m is on one greataxe only. [static] `0x120cf22`: a particle of weight 1 gets one radius as it is (`+0x1c`), any other the second (`+0x20`) scaled
+by its weight; that the first is the unlimited one is **[inf]** from the names and the order `0xe8c9f`–`0xe8cc7` fills them in.
+
 ### Chain2 palette, packing and frame [refl] [data] [static]
 
 All 52 chain-bearing models use **chains2** (139 chains); legacy chains/config arrays are empty. ChainData 104 B

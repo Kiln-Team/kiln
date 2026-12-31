@@ -2116,16 +2116,33 @@ fn cloth_without_shape_rows(last: Option<&CookedMod>, folder: &Path, tools: &str
 /// Whether a side file the cook wrote beside a model (`<model>.model.json`) names both cloth and shapes, and no row for each shape
 /// (`shapeRows`, tools/modelcook/cook/steps.py `_asked`).
 fn has_cloth_without_shape_rows(folder: &Path) -> bool {
-    fn walk(d: &Path, depth: u32) -> bool {
+    has_cloth_model(folder, &|v| v["morphs"].as_array().is_some_and(|m| !m.is_empty() && v["physics"]["shapeRows"].as_u64() != Some(m.len() as u64)))
+}
+
+/// The player's one skeleton, for both bodies (tools/modelcook/cook/steps.py `PLAYER_SKELETON`).
+const PLAYER_SKELETON: &str = "87b29df6-6518-43ef-9298-e3f85a6204b9";
+
+/// A mod with cloth the player wears, cooked by a Kiln that gave it the values of the game's banners and items instead of its worn cloth's,
+/// is cooked again, once by each Kiln that writes them: the side file then says `wornTuning` (tools/modelcook/cook/steps.py `_asked`). A
+/// dedicated server's cook makes no cloth.
+fn worn_cloth_with_old_values(last: Option<&CookedMod>, folder: &Path, tools: &str) -> Option<CookReason> {
+    let worn = |v: &serde_json::Value| v["skeleton"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(PLAYER_SKELETON)) || v["boneSet"].is_object();
+    (last?.kiln.as_deref() != Some(tools)
+        && has_cloth_model(folder, &|v| worn(v) && v["skipped"].is_null() && v["physics"]["wornTuning"].as_bool() != Some(true)))
+        .then_some(CookReason::NewerKiln)
+}
+
+/// Whether a side file the cook wrote beside a model (`<model>.model.json`) names cloth and is one `which` asks for.
+fn has_cloth_model(folder: &Path, which: &dyn Fn(&serde_json::Value) -> bool) -> bool {
+    fn walk(d: &Path, depth: u32, which: &dyn Fn(&serde_json::Value) -> bool) -> bool {
         depth < 16 && std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| match e.file_type() {
-            Ok(t) if t.is_dir() => walk(&e.path(), depth + 1),
+            Ok(t) if t.is_dir() => walk(&e.path(), depth + 1, which),
             Ok(t) if t.is_file() && e.file_name().to_string_lossy().ends_with(".model.json") => crate::util::read_json::<serde_json::Value>(&e.path())
-                .ok().flatten().is_some_and(|v| v["physics"]["cloth"].as_u64() > Some(0)
-                    && v["morphs"].as_array().is_some_and(|m| !m.is_empty() && v["physics"]["shapeRows"].as_u64() != Some(m.len() as u64))),
+                .ok().flatten().is_some_and(|v| v["physics"]["cloth"].as_u64() > Some(0) && which(&v)),
             _ => false,
         })
     }
-    walk(&folder.join("assets").join("cooked"), 0)
+    walk(&folder.join("assets").join("cooked"), 0, which)
 }
 
 /// Whether a folder's `assets/cooked` holds any file (a link counts: it is not the cook's either).
@@ -2521,7 +2538,8 @@ pub(crate) fn jobs_for(install: &GameInstall, file: Option<&crate::profile::Prof
         };
         let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact)
             .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version(), install.kind == crate::game::GameKind::Server))
-            .or_else(|| cloth_without_shape_rows(last.as_ref(), &folder, crate::version()));
+            .or_else(|| cloth_without_shape_rows(last.as_ref(), &folder, crate::version()))
+            .or_else(|| worn_cloth_with_old_values(last.as_ref(), &folder, crate::version()));
         jobs.push(CookJob { id, name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
     Some(jobs)

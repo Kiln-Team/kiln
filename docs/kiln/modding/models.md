@@ -648,6 +648,10 @@ Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, 
 compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains base gravity 9.81 (times `gravityScale`),
 `propagateRotation` true, and drag 0 (but for `wind`). Any of the optional chain fields left out keeps the game's usual value shown in the table above.
 
+Since 1.0.2 (and 0.2.0-dev.33.45) cloth the player wears (a model on the player's skeleton, with [bones of your own](#own-bones) or without) has the values
+the game's own capes and robes have most often instead: wind 1.5, linear, angular and centrifugal inertia 0.3, tether stiffness 0.9, phase compression 1,
+friction 0.3 and motion radii 1 m; the others are the same. The launcher cooks a mod with such cloth again once; cook your own again to get them.
+
 ### A mane and a tail
 A horse of the mod's own, with a mane of three joints hanging from the second neck joint and a tail of four hanging from the pelvis:
 
