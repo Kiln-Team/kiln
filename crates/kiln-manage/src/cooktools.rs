@@ -174,7 +174,7 @@ fn unpack_until(cache: &Path, stop: &dyn Fn() -> bool) -> Result<PathBuf> {
     std::fs::create_dir_all(cache).map_err(|e| io("creating", cache, e))?;
     let lock_path = cache.join(format!("{}.lock", copy_id()));
     let lock = crate::state::lock_file(&lock_path, std::time::Duration::from_secs(120), stop,
-        "another process is still unpacking the cook tools")?;
+        "another process is still unpacking the tools that prepare mods")?;
     if whole(&dir) {
         return Ok(dir);  // another thread or process wrote it while this one waited
     }
@@ -221,7 +221,7 @@ fn unpack_until(cache: &Path, stop: &dyn Fn() -> bool) -> Result<PathBuf> {
     }
     if let Err(e) = std::fs::rename(&tmp, &dir) {
         let _ = std::fs::remove_dir_all(&tmp);
-        return Err(io("moving the cook tools into", &dir, e));
+        return Err(io("moving the tools that prepare mods into", &dir, e));
     }
     drop(lock);
     Ok(dir)
