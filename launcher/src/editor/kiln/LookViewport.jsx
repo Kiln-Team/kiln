@@ -77,7 +77,7 @@ import React from 'react';
 import { t, useLanguage } from '../../i18n';
 import { ASSET_BASE } from '../src/platform.js';
 import { drawnHeight, loadLookData, lookData, resolveModel, subscribeLookData } from './look-parts.js';
-import { failAction, failLine, modFallback } from './char3d/preview-state.js';
+import { failAction, failLine, modFallback, modPartTooLarge } from './char3d/preview-state.js';
 
 let renderers = [];
 const listeners = new Set();
@@ -315,11 +315,11 @@ const ICONS = {
 
 /** The stage's one short sentence about the 3D view (no art yet, the game running ...) with its button and progress. */
 function Notice({ notice, compact, act, deckId }) {
-  const { line, action, progress } = notice;
+  const { line, params, action, progress } = notice;
   const label = action ? t(`editor.look.preview.actions.${action}`) : null;
   return (
     <div className={'ke-lv-note' + (compact ? ' compact' : '')} role="status" data-testid="look-viewport-note" data-line={line}>
-      <span className="ke-lv-note-line">{t(line)}</span>
+      <span className="ke-lv-note-line">{params ? t(line, params) : t(line)}</span>
       {!compact && progress != null && (
         <span className="ke-lv-note-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
           <span style={{ width: `${Math.round(progress * 100)}%` }} />
@@ -401,12 +401,16 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
   const onReport = React.useCallback((list) => setReports(list), []);
   React.useEffect(() => { if (!live) { setReady(null); setWaiting(null); setReports(null); } }, [live]);
   const shown = !!live && ready === live;
-  // the one sentence: the status's (no art, the game running ...), else the failure's, else a mod look the view can't draw
+  const tooLargeNames = (data.mods?.mods ?? []).filter((m) => m.enabled && m.tooLarge).map((m) => m.name || m.id);
+  // the one sentence: the status's (no art, the game running ...), else the failure's, else a mod over the preview's
+  // size limits, else a mod look the view can't draw
   const notice = status.line ? { line: status.line, action: status.action, progress: status.progress }
     : broke ? { line: failLine(broke.error), action: failAction(broke.error) }
-      : shown && modFallback(model, reports ?? []) ? { line: 'editor.look.preview.modPart', action: null }
-        : live && waiting === live ? { line: 'editor.look.preview.restoring', action: null }
-          : null;
+      : shown && tooLargeNames.length > 0 ? { line: 'editor.look.preview.modTooLarge', params: { mods: tooLargeNames.join(', ') }, action: null }
+        : shown && modPartTooLarge(reports ?? []) ? { line: 'editor.look.preview.modPartTooLarge', action: null }
+          : shown && modFallback(model, reports ?? []) ? { line: 'editor.look.preview.modPart', action: null }
+            : live && waiting === live ? { line: 'editor.look.preview.restoring', action: null }
+              : null;
   const act = (a) => (a === 'again' ? setFailed(null) : r?.status?.act?.(a));
   const down = (e) => {
     if (compact || e.button !== 0) return;

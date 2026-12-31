@@ -85,6 +85,9 @@ export const showsModLooks = (g) => g.presets.length > 0 || g.hair.length > 0 ||
 /** The enabled mods whose looks Kiln has not read yet (the game has not loaded them since they were added). */
 export const pendingMods = (looks) => looks.mods.filter((m) => m.enabled && m.pending);
 
+/** The enabled mods that hit a preview size limit when copying looks, models or textures. */
+export const tooLargeMods = (looks) => (looks?.mods ?? []).filter((m) => m.enabled && m.tooLarge);
+
 /** The look fields a mod colour of a kind may go in (a hair colour is a beard's too: Kiln.Visuals' Split). */
 export const COLOR_KIND_FIELDS = { skin: ['skin'], hair: ['hairColor', 'beardColor'], beard: ['beardColor', 'hairColor'], eyes: ['eyes'], eyeBrows: ['eyeBrows'] };
 

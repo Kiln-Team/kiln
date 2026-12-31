@@ -778,3 +778,54 @@ test("mod body part with materials mapping draws with the game's skin shader and
   const leftover = await page.evaluate(() => { const v = (window as unknown as Win).__cv.view; v.dispose(); return v.debug.leftover; });
   expect(leftover).toEqual({ geometries: 0, textures: 0 });
 });
+
+test("mod body part mapped to a mod MaterialBlock draws its preview textures, tints live, supports dithered passes, and frees cleanly", async ({ page }) => {
+  const cm = makeCubeman();
+  cm.files.set("modded/looks/sleeves/_mat/albedo.png", cm.files.get("tex/skin-albedo.png")!);
+  cm.files.set("modded/looks/sleeves/_mat/tint0.png", cm.files.get("tex/body-tint0.png")!);
+  cm.files.set("modded/looks/sleeves/_mat/params.png", cm.files.get("tex/params.png")!);
+  await serve(page, cm);
+  await bare(page);
+  const drawWithModMat = (mat: Record<string, unknown>, skinOverride?: number[]) => {
+    const d = cm.draw({ modArm: true, modArmMaterials: { "*": "skin-block" } }) as any;
+    const arm = d.parts.find((p: { slot: string }) => p.slot === "upperArms");
+    arm.mod = "sleeves";
+    d.modMaterials = { "sleeves:skin-block": { name: "skin-block", mod: "sleeves", ...mat } };
+    if (skinOverride) d.colors = { ...d.colors, skin: { ...d.colors.skin, bytes: tintOf(skinOverride) } };
+    return d;
+  };
+  const skinMat = {
+    guid: "11111111-2222-5333-8444-555555555555",
+    pbrFlags: ["SampleAo"], renderFlags: [], tintBits: 1, texCoordScaling: [1, 1],
+    constantReflectance: 0.5, albedoVertexColorSwizzle: 255, anisotropyStrength: 0,
+    maps: { albedo: "modded/looks/sleeves/_mat/albedo.png", params: "modded/looks/sleeves/_mat/params.png", tint0: "modded/looks/sleeves/_mat/tint0.png" },
+  };
+  const st0 = await mount(page, drawWithModMat(skinMat));
+  expect(st0.parts.find((p: { slot: string }) => p.slot === "upperArms")).toMatchObject({ kind: "gltf", meshes: ["upperArms:mod:sleeve:skin-block:opaque"] });
+  expect(st0.reports).toEqual([]);
+  await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("albedo"));
+  const skinAlbedo = srgbRow([242, 232, 224]);
+  const skin = M.tintBytes(COLOURS.skin), brows = M.tintBytes(COLOURS.eyebrows), eyes = M.tintBytes(COLOURS.eyes);
+  const sampleAt = [0.3, 0.95, MOD_SLEEVE.size[2] / 2 + 0.001];
+  near((await pixelAt(page, sampleAt))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  // skin colour change updates live with zero rebuilds
+  const darkSkin = [0.35, 0.2, 0.12];
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), drawWithModMat(skinMat, darkSkin));
+  await drawn(page);
+  expect((await stats(page)).textures.builds).toBe(st0.textures.builds);
+  near((await pixelAt(page, sampleAt))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [M.tintBytes(darkSkin), brows, eyes], 1)));
+  // dithered double-sided mod material draws two passes (opaque + blend)
+  const ditheredMat = { ...skinMat, renderFlags: ["AlphaTested", "HashedAlpha", "DoubleSided"], pbrFlags: ["EnableHashedAlpha", "SampleOpacity"] };
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), drawWithModMat(ditheredMat));
+  await drawn(page);
+  expect((await stats(page)).parts.find((p: { slot: string }) => p.slot === "upperArms").meshes)
+    .toEqual(["upperArms:mod:sleeve:skin-block:opaque", "upperArms:mod:sleeve:skin-block:blend"]);
+  // texture path outside modded/looks/<mod>/ is refused and reported as a mod material warning
+  const badTexMat = { ...skinMat, maps: { ...skinMat.maps, albedo: "../outside.png" } };
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), drawWithModMat(badTexMat));
+  await drawn(page);
+  expect((await stats(page)).reports).toContainEqual(expect.objectContaining({ slot: "upperArms", mod: true }));
+  // dispose frees all mod material textures & geometries cleanly
+  const leftover = await page.evaluate(() => { const v = (window as unknown as Win).__cv.view; v.dispose(); return v.debug.leftover; });
+  expect(leftover).toEqual({ geometries: 0, textures: 0 });
+});

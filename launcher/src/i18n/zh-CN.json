@@ -9502,6 +9502,8 @@
         "undrawable": "此外观暂时无法以 3D 显示。",
         "loadFailed": "3D 视图无法启动。",
         "modPart": "部分模组外观暂时无法以 3D 显示，改用游戏外观代替。",
+        "modTooLarge": "{mods} 中的部分模型或纹理过大，无法在 3D 预览中显示。",
+        "modPartTooLarge": "模组模型过大，无法在 3D 预览中显示，改用游戏外观代替。",
         "restoring": "正在恢复 3D 视图…",
         "noStatus": "启动器无法检查 3D 角色的文件。",
         "actions": {

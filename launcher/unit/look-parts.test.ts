@@ -714,3 +714,76 @@ test("a placed part like a game item, hidden for a body, on its own bones, or on
   const draw = F.normaliseDraw(inPlace(PLACED.own));
   expect(draw.gltf.find((p: any) => p.slot === "place:places:back")).toMatchObject({ bones: true, rig: "modded/looks/places/models/rig.glb", attach: "tip" });
 });
+
+test("a glTF mod part `like` a game item inherits its hides and fits when left out", () => {
+  const raw = syntheticIndex({ jaw: () => 5 });
+  const ix = P.readIndex(raw);
+  const mlRaw = syntheticModLooks() as any;
+  const headItem = headName(false, 5);
+  const headId = 0x7f00e101;
+  const headExplicitId = 0x7f00e102;
+  mlRaw.items.push(
+    { id: P.hex8(headId), key: "faces:head05", mod: "faces", kind: "part", slot: "Head", name: "Faces_Head05", like: headItem,
+      model: { gltf: "modded/looks/faces/head05.glb", morphs: [], attach: null }, visualModels: [] },
+    { id: P.hex8(headExplicitId), key: "faces:head-plain", mod: "faces", kind: "part", slot: "Head", name: "Faces_Plain", like: headItem,
+      model: { gltf: "modded/looks/faces/plain.glb", morphs: [], attach: null }, visualModels: [], fits: [], hides: [] },
+  );
+  const ml = P.readModLooks(mlRaw);
+  const beard = beards[0].id;
+  // omitted fits/hides: inherits Jaw05 from the `like` head so the beard morphs to match the jaw
+  const inherited = P.resolveModel({ look: { ...lookOf(1), beard }, parts: { Head: headId } }, ix, ml);
+  expect(inherited.mask).toContain("Jaw05");
+  expect(part(inherited, "beard").morphs).toContain("Jaw05");
+  // explicit empty fits/hides: overrides instead of inheriting
+  const explicit = P.resolveModel({ look: { ...lookOf(1), beard }, parts: { Head: headExplicitId } }, ix, ml);
+  expect(explicit.mask).not.toContain("Jaw05");
+});
+
+test("mod MaterialBlocks and game model overrides by GUID resolve into the draw", () => {
+  const raw = syntheticIndex();
+  // give the male chest model and one hair model real UUIDs so overrides can target them by GUID
+  const chestGuid = "aaaaaaaa-1111-4222-8333-000000000001";
+  const hairGuid = "bbbbbbbb-1111-4222-8333-000000000002";
+  const missingGuid = "cccccccc-1111-4222-8333-000000000003";
+  raw.models["m:neck:male"].guid = chestGuid;
+  raw.models["m:hair:1"].guid = hairGuid;
+  raw.models["m:hands:male"].guid = missingGuid;
+  const ix = P.readIndex(raw);
+  const mlRaw = syntheticModLooks() as any;
+  const skinMatGuid = "dddddddd-1111-5222-8333-000000000004";
+  mlRaw.materials = {
+    "bodies:skin-male": {
+      guid: skinMatGuid, name: "skin-male", mod: "bodies",
+      pbrFlags: ["SampleAo"], renderFlags: [], tintBits: 1, texCoordScaling: [1, 1],
+      constantReflectance: 0.5, albedoVertexColorSwizzle: 255, anisotropyStrength: 0,
+      maps: { albedo: "modded/looks/bodies/_mat/albedo.webp", params: "modded/looks/bodies/_mat/params.webp", tint0: "modded/looks/bodies/_mat/tint0.webp" },
+    },
+    "bodies:unused": {
+      guid: "eeeeeeee-1111-5222-8333-000000000005", name: "unused", mod: "bodies",
+      pbrFlags: [], renderFlags: [], tintBits: 0, maps: {},
+    },
+  };
+  mlRaw.overrides = {
+    [chestGuid]: { mod: "bodies", gltf: "modded/looks/bodies/neck.glb", morphs: ["Female"], attach: null, materials: { skin: "skin-male" } },
+    [hairGuid]: { mod: "bodies", gltf: "modded/looks/bodies/hair1.glb", morphs: ["Female"], attach: null, bones: true, materials: { "*": skinMatGuid } },
+    [missingGuid]: { mod: "bodies", gltf: null },
+  };
+  mlRaw.mods = [{ id: "bodies", name: "Bodies", enabled: true, report: true, pending: false, tooLarge: true }];
+  const ml = P.readModLooks(mlRaw);
+  expect(ml.mods[0].tooLarge).toBe(true);
+  const look = { ...lookOf(1), hair: (catalog.listOf("hair") as { id: number }[])[0].id };
+  const m = P.resolveModel({ look }, ix, ml);
+  // neck and hair replaced by overrides without picking any custom part by hand; fallback points back to the game model
+  expect(part(m, "neck")).toMatchObject({ mod: "bodies", fallback: { key: "m:neck:male", morphs: [] },
+    model: { kind: "gltf", url: "modded/looks/bodies/neck.glb", materials: { skin: "skin-male" } } });
+  expect(part(m, "hair")).toMatchObject({ mod: "bodies", fallback: { key: "m:hair:1", morphs: [] },
+    model: { kind: "gltf", url: "modded/looks/bodies/hair1.glb", bones: true, materials: { "*": skinMatGuid } } });
+  // hands override failed to copy (gltf: null): falls back to the game model and notes mod-undrawable
+  expect(part(m, "hands").model).toEqual({ kind: "game", key: "m:hands:male" });
+  expect(m.fallbacks).toContainEqual({ what: "hands", why: "mod-undrawable", detail: "bodies" });
+  // only the referenced mod material is carried into the draw, not unused ones
+  expect(Object.keys(m.modMaterials)).toEqual(["bodies:skin-male"]);
+  const draw = F.normaliseDraw(m);
+  expect(Object.keys(draw.modMaterials)).toEqual(["bodies:skin-male"]);
+  expect(draw.gltf.find((p: any) => p.slot === "neck")).toMatchObject({ mod: "bodies", fallback: { key: "m:neck:male", morphs: [] } });
+});

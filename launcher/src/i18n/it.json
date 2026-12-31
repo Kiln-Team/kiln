@@ -9757,6 +9757,8 @@
         "undrawable": "Questo aspetto non si può ancora disegnare in 3D.",
         "loadFailed": "Impossibile avviare la vista 3D.",
         "modPart": "Alcuni aspetti delle mod non si vedono ancora in 3D; al loro posto c'è quello del gioco.",
+        "modTooLarge": "Alcuni modelli o texture di {mods} sono troppo grandi per l'anteprima 3D.",
+        "modPartTooLarge": "Un modello di una mod è troppo grande per l'anteprima 3D; al suo posto c'è quello del gioco.",
         "restoring": "Ripristino della vista 3D…",
         "noStatus": "Il launcher non è riuscito a controllare i file del personaggio 3D.",
         "actions": {

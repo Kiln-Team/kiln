@@ -300,7 +300,7 @@ map-data point.
   "Dornenfeste"), search finds "Dornenfeste"; without `game/` the map shows the local set's 57 categories and no language
   choice; with both, the game's markers and the local finder.
 
-## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 5)
+## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 6)
 The save editor names and draws items of Kiln mods, in saves that hold them and in its catalog. The launcher writes an
 overlay next to the art, `<data>/editor-assets/modded/{items.json, icons/*.webp, source.json}`, and the editor merges it
 into its item tables before it reads a save (`gamedata.js mergeModded`; launcher/src/editor/UPSTREAM.md).
@@ -329,10 +329,14 @@ rigid model's attach point is what the mod's own `assets/cook.json` ("worn" step
 right before any cook; where they say none, the cooked model's `<stem>.model.json` does. A folder's are in its
 `assets/cooked`, a package's in `<data>/<id>/.kiln-content/<sha256>/assets/cooked`, and the status check follows both,
 so a cook that ends after the overlay was made rebuilds it. A cooked file whose GUID is not the one the look of that
-model asks for (cooked under another mod id) is not used, and `problems` in `looks.json` names both GUIDs. A mod that
-cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and `source.json`). A
-rebuild reads at most 1 GB of one package and decodes no picture over 256 MB of pixels. A status check of an unchanged
-set reads only each package's directory and manifest and the file times.
+model asks for (cooked under another mod id) is not used, and `problems` in `looks.json` names both GUIDs. A mod that cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and
+`source.json`). Referenced mod `MaterialBlock` textures are shrunk to at most 1024 px lossless WebP (in small batches)
+into `looks/<mod>/_mat/` and described in `looks.json` `materials`; enabled mods' `mode: "override"` steps in
+`assets/cook.json` whose target GUID is one of the character figure's models (from `character-assets/index.json`) are
+collected into `looks.json` `overrides` (later enabled mod in Kiln's load order wins). A rebuild reads at most 16 GB of
+one package, copies up to 10 GB of preview looks per mod (256 MB per file), and decodes no picture over 1 GB of pixels
+(16384² RGBA); a mod that hits a limit is marked `tooLarge` in `looks.json` so the Appearance editor shows a notice. A
+status check of an unchanged set reads only each package's directory and manifest and the file times.
 
 Per item: `id` = FNV-1a-32 of the GUID's 16 bytes in memory order (kiln.content's `NewContent.IdOf`, checked against
 the lab export), `debug` = its name, `base` = its base item, names per language (`texts.<lang>.name`, else

@@ -9759,6 +9759,8 @@
         "undrawable": "Dieses Aussehen kann noch nicht in 3D gezeigt werden.",
         "loadFailed": "Die 3D-Ansicht konnte nicht starten.",
         "modPart": "Einige Mod-Aussehen können noch nicht in 3D gezeigt werden; stattdessen steht das Aussehen des Spiels.",
+        "modTooLarge": "Einige Modelle oder Texturen aus {mods} sind für die 3D-Vorschau zu groß.",
+        "modPartTooLarge": "Ein Mod-Modell ist für die 3D-Vorschau zu groß; stattdessen steht das Aussehen des Spiels.",
         "restoring": "Die 3D-Ansicht wird wiederhergestellt…",
         "noStatus": "Der Launcher konnte die Dateien des 3D-Charakters nicht prüfen.",
         "actions": {

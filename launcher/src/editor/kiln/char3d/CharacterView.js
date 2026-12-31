@@ -36,6 +36,7 @@ import { clampZoom, creatorCamera, mixCamera, skinMatrices, tintBytes, VIEW_NAME
 import { createMaterial, DEBUG_MODES, disposeMaterial, passesOf, sharedUniforms } from './material.js';
 import { buildStage, LOOK } from './stage.js';
 import { compressedTexture, disposeTexture, gpuTakes, gradientTexture, imageTexture, parseKtx2, pickSource, probeGpu, textureBytes, whiteTexture } from './textures.js';
+import { MOD_LIMITS, modTexturePath, urlPath } from './modfiles.js';
 import { softwareGl } from './glprobe.js';
 
 /** An error the stand-in explains (preview-state.js failLine): `code` says which. */
@@ -193,14 +194,23 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     cost: (mat) => (mat.userData.kilnTextures ?? []).reduce((a, [, key]) => a + textureBytes(texPool.peek(key)), 0), budget: idleBytes,
   });
   // mod models (their glTF: geometries, materials and textures together), loaded by gltf.js's own chunk
-  const modPool = new Pool((m) => m.dispose(), 4);
+  const modPool = new Pool((m) => m.dispose(), 4, { cost: (m) => m.bytes ?? 0, budget: 64 << 20 });
   const editorBase = options.editorBase ?? art.editor ?? null;
 
-  async function loadTexture(ref, srgb, clampEdge = false) {
+  async function loadTexture(ref, srgb, clampEdge = false, texBase = null) {
     const src = textureSource(ref, s.art);
     const pick = pickSource(src, gpu);
     if (!pick) throw new Error(`character art: texture ${JSON.stringify(ref)} has no file`);
     const opts = { srgb: src.srgb ?? srgb, clampEdge, maxAnisotropy: maxAniso };
+    if (texBase) {
+      const where = modTexturePath(pick.path);
+      if (!where) throw new Error(`mod material texture ${JSON.stringify(pick.path)} is outside a mod's looks folder`);
+      const buf = await art.bytes(urlPath(where.path), texBase, MOD_LIMITS.fileBytes);
+      if (buf.byteLength > MOD_LIMITS.fileBytes) throw new Error(`mod material texture ${pick.path} is ${buf.byteLength} bytes (at most ${MOD_LIMITS.fileBytes})`);
+      const t = await imageTexture(buf, opts);
+      s.stats.image++;
+      return t;
+    }
     if (pick.kind === 'bc') {
       try {
         const buf = await bytes(pick.path);
@@ -222,12 +232,12 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     return t;
   }
   // keys carry the art's generation: a new extraction never reuses a file of the old one
-  const texKey = (ref, srgb, clampEdge) => `${s.artGen}:${typeof ref === 'string' ? ref : JSON.stringify(ref)}|${srgb ? 's' : 'l'}${clampEdge ? 'c' : ''}`;
-  const texture = (ref, srgb, clampEdge) => texPool.get(texKey(ref, srgb, clampEdge), () => loadTexture(ref, srgb, clampEdge));
+  const texKey = (ref, srgb, clampEdge, texBase = null) => `${s.artGen}:${texBase ?? ''}:${typeof ref === 'string' ? ref : JSON.stringify(ref)}|${srgb ? 's' : 'l'}${clampEdge ? 'c' : ''}`;
+  const texture = (ref, srgb, clampEdge, texBase = null) => texPool.get(texKey(ref, srgb, clampEdge, texBase), () => loadTexture(ref, srgb, clampEdge, texBase));
 
   /** A submesh's material record: the index's (by id, with the submesh's render flags) or the spike's inline one. */
   const materialOf = (sm) => materialDesc(typeof sm.material === 'string' ? s.art.materials[sm.material] : sm.material, sm.flags ?? null);
-  const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2'];
+  const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2', 'emissive'];
   /** A material without the character's tint layers (its mask maps are not even loaded). */
   const untinted = (desc) => {
     const { tint0, tint1, tint2, ...maps } = desc.maps ?? {};
@@ -235,14 +245,14 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
   };
 
   /** A material and the textures it holds for as long as it lives (released when the pool frees it). */
-  async function makeMaterial(desc, pass, slot, hasColor, tints = null) {
+  async function makeMaterial(desc, pass, slot, hasColor, tints = null, texBase = null) {
     const maps = {}, held = [];
     try {
       await Promise.all(MAP_ROLES.filter((r) => desc.maps?.[r]).map(async (role) => {
-        const srgb = role === 'albedo';
-        const key = texKey(desc.maps[role], srgb, false);
+        const srgb = role === 'albedo' || role === 'emissive';
+        const key = texKey(desc.maps[role], srgb, false, texBase);
         try {
-          maps[role] = await texture(desc.maps[role], srgb, false);
+          maps[role] = await texture(desc.maps[role], srgb, false, texBase);
           held.push(['tex', key]);
         } catch (e) {
           // a texture this GPU can't take and has no picture for, or a missing file: drawn without that map
@@ -253,6 +263,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       }));
       const mat = createMaterial(desc, { maps, shared: U, slot, pass, look, white, hasColor, tints });
       mat.userData.kilnTextures = held;
+      if (texBase) mat.userData.kilnMod = true;
       const lacking = MAP_ROLES.filter((r) => desc.maps?.[r] && !maps[r]);
       if (lacking.length) mat.userData.kilnLacking = lacking;
       return mat;
@@ -328,6 +339,21 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       throw e;
     }
   }
+  /** Finds a baked mod MaterialBlock (in `s.draw.modMaterials`) by `mod:block`, same-mod block name, or GUID. */
+  function findModMaterial(part, ref) {
+    const mats = s.draw?.modMaterials;
+    if (!mats || typeof ref !== 'string') return null;
+    const raw = ref.trim();
+    if (!raw) return null;
+    const want = raw.includes(':') ? raw.toLowerCase() : part?.mod ? `${part.mod}:${raw}`.toLowerCase() : raw.toLowerCase();
+    const norm = raw.replace(/^\{|\}$/g, '').toLowerCase();
+    for (const [id, mat] of Object.entries(mats)) {
+      if (!mat || typeof mat !== 'object') continue;
+      if (id.toLowerCase() === want || id.toLowerCase() === norm) return { id, mat };
+      if (typeof mat.guid === 'string' && mat.guid.replace(/^\{|\}$/g, '').toLowerCase() === norm) return { id, mat };
+    }
+    return null;
+  }
   /** Finds a game material in the character art by index key, GUID (with or without braces, any case) or name. */
   function findArtMaterial(ref) {
     const mats = s.art?.materials;
@@ -381,19 +407,24 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       const who = item ? (tints ? `item:${tints.flat().join(',')}` : 'item') : 'body';
       for (const pc of model.pieces) {
         const ref = mappedMaterialRef(part.materials, pc.materialName);
-        const found = ref ? findArtMaterial(ref) : null;
+        const modFound = ref ? findModMaterial(part, ref) : null;
+        const artFound = !modFound && ref ? findArtMaterial(ref) : null;
+        const found = modFound ?? artFound;
         if (found) {
-          // the game's material is lit by vertex normals: a file without them gets its own worked out, as the cook does
+          // the material is lit by vertex normals: a file without them gets its own worked out, as the cook does
           if (!pc.geometry.getAttribute('normal')) pc.geometry.computeVertexNormals();
-          const smFlags = submeshFlagsFor(found.id);
+          const smFlags = artFound ? submeshFlagsFor(artFound.id) : null;
           const baseDesc = materialDesc(found.mat, smFlags);
           const desc = item && !tints ? untinted(baseDesc) : baseDesc;
           const hasColor = !!pc.geometry.getAttribute('color');
-          const flags = [...(smFlags ?? [])].sort().join(',');
+          const flags = [...(desc.renderFlags ?? [])].sort().join(',');
+          const modSig = modFound ? JSON.stringify(found.mat) : '';
           for (const pass of passesOf(desc)) {
-            const mk = `${s.artGen}:${found.id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`;
+            const mk = modFound
+              ? `mod:${s.artGen}:${at}:${found.id}|${modSig}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`
+              : `${s.artGen}:${found.id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`;
             held.push(['mat', mk]);
-            const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints));
+            const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints, modFound ? at : null));
             const mesh = new THREE.SkinnedMesh(pc.geometry, mat);
             mesh.bind(skeleton, new THREE.Matrix4());
             mesh.frustumCulled = false;
@@ -561,10 +592,15 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     return Array.isArray(s.artRaw?.parts) ? drawOfSpike(s.artRaw) : null;
   }
 
-  /** What a part draws: its model (a mod's: its file, joint and mapped game materials) and the colours its materials take. */
+  /** What a part draws: its model (a mod's: its file, joint and mapped game/mod materials) and the colours its materials take. */
   const identity = (p) => {
-    const mats = p.materials ? Object.keys(p.materials).sort().map((k) => `${k}=${p.materials[k]}`).join(';') : '';
-    return `${s.artGen}|${p.model}|${p.attach ?? ''}|${p.bones ? p.rig ?? 'own' : ''}|${mats}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+    const mats = p.materials ? Object.keys(p.materials).sort().map((k) => {
+      const ref = p.materials[k];
+      const mm = p.kind === 'gltf' ? findModMaterial(p, ref) : null;
+      const sig = mm ? `@${mm.id}:${JSON.stringify(mm.mat)}` : '';
+      return `${k}=${ref}${sig}`;
+    }).join(';') : '';
+    return `${s.artGen}|${p.model}|${p.mod ?? ''}|${p.attach ?? ''}|${p.bones ? p.rig ?? 'own' : ''}|${mats}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
   };
   const label = (p) => (p.kind === 'gltf' ? `mod model ${p.url}` : `model ${p.model}`);
 
@@ -634,7 +670,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       for (const [slot, cur] of s.parts) {
         for (const mat of new Set(cur.meshes.map((m) => m.material))) {
           const lacking = mat.userData.kilnLacking;
-          if (lacking) reports.push({ slot, part: `material ${mat.name.replace(/:(opaque|blend)$/, '')}`, why: `its ${lacking.join(', ')} map${lacking.length > 1 ? 's' : ''} could not be read`, drawn: 'the material without them' });
+          if (lacking) reports.push({ slot, ...(mat.userData.kilnMod ? { mod: true } : {}), part: `material ${mat.name.replace(/:(opaque|blend)$/, '')}`, why: `its ${lacking.join(', ')} map${lacking.length > 1 ? 's' : ''} could not be read`, drawn: 'the material without them' });
         }
       }
       s.reports = reports;
