@@ -58,6 +58,11 @@ internal sealed class LookOverlayValue
     // mod's. It can be that one's base, and then the game's bytes say nothing of the choice.
     internal bool GamePreset { get; set; }
 
+    // Drafts of players that joined only, never in the carried JSON: what the draft changes about the own bones, by full name (one
+    // that changes nothing takes the bone's adjustment off). The shape names none then, and a bone nobody spoke of stays as it is:
+    // that player's game may not know it. Null: the shape has them all (a host's draft, a look set by code).
+    internal IReadOnlyDictionary<string, BoneAdjustment>? OwnBoneChanges { get; set; }
+
     // Only the receiving server sets this. A face may have left before the
     // draft arrived, as well as during the wait for the game's setup.
     internal bool MissingPreset { get; set; }
@@ -270,8 +275,7 @@ internal sealed class LookShapeValue
     public LookProportionsValue? Proportions { get; set; }
 
     /// <summary>Since 0.2.0-dev.33.46: the bones of mods' sets by full name. Null when there are none, and then not written, so a shape
-    /// without them saves as before. In a barber draft null says that the draft doesn't speak of them (a Kiln before 33.46 made it) and
-    /// an empty list that there are none (<see cref="AppearanceRuntime.BarberDraftLook"/>).</summary>
+    /// without them saves as before.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, LookBoneValue>? OwnBones { get; set; }
 
@@ -1383,8 +1387,8 @@ internal static class AppearanceRuntime
     /// without each field the barber picked anew in the game's bytes (as <see cref="Barber"/>: a new preset also drops the
     /// custom parts), then each field <paramref name="draft"/> sets: even the same preset replaces the held
     /// looks and parts (the size stays, as in a profile; a draft from WithPreset carries the preset's own parts), parts
-    /// merge slot by slot, a size replaces the held one (its own bones only when the draft speaks of them). All of it
-    /// over <paramref name="finalGame"/>, the draft's game bytes.</summary>
+    /// merge slot by slot, a size replaces the held one (a joined player's changes to the own bones go over those held, name by
+    /// name). All of it over <paramref name="finalGame"/>, the draft's game bytes.</summary>
     internal static CharacterLook BarberDraftLook(LookOverlayValue? held, CharacterLook heldGame, LookOverlayValue draft,
         CharacterLook finalGame)
     {
@@ -1430,10 +1434,9 @@ internal static class AppearanceRuntime
             (o.Places ??= new(StringComparer.Ordinal))[place] = v.Copy();
         if (draft.Shape is { } shape)
         {
-            // An older Kiln's draft can't name the own bones, and what it can't name isn't its to take off.
             var bones = o.Shape?.OwnBones;
             o.Shape = shape.Copy();
-            o.Shape.OwnBones ??= bones;
+            if (draft.OwnBoneChanges is { } changes) o.Shape.OwnBones = LookBoneValue.Changed(bones, changes);
         }
         return o.Over(finalGame);
     }

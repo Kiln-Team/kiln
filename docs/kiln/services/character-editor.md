@@ -410,6 +410,9 @@ if (!CharacterEditor.KeepsWholeDraft)
   those), and hidden body regions.
 - The server accepts one draft of up to 32 KiB per announced visit, at most once a second, for the sender's own living character.
   The game gives the server no way to confirm that the player is standing at a barber.
+- **Bones of mods' sets** (since 0.2.0-dev.33.46): the server is told what the draft changes about `Shape.OwnBones`. Every other
+  bone stays as it was, also one of a mod this player's game doesn't have. A draft that changes more of them than 32 KiB hold
+  (about 200, each moved, turned and sized) should still save the rest, and the client logs that these are missing.
 - A zero, negative or non-finite size factor leaves the previous shape in place. The server logs it and keeps the other choices.
 - **Timing:** the game's half can come first. The server then waits up to three seconds for the rest, so there is one change.
   If the connection is lost before the draft arrives, the character keeps the look it had, or gets the game's half alone.
