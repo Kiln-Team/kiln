@@ -666,3 +666,23 @@ fn a_server_keeps_its_optional_mods_while_nobody_can_say_what_they_are() {
     assert!(view.unknown_files && view.nothing && plan.is_empty() && view.leaves.is_empty(), "{view:?}");
     assert_eq!(on(&folder).len(), 3);
 }
+
+#[test]
+fn a_file_that_needs_another_one_works_with_the_players_own_copy() {
+    let mut w = world("optional-own-need");
+    let night = Beside { needs: &[("chimes", ">=1.0.0", Some("lamps"))], ..NIGHT };
+    w.publish_with(new("lamps", "1.0.0", &["lamp"]), &[CHIMES, night]);
+    w.from_file(&["chimes"], "1.5.0", "theirs");
+    let (_, view, _) = w.ticked("lamps", &["Night"]);
+    assert_eq!(list(&view.optional), ["Chimes", "+Night"]);
+    assert!(view.optional[1].needs.is_empty(), "a tick of Night ticks nothing else: {view:?}");
+    w.choose("lamps", &["Night"]);
+    assert_eq!(w.mods(), ["chimes 1.5.0", "lamp 1.0.0", "night 2.0.0", "stars 1.0.0"]);
+    // one it does not work with: the list ticks the file, and says whose copy that takes the place of
+    let mut w = world("optional-old-need");
+    w.publish_with(new("lamps", "1.0.0", &["lamp"]), &[CHIMES, night]);
+    w.from_file(&["chimes"], "0.5.0", "theirs");
+    let (_, view, _) = w.ticked("lamps", &["Night"]);
+    assert_eq!(list(&view.optional), ["+Chimes", "+Night"]);
+    assert_eq!((view.optional[1].needs.clone(), view.optional[0].instead.len()), (ids(&view.optional, &["Chimes"]), 1));
+}

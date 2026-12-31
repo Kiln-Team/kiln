@@ -155,7 +155,7 @@ pub(in crate::crucible::catalog) fn lists(mods: &[(ModKind, String)], kind: ModK
 }
 
 /// Whether a version is in a range; one that cannot be read is given the benefit of the doubt.
-fn fits(range: &str, version: &str) -> bool {
+pub(in crate::crucible::catalog) fn fits(range: &str, version: &str) -> bool {
     match (VersionRange::try_parse(range), version_of(version)) {
         (Ok(range), Some(v)) => range.satisfies(&v),
         _ => true,
