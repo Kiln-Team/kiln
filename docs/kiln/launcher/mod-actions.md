@@ -4,6 +4,8 @@ On a kiln.nexus mod page, **Installed** shows the profile and version that have 
 
 The main button follows the destination at the top of Browse. If you pick a different profile or server, the page still shows any copy in your current game profile. **Update** installs a newer eligible version. Open **Other versions** to choose a specific release for the selected destination.
 
+The install window can put a mod into several places. Under **Goes into**, pick every profile and server you want: the mod is downloaded once, and the window tells you for each place how it went. A place that needs a decision of its own, such as a newer copy of yours, is left out until you pick it alone.
+
 ## Adding to a pack or server
 
 On desktop, open a mod in Browse or open its local details in Mods. Browse uses the latest offered version. Local details use the installed version when Kiln knows its kiln.nexus version ID.
