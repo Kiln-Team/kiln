@@ -77,7 +77,7 @@
     "leaves": "Retire {name} : la nouvelle version ne l'a plus."
   },
   "undo": {
-    "returns": "Remis en place : {names}",
+    "returns": "Remis en place : {names}",
     "takenDown": "{name} {version} a été retiré : Kiln ne le remet donc pas. Mettez-le à jour ou retirez-le.",
     "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod.",
     "removed": "Retiré : {name}",
@@ -180,7 +180,7 @@
     "failed": "Rien n'a été installé",
     "optional": {
       "title": "Fichiers facultatifs",
-      "needs": "Demande {names}",
+      "needs": "Nécessite {names}",
       "github": "Remplace {name} {version} de GitHub.",
       "nexus": "Remplace {name} {version} de Nexus Mods.",
       "file": "Remplace {name} {version} installé depuis un fichier.",

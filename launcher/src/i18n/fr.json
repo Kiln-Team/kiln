@@ -11864,7 +11864,7 @@
       "oldData": "Utiliser les données d'avant",
       "alsoFor": "Cela les change aussi pour {profiles}.",
       "noCopy": "Il n'y a pas de copie de ses données d'avant : les données actuelles restent.",
-      "leaves": "Retiré : {names}"
+      "leaves": "Retiré : {names}"
     },
     "history": {
       "open": "Ce qui a changé",
