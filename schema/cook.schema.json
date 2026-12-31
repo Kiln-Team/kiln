@@ -992,7 +992,7 @@
       "description": "A spring on one bone of a set (Kiln.Blocks SpringBlock): the bone stays behind when the body moves, swings back and settles. Since 0.2.0-dev.33.46, not yet seen in a real game.",
       "properties": {
         "bone": { "type": "string", "minLength": 1, "description": "The bone it moves, as the glTF file names it." },
-        "omega": { "type": "number", "minimum": 0.5, "maximum": 200, "default": 16, "description": "How stiff it is, in radians a second: a bone that is let go swings about omega / 6.28 times a second." },
+        "stiffness": { "type": "number", "minimum": 0.5, "maximum": 200, "default": 16, "description": "How stiff it is, in radians a second: a bone that is let go swings about stiffness / 6.28 times a second." },
         "damping": { "type": "number", "minimum": 0.05, "maximum": 4, "default": 0.85, "description": "How soon it settles: below 1 it swings past its place, at 1 and above it does not." },
         "inertia": {
           "anyOf": [
@@ -1010,7 +1010,7 @@
           "default": 1,
           "description": "How much of the body's movement it takes up: one number, or linear, vertical and angular."
         },
-        "gravity": { "type": "number", "minimum": -10, "maximum": 10, "default": 0, "description": "How much of the game's gravity pulls at it when the body leans: 0 none, below 0 it lifts." },
+        "gravityScale": { "type": "number", "minimum": -10, "maximum": 10, "default": 0, "description": "How much of the game's gravity pulls at it when the body leans: 0 none, below 0 it lifts." },
         "wind": { "type": "number", "minimum": 0, "maximum": 10, "default": 0, "description": "How much of the wind moves it. It takes hold through drag: above 0 it needs a drag above 0." },
         "drag": { "type": "number", "minimum": 0, "maximum": 50, "default": 0, "description": "How much the air holds it back, per second. With 0 the bone comes back to its place at a steady run." },
         "tilt": { "type": "number", "minimum": 0, "maximum": 90, "default": 0, "description": "Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place: 2 turns it by 2 degrees at 1 cm." },

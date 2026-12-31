@@ -84,7 +84,7 @@ public sealed class BoneRigTests : IDisposable
 
     private static readonly SpringBlock Ear = new()
     {
-        Bone = "ear_L", Omega = 18, Damping = 0.75, Inertia = new SpringInertia(1, 0.5, 0.25), Gravity = -0.5, Wind = 0.125, Drag = 1.5, Tilt = 2, MaxTilt = 12,
+        Bone = "ear_L", Stiffness = 18, Damping = 0.75, Inertia = new SpringInertia(1, 0.5, 0.25), GravityScale = -0.5, Wind = 0.125, Drag = 1.5, Tilt = 2, MaxTilt = 12,
         Squash = 0.25, MaxSquash = 0.125, MinOffset = new(-0.0625f, -0.03125f, 0), MaxOffset = new(0.015625f, 0.0078125f, 0.25f), ScaleWithBoneSize = true,
     };
 
@@ -102,7 +102,7 @@ public sealed class BoneRigTests : IDisposable
         },
         _ => new()
         {
-            Model = "tail.gltf", Strands = [new() { RootJoint = "tail_0", TipJoint = "tail_2", Preset = "tail" }], Springs = [new() { Bone = "pouch", Omega = 12, Gravity = 1 }],
+            Model = "tail.gltf", Strands = [new() { RootJoint = "tail_0", TipJoint = "tail_2", Preset = "tail" }], Springs = [new() { Bone = "pouch", Stiffness = 12, GravityScale = 1 }],
             Bones = new Dictionary<string, BoneRules> { ["tail_0"] = new() { FollowProportions = true } },
         },
     };
@@ -280,7 +280,7 @@ public sealed class BoneRigTests : IDisposable
               "bones": { "horn": { "followProportions": false }, "tip_R": { "adjustable": false } },
               "rest": "ears.gltf",
               "springs": [
-                { "bone": "ear_L", "omega": 18, "damping": 0.75, "inertia": { "vertical": 0.5, "angular": 0.25 }, "gravity": -0.5, "wind": 0.125, "drag": 1.5, "tilt": 2, "maxTilt": 12,
+                { "bone": "ear_L", "stiffness": 18, "damping": 0.75, "inertia": { "vertical": 0.5, "angular": 0.25 }, "gravityScale": -0.5, "wind": 0.125, "drag": 1.5, "tilt": 2, "maxTilt": 12,
                   "squash": 0.25, "maxSquash": 0.125, "minOffset": [-0.0625, -0.03125, 0], "maxOffset": [0.015625, 0.0078125, 0.25], "scaleWithBoneSize": true },
                 { "bone": "tip_L" },
                 { "bone": "horn", "inertia": 0.5 }
@@ -304,7 +304,7 @@ public sealed class BoneRigTests : IDisposable
 
         // left out numbers have their defaults
         var plain = info.Springs[1];
-        Assert.Equal((16, 0.85, new SpringInertia(1), 0, 0, 0), (plain.Omega, plain.Damping, plain.Inertia, plain.Gravity, plain.Wind, plain.Drag));
+        Assert.Equal((16, 0.85, new SpringInertia(1), 0, 0, 0), (plain.Stiffness, plain.Damping, plain.Inertia, plain.GravityScale, plain.Wind, plain.Drag));
         Assert.Equal((0, 10, 0, 0.05, false), (plain.Tilt, plain.MaxTilt, plain.Squash, plain.MaxSquash, plain.ScaleWithBoneSize));
         Assert.Equal((new Vector3(-0.02f), new Vector3(0.02f)), (plain.MinOffset, plain.MaxOffset));
 
@@ -320,7 +320,8 @@ public sealed class BoneRigTests : IDisposable
     [InlineData("""{"bone":"ear_L","inertia":{"linear":"1"}}""")]
     [InlineData("""{"bone":"ear_L","minOffset":[0,0]}""")]
     [InlineData("""{"bone":"ear_L","minOffset":-0.1}""")]
-    [InlineData("""{"bone":"ear_L","stiffness":4}""")]
+    [InlineData("""{"bone":"ear_L","omega":4}""")]
+    [InlineData("""{"bone":"ear_L","gravity":1}""")]
     [InlineData("""{"bone":"ear_L","frame":[0,0,0,1]}""")]
     public void Json_a_spring_does_not_take_is_refused(string spring) =>
         Assert.Throws<JsonException>(() => BlockJson.Parse<BoneSetBlock>($$"""{"model":"ears.gltf","springs":[{{spring}}]}"""));
@@ -369,7 +370,7 @@ public sealed class BoneRigTests : IDisposable
                 Assert.Contains("is outside [", Refused(With(spec.Max + 0.01), field));
             }
         Assert.Contains("0.3 is outside [-1, 0]", Refused(new BoneSetBlock { Model = "ears.gltf", Springs = [new() { Bone = "ear_L", MinOffset = new(0, 0.3f, 0) }] }, "springs[0].minOffset[1]"));
-        Refused(new BoneSetBlock { Model = "ears.gltf", Springs = [new() { Bone = "ear_L", Omega = double.NaN }] }, "springs[0].omega");
+        Refused(new BoneSetBlock { Model = "ears.gltf", Springs = [new() { Bone = "ear_L", Stiffness = double.NaN }] }, "springs[0].stiffness");
         Refused(new BoneSetBlock { Model = "ears.gltf", Female = new() { Springs = [new() { Bone = "ear_L", Drag = -1 }] } }, "female.springs[0].drag");
     }
 

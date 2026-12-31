@@ -1415,8 +1415,8 @@ Kiln.SpringBlock.Damping.init -> void
 Kiln.SpringBlock.Drag.get -> double
 Kiln.SpringBlock.Drag.init -> void
 Kiln.SpringBlock.Equals(Kiln.SpringBlock? other) -> bool
-Kiln.SpringBlock.Gravity.get -> double
-Kiln.SpringBlock.Gravity.init -> void
+Kiln.SpringBlock.GravityScale.get -> double
+Kiln.SpringBlock.GravityScale.init -> void
 Kiln.SpringBlock.Inertia.get -> Kiln.SpringInertia
 Kiln.SpringBlock.Inertia.init -> void
 Kiln.SpringBlock.MaxOffset.get -> System.Numerics.Vector3
@@ -1427,8 +1427,8 @@ Kiln.SpringBlock.MaxTilt.get -> double
 Kiln.SpringBlock.MaxTilt.init -> void
 Kiln.SpringBlock.MinOffset.get -> System.Numerics.Vector3
 Kiln.SpringBlock.MinOffset.init -> void
-Kiln.SpringBlock.Omega.get -> double
-Kiln.SpringBlock.Omega.init -> void
+Kiln.SpringBlock.Stiffness.get -> double
+Kiln.SpringBlock.Stiffness.init -> void
 Kiln.SpringBlock.ScaleWithBoneSize.get -> bool
 Kiln.SpringBlock.ScaleWithBoneSize.init -> void
 Kiln.SpringBlock.SpringBlock() -> void

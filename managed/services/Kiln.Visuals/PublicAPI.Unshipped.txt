@@ -1852,13 +1852,13 @@ Kiln.SpringInfo.Bone.get -> string!
 Kiln.SpringInfo.Damping.get -> double
 Kiln.SpringInfo.Drag.get -> double
 Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
-Kiln.SpringInfo.Gravity.get -> double
+Kiln.SpringInfo.GravityScale.get -> double
 Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
 Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
 Kiln.SpringInfo.MaxSquash.get -> double
 Kiln.SpringInfo.MaxTilt.get -> double
 Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
-Kiln.SpringInfo.Omega.get -> double
+Kiln.SpringInfo.Stiffness.get -> double
 Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
 Kiln.SpringInfo.Squash.get -> double
 Kiln.SpringInfo.Tilt.get -> double

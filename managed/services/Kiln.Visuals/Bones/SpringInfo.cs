@@ -76,14 +76,14 @@ public sealed record SpringInfo
 
     /// <summary>The bone it moves, as the glTF file has it.</summary>
     public string Bone { get; internal init; } = "";
-    /// <summary>How stiff it is, in radians a second: a bone that is let go swings about <c>Omega / 6.28</c> times a second.</summary>
-    public double Omega { get; internal init; }
+    /// <summary>How stiff it is, in radians a second: a bone that is let go swings about <c>Stiffness / 6.28</c> times a second.</summary>
+    public double Stiffness { get; internal init; }
     /// <summary>How soon it settles: below 1 it swings past its place, at 1 and above it does not.</summary>
     public double Damping { get; internal init; }
     /// <summary>How much of the body's movement it takes up.</summary>
     public SpringInertia Inertia { get; internal init; }
     /// <summary>How much of the game's gravity pulls at it when the body leans; 0 none, below 0 it lifts.</summary>
-    public double Gravity { get; internal init; }
+    public double GravityScale { get; internal init; }
     /// <summary>How much of the wind moves it.</summary>
     public double Wind { get; internal init; }
     /// <summary>How much the air holds it back, per second.</summary>

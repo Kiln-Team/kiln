@@ -2467,10 +2467,10 @@ fn bone_set_springs_have_one_table_and_errors_name_the_field() {
         (r#""rest":"models/r.glb""#.to_string(), "", "rest is only for bone sets with strands, followProportions, adjustable or springs"),
         (r#""female":{"rest":"models/r.glb"}"#.to_string(), "", "female is only for bone sets with strands, followProportions, adjustable or springs"),
         (format!(r#""adjustable":true,"female":{{"strands":{line}}}"#), "", "the set has no strands of its own"),
-        (r#""springs":[{"bone":"b0","omega":300}]"#.to_string(), "/springs/0/omega", "200"),
+        (r#""springs":[{"bone":"b0","stiffness":300}]"#.to_string(), "/springs/0/stiffness", "200"),
         (r#""springs":[{"bone":"b0","wind":1}]"#.to_string(), "/springs/0/wind", "wind takes hold through drag: give drag a number above 0"),
         (r#""female":{"springs":[{"bone":"b0","wind":1,"drag":0}]}"#.to_string(), "/female/springs/0/wind", "wind takes hold through drag: give drag a number above 0"),
-        (r#""springs":[{"bone":"b0","omga":18}]"#.to_string(), "/springs/0/omga", "omega"),
+        (r#""springs":[{"bone":"b0","stifness":18}]"#.to_string(), "/springs/0/stifness", "stiffness"),
     ]
     .iter()
     .enumerate()
@@ -2606,7 +2606,7 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"strands":[{"rootJoint":"a0","tipJoint":"a0"}]}"#, false), // female semantic rule
         (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"bogus":1}"#, false), // unknown key in female
         // bones that follow the body, can be adjusted or spring (0.2.0-dev.33.46)
-        (r#""model":"models/ears.glb","followProportions":true,"adjustable":true,"bones":{"horn":{"followProportions":false}},"rest":"models/ears_rest.glb","springs":[{"bone":"ear_L","omega":18,"inertia":{"linear":1,"angular":0.6},"tilt":2,"minOffset":[-0.004,-0.01,0],"maxOffset":[0.004,0.006,0.01],"scaleWithBoneSize":true}],"female":{"rest":"models/ears_f.glb","springs":[]}"#, true),
+        (r#""model":"models/ears.glb","followProportions":true,"adjustable":true,"bones":{"horn":{"followProportions":false}},"rest":"models/ears_rest.glb","springs":[{"bone":"ear_L","stiffness":18,"inertia":{"linear":1,"angular":0.6},"tilt":2,"minOffset":[-0.004,-0.01,0],"maxOffset":[0.004,0.006,0.01],"scaleWithBoneSize":true}],"female":{"rest":"models/ears_f.glb","springs":[]}"#, true),
         (r#""model":"models/ears.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"springs":[{"bone":"b0","inertia":0.5}]"#, true),
         (r#""model":"models/ears.glb","female":{"springs":[{"bone":"b0"}]}"#, true),
         (r#""model":"models/ears.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}],"followProportions":false,"springs":[],"bones":{}"#, true),
@@ -2616,10 +2616,10 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         (r#""model":"models/ears.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}],"springs":[{"bone":"b0"}]"#, false), // swing with springs
         (r#""model":"models/ears.glb","swing":[{"rootJoint":"a0","tipJoint":"a2"}],"adjustable":true"#, false), // swing with adjustable
         (r#""model":"models/ears.glb","springs":[{"bone":"b0"},{"bone":"b0"}]"#, false), // two springs on a bone
-        (r#""model":"models/ears.glb","springs":[{"bone":"b0","omega":0.4}]"#, false),
+        (r#""model":"models/ears.glb","springs":[{"bone":"b0","stiffness":0.4}]"#, false),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","minOffset":[0,0.1,0]}]"#, false),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","frame":[0,0,0,1]}]"#, false), // the cook makes the frame
-        (r#""model":"models/ears.glb","springs":[{"omega":10}]"#, false),
+        (r#""model":"models/ears.glb","springs":[{"stiffness":10}]"#, false),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","wind":0.5,"drag":1}]"#, true),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","wind":0.5}]"#, false), // wind takes hold through drag
         (r#""model":"models/ears.glb","bones":{"a0":{"spring":true}}"#, false),
