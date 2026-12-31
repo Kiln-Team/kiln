@@ -87,7 +87,10 @@ fn the_zip_itself() {
     let d = Dir::new();
     let not_zip = d.0.join("x.zip");
     std::fs::write(&not_zip, b"this is no zip").unwrap();
-    assert_eq!(reason_of(&audit(&not_zip, &AuditInput::default()).unwrap_err()), Some("zip-unreadable"));
+    for e in [audit(&not_zip, &AuditInput::default()).unwrap_err(), normalize_root(&not_zip, &d.0.join("y.zip")).unwrap_err()] {
+        assert_eq!(reason_of(&e), Some("zip-unreadable"));
+        assert!(e.message.contains("this file is incomplete or damaged, download it again"), "{}", e.message);
+    }
     assert_eq!(reason(&d, &[]), "layout");
     let many: Vec<(String, &[u8])> = (0..policy::MAX_MEMBERS + 1).map(|i| (format!("good-mod/f{i}.txt"), &b"x"[..])).collect();
     let many: Vec<(&str, &[u8])> = many.iter().map(|(n, b)| (n.as_str(), *b)).collect();
