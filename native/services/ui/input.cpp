@@ -2113,10 +2113,19 @@ void pad_waits(uint32_t user, PadState* pad) {
 // XInputGetState's (packet, then the 12-byte XINPUT_GAMEPAD with the Guide button as bit 0x0400, which the key presses
 // and ImGui leave alone); nothing past those 16 bytes is read or written.
 DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* caller, DWORD user, XState* st) {
-    if (t_xinput_depth > 0) return hook.call<DWORD>(user, st);  // an export calling the other: the outer call counts
-    ++t_xinput_depth;
-    const DWORD r = hook.call<DWORD>(user, st);
-    --t_xinput_depth;
+    DWORD r = ERROR_DEVICE_NOT_CONNECTED;
+    {
+        const kui::xorder::Nested poll(t_xinput_depth);
+        if (poll.endless()) {
+            if (g_xinput_once.first(24))
+                logf(KILN_LOG_WARN, "ui: gamepad: another program's hook on %s and Kiln's call each other without end, so Kiln "
+                     "ends the call as \"no controller\". Controllers may not work while both run; mouse and keyboard do. "
+                     "With Kiln's overlay off Kiln does not hook XInput", kXinputDllNamesA[dll]);
+            return r;
+        }
+        r = hook.call<DWORD>(user, st);
+        if (!poll.outermost()) return r;  // an export calling the other: the outer call counts
+    }
     note_poll(dll, exp, caller, user, r, st);
     if (user >= 4) return r;
     // One poll of a slot at a time. A mod's press handler runs under it and may wait for the thread that polls here, so
