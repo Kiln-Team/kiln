@@ -357,7 +357,7 @@ export function DeckToaster() {
             {many && <DeckButton id="notice-close-all" onClick={closeQueued}>{closeAllLabel}</DeckButton>}
           </>}>
           {(titled || notice.detail) && (
-            <div className="deck-scroll" data-deck-notice="" data-kind={notice.kind} style={{ overflowWrap: "anywhere" }}>
+            <div className="deck-scroll" data-deck-notice="" data-kind={notice.kind} style={{ overflowWrap: "anywhere", whiteSpace: "pre-line" }}>
               {titled && <div>{notice.title}</div>}
               {notice.detail}
             </div>
