@@ -976,7 +976,10 @@ void core_update(void* fxc, int64_t now) {
                 KV_W("vfx: preload: unknown VFX %s ignored", g);
             } else if (g_preload_done.insert(s).second) {
                 if (game->may_hold()) {
-                    hold(*game, f, guid);
+                    if (game->holds(guid))
+                        hold(*game, f, guid);
+                    else  // its textures take turns with others, or its author wants it so
+                        ++g_later, g_held_unsaid = true;
                 } else if (!g_no_hold_said.exchange(true)) {
                     KV_I("vfx: preload: no references are held, so that the effects' textures that do not all fit the game's pool can "
                          "take turns in it: an effect loads when it first plays");

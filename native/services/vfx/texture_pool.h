@@ -35,6 +35,10 @@ constexpr uint64_t kModRoom = 32 * kMiB;
 constexpr uint64_t kPoolMax = 1024 * kMiB;
 // The textures the game's own effects name (docs/re/vfx.md 10): each needs one of the game's slots, like a mod's.
 constexpr uint32_t kOwnTextures = 147;
+// When not everything of the mods fits: what stays free beside the effects that stay loaded, for the others to take turns in. So many
+// times the largest effect's textures, and so many of the slots.
+constexpr uint64_t kTurnsEffects = 4;
+constexpr uint32_t kTurnsSlots = 64;
 
 // One texture Kiln serves for a mod's effects.
 struct Texture {
@@ -45,11 +49,15 @@ struct Texture {
     uint32_t block_bytes = 16;        // bytes of a 4x4 block
 };
 
+// When an effect loads, as its author says: Kiln decides; from the start, before all others; at its first play.
+enum class Load : uint8_t { automatic, start, play };
+
 // One effect of a mod, and the textures it names.
 struct Effect {
     std::string mod;
     std::array<uint8_t, 16> guid{};     // as the game keeps it
     std::vector<std::string> pictures;  // Texture::id
+    Load load = Load::automatic;
 };
 
 struct ModUse {
@@ -99,6 +107,10 @@ struct Plan {
     bool can_turn = false;     // Kiln can make room in the pool while a world runs (texture_turns.h)
     bool turns = false;        // not everything fits, and the effects take turns
     uint64_t ahead = 0;        // with turns: the bytes Kiln keeps free, so that the largest effect finds room at its first play
+    std::vector<bool> held;    // of each effect given: it stays loaded for the session, if a preload asks for it
+    uint32_t held_effects = 0, held_textures = 0;
+    uint64_t held_bytes = 0;   // theirs, with the driver's room
+    std::vector<ModUse> late;  // mods whose Load::start effects do not all fit: `textures` is how many effects
     bool changes() const { return pool != game.pool; }
     bool slots_short() const { return need.textures && uint64_t{kOwnTextures} + need.textures > game.slots; }
     // Everything of the mods fits, so Kiln may hold it for the whole session.
@@ -107,10 +119,12 @@ struct Plan {
 
 // Without textures of mods the game's own pool stays as it is.
 Plan plan(const Game& game, Need need);
-// The same for the mods' effects and what they name.
+// The same for the mods' effects and what they name. When everything fits, all of them are held but those that load at their first
+// play. Else, where Kiln can make room, as many as fit beside the room for turns: first the ones that load from the start, then those
+// with the smallest textures, which holds the most effects.
 Plan plan(const Game& game, const std::vector<Texture>& textures, const std::vector<Effect>& effects, bool can_turn);
-// The plan after the game could not make p's pool: its own.
-Plan refused(const Plan& p);
+// The plan after the game could not make p's pool: its own. Only effects without textures are held then, where the others take turns.
+Plan refused(const Plan& p, const std::vector<Effect>& effects = {});
 
 // The boot line; `made`: whether the game got its loader. And the line for a game build where Kiln cannot change the pool.
 std::string boot_line(const Plan& p, bool made = true);
