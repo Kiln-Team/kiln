@@ -11863,7 +11863,7 @@
       "oldData": "Usar los datos de antes",
       "alsoFor": "Esto también los cambia para {profiles}.",
       "noCopy": "No hay copia de sus datos de antes, así que se quedan los actuales.",
-      "leaves": "Se quita, porque lo añadió la actualización: {names}"
+      "leaves": "Se quita: {names}"
     },
     "history": {
       "open": "Qué cambió",

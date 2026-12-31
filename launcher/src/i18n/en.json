@@ -11776,7 +11776,7 @@
       "oldData": "Use the data from before",
       "alsoFor": "This also changes it for {profiles}.",
       "noCopy": "There is no copy of its data from before, so today's data stays.",
-      "leaves": "Removed again, because the update added it: {names}"
+      "leaves": "Removed again: {names}"
     },
     "history": {
       "open": "What changed",

@@ -11600,7 +11600,7 @@
       "oldData": "이전 데이터 사용",
       "alsoFor": "{profiles}의 데이터도 바뀝니다.",
       "noCopy": "이전 데이터의 복사본이 없어 지금 데이터가 남습니다.",
-      "leaves": "업데이트가 추가한 모드라서 함께 제거: {names}"
+      "leaves": "다시 제거합니다: {names}"
     },
     "history": {
       "open": "바뀐 내용",

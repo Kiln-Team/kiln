@@ -11600,7 +11600,7 @@
       "oldData": "以前のデータを使う",
       "alsoFor": "{profiles} のデータも変わります。",
       "noCopy": "以前のデータのコピーがないため、今のデータが残ります。",
-      "leaves": "更新で追加されたため削除: {names}"
+      "leaves": "取り除きます: {names}"
     },
     "history": {
       "open": "変更の履歴",

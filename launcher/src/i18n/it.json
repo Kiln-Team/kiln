@@ -11861,7 +11861,7 @@
       "oldData": "Usa i dati di prima",
       "alsoFor": "Questo li cambia anche per {profiles}.",
       "noCopy": "Non c’è una copia dei dati di prima, quindi restano quelli attuali.",
-      "leaves": "Rimossa, perché l’aveva aggiunta l’aggiornamento: {names}"
+      "leaves": "Rimossa: {names}"
     },
     "history": {
       "open": "Cosa è cambiato",

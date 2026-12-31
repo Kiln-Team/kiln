@@ -11602,7 +11602,7 @@
       "oldData": "使用之前的数据",
       "alsoFor": "这也会改变 {profiles} 的数据。",
       "noCopy": "没有之前数据的副本，因此保留现在的数据。",
-      "leaves": "更新时添加的，一并移除：{names}"
+      "leaves": "移除：{names}"
     },
     "history": {
       "open": "改动记录",
