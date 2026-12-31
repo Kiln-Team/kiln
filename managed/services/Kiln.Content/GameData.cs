@@ -362,6 +362,7 @@ public static unsafe partial class Content
 
     /// <summary>Every clone definition of kiln.gamedata (templates, sequences, perks, buffs; data packs, code, the
     /// content sync, placeholders). Any thread.</summary>
+    [AnyThread]
     public static IReadOnlyList<GameDataDefinition> GameDataDefinitions() =>
         TryGameDataDefinitions(out var definitions) ? definitions : [];
 

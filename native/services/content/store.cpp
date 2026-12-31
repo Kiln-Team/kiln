@@ -24,6 +24,8 @@ namespace kc {
 namespace {
 StoreMutex g_mu;
 std::map<uintptr_t, Slot> g_slots;
+// Slots with two or more layers, in address order: only these can conflict (store_conflicts walks this set instead of g_slots).
+std::set<uintptr_t> g_multi_slots;
 // Secondary index (P2-4): owner -> slots holding at least one layer of that owner, avoiding full O(|g_slots|) scans.
 std::unordered_map<KilnOwner, std::unordered_set<uintptr_t>> g_owner_slots;
 uint32_t g_changed_count = 0;    // slots whose current bytes differ from original (store_changed in O(1))
@@ -109,8 +111,17 @@ bool g_layout_pending = false;
 thread_local int t_leaf_puts = 0;
 uint64_t g_flushes = 0;  // store_flush calls that wrote or checked something (store_flush_count)
 
+void sync_multi_slot(uintptr_t addr, Slot& s) {
+    const bool want = s.layers.size() >= 2;
+    if (want == s.multi) return;
+    s.multi = want;
+    if (want) g_multi_slots.insert(addr);
+    else g_multi_slots.erase(addr);
+}
+
 void mark(uintptr_t addr, Slot& s, bool leaf = false) {
     ++g_gen;
+    sync_multi_slot(addr, s);
     if (!leaf) g_layout_pending = true;
     if (s.dirty) return;
     s.dirty = true;
@@ -211,6 +222,7 @@ bool at_rest(const Slot& s) {
 }
 void erase_slot(std::map<uintptr_t, Slot>::iterator it) {
     if (std::memcmp(it->second.current, it->second.original, it->second.n) != 0) count_change(it->second, false);
+    if (it->second.multi) g_multi_slots.erase(it->first);
     pristine_erase(it->first);
     g_slots.erase(it);
 }
@@ -1082,6 +1094,7 @@ uint32_t store_reset(bool revert, std::string* error) {
     g_owner_slots.clear();
     if (revert) store_flush(error);
     g_slots.clear();
+    g_multi_slots.clear();
     g_changed_count = 0;
     g_changed_entries.clear();
     {
@@ -1373,6 +1386,7 @@ void set_original(uintptr_t addr, Slot& s, const uint8_t* bytes) {
     std::memcpy(s.original, bytes, s.n);
     const bool is = std::memcmp(s.current, s.original, s.n) != 0;
     if (was != is) count_change(s, is);
+    ++g_gen;
     ++g_below_gen;
     pristine_put(addr, s);
     for (auto& [id, t] : g_txns)  // a rollback that makes the slot again makes it over this value
@@ -1843,7 +1857,16 @@ std::vector<Conflict> store_conflicts() {
     PhaseTimer pt(PH_CONFLICTS);
     std::lock_guard lock(g_mu);
     std::vector<Conflict> out;
-    for (auto& [addr, s] : g_slots) {
+    if (g_multi_slots.empty()) return out;
+    auto at = g_slots.begin();
+    for (uintptr_t addr : g_multi_slots) {
+        auto it = walk_to(at, addr);
+        if (it == g_slots.end() || it->first != addr) {
+            at = it == g_slots.end() ? g_slots.begin() : it;
+            continue;
+        }
+        at = it;
+        Slot& s = it->second;
         if (s.layers.size() < 2) continue;
         uint8_t scratch[kSlotBytes];
         fold(s, scratch);  // evaluated layers' bytes as they are now

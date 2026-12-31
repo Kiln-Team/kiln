@@ -944,7 +944,8 @@ Content.OnReady(_ =>
   compile time against the local catalog (modding/analyzers.md, KILN194).
 - `Content.GameDataStatus()` (JSON), `Content.ConfigVocabulary()` (JSON), `Content.GameDataAvailable`.
 - Rules as in kiln.content: tick thread only; changes belong to the calling mod and come off in its `Retiring`; a bad
-  path or value throws `ArgumentException` / `KeyNotFoundException`.
+  path or value throws `ArgumentException` / `KeyNotFoundException`. `Content.GameDataDefinitions()` may be called on
+  any thread.
 
 ### Pack sections of other services
 ```csharp

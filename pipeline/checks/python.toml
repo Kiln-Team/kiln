@@ -249,8 +249,8 @@ why      = "the admin panel's stand-in server: {name}"
 [check.py-modelcook]
 discover = ["tools/modelcook/tests/test_*.py"]
 run      = "pipeline/run/python-test.py --python python3.14 {path}"
-src      = ["tools/modelcook/**", "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/soundcook/**", "docs/kiln/modding/models.md", "docs/kiln/modding/springs.md", "native/core/gates/**",
-            "managed/services/Kiln.Blocks/Items/BoneRig.cs", "native/services/visuals/strand_file_core.h", "schema/**"]
+src      = ["tools/modelcook/**", "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/soundcook/**", "docs/kiln/modding/models.md", "docs/kiln/modding/springs.md", "docs/kiln/modding/strands.md",
+            "native/core/gates/**", "managed/services/Kiln.Blocks/Items/BoneRig.cs", "native/services/visuals/strand_file_core.h", "schema/**"]
 needs    = ["python3.14"]
 tier     = "full"
 class    = "pure"

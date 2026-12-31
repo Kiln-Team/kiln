@@ -101,7 +101,8 @@ public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVi
 /// <param name="Reason">Why the answer is incomplete, as players read it; empty when <paramref name="Complete"/>.</param>
 public sealed record PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Complete, string Reason)
 {
-    /// <summary>Candidates examined (top-level props of the filter that are loaded).</summary>
+    /// <summary>Candidates measured: loaded top-level props of the filter. Since 1.0.4 a prop that is certain to be out of
+    /// the box's reach is not counted.</summary>
     public int Scanned { get; init; }
 
     /// <summary>Candidates whose requested extent could neither match nor be ruled out.</summary>

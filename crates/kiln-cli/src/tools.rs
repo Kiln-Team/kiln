@@ -248,16 +248,25 @@ mod tests {
         assert!(err.to_string().contains("is not there"), "{err}");
     }
 
+    /// A script that can be started: a process that another test starts at that moment still holds the file open for writing (ETXTBSY).
+    #[cfg(unix)]
+    fn script(p: &std::path::Path, text: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(p, text).unwrap();
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        while std::process::Command::new(p).output().is_err_and(|e| e.raw_os_error() == Some(26)) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_failed_python_probe_is_not_an_offline_fallback() {
-        use std::os::unix::fs::PermissionsExt;
         let bin = std::env::temp_dir().join(format!("kiln-cli-bad-probe-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let python = bin.join("python3");
-        std::fs::write(&python, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nexit 1\n").unwrap();
-        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&python, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nexit 1\n");
         let loc = kiln_manage::cooktools::Locate {
             repo: repo(),
             python: Some(python),
@@ -270,13 +279,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn offline_selection_reuses_a_decoderless_probe_and_still_prefers_a_decoder() {
-        use std::os::unix::fs::PermissionsExt;
         let bin = std::env::temp_dir().join(format!("kiln-cli-offline-probe-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let first = bin.join("python3");
-        std::fs::write(&first, "#!/bin/sh\necho probe >> \"$0.calls\"\necho 'kiln-python 3 13 -'\n").unwrap();
-        std::fs::set_permissions(&first, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&first, "#!/bin/sh\necho probe >> \"$0.calls\"\necho 'kiln-python 3 13 -'\n");
+        std::fs::remove_file(bin.join("python3.calls")).unwrap();
         let loc = kiln_manage::cooktools::Locate {
             repo: repo(),
             env_python: Some(first.clone().into_os_string()),
@@ -287,8 +295,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(bin.join("python3.calls")).unwrap(), "probe\n");
 
         let second = bin.join("python");
-        std::fs::write(&second, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n").unwrap();
-        std::fs::set_permissions(&second, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&second, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n");
         assert_eq!(locate_cook_tools(&loc, false).unwrap().python.program, second);
         std::fs::remove_dir_all(bin).unwrap();
     }
@@ -296,14 +303,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn locate_cook_tools_allows_no_zstd_only_when_requested() {
-        use std::os::unix::fs::PermissionsExt;
         let bin = std::env::temp_dir().join(format!("kiln-cli-tools-py-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let fake = |name: &str, answer: &str| {
             let p = bin.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            script(&p, &format!("#!/bin/sh\necho '{answer}'\n"));
             p
         };
         let py313 = fake("python3", "kiln-python 3 13 -");

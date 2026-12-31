@@ -297,6 +297,45 @@ static void test_dedup() {
     CHECK(!seen.insert(4999, 7));
 }
 
+static void test_bound_cube_encloses_random() {
+    std::mt19937 rng(5678);
+    std::uniform_real_distribution<double> u(-1, 1), big(-5000, 5000), sc(0.1, 4);
+    int enclosed = 0;
+    for (int i = 0; i < 2000; ++i) {
+        float lo[3], hi[3];
+        for (int a = 0; a < 3; ++a) {
+            const double c = u(rng) * 20, e = std::fabs(u(rng)) * 10;
+            lo[a] = static_cast<float>(c - e), hi[a] = static_cast<float>(c + e);
+        }
+        double local_r = 0;
+        CHECK(box_local_reach(lo, hi, &local_r));
+        double s[3] = {sc(rng), sc(rng), sc(rng)};
+        if (i % 5 == 0) s[0] = -s[0];
+        Pose p = pose(big(rng), big(rng) * 0.2, big(rng), u(rng), u(rng), u(rng), u(rng),
+                      static_cast<float>(s[0]), static_cast<float>(s[1]), static_cast<float>(s[2]));
+        if (!valid_pose(p)) continue;
+        Box exact{}, bound{};
+        if (!world_box(lo, hi, p, &exact)) continue;
+        const double max_s = std::max({std::fabs(double{p.scale[0]}), std::fabs(double{p.scale[1]}),
+                                       std::fabs(double{p.scale[2]})});
+        CHECK(bound_cube(p, max_s * local_r, &bound));
+        bool ok = true;
+        for (int a = 0; a < 3; ++a) ok = ok && bound.min[a] <= exact.min[a] && bound.max[a] >= exact.max[a];
+        enclosed += ok;
+    }
+    CHECK(enclosed == 2000);
+    // Reject invalid local box, negative/non-finite reach, or invalid pose.
+    double r = 0;
+    const float bad_inv[3] = {2, 0, 0}, hi[3] = {1, 1, 1}, bad_nan[3] = {NAN, 0, 0};
+    CHECK(!box_local_reach(bad_inv, hi, &r));
+    CHECK(!box_local_reach(bad_nan, hi, &r));
+    Box b{};
+    CHECK(!bound_cube(pose(0, 0, 0, 0, 0, 0, 0), 1, &b));
+    CHECK(!bound_cube(pose(0, 0, 0), -1, &b));
+    CHECK(!bound_cube(pose(0, 0, 0), INFINITY, &b));
+    CHECK(!bound_cube(pose(0, 0, 0, 0, 0, 0, 1, 1, NAN, 1), 1, &b));
+}
+
 int main() {
     test_identity_and_negative();
     test_rotation_90_y();
@@ -311,6 +350,7 @@ int main() {
     test_rotated_closed_faces();
     test_giant_anchor_outside();
     test_dedup();
+    test_bound_cube_encloses_random();
     std::printf("prop_bounds_test: %d checks, %d failures\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
