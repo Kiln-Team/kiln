@@ -1432,7 +1432,8 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             string text;
             try
             {
-                text = File.ReadAllText(file).Trim();
+                if (ControlCommand.Read(file) is not { } read) continue;
+                text = read;
                 File.Delete(file);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1492,7 +1493,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
 
     private void Execute(string command, string resultFile)
     {
-        var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var args = ControlCommand.Split(command);
         if (args.Length == 0) throw new ArgumentException("empty command");
         Log(LogLevel.Info, $"control: {command}");
         if (RefusedWhileDebugging(args, DebuggerAttached()) is { } refused)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map_list.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -149,6 +150,16 @@ bool MapKeep::erase(uint32_t i) {
     rows.erase(rows.begin() + i);
     if (rows.empty()) epoch = 0;
     return true;
+}
+
+bool MapIcons::step(uint64_t b, const MapRow* rows, uint32_t n) {
+    if ((n && b != base) || !std::equal(types.begin(), types.end(), rows, rows + n, [](uint32_t t, const MapRow& r) { return t == r.type; })) {
+        base = b;
+        types.resize(n);
+        for (uint32_t i = 0; i < n; ++i) types[i] = rows[i].type;
+        due = true;
+    }
+    return due;
 }
 
 int64_t appended_row_of(const uint8_t* ui, const MapLayout& l, const Appended& last, uint64_t count, const uint8_t* entry) {

@@ -71,12 +71,14 @@ struct Copy {
 
 struct EntityState {
     KilnEntity e = 0;
+    uint32_t session = 0;  // the server world it is in: the next one counts its ids anew
     uintptr_t template_info = 0;
     std::map<uint32_t, FieldState> fields;  // key field << 8 | index
     std::vector<Copy> copies;
 };
 
 std::unordered_map<KilnEntity, EntityState> g_ents;
+std::atomic<uint32_t> g_session{0};  // the server world that runs, as the core counts them
 std::unordered_set<KilnOwner> g_top_warned;  // owners told once that their top speed is beyond what Kiln has tried
 struct Pending {
     uint8_t* p;
@@ -540,7 +542,7 @@ bool dead(KilnEntity e) {
 
 bool alive(EntityState& st, uintptr_t w) {
     uintptr_t ti = 0;
-    return seh_record_template(w, st.e, &ti) && ti && ti == st.template_info;
+    return st.session == g_session.load(std::memory_order_relaxed) && seh_record_template(w, st.e, &ti) && ti && ti == st.template_info;
 }
 
 EntityState* state_of(KilnEntity e, bool create) {
@@ -556,6 +558,7 @@ EntityState* state_of(KilnEntity e, bool create) {
     if (!seh_record_template(world(), e, &ti) || !ti) return nullptr;
     EntityState s;
     s.e = e;
+    s.session = g_session.load(std::memory_order_relaxed);
     s.template_info = ti;
     return &g_ents.emplace(e, std::move(s)).first->second;
 }
@@ -1075,6 +1078,8 @@ void request_release(KilnOwner owner) {
     std::lock_guard lock(g_release_mu);
     g_release.push_back(owner);
 }
+
+void layers_world(uint32_t session) { g_session.store(session, std::memory_order_relaxed); }
 
 void layers_pre() {
     kiln::play_clock.tick();

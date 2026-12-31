@@ -188,6 +188,10 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     rules_unhook_if_idle();
 }
 
+void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
+    if (ev && ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STARTED) layers_world(ev->session);
+}
+
 void KILN_CALL on_ready(void*) {
     if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g_api);
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(kstr(KILN_SPAWN_SERVICE), 1));
@@ -614,6 +618,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     foot_lead_publish(leg_solver_table());
     KilnHandle h = 0;
     if (KilnResult rc = api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h); rc != KILN_OK) return rc;
+    if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(api->subscribe_world) && api->subscribe_world)
+        (void)api->subscribe_world(owner, &on_world, nullptr, &h);
     if (!kiln::retire::attach(api, owner, &owner_retiring))
         KC_I("kiln.hooks has no owner cleanup: a revoked owner's rule job handlers and layers stay until release_owner");
     KC_I("resolved: slots %s, ai %s (hooks %s), ready %s, arsenals %s, reflection %s, commands %s",

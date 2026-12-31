@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "emf_internal.h"
+#include "io_worker.h"
 #include "nlohmann/json.hpp"
 #include "settings_service.h"
 
@@ -55,7 +56,15 @@ bool write_file_atomic(const std::filesystem::path& p, std::string_view data) {
     f.write(data.data(), static_cast<std::streamsize>(data.size()));
     return static_cast<bool>(f);
 }
-void io_post(const char*, std::function<void()> job) { job(); }
+static io::Worker* g_disk = nullptr;  // a case's own disk thread that has not come to its work yet; none: jobs run at once
+void io_post(const char* what, std::function<void()> job) {
+    if (g_disk) g_disk->post(what, std::move(job));
+    else job();
+}
+void io_post_latest(const char* what, std::string key, std::function<void()> job) {
+    if (g_disk) g_disk->post_latest(what, std::move(key), std::move(job));
+    else job();
+}
 }  // namespace kemf
 using namespace kemf;
 
@@ -396,6 +405,25 @@ TEST_CASE("set: the value is stored, written, announced and the same value is no
     settings_after_step(nullptr, EMF_WORLD_CLIENT);
     CHECK(g_seen.size() == 1);
     CHECK(f.svc->generation() == g0 + 1);
+}
+
+TEST_CASE("set: while the disk is slow one write waits for each mod, and it has the last values") {
+    Fixture f;
+    const std::string a = f.load("client", "a"), b = f.load("client", "b");
+    io::Worker disk({});  // never started: what waits stays until pump
+    g_disk = &disk;
+    for (int i = 1; i <= 200; ++i) {  // a mod that sets a value every tick
+        CHECK(f.set(a, "free_int", std::to_string(i)) == KILN_OK);
+        CHECK(f.set(b, "free_int", std::to_string(-i)) == KILN_OK);
+        if (i == 100) CHECK(f.set(a, "note", "kept") == KILN_OK);
+    }
+    CHECK(disk.waiting() == 2);
+    CHECK(f.ini(a, "free_int") == "0");
+    disk.pump();
+    g_disk = nullptr;
+    CHECK(f.ini(a, "free_int") == "200");
+    CHECK(f.ini(a, "note") == "kept");
+    CHECK(f.ini(b, "free_int") == "-200");
 }
 
 TEST_CASE("set: the why buffer") {

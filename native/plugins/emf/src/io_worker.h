@@ -9,6 +9,8 @@
 //    (the last one wins, in the place of the first: a status file refreshed twice while the disk is slow is written once),
 //    unless a job was posted after it (the job may read the file: then the newer text is a write of its own, after it).
 //  - post(job): any other disk work, in order with the writes (FIFO), on the worker's thread.
+//  - post_latest(key, job): a job that writes all of a state (a mod's settings). One of the same key that still waits is
+//    replaced by the newer one, as a file's text is, unless anything but such jobs was posted after it.
 //  - poll: called about every poll_ms between jobs (kiln-emf: emf/commands.txt and emf_core.ini while the server steps).
 // A job that takes longer than slow_ms is told to `slow` (kiln-emf logs it, rate-limited: the next report then says the
 // disk was slow, and that the game did not wait for it).
@@ -72,7 +74,7 @@ public:
                     ++coalesced_;
                     return;
                 }
-            q_.push_back(Item{true, file, std::move(text), {}, {}});
+            q_.push_back(Item{true, file, std::move(text), {}, {}, {}});
         }
         cv_.notify_all();
     }
@@ -80,7 +82,21 @@ public:
     void post(std::string what, std::function<void()> job) {
         {
             std::lock_guard lock(m_);
-            q_.push_back(Item{false, {}, {}, std::move(job), std::move(what)});
+            q_.push_back(Item{false, {}, {}, std::move(job), std::move(what), {}});
+        }
+        cv_.notify_all();
+    }
+
+    void post_latest(std::string what, std::string key, std::function<void()> job) {
+        {
+            std::lock_guard lock(m_);
+            for (auto it = q_.rbegin(); it != q_.rend() && !it->key.empty(); ++it)
+                if (it->key == key) {
+                    it->job = std::move(job);
+                    ++coalesced_;
+                    return;
+                }
+            q_.push_back(Item{false, {}, {}, std::move(job), std::move(what), std::move(key)});
         }
         cv_.notify_all();
     }
@@ -153,6 +169,7 @@ private:
         std::string text;
         std::function<void()> job;
         std::string what;
+        std::string key;  // post_latest's; "" for the others
     };
 
     void run_item(Item& it) {

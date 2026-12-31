@@ -16,7 +16,7 @@
 //! Restore with the server stopped: a `kilnctl` or `kiln` backup is first unpacked whole into a staging folder in the
 //! server folder; only then what it replaces moves to `<backup_dir>/before-restore-<stamp>/` and its files into place,
 //! all of it or none ([`restore_over`]); one that was cut short is taken back before the next start ([`settle_restore`]),
-//! unless the world's files changed since (the server ran without Kiln, or somebody changed them): that one stays.
+//! unless the world's files changed since (the server ran without the launcher or kilnctl, or somebody changed them): that one stays.
 //! These folders are listed too (`replaced`). A `mods-off` backup is put back file by file, all or nothing, after a backup of
 //! what it replaces into its own set (crate::saves::restore_server). While it runs: a kiln backup is staged for the
 //! next start (Kiln.Saves `backup_restore`); the others are refused.
@@ -115,15 +115,15 @@ fn without_mods_text(why: WithoutMods) -> &'static str {
 /// copy); its line names the backup folder and the ways out. A failed pruning after the backup does not refuse it.
 ///
 /// (0.2.0-dev.33.31) A restore that was cut short is taken back before all that ([`settle_restore`]); an error refuses
-/// the start too: the game would make a new world where the old one belongs.
+/// the start too: the game would make a new world where the old one belongs. One that was cut off before that, while it
+/// unpacked, left a copy of its backup: deleted ([`remove_cut_staging`]).
 pub fn before_start(dir: &Path, save_dir: &Path, backup_dir: &Path, id: &str) -> Result<Option<String>> {
     let settled = settle_restore(dir, backup_dir, id)
         .map_err(|e| Error::new(e.code, format!("the server was not started: {}", e.message)))?;
+    let cleared = remove_cut_staging(dir, backup_dir, id);
     let backed_up = backup_before_start(dir, save_dir, backup_dir, id)?;
-    Ok(match (settled, backed_up) {
-        (Some(a), Some(b)) => Some(format!("{a}. {b}")),
-        (a, b) => a.or(b),
-    })
+    let said: Vec<String> = [settled, cleared, backed_up].into_iter().flatten().collect();
+    Ok((!said.is_empty()).then(|| said.join(". ")))
 }
 
 fn backup_before_start(dir: &Path, save_dir: &Path, backup_dir: &Path, id: &str) -> Result<Option<String>> {
@@ -563,18 +563,46 @@ fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &S
     done
 }
 
+/// The staging folders in the server folder: only what has exactly the name a restore gives one, and no link.
+fn staging_folders(server: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(server).into_iter().flatten().flatten()
+        .filter(|e| e.file_name().to_str().and_then(|n| n.strip_prefix(STAGING)).is_some_and(crate::game::is_uuid))
+        .map(|e| e.path()).filter(|p| real_dir(p)).collect()
+}
+
 /// Deletes the staging folders in the server folder. Only under the saves' lock: no other restore uses one then.
 fn remove_staging(server: &Path, progress: &mut dyn Progress) {
-    for e in std::fs::read_dir(server).into_iter().flatten().flatten() {
-        let dir = e.path();
-        if e.file_name().to_string_lossy().starts_with(STAGING) && real_dir(&dir) {
-            // a backup's folders can be read-only
-            let _ = crate::util::make_tree_writable(&dir);
-            if let Err(e) = std::fs::remove_dir_all(&dir) {
-                progress.report(None, &format!("{} could not be deleted yet ({e}); the next restore deletes it", dir.display()));
-            }
+    for dir in staging_folders(server) {
+        // a backup's folders can be read-only
+        let _ = crate::util::make_tree_writable(&dir);
+        if let Err(e) = std::fs::remove_dir_all(&dir) {
+            progress.report(None, &format!("{} could not be deleted yet ({e}); the next start or restore deletes it", dir.display()));
         }
     }
+}
+
+/// (kiln#452) A restore that was cut off while it unpacked has no record yet ([`MARKER`]), and left a copy of the backup
+/// in the server folder: deletes it, and says so (also what a finished restore could not delete). It takes each lock a
+/// restore holds first, so it never takes the folder from one that is still at work. A copy that cannot be deleted now
+/// stays for the next start; none keeps the server from starting.
+fn remove_cut_staging(server: &Path, backups: &Path, id: &str) -> Option<String> {
+    // (without the backup folder the saves' lock would make it, on a disk that is not connected)
+    if staging_folders(server).is_empty() || !backups.is_dir() {
+        return None;
+    }
+    let _lock = crate::saves::server_lock(backups, id).ok()?;
+    let _world = crate::saves::server_world_write_lock(backups, id).ok()?;
+    let _core = crate::saves::new_build_lock(server).ok()?;
+    // a restore with a record is taken back first, and needs its folder for that
+    if there(&server.join(MARKER)) || staging_folders(server).is_empty() {
+        return None;
+    }
+    remove_staging(server, &mut crate::task::NoProgress);
+    Some(match staging_folders(server).first() {
+        None => "an earlier restore had left its unpacked copy of the backup in the server folder: it is deleted".into(),
+        Some(left) => format!("an earlier restore left its unpacked copy of the backup in the server folder, and it could not be \
+                               deleted yet: {}. The next start tries again", left.display()),
+    })
 }
 
 /// A folder itself, not a link to one.
@@ -1474,7 +1502,7 @@ fn keep_played(server: &Path, marker: &Marker, aside: &Path, paths: &[(PathBuf, 
         Some(why) => Ok(format!("the restore of the backup {} was cut short (a power cut, or Kiln was closed), and Kiln could not \
             confirm whether the world changed since ({why}): its world stays as it is now; {before}", marker.backup)),
         None => Ok(format!("the restore of the backup {} was cut short (a power cut, or Kiln was closed), and the world changed \
-            since (the server ran without Kiln, or files were changed): its world stays as it is now; {before}", marker.backup)),
+            since (the server ran without the launcher or kilnctl, or files were changed): its world stays as it is now; {before}", marker.backup)),
     }
 }
 
