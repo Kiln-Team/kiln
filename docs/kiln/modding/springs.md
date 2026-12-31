@@ -74,7 +74,7 @@ elf-ears/
 {
   "format": 1,
   "boneSets": {
-    "ears": {
+    "ear-bones": {
       "name": "Elf Ears",
       "model": "models/elf_ears.glb",
       "followProportions": true,
@@ -94,7 +94,7 @@ elf-ears/
   },
   "bodyParts": {
     "elf-ears": { "name": "Elf Ears", "place": "ears", "hiddenFor": [ "hood" ],
-      "look": { "model": "models/elf_ears.glb", "bones": "ears", "hidesRegions": [ "human-ears" ] } }
+      "look": { "model": "models/elf_ears.glb", "bones": "ear-bones", "hidesRegions": [ "human-ears" ] } }
   },
   "characterPresets": {
     "elf": { "name": "Elf", "base": "Preset 06", "places": { "ears": "elf-ears" }, "inCreator": true }
@@ -107,6 +107,7 @@ elf-ears/
   ([parts in places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334)). The look names the set with `bones`.
 - `characterPresets` adds a face to the character creator and the barber that wears them
   ([mods' presets](../services/character-editor.md#mods-presets-in-the-games-own-list-since-020-dev3342)).
+- Every block of a mod has a name of its own, whatever its kind: the bone set can't be called `ears` too, that is the place.
 
 **5. Check it.** Run `kiln cook` in the `elf-ears` folder. It makes the files the game reads, with your own copy of the game,
 and it prints what is wrong. It worked when the last line starts with `ok:`. The report,
@@ -171,8 +172,8 @@ private static void SetEars(float length)
     var ear = new BoneAdjustment { Scale = new(1, length, 1) };
     var bones = new Dictionary<string, BoneAdjustment>(look.Shape.OwnBones)
     {
-        ["elf-ears:ears/ear_L"] = ear,
-        ["elf-ears:ears/ear_R"] = ear,
+        ["elf-ears:ear-bones/ear_L"] = ear,
+        ["elf-ears:ear-bones/ear_R"] = ear,
     };
     CharacterEditor.SetDraft(look with { Shape = look.Shape with { OwnBones = bones } });
 }
@@ -185,8 +186,8 @@ private static void SetEars(float length)
 - **Use a size of three different numbers only on the last bone of a line.** A bone hands its size down to the bones that hang
   on it. When those are turned another way, three different numbers push them askew: a square turns into a slanted one. One
   number for all three is fine everywhere.
-- With three different numbers the light on the part may also be a little off. Nobody has looked at how the game's shader
-  treats it yet.
+- With three different numbers the light on the part should also be a little off, because the game's shader makes no
+  correction for them. Worked out for a surface that slants by 45 degrees: 10 degrees off at a length of 1.2, 23 at 1.5.
 - When your mod is missing, the numbers stay in the save. They work again when it is back.
 - **Keep the range sensible.** The cook leaves room around the model for one adjusted bone at up to about twice its size, turned by
   up to 60°, or moved by up to 0.1 m. Far past that the part might disappear when it is near the edge of the screen.
@@ -207,8 +208,8 @@ would go with nothing to hold it, worked out with `damping` 0.85:
 
 | With `stiffness` | A stop from a run (6 m/s in 0.15 s) | The steps of a run (4 cm up and down, 2.7 a second) |
 |---|---|---|
-| 8 | 29 cm | 3 cm |
-| 16 | 12 cm | 1.4 cm |
+| 8 | 29 cm | 1.8 cm |
+| 16 | 12 cm | 1.2 cm |
 | 30 | 4 cm | 0.5 cm |
 | 60 | 1 cm | 0.15 cm |
 
@@ -256,7 +257,7 @@ in `kiln.json`, 0 to 4 (`CharacterBones.PlayerSpringStrength` in code). That one
 use `SetSpringStrength`, which changes only your set. Client only, and gone when the mod unloads:
 
 ```csharp
-_ = CharacterBones.SetSpringStrength("ears", 0.5f);    // half as far; 0 switches them off
+_ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 switches them off
 ```
 
 ## Resting pose and female body
@@ -279,7 +280,7 @@ the game's: the two steps in `assets/cook.json` are the ones in
 [strands.md](strands.md#replace-one-of-the-games-own-models), with the fields of this page in the `boneSet` step.
 
 ```json
-{ "op": "boneSet", "name": "ears", "model": "assets/src/elf_head.glb", "followProportions": true, "adjustable": true }
+{ "op": "boneSet", "name": "ear-bones", "model": "assets/src/elf_head.glb", "followProportions": true, "adjustable": true }
 ```
 
 Every character who has that model then has yours, with the slider at its middle.
@@ -287,7 +288,7 @@ Every character who has that model then has yours, with the slider at its middle
 ## The same in C#
 
 ```csharp
-Blocks.Define("ears", new BoneSetBlock
+Blocks.Define("ear-bones", new BoneSetBlock
 {
     Name = "Elf Ears", Model = "models/elf_ears.glb",
     FollowProportions = true,
@@ -312,7 +313,7 @@ foreach (var set in CharacterBones.Sets)
 
 ## When something is wrong
 
-`kiln cook` puts the field's path in front of its sentence (for example `boneSets.ears.springs[0].bone:`).
+`kiln cook` puts the field's path in front of its sentence (for example `boneSets.ear-bones.springs[0].bone:`).
 
 | What you see | Why | What to do |
 |---|---|---|
