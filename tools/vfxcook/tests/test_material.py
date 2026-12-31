@@ -1064,7 +1064,7 @@ class WithTheGame(Base):
                 out.write(struct.pack("<I", len(raw)))
                 out.write(raw)
         got = json.loads(run("material-roundtrip", f).stdout)
-        self.assertEqual(got, {"records": 3458, "identical": 3458, "different": []})
+        self.assertEqual(got, {"records": 3526, "identical": 3526, "different": []})
 
     def problems(self, kfc):
         bad = {}

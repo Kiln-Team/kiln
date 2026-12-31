@@ -38,6 +38,7 @@ const KilnLaunchApi* table() {
 namespace kiln::boot_svc {
 const boot_view::CommittedSource* t_source = nullptr;
 void use_committed_generation(const boot_view::CommittedSource* source) { t_source = source; }
+void use_files_reader(boot_view::FilesView::Getter) {}  // boot_service.cpp is not part of this program
 }  // namespace kiln::boot_svc
 
 static int t_pass = 0, t_fail = 0;
