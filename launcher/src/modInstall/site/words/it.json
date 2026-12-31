@@ -178,18 +178,41 @@
     "working": "Installazione…",
     "done": "{name} installata",
     "failed": "Non è stato installato nulla",
-    "optional": {
-      "title": "File facoltativi",
-      "needs": "Richiede {names}",
-      "github": "Sostituisce {name} {version} da GitHub.",
-      "nexus": "Sostituisce {name} {version} da Nexus Mods.",
-      "file": "Sostituisce {name} {version} installata da un file.",
-      "newerKiln": "Richiede un Kiln più recente.",
-      "olderKiln": "Fatto per un Kiln precedente.",
-      "byHand": "La pagina della mod ha altri file da scaricare a mano.",
-      "unknown": "Al momento non è possibile controllare i file facoltativi.",
-      "menu": "File facoltativi…",
-      "done": "File facoltativi di {name} modificati"
+    "pickOne": "Scegli almeno una destinazione.",
+    "multi": {
+      "installIn": {
+        "one": "Installa in {count} posto",
+        "other": "Installa in {count} posti"
+      },
+      "anywayIn": {
+        "one": "Installa comunque in {count} posto",
+        "other": "Installa comunque in {count} posti"
+      },
+      "new": "Nuovo",
+      "inLibrary": "Già nella libreria",
+      "already": "Già presente",
+      "done": {
+        "one": "Installato in {count} posto",
+        "other": "Installato in {count} posti"
+      },
+      "failedHead": {
+        "one": "Non riuscito in {count} posto",
+        "other": "Non riuscito in {count} posti"
+      },
+      "alreadyHead": "Già presente",
+      "asksHead": "Ha prima una domanda",
+      "skippedHead": "Non installato",
+      "changed": "Qui è cambiato qualcosa, quindi non è stato installato nulla.",
+      "lookAgain": "Guarda di nuovo",
+      "serverAsks": "Scaricato. Questo server ha prima una domanda.",
+      "installed": "Installato",
+      "undone": "Annullato",
+      "working": "Installazione in {place}…",
+      "doneToast": {
+        "one": "{name} installato in {count} posto",
+        "other": "{name} installato in {count} posti"
+      },
+      "partialToast": "{name}: installato in {done}, non riuscito in {failed}"
     }
   },
   "pack": {

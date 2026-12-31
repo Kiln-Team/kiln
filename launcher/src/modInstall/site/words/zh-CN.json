@@ -174,18 +174,36 @@
     "working": "正在安装…",
     "done": "已安装 {name}",
     "failed": "没有安装任何内容",
-    "optional": {
-      "title": "可选文件",
-      "needs": "需要 {names}",
-      "github": "替换来自 GitHub 的 {name} {version}。",
-      "nexus": "替换来自 Nexus Mods 的 {name} {version}。",
-      "file": "替换从文件安装的 {name} {version}。",
-      "newerKiln": "需要更高版本的 Kiln。",
-      "olderKiln": "为旧版 Kiln 制作。",
-      "byHand": "模组页面上还有更多文件，需手动下载。",
-      "unknown": "暂时无法检查可选文件。",
-      "menu": "可选文件…",
-      "done": "已更改 {name} 的可选文件"
+    "pickOne": "请至少选择一个位置。",
+    "multi": {
+      "installIn": {
+        "other": "安装到 {count} 个位置"
+      },
+      "anywayIn": {
+        "other": "仍安装到 {count} 个位置"
+      },
+      "new": "全新安装",
+      "inLibrary": "已在库中",
+      "already": "已存在",
+      "done": {
+        "other": "已安装到 {count} 个位置"
+      },
+      "failedHead": {
+        "other": "{count} 个位置安装失败"
+      },
+      "alreadyHead": "已存在",
+      "asksHead": "需要先确认",
+      "skippedHead": "未安装",
+      "changed": "这里发生了变化，因此没有安装任何内容。",
+      "lookAgain": "重新查看",
+      "serverAsks": "已下载。此服务器需要先确认一项内容。",
+      "installed": "已安装",
+      "undone": "已撤销",
+      "working": "正在安装到 {place}…",
+      "doneToast": {
+        "other": "已将 {name} 安装到 {count} 个位置"
+      },
+      "partialToast": "{name}：已安装 {done} 个，失败 {failed} 个"
     }
   },
   "pack": {

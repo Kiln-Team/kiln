@@ -190,6 +190,7 @@ const NOT_NOTICES: Record<string, number> = {
   "crucible/Update.tsx": 1, // the update modal: Close and Undo
   "modInstall/HistoryWindow.tsx": 2, // "What changed": each update's own Undo button, and its name for a screen reader
   "modInstall/UpdateWindow.tsx": 1, // the result window: each updated mod's own Undo, Done in the footer
+  "modInstall/site/InstallWindow.tsx": 1, // the multi-place summary: each profile's own Undo, Done in the footer
   "components/RestoreDataOffer.tsx": 1, // "Undo move" in the banner that explains the move
   "pages/DoctorPage.tsx": 2, // the "Undo this repair?" confirm's Undo and the history row
   "pages/doctor/WindowsSection.tsx": 2, // the same for Windows changes

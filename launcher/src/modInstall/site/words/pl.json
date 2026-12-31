@@ -186,18 +186,51 @@
     "working": "Instalowanie…",
     "done": "Zainstalowano {name}",
     "failed": "Nic nie zainstalowano",
-    "optional": {
-      "title": "Pliki opcjonalne",
-      "needs": "Wymaga: {names}",
-      "github": "Zastąpi {name} {version} z GitHuba.",
-      "nexus": "Zastąpi {name} {version} z Nexus Mods.",
-      "file": "Zastąpi {name} {version} z pliku.",
-      "newerKiln": "Wymaga nowszego Kiln.",
-      "olderKiln": "Zrobiony dla starszego Kiln.",
-      "byHand": "Na stronie moda jest więcej plików do ręcznego pobrania.",
-      "unknown": "Nie udało się teraz sprawdzić plików opcjonalnych.",
-      "menu": "Pliki opcjonalne…",
-      "done": "Zmieniono pliki opcjonalne: {name}"
+    "pickOne": "Wybierz co najmniej jedno miejsce.",
+    "multi": {
+      "installIn": {
+        "one": "Zainstaluj w {count} miejscu",
+        "few": "Zainstaluj w {count} miejscach",
+        "many": "Zainstaluj w {count} miejscach",
+        "other": "Zainstaluj w {count} miejscach"
+      },
+      "anywayIn": {
+        "one": "Zainstaluj mimo to w {count} miejscu",
+        "few": "Zainstaluj mimo to w {count} miejscach",
+        "many": "Zainstaluj mimo to w {count} miejscach",
+        "other": "Zainstaluj mimo to w {count} miejscach"
+      },
+      "new": "Nowy",
+      "inLibrary": "Już w bibliotece",
+      "already": "Już tu jest",
+      "done": {
+        "one": "Zainstalowano w {count} miejscu",
+        "few": "Zainstalowano w {count} miejscach",
+        "many": "Zainstalowano w {count} miejscach",
+        "other": "Zainstalowano w {count} miejscach"
+      },
+      "failedHead": {
+        "one": "Nie udało się w {count} miejscu",
+        "few": "Nie udało się w {count} miejscach",
+        "many": "Nie udało się w {count} miejscach",
+        "other": "Nie udało się w {count} miejscach"
+      },
+      "alreadyHead": "Już tu jest",
+      "asksHead": "Najpierw ma pytanie",
+      "skippedHead": "Nie zainstalowano",
+      "changed": "Coś się tutaj zmieniło, więc nic nie zainstalowano.",
+      "lookAgain": "Sprawdź ponownie",
+      "serverAsks": "Pobrano. Ten serwer ma najpierw pytanie.",
+      "installed": "Zainstalowano",
+      "undone": "Cofnięto",
+      "working": "Instalowanie w {place}…",
+      "doneToast": {
+        "one": "Zainstalowano {name} w {count} miejscu",
+        "few": "Zainstalowano {name} w {count} miejscach",
+        "many": "Zainstalowano {name} w {count} miejscach",
+        "other": "Zainstalowano {name} w {count} miejscach"
+      },
+      "partialToast": "{name}: zainstalowano w {done}, błąd w {failed}"
     }
   },
   "pack": {

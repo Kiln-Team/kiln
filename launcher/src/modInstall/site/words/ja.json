@@ -174,18 +174,36 @@
     "working": "インストール中…",
     "done": "{name} をインストールしました",
     "failed": "何もインストールされませんでした",
-    "optional": {
-      "title": "オプションファイル",
-      "needs": "{names} が必要",
-      "github": "GitHub から入れた {name} {version} を置き換えます。",
-      "nexus": "Nexus Mods から入れた {name} {version} を置き換えます。",
-      "file": "ファイルから入れた {name} {version} を置き換えます。",
-      "newerKiln": "新しい Kiln が必要です。",
-      "olderKiln": "古い Kiln 向けです。",
-      "byHand": "モッドのページに、手動でダウンロードするファイルがほかにもあります。",
-      "unknown": "オプションファイルを今は確認できませんでした。",
-      "menu": "オプションファイル…",
-      "done": "{name} のオプションファイルを変更しました"
+    "pickOne": "インストール先を1つ以上選んでください。",
+    "multi": {
+      "installIn": {
+        "other": "{count} か所にインストール"
+      },
+      "anywayIn": {
+        "other": "それでも {count} か所にインストール"
+      },
+      "new": "新規",
+      "inLibrary": "すでにライブラリにあります",
+      "already": "すでにあります",
+      "done": {
+        "other": "{count} か所にインストールしました"
+      },
+      "failedHead": {
+        "other": "{count} か所で失敗しました"
+      },
+      "alreadyHead": "すでにあります",
+      "asksHead": "先に確認があります",
+      "skippedHead": "インストールしていません",
+      "changed": "ここで状態が変わったため、何もインストールしませんでした。",
+      "lookAgain": "もう一度見る",
+      "serverAsks": "ダウンロードしました。このサーバーでは先に確認が必要です。",
+      "installed": "インストール済み",
+      "undone": "元に戻しました",
+      "working": "{place} にインストール中…",
+      "doneToast": {
+        "other": "{name} を {count} か所にインストールしました"
+      },
+      "partialToast": "{name}: {done} か所にインストール、{failed} か所で失敗"
     }
   },
   "pack": {

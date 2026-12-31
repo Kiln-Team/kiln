@@ -1205,6 +1205,7 @@ for (const look of ["new", "classic"] as const) {
       for (const [slug, server, name] of [["night-lamp", "ember-isles", "link-older-running"], ["tall-pines", "frostwood", "link-no-answer"]]) {
         await arrive(LINK(slug));
         await window_.getByTestId(`mi-into-server-${server}`).click();
+        await window_.getByTestId("mi-into-profile-ember-run").click();
         await expect(window_.getByTestId("mi-row")).toBeVisible();
         await picture(name);
         await window_.getByTestId("mi-close").click();
