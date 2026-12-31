@@ -9,6 +9,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +43,13 @@ struct Texture {
     uint32_t width = 0, height = 0;
     uint32_t levels = 0, ranges = 0;  // mip levels, and the resource's mipChainContentRanges
     uint32_t block_bytes = 16;        // bytes of a 4x4 block
+};
+
+// One effect of a mod, and the textures it names.
+struct Effect {
+    std::string mod;
+    std::array<uint8_t, 16> guid{};     // as the game keeps it
+    std::vector<std::string> pictures;  // Texture::id
 };
 
 struct ModUse {
@@ -88,6 +96,9 @@ struct Plan {
     uint64_t pool = 0;         // what the loader is made with
     uint64_t short_bytes = 0;  // of the mods' textures and the reserve, what the pool has no room for
     uint64_t refused = 0;      // the larger pool the game could not make (this plan is then the game's own)
+    bool can_turn = false;     // Kiln can make room in the pool while a world runs (texture_turns.h)
+    bool turns = false;        // not everything fits, and the effects take turns
+    uint64_t ahead = 0;        // with turns: the bytes Kiln keeps free, so that the largest effect finds room at its first play
     bool changes() const { return pool != game.pool; }
     bool slots_short() const { return need.textures && uint64_t{kOwnTextures} + need.textures > game.slots; }
     // Everything of the mods fits, so Kiln may hold it for the whole session.
@@ -96,6 +107,8 @@ struct Plan {
 
 // Without textures of mods the game's own pool stays as it is.
 Plan plan(const Game& game, Need need);
+// The same for the mods' effects and what they name.
+Plan plan(const Game& game, const std::vector<Texture>& textures, const std::vector<Effect>& effects, bool can_turn);
 // The plan after the game could not make p's pool: its own.
 Plan refused(const Plan& p);
 

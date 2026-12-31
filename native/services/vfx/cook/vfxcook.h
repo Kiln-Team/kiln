@@ -1129,6 +1129,8 @@ struct CookResult {
     uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
     std::vector<kvx::texpool::Texture> effect_textures;
+    // Every VFX served for mods, with the textures of them it names: what takes turns when the pool has no room for all.
+    std::vector<kvx::texpool::Effect> effect_pictures;
     // Every VFX served for mods, with what it takes in the game's effect data store: the store is made that much bigger (data_store.h).
     std::vector<kvx::datastore::Effect> effect_data;
     GameCounts game;

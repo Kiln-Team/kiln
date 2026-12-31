@@ -1664,7 +1664,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         lb.served = true;
         kvx::surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Grid shader
         if (real_client_mesh) mesh_room::note_committed_mods(g_game.mesh_bytes, r.used_mesh_bytes, mesh_archive_known);
-        texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
+        texpool::set_mods(r.effect_textures, r.effect_pictures);  // the game makes its texture pool after this
         datastore::set_mods(r.effect_data);    // and its effect data store after that
         for (const kvb::BuiltBlock& b : r.blocks) {
             ledger::BuiltVfx v;

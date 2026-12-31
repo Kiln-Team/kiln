@@ -190,6 +190,8 @@ public:
     // Whether a preload may keep its reference now. It pins the VFX's textures in the effects' texture pool for the session
     // (texture_pool.h), so the real game says no while the mods' textures do not all fit.
     virtual bool may_hold() const { return true; }
+    // Makes room in that pool for effects whose textures find none (texture_turns.h). Once an update, not inside the queue's lock.
+    virtual void make_room(void* /*fxc*/) {}
     // The effects' data store, one buffer every loaded VFX takes a block of (data_store.h): what a VFX takes in it (fxc may be null:
     // the last system seen; -1: not known), and the bytes preloads may hold.
     virtual int64_t data_bytes(void* /*fxc*/, const uint8_t /*guid*/[16]) { return -1; }

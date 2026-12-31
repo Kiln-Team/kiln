@@ -956,6 +956,7 @@ void core_update(void* fxc, int64_t now) {
             KV_I("vfx: system ready: %llu VFX registered (map capacity %llu), guard %s", static_cast<unsigned long long>(v.count),
                  static_cast<unsigned long long>(v.capacity), game->has_guard() ? "on" : "OFF");
     }
+    game->make_room(fxc);
     const Frame f{fxc, now};
     std::lock_guard lk(g_mu);
     g_game_now = now;

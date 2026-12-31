@@ -131,6 +131,19 @@ bool seh_guid_of(const MapView* v, uint32_t index, uint8_t* out) {
         return false;
     }
 }
+}  // namespace
+
+bool texpool::guarded_read(uintptr_t at, void* out, size_t n) { return seh_read(at, out, n); }
+bool texpool::guarded_evict(EvictFn evict, uintptr_t sys, uint32_t index) {
+    __try {
+        evict(reinterpret_cast<void*>(sys), index);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+namespace {
 bool read_table(uintptr_t sys, ResourceTable* out);
 // VfxResolve's walk from a map slot to the VfxResource: values[slot] -> table[value * 0xc0] -> +slot.resource.
 bool seh_lengths(uintptr_t sys, const MapView* v, const uint8_t* guid, VfxLengths* out) {
@@ -534,6 +547,17 @@ public:
     }
 
     bool may_hold() const override { return texpool::hold_textures(); }
+
+    void make_room(void* fxc) override {
+        if (!texpool::makes_room() || !g_guard_on.load(std::memory_order_relaxed)) return;
+        const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
+        MapView v;
+        if (!sys || L.map_vals < 0 || !read_view(sys, &v) || !v.count) return;
+        texpool::make_room(sys, static_cast<uint32_t>(v.count), [&v](const uint8_t guid[16]) {
+            uint32_t index = 0;
+            return seh_index_of(&v, guid, &index) ? int64_t{index} : -1;
+        });
+    }
 
     int64_t data_bytes(void* fxc, const uint8_t guid[16]) override {
         uint8_t head[datastore::kResourceHead];
