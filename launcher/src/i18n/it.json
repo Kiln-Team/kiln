@@ -9030,6 +9030,30 @@
         "other": "{count} mod"
       }
     },
+    "delete": {
+      "button": "Elimina il pack condiviso",
+      "title": "Eliminare il pack condiviso?",
+      "link": "Il link e il codice {code} smettono subito di funzionare.",
+      "public": "Il pack sparisce da Crucible per tutti.",
+      "installed": "Chi lo ha installato lo tiene, ma non riceve più aggiornamenti.",
+      "keepsProfile": "Il tuo profilo su questo PC resta com'è.",
+      "keepsServer": "Il tuo server e le sue mod restano come sono.",
+      "keepsStudio": "Il pack resta qui in Pack Studio, con il suo profilo e le versioni conservate su questo PC.",
+      "undo": "Non si può annullare. Se lo condividi di nuovo, avrà un nuovo link e un nuovo codice.",
+      "uploading": "È ancora in caricamento. Prima viene fermato il caricamento.",
+      "deleting": "Eliminazione…",
+      "done": "Il pack condiviso è stato eliminato",
+      "doneText": "Il suo link e il suo codice non funzionano più.",
+      "signIn": "Questo pack appartiene al tuo account Discord. Accedi per eliminarlo.",
+      "changed": "Nel frattempo è cambiato chi può aprire questo pack, quindi non è stato eliminato nulla. Rileggi cosa succede, poi scegli Elimina.",
+      "notThisPc": "Crucible non riconosce questo PC come quello che ha condiviso il pack, quindi non si può eliminare da qui. Il link continua a funzionare. Se deve sparire, chiedi al team Kiln sul Discord di Kiln.",
+      "notFound": "Crucible non può eliminare questo pack in questo momento. Forse è in fase di controllo o è stato rimosso. Riprova più tardi.",
+      "notYours": "Crucible non trova questo pack nel tuo account. Se lo hai condiviso con un altro account Discord, accedi con quello. Altrimenti riprova più tardi.",
+      "busy": "Crucible è occupato in questo momento. Aspetta un minuto, poi riprova.",
+      "later": "Crucible non può eliminare il pack in questo momento. Riprova più tardi.",
+      "offline": "Kiln non riesce a raggiungere Crucible. Controlla la connessione a internet e riprova.",
+      "stillUploading": "Il pack è ancora in caricamento. Ferma il caricamento, poi riprova."
+    },
     "deck": {
       "shareTitle": "Condividi {name}",
       "exportTitle": "Salva {name} come file",

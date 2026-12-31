@@ -202,6 +202,8 @@
 [data-deck-dialog$="-voxel-guard"] .deck-scroll > * { flex-shrink: 0; }
 /* Hidden clash warnings with the optional old .hot cleanup (kiln#346) have three actions too. */
 [data-deck-dialog="acknowledged-clashes"]:has([data-deck-id="foreign-clash-clean-hot"]) .deck-dialog-buttons .deck-btn { white-space: normal; overflow-wrap: anywhere; padding: .5rem 1rem; }
+/* A shared pack: Save as file, Delete the shared pack and Update link (or the sign-in) side by side. */
+[data-deck-dialog="crucible-share"]:has([data-deck-id="crucible-share-delete"]) .deck-dialog-buttons .deck-btn { white-space: normal; overflow-wrap: anywhere; padding: .5rem 1rem; }
 .deck-toasts { position: fixed; top: 5.25rem; left: 50%; z-index: 60; transform: translateX(-50%); display: flex; flex-direction: column; gap: .5rem; align-items: center; pointer-events: none; max-height: calc(100dvh - 6.5rem); overflow: hidden; }
 /* over a dialog a notice stands above the title, not on it */
 .deck-overlays:not(:empty) ~ .deck-toasts { top: .375rem; }

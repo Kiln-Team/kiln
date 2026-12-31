@@ -20,7 +20,8 @@ import { ModIcon } from "../../shell/modIcons";
 import { Banner, Button, Card, IconButton, Modal, TextInput, WellInput, fmtTime, runTask, toast } from "../../ui";
 import { LinkRows, changeWords } from "../../crucible/Share";
 import { fixedLinks, notLinks, PackRefusalBanner, packRefusal, type PackFix, type PackRefusal } from "../../modInstall";
-import { copyText, crucibleError, useCrucibleOn } from "../../crucible/state";
+import { canDelete, DeleteShareDialog, type DeleteShare } from "../../crucible/DeleteShare";
+import { copyText, crucibleError, useCrucibleOn, useCrucibleStatus } from "../../crucible/state";
 import { clientOnly, countPicks, partsOf, pickPairs, togglePick } from "./playersPack";
 
 export const ppk = {
@@ -60,6 +61,9 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
   const [link, setLink] = useState<string[] | null>(null);
   const [noLinks, setNoLinks] = useState<string[]>([]);
   const [refused, setRefused] = useState<PackRefusal | null>(null);
+  const status = useCrucibleStatus().data;
+  const [task, setTask] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<DeleteShare | null>(null);
   const p = plan.data;
   const s = shared.data;
   const pack = result?.pack ?? s?.pack ?? null;
@@ -88,7 +92,7 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
     setRefused(null);
     setLink(links ?? null);
     try {
-      const r = await runTask<CrucibleShareResult>(() => api.crucibleShareServer(id, savedTitle || null, links), { quiet: true });
+      const r = await runTask<CrucibleShareResult>(async () => { const started = await api.crucibleShareServer(id, savedTitle || null, links); setTask(started); return started; }, { quiet: true });
       setResult(r);
       const copied = await copyText(r.pack.code);
       toast.ok(copied ? t("servers.playersPack.codeCopied", { code: r.pack.code }) : t("servers.playersPack.shared"), t("servers.playersPack.versionLine", { number: r.version.number }));
@@ -98,8 +102,10 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
       const no = packRefusal(api.toKilnError(e), names, !!links?.length, links, before);
       setNoLinks([...before, ...notLinks(no)]);
       if (no) setRefused(no); else toast.error(crucibleError(e, true), t("servers.playersPack.failed"));
+      // (a first share that was stopped has its link already)
+      void qc.invalidateQueries({ queryKey: ppk.shared(id) });
     }
-    finally { setBusy(false); }
+    finally { setBusy(false); setTask(null); }
   };
   const fromServer = p?.mods.filter((m) => m.from === "server") ?? [];
   const forPlayers = p?.mods.filter((m) => m.from === "players") ?? [];
@@ -176,6 +182,8 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
               <LinkRows url={pack.url} code={pack.code} />
               <div className="k-row" style={{ gap: 8 }}>
                 <Button size="s" variant={changed ? "primary" : "secondary"} loading={busy} disabled={!p.mods.length} onClick={() => void share()} data-testid="players-pack-update">{t("servers.playersPack.update")}</Button>
+                {canDelete(s, status) && (!busy || task) && <Button size="s" variant="ghost" data-testid="players-pack-delete"
+                  onClick={() => setDeleting({ what: { server: id }, code: s.pack.code, visibility: s.pack.visibility, account: s.requiresSignIn, upload: busy ? task : null })}>{t("crucible.delete.button")}</Button>}
               </div>
             </div>
           ) : (
@@ -186,6 +194,8 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
           )}
         </div>
       )}
+      {deleting && <DeleteShareDialog share={deleting} onClose={() => setDeleting(null)}
+        onDeleted={() => { setDeleting(null); setResult(null); qc.setQueryData(ppk.shared(id), null); refresh(); }} />}
       {picking && p && <PickDialog server={name} onServer={fromServer} picks={picks} onClose={() => setPicking(false)} onSave={(list) => { setPicking(false); void setPicks(list); }} />}
     </Card>
   );

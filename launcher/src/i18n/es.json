@@ -9032,6 +9032,30 @@
         "other": "{count} mods"
       }
     },
+    "delete": {
+      "button": "Eliminar el pack compartido",
+      "title": "¿Eliminar el pack compartido?",
+      "link": "El enlace y el código {code} dejan de funcionar al instante.",
+      "public": "El pack desaparece de Crucible para todos.",
+      "installed": "Quien lo tenga instalado lo conserva, pero ya no recibe actualizaciones.",
+      "keepsProfile": "Tu perfil en este PC se queda como está.",
+      "keepsServer": "Tu servidor y sus mods se quedan como están.",
+      "keepsStudio": "El pack se queda aquí en Pack Studio, con su perfil y las versiones guardadas en este PC.",
+      "undo": "No se puede deshacer. Si lo compartes otra vez, tendrá un enlace y un código nuevos.",
+      "uploading": "Todavía se está subiendo. Primero se detiene la subida.",
+      "deleting": "Eliminando…",
+      "done": "El pack compartido se ha eliminado",
+      "doneText": "Su enlace y su código ya no funcionan.",
+      "signIn": "Este pack pertenece a tu cuenta de Discord. Inicia sesión para eliminarlo.",
+      "changed": "Mientras tanto cambió quién puede abrir este pack, así que no se eliminó nada. Lee de nuevo lo que pasa y luego elige Eliminar.",
+      "notThisPc": "Crucible no reconoce este PC como el que compartió el pack, así que no se puede eliminar desde aquí. El enlace sigue funcionando. Si tiene que desaparecer, pregunta al equipo de Kiln en el Discord de Kiln.",
+      "notFound": "Crucible no puede eliminar este pack ahora mismo. Puede que esté en revisión o que se haya retirado. Inténtalo más tarde.",
+      "notYours": "Crucible no encuentra este pack en tu cuenta. Si lo compartiste con otra cuenta de Discord, inicia sesión con esa. Si no, inténtalo más tarde.",
+      "busy": "Crucible está ocupado ahora mismo. Espera un minuto e inténtalo de nuevo.",
+      "later": "Crucible no puede eliminar el pack ahora mismo. Inténtalo más tarde.",
+      "offline": "Kiln no puede conectar con Crucible. Revisa tu conexión a internet e inténtalo de nuevo.",
+      "stillUploading": "El pack todavía se está subiendo. Detén la subida e inténtalo de nuevo."
+    },
     "deck": {
       "shareTitle": "Compartir {name}",
       "exportTitle": "Guardar {name} como archivo",

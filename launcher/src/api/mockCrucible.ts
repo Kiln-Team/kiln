@@ -20,9 +20,10 @@ import type {
   Activation, BuiltPack, CrucibleInstallRequest, CrucibleInstallResult, CruciblePack, CruciblePreview, CrucibleShareRequest, CrucibleShareResult,
   CrucibleChecks, CrucibleShared, CrucibleStatus, CrucibleTrust, CrucibleUpdate, CrucibleUpdatePlan, CrucibleUpdateRequest, CrucibleUpdateResult, CrucibleVersion,
   ImportReport, KilnError, LibraryEntry, LibraryRef, ModKind, PackIndex, PackInstallRequest, PackInstallResult, PackInstance, PackLacking, PackMod, PackPreview, PackServerInstallPlan,
-  PackQueued, PackRepairResult, PackUpdateOutcome, PackUpdatePlan, OwnPack, OwnUpdateResult, PlayersPackPlan, Profile, SaveBackup,
+  PackQueued, PackRepairResult, PackUpdateOutcome, PackUpdatePlan, OwnPack, OwnUpdateResult, PlayersPackPlan, Profile, SaveBackup, SharedPlace,
 } from "./commands";
 import { MOD_KINDS, emptyMods } from "./kinds";
+import { studioUnshared } from "./mockStudio";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 type StartTask = (kind: string, title: string, steps: (string | { stage: string; message: string })[], finish: () => unknown, stepMs?: number) => string;
@@ -150,6 +151,8 @@ const OVERLAP_KEY = '["items","Material_T1_Wood_Logs","maxStackSize"]';
 const trust: CrucibleTrust[] = [{ id: "318840225", name: "Stonewright", since: ago(9) }];
 const links: string[] = [];
 let online = true;
+/** What the next crucible_unshare calls are refused with (tests: `__kilnCrucibleMock.failUnshare`). */
+const unshareFails: { reason: string; message?: string; visibility?: "link" | "public" }[] = [];
 let codeSeq = 0;
 const requests: { cmd: string; args: unknown }[] = [];
 
@@ -680,7 +683,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       const pid = String(a.profileId);
       const s = shared.get(pid);
       if (!s) return null;
-      return { profile: pid, pack: clone(s.pack), version: clone(s.version), changed: changedOf(pid), pending: FLAGS.has("pending") && s.version.number === 1, requiresSignIn: !!s.pack.owner?.id };
+      return { profile: pid, pack: clone(s.pack), version: clone(s.version), changed: changedOf(pid), pending: FLAGS.has("pending") && s.version.number === 1, requiresSignIn: !!s.pack.owner?.id, keyHere: !s.pack.owner?.id && !FLAGS.has("nokey") };
     },
     // (0.2.0-dev.32.37, Pawz) a server's pack for its players, and a Crucible code put on a server
     server_players_pack: (a) => serverPack(String(a.serverId)),
@@ -736,7 +739,19 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       const removed = s.snapshot.filter((x) => !is.has(x) && !x.startsWith("cfg:")).map(idOf);
       const settings = now2.filter((x) => x.startsWith("cfg:")).join() !== s.snapshot.filter((x) => x.startsWith("cfg:")).join();
       const changed = added.length || removed.length || settings ? { added, updated: [], removed, ...(settings ? { settings } : {}) } : null;
-      return { profile: "server:" + sid, pack: clone(s.pack), version: clone(s.version), changed, requiresSignIn: false };
+      return { profile: "server:" + sid, pack: clone(s.pack), version: clone(s.version), changed, requiresSignIn: false, keyHere: true };
+    },
+    crucible_unshare: (a) => {
+      const place = a.place as SharedPlace;
+      const no = unshareFails.shift() ?? (online ? null : { reason: "offline" });
+      const mine = "profile" in place ? shared.get(place.profile) : "server" in place ? serverShared.get(place.server) : null;
+      if (no?.visibility && mine) mine.pack.visibility = no.visibility;
+      if (no) err(no.reason === "signedOut" ? "auth_failed" : no.reason === "offline" || no.reason === "later" ? "network" : "refused", no.message ?? "Not deleted: " + no.reason + ".",
+        { delete: no.reason, ...(no.visibility ? { visibility: no.visibility } : {}) });
+      if ("profile" in place) shared.delete(place.profile);
+      else if ("server" in place) serverShared.delete(place.server);
+      else studioUnshared.forget(place.studio);
+      return { deleted: true };
     },
     crucible_server_preview: (a) => {
       if (!online) err("network", "Kiln can't reach Crucible.");
@@ -879,6 +894,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       /** The Kiln of the servers, held against this pack. */
       setServerKiln: (slug: string, fit: PackServerInstallPlan["kiln"]) => { serverFits.set(slug, fit); },
       setOnline: (on: boolean) => { online = on; },
+      failUnshare: (reason: string, more?: { message?: string; visibility?: "link" | "public" }) => { unshareFails.push({ reason, ...more }); },
       setChecks: (versionId: string, c: CrucibleChecks) => { checks.set(versionId, clone(c)); },
       dropFromLibrary: (kind: ModKind, id: string) => { const i = d.library.findIndex((e) => e.kind === kind && e.id === id); if (i >= 0) d.library.splice(i, 1); },
       requests: () => clone(requests),

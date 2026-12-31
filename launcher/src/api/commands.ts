@@ -4233,7 +4233,7 @@ export const COMMANDS = [
   "community_posts", "community_post_seen", "community_post_solved", "community_post_delete", "community_presence_facts", "community_report_prepare", "community_report_send",
   "community_report_send_anonymous", "community_reports", "community_reports_refresh", "community_report_seen", "community_report_notify", "community_report_delete", "community_report_forget",
   "tester_status", "tester_join", "tester_leave", "tester_result_set", "tester_results_send", "community_steam_keyboard",
-  "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
+  "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_unshare", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
   "mod_links", "mod_link_info", "mod_link_fetch", "mod_link_ready", "mod_link_discard",
   "datapack_drafts", "datapack_open", "datapack_save", "datapack_delete", "datapack_pick", "datapack_export",
@@ -4876,6 +4876,8 @@ export interface CrucibleShared {
   pending?: boolean;
   /** Account-owned shares still require sign-in to update; native owner capabilities never cross IPC. */
   requiresSignIn: boolean;
+  /** Shared without an account, and this PC can delete it (crucible_unshare). */
+  keyHere?: boolean;
   /** The mods (kind/id) the next share links to instead of carrying, as the last one was asked to. */
   link?: string[];
 }
@@ -4940,6 +4942,12 @@ export const rentedPlayersSettingsLast = (serverId: ServerId) => call<RentedSett
 /** A task; result CrucibleShareResult. The next share of the same server is the next version under the same code. */
 export const crucibleShareServer = (serverId: ServerId, title?: string | null, link?: string[]) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null, link: link ?? null });
 export const crucibleServerShared = (serverId: ServerId) => call<CrucibleShared | null>("crucible_server_shared", { serverId });
+/** What a pack was shared from, by id. */
+export type SharedPlace = { profile: ProfileId } | { server: ServerId } | { studio: string };
+/** Deletes the pack shared from there and forgets the share. `visibility`: what the player was asked with. An error says
+ *  why in `detail.delete`: signedOut, banned, notThisPc, notFound, changed (with `visibility` as it is now), busy, later,
+ *  offline or uploading; everything stays as it was then. */
+export const crucibleUnshare = (place: SharedPlace, visibility: StudioVisibility) => call<{ deleted: boolean }>("crucible_unshare", { place, visibility });
 /** A task; result CrucibleServerPreview (downloads what the Library lacks of the pack's server part; the server does not change). */
 export const crucibleServerPreview = (serverId: ServerId, target: string) => call<TaskId>("crucible_server_preview", { serverId, target });
 /** A task; result PackServerInstallResult. Refused while the server runs; `consent` must be true. */
@@ -5059,6 +5067,7 @@ export type StudioVisibility = "link" | "public";
 export interface StudioModChoice { dep: "required" | "optional"; default?: boolean; env?: PackEnv }
 export interface StudioOverrideSpec { path: string; side: PackSide; keys: string[] }
 export interface StudioPublishedVersion { version: string; id: string; published: string; visibility: StudioVisibility; file?: string; pending?: boolean }
+/** `pack` empty: deleted on Crucible, only the versions kept on this PC are left. */
 export interface StudioPublished { pack: string; slug?: string; code?: string; url?: string; visibility: StudioVisibility; versions: StudioPublishedVersion[] }
 /** kiln-pack.json. */
 export interface PackSourceDoc {

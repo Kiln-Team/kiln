@@ -8916,6 +8916,30 @@
         "other": "{count} mods"
       }
     },
+    "delete": {
+      "button": "Supprimer le pack partagé",
+      "title": "Supprimer le pack partagé ?",
+      "link": "Le lien et le code {code} cessent de fonctionner tout de suite.",
+      "public": "Le pack disparaît de Crucible pour tout le monde.",
+      "installed": "Ceux qui l'ont installé le gardent, mais ne reçoivent plus de mises à jour.",
+      "keepsProfile": "Votre profil sur ce PC reste comme il est.",
+      "keepsServer": "Votre serveur et ses mods restent comme ils sont.",
+      "keepsStudio": "Le pack reste ici dans Pack Studio, avec son profil et les versions gardées sur ce PC.",
+      "undo": "C'est définitif. Si vous le partagez de nouveau, il aura un nouveau lien et un nouveau code.",
+      "uploading": "Il est encore en cours d'envoi. L'envoi est d'abord arrêté.",
+      "deleting": "Suppression…",
+      "done": "Le pack partagé est supprimé",
+      "doneText": "Son lien et son code ne fonctionnent plus.",
+      "signIn": "Ce pack appartient à votre compte Discord. Connectez-vous pour le supprimer.",
+      "changed": "Entre-temps, les personnes qui peuvent ouvrir ce pack ont changé. Rien n'a donc été supprimé. Relisez ce qui va se passer, puis choisissez Supprimer.",
+      "notThisPc": "Crucible ne reconnaît pas ce PC comme celui qui a partagé le pack. Il ne peut donc pas être supprimé d'ici. Le lien fonctionne toujours. S'il doit disparaître, demandez à l'équipe Kiln sur le Discord de Kiln.",
+      "notFound": "Crucible ne peut pas supprimer ce pack pour le moment. Il est peut-être en cours de vérification ou a été retiré. Réessayez plus tard.",
+      "notYours": "Crucible ne trouve pas ce pack dans votre compte. Si vous l'avez partagé avec un autre compte Discord, connectez-vous avec celui-ci. Sinon, réessayez plus tard.",
+      "busy": "Crucible est très occupé pour le moment. Attendez une minute, puis réessayez.",
+      "later": "Crucible ne peut pas supprimer le pack pour le moment. Réessayez plus tard.",
+      "offline": "Kiln n'arrive pas à joindre Crucible. Vérifiez votre connexion internet et réessayez.",
+      "stillUploading": "Le pack est encore en cours d'envoi. Arrêtez l'envoi, puis réessayez."
+    },
     "deck": {
       "shareTitle": "Partager {name}",
       "exportTitle": "Enregistrer {name} dans un fichier",

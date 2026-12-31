@@ -21,6 +21,7 @@ import MARK from "../assets/crucible/mark-64.png";
 import MARK_HI from "../assets/crucible/mark-128.png";
 import { useCommunityUi } from "../community/state";
 import { libraryChangedOf, notifyLibraryChanged } from "../shell/libraryChanged";
+import { canDelete, DeleteShareDialog, type DeleteShare } from "./DeleteShare";
 import { anyChange, codeInput, countsOf, crucibleTarget, shareEstimate } from "./code";
 import { fixedLinks, notLinks, PackRefusalBanner, packRefusal, packRefusalFix, type PackFix, type PackRefusal } from "../modInstall";
 import { clipboardPrefill } from "./prefill";
@@ -93,6 +94,8 @@ export async function startShare(qc: QueryClient, profileId: ProfileId, fix?: Pa
   } catch (e) {
     const err = api.toKilnError(e);
     const before = useShareRun.getState().runs[profileId];
+    // (a first share that was stopped has its link already: it is shown, and can be deleted)
+    void qc.invalidateQueries({ queryKey: crk.shared(profileId) });
     useShareRun.getState().set({ ...before, error: err, notLinks: [...no, ...notLinks(packRefusal(err, {}, !!before?.link?.length))] });
     const saidThere = useDock.getState().open === "share" || deckShare.open;
     if (!notifyLibraryChanged(qc, err, () => void startShare(qc, profileId, undefined, newLink)) && err.code !== "auth_failed" && !saidThere)
@@ -217,7 +220,35 @@ function Panel({ title, children, testid }: { title: ReactNode; children: ReactN
   );
 }
 
-function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: ProfileId; profileName: string }) {
+function SharePanel(p: { game: GameInstall; profileId: ProfileId; profileName: string }) {
+  const [deleting, setDeleting] = useState<DeleteShare | null>(null);
+  const qc = useQueryClient();
+  return (
+    <>
+      <SharePanelBody {...p} onDelete={setDeleting} />
+      {deleting && <DeleteShareDialog share={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); shareDeleted(qc, p.profileId); }} />}
+    </>
+  );
+}
+
+/** The profile's shared pack is gone: nothing is shared here any more, and Share makes a new link. */
+export function shareDeleted(qc: QueryClient, profileId: ProfileId) {
+  useShareRun.getState().clear(profileId);
+  qc.setQueriesData({ queryKey: crk.shared(profileId) }, null);
+  void qc.invalidateQueries({ queryKey: crk.shared(profileId) });
+}
+
+/** What "Delete the shared pack" of this profile deletes; null: nothing is shared, or it is not this PC's or account's. */
+export function useDeletable(profileId: ProfileId): DeleteShare | null {
+  const s = useProfileShare(profileId).data;
+  const status = useCrucibleStatus().data;
+  const run = useShareRun((x) => x.runs[profileId]);
+  const uploading = !!run && !run.result && !run.error;
+  if (!canDelete(s, status) || (uploading && !run.taskId)) return null;
+  return { what: { profile: profileId }, code: s.pack.code, visibility: s.pack.visibility, account: s.requiresSignIn, upload: uploading ? run.taskId : null };
+}
+
+function SharePanelBody({ profileId, profileName, onDelete }: { profileId: ProfileId; profileName: string; onDelete: (s: DeleteShare) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const status = useCrucibleStatus();
@@ -234,6 +265,8 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
   useEffect(() => { if (run?.result && !run.seen) useShareRun.getState().set({ ...run, seen: true }); }, [run]);
   const save = async () => { setSaving(true); await saveAsFile(qc, profileId, profileName, s?.version.version); setSaving(false); };
   const saveButton = <Button size="s" variant="ghost" loading={saving} onClick={() => void save()} data-testid="crucible-save-file">{t("crucible.save.button")}</Button>;
+  const deletable = useDeletable(profileId);
+  const deleteButton = deletable && <Button size="s" variant="ghost" onClick={() => onDelete(deletable)} data-testid="crucible-share-delete">{t("crucible.delete.button")}</Button>;
 
   if (uploading) {
     const pct = task?.progress != null ? Math.round(task.progress * 100) : null;
@@ -242,6 +275,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
         <p className="kcr-p" role="status" data-testid="crucible-share-progress">{shareLine(task?.message)}{pct != null && " · " + pct + "%"}</p>
         <ProgressBar value={task?.progress ?? 0} />
         <p className="k-hint">{t("crucible.share.keepsGoing")}</p>
+        {deleteButton && <div className="kcr-pop-actions">{deleteButton}</div>}
       </Panel>
     );
   }
@@ -268,6 +302,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
                 : <Button size="s" variant="primary" onClick={() => signInAndShare(true)} data-testid="crucible-signin">{t("crucible.share.signIn")}</Button>)
               : !(refusal && packRefusalFix(refusal)) && <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId, undefined, !!run.newLink)} data-testid="crucible-share-retry">{t("common.retry")}</Button>}
           {saveButton}
+          {deleteButton}
         </div>
       </Panel>
     );
@@ -297,6 +332,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
         <div className="kcr-pop-actions">
           <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</Button>
           {saveButton}
+          {deleteButton}
         </div>
       </Panel>
     );
@@ -309,6 +345,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
           <Button size="s" variant="primary" onClick={() => signInAndShare(!!run?.newLink)}
             data-testid="crucible-signin">{t("crucible.share.signIn")}</Button>
           <Button size="s" variant="ghost" loading={saving} onClick={() => void save()} data-testid="crucible-save-file">{t("crucible.share.saveInstead")}</Button>
+          {deleteButton}
         </div>
       </Panel>
     );
@@ -331,7 +368,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
         </div>
       ) : just ? <p className="kcr-p" data-testid="crucible-share-done">{run?.copied ? t("crucible.share.pasteIt") : t("crucible.share.copyIt")}</p> : null}
       {s?.pending && !result ? <p className="k-hint">{t("crucible.share.unconfirmed")}</p> : <LinkRows url={pack.url} code={pack.code} />}
-      <div className="kcr-pop-actions">{saveButton}{just && result && <span className="k-hint">{t("crucible.share.versionLine", { number: result.version.number })}</span>}</div>
+      <div className="kcr-pop-actions">{saveButton}{deleteButton}{just && result && <span className="k-hint">{t("crucible.share.versionLine", { number: result.version.number })}</span>}</div>
     </Panel>
   );
 }

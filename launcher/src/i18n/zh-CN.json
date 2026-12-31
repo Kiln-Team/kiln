@@ -8798,6 +8798,30 @@
         "other": "{count} 个模组"
       }
     },
+    "delete": {
+      "button": "删除已分享的整合包",
+      "title": "删除已分享的整合包？",
+      "link": "链接和代码 {code} 会立即失效。",
+      "public": "整合包会从 Crucible 上消失，所有人都看不到它。",
+      "installed": "已经安装的人可以继续使用，但不会再收到更新。",
+      "keepsProfile": "你这台电脑上的配置方案保持原样。",
+      "keepsServer": "你的服务器和它的模组保持原样。",
+      "keepsStudio": "整合包仍留在这里的 Pack Studio 中，它的配置方案和保存在这台电脑上的版本也会保留。",
+      "undo": "此操作无法撤销。再次分享时，会得到新的链接和新的代码。",
+      "uploading": "它还在上传。会先停止上传。",
+      "deleting": "正在删除…",
+      "done": "已删除分享的整合包",
+      "doneText": "它的链接和代码不再有效。",
+      "signIn": "这个整合包属于你的 Discord 账号。请登录后再删除。",
+      "changed": "在此期间，可以打开这个整合包的人有了变化，所以什么都没有删除。请再看一遍会发生什么，然后选择「删除」。",
+      "notThisPc": "Crucible 不认为这台电脑是分享这个整合包的电脑，所以无法从这里删除。链接仍然有效。如果必须删除，请到 Kiln Discord 联系 Kiln 团队。",
+      "notFound": "Crucible 现在无法删除这个整合包。它可能正在审核，或者已被下架。请稍后再试。",
+      "notYours": "Crucible 在你的账号里找不到这个整合包。如果你是用另一个 Discord 账号分享的，请用那个账号登录。否则请稍后再试。",
+      "busy": "Crucible 现在很忙。请等一分钟再试。",
+      "later": "Crucible 现在无法删除这个整合包。请稍后再试。",
+      "offline": "Kiln 连不上 Crucible。请检查网络后重试。",
+      "stillUploading": "整合包还在上传。请先停止上传，然后重试。"
+    },
     "deck": {
       "shareTitle": "分享 {name}",
       "exportTitle": "将 {name} 另存为文件",

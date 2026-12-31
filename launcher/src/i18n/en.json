@@ -9006,6 +9006,30 @@
         "other": "{count} mods"
       }
     },
+    "delete": {
+      "button": "Delete the shared pack",
+      "title": "Delete the shared pack?",
+      "link": "The link and the code {code} stop working at once.",
+      "public": "The pack disappears from Crucible for everyone.",
+      "installed": "Whoever has it installed keeps it, but gets no more updates.",
+      "keepsProfile": "Your profile on this PC stays as it is.",
+      "keepsServer": "Your server and its mods stay as they are.",
+      "keepsStudio": "The pack stays here in Pack Studio, with its profile and the versions kept on this PC.",
+      "undo": "This can't be undone. If you share it again, it gets a new link and a new code.",
+      "uploading": "It is still being uploaded. The upload is stopped first.",
+      "deleting": "Deleting…",
+      "done": "The shared pack is deleted",
+      "doneText": "Its link and code don't work any more.",
+      "signIn": "This pack belongs to your Discord account. Sign in to delete it.",
+      "changed": "Who can open this pack was changed in the meantime, so nothing was deleted. Read again what happens, then choose Delete.",
+      "notThisPc": "Crucible doesn't accept this PC as the one that shared the pack, so it can't be deleted from here. The link keeps working. If it has to go, ask the Kiln team on the Kiln Discord.",
+      "notFound": "Crucible can't delete this pack right now. It may be under review or was taken down. Try again later.",
+      "notYours": "Crucible doesn't find this pack in your account. If you shared it with another Discord account, sign in with that one. Otherwise try again later.",
+      "busy": "Crucible is busy right now. Wait a minute, then try again.",
+      "later": "Crucible can't delete the pack right now. Try again later.",
+      "offline": "Kiln can't reach Crucible. Check your internet and try again.",
+      "stillUploading": "The pack is still being uploaded. Stop the upload, then try again."
+    },
     "deck": {
       "shareTitle": "Share {name}",
       "exportTitle": "Save {name} as a file",

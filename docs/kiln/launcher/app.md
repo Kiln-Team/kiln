@@ -80,6 +80,22 @@ asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): th
 - It never holds a start up: no answer within two seconds, or a file that can't be read, and the game starts as before.
   A start without mods, from Steam or of a server doesn't ask.
 
+## Delete a shared pack (since 1.1.2)
+
+Wherever the launcher shows the link and code of a pack shared from it, there is **Delete the shared pack**: in Share to
+Crucible on Play and on the Deck, on a server's Modpack page (Pack code for players), and on Pack Studio's Publish tab.
+
+- **Who sees it.** Only who can really delete it: a pack shared without an account only on the PC it was shared from, an
+  account's pack when nobody else is signed in here. Signed out, the question asks for the sign-in first.
+- **The question** says what happens: the link and the code stop working at once, a public pack disappears from
+  Crucible, whoever has it installed keeps it without updates, it can't be undone, and sharing again gives a new link and
+  code. The profile, the server or the Pack Studio pack on this PC stays as it is.
+- **While it uploads,** the upload is stopped first.
+- **Afterwards** the share is forgotten, and Share makes a new link. A Pack Studio pack keeps its published versions, so
+  they can still be put on a server; the next publish makes a new pack.
+- **When it can't be deleted,** the window says why and what to do, and everything stays as it was. How it works:
+  [crucible.md](crucible.md), "Delete a shared pack".
+
 ## Layout
 | Path | What |
 |---|---|

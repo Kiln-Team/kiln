@@ -9032,6 +9032,30 @@
         "other": "{count} Mods"
       }
     },
+    "delete": {
+      "button": "Geteiltes Pack löschen",
+      "title": "Das geteilte Pack löschen?",
+      "link": "Der Link und der Code {code} funktionieren sofort nicht mehr.",
+      "public": "Das Pack verschwindet für alle von Crucible.",
+      "installed": "Wer es installiert hat, behält es, bekommt aber keine Updates mehr.",
+      "keepsProfile": "Dein Profil auf diesem PC bleibt, wie es ist.",
+      "keepsServer": "Dein Server und seine Mods bleiben, wie sie sind.",
+      "keepsStudio": "Das Pack bleibt hier im Pack Studio, mit seinem Profil und den Versionen, die auf diesem PC liegen.",
+      "undo": "Das lässt sich nicht rückgängig machen. Teilst du es noch einmal, bekommt es einen neuen Link und einen neuen Code.",
+      "uploading": "Es wird noch hochgeladen. Der Upload wird zuerst gestoppt.",
+      "deleting": "Wird gelöscht…",
+      "done": "Das geteilte Pack ist gelöscht",
+      "doneText": "Sein Link und sein Code funktionieren nicht mehr.",
+      "signIn": "Dieses Pack gehört zu deinem Discord-Konto. Melde dich an, um es zu löschen.",
+      "changed": "Inzwischen wurde geändert, wer dieses Pack öffnen kann. Deshalb wurde nichts gelöscht. Lies noch einmal, was passiert, und wähle dann Löschen.",
+      "notThisPc": "Crucible erkennt diesen PC nicht als den, der das Pack geteilt hat. Deshalb lässt es sich von hier aus nicht löschen. Der Link funktioniert weiter. Wenn es weg muss, frag das Kiln-Team im Kiln-Discord.",
+      "notFound": "Crucible kann dieses Pack gerade nicht löschen. Vielleicht wird es geprüft, oder es wurde schon entfernt. Versuche es später noch einmal.",
+      "notYours": "Crucible findet dieses Pack nicht in deinem Konto. Hast du es mit einem anderen Discord-Konto geteilt, melde dich mit dem an. Sonst versuche es später noch einmal.",
+      "busy": "Crucible ist gerade ausgelastet. Warte eine Minute und versuche es dann noch einmal.",
+      "later": "Crucible kann das Pack gerade nicht löschen. Versuche es später noch einmal.",
+      "offline": "Kiln erreicht Crucible nicht. Prüfe deine Internetverbindung und versuche es noch einmal.",
+      "stillUploading": "Das Pack wird noch hochgeladen. Stoppe den Upload und versuche es dann noch einmal."
+    },
     "deck": {
       "shareTitle": "{name} teilen",
       "exportTitle": "{name} als Datei speichern",

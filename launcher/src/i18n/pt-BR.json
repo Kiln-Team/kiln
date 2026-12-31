@@ -9032,6 +9032,30 @@
         "other": "{count} mods"
       }
     },
+    "delete": {
+      "button": "Excluir o pack compartilhado",
+      "title": "Excluir o pack compartilhado?",
+      "link": "O link e o código {code} param de funcionar na hora.",
+      "public": "O pack some do Crucible para todo mundo.",
+      "installed": "Quem já instalou continua com ele, mas não recebe mais atualizações.",
+      "keepsProfile": "Seu perfil neste PC fica como está.",
+      "keepsServer": "Seu servidor e os mods dele ficam como estão.",
+      "keepsStudio": "O pack continua aqui no Pack Studio, com o perfil dele e as versões guardadas neste PC.",
+      "undo": "Não dá para desfazer. Se você compartilhar de novo, ele ganha um link e um código novos.",
+      "uploading": "Ele ainda está sendo enviado. O envio é parado primeiro.",
+      "deleting": "Excluindo…",
+      "done": "O pack compartilhado foi excluído",
+      "doneText": "O link e o código dele não funcionam mais.",
+      "signIn": "Este pack pertence à sua conta do Discord. Entre para excluí-lo.",
+      "changed": "Nesse meio-tempo mudou quem pode abrir este pack, então nada foi excluído. Leia de novo o que acontece e depois escolha Excluir.",
+      "notThisPc": "O Crucible não reconhece este PC como o que compartilhou o pack, então não dá para excluir daqui. O link continua funcionando. Se ele precisar sumir, fale com a equipe do Kiln no Discord do Kiln.",
+      "notFound": "O Crucible não consegue excluir este pack agora. Ele pode estar em análise ou ter sido removido. Tente de novo mais tarde.",
+      "notYours": "O Crucible não encontra este pack na sua conta. Se você compartilhou com outra conta do Discord, entre com ela. Se não, tente de novo mais tarde.",
+      "busy": "O Crucible está ocupado agora. Espere um minuto e tente de novo.",
+      "later": "O Crucible não consegue excluir o pack agora. Tente de novo mais tarde.",
+      "offline": "O Kiln não consegue falar com o Crucible. Verifique sua internet e tente de novo.",
+      "stillUploading": "O pack ainda está sendo enviado. Pare o envio e tente de novo."
+    },
     "deck": {
       "shareTitle": "Compartilhar {name}",
       "exportTitle": "Salvar {name} como arquivo",

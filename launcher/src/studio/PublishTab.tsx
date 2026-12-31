@@ -13,6 +13,7 @@ import { useGame } from "../api/hooks";
 import { useT } from "../i18n";
 import { notLinks, PackLinkPublish, packRefusal, PackRefusalBanner, usePackLinks, type PackFix, type PackRefusal } from "../modInstall";
 import { useCommunityUi } from "../community/state";
+import { DeleteShareDialog, type DeleteShare } from "../crucible/DeleteShare";
 import { copyText, crucibleError, shortLink, useCrucibleStatus } from "../crucible/state";
 import { Banner, Button, Field, Modal, Select, TextArea, TextInput, fmtAgo, pickPaths, runTask, toast } from "../ui";
 import { analyze, refreshStudio, sk, toneWord, useAnalysisOf } from "./state";
@@ -43,6 +44,10 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<StudioPublishResult | null>(null);
   const [server, setServer] = useState<string | null>(null);
+  const [task, setTask] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<DeleteShare | null>(null);
+  // where the pack is on Crucible now (deleted there: only the versions kept on this PC are left)
+  const onSite = s.published?.pack ? s.published : null;
   useEffect(() => { setVersion(s.version); }, [s.version]);
   const { leave } = usePackLinks(st);
   const request = { version, changes: changes.trim() || null, visibility: vis, attest, gameBuilds: tested && build ? [build] : [], fresh: gone };
@@ -57,7 +62,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
     setRefused(null);
     try {
       if (summaryDirty) qc.setQueryData(sk.get(s.id), await api.studioSave(s.id, { ...s, summary: summary.trim() || null }));
-      const r = await runTask<StudioPublishResult>(() => api.studioPublish(s.id, request, gameId), { quiet: true });
+      const r = await runTask<StudioPublishResult>(async () => { const started = await api.studioPublish(s.id, request, gameId); setTask(started); return started; }, { quiet: true });
       setDone(r);
       setGone(false);
       // published: the backend cleared the source's notes, and the typed ones are no unsaved work any more
@@ -80,7 +85,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
       else toast.error(crucibleError(k), t("studio.publish.failed"));
       // what was looked up again during the publish shows in the tabs
       refreshStudio(qc, s.id);
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setTask(null); }
   };
   /** The one thing that puts a refusal right, then the publish again. */
   const putRight = async (fix: PackFix) => {
@@ -119,7 +124,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
       toast.error(crucibleError(k), t("studio.publish.failed"));
     } finally { setVisBusy(false); }
   };
-  const visDiffers = !!s.published && !s.published.versions.every((v) => v.pending) && s.published.visibility !== vis;
+  const visDiffers = !!onSite && !onSite.versions.every((v) => v.pending) && onSite.visibility !== vis;
   const report = an.report;
   const signedIn = !!status.data?.signedIn;
   const blocking = needs.data ?? [];
@@ -191,14 +196,18 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
           <ul>
             {[...s.published.versions].reverse().filter((v) => !v.pending).map((v) => (
               <li key={v.id} className="kst-row kst-between" data-testid={"studio-version-" + v.version}>
-                <span><span className="kst-mono">{v.version}</span> <span className="kst-dim">{v.visibility === "public" ? t("studio.state.public") : t("studio.state.link")} · {fmtAgo(v.published)}</span></span>
+                <span><span className="kst-mono">{v.version}</span> <span className="kst-dim">{onSite && (v.visibility === "public" ? t("studio.state.public") : t("studio.state.link")) + " · "}{fmtAgo(v.published)}</span></span>
                 <Button size="s" variant="ghost" disabled={!v.file} onClick={() => setServer(v.version)} data-testid={"studio-server-pack-" + v.version}>{t("studio.publish.toServer")}</Button>
               </li>
             ))}
           </ul>
-          {s.published.url && <p className="kst-p kst-dim">{shortLink(s.published.url)}{s.published.code ? " · " + s.published.code : ""}</p>}
+          {onSite?.url && <p className="kst-p kst-dim">{shortLink(onSite.url)}{onSite.code ? " · " + onSite.code : ""}</p>}
+          {onSite && (!busy || task) && <div className="kst-row"><Button size="s" variant="ghost" data-testid="studio-delete-shared"
+            onClick={() => setDeleting({ what: { studio: s.id }, code: onSite.code ?? "", visibility: onSite.visibility, account: true, upload: busy ? task : null })}>{t("crucible.delete.button")}</Button></div>}
         </div>
       )}
+      {deleting && <DeleteShareDialog share={deleting} onClose={() => setDeleting(null)}
+        onDeleted={() => { setDeleting(null); setDone(null); setGone(false); setAttest(false); setVisNeeds([]); refreshStudio(qc, s.id); }} />}
       {server && <ServerPack studio={st} version={server} onClose={() => setServer(null)} />}
     </section>
   );

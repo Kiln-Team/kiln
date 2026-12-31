@@ -9478,6 +9478,30 @@
         "other": "{count} modu"
       }
     },
+    "delete": {
+      "button": "Usuń udostępnioną paczkę",
+      "title": "Usunąć udostępnioną paczkę?",
+      "link": "Link i kod {code} od razu przestaną działać.",
+      "public": "Paczka zniknie z Crucible dla wszystkich.",
+      "installed": "Kto ją zainstalował, zachowa ją, ale nie dostanie już aktualizacji.",
+      "keepsProfile": "Twój profil na tym PC zostaje bez zmian.",
+      "keepsServer": "Twój serwer i jego mody zostają bez zmian.",
+      "keepsStudio": "Paczka zostaje tutaj w Pack Studio, razem z profilem i wersjami zapisanymi na tym PC.",
+      "undo": "Tego nie da się cofnąć. Jeśli udostępnisz ją ponownie, dostanie nowy link i nowy kod.",
+      "uploading": "Paczka jest jeszcze wysyłana. Najpierw wysyłanie zostanie zatrzymane.",
+      "deleting": "Usuwanie…",
+      "done": "Udostępniona paczka jest usunięta",
+      "doneText": "Jej link i kod już nie działają.",
+      "signIn": "Ta paczka należy do twojego konta Discord. Zaloguj się, aby ją usunąć.",
+      "changed": "W międzyczasie zmieniło się, kto może otworzyć tę paczkę, więc nic nie zostało usunięte. Przeczytaj jeszcze raz, co się stanie, i wybierz Usuń.",
+      "notThisPc": "Crucible nie rozpoznaje tego PC jako tego, z którego udostępniono paczkę, więc nie da się jej stąd usunąć. Link nadal działa. Jeśli musi zniknąć, zapytaj zespół Kiln na Discordzie Kiln.",
+      "notFound": "Crucible nie może teraz usunąć tej paczki. Może być sprawdzana albo została zdjęta. Spróbuj ponownie później.",
+      "notYours": "Crucible nie znajduje tej paczki na twoim koncie. Jeśli udostępniono ją z innego konta Discord, zaloguj się na nie. W innym razie spróbuj ponownie później.",
+      "busy": "Crucible jest teraz zajęty. Poczekaj minutę i spróbuj ponownie.",
+      "later": "Crucible nie może teraz usunąć paczki. Spróbuj ponownie później.",
+      "offline": "Kiln nie może połączyć się z Crucible. Sprawdź połączenie z internetem i spróbuj ponownie.",
+      "stillUploading": "Paczka jest jeszcze wysyłana. Zatrzymaj wysyłanie i spróbuj ponownie."
+    },
     "deck": {
       "shareTitle": "Udostępnij {name}",
       "exportTitle": "Zapisz {name} jako plik",
