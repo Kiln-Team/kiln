@@ -393,7 +393,7 @@ The pictures are in `mods/samples/MaterialSample/textures`, to start from:
 | `steel_h.png` | How high the steel stands, in grey: white is high. With `heightRange` below 1 the frost fills the low places first |
 | `frost_mask.png` | Where the frost lies: black is bare steel, white is all frost, grey a mix |
 
-Then name the blocks in your model step, `"materialMap": { "blade": "frosted_steel", "grip": "woven_cloth" }` ([On a model](#on-a-model)), and cook. The sample's Frosted Sword wears both.
+Then name the blocks in your model step, `"materialMap": { "blade": "frosted_steel", "grip": "woven_cloth" }` ([On a model](#on-a-model)), and cook. The sample's Frosted Sword wears such a pair, `frost_weathered` and `frost_grip_woven`.
 
 ### `detail` fields
 Short form: `"detail": "textures/pores_n.png"` sets `normal` at `uvScale` 1 and full strength everywhere.

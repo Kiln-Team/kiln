@@ -449,6 +449,32 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         r.file[at] = file;
         r.field[at] = field;
     };
+    const auto add_normal = [&](uint32_t slot, const char* what, const std::string& file, float strength, bool y_down, const char* field) {
+        MapRecipe& r = add(MapRecipe::Kind::normal, slot, what, kFormatBc5Unorm);
+        if (file.empty()) return;
+        read(r, 0, file, field);
+        r.value[0] = strength;
+        r.value[1] = y_down ? 1.0f : 0.0f;
+    };
+    // The game's channels: R metallic, G roughness, B occlusion, A reflectance. A number is the value without a map and a factor with one, as in glTF. `l` is either layer.
+    const auto add_params = [&](const auto& l, uint32_t slot, const char* what, const char* params, const char* metallic_roughness, const char* occlusion) {
+        const bool packed = l.params.empty() && (!l.metallic_roughness.empty() || !l.occlusion.empty());
+        // BC1 as the game's, or BC7 where alpha holds reflectance.
+        MapRecipe& r = add(packed ? MapRecipe::Kind::packed : MapRecipe::Kind::params, slot, what, l.reflectance_from_params ? kFormatBc7Unorm : kFormatBc1Unorm);
+        float metal = l.metallic, rough = l.roughness;  // the constant map's
+        if (!l.params.empty()) {
+            read(r, 0, l.params, params);
+            metal = l.has_metallic ? l.metallic : 1.0f;
+            rough = l.has_roughness ? l.roughness : 1.0f;
+        } else if (packed) {
+            read(r, 0, l.metallic_roughness, metallic_roughness);
+            read(r, 1, l.occlusion, occlusion);
+            metal = l.metallic_roughness.empty() || l.has_metallic ? l.metallic : 1.0f;
+            rough = l.metallic_roughness.empty() || l.has_roughness ? l.roughness : 1.0f;
+        }
+        r.value[0] = metal;
+        r.value[1] = rough;
+    };
     const auto add_scattering = [&] {
         if (!d.scattering || !d.scattering->has_map()) return;
         MapRecipe& r = add(MapRecipe::Kind::subsurface, kPbrTranslucencyMap, "subsurface", kFormatBc4Unorm);
@@ -473,34 +499,8 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         // The game cuts at alpha 0.5, fixed in its shaders. Another cutoff scales alpha so that it falls at 0.5.
         r.value[3] = !d.albedo.empty() && (d.alpha_test || d.hashed) && d.alpha_cutoff != 0.5f ? d.alpha_cutoff : 0.5f;
     }
-    {
-        MapRecipe& r = add(MapRecipe::Kind::normal, kPbrNormalMap, "normal", kFormatBc5Unorm);
-        if (!d.normal.empty()) {
-            read(r, 0, d.normal, "normal");
-            r.value[0] = d.normal_strength;
-            r.value[1] = d.normal_y_down ? 1.0f : 0.0f;
-        }
-    }
-    {
-        // The game's channels: R metallic, G roughness, B occlusion, A reflectance. A number is the value without a map and a factor with one, as in glTF.
-        const bool packed = d.params.empty() && (!d.metallic_roughness.empty() || !d.occlusion.empty());
-        // BC1 as the game's, or BC7 where alpha holds reflectance.
-        MapRecipe& r = add(packed ? MapRecipe::Kind::packed : MapRecipe::Kind::params, kPbrParamsMap, "material",
-                           d.reflectance_from_params ? kFormatBc7Unorm : kFormatBc1Unorm);
-        float metal = d.metallic, rough = d.roughness;  // the constant map's
-        if (!d.params.empty()) {
-            read(r, 0, d.params, "params");
-            metal = d.has_metallic ? d.metallic : 1.0f;
-            rough = d.has_roughness ? d.roughness : 1.0f;
-        } else if (packed) {
-            read(r, 0, d.metallic_roughness, "metallicRoughness");
-            read(r, 1, d.occlusion, "occlusion");
-            metal = d.metallic_roughness.empty() || d.has_metallic ? d.metallic : 1.0f;
-            rough = d.metallic_roughness.empty() || d.has_roughness ? d.roughness : 1.0f;
-        }
-        r.value[0] = metal;
-        r.value[1] = rough;
-    }
+    add_normal(kPbrNormalMap, "normal", d.normal, d.normal_strength, d.normal_y_down, "normal");
+    add_params(d, kPbrParamsMap, "material", "params", "metallicRoughness", "occlusion");
     if (!d.height.empty()) read(add(MapRecipe::Kind::height, kPbrHeightMap, "height", kFormatBc4Unorm), 0, d.height, "height");
     if (d.second_layer) {
         const MaterialLayerDef& l = *d.second_layer;
@@ -515,32 +515,8 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
             for (int c = 0; c < 3; ++c) r.value[c] = l.tint[c];
             r.value[3] = 0.5f;  // alpha cut always reads layer 0's albedo alone
         }
-        {
-            MapRecipe& r = add(MapRecipe::Kind::normal, kPbrNormalMap1, "normal1", kFormatBc5Unorm);
-            if (!l.normal.empty()) {
-                read(r, 0, l.normal, "secondLayer.normal");
-                r.value[0] = l.normal_strength;
-                r.value[1] = l.normal_y_down ? 1.0f : 0.0f;
-            }
-        }
-        {
-            const bool packed = l.params.empty() && (!l.metallic_roughness.empty() || !l.occlusion.empty());
-            MapRecipe& r = add(packed ? MapRecipe::Kind::packed : MapRecipe::Kind::params, kPbrParamsMap1, "material1",
-                               l.reflectance_from_params ? kFormatBc7Unorm : kFormatBc1Unorm);
-            float metal = l.metallic, rough = l.roughness;
-            if (!l.params.empty()) {
-                read(r, 0, l.params, "secondLayer.params");
-                metal = l.has_metallic ? l.metallic : 1.0f;
-                rough = l.has_roughness ? l.roughness : 1.0f;
-            } else if (packed) {
-                read(r, 0, l.metallic_roughness, "secondLayer.metallicRoughness");
-                read(r, 1, l.occlusion, "secondLayer.occlusion");
-                metal = l.metallic_roughness.empty() || l.has_metallic ? l.metallic : 1.0f;
-                rough = l.metallic_roughness.empty() || l.has_roughness ? l.roughness : 1.0f;
-            }
-            r.value[0] = metal;
-            r.value[1] = rough;
-        }
+        add_normal(kPbrNormalMap1, "normal1", l.normal, l.normal_strength, l.normal_y_down, "secondLayer.normal");
+        add_params(l, kPbrParamsMap1, "material1", "secondLayer.params", "secondLayer.metallicRoughness", "secondLayer.occlusion");
         if (!l.height.empty()) read(add(MapRecipe::Kind::height, kPbrHeightMap1, "height1", kFormatBc4Unorm), 0, l.height, "secondLayer.height");
         if (l.blend.use_map) read(add(MapRecipe::Kind::height, kPbrBlendMap, "blend", kFormatBc4Unorm), 0, l.blend.map, "secondLayer.blend");
     }
@@ -575,12 +551,7 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
     if (d.detail) {
         const MaterialDetailDef& det = *d.detail;
         // The shader gates the whole overlay pass (including overlayAoMap) on overlayNormalMap != 0, so a flat normal is emitted when only occlusion is given.
-        MapRecipe& r = add(MapRecipe::Kind::normal, kPbrOverlayNormalMap, "overlay_normal", kFormatBc5Unorm);
-        if (!det.normal.empty()) {
-            read(r, 0, det.normal, "detail.normal");
-            r.value[0] = det.normal_strength;
-            r.value[1] = det.normal_y_down ? 1.0f : 0.0f;
-        }
+        add_normal(kPbrOverlayNormalMap, "overlay_normal", det.normal, det.normal_strength, det.normal_y_down, "detail.normal");
         if (!det.occlusion.empty()) read(add(MapRecipe::Kind::height, kPbrOverlayAoMap, "overlay_ao", kFormatBc4Unorm), 0, det.occlusion, "detail.occlusion");
     }
     add_scattering();
