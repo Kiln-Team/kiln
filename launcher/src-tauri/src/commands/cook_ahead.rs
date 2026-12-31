@@ -189,6 +189,7 @@ struct Open {
     cancel: Arc<AtomicBool>,
     cooked: Vec<ModCook>,
     prepass_ran: bool,
+    prepass_failed: bool,
     joined: bool,
     max_progress: f32,
     last_stage: String,
@@ -316,6 +317,7 @@ impl Game {
                     cancel: flag,
                     cooked: Vec::new(),
                     prepass_ran: false,
+                    prepass_failed: false,
                     joined: false,
                     max_progress: 0.0,
                     last_stage: String::new(),
@@ -365,6 +367,7 @@ impl Game {
                     cancel: flag,
                     cooked: Vec::new(),
                     prepass_ran: false,
+                    prepass_failed: false,
                     joined: false,
                     max_progress: 0.0,
                     last_stage: String::new(),
@@ -414,6 +417,7 @@ impl Game {
             // Play can only speak for this round. Keep any earlier unjoined work visible too.
             o.joined = round.joined && o.cooked.is_empty();
             o.cooked.extend(round.run.mods.iter().cloned());
+            o.prepass_failed |= round.prepass_failed;
         }
         match round.stop {
             Stop::Done => {
@@ -502,7 +506,9 @@ impl Game {
             let said = if bad > 0 {
                 format!("{} prepared, {bad} failed ({})", o.cooked.len() - bad, failed.join(", "))
             } else if o.cooked.is_empty() {
-                if finished_clean && o.prepass_ran {
+                if finished_clean && o.prepass_failed {
+                    o.task.report(Some(1.0), "ShroudForge's startup pass failed");
+                } else if finished_clean && o.prepass_ran {
                     o.task.report(Some(1.0), "Mods prepared for the next start");
                 }
                 // paused before the first mod was done, or it went away meanwhile: the reason said last stays
@@ -1259,7 +1265,7 @@ print('ok: 1 file(s)')
 
     fn round(stop: Stop, cooked: usize) -> Round {
         let m = ModCook { id: "horse".into(), name: "Horse".into(), reason: kiln_manage::cook::CookReason::NotCooked, ok: true, error: None };
-        Round { run: kiln_manage::cook::CookRun { mods: vec![m; cooked], activation: None }, stop, joined: false }
+        Round { run: kiln_manage::cook::CookRun { mods: vec![m; cooked], activation: None }, stop, joined: false, prepass_failed: false }
     }
 
     fn with_open_task(sink: &Sink) -> Game {
@@ -1270,6 +1276,7 @@ print('ok: 1 file(s)')
             task,
             cooked: Vec::new(),
             prepass_ran: false,
+            prepass_failed: false,
             joined: false,
             max_progress: 0.0,
             last_stage: String::new(),
@@ -1368,6 +1375,32 @@ print('ok: 1 file(s)')
         assert_eq!(end_prepass(Stop::Canceled, true), Some(AGAIN_RUNNING));
         assert_eq!(last(), (TaskState::Done, "Paused while Steam updates the game".into()));
         assert_eq!(end_prepass(Stop::Done, false), None);
+        assert_eq!(last(), (TaskState::Done, "Mods prepared for the next start".into()));
+    }
+
+    #[test]
+    fn a_failed_prepass_says_it_failed_and_a_good_one_still_says_prepared() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let last = || tasks.lock().unwrap().last().map(|t| (t.state, t.message.clone().unwrap_or_default())).unwrap();
+
+        let mut g = with_open_task(&sink);
+        g.open.as_mut().unwrap().prepass_ran = true;
+        let mut failed = round(Stop::Done, 0);
+        failed.prepass_failed = true;
+        assert_eq!(g.after(&sink, failed, false), None);
+        assert_eq!(last(), (TaskState::Done, "ShroudForge's startup pass failed".into()));
+
+        let mut g = with_open_task(&sink);
+        g.open.as_mut().unwrap().prepass_ran = true;
+        let mut cooked_and_failed = round(Stop::Done, 2);
+        cooked_and_failed.prepass_failed = true;
+        assert_eq!(g.after(&sink, cooked_and_failed, false), None);
+        assert_eq!(last(), (TaskState::Done, "2 cooked".into()));
+
+        let mut g = with_open_task(&sink);
+        g.open.as_mut().unwrap().prepass_ran = true;
+        assert_eq!(g.after(&sink, round(Stop::Done, 0), false), None);
         assert_eq!(last(), (TaskState::Done, "Mods prepared for the next start".into()));
     }
 

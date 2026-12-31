@@ -141,6 +141,7 @@ test("cook task messages translate in all 11 locales and leave raw tool lines un
     "Preparing mods for the next start: 3 of 14",
     "Preparing mods for the next start",
     "Mods prepared for the next start",
+    "ShroudForge's startup pass failed",
     "Preparing the game's files: Alpha Stacker, 3 of 14",
     "Preparing the game's files: writing game data",
     "Preparing the game's files",

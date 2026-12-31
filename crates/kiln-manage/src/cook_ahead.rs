@@ -59,6 +59,8 @@ pub struct Round {
     pub stop: Stop,
     /// Play waited for this round: Play says what failed.
     pub joined: bool,
+    /// The pre-start ShroudForge pass ran after the cooks and failed.
+    pub prepass_failed: bool,
 }
 
 /// The round's progress as [`cook::cook_mods`] tells it: (index, total, job, a tool's line; None: the mod's start).
@@ -352,7 +354,7 @@ impl Ahead {
         {
             let mut s = self.lock();
             if s.running || s.foreground > 0 {
-                return Round { run: CookRun::default(), stop: Stop::Asked, joined: false };
+                return Round { run: CookRun::default(), stop: Stop::Asked, joined: false, prepass_failed: false };
             }
             s.running = true;
             s.cancel = false;
@@ -366,14 +368,15 @@ impl Ahead {
         }
         let ending = Ending(self);
         let mut waiting = Vec::new();
-        let stop = self.cook_all(dirs, install, locate, on_event, on_prepass, canceled, &mut waiting);
+        let mut prepass_failed = false;
+        let stop = self.cook_all(dirs, install, locate, on_event, on_prepass, canceled, &mut waiting, &mut prepass_failed);
         let (mut mods, joined): (Vec<ModCook>, bool) = {
             let s = self.lock();
             (s.all_results().into_iter().map(|x| x.0).collect(), s.joined)
         };
         drop(ending);
         mods.append(&mut waiting);
-        Round { run: CookRun { mods, activation: None }, stop, joined }
+        Round { run: CookRun { mods, activation: None }, stop, joined, prepass_failed }
     }
 
     /// Whether the background cooks `job` now.
@@ -405,9 +408,10 @@ impl Ahead {
         self.lock().settled = Some(seen);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn cook_all(&self, dirs: &DataDirs, install: &GameInstall, locate: &Locate, on_event: &mut OnEvent<'_>,
                 on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
-                canceled: &dyn Fn() -> bool, waiting: &mut Vec<ModCook>) -> Stop {
+                canceled: &dyn Fn() -> bool, waiting: &mut Vec<ModCook>, prepass_failed: &mut bool) -> Stop {
         let asked_to_end = || canceled() || self.lock().cancel;
         // the player may be in another install of the game: no cook beside that either (a dedicated server may run all
         // day, and does not count; one that loads the same mod folder does: cook::used_elsewhere)
@@ -462,7 +466,7 @@ impl Ahead {
             let due: Vec<CookJob> = jobs.into_iter().filter(|j| self.is_due(dirs, install, j, &build, &done)).collect();
             if due.is_empty() {
                 // After the last cook: nothing left due for this game.
-                if let Some(stop) = self.prepass_after_cooks(dirs, install, &here, &asked_to_end, &game_runs, &build, on_prepass) {
+                if let Some(stop) = self.prepass_after_cooks(dirs, install, &here, &asked_to_end, &game_runs, &build, on_prepass, prepass_failed) {
                     return stop;
                 }
                 self.settle(fingerprint(dirs, install));
@@ -595,6 +599,7 @@ impl Ahead {
             }
         }
     }
+    #[allow(clippy::too_many_arguments)]
     fn prepass_after_cooks(
         &self,
         dirs: &DataDirs,
@@ -604,6 +609,7 @@ impl Ahead {
         game_runs: &dyn Fn() -> crate::Result<bool>,
         build: &str,
         on_prepass: &mut dyn FnMut(&crate::prepass::ProgressEvent),
+        prepass_failed: &mut bool,
     ) -> Option<Stop> {
         let (low, settled_fp) = {
             let s = self.lock();
@@ -633,6 +639,7 @@ impl Ahead {
             }
             crate::prepass::AfterCooks::Failed(fp) => {
                 self.lock().prepass_failed.insert((fp, build.to_owned()));
+                *prepass_failed = true;
                 None
             }
             crate::prepass::AfterCooks::Running => Some(Stop::Running),

@@ -111,6 +111,7 @@ const EXACT_MESSAGES: Record<string, string> = {
   "Paused while Steam updates the game": "shell.cook.taskPausedSteam",
   "Preparing mods for the next start": "shell.cook.prepNextStart",
   "Mods prepared for the next start": "shell.cook.prepNextStartDone",
+  "ShroudForge's startup pass failed": "deck.home.sfPassTitle",
   "Preparing the game's files": "shell.startProgress.sfPassPreparing",
   "Preparing the game's files: writing game data": "shell.startProgress.sfPassCommit",
   "Preparing ShroudForge mods": "shell.startProgress.sfPassPreparing",
