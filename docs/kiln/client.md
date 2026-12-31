@@ -569,6 +569,9 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
   ```csharp
   if (Mods.Side != ModSide.Server && !Game.IsHost) return;   // a joined client, or the main menu
   ```
+
+  `Context.Tick` needs it as well: `Pre` and `Post` go on when a player leaves the world they hosted and joins another in
+  the same game, now as steps of the client world. End or skip there what the mod does for its own server world.
 - `ClientWorldSession`, `ServerWorldSession` and `ClientWorldSteps` count worlds and steps. `IsClientThread` tells
   whether the caller is on the main thread.
 - `NextTick()`: `await Client.NextTick()` continues on the main thread. An `await` inside a `Client.Tick` handler also
