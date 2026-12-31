@@ -329,14 +329,24 @@ rigid model's attach point is what the mod's own `assets/cook.json` ("worn" step
 right before any cook; where they say none, the cooked model's `<stem>.model.json` does. A folder's are in its
 `assets/cooked`, a package's in `<data>/<id>/.kiln-content/<sha256>/assets/cooked`, and the status check follows both,
 so a cook that ends after the overlay was made rebuilds it. A cooked file whose GUID is not the one the look of that
-model asks for (cooked under another mod id) is not used, and `problems` in `looks.json` names both GUIDs. A mod that cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and
-`source.json`). Referenced mod `MaterialBlock` textures are shrunk to at most 1024 px lossless WebP (in small batches)
-into `looks/<mod>/_mat/` and described in `looks.json` `materials`; enabled mods' `mode: "override"` steps in
-`assets/cook.json` whose target GUID is one of the character figure's models (from `character-assets/index.json`) are
-collected into `looks.json` `overrides` (later enabled mod in Kiln's load order wins). A rebuild reads at most 16 GB of
-one package, copies up to 10 GB of preview looks per mod (256 MB per file), and decodes no picture over 1 GB of pixels
-(16384² RGBA); a mod that hits a limit is marked `tooLarge` in `looks.json` so the Appearance editor shows a notice. A
-status check of an unchanged set reads only each package's directory and manifest and the file times.
+model asks for (cooked under another mod id) is not used, and `problems` in `looks.json` names both GUIDs. A mod that
+cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and `source.json`).
+
+`looks.json` also has the mods' own `MaterialBlock`s a look or an override uses (`materials`): their pictures are made
+at most 1024 px wide and high, a few at a time, and written as lossless WebP into `looks/<mod>/_mat/`. Of the enabled
+mods that replace one game material (`replaces`) the first in the load order draws, as in the game. A material with no
+colour the preview can draw (its picture cannot be read, or it is `transparent` and gives neither `albedo` nor `tint`)
+is left out: the model then shows its glTF's own. `overrides` are the enabled mods' `mode: "override"` steps in
+`assets/cook.json` for the models of the character figure (`character-assets/index.json`): a mod built for the Gate comes
+before an older one, then the later in the load order wins ([assets.md](../services/assets.md)). Where such a step maps
+no material, the model takes those of its `base`, as the cook does.
+
+What is read is bounded, so a rebuild stays small in memory whatever a mod holds: at most 16 GB of one package in all,
+128 MB for a model's file and 256 MB for a model with every file it names (what the preview takes), 256 MB for a
+material's PNG, which may be up to 16384 px wide and high (it is made smaller while it is read; an interlaced one up to
+256 MB of pixels), and 10 GB of copies per mod. Nothing is copied when the disk is nearly full. A mod that goes over one
+of the sizes is marked `tooLarge`, and the Appearance editor says so. A status check of an unchanged set reads only each
+package's directory and manifest and the file times.
 
 Per item: `id` = FNV-1a-32 of the GUID's 16 bytes in memory order (kiln.content's `NewContent.IdOf`, checked against
 the lab export), `debug` = its name, `base` = its base item, names per language (`texts.<lang>.name`, else
