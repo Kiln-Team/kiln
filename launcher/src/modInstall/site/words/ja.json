@@ -70,6 +70,7 @@
     "beta": "これはベータ版です。このプロジェクトには正式版がまだありません。",
     "brings": "{name} {version} も追加します。",
     "needs": "{by} に必要な {name} {version} も追加します。",
+    "newer": "{by} にはこのバージョンが必要です。",
     "leaves": "{name} を取り除きます。新しいバージョンには含まれていません。"
   },
   "undo": {
@@ -147,8 +148,10 @@
       "client": "ゲームのみ",
       "server": "サーバーのみ"
     },
+    "updates": "一緒に更新:",
     "also": "一緒にインストール:",
     "neededBy": "{by} に必要",
+    "partOf": "{by} に付属",
     "leaves": "含まれなくなったためプロファイルから外れます: {names}",
     "leavesServer": "含まれなくなったためサーバーから外れます: {names}",
     "players": "参加するプレイヤーにも必要になる場合があります: {names}",
@@ -496,6 +499,7 @@
       "tabs": "このページの項目",
       "tab": {
         "about": "説明",
+        "addons": "アドオン",
         "pictures": "画像",
         "versions": "バージョン",
         "changes": "更新履歴"
@@ -518,6 +522,10 @@
       "open": "kiln.nexus で開く",
       "report": "通報",
       "reportHint": "ブラウザーでこのページを開き、そこから通報できます"
+    },
+    "addons": {
+      "lead": "{title} 用の追加モッドです。それぞれ独立したモッドで、{title} と一緒でないと動きません。",
+      "for": "{title} のアドオン"
     },
     "version": {
       "here": "入手済み",

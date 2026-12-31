@@ -89,7 +89,9 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
   };
 
   // a mod that is current, stays or was gone back from is not news here; asked about on its own, it says why
-  const blocked = (plan?.blocked ?? []).filter((b) => (single ? keyOf(b) === single || !["not-newer"].includes(b.why) : !["not-newer", "stays", "undone"].includes(b.why)));
+  // (and one that another mod needs newer is updated after all: its group says so)
+  const goesAnyway = new Set(plan?.groups.flatMap((g) => g.mods).map(keyOf));
+  const blocked = (plan?.blocked ?? []).filter((b) => !goesAnyway.has(keyOf(b)) && (single ? keyOf(b) === single || !["not-newer"].includes(b.why) : !["not-newer", "stays", "undone"].includes(b.why)));
   // one line for all of a kind that needs the same: many mods of a modpack, or a check that reached nobody
   const many = (["not-checked", "pinned"] as const).map((why) => blocked.filter((b) => !single && b.why === why && !sourceMoved(b))).filter((l) => l.length > 1);
   const each = blocked.filter((b) => !many.some((l) => l.includes(b)));
@@ -226,6 +228,7 @@ function PlanGroup({ group, choose, server, keepsNone, on, locked, said, onYes, 
                 m.source.provider === "crucible" && m.source.packName ? t("modInstall.window.fromPack", { pack: m.source.packName }) : "",
                 m.source.provider === "catalog" ? site("from") : ""].filter(Boolean).join(" · ")}
             </p>
+            {m.neededBy && <p className="k-mi-note" data-testid="update-newer">{site("plan.newer", { by: m.neededBy })}</p>}
             {planReasons(t, m, server).map((r) => <p key={r} className="k-mi-note warn">{r}</p>)}
             {!choose && m.fit === "unknown" && !keepsNone && <p className="k-mi-note">{t("modInstall.ask.canGoBack", { from: m.from.version })}</p>}
             {m.notes && <Notes notes={m.notes} version={m.version} open={!choose} />}

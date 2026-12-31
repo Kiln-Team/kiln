@@ -28,7 +28,7 @@ import {
 } from "../src/shell/mods";
 import {
   isUnusedVersionRemoval, leftBehindSettings, removalCompanionNotes,
-  removalCompanionsForTarget, removalSameNameNote,
+  removalCompanionsForTarget, removalNeededNote, removalSameNameNote,
 } from "../src/shell/removeMod";
 import { companionOffStillApplies, setCompanionOff, type useMods } from "../src/shell/useMods";
 
@@ -597,4 +597,40 @@ test("review regressions: kept-only remaining version, multi-copy same version, 
   const qc = setupQc(allKeptLibs, makeProfile({}));
   const cardHtml = renderToStaticMarkup(<QueryClientProvider client={qc}><LibraryCard /></QueryClientProvider>);
   expect(cardHtml).toContain("4 earlier versions, 400 B");
+});
+
+test("a removal names the mods of the profile that need it, by their manifests; optional needs, other engines and mods outside the profile are no reason", () => {
+  const needs = (kind: ModKind, id: string, name: string, manifest: unknown) => lib(kind, id, name, [ver(id, "1.0.0", { manifest: manifest as never })]);
+  const library = [
+    lib("kiln", "riders", "Riders", [ver("riders", "2.0.0"), ver("riders", "1.0.0")]),
+    lib("kiln", "stables", "Stables"),
+    lib("native", "hooks", "Hooks"),
+    lib("emf", "Core", "EMF Core"),
+    needs("kiln", "heights", "Heights", { dependencies: { kiln: ">=1.0", riders: ">=1.0", stables: { version: "*", optional: false } } }),
+    needs("kiln", "saddles", "Saddles", { dependencies: [{ id: "riders", version: ">=1.0" }] }),
+    needs("kiln", "maybe", "Maybe", { dependencies: { riders: { version: "*", optional: true } } }),
+    needs("kiln", "elsewhere", "Elsewhere", { dependencies: { riders: "*" } }),
+    needs("native", "camera", "Camera", { requires: ["hooks"] }),
+    needs("emf", "teleport", "Teleport", { depends: { core: { version: ">=1" }, riders: "*" } }),
+  ];
+  const profile = makeProfile({
+    kiln: [pm("riders"), pm("stables"), pm("heights"), pm("saddles", false), pm("maybe")],
+    native: [pm("hooks"), pm("camera")],
+    emf: [pm("Core"), pm("teleport")],
+  });
+  const rows = buildRows(inputs({ library, profile }));
+  const row = (key: string) => rows.find((r) => r.key === key)!;
+  const note = (...keys: string[]) => removalNeededNote(keys.map(row), rows, [], new Set());
+
+  expect(note("kiln/riders")).toBe("Heights and Saddles need Riders and won't work without it.");
+  expect(note("kiln/stables")).toBe("Heights needs Stables and won't work without it.");
+  expect(note("native/hooks")).toBe("Camera needs Hooks and won't work without it.");
+  expect(note("emf/Core")).toBe("Teleport needs EMF Core and won't work without it.");
+  expect(note("kiln/maybe")).toBeNull();
+  // removed with it: nothing stays behind that needs it
+  expect(note("kiln/riders", "kiln/heights", "kiln/saddles")).toBeNull();
+  expect(note("kiln/riders", "kiln/heights")).toBe("Saddles needs Riders and won't work without it.");
+  expect(note("kiln/riders", "kiln/stables")).toBe("Heights and Saddles need some of these mods and won't work without them.");
+  // only a version the profile doesn't use goes: the mod itself stays
+  expect(removalNeededNote([row("kiln/riders")], rows, [], new Set(), isUnusedVersionRemoval({ row: row("kiln/riders"), version: "2.0.0" }))).toBeNull();
 });

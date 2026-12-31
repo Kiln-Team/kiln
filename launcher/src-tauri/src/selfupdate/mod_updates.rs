@@ -727,7 +727,7 @@ mod imp {
             let planned = |id: &str| apply::PlanMod {
                 kind: ModKind::Kiln, id: id.into(), name: id.into(), from: of(id), version: "1.2.0".into(), source: apply::Source::Library { hash: String::new() },
                 fit: kiln_manage::updates::status::Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
-                data_too_big: false, confirmed: false, page_url: None,
+                data_too_big: false, confirmed: false, page_url: None, needed_by: None,
             };
             let plan = Plan {
                 profile: "main".into(), blocked: Vec::new(), running: None, server_bound: false, keeps_none: false, download_bytes: 0,
