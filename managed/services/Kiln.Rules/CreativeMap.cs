@@ -325,6 +325,18 @@ internal static unsafe class CreativeMap
         Warning,
     }
 
+    private sealed record PathIn(string Folder, string File);
+    private static PathIn? _bookPath;
+
+    // The book's file in the config folder of now. The book asks at every step (under its own lock, so none here): a new
+    // path only for another folder.
+    private static string BookPath()
+    {
+        var folder = KilnPaths.Config;
+        if (_bookPath is { } p && ReferenceEquals(p.Folder, folder)) return p.File;
+        return (_bookPath = new PathIn(folder, Path.Combine(folder, CreativeMapBook.FileName))).File;
+    }
+
     private static readonly object Lock = new();
     private static int _choice;            // in effect (an index into Choices)
     private static int _want;              // the player's setting for this world and character (or this session)
@@ -335,10 +347,11 @@ internal static unsafe class CreativeMap
     internal static int Context { get { lock (Lock) return _context; } }
     internal static bool Ready => Book.Ready;
     private static (int Kept, int Applied) _reported;
+    private static bool _hookSeen;
     private static string? _toldFor;       // the place whose "not used" note was shown
 
     // seams (tests): the book, the hook, the player's note
-    internal static CreativeMapBook Book = new(() => Path.Combine(KilnPaths.Config, CreativeMapBook.FileName));
+    internal static CreativeMapBook Book = new(BookPath);
     internal static Func<bool>? HookProbe;
     internal static Func<uint, float, int>? HookCall;
     internal static Action<string>? NoteSink;
@@ -392,7 +405,8 @@ internal static unsafe class CreativeMap
             if (HookProbe is { } p) return p();
             try
             {
-                return RulesNative.HasCreative && (RulesNative.Hooks & RulesNative.HookMap) != 0;
+                // the hook goes in as kiln.rules loads, or never: once seen, it is not asked for again
+                return _hookSeen || (_hookSeen = RulesNative.HasCreative && (RulesNative.Hooks & RulesNative.HookMap) != 0);
             }
             catch (Exception)
             {
@@ -510,7 +524,8 @@ internal static unsafe class CreativeMap
         lock (Lock)
         {
             RefreshBook();
-            var available = Available;
+            // nothing kept and nothing in effect (most players): the hook makes no difference, so it is not asked for
+            var available = (_want != 0 || _choice != 0) && Available;
             var held = _want == 0 ? HeldReason.None
                 : _allowed is null ? HeldReason.None  // not in a world: nothing to say yet
                 : _allowed != true ? HeldReason.Permission

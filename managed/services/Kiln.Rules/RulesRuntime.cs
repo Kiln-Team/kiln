@@ -478,11 +478,12 @@ internal static unsafe class RulesRuntime
         lock (Gate) return PlayersByEntity.TryGetValue(player, out var state) && state.GraceUntil is not null;
     }
 
+    // nativeHooks: RulesNative.BothHooks when the caller read them already (a pass over all players reads them once).
     private static EffectiveRules Combine(EntityId player, WorldPosition? at, RuleSet? replace = null, PlayerRules? replacement = null) =>
         Combine(player, at, out _, replace, replacement);
 
     private static EffectiveRules Combine(EntityId player, WorldPosition? at, out RulesNativePart managedNative,
-        RuleSet? replace = null, PlayerRules? replacement = null)
+        RuleSet? replace = null, PlayerRules? replacement = null, (uint Hooks, uint Hooks2)? nativeHooks = null)
     {
         List<(RuleSet?, PlayerRules)> matching;
         lock (Gate)
@@ -491,24 +492,25 @@ internal static unsafe class RulesRuntime
             matching = SetsList.Where(s => s.Active && s.Scope.Covers(player, at))
                 .Select(s => ((RuleSet?)s, ReferenceEquals(s, replace) ? replacement! : NoClipMath.WithoutSpent(s.Rules, s.Id, s.Version, spent))).ToList();
         }
-        var key = CanPredictFlightKey(player);
+        var hooks = nativeHooks ?? RulesNative.BothHooks;
+        var key = CanPredictFlightKey(player, hooks.Hooks);
         var input = key ? RulesNet.FlightInputOf(player) : default;
         var managedRaw = RulesMath.CombineRaw(player, matching, input.Takeoff);
-        var managedHeld = FinalizeEffective(_limits.Hold(managedRaw), player, at, input, key);
+        var managedHeld = FinalizeEffective(_limits.Hold(managedRaw), player, at, input, key, hooks);
         managedNative = managedHeld.Native;
         if (ExternalBridge is { } bridge && bridge.TryGetExternal(player.Value, out var ext) &&
             (ext.PresentFlags != 0 || ext.FloatMask != 0 || ext.NativeExtraMask != 0))
         {
             var combinedRaw = OverlayExternal(managedRaw, matching, in ext);
-            return FinalizeEffective(_limits.Hold(combinedRaw), player, at, input, key);
+            return FinalizeEffective(_limits.Hold(combinedRaw), player, at, input, key, hooks);
         }
         return managedHeld;
     }
 
     private static EffectiveRules FinalizeEffective(EffectiveRules held, EntityId player, WorldPosition? at,
-        RulesNet.FlightInput input, bool key)
+        RulesNet.FlightInput input, bool key, (uint Hooks, uint Hooks2) hooks)
     {
-        var rules = WithFlightKey(RulesTravel.Supported(RulesCrafting.Supported(held)), input, key);
+        var rules = WithFlightKey(RulesTravel.Supported(RulesCrafting.SupportedHere(held, hooks)), input, key);
         rules = WithFlightSpeeds(rules, CanPredictFlightSpeeds(player));
         rules = WithFlightPose(rules, CanPredictLevitate(player));
         if (rules.CharacterFlight != CharacterFlightMode.BuildingArea) return rules;
@@ -854,10 +856,11 @@ internal static unsafe class RulesRuntime
         }
         var present = new HashSet<EntityId>();
         var ended = new List<PlayerState>();
+        (uint Hooks, uint Hooks2)? hooks = null;
         foreach (var p in list)
         {
             present.Add(p.Entity);
-            var eff = Combine(p.Entity, p.At, out var managedNative);
+            var eff = Combine(p.Entity, p.At, out var managedNative, nativeHooks: hooks ??= RulesNative.BothHooks);
             PlayerState s;
             lock (Gate)
             {
@@ -879,6 +882,7 @@ internal static unsafe class RulesRuntime
                 {
                     s.ManagedNative = managedNative;
                     PushNative(s, owner);
+                    hooks = null;
                 }
                 continue;
             }
@@ -886,6 +890,7 @@ internal static unsafe class RulesRuntime
             s.ManagedNative = managedNative;
             if (eff.KeepBuildsOutsideBases) WantBuildEvents();
             Apply(s, before, owner);
+            hooks = null;  // a rule's first use may put its hook in, or find that it cannot
             if (s.Clip is not null) ended.Add(s);
             if (Events.HasSubscribers<PlayerRulesChangedEvent>()) Events.Post(new PlayerRulesChangedEvent(before, eff));
             Log(LogLevel.Info, $"player {p.Name} ({p.Entity}): {eff}" + (eff.Denied.Count > 0 ? $" (rules.json denies {string.Join(", ", eff.Denied)})" : ""));
@@ -1025,8 +1030,8 @@ internal static unsafe class RulesRuntime
 
     // The flight key changes when the player's game predicts a take-off: only for a game that flies and confirmed the
     // hooks read the flight key (kiln:rules message 2, since 0.2.0-dev.32.37). Another game takes off by jumping.
-    internal static bool CanPredictFlightKey(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated
-        ? (RulesNative.Hooks & RulesNative.HookFlightKey) != 0
+    private static bool CanPredictFlightKey(EntityId player, uint hooks) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated
+        ? (hooks & RulesNative.HookFlightKey) != 0
         : CanPredictFlight(player) && Network.Available && RulesNet.FlightKeyReady(Network.PeerOf(player));
 
     // Glider steering changes the glide the player's game predicts: on a dedicated server only for a game that confirmed

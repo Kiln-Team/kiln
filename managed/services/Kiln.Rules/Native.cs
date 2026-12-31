@@ -250,14 +250,19 @@ internal static unsafe class RulesNative
     public static CreativeTable* C => _c != null ? _c : (_c = Services.Get<CreativeTable>(Service, Version));
     public static bool HasCreative => C != null;
 
+    /// <summary>Tests: replaces the hooks <see cref="BothHooks"/> reads (and counts the reads); none of the second word.</summary>
+    internal static Func<uint>? HooksProbe;
+
     /// <summary>The installed hooks (0 without the service).</summary>
     public static uint Hooks => BothHooks.Hooks;
 
-    /// <summary>The installed hooks of both words (KilnRulesStatus.hooks and hooks2), read once.</summary>
+    /// <summary>The installed hooks of both words (KilnRulesStatus.hooks and hooks2), read once. kiln.rules counts its players
+    /// for the same answer, a look at every slot: ask once for a pass over the players, and not at every step.</summary>
     public static (uint Hooks, uint Hooks2) BothHooks
     {
         get
         {
+            if (HooksProbe is { } probe) return (probe(), 0);
             if (T == null) return (0, 0);
             var st = new Status { Size = (uint)sizeof(Status) };
             return T->GetStatus(&st) == 0 ? (st.Hooks, st.Hooks2) : (0u, 0u);
