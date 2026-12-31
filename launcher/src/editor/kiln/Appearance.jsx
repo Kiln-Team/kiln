@@ -25,7 +25,7 @@ import { gridKey, useEditorEnv } from './env.jsx';
 import { readOnly, useSession } from './session.js';
 import { COLOR_FIELDS, PROFILE_FIELDS, gameKnows, gameParts, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, styleName,
   swatch, viewOf, voiceBody, withPreset, hexId } from './looks.js';
-import { ID_FIELDS, clearLayer, decodeLook, layerEmpty, layerFields, layerParts, layerPlaces, overLook, shapeOf, withPart, withPlace, withShape } from '../shared/character-look.mjs';
+import { ID_FIELDS, clearLayer, decodeLook, layerEmpty, layerFields, layerParts, layerPlaces, overLook, shapeExtras, shapeOf, withPart, withPlace, withShape } from '../shared/character-look.mjs';
 import { MIN_KILN, modGroups, pendingMods, pickModField, pickRace, placeGroups, presetLook, runtimeReads, showsModLooks, useModLooks } from './mod-looks.js';
 import { gameName } from './game-names.js';
 import { lookArt } from './look-art.js';
@@ -931,7 +931,8 @@ export default function Appearance({ model, setModel }) {
   const groups = modGroups(modLooks).filter(showsModLooks);
   const pending = pendingMods(modLooks);
   const modParts = [...modLooks.items.values()].filter((it) => it.kind === 'part' && it.slot && it.enabled !== false && it.unlock !== 'Mods only');
-  const sizeValue = layer?.shape ? { height: layer.shape.Height ?? 1, ...(layer.shape.Width != null ? { width: layer.shape.Width } : {}) } : null;
+  // a shape can hold only what this tab doesn't show (proportions, bones of mods' sets): the size is the game's then
+  const sizeValue = shapeOf(layer?.shape) ? { height: layer.shape.Height ?? 1, ...(layer.shape.Width != null ? { width: layer.shape.Width } : {}) } : null;
   const old = (what) => runtimeKnown && !can(what);
   // the runtime the offered mod looks need, when the game's is older: a race or colour needs the newer one, and so does a
   // mod Kiln has not read yet (a game Kiln older than that never reports a mod's races, colours or parts: starting the
@@ -1078,8 +1079,11 @@ export function ProfileLook({ value, onChange, disabled = false, mods: serverMod
   const named = PROFILE_FIELDS.some((f) => v[f] != null) || v.parts != null || v.shape != null;
   const sceneMods = Object.fromEntries(PROFILE_FIELDS.filter((f) => isModName(v[f])).map((f) => [f, v[f]]));
   const kiln = {
-    shape: <SizeTiles value={v.shape ?? null} disabled={disabled} look={s.shown} scene={scene} keepWord={t('servers.characters.lookOwn')}
-      onChange={(shapeValue) => drop((n) => { if (shapeValue) n.shape = shapeValue; else delete n.shape; })} />,
+    shape: <SizeTiles value={v.shape && Object.keys(v.shape).some((k) => k !== 'proportions' && k !== 'ownBones') ? v.shape : null} disabled={disabled} look={s.shown} scene={scene} keepWord={t('servers.characters.lookOwn')}
+      onChange={(shapeValue) => drop((n) => {
+        const kept = shapeValue ?? shapeExtras(n.shape);
+        if (kept) n.shape = kept; else delete n.shape;
+      })} />,
     parts: parts.length ? <div className="ke-mcs" data-testid="profile-look-parts">{partCards}</div> : <Empty tab="parts" line={t('editor.look.partsNone')} />,
     mods: Object.keys(cards).length || parts.length
       ? <div className="ke-mcs">{Object.keys(cards).map(fieldCard)}{partCards}</div>

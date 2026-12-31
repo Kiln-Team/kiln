@@ -31,10 +31,12 @@ export type Values = {
  *  Kiln 0.2.0-dev.33.18 also `parts` (a BodyPartSlot name other than hair and beard -> a part's name, or "none") and
  *  `shape` (the body size: height, width, labels, colliders, step, camera, each above 0): the look editor (Appearance.jsx
  *  ProfileLook) shows the parts as cards that can be taken off and picks the height and width from figure tiles, keeping
- *  the other factors as they are. */
+ *  the other factors as they are, and what it doesn't show of the shape: `proportions` (0.2.0-dev.33.34) and `ownBones`
+ *  (0.2.0-dev.33.46, bones of mods' sets by full name), which the server checks. */
 export const lookNames = ["body", "preset", "voice", "hair", "beard", "hairColor", "beardColor", "skin", "eyeBrows", "eyes"] as const;
 export const shapeFactors = ["height", "width", "labels", "colliders", "step", "camera"] as const;
-export type Appearance = { data?: string; parts?: Record<string, string>; shape?: Partial<Record<typeof shapeFactors[number], number>> }
+export type Shape = Partial<Record<typeof shapeFactors[number], number>> & { proportions?: Record<string, api.Json>; ownBones?: Record<string, api.Json> };
+export type Appearance = { data?: string; parts?: Record<string, string>; shape?: Shape }
   & Partial<Record<typeof lookNames[number], string>>;
 /** Neither data, a name, a body part nor a shape: the server refuses it. */
 export const appearanceEmpty = (a: Appearance) => typeof a.data !== "string" && !lookNames.some(n => typeof a[n] === "string")
@@ -131,8 +133,9 @@ const named = (item: unknown) => object(item) && typeof item.name === "string" &
 // An appearance's body parts and shape, as Kiln.Saves takes them (it checks the names against the server's catalog).
 const lookParts = (v: unknown) => object(v) && Object.keys(v).length > 0
   && Object.entries(v).every(([slot, name]) => !!slot.trim() && typeof name === "string" && !!name.trim());
-const lookShape = (v: unknown) => object(v)
-  && Object.entries(v).every(([k, n]) => (shapeFactors as readonly string[]).includes(k) && typeof n === "number" && Number.isFinite(n) && n > 0);
+export const lookShape = (v: unknown) => object(v)
+  && Object.entries(v).every(([k, n]) => k === "proportions" || k === "ownBones" ? object(n)
+    : (shapeFactors as readonly string[]).includes(k) && typeof n === "number" && Number.isFinite(n) && n > 0);
 
 function validRule(part: string, rule: unknown) {
   if (!parts.includes(part as Part)) return false;
