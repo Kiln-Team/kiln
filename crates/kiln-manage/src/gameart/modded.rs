@@ -37,7 +37,8 @@ use std::rc::Rc;
 /// 5: packaged mods (`.kiln`) are read like folders; a mod that cannot be read is named in `problems`.
 /// 6: `looks.json` carries mod material blocks (shrunk preview textures) and enabled mods' character model overrides,
 /// and raises limits for large mods.
-pub const MODDED_RECIPE: u32 = 6;
+/// 7: `source.json` keeps every file outside packages the build read, with its content's hash ([`ModdedInfo::read`]).
+pub const MODDED_RECIPE: u32 = 7;
 pub const DIR: &str = "modded";
 /// guid -> icon file stem (`<debugName>`) of every extracted item icon, written by the editor extraction.
 pub const ICON_INDEX: &str = ".icon-index.json";
@@ -150,6 +151,10 @@ pub struct ModdedInfo {
     pub exports: Vec<String>,
     #[serde(default)]
     pub problems: Vec<String>,
+    /// The files outside packages the build read, also those a mod only names (a look's model and its textures, a preview
+    /// picture, an icon in a folder of its own), each with its content's sha256 then ([`modded_fp::Reads`]).
+    #[serde(default)]
+    pub read: BTreeMap<String, String>,
 }
 
 pub fn read_info(editor_dest: &Path) -> Option<ModdedInfo> {
@@ -926,8 +931,9 @@ fn files_of(dir: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
     v
 }
 
-/// A content-based fingerprint of everything the overlay depends on (cached file content hashes, export JSON without
-/// its `"written"` stamp, `.kiln` package central-directory hashes, and the editor art's build).
+/// A content-based fingerprint of the inputs that can be listed without looking into them (cached file content hashes,
+/// export JSON without its `"written"` stamp, `.kiln` packages' size, time and directory, and the editor art's build).
+/// The files those name are in [`ModdedInfo::read`]: [`compare`] looks at both.
 pub fn fingerprint(inp: &ModdedInputs, editor_dest: &Path) -> String {
     fingerprint_with_source(inp, super::read_source(editor_dest).as_ref())
 }
@@ -950,8 +956,7 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
         s.push_str(&modded_fp::export_line(e).unwrap_or_default());
     }
     for f in super::modded_looks::fingerprint_lines(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path()), inp.data.as_deref()) {
-        let line = if is_package(&f) { modded_fp::package_line(&f) } else { modded_fp::content_line(&f) };
-        s.push_str(&line.unwrap_or_default());
+        s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
     }
     for p in &inp.problems {
         s.push_str(&format!("problem {p}\n"));
@@ -967,7 +972,7 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
     for m in &inp.mods {
         s.push_str(&format!("mod {} {}\n", m.id, m.dir.display()));
         if is_package(&m.dir) {
-            // whatever is in it, a package changes as one file (central-directory hash + size, never hashed whole)
+            // whatever is in it, a package changes as one file (never hashed whole)
             s.push_str(&modded_fp::package_line(&m.dir).unwrap_or_default());
             continue;
         }
@@ -1130,10 +1135,13 @@ fn host_path(p: &str, game: Option<&crate::game::GameInstall>) -> PathBuf {
     crate::winpath::z_to_unix(p).unwrap_or_else(|| PathBuf::from(p))
 }
 
-fn read_exports(inp: &ModdedInputs, problems: &mut Vec<String>) -> Vec<Def> {
+fn read_exports(inp: &ModdedInputs, reads: &modded_fp::Reads, problems: &mut Vec<String>) -> Vec<Def> {
     let mut out = Vec::new();
     for f in &inp.exports {
-        let v = match std::fs::read_to_string(f).map_err(Error::from).and_then(|t| parse_jsonc(&t)) {
+        // one that is read is in the fingerprint (without its stamp)
+        let bytes = std::fs::read(f).inspect_err(|_| reads.unread(f)).map_err(Error::from);
+        let text = bytes.and_then(|b| String::from_utf8(b).map_err(|e| Error::new(ErrorCode::Parse, e.to_string())));
+        let v = match text.and_then(|t| parse_jsonc(&t)) {
             Ok(v) => v,
             Err(e) => {
                 problems.push(format!("{}: {}", f.display(), e.message));
@@ -1229,11 +1237,6 @@ fn read_assets(tree: &ModTree, problems: &mut Vec<String>) -> Vec<(String, Strin
 }
 
 /// Decodes a PNG into RGBA8.
-pub fn decode_png(path: &Path) -> Result<Rgba> {
-    let bytes = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;
-    decode_png_bytes(&bytes).map_err(|e| Error::new(e.code, format!("{}: {}", path.display(), e.message)))
-}
-
 fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
@@ -1335,7 +1338,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         editor_dest.join(&rel).is_file().then_some(rel)
     };
     // definitions, first source per GUID wins: exports, then packs (profile, game, library order)
-    let mut defs: Vec<Def> = read_exports(inp, &mut problems);
+    let mut defs: Vec<Def> = read_exports(inp, &trees.reads, &mut problems);
     let mut mods_by_id: HashMap<&str, &ModSource> = HashMap::new();
     for m in &inp.mods {
         mods_by_id.entry(m.id.as_str()).or_insert(m);
@@ -1398,6 +1401,14 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
                 .and_then(|b| decode_png_bytes(&b))
                 .map_err(|e| Error::new(e.code, format!("{shown}: {}", e.message)))
         };
+        let reads = trees.reads.clone();
+        let on_disk = |f: &Path| -> Result<Rgba> {
+            reads
+                .read(f, MAX_DATA)
+                .map_err(|e| Error::new(ErrorCode::Parse, e))
+                .and_then(|b| decode_png_bytes(&b))
+                .map_err(|e| Error::new(e.code, format!("{}: {}", f.display(), e.message)))
+        };
         let mut items = Vec::new();
         for (i, d) in defs.iter().enumerate() {
             if p.canceled() {
@@ -1420,7 +1431,11 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
                         // relative: a file of the definition's mod
                         match mod_dir.as_ref().filter(|_| f.is_relative()) {
                             Some(m) => trees.get(m, &|| false).ok().filter(|t| t.has(f)).and_then(|t| png_icon(in_mod(&t, f), &d.name, &mut problems)),
-                            None => f.is_file().then(|| png_icon(decode_png(f), &d.name, &mut problems)).flatten(),
+                            None if f.is_file() => png_icon(on_disk(f), &d.name, &mut problems),
+                            None => {
+                                reads.unread(f);
+                                None
+                            }
                         }
                     }
                     Some(IconRef::Alias(a)) => {
@@ -1489,6 +1504,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
             mods: summarize_mods(&inp.mods),
             exports: inp.exports.iter().map(|e| e.display().to_string()).collect(),
             problems,
+            read: trees.reads.all(),
         };
         crate::util::write_json_atomic(&tmp.join("source.json"), &info)?;
         // swap in
@@ -1505,19 +1521,41 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         Ok(info)
     })();
     let _ = std::fs::remove_dir_all(&tmp);
+    // the next launcher start asks whether this is current without reading the mods' files again
+    crate::filecache::flush();
     result
+}
+
+/// Whether an overlay is up to date ([`compare`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Compared {
+    pub current: bool,
+    /// What the inputs are now, as a fingerprint: it changes with every change of theirs.
+    pub inputs: String,
+}
+
+/// Compares the overlay `info` describes with what its inputs are now: the fingerprint, and every file it read.
+/// `art_source`: `editor-assets/source.json`, read already.
+pub fn compare(inp: &ModdedInputs, info: Option<&ModdedInfo>, art_source: Option<&super::SourceInfo>) -> Compared {
+    let fp = fingerprint_with_source(inp, art_source);
+    let Some(info) = info.filter(|i| i.recipe == MODDED_RECIPE && i.fingerprint == fp) else {
+        return Compared { current: false, inputs: fp };
+    };
+    let changed = modded_fp::changed(&info.read);
+    if changed.is_empty() {
+        return Compared { current: true, inputs: fp };
+    }
+    Compared { current: false, inputs: format!("mdf1:{}", crate::hash::sha256_hex(format!("{fp}\n{changed}").as_bytes())) }
 }
 
 /// true when `<editor_dest>/modded/` was made from exactly these inputs.
 pub fn current(inp: &ModdedInputs, editor_dest: &Path) -> bool {
-    let info = read_info(editor_dest);
-    let Some(info) = info.as_ref() else { return false };
-    info.recipe == MODDED_RECIPE && info.fingerprint == fingerprint(inp, editor_dest)
+    current_with(inp, read_info(editor_dest).as_ref(), super::read_source(editor_dest).as_ref())
 }
 
 /// [`current`] using already-read `modded/source.json` and `editor-assets/source.json` metadata.
 pub fn current_with(inp: &ModdedInputs, info: Option<&ModdedInfo>, art_source: Option<&super::SourceInfo>) -> bool {
-    info.is_some_and(|i| i.recipe == MODDED_RECIPE && i.fingerprint == fingerprint_with_source(inp, art_source))
+    info.is_some() && compare(inp, info, art_source).current
 }
 
 #[cfg(test)]

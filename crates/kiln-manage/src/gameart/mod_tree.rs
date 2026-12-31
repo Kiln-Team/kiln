@@ -4,6 +4,7 @@
 //! time; nothing is unpacked, and the file is not kept open). Paths are relative to the mod, with forward slashes in a
 //! package, where upper and lower case count alike as in a folder on Windows.
 
+use super::modded_fp::Reads;
 use crate::mod_package::Reader;
 use crate::modpack::pack::fold_name;
 use std::cell::RefCell;
@@ -75,6 +76,8 @@ pub(super) enum ModTree {
         dir: PathBuf,
         /// The folder with every link and junction resolved.
         root: Option<PathBuf>,
+        /// Notes what is read of it.
+        reads: Reads,
     },
     Package {
         path: PathBuf,
@@ -84,9 +87,9 @@ pub(super) enum ModTree {
 
 impl ModTree {
     /// The mod at `path` (its folder or its `.kiln`). `Err`: why the package cannot be read, in words for the player.
-    fn open(path: &Path, stop: &dyn Fn() -> bool) -> Result<ModTree, String> {
+    fn open(path: &Path, stop: &dyn Fn() -> bool, reads: &Reads) -> Result<ModTree, String> {
         if !is_package(path) {
-            return Ok(ModTree::Folder { dir: path.to_path_buf(), root: std::fs::canonicalize(path).ok() });
+            return Ok(ModTree::Folder { dir: path.to_path_buf(), root: std::fs::canonicalize(path).ok(), reads: reads.clone() });
         }
         match Reader::open(path, stop) {
             Ok(reader) => Ok(ModTree::Package { path: path.to_path_buf(), reader: RefCell::new(reader.reading(MAX_READ)) }),
@@ -152,7 +155,14 @@ impl ModTree {
     /// files do); a package has only its own entries.
     pub(super) fn has(&self, rel: &Path) -> bool {
         match self {
-            ModTree::Folder { dir, .. } => dir.join(rel).is_file(),
+            ModTree::Folder { dir, reads, .. } => {
+                let at = dir.join(rel);
+                let there = at.is_file();
+                if !there {
+                    reads.unread(&at);
+                }
+                there
+            }
             ModTree::Package { reader, .. } => inside(&rel.to_string_lossy()).is_some_and(|r| reader.borrow().find(&r).is_some()),
         }
     }
@@ -160,7 +170,7 @@ impl ModTree {
     /// The bytes of `rel` ([`ModTree::has`]) when it is at most `max` bytes.
     pub(super) fn read(&self, rel: &Path, max: u64) -> Result<Vec<u8>, String> {
         match self {
-            ModTree::Folder { dir, .. } => read_capped(&dir.join(rel), max),
+            ModTree::Folder { dir, reads, .. } => reads.read(&dir.join(rel), max),
             ModTree::Package { reader, .. } => {
                 let name = inside(&rel.to_string_lossy()).ok_or("not a file of the package")?;
                 reader.borrow_mut().read(&name, max).map_err(|e| e.message)
@@ -172,10 +182,21 @@ impl ModTree {
     /// a junction anywhere on its way that leads out of a mod's folder refuses it. `Err(None)`: not a file of the mod.
     pub(super) fn read_inside(&self, rel: &str, max: u64) -> Result<Vec<u8>, Option<String>> {
         match self {
-            ModTree::Folder { dir, root } => {
-                let real = std::fs::canonicalize(dir.join(rel)).ok().filter(|r| root.as_ref().is_some_and(|root| r.starts_with(root)));
-                let p = real.filter(|r| r.is_file()).ok_or(None)?;
-                read_capped(&p, max).map_err(Some)
+            ModTree::Folder { dir, root, reads } => {
+                let at = dir.join(rel);
+                let real = std::fs::canonicalize(&at).ok();
+                if real.as_ref().is_some_and(|r| !root.as_ref().is_some_and(|root| r.starts_with(root))) {
+                    return Err(None); // whatever it holds
+                }
+                match real.filter(|r| r.is_file()) {
+                    Some(real) => reads.read_at(&at, &real, max).map_err(Some),
+                    None => {
+                        if !at.is_file() {
+                            reads.unread(&at);
+                        }
+                        Err(None)
+                    }
+                }
             }
             ModTree::Package { .. } => {
                 if !self.has(Path::new(rel)) {
@@ -237,10 +258,15 @@ impl ModTree {
 
 /// The mods opened for one build of the overlay, each once: opening a package checks every entry's name and headers.
 #[derive(Default)]
-pub(super) struct Trees(HashMap<PathBuf, Result<Rc<ModTree>, String>>);
+pub(super) struct Trees {
+    open: HashMap<PathBuf, Result<Rc<ModTree>, String>>,
+    /// The files outside packages this build has read.
+    pub(super) reads: Reads,
+}
 
 impl Trees {
     pub(super) fn get(&mut self, path: &Path, stop: &dyn Fn() -> bool) -> Result<Rc<ModTree>, String> {
-        self.0.entry(path.to_path_buf()).or_insert_with(|| ModTree::open(path, stop).map(Rc::new)).clone()
+        let reads = &self.reads;
+        self.open.entry(path.to_path_buf()).or_insert_with(|| ModTree::open(path, stop, reads).map(Rc::new)).clone()
     }
 }

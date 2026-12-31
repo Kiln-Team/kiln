@@ -1278,14 +1278,13 @@ pub fn assets_status() -> Result<AssetsStatus, Error> {
     let modded = editor_dir.join("icons").is_dir().then(|| {
         let inp = kiln_manage::gameart::modded::collect_inputs(&d, game.as_ref());
         let info = kiln_manage::gameart::modded::read_info(&editor_dir);
-        let fp = kiln_manage::gameart::modded::fingerprint_with_source(&inp, es.as_ref());
-        let current = info.as_ref().is_some_and(|i| i.recipe == kiln_manage::gameart::modded::MODDED_RECIPE && i.fingerprint == fp);
+        let now = kiln_manage::gameart::modded::compare(&inp, info.as_ref(), es.as_ref());
         ModdedAssets {
             items: info.as_ref().map_or(0, |i| i.items),
             icons: info.as_ref().map_or(0, |i| i.icons),
-            current,
+            current: now.current,
             version: info.as_ref().map(|i| i.fingerprint.chars().skip(5).take(12).collect::<String>() + &i.generated),
-            input_fingerprint: Some(fp.chars().skip(5).take(12).collect()),
+            input_fingerprint: Some(now.inputs.chars().skip(5).take(12).collect()),
             generated: info.as_ref().map(|i| i.generated.clone()),
             mods: kiln_manage::gameart::modded::unique_mod_ids(&inp.mods),
         }

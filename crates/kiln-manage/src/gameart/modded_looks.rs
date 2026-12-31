@@ -1603,7 +1603,7 @@ fn build_with(
         }
         let enabled = active_ids.as_ref().map_or(m.origin != "library", |s| s.contains(&mid.to_ascii_lowercase()));
         let report = report_of(&m.dir, game, mid);
-        let doc = match read_capped(&report, MAX_REPORT) {
+        let doc = match trees.reads.read(&report, MAX_REPORT) {
             Ok(t) => match serde_json::from_slice::<Value>(&t) {
                 Ok(v) => Some(v),
                 Err(e) => {
@@ -2182,10 +2182,11 @@ pub(super) fn write(
     Ok(v)
 }
 
-/// What `modded/` depends on for the looks: each mod's block report (rewritten when the game loads the mods), the
-/// `blocks/*.json` its names and materials come from (plus referenced material PNGs for folder mods), the cooked
-/// models' sidecars and the cook recipe (plus override glTFs for folder mods), and for a mod without a report its DLLs
-/// (whether it has looks to read). `data`: [`super::modded::ModdedInputs::data`].
+/// The files `modded/` depends on for the looks that can be listed without reading them: each mod's block report (from the
+/// game when it has loaded the mods), a folder mod's `blocks/*.json` and cook recipe, the cooked models' sidecars, and for
+/// a mod without a report its DLLs (whether it has looks to read). What those name (models, pictures, textures) the
+/// build notes as it reads them ([`super::modded::ModdedInfo::read`]). A package itself is not listed: the overlay's
+/// fingerprint has every mod. `data`: [`super::modded::ModdedInputs::data`].
 pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>) -> Vec<PathBuf> {
     let Some(g) = game else { return Vec::new() };
     let mut v = Vec::new();
@@ -2194,21 +2195,17 @@ pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>, data: Option<&
         let has = report.is_file();
         v.push(report);
         if is_package(&m.dir) {
-            v.push(m.dir.clone());
             if let Some(data) = data.filter(|_| has) {
                 v.extend(content_cooked(data, m.id.trim()).iter().flat_map(|(_, dir)| sidecar_files(dir)));
             }
             continue;
         }
         let cook = m.dir.join("assets/cook.json");
-        let has_cook = cook.is_file();
-        if has || has_cook {
-            if has_cook {
-                v.push(cook.clone());
-            }
-            if has {
-                v.extend(sidecar_files(&m.dir.join(crate::hash::COOKED)));
-            }
+        if cook.is_file() {
+            v.push(cook);
+        }
+        if has {
+            v.extend(sidecar_files(&m.dir.join(crate::hash::COOKED)));
         }
         let tree = |sub: &str, ext: &str| {
             std::fs::read_dir(m.dir.join(sub))
@@ -2219,56 +2216,8 @@ pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>, data: Option<&
                 .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)))
                 .collect::<BTreeSet<_>>()
         };
-        let b1 = tree("blocks", "json");
-        let b2 = tree("blocks/generated", "json");
-        let mut extra: BTreeSet<PathBuf> = BTreeSet::new();
-        for bf in b1.iter().chain(&b2) {
-            if let Ok(bytes) = read_capped(bf, 4 << 20)
-                && let Ok(doc) = super::modded::parse_jsonc(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'))
-            {
-                for def in doc.get("materials").and_then(Value::as_object).into_iter().flat_map(Map::values) {
-                    let mut add_png = |s: Option<&str>| {
-                        if let Some(rel) = s.and_then(inside) {
-                            let p = m.dir.join(&rel);
-                            if p.is_file() {
-                                extra.insert(p);
-                            }
-                        }
-                    };
-                    for k in ["albedo", "tintMask", "params", "metallicRoughness", "occlusion"] {
-                        add_png(def.get(k).and_then(Value::as_str));
-                    }
-                    if let Some(n) = def.get("normal") {
-                        add_png(n.as_str().or_else(|| n.get("map").and_then(Value::as_str)));
-                    }
-                    if let Some(e) = def.get("emissive") {
-                        add_png(e.as_str().filter(|s| !s.starts_with('#')).or_else(|| e.get("map").and_then(Value::as_str)));
-                    }
-                }
-            }
-        }
-        if has_cook
-            && let Ok(bytes) = read_capped(&cook, 4 << 20)
-            && let Ok(doc) = super::modded::parse_jsonc(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'))
-        {
-            for step in doc.get("steps").and_then(Value::as_array).into_iter().flatten() {
-                if step.get("op").and_then(Value::as_str) == Some("model")
-                    && (step.get("mode").and_then(Value::as_str) == Some("override")
-                        || (step.get("mode").is_none() && step.get("base").is_some()))
-                {
-                    let gltf = step.get("gltf").and_then(|g| g.as_str().or_else(|| g.as_array().and_then(|a| a.first()).and_then(Value::as_str)));
-                    if let Some(rel) = gltf.and_then(|s| inside(&format!("assets/{s}"))) {
-                        let p = m.dir.join(&rel);
-                        if p.is_file() {
-                            extra.insert(p);
-                        }
-                    }
-                }
-            }
-        }
-        v.extend(b1);
-        v.extend(b2);
-        v.extend(extra);
+        v.extend(tree("blocks", "json"));
+        v.extend(tree("blocks/generated", "json"));
         if !has && m.origin != "library" {
             v.extend(tree("", "dll"));
         }
@@ -2996,7 +2945,7 @@ mod tests {
         recipe.push_str(r#"{"op":"model","name":"mount","gltf":"models/mount.glb","bones":"mane_set"}]}"#);
         assert!(recipe.len() > 5_000_000);
         put(&dir.join("assets/cook.json"), recipe.as_bytes());
-        let tree = ModTree::Folder { dir: dir.clone(), root: std::fs::canonicalize(&dir).ok() };
+        let tree = ModTree::Folder { dir: dir.clone(), root: std::fs::canonicalize(&dir).ok(), reads: Default::default() };
         let sets = bone_set_models(&tree);
         assert_eq!(sets.get("mane_set").map(String::as_str), Some("models/mane.glb"));
         let models = named_models(&tree);
@@ -3041,7 +2990,6 @@ mod tests {
         put(&dir.join("textures/grey-tint.png"), &solid_png(8, 8, [200, 200, 200, 255])); // greyscale => tint0 only
         put(&dir.join("textures/lashes-albedo.png"), &solid_png(8, 8, [30, 20, 15, 200]));
         put(&root.join("mods/outside.png"), &solid_png(4, 4, [255, 0, 0, 255]));
-        // Also write blocks/*.json with the skin material so fingerprint_lines picks up the PNGs
         put(&dir.join("blocks/body.json"), br#"{ "format": 1, "materials": { "skin-base": { "kind": "opaque", "albedo": "textures/skin-albedo.png" } } }"#);
         let g = |p: &str| derive_guid(id, "model", p);
         let mg = |n: &str| derive_guid(id, "material", n);
@@ -3091,7 +3039,8 @@ mod tests {
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let out = root.join("out/modded");
         let mods = [ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }];
-        let v = build(&mods, Some(&game), &out);
+        let mut trees = Trees::default();
+        let v = build_with(&mods, None, Some(&game), None, None, &out, &mut trees, &[], &|| false);
         let mats = v["materials"].as_object().unwrap();
         assert!(mats.contains_key("bodies:skin-base"), "{v}");
         assert!(mats.contains_key("bodies:skin-strong"), "{v}");
@@ -3131,8 +3080,8 @@ mod tests {
         // outside PNG refused
         assert!(!mats.contains_key("bodies:bad-mat"), "the view draws the glTF's own material: {v}");
         assert!(v["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("outside.png")));
-        // fingerprint tracks material PNGs in blocks/*.json
-        assert!(fingerprint_lines(&mods, Some(&game), None).contains(&dir.join("textures/skin-albedo.png")));
+        // the build notes the PNGs it read
+        assert!(trees.reads.all().contains_key(dir.join("textures/skin-albedo.png").to_str().unwrap()));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3193,7 +3142,8 @@ mod tests {
         let active = [src("mod-a", &mod_a, "profile"), src("mod-b", &mod_b, "profile")];
         let char_models: HashSet<String> = [head_guid.to_string(), body_guid.to_string()].into_iter().collect();
         let out = root.join("out/modded");
-        let v = build_with_character(&all, Some(&active), Some(&game), None, Some(&char_models), &out);
+        let mut trees = Trees::default();
+        let v = build_with(&all, Some(&active), Some(&game), None, Some(&char_models), &out, &mut trees, &[], &|| false);
         let ovs = v["overrides"].as_object().unwrap();
         // mod-b wins over mod-a for head; mod-a's losing glb and non-character sword are never copied; disabled mod-off is ignored
         assert_eq!(ovs.len(), 2, "{v}");
@@ -3209,9 +3159,13 @@ mod tests {
         assert!(!out.join("looks/mod-off").exists());
         // mod-b's MaterialBlock referenced by the override was baked even without a block report
         assert!(v["materials"].get("mod-b:skin-b").is_some(), "{v}");
-        // fingerprint tracks cook.json and override glTF even without a block report
-        let fp = fingerprint_lines(&active, Some(&game), None);
-        assert!(fp.contains(&mod_b.join("assets/cook.json")) && fp.contains(&mod_b.join("models/head_b.glb")));
+        // the fingerprint has cook.json also without a block report, and the build notes the override's glTF and texture
+        assert!(fingerprint_lines(&active, Some(&game), None).contains(&mod_b.join("assets/cook.json")));
+        for f in ["models/head_b.glb", "textures/b-skin.png"] {
+            let at = mod_b.join(f);
+            let sha = crate::hash::sha256_hex(&std::fs::read(&at).unwrap());
+            assert_eq!(trees.reads.all().get(at.to_str().unwrap()), Some(&sha), "{f}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 
