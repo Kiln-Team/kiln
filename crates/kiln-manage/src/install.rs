@@ -332,17 +332,37 @@ pub(crate) fn installed_kiln(install: &GameInstall) -> Option<crate::semver::Sem
     read_receipt(&install.path).ok().flatten().and_then(|r| crate::semver::SemVersion::try_parse(&r.runtime.version))
 }
 
-pub fn read_receipt(game_dir: &Path) -> Result<Option<InstallReceipt>> {
-    let r: Option<InstallReceipt> = crate::util::read_json(&game_dir.join(crate::paths::game::RECEIPT))?;
-    if let Some(r) = &r
-        && r.format > 1
-    {
+#[derive(PartialEq, Eq)]
+enum ReceiptSnap {
+    Missing,
+    Bytes(Vec<u8>),
+    Error,
+}
+
+fn parse_receipt_bytes(path: &Path, raw: &[u8]) -> Result<InstallReceipt> {
+    let text = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
+    let r: InstallReceipt = serde_json::from_slice(text)
+        .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
+    if r.format > 1 {
         return Err(Error::new(ErrorCode::Unsupported, format!("kiln/.install.json format {} (this Kiln reads format 1)", r.format)));
     }
-    if let Some(r) = &r {
-        for p in receipt_paths(r) { crate::bundle::safe_rel_path(p)?; }
-    }
+    for p in receipt_paths(&r) { crate::bundle::safe_rel_path(p)?; }
     Ok(r)
+}
+
+fn read_receipt_snap(game_dir: &Path) -> (ReceiptSnap, Result<Option<InstallReceipt>>) {
+    let p = game_dir.join(crate::paths::game::RECEIPT);
+    let raw = match std::fs::read(&p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (ReceiptSnap::Missing, Ok(None)),
+        Err(e) => return (ReceiptSnap::Error, Err(io_at(&p, "reading")(e))),
+    };
+    let parsed = parse_receipt_bytes(&p, &raw).map(Some);
+    (ReceiptSnap::Bytes(raw), parsed)
+}
+
+pub fn read_receipt(game_dir: &Path) -> Result<Option<InstallReceipt>> {
+    read_receipt_snap(game_dir).1
 }
 
 fn receipt_paths(r: &InstallReceipt) -> impl Iterator<Item = &str> {
@@ -863,12 +883,41 @@ fn greeneye_problem_with(game: &Path, receipt: &InstallReceipt, hash: bool, unca
     }
 }
 
-pub fn greeneye_issue(game: &Path) -> Option<GreeneyeIssue> {
-    match read_receipt(game) {
-        Ok(Some(r)) => greeneye_problem(game, &r, true),
+fn greeneye_issue_from(game: &Path, receipt: &Result<Option<InstallReceipt>>, uncached: bool) -> Option<GreeneyeIssue> {
+    match receipt {
+        Ok(Some(r)) => greeneye_problem_with(game, r, true, uncached),
         Ok(None) => None,
         Err(_) => Some(GreeneyeIssue::Unverified),
     }
+}
+
+pub fn greeneye_issue(game: &Path) -> Option<GreeneyeIssue> {
+    greeneye_issue_with_hook(game, || {})
+}
+
+fn greeneye_issue_with_hook(game: &Path, after_first_hit: impl FnOnce()) -> Option<GreeneyeIssue> {
+    let (snap1, r1) = read_receipt_snap(game);
+    let issue1 = greeneye_issue_from(game, &r1, false)?;
+    after_first_hit();
+    // An install, update, rollback or uninstall places files before writing kiln/.install.json: stay silent while
+    // InstallLock is held.
+    if InstallLock::is_held(game) {
+        return None;
+    }
+    // Compare again after a hit: a receipt that changed between the two looks counts as "install just ended" (and a
+    // failed install that rolled back leaves the same receipt with restored files), so look once more before reporting.
+    let (snap2, r2) = read_receipt_snap(game);
+    if snap2 != snap1 || matches!(issue1, GreeneyeIssue::Modified | GreeneyeIssue::Missing) {
+        if InstallLock::is_held(game) {
+            return None;
+        }
+        let issue2 = greeneye_issue_from(game, &r2, true)?;
+        if InstallLock::is_held(game) {
+            return None;
+        }
+        return Some(issue2);
+    }
+    Some(issue1)
 }
 
 /// An offer can only restore this install. Older bundles had the plugin in core. A conflicting receipt, an
@@ -1008,6 +1057,54 @@ fn steam_libraries_of(install: &GameInstall) -> Vec<PathBuf> {
     v
 }
 
+static HELD_INSTALLS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn mark_in_process_install(key: &Path) {
+    let mut map = HELD_INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    *map.entry(key.to_path_buf()).or_default() += 1;
+}
+
+fn unmark_in_process_install(key: &Path) {
+    let mut map = HELD_INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(count) = map.get_mut(key) {
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            map.remove(key);
+        }
+    }
+}
+
+fn in_process_install_held(key: &Path) -> bool {
+    HELD_INSTALLS.lock().unwrap_or_else(|e| e.into_inner()).contains_key(key)
+}
+
+/// Legacy Kiln (without OS locks) writes a two-field `<pid> <unix>` marker; current Kiln writes a third `os` field so
+/// crashed installs are never mistaken for live ones even after PID reuse.
+fn live_legacy_marker_pid(text: &str) -> Option<u32> {
+    let mut fields = text.split_whitespace();
+    if let (Some(pid), Some(at), None) = (fields.next(), fields.next(), fields.next())
+        && let (Ok(pid), Ok(at)) = (pid.parse::<u32>(), at.parse::<i64>())
+        && now_unix().abs_diff(at) < 3600
+        && crate::proc::alive(pid)
+    {
+        return Some(pid);
+    }
+    None
+}
+
+/// Brief retry on `WouldBlock` so a microsecond read-only shared probe from another process never causes a real install
+/// to fail with `Conflict`.
+fn try_lock_brief(lock: impl Fn() -> std::result::Result<(), std::fs::TryLockError>) -> std::result::Result<(), std::fs::TryLockError> {
+    for attempt in 0..4u32 {
+        match lock() {
+            Err(std::fs::TryLockError::WouldBlock) if attempt < 3 => std::thread::sleep(std::time::Duration::from_millis(1)),
+            other => return other,
+        }
+    }
+    unreachable!()
+}
+
 /// Serialize installers in this game directory. The OS lock on the game
 /// drive covers its users. A second lock in the user's temporary directory
 /// stays held through uninstall cleanup and also works on a drive that lacks
@@ -1015,17 +1112,69 @@ fn steam_libraries_of(install: &GameInstall) -> Vec<PathBuf> {
 struct InstallLock {
     marker: Option<crate::util::LockedFile>,
     path: PathBuf,
-    _local: crate::util::LockedFile,
+    local: Option<crate::util::LockedFile>,
+    key: PathBuf,
     _asked: crate::give_way::Asked,
 }
 
 impl Drop for InstallLock {
     fn drop(&mut self) {
         self.clear_marker();
+        // Release the local OS lock before clearing the in-process record so a reader seeing `is_held() == false`
+        // also sees every OS lock released.
+        self.local.take();
+        unmark_in_process_install(&self.key);
     }
 }
 
 impl InstallLock {
+    /// Read-only check whether an install, update, rollback or uninstall currently holds this game folder's install
+    /// lock. Never takes the lock, never creates or removes any file, and never asks background jobs to give way. A
+    /// leftover `os` marker of a crashed install (whose OS locks were released on exit) returns `false`.
+    fn is_held(game_dir: &Path) -> bool {
+        use std::io::Read;
+        let key = crate::give_way::place_key(game_dir);
+        if in_process_install_held(&key) {
+            return true;
+        }
+        if let Some(local) = crate::give_way::open_local_readonly(game_dir, "install") {
+            match local.try_lock_shared() {
+                Err(std::fs::TryLockError::WouldBlock) => return true,
+                Ok(()) => {
+                    let _ = local.unlock();
+                }
+                Err(std::fs::TryLockError::Error(_)) => {}
+            }
+        }
+        if refuse_symlinks(game_dir, "kiln/.install.lock").is_err() {
+            return false;
+        }
+        let p = game_dir.join(crate::paths::game::KILN).join(".install.lock");
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(libc::O_NOFOLLOW);
+        }
+        let Ok(mut f) = opts.open(&p) else {
+            return false;
+        };
+        match crate::give_way::try_game_lock_shared(&f) {
+            Err(std::fs::TryLockError::WouldBlock) => return true,
+            Ok(()) => {
+                let _ = f.unlock();
+            }
+            Err(std::fs::TryLockError::Error(e)) if crate::give_way::locking_unsupported(&e) => {}
+            Err(std::fs::TryLockError::Error(_)) => return false,
+        }
+        let mut bytes = [0u8; 128];
+        let Ok(n) = f.read(&mut bytes) else {
+            return false;
+        };
+        live_legacy_marker_pid(&String::from_utf8_lossy(&bytes[..n])).is_some()
+    }
+
     fn take(game_dir: &Path) -> Result<Self> {
         use std::io::Read;
         // Stop any background cook / pre-start pass in this game folder.
@@ -1046,7 +1195,7 @@ impl InstallLock {
         // Take this before creating kiln/ as the last uninstall could be
         // removing the empty directory too.
         let local = crate::give_way::local_file(game_dir, "install")?;
-        match local.try_lock() {
+        match try_lock_brief(|| local.try_lock()) {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => return Err(busy()),
             Err(std::fs::TryLockError::Error(e)) => return Err(io_at(game_dir, "locking locally")(e)),
@@ -1064,14 +1213,16 @@ impl InstallLock {
             options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
         }
         let f = options.open(&p).map_err(io_at(&p, "opening"))?;
-        match crate::give_way::try_game_lock(&f) {
+        match try_lock_brief(|| crate::give_way::try_game_lock(&f)) {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => return Err(busy()),
             Err(std::fs::TryLockError::Error(e)) if crate::give_way::locking_unsupported(&e) => {}
             Err(std::fs::TryLockError::Error(e)) => return Err(io_at(&p, "locking")(e)),
         }
         let marker = Self::claim_marker(f, &p, conflict)?;
-        Ok(Self { marker: Some(marker), path: p, _local: local, _asked: asked })
+        let key = crate::give_way::place_key(game_dir);
+        mark_in_process_install(&key);
+        Ok(Self { marker: Some(marker), path: p, local: Some(local), key, _asked: asked })
     }
 
     fn claim_marker(file: std::fs::File, p: &Path, conflict: impl Fn(Option<u32>) -> Error) -> Result<crate::util::LockedFile> {
@@ -1087,11 +1238,7 @@ impl InstallLock {
         let mut bytes = [0; 128];
         let n = f.read(&mut bytes).map_err(io_at(&p, "reading"))?;
         let text = String::from_utf8_lossy(&bytes[..n]);
-        let mut fields = text.split_whitespace();
-        if let (Some(pid), Some(at), None) = (fields.next(), fields.next(), fields.next())
-            && let (Ok(pid), Ok(at)) = (pid.parse::<u32>(), at.parse::<i64>())
-            && now_unix().abs_diff(at) < 3600 && crate::proc::alive(pid)
-        {
+        if let Some(pid) = live_legacy_marker_pid(&text) {
             return Err(conflict(Some(pid)));
         }
         // Write the tag with the pid and time, without a separate write of a legacy-looking prefix.
@@ -3096,6 +3243,148 @@ mod changing_tests {
         receipt(&g, 1);
         std::fs::write(g.join(CHANGING), b"not json").unwrap();
         assert!(half_refusal(&g).is_some());
+        let _ = std::fs::remove_dir_all(&g);
+    }
+
+    #[test]
+    fn greeneye_issue_is_silent_while_install_lock_is_held_and_never_disturbs_background_or_creates_files() {
+        let g = game("greeneye-lock");
+        let dll_path = g.join(GREENEYE_DLL);
+        std::fs::create_dir_all(dll_path.parent().unwrap()).unwrap();
+        std::fs::write(&dll_path, b"modified bytes").unwrap();
+        let expected_sha = crate::hash::sha256_hex(b"original bytes");
+        let rec = InstallReceipt {
+            format: 1,
+            install_id: "test".into(),
+            installed: "2026-12-31T00:00:00Z".into(),
+            updated: None,
+            installer: None,
+            runtime: ReceiptRuntime {
+                version: "0.2.0-dev.33.47".into(),
+                sha256: None,
+                components: vec!["core".into(), GREENEYE_PART.into()],
+                deselected: Some(Vec::new()),
+            },
+            side: RunSide::Client,
+            platform: None,
+            game: None,
+            files: vec![ReceiptFile {
+                path: GREENEYE_DLL.into(),
+                sha256: expected_sha,
+                size: Some(b"original bytes".len() as u64),
+                component: Some(GREENEYE_PART.into()),
+                config: false,
+            }],
+            replaced: Vec::new(),
+            emf_content: None,
+        };
+        crate::util::write_json_atomic(&g.join(crate::paths::game::RECEIPT), &rec).unwrap();
+
+        // 1. No install lock exists: reading greeneye_issue reports Modified, creates no lock files, and never makes a
+        // running background job give way.
+        let bg = crate::give_way::background(&[&g]).unwrap().unwrap();
+        assert_eq!(greeneye_issue(&g), Some(GreeneyeIssue::Modified));
+        assert!(!g.join("kiln/.install.lock").exists(), "read-only check must not create kiln/.install.lock");
+        assert!(crate::give_way::open_local_readonly(&g, "install").is_none(), "read-only check must not create local lock file");
+        assert!(!bg.wanted(), "read-only check must not ask background jobs to give way");
+        drop(bg);
+
+        // 2. While InstallLock is held (normal OS lock): greeneye_issue stays silent.
+        let held = InstallLock::take(&g).unwrap();
+        assert_eq!(greeneye_issue(&g), None);
+        drop(held);
+        assert_eq!(greeneye_issue(&g), Some(GreeneyeIssue::Modified));
+
+        // 3. While InstallLock is held on a drive without OS locks (local lock fallback): still silent.
+        crate::give_way::NO_GAME_LOCKS.set(true);
+        let held_local = InstallLock::take(&g).unwrap();
+        assert_eq!(greeneye_issue(&g), None);
+        drop(held_local);
+        crate::give_way::NO_GAME_LOCKS.set(false);
+        assert_eq!(greeneye_issue(&g), Some(GreeneyeIssue::Modified));
+
+        // 4. External process holding only the OS lock on kiln/.install.lock: detected without in-process state.
+        let lock_path = g.join("kiln/.install.lock");
+        let ext = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&lock_path).unwrap();
+        ext.lock().unwrap();
+        assert_eq!(greeneye_issue(&g), None);
+        let _ = ext.unlock();
+        drop(ext);
+        assert_eq!(greeneye_issue(&g), Some(GreeneyeIssue::Modified));
+
+        // 5. Leftover marker of a crashed install (even with a reused live PID, fresh timestamp, and .install.changing)
+        // must NOT silence the note.
+        std::fs::write(&lock_path, format!("{} {} os\n", std::process::id(), now_unix())).unwrap();
+        std::fs::write(g.join(CHANGING), r#"{"receipt":"deadbeef"}"#).unwrap();
+        assert_eq!(greeneye_issue(&g), Some(GreeneyeIssue::Modified));
+        let _ = std::fs::remove_file(g.join(CHANGING));
+
+        // 6. Legacy two-field marker: live within 1 hour silences; stale (>1 hour) does not.
+        std::fs::write(&lock_path, format!("{} {}\n", std::process::id(), now_unix())).unwrap();
+        assert_eq!(greeneye_issue(&g), None);
+        std::fs::write(&lock_path, format!("{} {}\n", std::process::id(), now_unix() - 3700)).unwrap();
+        assert_eq!(greeneye_issue(&g), Some(GreeneyeIssue::Modified));
+
+        // 7. greeneye_off stays unchanged even while InstallLock is held over an Off receipt.
+        let _ = std::fs::remove_file(&dll_path);
+        let off_rec = InstallReceipt {
+            runtime: ReceiptRuntime {
+                components: vec!["core".into()],
+                deselected: Some(vec![GREENEYE_PART.into()]),
+                ..rec.runtime
+            },
+            files: Vec::new(),
+            ..rec
+        };
+        crate::util::write_json_atomic(&g.join(crate::paths::game::RECEIPT), &off_rec).unwrap();
+        let held_off = InstallLock::take(&g).unwrap();
+        assert!(greeneye_off(&g), "greeneye_off must stay unchanged");
+        assert_eq!(greeneye_issue(&g), None, "greeneye_issue stays silent while InstallLock is held");
+        drop(held_off);
+        assert_eq!(greeneye_issue(&g), Some(GreeneyeIssue::Off));
+
+        // 8. Receipt changed between look 1 and the post-hit lock check ("install just ended"): looks once more against
+        // the new receipt and clears the transient mismatch.
+        std::fs::write(&dll_path, b"new version bytes").unwrap();
+        let old_rec = InstallReceipt {
+            runtime: ReceiptRuntime {
+                components: vec!["core".into(), GREENEYE_PART.into()],
+                deselected: Some(Vec::new()),
+                ..off_rec.runtime.clone()
+            },
+            files: vec![ReceiptFile {
+                path: GREENEYE_DLL.into(),
+                sha256: crate::hash::sha256_hex(b"old version bytes"),
+                size: Some(b"old version bytes".len() as u64),
+                component: Some(GREENEYE_PART.into()),
+                config: false,
+            }],
+            ..off_rec.clone()
+        };
+        let new_rec = InstallReceipt {
+            files: vec![ReceiptFile {
+                path: GREENEYE_DLL.into(),
+                sha256: crate::hash::sha256_hex(b"new version bytes"),
+                size: Some(b"new version bytes".len() as u64),
+                component: Some(GREENEYE_PART.into()),
+                config: false,
+            }],
+            ..old_rec.clone()
+        };
+        crate::util::write_json_atomic(&g.join(crate::paths::game::RECEIPT), &old_rec).unwrap();
+        let after_install_ended = greeneye_issue_with_hook(&g, || {
+            crate::util::write_json_atomic(&g.join(crate::paths::game::RECEIPT), &new_rec).unwrap();
+        });
+        assert_eq!(after_install_ended, None, "receipt written right after look 1 must clear the transient hit");
+
+        // 9. Install rolled back (old DLL restored, receipt unchanged) between look 1 and post-hit check: clears too.
+        crate::util::write_json_atomic(&g.join(crate::paths::game::RECEIPT), &old_rec).unwrap();
+        std::fs::write(&dll_path, b"new version bytes").unwrap();
+        let after_rollback = greeneye_issue_with_hook(&g, || {
+            std::fs::write(&dll_path, b"old version bytes").unwrap();
+        });
+        assert_eq!(after_rollback, None, "restored file after rollback must clear the transient hit");
+
         let _ = std::fs::remove_dir_all(&g);
     }
 }
