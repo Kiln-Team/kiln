@@ -106,10 +106,7 @@ void* make_loader(void* allocator, void* config) {
         if (!loader) {
             // The device has no room for the larger pool. Without a loader the game has no effects at all, so once more, now
             // exactly the game's own call: the first one gave everything back.
-            {
-                std::lock_guard lock(g_mu);
-                p = refused(p, g_effects);
-            }
+            p = refused(p);
             loader = g_hook.call<void*>(allocator, config);
         }
     }
@@ -284,7 +281,9 @@ bool hold_textures() {
     {
         std::lock_guard lock(g_mu);
         if (g_textures.empty()) return true;
-        hold = g_made && (g_plan.fits() || g_plan.turns);
+        // In the game's own pool, after a larger one was refused, the game's 147 pictures take all there is, and only the game throws its
+        // own effects out: when its data store is full. So that store has to stay as small as it is (data_store_hook.cpp asks here).
+        hold = g_made && (g_plan.fits() || (g_plan.turns && !g_plan.refused));
         // Asked while a world runs, so the renderer is long up: its loader was made without the hook seeing it. Said once.
         unseen = g_on && !g_seen;
         g_seen = true;

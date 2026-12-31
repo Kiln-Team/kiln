@@ -123,8 +123,8 @@ Plan plan(const Game& game, Need need);
 // play. Else, where Kiln can make room, as many as fit beside the room for turns: first the ones that load from the start, then those
 // with the smallest textures, which holds the most effects.
 Plan plan(const Game& game, const std::vector<Texture>& textures, const std::vector<Effect>& effects, bool can_turn);
-// The plan after the game could not make p's pool: its own. Only effects without textures are held then, where the others take turns.
-Plan refused(const Plan& p, const std::vector<Effect>& effects = {});
+// The plan after the game could not make p's pool: its own. Nothing is held then: the mods' effects take turns in it, or share it.
+Plan refused(const Plan& p);
 
 // The boot line; `made`: whether the game got its loader. And the line for a game build where Kiln cannot change the pool.
 std::string boot_line(const Plan& p, bool made = true);

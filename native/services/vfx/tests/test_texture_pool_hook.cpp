@@ -77,7 +77,7 @@ void evict(void* sys, uint32_t index) {
     put<uint64_t>(g_table + index * 0xc0, 0x98, 0);
     put<uint32_t>(g_sys, 0x2128, 0), put<uint32_t>(g_sys, 0x2130, 0);
     g_room = true;
-    put<uint32_t>(g_loader, 0x48, 900);
+    put<uint32_t>(g_loader, 0x48, 1100);  // more than in any case before
 }
 uint64_t g_ms = 1000;
 
@@ -224,7 +224,7 @@ void refused() {
     g_free = 300 * MiB;
     check(game_makes(kEffects) == &g_loader && g_calls.size() == 2 && own_call(g_calls[0], 332 * MiB) && own_call(g_calls[1]),
           "refused: once more, exactly as the game asked");
-    check(said(KILN_LOG_WARN, "could not make a pool of 332 MiB: it has its own 256 MiB") && !tp::holds(guid(0)), "said, and nothing is held");
+    check(said(KILN_LOG_WARN, "could not make a pool of 332 MiB: it has its own 256 MiB") && !tp::hold_textures() && !tp::holds(guid(0)), "said, and nothing is held");
 }
 void refused_twice() {
     start();
@@ -447,7 +447,7 @@ void turns_in_the_games_pool() {
     g_free = 300 * MiB;
     game_makes(kEffects);
     check(tp::makes_room() && own_call(g_calls[1]) && said(KILN_LOG_WARN, "take turns in it"), "the larger pool refused: they take turns in the game's own");
-    check(tp::hold_textures() && !tp::holds(guid(0)) && tp::holds(guid(40)), "and only what needs no texture is held");
+    check(!tp::hold_textures() && !tp::holds(guid(0)) && !tp::holds(guid(40)), "nothing is held, and the data store stays the game's: only a full one makes the game throw out its own");
 }
 
 }  // namespace

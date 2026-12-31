@@ -257,10 +257,10 @@ void what_stays() {
     {
         auto e = one_each(t);
         e.push_back(effect({})), e.push_back(effect({}, tp::Load::play));
-        const tp::Plan own = tp::refused(tp::plan(small, t, e, true), e);
-        check(own.turns && own.pool == 80 * MiB && own.refused == 208 * MiB && !own.ahead && held(own) == 1 && own.held[300] && own.held_effects == 1 && !own.held_bytes,
+        const tp::Plan own = tp::refused(tp::plan(small, t, e, true));
+        check(own.turns && own.pool == 80 * MiB && own.refused == 208 * MiB && !own.ahead && own.held.size() == e.size() && !held(own) && !own.held_effects && !own.held_bytes,
               "a refused pool: the game's own, where all take turns");
-        check(!tp::refused(tp::plan(small, t, e, false), e).turns, "or not, where nobody can make room");
+        check(!tp::refused(tp::plan(small, t, e, false)).turns, "or not, where nobody can make room");
     }
     // every card, few and many effects of all sizes: what stays leaves the reserve and the room for turns
     bool room = true, bounded = true, least = true;
@@ -296,7 +296,7 @@ void words_of_the_turns() {
          "effect textures: the game's 80 MiB and 113 MiB of mods (More Spells 113) take turns in a pool of 208 MiB: 244 of the mods' 300 effects load at "
          "the start and stay, the others load when they first play. Too many ask to load at the start; how many of them do not: More Spells 56",
          "and where more ask for the start than fit");
-    same(tp::boot_line(tp::refused(tp::plan(small, t, e, true), e)),
+    same(tp::boot_line(tp::refused(tp::plan(small, t, e, true))),
          "effect textures: the game could not make a pool of 208 MiB: it has its own 80 MiB, and the mods' 113 MiB (More Spells 113) take turns in it: an "
          "effect loads when it first plays",
          "and where the game could not make the larger pool");
