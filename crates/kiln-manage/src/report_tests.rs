@@ -5238,6 +5238,55 @@ fn redact_word_in_place_catches_unicode_and_mixed_case_without_leaks() {
     assert!(out.contains("<player>"), "{out}");
 }
 
+/// The replacement letter by letter, as it was before the text was lowered once for all words: the text a report holds
+/// must not depend on which of the two ran.
+#[test]
+fn many_names_are_replaced_as_letter_by_letter() {
+    fn plain(text: &[char], w: &Word) -> Vec<char> {
+        let (n, mut out, mut i) = (w.text.len(), Vec::new(), 0);
+        let token = ["home", "user", "host", "steam-name", "steamid", "player", "ip", "mac", "email", "redacted"]
+            .iter().any(|t| w.text.iter().copied().eq(t.chars()));
+        while i < text.len() {
+            let hit = i + n <= text.len()
+                && text[i..i + n].iter().zip(&w.text).all(|(&a, &b)| lower(a) == b)
+                && (!w.whole || ((i == 0 || !text[i - 1].is_alphanumeric()) && (i + n == text.len() || !text[i + n].is_alphanumeric())))
+                && !(token && i > 0 && text[i - 1] == '<' && text.get(i + n) == Some(&'>'));
+            if hit {
+                out.extend(w.token.chars());
+                i += n;
+            } else {
+                out.push(text[i]);
+                i += 1;
+            }
+        }
+        out
+    }
+    let pieces = ["Guest1x", "guest12X", "GUEST1", "player", "<player>", "Aaa", "aaaa", "İzmir", "STRAẞE", "straße", "Ü", "-", " ", " ", "_", "<", ">",
+        "\n", "peer ", "x", "Bob", "bob's", "1", "日本", "é"];
+    let mut words: Vec<Word> = Vec::new();
+    for (name, whole) in [("ivan", false), ("aa", false), ("Guest1x", true), ("guest12x", true), ("Player", true), ("aaa", true), ("İzmir", true),
+        ("straße", true), ("Ü", true), (">", true), ("Bob", true), ("日本", true), ("nobody here", true)] {
+        words.push(Word { text: name.chars().map(lower).collect(), token: if whole { "<player>" } else { "<user>" }, whole });
+    }
+    let mut seed = 7u32;
+    for _ in 0..400 {
+        let mut text = String::new();
+        for _ in 0..40 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            text.push_str(pieces[(seed >> 16) as usize % pieces.len()]);
+        }
+        let mut want: Vec<char> = text.chars().collect();
+        let mut got = want.clone();
+        let mut low: Vec<char> = got.iter().copied().map(lower).collect();
+        for w in &words {
+            want = plain(&want, w);
+            redact_word_in_place(&mut got, &mut low, w);
+            assert_eq!(got.iter().collect::<String>(), want.iter().collect::<String>(), "{:?} in {text:?}", w.text);
+            assert!(low.iter().copied().eq(got.iter().copied().map(lower)), "{:?} in {text:?}", w.text);
+        }
+    }
+}
+
 #[test]
 fn newer_mods_for_receipt_matches_install_status_parity() {
     let f = Fx::healthy("newer-mods-parity");
