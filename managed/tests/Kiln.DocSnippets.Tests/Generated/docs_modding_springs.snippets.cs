@@ -51,8 +51,8 @@ Blocks.Define("ears", new BoneSetBlock
     Bones = new Dictionary<string, BoneRules> { ["horn"] = new() { FollowProportions = false } },
     Springs =
     [
-        new SpringBlock { Bone = "ear_L", Omega = 26, Damping = 0.6, Tilt = 10, MaxTilt = 12, MinOffset = new(-0.004f, -0.01f, -0.01f), MaxOffset = new(0.004f, 0.006f, 0.01f) },
-        new SpringBlock { Bone = "ear_R", Omega = 26, Inertia = new SpringInertia { Angular = 0.6 } },
+        new SpringBlock { Bone = "ear_L", Stiffness = 26, Damping = 0.6, Tilt = 10, MaxTilt = 12, MinOffset = new(-0.004f, -0.01f, -0.01f), MaxOffset = new(0.004f, 0.006f, 0.01f) },
+        new SpringBlock { Bone = "ear_R", Stiffness = 26, Inertia = new SpringInertia { Angular = 0.6 } },
     ],
 });
 foreach (var set in CharacterBones.Sets)

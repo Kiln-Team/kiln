@@ -80,9 +80,9 @@ elf-ears/
       "followProportions": true,
       "adjustable": true,
       "springs": [
-        { "bone": "ear_L", "omega": 26, "damping": 0.6, "tilt": 10, "maxTilt": 12,
+        { "bone": "ear_L", "stiffness": 26, "damping": 0.6, "tilt": 10, "maxTilt": 12,
           "minOffset": [-0.004, -0.01, -0.01], "maxOffset": [0.004, 0.006, 0.01] },
-        { "bone": "ear_R", "omega": 26, "damping": 0.6, "tilt": 10, "maxTilt": 12,
+        { "bone": "ear_R", "stiffness": 26, "damping": 0.6, "tilt": 10, "maxTilt": 12,
           "minOffset": [-0.004, -0.01, -0.01], "maxOffset": [0.004, 0.006, 0.01] }
       ]
     }
@@ -198,14 +198,14 @@ swings back and settles. It works on one bone, so take it for things that sit on
 a belt, a pauldron. For a line of bones that hangs, take [`strands`](strands.md).
 
 ```json
-{ "bone": "pouch", "omega": 20, "damping": 0.5, "minOffset": [-0.01, -0.02, -0.02], "maxOffset": [0.01, 0.01, 0.02] }
+{ "bone": "pouch", "stiffness": 20, "damping": 0.5, "minOffset": [-0.01, -0.02, -0.02], "maxOffset": [0.01, 0.01, 0.02] }
 ```
 
 Only `bone` is required. **Begin with the limits** (`minOffset`, `maxOffset`): a hard stop takes most springs all the way to
-them, so they say how far you see it go. Then set `omega`, then `damping`. How far a bone
+them, so they say how far you see it go. Then set `stiffness`, then `damping`. How far a bone
 would go with nothing to hold it, worked out with `damping` 0.85:
 
-| With `omega` | A stop from a run (6 m/s in 0.15 s) | The steps of a run (4 cm up and down, 2.7 a second) |
+| With `stiffness` | A stop from a run (6 m/s in 0.15 s) | The steps of a run (4 cm up and down, 2.7 a second) |
 |---|---|---|
 | 8 | 29 cm | 3 cm |
 | 16 | 12 cm | 1.4 cm |
@@ -215,10 +215,10 @@ would go with nothing to hold it, worked out with `damping` 0.85:
 | Field | Range and unit | Default | What you see when it goes up |
 |---|---|---|---|
 | `bone` | a bone of yours | | The bone it moves |
-| `omega` | 0.5 to 200 (rad/s) | 16 | Stiffer: smaller, quicker swings, about `omega / 6.28` of them a second |
+| `stiffness` | 0.5 to 200 (rad/s) | 16 | Stiffer: smaller, quicker swings, about `stiffness / 6.28` of them a second |
 | `damping` | 0.05 to 4 | 0.85 | It settles sooner. At 0.3 it swings a few times, at 0.6 it goes past its place once, from 0.85 on hardly or not at all |
 | `inertia` | 0 to 10 | 1 | The body's movement throws it further. One number, or an object with `linear` (walking and stopping), `vertical` (jumps and steps) and `angular` (turns); what you leave out is 1 |
-| `gravity` | -10 to 10 | 0 | It sinks towards the ground when the body leans or lies down. 0: not at all, below 0: the other way. Standing upright it never changes anything |
+| `gravityScale` | -10 to 10 | 0 | It sinks towards the ground when the body leans or lies down. 0: not at all, below 0: the other way. Standing upright it never changes anything |
 | `drag` | 0 to 50 (1/s) | 0 | The air holds it back: it stays behind while the character runs. At 0 it comes back to its place at a steady run |
 | `wind` | 0 to 10 | 0 | The wind moves it more. It takes hold through `drag`, so it needs a `drag` above 0 |
 | `tilt` | 0 to 90 (degrees for each **centimetre**) | 0 | It leans further the way it is off its place. With `tilt` 2 a bone 1 cm (0.01 m) off leans 2 degrees. 0: it moves without leaning |
@@ -237,7 +237,7 @@ other way.)
 
 **Numbers to start from.** They are worked out, not tried in the game:
 
-| For | `omega` | `damping` | Also |
+| For | `stiffness` | `damping` | Also |
 |---|---|---|---|
 | Long ears | 26 | 0.6 | `tilt` 10, `maxTilt` 12, limits around 0.01 |
 | A crest of feathers | 45 | 0.7 | `tilt` 6, `maxTilt` 3, limits around 0.004 |
@@ -269,7 +269,7 @@ _ = CharacterBones.SetSpringStrength("ears", 0.5f);    // half as far; 0 switche
   list, `"springs": []`, gives her none.
 
 ```jsonc
-"female": { "rest": "models/elf_ears_female_rest.glb", "springs": [ { "bone": "ear_L", "omega": 30 }, { "bone": "ear_R", "omega": 30 } ] }
+"female": { "rest": "models/elf_ears_female_rest.glb", "springs": [ { "bone": "ear_L", "stiffness": 30 }, { "bone": "ear_R", "stiffness": 30 } ] }
 ```
 
 ## Replace one of the game's own models
@@ -295,8 +295,8 @@ Blocks.Define("ears", new BoneSetBlock
     Bones = new Dictionary<string, BoneRules> { ["horn"] = new() { FollowProportions = false } },
     Springs =
     [
-        new SpringBlock { Bone = "ear_L", Omega = 26, Damping = 0.6, Tilt = 10, MaxTilt = 12, MinOffset = new(-0.004f, -0.01f, -0.01f), MaxOffset = new(0.004f, 0.006f, 0.01f) },
-        new SpringBlock { Bone = "ear_R", Omega = 26, Inertia = new SpringInertia { Angular = 0.6 } },
+        new SpringBlock { Bone = "ear_L", Stiffness = 26, Damping = 0.6, Tilt = 10, MaxTilt = 12, MinOffset = new(-0.004f, -0.01f, -0.01f), MaxOffset = new(0.004f, 0.006f, 0.01f) },
+        new SpringBlock { Bone = "ear_R", Stiffness = 26, Inertia = new SpringInertia { Angular = 0.6 } },
     ],
 });
 foreach (var set in CharacterBones.Sets)
@@ -317,8 +317,8 @@ foreach (var set in CharacterBones.Sets)
 | What you see | Why | What to do |
 |---|---|---|
 | The part never moves, also with a soft spring | The mesh isn't weighted to the bone, or Kiln can't move it here: a new game version | Weight the part to your bone. Update Kiln, cook again, look in `kiln.log` for the name of your mod |
-| It snaps to one spot and stays there while the character runs | `drag` holds it at a limit | Lower `drag`, or raise `omega` |
-| It moves, but only a little | The limits are close, or `omega` is high | Raise `minOffset` and `maxOffset` first |
+| It snaps to one spot and stays there while the character runs | `drag` holds it at a limit | Lower `drag`, or raise `stiffness` |
+| It moves, but only a little | The limits are close, or `stiffness` is high | Raise `minOffset` and `maxOffset` first |
 | It goes into the body | A spring doesn't know the body | Set the limit on that side to 0 |
 | It swings on and on | `damping` is low | 0.6 to 1 |
 | A slider makes the end of the part slanted | Three different sizes on a bone that carries others | Put them on the last bone |

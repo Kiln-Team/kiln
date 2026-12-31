@@ -29,7 +29,7 @@ from kfc.blob import Decoder  # noqa: E402
 from kfc.util import guid_bytes, guid_text  # noqa: E402
 
 MOD, PLAYER, HIERARCHY = TS.MOD, TS.PLAYER, TS.HIERARCHY
-NAMES = ["omega", "damping", "linear", "vertical", "angular", "gravity", "wind", "drag", "tilt", "maxTilt", "squash", "maxSquash",
+NAMES = ["stiffness", "damping", "linear", "vertical", "angular", "gravityScale", "wind", "drag", "tilt", "maxTilt", "squash", "maxSquash",
          "minX", "minY", "minZ", "maxX", "maxY", "maxZ"]
 
 
@@ -121,12 +121,13 @@ class Fields(unittest.TestCase):
                 ({"followProportions": 1}, "followProportions"), ({"adjustable": "yes"}, "adjustable"), ({"bones": ["ear"]}, "bones"),
                 ({"bones": {"ear": {"springs": 1}}}, r"bones\.ear\.springs"), ({"bones": {"ear": {"adjustable": 0}}}, r"bones\.ear\.adjustable"),
                 ({"springs": {"bone": "ear"}}, "springs"), ({"springs": [{}]}, r"springs\[0\]\.bone"), ({"springs": [{"bone": ""}]}, r"springs\[0\]\.bone"),
-                ({"springs": [{"bone": "ear"}, {"bone": "ear"}]}, r"springs\[1\]\.bone"), ({"springs": [{"bone": "ear", "stiffness": 1}]}, r"springs\[0\]\.stiffness"),
+                ({"springs": [{"bone": "ear"}, {"bone": "ear"}]}, r"springs\[1\]\.bone"),
+                ({"springs": [{"bone": "ear", "omega": 1}]}, r"springs\[0\]\.omega"), ({"springs": [{"bone": "ear", "gravity": 1}]}, r"springs\[0\]\.gravity\b"),
                 ({"springs": [{"bone": "ear", "inertia": [1, 1, 1]}]}, r"springs\[0\]\.inertia"), ({"springs": [{"bone": "ear", "inertia": {"x": 1}}]}, r"springs\[0\]\.inertia\.x"),
                 ({"springs": [{"bone": "ear", "minOffset": 0}]}, r"springs\[0\]\.minOffset"), ({"springs": [{"bone": "ear", "maxOffset": [0, 0]}]}, r"springs\[0\]\.maxOffset"),
                 ({"springs": [{"bone": "ear", "maxOffset": [0, 2, 0]}]}, r"springs\[0\]\.maxOffset\[1\]"),
                 ({"springs": [{"bone": "ear", "scaleWithBoneSize": 1}]}, r"springs\[0\]\.scaleWithBoneSize"),
-                ({"female": {"springs": [{"bone": "ear", "omega": 0}]}}, r"female\.springs\[0\]\.omega"),
+                ({"female": {"springs": [{"bone": "ear", "stiffness": 0}]}}, r"female\.springs\[0\]\.stiffness"),
                 ({"springs": [{"bone": "ear", "wind": 0.5}]}, r"springs\[0\]\.wind"), ({"springs": [{"bone": "ear", "wind": 0.5, "drag": 0}]}, r"springs\[0\]\.wind"),
                 ({"female": {"springs": [{"bone": "ear", "wind": 1}]}}, r"female\.springs\[0\]\.wind")):
             with self.subTest(block=block), self.assertRaisesRegex(RI.RigError, rf"^boneSets\.elf\.{path}: "):
@@ -419,7 +420,7 @@ class Cooked(unittest.TestCase):
         return TS._strand_gltf(self.dir / "other.glb", [*self.OWN, ("horn_tip", "horn", (0.0, 0.05, 0.0))], ["ear"])
 
     def test_recipe_steps_are_checked_before_anything_is_read(self):
-        for step, says in (({"springs": [{"bone": "ear", "omega": 300}]}, r"springs\[0\]\.omega: 300 is outside \[0\.5, 200\]"), ({"adjustable": True, "rest": 3}, r"\.rest: expected a glTF"),
+        for step, says in (({"springs": [{"bone": "ear", "stiffness": 300}]}, r"springs\[0\]\.stiffness: 300 is outside \[0\.5, 200\]"), ({"adjustable": True, "rest": 3}, r"\.rest: expected a glTF"),
                            ({"adjustable": True, "female": {"rest": 3}}, r"\.female\.rest: expected a glTF")):
             with self.assertRaisesRegex(recipe.RecipeError, says):
                 recipe.load("cook.json", {"format": 1, "steps": [{"op": "boneSet", "name": "elf", "model": "elf.glb", **step}]}, extra_looks=False)
@@ -447,7 +448,7 @@ class Cooked(unittest.TestCase):
         mc = CA.ModelCache(mod / "_cache")
         block = {"model": "models/elf.glb", "strands": [{"rootJoint": "ear", "tipJoint": "tip"}]}
         for more, hits in (({}, 0), ({}, 2), ({"adjustable": False, "springs": []}, 2), ({"springs": [{"bone": "horn"}]}, 0), ({"springs": [{"bone": "horn"}]}, 2),
-                           ({"springs": [{"bone": "horn", "omega": 20}]}, 0), ({}, 2)):
+                           ({"springs": [{"bone": "horn", "stiffness": 20}]}, 0), ({}, 2)):
             with self.subTest(more):
                 self.cook(mod, {"elf": {**block, **more}}, cache=mc)
                 self.assertEqual((mc.last_hits, mc.last_total), (hits, 2))
