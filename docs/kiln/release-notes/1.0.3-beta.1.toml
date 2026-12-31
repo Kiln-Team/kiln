@@ -1,0 +1,21 @@
+schema   = 1
+version  = "1.0.3-beta.1"
+api      = "1.0.0"
+channels = ["beta"]
+sdk_site = true
+headline = "Repairs for what you reported from 1.0.2. Back up your worlds before testing."
+summary  = "A beta update with repairs for Kiln 1.0.2. Mod API 1.0.0."
+hold     = ""
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "0.2.0-dev.33.45"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
