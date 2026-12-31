@@ -185,6 +185,7 @@ KilnResult copy_reset(KilnOwner owner, KilnEntity e, std::string_view component,
                       uint32_t* out_count);
 KilnResult copy_refresh(KilnEntity e, uint32_t* out_count);
 uint32_t release_owner_now(KilnOwner owner);
+void layers_world(uint32_t session);  // a server world started: what was set on the creatures of the one before is over
 void layers_pre();  // tick: despawn checks, deferred frees, deferred owner releases, marks
 void layers_info(KilnEntity e, KilnCreatureInfo* io);
 // The run speed (m/s) from before the first speed change held on the creature; false: none is held.

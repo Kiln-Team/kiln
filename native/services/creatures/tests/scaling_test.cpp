@@ -1375,6 +1375,38 @@ void test_a_top_speed_ends_with_the_creature() {
     kcr::L.actor_state = -1;
 }
 
+// The next world a player hosts counts its creatures anew, from the same templates: one that has the id of a creature of
+// the world before gets nothing of what a mod had set there (kiln#478).
+void test_nothing_goes_over_to_the_next_world() {
+    kcr::test::reset_state();
+    kcr::layers_world(1);
+    {
+        auto& e = kcr::test::g_w.add_entity(86);
+        give_speeds(e);
+        CHECK(set_number(kModOwner, 86, KILN_CF_SPEED, 2) == KILN_OK && speeds_are(e, -1, 2));
+        CHECK(kcr::copy_set(kModOwner, 86, "EnemyScaling", kHealthScalePath, "4.0") == KILN_OK);
+        CHECK(e.scaling_slot != &kcr::test::g_w.shared_scaling);
+        kcr::layers_pre();
+    }
+    // the same world goes on: both stay
+    uint32_t entities = 0, layers = 0, copies = 0, waiting = 0;
+    kcr::layers_stats(&entities, &layers, &copies, &waiting);
+    CHECK(entities == 1 && layers == 2 && copies == 1);
+    kcr::layers_world(2);
+    auto& next = kcr::test::g_w.add_entity(86);
+    give_speeds(next);
+    next.scaling_slot = &kcr::test::g_w.shared_scaling;
+    CHECK(read_number(86, KILN_CF_SPEED) == 1);  // asked before the first step
+    kcr::layers_pre();
+    kcr::layers_stats(&entities, &layers, &copies, &waiting);
+    CHECK(entities == 0 && layers == 0 && copies == 0 && waiting == 1);  // the copy goes ten seconds later, as always
+    CHECK(speeds_are(next, -1) && next.scaling_slot == &kcr::test::g_w.shared_scaling);
+    // and a mod can set it anew, from this creature's own values
+    CHECK(set_number(kModOwner, 86, KILN_CF_SPEED, 3) == KILN_OK && speeds_are(next, -1, 3));
+    CHECK(kcr::layer_reset(kModOwner, 86, KILN_CF_SPEED, 0, nullptr) == KILN_OK && speeds_are(next, -1));
+    kcr::layers_world(0);
+}
+
 // kiln.creature_control's flight limits: the run speed from before Kiln's first speed change, whatever the changes say.
 void test_the_run_speed_from_before_a_speed_change() {
     kcr::test::reset_state();
@@ -1419,6 +1451,7 @@ int main() {
     test_a_top_speed_that_is_refused_changes_nothing();
     test_a_speed_set_beneath_the_gates_is_checked_too();
     test_a_top_speed_ends_with_the_creature();
+    test_nothing_goes_over_to_the_next_world();
     test_the_run_speed_from_before_a_speed_change();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);
