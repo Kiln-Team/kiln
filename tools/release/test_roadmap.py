@@ -811,6 +811,18 @@ class MonorepoDeploy(unittest.TestCase):
         self.assertFalse([c for c in fake.calls if "commit" in c], "nothing new to commit")
         self.assertIn(["bash", "ops/deploy.sh"], fake.calls)
 
+    def test_an_undeployed_refresh_of_the_plans_copy_goes_live_with_a_release(self):
+        fake = self.fake(self.behind("site/" + roadmap.PLAN_FILE + "\n"))
+        self.assertEqual(self.deploy(fake), 0)
+        commit = next(c for c in fake.calls if "commit" in c)
+        self.assertNotIn(roadmap.PLAN_FILE, " ".join(commit), "the release writes its own file only")
+        self.assertIn(["bash", "ops/deploy.sh"], fake.calls)
+        # a build that changes the copy still stops: only a person refreshes it
+        (self.site / roadmap.SITE_FILE).write_bytes(SOURCE.read_bytes())
+        status = iter([(0, ""), (0, f" M site/{roadmap.PLAN_FILE}\n")])
+        with self.assertRaisesRegex(roadmap.RoadmapError, "kilnRoadmapPlan"):
+            self.deploy(self.fake({("git", "status", "--porcelain"): (0, lambda: next(status)[1])}))
+
     def test_a_failed_deploy_names_the_site_in_its_retry(self):
         with self.assertRaisesRegex(roadmap.RoadmapError, "Retry: KILN_SITE_ORIGIN=https://site.example "
                                     "KILN_SITE_LIVE_HOST=web1 KILN_SITE_LIVE_LINK=/srv/site/current python3 -I"):
