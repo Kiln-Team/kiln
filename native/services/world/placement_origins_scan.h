@@ -4,6 +4,7 @@
 // and confirms a world-safe phase outside any ECS or system callback.
 #pragma once
 
+#include "../entity_map_ahead.h"
 #include "placement_origins_api.h"
 #include "services/kiln_window_clock.h"
 
@@ -108,12 +109,15 @@ Answer scan(uintptr_t world, const Layout& layout, const KilnVec3& center, const
     constexpr double units = 4294967296.0;
     const auto word_count = (map.slots + 63) / 64;
     const size_t info_size = layout.entity_row + sizeof(uint32_t);
+    const auto field = static_cast<int64_t>(layout.entity_layout);
+    kiln::entity_map::ask_for_records(map.occupancy, map.records, map.slots, 0, field);
     for (uint64_t block = 0; block < word_count; block += words.size()) {
         if (timed_out()) return pending();
         const uint64_t length = (word_count - block < words.size()) ? word_count - block : words.size();
         const uintptr_t bytes = map.occupancy + block * sizeof(uint64_t);
         std::memcpy(words.data(), reinterpret_cast<const void*>(bytes), length * sizeof(uint64_t));
         for (uint64_t i = 0; i < length; ++i) {
+            kiln::entity_map::ask_for_records(map.occupancy, map.records, map.slots, block + i + 1, field);
             for (auto set = words[i]; set; set &= set - 1) {
                 const uint64_t slot = (block + i) * 64 + std::countr_zero(set);
                 if (slot >= map.slots || ++answer.visited > map.count) return answer;
