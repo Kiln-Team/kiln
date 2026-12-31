@@ -8820,7 +8820,9 @@
       "unconfirmed": "Crucible nie potwierdził jeszcze dużego pliku. Spróbuj ponownie za kilka minut: wysyłane są tylko pliki, których nadal mu brakuje.",
       "tooLarge": {
         "signIn": "Bez logowania Crucible przyjmuje paczki do {limit} z plikami do {fileLimit}. Ta paczka ma {size}. Zaloguj się przez Discord, aby ją udostępnić, albo zapisz ją jako plik.",
-        "link": "Ten link powstał bez logowania, więc przyjmuje paczki do {limit} z plikami do {fileLimit}. Ta paczka ma {size}. Zapisz ją jako plik albo zaloguj się i udostępnij kopię profilu.",
+        "signInFile": "{name} ma {size}. Bez logowania Crucible przyjmuje pliki do {fileLimit}. Zaloguj się przez Discord, aby udostępnić paczkę, albo zapisz ją jako plik.",
+        "link": "Ten link powstał bez logowania, więc przyjmuje paczki do {limit} z plikami do {fileLimit}. Ta paczka ma {size}. Nowy link utworzony na twoim koncie Discord przyjmie więcej. Znajomi będą potrzebować tego nowego linku; w starym zostanie dotychczasowa wersja. Możesz też zapisać paczkę jako plik.",
+        "linkFile": "{name} ma {size}. Ten link powstał bez logowania, więc przyjmuje pliki do {fileLimit}. Nowy link utworzony na twoim koncie Discord przyjmie więcej. Znajomi będą potrzebować tego nowego linku; w starym zostanie dotychczasowa wersja. Możesz też zapisać paczkę jako plik.",
         "file": "Jeden plik w tej paczce ma {size}. Crucible przyjmuje pliki do {limit}. Zapisz paczkę jako plik i wyślij ją samodzielnie albo udostępnij mniejszą.",
         "pack": "Ta paczka ma {size}. Crucible przyjmuje paczki do {limit}. Zapisz ją jako plik i wyślij samodzielnie albo udostępnij mniejszą."
       },
@@ -8833,6 +8835,7 @@
       "changedTitle": "Twoja paczka się zmieniła",
       "updateAsk": "Zaktualizować link dla znajomych? {changes}",
       "updateLink": "Zaktualizuj link",
+      "newLink": "Utwórz nowy link",
       "codeLabel": "Kod",
       "linkCopied": "Link skopiowany",
       "codeCopied": "Kod skopiowany",

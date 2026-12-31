@@ -7115,7 +7115,9 @@
       "unconfirmed": "Crucible aún no ha confirmado un archivo grande. Inténtalo de nuevo en unos minutos: solo se envían los archivos que todavía le faltan.",
       "tooLarge": {
         "signIn": "Sin iniciar sesión, Crucible acepta packs de hasta {limit} con archivos de hasta {fileLimit}. Este pack ocupa {size}. Inicia sesión con Discord para compartirlo o guárdalo como archivo.",
-        "link": "Este enlace se creó sin iniciar sesión, así que acepta packs de hasta {limit} con archivos de hasta {fileLimit}. Este pack ocupa {size}. Guárdalo como archivo, o inicia sesión y comparte una copia del perfil.",
+        "signInFile": "{name} ocupa {size}. Sin iniciar sesión, Crucible acepta archivos de hasta {fileLimit}. Inicia sesión con Discord para compartir el pack, o guárdalo como archivo.",
+        "link": "Este enlace se creó sin iniciar sesión, así que acepta packs de hasta {limit} con archivos de hasta {fileLimit}. Este pack ocupa {size}. Un enlace nuevo creado con tu cuenta de Discord admite más. Tus amigos necesitarán ese enlace nuevo; el anterior se queda con la versión que tiene. También puedes guardar el pack como archivo.",
+        "linkFile": "{name} ocupa {size}. Este enlace se creó sin iniciar sesión, así que acepta archivos de hasta {fileLimit}. Un enlace nuevo creado con tu cuenta de Discord admite más. Tus amigos necesitarán ese enlace nuevo; el anterior se queda con la versión que tiene. También puedes guardar el pack como archivo.",
         "file": "Un archivo de este pack ocupa {size}. Crucible acepta archivos de hasta {limit}. Guarda el pack como archivo y envíalo tú, o comparte uno más pequeño.",
         "pack": "Este pack ocupa {size}. Crucible acepta packs de hasta {limit}. Guárdalo como archivo y envíalo tú, o comparte uno más pequeño."
       },
@@ -7128,6 +7130,7 @@
       "changedTitle": "Tu pack ha cambiado",
       "updateAsk": "¿Actualizar el enlace para tus amigos? {changes}",
       "updateLink": "Actualizar enlace",
+      "newLink": "Crear un enlace nuevo",
       "codeLabel": "Código",
       "linkCopied": "Enlace copiado",
       "codeCopied": "Código copiado",

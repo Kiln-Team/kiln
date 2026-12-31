@@ -7115,7 +7115,9 @@
       "unconfirmed": "Crucible hat eine große Datei noch nicht bestätigt. Versuche es in ein paar Minuten noch einmal: Gesendet werden nur die Dateien, die noch fehlen.",
       "tooLarge": {
         "signIn": "Ohne Anmeldung nimmt Crucible Packs bis {limit} mit Dateien bis {fileLimit} an. Dieses Pack ist {size} groß. Melde dich mit Discord an, um es zu teilen, oder speichere es als Datei.",
-        "link": "Dieser Link wurde ohne Anmeldung erstellt, deshalb nimmt er Packs bis {limit} mit Dateien bis {fileLimit} an. Dieses Pack ist {size} groß. Speichere es als Datei, oder melde dich an und teile eine Kopie des Profils.",
+        "signInFile": "{name} ist {size} groß. Ohne Anmeldung nimmt Crucible Dateien bis {fileLimit} an. Melde dich mit Discord an, um das Pack zu teilen, oder speichere es als Datei.",
+        "link": "Dieser Link wurde ohne Anmeldung erstellt, deshalb darf ein Pack höchstens {limit} und jede Datei darin höchstens {fileLimit} groß sein. Dieses Pack ist {size} groß. Mit einem neuen Link über dein Discord-Konto geht mehr. Deine Freunde brauchen dann den neuen Link; der alte bleibt auf der bisherigen Version. Du kannst das Pack auch als Datei speichern.",
+        "linkFile": "{name} ist {size} groß. Dieser Link wurde ohne Anmeldung erstellt, deshalb darf jede Datei höchstens {fileLimit} groß sein. Mit einem neuen Link über dein Discord-Konto geht mehr. Deine Freunde brauchen dann den neuen Link; der alte bleibt auf der bisherigen Version. Du kannst das Pack auch als Datei speichern.",
         "file": "Eine Datei in diesem Pack ist {size} groß. Crucible nimmt Dateien bis {limit} an. Speichere das Pack als Datei und verschicke es selbst, oder teile ein kleineres.",
         "pack": "Dieses Pack ist {size} groß. Crucible nimmt Packs bis {limit} an. Speichere es als Datei und verschicke es selbst, oder teile ein kleineres."
       },
@@ -7128,6 +7130,7 @@
       "changedTitle": "Dein Pack hat sich geändert",
       "updateAsk": "Den Link für deine Freunde aktualisieren? {changes}",
       "updateLink": "Link aktualisieren",
+      "newLink": "Neuen Link erstellen",
       "codeLabel": "Code",
       "linkCopied": "Link kopiert",
       "codeCopied": "Code kopiert",
