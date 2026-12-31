@@ -3,8 +3,9 @@
 // game's UI, from a distance on. A test's shader, not one Kiln ships. frame_gpu.py runs it.
 //
 // The picture has the output size, the depth the render size, and the depth is sampled a little to the side each frame (the upscaler's or
-// TAA's jitter). So one depth texel can't decide about a pixel: a step (cs_mask) turns distance into "how much" per texel, filters that, and
-// keeps it from frame to frame within what this frame's texels allow. The draw (ps_world) reads the result.
+// TAA's jitter). So one depth texel can't decide about a pixel: distance is turned into "how much" per texel, that is filtered, and it is
+// kept from frame to frame within what this frame's texels allow. Two dispatches: cs_copy takes a copy of the picture, cs_world works out
+// the amount and writes the pixels that change, the way the game's own last step writes the same image. cs_amount is the first half alone.
 #include "screen.hlsl"
 
 [[vk::binding(2, 0)]] Texture2D<float> depth;        // render size, reverse Z: 1 at the near plane, 0 at the far plane and for the sky
@@ -22,8 +23,8 @@
     float hdr;           // 1: the picture has Rec.2020 primaries and may go above 1
     float loose;         // 1: the last frame's value isn't held within this frame's texels. Only to see that the test notices a trail
 };
-[[vk::binding(5, 0)]] Texture2D<float> amount;       // `kept`, for the draw
-[[vk::binding(6, 0)]] SamplerState edge;
+[[vk::binding(5, 0)]] SamplerState edge;
+[[vk::binding(6, 0)]] RWTexture2D<float4> result;    // written without a format, as the game does: BGRA8 has none (frame_gpu.py sets it)
 
 float far_enough(float d, float2 texel)
 {
@@ -40,16 +41,13 @@ float4 cover(float first, float v)
     return max(min(t + 1.0, v + 0.5 * width) - max(t, v - 0.5 * width), 0.0) / width;
 }
 
-[numthreads(8, 8, 1)]
-void cs_mask(uint3 id : SV_DispatchThreadID)
+float work_out(uint2 id)
 {
-    if (any(float2(id.xy) >= resolution)) return;
-    float2 v = (id.xy + 0.5) * depthSize / resolution + jitter;
+    float2 v = (id + 0.5) * depthSize / resolution + jitter;
     float2 last = depthSize - 1.0;
     if (width <= 0.0) {
         float2 t = clamp(floor(v), 0.0, last);
-        kept[id.xy] = far_enough(depth.Load(int3(t, 0)), t);
-        return;
+        return far_enough(depth.Load(int3(t, 0)), t);
     }
     float2 first = floor(v - 0.5) - 1.0;
     float4 across = cover(first.x, v.x), down = cover(first.y, v.y);
@@ -67,7 +65,14 @@ void cs_mask(uint3 id : SV_DispatchThreadID)
         }
     // Where all the texels around agree there is nothing to remember, so nothing trails behind what moves.
     now = clamp(now, low, high);
-    kept[id.xy] = keep > 0.0 ? lerp(now, loose > 0.5 ? kept[id.xy] : clamp(kept[id.xy], low, high), keep) : now;
+    if (keep > 0.0) now = lerp(now, loose > 0.5 ? kept[id] : clamp(kept[id], low, high), keep);
+    return now < 1.0 / 2048.0 ? 0.0 : now;   // too little to see: such a pixel must not be written again, in HDR that would round it
+}
+
+[numthreads(8, 8, 1)]
+void cs_amount(uint3 id : SV_DispatchThreadID)
+{
+    if (all(float2(id.xy) < resolution)) kept[id.xy] = work_out(id.xy);
 }
 
 // The game's own encoding at this place: the sRGB curve without an end at 1, in Rec.709 (SDR) or Rec.2020 (HDR).
@@ -84,21 +89,33 @@ float3 from_linear(float3 c)
     return lerp(c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055, step(0.0031308, c));
 }
 
-float4 ps_world(float4 position : SV_Position) : SV_Target0
+[numthreads(8, 8, 1)]
+void cs_world(uint3 id : SV_DispatchThreadID)
 {
-    int3 at = int3(int2(position.xy), 0);
-    float4 source = scene.Load(at);
-    float much = amount.Load(at);
-    if (much <= 0.0) return source;   // the game's own picture, to the bit
+    if (any(float2(id.xy) >= resolution)) return;
+    float much = work_out(id.xy);
+    kept[id.xy] = much;
+    if (much <= 0.0) return;   // the game's own pixel stays
+    float4 source = scene.Load(int3(id.xy, 0));
+    float aspect = resolution.x / resolution.y;
+    float2 away = ((id.xy + 0.5) / resolution - 0.5) * float2(aspect, 1.0);
+    float corner = length(away) / (0.5 * sqrt(aspect * aspect + 1.0));   // for the vignette, as ps_main has it
     float3 c = to_linear(source.rgb);
     for (uint i = 0; i < effectCount; ++i) {
         Effect e = effects[i];
         e.shape.w *= much;
-        c = apply(e, c, 0.0);
+        c = apply(e, c, corner);
     }
-    return float4(from_linear(c), source.a);
+    result[id.xy] = float4(from_linear(c), source.a);
 }
 
+[numthreads(8, 8, 1)]
+void cs_copy(uint3 id : SV_DispatchThreadID)
+{
+    if (all(float2(id.xy) < resolution)) result[id.xy] = scene.Load(int3(id.xy, 0));
+}
+
+// Stands in for the game's own drawing in the test: the UI, and the world where the game's files aren't there.
 float4 ps_copy(float4 position : SV_Position) : SV_Target0
 {
     return scene.Load(int3(int2(position.xy), 0));

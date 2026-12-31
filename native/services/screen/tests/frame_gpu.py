@@ -9,8 +9,8 @@ Needs glslc, numpy and a Vulkan device. With KILN_GAME (read only) the game's ow
 in HDR, CompositeFrame after it. Without it a plain picture stands in for them and those checks are left out.
 What it shows:
   1. How the picture is encoded where Kiln would draw: SDR and HDR, from the game's own shader.
-  2. The order works out: PostUpscale, a copy, the distance step, today's effect (shaders/screen.hlsl, its code unchanged), then the UI. Pixels
-     nearer than `from` keep the game's bits, far ones and the sky get the whole effect, an opaque pixel of the UI is the same to the bit
+  2. The order works out: PostUpscale, a copy, distance and today's effect in one dispatch (shaders/screen.hlsl, its code unchanged), then the
+     UI. Pixels nearer than `from` keep the game's bits, far ones and the sky get the whole effect, an opaque pixel of the UI is the same to the bit
      with and without the effect, in SDR and in HDR.
   3. The distance meets the bigger picture: depth at 1/1, 1/1.5, 1/1.72, 1/2 and 1/3 of the output size, sampled with a jitter that changes
      every frame. Against 64 rays per pixel, once it has settled: how much a pixel's amount moves from frame to frame, how far it is off at
@@ -167,38 +167,55 @@ def read(img, w, h, fmt):
     return a.reshape(h, w) if fmt == R16F else a.reshape(h, w, 4)
 
 
-VS = compiled("vertex", "vs_main")
-FS = {e: compiled("fragment", e) for e in ("ps_world", "ps_copy")}
-MASK = compiled("compute", "cs_mask")
+def without_format(code):
+    """The result image without a format (glslc gives HLSL's RWTexture2D<float4> Rgba32f), and the capability that writing such an image needs."""
+    words = list(struct.unpack(f"<{len(code) // 4}I", code))
+    out, at = words[:5], 5
+    while at < len(words):
+        op, n = words[at] & 0xFFFF, words[at] >> 16
+        one = words[at:at + n]
+        if op == 25 and one[7] == 2 and one[8] == 1:     # OpTypeImage, a storage image, Rgba32f
+            one[8] = 0
+        out += one
+        if op == 17 and one[1] == 1:                     # after OpCapability Shader: StorageImageWriteWithoutFormat
+            out += [2 << 16 | 17, 56]
+        at += n
+    return struct.pack(f"<{len(out)}I", *out)
+
+
+VS, PS = compiled("vertex", "vs_main"), compiled("fragment", "ps_copy")
+CS = {e: without_format(compiled("compute", e)) for e in ("cs_copy", "cs_world")} | {"cs_amount": compiled("compute", "cs_amount")}
+SETS = [[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (0, 1, 0), (3, 1, 0)]]
 
 
 class Steps:
-    """Kiln's three steps on a picture of one size and format: copy it, work out the amounts, draw the effect."""
+    """Kiln's two dispatches on a picture of one size and format: copy it, then work out the amounts and write what changes."""
 
-    def __init__(self, w, h, fmt):
-        self.w, self.h, self.fmt = w, h, fmt
-        self.copy = image(w, h, fmt, 3)
-        self.kept = image(w, h, R16F, 6)
-        sets = [[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (2, 1, 0), (0, 1, 0)]]
-        self.copying, self.world = DEV.layout(sets, 0), DEV.layout(sets, 0)
+    def __init__(self, w, h, fmt, target=None):
+        self.w, self.h, self.fmt, self.target = w, h, fmt, target
+        self.copy = image(w, h, fmt, 6)
+        self.kept = image(w, h, R16F, 5)
         self.frame, self.frame_map = DEV.buffer(16 + 8 * 96)
         self.view, self.view_map = DEV.buffer(64)
-        for lay in (self.copying, self.world):
-            DEV.ok(LIB.vg_bind_buffer(lay, 0, 0, self.frame), "frame")
-            DEV.ok(LIB.vg_bind_buffer(lay, 0, 4, self.view), "view")
-            DEV.ok(LIB.vg_bind_sampler(lay, 0, 6, 0), "sampler")
-        DEV.ok(LIB.vg_bind_image(self.world, 0, 1, 0, self.copy), "copy")
-        DEV.ok(LIB.vg_bind_image(self.world, 0, 3, 0, self.kept), "kept")
-        DEV.ok(LIB.vg_bind_image(self.world, 0, 5, 0, self.kept), "amount")
-        self.mask = DEV.compute(self.world, MASK, b"cs_mask", "cs_mask")
-        self.draw_copy = self.pipeline(self.copying, "ps_copy", [0, 0, 0, 0, 0])
-        self.draw_world = self.pipeline(self.world, "ps_world", [0, 0, 0, 0, 0])
-        self.draw_over = self.pipeline(self.copying, "ps_copy", [1, 1, 7, 1, 7])   # the UI: its colour is multiplied by its alpha already
+        self.copying, self.world = self.layout(target, self.copy), self.layout(self.copy, target)
+        self.pipes = {e: DEV.compute(self.world, code, e.encode(), e) for e, code in CS.items()}
 
-    def pipeline(self, layout, entry, blend):
+    def layout(self, source, result=None):
+        lay = DEV.layout(SETS, 0)
+        DEV.ok(LIB.vg_bind_buffer(lay, 0, 0, self.frame), "frame")
+        DEV.ok(LIB.vg_bind_buffer(lay, 0, 4, self.view), "view")
+        DEV.ok(LIB.vg_bind_sampler(lay, 0, 5, 0), "sampler")
+        DEV.ok(LIB.vg_bind_image(lay, 0, 3, 0, self.kept), "kept")
+        if source is not None:
+            DEV.ok(LIB.vg_bind_image(lay, 0, 1, 0, source), "source")
+        if result is not None:
+            DEV.ok(LIB.vg_bind_image(lay, 0, 6, 0, result), "result")
+        return lay
+
+    def draws(self, layout, blend):
         ms = ctypes.c_double()
-        return DEV.ok(LIB.vg_graphics_pipeline(layout, VS, len(VS), b"vs_main", FS[entry], len(FS[entry]), entry.encode(), 1, (ctypes.c_int * 1)(self.fmt),
-                                               (ctypes.c_int * 5)(*blend), 0, 7, 0, 0, 0, ctypes.byref(ms)), entry)
+        return DEV.ok(LIB.vg_graphics_pipeline(layout, VS, len(VS), b"vs_main", PS, len(PS), b"ps_copy", 1, (ctypes.c_int * 1)(self.fmt),
+                                               (ctypes.c_int * 5)(*blend), 0, 7, 0, 0, 0, ctypes.byref(ms)), "ps_copy")
 
     def effect(self, exposure=1.0, saturation=1.0, tint=(1, 1, 1, 0), fill=(0, 0, 0, 0), strength=1.0, count=1):
         one = struct.pack("<24f", exposure, 1, saturation, 1, 1, 1, 1, 1, *tint, 0, 0, 0, 0, 0, 1, 0, strength, *fill)
@@ -209,9 +226,8 @@ class Steps:
         DEV.ok(LIB.vg_bind_image(self.world, 0, 2, 0, img), "depth")
         self.view_map[:60] = struct.pack("<15f", w, h, *jitter, t * self.w / self.h, t, NEAR, FAR, FROM, FULL, 1.0, width, keep, hdr, loose)
 
-    def record_mask(self):
-        LIB.vg_cmd_storage(self.kept)
-        LIB.vg_cmd_bind_compute(self.mask, self.world)
+    def dispatch(self, entry, layout):
+        LIB.vg_cmd_bind_compute(self.pipes[entry], layout)
         LIB.vg_cmd_dispatch((self.w + 7) // 8, (self.h + 7) // 8, 1)
         LIB.vg_cmd_barrier()
 
@@ -220,14 +236,15 @@ class Steps:
         LIB.vg_cmd_draw(pipe, layout, 3, 1, 0, 0)
         LIB.vg_cmd_pass_end()
 
-    def record_copy(self, target):
-        LIB.vg_cmd_sample(target)
-        self.draw(self.copy, self.draw_copy, self.copying, 0)
-        LIB.vg_cmd_sample(self.copy)
+    def record_copy(self):
+        LIB.vg_cmd_sample(self.target)
+        LIB.vg_cmd_storage(self.copy)
+        self.dispatch("cs_copy", self.copying)
 
-    def record_world(self, target):
-        LIB.vg_cmd_sample(self.kept)
-        self.draw(target, self.draw_world, self.world)
+    def record_world(self):
+        LIB.vg_cmd_sample(self.copy)
+        LIB.vg_cmd_storage(self.target)
+        self.dispatch("cs_world", self.world)
 
 
 def srgb(c):
@@ -282,9 +299,8 @@ def order(hdr):
     print(f"{'HDR' if hdr else 'SDR'}: the finished picture, Kiln's effect, the UI", flush=True)
     world, z = synthetic_world()
     scene = np.concatenate([world, np.ones((H, W, 1))], 2)
-    steps = Steps(W, H, fmt)
     target = image(W, H, fmt, 6)
-    DEV.ok(LIB.vg_bind_image(steps.copying, 0, 1, 0, target), "target")
+    steps = Steps(W, H, fmt, target)
     expected = srgb(world @ TO_2020.T if hdr else world)
     if not hdr:
         expected = np.clip(expected, 0, 1)
@@ -307,17 +323,16 @@ def order(hdr):
     else:
         stand_in = image(W, H, fmt, 0, np.concatenate([expected, np.ones((H, W, 1))], 2).astype(np.float16) if hdr
                          else np.round(np.concatenate([expected, np.ones((H, W, 1))], 2) * 255).astype(np.uint8))
-        filling = DEV.layout([[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (2, 1, 0), (0, 1, 0)]], 0)
-        DEV.ok(LIB.vg_bind_image(filling, 0, 1, 0, stand_in), "stand in")
-        fill_pipe = steps.pipeline(filling, "ps_copy", [0, 0, 0, 0, 0])
+        filling = steps.layout(stand_in)
+        fill_pipe = steps.draws(filling, [0, 0, 0, 0, 0])
     ui = ui_picture()
     ui_image = image(W, H, RGBA8, 0, ui)
     ratio = 1.5
     dw, dh = round(W / ratio), round(H / ratio)
     js = jitters(ratio)
     depths = [image(dw, dh, R32F, 0, depth_at(dw, dh, j)) for j in js]
-    over = DEV.layout([[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (2, 1, 0), (0, 1, 0)]], 0)
-    DEV.ok(LIB.vg_bind_image(over, 0, 1, 0, ui_image), "ui")
+    over = steps.layout(ui_image)
+    over_pipe = steps.draws(over, [1, 1, 7, 1, 7])   # its colour is multiplied by its alpha already
     composite = None
     if hdr and gpu.have_game():
         name = "composite_frame.gpc"
@@ -345,14 +360,12 @@ def order(hdr):
         else:
             steps.draw(target, fill_pipe, filling, 0)
         if effect:
-            steps.record_copy(target)
-            steps.record_mask()
-            steps.record_world(target)
+            steps.record_copy()
+            steps.record_world()
         shown = target
         if with_ui and not hdr:
-            steps.draw(target, steps.draw_over, over)
+            steps.draw(target, over_pipe, over)
         LIB.vg_cmd_storage(target)
-        LIB.vg_cmd_storage(steps.kept)
         if with_ui and composite:
             LIB.vg_cmd_sample(target)
             LIB.vg_cmd_bind_compute(composite[0], composite[1])
@@ -445,7 +458,7 @@ def distance():
             def frame(img, j, want=True):
                 steps.set_depth(img, dw, dh, j, width, keep, loose=loose)
                 DEV.begin()
-                steps.record_mask()
+                steps.dispatch("cs_amount", steps.world)
                 DEV.submit()
                 return read(steps.kept, W, H, R16F).astype(np.float32) if want else None
             settle = (math.ceil(60 / len(js)) if keep else 0) * len(js)
@@ -478,17 +491,15 @@ def distance():
 def cost():
     w, h = 3840, 2160
     print(f"cost at {w}x{h}, median of 60 submits (a submit that does nothing is taken off)", flush=True)
+    global W, H
     for fmt, label in ((RGBA8, "SDR"), (RGBA16F, "HDR")):
-        steps = Steps(w, h, fmt)
+        steps = Steps(w, h, fmt, image(w, h, fmt, 6))
         steps.effect(exposure=0.8, saturation=0.35, tint=(0.7, 0.85, 1, 1), fill=(0.5, 0.6, 0.75, 0.55))
-        target = image(w, h, fmt, 6)
-        DEV.ok(LIB.vg_bind_image(steps.copying, 0, 1, 0, target), "target")
         for ratio in (1.5, 2.0):
             dw, dh = round(w / ratio), round(h / ratio)
-            global W, H
-            keep, (W, H) = (W, H), (w, h)
+            small, (W, H) = (W, H), (w, h)
             depth = image(dw, dh, R32F, 0, depth_at(dw, dh, (0.2, -0.1)))
-            W, H = keep
+            W, H = small
             steps.set_depth(depth, dw, dh, (0.2, -0.1), 1.0, 0.9, float(fmt == RGBA16F))
 
             def timed(record):
@@ -500,12 +511,9 @@ def cost():
                 return statistics.median(ms[10:])
 
             idle = timed(lambda: None)
-
-            def all_steps():
-                steps.record_copy(target)
-                steps.record_mask()
-                steps.record_world(target)
-            parts = [("copy", lambda: steps.record_copy(target)), ("distance", steps.record_mask), ("draw", lambda: steps.record_world(target)), ("all three", all_steps)]
+            both = lambda: (steps.record_copy(), steps.record_world())
+            parts = [("copy", steps.record_copy), ("distance and effect", steps.record_world), ("both", both),
+                     ("distance alone", lambda: steps.dispatch("cs_amount", steps.world))]
             print(f"  {label}, depth {dw}x{dh}: " + ", ".join(f"{n} {timed(f) - idle:.3f} ms" for n, f in parts), flush=True)
 
 
