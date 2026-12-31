@@ -29,12 +29,21 @@ from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from . import physics as P
 
 # Every other cloth scalar of the game's RenderClothMesh, fixed in v1 (docs/kiln/modding/models.md#physics: the values of a fully decoded
-# vanilla axe, the same on the game's cloth meshes generally). Gravity, damping and phase stiffness come from the request.
+# vanilla axe, wpn_greataxe_t7_epic_02). Gravity, damping and phase stiffness come from the request.
 FIXED_TUNING = {
     "windStrength": 2.0, "dragCoefficient": 0.6, "liftCoefficient": 0.3, "linearInertia": 0.6, "angularInertia": 0.3,
     "centrifugalInertia": 0.3, "tetherStiffness": 0.6, "phasesCompressionLimit": 0.8, "phasesStretchLimit": 1.0,
     "motionConstraintsStiffness": 1.0, "collisionFriction": 0.5, "solverFrequency": 300.0,
     "motionConstraintsUnlimitedRadius": 4.0, "motionConstraintsMaxRadius": 4.0,
+}
+# The same for cloth the player wears (steps._worn_by_player): what the 102 long hanging pieces (capes, robes, skirts) of the game's worn models
+# have most often (client 27410447, docs/re/models.md 9). Both radii go together: a particle of full weight, as every loose one of ours is,
+# may move by the unlimited radius, and the game's pieces with wind 1.5 and a maximum of 1 m have 1 m there most often.
+WORN_TUNING = {
+    "windStrength": 1.5, "dragCoefficient": 0.6, "liftCoefficient": 0.3, "linearInertia": 0.3, "angularInertia": 0.3,
+    "centrifugalInertia": 0.3, "tetherStiffness": 0.9, "phasesCompressionLimit": 1.0, "phasesStretchLimit": 1.0,
+    "motionConstraintsStiffness": 1.0, "collisionFriction": 0.3, "solverFrequency": 300.0,
+    "motionConstraintsUnlimitedRadius": 1.0, "motionConstraintsMaxRadius": 1.0,
 }
 FLT_MAX = 3.4028234663852886e38
 
@@ -220,6 +229,8 @@ def mesh_resource(mesh, result, render_positions, render_uvs, render_indices, sk
     }
 
 
-def cloth_mesh(cloth, resource):
-    """keen::RenderClothMesh: the resource and the tuning: gravity, damping and stiffness as asked, the rest FIXED_TUNING."""
-    return {"data": resource, "gravity": float(cloth.gravity), "damping": float(cloth.damping), "phasesStiffness": float(cloth.stiffness), **FIXED_TUNING}
+def cloth_mesh(cloth, resource, worn=False):
+    """keen::RenderClothMesh: the resource and the tuning: gravity, damping and stiffness as asked, the rest FIXED_TUNING, or WORN_TUNING
+    for cloth the player wears."""
+    return {"data": resource, "gravity": float(cloth.gravity), "damping": float(cloth.damping), "phasesStiffness": float(cloth.stiffness),
+            **(WORN_TUNING if worn else FIXED_TUNING)}

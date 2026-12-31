@@ -234,6 +234,11 @@ def _is_player_skeleton(target):
         return False
 
 
+def _worn_by_player(target):
+    """Whether the player wears a model bound to `target`: the player's skeleton, or that with a bone set's own bones, which has a GUID of its own."""
+    return _is_player_skeleton(target) or target is not None and target.game_guid is not None and _norm_guid(target.game_guid) == PLAYER_SKELETON
+
+
 def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
     """The model's keen::RenderModelClothColliderData: every cloth entry's colliders once (bind pose, the game's axes), and per cloth mesh an
     instance naming its own (as the game's models have one per cloth mesh). offset: what the model's vertices moved by (glTF space): a model
@@ -338,7 +343,7 @@ def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None,
             raise StepError(str(e)) from e
         except FB.FabricError as e:
             raise StepError(f"{c.where}: {e}") from e
-        meshes.append(FB.cloth_mesh(c, res))
+        meshes.append(FB.cloth_mesh(c, res, worn=_worn_by_player(target)))
         primitives[pi] = ci + 1
     collider, col_warns = _colliders(physics, target, offset)
     warns.extend(col_warns)
@@ -433,13 +438,16 @@ def _own_physics(physics):
     return replace(physics, chains=tuple(c for c in physics.chains if not c.from_set)) if physics is not None else None
 
 
-def _asked(side, attach, physics):
-    """What the side file says of the step beside the model itself."""
+def _asked(side, attach, physics, worn_tuning=False):
+    """What the side file says of the step beside the model itself. worn_tuning: the model's cloth has fabric.WORN_TUNING, which the launcher looks
+    for (crates/kiln-manage/src/cook.rs): a mod whose worn cloth was cooked without it is cooked again."""
     if attach is not None:
         side["attach"] = str(attach)
     asked = _own_physics(physics)
     if asked is not None and (asked.cloth or asked.chains):  # what Kiln.Blocks checks a body's cloth and chains against (physics.spec_hash): a body asks for what was cooked, or is refused
         side["physics"] = {"spec": PH.spec_hash(asked), "cloth": len(asked.cloth), "chains": len(asked.chains)}
+        if worn_tuning:
+            side["physics"]["wornTuning"] = True
     return json.dumps(side, indent=1).encode() + b"\n"
 
 
@@ -612,7 +620,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
             side["boneSet"] = target.bone_set
         if target.strand_companion:
             side["strandCompanion"] = True
-        files[f"{subdir}/{stem}.model.json"] = _asked(side, attach, physics)
+        files[f"{subdir}/{stem}.model.json"] = _asked(side, attach, physics, worn_tuning=cloth is not None and _worn_by_player(target))
     return files, entries, report
 
 
