@@ -409,7 +409,10 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         r.from_held = natural_had_override ? last_held_ : 0;
         r.from_opened = natural_had_override && last_opened_;
         // a Preserve update of the same lease with the same target and rotation mode keeps the heading it had
-        if (p.update && !p.restart && run_active_.lease == p.lease && run_active_.follow == r.follow && run_active_.mode == r.mode) {
+        const bool same = p.update && run_active_.lease == p.lease && run_active_.follow == r.follow && run_active_.mode == r.mode;
+        r.orbits = same && r.follow && r.mode == KILN_CAMERA_FREE_ORBIT && natural_had_override;
+        if (r.orbits) r.from_orbit = last_orbit_;
+        if (same && !p.restart) {
             r.heading = run_active_.heading;
             // A mod that turns a FIXED_WORLD view sends the next turn before the last blend is over, once a client step.
             // An eased blend would start from a standstill each time, and its first frame would not turn at all: with
@@ -441,6 +444,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
     out->opened = (p.opens() || closes) && (r_caps_ & KILN_CAMERA_CAP_LOCAL_FOV);
     out->fov = p.lens() || out->opened;
     out->hold = {};
+    out->orbit = {};
     out->closer = {};
     out->motion = {};
     out->turn = {};
@@ -521,7 +525,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             KilnCameraProfile profile = q.profile;
             profile.distance = static_cast<float>(std::max(0.0, profile.distance + out->motion.metres));
             out->turn = turn_.follow(q, p.lease, t->entity, natural.rotation, natural_had_override, out->motion.placed, now);
-            if (profile_view(profile, pt, qt, turned(natural.rotation, out->turn), &r.heading, &a.position, &a.rotation) != ProfileResult::Ok) {
+            const Quat look = turned(natural.rotation, out->turn);
+            if (profile_view(profile, pt, qt, look, &r.heading, &a.position, &a.rotation) != ProfileResult::Ok) {
                 *code = KILN_CAMERA_REASON_TARGET_UNAVAILABLE;  // straight up or down, and no heading yet
                 return Eval::Refused;
             }
@@ -536,8 +541,10 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             a.position = a.position + rotate(a.rotation, tremble_offset(out->motion));
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);
             carry(&r.from, &r.from_hold, t);
-            swing(&r.from.position, &r.from.rotation, out->turn, natural.rotation, pivot + beside);
+            if (r.orbits) go_round(&r.from, &r.from_orbit, look);
+            else swing(&r.from.position, &r.from.rotation, out->turn, natural.rotation, pivot + beside);
             out->hold = r.from_hold;
+            out->orbit = {pivot + beside, look};  // the point for now, the arm below
         }
         if (q.parts & KILN_CAMERA_SHAKE) {
             // after the path, the profile or the game's pose; Q stays
@@ -553,6 +560,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         // then the way from there to the camera. The game's own view keeps clear by itself.
         const bool opens = r.opens && now - r.commit_ns < static_cast<int64_t>(q.closer.in_ms) * 1'000'000;
         in.position = closer_.keep(&out->closer, in.position, first && q.blend_in_ms, opens);
+        const Vec3 point = r.orbits ? lerp(r.from.position - r.from_orbit.arm, out->orbit.arm, in_w) : out->orbit.arm;
+        out->orbit.arm = in.position - point;
         out->view = mix(in, natural, out_w);
         out->held = (r.from_held * (1 - in_w) + out->closer.state.held) * (1 - out_w);
     }
@@ -782,6 +791,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     last_out_ = out.view;
     last_frame_ns_ = now;
     last_hold_ = out.hold;
+    last_orbit_ = out.orbit;
     last_held_ = out.held;
     last_opened_ = out.opened;
     last_overridden_ = true;

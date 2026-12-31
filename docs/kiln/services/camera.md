@@ -221,6 +221,11 @@ heading camera whose target points straight up or down on its first frame); one 
 While a follow camera blends in or out, what it blends from or to moves along with its target (since
 0.2.0-dev.33.28): a camera behind a target at 45 m/s starts at its distance and stays there. The blend starts from where
 the last picture stood relative to the target, so nothing jumps; a target that is gone leaves the view where it was.
+An `Update` from `FreeOrbit` to `FreeOrbit` on the same target blends only the profile's numbers (distance, offsets, and what
+the lead, the lean and the rest add) and the lens. The player's own view counts in full from the first frame on, and so does
+a [turn](#turning-the-view-further-than-the-players-own-turn), so the mouse does not lag while the camera moves off or comes
+closer (since 0.2.0-dev.33.46; before, the mouse counted only as far as the blend had got). Every other blend turns the view
+over too: in from the game's view and back to it, between two cameras or two targets, and to or from another rotation mode.
 
 A `Shake` moves the camera without turning it, in the camera's own axes, never further than `AmplitudeMetres`; equal
 seeds give equal shakes whatever the frame rate, `Falloff` fades it over the duration's last part, and `End` stops it.

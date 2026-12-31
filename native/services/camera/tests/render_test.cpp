@@ -3397,6 +3397,126 @@ void test_turn_compatibility() {
     CHECK(p.core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &bits) == KILN_OK && !(bits & KILN_CAMERA_CAP_LOCAL_TURN));
 }
 
+// ---- a blend between two follow cameras the player turns -----------------------------------------------------------------
+
+void test_orbit_blend() {
+    // The player looks round while an update eases the distance, the height and the lens: the picture turns with the mouse from
+    // the first frame on, and only the numbers ease. With and without a turn of the profile's own that runs meanwhile.
+    for (const double ms : {1000 / 30.0, 1000 / 60.0, 1000 / 144.0})
+        for (const uint32_t timing : {KILN_CAMERA_PRESERVE_TIMELINE, KILN_CAMERA_RESTART_TIMELINE})
+            for (const bool turns : {false, true}) {
+                TurnRig g;
+                g.velocity = {4, 1, 25};
+                g.look = normalize(mul(about_y(20), about_x(10)));
+                const float yaw = turns ? 80.0f : 0.0f;
+                KilnCameraRequest near_by = g.turning(yaw, 0, 0, 0, 25, 0), far_off = g.turning(yaw, 0, 600, 0, 25, 0);
+                near_by.parts |= KILN_CAMERA_LENS, far_off.parts |= KILN_CAMERA_LENS;
+                near_by.lens_source = far_off.lens_source = KILN_CAMERA_LENS_CONSTANT;
+                near_by.fov_y_degrees = 60, far_off.fov_y_degrees = 90;
+                far_off.profile.distance = 14, far_off.profile.offset_world_y = near_by.profile.offset_world_y + 3;
+                const KilnCameraLease lease = g.show(near_by);
+                g.fly_for(2);
+                if (turns) CHECK(g.visual().turn_yaw_degrees > 20 && g.visual().turn_yaw_degrees < 60);
+                g.change(lease, far_off, timing);
+                double at = 0;
+                for (int i = 0; at < 900; ++i) {
+                    if (i) at += ms;
+                    g.look = normalize(mul(about_y(20 + 0.12 * at), about_x(10 - 0.04 * at)));  // 120 degrees a second and more
+                    g.fly(ms);
+                    const double w = smoothstep(at / 600);
+                    const Quat want = turned(g.look, g.visual().turn_yaw_degrees, g.visual().turn_pitch_degrees), is = g.rotation();
+                    CHECK(apart(is, want) < 2e-4);
+                    CHECK(near(g.arm(), Vec3{0, 3 * w, 0} + rotate(is, {0, 0, -8 - 6 * w}), 1e-4));
+                    CHECK(near(g.degrees(), 60 + 30 * w, 1e-3));
+                }
+                CHECK(g.core.live_leases() == 1);
+            }
+}
+
+void test_orbit_blend_chain() {
+    // Updates that interrupt each other, and one that interrupts the way in from the game's own view: nothing jumps, the picture
+    // is never further behind the mouse than it was, and it is all there in the end.
+    TurnRig g;
+    g.velocity = {0, 0, 20};
+    g.look = about_y(0);
+    g.fly();
+    KilnCameraRequest q = g.turning(0, 0, 500);
+    const KilnCameraLease lease = g.show(q);
+    double yaw = 0;
+    for (int i = 0; i < 12; ++i) g.look = about_y(yaw += 1), g.fly();
+    double behind = apart(g.rotation(), g.look);
+    CHECK(behind > 2);  // the game's own view is what it comes from: that way in is as it was
+    Quat before = g.rotation();
+    for (int i = 0; i < 300; ++i) {
+        if (i % 9 == 0) {
+            q.profile.distance = static_cast<float>(8 + (i / 9) % 5);
+            g.change(lease, q);
+        }
+        g.look = about_y(yaw += 1);
+        g.fly();
+        const double is = apart(g.rotation(), g.look);
+        CHECK(is <= behind + 1e-4 && apart(before, g.rotation()) < 2.5);
+        behind = is, before = g.rotation();
+    }
+    CHECK(behind < 0.05);
+    // the player holds still: an update of the distance alone turns nothing at all
+    for (int i = 0; i < 60; ++i) g.fly();
+    q.profile.distance = 20;
+    g.change(lease, q);
+    for (int i = 0; i < 40; ++i) {
+        g.fly();
+        CHECK(apart(g.rotation(), g.look) < 1e-4 && near(length(g.arm()), 20, 12.1));
+    }
+    CHECK(near(g.arm(), rotate(g.look, {0, 0, -20}), 1e-4));
+    // a lean goes on through it as before, and with rock behind the camera it stays clear
+    TurnRig r;
+    r.world_cells.at = [&r](double, double, double z) { return z < r.creature.z - 6 ? kWall : kAir; };
+    KilnCameraRequest c = r.turning(0, 0, 400);
+    c.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER, c.profile.distance = 3;
+    const KilnCameraLease tight = r.show(c);
+    r.fly_for(1);
+    c.profile.distance = 9;
+    r.change(tight, c);
+    for (int i = 0; i < 60; ++i) {
+        r.look = about_y(i * 1.5);
+        r.fly();
+        CHECK(apart(r.rotation(), r.look) < 1e-4 && r.solid(r.position()) < 0.5);
+    }
+}
+
+void test_orbit_blend_elsewhere() {
+    // Everything else blends its rotation too, as before: a takeover, another target, another mode, and the way out.
+    const auto first_frame = [](const std::function<void(TurnRig&, KilnCameraLease)>& next) {
+        TurnRig g;
+        g.source.put(6, 40, 0, 0);
+        const KilnCameraLease lease = g.show(g.turning(0, 0, 0, 500));
+        g.fly_for(1);
+        const Quat was = g.rotation();
+        next(g, lease);
+        g.look = about_y(30);
+        g.fly();
+        return apart(was, g.rotation());
+    };
+    CHECK(first_frame([](TurnRig& g, KilnCameraLease l) { g.change(l, g.turning(0, 0, 500)); }) > 29.99);
+    CHECK(first_frame([](TurnRig& g, KilnCameraLease) {
+              KilnCameraRequest q = g.turning(0, 0, 500);
+              q.priority = 5;
+              static Result taken;
+              CHECK(g.apply(31, q, &taken) != 0);
+          }) < 1e-4);
+    CHECK(first_frame([](TurnRig& g, KilnCameraLease l) {
+              KilnCameraRequest q = g.turning(0, 0, 500);
+              q.profile.follow_entity = 6;
+              g.change(l, q);
+          }) < 1e-4);
+    CHECK(first_frame([](TurnRig& g, KilnCameraLease l) {
+              KilnCameraRequest q = g.air(false, false, 500);
+              q.profile.rotation_mode = KILN_CAMERA_FIXED_WORLD;
+              g.change(l, q);
+          }) < 1e-4);
+    CHECK(first_frame([](TurnRig& g, KilnCameraLease l) { CHECK(g.core.end(30, l, nullptr, nullptr, kOnClient) == KILN_OK); }) < 1e-4);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -3450,6 +3570,9 @@ int main(int argc, char** argv) {
                  {"turn_rock", test_turn_and_rock},
                  {"turn_parts", test_turn_with_the_other_parts},
                  {"turn_compat", test_turn_compatibility},
+                 {"orbit_blend", test_orbit_blend},
+                 {"orbit_chain", test_orbit_blend_chain},
+                 {"orbit_elsewhere", test_orbit_blend_elsewhere},
                  {"pre_teardown", test_follow_pre_teardown},
                  {"expired_staged", test_expired_staged_follow},
                  {"follow_transitions", test_follow_transitions_late_join_and_teardown}};
