@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[5]
 STEAM = r"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded"
 CONDA = "https://conda.anaconda.org/conda-forge/win-64/"
 KEPT = (".png", ".json", ".txt")
+GONE = ("bin", "python", "temp", "types")   # types: what test/gpu.py reads out of the game's executable
 
 # Origin, licence and SHA-256 of what is fetched. conda-forge builds the first three from the projects' own releases; the wheel is the
 # project's own upload to PyPI. They go together: shaderc's DLL calls the DLLs of spirv-tools.
@@ -91,7 +92,9 @@ def main():
         ap.error("set KILN_OUT to a folder of this job's own")
     out = Path(os.environ["KILN_OUT"]).resolve() / "gpu"
     shutil.rmtree(out, ignore_errors=True)
+    # AMD's driver keeps what it compiles in the profile of the machine's owner (AppData/Local/AMD/VkCache). Not for these tests.
     env = {**os.environ, "KILN_OUT": str(out), "TEMP": str(out / "temp"), "TMP": str(out / "temp"), "KILN_GPU_JOB": "1", "PYTHONUTF8": "1",
+           "AMD_VK_USE_PIPELINE_CACHE": "0",
            "PATH": f"{out / 'bin'}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(out / "python")}
     if not env.get("KILN_GAME") and Path(STEAM, "enshrouded.kfc").exists():
         env["KILN_GAME"] = STEAM
@@ -110,10 +113,10 @@ def main():
                 print(f"windows.py: ended after {args.limit} seconds", flush=True)
             print(f"=== {test[0]}: exit code {codes[-1]}, {time.monotonic() - start:.0f} s", flush=True)
     finally:
-        for folder in ("bin", "python", "temp"):
+        for folder in GONE:
             shutil.rmtree(out / folder, ignore_errors=True)
         for f in [*out.rglob("*")]:
-            if f.is_file() and (f.suffix not in KEPT or out / "temp" in f.parents):
+            if f.is_file() and (f.suffix not in KEPT or f.relative_to(out).parts[0] in GONE):
                 try:
                     f.unlink()
                 except OSError as e:
