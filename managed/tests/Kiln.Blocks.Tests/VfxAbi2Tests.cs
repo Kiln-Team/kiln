@@ -483,6 +483,7 @@ public sealed class VfxAbi2Tests
                      ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Tint = "#ffffff" } }),
                      ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock { Map = "a.png", VertexChannel = VertexChannel.R } } }),
                      ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock() } }),
+                     ("secondLayer.blend", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = "R" } }),
                      ("secondLayer.blend.uvScale", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock { VertexChannel = VertexChannel.R, UvScale = 2 } } }),
                      ("secondLayer.blend.heightRange", new MaterialBlock { SecondLayer = new MaterialLayerBlock { Blend = new MaterialBlendBlock { VertexChannel = VertexChannel.R, HeightRange = 0f } } }),
                      ("detail", new MaterialBlock { Detail = new MaterialDetailBlock() }),

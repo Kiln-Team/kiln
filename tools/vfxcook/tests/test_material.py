@@ -1519,6 +1519,7 @@ class LayersAndDetail(Base):
             "hr_zero": {"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": 0}}},
             "hr_neg": {"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": -0.5}}},
             "bad_vc": {"secondLayer": {"blend": {"vertexChannel": "x"}}},
+            "big_vc": {"secondLayer": {"blend": "R"}},
             "empty_det": {"detail": {}},
             "det_bad_vc": {"detail": {"normal": "tex/ov_n.png", "vertexChannel": "z"}},
             "l2_params_mr": {"secondLayer": {"blend": "r", "params": "tex/p.png", "metallicRoughness": "tex/mr.png"}},
@@ -1532,6 +1533,7 @@ class LayersAndDetail(Base):
         self.assertEqual(c.report["materials"], [])
         for name in bad:
             self.assertTrue(any(f"materials.{name}" in e for e in c.report["errors"]), (name, c.report["errors"]))
+        self.assertTrue(any("materials.big_vc.secondLayer.blend: " in e and '"r", "g", "b" or "a"' in e for e in c.report["errors"]), c.report["errors"])
         # warnings: heightRange > 1, empty layer-2 tintMask, cross-layer anisotropy + emissive
         warn_mats = {
             "hr_hi": {"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": 1.5}}},
@@ -1543,7 +1545,7 @@ class LayersAndDetail(Base):
         self.assertEqual(len(cw.report["materials"]), 3)
         self.assertTrue(any("heightRange" in w for w in cw.report["warnings"]))
         self.assertTrue(any("secondLayer.tintMask" in w for w in cw.report["warnings"]))
-        self.assertTrue(any("anisotropy" in w for w in cw.report["warnings"]))
+        self.assertTrue(any("materials.aniso_em.secondLayer.anisotropy: " in w for w in cw.report["warnings"]), cw.report["warnings"])
 
 
 if __name__ == "__main__":

@@ -1092,6 +1092,8 @@ void parse_blend(P& p, const ojson& v, const std::string& path, MaterialBlendDef
         if (s == "r" || s == "g" || s == "b" || s == "a") {
             out->use_map = false;
             parse_vertex_channel(p, v, path, &out->vertex_channel);
+        } else if (s.find('.') == std::string::npos) {  // "R", "red": meant as a channel
+            p.err(path, "expected a path to a PNG in your mod, or \"r\", \"g\", \"b\" or \"a\" for a vertex colour channel, got " + v.dump());
         } else {
             out->use_map = true;
             material_png(p, v, path, out->map);
@@ -1296,7 +1298,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         const bool any_emissive = def.has_emissive || (def.second_layer && def.second_layer->has_emissive);
         const bool any_tint_mask = !def.tint_mask.empty() || (def.second_layer && !def.second_layer->tint_mask.empty());
         if (any_aniso && any_emissive)
-            p.warn("anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
+            p.warn(def.anisotropy > 0 ? "anisotropy" : "secondLayer.anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
         if (def.gradient && any_tint_mask)
             p.warn("gradient", "with a tintMask the wearer's colours multiply the albedo first, and only the red of the outcome picks the colour from the gradient. "
                                "Take \"tintMask\" out, unless that is meant");
@@ -1322,17 +1324,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             p.err("dissolve", "expected true, false or {\"color\", \"width\", \"noiseTiling\", \"noiseBlend\"}, got " + it->dump());
         }
     }
-    if ((it = value.find("uvScale")) != value.end()) {
-        if (it->is_number()) {
-            float x = 1;
-            if (p.warn_number(*it, "uvScale", 0.f, 0.f, kHuge, &x)) def.uv_scale[0] = def.uv_scale[1] = x;
-        } else if (it->is_array() && it->size() == 2) {
-            p.warn_number((*it)[0], "uvScale[0]", 0.f, 0.f, kHuge, &def.uv_scale[0]);
-            p.warn_number((*it)[1], "uvScale[1]", 0.f, 0.f, kHuge, &def.uv_scale[1]);
-        } else {
-            p.err("uvScale", "expected a number or [u, v], got " + it->dump());
-        }
-    }
+    if ((it = value.find("uvScale")) != value.end()) parse_uv_scale(p, *it, "uvScale", def.uv_scale);
     // A surface shader: the hook a transparent surface draws with. Another kind draws with the game's own shaders, so naming one there is an error rather than
     // a material that silently draws without the shader it asks for (opaque surface shaders are not built).
     if (is_surface(def)) {

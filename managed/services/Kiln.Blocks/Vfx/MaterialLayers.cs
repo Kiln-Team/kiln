@@ -257,7 +257,8 @@ internal static partial class Compiler
                 var hasVc = b.VertexChannel != null;
                 if (hasMap && hasVc) fail("secondLayer.blend", "say either \"map\" or \"vertexChannel\", not both");
                 if (!hasMap && !hasVc) fail("secondLayer.blend", "blend needs \"map\" (a PNG) or \"vertexChannel\" (\"r\", \"g\", \"b\" or \"a\")");
-                if (hasMap) png("secondLayer.blend.map", b.Map);
+                if (hasMap && !b.Map!.Contains('.')) fail("secondLayer.blend", $"expected a path to a PNG in your mod, or \"r\", \"g\", \"b\" or \"a\" for a vertex colour channel, got \"{b.Map}\"");
+                else if (hasMap) png("secondLayer.blend.map", b.Map);
                 if (b.VertexChannel is { } vc && !Enum.IsDefined(vc)) fail("secondLayer.blend.vertexChannel", "expected \"r\", \"g\", \"b\" or \"a\"");
                 if (b.UvScale != null)
                 {

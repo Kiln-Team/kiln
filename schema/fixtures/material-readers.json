@@ -373,6 +373,108 @@
       ]
     },
     {
+      "say": "a second layer needs no picture",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\",\"secondLayer\":{\"blend\":{\"vertexChannel\":\"a\",\"heightRange\":0.3,\"comment\":1},\"tint\":\"#d8ecff\",\"roughness\":0.8,\"uvScale\":[2,3]}},\"iron\":{\"secondLayer\":{\"blend\":\"g\"}}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        },
+        "iron": {
+          "id": "iron",
+          "effect": "Pbr"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "a second layer says how it blends",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"tint\":\"#d8ecff\"}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "?",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a blend takes a mask or a channel, not both",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"blend\":{\"map\":\"m.png\",\"vertexChannel\":\"r\"}}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "?",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a blend's channel is a small letter",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"blend\":\"R\"}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "?",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a blend's height range is above 0",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"secondLayer\":{\"blend\":{\"vertexChannel\":\"r\",\"heightRange\":0}}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "?",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a detail needs a picture",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"detail\":{\"uvScale\":4}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "?",
+        "KL305"
+      ]
+    },
+    {
       "say": "an author's files come before the ones made by the build",
       "files": {
         "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\"}}}",
