@@ -241,7 +241,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_bone_layer.h `KilnBoneLayerApi.status` @48 `0.2.79`
 - kiln_bone_layer.h `KilnBoneLayerApi.silhouette` @56 `0.2.82` — Since 1.0.
 - kiln_bone_layer.h `KilnBoneLayerApi.preview` @64 `0.2.82` — Since 0.2.0-dev.33.42.
-- kiln_bone_layer.h `KilnBoneLayerApi.preview_slot` @72 `1.0.0` — Since 0.2.0-dev.33.45.
+- kiln_bone_layer.h `KilnBoneLayerApi.preview_slot` @72 `0.2.85` — Since 0.2.0-dev.33.45.
 
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes
@@ -299,9 +299,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_build_materials.h — service `kiln.build.materials`
 ### KilnBuildMaterialsApi — 32 bytes
-- kiln_build_materials.h `KilnBuildMaterialsApi.add` @8 `1.0.0` — Adds 'item' (nonzero) to 'shape' (KILN_BUILD_SHAPE_*) for 'owner'.
-- kiln_build_materials.h `KilnBuildMaterialsApi.remove` @16 `1.0.0` — Removes 'item' from 'shape' for 'owner' ('item == 0': removes every material 'owner' added for 'shape').
-- kiln_build_materials.h `KilnBuildMaterialsApi.get` @24 `1.0.0` — Copies the items added for 'shape': 'owner != 0' reads only that owner's additions in its add order...
+- kiln_build_materials.h `KilnBuildMaterialsApi.add` @8 `0.2.85` — Adds 'item' (nonzero) to 'shape' (KILN_BUILD_SHAPE_*) for 'owner'.
+- kiln_build_materials.h `KilnBuildMaterialsApi.remove` @16 `0.2.85` — Removes 'item' from 'shape' for 'owner' ('item == 0': removes every material 'owner' added for 'shape').
+- kiln_build_materials.h `KilnBuildMaterialsApi.get` @24 `0.2.85` — Copies the items added for 'shape': 'owner != 0' reads only that owner's additions in its add order...
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 112 bytes
@@ -350,10 +350,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_character_editor.h `KilnCharacterEditorApi.set_tab_order` @136 `0.2.83` — 0.2.0-dev.33.43: tab order (check header.size >= 160). set_tab_order: register or replace (owner...
 - kiln_character_editor.h `KilnCharacterEditorApi.remove_tab_order` @144 `0.2.83`
 - kiln_character_editor.h `KilnCharacterEditorApi.get_tab_order` @152 `0.2.83`
-- kiln_character_editor.h `KilnCharacterEditorApi.get_slots` @160 `1.0.0` — 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check...
-- kiln_character_editor.h `KilnCharacterEditorApi.set_hidden_tabs` @168 `1.0.0` — 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= 192). set_hidden_tabs: register or replace...
-- kiln_character_editor.h `KilnCharacterEditorApi.remove_hidden_tabs` @176 `1.0.0`
-- kiln_character_editor.h `KilnCharacterEditorApi.get_hidden_tabs` @184 `1.0.0`
+- kiln_character_editor.h `KilnCharacterEditorApi.get_slots` @160 `0.2.85` — 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check...
+- kiln_character_editor.h `KilnCharacterEditorApi.set_hidden_tabs` @168 `0.2.85` — 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= 192). set_hidden_tabs: register or replace...
+- kiln_character_editor.h `KilnCharacterEditorApi.remove_hidden_tabs` @176 `0.2.85`
+- kiln_character_editor.h `KilnCharacterEditorApi.get_hidden_tabs` @184 `0.2.85`
 
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 160 bytes
