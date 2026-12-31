@@ -84,13 +84,9 @@ internal static partial class AffixRuntime
         public IReadOnlyList<ItemInstanceRef> Acting(EntityId wearer)
         {
             var list = new List<ItemInstanceRef>();
-            void Take(ItemInstanceRef r)
-            {
+            foreach (var r in Items.HeldAndEquipped(wearer, ActingSlots))
                 if (!r.IsNone && !list.Contains(r)) list.Add(r);
-            }
-            Take(Items.Held(wearer));
-            foreach (var slot in ActingSlots) Take(Items.Equipped(wearer, slot));
-            if (Cloak(wearer) is { } cloak) Take(cloak);
+            if (Cloak(wearer) is { } cloak && !list.Contains(cloak)) list.Add(cloak);
             return list;
         }
 

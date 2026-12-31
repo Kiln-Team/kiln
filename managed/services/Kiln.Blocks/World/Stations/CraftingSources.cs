@@ -464,18 +464,19 @@ internal static unsafe class CraftingCore
     internal static bool HasBaseStockMembers(uint size) => size >= (uint)StationsNative.TableBaseStock;
     internal static bool HasBaseStock => Table is var t && t != null && HasBaseStockMembers(t->Header.Size) && t->BaseStockLists != null &&
                                          t->SetBaseStockLists != null;
-    /// <summary>The templates the server world's overlay makes crafting stock and takes out now (16-byte GUIDs each).</summary>
-    internal static (int Rc, byte[] Add, byte[] Remove) BaseStockLists()
+    /// <summary>The templates the server world's overlay makes crafting stock and takes out now, into buffers of
+    /// <see cref="StationsNative.MaxBaseStock"/> (the 16 bytes of the game's GUID are a Guid's own).</summary>
+    internal static int BaseStockLists(Guid[] add, Guid[] remove, out int adds, out int removes)
     {
-        if (!HasBaseStock) return (StationsNative.Unavailable, [], []);
-        var add = new byte[16 * StationsNative.MaxBaseStock];
-        var remove = new byte[16 * StationsNative.MaxBaseStock];
+        adds = removes = 0;
+        if (!HasBaseStock) return StationsNative.Unavailable;
         uint na = 0, nr = 0;
         int rc;
-        fixed (byte* a = add) fixed (byte* r = remove)
-            rc = Table->BaseStockLists(a, StationsNative.MaxBaseStock, &na, r, StationsNative.MaxBaseStock, &nr);
-        if (rc != StationsNative.Ok || na > StationsNative.MaxBaseStock || nr > StationsNative.MaxBaseStock) return (rc == StationsNative.Ok ? StationsNative.Unavailable : rc, [], []);
-        return (rc, add[..(int)(16 * na)], remove[..(int)(16 * nr)]);
+        fixed (Guid* a = add) fixed (Guid* r = remove)
+            rc = Table->BaseStockLists((byte*)a, (uint)add.Length, &na, (byte*)r, (uint)remove.Length, &nr);
+        if (rc != StationsNative.Ok || na > add.Length || nr > remove.Length) return rc == StationsNative.Ok ? StationsNative.Unavailable : rc;
+        (adds, removes) = ((int)na, (int)nr);
+        return rc;
     }
     /// <summary>A joined Kiln client: the server's lists to its own overlay (both empty clears them).</summary>
     internal static int SetBaseStockLists(byte[] add, byte[] remove)
