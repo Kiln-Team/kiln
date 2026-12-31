@@ -318,6 +318,11 @@ pub const PROXY: &str = "dinput8.dll";
 /// Matches native/proxy/dinput8.cpp's kMaxIni.
 const MAX_CHAIN_BYTES: u64 = 256 * 1024;
 
+/// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
+pub(crate) fn installed_kiln(install: &GameInstall) -> Option<crate::semver::SemVersion> {
+    read_receipt(&install.path).ok().flatten().and_then(|r| crate::semver::SemVersion::try_parse(&r.runtime.version))
+}
+
 pub fn read_receipt(game_dir: &Path) -> Result<Option<InstallReceipt>> {
     let r: Option<InstallReceipt> = crate::util::read_json(&game_dir.join(crate::paths::game::RECEIPT))?;
     if let Some(r) = &r

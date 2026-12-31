@@ -352,6 +352,11 @@ impl VersionRange {
             .min_by(|a, b| a.compare(b)).cloned()
     }
 
+    /// Whether this range asks for a newer Kiln than `has`: it does not take `has`, nor any Kiln before it.
+    pub fn asks_more_than(&self, has: &SemVersion) -> bool {
+        !self.satisfies_kiln(has) && !self.admits_kiln_before(has)
+    }
+
     pub fn is_any(&self) -> bool {
         self.sets.iter().any(|s| s.is_empty())
     }

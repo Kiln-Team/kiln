@@ -26,6 +26,7 @@
 use crate::mod_package::PREV_PREFIX;
 use crate::cooktools::CookTools;
 use crate::game::GameInstall;
+pub(crate) use crate::install::installed_kiln;
 use crate::semver::{SemVersion, VersionRange};
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -2006,7 +2007,7 @@ fn asks_newer_kiln_than(range: &str, by: Option<&str>, now: Option<&str>) -> boo
     }
     let Ok(range) = VersionRange::try_parse(range) else { return false };
     match by.and_then(SemVersion::try_parse) {
-        Some(by) => asks_more_than(&range, &by),
+        Some(by) => range.asks_more_than(&by),
         None => SemVersion::try_parse(KILN_KEPT_FROM).is_some_and(|kept| !range.admits_kiln_before(&kept)),
     }
 }
@@ -2015,16 +2016,11 @@ fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
     asks_newer_kiln_than(range, by, Some(crate::version()))
 }
 
-/// Whether `range` asks for a newer Kiln than `has`: it does not take `has`, nor any Kiln before it.
-fn asks_more_than(range: &VersionRange, has: &SemVersion) -> bool {
-    !range.satisfies_kiln(has) && !range.admits_kiln_before(has)
-}
-
 /// Why a mod waits for an update of Kiln instead of being cooked: its manifest asks for a newer Kiln than the game has
 /// (`has`: its install receipt). Cooked now it could come out wrong, and the game would not load it anyway.
 pub(crate) fn waits_for_kiln(range: Option<&str>, has: Option<&SemVersion>) -> Option<String> {
     let (text, has) = (range?, has?);
-    asks_more_than(&VersionRange::try_parse(text).ok()?, has)
+    VersionRange::try_parse(text).ok()?.asks_more_than(has)
         .then(|| format!("it needs Kiln {text} and this game has Kiln {has}: update Kiln first, then it is cooked"))
 }
 
@@ -2441,11 +2437,6 @@ pub(crate) fn plan_until(install: &GameInstall, stop: &dyn Fn() -> bool) -> Resu
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Some(Vec::new())) };
     Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
         crate::mod_package::fast_read::background_workers(), stop))
-}
-
-/// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
-pub(crate) fn installed_kiln(install: &GameInstall) -> Option<SemVersion> {
-    crate::install::read_receipt(&install.path).ok().flatten().and_then(|r| SemVersion::try_parse(&r.runtime.version))
 }
 
 /// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here. A mod
