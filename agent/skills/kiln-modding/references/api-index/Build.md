@@ -167,7 +167,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Redo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` `0.2.44` — Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
 - `static RedoHistory(string? owner = null) -> IReadOnlyList<JournalInfo>` `0.2.44` — Redo history in application order, next first.
 - `static RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `1.0.0` — `Build.Redo` as `options` say; see `Build.UndoWith`.
-- `static Release(CellBox box) -> long` — Releases every 16 m chunk this box touches and forgets removed world props whose positions are inside the box (high...
+- `static Release(CellBox box) -> long` — Releases the 16 m chunks this box touches that the calling mod keeps, by its edits or `Build.Keep`, and forgets...
 - `static ReleaseWith(CellBox box, BuildOptions options) -> BuildReleaseResult` `1.0.0` — `Build.Release` that can ask protected zones first: with `BuildFlags.RespectZones` set, a zone that denies...
 - `static RemoveProp(EntityId entity, BuildOptions? options = null) -> bool` — Removes a prop (any static entity; never creatures, villagers or players).
 - `static Replace(BuildShape shape, byte from, byte to, BuildOptions? options = null) -> Task<BuildResult>` — Cells of material `from` inside become `to`.
@@ -308,6 +308,7 @@ enum: Waiting, Running, Paused, RollingBack, Completed
 - `Loot { get; init; } -> PropLoot` `1.0.0` — Props only: the loot a container prop gives (`PropLoot`).
 - `LootNode { get; init; } -> uint` `1.0.0` — With `PropLoot.Fresh`: the loot node the container rolls from (0, the default: that of the nearest loaded spawner).
 - `MillisecondsPerTick { get; init; } -> double?` `0.2.46` — Jobs only (`Build.StartJob`, `Build.StartPatchJob`): this job's own time a tick, in milliseconds, kernel calls included.
+- `ReleaseForEveryMod { get; init; } -> bool` `1.0.0` — `Build.ReleaseWith` only: release the chunks for every mod, also those that other mods keep, whose terrain there can...
 - `Scale { get; init; } -> float?` `0.2.45` — Props only (`Build.PlaceProp`): the prop's absolute scale, one uniform factor, the value `PlacedProp.Scale` reads...
 - `Transaction { get; init; } -> BuildTransaction?` `0.2.44` — Explicit journal group; null keeps one entry per call.
 
@@ -341,8 +342,9 @@ enum: None, Zone, Base, NotLoaded, DryRun, Canceled, Changed `0.2.3`
 ## BuildReleaseResult `1.0.0` — What `Build.ReleaseWith` did.
 - `BuildReleaseResult(CellBox Box, long Chunks, BuildRefusal Refusal, uint Zone)`
 - `Box { get; init; } -> CellBox` — The cells the call named.
-- `Chunks { get; init; } -> long` — The 16 m chunks released.
+- `Chunks { get; init; } -> long` — The 16 m chunks released: no mod keeps them any more.
 - `DisplayName { get; } -> string` — The kept terrain that was asked about; never null or empty.
+- `KeptByOthers { get; init; } -> long` — The 16 m chunks the box touches that are still kept, because other mods keep them too.
 - `Ok { get; } -> bool` — It was not refused: the chunks were released, or it was a dry run.
 - `Reason { get; } -> string?` — Why nothing was released, in words; null when `BuildReleaseResult.Ok`.
 - `Refusal { get; init; } -> BuildRefusal` — Why nothing was released; `BuildRefusal.None` when it was not refused.
