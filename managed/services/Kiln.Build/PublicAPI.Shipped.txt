@@ -825,6 +825,7 @@ Kiln.PropRemoveRefusal.HoldsItems = 3 -> Kiln.PropRemoveRefusal
 Kiln.PropRemoveRefusal.ItemsUnreadable = 4 -> Kiln.PropRemoveRefusal
 Kiln.PropRemoveRefusal.None = 0 -> Kiln.PropRemoveRefusal
 Kiln.PropRemoveRefusal.NotFound = 1 -> Kiln.PropRemoveRefusal
+Kiln.PropRemoveRefusal.Zone = 5 -> Kiln.PropRemoveRefusal
 Kiln.PropRemoveResult
 Kiln.PropRemoveResult.<Clone>$() -> Kiln.PropRemoveResult!
 Kiln.PropRemoveResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.PropRemoveRefusal Refusal, out Kiln.PlacedProp? Prop, out int FilledSlots) -> void
@@ -841,6 +842,8 @@ Kiln.PropRemoveResult.PropRemoveResult(Kiln.EntityId Entity, Kiln.PropRemoveRefu
 Kiln.PropRemoveResult.Reason.get -> string?
 Kiln.PropRemoveResult.Refusal.get -> Kiln.PropRemoveRefusal
 Kiln.PropRemoveResult.Refusal.init -> void
+Kiln.PropRemoveResult.Zone.get -> uint
+Kiln.PropRemoveResult.Zone.init -> void
 Kiln.Schematic
 Kiln.Schematic.Anchor.get -> Kiln.CellPos
 Kiln.Schematic.Author.get -> string!

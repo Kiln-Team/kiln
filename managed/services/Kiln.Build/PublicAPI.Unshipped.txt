@@ -39,9 +39,6 @@ Kiln.BuildReleaseResult.Refusal.get -> Kiln.BuildRefusal
 Kiln.BuildReleaseResult.Refusal.init -> void
 Kiln.BuildReleaseResult.Zone.get -> uint
 Kiln.BuildReleaseResult.Zone.init -> void
-Kiln.PropRemoveRefusal.Zone = 5 -> Kiln.PropRemoveRefusal
-Kiln.PropRemoveResult.Zone.get -> uint
-Kiln.PropRemoveResult.Zone.init -> void
 Kiln.UndoCheckResult
 Kiln.UndoCheckResult.<Clone>$() -> Kiln.UndoCheckResult!
 Kiln.UndoCheckResult.Deconstruct(out long Id, out bool Found, out bool Redo, out Kiln.BuildRefusal Refusal, out uint Zone, out Kiln.CellBox? RefusedAt) -> void

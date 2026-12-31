@@ -2971,6 +2971,11 @@ managed	Kiln.Api	Kiln.DefinitionRegistrationState.Retained = 3 -> Kiln.Definitio
 managed	Kiln.Api	Kiln.DefinitionTiming	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	Kiln.DefinitionTiming.AllowNextStart = 1 -> Kiln.DefinitionTiming	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	Kiln.DefinitionTiming.RequireRegistered = 0 -> Kiln.DefinitionTiming	0.2.0-dev.29	0.2.4
+managed	Kiln.Api	Kiln.DependentMod	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Api	Kiln.DependentMod.Files.get -> Kiln.ModFiles!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Api	Kiln.DependentMod.Id.get -> string!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Api	Kiln.DependentMod.Name.get -> string!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Api	Kiln.DependentMod.Version.get -> string!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Api	Kiln.DisplayNameSource	0.2.0-dev.31.35	0.2.32
 managed	Kiln.Api	Kiln.DisplayNameSource.Catalog = 2 -> Kiln.DisplayNameSource	0.2.0-dev.31.35	0.2.32
 managed	Kiln.Api	Kiln.DisplayNameSource.Derived = 0 -> Kiln.DisplayNameSource	0.2.0-dev.31.35	0.2.32
@@ -3686,6 +3691,7 @@ managed	Kiln.Api	Kiln.LibraryWorld.LibraryWorld() -> void	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.LibraryWorld.Role.get -> Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.LibraryWorld.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.Lifecycle	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.Limits	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Api	Kiln.LogLevel	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.LogLevel.Debug = 4 -> Kiln.LogLevel	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.LogLevel.Error = 1 -> Kiln.LogLevel	<=0.2.0-dev.26	<=0.2.1
@@ -3736,6 +3742,7 @@ managed	Kiln.Api	Kiln.ModConfig<T>	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModConfig<T>.Value.get -> T!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModContext	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModContext.DataDirectory.get -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.ModContext.Dependents.get -> System.Collections.Generic.IReadOnlyList<Kiln.DependentMod!>!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Api	Kiln.ModContext.EmfLua.get -> Kiln.EmfLua!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.ModContext.Files.get -> Kiln.ModFiles!	0.2.0-dev.32.23	0.2.47
 managed	Kiln.Api	Kiln.ModContext.GameLog.get -> Kiln.GameLogEvents!	<=0.2.0-dev.26	<=0.2.1
@@ -5018,6 +5025,7 @@ managed	Kiln.Api	override Kiln.DefinitionRegistrationOptions.ToString() -> strin
 managed	Kiln.Api	override Kiln.DefinitionRegistrationResult.Equals(object? obj) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	override Kiln.DefinitionRegistrationResult.GetHashCode() -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	override Kiln.DefinitionRegistrationResult.ToString() -> string!	0.2.0-dev.29	0.2.4
+managed	Kiln.Api	override Kiln.DependentMod.ToString() -> string!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Api	override Kiln.EcsProgramBinding.Equals(object? obj) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	override Kiln.EcsProgramBinding.GetHashCode() -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	override Kiln.EcsProgramBinding.ToString() -> string!	0.2.0-dev.29	0.2.4
@@ -5312,6 +5320,7 @@ managed	Kiln.Api	static Kiln.Lifecycle.IsServerRunning.get -> bool	<=0.2.0-dev.2
 managed	Kiln.Api	static Kiln.Lifecycle.ModsLoaded.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.Lifecycle.Phase.get -> Kiln.ServerPhase	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.Lifecycle.StartedAtStep.get -> ulong	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	static Kiln.Limits.GetRoom(string! name, Kiln.CapacityWorldKind? world = null) -> Kiln.CapacityQueryResult!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Api	static Kiln.LoopWait.operator !=(Kiln.LoopWait left, Kiln.LoopWait right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.LoopWait.operator ==(Kiln.LoopWait left, Kiln.LoopWait right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.ModChangelogEntry.operator !=(Kiln.ModChangelogEntry? left, Kiln.ModChangelogEntry? right) -> bool	0.2.0-dev.32.28	0.2.50
@@ -18277,6 +18286,7 @@ managed	Kiln.Build	Kiln.PropRemoveRefusal.HoldsItems = 3 -> Kiln.PropRemoveRefus
 managed	Kiln.Build	Kiln.PropRemoveRefusal.ItemsUnreadable = 4 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PropRemoveRefusal.None = 0 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PropRemoveRefusal.NotFound = 1 -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveRefusal.Zone = 5 -> Kiln.PropRemoveRefusal	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Build	Kiln.PropRemoveResult	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PropRemoveResult.<Clone>$() -> Kiln.PropRemoveResult!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PropRemoveResult.Deconstruct(out Kiln.EntityId Entity, out Kiln.PropRemoveRefusal Refusal, out Kiln.PlacedProp? Prop, out int FilledSlots) -> void	0.2.0-dev.32.18	0.2.46
@@ -18293,6 +18303,8 @@ managed	Kiln.Build	Kiln.PropRemoveResult.PropRemoveResult(Kiln.EntityId Entity, 
 managed	Kiln.Build	Kiln.PropRemoveResult.Reason.get -> string?	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PropRemoveResult.Refusal.get -> Kiln.PropRemoveRefusal	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Build	Kiln.PropRemoveResult.Refusal.init -> void	0.2.0-dev.32.18	0.2.46
+managed	Kiln.Build	Kiln.PropRemoveResult.Zone.get -> uint	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Build	Kiln.PropRemoveResult.Zone.init -> void	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Build	Kiln.Schematic	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.Schematic.Anchor.get -> Kiln.CellPos	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Build	Kiln.Schematic.Author.get -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -20038,6 +20050,11 @@ managed	Kiln.Chat	~override Kiln.ChatTextStyle.Equals(object obj) -> bool	0.2.0-
 managed	Kiln.Chat	~override Kiln.ChatTextStyle.ToString() -> string	0.2.0-dev.32.11	0.2.39
 managed	Kiln.Chat	~override Kiln.SelectedEntity.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Chat	~override Kiln.TextColor.Equals(object obj) -> bool	0.2.0-dev.32.11	0.2.39
+managed	Kiln.Client	Kiln.BuildMaterials	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	Kiln.BuildShapeKind	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	Kiln.BuildShapeKind.Roof = 2 -> Kiln.BuildShapeKind	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	Kiln.BuildShapeKind.Terrain = 0 -> Kiln.BuildShapeKind	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	Kiln.BuildShapeKind.Wall = 1 -> Kiln.BuildShapeKind	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Client	Kiln.BuildingAction	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Client	Kiln.BuildingAction.Dismantle = 4 -> Kiln.BuildingAction	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Client	Kiln.BuildingAction.Place = 1 -> Kiln.BuildingAction	0.2.0-dev.30.3	0.2.13
@@ -20236,6 +20253,7 @@ managed	Kiln.Client	[KILNX002]static Kiln.SteamGuard.Status.get -> Kiln.SteamGua
 managed	Kiln.Client	[KILNX002]static Kiln.SteamGuard.TryHold(string! reason, out System.IDisposable? hold) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Client	[KILNX002]static Kiln.SteamGuardStatus.operator !=(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Client	[KILNX002]static Kiln.SteamGuardStatus.operator ==(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Client	const Kiln.BuildMaterials.Capability = "client.build_materials" -> string!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Client	const Kiln.BuildingInput.Capability = "client.building_input" -> string!	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Client	const Kiln.BuildingInput.MaxScale = 1024 -> float	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Client	const Kiln.BuildingInput.QueueTimeoutMilliseconds = 5000 -> int	0.2.0-dev.30.3	0.2.13
@@ -20250,6 +20268,12 @@ managed	Kiln.Client	override Kiln.CrosshairHit.GetHashCode() -> int	0.2.0-dev.31
 managed	Kiln.Client	override Kiln.GameInputResult.Equals(object? obj) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Client	override Kiln.GameInputResult.GetHashCode() -> int	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Client	override Kiln.GameInputResult.ToString() -> string!	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Client	static Kiln.BuildMaterials.Add(Kiln.BuildShapeKind shape, Kiln.ItemId material) -> bool	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	static Kiln.BuildMaterials.Available.get -> bool	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	static Kiln.BuildMaterials.Clear(Kiln.BuildShapeKind shape) -> bool	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	static Kiln.BuildMaterials.Get(Kiln.BuildShapeKind shape) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	static Kiln.BuildMaterials.GetAll(Kiln.BuildShapeKind shape) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Client	static Kiln.BuildMaterials.Remove(Kiln.BuildShapeKind shape, Kiln.ItemId material) -> bool	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Client	static Kiln.BuildingInput.Available.get -> bool	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Client	static Kiln.BuildingInput.Dismantle(Kiln.EntityId prop, Kiln.WorldPosition position, System.Numerics.Quaternion rotation, System.Numerics.Vector3? scale = null, uint expectedSession = 0) -> Kiln.BuildingInputResult!	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Client	static Kiln.BuildingInput.Place(Kiln.WorldPosition position, System.Numerics.Quaternion rotation, System.Numerics.Vector3? scale = null, uint expectedSession = 0) -> Kiln.BuildingInputResult!	0.2.0-dev.30.3	0.2.13
@@ -54938,6 +54962,8 @@ managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.Equals(Kiln.CharacterColor
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.IsNone.get -> bool	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.Value.get -> uint	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.Value.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterDisplayPlace	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterDisplayPlace.CharacterList = 0 -> Kiln.CharacterDisplayPlace	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterEditor	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterEditorCamera	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterEditorCamera.Default = 0 -> Kiln.CharacterEditorCamera	0.2.0-dev.33.18	0.2.68
@@ -55042,6 +55068,13 @@ managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Look.get -> Kiln.
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Look.set -> void	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Old.get -> Kiln.CharacterLook?	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Source.get -> Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookDisplayingEvent	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookDisplayingEvent.CharacterId.get -> System.Guid	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookDisplayingEvent.DisplayName.get -> string!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.set -> void	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookDisplayingEvent.TryGetCarried<T>(string! key, out T? value) -> bool	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Base.get -> Kiln.CharacterPresetRef	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Beard.get -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
@@ -55203,6 +55236,13 @@ managed	Kiln.Visuals	[KILNX037]Kiln.EditorTab.Rows.get -> System.Collections.Gen
 managed	Kiln.Visuals	[KILNX037]Kiln.EditorTab.Rows.init -> void	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]Kiln.EditorTab.Title.get -> string!	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]Kiln.EditorTab.Title.init -> void	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabHideResult	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabHideResult.DisplayName.get -> string!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabHideResult.Dispose() -> void	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabHideResult.Modes.get -> Kiln.CharacterEditorShow	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabHideResult.Ok.get -> bool	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabHideResult.Reason.get -> string?	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabHideResult.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabPlace	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabPlace.DisplayName.get -> string!	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]Kiln.EditorTabPlace.Equals(Kiln.EditorTabPlace? other) -> bool	0.2.0-dev.33.43	0.2.83
@@ -55477,6 +55517,7 @@ managed	Kiln.Visuals	[KILNX037]override Kiln.EditorSwatchesRow.ToString() -> str
 managed	Kiln.Visuals	[KILNX037]override Kiln.EditorTab.Equals(object? obj) -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]override Kiln.EditorTab.GetHashCode() -> int	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]override Kiln.EditorTab.ToString() -> string!	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Visuals	[KILNX037]override Kiln.EditorTabHideResult.ToString() -> string!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Visuals	[KILNX037]override Kiln.EditorTabPlace.Equals(object? obj) -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]override Kiln.EditorTabPlace.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]override Kiln.EditorTabPlace.ToString() -> string!	0.2.0-dev.33.43	0.2.83
@@ -55605,6 +55646,7 @@ managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterColorRef.Of(System.Guid colo
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterColorRef.operator !=(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterColorRef.operator ==(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.Available.get -> bool	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.ClearHiddenTabs() -> void	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.ClearPreview() -> void	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.ClearTabOrder() -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.ClearTabs() -> void	0.2.0-dev.33.18	0.2.68
@@ -55612,6 +55654,8 @@ managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.CurrentCharacter.get 
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.CurrentLook.get -> Kiln.CharacterLook?	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.CurrentMode.get -> Kiln.CharacterEditorMode	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.CurrentName.get -> string!	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.HiddenTabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!	0.2.0-dev.33.45	0.2.85
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.HideTabs(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! tabs, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> Kiln.EditorTabHideResult!	0.2.0-dev.33.45	0.2.85
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.IsOpen.get -> bool	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool	0.2.0-dev.33.42	0.2.82
 managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterEditor.NativeTabsAvailable.get -> bool	0.2.0-dev.33.18	0.2.68
@@ -57137,6 +57181,7 @@ native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:cl
 native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:drawn	0.2.0-dev.33.34	0.2.79
 native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:playing	0.2.0-dev.33.34	0.2.79
 native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:preview	0.2.0-dev.33.42	0.2.82
+native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:preview_slot	0.2.0-dev.33.45	0.2.85
 native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:proportions	0.2.0-dev.33.34	0.2.79
 native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:silhouette	0.2.0-dev.33.42	0.2.82
 native	services/kiln_bone_layer.h	services/kiln_bone_layer.h:KilnBoneLayerApi:status	0.2.0-dev.33.34	0.2.79
@@ -57188,6 +57233,9 @@ native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write	<=0.2.0-de
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write_blocks	0.2.0-dev.32.18	0.2.46
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write_by	0.2.0-dev.32	0.2.33
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:zone_query	0.2.0-dev.32.17	0.2.45
+native	services/kiln_build_materials.h	services/kiln_build_materials.h:KilnBuildMaterialsApi:add	0.2.0-dev.33.45	0.2.85
+native	services/kiln_build_materials.h	services/kiln_build_materials.h:KilnBuildMaterialsApi:get	0.2.0-dev.33.45	0.2.85
+native	services/kiln_build_materials.h	services/kiln_build_materials.h:KilnBuildMaterialsApi:remove	0.2.0-dev.33.45	0.2.85
 native	services/kiln_camera.h	services/kiln_camera.h:KilnCameraApi:apply	0.2.0-dev.31	0.2.17
 native	services/kiln_camera.h	services/kiln_camera.h:KilnCameraApi:bind_transport	0.2.0-dev.31	0.2.17
 native	services/kiln_camera.h	services/kiln_camera.h:KilnCameraApi:capabilities	0.2.0-dev.31	0.2.17
@@ -57211,14 +57259,18 @@ native	services/kiln_caps.h	services/kiln_caps.h:KilnCapsApi:unsubscribe	0.2.0-d
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:cancel_open	0.2.0-dev.33.42	0.2.82
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:clear_owner	0.2.0-dev.33.18	0.2.68
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:draft_preset	0.2.0-dev.33.42	0.2.82
+native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:get_hidden_tabs	0.2.0-dev.33.45	0.2.85
+native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:get_slots	0.2.0-dev.33.45	0.2.85
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:get_tab_order	0.2.0-dev.33.43	0.2.83
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:mark_preset	0.2.0-dev.33.42	0.2.82
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:open	0.2.0-dev.33.42	0.2.82
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:poll_events	0.2.0-dev.33.18	0.2.68
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:release_image	0.2.0-dev.33.18	0.2.68
+native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:remove_hidden_tabs	0.2.0-dev.33.45	0.2.85
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:remove_tab	0.2.0-dev.33.18	0.2.68
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:remove_tab_order	0.2.0-dev.33.43	0.2.83
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:set_draft	0.2.0-dev.33.18	0.2.68
+native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:set_hidden_tabs	0.2.0-dev.33.45	0.2.85
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:set_presets	0.2.0-dev.33.42	0.2.82
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:set_preview	0.2.0-dev.33.18	0.2.68
 native	services/kiln_character_editor.h	services/kiln_character_editor.h:KilnCharacterEditorApi:set_tab	0.2.0-dev.33.18	0.2.68
@@ -57856,6 +57908,7 @@ native	services/kiln_labbot.h	services/kiln_labbot.h:KilnLabBotApi:list	0.2.0-de
 native	services/kiln_labbot.h	services/kiln_labbot.h:KilnLabBotApi:status	0.2.0-dev.32	0.2.33
 native	services/kiln_launch.h	services/kiln_launch.h:KilnLaunchApi:notice_copy	0.2.0-dev.30.2	0.2.12
 native	services/kiln_launch.h	services/kiln_launch.h:KilnLaunchApi:status	0.2.0-dev.30.2	0.2.12
+native	services/kiln_limits.h	services/kiln_limits.h:KilnLimitsApi:get_room	0.2.0-dev.33.45	0.2.85
 native	services/kiln_log.h	services/kiln_log.h:KilnLogApi:line_time	0.2.0-dev.29.3	0.2.4
 native	services/kiln_loot.h	services/kiln_loot.h:KilnLootApi:listen	0.2.0-dev.32.2	0.2.35
 native	services/kiln_loot.h	services/kiln_loot.h:KilnLootApi:status	0.2.0-dev.32.2	0.2.35
@@ -58872,6 +58925,7 @@ native	services/kiln_visuals.h	services/kiln_visuals.h:KilnVisualsApi:set_batch_
 native	services/kiln_visuals.h	services/kiln_visuals.h:KilnVisualsApi:set_ex	0.2.0-dev.32.35	0.2.54
 native	services/kiln_visuals.h	services/kiln_visuals.h:KilnVisualsApi:status	0.2.0-dev.32.30	0.2.51
 native	services/kiln_visuals.h	services/kiln_visuals.h:KilnVisualsFigureApi:figure	0.2.0-dev.33.42	0.2.82
+native	services/kiln_visuals.h	services/kiln_visuals.h:KilnVisualsFigureApi:selection_figure	0.2.0-dev.33.45	0.2.85
 native	services/kiln_visuals.h	services/kiln_visuals.h:KilnVisualsWingsApi:wings	0.2.0-dev.33.42	0.2.82
 native	services/kiln_wind.h	services/kiln_wind.h:KilnWindApi:drift	0.2.0-dev.33.34	0.2.79
 native	services/kiln_wind.h	services/kiln_wind.h:KilnWindApi:weather_at	0.2.0-dev.33.34	0.2.79

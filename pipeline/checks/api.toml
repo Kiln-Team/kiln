@@ -5,9 +5,9 @@ schema = 1
 # After a release: pipeline/run/api-baseline.py --set VERSION writes the address and the SHA-256.
 [step.api-baseline]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://github.com/Kiln-Team/kiln/releases/download/v0.2.0-dev.33.44/Kiln.Api.0.2.0-dev.33.44.nupkg"
+run    = "pipeline/run/fetch.py file https://github.com/Kiln-Team/kiln/releases/download/v0.2.0-dev.33.45/Kiln.Api.0.2.0-dev.33.45.nupkg"
 net    = true
-sha256 = "8138e88e99a3839c5f16dcb2b0c9db48bfc2fc820434015a2d14a340c20f2b29"
+sha256 = "113d93b199622d656b0bbb9267e55f9ee2e395718126d71d00cb50303fb5c041"
 out    = ["*.nupkg"]
 why    = "Kiln.Api of the last release"
 

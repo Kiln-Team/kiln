@@ -317,12 +317,3 @@ static Kiln.Mods.SkippedStarts.get -> System.Collections.Generic.IReadOnlyList<K
 static Kiln.Mods.TryAgain(string! kind, string! id) -> bool
 Kiln.EcsProgramContext.ClientIncarnation.get -> uint
 static Kiln.EcsPrograms.ClientIncarnation(Kiln.EntityId entity) -> uint
-Kiln.DependentMod
-Kiln.DependentMod.Files.get -> Kiln.ModFiles!
-Kiln.DependentMod.Id.get -> string!
-Kiln.DependentMod.Name.get -> string!
-Kiln.DependentMod.Version.get -> string!
-Kiln.Limits
-Kiln.ModContext.Dependents.get -> System.Collections.Generic.IReadOnlyList<Kiln.DependentMod!>!
-override Kiln.DependentMod.ToString() -> string!
-static Kiln.Limits.GetRoom(string! name, Kiln.CapacityWorldKind? world = null) -> Kiln.CapacityQueryResult!
