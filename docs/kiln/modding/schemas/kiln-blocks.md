@@ -2321,9 +2321,9 @@ A spring on one bone of a set (Kiln.Blocks SpringBlock): the bone stays behind w
 | `minOffset` | array of number |  | How far it may go to the character's right (x), down (y) and back (z), in metres. Default `[-0.02,-0.02,-0.02]`. min items 3 max items 3 |
 | `omega` | number |  | How stiff it is, in radians a second: a bone that is let go swings about omega / 6.28 times a second. Default `16`. min 0.5 max 200 |
 | `scaleWithBoneSize` | boolean |  | Its way and its limits grow with the size the character's look gives the bone. Default `false`. |
-| `squash` | number |  | Share of its size it stretches the bone per centimetre it is above its place, and squashes it per centimetre below. Default `0`. min 0 max 1 |
-| `tilt` | number |  | Degrees it turns the bone per centimetre it is off its place. Default `0`. min 0 max 90 |
-| `wind` | number |  | How much of the wind moves it. It takes hold through drag: without drag there is none. Default `0`. min 0 max 10 |
+| `squash` | number |  | Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its place, and squashes it per centimetre below: 0.1 makes it a tenth longer at 1 cm, as far as maxSquash lets it. Default `0`. min 0 max 1 |
+| `tilt` | number |  | Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place: 2 turns it by 2 degrees at 1 cm. Default `0`. min 0 max 90 |
+| `wind` | number |  | How much of the wind moves it. It takes hold through drag: above 0 it needs a drag above 0. Default `0`. min 0 max 10 |
 
 ## state
 

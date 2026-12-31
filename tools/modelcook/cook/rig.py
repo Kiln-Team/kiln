@@ -173,7 +173,10 @@ def parse_springs(raw, where):
             raise RigError(f"{at}.bone: {bone!r} has a spring already ({seen[bone]}): a bone takes one")
         seen[bone] = at
         scales = False if v.get("scaleWithBoneSize") is None else _bool(v["scaleWithBoneSize"], f"{at}.scaleWithBoneSize")
-        out.append(Spring(bone, _values(v, at), scales, at))
+        spring = Spring(bone, _values(v, at), scales, at)
+        if spring.get("wind") > 0 and spring.get("drag") == 0:
+            raise RigError(f"{at}.wind: wind takes hold through drag: give drag a number above 0")
+        out.append(spring)
     return tuple(out)
 
 

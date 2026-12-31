@@ -37,6 +37,11 @@
     "docs/kiln/modding/strands.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" }
     } },
+    "docs/kiln/modding/springs.md": { "cover": "all", "fences": {
+      "1": { "skip": "BodyShape.OwnBones is on the branch of the bone shapes: { \"wrap\": \"members\" } after the merge" },
+      "2": { "skip": "CharacterBones.SetSpringStrength is on the branch of the bone shapes: { \"wrap\": \"method\" } after the merge" },
+      "3": { "wrap": "method" }
+    } },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },

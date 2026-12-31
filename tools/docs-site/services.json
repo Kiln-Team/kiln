@@ -260,7 +260,8 @@
         "docs/kiln/services/routines.md",
         "docs/kiln/services/notices.md",
         "docs/kiln/services/server-ui.md",
-        "docs/kiln/modding/strands.md"
+        "docs/kiln/modding/strands.md",
+        "docs/kiln/modding/springs.md"
       ],
       "capabilities": [
         {
@@ -2361,7 +2362,8 @@
         "docs/kiln/modding/cosmetics.md",
         "docs/kiln/modding/player-body.md",
         "docs/kiln/modding/character-bones.md",
-        "docs/kiln/modding/strands.md"
+        "docs/kiln/modding/strands.md",
+        "docs/kiln/modding/springs.md"
       ],
       "capabilities": [
         {

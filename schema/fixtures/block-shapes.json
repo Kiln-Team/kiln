@@ -185,5 +185,10 @@
   {"name": "rig spring limit of two numbers refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a", "minOffset": [0, 0]}]}, "valid": false, "schemaValid": false, "probe": "lower"},
   {"name": "rig spring limit on the wrong side refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a", "minOffset": [0, 0.01, 0]}]}, "valid": false, "schemaValid": false, "probe": "lower"},
   {"name": "rig bone rule with a field nobody knows refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "bones": {"a": {"springs": []}}}, "valid": false, "schemaValid": false, "probe": "lower"},
-  {"name": "rig two springs on one bone refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a"}, {"bone": "a"}]}, "valid": false, "schemaValid": true, "probe": "lower"}
+  {"name": "rig two springs on one bone refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a"}, {"bone": "a"}]}, "valid": false, "schemaValid": true, "probe": "lower"},
+  {"name": "rig spring wind with drag", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a", "wind": 0.5, "drag": 0.1}]}, "valid": true, "schemaValid": true, "probe": "lower"},
+  {"name": "rig spring wind 0 without drag", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a", "wind": 0}]}, "valid": true, "schemaValid": true, "probe": "lower"},
+  {"name": "rig spring wind without drag refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a", "wind": 0.5}]}, "valid": false, "schemaValid": false, "probe": "lower"},
+  {"name": "rig spring wind with drag 0 refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "springs": [{"bone": "a", "wind": 0.5, "drag": 0}]}, "valid": false, "schemaValid": false, "probe": "lower"},
+  {"name": "rig female spring wind without drag refused", "section": "boneSets", "type": "BoneSetBlock", "block": {"model": "ears.glb", "female": {"springs": [{"bone": "a", "wind": 0.5}]}}, "valid": false, "schemaValid": false, "probe": "lower"}
 ]

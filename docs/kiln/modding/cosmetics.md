@@ -199,7 +199,7 @@ BodyPlaces.Set(player.Entity, "my-mod:braids", "my-mod:iron-braids", new PartCol
 
 Nothing given, the part is always drawn. The look is a `WornLook` as everywhere: `model` or `like`, `female`, `variants`,
 `materials`, `hides`, `hidesRegions`, `bones`, `attach`. A `bones` set may be any skeleton for a part in a place; in one
-of the game's 15 slots only a set whose bones all swing, or one with [`strands`](strands.md), is drawn.
+of the game's 15 slots only a set whose bones all swing, or one with [`strands`](strands.md), [`followProportions`, `adjustable` or `springs`](springs.md), is drawn.
 
 - **What it hides** (`hides` in the look) is hidden while the part is there. While its model loads or is missing, or something
   worn covers the part, the game's own body shows again, so there is never a hole.
@@ -229,7 +229,8 @@ of the game's 15 slots only a set whose bones all swing, or one with [`strands`]
 - **In the game's own previews:** the figure at the barber, in the character creator and on the inventory, character and
   tinting pages wears parts and hides regions as in the world, since 0.2.0-dev.33.42
   ([the preview](../services/character-editor.md#body-parts-in-the-preview-since-020-dev3342)). A part bound to bones of your own
-  doesn't show there, except one on a set with [`strands`](strands.md), which should show and move (since 0.2.0-dev.33.43). The journal and the character list of the main menu show the game's body.
+  doesn't show there, except one on a set with [`strands`](strands.md), which should show and move (since 0.2.0-dev.33.43), or with
+  [`followProportions`, `adjustable` or `springs`](springs.md) (since 0.2.0-dev.33.46). The journal and the character list of the main menu show the game's body.
 
 ## Making the model
 **Skinned.** Weight the mesh to the player's skeleton. Get it from your own game:

@@ -2309,6 +2309,8 @@ fn bone_set_springs_have_one_table_and_errors_name_the_field() {
         (r#""female":{"rest":"models/r.glb"}"#.to_string(), "", "female is only for bone sets with strands, followProportions, adjustable or springs"),
         (format!(r#""adjustable":true,"female":{{"strands":{line}}}"#), "", "the set has no strands of its own"),
         (r#""springs":[{"bone":"b0","omega":300}]"#.to_string(), "/springs/0/omega", "200"),
+        (r#""springs":[{"bone":"b0","wind":1}]"#.to_string(), "/springs/0/wind", "wind takes hold through drag: give drag a number above 0"),
+        (r#""female":{"springs":[{"bone":"b0","wind":1,"drag":0}]}"#.to_string(), "/female/springs/0/wind", "wind takes hold through drag: give drag a number above 0"),
         (r#""springs":[{"bone":"b0","omga":18}]"#.to_string(), "/springs/0/omga", "omega"),
     ]
     .iter()
@@ -2318,6 +2320,41 @@ fn bone_set_springs_have_one_table_and_errors_name_the_field() {
         let found = lint_as(&dir, &format!("s{i}/blocks/bones.json"), &text);
         let at = format!("/boneSets/ears{pointer}");
         assert!(found.diagnostics.iter().any(|d| d.pointer.as_deref() == Some(at.as_str()) && d.message.contains(words)), "{body}: {:?}", refuses(&found, &[]));
+    }
+}
+
+/// docs/kiln/modding/springs.md: the first example is a blocks file as it stands, and what the page shows of a set or a spring goes into one.
+#[test]
+fn springs_guide_examples_pass() {
+    let doc = std::fs::read_to_string(repo().join("docs/kiln/modding/springs.md")).unwrap();
+    let dir = tmp("springs-guide");
+    let (mut files, mut springs) = (0, 0);
+    for (i, fence) in doc.split("```json\n").skip(1).map(|s| s.split("```").next().unwrap()).enumerate() {
+        let v: Value = serde_json::from_str(fence).unwrap_or_else(|e| panic!("fence {i}: {e}"));
+        let (name, text) = if v.get("boneSets").is_some() {
+            files += 1;
+            ("blocks/ears.json", fence.to_string())
+        } else if v.get("bone").is_some() {
+            springs += 1;
+            ("blocks/one.json", format!(r#"{{"format":1,"boneSets":{{"one":{{"model":"models/one.glb","springs":[{fence}]}}}}}}"#))
+        } else if v.get("op").is_some() {
+            ("assets/cook.json", format!(r#"{{"format":1,"tool":"modelcook","steps":[{fence}]}}"#))
+        } else {
+            continue; // kiln.mod.json
+        };
+        assert_eq!(refuses(&lint_as(&dir, &format!("f{i}/{name}"), &text), &[]), Vec::<String>::new(), "fence {i}: {fence}");
+    }
+    assert_eq!((files, springs), (1, 1), "the examples this test looks for");
+    // the table of a spring's fields has every one of them, with the schema's range
+    let schema: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("schema/kiln-blocks.schema.json")).unwrap()).unwrap();
+    for (field, p) in schema["$defs"]["spring"]["properties"].as_object().unwrap() {
+        let row = doc.lines().find(|l| l.starts_with(&format!("| `{field}` | "))).unwrap_or_else(|| panic!("springs.md has no row for `{field}`"));
+        let of = if p["items"].is_object() { &p["items"] } else if p["anyOf"].is_array() { &p["anyOf"][0] } else { p };
+        if let (Some(lo), Some(hi)) = (of["minimum"].as_f64(), of["maximum"].as_f64()) {
+            assert!(row.contains(&format!("{lo} to {hi}")), "`{field}`: {lo} to {hi}, and the page says {row}");
+            let default = if p["default"].is_array() { &p["default"][0] } else { &p["default"] };
+            assert!(row.contains(&format!("| {} |", default.as_f64().unwrap())), "`{field}`: default {default}, and the page says {row}");
+        }
     }
 }
 
@@ -2399,7 +2436,7 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         cook_files.push((cook_path, *expected));
     }
     // Additional rest & female boneSet cases (valid + refusals) in both blocks/*.json and assets/cook.json.
-    let rest_cases: [(&str, bool); 9 + 16] = [
+    let rest_cases: [(&str, bool); 9 + 18] = [
         (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}]"#, true),
         (r#""model":"models/hair.glb","rest":"models/hair_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"rest":"models/hair_f_rest.glb","strands":[{"rootJoint":"a0","tipJoint":"a2","preset":"layeredHair"}]}"#, true),
         (r#""model":"models/hair.glb","strands":[{"rootJoint":"a0","tipJoint":"a2"}],"female":{"rest":"models/hair_f_rest.glb"}"#, true),
@@ -2424,6 +2461,8 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","minOffset":[0,0.1,0]}]"#, false),
         (r#""model":"models/ears.glb","springs":[{"bone":"b0","frame":[0,0,0,1]}]"#, false), // the cook makes the frame
         (r#""model":"models/ears.glb","springs":[{"omega":10}]"#, false),
+        (r#""model":"models/ears.glb","springs":[{"bone":"b0","wind":0.5,"drag":1}]"#, true),
+        (r#""model":"models/ears.glb","springs":[{"bone":"b0","wind":0.5}]"#, false), // wind takes hold through drag
         (r#""model":"models/ears.glb","bones":{"a0":{"spring":true}}"#, false),
         (r#""model":"models/ears.glb","followProportions":1"#, false),
     ];

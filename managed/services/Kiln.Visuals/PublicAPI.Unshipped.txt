@@ -27,7 +27,7 @@
 [KILNX037]Kiln.SpringInertia.Linear.get -> double
 [KILNX037]Kiln.SpringInertia.Linear.init -> void
 [KILNX037]Kiln.SpringInertia.SpringInertia() -> void
-[KILNX037]Kiln.SpringInertia.SpringInertia(double Linear, double Vertical, double Angular) -> void
+[KILNX037]Kiln.SpringInertia.SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1) -> void
 [KILNX037]Kiln.SpringInertia.SpringInertia(double all) -> void
 [KILNX037]Kiln.SpringInertia.Vertical.get -> double
 [KILNX037]Kiln.SpringInertia.Vertical.init -> void
