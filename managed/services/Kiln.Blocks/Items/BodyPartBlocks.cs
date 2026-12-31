@@ -500,7 +500,7 @@ internal static partial class Compiler
             d.Icon = "item:" + n;
             worn["like"] = n;
             wornLikeItem = n;
-            wornLikeField = "look.like";
+            wornLikeField = $"{path}.like";
         }
         if (look.Model is { } model)
         {
@@ -511,7 +511,7 @@ internal static partial class Compiler
                 d.Model = m;
                 d.Icon ??= m;
                 wornLikeItem = m[5..];
-                wornLikeField = "look.model";
+                wornLikeField = $"{path}.model";
             }
             else
             {
