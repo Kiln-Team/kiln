@@ -88,6 +88,10 @@ their vertex shaders read it. The sampler array (binding 0), the material table 
 
 ## 5. The cut, proved **[gpu]**
 
+**Eight shaders and no other. [data] [spv]** Of the 556 raster shaders in the game's 74 containers, 12 different ones have both the material table and the instances: the eight, and the four of
+`Model_GBuffer_*`. No fragment shader with both has between two and five outputs, so nothing lies between what the graft takes for the depth pass (one) and the G-buffer (six). The mesh shader and the emulation
+shader take the same change as the vertex shader: one choice between the bind and the posed position, on the output alone. They are checked by `spirv-val` and by reading, not drawn.
+
 `cut_gpu.py` draws a sheet of 32 × 32 squares with the game's own vertex shaders, layouts and record formats, straight and bent by two bones.
 
 | Check | RTX 3080 Ti | Radeon in a Ryzen 7 7800X3D (RADV) | RX 6900 XT (AMD's driver for Windows, `0x800161`) |
