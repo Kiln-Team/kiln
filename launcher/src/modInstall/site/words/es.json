@@ -80,7 +80,7 @@
     "returns": "Vuelve: {names}",
     "takenDown": "{name} {version} se retiró, así que Kiln no lo vuelve a poner. Actualízalo o quítalo.",
     "takenDownPack": "{name} {version} se retiró, así que Kiln no vuelve atrás. Actualiza el pack o quita el mod.",
-    "removed": "{name} quitado",
+    "removed": "Quitado: {name}",
     "removedLater": "Se quita cuando cierres el juego."
   },
   "server": {
