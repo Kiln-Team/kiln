@@ -20,8 +20,8 @@ A picture is what most of its draws agree on (settled()).
   the five fragment shaders in part 1 and in --cost: the four of the depth pass, then the shadow's.
   --cost draws no checks: it times the unchanged and the grafted shaders in turns.
   --flicker draws no checks either: it counts how often the shadow pass doesn't draw the same picture three times in a row, with the game's shader and
-  the grafted one, each without a colour target (as in the game) and with one. AMD's chip in the test PC (RADV), with one: 0.8 % and 1.3 %. An RX 6900 XT
-  under Windows: none, both ways.
+  the grafted one, each without a colour target (as in the game) and with one. None on AMD's chip in the test PC (RADV) and on an RX 6900 XT under Windows,
+  though the first runs on that chip had some (docs/re/shader-cut-and-pictures.md, section 5).
 Exit code 0 means every check held.
 """
 import argparse
@@ -300,9 +300,8 @@ def camera(kind, matrix, time):
 
 
 def pipeline(kind, vs, fs, depth_compare=4, write=1, target=False):
-    # The shadow pass has no colour target, in the game's own data too. target: with one that its shader never writes, as this test had it at first. Then
-    # AMD's chip in the test PC drew a few pixels at a cut wrong in one picture of a hundred, with the game's unchanged shader as well. Whether the
-    # target is why isn't known: --flicker counts both.
+    # The shadow pass has no colour target, in the game's own data too. target: with one that its shader never writes, as this test had it at first.
+    # --flicker counts both.
     formats = {"gbuffer": [f for f, _ in GBUFFER], "shadow": [R32] if target else []}.get(kind, [R32])
     ms = D()
     lid = show_layout if kind == "show" else layouts[kind][0]
@@ -370,8 +369,8 @@ part = "part 1, the same pictures for both"
 
 
 def settled(kind, pipe, instances, after=None):
-    """The picture most draws agree on, pixel by pixel. AMD's chip in the test PC now and then draws a small blob of cut pixels wrong, with the game's
-    unchanged shaders too: the last lines of the output count it."""
+    """The picture most draws agree on, pixel by pixel. In the first runs AMD's chip in the test PC now and then gave a small blob of cut pixels wrong,
+    with the game's unchanged shaders too: the last lines of the output count it."""
     runs = [draw(kind, pipe, instances, after) for _ in range(3)]
     count = RESTLESS.setdefault((part, "unchanged" if pipe in stock.values() else "grafted"), [0, 0, 0])
     count[0] += 1
