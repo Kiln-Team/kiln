@@ -81,8 +81,8 @@ public:
     // The effects over all the game shows; those between the world and the UI have a frame of their own:
     uint32_t compose(double now, GpuFrame& frame);
     // where the game records its frame (world_pass.cpp). One with a distance this frame wasn't measured for isn't drawn; if it hasn't begun it
-    // goes on waiting.
-    uint32_t compose_world(double now, const Layers& layers, GpuFrame& frame);
+    // goes on waiting. full: there is no room for more distances than these, so it doesn't wait for one: its time runs, or it would never end.
+    uint32_t compose_world(double now, const Layers& layers, bool full, GpuFrame& frame);
     // The different distances of what plays in the world.
     Layers distances() const;
     // While the game draws no world (a menu, a loading screen) this ends those whose time is up.

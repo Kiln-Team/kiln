@@ -266,11 +266,11 @@ uint32_t Mixer::compose(double now, GpuFrame& frame) {
     return frame.count;
 }
 
-uint32_t Mixer::compose_world(double now, const Layers& layers, GpuFrame& frame) {
+uint32_t Mixer::compose_world(double now, const Layers& layers, bool full, GpuFrame& frame) {
     std::lock_guard<std::mutex> lk(mu_);
     frame.count = 0;
     const auto measured = [&](const Live& l) { return !has_distance(l.e) || layers.of(distance_of(l.e)); };
-    run(KILN_SCREEN_PLACE_WORLD, now, measured, [&](const Live& l, float weight) {
+    run(KILN_SCREEN_PLACE_WORLD, now, [&](const Live& l) { return full || measured(l); }, [&](const Live& l, float weight) {
         if (frame.count >= KILN_SCREEN_MAX_EFFECTS || !measured(l)) return;
         GpuEffect& g = frame.effects[frame.count++] = to_gpu(l.e, weight);
         if (has_distance(l.e)) g.shape[2] = static_cast<float>(layers.of(distance_of(l.e)));

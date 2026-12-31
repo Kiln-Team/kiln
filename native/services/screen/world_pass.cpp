@@ -146,6 +146,7 @@ struct WorldPass::Impl {
     VkSampler edge = VK_NULL_HANDLE;
     // the picture's
     Shape wanted;
+    uint32_t room = kLayers;     // how many distances the graphics memory has room for; less once images for more could not be made
     std::unique_ptr<Images> images, next;  // next: just built, taken when a frame begins and never within one
     std::vector<std::unique_ptr<Images>> retired;
     Layers held;                 // what each layer measures
@@ -343,10 +344,19 @@ struct WorldPass::Impl {
         return r;
     }
 
+    // No memory for that many distances: what plays goes on with half of them, and the next present builds that if it isn't there already.
+    void fewer(uint32_t layers) {  // under mu
+        room = layers;
+        wanted.layers = std::min(wanted.layers, room);
+        logf(KILN_LOG_WARN, "screen: the graphics memory has room for %u different distance%s of effects in the world: effects with another one aren't drawn meanwhile",
+             layers, layers == 1 ? "" : "s");
+    }
+
     void build(bool all, Shape shape) {
         const char* what = "";
         VkResult r = VK_SUCCESS;
         if (all) r = make_pipelines(&what);
+        const bool ready = r == VK_SUCCESS;
         std::unique_ptr<Images> fresh;
         if (r == VK_SUCCESS && shape.width) {
             fresh = std::make_unique<Images>();
@@ -356,12 +366,13 @@ struct WorldPass::Impl {
         }
         {
             std::lock_guard<std::mutex> lk(mu);
-            if (r != VK_SUCCESS) {
-                if (fresh) destroy(*fresh);
-                turn_off(what, r);
-            } else {
-                if (all) stats.ready = made = true;
+            if (ready) stats.ready = made = true;
+            if (r == VK_SUCCESS) {
                 if (fresh) next = std::move(fresh);
+            } else {
+                if (fresh) destroy(*fresh);
+                if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY && ready && shape.layers > 1) fewer(shape.layers / 2);
+                else turn_off(what, r);
             }
         }
         building.store(false, std::memory_order_release);
@@ -423,6 +434,7 @@ struct WorldPass::Impl {
         device = VK_NULL_HANDLE;
         made = stats.ready = false;
         wanted = Shape{};
+        room = kLayers;
         held = Layers{};
         completed = current = 0;  // the next device counts anew
         for (Slot& s : slots) s = Slot{};
@@ -560,7 +572,7 @@ struct WorldPass::Impl {
         begin(p.frame);
         wanted.depth_width = p.tex_width;
         wanted.depth_height = p.tex_height;
-        while (wanted.layers < need.count) wanted.layers = wanted.layers ? wanted.layers * 2 : 1;
+        while (wanted.layers < std::min(need.count, room)) wanted.layers = wanted.layers ? wanted.layers * 2 : 1;
         Shape some = wanted;
         some.layers = 1;
         if (!made || !images || !images->shape.depth(some)) return;  // prepare builds them
@@ -617,7 +629,7 @@ struct WorldPass::Impl {
         }
         if (s->step > kMeasured) return;
         GpuFrame frame{};
-        if (!effects.compose_world(clock(), s->step == kMeasured ? held : Layers{}, frame)) return;
+        if (!effects.compose_world(clock(), s->step == kMeasured ? held : Layers{}, held.count >= room, frame)) return;
         s->layered = std::any_of(frame.effects, frame.effects + frame.count, [](const GpuEffect& e) { return e.shape[2] > 0; });
         frame.resolution[0] = static_cast<float>(p.width);
         frame.resolution[1] = static_cast<float>(p.height);
