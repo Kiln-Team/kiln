@@ -1318,9 +1318,10 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
 /// in the profile runs on this Kiln, that one stays: nothing changes, and what this import brought leaves the Library
 /// again (there it would count as the update being installed, which is then never offered again).
 fn refuse_newer_kiln(dirs: &DataDirs, install: &GameInstall, mods: &ProfileMods, refs: &[LibraryRef], import: &ImportReport) -> Result<()> {
-    let Some(has) = crate::cook::installed_kiln(install) else { return Ok(()) };
+    let Some(has) = crate::install::installed_kiln(install) else { return Ok(()) };
     let manifest = |r: &LibraryRef| library::path_of(dirs, r).and_then(|dir| crate::manifest::read_kiln(&dir)).ok();
-    let waits = |m: &crate::manifest::KilnManifest| crate::cook::waits_for_kiln(m.kiln_range(), Some(&has)).is_some();
+    let waits = |m: &crate::manifest::KilnManifest| m.kiln_range()
+        .and_then(|text| crate::semver::VersionRange::try_parse(text).ok()).is_some_and(|range| range.asks_newer_kiln(&has));
     for new in refs.iter().filter(|r| r.kind == ModKind::Kiln) {
         let Some(old) = mods.kiln.iter().find(|m| m.id == new.id && m.version != new.version) else { continue };
         let old = LibraryRef { kind: ModKind::Kiln, id: old.id.clone(), version: old.version.clone(), hash: old.hash.clone() };

@@ -26,6 +26,7 @@
 use crate::mod_package::PREV_PREFIX;
 use crate::cooktools::CookTools;
 use crate::game::GameInstall;
+pub(crate) use crate::install::installed_kiln;
 use crate::semver::{SemVersion, VersionRange};
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -2448,11 +2449,6 @@ pub(crate) fn plan_until(install: &GameInstall, stop: &dyn Fn() -> bool) -> Resu
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Some(Vec::new())) };
     Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
         crate::mod_package::fast_read::background_workers(), stop))
-}
-
-/// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
-pub(crate) fn installed_kiln(install: &GameInstall) -> Option<SemVersion> {
-    crate::install::read_receipt(&install.path).ok().flatten().and_then(|r| SemVersion::try_parse(&r.runtime.version))
 }
 
 /// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here. A mod
