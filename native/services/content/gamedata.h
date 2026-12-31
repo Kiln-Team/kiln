@@ -13,6 +13,7 @@
 // pack reload, owner probing and world reset work as for items. Store kinds: GD_KIND_BASE + section.
 // Docs: docs/kiln/services/gamedata.md (modder guide), docs/re/gamedata.md (evidence).
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -320,6 +321,17 @@ void res_exit_begins();
 const char* res_via();
 uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size = nullptr);
 bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids);
+// The buff collection the game reads, of the listed keen::BuffTypeCollectionResource. The game asks for its own by this GUID
+// (Game38SharedResources.buffTypeCollection); a pack of another loader can add more of the type to the game's data, which the
+// game never reads. With one listed it is that one, whatever its GUID. Null: none, or several without the game's own.
+inline constexpr char kBuffCollection[] = "02022e86-8efe-40cb-8f6f-d22071cc3be3";
+inline const std::array<uint8_t, 16>* game_buff_collection(const std::vector<std::array<uint8_t, 16>>& listed) {
+    if (listed.size() == 1) return &listed[0];
+    std::array<uint8_t, 16> own{};
+    guid_parse(kBuffCollection, own.data());
+    const auto at = std::find(listed.begin(), listed.end(), own);
+    return at == listed.end() ? nullptr : &*at;
+}
 // Whether kiln.assets has a resource of that key, loaded or not: the game's (its archive) or one it serves (kiln#198: a drop table
 // loads on demand, so a reference to one is checked here, not by res_data). gamedata_res.cpp sets it; unset: nothing is known.
 inline bool (*res_exists)(const uint8_t guid[16], uint32_t type) = nullptr;
