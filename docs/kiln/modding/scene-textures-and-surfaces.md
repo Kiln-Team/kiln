@@ -197,8 +197,13 @@ changes. A PNG has no width or height arguments. Raw pixels are tightly packed
 RGBA8 with sRGB colour and straight alpha, up to 4096 pixels on a side. Without a
 picture you get white multiplied by each vertex's linear tint. Kiln draws lower
 priorities first, then older models. An invalid update returns false and preserves
-the previous revision. After a valid update the new picture can take several frames
-to upload. Read `flag.Read().Detail` for a skipped draw. A drawn triangle may be
+the previous revision. Kiln unpacks a PNG on a thread of its own (since 1.0.2-beta.1),
+so the call doesn't hold up the game's tick: one of 3840 x 2160 pixels takes about a
+quarter of a second. Until the new picture is ready the model stays as it was, and
+`Move` moves it. A PNG that is cut off is refused at once. One that turns out to be
+damaged leaves the old picture, and `flag.Read().Detail` says so, as for every
+skipped draw. The call itself still waits for the PNG when the update changes the
+stage or depth, or when the model has a program of its own. A drawn triangle may be
 outside the camera. The GPU test checked one triangle and two pictures. More
 triangles can take more upload space and defer a frame. Kiln warns above 131,072
 triangles, 16 models for one mod or 64 overall. Those are warning levels. A draw

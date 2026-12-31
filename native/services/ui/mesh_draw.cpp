@@ -9,6 +9,8 @@
 #include "work_time.h"
 #include "shaders/mesh_spv.h"
 #include <chrono>
+#include <deque>
+#include <thread>
 
 namespace kui::mesh {
 namespace {
@@ -18,11 +20,10 @@ struct Watch {
     KilnHandle id{};
     ~Watch() { if (id) stages::read(g_owner,id,nullptr); }
 };
-struct Picture {
+struct Picture : Supply {
     KilnOwner owner{};
-    KilnHandle pool{};
     std::shared_ptr<Links> links;
-    ~Picture() { if (pool) native_images::picture_release(owner,pool); }
+    ~Picture() { if (const auto p=pool.load()) native_images::picture_release(owner,p); }
 };
 Fields fields;
 EarlyFields early;
@@ -94,10 +95,61 @@ std::shared_ptr<const uint64_t> stage_watch(uint32_t mask) {
     return {fresh,&fresh->id};
 }
 
-KilnResult make_picture(KilnOwner owner, const KilnRenderMesh& d, Model& model) {
+KilnResult fill(Picture& to, uint32_t w, uint32_t h, const uint8_t* rgba, size_t bytes) {
+    KilnHandle pool{};
+    const auto rc = native_images::picture_create(to.owner,w,h,rgba,bytes,&pool);
+    if (rc == KILN_OK) to.pool = pool;
+    return rc;
+}
+// A big PNG takes a part of a second, and mods hang pictures on the game's tick: one thread of Kiln's unpacks them in
+// order and ends when nothing waits. It keeps no model alive: what ended meanwhile is left out.
+struct Unpacker {
+    struct Job { std::weak_ptr<Picture> picture; std::vector<uint8_t> png; };
+    std::mutex mu;
+    std::deque<Job> jobs;
+    bool running{};
+    void add(Job job) {
+        std::lock_guard lock(mu);
+        jobs.push_back(std::move(job));
+        if (running) return;
+        try { std::thread([this]{ work(); }).detach(); }
+        catch (...) { jobs.pop_back(); throw; }
+        running = true;
+    }
+    void work() {
+        for (;;) {
+            Job job;
+            {
+                std::lock_guard lock(mu);
+                if (jobs.empty()) { running = false; return; }
+                job = std::move(jobs.front());
+                jobs.pop_front();
+            }
+            if (stopped || job.picture.expired()) continue;
+            std::vector<uint8_t> rgba;
+            uint32_t w{}, h{};
+            bool ok{};
+            try { ok = image_decode_png(job.png.data(),job.png.size(),&rgba,&w,&h); } catch (...) {}
+            const auto picture = job.picture.lock();
+            if (!picture) continue;
+            try { ok = ok && fill(*picture,w,h,rgba.data(),rgba.size()) == KILN_OK; } catch (...) { ok = false; }
+            if (!ok) picture->refused = true;
+        }
+    }
+} unpacker;
+// The end of the file is there: one that was cut off is refused at once, without unpacking it.
+bool whole_png(const uint8_t* png, size_t size) {
+    for (size_t at = 8; size-at >= 12;) {
+        const uint64_t bytes = uint64_t{png[at]}<<24 | uint32_t{png[at+1]}<<16 | uint32_t{png[at+2]}<<8 | png[at+3];
+        if (bytes > size-at-12) return false;
+        if (!std::memcmp(png+at+4,"IEND",4)) return true;
+        at += 12+size_t(bytes);
+    }
+    return false;
+}
+KilnResult make_picture(KilnOwner owner, const KilnRenderMesh& d, Model& model, const std::shared_ptr<const Model>& old) {
     const uint8_t white[]{255,255,255,255};
     const uint8_t* data = d.picture;
-    std::vector<uint8_t> decoded;
     uint32_t w = d.width, h = d.height;
     size_t bytes = d.bytes;
     if (!data) {
@@ -105,20 +157,36 @@ KilnResult make_picture(KilnOwner owner, const KilnRenderMesh& d, Model& model) 
         data = white;
         w = h = 1;
         bytes = sizeof white;
-    } else if (d.png) {
-        if (d.png != 1 || w || h || !krtex::png_size(data,bytes,&w,&h) ||
-            w > krtex::kMaxSide || h > krtex::kMaxSide || !w || !h ||
-            !image_decode_png(data,bytes,&decoded,&w,&h)) return KILN_ERR_INVALID_ARGUMENT;
+    } else if (d.png && (d.png != 1 || w || h || bytes > (64u<<20) || !krtex::png_size(data,bytes,&w,&h) ||
+               w > krtex::kMaxSide || h > krtex::kMaxSide || !w || !h || !whole_png(data,bytes)))
+        return KILN_ERR_INVALID_ARGUMENT;
+    auto picture = std::make_shared<Picture>();
+    picture->owner = owner;
+    picture->links = demand();
+    if (!picture->links) return KILN_ERR_UNAVAILABLE;
+    // Until the new picture is in the game's graph the old model stays on the screen. One with its own program or in another
+    // place of the frame can't stand in: then the caller waits, and only a frame or two are without the model.
+    bool wait = false;
+    if (old) {
+        const auto& own = *old->picture;
+        auto before = own.shown ? old : own.before.load();
+        if (before && before != old && old->moved) {
+            auto last = std::make_shared<Model>(*before);
+            last->transform = old->transform;
+            before = std::move(last);
+        }
+        wait = before && (before->material || before->stage != model.stage || before->depth != model.depth);
+        if (before && !wait) picture->before = std::move(before);
+    }
+    std::vector<uint8_t> decoded;
+    if (d.png && wait) {
+        if (!image_decode_png(data,bytes,&decoded,&w,&h)) return KILN_ERR_INVALID_ARGUMENT;
         data = decoded.data();
         bytes = decoded.size();
     }
-    auto picture = std::make_shared<Picture>();
-    picture->owner = owner;
-    const auto rc = native_images::picture_create(owner,w,h,data,bytes,&picture->pool);
-    if (rc != KILN_OK) return rc;
-    picture->links = demand();
-    if (!picture->links) return KILN_ERR_UNAVAILABLE;
-    model.picture = {picture, &picture->pool};
+    if (d.png && !wait) unpacker.add({picture,{data,data+bytes}});
+    else if (const auto rc = fill(*picture,w,h,data,bytes); rc != KILN_OK) return rc;
+    model.picture = std::move(picture);
     return KILN_OK;
 }
 void publish(const Draw& d, uint64_t frame, Reason why, uint32_t effective=0) {
@@ -148,6 +216,7 @@ KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh
             auto moved=std::make_shared<Model>(*old->model);
             std::memcpy(moved->transform.v,d->transform,sizeof d->transform);
             if (!moved->transform.valid()) return KILN_ERR_INVALID_ARGUMENT;
+            moved->moved=true;
             if (d->cut) moved->history=std::make_shared<History>();
             if (stopped || owner_gone(owner) || request!=epoch) return KILN_ERR_REVOKED;
             *out=queue.submit(owner,moved,old->priority,id,old->revision);
@@ -172,7 +241,7 @@ KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh
         geometry->indices.assign(d->indices,d->indices+d->index_count);
         model->geometry=std::move(geometry);
         if (!model->valid()) return KILN_ERR_INVALID_ARGUMENT;
-        const auto rc = make_picture(owner,*d,*model);
+        const auto rc = make_picture(owner,*d,*model,old ? old->model : nullptr);
         if (rc != KILN_OK) return rc;
         if (stopped || request != epoch || owner_gone(owner)) return KILN_ERR_REVOKED;
         uint32_t mask=d->stage ? d->stage : stages::early;
@@ -487,9 +556,29 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
             const float then=shown.picture.exposure;
             part={shown.picture.width,shown.picture.height,!late && then>0 ? g.target.exposure/then : 1.f};
             scene=&part;
-        } else if (!native_images::graph_picture(d.owner,*model.picture,f.graph,f.number,id)) {
-            if (colour) d.publish(f.number,0,"Waiting for the picture upload or free space in the game graph.");
-            else missed(d,Reason::image);
+        } else if (const auto pool=model.picture->pool.load(); !pool || !native_images::graph_picture(d.owner,pool,f.graph,f.number,id)) {
+            if (!colour) return missed(d,Reason::image);
+            if (const auto old=model.picture->before.load(); old &&
+                native_images::graph_picture(d.owner,old->picture->pool,f.graph,f.number,id) && g.picture(id)) {
+                auto last=std::make_shared<Model>(*old);
+                if (model.moved) last->transform=model.transform;
+                const Draw stand(d.owner,d.id,d.revision,d.priority,std::move(last));
+                Graphics depth=g;
+                const bool write=model.depth==KILN_MESH_DEPTH_WRITE;
+                g.target.pass=model.depth ? Pass::test : Pass::colour;
+                if ((!write || (game::depthPassBegin::is_resolved() && depth.depth_target(false,early,f.state))) &&
+                    emit(g,stand,nullptr)==Reason::ready) {
+                    *model.consumed=f.number;
+                    if (write) emit(depth,stand,nullptr);
+                }
+            }
+            // Of this revision nothing is drawn yet, whatever stands in for it.
+            const bool refused=model.picture->refused;
+            const char* why=refused ? "The PNG picture is damaged, or there is no memory left for it." :
+                            pool ? "Waiting for the picture upload or free space in the game graph." :
+                                   "Waiting for the PNG picture to be unpacked.";
+            if (d.publish(f.number,0,why,refused ? 1u<<unsigned(Reason::image) : 0))
+                logf(KILN_LOG_WARN,"render: mesh %llu skipped (%s)",static_cast<unsigned long long>(d.id),why);
             return;
         }
         if (!g.picture(id)) return skip(Reason::image);
@@ -514,6 +603,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
             history.current={f.state,f.graph,f.number,ms,f.session,g.target.width,g.target.height,
                              g.target.camera,model.transform,g.target.exposure,g.target.depth};
             publish(d,f.number,Reason::ready,s.bit);
+            if (!scene) model.picture->arrived();
             if (model.material && model.material->rejected) missed(d,Reason::rejected);
             {
                 std::lock_guard lock(d.status);

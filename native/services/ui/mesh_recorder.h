@@ -106,14 +106,23 @@ struct Geometry {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
 };
+struct Model;
+// A model's own picture. A PNG is unpacked away from the caller's thread, so the picture can come after the model.
+struct Supply {
+    std::atomic<uint64_t> pool{};     // 0: still being unpacked, or refused
+    std::atomic<bool> refused{};
+    mutable std::atomic<bool> shown{};
+    mutable std::atomic<std::shared_ptr<const Model>> before; // what Update replaced: drawn until this picture is there
+    void arrived() const { if (!shown.exchange(true)) before.store(nullptr); }
+};
 struct Model {
     Matrix transform{Matrix::identity()};
     std::shared_ptr<const Geometry> geometry;
     std::shared_ptr<const Pixels> pixels;
-    std::shared_ptr<const uint64_t> picture;
+    std::shared_ptr<const Supply> picture;
     std::shared_ptr<const uint64_t> watch;
     uint32_t stage{}, depth{};
-    bool motion{};
+    bool motion{}, moved{};
     std::shared_ptr<History> history;
     std::shared_ptr<uint64_t> consumed;
     std::shared_ptr<Selection> material;

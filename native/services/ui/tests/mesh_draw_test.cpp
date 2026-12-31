@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <string_view>
+#include <thread>
 #include "../mesh_draw.cpp"
 namespace {
 using namespace kui::mesh;
@@ -26,8 +27,13 @@ unsigned depth_slot{};
 std::string passes;
 alignas(8) uint8_t bytes[512];
 Block chunk;
-int calls{}, links{}, watches{}, pools{}, draws{}, ended{}, released{}, checks{}, messages{}, borrows{};
-uint64_t picture_serial{};
+int calls{}, links{}, watches{}, draws{}, ended{}, released{}, checks{}, messages{}, borrows{};
+std::atomic<int> pools{};
+std::atomic<uint64_t> picture_serial{};
+// The PNG reader waits until a test lets it go, as a big picture would.
+std::atomic<int> decodes{}, allowed{};
+std::atomic<bool> damaged{};
+std::thread::id decoded_on;
 struct GameImages final : kpicture::Engine {
     uint64_t next{50};
     int made{};
@@ -256,6 +262,83 @@ void scene_texture(kui::stages::Frame& f,kui::stages::Stage& s,KilnRenderMesh d,
     assert(!links && !watches && !pools && !renderer.recorder.pending());
     assert(kui::mesh::texture(11,mesh,texture_id,&t)!=KILN_OK);
     std::puts("mesh draw: pictures of the world passed");
+}
+// kiln#528: a mod that hangs a picture on the game's tick must not wait for the PNG. The old picture stays until the new one is there.
+template<class Step,class Close>
+void unpacking(kui::stages::Frame& f,kui::stages::Stage& s,KilnRenderMesh d,KilnRenderMeshState& status,Step step,Close close) {
+    using kui::stages::Place;
+    const auto before=s;
+    std::vector<uint8_t> png{0x89,'P','N','G','\r','\n',0x1a,'\n',0,0,0,13,'I','H','D','R',0,0,0,4,0,0,0,4,8,6,0,0,0,1,2,3,4,
+                             0,0,0,0,'I','E','N','D',1,2,3,4};
+    d.move=d.cut=0; d.stage=KILN_RENDER_BEFORE_AA; d.depth=KILN_MESH_DEPTH_WRITE; d.motion=1;
+    d.png=1; d.picture=png.data(); d.bytes=png.size();
+    KilnHandle mesh{},next{};
+    d.bytes-=1;
+    assert(submit(11,0,&d,&mesh)==KILN_ERR_INVALID_ARGUMENT && !pools && !decodes);     // cut off: refused at once
+    d.bytes+=1;
+    auto aa=[&] {
+        s.description=inputs.data; s.bit=KILN_RENDER_BEFORE_AA; s.place=Place::record;
+        step(); visit(f,s);
+        assert(kui::mesh::read(11,mesh,&status)==KILN_OK && draws==ended);
+    };
+    auto until=[](auto ready) { while (!ready()) std::this_thread::sleep_for(std::chrono::milliseconds(1)); };
+    auto idle=[&] { until([]{ std::lock_guard lock(unpacker.mu); return !unpacker.running; }); };
+    auto x=[] { Vertex v{}; std::memcpy(&v,memory.data,sizeof v); return v.clip[0]; };
+    d.transform[12]=0;
+    assert(submit(11,0,&d,&mesh)==KILN_OK && mesh && !pools);
+    aa(); assert(passes.empty() && !status.drawn && std::string_view(status.detail).find("unpacked")!=std::string_view::npos);
+    allowed=1; idle();
+    assert(pools==1 && decodes==1 && decoded_on!=std::this_thread::get_id());
+    aa(); assert(passes=="CZ" && status.drawn);
+    aa(); assert(passes=="CZM" && status.motion);
+    const auto first=described;
+    // A new picture and a new place: the model stands as it was until the PNG is unpacked.
+    d.transform[12]=5;
+    assert(submit(11,mesh,&d,&next)==KILN_OK && next==mesh && pools==1);
+    aa(); assert(passes=="CZ" && described==first && x()==0 && !status.drawn && status.generation==2 && *status.detail);
+    visit(f,s); assert(passes=="CZ");                                                  // once a frame
+    // Update again before the first is through: still the last model that was seen.
+    until([]{ return decodes==2; });
+    d.transform[12]=6;
+    assert(submit(11,mesh,&d,&next)==KILN_OK);
+    aa(); assert(passes=="CZ" && described==first && x()==0 && status.generation==3);
+    // Moving meanwhile moves what is seen.
+    d.move=1; d.transform[12]=7;
+    assert(submit(11,mesh,&d,&next)==KILN_OK);
+    d.move=0;
+    aa(); assert(passes=="CZ" && described==first && x()==7);
+    // And the next picture finds it where it was seen last, not where it began.
+    assert(submit(11,mesh,&d,&next)==KILN_OK);
+    aa(); assert(passes=="CZ" && described==first && x()==7 && status.generation==5);
+    allowed=3; idle();
+    assert(decodes==3 && pools==2);                                                    // the two in between are gone
+    aa(); assert(passes=="CZ" && described!=first && x()==7 && status.drawn && pools==1);
+    aa(); assert(passes=="CZM" && status.motion);
+    // A damaged file: the old picture stays and Read says why.
+    const auto second=described;
+    damaged=true; allowed=4;
+    assert(submit(11,mesh,&d,&next)==KILN_OK);
+    idle(); damaged=false;
+    aa(); assert(passes=="CZ" && described==second && !status.drawn && std::string_view(status.detail).find("damaged")!=std::string_view::npos);
+    // The mod ends while its picture is being unpacked.
+    assert(submit(11,mesh,&d,&next)==KILN_OK);
+    retire(11);
+    assert(!pools);
+    allowed=100; idle();
+    assert(!pools);
+    // With its own program the old model can't stand in: the caller waits, as before.
+    d.motion=0; d.depth=KILN_MESH_DEPTH_TEST;
+    assert(submit(11,0,&d,&mesh)==KILN_OK); idle();
+    aa(); assert(passes=="C" && status.drawn);
+    KilnRenderMaterial tint{};
+    tint.size=sizeof tint; tint.kind=KILN_MATERIAL_PROGRAM; tint.fragment[0]=16;
+    assert(material(11,mesh,&tint)==KILN_OK && submit(11,mesh,&d,&next)==KILN_OK && decoded_on==std::this_thread::get_id());
+    aa(); assert(passes=="C" && status.drawn && pools==1);
+    retire(11);
+    s=before;
+    close();
+    assert(!links && !watches && !pools && !renderer.recorder.pending());
+    std::puts("mesh draw: PNG pictures are unpacked away from the caller, nothing blinks");
 }
 void run() {
     KilnApi api{};
@@ -503,6 +586,7 @@ void run() {
     visit(f,s);
     assert(calls+checks+borrows==idle && !links && !watches && !pools && !renderer.recorder.pending());
     scene_texture(f,s,d,status,step,[&]{ closing(&c,cookie); });
+    unpacking(f,s,d,status,step,[&]{ closing(&c,cookie); });
     assert(submit(11,0,&d,&a)==KILN_OK);
     // No memory while a model is drawn: the meshes stop, and nothing reaches the game's frame.
     no_memory=true;
@@ -531,7 +615,13 @@ namespace kui {
 const KilnApi* g_api{};
 KilnOwner g_owner=77;
 void logf(int,const char*,...) { ++messages; }
-bool image_decode_png(const void*,size_t,std::vector<uint8_t>*,uint32_t*,uint32_t*) { return false; }
+bool image_decode_png(const void*,size_t,std::vector<uint8_t>* rgba,uint32_t* w,uint32_t* h) {
+    const int turn=++decodes;
+    while (turn>allowed) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    decoded_on=std::this_thread::get_id();
+    *w=*h=4; rgba->assign(64,255);
+    return !damaged;
+}
 namespace stages {
 KilnResult KILN_CALL watch(KilnOwner,uint32_t,KilnHandle* h){ ++watches; *h=1; return KILN_OK; }
 KilnResult KILN_CALL read(KilnOwner,KilnHandle,KilnRenderStages* s) {

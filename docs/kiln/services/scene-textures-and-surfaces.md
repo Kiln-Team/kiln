@@ -382,6 +382,14 @@ from top to bottom). A graph close releases the last private references
 through the game's deferred GPU queue. The overlay and the native UI registry
 have no part in this draw.
 
+A PNG is checked in the call (its header, its size and that the file is whole) and
+unpacked afterwards on one thread of Kiln's, in the order of the calls. Until its
+picture is in the game's graph, the model that was replaced is drawn in its place,
+without motion, and `mesh_read` reports the new revision as not drawn with the reason
+in `detail`. The old model can't stand in when it has a program of its own or another
+stage or depth: then the call unpacks the PNG itself. A picture that ends before its
+turn is never unpacked.
+
 Set `stage` to one stage bit, or zero for Auto. Depth is off (0), tested (1),
 or tested with an opaque write (2). Motion needs a depth test. A move-only
 request updates the pose and keeps the same image. Compare requested and

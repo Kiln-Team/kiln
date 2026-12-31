@@ -891,7 +891,7 @@ typedef struct KilnRenderMeshVertex {
 typedef struct KilnRenderMesh {
     uint32_t size, stage;       /* one stage, or zero for earliest compatible pre-AA placement */
     int32_t priority;          /* smaller first, then creation order */
-    uint32_t png;              /* 0 for tightly packed RGBA8 sRGB or white, 1 for PNG */
+    uint32_t png;              /* 0 for tightly packed RGBA8 sRGB or white, 1 for PNG (unpacked after the call) */
     float transform[16];       /* row vector, translation in elements 12 through 14 */
     const KilnRenderMeshVertex* vertices;
     const uint32_t* indices;
