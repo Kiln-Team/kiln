@@ -5279,6 +5279,12 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     };
     emitGame(gameId, "status");
   },
+  /** Another mod's dinput8.dll over an installed Kiln's. */
+  setProxy: (kind: ProxyClass["kind"], gameId = "client-steam") => {
+    const st = runtime[gameId];
+    if (st) runtime[gameId] = { ...st, proxy: { kind, version: null, abi: null, sha256: hex(kind), size: 70_000, detail: null }, modified: kind === "kiln" ? [] : ["dinput8.dll"] };
+    emitGame(gameId, "status");
+  },
   /** Receipt files gone from the game folder (an antivirus or ShroudForge's Updater took them): missing, and changed as
    *  the backend counts them (install::status). An install puts them back. */
   setMissing: (files: string[], gameId = "client-steam", opts?: { dinput8RecycledByShroudforge?: boolean }) => {

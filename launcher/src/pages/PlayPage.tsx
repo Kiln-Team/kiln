@@ -19,13 +19,14 @@ import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type Compo
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, ChevronDown, FolderPlus, MoreHorizontal, Sparkles } from "lucide-react";
 import * as api from "../api/commands";
-import type { BootState, GameInstall, LastServer, ProfileSummary, ProxyKind, StartFailure } from "../api/commands";
+import type { BootState, GameInstall, LastServer, ProfileSummary, StartFailure } from "../api/commands";
 import { otherFolderProfile, otherFolderTitle } from "../shell/dataFolderText";
 import { invalidateGame, qk, showActive, useGame, useGameSel, useGameStatus, useLaunchState, usePreStart, useProfiles, useRuntimeChanges } from "../api/hooks";
 import { detectGames, useDetect, useEnsureProfile, useInstallPrompt, useKilnInstall } from "../shell/firstRun";
 import { setNewLook, useNewLook } from "../shell/newLook";
 import { ElapsedClock, clock, usePlayControl, type PlayControl } from "../shell/play";
 import { kilnStat, playHero } from "../shell/playWord";
+import { inTheWayWords, proxyName } from "../shell/kilnInTheWay";
 import { glimmerProps } from "../ui/motion";
 import { hearthPlayProps, type KilnArchHandle } from "../ui/KilnArch";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
@@ -176,28 +177,6 @@ function AddGameModal({ open, onClose, onAdded }: { open: boolean; onClose: () =
   );
 }
 
-/** The proxy DLL's owner in words: product names as they are, the launcher's own words translated. */
-function proxyName(kind: ProxyKind): string | undefined {
-  switch (kind) {
-    case "kiln": return t("play.proxy.kiln");
-    case "none": return t("play.proxy.none");
-    case "emf": return t("play.proxy.emf");
-    case "unknown": return t("play.proxy.unknown");
-    case "notdll": return t("play.proxy.notdll");
-    case "chainloader": return t("play.proxy.chainloader");
-    case "nativefolders": return t("play.proxy.nativefolders");
-    default: return PROXY_PRODUCT[kind];
-  }
-}
-const PROXY_PRODUCT: Partial<Record<ProxyKind, string>> = {
-  shroudforge: "ShroudForge",
-  eml: "EML", flame: "Flame (Creative Mode)", shroudlink: "shroudlink", modloaderproxy: "ModLoader Proxy",
-  ultimateasiloader: "Ultimate ASI Loader", aldrich: "Aldrich Mod Menu",
-  set: "Shrouded Engine Tweaks", enshwick: "Enshwick", greeneye: "Greeneye Loader", shroudtopia: "Shroudtopia",
-  ember: "Ember", dllmod: "Enshrouded ModLoader", livemap: "Live Map", sharedxp: "Shared XP", reshade: "ReShade", optiscaler: "OptiScaler",
-  embervaletoolkit: "Embervale Toolkit",
-};
-
 function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; onAdded: (g: GameInstall) => void }) {
   const t = useT();
   const qc = useQueryClient();
@@ -268,8 +247,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const problems = bootProblems(state.data, mods.rows);
   const lastBoot = boot ? boot.bootMs ? t("play.lastBoot.time", { seconds: (boot.bootMs / 1000).toFixed(1), problems: problems.text }) : t("play.lastBoot.done", { problems: problems.text }) : t("play.lastBoot.notYet");
   const change = useRuntimeChanges((x) => x.last[game.id]);
+  const inWay = change?.state === "failed" ? null : inTheWayWords(rt);
   // the build date tells two dev builds apart; an update that is ready or failed is said next to it
   const kilnNote = change?.state === "failed" ? { text: t("play.kilnNote.failed"), tone: "err", title: t("play.kilnNote.failedTip", { what: change.what, error: change.error?.message ?? "" }) }
+    // installed, but another DLL has Kiln's place: what is in the way, as Doctor says it, never "Ready"
+    : inWay ? { text: inWay.title, tone: "err", title: inWay.text }
     : rt?.switchBack ? { text: t("play.kilnNote.beta"), tone: "warn", title: t("play.kilnNote.betaTip", { version: rt.switchBack.to }) }
     : rt?.upgradeAvailable ? { text: t("play.kilnNote.ready"), tone: "warn", title: t("play.kilnNote.readyTip", { version: rt.upgradeAvailable }) } : null;
   // (0.2.0-dev.32.7) the build as Steam says it now and Kiln's check of the exe as it is now (the banner's), not the
@@ -498,7 +480,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
               {!card && <div className="k-d6-stats">
                 <button
                   type="button"
-                  className="k-d6-stat-btn"
+                  className={"k-d6-stat-btn" + (inWay ? " in-way" : "")}
+                  data-testid="kiln-runtime-stat"
                   title={kilnNote?.title ?? (kiln ? kilnLabel(kiln) : undefined)}
                   onClick={() => (stat === "missing" && !ctl.running ? askInstall() : nav("/runtime"))}
                 >

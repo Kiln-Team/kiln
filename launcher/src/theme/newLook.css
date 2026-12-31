@@ -1234,6 +1234,16 @@
   white-space: nowrap;
   flex: none;
 }
+/* what keeps Kiln from starting is a sentence, not a word: it takes the row's room and a second line */
+.k-d6-stat-btn.in-way .k-d6-stat-label { flex: none; }
+.k-d6-stat-btn.in-way .k-d6-stat-ver { display: none; }
+.k-d6-stat-btn.in-way .k-d6-stat-val {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+  text-align: right;
+  white-space: normal;
+}
 .k-d6-stat-gold {
   color: var(--k-ember-300);
 }

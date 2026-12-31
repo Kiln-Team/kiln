@@ -865,6 +865,16 @@
   white-space: nowrap;
   flex: none;
 }
+/* what keeps Kiln from starting is a sentence, not a word: it takes the row's room and a second line */
+.deck[data-look="new"] .deck-d6-stat-btn.in-way .deck-d6-stat-label { flex: none; }
+.deck[data-look="new"] .deck-d6-stat-btn.in-way .deck-d6-stat-label code { display: none; }
+.deck[data-look="new"] .deck-d6-stat-btn.in-way .deck-d6-stat-val {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+  text-align: right;
+  white-space: normal;
+}
 .deck[data-look="new"] .deck-d6-stat-val.ok { color: var(--k-ok); }
 .deck[data-look="new"] .deck-d6-stat-val.warn { color: var(--k-warn); }
 .deck[data-look="new"] .deck-d6-stat-val.err { color: var(--k-err); }
