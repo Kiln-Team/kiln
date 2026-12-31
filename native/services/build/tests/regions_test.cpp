@@ -68,7 +68,7 @@ void bind(const std::string& world) { kb::identity = world; kb::regions_flush();
 void keep(int32_t x) {
     const int32_t origin[3] = {x, 0, 0};
     const uint32_t dims[3] = {1, 1, 1};
-    kb::regions_keep(origin, dims);
+    kb::regions_keep(origin, dims, "");
 }
 std::string expected(const std::string& world, const std::string& chunks) {
     return "{\n  \"format\": 1,\n  \"world\": \"" + world + "\",\n  \"chunk_cells\": 32,\n  \"chunks\": [" + chunks + "]\n}\n";
@@ -137,14 +137,14 @@ int main() {
     {
         kb::regions_flush();
         const auto had = kb::g_chunks;  // A: chunks 0,0,0 and 1,0,0
-        kb::regions_keep_blocks({{{0, 0, 0}}, {{40, 0, 0}}}, 8);
+        kb::regions_keep_blocks({{{0, 0, 0}}, {{40, 0, 0}}}, 8, "");
         check(kb::g_chunks == had && !kb::g_dirty, "blocks inside chunks already kept change nothing and mark nothing");
-        kb::regions_keep_blocks({{{-8, 0, 0}}, {{28, 32, 0}}, {{96, 0, -8}}}, 8);
+        kb::regions_keep_blocks({{{-8, 0, 0}}, {{28, 32, 0}}, {{96, 0, -8}}}, 8, "");
         auto want = had;
         want.insert({{-1, 0, 0}}); want.insert({{0, 1, 0}}); want.insert({{1, 1, 0}}); want.insert({{3, 0, -1}});
         check(kb::g_chunks == want && kb::g_dirty && kb::g_boxes_stale,
               "blocks keep every chunk they touch, across a chunk edge and below zero");
-        kb::regions_keep_blocks({}, 8);
+        kb::regions_keep_blocks({}, 8, "");
         check(kb::g_chunks == want, "no blocks keep nothing");
     }
     kb::regions_lifecycle_ready(false, true);
@@ -365,12 +365,12 @@ int main() {
         std::vector<uint8_t> store;
         const int32_t o[3] = {12 * 32, 0, 0};
         const uint32_t d[3] = {1, 1, 1};
-        kb::regions_keep(o, d);
+        kb::regions_keep(o, d, "");
         FakeList l = run(0x1000, store, alo, ahi);
         auto with_new = kept;
         with_new.insert({12, 0, 0});
         check(regions_test::every_chunk_saved(l.a, with_new, true), "a chunk kept after the last save is in the next one");
-        kb::regions_release(o, d);
+        kb::regions_release(o, d, "", false);
         std::vector<uint8_t> store2;
         FakeList l2 = run(0x1000, store2, alo, ahi);
         check(l2.a.count == 5, "a released chunk is no longer saved by a Kiln box");
@@ -1168,7 +1168,7 @@ int main() {
         const auto keep_chunk = [](int32_t cx, int32_t cy, int32_t cz) {
             const int32_t origin[3] = {cx * 32 + 5, cy * 32 + 5, cz * 32 + 5};  // inside the chunk, not on its corner
             const uint32_t dims[3] = {1, 1, 1};
-            kb::regions_keep(origin, dims);
+            kb::regions_keep(origin, dims, "");
         };
         using Key = std::array<int32_t, 3>;
         const auto keys = [](const std::vector<kb::KeptChunk>& v) {
@@ -1222,7 +1222,7 @@ int main() {
         check(snapshot.size() == 4 && kb::regions_kept_chunks().size() == 5, "a chunk kept after the copy is not in it, and is in the next");
         const int32_t o[3] = {0, 32, 0};  // the cells of chunk (0, 1, 0)
         const uint32_t dims[3] = {32, 32, 32};
-        check(kb::regions_release(o, dims) == 1 && snapshot.size() == 4, "a release is not in an earlier copy");
+        check(kb::regions_release(o, dims, "", false).released == 1 && snapshot.size() == 4, "a release is not in an earlier copy");
         check(keys(kb::regions_kept_chunks()) == std::vector<Key>{{-1, 3, 5}, {0, 0, 0}, {2, 0, 0}, {9, 9, 9}},
               "the next copy has what the store has: the released chunk is gone");
 
@@ -1236,6 +1236,125 @@ int main() {
         kb::close_locked();            // the server stopped
         kb::identity = "KEPT-B";       // ... and started again: nothing has touched the store yet
         check(keys(kb::regions_kept_chunks()) == std::vector<Key>{{1, 1, 1}}, "the first read after a start sees the world's file");
+        kb::close_locked();
+        kb::identity.clear();
+    }
+    // Who keeps a chunk (since 1.0.2): a mod's release forgets its own chunks and those of no known mod, never another's
+    {
+        const auto keep_for = [](int32_t cx, const char* mod) {
+            const int32_t origin[3] = {cx * 32 + 5, 5, 5};
+            const uint32_t dims[3] = {1, 1, 1};
+            kb::regions_keep(origin, dims, mod);
+        };
+        const auto release = [](const char* mod, bool every_mod, int32_t cx, uint32_t chunks = 1) {
+            const int32_t origin[3] = {cx * 32, 0, 0};
+            const uint32_t dims[3] = {chunks * 32, 32, 32};
+            const kb::RegionRelease r = kb::regions_release(origin, dims, mod, every_mod);
+            return std::pair<size_t, size_t>{r.released, r.kept_by_others};
+        };
+        using Counts = std::pair<size_t, size_t>;  // released, still kept for other mods
+        const auto kept = [](int32_t cx) { return kb::g_chunks.count({cx, 0, 0}) == 1; };
+        const auto restart = [](const char* world) {
+            kb::regions_flush();
+            kb::close_locked();
+            kb::identity = world;
+            kb::regions_flush();
+        };
+        const auto write_file = [](const char* world, const std::string& text) {
+            std::ofstream f(kb::g_dir / (std::string(world) + ".json"), std::ios::binary | std::ios::trunc);
+            f << text;
+        };
+
+        bind("OWN-1");
+        keep_for(0, "mod.a");
+        check(release("mod.b", false, 0) == Counts{0, 1} && kept(0), "a mod's release leaves the chunk another mod keeps");
+        restart("OWN-1");
+        check(kept(0), "... and it is still kept after a restart");
+        check(release("mod.b", false, 0) == Counts{0, 1} && kept(0), "after a restart the chunk is still the mod's that kept it");
+        check(release("mod.a", false, 0) == Counts{1, 0} && !kept(0), "the mod that kept the chunk releases it");
+        restart("OWN-1");
+        check(kb::g_chunks.empty(), "a released chunk is not kept after a restart");
+
+        bind("OWN-2");
+        keep_for(1, "mod.a"), keep_for(1, "mod.b");
+        kb::regions_flush();
+        kb::g_boxes_stale = false;
+        check(release("mod.a", false, 1) == Counts{0, 1} && kept(1), "a chunk two mods keep stays when one releases it");
+        check(kb::g_dirty && !kb::g_boxes_stale, "... which is written to the file and changes no save box");
+        restart("OWN-2");
+        check(release("mod.a", false, 1) == Counts{0, 1} && kept(1), "the first mod's release is remembered: only the other keeps it now");
+        check(release("mod.b", false, 1) == Counts{1, 0} && !kept(1), "it goes once the last mod releases it");
+
+        bind("OWN-3");
+        keep_for(0, "mod.a"), keep_for(1, "mod.b"), keep_for(2, "mod.c"), keep_for(3, "mod.c"), keep_for(9, "mod.c");
+        check(release("mod.c", false, 0, 4) == Counts{2, 2} && kept(0) && kept(1) && !kept(2) && !kept(3) && kept(9),
+              "one release over chunks of several mods counts both kinds and stays inside its box");
+        check(release("mod.c", true, 0, 4) == Counts{2, 0} && !kept(0) && !kept(1) && kept(9),
+              "a release for every mod drops the chunks other mods keep, inside its box only");
+        check(release("", false, 9) == Counts{0, 1} && kept(9), "a caller of no known mod does not release a mod's chunk either");
+        kb::regions_keep_blocks({{{0, 0, 0}}, {{40, 0, 0}}}, 8, "mod.a");  // write_blocks' form keeps for its mod too
+        check(release("mod.b", false, 0, 2) == Counts{0, 2} && release("mod.a", false, 0, 2) == Counts{2, 0},
+              "prepared block writes are kept for the mod that wrote them");
+
+        // files of earlier versions: no owners, every mod can release them, as it could
+        write_file("OWN-OLD", expected("OWN-OLD", "0,0,0,1,0,0,2,0,0"));
+        restart("OWN-OLD");
+        check(kb::g_chunks.size() == 3 && !kb::g_dirty, "an earlier version's file loads and is not rewritten for it");
+        check(release("mod.b", false, 0) == Counts{1, 0} && !kept(0), "any mod releases a chunk saved before mods were noted");
+        keep_for(1, "mod.a");
+        check(kb::g_dirty && release("mod.b", false, 1) == Counts{0, 1}, "such a chunk is a mod's once that mod keeps it again");
+        restart("OWN-OLD");
+        check(release("mod.b", false, 1, 2) == Counts{1, 1} && kept(1) && !kept(2),
+              "chunks with and without a mod live in one file: the noted one stays, the other goes");
+
+        // the file: "chunks" first and whole, as Kiln 33.x reads it, then who keeps them
+        bind("OWN-FILE");
+        keep_for(0, ""), keep_for(1, "mod.a"), keep_for(2, "mod.a"), keep_for(2, "we\"ird\\]:{\x01\xC3\xA9");
+        kb::regions_flush();
+        check(bytes("OWN-FILE") ==
+                  "{\n  \"format\": 1,\n  \"world\": \"OWN-FILE\",\n  \"chunk_cells\": 32,\n  \"chunks\": [0,0,0,1,0,0,2,0,0],\n"
+                  "  \"owners\": {\n    \"mod.a\": [1,0,0,2,0,0],\n    \"we\\\"ird\\\\]:{\\u0001\xC3\xA9\": [2,0,0]\n  }\n}\n",
+              "the file lists every kept chunk in \"chunks\" and the mods after it");
+        {
+            // the reader of 33.x: the first "chunks", to the first ]
+            const std::string text = bytes("OWN-FILE");
+            const size_t a = text.find('[', text.find("\"chunks\"")), e = text.find(']', a);
+            check(text.substr(a + 1, e - a - 1) == "0,0,0,1,0,0,2,0,0", "Kiln 33.x reads every kept chunk from it");
+        }
+        const std::string mixed = bytes("OWN-FILE");
+        restart("OWN-FILE");
+        kb::g_dirty = true;
+        kb::regions_flush();
+        check(bytes("OWN-FILE") == mixed, "a file with and without mods comes back byte for byte, a mod id's special characters too");
+        check(release("mod.a", false, 0, 3) == Counts{2, 1} && kept(2), "... and says who keeps what");
+        check(release("we\"ird\\]:{\x01\xC3\xA9", false, 2) == Counts{1, 0} && kb::g_chunks.empty(), "... for that mod id as well");
+        kb::regions_flush();
+        check(bytes("OWN-FILE") == expected("OWN-FILE", ""), "a mod that keeps nothing any more is not in the file");
+
+        // a damaged list of mods never loses or adds a kept chunk
+        const std::string head = "{\n  \"format\": 1,\n  \"chunks\": [0,0,0,1,0,0],\n  \"owners\": ";
+        for (const char* tail : {"", "{", "{\"mod.a", "{\"mod.a\\", "{\"mod.a\\u00", "{\"mod.a\\u00zz\": [0,0,0]}", "{\"mod.a\": ", "{\"mod.a\": 5}",
+                                 "{\"mod.a\": [0,0,0", "[0,0,0]", "{\"\": [0,0,0]}", "{\"mod.a\": [7,7,7]}"}) {
+            write_file("OWN-BAD", head + tail);
+            restart("OWN-BAD");
+            check(kb::g_chunks == std::set<std::array<int32_t, 3>>{{0, 0, 0}, {1, 0, 0}} && release("mod.b", false, 0, 2) == Counts{2, 0},
+                  "a list of mods that cannot be read leaves the kept chunks as they are, releasable by every mod");
+            kb::close_locked();
+        }
+        write_file("OWN-BAD", head + "{\"mod.a\": [0,0,0], \"mod.b\": oops");
+        restart("OWN-BAD");
+        check(release("mod.b", false, 0, 2) == Counts{1, 1}, "what was read before the damage counts");
+
+        // a new world before its first save has no id yet: what was kept meanwhile stays the mod's
+        kb::close_locked();
+        kb::identity.clear();
+        keep_for(4, "mod.a");
+        bind("OWN-NEW");
+        check(!kb::g_dirty && release("mod.b", false, 4) == Counts{0, 1}, "chunks kept before the world had an id keep their mod");
+        // ... and another world's mods are not this one's
+        write_file("OWN-OTHER", expected("OWN-OTHER", "4,0,0"));
+        bind("OWN-OTHER");
+        check(release("mod.b", false, 4) == Counts{1, 0}, "a switch of worlds does not carry who keeps what");
         kb::close_locked();
         kb::identity.clear();
     }

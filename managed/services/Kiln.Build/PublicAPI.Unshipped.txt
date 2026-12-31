@@ -19,6 +19,8 @@ Kiln.BuildHistoryOptions.MillisecondsPerTick.get -> double?
 Kiln.BuildHistoryOptions.MillisecondsPerTick.init -> void
 Kiln.BuildHistoryOptions.RespectZones.get -> bool
 Kiln.BuildHistoryOptions.RespectZones.init -> void
+Kiln.BuildOptions.ReleaseForEveryMod.get -> bool
+Kiln.BuildOptions.ReleaseForEveryMod.init -> void
 Kiln.BuildReleaseResult
 Kiln.BuildReleaseResult.Box.get -> Kiln.CellBox
 Kiln.BuildReleaseResult.Box.init -> void
@@ -29,6 +31,8 @@ Kiln.BuildReleaseResult.<Clone>$() -> Kiln.BuildReleaseResult!
 Kiln.BuildReleaseResult.Deconstruct(out Kiln.CellBox Box, out long Chunks, out Kiln.BuildRefusal Refusal, out uint Zone) -> void
 Kiln.BuildReleaseResult.DisplayName.get -> string!
 Kiln.BuildReleaseResult.Equals(Kiln.BuildReleaseResult? other) -> bool
+Kiln.BuildReleaseResult.KeptByOthers.get -> long
+Kiln.BuildReleaseResult.KeptByOthers.init -> void
 Kiln.BuildReleaseResult.Ok.get -> bool
 Kiln.BuildReleaseResult.Reason.get -> string?
 Kiln.BuildReleaseResult.Refusal.get -> Kiln.BuildRefusal

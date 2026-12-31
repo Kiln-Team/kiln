@@ -59,7 +59,7 @@ internal static partial class Ops
         })]));
         bridge.Register("build_regions", _ => new JsonObject { ["keptChunks"] = Build.Status?.KeptChunks ?? 0 });
         // {box: {x, y, z, sx, sy, sz}} (cells) or the box fields at the top level
-        bridge.Register("build_release", req => BuildGuard(() => new JsonObject { ["released"] = Build.Release(Box(req["box"] as JsonObject ?? req)) }));
+        bridge.Register("build_release", req => BuildGuard(() => new JsonObject { ["released"] = Build.ReleaseWith(Box(req["box"] as JsonObject ?? req), new BuildOptions { ReleaseForEveryMod = true }).Chunks }));
         // {x, y, z, sx, sy, sz} in cells (Build.CellOf: world metres / grid cellSize) -> u16 cells (low byte material, high
         // byte fill), little-endian, base64; x fastest, then y, then z: index = (z * sy + y) * sx + x
         bridge.RegisterAsync("build_read", async req =>

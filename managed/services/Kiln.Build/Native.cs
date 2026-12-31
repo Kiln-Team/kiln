@@ -250,6 +250,22 @@ internal static unsafe class BuildNative
     public static TableVoxelStore* VoxelStore(Table* t) =>
         t != null && t->Header.Size >= (uint)sizeof(TableVoxelStore) && sizeof(TableVoxelStore) == 280 && sizeof(VoxelStoreStats) == 120 ? (TableVoxelStore*)t : null;
 
+    // since 1.0.2: keep_for and release_for at offsets 280 and 288 (table size 296 bytes)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableOwned
+    {
+        public TableVoxelStore Store;
+        public delegate* unmanaged[Cdecl]<NativeStr, int*, uint*, int> KeepFor;
+        public delegate* unmanaged[Cdecl]<NativeStr, uint, int*, uint*, ulong*, ulong*, int> ReleaseFor;
+    }
+
+    // KILN_BUILD_RELEASE_EVERY_MOD
+    public const uint ReleaseEveryMod = 1u << 0;
+
+    /// <summary>The table with keep_for and release_for when this kiln.build has them, else null.</summary>
+    public static TableOwned* Owned(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(TableOwned) && sizeof(TableOwned) == 296 ? (TableOwned*)t : null;
+
     /// <summary>The table with zone_query when this kiln.build has it, else null.</summary>
     public static TableZones* Zones(Table* t) =>
         t != null && t->Header.Size >= (uint)sizeof(TableZones) && sizeof(ZoneQuery) == 104 ? (TableZones*)t : null;

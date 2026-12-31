@@ -1309,7 +1309,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildVoxelStoreStats, os_avail_phys) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildVoxelStoreStats, server_active) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildVoxelStoreStats, client_active) == 116);
-    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 280);
+    assert!(core::mem::size_of::<crate::services::kiln_build::KilnBuildApi>() == 296);
     assert!(core::mem::align_of::<crate::services::kiln_build::KilnBuildApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, status) == 8);
@@ -1346,6 +1346,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, props_overlapping) == 256);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, prop_collider_bounds) == 264);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, voxel_store_stats) == 272);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, keep_for) == 280);
+    assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, release_for) == 288);
     assert!(core::mem::size_of::<crate::services::kiln_build_materials::KilnBuildMaterialsApi>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_build_materials::KilnBuildMaterialsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_build_materials::KilnBuildMaterialsApi, header) == 0);

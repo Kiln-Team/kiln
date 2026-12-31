@@ -350,7 +350,7 @@ public static class BuildCommands
     private static void Release(CommandContext c)
     {
         Require(c);
-        var n = Build.Release(Sel(c));
+        var n = Build.ReleaseWith(Sel(c), new BuildOptions { ReleaseForEveryMod = true }).Chunks;  // an admin asked, whoever keeps them
         c.Reply($"released {n} chunk(s). Edits can revert at a reset or restart. Released trees and props can return at an area reset outside bases");
     }
 }

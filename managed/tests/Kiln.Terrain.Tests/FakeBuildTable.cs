@@ -28,7 +28,7 @@ internal static unsafe class FakeBuildTable
         public delegate* unmanaged[Cdecl]<WriteArgs*, ResultArgs*, int> WriteCells;
         // shape_box and shape (a box dig only), prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
         // release: never reached by these tests
-        public fixed ulong Rest[25]; // allocate the optional rows through kept_chunks (248 bytes), normally advertise the original 136-byte prefix
+        public fixed ulong Rest[31]; // allocate the optional rows through release_for (296 bytes), normally advertise the original 136-byte prefix
     }
 
     // KilnBuildWrite (72 bytes)
@@ -177,6 +177,64 @@ internal static unsafe class FakeBuildTable
         }
         _table->Size = enabled ? 248u : 136u;
         *((nint*)((byte*)_table + 240)) = enabled ? (nint)(delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int>)&KeptChunksFn : 0;
+    }
+    /// <summary>Advertises the table through keep_for and release_for (since 1.0.2, 296 bytes; the kept, patch and owner write
+    /// rows with it) or back the original prefix. Nothing is kept any more.</summary>
+    public static void KeeperRows(bool enabled)
+    {
+        KeptRows(enabled);
+        lock (Lock) Keepers.Clear();
+        _table->Size = enabled ? 296u : 136u;
+        *((nint*)((byte*)_table + 184)) = (nint)(delegate* unmanaged[Cdecl]<ulong, WriteArgs*, ResultArgs*, int>)&WriteByFn;
+        *((nint*)((byte*)_table + 280)) = (nint)(delegate* unmanaged[Cdecl]<NativeStr, int*, uint*, int>)&KeepForFn;
+        *((nint*)((byte*)_table + 288)) = (nint)(delegate* unmanaged[Cdecl]<NativeStr, uint, int*, uint*, ulong*, ulong*, int>)&ReleaseForFn;
+    }
+    /// <summary>With <see cref="KeeperRows"/>: the mods that keep each 16 m chunk ("" for a chunk kept before 1.0.2), as the
+    /// store of native/services/build/regions.cpp has them.</summary>
+    public static readonly Dictionary<(int X, int Y, int Z), SortedSet<string>> Keepers = new();
+    private static IEnumerable<(int, int, int)> Chunks(int* o, uint* d)
+    {
+        var all = new List<(int, int, int)>();
+        static int Down(long v) => (int)Math.Floor(v / 32.0);
+        for (var x = Down(o[0]); x <= Down(o[0] + d[0] - 1L); x++)
+        for (var y = Down(o[1]); y <= Down(o[1] + d[1] - 1L); y++)
+        for (var z = Down(o[2]); z <= Down(o[2] + d[2] - 1L); z++) all.Add((x, y, z));
+        return all;
+    }
+    private static void KeepFor(string mod, int* o, uint* d)
+    {
+        foreach (var c in Chunks(o, d))
+        {
+            if (!Keepers.TryGetValue(c, out var mods)) Keepers[c] = mods = new(StringComparer.Ordinal);
+            mods.Add(mod);
+        }
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int KeepForFn(NativeStr mod, int* o, uint* d) { lock (Lock) KeepFor(mod.ToString(), o, d); return Ok; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReleaseForFn(NativeStr mod, uint flags, int* o, uint* d, ulong* released, ulong* keptByOthers)
+    {
+        ReleaseCalls++;
+        *released = *keptByOthers = 0;
+        lock (Lock)
+            foreach (var c in Chunks(o, d))
+            {
+                if (!Keepers.TryGetValue(c, out var mods)) continue;
+                if ((flags & 1) != 0) mods.Clear();
+                mods.Remove(mod.ToString()); mods.Remove("");
+                if (mods.Count > 0) { ++*keptByOthers; continue; }
+                Keepers.Remove(c); ++*released;
+            }
+        return Ok;
+    }
+    // write_by: the write, kept for its origin_mod as kiln.build keeps it (voxel.cpp)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WriteByFn(ulong owner, WriteArgs* w, ResultArgs* r)
+    {
+        var rc = _table->WriteCells(w, r);
+        if (rc == Ok && (r->Flags & RChanged) != 0 && (w->Flags & (BuildNative.FTransient | BuildNative.FGameSave)) == 0)
+            lock (Lock) KeepFor(new NativeStr { Ptr = w->OriginMod, Len = w->OriginModLength }.ToString(), w->Origin, w->Dims);
+        return rc;
     }
     /// <summary>The fake's kept-chunk store: each chunk's coordinates and KILN_BUILD_KEPT_* flags, in the order the fake lists them.</summary>
     public static readonly List<(int X, int Y, int Z, uint Flags)> KeptStore = [];

@@ -9,9 +9,10 @@ static_assert(offsetof(KilnBuildApi, write_by) == 184 && offsetof(KilnBuildApi, 
               offsetof(KilnBuildApi, write_blocks) == 232 && offsetof(KilnBuildApi, kept_chunks) == 240 &&
               offsetof(KilnBuildApi, prop_geometry) == 248 && offsetof(KilnBuildApi, props_overlapping) == 256 &&
               offsetof(KilnBuildApi, prop_collider_bounds) == 264 &&
-              offsetof(KilnBuildApi, voxel_store_stats) == 272 && sizeof(KilnBuildApi) == 280);
+              offsetof(KilnBuildApi, voxel_store_stats) == 272 && offsetof(KilnBuildApi, keep_for) == 280 &&
+              offsetof(KilnBuildApi, release_for) == 288 && sizeof(KilnBuildApi) == 296);
 // the Gate owner members (dev.32), zone_query (dev.32.17), write_blocks (dev.32.18) at 232, kept_chunks (dev.33.2) at 240,
-// prop extents (dev.33.3) at 248, voxel_store_stats (dev.33.10) at 272
+// prop extents (dev.33.3) at 248, voxel_store_stats (dev.33.10) at 272, keep_for and release_for (1.0.2) at 280
 #include <cstdio>
 int main() {
     kb::TerrainIoBudget b;

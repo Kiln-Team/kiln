@@ -249,6 +249,11 @@ public sealed class BuildOptions
     /// <see cref="PasteOptions.KeepFilledContainers"/>. Since 0.2.0-dev.32.18.</summary>
     public bool KeepFilledContainers { get; init; }
 
+    /// <summary><see cref="Build.ReleaseWith"/> only: release the chunks for every mod, also those that other mods keep, whose
+    /// terrain there can then revert. For a server owner's tool, such as <c>/build release</c>. Default false: only the
+    /// calling mod's. Since 1.0.2.</summary>
+    public bool ReleaseForEveryMod { get; init; }
+
     /// <summary>The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and
     /// no label.</summary>
     public static BuildOptions Default { get; } = new();

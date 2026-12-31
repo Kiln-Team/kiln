@@ -8,7 +8,7 @@ namespace Kiln;
 
 /// <summary>One 16 m chunk of the terrain Kiln keeps in its save regions (<see cref="Build.KeptChunks"/>): the chunk's place,
 /// and whether the game's own bases save it. Since 0.2.0-dev.33.2.</summary>
-/// <remarks>Kiln stores the chunk's coordinates and nothing else about it: not which mod or player edited it, and no
+/// <remarks>The list gives the chunk's place and nothing else about it: not which mod or player edited it, and no
 /// "temporary" mark (a <see cref="BuildFlags.Transient"/> edit keeps no chunk at all). A mod that needs those keeps its own
 /// record, as Kiln Shaper does.</remarks>
 /// <param name="X">The chunk's x coordinate: its cells start at <c>X * <see cref="Cells"/></c>.</param>
@@ -69,7 +69,7 @@ public static partial class Build
     /// change when the store does, and changing it (it is read-only) touches nothing. Nothing is kept or released, and no
     /// chunk is added by asking. Tick thread. The store belongs to the world that is running: another world has its own list,
     /// and a first call after a start reads the world's file.</para>
-    /// <para>The store holds coordinates only. There is no owner and no "temporary" mark per chunk (see <see cref="KeptChunk"/>).
+    /// <para>The list says coordinates only: no mod and no "temporary" mark per chunk (see <see cref="KeptChunk"/>).
     /// Kiln's boxes group neighbouring chunks, so the number of boxes is not the number of chunks.</para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>

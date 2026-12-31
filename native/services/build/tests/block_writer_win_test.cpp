@@ -60,7 +60,8 @@ void detail_copy(char* out,size_t n){std::snprintf(out,n,"%s",detail.c_str());}
 bool seh_copy(void* dst,const void* src,size_t n){if(src==base_list && !readable_bases)return false;std::memcpy(dst,src,n);return true;}
 bool regions_lifecycle_safe(){return true;}
 int keeps=0,kept_before=0;
-void regions_keep(const int32_t*,const uint32_t*){++keeps;}
+std::string keep_mod;
+void regions_keep(const int32_t*,const uint32_t*,std::string_view mod){++keeps;keep_mod=mod;}
 KilnResult transient_kept_before(const int32_t*,const uint32_t*,const uint8_t*){++kept_before;return KILN_OK;}
 KilnResult transient_note_before(const int32_t*,const uint32_t*,const KilnVoxel*,const KilnVoxel*,const uint8_t*){return KILN_OK;}
 int kept_failed_blocks=-1;
@@ -69,7 +70,7 @@ void transient_write_failed(const std::vector<std::array<int32_t,3>>& rest){kept
 int note_blocks=0,kept_blocks_calls=0,block_keeps=0;size_t block_keep_count=0;
 KilnResult transient_note_before_blocks(const std::vector<std::array<int32_t,3>>&,const KilnVoxel*,const KilnVoxel*,const uint8_t*){++note_blocks;return KILN_OK;}
 KilnResult transient_kept_before_blocks(const std::vector<std::array<int32_t,3>>&,const uint8_t*){++kept_blocks_calls;return KILN_OK;}
-void regions_keep_blocks(const std::vector<std::array<int32_t,3>>& origins,uint32_t){++block_keeps;block_keep_count+=origins.size();}
+void regions_keep_blocks(const std::vector<std::array<int32_t,3>>& origins,uint32_t,std::string_view mod){keep_mod=mod;++block_keeps;block_keep_count+=origins.size();}
 namespace tasks {Grid& grid(){static Grid instance;return instance;}void Grid::clear(){}}
 }
 int main(){
@@ -131,8 +132,8 @@ int main(){
     check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_UNAVAILABLE && cells[at(4,4,4)]==KILN_VOXEL_MAKE(6,255),"a kept write still needs the save-region hook");
     kb::F.persist=true;w.flags=KILN_BUILD_F_IN_BASES|KILN_BUILD_F_GAME_SAVE|KILN_BUILD_F_TRANSIENT;
     check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_INVALID_ARGUMENT && cells[at(4,4,4)]==KILN_VOXEL_MAKE(6,255),"GAME_SAVE with TRANSIENT is refused");
-    w.flags=KILN_BUILD_F_IN_BASES;value=KILN_VOXEL_MAKE(8,255);kb::keeps=0;
-    check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && (r.flags&KILN_BUILD_R_KEPT) && kb::keeps==1,"without GAME_SAVE the write is kept as before");
+    w.flags=KILN_BUILD_F_IN_BASES;value=KILN_VOXEL_MAKE(8,255);kb::keeps=0;w.origin_mod=kb::kstr("mod.a");
+    check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && (r.flags&KILN_BUILD_R_KEPT) && kb::keeps==1 && kb::keep_mod=="mod.a","without GAME_SAVE the write is kept as before, for the mod that wrote it");
     w.flags |= KILN_BUILD_F_TRANSIENT; value=KILN_VOXEL_MAKE(9,255); fail_commit=1;
     check(kb::vox_write(&w,&r,KILN_GAMEPLAY_DENY_BUILD)==KILN_ERR_INTERNAL && kb::kept_failed_blocks==1 &&
           cells[at(4,4,4)]==KILN_VOXEL_MAKE(8,255),"a failed transient box restores the journal of its unwritten block");
@@ -155,6 +156,7 @@ int main(){
         md[2*B+5]=KILN_BUILD_CELL_WRITE;nv[2*B+5]=0;       // block 2 (5,0,0) = world (5,8,0): already 0
         KilnBuildBlockWrite bw{};bw.size=sizeof bw;bw.flags=KILN_BUILD_F_IN_BASES;bw.edge=8;bw.count=3;bw.origins=org.data();
         bw.cells=nv.data();bw.modes=md.data();bw.expected=ex.data();bw.before=bef.data();bw.after=aft.data();
+        bw.origin_mod=kb::kstr("mod.b");
         KilnBuildBlockResult br{};br.size=sizeof br;
         const int c0=commits;
         check(kb::vox_write_blocks(&bw,&br,KILN_GAMEPLAY_DENY_BUILD)==KILN_OK && br.done==3 && br.at==3 && br.blocks_written==2 &&
@@ -162,7 +164,7 @@ int main(){
               (br.flags&KILN_BUILD_R_CHANGED) && (br.flags&KILN_BUILD_R_KEPT),
               "write_blocks commits each changed block once and leaves a cell that changed since it was read");
         check(cells[at(0,8,8)]==a && cells[at(9,8,8)]==b && cells[at(8,8,8)]==c,"write_blocks sets the cells and keeps the later change");
-        check(kb::block_keeps==1 && kb::block_keep_count==2 && kb::kept_blocks_calls==1 && kb::note_blocks==0,
+        check(kb::block_keeps==1 && kb::block_keep_count==2 && kb::keep_mod=="mod.b" && kb::kept_blocks_calls==1 && kb::note_blocks==0,
               "write_blocks keeps save regions and tells the transient journal once for the call");
         check(bef[0]==0 && aft[0]==a && bef[B]==c && aft[B]==c && bef[B+1]==0 && aft[B+1]==b && bef[2*B+5]==0 && aft[2*B+5]==0,
               "write_blocks reports every done block as read before and read back after");

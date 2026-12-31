@@ -54,7 +54,8 @@ public sealed partial class WaterTests
             ? (null, "water could not be sampled after the write") : (Enumerable.Range(0, box.SizeY)
                 .Select(i => Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z))).ToArray(), "");
         public string Check(CellBox box, WaterOptions options) => CheckWith?.Invoke(box, options) ?? DenyBox?.Invoke(box) ?? Denial;
-        public void Keep(CellBox box) { Keeps++; }
+        internal readonly HashSet<string> KeptFor = new();
+        public void Keep(CellBox box, string mod) { Keeps++; KeptFor.Add(mod); }
         public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return NextTickWith?.Invoke() ?? WaitTask ?? (Ticking ? Build.NextServiceTick() : Task.CompletedTask); }
         public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere)
         {
