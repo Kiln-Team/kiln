@@ -67,6 +67,7 @@ internal static partial class Compiler
             foreach (var (field, value) in change.Fields) p.Fields[field] = value?.DeepClone();
         }
         else if (has == FurnitureKinds.Parts.None) CheckKind(ctx, low, b, p.Template, starter);
+        TakeLookRules(p, b, source);
         var kind = new JsonObject { ["kind"] = b.GetType().Name.Replace("Block", "").ToLowerInvariant(), ["starter"] = starter };
         switch (b)
         {
@@ -126,13 +127,14 @@ internal static partial class Compiler
         var upgrade = KeepsItsKind(p, b, has, source?.UpgradeSource);
         CommitPlaced(ctx, low, p, b, name, key);
         has = p.Is(has);
+        var shows = LookOf(p, b);
         return b switch
         {
-            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has, UpgradeSource = upgrade },
-            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
-            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
-            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
-            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has, UpgradeSource = upgrade },
+            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has, UpgradeSource = upgrade, Look = shows },
         };
     }
 
