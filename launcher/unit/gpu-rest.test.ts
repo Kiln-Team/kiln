@@ -12,15 +12,15 @@ const picture = (src: string, side: number) => {
   let is = src;
   return { isConnected: true, naturalWidth: side, naturalHeight: side, getAttribute: () => is, setAttribute: (_: string, v: string) => { is = v; } };
 };
-let cover = picture("cover.webp", 512), tile = picture("tile.webp", 256);
+let cover = picture("cover.webp", 512), tile = picture("tile.webp", 256), picked = picture("blob:own", 512);
 const gone = () => cover.getAttribute().startsWith("data:image/svg+xml");
 
 beforeEach(() => {
   now = 0; armed = []; ids = 0; focused = true;
-  cover = picture("cover.webp", 512); tile = picture("tile.webp", 256);
+  cover = picture("cover.webp", 512); tile = picture("tile.webp", 256); picked = picture("blob:own", 512);
   win = new EventTarget();
   g.window = win;
-  g.document = Object.assign(new EventTarget(), { images: [cover, tile], querySelectorAll: () => [], hasFocus: () => focused, hidden: false, visibilityState: "visible" });
+  g.document = Object.assign(new EventTarget(), { images: [cover, tile, picked], querySelectorAll: () => [], hasFocus: () => focused, hidden: false, visibilityState: "visible" });
   performance.now = () => now;
   g.setTimeout = (fn: () => void, ms = 0) => { armed.push({ at: now + ms, fn, id: ++ids }); return ids; };
   g.clearTimeout = (id: number) => { armed = armed.filter((t) => t.id !== id); };
@@ -56,7 +56,7 @@ test("no game: a window in the background, or unused, keeps its pictures", () =>
   expect(gone()).toBe(false);
 });
 
-test("a game runs: the pictures go soon after the window is left, a tile stays, and focus brings them back at once", () => {
+test("a game runs: the pictures go soon after the window is left, a tile and a picked file stay, and focus brings them back at once", () => {
   gameActive.setRunning("client-steam", true);
   blur();
   pass(LEFT_MS - 1);
@@ -64,6 +64,7 @@ test("a game runs: the pictures go soon after the window is left, a tile stays, 
   pass(1);
   expect(gone()).toBe(true);
   expect(tile.getAttribute()).toBe("tile.webp");
+  expect(picked.getAttribute()).toBe("blob:own");
   fire("pointermove"); // the pointer crosses a window in the background
   expect(gone()).toBe(true);
   focus();

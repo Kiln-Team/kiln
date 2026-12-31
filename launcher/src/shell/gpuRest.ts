@@ -20,13 +20,14 @@ const INPUT = ["pointermove", "pointerdown", "keydown", "wheel", "focus"] as con
 let resting = false;
 let restAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let bringBack: (() => void)[] = [];
+const bringBack: (() => void)[] = [];
 const listeners = new Set<() => void>();
 
 function letGo() {
   for (const img of document.images) {
     const src = img.getAttribute("src"), w = img.naturalWidth, h = img.naturalHeight;
-    if (!src || w * h <= BIG_PIXELS) continue;
+    // blob: a file the player picked; its address may not load a second time
+    if (!src || src.startsWith("blob:") || w * h <= BIG_PIXELS) continue;
     const empty = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'/%3E`;
     img.setAttribute("src", empty);
     // (another address by now: React gave it a newer picture)
