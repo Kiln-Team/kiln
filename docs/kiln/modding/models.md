@@ -294,7 +294,7 @@ box the model needs, and the cook stores the larger of the two:
 - The model's bounding sphere, every mesh's sphere and `wholeModelRadius` follow the box. Positions and the blob are stored as without it.
 - `<stem>.model.json` keeps the exact box, so a creature's `size` and what the server aims by don't change.
 - A step of `cook.json` takes it. A look or a body that only `blocks/*.json` names has no step: write one for its file, and it wins over the block.
-- Whether this cures a model that disappears at some angles hasn't been seen in a game: how the renderer culls an animated mesh wasn't read.
+- The graphics card leaves a model out by its bounding sphere and doesn't look at the pose. So a larger box should cure a model that disappears near the edge of the screen. Nobody has seen that in a game yet.
 
 ### Authoring
 
@@ -472,7 +472,7 @@ model; only the behaviour is a copy of the Vukah's.
 **If the first check fails and you want the second:** quit, `build-assets.py --no-override`, build and deploy again. The Vukah then keeps its own model.
 
 **What to note even when it passes:**
-- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models (a step's [`bounds`](#bounds) widens it), and how the renderer culls a mesh animated outside it wasn't read;
+- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models (a step's [`bounds`](#bounds) widens it), and the graphics card goes by the model's sphere without looking at the pose: a part that swings far outside can disappear near the edge of the screen;
 - whether the far LOD (back away about 50 m) is the coarser body, with no jump in pose;
 - whether the shadow follows the pose.
 
