@@ -132,12 +132,43 @@ void once() {
     for (auto& t : ts) t.join();
     check(said == 1, "once: 8 polling threads, one note");
 }
+
+// Kiln's hook and another program's, each calling the other: `depth` is Kiln's thread_local, `calls` what Kiln let through.
+int g_depth = 0, g_calls = 0;
+bool g_loop = false;
+constexpr unsigned kGone = 1167;  // ERROR_DEVICE_NOT_CONNECTED
+unsigned kiln_hook();
+unsigned other_hook() { return g_loop ? kiln_hook() : 0; }
+unsigned kiln_hook() {
+    const Nested poll(g_depth);
+    if (poll.endless()) return kGone;
+    ++g_calls;
+    return other_hook();
+}
+
+void nested() {
+    check(kiln_hook() == 0 && g_calls == 1 && g_depth == 0, "nested: a poll that ends is let through, the count is back at 0");
+    g_loop = true;
+    g_calls = 0;
+    check(kiln_hook() == kGone && g_calls == Nested::kMost && g_depth == 0, "nested: two hooks calling each other end as no controller");
+    g_loop = false;
+    check(kiln_hook() == 0 && g_depth == 0, "nested: the next poll is a new one");
+    int depth = 0;
+    const Nested outer(depth);
+    check(outer.outermost() && !outer.endless(), "nested: the first poll is the outermost");
+    {
+        const Nested inner(depth);  // XInputGetStateEx calling XInputGetState
+        check(!inner.outermost() && !inner.endless(), "nested: a poll inside it is not, and goes on");
+    }
+    check(depth == 1, "nested: the inner poll took its count with it");
+}
 }  // namespace
 
 int main() {
     arm_gate();
     jumps();
     once();
+    nested();
     std::printf("xinput_order: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

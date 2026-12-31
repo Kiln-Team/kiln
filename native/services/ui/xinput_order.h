@@ -91,4 +91,21 @@ public:
     }
 };
 
+// One poll on its way through Kiln's hook, counted on its thread. A poll inside another (one export calling the other, a
+// hook under Kiln's that asks for a controller itself) is a few deep. One that never ends is another program's hook that
+// calls Kiln's while Kiln's still leads back to it: CivilSupport's watchdog takes Kiln's jump for Steam's overlay, writes
+// it over its own way to the game's function and calls it at once. Neither can reach the real function then, and the
+// thread's stack ran full, which ended the game without a message. Such a poll is ended at kMost.
+class Nested {
+    int& depth_;
+public:
+    static constexpr int kMost = 8;
+    explicit Nested(int& depth) : depth_(depth) { ++depth_; }
+    ~Nested() { --depth_; }
+    Nested(const Nested&) = delete;
+    Nested& operator=(const Nested&) = delete;
+    bool outermost() const { return depth_ == 1; }
+    bool endless() const { return depth_ > kMost; }
+};
+
 }  // namespace kui::xorder
