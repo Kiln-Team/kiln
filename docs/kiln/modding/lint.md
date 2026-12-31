@@ -680,6 +680,14 @@ A block defined in code gets a warning in `kiln.log`. In JSON, use a whole numbe
 blocks/chests.json:4:43: warning KL317: block "crate" asks for 30 slots and gets 32 because the game uses rows of 8
 ```
 
+### KL318 body-part-no-worn-model
+Warning (needs the catalog or game files). A `bodyParts` entry whose look takes its model from an item (`like`, or `model: "item:<name>"`) that has no worn body model (`equipment.visualModel` or `equipment.visualModels[]`), such as a tool or weapon held in the hand. The block loads on, and nothing shows on the body.
+
+```
+blocks/parts.json:5:25: warning KL318: mod "pack", bodyParts "axe-like": Tool_T0_Axe_Stone_Grassland is held in the hand and has no model worn on the body, so nothing would show. Use an armor or vanity item, or a model file of your own.
+```
+Fix: name an armor, vanity, hair, beard or body-part item instead, or supply a glTF/GLB model file of your own.
+
 ### KL320 vfx-budget
 Error: more than the game's VFX system can hold, for this mod and the mods checked with it (`--profile`). Past a limit the game aborts, so at boot Kiln refuses the mod that reaches it, and none of its VFX load.
 Info: more than 437 new VFX and no more than 2,485. They fit on Kiln 0.2.0-dev.33.29 or newer, which makes the game's VFX table larger ([vfx.md](vfx.md#limits) says when it can't).

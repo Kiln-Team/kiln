@@ -225,10 +225,106 @@ impl ItemNames {
     }
 }
 
+/// Field offsets of `keen::ItemInfo.equipment` used to decide whether an item has models worn on the body
+/// (`equipment.visualModel` or any non-zero `equipment.visualModels[].model`, as `SelectEquipmentModel` reads) and
+/// whether an item without worn models is held in the hand.
+struct ItemWornOffsets {
+    visual_model: usize,
+    visual_models: usize,
+    vm_stride: usize,
+    vm_model_off: usize,
+    eq_slot: Option<(usize, String)>,
+    visual_entity: Option<usize>,
+    eq_model_set: Option<usize>,
+    eq_model: Option<usize>,
+}
+
+impl ItemWornOffsets {
+    fn from_types(types: &TypeDb, o: &Offsets<'_>) -> Option<Self> {
+        const T: &str = "keen::ItemInfo";
+        let visual_model = o.get(T, "equipment.visualModel")?;
+        let (vms_off, vms_ty) = types.path(T, "equipment.visualModels")?;
+        let elem = types.resolve(types.resolve(vms_ty?).inner.as_deref().and_then(|n| types.get(n))?);
+        let vm_stride = elem.size as usize;
+        let vm_model_off = o.get(&elem.name, "model")?;
+        if vm_stride < vm_model_off + 16 {
+            return None;
+        }
+        let eq_slot = types.path(T, "equipment.slot").and_then(|(off, ft)| Some((off as usize, ft?.name.clone())));
+        Some(Self {
+            visual_model,
+            visual_models: vms_off as usize,
+            vm_stride,
+            vm_model_off,
+            eq_slot,
+            visual_entity: o.get(T, "equipment.visualEntity"),
+            eq_model_set: o.get(T, "equipment.equipmentEntityModelSetup.isSet"),
+            eq_model: o.get(T, "equipment.equipmentEntityModelSetup.model"),
+        })
+    }
+
+    /// Returns `(has_worn_model, held_in_hand)`.
+    fn classify(&self, s: &Src, b: &[u8]) -> (bool, bool) {
+        let mut has_worn = guid_bytes_at(b, self.visual_model).is_some();
+        if !has_worn
+            && let Some((base, count)) = blob_array_at(b, self.visual_models)
+            && count <= 1024
+        {
+            has_worn = (0..count).any(|i| guid_bytes_at(b, base + i * self.vm_stride + self.vm_model_off).is_some());
+        }
+        if has_worn {
+            return (true, false);
+        }
+        let held_setup = self.eq_model_set.and_then(|o| u8_at(b, o)).is_some_and(|v| v != 0)
+            || self.eq_model.and_then(|o| guid_bytes_at(b, o)).is_some();
+        let held_entity = self.visual_entity.and_then(|o| guid_bytes_at(b, o)).is_some()
+            && self
+                .eq_slot
+                .as_ref()
+                .and_then(|(o, ty)| u8_at(b, *o).and_then(|v| s.enum_name(ty, v as u64)))
+                .is_none_or(|slot| !slot.starts_with("Armour_") && !slot.starts_with("BodyPart_") && slot != "Invalid");
+        (false, held_setup || held_entity)
+    }
+}
+
+/// Reads worn/held model status for the requested item debug names (lowercased) directly from a game folder.
+/// Returns `None` when the folder cannot be opened or its reflection lacks the equipment model fields.
+pub(crate) fn item_worn_models_from_game(game_dir: &Path, names_lower: &HashSet<String>) -> Option<HashMap<String, (bool, bool)>> {
+    if names_lower.is_empty() {
+        return Some(HashMap::new());
+    }
+    const T: &str = "keen::ItemInfo";
+    let s = Src::open(game_dir).ok()?;
+    let o = Offsets::new(&s.types);
+    let dbg = o.get(T, "debugName")?;
+    let worn = ItemWornOffsets::from_types(&s.types, &o)?;
+    let list = s.of_type(T).ok()?;
+    let mut out = HashMap::new();
+    for (ix, key) in list {
+        if key.part != 0 {
+            continue;
+        }
+        let Ok(b) = s.kfc.read(ix) else { continue };
+        let debug = blob_string_at(&b, dbg);
+        if debug.is_empty() {
+            continue;
+        }
+        let lower = debug.to_ascii_lowercase();
+        if names_lower.contains(&lower) {
+            out.insert(lower, worn.classify(&s, &b));
+            if out.len() == names_lower.len() {
+                break;
+            }
+        }
+    }
+    Some(out)
+}
+
 fn items(s: &Src, loca: &Loca, icons: &HashSet<String>, names: &mut ItemNames) -> Result<Vec<Entry>> {
     const T: &str = "keen::ItemInfo";
     let o = Offsets::new(&s.types);
     let (generate, flags) = (o.get(T, "generateRarity"), o.get(T, "flags"));
+    let worn_offsets = ItemWornOffsets::from_types(&s.types, &o);
     let (id, guid, stack, rarity, cat, name, desc, dbg, icon) = (
         o.need(T, "itemId")?,
         o.need(T, "objectId")?,
@@ -267,6 +363,13 @@ fn items(s: &Src, loca: &Loca, icons: &HashSet<String>, names: &mut ItemNames) -
         // gear (ItemFlag HasPIDE) that a craft would make the lowest allowed rarity: kiln lint KL406
         if generate.and_then(|o| u8_at(&b, o)).is_some_and(|v| v != 0) && flags.and_then(|o| u32_at(&b, o)).is_some_and(|v| v & 2 != 0) {
             put(&mut en, "generateRarity", true);
+        }
+        if let Some(w) = &worn_offsets {
+            let (has_worn, held) = w.classify(s, &b);
+            put(&mut en, "wornModel", has_worn);
+            if !has_worn && held {
+                put(&mut en, "heldModel", true);
+            }
         }
         put(&mut en, "maxStack", opt(stack.and_then(|o| u16_at(&b, o))));
         // the editor's icon file: `<texture debugName>.webp` (gameart's editor recipe); items use `<debugName>_icon`

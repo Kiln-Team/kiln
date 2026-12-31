@@ -612,3 +612,55 @@ fn kiln_cook_cooks_again_after_a_new_physics_json() {
     assert_eq!((code, out.trim()), (0, format!("{r}: up to date").as_str()), "cooked once, then up to date");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// kiln#529: `kiln cook` warns on stderr when a `bodyParts` entry uses `like` with a tool item, stays silent for an
+/// item with worn models, and stays silent when no game data is available.
+#[test]
+fn kiln_cook_warns_on_body_part_like_tool_and_stays_silent_for_worn_or_unknown() {
+    let root = std::env::temp_dir().join(format!("kiln-cook-cli-worn-like-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mod_dir = root.join("mods/pack-mod");
+    std::fs::create_dir_all(mod_dir.join("blocks")).unwrap();
+    std::fs::write(mod_dir.join("kiln.mod.json"), r#"{"id":"pack-mod","version":"1.0.0","apiVersion":"0.2","clients":"kiln"}"#).unwrap();
+    std::fs::write(mod_dir.join("blocks/parts.json"), r#"{
+  "format": 1,
+  "bodyPlaces": { "back-axe": { "name": "Back Axe" } },
+  "bodyParts": {
+    "hood-like": { "name": "Hood", "place": "back-axe", "look": { "like": "Vanity_T1_Test_Hood" } },
+    "axe-like": { "name": "Axe Like", "place": "back-axe", "look": { "like": "Tool_T0_Axe_Stone_Grassland" } }
+  }
+}"#).unwrap();
+    let cat = root.join("client.json");
+    std::fs::write(&cat, r#"{
+  "format": 1,
+  "kind": "kiln.catalog",
+  "game": { "side": "client" },
+  "sections": {
+    "items": [
+      { "name": "Vanity_T1_Test_Hood", "id": "0x0a000010", "guid": "0000a010-0000-4000-8000-000000000010", "wornModel": true },
+      { "name": "Tool_T0_Axe_Stone_Grassland", "id": "0x0a000011", "guid": "0000a011-0000-4000-8000-000000000011", "wornModel": false, "heldModel": true }
+    ]
+  }
+}"#).unwrap();
+
+    // With game data via KILN_CATALOG: tool warns on stderr (KL318), worn item stays silent, cook succeeds.
+    let mut c = kiln();
+    c.arg("cook").arg(&mod_dir);
+    scratch_env(&mut c, &root).env("KILN_CATALOG", &cat).env_remove("KILN_GAME");
+    let o = c.output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "stdout={} stderr={err}", String::from_utf8_lossy(&o.stdout));
+    assert!(err.contains("warning KL318:") && err.contains("pack-mod") && err.contains("axe-like") && err.contains("Tool_T0_Axe_Stone_Grassland") && err.contains("armor or vanity"), "{err}");
+    assert!(!err.contains("hood-like"), "{err}");
+
+    // Without catalog and without game folder (unknown case): silent.
+    let mut c2 = kiln();
+    c2.arg("cook").arg(&mod_dir);
+    scratch_env(&mut c2, &root).env_remove("KILN_CATALOG").env_remove("KILN_GAME");
+    let o2 = c2.output().unwrap();
+    let err2 = String::from_utf8_lossy(&o2.stderr);
+    assert_eq!(o2.status.code(), Some(0), "stdout={} stderr={err2}", String::from_utf8_lossy(&o2.stdout));
+    assert!(!err2.contains("KL318"), "{err2}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}

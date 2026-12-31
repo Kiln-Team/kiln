@@ -8,6 +8,10 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
+/// <summary>Whether an item has models worn on the body (<c>equipment.visualModel</c> or <c>equipment.visualModels[]</c>), as
+/// resolved from live game data. <see cref="Unknown"/> when game data is not ready or cannot answer.</summary>
+internal enum WornModelState { Unknown, HasWorn, NoWorn, HeldOnly }
+
 /// <summary>What the content-ready pass of a mod's blocks asks of the game: kiln.content's readiness and definitions, the late programs' game
 /// values, rules. The game's own by default; the tests of a kind's plan replace it (managed/tests/Kiln.Blocks.Tests/KindApplyTests.cs).</summary>
 internal interface IReadyHost
@@ -34,6 +38,9 @@ internal interface IReadyHost
     JsonArray? ItemRows(string item) => null;
     /// <summary>An item's 32-bit id by its game name, or null when the item is not there.</summary>
     uint? ItemId(string item) => null;
+    /// <summary>Whether <paramref name="item"/> has worn models on a body (<c>equipment.visualModel</c> or
+    /// <c>equipment.visualModels[]</c>), or <see cref="WornModelState.Unknown"/> when game data is not ready.</summary>
+    WornModelState WornModelStatus(string item) => WornModelState.Unknown;
 }
 
 internal static class BlockRuntime
@@ -76,6 +83,64 @@ internal static class BlockRuntime
             catch (KeyNotFoundException) { return null; }
         }
         public uint? ItemId(string item) => Content.ItemData.Get(item)?.Id;
+        public WornModelState WornModelStatus(string item)
+        {
+            if (Lowered._bootLowering || !Blocks.OnTickThread() || !Content.GameDataAvailable || !Content.Ready)
+                return WornModelState.Unknown;
+            GameDataEntry? entry;
+            try { entry = Content.ItemData.Get(item); }
+            catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or ArgumentException) { return WornModelState.Unknown; }
+            if (entry == null) return WornModelState.Unknown;
+            Guid visualModel;
+            JsonArray? visualModels;
+            try
+            {
+                visualModel = entry.Get("equipment.visualModel").Guid;
+                visualModels = visualModel != Guid.Empty ? null : entry.GetJson("equipment.visualModels")?["value"] as JsonArray;
+            }
+            catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or InvalidOperationException)
+            {
+                return WornModelState.Unknown;
+            }
+            var heldSetup = false;
+            var visualEntity = Guid.Empty;
+            string? slot = null;
+            if (visualModel == Guid.Empty && visualModels != null)
+            {
+                try
+                {
+                    heldSetup = entry.Get("equipment.equipmentEntityModelSetup.isSet").Bool
+                        || entry.Get("equipment.equipmentEntityModelSetup.model").Guid != Guid.Empty;
+                }
+                catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or InvalidOperationException) { }
+                try { visualEntity = entry.Get("equipment.visualEntity").Guid; }
+                catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or InvalidOperationException) { }
+                if (visualEntity != Guid.Empty)
+                {
+                    try { slot = entry.Get("equipment.slot").Name; }
+                    catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or InvalidOperationException) { }
+                }
+            }
+            return ClassifyWornModel(visualModel, visualModels, heldSetup, visualEntity, slot);
+        }
+    }
+
+    /// <summary>Decides whether an item has worn models on a body from the same <c>keen::ItemInfo.equipment</c> fields
+    /// <c>SelectEquipmentModel</c> reads (<c>visualModel</c> and <c>visualModels[]</c>). Returns
+    /// <see cref="WornModelState.Unknown"/> when neither <paramref name="visualModel"/> is set nor
+    /// <paramref name="visualModels"/> could be read.</summary>
+    internal static WornModelState ClassifyWornModel(Guid visualModel, JsonArray? visualModels, bool heldSetup, Guid visualEntity, string? slot)
+    {
+        if (visualModel != Guid.Empty) return WornModelState.HasWorn;
+        if (visualModels == null) return WornModelState.Unknown;
+        foreach (var v in visualModels)
+            if (v?["model"] is JsonValue mv && mv.TryGetValue<string>(out var s) && Guid.TryParse(s, out var g) && g != Guid.Empty)
+                return WornModelState.HasWorn;
+        if (heldSetup) return WornModelState.HeldOnly;
+        if (visualEntity != Guid.Empty
+            && (slot == null || (!slot.StartsWith("Armour_", StringComparison.Ordinal) && !slot.StartsWith("BodyPart_", StringComparison.Ordinal) && !string.Equals(slot, "Invalid", StringComparison.Ordinal))))
+            return WornModelState.HeldOnly;
+        return WornModelState.NoWorn;
     }
 
     private const int EquipmentSlots = 11, SlotStride = 0x48;

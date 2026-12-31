@@ -261,10 +261,21 @@ fn refused_blocks(dir: &Path) -> Vec<Diagnostic> {
 }
 
 /// What `kiln cook` says of the mod's blocks beside its recipes: a name nothing answers to and a look that leads back to itself (KL314 of
-/// `kiln lint`). The game goes on without such a block. The game's items are looked up where `kiln catalog` has made their list.
-fn block_names(dir: &Path, opts: &LintOptions) -> Vec<Diagnostic> {
-    let mut said = kiln_manage::lint::lint_paths(&[dir.to_path_buf()], opts).diagnostics;
-    said.retain(|d| d.code == "KL314");
+/// `kiln lint`), and a `bodyParts` look naming an item with no model worn on the body (KL318). The game goes on without a missing block;
+/// a `bodyParts` look without worn models loads with a warning and draws nothing. The game's items are looked up where `kiln catalog` has
+/// made their list, or directly from `game` when no list is present.
+fn block_names(dir: &Path, opts: &LintOptions, game: Option<&Path>) -> Vec<Diagnostic> {
+    let report = kiln_manage::lint::lint_paths(&[dir.to_path_buf()], opts);
+    let mut said = report.diagnostics;
+    said.retain(|d| d.code == "KL314" || d.code == kiln_manage::lint::codes::BODY_PART_NO_WORN_MODEL);
+    #[cfg(feature = "catalog-build")]
+    if report.catalog.is_none()
+        && let Some(g) = game
+    {
+        said.extend(kiln_manage::lint::body_part_worn_models_in_game(dir, g));
+    }
+    #[cfg(not(feature = "catalog-build"))]
+    let _ = game;
     said
 }
 
@@ -572,7 +583,8 @@ pub fn cook(a: CookArgs, json: bool) -> Result<i32> {
     };
     let p = cook_target(folder.as_deref().or(a.project.as_deref()))?;
     if package.is_none() {
-        for d in block_names(&p.dir, &LintOptions::default()) {
+        let game_dir = game.clone().or_else(tools::client_dir);
+        for d in block_names(&p.dir, &LintOptions::default(), game_dir.as_deref()) {
             eprintln!("{}:{}:{}: {} {}: {}", d.file, d.line, d.col, d.severity.as_str(), d.code, d.message);
         }
     }
@@ -795,12 +807,53 @@ mod tests {
   "containers": { "trough": { "name": "Trough", "visual": { "like": "trough-lok" } }, "one": { "name": "One", "visual": { "like": "two" } } },
   "props": { "two": { "name": "Two", "visual": { "like": "one" } } } }"#).unwrap();
         let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/fixtures/lint/catalog/client.json");
-        let said = block_names(&dir, &LintOptions { catalog: Some(game), ..Default::default() });
+        let said = block_names(&dir, &LintOptions { catalog: Some(game), ..Default::default() }, None);
         let text: Vec<&str> = said.iter().map(|d| d.message.as_str()).collect();
         assert_eq!(text.len(), 2, "{text:?}");
         assert!(text.iter().any(|t| t.starts_with("no item \"trough-lok\"")), "{text:?}");
         assert!(text.iter().any(|t| t.contains("its visual.like leads back to itself (two -> one -> two)")), "{text:?}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// kiln#529: `kiln cook` warns when a `bodyParts` entry uses `like` with an item that has no worn body model,
+    /// stays silent for an item with worn models, and stays silent when no catalog or game folder is available.
+    #[test]
+    fn cook_warns_on_body_part_like_without_worn_models_and_is_silent_when_unknown() {
+        let root = std::env::temp_dir().join(format!("kiln-cook-worn-like-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("pack-mod");
+        std::fs::create_dir_all(dir.join("blocks")).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"pack-mod","version":"1.0.0","clients":"kiln"}"#).unwrap();
+        std::fs::write(dir.join("blocks/parts.json"), r#"{
+  "format": 1,
+  "bodyPlaces": { "back-axe": { "name": "Back Axe" } },
+  "bodyParts": {
+    "hood-like": { "name": "Hood", "place": "back-axe", "look": { "like": "Vanity_T1_Test_Hood" } },
+    "axe-like": { "name": "Axe Like", "place": "back-axe", "look": { "like": "Tool_T0_Axe_Stone_Grassland" } }
+  }
+}"#).unwrap();
+        let cat = root.join("client.json");
+        std::fs::write(&cat, r#"{
+  "format": 1,
+  "kind": "kiln.catalog",
+  "game": { "side": "client" },
+  "sections": {
+    "items": [
+      { "name": "Vanity_T1_Test_Hood", "id": "0x0a000010", "guid": "0000a010-0000-4000-8000-000000000010", "wornModel": true },
+      { "name": "Tool_T0_Axe_Stone_Grassland", "id": "0x0a000011", "guid": "0000a011-0000-4000-8000-000000000011", "wornModel": false, "heldModel": true }
+    ]
+  }
+}"#).unwrap();
+
+        let said = block_names(&dir, &LintOptions { catalog: Some(cat), ..Default::default() }, None);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!((said[0].code.as_str(), said[0].severity), ("KL318", Severity::Warning));
+        assert!(said[0].message.contains("pack-mod") && said[0].message.contains("axe-like") && said[0].message.contains("Tool_T0_Axe_Stone_Grassland"), "{}", said[0].message);
+
+        // Unknown case (no catalog and no game folder): silent.
+        let unknown = block_names(&dir, &LintOptions { no_catalog: true, ..Default::default() }, None);
+        assert!(unknown.is_empty(), "{unknown:?}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

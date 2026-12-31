@@ -47,7 +47,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | Field | What |
 |---|---|
 | `Model` | A `.glb` or `.gltf` in the mod's folder. Also `item:<name>`, or the GUID of a model your `assets/assets.json` serves |
-| `Like` | A game item, or one of this mod, whose whole look this takes: models, what it hides, its fits. What else the look says wins |
+| `Like` | An armor, vanity, hair, beard or body-part item (of the game or this mod) whose whole worn look this takes: models, what it hides, its fits. For a [cosmetic glider](#a-cosmetic-glider), another glider. What else the look says wins |
 | `Vfx` | An [effect on the wearer](#an-effect-on-the-wearer) while this armor or vanity look is visible. Since 1.0 |
 | `Animated` | Only for a [cosmetic glider](#a-cosmetic-glider): its wing. Since 1.0 |
 | `Attach` | For a mesh with no skin: the slot it sits on (`WornAttach.Head`, `Chest`, `Pelvis`, `FootLeft`, `HandRight`, ...) or `j<index>` |
@@ -60,7 +60,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | `Materials` | A glTF material's name, or `"*"`, to a [material block](materials.md) or a game material's GUID. One it leaves out becomes a block of its own. Names are compared exactly, upper and lower case too. Since 0.2.0-dev.33.34 the launcher's 3D appearance preview reads `Materials` on mod body parts too (see *Skin tinting* below) |
 | `Icon` | A PNG in the mod's folder, or `item:<name>`. Default: the icon of `Like`, else of the item `Model` names (`item:<name>`), else of the game item the block starts from. A player without the mod sees that default in place of a PNG |
 
-`wornLooks` in `blocks/*.json` holds looks to name from several pieces. Armor takes one too: `ArmorBlock.Look`, and an armor set's slots ([item-blocks.md](item-blocks.md)).
+`wornLooks` in `blocks/*.json` holds looks to name from several pieces. Armor takes one too: `ArmorBlock.Look`, and an armor set's slots ([item-blocks.md](item-blocks.md)). On a body part (in a game slot or a place), `like` (and `model: "item:<name>"`) only draws items that have models worn on the body (armor, vanity, hair, beards and body parts). Tools, weapons and other held items have no worn model, so nothing draws — use an armor or vanity item, or a glTF/GLB model file of your own.
 
 ### An effect on the wearer
 

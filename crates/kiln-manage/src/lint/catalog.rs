@@ -19,6 +19,11 @@ pub struct Section {
     pub components: HashSet<String>,
     /// Items: gear that keeps `generateRarity` (loot weapons): made without a requested rarity it is the lowest allowed one.
     pub generated_rarity: HashSet<String>,
+    /// Items: whether the item has worn body models (`equipment.visualModel` or `equipment.visualModels[]`).
+    /// Absent for items from older catalogs that did not record it (unknown -> silent).
+    pub worn_model: HashMap<String, bool>,
+    /// Items: without worn body models, held in the hand (`equipment.equipmentEntityModelSetup` or `equipment.visualEntity`).
+    pub held_model: HashSet<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -148,6 +153,14 @@ impl Catalog {
                         && let Some(n) = e["name"].as_str()
                     {
                         s.generated_rarity.insert(n.to_string());
+                    }
+                    if let Some(n) = e["name"].as_str() {
+                        if let Some(w) = e["wornModel"].as_bool() {
+                            s.worn_model.insert(n.to_string(), w);
+                        }
+                        if e["heldModel"].as_bool() == Some(true) {
+                            s.held_model.insert(n.to_string());
+                        }
                     }
                     for comp in e["components"].as_array().into_iter().flatten().filter_map(J::as_str) {
                         s.components.insert(comp.to_string());
