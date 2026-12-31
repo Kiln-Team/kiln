@@ -568,7 +568,7 @@ fn the_download_says_which_file_of_how_many_it_is_in_a_profile_and_on_a_server()
         (said.0, refs.len())
     };
     // (Night holds two mods and is one download)
-    assert_eq!(fetch(&["Chimes", "Night"]), (names(&["1 of 4: lamps", "2 of 4: Chimes", "3 of 4: night", "4 of 4: oil"]), 5));
+    assert_eq!(fetch(&["Chimes", "Night"]), (names(&["1 of 4: LAMPS", "2 of 4: Chimes", "3 of 4: night", "4 of 4: oil"]), 5));
 
     // a profile counts the mods, also those the Library has by now
     let (found, view, _) = w.ticked("lamps", &["Chimes"]);
@@ -577,7 +577,7 @@ fn the_download_says_which_file_of_how_many_it_is_in_a_profile_and_on_a_server()
         let plan = install::as_shown(ctx, site, &found, &w.pid, &view, false).unwrap();
         install::install(ctx, &plan, false, &mut said).unwrap()
     }));
-    assert_eq!(said.0, ["1 of 3: lamps", "2 of 3: Chimes", "3 of 3: oil"]);
+    assert_eq!(said.0, ["1 of 3: LAMPS", "2 of 3: Chimes", "3 of 3: oil"]);
 }
 
 #[test]

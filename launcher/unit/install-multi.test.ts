@@ -1,7 +1,7 @@
 // Pure multi-place helpers for InstallWindow (src/modInstall/site/installMulti.ts).
 import { describe, expect, test } from "bun:test";
-import type { View } from "../src/modInstall/site/install";
-import { classifyView, labelPlaces, orderInstallTargets, viewStillMatches } from "../src/modInstall/site/installMulti";
+import type { OptionalFile, View } from "../src/modInstall/site/install";
+import { classifyView, filesForAll, filesThatCome, filesThatGo, labelPlaces, orderInstallTargets, viewStillMatches } from "../src/modInstall/site/installMulti";
 
 const baseView = (over: Partial<View> = {}): View => ({
   row: "new",
@@ -112,5 +112,47 @@ describe("viewStillMatches", () => {
       baseView({ row: "new", also: [{ name: "Moon Core", version: "2.0.0", neededBy: "Night Lamp" }] }),
       baseView({ row: "in-library", also: [{ name: "Moon Core", version: "2.1.0", neededBy: "Night Lamp" }] }),
     )).toBe(false);
+  });
+});
+
+describe("optional files of several places", () => {
+  const file = (id: string, over: Partial<OptionalFile> = {}): OptionalFile =>
+    ({ id, title: id, about: null, size: 1, mods: [`kiln/${id}`], have: false, ticked: false, needs: [], instead: [], cannot: null, ...over });
+  const has = (id: string) => file(id, { have: true, ticked: true });
+  const same = (optional: OptionalFile[], over: Partial<View> = {}) => baseView({ row: "same", key: "kiln/a", nothing: true, optional, ...over });
+
+  test("a place with the version has something to do only when its files are to change", () => {
+    expect(classifyView(same([has("a")]))).toBe("same");
+    expect(classifyView(same([file("a", { ticked: true })], { nothing: false }))).toBe("install");
+    expect(filesThatCome(same([has("a"), file("b", { ticked: true })])).map((f) => f.id)).toEqual(["b"]);
+    expect(filesThatGo(same([has("a"), file("b", { have: true })])).map((f) => f.id)).toEqual(["b"]);
+  });
+
+  test("one list for all: each file once, ticked where any place has it, and those that differ are named", () => {
+    const { files, differ } = filesForAll([baseView({ optional: [file("a"), file("b"), file("c")] }), same([has("a"), file("b"), has("c")])]);
+    expect(files.map((f) => [f.id, f.ticked, f.have])).toEqual([["a", true, false], ["b", false, false], ["c", true, false]]);
+    expect(differ).toEqual(["a", "c"]);
+    expect(filesForAll([same([has("a")]), same([has("a")])]).differ).toEqual([]);
+  });
+
+  test("a place that is only linked, or decided on its own, says nothing about the list", () => {
+    const linked = same([has("a")], { from: "github" });
+    expect(filesForAll([baseView({ optional: [file("a")] }), linked, baseView({ row: "newer", have: "2.0.0", optional: [has("a")] })])).toEqual({ files: [file("a")], differ: [] });
+    // one that is stopped just now, by a file that needs a newer Kiln for one, still counts: its tick can be taken away
+    expect(filesForAll([baseView({ stopped: { message: "no" }, optional: [has("a")] })]).files.map((f) => f.ticked)).toEqual([true]);
+  });
+
+  test("a file that only one place can't have can be ticked for the others", () => {
+    const cannot = { row: "needs-kiln" } as unknown as OptionalFile["cannot"];
+    expect(filesForAll([baseView({ optional: [file("a", { cannot })] }), baseView({ optional: [file("a")] })]).files[0].cannot).toBeNull();
+    expect(filesForAll([baseView({ optional: [file("a", { cannot })] })]).files[0].cannot).toEqual(cannot);
+  });
+
+  test("a place whose optional files are others now is not what the player saw", () => {
+    const shown = same([has("a"), file("b", { ticked: true })], { nothing: false });
+    expect(viewStillMatches(shown, structuredClone(shown))).toBe(true);
+    expect(viewStillMatches(shown, same([file("a", { ticked: true }), file("b", { ticked: true })], { nothing: false }))).toBe(false);
+    expect(viewStillMatches(shown, same([has("a"), has("b")]))).toBe(false);
+    expect(viewStillMatches(shown, same([has("a")], { nothing: false }))).toBe(false);
   });
 });
