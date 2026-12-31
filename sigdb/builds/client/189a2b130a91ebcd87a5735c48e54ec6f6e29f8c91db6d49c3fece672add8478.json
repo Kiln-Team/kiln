@@ -109,7 +109,7 @@
     }
   },
   "declared": {
-    "symbols": 4088,
+    "symbols": 4089,
     "constants": 3708,
     "features": 712
   },
@@ -2216,6 +2216,7 @@
     "rules/AltarCursorMainReturn": "0x29e8dd",
     "rules/AltarPlacementCapture": "0x29ddb6",
     "rules/AltarPlacementFinal": "0x29eb28",
+    "rules/AltarRemovalBuildArea": "0x2915e1",
     "rules/AltarRemovalInhibitor": "0x291608",
     "rules/AltarRemovalLayout": "0x291563",
     "rules/AmmoConsumed": "0x22788d",
@@ -14811,6 +14812,7 @@
         "rules/AltarCursorMainReturn": "static",
         "rules/AltarPlacementCapture": "static",
         "rules/AltarPlacementFinal": "static",
+        "rules/AltarRemovalBuildArea": "static",
         "rules/AltarRemovalInhibitor": "static",
         "rules/AltarRemovalLayout": "static",
         "rules/AmmoConsumed": "static",
