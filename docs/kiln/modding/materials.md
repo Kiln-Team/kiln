@@ -703,7 +703,7 @@ void flame_loop(inout KilnSolid s, KilnSolidContext c)
 - **Your manifest needs `"kiln": ">=1.1.1"`** under `dependencies`. An older Kiln refuses the material.
 - In C# `handle.Block.Pictures` gives the list back.
 
-**Status:** tested in the game's own four shaders on an NVIDIA and an AMD chip, offscreen (`tools/vfxcook/tests/picture_gpu.py`): every picture is where the shader puts it, in the right size and in every slot, and materials without a shader stay bit for bit as they were. Not yet seen in the game.
+**Status:** tested in the game's own shaders on an NVIDIA card and two AMD chips, offscreen (`tools/vfxcook/tests/picture_gpu.py`): every picture is where the shader puts it, in the right size and in every slot, and materials without a shader stay bit for bit as they were. Not yet seen in the game.
 
 ### Cutting holes
 Since 1.1.1. A shader can also say where there is nothing: a blade that burns away, a cloak full of holes, a creature that crumbles. You see through the hole, and the thing's shadow has the same hole.
@@ -816,9 +816,9 @@ Blocks.Define("burning_blade", new MaterialBlock
 
 **If it can't be used,** the thing is drawn whole, with its own pictures and the rest of its shader, and `kiln.log` says why once. A hole needs up to eight of the game's shaders changed, for the screen and for shadows. If the graphics driver refuses one of them, Kiln leaves all eight alone, so that a shadow never has a hole its thing doesn't have. `Capabilities.Get("vfx.surface_cut")` tells your code ([below](#rules-limits-and-fallbacks)).
 
-**Status:** tested offscreen with the game's own depth and shadow shaders on an NVIDIA and an AMD chip (`tools/vfxcook/tests/cut_gpu.py`): the hole is where the function says, the same pixels in the depth and in the shadow, and every material that isn't a mod's stays bit for bit as it was. How Kiln hands these shaders to the graphics driver is tested without a graphics card so far. Not yet seen in the game.
+**Status:** tested offscreen with the game's own depth and shadow shaders on an NVIDIA card and two AMD chips, one of them a Radeon RX 6900 XT with AMD's driver for Windows (`tools/vfxcook/tests/cut_gpu.py`): the hole is where the function says, the same pixels in the depth and in the shadow, and every material that isn't a mod's stays bit for bit as it was. How Kiln hands these shaders to the graphics driver is tested without a graphics card so far. Not yet seen in the game.
 
-**An open question on AMD:** in that test the AMD chip now and then drew a few pixels at the edge of a hole in the shadow wrong, for one picture. It did so with the game's unchanged shaders too, in 0.8 % of the pictures, and in 1.3 % with a mod's hole. Why isn't known, nor whether it happens in the game. The NVIDIA chip never did.
+**An open question on one AMD chip:** the small graphics chip inside a Ryzen 7 7800X3D, with the Linux driver, now and then drew a few pixels at the edge of a hole in the shadow wrong, for one picture. It did so with the game's unchanged shaders too, in 0.8 % of the pictures, and in 1.3 % with a mod's hole. Why isn't known, nor whether it happens in the game. The Radeon RX 6900 XT never did in 6,400 pictures, nor did the NVIDIA card.
 
 ### Rules, limits and fallbacks
 - **Arithmetic and your own pictures.** Like transparent hooks, a solid hook may not bind textures or buffers itself, use derivatives (`ddx`/`fwidth` — use the footprints in `KilnSolidContext`) or call `discard`. It works with what the material's own PNG maps supply in `KilnSolid` and, since 1.1.1, with its [`pictures`](#pictures-of-its-own). Every loop is capped and every array index is clamped at boot. The game's own [room for materials](#limits) is the limit on how many can carry a shader.

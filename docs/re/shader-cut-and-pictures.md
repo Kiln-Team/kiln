@@ -90,16 +90,16 @@ their vertex shaders read it. The sampler array (binding 0), the material table 
 
 `cut_gpu.py` draws a sheet of 32 × 32 squares with the game's own vertex shaders, layouts and record formats, straight and bent by two bones.
 
-| Check | RTX 3080 Ti | Radeon in a Ryzen 7 7800X3D (RADV) |
-|---|---|---|
-| All five fragment shaders and the three shadow geometry shaders take the graft, `spirv-val` | yes | yes |
-| 40 of the game's cutting materials (13 kinds of flags and format) × 4 states of transparency, dissolve and pose: bit for bit in all four depth shaders | yes | yes |
-| The same in the shadow shader | yes | yes, see "Restless pixels" |
-| Hole by UV, by position and by a picture, at three moments and two angles: where the CPU says, and the same pixels in all five shaders | yes | yes |
-| Bent: depth and shadow agree on every pixel | yes | yes |
-| The game's unchanged G-buffer shaders behind it show the wall in the hole and the sheet around it | yes | yes |
+| Check | RTX 3080 Ti | Radeon in a Ryzen 7 7800X3D (RADV) | RX 6900 XT (AMD's driver for Windows, `0x800161`) |
+|---|---|---|---|
+| All five fragment shaders and the three shadow geometry shaders take the graft, `spirv-val` | yes | yes | yes |
+| 40 of the game's cutting materials (13 kinds of flags and format) × 4 states of transparency, dissolve and pose: bit for bit in all four depth shaders | yes | yes | yes |
+| The same in the shadow shader | yes | yes, see "Restless pixels" | yes |
+| Hole by UV, by position and by a picture, at three moments and two angles: where the CPU says, and the same pixels in all five shaders | yes | yes | yes |
+| Bent: depth and shadow agree on every pixel | yes | yes | yes |
+| The game's unchanged G-buffer shaders behind it show the wall in the hole and the sheet around it | yes | yes | yes |
 
-**Restless pixels on the AMD chip. [gpu]** There the same draw doesn't always give the same picture: now and then a small blob of pixels at a cut, 57 of 262,144 at most, is drawn
+**Restless pixels on one AMD chip. [gpu]** On the Radeon in the Ryzen the same draw doesn't always give the same picture: now and then a small blob of pixels at a cut, 57 of 262,144 at most, is drawn
 where it should be cut or the other way round, and is right again in the next draw. The checks therefore compare the picture that most of up to 15 draws agree on, and that one is bit for bit the same.
 How often, in five full runs (three draws of each picture):
 
@@ -108,13 +108,15 @@ How often, in five full runs (three draws of each picture):
 | The game's unchanged shaders | 32 of 4,025 (0.8 %) | 16, 1, 8, 2, 5 |
 | With the graft | 52 of 4,025 (1.3 %) | 18, 11, 13, 1, 9 |
 | Either, on the RTX 3080 Ti | 0 of 805 | |
+| Either, on the RX 6900 XT under Windows | 0 of 6,400 | 1,600 for each shader, with and without the color target below |
 
 So the graft doesn't bring it in. Whether it makes it more frequent can't be said from runs that differ this much. **Only the shadow pass does it:** the depth shaders gave none in 14,724 draws. In one
 order of draws the shadow pass had 7 of 160 with the game's shader and 12 of 160 with the graft, in another 41 and 54 of 480. It stays with each of RADV's switches `nohiz`, `nofastclears`, `nobinning`, `nongg`
 and `zerovram`, and doesn't show in simple shaders of the test's own that read the same pictures and discard by them (4,000 draws each).
 
 **The cause is open. One guess [hyp]:** in these runs the test gave the shadow pipeline a color target that its shader never writes. The game's shadow pipelines have none (`"colorTargets": []` in `renderer.gpc`). The
-test now draws without one as well, and `cut_gpu.py --flicker` counts both ways. That hasn't been run yet, on any card. Whether it happens in the game, on other AMD cards or with the Windows driver isn't known either.
+test now draws without one, and `cut_gpu.py --flicker` counts both ways. On the RX 6900 XT both gave none, so it isn't a matter of AMD as such. On the chip that showed it the new count hasn't been run, so the guess is neither
+confirmed nor refuted, and whether that chip or RADV is why isn't known. Nor whether it happens in the game.
 
 **One material to a draw. [spv] [gpu]** The picture index in `Model_GBuffer_*` carries no `NonUniform` mark (depth and shadow have it). Two materials in one draw gave 5 to 37 pixels with the other one's
 color on the AMD chip, in separate draws none. Something that draws with this shader has to keep to that.
@@ -169,7 +171,8 @@ reads therefore has to be asked for in the G-buffer pass, by running the cut fun
 other. The graft gives that function a body: the slot (never above 3), the material's own index for it, a size step, one `OpImageSampleExplicitLod` with
 gradients, and the wish from section 7. The mod's code never names a picture, a sampler or a buffer.
 
-All checks hold in all four G-buffer shaders on both cards:
+All checks hold in all four G-buffer shaders on the RTX 3080 Ti and on the Radeon in the Ryzen, and in the game's two release shaders on the RX 6900 XT. AMD's driver for Windows refuses the other two, the ones the game's file marks
+`Debug`, as the game has them (`VkResult -13`, also without anything of Kiln's in them). Whether the game ever uses those isn't known.
 
 | Check | Result |
 |---|---|
@@ -215,6 +218,6 @@ this effect as for the others; nothing in 5.1 depends on the effect]**.
 - What picks the number of shadow cascades.
 - Whether the late occlusion test reads the depth of the same frame.
 - Whether the sampler is really bound in the see-through pass (section 9).
-- Why cut pixels in the shadow are restless on the AMD chip (section 5), and whether they are in the game.
+- Why cut pixels in the shadow are restless on the Radeon in the Ryzen (section 5), and whether they are in the game.
 - How the driver takes the changed shaders from Kiln in a running game: so far a test with a driver of its own making (`native/services/ui/tests/solid_shader_test.cpp`).
-- Intel cards, and AMD with the Windows driver.
+- Intel cards.

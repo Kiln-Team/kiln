@@ -20,7 +20,8 @@ A picture is what most of its draws agree on (settled()).
   the five fragment shaders in part 1 and in --cost: the four of the depth pass, then the shadow's.
   --cost draws no checks: it times the unchanged and the grafted shaders in turns.
   --flicker draws no checks either: it counts how often the shadow pass doesn't draw the same picture three times in a row, with the game's shader and
-  the grafted one, each without a colour target (as in the game) and with one. On AMD's chip in the test PC, with one: 0.8 % and 1.3 %.
+  the grafted one, each without a colour target (as in the game) and with one. AMD's chip in the test PC (RADV), with one: 0.8 % and 1.3 %. An RX 6900 XT
+  under Windows: none, both ways.
 Exit code 0 means every check held.
 """
 import argparse
