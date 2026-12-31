@@ -558,6 +558,54 @@ class PlayerClothColliders(Game, unittest.TestCase):
         self.assertEqual(len([w for w in r["warnings"] if "come to 34 spheres" in w and "uses none of them" in w]), 1)
 
 
+class WornTuning(Game, unittest.TestCase):
+    """Cloth the player wears has fabric.WORN_TUNING and its side file says so, which the launcher looks for; every other cloth keeps the values it had."""
+
+    # told apart from the axe's in every field
+    WORN = {k: v + 0.25 for k, v in FB.FIXED_TUNING.items()}
+
+    def cooked(self, name, guid=None, own_bones=False):
+        """-> (the cloth's fixed values, the model's bytes, its side file or None)"""
+        path, phys, target = BANNER / "banner.gltf", PH.load(BANNER / "physics.json").get("banner.gltf"), None
+        if guid:
+            path = self.dir / f"{name}.gltf"
+            skinned_cape(path)
+            phys, target = physics(path.name, [{"mesh": 0, "primitive": 0, "pin": [1, 1, 1, 0, 0, 0, 0, 0, 0]}]), S.Target.from_skeleton(K.from_gltf(Doc(path)), guid)
+        if own_bones:
+            target.game_guid, target.bone_set = steps.PLAYER_SKELETON, {"name": "mod:set", "swingsOnly": False}
+        files, _, r = steps.model(self.k, self.types, [str(path)], None, guid=NEW, mode="new", material=fakegame.MATERIAL, physics=phys, features=CLOTH_ON, target=target)
+        self.assertTrue(r["ok"])
+        mesh, = Decoder(self.types).decode("keen::RenderModel", files[r["bin"]])["cloth"]["meshes"]
+        side = files.get(f"cooked/{name}.model.json")
+        return {k: mesh[k] for k in FB.FIXED_TUNING}, files[r["bin"]], json.loads(side) if side else None
+
+    def test_worn_cloth_has_the_worn_values(self):
+        for name, guid, own_bones in (("cape", steps.PLAYER_SKELETON, False), ("cape_own_bones", SKELETON, True)):
+            with self.subTest(name), mock.patch.object(FB, "WORN_TUNING", self.WORN):
+                got, _, side = self.cooked(name, guid, own_bones)
+                self.assertEqual(got, {k: f32(v) for k, v in self.WORN.items()})
+                self.assertIs(side["physics"]["wornTuning"], True)
+
+    def test_every_other_cloth_keeps_its_bytes(self):
+        for name, guid in (("creature", SKELETON), ("banner", None)):
+            with self.subTest(name):
+                fixed, before, side = self.cooked(name, guid)
+                with mock.patch.object(FB, "WORN_TUNING", self.WORN):
+                    self.assertEqual(self.cooked(name, guid), (fixed, before, side))
+                self.assertEqual(fixed, {k: f32(v) for k, v in FB.FIXED_TUNING.items()})
+                self.assertNotIn("wornTuning", (side or {}).get("physics", {}))
+
+    def test_the_values(self):
+        self.assertEqual(FB.FIXED_TUNING, {
+            "windStrength": 2.0, "dragCoefficient": 0.6, "liftCoefficient": 0.3, "linearInertia": 0.6, "angularInertia": 0.3, "centrifugalInertia": 0.3,
+            "tetherStiffness": 0.6, "phasesCompressionLimit": 0.8, "phasesStretchLimit": 1.0, "motionConstraintsStiffness": 1.0, "collisionFriction": 0.5,
+            "solverFrequency": 300.0, "motionConstraintsUnlimitedRadius": 4.0, "motionConstraintsMaxRadius": 4.0})
+        self.assertEqual(FB.WORN_TUNING, {
+            "windStrength": 1.5, "dragCoefficient": 0.6, "liftCoefficient": 0.3, "linearInertia": 0.3, "angularInertia": 0.3, "centrifugalInertia": 0.3,
+            "tetherStiffness": 0.9, "phasesCompressionLimit": 1.0, "phasesStretchLimit": 1.0, "motionConstraintsStiffness": 1.0, "collisionFriction": 0.3,
+            "solverFrequency": 300.0, "motionConstraintsUnlimitedRadius": 1.0, "motionConstraintsMaxRadius": 1.0})
+
+
 class ShapesBesideCloth(Game, unittest.TestCase):
     """Cloth on one primitive, morph targets on another. For every raised shape the client reads three half floats at (shape index * particles +
     particle) of the cloth's simulationBlendshapeDeltas, and does not look whether they are there."""

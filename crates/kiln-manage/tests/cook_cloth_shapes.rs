@@ -1,5 +1,6 @@
 //! A mod whose cooked model has cloth on one part and a shape on another, cooked before 0.2.0-dev.33.41 (no rows for the shape
-//! in its cloth), is cooked again by the launcher; a mod of any other kind is not. A test program of its own: it says which Kiln it is.
+//! in its cloth), is cooked again by the launcher, and so is one with cloth the player wears that does not have the worn values yet; a mod
+//! of any other kind is not. A test program of its own: it says which Kiln it is.
 
 use kiln_manage::cook;
 use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
@@ -37,12 +38,14 @@ fn cooked(game: &Path, id: &str, side: &Value, by: Option<&str>) -> (Value, Valu
 }
 
 #[test]
-fn only_cloth_beside_shapes_is_cooked_again() {
+fn only_cloth_beside_shapes_and_worn_cloth_with_old_values_are_cooked_again() {
     kiln_manage::buildinfo::set("0.2.0-dev.33.41");
     let s = Scratch(std::env::temp_dir().join(format!("km-cook-cloth-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&s.0);
     let old = Some("0.2.0-dev.33.40");
     let both = json!({ "morphs": ["Female"], "physics": { "cloth": 1, "chains": 0 } });
+    let player = "87b29df6-6518-43ef-9298-e3f85a6204b9";
+    let worn = json!({ "skeleton": player, "morphs": [], "physics": { "cloth": 1, "chains": 0 } });
     let mods = [
         ("both", both.clone(), old, "newerKiln"),
         ("both-no-version", both.clone(), None, "newerKiln"),
@@ -53,6 +56,15 @@ fn only_cloth_beside_shapes_is_cooked_again() {
         ("shapes", json!({ "morphs": ["Female"] }), old, ""),
         ("server", json!({ "physics": { "cloth": 1, "chains": 0 }, "skipped": "server" }), old, ""),
         ("rigid", json!({ "morphs": [] }), None, ""),
+        ("worn", worn.clone(), old, "newerKiln"),
+        ("worn-no-version", worn.clone(), None, "newerKiln"),
+        ("worn-one", worn.clone(), Some("1.0.0-beta.1"), "newerKiln"),
+        ("worn-now", worn, Some("0.2.0-dev.33.41"), ""), // never twice by one Kiln
+        ("worn-done", json!({ "skeleton": player, "morphs": [], "physics": { "cloth": 1, "chains": 0, "wornTuning": true } }), old, ""),
+        ("own-bones", json!({ "skeleton": "other", "boneSet": { "name": "m:tail" }, "physics": { "cloth": 1, "chains": 0 } }), old, "newerKiln"),
+        ("creature", json!({ "skeleton": "other", "morphs": [], "physics": { "cloth": 1, "chains": 0 } }), old, ""),
+        ("worn-rigid", json!({ "skeleton": player, "morphs": ["Female"] }), old, ""),
+        ("worn-server", json!({ "skeleton": player, "physics": { "cloth": 1, "chains": 0 }, "skipped": "server" }), old, ""),
     ];
     let (mut entries, mut records) = (Vec::new(), json!({}));
     for (id, side, by, _) in &mods {
