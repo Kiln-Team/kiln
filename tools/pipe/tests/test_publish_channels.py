@@ -39,6 +39,8 @@ class Beta(Prepared):
         self.assertEqual({"1.3.0+beta.2"}, {v for k, v in w.manifests().items() if k.endswith("-beta")})
         [r] = w.releases(f"v{BETA}")
         self.assertEqual((False, True, "Kiln 1.3.0 beta 2 (test build)"), (r["draft"], r["prerelease"], r["name"]))
+        docs = f"https://github.com/{GITHUB}/blob/v{BETA}/docs/kiln"
+        self.assertIn(f"([how]({docs}/modding/things.md#another), [before]({docs}/release-notes/4.1.md), [all](https://example.invalid/x))", r["body"])
         self.assertEqual(f"v{STABLE}", json.loads(w.gh("api", f"repos/{GITHUB}/releases/latest"))["tag_name"])
         d = f"{w.web}/downloads/{BETA}"
         run("sha256sum", "--quiet", "-c", "SHA256SUMS", cwd=d)
