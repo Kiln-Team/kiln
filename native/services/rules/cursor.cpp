@@ -38,7 +38,6 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <mutex>
 #include <string>
 
 #include "altar_placement.h"
@@ -46,7 +45,6 @@
 #include "game_bits.h"
 #include "game_functions/content.g.h"
 #include "game_functions/rules.g.h"
-#include "services/kiln_caps.h"
 
 namespace kiln_rules_cursor {
 namespace {
@@ -68,11 +66,7 @@ struct Subs {
     gf::Subscription altar_removal;
 };
 Subs& g_subs = *new Subs();
-const KilnApi* g_cursor_api = nullptr;
 KilnOwner g_owner = 0;
-std::mutex g_altar_mu;
-bool g_altar_placement_capable = false;  // protected by g_altar_mu
-std::atomic<uint64_t> g_altar_arm_epoch{0};
 std::atomic<uint64_t> g_cleared{0}, g_faults{0};
 int64_t g_cctx = 0, g_primary = 0, g_secondary = 0;  // rules/cursor.cctx (rbp + it), the ServerCursor's two flag words
 
@@ -138,7 +132,6 @@ ItemKind kind_of(const uint8_t* item) {
 
 struct Evaluation {
     uintptr_t frame = 0, flags = 0, context = 0, query = 0;
-    uint64_t epoch = 0;
     altar::Coverage covered = altar::Coverage::Unknown;
     bool vanilla_outside = true; // a failed or missed vanilla observation cannot make any waiver eligible
 };
@@ -147,7 +140,6 @@ thread_local Evaluation candidate;
 struct ReportedWaiver { uintptr_t flags = 0; uint32_t mask = 0; bool force_outside = false; };
 struct CursorCall {
     uintptr_t frame = 0, context = 0;
-    uint64_t epoch = 0;
     std::array<ReportedWaiver, 2> actions{};
 };
 thread_local CursorCall reported;
@@ -168,8 +160,7 @@ void capture(const CaptureTap::Event& ev) {
     if (kind_of(read<const uint8_t*>(query + g_altar.item_offset)) == ItemKind::Other) return;
     const auto bounds = read<altar::Bounds>(reinterpret_cast<void*>(rbp + g_altar.bounds_offset));
     const auto* zones = read<const uint8_t*>(ctx + g_altar.zones_offset);
-    candidate = {rbp + g_altar.helper_return + sizeof(uintptr_t), rdi, rsi, r13,
-                 g_altar_arm_epoch.load(std::memory_order_acquire), coverage(zones, bounds)};
+    candidate = {rbp + g_altar.helper_return + sizeof(uintptr_t), rdi, rsi, r13, coverage(zones, bounds)};
 }
 
 void hk_altar_capture(const CaptureTap::Event& ev) {
@@ -182,14 +173,11 @@ void hk_altar_capture(const CaptureTap::Event& ev) {
 
 bool matches(const Evaluation& e, void* flags, void* ctx, void* query, void* stack) {
     return e.flags && e.flags == reinterpret_cast<uintptr_t>(flags) && e.context == reinterpret_cast<uintptr_t>(ctx) &&
-           e.query == reinterpret_cast<uintptr_t>(query) && e.frame == reinterpret_cast<uintptr_t>(stack) &&
-           e.epoch == g_altar_arm_epoch.load(std::memory_order_acquire);
+           e.query == reinterpret_cast<uintptr_t>(query) && e.frame == reinterpret_cast<uintptr_t>(stack);
 }
 
 void stage_reported(uintptr_t frame, uintptr_t ctx, uintptr_t flags, uint32_t mask = 0, bool force_outside = false) {
-    const uint64_t epoch = g_altar_arm_epoch.load(std::memory_order_acquire);
-    if (reported.frame != frame || reported.context != ctx || reported.epoch != epoch)
-        reported = {frame, ctx, epoch, {}};
+    if (reported.frame != frame || reported.context != ctx) reported = {frame, ctx, {}};
     for (auto& action : reported.actions) {
         if (!action.flags || action.flags == flags) {
             action = {flags, mask, force_outside};
@@ -325,16 +313,6 @@ bool guarded_reported(uint8_t* cursor, void* cctx, const CursorCall& call) {
     }
 }
 
-void lower_altar_placement_cap(const char* why) {
-    if (!g_cursor_api || !g_cursor_api->service) return;
-    constexpr char kRow[] = "rules.active_altar_placement";
-    const auto* caps = static_cast<const KilnCapsApi*>(
-        g_cursor_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
-    if (caps && caps->report)
-        caps->report(g_owner, KilnStr{kRow, sizeof(kRow) - 1}, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
-                     KilnStr{why, std::strlen(why)});
-}
-
 }  // namespace
 
 uint32_t waived(const KilnRulesPlayer& s) {
@@ -373,9 +351,8 @@ void hk_reported(const ReportedTap::Event& ev) {
     const auto rbp = reinterpret_cast<uintptr_t>(ev.frameBase);
     if (!cursor || !rbp) return;
     void* cctx = reinterpret_cast<void*>(rbp + static_cast<uintptr_t>(g_cctx));
-    const bool match = call.frame && call.frame == reinterpret_cast<uintptr_t>(ev.stackPtr) &&
-                       call.context == reinterpret_cast<uintptr_t>(cctx) &&
-                       call.epoch == g_altar_arm_epoch.load(std::memory_order_acquire);
+    const bool match = call.frame == reinterpret_cast<uintptr_t>(ev.stackPtr) &&
+                       call.context == reinterpret_cast<uintptr_t>(cctx);
     if (!guarded_reported(cursor, cctx, match ? call : CursorCall{})) g_faults.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -420,17 +397,10 @@ uint32_t install_late(const KilnApi* api, KilnOwner owner, bool occupied, bool r
 
 uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* types, bool stored, bool reported_hook) {
     if (!gf::bound() && api) gf::bind_from(api);
-    {
-        std::lock_guard lock(g_altar_mu);
-        g_cursor_api = api;
-        g_owner = owner;
-        g_altar_placement.store(false, std::memory_order_release);
-        g_altar_placement_capable = false;
-        g_subs.altar_capture.reset();
-        g_subs.altar_final.reset();
-        g_subs.altar_removal.reset();
-    }
-    if (!api) return 0;
+    g_owner = owner;
+    g_subs.altar_capture.reset();
+    g_subs.altar_final.reset();
+    g_subs.altar_removal.reset();
     auto sym = [api](const char* n, uintptr_t* out) { return api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; };
     auto cst = [api](const char* n, int64_t* out) { return api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; };
     auto is = [&cst](const char* n, int64_t expected) {
@@ -492,8 +462,6 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
                             bits.invalid | bits.disabled | bits.outside_zone;
     // The current feature covers 11 distinct waivable refusals, plus the three guard bits. A missing enum or alias
     // must disable the feature and preserve vanilla, especially when the invalid/disabled bits cannot be identified.
-    // Both placement taps stay unhooked until a rule set first asks for ActiveAltarPlacement (sync_altar_placement),
-    // leaving rules/AltarPlacementFinal untouched for other mods when no mod uses the rule.
     if (stored && reported_hook && std::popcount(needed) == 14 && feature("rules.active_altar_placement") &&
         CaptureTap::is_resolved() && FinalTap::is_resolved() &&
         sym("rules/AltarCursorMainReturn", &g_altar.cursor_main_return) &&
@@ -506,10 +474,6 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         g_altar.helper_return = -helper_frame;
         // Three saved registers and the return address, qualified by the CursorFlags prologue and epilogue.
         g_altar.caller_stack = outer_locals + 4 * sizeof(uintptr_t);
-        {
-            std::lock_guard lock(g_altar_mu);
-            g_altar_placement_capable = true;
-        }
         hooks |= KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
     }
     if (feature("rules.active_altar_removal") && RemovalTap::is_resolved() &&
@@ -526,35 +490,20 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
     return hooks;
 }
 
-bool sync_altar_placement(bool want) {
-    std::lock_guard lock(g_altar_mu);
-    if (!g_altar_placement_capable) return false;
-    if (want) {
-        if (g_subs.altar_capture && g_subs.altar_final) return true;
-        if (!gf::bound() && g_cursor_api) gf::bind_from(g_cursor_api);
-        g_altar_arm_epoch.fetch_add(1, std::memory_order_release);
-        g_subs.altar_final = FinalTap::observe<&hk_altar_final>(g_owner, 0, 0, "rules/AltarPlacementFinal");
-        if (g_subs.altar_final)
-            g_subs.altar_capture = CaptureTap::observe<&hk_altar_capture>(g_owner, 0, 0, "rules/AltarPlacementCapture");
-        if (g_subs.altar_capture && g_subs.altar_final) {
-            g_altar_placement.store(true, std::memory_order_release);
-            return true;
-        }
-        g_altar_placement.store(false, std::memory_order_release);
-        g_subs.altar_capture.reset();
-        g_subs.altar_final.reset();
-        g_altar_placement_capable = false;
-        kiln_rules_bridge::log(KILN_LOG_ERROR,
-                               "hooking active altar placement (rules/AltarPlacementFinal / rules/AltarPlacementCapture) failed");
-        lower_altar_placement_cap("hooking active altar placement failed");
-        return false;
+// Other mods patch the bytes at rules/AltarPlacementFinal as well, so that hook goes in last: never without the other half.
+// Both do nothing until g_altar_placement says that the pair is complete.
+bool hook_altar_placement() {
+    g_subs.altar_capture = CaptureTap::observe(g_owner, &hk_altar_capture, 0, 0, "rules/AltarPlacementCapture");
+    if (g_subs.altar_capture) g_subs.altar_final = FinalTap::observe(g_owner, &hk_altar_final, 0, 0, "rules/AltarPlacementFinal");
+    if (g_subs.altar_final) {
+        g_altar_placement.store(true, std::memory_order_release);
+        return true;
     }
-    if (g_subs.altar_capture || g_subs.altar_final) {
-        g_altar_placement.store(false, std::memory_order_release);
-        g_subs.altar_capture.reset();
-        g_subs.altar_final.reset();
-    }
-    return true;
+    kiln_rules_bridge::log(KILN_LOG_ERROR, g_subs.altar_capture
+        ? "hooking the build cursor's verdict (rules/AltarPlacementFinal) failed: ActiveAltarPlacement stays off"
+        : "hooking the build cursor's bounds (rules/AltarPlacementCapture) failed: ActiveAltarPlacement stays off");
+    g_subs.altar_capture.reset();
+    return false;
 }
 
 uint64_t cleared() { return g_cleared.load(std::memory_order_relaxed); }

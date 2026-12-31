@@ -8,10 +8,10 @@
 #include "fake_gf.h"
 #include "fake_game_types.h"
 #include "game_bits.h"
-#include "services/kiln_caps.h"
 
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -27,20 +27,14 @@ bool throws = false;
 int lookups = 0;
 const uint8_t* removal_item = nullptr;
 bool kiln_rules_bridge::any_altar_rules() {
-    return g_altar_slots.load(std::memory_order_relaxed) != 0 ||
-           rule.active_altar_placement || (rule.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
+    return rule.active_altar_placement || (rule.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
 }
-bool kiln_rules_bridge::any_altar_placement() {
-    return g_altar_placement_slots.load(std::memory_order_relaxed) != 0 || rule.active_altar_placement != 0;
-}
+bool kiln_rules_bridge::any_altar_placement() { return rule.active_altar_placement != 0; }
 bool kiln_rules_bridge::cursor_rules(void* cctx, KilnRulesPlayer* out) {
     ++lookups;
     if (throws) throw 1;
     const auto* entity = *static_cast<uint32_t* const*>(cctx);
-    if (!entity) return false;
-    if (player_rules(*entity, out)) return true;
-    if (load(g_local, out)) return true;
-    if (*entity != 7) return false;
+    if (!entity || *entity != 7) return false;
     *out = rule;
     return true;
 }
@@ -515,6 +509,11 @@ int main() {
     run_altar_final(final_regs);
     run_altar_removal(idle_removal);
     check(lookups == idle_lookups, "idle altar hooks skip entity resolution");
+    rule.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
+    run_altar_capture(capture_regs);
+    run_altar_final(final_regs);
+    rule.flags = 0;
+    check(lookups == idle_lookups, "... and those of placement also while only the removal rule is active");
     auto incomplete_types = *fake_types::types();
     incomplete_types.type_field = nullptr;
     auto reflection_api = api;
@@ -533,7 +532,6 @@ int main() {
     fake_types::use(item_types);
     check(install_altar(&reflection_api, 1, &incomplete_types, true, true) == 0,
           "an enum-capable table with ItemInfo but no field reader leaves both features off");
-    g_altar_placement.store(true);
     fake_types::use(fake_types::kNew);
     rule.active_altar_placement = KILN_RULES_ALTAR_PLACEMENT_MASK;
     const uint32_t relax = altar::waived(rule.active_altar_placement, b);
@@ -639,308 +637,166 @@ int main() {
     find_item_faults = false;
     check(inhibited == 1 && g_faults.load() == removal_faults_before + 1,
           "itemRegistryFind fault increments cursor faults and preserves removal inhibitor");
-    g_altar_placement.store(false);
-
-    // ---- Lazy installation of ActiveAltarPlacement (rules/AltarPlacementFinal + rules/AltarPlacementCapture) ----
-    {
-        rule = kDefault;
-        store(g_players[7], nullptr);
-        store(g_local, nullptr);
-
-        struct CapReport { std::string name; uint32_t state; uint32_t reason; std::string text; };
-        static std::vector<CapReport> cap_reports;
-        static KilnCapsApi caps_api{};
-        caps_api.header = {sizeof caps_api, KILN_CAPS_VERSION};
-        caps_api.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
-            cap_reports.push_back({std::string(name.ptr, name.len), state, reason, std::string(text.ptr, text.len)});
-            return KILN_OK;
-        };
-
-        struct FakeField { const char* name; uint32_t offset; const void* type; };
-        struct FakeType { uint8_t kind; uint32_t size; const void* inner; std::vector<FakeField> fields; };
-        static FakeType t_bool{KILN_TYPE_BOOL, 1, nullptr, {}};
-        static FakeType t_objref{KILN_TYPE_OBJECT_REFERENCE, 16, nullptr, {}};
-        static FakeType t_template_ref{KILN_TYPE_TYPEDEF, 16, &t_objref, {}};
-        static FakeType t_equip{KILN_TYPE_STRUCT, 80, nullptr, {
-            {"requiresAltarSlot", 0, &t_bool},
-            {"placedEntity", 8, &t_template_ref},
-            {"voxelObject", 24, &t_objref},
-            {"terrainVoxelObject", 40, &t_objref},
-        }};
-        static FakeType t_item{KILN_TYPE_STRUCT, 80, nullptr, {{"equipment", 0, &t_equip}}};
-        KilnTypesApi altar_types{};
-        altar_types.header = {sizeof altar_types, KILN_TYPES_VERSION};
-        altar_types.type_by_name = [](KilnStr name) -> const KilnType* {
-            return std::string_view(name.ptr, name.len) == "keen::ItemInfo"
-                ? reinterpret_cast<const KilnType*>(&t_item) : nullptr;
-        };
-        altar_types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
-            const auto* ft = reinterpret_cast<const FakeType*>(t);
-            out->kind = ft->kind;
-            out->type_size = ft->size;
-            out->inner = reinterpret_cast<const KilnType*>(ft->inner);
-            out->field_count = static_cast<uint32_t>(ft->fields.size());
-            return KILN_OK;
-        };
-        altar_types.type_field = [](const KilnType* t, uint32_t i, KilnTypeField* out) -> KilnResult {
-            const auto* ft = reinterpret_cast<const FakeType*>(t);
-            if (i >= ft->fields.size()) return KILN_ERR_NOT_FOUND;
-            out->name = KilnStr{ft->fields[i].name, std::strlen(ft->fields[i].name)};
-            out->offset = ft->fields[i].offset;
-            out->type = reinterpret_cast<const KilnType*>(ft->fields[i].type);
-            return KILN_OK;
-        };
-
-        const uintptr_t kFinalAddr = fn_at() + 0x27f;
-        const uintptr_t kCaptureAddr = reinterpret_cast<uintptr_t>(image + 0xb00);
-        const uintptr_t kRemovalAddr = reinterpret_cast<uintptr_t>(image + 0xc00);
-        static bool feat_placement = true, feat_removal = true;
-        static bool sym_final = true, sym_capture = true;
-        static uintptr_t s_final = kFinalAddr, s_capture = kCaptureAddr, s_removal = kRemovalAddr;
-        auto altar_sym = [](KilnStr name, uintptr_t* out) -> KilnResult {
-            const std::string_view n(name.ptr, name.len);
-            if (n == "rules/CursorFlags") *out = fn_at();
-            else if (n == "rules/CursorFlagsStored") *out = fn_at() + kSiteAt;
-            else if (n == "rules/CursorReported") *out = reinterpret_cast<uintptr_t>(image + kReported);
-            else if (n == "rules/AltarPlacementFinal" && sym_final) *out = s_final;
-            else if (n == "rules/AltarPlacementCapture" && sym_capture) *out = s_capture;
-            else if (n == "rules/AltarCursorMainReturn") *out = 0x12345;
-            else if (n == "rules/AltarRemovalInhibitor") *out = s_removal;
-            else if (n == "content/ItemRegistryFind") *out = 0x9000;
-            else { *out = 0; return KILN_ERR_NOT_FOUND; }
-            return KILN_OK;
-        };
-        auto altar_feat = [](KilnStr name) -> bool {
-            const std::string_view n(name.ptr, name.len);
-            if (n == "rules.active_altar_placement") return feat_placement;
-            if (n == "rules.active_altar_removal") return feat_removal;
-            return true;
-        };
-        auto altar_cst = [](KilnStr name, int64_t* out) -> KilnResult {
-            const std::string_view k(name.ptr, name.len);
-            if (k == "rules/cursor.cctx") *out = 0x520;
-            else if (k == "rules/cursor.primary") *out = 0xc;
-            else if (k == "rules/cursor.secondary") *out = 0x10;
-            else if (k == "tools/area.bases") *out = 0x10;
-            else if (k == "tools/area.count") *out = 0x10 + static_cast<int64_t>(offsetof(List, count));
-            else if (k == "tools/area.shape") *out = static_cast<int64_t>(offsetof(Base, shape));
-            else if (k == "tools/area.abandoned") *out = static_cast<int64_t>(offsetof(Base, abandoned));
-            else if (k == "build/zone.stride") *out = static_cast<int64_t>(sizeof(Base));
-            else if (k == "build/zone.entity") *out = static_cast<int64_t>(offsetof(Base, entity));
-            else if (k == "rules/altar.zones") *out = 0x198;
-            else if (k == "rules/altar.bounds") *out = 0x50;
-            else if (k == "rules/altar.bounds_end") *out = 0x50 + static_cast<int64_t>(offsetof(altar::Bounds, high));
-            else if (k == "rules/altar.query_item") *out = 0x70;
-            else if (k == "rules/altar.helper_frame") *out = -0x158;
-            else if (k == "rules/altar.outer_locals") *out = 0x140;
-            else if (k == "rules/altar.removal_zones") *out = 0x198;
-            else if (k == "rules/altar.removal_registry") *out = 0x1b8;
-            else if (k == "rules/altar.removal_item") *out = 0x60;
-            else if (k == "rules/altar.removal_point") *out = 0x20;
-            else if (k == "rules/altar.removal_handle") *out = 0x10;
-            else if (k == "rules/altar.removal_kind") *out = 0x18;
-            else if (k == "rules/altar.removal_result") *out = 0xe8;
-            else return KILN_ERR_NOT_FOUND;
-            return KILN_OK;
-        };
-        KilnApi altar_api{};
-        altar_api.size = sizeof altar_api;
-        altar_api.service = [](KilnStr name, uint32_t ver) -> const void* {
-            const std::string_view n(name.ptr, name.len);
-            if (n == KILN_GATE_FUNCTIONS_SERVICE) return g_gf.table();
-            if (n == KILN_CAPS_SERVICE && ver == KILN_CAPS_VERSION) return &caps_api;
-            return nullptr;
-        };
-        altar_api.symbol = altar_sym;
-        altar_api.constant = altar_cst;
-        altar_api.feature = altar_feat;
-        altar_api.log = &log;
-        g_api = &altar_api;
-        g_gf.custom_resolve = [&](std::string_view name, uintptr_t* out) {
-            return altar_sym(KilnStr{name.data(), name.size()}, out) == KILN_OK;
-        };
-        g_gf.custom_feature = [&](std::string_view name) {
-            return altar_feat(KilnStr{name.data(), name.size()});
-        };
-
-        auto has_installed = [&](uintptr_t addr) {
-            return std::find(installed.begin(), installed.end(), addr) != installed.end();
-        };
-        std::atomic<uint32_t> hooks{0};
-        auto boot_altar = [&](bool stored_ok = true, bool reported_ok = true) {
-            installed.clear();
-            logs.clear();
-            cap_reports.clear();
-            hooks.store(0);
-            rebuild_gf();
-            if (stored_ok) check(kiln_rules_cursor::install(&altar_api, 1), "lazy setup: CursorFlagsStored hooked");
-            if (reported_ok) {
-                std::string late_off;
-                install_late(&altar_api, 1, false, true, late_off);
-            }
-            installed.clear();
-            const uint32_t bits = install_altar(&altar_api, 1, &altar_types, stored_ok, reported_ok);
-            register_altar_placement(bits, &hooks, &kiln_rules_cursor::sync_altar_placement);
-            return bits;
-        };
-
-        // 1. Not installed without a request; reported capability is YES before hooks go in.
-        fake_types::use(fake_types::kNew);
-        kiln_rules_bits::resolve(fake_types::types(), nullptr);
-        item[0] = 0;
-        item[8] = 1;
-        item[24] = 0;
-        entity = 7;
-        const uint32_t bits = boot_altar();
-        check(bits == (KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT | KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL) &&
-                  (hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) != 0,
-              "lazy altar placement: capability bit is set at on_ready before any request");
-        check(!has_installed(kFinalAddr) && !has_installed(kCaptureAddr) && !g_altar_placement.load() &&
-                  !g_subs.altar_final && !g_subs.altar_capture && cap_reports.empty(),
-              "lazy altar placement: neither placement hook is installed without a request");
-        check(has_installed(kRemovalAddr), "lazy altar placement: active altar removal hook stays installed");
-
-        // Unrelated rules (including Creative's removal-only rule and unknown bits) do not install placement hooks.
-        auto creative_like = kDefault;
-        creative_like.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | KILN_RULES_BUILD_OUTSIDE_BASES;
-        store(g_players[7], &creative_like);
-        check(!has_installed(kFinalAddr) && !has_installed(kCaptureAddr) && !g_altar_placement.load(),
-              "lazy altar placement: removal-only and build-outside rules do not install placement hooks");
-        auto unknown_bits = kDefault;
-        unknown_bits.active_altar_placement = 1u << 31;
-        store(g_players[7], &unknown_bits);
-        check(!has_installed(kFinalAddr) && !has_installed(kCaptureAddr) && !g_altar_placement.load(),
-              "lazy altar placement: unknown placement bits do not install placement hooks");
-        store(g_players[7], nullptr);
-
-        // 2. First request installs both hooks immediately (server slot) and the rule works through the taps.
-        installed.clear();
-        auto placement_rule = kDefault;
-        placement_rule.active_altar_placement = KILN_RULES_ALTAR_PLACEMENT_MASK;
-        store(g_players[7], &placement_rule);
-        check(installed == std::vector<uintptr_t>{kFinalAddr, kCaptureAddr} && g_altar_placement.load() &&
-                  g_subs.altar_final && g_subs.altar_capture &&
-                  (hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) != 0 && cap_reports.empty(),
-              "lazy altar placement: first server request installs Final then Capture and keeps capability on");
-        auto eval_taps = [&](uint32_t* fptr, altar::Bounds bnds, uint32_t verdict) {
-            capture_regs.rdi = final_regs.rbx = reinterpret_cast<uintptr_t>(fptr);
-            put(helper_frame.data() + 0x50, bnds);
-            *fptr = verdict;
-            CaptureTap::trigger_for_test(capture_regs);
-            StoredTap::trigger_for_test(final_regs);
-            FinalTap::trigger_for_test(final_regs);
-        };
-        eval_taps(primary, inside, safe | relax);
-        check(*primary == safe, "lazy altar placement: after first request, in-zone placement waives requested bits");
-        eval_taps(secondary, spanning, safe | relax);
-        check(*secondary == (safe | relax | b.outside_zone),
-              "lazy altar placement: after first request, spanning placement is refused as outside");
-        *primary |= b.surface_normal;
-        *secondary |= b.surface_normal;
-        ReportedTap::trigger_for_test(r);
-        check(*primary == safe && (*secondary & b.surface_normal),
-              "lazy altar placement: reported authority works after lazy install");
-
-        // 3. Clearing disarms without removing physical detours; stale capture cannot leak; re-request reuses detours.
-        capture_regs.rdi = final_regs.rbx = reinterpret_cast<uintptr_t>(primary);
-        put(helper_frame.data() + 0x50, inside);
-        *primary = safe | relax;
-        CaptureTap::trigger_for_test(capture_regs);
-        StoredTap::trigger_for_test(final_regs);
-        const int installs_after_first = g_gf.installs.load();
-        store(g_players[7], nullptr);
-        check(!g_altar_placement.load() && !g_subs.altar_final && !g_subs.altar_capture &&
-                  (hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) != 0,
-              "lazy altar placement: clearing the rule disarms callbacks while keeping capability on");
-        FinalTap::trigger_for_test(final_regs);
-        check(*primary == (safe | relax), "lazy altar placement: cleared rule leaves flags untouched");
-        store(g_players[7], &placement_rule);
-        check(g_altar_placement.load() && g_subs.altar_final && g_subs.altar_capture &&
-                  g_gf.installs.load() == installs_after_first,
-              "lazy altar placement: re-request re-arms without reinstalling physical detours");
-        FinalTap::trigger_for_test(final_regs);
-        check(*primary == (safe | relax), "lazy altar placement: stale capture from prior arming cannot match after re-arm");
-        eval_taps(primary, inside, safe | relax);
-        check(*primary == safe, "lazy altar placement: fresh evaluation works after re-arm");
-        store(g_players[7], nullptr);
-
-        // 4. Single player / joined client (g_local slot) triggers install on first request and works.
-        boot_altar();
-        check(!has_installed(kFinalAddr) && !has_installed(kCaptureAddr) && !g_altar_placement.load(),
-              "lazy altar placement (local): unhooked before local request");
-        installed.clear();
-        store(g_local, &placement_rule);
-        check(installed == std::vector<uintptr_t>{kFinalAddr, kCaptureAddr} && g_altar_placement.load(),
-              "lazy altar placement (local): first local request installs both hooks immediately");
-        eval_taps(primary, inside, safe | relax);
-        check(*primary == safe, "lazy altar placement (local): rule works from local slot");
-        store(g_local, nullptr);
-
-        // 5. Rule already present before on_ready() arms immediately when registered.
-        register_altar_placement(0, nullptr, nullptr);
+    // ActiveAltarPlacement's two hooks go in when a rule set first asks for the rule: other mods patch the bytes at
+    // rules/AltarPlacementFinal too. Here the real install_altar, rule snapshots and place_altar_hooks.
+    static const uintptr_t capture_at = reinterpret_cast<uintptr_t>(image + 0xb00), final_at = fn_at() + 0x27f,
+                           removal_at = reinterpret_cast<uintptr_t>(image + 0xc00);
+    struct Field { const char* name; uint32_t offset; const void* type; };
+    struct Type { uint8_t kind; uint32_t size; std::vector<Field> fields; };
+    static const Type flag{KILN_TYPE_BOOL, 1, {}}, reference{KILN_TYPE_OBJECT_REFERENCE, 16, {}};
+    static const Type equipment{KILN_TYPE_STRUCT, 80, {{"requiresAltarSlot", 0, &flag}, {"placedEntity", 8, &reference},
+                                                       {"voxelObject", 24, &reference}, {"terrainVoxelObject", 40, &reference}}};
+    static const Type item_info{KILN_TYPE_STRUCT, 80, {{"equipment", 0, &equipment}}};
+    KilnTypesApi types{};
+    types.type_by_name = [](KilnStr) { return reinterpret_cast<const KilnType*>(&item_info); };
+    types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        const auto& type = *reinterpret_cast<const Type*>(t);
+        out->kind = type.kind;
+        out->type_size = type.size;
+        out->field_count = static_cast<uint32_t>(type.fields.size());
+        return KILN_OK;
+    };
+    types.type_field = [](const KilnType* t, uint32_t i, KilnTypeField* out) -> KilnResult {
+        const auto& f = reinterpret_cast<const Type*>(t)->fields[i];
+        out->name = KilnStr{f.name, std::strlen(f.name)};
+        out->offset = f.offset;
+        out->type = reinterpret_cast<const KilnType*>(f.type);
+        return KILN_OK;
+    };
+    static std::vector<std::string> rows;
+    static KilnCapsApi caps{};
+    caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
+        if (state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_FAULTED && !(g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT))
+            rows.emplace_back(name.ptr, name.len);
+        auto fly = kDefault;  // a kiln.caps subscriber runs inside this call and may set rules
+        fly.flags = KILN_RULES_FLY_ANYWHERE;
+        store(g_players[9], &fly);
+        store(g_players[9], nullptr);
+        return KILN_OK;
+    };
+    KilnApi altar_api = api;
+    altar_api.service = [](KilnStr name, uint32_t version) -> const void* {
+        return std::string_view(name.ptr, name.len) == KILN_CAPS_SERVICE ? &caps : service(name, version);
+    };
+    altar_api.feature = [](KilnStr) { return true; };
+    altar_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
+        const std::string_view n(name.ptr, name.len);
+        if (n == "rules/AltarPlacementCapture") *out = capture_at;
+        else if (n == "rules/AltarPlacementFinal") *out = final_at;
+        else if (n == "rules/AltarRemovalInhibitor") *out = removal_at;
+        else if (n == "rules/AltarCursorMainReturn") *out = 0x12345;
+        else return symbol(name, out);
+        return KILN_OK;
+    };
+    altar_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        static const std::map<std::string_view, int64_t> known{
+            {"tools/area.bases", 0x10}, {"tools/area.count", 0x10 + offsetof(List, count)}, {"tools/area.shape", offsetof(Base, shape)},
+            {"tools/area.abandoned", offsetof(Base, abandoned)}, {"build/zone.stride", sizeof(Base)}, {"build/zone.entity", offsetof(Base, entity)},
+            {"rules/altar.zones", 0x198}, {"rules/altar.bounds", 0x50}, {"rules/altar.bounds_end", 0x50 + offsetof(altar::Bounds, high)},
+            {"rules/altar.query_item", 0x70}, {"rules/altar.helper_frame", -0x158}, {"rules/altar.outer_locals", 0x140},
+            {"rules/altar.removal_zones", 0x198}, {"rules/altar.removal_registry", 0x1b8}, {"rules/altar.removal_item", 0x60},
+            {"rules/altar.removal_point", 0x20}, {"rules/altar.removal_handle", 0x10}, {"rules/altar.removal_kind", 0x18},
+            {"rules/altar.removal_result", 0xe8}};
+        const auto it = known.find(std::string_view(name.ptr, name.len));
+        if (it == known.end()) return KILN_ERR_NOT_FOUND;
+        *out = it->second;
+        return KILN_OK;
+    };
+    g_api = &altar_api;
+    g_gf.custom_resolve = [&](std::string_view name, uintptr_t* out) {
+        return altar_api.symbol(KilnStr{name.data(), name.size()}, out) == KILN_OK;
+    };
+    constexpr uint32_t kPlacement = KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
+    const std::vector<uintptr_t> both{capture_at, final_at};
+    auto wish = kDefault;
+    wish.active_altar_placement = KILN_RULES_ALTAR_PLACEMENT_MASK;
+    // a new game: on_ready's altar part up to the offer
+    auto start = [&] {
+        for (Slot* s : {&g_players[7], &g_players[8], &g_local}) store(*s, nullptr);
+        g_altar_hooks.store(nullptr);
+        g_altar_placement.store(false);
         rebuild_gf();
         installed.clear();
-        store(g_players[7], &placement_rule);
-        check(installed.empty(), "lazy altar placement: before on_ready, storing a rule installs nothing");
-        boot_altar();
-        check(has_installed(kFinalAddr) && has_installed(kCaptureAddr) && g_altar_placement.load(),
-              "lazy altar placement: pre-existing request is armed when on_ready registers");
-        store(g_players[7], nullptr);
+        logs.clear();
+        rows.clear();
+        g_hooks = install_altar(&altar_api, 1, &types, true, true);
+    };
+    auto offer = [] { offer_altar_hooks(&hook_altar_placement); };
+    auto tapped = [&](uint32_t verdict) {
+        rule = wish;
+        capture_regs.rdi = final_regs.rbx = reinterpret_cast<uintptr_t>(primary);
+        put(helper_frame.data() + 0x50, inside);
+        *primary = verdict;
+        CaptureTap::trigger_for_test(capture_regs);
+        run_stored(final_regs);
+        FinalTap::trigger_for_test(final_regs);
+        rule = kDefault;
+        return *primary;
+    };
 
-        // 6. Unavailable preconditions: capability reports NO and requests attempt zero installs.
-        feat_placement = false;
-        boot_altar();
-        check((hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) == 0,
-              "lazy altar placement: missing feature reports capability off");
-        const int att_feat = g_gf.attempts.load();
-        store(g_players[7], &placement_rule);
-        check(g_gf.attempts.load() == att_feat && !g_altar_placement.load(),
-              "lazy altar placement: request with missing feature attempts no hook");
-        store(g_players[7], nullptr);
-        feat_placement = true;
+    start();
+    offer();
+    check(g_hooks == (kPlacement | KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL) && installed == std::vector<uintptr_t>{removal_at},
+          "at the start both altar rules are available, and only the removal rule's hook is in");
+    auto other = kDefault;
+    other.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | KILN_RULES_BUILD_OUTSIDE_BASES;  // Kiln Creative
+    other.active_altar_placement = 1u << 31;                                              // no flag Kiln knows
+    store(g_players[7], &other);
+    store(g_local, &other);
+    check(installed.size() == 1 && tapped(safe | relax) == (safe | relax), "rule sets without the placement rule hook nothing more");
 
-        boot_altar(/*stored_ok=*/true, /*reported_ok=*/false);
-        check((hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) == 0,
-              "lazy altar placement: missing reported hook reports capability off");
+    installed.clear();
+    store(g_players[7], &wish);
+    check(installed == both && (g_hooks & kPlacement) && rows.empty() && logs.empty(), "the first request puts both hooks in at once");
+    check(tapped(safe | relax) == safe, "... and the rule works from then on");
+    store(g_players[7], nullptr);
+    store(g_local, &wish);
+    check(installed == both && tapped(safe | relax) == safe, "a later request finds the same hooks");
 
-        sym_final = false;
-        boot_altar();
-        check((hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) == 0,
-              "lazy altar placement: missing AltarPlacementFinal symbol reports capability off");
-        sym_final = true;
+    start();
+    offer();
+    installed.clear();
+    store(g_local, &wish);
+    check(installed == both && tapped(safe | relax) == safe, "a request for the local player alone does the same");
 
-        // 7. Install refusal on first request (Final refused, or Capture refused after Final):
-        //    clears capability bit, lowers kiln.caps, logs once, cleans up partial sub, never retries.
-        for (const auto [fail_addr, label] : {std::pair{kFinalAddr, "Final refused"}, std::pair{kCaptureAddr, "Capture refused"}}) {
-            boot_altar();
-            check((hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) != 0 && cap_reports.empty() && logs.empty(),
-                  std::string("lazy altar placement (") + label + "): capability is on before first request");
-            g_gf.fail_target = fail_addr;
-            installed.clear();
-            const int before_fail = g_gf.attempts.load();
-            store(g_players[7], &placement_rule);
-            const int after_fail = g_gf.attempts.load();
-            check(!g_altar_placement.load() && !g_subs.altar_final && !g_subs.altar_capture &&
-                      (hooks.load() & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) == 0,
-                  std::string("lazy altar placement (") + label + "): clears hook bit, g_altar_placement, and both subs");
-            check(fail_addr == kFinalAddr ? (after_fail == before_fail + 1 && installed.empty())
-                                          : (after_fail == before_fail + 2 && installed == std::vector<uintptr_t>{kFinalAddr}),
-                  std::string("lazy altar placement (") + label + "): stops immediately without extra installs");
-            check(logs.size() == 1 && logs[0].find("AltarPlacementFinal") != std::string::npos,
-                  std::string("lazy altar placement (") + label + "): logs error once");
-            check(cap_reports.size() == 1 && cap_reports[0].name == "rules.active_altar_placement" &&
-                      cap_reports[0].state == KILN_CAP_UNAVAILABLE && cap_reports[0].reason == KILN_CAP_REASON_FAULTED,
-                  std::string("lazy altar placement (") + label + "): lowers rules.active_altar_placement capability");
-            store(g_players[7], nullptr);
-            store(g_players[7], &placement_rule);
-            check(g_gf.attempts.load() == after_fail && logs.size() == 1 && cap_reports.size() == 1,
-                  std::string("lazy altar placement (") + label + "): later requests do not retry or log again");
-            store(g_players[7], nullptr);
-            g_gf.fail_target = 0;
-        }
-        register_altar_placement(0, nullptr, nullptr);
+    start();
+    installed.clear();
+    store(g_players[7], &wish);
+    check(installed.empty(), "a request before on_ready hooks nothing");
+    offer();
+    check(installed == both, "... on_ready then does");
+
+    int once = 0;
+    for (int round = 0; round < 200; ++round) {
+        start();
+        installed.clear();
+        std::thread one([&] { store(g_players[7], &wish); }), two([&] { store(g_players[8], &wish); });
+        offer();
+        one.join();
+        two.join();
+        once += installed == both && g_altar_placement.load();
     }
+    check(once == 200, "requests on two threads beside on_ready put the hooks in exactly once");
 
+    for (const auto& [target, name] : {std::pair{capture_at, "rules/AltarPlacementCapture"}, std::pair{final_at, "rules/AltarPlacementFinal"}}) {
+        start();
+        offer();
+        installed.clear();
+        g_gf.fail_target = target;
+        store(g_players[7], &wish);
+        const int attempts = g_gf.attempts.load();
+        check(!(g_hooks & kPlacement) && (g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL) &&
+                  rows == std::vector<std::string>{"rules.active_altar_placement"},
+              std::string(name) + " refused: the status bit and the capability row say so");
+        check(logs.size() == 1 && logs[0].find(name) != std::string::npos, std::string(name) + " refused: one log line names it");
+        check(std::find(installed.begin(), installed.end(), final_at) == installed.end() && tapped(safe | relax) == (safe | relax),
+              std::string(name) + " refused: nothing on the shared bytes, the game's verdict stands");
+        store(g_players[7], nullptr);
+        store(g_players[7], &wish);
+        check(g_gf.attempts.load() == attempts && logs.size() == 1 && rows.size() == 1, std::string(name) + " refused: not tried again");
+        g_gf.fail_target = 0;
+    }
+    start();
     fake_types::use(fake_types::kOld);
     std::printf("cursor hook: %d failure(s)\n", failures);
     return failures ? 1 : 0;

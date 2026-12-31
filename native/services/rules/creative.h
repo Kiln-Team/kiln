@@ -23,7 +23,7 @@ int extra_slot(uint32_t entity);
 // server world's per-entity rules, else the local player's (false: no rules, defaults).
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out);
 bool any_altar_rules();
-bool any_altar_placement();
+bool any_altar_placement();  // ActiveAltarPlacement alone
 // The rules of a program's current entity (falls.cpp), looked up as the glider's are (rules.cpp glide_rules): the
 // server world's per-entity rules, else the local player's for the local player (false: no rules, defaults).
 bool program_rules(void* program_ctx, KilnRulesPlayer* out);
@@ -118,13 +118,10 @@ KilnResult KILN_CALL state(KilnEntity entity, KilnRulesNoClip* out);
 struct KilnTypesApi;
 
 namespace kiln_rules_cursor {
-// Resolves and checks the build's active-altar layout (on_ready, once kiln.types answers): hooks ActiveAltarRemoval
-// now and checks ActiveAltarPlacement without hooking it yet (sync_altar_placement puts its two taps in on the first
-// request). Returns KILN_RULES_HOOK_ACTIVE_ALTAR_* for what is available.
+// on_ready: hooks ActiveAltarRemoval and answers which of the two rules work on this build (KILN_RULES_HOOK_ACTIVE_ALTAR_*).
+// ActiveAltarPlacement's hooks go in later, by hook_altar_placement (rules.cpp place_altar_hooks calls it at most once).
 uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* types, bool stored, bool reported);
-// Arms or disarms the two ActiveAltarPlacement taps (rules/AltarPlacementFinal, rules/AltarPlacementCapture).
-// Returns false if installing either tap fails (logged once, capability row lowered, placement stays off).
-bool sync_altar_placement(bool want);
+bool hook_altar_placement();
 // The build cursor's refusal flags (keen::ecs::CursorFlag) each rule waives: the build's own bit numbers, from its
 // reflection (game_bits.h, resolved in on_ready; 27054986 renumbered the enum). Until then, or for a name the build
 // lacks, a waiver clears nothing.

@@ -50,6 +50,7 @@
 #include <unordered_map>
 
 #include "kiln_api.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_rules.h"
 #include "kiln_rules_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told each rule a set changes (G8)
@@ -131,6 +132,7 @@ std::atomic<uint32_t> g_noclip_slots{0};  // NoClip's exact live count, as chara
 std::atomic<uint32_t> g_noglider_slots{0};  // NO_GLIDER's and a fall_speed other than 1: exact live counts (falls.cpp)
 std::atomic<uint32_t> g_fall_slots{0};
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
+std::atomic<uint32_t> g_altar_placement_slots{0};  // those with ActiveAltarPlacement
 std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
 // Exact live counts + lock-free active bitmask for lazy hook subscription and line-1 callback gating.
 constexpr uint32_t kRuleFly = 1u << 0;
@@ -142,19 +144,14 @@ constexpr uint32_t kRuleShroud = 1u << 5;
 constexpr uint32_t kRuleCosts = 1u << 6;
 constexpr uint32_t kRuleDig = 1u << 7;
 constexpr uint32_t kRuleFallSpeed = 1u << 8;
-constexpr uint32_t kRuleAltarPlacement = 1u << 9;
 std::atomic<uint32_t> g_active_rule_kinds{0};
 // The glider's gravity tap is subscribed (sync_rule_hooks): FallSpeed's top speed (falls.cpp FallLimit) applies only with
 // it, its falling-gravity half (falls.cpp:187); set after the subscription, cleared before it goes.
 std::atomic<bool> g_grav_armed{false};
 std::atomic<uint32_t> g_fly_slots{0}, g_zone_slots{0}, g_glide_sink_slots{0}, g_glide_stam_slots{0},
-    g_glide_step_slots{0}, g_shroud_slots{0}, g_costs_slots{0}, g_dig_slots{0}, g_altar_placement_slots{0};
+    g_glide_step_slots{0}, g_shroud_slots{0}, g_costs_slots{0}, g_dig_slots{0};
 std::mutex g_rule_sync_mu;
 std::atomic<void (*)()> g_on_local_rules_changed{nullptr};
-using AltarSyncFn = bool (*)(bool want);
-std::atomic<AltarSyncFn> g_altar_sync{nullptr};
-std::atomic<uint32_t>* g_altar_hooks_out = nullptr;  // protected by g_rule_sync_mu
-bool g_altar_capable = false;                        // protected by g_rule_sync_mu
 
 uint32_t rule_kinds_of(const KilnRulesPlayer& p) {
     uint32_t k = 0;
@@ -167,7 +164,6 @@ uint32_t rule_kinds_of(const KilnRulesPlayer& p) {
     if (p.build_cost != 1.0f || p.build_refund != 1.0f) k |= kRuleCosts;
     if ((p.flags & KILN_RULES_MINE_ANY) || p.dig_damage != 1.0f) k |= kRuleDig;
     if (p.fall_speed != 1.0f) k |= kRuleFallSpeed;
-    if (p.active_altar_placement != 0) k |= kRuleAltarPlacement;
     return k;
 }
 
@@ -182,31 +178,36 @@ uint32_t recompute_active_rule_kinds() {
     if (g_costs_slots.load(std::memory_order_acquire) != 0) k |= kRuleCosts;
     if (g_dig_slots.load(std::memory_order_acquire) != 0) k |= kRuleDig;
     if (g_fall_slots.load(std::memory_order_acquire) != 0) k |= kRuleFallSpeed;
-    if (g_altar_placement_slots.load(std::memory_order_acquire) != 0) k |= kRuleAltarPlacement;
     return k;
 }
 
 void sync_rule_hooks();
 
-void sync_altar_locked(uint32_t mask) {
-    if (!g_altar_capable) return;
-    const auto fn = g_altar_sync.load(std::memory_order_acquire);
-    if (!fn) return;
-    if (!fn((mask & kRuleAltarPlacement) != 0)) {
-        g_altar_capable = false;
-        if (g_altar_hooks_out) g_altar_hooks_out->fetch_and(~KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT, std::memory_order_relaxed);
-    }
+std::atomic<uint32_t> g_hooks{0};  // KilnRulesStatus.hooks
+
+// ActiveAltarPlacement's two hooks (cursor.cpp). One is on bytes that other mods patch too, so they go in only when a rule
+// set first asks for the rule, and then stay until the game ends. on_ready puts their installer here (offer_altar_hooks)
+// where the build has them; the first request takes it. Never under g_rule_sync_mu: kiln.caps' subscribers run on this
+// thread and may set rules.
+std::atomic<bool (*)()> g_altar_hooks{nullptr};
+
+void place_altar_hooks() {
+    const auto place = g_altar_hooks.exchange(nullptr);
+    if (!place || place()) return;
+    g_hooks &= ~KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
+    // Kiln.Rules lowers the row at its start only, when the bit was still set
+    constexpr char kRow[] = "rules.active_altar_placement", kWhy[] = "its hooks could not be installed (kiln.log says which)";
+    const auto* caps = static_cast<const KilnCapsApi*>(
+        g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof KILN_CAPS_SERVICE - 1}, KILN_CAPS_VERSION));
+    if (caps && caps->report)
+        caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                     KilnStr{kWhy, sizeof kWhy - 1});
 }
 
-void register_altar_placement(uint32_t altar_hooks, std::atomic<uint32_t>* hooks_out, AltarSyncFn fn) {
-    {
-        std::lock_guard lock(g_rule_sync_mu);
-        g_altar_sync.store(fn, std::memory_order_release);
-        g_altar_hooks_out = hooks_out;
-        g_altar_capable = (altar_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) != 0;
-        if (hooks_out && altar_hooks) hooks_out->fetch_or(altar_hooks, std::memory_order_relaxed);
-    }
-    if (altar_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) sync_rule_hooks();
+// exchange, not store: a request that found nothing here a moment before is then in the count.
+void offer_altar_hooks(bool (*place)()) {
+    g_altar_hooks.exchange(place);
+    if (g_altar_placement_slots.load(std::memory_order_relaxed)) place_altar_hooks();
 }
 
 constexpr float kMaxGlideSink = 10.0f;
@@ -298,6 +299,7 @@ void store(Slot& s, const KilnRulesPlayer* r) {
             return p.active_altar_placement || (p.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
         };
         const bool was_altar = scoped(s.value), now_altar = scoped(d);
+        const bool was_placement = s.value.active_altar_placement != 0, now_placement = d.active_altar_placement != 0;
         const bool was_tune = kiln_tool_tuning::any_radius(s.value), now_tune = kiln_tool_tuning::any_radius(d);
         const uint32_t was_k = rule_kinds_of(s.value);
         const uint32_t now_k = rule_kinds_of(d);
@@ -317,6 +319,7 @@ void store(Slot& s, const KilnRulesPlayer* r) {
         if (now_noclip && !was_noclip) g_noclip_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_noglider && !was_noglider) g_noglider_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_altar && !was_altar) g_altar_slots.fetch_add(1, std::memory_order_relaxed);
+        if (now_placement && !was_placement) g_altar_placement_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_tune && !was_tune) g_tune_slots.fetch_add(1, std::memory_order_relaxed);
         inc_kind(kRuleFly, g_fly_slots);
         inc_kind(kRuleZone, g_zone_slots);
@@ -327,10 +330,10 @@ void store(Slot& s, const KilnRulesPlayer* r) {
         inc_kind(kRuleCosts, g_costs_slots);
         inc_kind(kRuleDig, g_dig_slots);
         inc_kind(kRuleFallSpeed, g_fall_slots);
-        inc_kind(kRuleAltarPlacement, g_altar_placement_slots);
         if (added_k) g_active_rule_kinds.fetch_or(added_k, std::memory_order_release);
         s.value = d;
         if (was_altar && !now_altar) g_altar_slots.fetch_sub(1, std::memory_order_relaxed);
+        if (was_placement && !now_placement) g_altar_placement_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_flight && !now_flight) g_flight_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_noclip && !now_noclip) g_noclip_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_noglider && !now_noglider) g_noglider_slots.fetch_sub(1, std::memory_order_relaxed);
@@ -344,9 +347,9 @@ void store(Slot& s, const KilnRulesPlayer* r) {
         dec_kind(kRuleCosts, g_costs_slots);
         dec_kind(kRuleDig, g_dig_slots);
         dec_kind(kRuleFallSpeed, g_fall_slots);
-        dec_kind(kRuleAltarPlacement, g_altar_placement_slots);
     }
     if (need_sync) sync_rule_hooks();
+    if (d.active_altar_placement) place_altar_hooks();
     if (local_vr_changed) {
         if (auto fn = g_on_local_rules_changed.load(std::memory_order_acquire)) fn();
     }
@@ -580,7 +583,6 @@ std::atomic<uint64_t> g_apply_arm_epoch{0}, g_digger_arm_epoch{0}, g_glide_arm_e
 const KilnHooksApi* g_hooks_v2 = nullptr;
 uintptr_t g_upgrade_ret = 0;
 const KilnClientApi* g_client = nullptr;
-std::atomic<uint32_t> g_hooks{0};
 std::mutex g_detail_mu;
 std::string g_detail = "starting";
 
@@ -2175,9 +2177,6 @@ void sync_rule_hooks() {
         g_subs.glide_before.reset();
         g_subs.glide_after.reset();
     }
-
-    // 7. active altar placement (AltarPlacementFinal before AltarPlacementCapture when arming, reverse when disarming)
-    sync_altar_locked(mask);
 }
 
 void install() {
@@ -2373,7 +2372,6 @@ void sync_rule_hooks() {
     const uint32_t mask = recompute_active_rule_kinds();
     g_active_rule_kinds.store(mask, std::memory_order_release);
     g_grav_armed.store((mask & (kRuleGlideSink | kRuleFallSpeed)) != 0, std::memory_order_release);  // as if it hooked
-    sync_altar_locked(mask);
 }
 #endif  // !KILN_RULES_HOST_TEST
 
@@ -2398,12 +2396,11 @@ void KILN_CALL on_ready(void*) {
     if (sitting >= 0 && sitting < 64) g_sitting = static_cast<int>(sitting);
     const uint32_t hooks = g_hooks.load(std::memory_order_relaxed);
     const bool common = gf::world::currentEntityId::is_resolved() && gf::items::jobStorage::is_resolved() && L.storage_kind >= 0;
-    const uint32_t altar_hooks = common
-        ? kiln_rules_cursor::install_altar(g_api, g_owner, types,
-              (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0)
-        : 0;
-    register_altar_placement(altar_hooks, &g_hooks, &kiln_rules_cursor::sync_altar_placement);
-    LOGI("active altar placement %s, removal %s", g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "on" : "OFF",
+    if (common) g_hooks |= kiln_rules_cursor::install_altar(g_api, g_owner, types,
+        (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0);
+    if (g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) offer_altar_hooks(&kiln_rules_cursor::hook_altar_placement);
+    LOGI("active altar placement %s, removal %s",
+         g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "available (hooked when a rule set first asks for it)" : "OFF",
          g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL ? "on" : "OFF");
     {  // since 0.2.0-dev.32.17: the landing read, where the build's reflection agrees with sigdb
         std::string landing_off;
