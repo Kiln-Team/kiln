@@ -30,8 +30,8 @@ public sealed record SpringBlock
     /// <summary>The bone it moves, as the glTF file names it. Required.</summary>
     public string Bone { get; init; } = "";
 
-    /// <summary>How stiff it is, in radians a second, 0.5 to 200: a bone that is let go swings about <c>Omega / 6.28</c> times a second.</summary>
-    public double Omega { get; init; } = 16;
+    /// <summary>How stiff it is, in radians a second, 0.5 to 200: a bone that is let go swings about <c>Stiffness / 6.28</c> times a second.</summary>
+    public double Stiffness { get; init; } = 16;
 
     /// <summary>How soon it settles, 0.05 to 4: below 1 it swings past its place, at 1 and above it does not.</summary>
     public double Damping { get; init; } = 0.85;
@@ -40,7 +40,7 @@ public sealed record SpringBlock
     public SpringInertia Inertia { get; init; } = 1;
 
     /// <summary>How much of the game's gravity pulls at it when the body leans, -10 to 10: 0 none, below 0 it lifts.</summary>
-    public double Gravity { get; init; }
+    public double GravityScale { get; init; }
 
     /// <summary>How much of the wind moves it, 0 to 10. It takes hold through <see cref="Drag"/>: above 0 it needs a drag above 0.</summary>
     public double Wind { get; init; }
@@ -89,10 +89,10 @@ internal static class BoneRig
     /// <summary>The numbers of a spring in the file's order; the turn of its frame, four floats, follows them.</summary>
     internal static readonly Setting[] Settings =
     [
-        new("omega", 1, 0.5, 200, 16),
+        new("stiffness", 1, 0.5, 200, 16),
         new("damping", 1, 0.05, 4, 0.85),
         new("inertia", 3, 0, 10, 1),
-        new("gravity", 1, -10, 10, 0),
+        new("gravityScale", 1, -10, 10, 0),
         new("wind", 1, 0, 10, 0),
         new("drag", 1, 0, 50, 0),
         new("tilt", 1, 0, 90, 0),
@@ -110,7 +110,7 @@ internal static class BoneRig
     /// <summary>A spring's numbers in the table's order, without the frame, as the block has them.</summary>
     internal static double[] Values(SpringBlock s) =>
     [
-        s.Omega, s.Damping, s.Inertia.Linear, s.Inertia.Vertical, s.Inertia.Angular, s.Gravity, s.Wind, s.Drag, s.Tilt, s.MaxTilt, s.Squash, s.MaxSquash,
+        s.Stiffness, s.Damping, s.Inertia.Linear, s.Inertia.Vertical, s.Inertia.Angular, s.GravityScale, s.Wind, s.Drag, s.Tilt, s.MaxTilt, s.Squash, s.MaxSquash,
         s.MinOffset.X, s.MinOffset.Y, s.MinOffset.Z, s.MaxOffset.X, s.MaxOffset.Y, s.MaxOffset.Z,
     ];
 
@@ -225,7 +225,7 @@ internal static class BoneRig
 
     private static SpringInfo Info(SpringBlock s) => new()
     {
-        Bone = s.Bone, Omega = s.Omega, Damping = s.Damping, Inertia = s.Inertia, Gravity = s.Gravity, Wind = s.Wind, Drag = s.Drag, Tilt = s.Tilt, MaxTilt = s.MaxTilt,
+        Bone = s.Bone, Stiffness = s.Stiffness, Damping = s.Damping, Inertia = s.Inertia, GravityScale = s.GravityScale, Wind = s.Wind, Drag = s.Drag, Tilt = s.Tilt, MaxTilt = s.MaxTilt,
         Squash = s.Squash, MaxSquash = s.MaxSquash, MinOffset = s.MinOffset, MaxOffset = s.MaxOffset, ScaleWithBoneSize = s.ScaleWithBoneSize,
     };
 
@@ -236,7 +236,7 @@ internal static class BoneRig
         var v = s.Settings.Select(f => double.Parse(f.ToString("G", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)).ToArray();
         return new()
         {
-            Bone = bone, Omega = v[0], Damping = v[1], Inertia = new(v[2], v[3], v[4]), Gravity = v[5], Wind = v[6], Drag = v[7], Tilt = v[8], MaxTilt = v[9], Squash = v[10], MaxSquash = v[11],
+            Bone = bone, Stiffness = v[0], Damping = v[1], Inertia = new(v[2], v[3], v[4]), GravityScale = v[5], Wind = v[6], Drag = v[7], Tilt = v[8], MaxTilt = v[9], Squash = v[10], MaxSquash = v[11],
             MinOffset = new(0f - s.Settings[15], s.Settings[13], s.Settings[14]), MaxOffset = new(0f - s.Settings[12], s.Settings[16], s.Settings[17]), ScaleWithBoneSize = s.ScaleWithBoneSize,
         };
     }

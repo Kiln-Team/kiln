@@ -51,15 +51,15 @@
 [KILNX037]Kiln.SpringInfo.Damping.get -> double
 [KILNX037]Kiln.SpringInfo.Drag.get -> double
 [KILNX037]Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
-[KILNX037]Kiln.SpringInfo.Gravity.get -> double
+[KILNX037]Kiln.SpringInfo.GravityScale.get -> double
 [KILNX037]Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
 [KILNX037]Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
 [KILNX037]Kiln.SpringInfo.MaxSquash.get -> double
 [KILNX037]Kiln.SpringInfo.MaxTilt.get -> double
 [KILNX037]Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
-[KILNX037]Kiln.SpringInfo.Omega.get -> double
 [KILNX037]Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
 [KILNX037]Kiln.SpringInfo.Squash.get -> double
+[KILNX037]Kiln.SpringInfo.Stiffness.get -> double
 [KILNX037]Kiln.SpringInfo.Tilt.get -> double
 [KILNX037]Kiln.SpringInfo.Wind.get -> double
 [KILNX037]override Kiln.BoneAdjustment.Equals(object? obj) -> bool
