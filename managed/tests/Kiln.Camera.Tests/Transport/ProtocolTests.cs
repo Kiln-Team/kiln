@@ -176,6 +176,32 @@ public sealed class ProtocolTests
         Assert.True(want.SameAs(Assert.Single(rig.Endpoint.Started).Request));
     }
 
+    // The extra turn, the same: every client before 0.2.0-dev.33.46 shows the camera without it, and an update takes it away or
+    // brings it back only where it was.
+    [Theory]
+    [InlineData(0ul)]
+    [InlineData(CameraWireAbi.CapLocalTurn)]                                       // 0.2.0-dev.33.45
+    [InlineData(CameraWireAbi.CapLocalTurn | CameraWireAbi.CapLocalTilt)]
+    public void A_profile_that_turns_further_reaches_an_older_client_without_the_turn(ulong missing)
+    {
+        var rig = new Rig(clientCaps: CameraWireAbi.RemoteParts & ~missing);
+        rig.Bind();
+        CameraWireRequest Want(CameraWireRequest r) => CameraWire.For(r, CameraWireAbi.RemoteParts & ~missing);
+        Assert.Equal(missing != 0, !Want(Requests.Turn()).SameAs(Requests.Turn()));
+        Assert.Equal(missing == CameraWireAbi.CapLocalTurn, Want(Requests.Turn()).SameAs(Requests.Orbit()));
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Turn());
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        ulong revision = 1;
+        foreach (var next in new[] { Requests.Turn() with { TurnPitch = -60 }, Requests.Orbit(), Requests.Turn() })
+        {
+            rig.Submit(TransportOp.UpdatePreserve, lease: 1000, revision: ++revision, request: next);
+            rig.Tick();
+            Assert.True(Last(rig).Ok);
+            Assert.True(Want(next).SameAs(rig.Endpoint.Started[^1].Request));
+        }
+    }
+
     // 0.2.0-dev.33.28: a push. Sent once, never answered, and it touches nothing of the lease.
     [Fact]
     public void A_push_reaches_the_shown_camera_once_and_is_no_request()

@@ -40,7 +40,7 @@ static_assert(KILN_CAMERA_MAY_HAVE_APPLIED == 1 && KILN_CAMERA_ALREADY_ENDED == 
 static_assert(KILN_CAMERA_CAP_SERVER_MODE == 1 && KILN_CAMERA_CAP_LOCAL_POSE == 2 && KILN_CAMERA_CAP_LOCAL_FOV == 4 && KILN_CAMERA_CAP_LOCAL_PROFILE == 8 &&
                   KILN_CAMERA_CAP_LOCAL_SHAKE == 16 && KILN_CAMERA_CAP_RENDERED_SNAPSHOT == 32 && KILN_CAMERA_CAP_REMOTE == 64 &&
                   KILN_CAMERA_CAP_RESOURCE_PROFILE == 128 && KILN_CAMERA_CAP_LOCAL_CLOSER == 512 &&
-                  KILN_CAMERA_CAP_LOCAL_MOTION == 1024 && KILN_CAMERA_CAP_LOCAL_KICK == 2048 && KILN_CAMERA_CAP_LOCAL_TILT == 4096,
+                  KILN_CAMERA_CAP_LOCAL_MOTION == 1024 && KILN_CAMERA_CAP_LOCAL_KICK == 2048 && KILN_CAMERA_CAP_LOCAL_TILT == 4096 && KILN_CAMERA_CAP_LOCAL_TURN == 32768,
               "capability bits");
 static_assert(KILN_CAMERA_MAX_KEYS == 256 && KILN_CAMERA_MAX_DURATION_MS == 120000 && KILN_CAMERA_MAX_PENDING == 64 && KILN_CAMERA_MAX_KICKS == 16, "limits");
 
@@ -54,13 +54,15 @@ static_assert(sizeof(KilnCameraCloser) == 16, "closer");
 static_assert(KILN_CAMERA_REQUEST_V1_BYTES == 128 && offsetof(KilnCameraRequest, closer) == KILN_CAMERA_REQUEST_V1_BYTES, "a request's released part");
 static_assert(sizeof(KilnCameraSpeedRow) == 16 && KILN_CAMERA_MAX_SPEED_ROWS == 16 && sizeof(KilnCameraMotion) == 280 && offsetof(KilnCameraMotion, speed_rows) == 24, "motion");
 static_assert(sizeof(KilnCameraTilt) == 16 && sizeof(KilnCameraKick) == 24 && offsetof(KilnCameraKick, rise_ms) == 16, "tilt and kick");
-static_assert(sizeof(KilnCameraRequest) == 440 && offsetof(KilnCameraRequest, tilt) == 424 && offsetof(KilnCameraRequest, motion) == 144 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
+static_assert(sizeof(KilnCameraTurn) == 16 && offsetof(KilnCameraTurn, degrees_per_second) == 8 && offsetof(KilnCameraTurn, rests_ms) == 12, "turn");
+static_assert(offsetof(KilnCameraRequest, reserved_v1_0) == 440 && offsetof(KilnCameraRequest, turn) == 504, "1.0's places, and the turn of 0.2.0-dev.33.46 behind them");
+static_assert(sizeof(KilnCameraRequest) == 520 && offsetof(KilnCameraRequest, tilt) == 424 && offsetof(KilnCameraRequest, motion) == 144 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
                   offsetof(KilnCameraRequest, camera_id) == 44 && offsetof(KilnCameraRequest, profile) == 48 && offsetof(KilnCameraRequest, shake) == 100 &&
                   offsetof(KilnCameraRequest, key_count) == 116 && offsetof(KilnCameraRequest, keys) == 120,
               "request");
 static_assert(sizeof(KilnCameraResult) == 72 && offsetof(KilnCameraResult, lease) == 32 && offsetof(KilnCameraResult, reason) == 56, "result");
 static_assert(sizeof(KilnCameraChange) == 72 && offsetof(KilnCameraChange, lease) == 32 && offsetof(KilnCameraChange, reason) == 56, "change");
-static_assert(sizeof(KilnCameraVisual) == 128 && offsetof(KilnCameraVisual, pose) == 40 && offsetof(KilnCameraVisual, fov_y_radians) == 80 &&
+static_assert(sizeof(KilnCameraVisual) == 136 && offsetof(KilnCameraVisual, turn_yaw_degrees) == 128 && offsetof(KilnCameraVisual, turn_pitch_degrees) == 132 && offsetof(KilnCameraVisual, pose) == 40 && offsetof(KilnCameraVisual, fov_y_radians) == 80 &&
                   offsetof(KilnCameraVisual, held_closer_metres) == KILN_CAMERA_VISUAL_V1_BYTES &&
                   offsetof(KilnCameraVisual, target_speed) == 100 && offsetof(KilnCameraVisual, target_turn_rate) == 104 &&
                   offsetof(KilnCameraVisual, tilt_degrees) == 108 && offsetof(KilnCameraVisual, kick_metres) == 112 && KILN_CAMERA_VISUAL_V1_BYTES == 96,

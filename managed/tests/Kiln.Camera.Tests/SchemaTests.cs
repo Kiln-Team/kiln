@@ -87,6 +87,18 @@ public sealed class SchemaTests
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":["""+string.Join(',', Enumerable.Range(0, 17).Select(i => $$"""{"metresPerSecond":{{i}}}"""))+"""]}}""", false);
     }
     [Fact]
+    public void A_profile_that_turns_further_is_a_valid_shape()
+    {
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":null}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yawDegrees":-180,"pitchDegrees":85,"degreesPerSecond":5,"restsFor":5000}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yawDegrees":181}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-86}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"degreesPerSecond":4}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"restsFor":0.5}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yaw":1}}}""", false);
+    }
+    [Fact]
     public void A_profile_that_leans_and_trembles_is_a_valid_shape()
     {
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":null}}""", true);

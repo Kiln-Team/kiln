@@ -198,6 +198,11 @@ internal static class Requests
         TiltPerRate = 0.045f, TiltMost = 5, TiltEaseMs = 350, TrembleHz = 9,
     };
 
+    /// <summary>All of it round a view of the player's own, turned further (since 0.2.0-dev.33.46).</summary>
+    public static CameraWireRequest Turn() => Orbit() with { Parts = Orbit().Parts | CameraWireAbi.PartTurn, TurnYaw = -120, TurnPitch = 40.5f, TurnRate = 30, TurnRestMs = 700 };
+    /// <summary>The same without the turn.</summary>
+    public static CameraWireRequest Orbit() => Tilt() with { RotationMode = CameraWireAbi.FreeOrbit, RotX = 0, RotW = 1 };
+
     /// <summary>A wing beat.</summary>
     public static WireKick Beat => new(0, 0.12f, -0.05f, 80, 220);
 }

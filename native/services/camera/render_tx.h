@@ -48,6 +48,7 @@
 #include "snapshot.h"
 #include "state.h"
 #include "timeline.h"
+#include "turn.h"
 
 namespace kcam {
 
@@ -227,6 +228,7 @@ private:
         CloserCamera::Frame closer;      // what COLLISION_CLOSER did with it
         double held = 0;                 //   and how much nearer than asked it is drawn (metres)
         MotionState motion;              // what the target's own movement did with it
+        TurnState turn;                  // how far it is turned further than the player's own
         Vec3 kick;                       // what kicks add to it (the camera's axes)
     };
     struct Report {
@@ -295,6 +297,7 @@ private:
     bool last_overridden_ = false;  // last frame's view was ours
     CloserCamera closer_;
     MotionCamera motion_;
+    TurnCamera turn_;
     uint64_t r_caps_ = 0;  // this frame's capability bits
     SampleSet r_samples_{};
     std::atomic<uint64_t> c_frames_{0}, c_pose_{0}, c_fov_{0}, c_faults_{0};

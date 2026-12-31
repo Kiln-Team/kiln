@@ -276,6 +276,7 @@ void Frames::capture(const Renderer& r) {
     s.target_turn = drawn.target_turn;
     s.tilt = drawn.tilt;
     std::memcpy(s.kick, drawn.kick, sizeof s.kick);
+    s.turn_yaw = drawn.turn_yaw, s.turn_pitch = drawn.turn_pitch;
     // an old frame that was in flight when the world stopped cannot publish as live
     if (epoch_.load(std::memory_order_acquire) != epoch) return;
     store_.publish(s);
@@ -288,7 +289,8 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
     const uint32_t size = out->size;
     const bool has_held = size >= offsetof(KilnCameraVisual, held_closer_metres) + sizeof out->held_closer_metres;
     const bool has_speed = size >= offsetof(KilnCameraVisual, target_speed) + sizeof out->target_speed;
-    const bool has_kick = size >= sizeof *out;  // and the turn and the tilt before it: they came together
+    const bool has_kick = size >= offsetof(KilnCameraVisual, turn_yaw_degrees);  // and the turn rate and the tilt before it: they came together
+    const bool has_turn = size >= sizeof *out;
     std::memset(out, 0, size < sizeof *out ? size : sizeof *out);
     out->size = size;
     Snapshot s;
@@ -319,6 +321,7 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
         out->tilt_degrees = s.tilt;
         std::memcpy(out->kick_metres, s.kick, sizeof out->kick_metres);
     }
+    if (has_turn) out->turn_yaw_degrees = s.turn_yaw, out->turn_pitch_degrees = s.turn_pitch;
     return 0;
 }
 

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -3068,6 +3069,336 @@ void test_steered_view_turns_evenly() {
     }
 }
 
+namespace {
+
+// ---- the extra turn --------------------------------------------------------------------------------------------------
+
+constexpr uint64_t kTurn = kFeel | KILN_CAMERA_CAP_LOCAL_TURN;
+
+struct TurnRig : FeelRig {
+    explicit TurnRig(uint64_t serving = kTurn) : FeelRig(serving) {}
+    KilnCameraRequest turning(float yaw, float pitch, uint32_t in_ms = 0, uint32_t out_ms = 0, float rate = 25, uint32_t rest = 500) {
+        KilnCameraRequest q = air(false, false, in_ms, out_ms);
+        q.turn = KilnCameraTurn{yaw, pitch, rate, rest};
+        return q;
+    }
+    void change(KilnCameraLease lease, const KilnCameraRequest& q, uint32_t timing = KILN_CAMERA_PRESERVE_TIMELINE, KilnOwner owner = 30) {
+        CHECK(core.update(owner, lease, timing, &q, nullptr, nullptr, kOnClient) == KILN_OK);
+    }
+    // The picture is the player's own view turned by what the snapshot says, level, 8 m from the point it turns around.
+    void consistent(double metres = 8) const {
+        const KilnCameraVisual v = visual();
+        const Quat want = turned(look, v.turn_yaw_degrees, v.turn_pitch_degrees), is = rotation();
+        CHECK(apart(is, want) < 2e-4 && near(rotate(is, {1, 0, 0}).y, 0, 1e-6));
+        CHECK(near(arm(), rotate(is, {0, 0, -metres}), 1e-5));
+    }
+};
+
+void test_turn() {
+    TurnRig g;
+    g.velocity = {3, 0, 20};
+    g.look = normalize(mul(about_y(30), about_x(15)));
+    g.fly();
+    g.show(g.turning(60, 25));
+    // while the view has not rested long enough: the game's own orientation, bit for bit
+    for (double t = 0; t < 0.46; t += 0.016) {
+        g.fly();
+        CHECK(!std::memcmp(g.pose().rotation, g.stock.rotation, sizeof g.stock.rotation) && g.visual().turn_yaw_degrees == 0);
+    }
+    Quat before = g.rotation();
+    for (double t = 0; t < 6; t += 0.016) {
+        g.fly();
+        g.consistent();
+        CHECK(apart(before, g.rotation()) <= 25 * 0.016 + 1e-3);
+        before = g.rotation();
+    }
+    CHECK(g.visual().turn_yaw_degrees == 60 && g.visual().turn_pitch_degrees == 25);
+    CHECK(near(rotate(g.rotation(), {0, 0, 1}).y, std::sin(radians(10)), 1e-5));  // 15 down, 25 up
+    // the player looks round: all of it shows at once, and the turn stays
+    for (int i = 0; i < 60; ++i) {
+        g.look = normalize(mul(about_y(30 + i * 3), about_x(15 - i * 0.5)));
+        g.fly();
+        g.consistent();
+        CHECK(g.visual().turn_yaw_degrees == 60 && g.visual().turn_pitch_degrees == 25);
+    }
+    // up against the limit
+    g.look = normalize(mul(about_y(207), about_x(-80)));
+    g.fly();
+    CHECK(near(rotate(g.rotation(), {0, 0, 1}).y, std::sin(radians(85)), 1e-5) && near(g.visual().turn_pitch_degrees, 5, 1e-3));
+    // nothing but the picture was written: the game's own copy of the view, the lens and the rest are as they were
+    CHECK(g.untouched_elsewhere() && g.fov_reg == kNaturalFov);
+}
+
+void test_turn_updates() {
+    // A slope that grows under the creature: 10 degrees a second, said five times a second. The picture turns evenly, with
+    // and without a blend of the update's own, and its place with it.
+    for (uint32_t in_ms : {0u, 150u, 500u})
+        for (const uint32_t timing : {KILN_CAMERA_PRESERVE_TIMELINE, KILN_CAMERA_RESTART_TIMELINE}) {
+            TurnRig g;
+            g.velocity = {0, 0, 20};
+            const KilnCameraLease lease = g.show(g.turning(0, 0));
+            Quat before = g.rotation();
+            Vec3 at = g.arm();
+            for (int i = 0; i < 400; ++i) {
+                const double t = i * 0.016;
+                if (i % 12 == 5) g.change(lease, g.turning(0, static_cast<float>(-10 * t), in_ms), timing);
+                g.fly();
+                const double speed = apart(before, g.rotation()) / 0.016, moved = length(g.arm() - at) / 0.016;
+                CHECK(speed <= 25.1);
+                if (t > 3) CHECK(speed > 9 && speed < 11 && near(moved, radians(speed) * 8, 0.05));
+                before = g.rotation(), at = g.arm();
+            }
+            g.consistent();
+            CHECK(g.visual().turn_pitch_degrees < -50 && g.core.live_leases() == 1);
+            // a profile without a turn: softly back, and then the game's own orientation bit for bit
+            g.change(lease, g.air(false, false, in_ms), timing);
+            for (int i = 0; i < 400; ++i) {
+                g.fly();
+                CHECK(apart(before, g.rotation()) <= 25 * 0.016 + 1e-3);
+                before = g.rotation();
+            }
+            CHECK(!std::memcmp(g.pose().rotation, g.stock.rotation, sizeof g.stock.rotation) && g.visual().turn_pitch_degrees == 0);
+        }
+    // it keeps its value while something else of the profile changes
+    TurnRig g;
+    const KilnCameraLease lease = g.show(g.turning(40, 0));
+    g.fly_for(5);
+    KilnCameraRequest q = g.turning(40, 0);
+    q.profile.distance = 12;
+    g.change(lease, q);
+    g.fly(), g.fly();
+    g.consistent(12);
+    CHECK(g.visual().turn_yaw_degrees == 40);
+}
+
+void test_turn_none_is_as_before() {
+    // The same flight four times: a caller older than the turn (whatever lies behind its request), one that says none, one
+    // whose turn has gone back to nothing, and a client that cannot do it. Every picture is the same, byte for byte.
+    const auto flight = [](int kind) {
+        TurnRig g(kind == 3 ? kFeel : kTurn);
+        KilnCameraRequest q = g.air(true, true);
+        q.tilt = KilnCameraTilt{4.0f / 90, 5, 350, 0};
+        q.motion.speed_rows[2].tremble_metres = 0.03f, q.motion.tremble_hz = 9;
+        q.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER;
+        if (kind == 0) {
+            q.size = offsetof(KilnCameraRequest, reserved_v1_0);
+            std::memset(q.reserved_v1_0, 0x5a, sizeof q.reserved_v1_0);
+            q.turn = KilnCameraTurn{50, NAN, 7000, 99999};
+        }
+        KilnCameraRequest first = q;
+        if (kind == 1) std::memset(first.reserved_v1_0, 0x5a, sizeof first.reserved_v1_0);  // 1.0's places are not read
+        if (kind == 2) first.turn = KilnCameraTurn{70, -30, 90, 0};
+        const KilnCameraLease lease = g.show(first);
+        std::vector<EnginePose> seen;
+        double yaw = 0;
+        for (int i = 0; i < 900; ++i) {
+            if (i == 200) g.change(lease, q);
+            if (i > 300) yaw += 1.1;
+            g.look = normalize(mul(about_y(i < 500 ? 12 : 12 + (i - 500) * 0.3), about_x(8)));
+            g.head(yaw, 20 + (i > 600 ? 25 : 0));
+            if (kind == 2 && i == 150) CHECK(g.visual().turn_yaw_degrees > 60);
+            if (i >= 450) seen.push_back(g.pose());
+        }
+        return seen;
+    };
+    const std::vector<EnginePose> want = flight(0);
+    for (int kind = 1; kind < 4; ++kind) {
+        const std::vector<EnginePose> is = flight(kind);
+        CHECK(is.size() == want.size() && !std::memcmp(is.data(), want.data(), want.size() * sizeof(EnginePose)));
+    }
+}
+
+void test_turn_ends() {
+    // End: back to the game's own view with the blend, softly; the next one starts from none
+    TurnRig g;
+    const KilnCameraRequest q = g.turning(60, -20, 0, 1000);
+    KilnCameraLease lease = g.show(q);
+    g.fly_for(6);
+    CHECK(g.visual().turn_yaw_degrees == 60);
+    CHECK(g.core.end(30, lease, nullptr, nullptr, kOnClient) == KILN_OK);
+    Quat before = g.rotation();
+    for (int i = 0; i < 66; ++i) {
+        g.fly();
+        CHECK(apart(before, g.rotation()) < 1.8);  // 63 degrees in a second, eased
+        before = g.rotation();
+    }
+    CHECK(g.pose_is_stock() && !g.core.live_leases() && g.visual().turn_yaw_degrees == 0);
+    lease = g.show(q);
+    CHECK(g.visual().turn_yaw_degrees == 0 && !std::memcmp(g.pose().rotation, g.stock.rotation, sizeof g.stock.rotation));
+    g.fly_for(2);
+    CHECK(g.visual().turn_yaw_degrees > 15);
+    // End in the middle of a blend out does not go on turning
+    CHECK(g.core.end(30, lease, nullptr, nullptr, kOnClient) == KILN_OK);
+    g.fly_for(1.1);
+    // without a blend out the next frame is the game's own
+    KilnCameraRequest cut = q;
+    cut.blend_out_ms = 0;
+    lease = g.show(cut);
+    g.fly_for(3);
+    CHECK(g.core.end(30, lease, nullptr, nullptr, kOnClient) == KILN_OK);
+    g.fly();
+    CHECK(g.pose_is_stock());
+    // its time is up: the same blend
+    KilnCameraRequest brief = q;
+    brief.duration_ms = 4000;
+    g.show(brief);
+    before = g.rotation();
+    for (int i = 0; i < 260; ++i) {
+        g.fly();
+        CHECK(apart(before, g.rotation()) < 1.8);
+        before = g.rotation();
+    }
+    CHECK(g.pose_is_stock() && !g.core.live_leases());
+    // another mod's camera takes over: its own turn starts from none, with a blend from what was there
+    lease = g.show(q);
+    g.fly_for(5);
+    KilnCameraRequest other = g.turning(-50, 0, 400);
+    other.priority = 5;
+    g.show(other, 31);
+    before = g.rotation();
+    for (int i = 0; i < 25; ++i) {
+        g.fly();
+        CHECK(apart(before, g.rotation()) < 4.2 && g.visual().turn_yaw_degrees == 0);
+        before = g.rotation();
+    }
+    g.fly();
+    CHECK(!std::memcmp(g.pose().rotation, g.stock.rotation, sizeof g.stock.rotation));
+    g.fly_for(5);
+    g.consistent();
+    CHECK(g.visual().turn_yaw_degrees == -50);
+}
+
+void test_turn_hard_ends() {
+    TurnRig g;
+    KilnCameraLease lease = g.show(g.turning(45, 10));
+    g.velocity = {0, 0, 30};
+    g.fly_for(5);
+    CHECK(g.visual().turn_yaw_degrees == 45);
+    // a lag of the network is no teleport
+    g.move(g.creature + Vec3{6, 0, 0});
+    g.fly();
+    CHECK(g.visual().turn_yaw_degrees == 45);
+    // put somewhere else: from none, and it waits and turns again
+    g.move(g.creature + Vec3{0, 0, 400});
+    g.fly();
+    g.consistent();
+    CHECK(g.visual().turn_yaw_degrees == 0 && g.visual().turn_pitch_degrees == 0);
+    g.fly_for(0.4);
+    CHECK(g.visual().turn_yaw_degrees == 0);
+    g.fly_for(5);
+    CHECK(g.visual().turn_yaw_degrees == 45);
+    // another target of the same lease
+    g.source.put(6, 500, 50, 100);
+    KilnCameraRequest q = g.turning(45, 10);
+    q.profile.follow_entity = 6;
+    g.change(lease, q);
+    g.fly(), g.fly();
+    CHECK(g.visual().turn_yaw_degrees == 0);
+    // the world stops and starts: from none
+    TurnRig w;
+    w.show(w.turning(45, 10));
+    w.fly_for(5);
+    w.frames.world_stopping(), w.core.world_stopping(kClient, 1);
+    w.fly();
+    w.core.world_started(kClient, 2), w.frames.world_started(2, kWorld);
+    w.fly();
+    CHECK(w.pose_is_stock());
+    w.show(w.turning(45, 10));
+    CHECK(w.visual().turn_yaw_degrees == 0);
+}
+
+void test_turn_and_rock() {
+    // Down a cliff: rock behind the player's own view. The camera stands close; turned away from the rock it has its room.
+    TurnRig g;
+    g.world_cells.at = [](double, double, double z) { return z < 97 ? kWall : kAir; };
+    KilnCameraRequest q = g.turning(120, 0);
+    q.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER;
+    const KilnCameraLease lease = g.show(q);
+    g.fly_for(0.4);
+    CHECK(length(g.arm()) < 3);
+    for (int i = 0; i < 500; ++i) {
+        g.fly();
+        CHECK(g.solid(g.position()) < 0.5 && g.position().z > 97);
+    }
+    g.consistent();
+    CHECK(near(length(g.arm()), 8, 1e-3) && g.held() == 0);
+    // and back into it: never in the rock on the way, close again at the end
+    g.change(lease, [&] { KilnCameraRequest n = q; n.turn = KilnCameraTurn{}; return n; }());
+    for (int i = 0; i < 500; ++i) {
+        g.fly();
+        CHECK(g.solid(g.position()) < 0.5 && g.position().z > 97);
+    }
+    CHECK(g.visual().turn_yaw_degrees == 0 && near(g.arm(), {0, 0, -2.7}, 0.05));
+}
+
+void test_turn_with_the_other_parts() {
+    // the lead moves the point it turns around, the lean goes by the turned view, a kick is in its axes
+    TurnRig g;
+    KilnCameraRequest q = g.air(true, true);
+    q.turn = KilnCameraTurn{90, 0, 90, 0};
+    const KilnCameraLease lease = g.show(q);
+    g.velocity = {0, 0, 45};
+    g.fly_for(6);
+    CHECK(near(g.arm(), {-10.5, 0, 4}, 0.01) && near(g.degrees(), kNaturalDegrees + 14, 0.02));
+    CHECK(g.kick(lease, {0, 0, 1}, 0, 1000) == 0);
+    g.fly(1);
+    CHECK(near(g.arm(), {-9.5, 0, 4}, 0.02));
+    // a heading camera of the same lease has no turn, and one after it starts anew
+    q = g.air(false, false);
+    q.profile.rotation_mode = KILN_CAMERA_FOLLOW_HEADING;
+    g.change(lease, q);
+    g.fly(), g.fly();
+    CHECK(near(rotate(g.rotation(), {0, 0, 1}), {0, 0, 1}, 1e-5) && g.visual().turn_yaw_degrees == 0);
+}
+
+void test_turn_compatibility() {
+    // a snapshot of the size before it: nothing is written past that, and what it had is still there
+    TurnRig g;
+    const KilnCameraLease lease = g.show(g.turning(30, 0));
+    g.fly_for(4);
+    CHECK(g.kick(lease, {0, 0.5, 0}, 0, 1000) == 0);
+    g.fly(1);
+    alignas(KilnCameraVisual) uint8_t room[sizeof(KilnCameraVisual)];
+    std::memset(room, 0x5a, sizeof room);
+    auto* v = reinterpret_cast<KilnCameraVisual*>(room);
+    v->size = static_cast<uint32_t>(offsetof(KilnCameraVisual, turn_yaw_degrees));
+    CHECK(g.frames.get_visual(v) == 0 && v->valid && near(v->kick_metres[1], 0.5, 0.01) && g.visual().turn_yaw_degrees == 30);
+    for (size_t i = offsetof(KilnCameraVisual, turn_yaw_degrees); i < sizeof room; ++i) CHECK(room[i] == 0x5a);
+    // numbers that are none, and out of range
+    KilnCameraLease none = 0;
+    const auto answer = [&](const std::function<void(KilnCameraRequest&)>& change) {
+        KilnCameraRequest b = g.turning(30, 10);
+        b.priority = 9;
+        change(b);
+        return g.core.apply(30, &b, &none, nullptr, nullptr, kOnClient);
+    };
+    for (const auto& bad : std::vector<std::function<void(KilnCameraRequest&)>>{
+             [](KilnCameraRequest& q) { q.turn.yaw_degrees = NAN; }, [](KilnCameraRequest& q) { q.turn.yaw_degrees = 180.1f; },
+             [](KilnCameraRequest& q) { q.turn.yaw_degrees = -181; }, [](KilnCameraRequest& q) { q.turn.pitch_degrees = INFINITY; },
+             [](KilnCameraRequest& q) { q.turn.pitch_degrees = 85.1f; }, [](KilnCameraRequest& q) { q.turn.pitch_degrees = -86; },
+             [](KilnCameraRequest& q) { q.turn.degrees_per_second = NAN; }, [](KilnCameraRequest& q) { q.turn.degrees_per_second = 4.9f; },
+             [](KilnCameraRequest& q) { q.turn.degrees_per_second = 90.1f; }, [](KilnCameraRequest& q) { q.turn.degrees_per_second = -25; },
+             [](KilnCameraRequest& q) { q.turn.degrees_per_second = 0; },  // none, and yet an angle
+             [](KilnCameraRequest& q) { q.turn.rests_ms = 5001; }, [](KilnCameraRequest& q) { q.profile.rotation_mode = KILN_CAMERA_FOLLOW_HEADING; },
+             [](KilnCameraRequest& q) { q.profile.rotation_mode = KILN_CAMERA_FIXED_WORLD; }})
+        CHECK(answer(bad) == KILN_ERR_INVALID_ARGUMENT);
+    for (const KilnCameraTurn& ok : {KilnCameraTurn{180, 85, 90, 5000}, KilnCameraTurn{-180, -85, 5, 0}, KilnCameraTurn{}}) {
+        Stored out;
+        KilnCameraRequest b = g.turning(0, 0);
+        b.turn = ok;
+        CHECK(validate(&b, &out) && !std::memcmp(&out.req.turn, &ok, sizeof ok));
+        b.parts = KILN_CAMERA_SHAKE, b.turn.yaw_degrees = NAN;  // follows nobody: not looked at, and not kept
+        CHECK(validate(&b, &out) && out.req.turn.yaw_degrees == 0 && out.req.turn.degrees_per_second == 0);
+    }
+    // the bit goes with the profile's
+    uint64_t bits = 0;
+    CHECK(g.core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &bits) == KILN_OK && (bits & kTurn) == kTurn);
+    TurnRig p(kTurn & ~KILN_CAMERA_CAP_LOCAL_PROFILE);
+    CHECK(p.core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &bits) == KILN_OK && !(bits & KILN_CAMERA_CAP_LOCAL_TURN));
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
     // with a name: only that test (the red-first runs)
     const struct {
@@ -3111,6 +3442,14 @@ int main(int argc, char** argv) {
                  {"tremble", test_tremble},
                  {"kick", test_kick},
                  {"kick_edges", test_kick_edges},
+                 {"turn", test_turn},
+                 {"turn_updates", test_turn_updates},
+                 {"turn_none", test_turn_none_is_as_before},
+                 {"turn_ends", test_turn_ends},
+                 {"turn_hard_ends", test_turn_hard_ends},
+                 {"turn_rock", test_turn_and_rock},
+                 {"turn_parts", test_turn_with_the_other_parts},
+                 {"turn_compat", test_turn_compatibility},
                  {"pre_teardown", test_follow_pre_teardown},
                  {"expired_staged", test_expired_staged_follow},
                  {"follow_transitions", test_follow_transitions_late_join_and_teardown}};

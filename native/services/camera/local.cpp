@@ -170,7 +170,7 @@ struct Why {
     uint32_t reason = 0;
     std::string text;
 };
-constexpr int kWhys = 13;
+constexpr int kWhys = 16;
 Why g_why[kWhys];
 int bit_index(uint64_t bit) {
     for (int i = 1; i < kWhys; ++i)
@@ -183,10 +183,12 @@ void why_off(uint64_t bits, uint32_t reason, const std::string& text) {
         if ((bits >> i & 1) && !g_why[i].reason) g_why[i] = Why{reason, text};
 }
 constexpr uint64_t kWriteBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT;
+                                KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT |
+                                KILN_CAMERA_CAP_LOCAL_TURN;
 // The rows that read a sampled position: only the follow profile (its target), and staying clear of rock with it. A path and a shake read none since the
 // distance bound from the player went (0.2.0-dev.31.25).
-constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT;
+constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT |
+                                  KILN_CAMERA_CAP_LOCAL_TURN;
 constexpr uint64_t kClientBits = kWriteBits | KILN_CAMERA_CAP_RENDERED_SNAPSHOT;
 
 // keen::ecs::RenderTransform as kiln.types reflects it: 176 bytes, a 56-byte WorldTransform `transform` at +0 with the
@@ -405,7 +407,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     std::string voxels_why;
     VoxelSource* voxels = have_gf ? game_voxels(api, [](uint32_t epoch) { if (g_backend) g_backend->note_closer_fault(epoch); }, &voxels_why) : nullptr;
     g_backend->set_voxels(voxels);
-    if (!profile_row) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_profile is off on this game build");
+    if (!profile_row) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_TURN, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_profile is off on this game build");
     if (!pose_row) why_off(KILN_CAMERA_CAP_LOCAL_KICK, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_pose is off on this game build");
     if (!voxels) why_off(KILN_CAMERA_CAP_LOCAL_CLOSER, KILN_CAP_REASON_SYMBOL_MISSING, "terrain cannot be read: " + voxels_why);
     g_snapshot = captured && snapshot_row;
@@ -414,7 +416,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     if (selection && captured && g_client) {
         if (fov_row) g_serving |= KILN_CAMERA_CAP_LOCAL_FOV;
         if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_KICK;
-        if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | (voxels ? KILN_CAMERA_CAP_LOCAL_CLOSER : 0);
+        if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_TURN | (voxels ? KILN_CAMERA_CAP_LOCAL_CLOSER : 0);
         if (shake_row) g_serving |= KILN_CAMERA_CAP_LOCAL_SHAKE;
     }
     g_backend->set_serving(g_serving);

@@ -253,6 +253,32 @@ public sealed class RequestTests
     }
 
     [Fact]
+    public void An_extra_turn_is_carried_as_it_is_and_refused_by_name_outside_its_range()
+    {
+        var p = new CameraProfile(new EntityId(77), 8, Vector3.Zero);
+        CameraNative.Turn Of(CameraTurn? turn) => Local(Follow(p with { Turn = turn })).Request.Turn;
+        Assert.Equal(default, Of(null));   // not set: as before
+        Assert.Equal(new CameraNative.Turn { DegreesPerSecond = 25, RestsMs = 600 }, Of(new CameraTurn()));   // the defaults: back to nothing, at this rate
+        Assert.Equal(new CameraNative.Turn { YawDegrees = -180, PitchDegrees = 85, DegreesPerSecond = 90, RestsMs = 5000 },
+            Of(new CameraTurn { YawDegrees = -180, PitchDegrees = 85, DegreesPerSecond = 90, RestsFor = TimeSpan.FromSeconds(5) }));
+        Assert.Equal(new CameraNative.Turn { YawDegrees = 180, PitchDegrees = -85, DegreesPerSecond = 5 },
+            Of(new CameraTurn { YawDegrees = 180, PitchDegrees = -85, DegreesPerSecond = 5, RestsFor = TimeSpan.Zero }));
+
+        void Refused(string names, CameraTurn turn, CameraProfile? of = null)
+        {
+            var e = Assert.Throws<ArgumentException>(() => Local(Follow((of ?? p) with { Turn = turn })));
+            Assert.Contains(names, e.Message);
+        }
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 180.1f, -181f }) Refused("Turn.YawDegrees", new CameraTurn { YawDegrees = bad });
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 85.1f, -86f }) Refused("Turn.PitchDegrees", new CameraTurn { PitchDegrees = bad });
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, 0f, -25f, 4.9f, 90.1f }) Refused("Turn.DegreesPerSecond", new CameraTurn { DegreesPerSecond = bad });
+        foreach (var bad in new[] { TimeSpan.FromMilliseconds(-1), TimeSpan.FromTicks(5), TimeSpan.FromMilliseconds(5001) }) Refused("Turn.RestsFor", new CameraTurn { RestsFor = bad });
+        foreach (var mode in new[] { CameraRotationMode.FollowHeading, CameraRotationMode.FixedWorld }) Refused("RotationMode.FreeOrbit", new CameraTurn { YawDegrees = 5 }, p with { RotationMode = mode });
+        // a free orbit still refuses a rotation of its own, with a turn too
+        Refused("Profile.Rotation", new CameraTurn { YawDegrees = 5 }, p with { Rotation = Quaternion.CreateFromYawPitchRoll(0.5f, 0, 0) });
+    }
+
+    [Fact]
     public void A_push_is_finite_metres_and_1_ms_to_120_s_long()
     {
         static CameraNative.KickPush Of(Vector3 metres, double rises, double falls) =>
