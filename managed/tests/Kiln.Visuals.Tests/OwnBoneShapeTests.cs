@@ -472,7 +472,7 @@ public sealed class OwnBoneShapeTests : IDisposable
 
     // ---- kiln:own-bone-shapes frames ----
 
-    private static OwnBoneRow Row(uint set, ushort joint, float y = 2) => new(set, joint, new(0, 0.6f, 0, 0.8f), new(0.1f, -0.2f, 0.3f), new(1, y, 1));
+    private static OwnBoneRow Row(uint set, ushort joint, float y = 2) => new(set, joint, (ushort)(joint * 7), new(0, 0.6f, 0, 0.8f), new(0.1f, -0.2f, 0.3f), new(1, y, 1));
 
     private static readonly OwnBoneEntry[] Entries = [new(10, [Row(5, 102), Row(5, 104), Row(9, 102, 3)]), new(2000, [Row(9, 103)])];
 
@@ -501,7 +501,7 @@ public sealed class OwnBoneShapeTests : IDisposable
         Assert.False(reset);
         Same(Entries, entries);
         var row = set.AsSpan(12, 48);
-        Assert.Equal((5u, (ushort)102, (ushort)0), (BinaryPrimitives.ReadUInt32LittleEndian(row), BinaryPrimitives.ReadUInt16LittleEndian(row[4..]), BinaryPrimitives.ReadUInt16LittleEndian(row[6..])));
+        Assert.Equal((5u, (ushort)102, (ushort)(102 * 7)), (BinaryPrimitives.ReadUInt32LittleEndian(row), BinaryPrimitives.ReadUInt16LittleEndian(row[4..]), BinaryPrimitives.ReadUInt16LittleEndian(row[6..])));
         var f = new float[10];
         for (var i = 0; i < f.Length; i++) f[i] = BinaryPrimitives.ReadSingleLittleEndian(row[(8 + 4 * i)..]);
         Assert.Equal([0, 0.6f, 0, 0.8f, 0.1f, -0.2f, 0.3f, 1, 2, 1], f);
@@ -560,7 +560,6 @@ public sealed class OwnBoneShapeTests : IDisposable
             { "entry's spare", With(b => U(b, 10, 1)) },
             { "set 0", With(b => W(b, 12, 0)) },
             { "a bone of the player's", With(b => U(b, 16, 101)) },
-            { "row's spare", With(b => U(b, 18, 1)) },
             { "joints not ascending", With(b => U(b, 16, 104)) },
             { "sets not ascending", With(b => W(b, 12, 10)) },
             { "turn NaN", With(b => F(b, 20, float.NaN)) },
@@ -641,6 +640,12 @@ public sealed class OwnBoneShapeTests : IDisposable
         BoneCatalog.Register(elf with { Joints = new Dictionary<string, int> { ["horn"] = 102, ["ear_L"] = 103, ["ear_R"] = 104 } });   // reloaded
         OwnBoneShapeSync.ServerTick();
         Assert.Equal(new ushort[] { 103, 104 }, Assert.Single(Decode(_host.Broadcasts[^1].Body)).Rows.Select(r => r.Joint));
+
+        var sent = _host.Broadcasts.Count;                                        // two that are as long change places: clients hear the names
+        BoneCatalog.Register(elf with { Joints = new Dictionary<string, int> { ["horn"] = 102, ["ear_R"] = 103, ["ear_L"] = 104 } });
+        OwnBoneShapeSync.ServerTick();
+        Assert.Equal(sent + 1, _host.Broadcasts.Count);
+        Assert.Equal(OwnBoneNames.Check("ear_R"), Assert.Single(Decode(_host.Broadcasts[^1].Body)).Rows[0].Name);
 
         BoneCatalog.Forget("elf");                                                // unloaded: nothing drawn, and nothing forgotten
         OwnBoneShapeSync.ServerTick();
@@ -769,6 +774,107 @@ public sealed class OwnBoneShapeTests : IDisposable
         Assert.Equal(new uint[] { 10, 2000 }, _sink.Drawn.Keys.Order());
         Assert.Equal(Entries[0].Rows, _sink.Drawn[10]);
         Assert.Single(_host.Broadcasts);
+    }
+
+    // ---- another version of the mod on the client ----
+
+    private static readonly string[] Theirs = ["ear_L", "ear_R", "horn"];
+
+    // elf:head with these bones in this order, and a mod that is the same everywhere.
+    private static void Version(params string[] bones)
+    {
+        BoneEntries.Set("elf", "head", bones);
+        BoneEntries.Set("ram", "horns", ["left"]);
+    }
+
+    // What a server whose elf:head has these bones sends of a character. Then this game has no mod yet.
+    private static byte[] SentBy(string[] bones, BodyShape shape, uint entity = 10)
+    {
+        Version(bones);
+        var frame = OwnBoneWire.EncodeSet([new(entity, OwnBoneNames.Rows(shape.OwnBones))], 4096)[0];
+        BoneCatalog.Reset();
+        return frame;
+    }
+
+    private string[] Drawn(EntityId of) => _sink.Drawn.TryGetValue(of.Value, out var rows)
+        ? [.. rows.Select(r => BoneCatalog.FindSet(r.Set)!).Zip(rows, (s, r) => $"{s.Full}/{s.Joints.Single(j => j.Value == r.Joint).Key} {r.Scale.Y}").Order()] : [];
+
+    [Fact]
+    public void The_same_version_draws_every_bone()
+    {
+        var frame = SentBy(Theirs, Ears(1.5f));
+        Version(Theirs);
+        Join();
+        Assert.True(OwnBoneShapeSync.OnFrame(true, OwnBoneWire.MsgSet, frame));
+        Assert.Equal(["elf:head/ear_L 1.5", "elf:head/ear_R 1.5"], Drawn(P));
+        Assert.Empty(_host.Logs);
+    }
+
+    [Fact]
+    public void A_version_with_its_bones_in_another_order_moves_no_wrong_bone_and_says_so_once()
+    {
+        var look = Shape(("elf:head/ear_L", Long(1.5f)), ("elf:head/ear_R", Long(2)), ("ram:horns/left", Long(3)));
+        var (p, q) = (SentBy(Theirs, look), SentBy(Theirs, Ears(4), Q.Value));
+        Version("horn", "ear_R", "ear_L");                                        // the left ear's place is the horn's; the right ear stayed
+        Join();
+        Assert.True(OwnBoneShapeSync.OnFrame(true, OwnBoneWire.MsgSet, p));
+        Assert.True(OwnBoneShapeSync.OnFrame(true, OwnBoneWire.MsgSet, q));
+        Assert.Equal(["elf:head/ear_R 2", "ram:horns/left 3"], Drawn(P));
+        Assert.Equal(["elf:head/ear_R 4"], Drawn(Q));
+        Assert.Equal(_sink.Drawn[P.Value], OwnBoneShapeSync.ClientRowsOf(P));     // the own figure in the previews too
+        OwnBoneShapeSync.GiveAgain();
+        OwnBoneShapeSync.ClientTick();
+        Assert.Contains("the mod elf is another version here than on the server: elf:head has other bones", Assert.Single(_host.Logs));
+    }
+
+    [Fact]
+    public void A_bone_this_version_doesnt_have_is_left_out()
+    {
+        var frame = SentBy(Theirs, Ears(1.5f));
+        Version("ear_L");
+        Join();
+        Assert.True(OwnBoneShapeSync.OnFrame(true, OwnBoneWire.MsgSet, frame));
+        Assert.Equal(["elf:head/ear_L 1.5"], Drawn(P));
+        Assert.Equal(["elf:head/ear_L"], OwnBoneNames.Named(OwnBoneShapeSync.ClientRowsOf(P)).Keys);
+        Assert.Single(_host.Logs);
+    }
+
+    [Fact]
+    public void A_set_that_isnt_here_yet_is_no_other_version_and_the_right_one_is_drawn_without_a_new_join()
+    {
+        var frame = SentBy(Theirs, Ears(1.5f));
+        Join();
+        Assert.True(OwnBoneShapeSync.OnFrame(true, OwnBoneWire.MsgSet, frame));
+        Elf(cooked: false);
+        OwnBoneShapeSync.ClientTick();
+        Assert.Empty(_host.Logs);
+        Version("horn");                                                          // an old version comes
+        OwnBoneShapeSync.ClientTick();
+        Assert.Empty(Drawn(P));
+        Assert.Single(_host.Logs);
+        Version(Theirs);                                                          // and is updated
+        OwnBoneShapeSync.ClientTick();
+        Assert.Equal(["elf:head/ear_L 1.5", "elf:head/ear_R 1.5"], Drawn(P));
+        Assert.Single(_host.Logs);
+
+        Version("horn");
+        OwnBoneShapeSync.Disconnected();                                          // the next server is told of again
+        Assert.True(OwnBoneShapeSync.OnFrame(true, OwnBoneWire.MsgSet, frame));
+        Assert.Equal(2, _host.Logs.Count);
+    }
+
+    [Fact]
+    public void A_name_whose_check_is_0_is_compared_like_any_other()
+    {
+        var zero = Enumerable.Range(0, int.MaxValue).Select(i => $"b{i}").First(n => OwnBoneNames.Check(n) == 0);
+        var frame = SentBy([zero, "horn"], Shape(($"elf:head/{zero}", Long(2))));
+        Version(zero, "horn");
+        Join();
+        Assert.True(OwnBoneShapeSync.OnFrame(true, OwnBoneWire.MsgSet, frame));
+        Assert.Equal([$"elf:head/{zero} 2"], Drawn(P));
+        Version("horn", zero);                                                    // 0 doesn't stand for any bone
+        OwnBoneShapeSync.ClientTick();
+        Assert.Empty(Drawn(P));
     }
 
     // ---- with the channels an older Kiln knows ----

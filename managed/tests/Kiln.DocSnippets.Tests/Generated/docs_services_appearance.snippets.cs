@@ -160,7 +160,7 @@ namespace DocSnippets.docs_services_appearance_8
     {
         public async Task Run()
         {
-#line 333 "docs/kiln/services/appearance.md"
+#line 334 "docs/kiln/services/appearance.md"
 var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
 {
@@ -183,7 +183,7 @@ namespace DocSnippets.docs_services_appearance_9
     {
         public async Task Run()
         {
-#line 419 "docs/kiln/services/appearance.md"
+#line 420 "docs/kiln/services/appearance.md"
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
 var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent
@@ -211,7 +211,7 @@ namespace DocSnippets.docs_services_appearance_10
     {
         public async Task Run()
         {
-#line 467 "docs/kiln/services/appearance.md"
+#line 468 "docs/kiln/services/appearance.md"
 if (!Capabilities.Is(Client.RangedWeaponCapability) || !Capabilities.Is(BodyPlaces.Capability)) return;
 if (BodyPlaces.FindPart("my-mod:bow") is not { } bow) return;
 void UpdateBow(EntityId who, RangedWeapon hand)
