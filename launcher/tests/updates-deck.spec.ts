@@ -636,6 +636,7 @@ const BLOCKED: Mods = {
 };
 
 test("a mod without an update says why, and its one button has the focus", async ({ page }) => {
+  test.setTimeout(120_000); // (nine mods' pages with the D-pad alone: about 50 s on a quiet machine)
   await open(page, { weather: false, mods: BLOCKED });
   await tab(page, "mods");
   await expect(modRow(page, "big-stacks")).toContainText("Needs a newer Kiln", { timeout: 15_000 });
