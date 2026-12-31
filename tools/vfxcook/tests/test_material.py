@@ -1410,7 +1410,7 @@ class LayersAndDetail(Base):
         "tex/ao.png": painted(16, 16, lambda x, y: (160, 0, 0, 255)),
         "tex/h.png": painted(16, 16, lambda x, y: (96, 96, 96, 255)),
         "tex/mask.png": painted(16, 16, lambda x, y: (255, 0, 128, 255)),
-        "tex/mask_all.png": painted(16, 16, lambda x, y: (255, 255, 255, 255)),
+        "tex/mask_all.png": painted(16, 16, lambda x, y: (255, 192, 128, 255)),
         "tex/empty.png": painted(16, 16, lambda x, y: (0, 0, 0, 255)),
         "tex/blend.png": painted(16, 16, lambda x, y: (128, 128, 128, 255)),
         "tex/ov_n.png": painted(16, 16, lambda x, y: (180, 128, 255, 255)),
