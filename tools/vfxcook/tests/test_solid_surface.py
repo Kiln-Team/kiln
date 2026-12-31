@@ -641,6 +641,7 @@ class Cooked(unittest.TestCase):
                         self.assertRegex(r["why"], "not defined before insertion site|could not match tangent frame")
                         self.assertIsNone(out)
 
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
     def test_mutated_gbuffer_flags_read_and_old_version_are_refused(self):
         gb, _ = game_shaders()
         fs = next(iter(gb.values()))
