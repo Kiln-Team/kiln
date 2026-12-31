@@ -915,6 +915,16 @@ ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
     o["loops"] = info.loops;
     o["loopCap"] = info.loop_cap;
     o["clampedIndices"] = info.clamped;
+    if (kind == "solid") o["pictures"] = info.pictures + cut.pictures;
+    std::vector<std::string> guessed = info.guessed_pictures;
+    for (const std::string& f : cut.guessed_pictures)
+        if (std::find(guessed.begin(), guessed.end(), f) == guessed.end()) guessed.push_back(f);
+    if (!guessed.empty()) {
+        std::string in;
+        for (const std::string& f : guessed) in += (in.empty() ? "" : ", ") + f;
+        o["note"] = "in " + in + ": kiln_picture(slot, uv) inside an if or a loop guesses the picture's size step, as the neighbouring pixels may not run that code: "
+                    "read it before the if, or give it a footprint: kiln_picture(slot, uv, c.uvFootprint)";
+    }
     if (cuts) o["cut"] = {{"cost", cut.cost}, {"loops", cut.loops}, {"loopCap", cut.loop_cap}, {"clampedIndices", cut.clamped}, {"linkedBytes", cut_linked.size()}};
     if (bad.empty()) o["linkedBytes"] = linked.size();
     if (linked_out) *linked_out = std::move(linked);
@@ -953,6 +963,8 @@ int cmd_surface(const Args& a) {
             o["functions"] = g.functions;
             o["privates"] = g.privates;
             o["bound"] = g.bound;
+            o["pictures"] = g.pictures;
+            if (!g.no_pictures.empty()) o["noPictures"] = g.no_pictures;
             ok = g.verdict == SolidGraft::grafted;
         } else {
             const GridGraftInfo g = graft_grid_surface(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);

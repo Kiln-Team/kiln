@@ -520,6 +520,14 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         if (!l.height.empty()) read(add(MapRecipe::Kind::height, kPbrHeightMap1, "height1", kFormatBc4Unorm), 0, l.height, "secondLayer.height");
         if (l.blend.use_map) read(add(MapRecipe::Kind::height, kPbrBlendMap, "blend", kFormatBc4Unorm), 0, l.blend.map, "secondLayer.blend");
     }
+    // The hook's own pictures, where a material of one layer has nothing (spv_graft.h reads them there), in the order the game has the images of
+    // those places. BC7, which keeps four channels.
+    static constexpr struct { uint32_t slot; size_t picture; const char *what, *field; } kPictures[kMaxPictures] = {
+        {kPbrEmissiveMap1, 2, "picture2", "pictures[2]"}, {kPbrAlbedoMap1, 0, "picture0", "pictures[0]"},
+        {kPbrNormalMap1, 1, "picture1", "pictures[1]"}, {kPbrParamsMap1, 3, "picture3", "pictures[3]"}};
+    for (const auto& k : kPictures)
+        if (!d.second_layer && k.picture < d.pictures.size())
+            read(add(MapRecipe::Kind::picture, k.slot, k.what, d.pictures[k.picture].color ? kFormatBc7Srgb : kFormatBc7Unorm), 0, d.pictures[k.picture].map, k.field);
     // One map a channel, as the game has them. Whether a channel holds anything is known only from its pixels: build_material leaves out what is empty.
     if (!d.tint_mask.empty()) {
         static constexpr const char* kWhat[3] = {"tint0", "tint1", "tint2"};
@@ -606,6 +614,7 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
             img.px = std::move(pixels);
             return true;
         }
+        case MapRecipe::Kind::picture: return read(0, &img);  // as it is
         case MapRecipe::Kind::emissive: {
             if (!r.file[0].empty()) {
                 if (!read(0, &img)) return false;

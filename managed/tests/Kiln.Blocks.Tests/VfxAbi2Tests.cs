@@ -498,6 +498,35 @@ public sealed class VfxAbi2Tests
         }
     }
 
+    [Fact]
+    public void Material_pictures_read_back_and_refuse_what_the_builder_refuses()
+    {
+        var made = new MaterialBlock { Shader = "fx/rust.spv", Pictures = ["textures/rust.png", new("textures/noise.png", Color: false)] };
+        var (handle, low, _) = Compiler.Lower(new ModBlocks("vfx-pictures", 1), "rust", made);
+        Assert.Contains("\"pictures\":[\"textures/rust.png\",{\"map\":\"textures/noise.png\",\"color\":false}]", low.Json.ToJsonString());
+        Assert.Equal(made.Pictures, Assert.IsType<MaterialBlockHandle>(handle).Block.Pictures);
+        Assert.DoesNotContain("pictures", Compiler.Lower(new ModBlocks("vfx-pictures", 1), "plain", new MaterialBlock { Shader = "fx/rust.spv" }).Item2.Json.ToJsonString());
+
+        var parsed = BlockJson.Parse<MaterialBlock>("""{ "shader": "a.spv", "pictures": ["a.png", { "map": "b.png", "comment": "x" }, { "map": 3, "map": "c.png", "color": true }] }""");
+        Assert.Equal([new("a.png"), new("b.png"), new("c.png", true)], parsed.Pictures!);
+        foreach (var wrong in new[] { "\"a.png\"", "[3]", "[{}]", "[{\"map\":\"a.png\",\"color\":1}]", "[{\"map\":\"a.png\",\"color\":null}]", "[{\"map\":\"a.png\",\"colour\":true}]" })
+            Assert.ThrowsAny<Exception>(() => BlockJson.Parse<MaterialBlock>($"{{\"shader\":\"a.spv\",\"pictures\":{wrong}}}"));
+
+        foreach (var (field, bad) in new (string, MaterialBlock)[]
+                 {
+                     ("pictures", made with { Shader = null }),
+                     ("pictures", made with { Shader = null, Pictures = [] }),
+                     ("pictures", made with { Pictures = ["a.png", "a.png", "a.png", "a.png", "a.png"] }),
+                     ("pictures", made with { SecondLayer = new MaterialLayerBlock { Blend = VertexChannel.R } }),
+                     ("pictures", made with { Kind = MaterialKind.Transparent }),
+                     ("pictures", new MaterialBlock { Edits = "39745562-5d58-4749-bc64-582e5630324a", Subsurface = true, Pictures = ["a.png"] }),
+                     ("pictures[1]", made with { Pictures = ["a.png", "a.jpg"] }),
+                     ("pictures[0]", made with { Pictures = ["../a.png"] }),
+                     ("pictures[0]", made with { Pictures = [null!] }),
+                 })
+            Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("vfx-pictures", 1), "bad", bad)).Field);
+    }
+
     private static string? VfxError(VfxBlock block) =>
         Record.Exception(() => Compiler.Define(new ModBlocks("vfx-limit", 1) { ManifestClients = "mod" }, "big", block))?.Message;
 

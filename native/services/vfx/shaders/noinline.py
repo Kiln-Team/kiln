@@ -3,7 +3,8 @@
 
     python3 noinline.py in.spv out.spv [NAME ...]
 
-Without names: the three kiln_hook_* functions of kiln_sprite_hooked. With names: exactly those functions (kiln_surface_linkable).
+Without names: the three kiln_hook_* functions of kiln_sprite_hooked. With names: exactly those functions (kiln_surface_linkable); a name
+given twice has two forms (kiln_picture).
 """
 import struct
 import sys

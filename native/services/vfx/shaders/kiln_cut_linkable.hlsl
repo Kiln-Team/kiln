@@ -8,10 +8,12 @@
 //
 // kiln_cut_dispatch is what goes into the game's shaders (docs/re/shader-cut-and-pictures.md): true where the pixel is to be left out.
 // Every pass hands it the same values for the same point of the model, so all of them leave out the same pixels.
+//
+// The two kiln_picture are as in kiln_solid_linkable.hlsl: the graft writes their bodies.
 #include "kiln_solid.hlsl"
 
-// A link point: the cook makes one copy per distinct hook module.
-float kiln_solid_cut(KilnCutContext c) { return 1.0f; }
+// A link point: the cook makes one copy per distinct hook module. It never runs itself; its reads keep the compiler from dropping both forms.
+float kiln_solid_cut(KilnCutContext c) { return 1.0f + kiln_picture(0u, c.uv).x + kiln_picture(0u, c.uv, c.uv).x; }
 
 // Written by the cook: for a tag, fills c.tint and c.c0..c3. false: no such tag, or its material doesn't cut.
 bool kiln_cut_case(uint tag, inout KilnCutContext c)

@@ -264,6 +264,8 @@ struct HookLinkInfo {
     uint32_t loops = 0;              // loop headers in linked code, each capped
     uint32_t loop_cap = 0;           // loop header passes allowed per hook call (0: no loops)
     uint32_t clamped = 0;            // dynamic indices clamped
+    uint32_t pictures = 0;           // places where linked code reads one of the material's pictures (kiln_picture; solid surfaces, since 1.1.1)
+    std::vector<std::string> guessed_pictures;  // the functions where one is read inside an if or a loop without a footprint: its size step is a guess
     size_t linked_size = 0;
 };
 using ModModuleInfo = HookLinkInfo;
@@ -673,6 +675,12 @@ struct MaterialDetailDef {
 };
 
 // One block of the "materials" section. Everything a kind sets is in `kind_defaults`, so a field written in the block always wins.
+// A picture for the material's own surface hook to read (kiln_picture, kiln_solid.hlsl; since 1.1.1).
+struct MaterialPictureDef {
+    std::string map;    // PNG
+    bool color = true;  // sRGB, as a colour picture is; false: its numbers as they are
+};
+constexpr uint32_t kMaxPictures = 4;  // the second layer's map places a read can take: albedo, normal, emissive, params
 struct MaterialDef {
     std::string name, id_name, where, kind = "opaque";
     std::string albedo;                     // PNG, sRGB; alpha is what alphaTest cuts by
@@ -712,6 +720,7 @@ struct MaterialDef {
     std::optional<SubsurfaceDef> scattering;
     std::optional<MaterialLayerDef> second_layer;
     std::optional<MaterialDetailDef> detail;
+    std::vector<MaterialPictureDef> pictures;  // kMaxPictures at most, in the places of the second layer's maps: never with one
     bool edits = false;  // the GUID in replaces keeps its own material, with just this edit
     std::optional<Guid> replaces;           // a game material this one draws in place of: built under its GUID, served as an override
 };
@@ -771,7 +780,7 @@ using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, st
 // One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
 // same map (kiln-vfx's build makes it once).
 struct MapRecipe {
-    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface };  // a new one goes last: key() writes the number
+    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface, picture };  // a new one goes last: key() writes the number
     Kind kind = Kind::albedo;
     uint32_t slot = 0;  // kPbr*Map
     const char* what = "";
@@ -919,6 +928,8 @@ struct SolidGraftInfo {
     uint32_t functions = 0;
     uint32_t privates = 0;
     uint32_t bound = 0;
+    uint32_t pictures = 0;    // kiln_picture functions the hooks call that got their bodies
+    std::string no_pictures;  // the hooks call one, but the game's shader doesn't read its pictures as expected: they read 0
 };
 SolidGraftInfo graft_solid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* solid, size_t solid_size, std::vector<uint32_t>* out);
 

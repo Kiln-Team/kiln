@@ -4642,6 +4642,12 @@ fn material_kiln(out: &mut Out, m: &LMod) {
         Some(format!("material \"{name}\" in {file} has \"{field}\", {}new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material.",
             if field == "shader" { "on a solid material " } else { "" }))
     });
+    wants_kiln(out, m, codes::MATERIAL_KILN, "1.1.1", || {
+        let (file, name) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            f.root.as_ref()?.get("materials")?.as_object()?.iter().find(|b| b.value.get("pictures").is_some()).map(|b| (in_mod(m, &f.path), &b.key))
+        })?;
+        Some(format!("material \"{name}\" in {file} has \"pictures\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that material."))
+    });
 }
 
 /// KL320 to KL325 over one mod. Returns how many references a missing catalog left unchecked.
@@ -4731,6 +4737,12 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                             entries.push(("detail/occlusion".to_string(), name, occ.span));
                         }
                     }
+                }
+            }
+            for (i, p) in b.value.get("pictures").and_then(Node::as_array).into_iter().flatten().enumerate() {
+                let (file, key) = p.get("map").map_or_else(|| (p, format!("pictures/{i}")), |f| (f, format!("pictures/{i}/map")));
+                if let Some(name) = file.as_str() {
+                    entries.push((key, name, file.span));
                 }
             }
             for (key, name, span) in entries {

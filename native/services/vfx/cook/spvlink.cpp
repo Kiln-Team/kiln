@@ -1325,13 +1325,18 @@ struct LinkKind {
     const char* wrapper;  // "sprite"
     const char* none;     // the hook module defines none of the slots
     const char* kit;      // the kit a hook is built against
+    bool pictures = false;  // a hook's calls of kiln_picture go to the wrapper's own, whose bodies the graft writes
 };
 const LinkKind kSpriteLink{"sprite",
                            "defines none of kiln_hook_spawn, kiln_hook_update, kiln_hook_draw (define KILN_SPAWN, KILN_UPDATE or KILN_DRAW before including kiln_hooks_main.hlsl)",
                            "kiln_hooks.hlsl"};
 const LinkKind kSurfaceLink{"surface module", "defines no kiln_surface_hook (define KILN_SURFACE before including kiln_surface_main.hlsl)", "kiln_surface.hlsl"};
-const LinkKind kSolidLink{"solid surface module", "defines no kiln_solid_hook (define KILN_SOLID before including kiln_solid_main.hlsl)", "kiln_solid.hlsl"};
-const LinkKind kCutLink{"cut module", "defines no kiln_solid_cut (define KILN_CUT before including kiln_solid_main.hlsl)", "kiln_solid.hlsl"};
+const LinkKind kSolidLink{"solid surface module", "defines no kiln_solid_hook (define KILN_SOLID before including kiln_solid_main.hlsl)", "kiln_solid.hlsl", true};
+const LinkKind kCutLink{"cut module", "defines no kiln_solid_cut (define KILN_CUT before including kiln_solid_main.hlsl)", "kiln_solid.hlsl", true};
+// The material's pictures (kiln_solid.hlsl): one function without and one with a footprint. What one read counts as in a hook's length: the
+// graft's body is about thirty instructions, and a picture read costs a graphics card more than arithmetic does.
+constexpr const char *kPictureName = "kiln_picture(", *kPictureNoFootprint = "kiln_picture(u1;vf2;";
+constexpr uint64_t kPictureCost = 64;
 std::vector<Slot> sprite_slots() {
     return {{0, "kiln_hook_spawn(", "kiln_hook_spawn(", "spawn"}, {0, "kiln_hook_update(", "kiln_hook_update(", "update"}, {0, "kiln_hook_draw(", "kiln_hook_draw(", "draw"}};
 }
@@ -1412,6 +1417,21 @@ public:
             if (op == OpVariable) privates_.push_back(ins[2]);
             globals.insert(globals.end(), ins.begin(), ins.end());
         }
+        // Reads of the material's pictures: the hook module has the kit's empty functions, Kiln's module the ones the graft fills. Same name and
+        // same signature, and the call goes there; anything else named so is the author's own function.
+        std::vector<uint8_t> picture(h_.funcs.size(), 0);
+        if (kind_.pictures)
+            for (size_t i = 0; i < h_.funcs.size(); ++i) {
+                const auto name = h_.names.find(h_.funcs[i].id);
+                if (name == h_.names.end() || name->second.rfind(kPictureName, 0) != 0) continue;
+                for (const Function& f : w_.funcs) {
+                    const auto own = w_.names.find(f.id);
+                    if (own == w_.names.end() || own->second != name->second || f.type != mapped(h_.funcs[i].type)) continue;
+                    map_[h_.funcs[i].id] = f.id;
+                    picture[i] = name->second == kPictureNoFootprint ? 2 : 1;
+                    break;
+                }
+            }
         // signatures of the hooks against Kiln's link points
         for (size_t s = 0; s < n_slots; ++s) {
             if (!hook[s]) continue;
@@ -1425,7 +1445,7 @@ public:
         // what is reachable from the hooks, and its straight-line cost
         std::vector<uint8_t> reach(h_.funcs.size(), 0);
         std::function<void(size_t)> mark = [&](size_t i) {
-            if (reach[i]) return;
+            if (reach[i] || picture[i]) return;
             reach[i] = 1;
             for (uint32_t c : h_.funcs[i].callees) mark(h_.func_index.at(c));
         };
@@ -1434,6 +1454,7 @@ public:
         std::vector<uint64_t> cost(h_.funcs.size(), 0);
         std::vector<uint8_t> costed(h_.funcs.size(), 0);
         std::function<uint64_t(size_t)> cost_of = [&](size_t i) -> uint64_t {
+            if (picture[i]) return kPictureCost;
             if (costed[i]) return cost[i];
             uint64_t c = h_.funcs[i].own;
             for (const Block& b : h_.funcs[i].blocks)
@@ -1466,6 +1487,13 @@ public:
             return "its hooks are " + std::to_string(root) + " instructions long counting every call (at most " + std::to_string(kHookBudget) + "): make them smaller";
         cap_ = loops ? std::max<uint64_t>(1, kHookBudget / root) : 0;
         info->loop_cap = static_cast<uint32_t>(cap_);
+        for (size_t i = 0; i < h_.funcs.size(); ++i)
+            if (reach[i])
+                for (const Block& b : h_.funcs[i].blocks)
+                    for (const Inst& in : b.body) info->pictures += h_.op(in) == OpFunctionCall && picture[h_.func_index.at(h_.word(in, 3))];
+        if (info->pictures)
+            for (uint32_t id : hook)
+                if (id) find_guessed(h_.func_index.at(id), picture, info);
 
         // Kiln's bits: the counter and the constants the instrumentation needs
         uint_t_ = type_id(OpTypeInt, {32, 0}, &globals);
@@ -1633,6 +1661,65 @@ private:
         for (size_t k = 0; k < in.kinds.size(); ++k) {
             const char c = in.kinds[k];
             if (c == 'T' || c == 'V' || c == 'L' || c == 'F' || c == 'X' || c == 'R') ins[k + 1] = mapped(ins[k + 1]);
+        }
+    }
+
+    // The blocks of a function that every pixel runs which runs the function at all: from the first on, past each if and loop to where its ways
+    // meet, as long as none of those ways leaves the function.
+    std::set<size_t> always(const Function& f) const {
+        std::unordered_map<uint32_t, size_t> at;
+        for (size_t i = 0; i < f.blocks.size(); ++i) at[f.blocks[i].label] = i;
+        std::set<size_t> spine;
+        for (size_t b = 0; spine.insert(b).second;) {
+            const Block& blk = f.blocks[b];
+            const uint32_t end = h_.op(blk.body.back());
+            const uint32_t before = blk.body.size() > 1 ? h_.op(blk.body[blk.body.size() - 2]) : 0;
+            if (before != OpSelectionMerge && before != OpLoopMerge) {
+                if (end != OpBranch) break;
+                b = at.at(blk.succ.front());
+                continue;
+            }
+            if (before == OpLoopMerge) spine.erase(b);  // a loop's first block runs again for the pixels that stay in it
+            const size_t merge = at.at(h_.word(blk.body[blk.body.size() - 2], 1));
+            std::set<size_t> inside{merge};
+            std::vector<size_t> todo;
+            bool leaves = false;
+            for (uint32_t s : blk.succ) todo.push_back(at.at(s));
+            while (!todo.empty()) {
+                const size_t i = todo.back();
+                todo.pop_back();
+                if (!inside.insert(i).second) continue;
+                leaves |= f.blocks[i].succ.empty();
+                for (uint32_t s : f.blocks[i].succ) todo.push_back(at.at(s));
+            }
+            if (leaves) break;
+            b = merge;
+        }
+        return spine;
+    }
+    // Where a picture is read by how fast its uv changes from pixel to pixel, though the neighbouring pixels may not run that code: a warning's worth.
+    void find_guessed(size_t root, const std::vector<uint8_t>& picture, HookLinkInfo* info) const {
+        std::set<std::pair<size_t, bool>> seen;
+        std::vector<std::pair<size_t, bool>> todo{{root, false}};  // a function, and whether some pixels skip it
+        while (!todo.empty()) {
+            const auto [i, some] = todo.back();
+            todo.pop_back();
+            if (!seen.insert({i, some}).second) continue;
+            const Function& f = h_.funcs[i];
+            const std::set<size_t> spine = some ? std::set<size_t>{} : always(f);
+            for (size_t b = 0; b < f.blocks.size(); ++b)
+                for (const Inst& in : f.blocks[b].body) {
+                    if (h_.op(in) != OpFunctionCall) continue;
+                    const size_t to = h_.func_index.at(h_.word(in, 3));
+                    const bool skipped = !spine.count(b);
+                    if (!picture[to]) todo.push_back({to, skipped});
+                    if (picture[to] != 2 || !skipped) continue;
+                    const auto it = h_.names.find(f.id);
+                    std::string name = it == h_.names.end() ? "%" + std::to_string(f.id) : it->second;
+                    name = printable(name.substr(0, name.find('(')));
+                    if (std::find(info->guessed_pictures.begin(), info->guessed_pictures.end(), name) == info->guessed_pictures.end())
+                        info->guessed_pictures.push_back(name);
+                }
         }
     }
 

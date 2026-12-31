@@ -96,13 +96,14 @@ public sealed class NamedFilesPackingTests : IDisposable
             "occlusion": "top.png", "emissive": { "map": "vfx/runes.png" }, "tintMask": "art/skin_mask.png",
             "anisotropy": { "map": "hair/strands.png", "strength": 0.3 }, "height": "hair/wet.png",
             "secondLayer": { "blend": "art/blend.png", "albedo": "art/moss.png", "height": "art/moss_h.png" },
-            "detail": { "normal": "art/weave_n.png", "occlusion": "art/weave_ao.png", "uvScale": 8 }
+            "detail": { "normal": "art/weave_n.png", "occlusion": "art/weave_ao.png", "uvScale": 8 },
+            "pictures": ["art/noise.png", { "map": "vfx/flames.png", "color": false }]
             """);
         if (!fromCode) Write("blocks/m.json", block);
-        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/skin_mask.png", "art/source.png", "art/blend.png", "art/moss.png", "art/moss_h.png", "art/weave_n.png", "art/weave_ao.png", "hair/strands.png", "hair/wet.png", "top.png", "vfx/runes.png" }) Write(file, file);
+        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/skin_mask.png", "art/source.png", "art/blend.png", "art/moss.png", "art/moss_h.png", "art/weave_n.png", "art/weave_ao.png", "art/noise.png", "vfx/flames.png", "hair/strands.png", "hair/wet.png", "top.png", "vfx/runes.png" }) Write(file, file);
         var (code, files, output) = Pack(baked: fromCode ? block : null);
         Assert.True(code == 0, output);
-        Assert.Equal(["art/blend.png", "art/deep/steel_n.png", "art/moss.png", "art/moss_h.png", "art/skin_mask.png", "art/steel.png", "art/steel_mr.png", "art/weave_ao.png", "art/weave_n.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "hair/strands.png", "hair/wet.png", "vfx/runes.png"], files);
+        Assert.Equal(["art/blend.png", "art/deep/steel_n.png", "art/moss.png", "art/moss_h.png", "art/noise.png", "art/skin_mask.png", "art/steel.png", "art/steel_mr.png", "art/weave_ao.png", "art/weave_n.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "hair/strands.png", "hair/wet.png", "vfx/flames.png", "vfx/runes.png"], files);
         Assert.DoesNotContain("not packed", output);
     }
 

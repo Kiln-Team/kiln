@@ -870,6 +870,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         if (!known) ++next_solid_tag;
                         diag.notes.push_back(mod.id + ": " + b.def.shader + ": solid surface hook verified (" + std::to_string(hook_info.cost) +
                                              " instructions" + (hook_info.loop_cap ? ", loops capped at " + std::to_string(hook_info.loop_cap) + " passes" : "") + ")");
+                        const uint32_t reads = hook_info.pictures + cut_info.pictures;
+                        if (reads && b.def.pictures.empty())
+                            diag.warnings.push_back(at + "reads the material's pictures (kiln_picture), and it gives none: they read as 0. Set \"pictures\"");
+                        if (!reads && !b.def.pictures.empty())
+                            diag.warnings.push_back(b.def.where + ".pictures: its shader never reads one (kiln_picture): they only take memory");
                         // Only these pipelines have a fragment shader in the depth and shadow passes: nothing else can have a hole.
                         m.info.cuts = cuts && (m.built.render_flags & (kMatAlphaTested | kMatHashedAlpha));
                         SolidCase c;

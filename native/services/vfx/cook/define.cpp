@@ -1189,6 +1189,31 @@ void parse_detail(P& p, const ojson& v, MaterialDef* def) {
     def->detail = std::move(det);
 }
 
+void parse_pictures(P& p, const ojson& value, MaterialDef* def) {
+    const auto it = value.find("pictures");
+    if (it == value.end()) return;
+    if (!it->is_array()) return p.err("pictures", "expected a list of PNGs, got " + it->dump());
+    if (it->size() > kMaxPictures) return p.err("pictures", std::to_string(it->size()) + " pictures: a surface shader reads " + std::to_string(kMaxPictures) + " at most");
+    if (value.find("shader") == value.end()) p.err("pictures", "goes with a surface shader, which reads them: set \"shader\" too");
+    if (value.find("secondLayer") != value.end())
+        p.err("pictures", "can't go with \"secondLayer\": the pictures lie where the second layer's maps would. Take \"pictures\" or \"secondLayer\" out");
+    for (size_t i = 0; i < it->size(); ++i) {
+        const ojson& v = (*it)[i];
+        const std::string at = "pictures[" + std::to_string(i) + "]";
+        MaterialPictureDef pic;
+        if (v.is_object()) {
+            p.unknown(v, at, {"map", "color", "comment"});
+            const auto m = v.find("map");
+            if (m != v.end()) material_png(p, *m, at + ".map", pic.map);
+            else p.err(at + ".map", "expected a path to a PNG in your mod");
+            if (const auto c = v.find("color"); c != v.end()) p.boolean(*c, at + ".color", &pic.color);
+        } else {
+            material_png(p, v, at, pic.map);
+        }
+        def->pictures.push_back(std::move(pic));
+    }
+}
+
 }  // namespace
 
 bool parse_material(const ojson& value, const std::string& name, const std::string& where, MaterialDef* out, Diagnostics* d) {
@@ -1204,7 +1229,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         return false;
     }
     p.unknown(value, "", {"kind", "albedo", "tint", "tintMask", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "vertexAlpha", "flipBackNormals", "gradient", "anisotropy", "height", "translucent", "dissolve", "uvScale", "secondLayer", "detail", "shader", "shaderConstants", "was", "replaces", "comment", "subsurface", "edits"});
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "vertexAlpha", "flipBackNormals", "gradient", "anisotropy", "height", "translucent", "dissolve", "uvScale", "secondLayer", "detail", "shader", "shaderConstants", "pictures", "was", "replaces", "comment", "subsurface", "edits"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -1378,6 +1403,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         parse_shader_fields(true);
     } else {
         parse_shader_fields(false);
+        parse_pictures(p, value, &def);
     }
     if ((it = value.find("subsurface")) != value.end()) parse_subsurface(p, *it, def, value.contains("translucent"));
     if ((def.anisotropy > 0 || (def.second_layer && def.second_layer->anisotropy > 0)) && def.scattering)  // subsurface.h, kPixelKeepsGameLight

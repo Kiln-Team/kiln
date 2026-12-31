@@ -30,8 +30,8 @@ for name in "${names[@]}"; do
         kiln_sprite_local|kiln_model_local) compile "${name%_local}" "$to" -DKILN_LOCAL_SPACE ;;
         kiln_sprite_hooked) linkable "$name" "$to" ;;
         kiln_surface_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_surface_hook kiln_surface_case kiln_surface_call kiln_surface_dispatch ;;
-        kiln_solid_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_solid_hook kiln_solid_case kiln_solid_call kiln_solid_dispatch ;;
-        kiln_cut_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_solid_cut kiln_cut_case kiln_cut_call kiln_cut_dispatch ;;
+        kiln_solid_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_solid_hook kiln_solid_case kiln_solid_call kiln_solid_dispatch kiln_picture kiln_picture ;;
+        kiln_cut_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_solid_cut kiln_cut_case kiln_cut_call kiln_cut_dispatch kiln_picture kiln_picture ;;
         kiln_decal_grass) compile kiln_decal "$to" -DKILN_DECAL_GRASS ;;   # kiln_decal.hlsl, with the grass list
         *) compile "$name" "$to" ;;
     esac

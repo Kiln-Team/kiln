@@ -1239,12 +1239,16 @@ class Schema(Base):
                       {"kind": "transparent", "shader": "s.spv", "replaces": "00000000-0000-0000-0000-000000000000"},
                       {"kind": "transparent", "shader": "s.spv", "shaderConstants": [0] * 17}, {"kind": "transparent", "shader": "s.spv", "shaderConstants": ["a"]},
                       {"shader": "s.png"}, {"kind": "opaque", "shaderConstants": [1]},
+                      {"pictures": ["a.png"]}, {"shader": "s.spv", "pictures": ["a.png"] * 5}, {"shader": "s.spv", "pictures": "a.png"},
+                      {"shader": "s.spv", "pictures": [{"color": True}]}, {"shader": "s.spv", "pictures": [{"map": "a.png", "color": 1}]},
+                      {"shader": "s.spv", "pictures": ["a.png"], "secondLayer": {"blend": "r"}}, {"kind": "transparent", "shader": "s.spv", "pictures": ["a.png"]},
                       {"edits": "00000000-0000-0000-0000-000000000000", "subsurface": True, "shader": "s.spv"}):
             with self.subTest(block):
                 self.assertTrue(self.check(block))
 
     def test_a_solid_shader_block_the_schema_takes_the_builder_takes(self):
-        block = {"kind": "metal", "albedo": "t.png", "shader": "fx/runes.spv", "shaderConstants": [0.5, -2, 1e3], "comment": "x"}
+        block = {"kind": "metal", "albedo": "t.png", "shader": "fx/runes.spv", "shaderConstants": [0.5, -2, 1e3],
+                 "pictures": ["t.png", {"map": "t.png", "color": False, "comment": 1}], "comment": "x"}
         self.assertEqual(self.check(block), [])
         c = cook(MatMod(self.tmp, "m", {"x": block}, files={"t.png": png(8, 8), "fx/runes.spv": SPV}), tmp=self.tmp)
         self.assertEqual(list(blocks_in(c)), ["x"])
@@ -1554,6 +1558,70 @@ class LayersAndDetail(Base):
         self.assertTrue(any("heightRange" in w for w in cw.report["warnings"]))
         self.assertTrue(any("secondLayer.tintMask" in w for w in cw.report["warnings"]))
         self.assertTrue(any("materials.aniso_em.secondLayer.anisotropy: " in w for w in cw.report["warnings"]), cw.report["warnings"])
+
+
+class Pictures(Base):
+    """The shader's own pictures (pictures), in the places of the second layer's maps. Their reads: test_solid_surface.py and picture_gpu.py."""
+
+    FILES = {"s.spv": SPV, "t/a.png": checker(16, 16), "t/b.png": checker(8, 16, 40), "t/c.png": painted(4, 4, lambda x, y: (200, 100, 50, 25)), "t/d.png": checker(32, 32)}
+    ALL = ["t/a.png", {"map": "t/b.png", "color": False}, {"map": "t/c.png", "color": True, "comment": "x"}, {"map": "t/c.png", "color": False}]
+
+    def test_they_lie_where_the_second_layer_would_and_change_nothing_else(self):
+        kinds = ("opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered")
+        plain = {"albedo": "t/a.png", "normal": "t/a.png", "shader": "s.spv"}
+        mats = {k: {"kind": k, **plain, "pictures": self.ALL} for k in kinds} | {f"{k}_0": {"kind": k, **plain} for k in kinds}
+        mats |= {"one": {"shader": "s.spv", "pictures": ["t/d.png"]}, "nothing": {"shader": "s.spv", "pictures": []},
+                 "detailed": {**plain, "pictures": self.ALL[:2], "detail": "t/a.png", "subsurface": True}}
+        c = cook(MatMod(self.tmp, "m", mats, files=self.FILES), tmp=self.tmp)
+        self.assertEqual(c.report["errors"], [])
+        places = {0x18: "BC7_srgb_block", 0x20: "BC7_unorm_block", 0x28: "BC7_srgb_block", 0x30: "BC7_unorm_block"}
+        for name in mats:
+            self.assertEqual(checks.check_material(guid_of("m", name), decoded(c, "m", name), strict=True), [], name)
+        for k in kinds:
+            v, bare = decoded(c, "m", k), decoded(c, "m", f"{k}_0")
+            images = {im["dataOffset"]: im["texture"] for im in v["images"]}
+            self.assertEqual({at: images[at]["format"] for at in places}, places, k)
+            self.assertEqual([(images[at]["width"], images[at]["height"]) for at in places], [(16, 16), (8, 16), (4, 4), (4, 4)], k)
+            asked = {fb["dataOffset"]: [v["images"][i]["dataOffset"] for i in fb["renderMaterialImageIndices"]] for fb in v["textureFeedbacks"]}
+            self.assertEqual(sorted(asked[0x68]), sorted(places), k)   # their own list of wanted size steps
+            self.assertEqual(block_fields(v)[2](0), 0, k)              # still a material of one layer
+            self.assertEqual(sorted(images.keys() - places), sorted(im["dataOffset"] for im in bare["images"]), k)
+            self.assertEqual(asked[0x64], [bare["images"][i]["dataOffset"] for i in bare["textureFeedbacks"][0]["renderMaterialImageIndices"]], k)
+        got = lambda n: sorted(im["dataOffset"] for im in decoded(c, "m", n)["images"] if im["dataOffset"] in places)  # noqa: E731
+        self.assertEqual((got("one"), got("nothing"), got("detailed")), ([0x18], [], [0x18, 0x20]))
+
+    def test_all_four_channels_arrive(self):
+        c = cook(MatMod(self.tmp, "m", {"x": {"shader": "s.spv", "pictures": self.ALL}}, files=self.FILES), tmp=self.tmp)
+        images = {im["dataOffset"]: im["texture"] for im in decoded(c, "m", "x")["images"]}
+        for at in (0x28, 0x30):
+            got = bc7_flat(c.blob(images[at]["content"]["hash"])[:16])
+            for have, want in zip(got, (200, 100, 50, 25)):
+                self.assertAlmostEqual(have, want / 255, delta=0.005)
+
+    def test_mistakes(self):
+        s = {"shader": "s.spv"}
+        for block, want in (
+            ({**s, "pictures": "t/a.png"}, "materials.x.pictures: expected a list of PNGs"),
+            ({**s, "pictures": ["t/a.png"] * 5}, "materials.x.pictures: 5 pictures: a surface shader reads 4 at most"),
+            ({"pictures": ["t/a.png"]}, "materials.x.pictures: goes with a surface shader"),
+            ({"pictures": []}, "materials.x.pictures: goes with a surface shader"),
+            ({**s, "pictures": ["t/a.png"], "secondLayer": {"blend": "r"}}, "materials.x.pictures: can't go with \"secondLayer\""),
+            ({**s, "pictures": ["t/a.png", 3]}, "materials.x.pictures[1]: expected a path"),
+            ({**s, "pictures": [None]}, "materials.x.pictures[0]: expected a path"),
+            ({**s, "pictures": [{"color": True}]}, "materials.x.pictures[0].map: expected a path to a PNG"),
+            ({**s, "pictures": [{"map": "t/a.png", "color": "yes"}]}, "materials.x.pictures[0].color: "),
+            ({**s, "pictures": [{"map": "t/a.png", "colour": True}]}, "materials.x.pictures[0].colour: unknown field"),
+            ({**s, "pictures": ["t/a.jpg"]}, "materials.x.pictures[0]: "),
+            ({**s, "pictures": ["../a.png"]}, "materials.x.pictures[0]: "),
+            ({**s, "pictures": ["t/a.png", "t/gone.png"]}, "materials.x.pictures[1]: t/gone.png: can't read it"),
+            ({**s, "pictures": ["t/odd.png"]}, "materials.x.pictures[0]: t/odd.png: 6x8 is not a power of two"),
+            ({"kind": "transparent", **s, "pictures": ["t/a.png"]}, "materials.x.pictures: a transparent material draws with its own shader"),
+            ({"edits": "39745562-5d58-4749-bc64-582e5630324a", "subsurface": True, "pictures": ["t/a.png"]}, "materials.x.pictures: edits takes only"),
+        ):
+            with self.subTest(want), tempfile.TemporaryDirectory() as folder:
+                c = cook(MatMod(folder, "m", {"x": block}, files=self.FILES | {"t/odd.png": png(6, 8)}), tmp=folder, ok=(1,))
+                self.assertTrue(any(want in e for e in c.report["errors"]), c.report["errors"])
+                self.assertEqual(c.report["materials"], [])
 
 
 if __name__ == "__main__":

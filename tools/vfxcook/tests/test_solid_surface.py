@@ -31,7 +31,7 @@ sys.path.insert(0, str(REPO / "native" / "services" / "vfx" / "shaders" / "test"
 
 from spvsim import Buffer, Sim, f2u, u2f  # noqa: E402
 from test_material import MatMod, block_fields, decoded  # noqa: E402
-from test_vfxcook import Mod, cook, run  # noqa: E402
+from test_vfxcook import Mod, cook, png, run  # noqa: E402
 
 HAVE_GLSLANG = shutil.which("glslangValidator") is not None
 HAVE_SPIRV_VAL = shutil.which("spirv-val") is not None
@@ -939,6 +939,167 @@ class Cuts(unittest.TestCase):
         self.assertEqual((c.report["materials"][0]["hook"], c.report["materials"][0]["tag"]), (False, 0))
         self.assertTrue(any("kiln_solid_cut() has another signature" in x and "the game's own shaders" in x for x in c.report["warnings"]), c.report["warnings"])
         self.assertNotIn("solidSurfaceModule", c.report)
+
+
+# Reads of the material's own pictures (kiln_picture, since 1.1.1): plain ones where every pixel runs them, and ones with a footprint anywhere.
+PICTURES = KIT + """
+void pictured(inout KilnSolid s, KilnSolidContext c)
+{
+    float4 rust = kiln_picture(0u, c.uv * c.c0.x);
+    if (rust.a > 0.5f) s.color = kiln_picture(1u, c.uv, c.uvFootprint).rgb;
+    s.emissive += kiln_picture(uint(c.c0.y), kiln_flipbook(c.uv, 4, 2, c.time * 12.0f), c.uvFootprint / float2(4.0f, 2.0f)).rgb;
+    s.roughness = rust.r;
+}
+#define KILN_SOLID pictured
+""" + MAIN
+
+# Plain reads whose size step is a guess: in an if, after an early way out, in a loop, and in a function called from an if. `fine` has none.
+GUESSED = KIT + """
+float4 steady(KilnSolidContext c) { return kiln_picture(0u, c.uv); }
+float4 branchy(KilnSolidContext c) { if (c.uv.x > 0.5f) return kiln_picture(0u, c.uv); return float4(0.0f, 0.0f, 0.0f, 1.0f); }
+float4 late(KilnSolidContext c) { if (c.uv.x > 0.5f) return float4(1.0f, 1.0f, 1.0f, 1.0f); return kiln_picture(1u, c.uv); }
+float4 looped(KilnSolidContext c)
+{
+    float4 sum = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    [loop] for (int k = 0; k < 4; ++k) sum += kiln_picture(2u, c.uv * float(k));
+    return sum;
+}
+float4 called(KilnSolidContext c) { return kiln_picture(3u, c.uv); }
+void guessed(inout KilnSolid s, KilnSolidContext c)
+{
+    s.color = steady(c).rgb;
+    s.ao = c.uv.y > 0.5f ? 1.0f : 0.5f;
+    [branch] if (c.uv.y > 0.5f) s.metallic = 0.5f;
+    s.color += kiln_picture(1u, c.uv + s.metallic).rgb;
+    s.emissive = BODY;
+}
+#define KILN_SOLID guessed
+""" + MAIN
+
+FLIPBOOK = KIT + """
+void flip(inout KilnSolid s, KilnSolidContext c) { s.emissive.xy = kiln_flipbook(c.uv, uint(c.c0.x), uint(c.c0.y), c.time) + 1.0f; }
+#define KILN_SOLID flip
+""" + MAIN
+
+
+def instructions(code):
+    """[(opcode, operand words)] of a SPIR-V module."""
+    w, i, out = struct.unpack(f"<{len(code) // 4}I", code), 5, []
+    while i < len(w):
+        out.append((w[i] & 0xFFFF, w[i + 1:i + (w[i] >> 16)]))
+        i += w[i] >> 16
+    return out
+
+
+@unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
+class Pictures(unittest.TestCase):
+    """kiln_picture in a hook: checked, linked to Kiln's own functions, and given their bodies by the graft. picture_gpu.py draws them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kiln-pictures-"))
+        guessed = {f"g_{n}": GUESSED.replace("BODY", f"{n}(c).rgb") for n in ("branchy", "late", "looped")}
+        guessed["g_called"] = GUESSED.replace("s.emissive = BODY;", "if (c.uv.y > 0.5f) s.emissive = called(c).rgb;")
+        guessed["g_fine"] = GUESSED.replace("BODY", "called(c).rgb")
+        cls.built = build({"pictured": PICTURES, "flip": FLIPBOOK, "plain": TINT_GLOW, **guessed})
+        png_ = png(8, 8, (255, 128, 0, 255))
+        files = {f"s/{k}.spv": v[0] for k, v in cls.built.items()} | {f"t/{k}.png": png_ for k in "abcd"}
+        cls.c = cook(MatMod(cls.tmp, "a", {
+            "pictured": {"shader": "s/pictured.spv", "shaderConstants": [2.0, 3.0], "pictures": ["t/a.png", {"map": "t/b.png", "color": False}, "t/c.png", "t/d.png"]},
+            "none": {"shader": "s/pictured.spv"},
+            "unread": {"shader": "s/plain.spv", "pictures": ["t/a.png"]},
+            "flip": {"shader": "s/flip.spv", "shaderConstants": [4.0, 2.0]},
+            "layered": {"shader": "s/pictured.spv", "secondLayer": {"blend": "r"}},
+        }, files=files), tmp=cls.tmp)
+        cls.code = (cls.c.out / "cooked" / "solid_surface.spv").read_bytes()
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_report_counts_reads_and_says_which_guess_their_size_step(self):
+        for name, (_, r) in self.built.items():
+            self.assertTrue(r["ok"], (name, r))
+        self.assertEqual({k: self.built[k][1]["pictures"] for k in ("pictured", "flip", "plain", "g_fine", "g_branchy")},
+                         {"pictured": 3, "flip": 0, "plain": 0, "g_fine": 3, "g_branchy": 3})
+        for name in ("pictured", "flip", "plain", "g_fine"):
+            self.assertNotIn("note", self.built[name][1], name)
+        for name in ("branchy", "late", "looped", "called"):
+            self.assertIn(f"in {name}: kiln_picture(slot, uv) inside an if or a loop", self.built[f"g_{name}"][1]["note"])
+
+    def test_a_read_counts_as_much_as_it_costs(self):
+        self.assertGreater(self.built["pictured"][1]["cost"], 3 * 64)
+        looped = self.built["g_looped"][1]
+        self.assertLessEqual(looped["cost"] * looped["loopCap"], looped["budget"])
+        many = "void f(inout KilnSolid s, KilnSolidContext c) { " + " ".join("s.color += kiln_picture(0u, c.uv).rgb;" for _ in range(260)) + " }\n#define KILN_SOLID f\n"
+        r = build({"many": KIT + many + MAIN})["many"][1]
+        self.assertFalse(r["ok"])
+        self.assertIn("instructions long", r["problem"])
+
+    def test_the_cook_says_when_pictures_and_reads_dont_meet(self):
+        said = self.c.report["warnings"]
+        self.assertEqual(self.c.report["errors"], [])
+        self.assertEqual(len(said), 3, said)
+        for name in ("none", "layered"):
+            self.assertTrue(any(f"materials.{name}.shader: s/pictured.spv: reads the material's pictures (kiln_picture), and it gives none" in w for w in said), said)
+        self.assertTrue(any("materials.unread.pictures: its shader never reads one" in w for w in said), said)
+
+    def test_an_authors_own_function_of_that_name_stays_theirs(self):
+        own = KIT + """
+float4 kiln_picture(uint slot, float3 p) { return float4(p, float(slot)); }
+void f(inout KilnSolid s, KilnSolidContext c) { s.emissive = kiln_picture(3u, c.modelPosition).xyz; s.ao = kiln_picture(1u, c.modelPosition).w; }
+#define KILN_SOLID f
+""" + MAIN
+        code, r = build({"own": own})["own"]
+        self.assertEqual((r["ok"], r["pictures"]), (True, 0), r)
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "own", {"x": {"shader": "s.spv"}}, files={"s.spv": code}), tmp=t)
+            got = SolidProbe((c.out / "cooked" / "solid_surface.spv").read_bytes())(material_tag(c, "own", "x"), model=(0.25, 0.5, 0.75))
+        self.assertEqual(([round(x, 5) for x in got["emissive"]], got["ao"]), ([0.25, 0.5, 0.75], 1.0))
+
+    def test_flipbook_counts_from_the_top_left_and_starts_again(self):
+        probe, tag = SolidProbe(self.code), material_tag(self.c, "a", "flip")
+        for frame, (col, row) in ((0.0, (0, 0)), (3.9, (3, 0)), (4.0, (0, 1)), (7.0, (3, 1)), (8.0, (0, 0)), (17.0, (1, 0)), (-1.0, (3, 1)), (-8.0, (0, 0))):
+            for uv in ((0.25, 0.5), (1.25, -0.5)):   # a repeat shows the same picture
+                x, y, _ = probe(tag, uv=uv, time=frame)["emissive"]
+                self.assertAlmostEqual(x - 1.0, (col + 0.25) / 4, places=5, msg=(frame, uv))
+                self.assertAlmostEqual(y - 1.0, (row + 0.5) / 2, places=5, msg=(frame, uv))
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_the_graft_writes_the_reads_into_all_four_game_shaders(self):
+        gb, _ = game_shaders()
+        plain = (cook(MatMod(self.tmp, "b", {"x": {"shader": "p.spv"}}, files={"p.spv": self.built["plain"][0]}), tmp=self.tmp / "plain").out / "cooked" / "solid_surface.spv").read_bytes()
+        for name, fs in gb.items():
+            with self.subTest(name):
+                r, out = graft(fs, self.code)
+                self.assertEqual((r["verdict"], r["pictures"], "noPictures" in r), ("grafted", 2, False), r)
+                if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
+                    self.assertEqual(r.get("validated"), "spirv-val passed", r)
+                before, after = instructions(fs), instructions(out)
+                count = lambda code, op, *tail: sum(o == op and (not tail or x[-len(tail):] == tail) for o, x in code)  # noqa: E731
+                self.assertEqual(count(after, 88) - count(before, 88), 2)          # the two reads, with gradients
+                self.assertEqual(count(after, 71, 5300) - count(before, 71, 5300), 8)   # everything that depends on the slot is NonUniform
+                self.assertEqual([x for o, x in after if o == 17], [x for o, x in before if o == 17])   # no capability the game's shader lacks
+                r, out = graft(fs, plain)   # a start without pictures: nothing of them comes along
+                self.assertEqual((r["verdict"], r["pictures"], "noPictures" in r), ("grafted", 0, False), r)
+                self.assertEqual((count(instructions(out), 88), count(instructions(out), 71, 5300)), (count(before, 88), count(before, 71, 5300)))
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_a_game_shader_that_reads_its_pictures_another_way_still_gets_the_hooks(self):
+        gb, _ = game_shaders()
+        fs = next(iter(gb.values()))
+        w = list(struct.unpack(f"<{len(fs) // 4}I", fs))
+        floats = {x[0] for o, x in instructions(fs) if o == 22}
+        i, fifteen = 5, None
+        while i < len(w):   # the size steps end at 14 instead of 15
+            if w[i] & 0xFFFF == 43 and w[i + 1] in floats and w[i + 3] == f2u(15.0):
+                fifteen = i + 3
+            i += w[i] >> 16
+        w[fifteen] = f2u(14.0)
+        r, out = graft(struct.pack(f"<{len(w)}I", *w), self.code)
+        self.assertEqual((r["verdict"], r["pictures"]), ("grafted", 0), r)
+        self.assertIn("isn't asked for as it was", r["noPictures"])
+        self.assertIsNotNone(out)
 
 
 @unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")

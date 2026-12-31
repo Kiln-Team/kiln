@@ -452,6 +452,13 @@ fn a_material_of_1_1_wants_kiln_1_1() {
             assert!(lint(kiln, material).0.is_empty(), "{kiln} {material}");
         }
     }
+    // pictures came with 1.1.1: a manifest that lets 1.1.0 in is told so, once, whatever else the material has
+    let pictures = r#""shader": "s.spv", "pictures": []"#;
+    for (kiln, wants) in [("", 2), (">=1.0.0", 2), (">=1.1.0", 1), (">=1.1.1-beta.1", 0), (">=1.1.1", 0)] {
+        let found = lint(kiln, pictures).0;
+        assert_eq!(found.len(), wants, "{kiln}: {found:?}");
+        assert_eq!(found.iter().filter(|f| f.2.contains("has \"pictures\"") && f.2.contains("\">=1.1.1\"")).count(), usize::from(wants > 0), "{kiln}: {found:?}");
+    }
     // what 1.0 has already asks for nothing newer
     for material in [r##""kind": "metal", "tint": "#ffffff""##, r#""kind": "transparent", "shader": "s.spv""#] {
         assert!(lint(">=1.0.0", material).0.is_empty(), "{material}");

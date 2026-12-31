@@ -439,6 +439,7 @@
         "detail": { "$ref": "#/$defs/materialDetail", "description": "Fine repeating detail normal and/or ambient occlusion layered over the surface. Pbr kinds only. Since 1.1.0." },
         "shader": { "type": "string", "pattern": "\\.[sS][pP][vV]$", "x-kiln-file": "mod", "description": "Compiled surface hook (SPIR-V) relative to your mod's folder. Required for kind transparent (since 1.0); optional on solid kinds (since 1.1.0). Not allowed with edits." },
         "shaderConstants": { "type": "array", "items": { "type": "number" }, "maxItems": 16, "description": "Up to 16 numbers the surface hook reads, in order (requires shader on the same material). Default none. Since 1.0 for transparent; since 1.1.0 for solid kinds." },
+        "pictures": { "type": "array", "maxItems": 4, "items": { "oneOf": [ { "$ref": "#/$defs/materialPng" }, { "type": "object", "required": ["map"], "properties": { "map": { "$ref": "#/$defs/materialPng" }, "color": { "type": "boolean", "description": "True: a picture of colours (sRGB). False: numbers, such as a mask or noise, read as they are. Default true." }, "comment": {} }, "additionalProperties": false } ] }, "description": "Up to 4 PNGs of the mod's that the shader reads itself, in order, with kiln_picture(slot, uv) (requires shader on the same material). Solid kinds only, and not with secondLayer. Default none. Since 1.1.1." },
         "was": { "type": "string", "minLength": 1, "description": "The block's old name: the id stays the old one, so a model that names it doesn't notice the rename." },
         "subsurface": { "$ref": "#/$defs/subsurface" },
         "edits": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "Add subsurface lighting to a game material by GUID. Keeps its textures and settings. Only subsurface and comment go with edits." },
@@ -451,7 +452,9 @@
         { "if": { "required": ["edits"] }, "then": { "required": ["subsurface"], "propertyNames": { "enum": ["edits", "subsurface", "comment"] } } },
         { "not": { "required": ["replaces", "was"] }, "x-kiln-message": "a material that replaces one of the game's has that one's id: \"was\" has no meaning here" },
         { "if": { "properties": { "reflectance": { "const": "params" } }, "required": ["reflectance"] }, "then": { "required": ["params"] } },
-        { "if": { "required": ["shaderConstants"] }, "then": { "required": ["shader"] } }
+        { "if": { "required": ["shaderConstants"] }, "then": { "required": ["shader"] } },
+        { "if": { "required": ["pictures"] }, "then": { "required": ["shader"] } },
+        { "not": { "required": ["pictures", "secondLayer"] }, "x-kiln-message": "pictures can't go with secondLayer: they lie where the second layer's maps would" }
       ],
       "if": { "properties": { "kind": { "const": "transparent" } }, "required": ["kind"] },
       "then": { "required": ["shader"], "propertyNames": { "enum": ["kind", "tint", "shader", "shaderConstants", "was", "comment"] } }

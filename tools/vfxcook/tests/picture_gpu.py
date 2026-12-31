@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""A solid material's shader reads the mod's own pictures at places it works out itself, on a real GPU, headless. A proof for
-docs/re/shader-cut-and-pictures.md.
+"""A solid material's shader reads the mod's own pictures (pictures, kiln_picture) at places it works out itself, on a real GPU, headless.
+The findings behind it: docs/re/shader-cut-and-pictures.md.
 
     python3 tools/vfxcook/tests/picture_gpu.py [--device NAME] [--cost]
 
 Needs the game installed (KILN_GAME, read only), glslangValidator, glslc, spirv-val, numpy and a Vulkan device. The cook, the check of the mod's shader, the
-link and the graft into the game's four G-buffer shaders are Kiln's own, unchanged: for them a picture is a small function that returns a constant.
-spvgraft.py then gives that function its body, as Kiln's linker would. The pictures sit in the record's four map places of the second layer.
-  1. Filled places and the new functions change no pixel of a material without a shader.
+link and the graft into the game's four G-buffer shaders are Kiln's own. The pictures sit in the record's four map places of the second layer.
+  1. Filled places and the functions that read them change no pixel of a material without a shader.
   2. A picture at a UV the shader made up (turned, scaled, scrolled) is where the CPU says.
   3. The size step is right for that UV, at every scale; with a footprint handed over also inside a branch, in a loop and across a seam.
   4. The game's list of wanted size steps gets the same step for that UV, by the game's own rule.
   5. A slot past the end, an empty slot and a loop without end stay inside the four pictures and come back.
+  6. A slot that is another one in every pixel, and a material's own PNGs as the cook wrote them: all four channels, colours and numbers.
   --cost times a material without a shader with and without the picture functions, and a shader by its number of reads.
 Exit code 0 means every check held.
 """
@@ -51,41 +51,45 @@ D32, R32 = 126, 98
 BC = {"BC1_RGB_unorm_block": (131, 8), "BC4_unorm_block": (139, 8), "BC5_unorm_block": (141, 16), "BC7_unorm_block": (145, 16), "BC7_srgb_block": (146, 16)}
 GBUFFER = [(43, 4), (64, 4), (41, 4), (98, 4), (78, 4), (9, 1)]
 RENDERER = "renderer/renderer.gpc"
-MARK, MARK_SIZED = 8191.125, 8191.25
 PLACES, WANTED, FLAGS = (0x18, 0x20, 0x28, 0x30), 0x68, 0xF0   # albedo, normal, emissive, params of the second layer; its list of wanted size steps
-HOOK = f"""#include "kiln_solid.hlsl"
-float4 kiln_picture(uint slot, float2 uv) {{ return {MARK}f; }}
-float4 kiln_picture(uint slot, float2 uv, float2 footprint) {{ return {MARK_SIZED}f; }}
+HOOK = """#include "kiln_solid.hlsl"
 void pictures(inout KilnSolid s, KilnSolidContext c)
-{{
+{
     float turn = c.c0.z;
     float2x2 r = float2x2(cos(turn), -sin(turn), sin(turn), cos(turn));
     float2 uv = mul(r, c.uv) * c.c0.y + float2(0.0f, c.time * c.c0.w);
     uint slot = (uint)c.c1.x;
     float4 v = kiln_picture(slot, uv);
     float2 size = float2(length(c.uvFootprint.xx), length(c.uvFootprint.yy)) * 0.70710678f * c.c0.y;
-    if (c.c0.x == 1.0f) {{                          // inside a branch, with the size handed over
+    if (c.c0.x == 1.0f) {                           // inside a branch, with the size handed over
         v = 0.0f;
         if (c.uv.x > 0.5f) v = kiln_picture(slot, uv, size);
-    }}
+    }
     if (c.c0.x == 2.0f) v = kiln_picture(slot, frac(uv), size);
     if (c.c0.x == 3.0f) v = kiln_picture(slot, frac(uv));
-    if (c.c0.x == 4.0f) {{                          // as many reads as c1.y says
+    if (c.c0.x == 4.0f) {                           // as many reads as c1.y says
         v = 0.0f;
         for (int i = 0; i < (int)c.c1.y; i++) v += kiln_picture(slot, uv + i * 0.37f, size);
         v /= max(c.c1.y, 1.0f);
-    }}
-    if (c.c0.x == 5.0f) {{                          // no end
+    }
+    if (c.c0.x == 5.0f) {                           // no end
         float x = 0.0f;
-        [loop] while (x > -1.0f) {{ x += kiln_picture(slot, uv + x, size).r + 1.0f; }}
+        [loop] while (x > -1.0f) { x += kiln_picture(slot, uv + x, size).r + 1.0f; }
         v = x > 0.0f ? 7.0f : 0.0f;
-    }}
+    }
+    if (c.c0.x == 6.0f) v = kiln_picture((uint)(c.uv.x * 256.0f) & 3u, uv);   // four neighbours, four pictures
     s.color = 0.0f;
-    s.emissive = v.rgb;
-}}
+    s.emissive = c.c1.z == 1.0f ? v.aaa : v.rgb;
+}
 #define KILN_SOLID pictures
 #include "kiln_solid_main.hlsl"
 """
+PLAIN_HOOK = """#include "kiln_solid.hlsl"
+void still(inout KilnSolid s, KilnSolidContext c) { s.emissive += c.c0.x; }
+#define KILN_SOLID still
+#include "kiln_solid_main.hlsl"
+"""
+OWN = [(200, 100, 50, 25), (30, 60, 120, 240)]   # the colours of the two PNGs a material brings itself
 failures = 0
 
 
@@ -130,12 +134,14 @@ def cooked():
     mod = tmp / "hook"
     (mod / "surfaces").mkdir(parents=True)
     (mod / "surfaces" / "pictures.hlsl").write_text(HOOK)
+    (mod / "surfaces" / "still.hlsl").write_text(PLAIN_HOOK)
     built = json.loads(run("surface", "build", "--mod", str(mod), ok=(0,)).stdout)
     check("Kiln's own check takes the shader", all(r["ok"] for r in built), str([r.get("error") for r in built if not r["ok"]]))
     rng = np.random.default_rng(3)
     grain = rng.integers(0, 256, (64, 64, 4), np.uint8)
     (tmp / "gen").mkdir()
-    files = {"surfaces/build/pictures.spv": (mod / "surfaces" / "build" / "pictures.spv").read_bytes()}
+    files = {f"surfaces/build/{n}.spv": (mod / "surfaces" / "build" / f"{n}.spv").read_bytes() for n in ("pictures", "still")}
+    files |= {f"own{n}.png": png(np.full((8, 8, 4), rgba, np.uint8)) for n, rgba in enumerate(OWN)}
     for name in ("albedo", "mr", "ao", "normal", "emissive"):
         files[f"{name}.png"] = png(np.where(np.arange(4) == 3, 255, grain // (1 if name != "normal" else 4) + (96 if name == "normal" else 0)).astype(np.uint8))
         grain = np.roll(grain, 5, 0)
@@ -144,10 +150,15 @@ def cooked():
     plain = {"opaque": {"tint": "#336699", "roughness": 0.25, "metallic": 0.75}, "metal": {"kind": "metal", "tint": "#c0c0c0"}, "maps": maps,
              "dithered": {"kind": "dithered", "tint": "#994466"}, "skin": {"albedo": "albedo.png", "normal": "normal.png", "subsurface": True}}
     doc = {**plain, "layered": {**maps, "secondLayer": {"blend": "r", "tint": "#2050e0", "roughness": 0.25}},
-           "pictures": {"tint": "#ffffff", "shader": "surfaces/build/pictures.spv", "shaderConstants": [0] * 8}}
+           **{f"own{slot}{'a' * a}": {"tint": "#ffffff", "shader": "surfaces/build/pictures.spv", "shaderConstants": [0, 1, 0, 0, slot, 0, a],
+                                            "pictures": ["own0.png", {"map": "own0.png", "color": False}, "own1.png", {"map": "own1.png", "color": False}]}
+              for slot in range(4) for a in (0, 1)}}
     c = cook(Mod(str(tmp / "gen"), "picture-gpu", None, raw_doc=json.dumps({"format": 1, "materials": doc}), files=files), tmp=str(tmp / "gen"))
     assert not c.report["errors"], c.report["errors"]
-    return c, list(plain), list(doc)
+    (tmp / "still").mkdir()
+    still = cook(Mod(str(tmp / "still"), "picture-still", None, raw_doc=json.dumps({"format": 1, "materials": {"x": {"shader": "surfaces/build/still.spv"}}}),
+                     files={"surfaces/build/still.spv": files["surfaces/build/still.spv"]}), tmp=str(tmp / "still"))
+    return c, list(plain), list(doc), still.out / "cooked" / "solid_surface.spv"
 
 
 def png(a):
@@ -160,7 +171,7 @@ def png(a):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
-c, PLAIN, names_of = cooked()
+c, PLAIN, names_of, STILL = cooked()
 dev = gpu.Gpu(args.device)
 lib = dev.lib
 I, D, F, P = ctypes.c_int, ctypes.c_double, ctypes.c_float, ctypes.POINTER
@@ -205,6 +216,7 @@ def picture(levels, w=256):
 STEPS = picture([flat(n, max(1, (256 >> n) // 4) ** 2) for n in range(9)])
 CELLS = np.random.default_rng(11).integers(0, 2, (64, 64))   # 4 x 4 pixels each, black or white
 CONTENT = picture([b"".join(struct.pack("<HHI", 0xFFFF * int(v), 0xFFFF * int(v), 0) for v in CELLS.ravel())])
+FLAT = [picture([struct.pack("<HHI", c, c, 0) * 4096]) for c in (31 << 11, 63 << 5, 31, 0xFFFF)]   # red, green, blue, white
 blocks, where = {}, {}
 
 
@@ -281,7 +293,7 @@ def set_time(t):
 
 # ---- the shader's sixteen numbers live in the linked module: one material for each set of them ------------------------------------------------------
 CASES = {"content": (0, 1.7, 0.6, 0.25, 1), "branch": (1, 4.0, 0.0, 0.0, 0), "seam sized": (2, 4.3, 0.0, 0.0, 0), "seam": (3, 4.3, 0.0, 0.0, 0),
-         "loop": (4, 4.0, 0.0, 0.0, 0, 6), "no end": (5, 1.0, 0.0, 0.0, 0), "past the end": (0, 1.0, 0.0, 0.0, 4e9), "last": (0, 1.0, 0.0, 0.0, 3), "empty": (0, 1.0, 0.0, 0.0, 2),
+         "loop": (4, 4.0, 0.0, 0.0, 0, 6), "no end": (5, 1.0, 0.0, 0.0, 0), "past the end": (0, 1.0, 0.0, 0.0, 4e9), "last": (0, 1.0, 0.0, 0.0, 3), "empty": (0, 1.0, 0.0, 0.0, 2), "mixed": (6, 1.0, 0.0, 0.0, 0),
          **{f"scale {k:g} turned {t:g}": (0, k, t, 0.0, 0) for k in (0.5, 1, 1.5, 2, 3, 4, 8, 16, 32, 100, 1000) for t in (0.0, 0.7)},
          **{f"{n} reads": (4, 1.0, 0.0, 0.0, 0, n) for n in (0, 1, 2, 4, 8, 16, 32, 64)}}
 (tmp / "cases").mkdir()
@@ -292,7 +304,7 @@ c2 = cook(Mod(str(tmp / "cases"), "picture-cases", None, raw_doc=json.dumps({"fo
 assert not c2.report["errors"], c2.report["errors"]
 for k, nm in enumerate(CASES):
     block = checks.block_bytes(c2.decoded(c2.report["materials"][k]["guid"], "keen::RenderMaterialResource"))
-    add(nm, filled(block, STEPS, CONTENT, 0, CONTENT))
+    add(nm, filled(block, *(FLAT if nm == "mixed" else (STEPS, CONTENT, 0, CONTENT))))
 module = c2.out / "cooked" / "solid_surface.spv"
 
 shaders = {}
@@ -317,13 +329,14 @@ def analytic(k):
 
 for stock, name in shaders.items():
     (tmp / "fs.spv").write_bytes(stock)
-    report = json.loads(run("surface", "graft", str(tmp / "fs.spv"), str(module), "--out", str(tmp / "grafted.spv"), ok=(0,)).stdout)
-    check(f"{name}: Kiln's graft", report["verdict"] == "grafted", str(report))
-    today = (tmp / "grafted.spv").read_bytes()
-    code = spvgraft.fill_picture_reads(today, MARK, MARK_SIZED)
-    (tmp / "v.spv").write_bytes(code)
-    p = subprocess.run(["spirv-val", "--target-env", "vulkan1.3", "--scalar-block-layout", str(tmp / "v.spv")], capture_output=True, text=True)
-    check(f"{name}: spirv-val with the reads in", p.returncode == 0, p.stderr.strip()[:300])
+    grafts = []
+    for what, mod, reads in (("without pictures", STILL, 0), ("with the pictures", module, 2), ("with the pictures of a second mod", c.out / "cooked" / "solid_surface.spv", 2)):
+        report = json.loads(run("surface", "graft", str(tmp / "fs.spv"), str(mod), "--out", str(tmp / "grafted.spv"), ok=(0,)).stdout)
+        check(f"{name}: Kiln's graft {what}", report["verdict"] == "grafted" and report["pictures"] == reads and "noPictures" not in report, str(report))
+        grafts.append((tmp / "grafted.spv").read_bytes())
+        p = subprocess.run(["spirv-val", "--target-env", "vulkan1.3", "--scalar-block-layout", str(tmp / "grafted.spv")], capture_output=True, text=True)
+        check(f"{name}: spirv-val {what}", p.returncode == 0, p.stderr.strip()[:300])
+    today, code, own = grafts
     vs = VS[debug_kind(stock)]
     game, kiln, full = (pipeline(vs, x) for x in (stock, today, code))
     set_time(0.0)
@@ -343,7 +356,7 @@ for stock, name in shaders.items():
             return [statistics.median(x) * 1e3 / (big * big * layers) * 2560 * 1440 for x in t]   # us for a full 2560 x 1440 screen
         for nm in ("opaque", "maps", "layered"):
             t = timed([game, kiln, full, kiln2, full2], nm)
-            print(f"COST {name} {nm}, us per 2560x1440 screen: game {t[0]:.1f}, Kiln's graft today {t[1]:.1f} {t[3]:.1f}, with the picture functions {t[2]:.1f} {t[4]:.1f}", flush=True)
+            print(f"COST {name} {nm}, us per 2560x1440 screen: game {t[0]:.1f}, Kiln's graft without pictures {t[1]:.1f} {t[3]:.1f}, with them {t[2]:.1f} {t[4]:.1f}", flush=True)
         t = [timed([full], f"{n} reads", 16, 4)[0] for n in (0, 1, 2, 4, 8, 16, 32, 64)]
         print(f"COST {name} a shader with 0, 1, 2, 4, 8, 16, 32, 64 reads, us: {' '.join(f'{x:.0f}' for x in t)}", flush=True)
         print(f"COST {name} a shader that loops without end, us: {timed([full], 'no end', 1, 3)[0]:.0f}", flush=True)
@@ -407,6 +420,18 @@ for stock, name in shaders.items():
     check(f"{name}: an empty slot reads 0", glow(full, "empty").max() == 0)
     got = glow(full, "no end")
     check(f"{name}: a loop without end comes back", np.isfinite(got).all() and got.max() == 7, f"{draw(full, 'no end'):.3f} ms for 256 x 256")
+
+    # 6. Any slot in any pixel, and the material's own PNGs
+    got = glow(full, "mixed")
+    want = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]], float)[np.arange(SIZE) & 3]
+    check(f"{name}: another slot in every pixel", abs(got - want).max() <= 0.01, f"{int((abs(got - want) > 0.01).any(2).sum())} wrong pixels")
+    brought, worst = pipeline(vs, own), 0.0
+    for slot in range(4):
+        rgba = np.array(OWN[slot // 2]) / 255
+        rgb = rgba[:3] if slot % 2 else np.where(rgba[:3] <= 0.04045, rgba[:3] / 12.92, ((rgba[:3] + 0.055) / 1.055) ** 2.4)   # colours arrive in linear light
+        for a, want in ((0, rgb), (1, rgba[3])):
+            worst = max(worst, float(abs(glow(brought, f"own{slot}{'a' * a}") - want).max()))
+    check(f"{name}: a material's own PNGs, colours and numbers, all four channels", worst <= 0.01, f"off by {worst:.4f} at most")
 
 print("all checks held" if not failures else f"{failures} CHECKS FAILED", flush=True)
 sys.exit(1 if failures else 0)

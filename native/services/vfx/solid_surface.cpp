@@ -148,6 +148,10 @@ KilnResult KILN_CALL t_graft(const uint32_t* fs, size_t fs_words, uint32_t* out,
             return KILN_ERR_UNAVAILABLE;
         }
         if (g.verdict == kvb::SolidGraft::refused) return KILN_ERR_INVALID_ARGUMENT;
+        if (!g.no_pictures.empty()) {
+            static std::once_flag said;
+            std::call_once(said, [&] { KV_W("vfx: solid materials' own pictures read as black in this game version: %s", g.no_pictures.c_str()); });
+        }
         *out_words = grafted.size();
         if (!out || cap_words < grafted.size()) return KILN_ERR_BUFFER_TOO_SMALL;
         std::memcpy(out, grafted.data(), grafted.size() * 4);

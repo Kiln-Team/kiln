@@ -9,10 +9,13 @@
 // kiln_solid_dispatch is what goes into the game's Model_GBuffer fragment shaders (docs/re/shaders.md 8.2): it takes the packed
 // pixel context and surface values, skips unknown tags without changing anything, runs the mod's hook and sanitizes all 7 outputs
 // before the game's highlight, weather and G-buffer packing run. cs_main is a test entry for the harnesses.
+//
+// The two kiln_picture stay functions of their own too (DontInline): the cook links every hook's reads to them, and the graft writes their
+// bodies out of what the game's shader has (solid_graft.cpp). Here, and in the harnesses' test entry, they read 0.
 #include "kiln_solid.hlsl"
 
-// A link point: the cook makes one copy per distinct hook module.
-void kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) {}
+// A link point: the cook makes one copy per distinct hook module. It never runs itself; its reads keep the compiler from dropping both forms.
+void kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) { s.ao += kiln_picture(0u, c.uv).x + kiln_picture(0u, c.uv, c.uvFootprint).x; }
 
 // Written by the cook: for a tag, fills c.tint and c.c0..c3. false: no such tag.
 bool kiln_solid_case(uint tag, inout KilnSolidContext c)
