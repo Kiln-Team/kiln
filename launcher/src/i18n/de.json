@@ -9667,6 +9667,7 @@
   },
   "errors": {
     "diskSpace": "Nicht genug freier Speicherplatz: {needed} erforderlich, {free} frei. Gib etwas Speicherplatz frei und versuche es erneut.",
+    "needsNewerKiln": "{name} {version} braucht Kiln {needed} oder neuer, dieses Spiel hat Kiln {has}. {name} {kept} bleibt installiert. Aktualisiere zuerst Kiln und danach die Mod.",
     "importLimit": {
       "dll": "Einzelne DLL- oder ASI-Datei ist zu groß (Limit: 512 MiB).",
       "modSize": "Die Mod ist zu groß (Limit: 64 GiB pro Datei, 128 GiB insgesamt).",

@@ -10032,6 +10032,7 @@
   },
   "errors": {
     "diskSpace": "磁盘可用空间不足：需要 {needed}，剩余 {free}。请释放空间后重试。",
+    "needsNewerKiln": "{name} {version} 需要 Kiln {needed} 或更高版本，而此游戏的 Kiln 为 {has}。{name} {kept} 保持安装。请先更新 Kiln，再更新该模组。",
     "importLimit": {
       "dll": "独立的 DLL 或 ASI 文件过大（上限：512 MiB）。",
       "modSize": "模组过大（上限：单文件 64 GiB，总计 128 GiB）。",

@@ -93,6 +93,24 @@ test("errorText translates structured disk space and import limit refusals in th
     .toBe("Something else");
 });
 
+test("an update that needs a newer Kiln says which one and what stays, in every language", () => {
+  const detail = { name: "Lantern Glow", version: "1.3.0", kept: "1.2.0", hasKiln: "0.2.0-dev.33.44", needsKiln: "0.2.0-dev.33.45" };
+  const texts = new Set<string>();
+  for (const tag of LOCALES) {
+    if (tag !== "en") registerLocale(tag, JSON.parse(readFileSync(join(import.meta.dir, "..", "src", "i18n", tag + ".json"), "utf8")));
+    setLanguage(tag);
+    const text = errorText({ code: "unsupported", message: "raw", detail });
+    for (const part of Object.values(detail)) expect(text, tag).toContain(part);
+    expect(text, tag).not.toContain("{");
+    texts.add(text);
+  }
+  expect(texts.size).toBe(LOCALES.length);
+  // a range that names no first version ("newer than 33.44"): the message as it comes
+  setLanguage("en");
+  expect(errorText({ code: "unsupported", message: "Lantern Glow 1.3.0 needs Kiln >0.2.0-dev.33.44", detail: { ...detail, needsKiln: undefined } }))
+    .toBe("Lantern Glow 1.3.0 needs Kiln >0.2.0-dev.33.44");
+});
+
 test("every import refusal selects the right localized limit", () => {
   for (const tag of LOCALES) {
     const table = loadLocale(tag);
