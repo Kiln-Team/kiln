@@ -128,6 +128,49 @@ public sealed class CreativePauseTests
 
     [Fact]
     public void PressesMadeWhileTheHostedWorldIsPausedApplyWhenItResumes() => InIsolation(typeof(CreativePauseScenario), "presses");
+
+    [Fact]
+    public void TheMenusFirstItemListIsMadeOffTheGamesThread() => InIsolation(typeof(CreativeCatalogScenario), "first list");
+}
+
+public static class CreativeCatalogScenario
+{
+    public static void Run(string scenario)
+    {
+        using var k = new KilnHarness();
+        for (var i = 0; i < 400; i++) k.Items.AddItem($"Perf_Item_{(i * 37) % 400:000}", 10, i % 3 == 0 ? ItemCategory.Materials : ItemCategory.Consumables);
+        var host = k.Players.Join("SyntheticHost", rights: PlayerPermissions.KickBan);
+        k.Step();
+        var environment = typeof(UnlimitedFlightScenario).GetNestedType("Environment", BindingFlags.NonPublic)!;
+        using var env = (IDisposable)Activator.CreateInstance(environment, [host.Entity, uint.MaxValue, ClientState.Hosting])!;
+        k.Step(2);
+        // who reads each item's data for its name first (a game reads the item's resource there)
+        var firstBy = new System.Collections.Concurrent.ConcurrentDictionary<uint, int>();
+        var texts = typeof(Items).Assembly.GetType("Kiln.GameItemTexts")!.GetField("Override", BindingFlags.NonPublic | BindingFlags.Static)!;
+        texts.SetValue(null, (Func<ItemId, ItemTextTags?>)(item =>
+        {
+            firstBy.TryAdd(item.Value, Environment.CurrentManagedThreadId);
+            return null;
+        }));
+        var menu = (List<CreativeItem>)typeof(CreativeMenu).GetField("Catalog", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        CreativeMenu.OnCatalog(new CreativeCatalogMsg(0, 0, []));
+        Assert.True(CreativeNet.Ask(new(CreativeAsk.Catalog, Count: 0)));
+        for (var i = 0; i < 1000 && menu.Count < 400; i++)
+        {
+            k.Step();
+            Thread.Sleep(5);
+        }
+        var game = k.Run(() => Environment.CurrentManagedThreadId);
+        Assert.Equal(400, menu.Count);
+        Assert.Equal(400, firstBy.Count);
+        Assert.DoesNotContain(game, firstBy.Values);
+        // the same list, in the same order, as anyone who asks for it at once
+        var list = k.Run(CreativeTools.Catalog);
+        Assert.Equal(list.Select(i => i.Id.Value), menu.Select(i => i.Id));
+        Assert.Equal(list.OrderBy(i => i.Category).ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase).Select(i => i.Id), list.Select(i => i.Id));
+        Assert.Null(k.Run(CreativeTools.PrepareCatalog));  // made: the next page or menu waits for nothing
+        texts.SetValue(null, null);
+    }
 }
 
 public static class CreativePauseScenario
