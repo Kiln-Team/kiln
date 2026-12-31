@@ -929,7 +929,7 @@ struct SolidGraftInfo {
     uint32_t privates = 0;
     uint32_t bound = 0;
     uint32_t pictures = 0;    // kiln_picture functions the hooks call that got their bodies
-    std::string no_pictures;  // the hooks call one, but the game's shader doesn't read its pictures as expected: they read 0
+    std::string no_pictures{};  // the hooks call one, but the game's shader doesn't read its pictures as expected: they read 0
 };
 SolidGraftInfo graft_solid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* solid, size_t solid_size, std::vector<uint32_t>* out);
 

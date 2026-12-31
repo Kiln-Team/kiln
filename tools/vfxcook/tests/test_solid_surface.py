@@ -875,7 +875,11 @@ class Cuts(unittest.TestCase):
         self.assertEqual(self.built["hostile"][1]["loops"], 0)   # its look is empty
 
     def test_only_materials_that_can_have_holes_are_in_the_cut_module(self):
-        self.assertEqual((self.c.report["errors"], self.c.report["warnings"]), ([], []))
+        warnings = self.c.report["warnings"]
+        self.assertEqual((self.c.report["errors"], len(warnings)), ([], 2), warnings)   # the two the game draws whole, each with what to add
+        for name in ("whole", "metal"):
+            self.assertTrue(any(f"{name}.shader: " in w and 'it cuts holes (KILN_CUT), and the game draws this material whole: it needs "alphaTest": true' in w
+                                for w in warnings), warnings)
         s = self.c.report["solidCutModule"]
         self.assertEqual((s["file"], s["bytes"]), ("cooked/solid_cut.spv", self.path.stat().st_size))
         cutting = {k for k, m in self.mats.items() if m.get("cuts")}
@@ -934,6 +938,7 @@ class Cuts(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
     def test_the_graft_goes_into_the_eight_shaders_that_need_it_and_no_other(self):
         code, got = self.path.read_bytes(), {}
+        look = (self.c.out / "cooked" / "solid_surface.spv").read_bytes()
         for name, shader in game_model_shaders().items():
             r, out = graft(shader, code)
             self.assertEqual(r["kind"], "cut", (name, r))
@@ -944,9 +949,11 @@ class Cuts(unittest.TestCase):
             if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
                 self.assertEqual(r.get("validated"), "spirv-val passed", (name, r))
             got[name] = r["pass"]
+            r, none = graft(shader, look)   # kiln.vfx asks for the look first: these shaders are none of its own
+            self.assertEqual((r["verdict"], none), ("not_gbuffer", None), (name, r))
             was, now = instructions(shader), instructions(out)
             count = lambda code, op: sum(o == op for o, _ in code)  # noqa: E731
-            fragment = r["pass"] != "shadow geometry"
+            fragment = got[name] != "shadow geometry"
             self.assertEqual(count(now, 252) - count(was, 252), fragment, name)                      # one OpKill more, before the one return
             self.assertEqual({w for o, w in now if o == 17}, {w for o, w in was if o == 17}, name)   # no capability a card might not have
             self.assertEqual(count(now, 54) > 1, fragment, name)                                     # only those get the cut's functions

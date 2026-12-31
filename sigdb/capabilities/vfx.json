@@ -65,7 +65,7 @@
         "native/services/vfx/solid_surface.cpp#t_graft"
       ],
       "confidence": "checked",
-      "note": "Private table for kiln.ui: the start's solid surface module grafted into a Model_GBuffer fragment shader kiln.ui hands it (copies only, no game memory), and kiln.ui's report of how the driver took it, which sets vfx.surface_solid. The core publishes no row for kiln.internal.* names."
+      "note": "Private table for kiln.ui: the start's solid surface module grafted into a Model_GBuffer fragment shader kiln.ui hands it, and what of it cuts into a shader of the depth or shadow pass (copies only, no game memory), and kiln.ui's report of how the driver took each, which sets vfx.surface_solid and vfx.surface_cut. The core publishes no row for kiln.internal.* names."
     },
     "kiln.internal.vfx.surface": {
       "kind": "service",
@@ -455,6 +455,48 @@
       ],
       "confidence": "guess",
       "note": "VFX requests relayed over Kiln's channel"
+    },
+    "vfx.surface_cut": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.vfx",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.internal.vfx.solid",
+          "kiln.ui"
+        ]
+      },
+      "writes": [
+        {
+          "what": "eight shaders of the game's Model_Visibility_* and Model_Shadow_* Discard and HashedAlpha pipelines (matched by interface and shape, never by name or hash) handed to the driver with Kiln's cut module grafted in: the five fragment shaders ask it behind a DontFlatten tag check on PbrRfxRenderMaterial.flags bits 18..30, the three shadow geometry shaders hand on the bind position for such a tag, so any non-mod material draws bit-for-bit as before",
+          "at": "native/services/vfx/cook/cut_graft.cpp#graft_cut"
+        },
+        {
+          "what": "kiln.ui's vkCreateShaderModule/vkCreateGraphicsPipelines wrapper: those shaders in place of the game's, all of them or none, with the switch, the files and the crash marker of vfx.surface_solid (solid-surface-patch.off, solid-surface-patch.trying, kiln.json ui.solidSurfacePatch / KILN_SOLID_SURFACE_PATCH)",
+          "at": "native/services/ui/solid_shader.cpp#graft"
+        }
+      ],
+      "api": [
+        "MaterialBlock.Shader",
+        "MaterialBlock.ShaderConstants"
+      ],
+      "evidence": [
+        "native/services/vfx/solid_surface.cpp#kCutRow",
+        "native/services/vfx/solid_surface.cpp#t_report",
+        "native/services/vfx/boot.cpp#build_on_ready",
+        "native/services/vfx/solid_surface.cpp#publish_build",
+        "native/services/vfx/tests/test_solid_surface_state.cpp",
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SurfaceCutRow",
+        "native/services/ui/tests/solid_shader_test.cpp",
+        "tools/vfxcook/tests/cut_gpu.py",
+        "tools/vfxcook/tests/test_solid_surface.py"
+      ],
+      "confidence": "guess",
+      "note": "Pending while no solid material's shader cuts (KILN_CUT) or while a grafted shader waits for its pipeline; without such a material no shader of these passes is changed. Available when the driver builds the first such pipeline. One refusal, by the graft or the driver, turns all eight off for the session: the materials are drawn whole, and vfx.surface_solid goes on. Host tests, TSan, spirv-val and headless GPU draws of the game's own shaders on one NVIDIA and one AMD card. In-game rendering remains unverified."
     },
     "vfx.surface_solid": {
       "kind": "service-row",

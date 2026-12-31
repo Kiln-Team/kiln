@@ -40,8 +40,14 @@ public:
         }
         find_types();
         if (!f32_ || !u32_ || !bool_t_ || !v2_ || !v3_ || !v4_ || !f_.glsl) info.why = "missing core types";
-        else if (info.pass == CutPass::shadow_geometry) (info.why = match_geometry()).size() || (info.why = emit_geometry(out)).size();
-        else (info.why = match_fragment(info.pass)).size() || (info.why = match_dispatch()).size() || (info.why = emit_fragment(out)).size();
+        else if (info.pass == CutPass::shadow_geometry) {
+            info.why = match_geometry();
+            if (info.why.empty()) info.why = emit_geometry(out);
+        } else {
+            info.why = match_fragment(info.pass);
+            if (info.why.empty()) info.why = match_dispatch();
+            if (info.why.empty()) info.why = emit_fragment(out);
+        }
         if (!info.why.empty()) {
             out->clear();
             return info;

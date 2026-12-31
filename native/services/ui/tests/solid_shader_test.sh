@@ -13,6 +13,7 @@ for san in address,undefined thread; do
     g++ "${common[@]}" -fsanitize="$san" "${host[@]}" -o "$out/host"
     if [[ "$san" == thread ]]; then
         "$out/host" "$out" threads
+        "$out/host" "$out" cut
         echo "solid shader: TSan passed"
     else
         "$out/host" "$out"
