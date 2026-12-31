@@ -264,12 +264,12 @@ public static class CharacterBones
     /// (<see cref="SetSpringStrength"/>). 1 on a dedicated server. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
     /// <exception cref="ArgumentOutOfRangeException">Not a number from 0 to 4.</exception>
     /// <exception cref="InvalidOperationException">Set on a dedicated server.</exception>
-    public static float SpringStrength
+    public static float PlayerSpringStrength
     {
         get => BoneRuntime.Host.IsClient ? SpringStrengths.Player : 1f;
         set
         {
-            RequireClient("CharacterBones.SpringStrength");
+            RequireClient("CharacterBones.PlayerSpringStrength");
             Strength(value, nameof(value));
             SpringStrengths.Player = value;
         }
@@ -294,7 +294,7 @@ public static class CharacterBones
     }
 
     /// <summary>What <see cref="SetSpringStrength"/> last said for a set on this PC: 1 when nobody said anything. The player's own
-    /// <see cref="SpringStrength"/> is not in it. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    /// <see cref="PlayerSpringStrength"/> is not in it. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
     /// <param name="set">The set's full name <c>mod:set</c>, or its name in the calling mod.</param>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static float GetSpringStrength(string set)

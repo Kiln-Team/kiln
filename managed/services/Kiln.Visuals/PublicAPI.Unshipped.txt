@@ -2127,13 +2127,13 @@ static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.
 static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
 static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!
 static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool
+static Kiln.CharacterBones.PlayerSpringStrength.get -> float
+static Kiln.CharacterBones.PlayerSpringStrength.set -> void
 static Kiln.CharacterBones.Playing(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayingBoneClip!>!
 static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool
 static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool
 static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
 static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!
-static Kiln.CharacterBones.SpringStrength.get -> float
-static Kiln.CharacterBones.SpringStrength.set -> void
 static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
 static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
 static Kiln.CharacterCatalog.AllParts.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!

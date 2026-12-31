@@ -249,17 +249,17 @@ see the same entity id. A respawn with a new id also ends the old character's tu
 [Try-ons and turns](player-body.md) for local respawns and gaps in the client's entity events.
 
 **Springs** (client, since 0.2.0-dev.33.46, mod API 0.2.86, not yet seen in a real game). How strongly the springs of mods' sets move is a
-number from 0 (not at all) to 4, 1 as made. The player has one for all mods, `CharacterBones.SpringStrength`, kept in
+number from 0 (not at all) to 4, 1 as made. The player has one for all mods, `CharacterBones.PlayerSpringStrength`, kept in
 `kiln/kiln.json` as `graphics.springStrength`. Your mod can have one for each of its own sets. The two are multiplied, up to 4.
 
 ```csharp
 CharacterBones.SetSpringStrength("elf", 0.5f);                          // your own set, until your mod unloads
 var half = CharacterBones.GetSpringStrength("elf");                     // 0.5: without the player's own setting
-Log.Info($"{half} of the mod's, {CharacterBones.SpringStrength} of the player's");
+Log.Info($"{half} of the mod's, {CharacterBones.PlayerSpringStrength} of the player's");
 ```
 
 It isn't saved: keep the number in your mod's settings and set it again when it loads. `SetSpringStrength` returns false for a set
-that isn't your mod's. Leave `SpringStrength` to the player: set it only from a control they moved. It has nothing to do with
+that isn't your mod's. Leave `PlayerSpringStrength` to the player: set it only from a control they moved. It has nothing to do with
 `swing` and `strands`.
 
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and

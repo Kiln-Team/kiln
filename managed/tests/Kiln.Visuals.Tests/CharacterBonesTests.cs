@@ -523,17 +523,17 @@ public sealed class CharacterBonesTests : IDisposable
             File.WriteAllText(GraphicsTools.PathOverride, "{ \"graphics\": { \"fpsCap\": 72, \"springStrength\": 0.5 } }");
             SpringStrengths.TellAll();                                          // as kiln.visuals starts
             Assert.Equal([(0u, 0.5f)], springs.Calls);
-            Assert.Equal(0.5f, CharacterBones.SpringStrength);
-            CharacterBones.SpringStrength = 2;
+            Assert.Equal(0.5f, CharacterBones.PlayerSpringStrength);
+            CharacterBones.PlayerSpringStrength = 2;
             Assert.Equal(((0u, 2f), 2), (springs.Calls[^1], springs.Calls.Count));   // at once
-            Assert.Equal(2f, CharacterBones.SpringStrength);
-            foreach (var bad in new[] { -1f, 4.5f, float.NaN }) Assert.Throws<ArgumentOutOfRangeException>(() => CharacterBones.SpringStrength = bad);
+            Assert.Equal(2f, CharacterBones.PlayerSpringStrength);
+            foreach (var bad in new[] { -1f, 4.5f, float.NaN }) Assert.Throws<ArgumentOutOfRangeException>(() => CharacterBones.PlayerSpringStrength = bad);
             GraphicsTools.FlushSave();
             var saved = GraphicsTools.Read(GraphicsTools.PathOverride);
             Assert.Equal((72, 2f), (saved.FpsCap, saved.SpringStrength));       // the player's other settings stay theirs
             _host.IsClient = false;                                             // a dedicated server has no player
-            Assert.Equal(1f, CharacterBones.SpringStrength);
-            Assert.Throws<InvalidOperationException>(() => CharacterBones.SpringStrength = 1);
+            Assert.Equal(1f, CharacterBones.PlayerSpringStrength);
+            Assert.Throws<InvalidOperationException>(() => CharacterBones.PlayerSpringStrength = 1);
         }
         finally
         {

@@ -557,7 +557,7 @@ What there is can be asked on the tick thread:
 
 ```csharp
 if (GameFurniture.Of(entity) is { } piece)
-    Log.Info($"{piece.DisplayName}: {piece.Block}, {piece.Status} {piece.Why}");
+    Log.Info($"{piece.DisplayName}: {piece.Block}, {piece.Status} {piece.Reason}");
 if (Blocks.Find("mirrors") is BlockHandle<GameFurnitureBlock> known)
     Log.Info($"{GameFurniture.Placed(known).Count} mirrors stand in this world");
 ```
