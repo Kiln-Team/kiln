@@ -145,7 +145,8 @@ the name a player gave the altar, else one made from the id ("Flame Altar base 0
 read the altar's name when asked, on the tick thread. The scan of the world's altars runs at most every 32 steps (with the
 stations' scan while a watch is on, or when a base is read), off the per-step paths: one pass over the entity map, then a
 component read, a position read and the game's base lookup per altar, about 1 ms for 500 altars (reasoned from the
-measured entity-map pass, not measured itself).
+measured entity-map pass, not measured itself). Since 0.2.0-dev.33.46 (mod API 0.2.86) the pass over the entity map, for
+altars and for stations, is made only when one may have come or gone, and about every ten seconds: the rest of a scan stays.
 
 A base id a mod saved with an older Kiln: in a world of at most 64 altars it is the same id now. In a bigger world it can
 differ once after the update, but it was always the own id of one of that base's altars, so a saved id found among

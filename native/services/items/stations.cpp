@@ -88,6 +88,7 @@
 #include "services/kiln_rules.h"
 #include "services/kiln_stations.h"
 #include "xfer.h"
+#include "../world/entity_list.h"
 #include "../world/transform_layout.h"
 #include "nlohmann/json.hpp"
 #include "../../core/src/gate_events.h"
@@ -264,6 +265,7 @@ const KilnPlayersApi* g_players = nullptr;
 const KilnWorldLifetimeInternalApi* g_chest_lifetime = nullptr;
 const KilnKnowledgeApi* g_know = nullptr;
 const KilnGameplayApi* g_gameplay = nullptr;
+const KilnWorldChangesInternalApi* g_world_changes = nullptr;  // which entities came and went; null: not on this build
 
 uint32_t H_FACTORY = 0, H_CRAFTING = 0, H_BASE_ID = 0, H_TRANSFORM = 0, H_NETWORK_FUEL = 0, H_SETUP = 0, H_STOCK = 0;
 
@@ -327,7 +329,12 @@ bool g_scanned = false;
 std::atomic<bool> g_scanned_any{false};  // status(): the first scan is done (any thread)
 std::atomic<uint32_t> g_station_count{0};  // status(): stations at the last scan (any thread)
 std::vector<KilnEntity> g_stations;  // the last scan (tick thread)
-std::vector<KilnEntity> g_station_buf;  // scan_stations' find buffer, grown to the world's stations (tick thread)
+std::vector<KilnEntity> g_station_buf;  // the scans' find buffer, grown to the world's stations (tick thread)
+// Which entities are stations and altars, kept between the scans (tick thread): a scan reads each of them again, but
+// walks the whole entity map only when one may have come or gone, and every ten seconds or so (two numbers, so the two
+// walks seldom fall into one step).
+kw::EntityList g_station_list{640};
+kw::EntityList g_altar_list{600};
 uint64_t g_stations_step = 0;
 // The last scan of the world's altars (tick thread): every altar, in Kiln's altar order (stations_logic.h altar_before),
 // and each base record's id from them. Since 0.2.0-dev.33.17 (before: at most 64 altars in the whole world, in the
@@ -475,19 +482,51 @@ bool position_of(KilnEntity e, KilnVec3* out) {
     return g_w && g_w->position(e, out) == KILN_OK;
 }
 
+KilnResult list_out(const std::vector<KilnEntity>& v, KilnEntity* out, uint32_t capacity, uint32_t* out_count) {
+    *out_count = static_cast<uint32_t>(v.size());
+    const uint32_t n = std::min<uint32_t>(capacity, *out_count);
+    if (n && out) std::memcpy(out, v.data(), n * sizeof(KilnEntity));
+    return *out_count > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+// Every entity with a component, for kw::EntityList.
+struct ListPorts {
+    uint32_t hash;
+    int32_t read_changes(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t capacity, uint32_t* n) const {
+        return g_world_changes ? g_world_changes->read(epoch, cursor, out, capacity, n) : KILN_WORLD_CHANGES_INACTIVE;
+    }
+    bool find(std::vector<KilnEntity>* out) const {
+        KilnResult rc = KILN_ERR_UNAVAILABLE;
+        const uint32_t n = find_all(&g_station_buf, [&](KilnEntity* ids, uint32_t capacity, uint32_t* count) {
+            return rc = g_w ? g_w->find(hash, ids, capacity, count) : KILN_ERR_UNAVAILABLE;
+        });
+        out->assign(g_station_buf.begin(), g_station_buf.begin() + n);
+        return rc == KILN_OK;
+    }
+    bool has(KilnEntity e) const {
+        uint32_t size = 0;
+        return g_w && g_w->component(e, hash, &size) != nullptr;
+    }
+};
+
 // Every altar of the world (the one template with BaseIdComponent), at most every kScanEvery steps, off the per-step
 // paths: watch_pre's scan (with the stations' scan, every 32 steps while a watch is on, and after a base rebuild) and the
 // base reads (base_at, base_of, base_at_position, base_altars, station_read), which reuse a scan younger than 32 steps.
-// Cost per scan: one kiln.world find (one pass over the entity map, 0.43 ms measured for 2,800 entities), then per altar
-// one component read, one position read and the game's BaseAtPosition (a walk of at most 16 base boxes), and one sort.
+// Cost per scan: one kiln.world find when an altar may have come or gone (g_altar_list; one pass over the entity map,
+// 0.43 ms measured for 2,800 entities), then per altar two component reads, one position read and the game's
+// BaseAtPosition (a walk of at most 16 base boxes), and one sort.
 // Reasoned, not measured: ~500 altars is about 1 ms once per 32 steps (~1.3 s); a world of 1,000 about 2 ms.
 void scan_altars(uint64_t step, void* sys) {
     if (step != 0 && g_altars_step != 0 && step - g_altars_step < kScanEvery && step >= g_altars_step) return;
     g_altars_step = step ? step : 1;
     g_altars.clear();
+    ListPorts ports{H_BASE_ID};
     if (g_w)
         scan_altar_rows(
-            &g_altar_buf, [](KilnEntity* out, uint32_t cap, uint32_t* n) { return g_w->find(H_BASE_ID, out, cap, n); },
+            &g_altar_buf,
+            [&found = g_altar_list.update(step, ports)](KilnEntity* out, uint32_t cap, uint32_t* n) {
+                return list_out(found, out, cap, n);
+            },
             [](KilnEntity e, KilnBaseId* id) {
                 uint32_t size = 0;
                 const void* c = g_w->component(e, H_BASE_ID, &size);
@@ -4143,13 +4182,12 @@ void push_event(const KilnStationEvent& ev) {
     g_ring.push(ev);
 }
 
-// The stations of the world (a scan of the entity map through kiln.world), at most every kScanEvery steps: every one
-// (since 0.2.0-dev.33.17; before, at most 4096).
+// The stations of the world, at most every kScanEvery steps: every one (since 0.2.0-dev.33.17; before, at most 4096).
+// Since 0.2.0-dev.33.46 the entity map is walked only when one may have come or gone (g_station_list).
 void scan_stations(uint64_t step, void* sys, bool events) {
     g_stations_step = step ? step : 1;
-    const uint32_t n =
-        g_w ? find_all(&g_station_buf, [](KilnEntity* out, uint32_t cap, uint32_t* c) { return g_w->find(H_FACTORY, out, cap, c); }) : 0;
-    std::vector<KilnEntity> ids(g_station_buf.begin(), g_station_buf.begin() + n);
+    ListPorts ports{H_FACTORY};
+    const std::vector<KilnEntity>& ids = g_station_list.update(step, ports);
     for (auto& [e, k] : g_known) k.fresh = false;
     for (KilnEntity e : ids) {
         FsBytes fs{};
@@ -4189,7 +4227,7 @@ void scan_stations(uint64_t step, void* sys, bool events) {
         }
     }
     g_station_count.store(static_cast<uint32_t>(ids.size()), std::memory_order_relaxed);
-    g_stations = std::move(ids);
+    g_stations = ids;
     g_scanned = true;
     g_scanned_any.store(true, std::memory_order_relaxed);
 }
@@ -4354,13 +4392,6 @@ KilnResult KILN_CALL t_base_altars(uint32_t index, KilnStationAltar* out, uint32
     const uint32_t n = base_altar_rows(g_altars, static_cast<int32_t>(index), out, capacity);
     *out_count = n;
     return n > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
-}
-
-KilnResult list_out(const std::vector<KilnEntity>& v, KilnEntity* out, uint32_t capacity, uint32_t* out_count) {
-    *out_count = static_cast<uint32_t>(v.size());
-    const uint32_t n = std::min<uint32_t>(capacity, *out_count);
-    if (n && out) std::memcpy(out, v.data(), n * sizeof(KilnEntity));
-    return *out_count > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
 
 KilnResult base_list_out(uint32_t index, bool water, KilnEntity* out, uint32_t capacity, uint32_t* out_count) {
@@ -7784,6 +7815,11 @@ void stations_register(const KilnWorldApi* w) {
     if (lifetime && lifetime->header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION &&
         lifetime->header.size >= offsetof(KilnWorldLifetimeInternalApi, current) + sizeof(void*) && lifetime->current)
         g_chest_lifetime = lifetime;
+    const auto* changes = static_cast<const KilnWorldChangesInternalApi*>(
+        items_api()->service(str(KILN_WORLD_CHANGES_INTERNAL_SERVICE), KILN_WORLD_CHANGES_INTERNAL_VERSION));
+    if (changes && changes->header.version == KILN_WORLD_CHANGES_INTERNAL_VERSION &&
+        changes->header.size >= sizeof *changes && changes->read)
+        g_world_changes = changes;
     if (!G.fill_ok && !G.control) return;
     g_tx = static_cast<uint8_t*>(VirtualAlloc(nullptr, static_cast<SIZE_T>(E.tx_size), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!g_tx) {
@@ -7923,6 +7959,8 @@ void stations_world_closed() {
     g_known.clear();
     g_stations.clear();
     g_altars.clear();
+    g_station_list.reset();
+    g_altar_list.reset();
     for (KilnBaseId& id : g_base_ids) id = KilnBaseId{};
     g_scanned = false;
     g_scanned_any.store(false);
