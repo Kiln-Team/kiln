@@ -224,7 +224,7 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
     bool keep_failed = false;
     if (!committed.empty() && !transient && !game_save) {
         try {
-            regions_keep_blocks(committed, kBlock);  // once for the call
+            regions_keep_blocks(committed, kBlock, sv(w->origin_mod));  // once for the call
             r.flags |= KILN_BUILD_R_KEPT;
         } catch (...) {
             KB_E("write_blocks: could not keep save regions for %zu committed blocks", committed.size());

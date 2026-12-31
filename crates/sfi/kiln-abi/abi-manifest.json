@@ -1578,6 +1578,7 @@
             "item_material": 104,
             "item_template": 112,
             "keep": 120,
+            "keep_for": 280,
             "kept_chunks": 240,
             "prop_collider_bounds": 264,
             "prop_geometry": 248,
@@ -1591,6 +1592,7 @@
             "read": 32,
             "ready": 24,
             "release": 128,
+            "release_for": 288,
             "shape": 56,
             "shape_box": 48,
             "shape_by": 192,
@@ -1603,7 +1605,7 @@
             "write_by": 184,
             "zone_query": 224
           },
-          "size": 280
+          "size": 296
         },
         "KilnBuildBase": {
           "align": 8,
@@ -1932,7 +1934,7 @@
           "size": 104
         }
       },
-      "sha256": "8a12b062e1f716ec01272d2800e9f00bdbd8744d4790b0cd70f508113439c26b"
+      "sha256": "9201ac74d71392c5957647312af6bb025ca481badec592a88c87a3c99bfc09d9"
     },
     "native/core/abi/services/kiln_build_materials.h": {
       "function_macros": [],
@@ -20402,7 +20404,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "ad0c041c1666ce78f9206435d7259e5f07e8d8639dee7d31c70837ec8584db82",
+    "src/layout.rs": "a3fe909d10192b8ff7307a7878922f8389c05aaf3160f93dde1c17e31d06015f",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -20417,7 +20419,7 @@
     "src/services/kiln_bone_layer.rs": "8d5bc4027709a428473e30428c809ddec4aa71060a9005f533b1fed15e067f15",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
     "src/services/kiln_buff_room.rs": "60e6cb8c609bb18816dc3327eff62af36bd2e2fbb0237fc79de4dff30adf5d97",
-    "src/services/kiln_build.rs": "8ed12ceaf3137f76513b2dc04d06c0237853ae543375d736fa3739580e0fd5d9",
+    "src/services/kiln_build.rs": "1b8241c74b02be90cdc002655815d3b1eadb85bc3b534dc1259d0d9cb243fbfb",
     "src/services/kiln_build_materials.rs": "f8653c12dfe4f84efb9b2cc9c3e1a3b01803fe27965773bf0142f8e5941ee030",
     "src/services/kiln_camera.rs": "786609e578f3439536af91e5e1d2548bc0ac77b6808ac457576e2b8b3dd061a5",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",

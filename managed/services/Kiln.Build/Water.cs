@@ -326,7 +326,7 @@ public static partial class Water
                     why = World.Check(writeBox, o); // callbacks/waits must not leave stale permission data
                     if (why.Length > 0) break;
                     o.Transaction?.Validate(o.BuildOptions);
-                    Keep(writeBox, o);
+                    Keep(writeBox, o, caller);
                     var attempted = false;
                     var asks = 0;
                     // the game took nothing of a fill that has somewhere to go
@@ -407,7 +407,7 @@ public static partial class Water
                     why = World.Check(box, o); o.Transaction?.Validate(o.BuildOptions);
                     if (why.Length == 0 && real && units > 0)
                     {
-                        if (!kept) { Keep(box, o); kept = true; }
+                        if (!kept) { Keep(box, o, caller); kept = true; }
                         // never the game's sphere pour: in a lab it added 2 or 3 of 10 cells and once left them unsimulated
                         var result = await Write(() => mode == Mode.Pour ? Writes.Add(at, units, radius, false) : Writes.Remove(at, units, radius),
                             o, box, generation, mod, NextTick);
@@ -500,9 +500,10 @@ public static partial class Water
         }
         return credited;
     }
-    private static void Keep(CellBox box, WaterOptions o)
+    // For the mod that asked: an edit that waited can go on with no mod on the thread (called from an event handler).
+    private static void Keep(CellBox box, WaterOptions o, string mod)
     {
-        if ((o.Flags & (BuildFlags.Transient | BuildFlags.GameSave)) == 0) World.Keep(box);
+        if ((o.Flags & (BuildFlags.Transient | BuildFlags.GameSave)) == 0) World.Keep(box, mod);
     }
     private sealed class TickWait(ModContext? mod, SynchronizationContext? sync, long generation, Task tick, Action<TickWait> clear)
     {

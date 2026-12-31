@@ -32,13 +32,18 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   Since 0.2.0-dev.33.43 Kiln also protects them during area resets on dedicated servers and hosted games.
   Players can still see a tree they chopped grow back in a pit. The game handles loot and creatures as usual.
   Kiln keeps track of [trees and other world props removed by mods](#removed-world-props) separately.
-  Kiln remembers chunks by world, without an owner (`kiln/data/kiln.build/regions/<world GUID>.json`). Removing a mod
-  leaves its chunks on the list. `Build.Release(box)` removes every chunk the box touches, even one another mod uses.
-  It leaves the edits in place and lets the game reset them again. For props only positions inside the box count.
+  Kiln remembers chunks by world (`kiln/data/kiln.build/regions/<world GUID>.json`) and, since 1.0.2, which mods keep
+  each one: the mod that edited there or called `Build.Keep`. Removing a mod leaves its chunks on the list.
+  `Build.Release(box)` releases the calling mod's chunks that the box touches. A chunk another mod keeps too stays kept
+  until that mod releases it (before 1.0.2 it was forgotten for every mod). Chunks kept before 1.0.2 belong to no mod:
+  any mod can release them until a mod keeps them again. A release leaves the edits in place and lets the game reset them
+  again. For props only positions inside the box count, whichever mod removed them.
   `Build.ReleaseWith(box, options)` (since 1.0) can ask protected zones first: with `RespectZones`, a zone that denies
   `Actor` terraforming anywhere in the 16 m chunks the box touches (or zones that cannot be checked) refuses the whole
   release, and the `BuildReleaseResult` says which (`Refusal`, `Zone`, `Reason`; `Chunks` released otherwise). The question
-  is about whole chunks because a release forgets whole chunks: terrain beside the box can reset too.
+  is about whole chunks because a release forgets whole chunks: terrain beside the box can reset too. Since 1.0.2
+  `KeptByOthers` counts the chunks that stayed because other mods keep them, and `BuildOptions.ReleaseForEveryMod` releases
+  those too. That option is for a server owner's tools: `/build release` and Kiln.Admin's `build_release` use it.
 - **Gaps between edits.** If the kept chunks in one 256 m area need more than 32 extra boxes, Kiln groups them to
   keep the terrain reset fast. Ground and blocks in the gaps can then survive each reset, including released edits,
   players' work and edits made with `GameSave` or `Transient`. Grouping adds no kept chunks and does not affect water,
@@ -501,7 +506,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size). Requires a local server world (dedicated server or hosted world); throws `InvalidOperationException` on a joined client or in the main menu (a mod that players have too: `if (Mods.Side != ModSide.Server && !Game.IsHost) return;` first, [why both](../client.md#managed-kilnclient-assembly-managedserviceskilnclient)) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
-| `Keep(box)`, `Release(box)`, `ReleaseWith(box, options)` | Kiln's save regions; the options form (since 1.0) can ask protected zones first |
+| `Keep(box)`, `Release(box)`, `ReleaseWith(box, options)` | Kiln's save regions; a release lets go of the calling mod's chunks only (since 1.0.2); the options form (since 1.0) can ask protected zones first, says how many chunks other mods still keep, and can release for every mod |
 | `KeptChunks()` | since 0.2.0-dev.33.2: a read-only snapshot of the 16 m chunks Kiln keeps in its save regions (`KeptChunk`: `X`, `Y`, `Z`, `Bounds`, `SavedByBase`), tick thread ([below](#the-kept-chunks-since-020-dev332)) |
 | `PlanSite(schematic, target, options)`, `ApplySite(plan)` | [Selective clearance, bounded supports and one reversible placement](#plan-a-schematic-site) |
 | `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)`, `CheckUndo(id, options)` | the session journal; since 1.0 `UndoWith`, `UndoEntryWith` and `RedoWith` take `BuildHistoryOptions` ([below](#asking-zones-and-bases-before-an-undo-since-10)) |
@@ -528,7 +533,7 @@ foreach (KeptChunk c in kept.Where(c => c.SavedByBase != true))
   when no world save has read that list since the world loaded. The base facts are those of the last save, the same test that
   plans Kiln's boxes; a base that moved, shrank or went changes them at the next save. The count of boxes is not the count of
   chunks: neighbouring chunks share a box (see "Kiln's boxes" above).
-- **What Kiln does not store:** an owner (which mod or player edited a chunk) and a "temporary" mark. A `Transient` edit keeps no
+- **What the list does not say:** which mod or player edited a chunk, and a "temporary" mark. A `Transient` edit keeps no
   chunk at all, so every chunk in the list is a kept one. A mod that needs the editor per chunk keeps its own record.
 - **Errors:** `InvalidOperationException` off the tick thread; `BuildException` (code 3) when Kiln's save regions are not
   hooked on this build or no server world runs (`Build.Status.Persist`); `KilnUnavailableException` naming `kiln.build` when the
@@ -1818,7 +1823,7 @@ aliases) are other names: no clash.
 /build add <sphere|box|cylinder> <size> <material id | block item> [x y z]
 /build flatten <radius> [level] | smooth <radius> | paint <radius> <material>
 /build prop <template> [yaw] [x y z]
-/build bases | release                player bases; stop keeping Kiln's terrain in the selection
+/build bases | release                player bases; stop keeping Kiln's terrain in the selection, for every mod
 ```
 Admin edits by hand may touch bases (`InBases` is set: the admin asked for it by position). Permission node
 `kiln.command.build`, level Admin.
@@ -1835,7 +1840,7 @@ Admin edits by hand may touch bases (`InBases` is set: the admin asked for it by
 | `build_schematics` | the files in `kiln/data/kiln.build/schematics/` (name, size, props) |
 | `build_capture {name, min, max}` / `build_paste {name, x,y,z, rotation, mode}` | `Schematic.CaptureAsync(...).Save`, `Schematic.Load(...).Paste` |
 | `build_undo {owner?}` / `build_history {owner?}` | `Build.Undo` / `Build.History` (owner `"admin"` or a player's) |
-| `build_regions` / `build_release {box}` | `Status.KeptChunks` / `Build.Release` |
+| `build_regions` / `build_release {box}` | `Status.KeptChunks` / `Build.ReleaseWith` with `ReleaseForEveryMod` |
 | `build_placeonce_list` / `build_placeonce_forget {mod, key}` | `Build.PlacedOnce` / `ForgetPlaced`; Kiln.Admin can only reach its own records today (other mod ids are refused) until Kiln.Build gets an admin-level `PlacedOnceOf(modId)` / `ForgetPlaced(modId, key)` |
 
 ## C table (`kiln_build.h`)
@@ -1848,7 +1853,9 @@ record places at the template's own), `prop_remove`, `props_in_box`, `prop_info`
 `KilnBuildZoneQuery`, the game's placement-zone checks of a box, [above](#placement-checks-since-020-dev3217)),
 `write_blocks` (since 0.2.0-dev.32.18, at offset 232: `KilnBuildBlockWrite`, whole commit blocks a caller prepared, in
 one call, each cell `LEAVE`, `WRITE` or `EXPECT`; results in `KilnBuildBlockResult` with `done`, `at`, `cells_kept`;
-[above](#prepared-block-writes-since-020-dev3218)), and from
+[above](#prepared-block-writes-since-020-dev3218)), `keep_for` and `release_for` (since 1.0.2, at offsets 280 and 288: keep and
+release for one mod, by its id; `KILN_BUILD_RELEASE_EVERY_MOD` releases for all; the older `keep` names no mod and the older
+`release` forgets the chunks for every mod, as before), and from
 task threads `grid_for_session`
 ([below](#voxels-from-tasks-since-020-dev303)). Results in `KilnBuildResult` (`R_CHANGED`, `R_VERIFIED`, `R_KEPT`, `R_ZONE`, `R_BASE`,
 `R_NOT_LOADED`, `R_DRY_RUN`). Tick thread except `status`. Lab-only debug channel: create `kiln/data/kiln.build/debug`

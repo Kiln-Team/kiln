@@ -965,40 +965,65 @@ public static partial class Build
     }
 
     /// <summary>Keeps the 16 m chunks this box touches for saves and 30-minute area resets, including players'
-    /// digging. This is the default for Kiln edits. The list belongs to the world and survives mod removal.
+    /// digging. This is the default for Kiln edits. The list belongs to the world and survives mod removal. Since 1.0.2
+    /// Kiln notes that the calling mod keeps them: another mod's <see cref="Release"/> leaves them alone.
     /// Loot, creatures and what players chop or mine still return. Water can be lost if too many boxes overlap.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
-    public static unsafe void Keep(CellBox box)
+    public static void Keep(CellBox box) => KeepFor(box, Caller);
+
+    internal static unsafe void KeepFor(CellBox box, string caller)
     {
         var t = Require("Build.Keep");
         CheckBox(box);
         int* o = stackalloc int[3] { box.X, box.Y, box.Z };
         uint* d = stackalloc uint[3] { (uint)box.SizeX, (uint)box.SizeY, (uint)box.SizeZ };
-        Check(t->Keep(o, d), "keep");
+        var table = BuildNative.Owned(t);
+        if (table == null)
+        {
+            Check(t->Keep(o, d), "keep");
+            return;
+        }
+        var mod = System.Text.Encoding.UTF8.GetBytes(caller);
+        fixed (byte* m = mod) Check(table->KeepFor(new NativeStr { Ptr = m, Len = (nuint)mod.Length }, o, d), "keep");
     }
 
-    /// <summary>Releases every 16 m chunk this box touches and forgets removed world props whose positions are
-    /// inside the box (high edge excluded). Returns the chunk count only. Edits can revert at the next area reset
+    /// <summary>Releases the 16 m chunks this box touches that the calling mod keeps, by its edits or <see cref="Keep"/>,
+    /// and forgets removed world props whose positions are inside the box (high edge excluded). Returns how many chunks are
+    /// no longer kept. Since 1.0.2 a chunk that another mod keeps too stays kept until that mod releases it (before, it was
+    /// forgotten for every mod); <see cref="ReleaseWith"/> says how many did, and can release them for every mod. Chunks
+    /// kept before 1.0.2 belong to no mod, so any mod releases them. Edits can revert at the next area reset
     /// or restart. Nearby edits can still protect terrain. Released props can return at a reset outside bases.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
-    public static unsafe long Release(CellBox box)
+    public static long Release(CellBox box) => ReleaseChunks(box, false, "Build.Release").Released;
+
+    private static unsafe (long Released, long KeptByOthers) ReleaseChunks(CellBox box, bool everyMod, string api)
     {
-        var t = Require("Build.Release");
+        var t = Require(api);
         CheckBox(box);
         int* o = stackalloc int[3] { box.X, box.Y, box.Z };
         uint* d = stackalloc uint[3] { (uint)box.SizeX, (uint)box.SizeY, (uint)box.SizeZ };
-        ulong n = 0;
-        Check(t->Release(o, d, &n), "release");
-        return (long)n;
+        ulong n = 0, others = 0;
+        var table = BuildNative.Owned(t);
+        if (table == null)
+        {
+            Check(t->Release(o, d, &n), "release");
+            return ((long)n, 0);
+        }
+        var mod = System.Text.Encoding.UTF8.GetBytes(Caller);
+        fixed (byte* m = mod)
+            Check(table->ReleaseFor(new NativeStr { Ptr = m, Len = (nuint)mod.Length }, everyMod ? BuildNative.ReleaseEveryMod : 0,
+                o, d, &n, &others), "release");
+        return ((long)n, (long)others);
     }
 
     /// <summary><see cref="Release(CellBox)"/> that can ask protected zones first: with
     /// <see cref="BuildFlags.RespectZones"/> set, a zone that denies <see cref="BuildOptions.Actor"/> terraforming anywhere
     /// in the 16 m chunks the box touches (or zones that cannot be checked) refuses the whole release, and the answer says
     /// which. A release forgets those chunks whole, so terrain beside the box reverts too.
-    /// <see cref="BuildFlags.DryRun"/> asks and releases nothing. The other options are not used. Since 1.0.</summary>
+    /// <see cref="BuildFlags.DryRun"/> asks and releases nothing. With <see cref="BuildOptions.ReleaseForEveryMod"/> (since
+    /// 1.0.2) it also releases the chunks other mods keep. The other options are not used. Since 1.0.</summary>
     /// <remarks>A late call (the calling mod has unloaded) releases nothing and answers
     /// <see cref="BuildRefusal.Canceled"/>.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -1014,7 +1039,9 @@ public static partial class Build
             && WholeChunks(box) is var chunks
             && ZoneRefusing(options.Actor, CornerOf(chunks.Min), CornerOf(chunks.End), GameplayActions.Terraform) is var zone and not 0)
             return new(box, 0, BuildRefusal.Zone, zone);
-        return (options.Flags & BuildFlags.DryRun) != 0 ? new(box, 0, BuildRefusal.DryRun, 0) : new(box, Release(box), BuildRefusal.None, 0);
+        if ((options.Flags & BuildFlags.DryRun) != 0) return new(box, 0, BuildRefusal.DryRun, 0);
+        var (released, others) = ReleaseChunks(box, options.ReleaseForEveryMod, "Build.ReleaseWith");
+        return new(box, released, BuildRefusal.None, 0) { KeptByOthers = others };
     }
 
     // The save chunks a box touches: what a release forgets (regions.cpp, kChunk: 32 cells an edge).

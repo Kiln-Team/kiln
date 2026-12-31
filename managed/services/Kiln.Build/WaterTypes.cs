@@ -89,7 +89,7 @@ internal interface IWaterWorld
     Voxel[] Read(CellBox box);
     (ushort[]? Units, string Reason) Sample(CellBox box);
     string Check(CellBox box, WaterOptions options);
-    void Keep(CellBox box);
+    void Keep(CellBox box, string mod);
     Task NextTick();
 }
 internal sealed record WaterPatch(CellBox Box, ushort[] Before, ushort[] After)

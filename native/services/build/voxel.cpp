@@ -406,7 +406,7 @@ KilnResult vox_write(const KilnBuildWrite* w, KilnBuildResult* result, uint32_t 
     r.blocks_written = blocks;
     r.flags |= KILN_BUILD_R_CHANGED;
     if (!transient && !game_save) {
-        regions_keep(wo, wd);
+        regions_keep(wo, wd, sv(w->origin_mod));
         r.flags |= KILN_BUILD_R_KEPT;
     }
     S.writes.fetch_add(1, std::memory_order_relaxed);

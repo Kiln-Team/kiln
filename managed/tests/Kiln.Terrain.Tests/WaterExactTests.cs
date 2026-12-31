@@ -27,7 +27,7 @@ public sealed partial class WaterTests
         public VoxelGrid Grid => _real.Grid;
         public bool IsLoaded(CellBox box) => fake.IsLoaded(box);
         public Voxel[] Read(CellBox box) => fake.Read(box);
-        public void Keep(CellBox box) => fake.Keep(box);
+        public void Keep(CellBox box, string mod) => fake.Keep(box, mod);
         public Task NextTick() => fake.NextTick();
         public string Check(CellBox box, WaterOptions options) => fake.Check(box, options);
         public (ushort[]? Units, string Reason) Sample(CellBox box)

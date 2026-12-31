@@ -118,7 +118,8 @@ column (3800, 1430) = a player's house:       column (3024, 1552) = an empty pla
 - **[rt]** a pillar written on the plateau (790 m from the base) was gone after a SIGINT restart; the same write inside
   the base zone's corner (3836, 797, 1470) was back. That is the game's own rule: terrain outside bases resets.
 - Kiln keeps the 16 m chunks its writes touch (unless `KILN_BUILD_F_TRANSIENT`) in
-  `kiln/data/kiln.build/regions/<world GUID>.json` (world GUID from kiln.saves) and its hook on `0x932a40` appends greedy-merged boxes after the game's own
+  `kiln/data/kiln.build/regions/<world GUID>.json` (world GUID from kiln.saves; `chunks` lists them all, which is what
+  0.2.0-dev.33.x reads, and since 1.0.2 `owners` behind it lists them again by the mods that keep them) and its hook on `0x932a40` appends greedy-merged boxes after the game's own
   entries (`BaseId = "KILNBILD" + index`), growing the array with the game's grow callback. **[rt]**
   `save regions: the game's save now writes 1 Kiln box(es) (4 chunk(s)) after its 1 base region(s)` and the plateau
   pillar survived the restart (`column (3024, 1552)` identical before and after).

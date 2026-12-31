@@ -494,6 +494,7 @@ public sealed partial class WaterTests
         Assert.True(r.Ok, r.Reason);
         Assert.Equal(1, r.CellsAdded);
         Assert.Equal(0, Volatile.Read(ref offTick));
+        Assert.Equal([withMod ? "water-async-tick" : "kiln"], f.KeptFor);
     }
 
     [Fact]
@@ -575,6 +576,7 @@ public sealed partial class WaterTests
         Assert.True(second!.Ok, second.Reason); Assert.Equal(1, second.CellsAdded);
         Assert.True(third!.Ok, third.Reason); Assert.Equal(1, third.CellsAdded);
         Assert.True(checkCount >= 3); Assert.Equal(0, offTickChecks); Assert.Equal(0, wrongSyncChecks);
+        Assert.Equal(["water-cut-task"], f.KeptFor);
         Assert.True(afterTick); Assert.Same(startSync, afterSync);
         Assert.True(afterSecondTick); Assert.Same(startSync, afterSecondSync);
     }
@@ -608,6 +610,7 @@ public sealed partial class WaterTests
         Assert.True(r.Ok, r.Reason);
         Assert.Equal(1, r.CellsAdded);
         Assert.Equal(0, Volatile.Read(ref offTick));
+        Assert.Equal(["water-cut-no-sync"], f.KeptFor);  // Build.Release of that mod lets go of it again
     }
 
     [Fact]

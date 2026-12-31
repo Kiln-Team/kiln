@@ -202,9 +202,11 @@ void terrain_budget_charge(double ms);
 bool regions_save_running(); // a confirmed load of the current world, never a count of process steps
 bool regions_lifecycle_safe(); // installed world-stop observer AND a functioning core destroy hook
 void regions_ready();    // on_ready
-void regions_keep(const int32_t origin[3], const uint32_t dims[3]);      // tick: chunks of a committed write
-void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge);  // write_blocks: once a call
-size_t regions_release(const int32_t origin[3], const uint32_t dims[3]);  // chunks inside the box, forgotten
+// `mod`: the id of the mod the chunks are kept for; "" = not known (as every record from before 1.0.2).
+void regions_keep(const int32_t origin[3], const uint32_t dims[3], std::string_view mod);  // tick: chunks of a committed write
+void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge, std::string_view mod);  // write_blocks: once a call
+// The chunks the box touches, forgotten for `mod` (and those of no known mod), or for every mod.
+RegionRelease regions_release(const int32_t origin[3], const uint32_t dims[3], std::string_view mod, bool every_mod);
 void regions_flush();    // Pre: write regions.json when it changed
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes);
 std::vector<KeptChunk> regions_kept_chunks();  // since 0.2.0-dev.33.2: a copy of the kept chunks, ascending (x, y, z)

@@ -7,7 +7,7 @@ internal sealed class BuildWaterWorld : IWaterWorld
     public VoxelGrid Grid => Build.Grid ?? throw new BuildException("the voxel world is not running yet", BuildNative.Unavailable);
     public bool IsLoaded(CellBox box) => Build.IsLoaded(box);
     public Voxel[] Read(CellBox box) => Build.Read(box);
-    public void Keep(CellBox box) => Build.Keep(box);
+    public void Keep(CellBox box, string mod) => Build.KeepFor(box, mod);
     public async Task NextTick()
     {
         if (ModContext.CurrentMod is { } mod) await mod.Scheduler.NextTick();

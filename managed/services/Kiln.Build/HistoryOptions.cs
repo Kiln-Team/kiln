@@ -81,13 +81,17 @@ public sealed record UndoCheckResult(long Id, bool Found, bool Redo, BuildRefusa
 
 /// <summary>What <see cref="Build.ReleaseWith(CellBox, BuildOptions)"/> did. Since 1.0.</summary>
 /// <param name="Box">The cells the call named.</param>
-/// <param name="Chunks">The 16 m chunks released.</param>
+/// <param name="Chunks">The 16 m chunks released: no mod keeps them any more.</param>
 /// <param name="Refusal">Why nothing was released; <see cref="BuildRefusal.None"/> when it was not refused.</param>
 /// <param name="Zone">The denying zone (<see cref="BuildRefusal.Zone"/>); <see cref="uint.MaxValue"/> when the zones could
 /// not be checked.</param>
 public sealed record BuildReleaseResult(CellBox Box, long Chunks, BuildRefusal Refusal, uint Zone) : IKilnResult
 {
     internal string? Why { get; init; }
+
+    /// <summary>The 16 m chunks the box touches that are still kept, because other mods keep them too. 0 with
+    /// <see cref="BuildOptions.ReleaseForEveryMod"/>, for a dry run and when the release was refused. Since 1.0.2.</summary>
+    public long KeptByOthers { get; init; }
 
     /// <summary>It was not refused: the chunks were released, or it was a dry run.</summary>
     public bool Ok => Refusal is BuildRefusal.None or BuildRefusal.DryRun;
