@@ -757,8 +757,9 @@ public static partial class Build
     /// resets while the map placement still matches. Earlier removals, <see cref="BuildFlags.GameSave"/> and
     /// <see cref="BuildFlags.Transient"/> follow the game's rules. Undo and <see cref="Release"/> let a recorded prop
     /// return at a later reset. False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or
-    /// (since 0.2.0-dev.32.18) <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items;
-    /// <see cref="TryRemoveProp"/> says which.</summary>
+    /// (since 0.2.0-dev.32.18) <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items, or (since
+    /// 0.2.0-dev.33.45, before it ignored the flag) <see cref="BuildFlags.RespectZones"/> is set and a zone denies the actor
+    /// breaking there; <see cref="TryRemoveProp"/> says which.</summary>
     /// <exception cref="ArgumentException">Prop removal does not support <see cref="BuildFlags.DryRun"/>.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]

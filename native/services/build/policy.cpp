@@ -14,7 +14,7 @@
 namespace kb {
 namespace {
 
-constexpr double kZoneTouch = 0.01;  // m: touching a zone is not inside it
+constexpr double kZoneTouch = 0.01;  // m: touching a zone or a base is not inside it
 
 struct Base {
     KilnEntity altar;
@@ -49,21 +49,30 @@ bool read_bases(std::vector<Base>& out) {
     return true;
 }
 
+// The box an edit is asked about, for zones and bases alike: its own, kZoneTouch smaller on every face (an axis thinner
+// than twice that: its middle).
+void inward(KilnVec3& lo, KilnVec3& hi) {
+    const auto axis = [](double& a, double& b) {
+        const double t = std::min(kZoneTouch, (b - a) / 2);
+        a += t, b -= t;
+    };
+    axis(lo.x, hi.x), axis(lo.y, hi.y), axis(lo.z, hi.z);
+}
+
+bool overlaps(const Base& b, KilnVec3 lo, KilnVec3 hi) {  // lo, hi: already inward
+    return hi.x >= b.lo.x && lo.x <= b.hi.x && hi.y >= b.lo.y && lo.y <= b.hi.y && hi.z >= b.lo.z && lo.z <= b.hi.z;
+}
+
 }  // namespace
 
-// RespectZones: kiln.gameplay answers for the whole box (kiln.internal.zone_box), so the box asked about is the edit's,
-// kZoneTouch smaller on every face (an axis thinner than twice that: its middle).
+// RespectZones: kiln.gameplay answers for the whole box (kiln.internal.zone_box).
 uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action) {
     if (!action) return 0;
     if (!g_zone_box) {
         set_detail("protection-zone checks unavailable; edit refused");
         return ~0u;
     }
-    const auto inward = [](double& a, double& b) {
-        const double t = std::min(kZoneTouch, (b - a) / 2);
-        a += t, b -= t;
-    };
-    inward(lo.x, hi.x), inward(lo.y, hi.y), inward(lo.z, hi.z);
+    inward(lo, hi);
     const uint32_t zone = g_zone_box->check(actor, lo, hi, action);
     if (zone == KILN_ZONE_BOX_UNDECIDED)
         set_detail("the protection zones around this edit are too intricate to check; edit refused: edit a smaller part of it");
@@ -76,8 +85,9 @@ bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar) {
         set_detail("player-base mapping unavailable or unreadable; edit refused (IN_BASES is not set)");
         return true;
     }
+    inward(lo, hi);
     for (const auto& b : bases) {
-        if (hi.x < b.lo.x || lo.x > b.hi.x || hi.y < b.lo.y || lo.y > b.hi.y || hi.z < b.lo.z || lo.z > b.hi.z) continue;
+        if (!overlaps(b, lo, hi)) continue;
         if (altar) *altar = b.altar;
         return true;
     }
@@ -92,9 +102,10 @@ size_t first_touching_base(const std::vector<std::array<KilnVec3, 2>>& boxes, Ki
         return 0;
     }
     for (size_t i = 0; i < boxes.size(); ++i) {
-        const KilnVec3 lo = boxes[i][0], hi = boxes[i][1];
+        KilnVec3 lo = boxes[i][0], hi = boxes[i][1];
+        inward(lo, hi);
         for (const auto& b : bases) {
-            if (hi.x < b.lo.x || lo.x > b.hi.x || hi.y < b.lo.y || lo.y > b.hi.y || hi.z < b.lo.z || lo.z > b.hi.z) continue;
+            if (!overlaps(b, lo, hi)) continue;
             if (altar) *altar = b.altar;
             return i;
         }

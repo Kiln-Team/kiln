@@ -43,9 +43,7 @@ internal sealed class BuildWaterWorld : IWaterWorld
         {
             foreach (var b in bases)
             {
-                if (high.X < b.Center.X - b.Half.X || low.X > b.Center.X + b.Half.X
-                    || high.Y < b.Center.Y - b.Half.Y || low.Y > b.Center.Y + b.Half.Y
-                    || high.Z < b.Center.Z - b.Half.Z || low.Z > b.Center.Z + b.Half.Z) continue;
+                if (!InBase(b, low, high)) continue;
                 if ((options.Flags & BuildFlags.InBases) == 0) return "inside a base (pass InBases)";
                 if (options.BasePermission is { } mayEdit && !mayEdit(b)) return "the actor may not edit that base";
             }
@@ -62,6 +60,15 @@ internal sealed class BuildWaterWorld : IWaterWorld
             if (zone != 0) return "a protected zone";
         }
         return "";
+    }
+    // Whether some of the box lies in the base's build zone. Sharing a face, edge or corner is not that, as for zones and
+    // for kiln.build's own edits (native/services/build/policy.cpp).
+    internal static bool InBase(PlayerBase b, WorldPosition low, WorldPosition high)
+    {
+        (low, high) = Build.Inward(low, high);
+        return high.X >= b.Center.X - b.Half.X && low.X <= b.Center.X + b.Half.X
+            && high.Y >= b.Center.Y - b.Half.Y && low.Y <= b.Center.Y + b.Half.Y
+            && high.Z >= b.Center.Z - b.Half.Z && low.Z <= b.Center.Z + b.Half.Z;
     }
     internal static unsafe IReadOnlyList<PlayerBase>? ReadBases()
     {

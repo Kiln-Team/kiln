@@ -127,9 +127,7 @@ public static partial class Build
             var bases = BuildWaterWorld.ReadBases();
             if (bases is null) return new("Protected", "Player-base coverage is unavailable.");
             foreach (var b in bases)
-                if (max.X >= b.Center.X - b.Half.X && min.X <= b.Center.X + b.Half.X &&
-                    max.Y >= b.Center.Y - b.Half.Y && min.Y <= b.Center.Y + b.Half.Y &&
-                    max.Z >= b.Center.Z - b.Half.Z && min.Z <= b.Center.Z + b.Half.Z)
+                if (BuildWaterWorld.InBase(b, min, max))
                     return new("Protected", $"The site touches base {b.Altar}.", CellOf(b.Center));
         }
         var actor = plan.Actor.IsNone ? Gameplay.Unowned : plan.Actor;
@@ -203,7 +201,7 @@ public static partial class Build
         return Gameplay.ZoneInBox(actor, a, b, GameplayActions.Build | GameplayActions.Terraform);
     }
 
-    private static (WorldPosition Low, WorldPosition High) Inward(WorldPosition low, WorldPosition high)
+    internal static (WorldPosition Low, WorldPosition High) Inward(WorldPosition low, WorldPosition high)
     {
         static (double, double) Axis(double a, double b)
         {
@@ -219,7 +217,20 @@ public static partial class Build
     private static uint AskSite(EntityId actor, WorldPosition low, WorldPosition high)
     {
         const GameplayActions actions = GameplayActions.Build | GameplayActions.Terraform;
-        return OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
+        return AskZones(actor, low, high, actions);
+    }
+
+    private static uint AskZones(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions) =>
+        OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
+
+    // RespectZones for a prop that is to be removed: the zone that denies the actor breaking there (uint.MaxValue: it cannot
+    // be decided, also on a server with no zone check), else 0. The box is kiln.build's own for a prop (props.cpp: half a
+    // metre round its position), asked 1 cm inward.
+    internal static uint ZoneOfRemoval(EntityId actor, WorldPosition p)
+    {
+        var (low, high) = Inward(new(p.X - .5, p.Y - .5, p.Z - .5), new(p.X + .5, p.Y + .5, p.Z + .5));
+        try { return AskZones(actor, low, high, GameplayActions.Break); }
+        catch (KilnUnavailableException) { return uint.MaxValue; }
     }
 
     // The cell a refusal names: the refused footprint halved along cell faces. The halves share their face, so together

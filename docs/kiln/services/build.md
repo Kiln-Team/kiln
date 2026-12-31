@@ -113,13 +113,16 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   mod; neither is written into the world. Kiln's edits never pass the game's building programs, so
   `Gameplay.Protect` zones do not stop them unless the edit says `BuildFlags.RespectZones` (then the actor is checked
   like a player building there; player edits with the build hammer stay governed by the zones as before). To protect
-  player bases, an edit touching a base's build zone (the game's own BuildZoneSystem list) is refused unless
-  `BuildFlags.InBases`, and props that would found a base (flame altars) need `BuildFlags.AllowAltars`.
+  player bases, an edit with a part inside a base's build zone (the game's own BuildZoneSystem list) is refused unless
+  `BuildFlags.InBases` (since 0.2.0-dev.33.45 the cells right outside the zone, which only share a face with it, are
+  not; before, they were refused too), and props that would found a base (flame altars) need `BuildFlags.AllowAltars`.
   Since 0.2.0-dev.30.6, requested protection fails closed: without `InBases`, missing/unreadable base mappings refuse
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
 - **What `RespectZones` checks.** A voxel or prop edit, `write_blocks`, water and `PlanSite`/`ApplySite` are refused
-  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Touching a face, edge
+  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Since 0.2.0-dev.33.45
+  also `RemoveProp`/`TryRemoveProp` (they ignored the flag before; a removal asks whether the actor may break there, as a
+  player's own dismantling does). Touching a face, edge
   or corner is not inside: the box asked about is 1 cm smaller on every face (the zone is never shrunk). A voxel edit's
   box is the one round the cells it changes (bases still take the whole box; a shape's margin of untouched cells doesn't
   count), a prop's the 1 m box round its position, water's the box checked, fringe included, a site's its footprint.
@@ -329,6 +332,26 @@ sampled top cell can read 248 of 256 units) and still counts as complete, `Water
 volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 
+**What the level kept from its cell (since 0.2.0-dev.33.45).** A pool levels out while it is drained, and water poured into
+one column runs on into columns whose turn has not come. A reversal that goes cell by cell and never past a cell's recorded
+level then leaves part of the recorded water out (measured before: the undo of a drain 30 m wide brought back 68 %). What
+is left after the last cell is now moved over the entry's own columns: poured into the lowest surface first, up to the
+surface that stood there before the edit, or, where the reversal takes water away, drawn from the highest first, down to
+the level the water stood at before. A column recorded late goes by its neighbours: water side by side stood at one level,
+down to the floor or ridge between them. So a pool behind a ridge, or a puddle on a ledge over a pool, keeps a level of its
+own, and water that was falling into a pool does not raise it; only what stands above the old level is drawn. Nothing is
+poured into what has been built there since, or above a roof over the water. Only recorded volume is moved and never more
+of it, also when a job's rollback stops partway and a later undo goes on; what a rule, zone or base refused is not moved
+elsewhere. The columns are looked at first and then written, at the water pace (128 steps a tick), in up to 8 passes while
+one still moves water; each write is checked and recorded like every other, so a redo takes it out again. What is left
+within the sampling's precision (above) is tried on up to 128 columns only.
+
+**Water after a cut (since 0.2.0-dev.33.45).** For some ticks after the cells under it are cut, the game's add takes nothing,
+or lets the water run off. So a redo that has cut cells waits 8 ticks before its first water, and asks again, a tick later
+each time, when an add into an open cell still takes nothing (up to 8 times a cell and 32 in all) before that water counts
+as missing. A reversal that cut nothing, or has no water, waits for nothing. A mod's own `Water.Pour` or `Water.Fill` does
+not wait: give it those ticks after cutting.
+
 Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
 of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),
@@ -496,7 +519,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
 
 `TryRemoveProp` answers every removal with a defined result, the switch or not: `PropRemoveRefusal.None` (removed),
 `NotFound` (no entity has the id: gone already), `Canceled` (a `BuildEditingEvent` handler canceled it), `HoldsItems`,
-`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
+`ItemsUnreadable`, `Zone` (since 0.2.0-dev.33.45: `RespectZones` is set and a zone denies the actor breaking there, or the
+zones cannot be checked; `PropRemoveResult.Zone` is its id, `uint.MaxValue` when unchecked). `RemoveProp(e, o)` is
+`TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
 creature, pet, farm animal, villager, projectile or animal bait id (`ArgumentException`: kiln.build never removes those), a
 transaction the options cannot join, and kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
 
@@ -597,7 +622,9 @@ Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells
 `HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`
 disables retention. As before, the cell bound never evicts the owner's newest entry (one big paste stays undoable).
 Cells count the retained before/after patch
-arrays (overlapping calls can count a cell more than once), not just changed cells. On top of that,
+arrays (overlapping calls can count a cell more than once), not just changed cells. Since 0.2.0-dev.33.45 recorded water
+counts by the memory its record takes, one cell for every 4 bytes (what a block cell takes): about 2 cells for a cell of
+water, so very large pours and drains reach the limits sooner. `JournalInfo.Cells` still says the recorded cells. On top of that,
 `BuildJobSettings.HistoryCells` (default 96 Mi cells, set with `Build.ConfigureJobs`) bounds the whole server across all
 owners: over it, the globally oldest entries go first, but never any owner's newest entry. This history is in memory and
 is gone after a restart. The native transient journal on disk is separate.

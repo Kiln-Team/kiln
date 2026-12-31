@@ -119,8 +119,9 @@ inline double cell_lo(const VoxelWorld& v, int axis, int32_t c) { return v.origi
 // RespectZones (policy.cpp): the zone that denies `action` to `actor` somewhere in the box (touching it is not inside),
 // 0 = allowed, ~0u = it cannot be checked (detail set).
 uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action);
+// A player base has a part of the box inside it; sharing a face, edge or corner is not that (1 cm, as for zones).
 bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar);
-// The first of `boxes` ({lo, hi} metres) that touches a player base, reading the base list once (write_blocks);
+// The first of `boxes` ({lo, hi} metres) for which touches_base says so, reading the base list once (write_blocks);
 // boxes.size() when none does. An unreadable base list refuses as touches_base does: 0 (detail set).
 size_t first_touching_base(const std::vector<std::array<KilnVec3, 2>>& boxes, KilnEntity* altar);
 KilnResult bases_list(KilnBuildBase* out, size_t capacity, size_t* count);

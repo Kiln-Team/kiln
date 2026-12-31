@@ -18,6 +18,8 @@ public sealed partial class WaterTests
         internal string Denial = "";
         internal Func<CellBox, string>? DenyBox;
         internal int Waits, Keeps, UnloadedWrites, ExtraWaterOnAdd;
+        // The game's add answers Ok and takes nothing, as it does for some ticks after the cells under it were cut.
+        internal Func<bool>? TakesNothing;
         // The game's Add reports what it was asked for; the cells read back this much less (kw-lab: a filled basin's top
         // cell read 248 of 256 units after the game reported every cell added).
         internal int ShortOnAdd;
@@ -26,6 +28,8 @@ public sealed partial class WaterTests
         internal bool ReadBackFails;
         // The game's Remove lowers a column's surface, whatever cell it aims at (kw-lab, server 27054986).
         internal bool ColumnRemove;
+        // The game's Add puts nothing into a solid cell: it tries the cell above, and stacks past one it meets on the way up.
+        internal bool Solids;
         internal readonly List<double> Radii = new();
         internal Action? Waiting;
         internal Task? WaitTask;
@@ -47,11 +51,16 @@ public sealed partial class WaterTests
         {
             Calls.Add("water add"); Radii.Add(radius);
             if (UnloadedWrites-- > 0) return (RetryStatus, 0);
+            if (TakesNothing?.Invoke() == true) return (WaterStatus.Ok, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
+            bool Solid(CellPos c) => Solids && !FakeBuildTable.Get(c).IsAir;
+            if (Solid(p)) p = p with { Y = p.Y + 1 };
+            if (Solid(p)) return (WaterStatus.Ok, 0);
             var left = units + ExtraWaterOnAdd - ShortOnAdd; ExtraWaterOnAdd = 0; ShortOnAdd = 0; // another flow joins before the after-sample
             while (left > 0)
             {
+                while (Solid(p)) p = p with { Y = p.Y + 1 };
                 var n = Math.Min(256 - Wet.GetValueOrDefault(p), left);
                 Wet[p] = (ushort)(Wet.GetValueOrDefault(p) + n); left -= n;
                 p = p with { Y = p.Y + 1 };
@@ -188,6 +197,28 @@ public sealed partial class WaterTests
             FakeBuildTable.BaseReadsAvailable = false;
             Assert.Contains("unavailable", world.Check(Box, new()));
             Assert.Contains("unavailable", world.Check(Box, new() { Flags = BuildFlags.InBases, BasePermission = _ => true }));
+        });
+    }
+
+    [Fact]
+    public void Water_that_only_shares_a_face_with_a_base_is_outside_it()
+    {
+        using var kiln = Start(out _);
+        var world = new BuildWaterWorld();
+        // 30..34 m on x and z, 50..54 m on y: cells 60..67 and 100..107
+        FakeBuildTable.WaterBases = [new(new(777), new(32, 52, 32), new(2, 2, 2), false)];
+        kiln.Run(() =>
+        {
+            var one = new CellBox(64, 104, 64, 1, 1, 1);
+            foreach (var outside in new[] { one with { X = 59 }, one with { X = 68 }, one with { Y = 99 }, one with { Y = 108 },
+                one with { Z = 59 }, one with { Z = 68 }, new CellBox(59, 99, 59, 1, 1, 1) })
+            {
+                Assert.Equal("", world.Check(outside, new()));
+                Assert.Equal("", world.Check(outside, new() { Flags = BuildFlags.InBases, BasePermission = _ => false }));
+            }
+            foreach (var inside in new[] { one with { X = 60 }, one with { X = 67 }, one with { Y = 100 }, one with { Y = 107 },
+                one with { Z = 60 }, one with { Z = 67 } })
+                Assert.Contains("base", world.Check(inside, new()));
         });
     }
 
