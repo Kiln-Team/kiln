@@ -371,6 +371,13 @@ inline bool decode_settings(const float* src, Settings& out, const char** why) n
     return idx == kSettingsFloats;
 }
 
+// Why a spring is refused, by the names a mod's file has for two of its settings.
+constexpr const char* spring_refusal(std::string_view field, const char* otherwise) noexcept {
+    if (field == "omega") return "KRG1 spring setting stiffness is out of range";
+    if (field == "gravity") return "KRG1 spring setting gravityScale is out of range";
+    return otherwise;
+}
+
 inline bool decode_spring(const float* src, SpringSettings& out, const char** why) noexcept {
     size_t idx = 0;
     auto refuse = [&](const char* reason) {
@@ -379,7 +386,7 @@ inline bool decode_spring(const float* src, SpringSettings& out, const char** wh
     };
 #define KST_DECODE_SCALAR(name, lo, hi)                                                                  \
     out.name = src[idx++];                                                                               \
-    if (!in_range(out.name, lo, hi)) return refuse("KRG1 spring setting " #name " is out of range");
+    if (!in_range(out.name, lo, hi)) return refuse(spring_refusal(#name, "KRG1 spring setting " #name " is out of range"));
 #define KST_DECODE_VEC3(name, lo, hi)                                                                    \
     out.name = {src[idx], src[idx + 1], src[idx + 2]};                                                   \
     idx += 3;                                                                                            \
