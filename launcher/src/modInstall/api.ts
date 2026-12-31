@@ -39,15 +39,15 @@ export interface Plan {
   live?: Reach;
 }
 export interface ReadyMod { kind: ModKind; id: string; name: string; from: LibraryRef | null; to: LibraryRef; switchOn: boolean }
-/** `leaving`: mods its new version no longer holds, which go (from a mod's site). */
+export interface LeavingMod { kind: ModKind; id: string; name: string; from: LibraryRef; enabled: boolean; chosen?: boolean }
+/** `leaving`: mods its new version no longer holds, or of optional files the player took away, which go. */
 export interface Ready {
-  profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[];
-  leaving?: { kind: ModKind; id: string; name: string; from: LibraryRef; enabled: boolean }[];
+  profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[]; leaving?: LeavingMod[];
 }
 /** `mods`: the keys of its mods. A question (`conflict`) is about the one mod `error.detail.mod`. `kiln`: it needs a
  *  newer Kiln (`api`, or `error.detail.needsKiln`), and where that can be had; null: nowhere yet. */
 export interface Failed { group: string; names: string[]; mods: string[]; error: KilnError; api: string | null; kiln?: "game" | "launcher" | null }
-export interface Switched { profile: ProfileId; group: string; mods: ReadyMod[]; notes: string[]; notActivated: string[]; history: number }
+export interface Switched { profile: ProfileId; group: string; mods: ReadyMod[]; leaving?: LeavingMod[]; notes: string[]; notActivated: string[]; history: number }
 export type Outcome =
   | ({ state: "updated" } & Switched)
   | ({ state: "waiting" } & Ready)
@@ -63,6 +63,8 @@ export interface HistoryEntry {
   id: number; at: string; profile: ProfileId; names: string[];
   changes: { kind: ModKind; id: string; from: LibraryRef; to: LibraryRef }[];
   added: LibraryRef[]; undone: boolean;
+  /** Mods that left with it: parts the new version no longer has, and (`chosen`) those of optional files the player took away. */
+  removed?: { kind: ModKind; id: string; name: string; from?: LibraryRef; chosen?: boolean }[];
   /** What the player has to know about it beside the versions (an entry of an older Kiln: none). */
   notes: string[];
   /** A server's entry: what became of it. */
@@ -175,8 +177,8 @@ export interface ServerEntry {
   quiet: string[];
   /** Its site took a version of it down before the server started with it: Kiln took it back, or tries to while it waits. */
   pulled?: boolean;
-  /** `removed`: it is taken off the server. */
-  mods: { kind: ModKind; id: string; name: string; folder: string; from: LibraryRef | null; to: LibraryRef; switchedOn: boolean; removed: boolean }[];
+  /** `removed`: it is taken off the server; `chosen`: because the player took its optional file away. */
+  mods: { kind: ModKind; id: string; name: string; folder: string; from: LibraryRef | null; to: LibraryRef; switchedOn: boolean; removed: boolean; chosen?: boolean }[];
 }
 export interface ServerState {
   id: ServerId;

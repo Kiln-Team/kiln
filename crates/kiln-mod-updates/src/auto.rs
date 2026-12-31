@@ -487,6 +487,16 @@ impl Judge<'_> {
         }
     }
 
+    /// A group that only takes mods out (an optional file the new version no longer has) waits for the player, as one does
+    /// that takes them out with an update.
+    fn only_leaves(&self, g: &Group, report: &mut Report) -> bool {
+        report.waiting.extend(g.leaves.iter().filter(|l| g.mods.is_empty() && self.chosen(l.kind, &l.id)).map(|l| Waiting {
+            profile: self.pass.profile.to_string(), kind: l.kind, id: l.id.clone(), name: l.name.clone(), version: None,
+            rules: vec![Rule::BringsAnother], blocked: None, with: None,
+        }));
+        g.mods.is_empty()
+    }
+
     /// The group's mods the player set to Automatic wait, when any mod of it has a rule against it. -> whether.
     fn hold(&self, judged: &[(&PlanMod, Vec<Rule>)], report: &mut Report) -> bool {
         let Some(blocker) = judged.iter().find(|(_, rules)| !rules.is_empty()).map(|(m, _)| m.name.clone()) else { return false };
@@ -572,6 +582,9 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
     }
     let mut eligible = Vec::new();
     for g in &plan.groups {
+        if judge.only_leaves(g, report) {
+            continue;
+        }
         if let Some(kept) = kept_back(&plan, g) {
             // (why it stays is said above)
             report.waiting.extend(g.mods.iter().filter(|m| !std::ptr::eq(*m, kept) && judge.chosen(m.kind, &m.id))

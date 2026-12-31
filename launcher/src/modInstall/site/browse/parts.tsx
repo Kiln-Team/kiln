@@ -7,7 +7,7 @@ import { taskCancel } from "../../../api/commands";
 import { fmtBytes, IconButton, Spinner, toast } from "../../../ui";
 import { useSiteT } from "../words";
 import { AdultChip } from "./Adult";
-import { buttonOf, type CardButton, type KindLabel, type Mark, type ModCard } from "./api";
+import { buttonOf, type CardButton, type FileLine, type KindLabel, type Mark, type ModCard } from "./api";
 import { categoryIcon, KindGlyph } from "./glyphs";
 import { letters } from "./Picture";
 import { PopMenu } from "./PopMenu";
@@ -56,6 +56,9 @@ export function Upvotes({ n }: { n: number }) {
 const FACE: Record<CardButton | "going", LucideIcon> = {
   install: Download, add: Download, elsewhere: Download, installed: Check, waiting: Clock3, update: ArrowUpCircle, "update-kiln": RefreshCw, "older-kiln": TriangleAlert, unchecked: RefreshCw, going: Download,
 };
+
+/** An optional file's size, and that it is a download by hand where Kiln does not install it. */
+export const fileFacts = (st: ReturnType<typeof useSiteT>, f: FileLine) => [fmtBytes(f.size), ...(f.installs ? [] : [st("browse.need.byHand")])].join(" · ");
 
 /** What the one button of a mod says for `place`, and the longer word about it. */
 export function doWords(st: ReturnType<typeof useSiteT>, mark: Mark | undefined, place: Place, detail = false): { state: CardButton; words: string; hint: string } {

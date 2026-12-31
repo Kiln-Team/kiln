@@ -77,9 +77,11 @@
     "leaves": "Tira {name}: a versão nova não o tem mais."
   },
   "undo": {
-    "returns": "Volta, porque a atualização tinha tirado: {names}",
+    "returns": "Volta: {names}",
     "takenDown": "{name} {version} foi removido do site, então o Kiln não o coloca de volta. Atualize o mod ou remova-o.",
-    "takenDownPack": "{name} {version} foi removido do site, então o Kiln não volta atrás. Atualize o pacote ou remova o mod."
+    "takenDownPack": "{name} {version} foi removido do site, então o Kiln não volta atrás. Atualize o pacote ou remova o mod.",
+    "removed": "{name} removido",
+    "removedLater": "Sai quando você fechar o jogo."
   },
   "server": {
     "recalled": "Esta atualização foi removida do site antes de o servidor reiniciar, então o Kiln a retirou. O servidor continua como está.",
@@ -175,7 +177,20 @@
     "serverStaged": "O servidor continua ligado. Passa a valer na próxima reinicialização.",
     "working": "Instalando…",
     "done": "{name} instalado",
-    "failed": "Nada foi instalado"
+    "failed": "Nada foi instalado",
+    "optional": {
+      "title": "Arquivos opcionais",
+      "needs": "Precisa de {names}",
+      "github": "Substitui {name} {version} do GitHub.",
+      "nexus": "Substitui {name} {version} do Nexus Mods.",
+      "file": "Substitui {name} {version} instalado de um arquivo.",
+      "newerKiln": "Precisa de um Kiln mais novo.",
+      "olderKiln": "Feito para um Kiln mais antigo.",
+      "byHand": "A página do mod tem mais arquivos para baixar manualmente.",
+      "unknown": "Não foi possível verificar os arquivos opcionais agora.",
+      "menu": "Arquivos opcionais…",
+      "done": "Arquivos opcionais de {name} alterados"
+    }
   },
   "pack": {
     "linked.one": "{count} mod vem da própria página no kiln.nexus.",

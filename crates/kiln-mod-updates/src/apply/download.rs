@@ -67,13 +67,7 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
         match download_group(ctx, &profile, group, progress) {
             Ok(g) => got.push(g),
             Err(e) if e.code == ErrorCode::Canceled => return Err(e),
-            Err(error) => out.failed.push(Failed {
-                group: group.id.clone(),
-                names: group.mods.iter().map(|m| m.name.clone()).collect(),
-                mods: group.mods.iter().map(|m| choice::key(m.kind, &m.id)).collect(),
-                error,
-                api: None,
-            }),
+            Err(error) => out.failed.push(group.failed(error)),
         }
     }
     let games = env::games(ctx, &profile.id)?;
@@ -81,7 +75,7 @@ pub(super) fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress:
         canceled(progress)?;
         // as downloaded: what it would have brought along is not a mod that failed
         let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new(),
-            leaving: Vec::new(), from_site: Vec::new() };
+            leaving: group.leaving.clone(), from_site: Vec::new() };
         match finish(ctx, &profile, &games, group) {
             Ok(ready) => out.ready.push(ready),
             Err((error, api)) => out.failed.push(Failed::of(&own, error, api)),
@@ -163,6 +157,7 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
         })?;
         match &a.needed_by {
             Some(by) => got.notes.push(format!("{} is added: {by} needs it.", a.name)),
+            None if a.chosen => got.notes.push(format!("{} is added: you picked its optional file.", a.name)),
             // (an install is all of the download: nothing of it is new)
             None if !group.mods.is_empty() => got.notes.push(format!("{} is added: it is part of the download now.", a.name)),
             None => {}
@@ -174,7 +169,8 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
     for gone in &group.leaves {
         if profile.mods.list(gone.kind).iter().any(|x| x.id == gone.id && x.version == gone.from.version && x.hash == gone.from.hash) {
             let from = if super::server::server_of(&profile.id).is_some() { "off the server" } else { "out of the profile" };
-            got.notes.push(format!("{} is taken {from}: it is no longer part of the download. It stays in the Library.", gone.name));
+            let why = if gone.chosen { "you took its optional file off" } else { "it is no longer part of the download" };
+            got.notes.push(format!("{} is taken {from}: {why}. It stays in the Library.", gone.name));
             got.leaving.push(gone.clone());
         }
     }
@@ -556,7 +552,7 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
             return Ok(Some((needs_newer_kiln(m, api.as_deref(), range.as_deref(), false), api)));
         }
     }
-    let names = mods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");
+    let names = super::names_of(mods, leaving).join(", ");
     // the name of another mod that would stop, for the window's own sentence
     let mut stops = None;
     let message = match mods.iter().find(|m| broken.iter().any(|b| b.kind == m.kind && b.id == m.id)) {
@@ -568,7 +564,11 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
             let other = profile.mods.list(first.kind).iter().find(|m| m.id == first.id)
                 .map(|m| name_of(ctx.dirs, &LibraryRef { kind: first.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }))
                 .unwrap_or_else(|| first.id.clone());
-            let message = format!("Updating {names} would stop {other} from loading ({}). It waits.", first.reason);
+            let message = if mods.is_empty() {
+                format!("Taking {names} out would stop {other} from loading ({}). It stays.", first.reason)
+            } else {
+                format!("Updating {names} would stop {other} from loading ({}). It waits.", first.reason)
+            };
             stops = Some(other);
             message
         }

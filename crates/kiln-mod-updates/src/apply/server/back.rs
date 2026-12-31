@@ -630,7 +630,7 @@ fn reversed(m: &Moved) -> Moved {
         Some(from) => (Some(m.to.clone()), from.clone(), false),
         None => (Some(m.to.clone()), m.to.clone(), true),
     };
-    Moved { from, to, removed, switched_on: m.switched_off, switched_off: m.switched_on, since: None, ..m.clone() }
+    Moved { from, to, removed, chosen: false, switched_on: m.switched_off, switched_off: m.switched_on, since: None, ..m.clone() }
 }
 
 /// A running server: what goes back is asked of Kiln.Admin for the next start, all of it or nothing (`left` as in

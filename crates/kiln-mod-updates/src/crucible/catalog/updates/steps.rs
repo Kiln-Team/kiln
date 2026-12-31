@@ -5,7 +5,8 @@ use super::Site;
 use super::check::{page, source_info};
 use super::ledger::{How, Installed, Ledger};
 use super::notes::Pulled;
-use crate::crucible::catalog::{Check, Failure, Feed, Record, RecordDep, RevokedWhy, Want, mod_kind, project_of_source};
+use crate::crucible::catalog::record::Part;
+use crate::crucible::catalog::{Check, Failure, Feed, FeedProject, Record, RecordDep, RevokedWhy, Want, mod_kind, project_of_source};
 use crate::library::{ImportHints, LibraryRef};
 use crate::manifest::{ModKind, Side};
 use crate::paths::DataDirs;
@@ -30,17 +31,24 @@ const MAX_NEEDED: usize = 32;
 /// Writes down that these Library entries are what a record's download holds: the launcher's updates and installs, and
 /// packs ([`How::Pack`]), call it. `owner`: the project's owner mark, from the feed.
 pub fn record_install(dirs: &DataDirs, refs: &[LibraryRef], record: &Record, owner: Option<&str>, how: How) -> Result<()> {
-    let mods = mods_of(record);
+    record_file(dirs, refs, record, 0, owner, how)
+}
+
+/// [`record_install`] for the file `n` of the record (0: the main one, else an optional one).
+pub(in crate::crucible::catalog) fn record_file(dirs: &DataDirs, refs: &[LibraryRef], record: &Record, n: usize, owner: Option<&str>, how: How)
+                                                -> Result<()> {
+    let (mods, sha256) = (mods_in(record, n), record.files.get(n).map(|f| f.sha256.clone()).unwrap_or_default());
+    let put = if n == 0 { Ledger::put } else { Ledger::put_optional };
     Ledger::change(dirs, |ledger| {
         for r in refs {
-            ledger.put(Installed {
+            put(ledger, Installed {
                 library_ref: r.clone(),
                 project: record.project.clone(),
                 version_id: record.id.clone(),
                 also: Vec::new(),
                 version: record.version.clone(),
                 owner: owner.map(str::to_string),
-                sha256: record.primary().sha256.clone(),
+                sha256: sha256.clone(),
                 slug: Some(record.slug.clone()),
                 mods: mods.clone(),
                 how,
@@ -49,16 +57,28 @@ pub fn record_install(dirs: &DataDirs, refs: &[LibraryRef], record: &Record, own
     })
 }
 
-/// The mods a record's file holds, without the ones of a kind this Kiln does not know.
+/// The mods a record's main file holds, without the ones of a kind this Kiln does not know.
 pub(in crate::crucible::catalog) fn mods_of(record: &Record) -> Vec<(ModKind, String)> {
-    record.mods().into_iter().filter_map(|(k, m)| Some((mod_kind(k)?, m.to_string()))).collect()
+    mods_in(record, 0)
 }
 
-/// What a record says of one of its mods: its own version (the download's when it has none), side and API range.
+/// [`mods_of`] for the file `n` of the record.
+pub(in crate::crucible::catalog) fn mods_in(record: &Record, n: usize) -> Vec<(ModKind, String)> {
+    record.mods_in(n).into_iter().filter_map(|(k, m)| Some((mod_kind(k)?, m.to_string()))).collect()
+}
+
+/// What an optional file is called: its author's word for it, else its name.
+pub(in crate::crucible::catalog) fn file_title(record: &Record, n: usize) -> String {
+    record.files.get(n).map(|f| shown(f.title.as_deref().unwrap_or(&f.name))).unwrap_or_default()
+}
+
+/// What a record says of one of its mods, whichever of its files it is in: its own version (the download's when it has none), side and API range.
 pub(in crate::crucible::catalog) struct OfRecord {
     pub version: String,
     pub side: Side,
     pub api: Option<String>,
+    /// The file it is in, by its place in the record; 0: the main one.
+    pub file: usize,
 }
 
 pub(in crate::crucible::catalog) fn side(word: &str) -> Side {
@@ -67,14 +87,18 @@ pub(in crate::crucible::catalog) fn side(word: &str) -> Side {
 
 pub(in crate::crucible::catalog) fn of_record(record: &Record, kind: ModKind, id: &str) -> Option<OfRecord> {
     let is = |k: &str, m: &str| mod_kind(k) == Some(kind) && m.eq_ignore_ascii_case(id);
-    match &record.parts {
-        Some(parts) => parts.iter().find(|p| is(&p.kind, &p.mod_id)).map(|p| OfRecord {
-            version: if p.version.is_empty() { record.version.clone() } else { p.version.clone() },
-            side: side(&p.side),
-            api: p.api.clone(),
-        }),
-        None => is(&record.kind, &record.mod_id).then(|| OfRecord { version: record.version.clone(), side: side(&record.side), api: record.api.clone() }),
-    }
+    let part = |parts: &[Part], file: usize| parts.iter().find(|p| is(&p.kind, &p.mod_id)).map(|p| OfRecord {
+        version: if p.version.is_empty() { record.version.clone() } else { p.version.clone() },
+        side: side(&p.side),
+        api: p.api.clone(),
+        file,
+    });
+    let main = match &record.parts {
+        Some(parts) => part(parts, 0),
+        None => is(&record.kind, &record.mod_id)
+            .then(|| OfRecord { version: record.version.clone(), side: side(&record.side), api: record.api.clone(), file: 0 }),
+    };
+    main.or_else(|| record.optional_with(kind, id).and_then(|n| part(record.files[n].mods.as_deref()?, n)))
 }
 
 fn declared(of: &OfRecord) -> Option<Declared> {
@@ -92,6 +116,23 @@ fn from(source: &Source) -> Option<(&str, &str)> {
     match source {
         Source::Catalog { project, version_id, .. } => Some((project, version_id)),
         _ => None,
+    }
+}
+
+/// Where file `n` of `record` comes from, for a mod that is `version` in it. `listed`: its project, as the feed has it now.
+fn source_of(listed: &FeedProject, record: &Record, n: usize, version: String) -> Source {
+    let file = &record.files[n];
+    Source::Catalog {
+        project: record.project.clone(),
+        version_id: record.id.clone(),
+        version,
+        sha256: file.sha256.clone(),
+        size: file.size,
+        beta: record.channel != "release" || listed.release.as_ref().is_none_or(|r| r.mv != record.id),
+        same_source: None,
+        owner: listed.o.clone(),
+        owner_changed: None,
+        named: false,
     }
 }
 
@@ -114,7 +155,7 @@ pub(in crate::crucible::catalog) fn lists(mods: &[(ModKind, String)], kind: ModK
 }
 
 /// Whether a version is in a range; one that cannot be read is given the benefit of the doubt.
-fn fits(range: &str, version: &str) -> bool {
+pub(in crate::crucible::catalog) fn fits(range: &str, version: &str) -> bool {
     match (VersionRange::try_parse(range), version_of(version)) {
         (Ok(range), Some(v)) => range.satisfies(&v),
         _ => true,
@@ -237,13 +278,16 @@ impl Site<'_> {
     }
 
     /// The profile's copies that go with `asked` when it gets the version `mv` of `project`: what else is in that
-    /// download, and what was in the one `asked` came in.
+    /// download, what was in the one `asked` came in, and the mods of the project's optional files with its main ones.
     fn others(&self, profile: &Profile, asked: &LibraryRef, project: &str, mv: &str) -> Vec<LibraryRef> {
         let Ok(record) = self.record_of(project, mv) else { return Vec::new() };
         let ledger = self.ledger();
         let had = ledger.of(asked).filter(|c| c.project == project).map(|c| c.mods.clone()).unwrap_or_default();
+        let beside = super::notes::mods_of(profile).into_iter()
+            .filter(|r| (ledger.is_optional(r) || ledger.is_optional(asked)) && ledger.of(r).is_some_and(|c| c.project == project))
+            .map(|r| (r.kind, r.id));
         let mut out: Vec<LibraryRef> = Vec::new();
-        for (kind, id) in mods_of(&record).into_iter().chain(had) {
+        for (kind, id) in mods_of(&record).into_iter().chain(had).chain(beside) {
             let Some(have) = copy_in(profile, kind, &id) else { continue };
             if have == *asked || out.contains(&have) || self.elsewhere(&have, project) {
                 continue;
@@ -261,13 +305,18 @@ impl Site<'_> {
     }
 
     /// The mods `record` needs that are neither in the plan nor there in a version it works with: the Library's when it
-    /// has one that fits, else the ones their projects offer. `on`: it will be on, so what it needs has to fit. Err: one
-    /// that cannot be had here, or one that cannot stay beside it.
-    pub(in crate::crucible::catalog) fn needed(&self, at: &Place, record: &Record, by: &str, on: bool, planned: &[(ModKind, String)])
+    /// has one that fits, else the ones their projects offer. `files`: the version's files that go in (0: the main one),
+    /// whose needs count; an optional one that needs a mod of another optional one brings that. `on`: it will be on, so
+    /// what it needs has to fit. Err: one that cannot be had here, or one that cannot stay beside it.
+    pub(in crate::crucible::catalog) fn needed(&self, at: &Place, record: &Record, files: &BTreeSet<usize>, by: &str, on: bool, planned: &[(ModKind, String)])
                                                -> std::result::Result<Needed, Stopped> {
         let feed = self.checked().map_err(|f| { let (why, message) = refused(by, &f); (why, message, None) })?;
         let mut out = Needed::default();
-        let mut queue: Vec<(RecordDep, String, bool)> = record.deps.iter().map(|d| (d.clone(), by.to_string(), on)).collect();
+        let of_file = |n: usize| -> Vec<(RecordDep, String, bool)> {
+            let (deps, by) = if n == 0 { (Some(&record.deps), by.to_string()) } else { (record.files[n].deps.as_ref(), file_title(record, n)) };
+            deps.into_iter().flatten().map(|d| (d.clone(), by.clone(), on)).collect()
+        };
+        let mut queue: Vec<(RecordDep, String, bool)> = files.iter().flat_map(|n| of_file(*n)).collect();
         while let Some((dep, needed_by, on)) = queue.pop() {
             let name = shown(dep.name.as_deref().unwrap_or(&dep.mod_id));
             let kind = mod_kind(&dep.kind);
@@ -297,6 +346,23 @@ impl Site<'_> {
             if out.brings.len() + out.mods.len() >= MAX_NEEDED {
                 return Err(manual());
             }
+            // a mod of another optional file of this version: that file comes, all of it
+            if have.is_none()
+                && dep.project.as_deref() == Some(record.project.as_str())
+                && let Some(n) = record.optional_with(kind, &dep.mod_id)
+            {
+                let listed = feed.project(&record.project).ok().flatten().ok_or_else(manual)?;
+                for (kind, id) in mods_in(record, n) {
+                    let Some(of) = of_record(record, kind, &id) else { continue };
+                    if entry(at.profile, kind, &id).is_some() || lists(planned, kind, &id) || of.side == Side::Client && server_of(&at.profile.id).is_some() {
+                        continue;
+                    }
+                    let source = source_of(listed, record, n, of.version.clone());
+                    out.brings.push(Addition { kind, name: id.clone(), id, version: of.version, source, needed_by: Some(needed_by.clone()), chosen: false });
+                }
+                queue.extend(of_file(n));
+                continue;
+            }
             if let Some(have) = have {
                 let have = LibraryRef { kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() };
                 // (as the player's list calls it)
@@ -321,7 +387,7 @@ impl Site<'_> {
             }
             if let Some(r) = self.in_library_for(kind, &dep, None) {
                 queue.extend(self.needs_of_copy(&r).into_iter().map(|d| (d, name.clone(), true)));
-                out.brings.push(Addition { kind, id: r.id, name, version: r.version, source: Source::Library { hash: r.hash }, needed_by: Some(needed_by) });
+                out.brings.push(Addition { kind, id: r.id, name, version: r.version, source: Source::Library { hash: r.hash }, needed_by: Some(needed_by), chosen: false });
                 continue;
             }
             let project = dep.project.as_deref().ok_or_else(manual)?;
@@ -331,26 +397,17 @@ impl Site<'_> {
             };
             let (Some(listed), Some(newest)) = (feed.project(project).map_err(failed)?, feed.newest(project).map_err(failed)?) else { return Err(manual()) };
             let found = self.record_of(project, &newest.mv).map_err(failed)?;
-            let of = of_record(&found, kind, &dep.mod_id).filter(|of| fits(&dep.range, &of.version)).ok_or_else(manual)?;
+            // (a project that has it in an optional file alone does not bring it)
+            let of = of_record(&found, kind, &dep.mod_id).filter(|of| of.file == 0 && fits(&dep.range, &of.version)).ok_or_else(manual)?;
             queue.extend(found.deps.iter().map(|d| (d.clone(), name.clone(), true)));
             out.brings.push(Addition {
                 kind,
                 id: dep.mod_id.clone(),
                 name,
-                version: of.version.clone(),
-                source: Source::Catalog {
-                    project: project.to_string(),
-                    version_id: newest.mv.clone(),
-                    version: of.version,
-                    sha256: found.primary().sha256.clone(),
-                    size: found.primary().size,
-                    beta: found.channel != "release" || listed.release.as_ref().is_none_or(|r| r.mv != newest.mv),
-                    same_source: None,
-                    owner: listed.o.clone(),
-                    owner_changed: None,
-                    named: false,
-                },
+                source: source_of(listed, &found, 0, of.version.clone()),
+                version: of.version,
                 needed_by: Some(needed_by),
+                chosen: false,
             });
         }
         Ok(out)
@@ -370,7 +427,11 @@ impl Site<'_> {
     fn needs_of_copy(&self, r: &LibraryRef) -> Vec<RecordDep> {
         let ledger = self.ledger();
         let Some(copy) = ledger.of(r) else { return Vec::new() };
-        self.client.kept_record(&copy.version_id).or_else(|| self.record_of(&copy.project, &copy.version_id).ok()).map(|found| found.deps).unwrap_or_default()
+        self.client.kept_record(&copy.version_id).or_else(|| self.record_of(&copy.project, &copy.version_id).ok())
+            .map(|found| {
+                let beside = found.optional_with(r.kind, &r.id).and_then(|n| found.files[n].deps.clone()).unwrap_or_default();
+                found.deps.into_iter().chain(beside).collect()
+            }).unwrap_or_default()
     }
 
     /// The version that meets a need the copy in the profile does not: the Library's, else what the mod's project offers,
@@ -505,25 +566,43 @@ impl Site<'_> {
             done.insert((project.clone(), mv.clone()));
             let of_this = |m: &&PlanMod| from(&m.source).is_some_and(|(_, v)| v == mv);
             let Some(first) = group.mods.iter().find(of_this).cloned() else { continue };
+            let record = self.record_of(&project, &mv).map_err(|f| { let (why, message) = refused(&first.name, &f); (why, message, None) })?;
+            let file = |kind: ModKind, id: &str| of_record(&record, kind, id).map(|of| of.file);
+            // the main file's mod speaks for the version
+            let first = group.mods.iter().find(|m| of_this(m) && file(m.kind, &m.id) == Some(0)).cloned().unwrap_or(first);
             let name = first.name;
-            let record = self.record_of(&project, &mv).map_err(|f| { let (why, message) = refused(&name, &f); (why, message, None) })?;
             if record.mods().iter().any(|(word, _)| mod_kind(word).is_none()) {
                 return Err((Why::NeedsNewerKiln, format!("{name} holds a kind of mod this Kiln doesn't know. Update Kiln first."), None));
             }
-            let before = self.came_in(&group.mods.iter().filter(of_this).map(|m| &m.from).collect::<Vec<_>>(), &project);
+            let ledger = self.ledger();
+            // what the main file does not hold waits for a record that says whether an optional one does
+            if record.main_only && group.mods.iter().any(|m| of_this(&m) && file(m.kind, &m.id).is_none()) {
+                let (why, message) = unchecked(&name);
+                return Err((why, message, None));
+            }
+            let (beside, own): (Vec<&LibraryRef>, Vec<&LibraryRef>) = group.mods.iter().filter(of_this).map(|m| &m.from).partition(|r| ledger.is_optional(r));
+            let (before_main, before_beside) = (self.came_in(&own, &project), self.came_in(&beside, &project));
             // a mod the new version no longer has leaves
-            let gone: Vec<LeavingMod> = group.mods.iter().filter(|m| of_this(m) && of_record(&record, m.kind, &m.id).is_none())
+            let gone: Vec<LeavingMod> = group.mods.iter().filter(|m| of_this(m) && file(m.kind, &m.id).is_none())
                 .map(|m| LeavingMod { kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: m.from.clone(),
-                    enabled: entry(profile, m.kind, &m.id).is_some_and(|x| x.enabled) })
+                    enabled: entry(profile, m.kind, &m.id).is_some_and(|x| x.enabled), chosen: false })
                 .collect();
             group.mods.retain(|m| !gone.iter().any(|l| l.kind == m.kind && l.id == m.id));
+            // (an optional file's mods go by themselves too, once the main mod is there in the version that has no such file)
+            let beside_main = gone.iter().all(|l| ledger.is_optional(&l.from)) && mods_of(&record).iter().any(|(k, id)| entry(profile, *k, id).is_some());
             group.leaves.extend(gone);
             if !group.mods.iter().any(|m| of_this(&m)) {
+                if beside_main {
+                    continue;
+                }
                 return Err((Why::NotNewer, format!("The new version no longer has {name}. What you have stays."), None));
             }
+            // the optional files the profile has a mod of come along in their new version
+            let files: BTreeSet<usize> = group.mods.iter().filter(of_this).filter_map(|m| file(m.kind, &m.id)).collect();
             // a new part comes along; one the player took out of the profile before stays out
-            for (kind, id) in mods_of(&record) {
-                if entry(profile, kind, &id).is_some() || before.is_empty() || lists(&before, kind, &id) {
+            let own_parts = if before_main.is_empty() { Vec::new() } else { mods_of(&record) };
+            for (kind, id) in own_parts.into_iter().chain(files.iter().filter(|n| **n > 0).flat_map(|n| mods_in(&record, *n))) {
+                if entry(profile, kind, &id).is_some() || lists(&before_main, kind, &id) || lists(&before_beside, kind, &id) {
                     continue;
                 }
                 let Some(of) = of_record(&record, kind, &id) else { continue };
@@ -532,10 +611,12 @@ impl Site<'_> {
                     continue;
                 }
                 let mut source = first.source.clone();
-                if let Source::Catalog { version, same_source, owner_changed, .. } = &mut source {
-                    (*version, *same_source, *owner_changed) = (of.version.clone(), None, None);
+                if let Source::Catalog { version, sha256, size, same_source, owner_changed, .. } = &mut source {
+                    let from = &record.files[of.file];
+                    (*version, *sha256, *size) = (of.version.clone(), from.sha256.clone(), from.size);
+                    (*same_source, *owner_changed) = (None, None);
                 }
-                group.brings.push(Addition { kind, name: id.clone(), id, version: of.version, source, needed_by: None });
+                group.brings.push(Addition { kind, name: id.clone(), id, version: of.version, source, needed_by: None, chosen: false });
             }
             let planned: Vec<(ModKind, String)> = group.mods.iter().map(|m| (m.kind, m.id.clone()))
                 .chain(group.brings.iter().map(|a| (a.kind, a.id.clone())))
@@ -543,7 +624,7 @@ impl Site<'_> {
                 .collect();
             // (one that stays off loads nothing: what it needs may stay as it is)
             let on = group.mods.iter().filter(of_this).any(|m| m.needed_by.is_some() || entry(profile, m.kind, &m.id).is_some_and(|x| x.enabled));
-            let needed = self.needed(at, &record, &name, on, &planned)?;
+            let needed = self.needed(at, &record, &files, &name, on, &planned)?;
             if needed.with.is_some() {
                 return Ok(needed.with);
             }
@@ -647,14 +728,17 @@ impl SiteSteps for Site<'_> {
     fn copy_here(&self, s: &ModUpdateStatus) -> Option<LibraryRef> {
         let (project, mv) = offered(s)?;
         let own = |r: &LibraryRef| r.kind == s.library_ref.kind && r.id.eq_ignore_ascii_case(&s.library_ref.id);
-        self.ledger().entries.iter()
+        self.ledger().all()
             .find(|c| c.how != How::Pack && c.project == project && c.is(mv) && own(&c.library_ref) && in_library(self.client.dirs, &c.library_ref))
             .map(|c| c.library_ref.clone())
     }
 
     fn kiln_ranges(&self, s: &ModUpdateStatus) -> Vec<String> {
         let record = offered(s).and_then(|(_, mv)| self.client.kept_record(mv));
-        record.map(|r| r.kiln_ranges().map(str::to_string).collect()).unwrap_or_default()
+        record.map(|r| {
+            let file = r.optional_with(s.library_ref.kind, &s.library_ref.id);
+            r.kiln_ranges(file).map(str::to_string).collect()
+        }).unwrap_or_default()
     }
 
     fn marked_for(&self, s: &ModUpdateStatus, builds: &[&str]) -> bool {
@@ -676,24 +760,18 @@ impl SiteSteps for Site<'_> {
         if ledger.of(from).is_none() && !of.as_ref().is_some_and(|of| newer(&of.version, &from.version)) {
             return Err((Why::NotNewer, format!("{} has no newer version.", s.name)));
         }
-        let source = Source::Catalog {
-            project: project.to_string(),
-            version_id: mv.to_string(),
-            version: of.as_ref().map_or_else(|| record.version.clone(), |of| of.version.clone()),
-            sha256: record.primary().sha256.clone(),
-            size: record.primary().size,
-            beta: record.channel != "release" || listed.release.as_ref().is_none_or(|e| e.mv != mv),
-            same_source: self.same_source(from, project),
-            owner: listed.o.clone(),
-            owner_changed: ledger.owner_of(from, project).zip(listed.o.as_deref()).map(|(had, now)| had != now),
-            named: false,
-        };
+        let file = of.as_ref().map_or(0, |of| of.file);
+        let mut source = source_of(listed, &record, file, of.as_ref().map_or_else(|| record.version.clone(), |of| of.version.clone()));
+        if let Source::Catalog { same_source, owner_changed, .. } = &mut source {
+            *same_source = self.same_source(from, project);
+            *owner_changed = ledger.owner_of(from, project).zip(listed.o.as_deref()).map(|(had, now)| had != now);
+        }
         Ok(SiteRelease {
             source,
             published: Some(crate::util::rfc3339(record.published / 1000)),
             // for showing only: without them the update is offered all the same
             notes: if self.unattended { None } else { self.client.version(mv).ok().and_then(|v| change_notes(&v.changelog)) },
-            size: Some(record.primary().size),
+            size: Some(record.files[file].size),
             declared: of.as_ref().and_then(declared),
         })
     }
@@ -745,19 +823,22 @@ impl SiteSteps for Site<'_> {
     }
 
     fn fetch(&self, ctx: &Ctx, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
-        let Source::Catalog { project, version_id, owner, named, .. } = source else { return Err(Error::invalid("not a version of the site")) };
+        let Source::Catalog { project, version_id, sha256, owner, named, .. } = source else { return Err(Error::invalid("not a version of the site")) };
         // asked about again: what was planned may have been taken back since, or have changed hands
         let record = self.record_named(project, version_id, *named)?;
         if self.checked()?.project(project)?.map(|p| &p.o) != Some(owner) {
             return Err(Error::new(ErrorCode::Conflict, format!("{name} comes from someone else now. Update it only if you trust them."))
                 .with_detail(serde_json::json!({ "reason": "new-owner" })));
         }
-        let refs = match self.held(&record) {
+        // (what a record says of an optional file may have changed since: one it no longer names is not installed)
+        let n = record.file_of(sha256).ok_or_else(|| Error::new(ErrorCode::Conflict,
+            format!("kiln.nexus says something else of the file with {name} now, so Kiln didn't install it. Try again in a moment.")))?;
+        let refs = match self.held(&record, n) {
             Some(held) => held,
-            None => self.bring(ctx, name, &record, progress)?,
+            None => self.bring(ctx, name, &record, n, progress)?,
         };
         // (also of what was here: the player has said yes to this owner, or was not asked)
-        record_install(ctx.dirs, &refs, &record, owner.as_deref(), How::Install)?;
+        record_file(ctx.dirs, &refs, &record, n, owner.as_deref(), How::Install)?;
         self.read_again();
         Ok(refs)
     }
@@ -796,7 +877,14 @@ impl SiteSteps for Site<'_> {
         let (ledger, choices) = (self.ledger(), choice::load(dirs).choices);
         for v in &ready.from_site {
             let (had, new): (Vec<_>, Vec<_>) = ready.mods.iter().filter(|m| ledger.of(&m.to).is_some_and(|c| c.is(&v.version_id))).partition(|m| m.from.is_some());
-            let mut said = had.iter().map(|m| choices.of(m.kind, &m.id));
+            // (an optional file that is added later: the mods of the version that are there)
+            let there: Vec<(ModKind, String)> = if had.is_empty() {
+                ledger.entries.iter().filter(|c| c.project == v.project && c.is(&v.version_id)).map(|c| (c.library_ref.kind, c.library_ref.id.clone()))
+                    .filter(|(kind, id)| !new.iter().any(|m| m.kind == *kind && m.id == *id)).collect()
+            } else {
+                had.iter().map(|m| (m.kind, m.id.clone())).collect()
+            };
+            let mut said = there.iter().map(|(kind, id)| choices.of(*kind, id));
             if let Some(first) = said.next().filter(|c| *c != Choice::Ask)
                 && said.all(|c| c == first)
                 && !new.is_empty()
@@ -809,27 +897,34 @@ impl SiteSteps for Site<'_> {
 }
 
 impl Site<'_> {
-    /// What the Library holds of exactly this version: all its mods, or None.
-    pub(in crate::crucible::catalog) fn held(&self, record: &Record) -> Option<Vec<LibraryRef>> {
-        let held: Vec<LibraryRef> = self.ledger().entries.iter()
-            .filter(|c| c.how != How::Pack && c.project == record.project && c.is(&record.id) && in_library(self.client.dirs, &c.library_ref))
+    /// What the Library holds of the file `n` of this version: all its mods, or None. (A version may bring the very file
+    /// an earlier one had.)
+    pub(in crate::crucible::catalog) fn held(&self, record: &Record, n: usize) -> Option<Vec<LibraryRef>> {
+        let (mods, sha256) = (record.mods_in(n), &record.files[n].sha256);
+        let held: Vec<LibraryRef> = self.ledger().all()
+            .filter(|c| c.how != How::Pack && c.project == record.project && (c.is(&record.id) || c.sha256 == *sha256))
+            .filter(|c| in_library(self.client.dirs, &c.library_ref))
             .map(|c| c.library_ref.clone())
+            .filter(|r| mods.iter().any(|(k, m)| mod_kind(k) == Some(r.kind) && r.id.eq_ignore_ascii_case(m)))
             .collect();
-        record.mods().iter().all(|(k, m)| held.iter().any(|r| mod_kind(k) == Some(r.kind) && r.id.eq_ignore_ascii_case(m))).then_some(held)
+        mods.iter().all(|(k, m)| held.iter().any(|r| mod_kind(k) == Some(r.kind) && r.id.eq_ignore_ascii_case(m))).then_some(held)
     }
 
-    /// Whether the Library holds all of this version, so nothing of it is downloaded.
-    pub(in crate::crucible::catalog) fn holds(&self, version_id: &str) -> bool {
-        self.client.kept_record(version_id).is_some_and(|record| self.held(&record).is_some())
+    /// Whether the Library holds all of this file of the version, so nothing of it is downloaded.
+    pub(in crate::crucible::catalog) fn holds(&self, version_id: &str, sha256: &str) -> bool {
+        self.client.kept_record(version_id).is_some_and(|record| record.file_of(sha256).is_some_and(|n| self.held(&record, n).is_some()))
     }
 
-    /// The download of `record`, checked and imported. -> its mods.
-    fn bring(&self, ctx: &Ctx, name: &str, record: &Record, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
-        let file = self.client.download_locked(record, 0, progress)?;
+    /// The download of the file `n` of `record`, checked and imported. -> its mods.
+    fn bring(&self, ctx: &Ctx, name: &str, record: &Record, n: usize, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>> {
+        let file = self.client.download_locked(record, n, progress)?;
         progress.stage("import");
         crate::quick::preflight_import_path(&file)?;
-        // a bare file says no name, version or id of its own; one of several mods takes none from the record
-        let hints = if record.parts.is_none() {
+        // a bare file says no name, version or id of its own; one of several mods takes none from the record, and every mod
+        // of an optional file states its id
+        let hints = if n > 0 {
+            ImportHints { version: Some(record.version.clone()).filter(|_| record.mods_in(n).len() == 1), ..Default::default() }
+        } else if record.parts.is_none() {
             let unnamed_id = Some(record.mod_id.clone()).filter(|id| crate::manifest::is_mod_id(id));
             ImportHints { title: Some(name.to_string()), version: Some(record.version.clone()), unnamed_id, ..Default::default() }
         } else {
@@ -846,7 +941,7 @@ impl Site<'_> {
         }
         let found: Vec<(ModKind, &str)> = refs.iter().map(|r| (r.kind, r.id.as_str())).collect();
         // (what the import left out besides them, an engine's loader for one, is none of the mods: the site's check says so too)
-        if !record.holds_exactly(&found) {
+        if !record.holds_exactly(n, &found) {
             // nothing of it stays: with the site's id for a file that states none, it would look like this mod
             for r in &report.imported {
                 let _ = crate::library::remove(ctx.dirs, r, false);

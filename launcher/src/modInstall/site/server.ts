@@ -8,10 +8,13 @@ import { siteT } from "./words";
 /** An update that was taken down: it still waits (the server did not answer), or Kiln took it back. */
 export const pulledWords = (e: Pick<ServerEntry, "state" | "pulled">) => (e.pulled ? siteT(e.state === "waiting" ? "server.pulled" : "server.recalled") : null);
 
-/** Of mods an entry takes off the server: an update those its new version no longer has, a way back those the update had
- *  added. */
-export const offWords = (t: TFunction, e: Pick<ServerEntry, "backOf">, names: string) =>
-  (e.backOf === null ? siteT("install.leavesServer", { names }) : t("modInstall.undo.leaves", { names }));
+/** Of mods an entry takes off the server: an update those its new version no longer has, the player those of an optional
+ *  file, a way back those the update had added. */
+export const offWords = (t: TFunction, e: Pick<ServerEntry, "backOf">, mods: { name: string; chosen?: boolean }[]) => {
+  const names = mods.map((m) => m.name).join(", ");
+  if (e.backOf !== null) return t("modInstall.undo.leaves", { names });
+  return mods.some((m) => m.chosen) ? siteT("undo.removed", { name: names }) : siteT("install.leavesServer", { names });
+};
 
 /** After a check nobody started: what it took back, per server. (`deck`: its bar draws only a title.) */
 export function sayRecalled(recalled: NonNullable<AutoReport["recalled"]>, deck: boolean) {

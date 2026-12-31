@@ -19,9 +19,9 @@ mod notes;
 mod steps;
 
 pub use ledger::{How, Installed, Question};
-pub use notes::{Asked, Pulled, SiteNote, Together};
+pub use notes::{Asked, Pulled, SiteNote, Together, WithFiles};
 pub use steps::record_install;
-pub(in crate::crucible::catalog) use steps::{Needed, Place, Stopped, entry, lists, mods_of, of_record};
+pub(in crate::crucible::catalog) use steps::{Needed, Place, Stopped, entry, file_title, fits, lists, mods_in, mods_of, of_record};
 
 use super::{Client, Failure, Feed};
 use crate::Result;
