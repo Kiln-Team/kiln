@@ -204,6 +204,15 @@ export function shapeExtras(shape) {
   return proportions || ownBones ? { ...(proportions && { proportions }), ...(ownBones && { ownBones }) } : null;
 }
 
+/** What the size tiles show and change of a server profile's shape: all but its [`shapeExtras`]. null: it names no size. */
+export function profileSize(shape) {
+  const size = Object.entries(shape ?? {}).filter(([k]) => k !== 'proportions' && k !== 'ownBones');
+  return size.length ? Object.fromEntries(size) : null;
+}
+
+/** A server profile's shape with `size` for its size (null: none), its [`shapeExtras`] as they were. null: nothing is left. */
+export const withProfileSize = (shape, size) => (size || shapeExtras(shape) ? { ...size, ...shapeExtras(shape) } : null);
+
 /** The game's size with `rest` kept; null when there is nothing to keep. */
 const gameSize = (rest) => (rest ? { ...Object.fromEntries(SHAPE_FACTORS.map((f) => [f, null])), Height: 1, ...rest } : null);
 

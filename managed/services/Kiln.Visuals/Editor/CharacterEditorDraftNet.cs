@@ -5,7 +5,8 @@
 // drafts for, and nothing to a server without the channel (33.41 and older).
 // Messages (integers little-endian):
 //   3 client -> server  news:    u64 opening (which barber visit, rising), u8 what (1 opened, 2 a draft is staged, 3 none is)
-//   4 client -> server  draft:   u64 opening, 44 bytes the game's customization setup as finished, str the layer (JSON)
+//   4 client -> server  draft:   u64 opening, 44 bytes the game's customization setup as finished, str the layer (JSON; a draft with a
+//                                size has the own bones it changes beside it, by name: Write)
 //   5 server -> client  size:    str the shape the player's own character has (JSON, empty: the game's size)
 //   6 server -> client  presets: u32 the mod preset the player's own character has (0: none), u16 n, n x (u32 a preset with a
 //                                tile in the game's list, u8 whether its rule lets this player pick it) (CharacterEditorPresets)
@@ -174,8 +175,9 @@ internal static class CharacterEditorDraftNet
         }
     }
 
-    /// <summary>The barber closed. <paramref name="layer"/> null: cancelled, or nothing left that the game has no place for.</summary>
-    internal static void Finished(long opening, LookOverlayValue? layer, ReadOnlySpan<byte> setup)
+    /// <summary>The barber closed. <paramref name="layer"/> null: cancelled, or nothing left that the game has no place for.
+    /// <paramref name="own"/>: the shape the character has, as far as this game knows it.</summary>
+    internal static void Finished(long opening, LookOverlayValue? layer, ReadOnlySpan<byte> setup, BodyShape? own = null)
     {
         lock (Sync)
         {
@@ -203,11 +205,18 @@ internal static class CharacterEditorDraftNet
             string reason;
             try
             {
-                var json = Write(layer);
-                if (Encoding.UTF8.GetByteCount(json) > EditorBarberDraft.LayerBytes)
-                    reason = "the draft exceeds the 32 KiB limit";
+                var json = Write(layer, own);
+                // Only very many bones changed in one visit are that long: the rest of the choice isn't lost with them.
+                var bonesLeft = layer.Shape is not null && !Fits(json) && Fits(json = Write(layer, own, ownBones: false));
+                if (!Fits(json)) reason = "the draft exceeds the 32 KiB limit";
                 else if (!ReferenceEquals(server, Server)) reason = "the connection to the server changed or closed";
-                else if (SendDraft(new((ulong)opening, setup.ToArray(), json))) return;
+                else if (SendDraft(new((ulong)opening, setup.ToArray(), json)))
+                {
+                    if (bonesLeft)
+                        Log(LogLevel.Warn, "Your barber draft was sent without what it changed about mods' bones (ears, tails and such): that " +
+                            "exceeds the 32 KiB limit. Change fewer of them in one visit");
+                    return;
+                }
                 else reason = "the network could not send the draft";
             }
             catch (ArgumentException e) { reason = e.Message; }
@@ -215,6 +224,8 @@ internal static class CharacterEditorDraftNet
             NotSaved(layer, reason);
         }
     }
+
+    private static bool Fits(string json) => Encoding.UTF8.GetByteCount(json) <= EditorBarberDraft.LayerBytes;
 
     private static void NotSaved(LookOverlayValue layer, string reason)
     {
@@ -305,7 +316,7 @@ internal static class CharacterEditorDraftNet
             }
             var layer = Known(read, out var unknown);
             if (invalidSize || read.Shape is not null && layer.Shape is null)
-                Log(LogLevel.Warn, $"player {from.Player.Value}: kept the previous body size because a requested factor was not finite and positive");
+                Log(LogLevel.Warn, $"player {from.Player.Value}: kept the previous body size because a requested factor was not finite and positive, or a bone's adjustment was none");
             if (unknown.Count != 0) Log(LogLevel.Info, $"player {from.Player.Value}: the barber draft goes on without {string.Join(", ", unknown.Take(8))}: not this server's");
             layer.MissingPreset = read.Preset != 0 && layer.Preset == 0 && !CharacterCatalog.IsGamePreset(new(read.Preset));
             if (layer.IsEmpty && !layer.MissingPreset) return;
@@ -428,13 +439,14 @@ internal static class CharacterEditorDraftNet
     }
 
     // The message holds as much as a draft. Own bones that don't fit are left out: that player's client has them as rows too, and
-    // takes them from there (CharacterEditorRuntime's OwnShape).
+    // takes them from there (CharacterEditorRuntime's OwnShape), but for those of a set it doesn't have. A draft says only what
+    // it changes, so they stay.
     private static string OwnSizeText(EntityId player, BodyShape shape)
     {
         if (shape.IsNormal) return "";
         var value = LookShapeValue.From(shape)!;
         var text = JsonSerializer.Serialize(value, CharacterEditorRuntime.OverlayJsonOptions);
-        if (value.OwnBones is not { } bones || Encoding.UTF8.GetByteCount(text) <= EditorBarberDraft.LayerBytes) return text;
+        if (value.OwnBones is not { } bones || Fits(text)) return text;
         Log(LogLevel.Info, $"player {player.Value}: {bones.Count} adjusted own bones are more than one message holds: the size goes without them");
         value.OwnBones = null;
         return JsonSerializer.Serialize(value, CharacterEditorRuntime.OverlayJsonOptions);
@@ -476,13 +488,50 @@ internal static class CharacterEditorDraftNet
 
     // ---- The layer ----
 
-    /// <summary>What a draft says: no hidden regions (a mod's own switch, no choice at a barber), nothing this Kiln can't name.</summary>
-    internal static string Write(LookOverlayValue layer)
+    /// <summary>What a draft says: no hidden regions (a mod's own switch, no choice at a barber), nothing this Kiln can't name. Of the
+    /// own bones only those that aren't as in <paramref name="own"/> (<see cref="LookOverlayValue.OwnBoneChanges"/>): the server may
+    /// have more of them than this game knows, and all of them can be more than a message holds.</summary>
+    internal static string Write(LookOverlayValue layer, BodyShape? own = null, bool ownBones = true)
     {
         var said = layer.Copy();
         said.Regions = null;
-        said.Extra = layer.GamePreset ? new(StringComparer.Ordinal) { [nameof(LookOverlayValue.GamePreset)] = JsonSerializer.SerializeToElement(true) } : null;
+        said.Extra = null;
+        if (layer.GamePreset) Say(nameof(LookOverlayValue.GamePreset), true);
+        if (said.Shape is { } shape)
+        {
+            shape.OwnBones = null;
+            if (ownBones && Changes(own?.OwnBones, layer.ShapeOf().OwnBones) is { Count: > 0 } changes) Say(nameof(LookOverlayValue.OwnBoneChanges), changes);
+        }
         return JsonSerializer.Serialize(said, CharacterEditorRuntime.OverlayJsonOptions);
+
+        void Say<T>(string name, T value) =>
+            (said.Extra ??= new(StringComparer.Ordinal))[name] = JsonSerializer.SerializeToElement(value, CharacterEditorRuntime.OverlayJsonOptions);
+    }
+
+    // The bones that aren't as they were; an empty value for one that is no longer adjusted.
+    private static Dictionary<string, LookBoneValue> Changes(IReadOnlyDictionary<string, BoneAdjustment>? had, IReadOnlyDictionary<string, BoneAdjustment> now)
+    {
+        var changes = new Dictionary<string, LookBoneValue>(StringComparer.Ordinal);
+        foreach (var (name, a) in now)
+            if (had is null || !had.TryGetValue(name, out var was) || was != a) changes[name] = LookBoneValue.From(a);
+        foreach (var name in had?.Keys ?? [])
+            if (!now.ContainsKey(name)) changes[name] = new();
+        return changes;
+    }
+
+    // Null when what a client says about its own bones is none.
+    private static IReadOnlyDictionary<string, BoneAdjustment>? ReadChanges(LookOverlayValue said)
+    {
+        if (said.OwnBoneChanges is { } read) return read;
+        var changes = new Dictionary<string, BoneAdjustment>(StringComparer.Ordinal);
+        if (said.Extra?.TryGetValue(nameof(LookOverlayValue.OwnBoneChanges), out var json) != true) return changes;  // an older Kiln, or none
+        if (Read<Dictionary<string, LookBoneValue>>(json.GetRawText()) is not { } bones) return null;
+        foreach (var (name, value) in bones)
+        {
+            if (value is not { Valid: true }) return null;
+            if (OwnBoneNames.TrySplit(name, out _, out _)) changes[name] = value.ToAdjustment();
+        }
+        return changes.Values.Count(static a => !a.IsNormal) <= OwnBoneNames.MaxBones ? changes : null;
     }
 
     private static T? Read<T>(string json) where T : class
@@ -525,12 +574,11 @@ internal static class CharacterEditorDraftNet
             Eyes = Id(said.Eyes, "an eye colour", Color),
             GamePreset = said.Preset == 0 && (said.GamePreset || said.Extra?.GetValueOrDefault(nameof(LookOverlayValue.GamePreset)).ValueKind == JsonValueKind.True),
         };
-        if (said.Shape is { } shape && ValidSize(shape))
+        if (said.Shape is { } shape && ValidSize(shape) && ReadChanges(said) is { } bones)
         {
-            var size = shape.ToShape();
+            var size = shape.ToShape() with { OwnBones = BodyShape.Normal.OwnBones };
             o.Shape = LookShapeValue.From(size) ?? new();
-            // no word of own bones (an older Kiln) isn't "none": the character keeps what it has (BarberDraftLook)
-            o.Shape.OwnBones = shape.OwnBones is null ? null : o.Shape.OwnBones ?? new(StringComparer.Ordinal);
+            o.OwnBoneChanges = bones;
             o.NormalShape = size.IsNormal;
         }
         // A mod's preset may name one of the game's parts: then this server's own copy of the preset defines it, for that slot.
@@ -571,8 +619,7 @@ internal static class CharacterEditorDraftNet
         return BodyShape.Valid(shape.Height) && Optional(shape.Width) && Optional(shape.Labels) &&
             Optional(shape.Colliders) && Optional(shape.Step) && Optional(shape.Camera) &&
             (shape.Proportions is not { } p || Valid(p.Head) && Valid(p.Neck) && Valid(p.Torso) && Valid(p.Arms) &&
-                Valid(p.Hands) && Valid(p.Legs) && Valid(p.Feet) && (p.Bones is null || p.Bones.Values.All(Valid))) &&
-            (shape.OwnBones is not { } own || own.Count <= OwnBoneNames.MaxBones && own.Values.All(static b => b is { Valid: true }));
+                Valid(p.Hands) && Valid(p.Legs) && Valid(p.Feet) && (p.Bones is null || p.Bones.Values.All(Valid)));
     }
 
     internal static void ResetForTests()

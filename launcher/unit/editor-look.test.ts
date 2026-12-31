@@ -238,6 +238,16 @@ test("proportions and the bones of mods' sets stay when the body size is changed
   expect(L.shapeExtras({ height: 1.1, proportions: { legs: { length: 1.2 } }, ownBones: {} })).toEqual({ proportions: { legs: { length: 1.2 } }, ownBones: {} });
   expect(L.shapeExtras({ height: 1.1 })).toBeNull();
   expect(L.shapeExtras(undefined)).toBeNull();
+  // a height picked after the size was taken off, or in a profile that only has these two: they stay, as on the way off
+  const proportions = { legs: { length: 1.2 } }, ownBones = { "elf:head/ear_L": { scale: [1, 1.3, 1] } };
+  expect(L.profileSize({ height: 1.1, step: 0.9, proportions, ownBones })).toEqual({ height: 1.1, step: 0.9 });
+  expect(L.profileSize({ proportions, ownBones })).toBeNull();
+  expect(L.profileSize(undefined)).toBeNull();
+  expect(L.withProfileSize({ height: 1.1, proportions, ownBones }, null)).toEqual({ proportions, ownBones });
+  expect(L.withProfileSize({ proportions, ownBones }, { height: 1.25 })).toEqual({ height: 1.25, proportions, ownBones });
+  expect(L.withProfileSize({ height: 1.1, step: 0.9, ownBones }, { height: 1.25 })).toEqual({ height: 1.25, ownBones });
+  expect(L.withProfileSize({ height: 1.1 }, null)).toBeNull();
+  expect(L.withProfileSize(undefined, { height: 1.1 })).toEqual({ height: 1.1 });
   // a layer with nothing but adjusted bones is one
   expect(L.readLayer({ Shape: { Height: 1, OwnBones } })).not.toBeNull();
 });

@@ -6,13 +6,16 @@
 // kiln:body-proportions, which an older Kiln knows: it has no channel here and draws the rest. Players without Kiln get nothing.
 //
 // Frames (little-endian; strictly server -> client): u8 format (1), u8 flags, u16 count, then count entries.
-//   1 Snapshot: entries of u32 entity, u16 rows, u16 0, then rows of 48 bytes (u32 set number, u16 joint, u16 0, f32 turn[4],
+//   1 Snapshot: entries of u32 entity, u16 rows, u16 0, then rows of 48 bytes (u32 set number, u16 joint, u16 name, f32 turn[4],
 //     f32 offset[3], f32 scale[3]), ascending by set number and joint. Flags bit 0 (Reset): the first frame of a snapshot; the
 //     client's table becomes exactly the snapshot's entries.
+//     name: the low 16 bits of the FNV-1a 32 of the bone's name (UTF-8). Every row has it, and 0 is a value like any other: it is
+//     compared, never "not said".
 //   2 Set: entries as Snapshot (each replaces that entity's rows).
 //   3 Clear: entity u32 each (every own bone as its mod made it), as kiln:bodies'.
 // Every decode checks the whole frame before it returns; a bad frame changes nothing. A set the client doesn't have is no error:
-// its rows are kept and drawn once the set is here.
+// its rows are kept and drawn once the set is here. Nor is a row whose name isn't the bone's that has this joint in the client's cooked
+// file (another version of the mod): it is left out, that bone stays as the mod made it, and the log says so once for the set.
 using System.Buffers.Binary;
 using System.Numerics;
 
@@ -80,6 +83,7 @@ internal static class OwnBoneWire
             {
                 BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(o), r.Set);
                 BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(o + 4), r.Joint);
+                BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(o + 6), r.Name);
                 Span<float> f = [r.Turn.X, r.Turn.Y, r.Turn.Z, r.Turn.W, r.Offset.X, r.Offset.Y, r.Offset.Z, r.Scale.X, r.Scale.Y, r.Scale.Z];
                 for (var k = 0; k < f.Length; k++) BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(o + 8 + k * 4), f[k]);
                 o += RowBytes;
@@ -115,10 +119,9 @@ internal static class OwnBoneWire
             {
                 var row = body.Slice(o, RowBytes);
                 var bone = new OwnBoneRow(BinaryPrimitives.ReadUInt32LittleEndian(row), BinaryPrimitives.ReadUInt16LittleEndian(row[4..]),
-                    new Quaternion(F(row, 0), F(row, 1), F(row, 2), F(row, 3)), new Vector3(F(row, 4), F(row, 5), F(row, 6)),
-                    new Vector3(F(row, 7), F(row, 8), F(row, 9)));
-                if (!bone.Valid || BinaryPrimitives.ReadUInt16LittleEndian(row[6..]) != 0 ||
-                    k > 0 && (bone.Set < bones[k - 1].Set || bone.Set == bones[k - 1].Set && bone.Joint <= bones[k - 1].Joint))
+                    BinaryPrimitives.ReadUInt16LittleEndian(row[6..]), new Quaternion(F(row, 0), F(row, 1), F(row, 2), F(row, 3)),
+                    new Vector3(F(row, 4), F(row, 5), F(row, 6)), new Vector3(F(row, 7), F(row, 8), F(row, 9)));
+                if (!bone.Valid || k > 0 && (bone.Set < bones[k - 1].Set || bone.Set == bones[k - 1].Set && bone.Joint <= bones[k - 1].Joint))
                     return false;
                 bones[k] = bone;
             }
@@ -170,7 +173,7 @@ internal static class OwnBoneShapeSync
     /// <summary>How often a name that the catalogue has no joint for is looked up again: its mod's file can come or change without
     /// a word from the catalogue.</summary>
     private const int LookAgainMs = 1000;
-    private const int MostTold = 256;
+    private const int MostTold = 256;   // lines
 
     private static readonly object Gate = new();
     private static IOwnBoneHost _host = LiveHost.Instance;
@@ -180,9 +183,12 @@ internal static class OwnBoneShapeSync
     private static readonly Dictionary<uint, OwnBoneRow[]> Shapes = new();
     /// <summary>Joined client: what the server sent, by entity.</summary>
     private static readonly Dictionary<uint, OwnBoneRow[]> Received = new();
+    /// <summary>Joined client: the sets that aren't as this server has them, said in the log.</summary>
+    private static readonly HashSet<uint> DiffersTold = [];
     /// <summary>The entities the sink holds rows of.</summary>
     private static readonly HashSet<uint> Given = [];
     private static readonly HashSet<(string Name, string Why)> IdleTold = [];
+    private static int _idleLines;
     private static IOwnShapeSink? _sink;
     private static int _givenFor = -1, _resolvedFor = -1;
     private static long _resolvedAt;
@@ -204,8 +210,10 @@ internal static class OwnBoneShapeSync
             Names.Clear();
             Shapes.Clear();
             Received.Clear();
+            DiffersTold.Clear();
             Given.Clear();
             IdleTold.Clear();
+            _idleLines = 0;
             _sink = null;
             _givenFor = _resolvedFor = -1;
             _resolvedAt = 0;
@@ -234,10 +242,22 @@ internal static class OwnBoneShapeSync
         get { lock (Gate) return new Dictionary<uint, OwnBoneRow[]>(Received); }
     }
 
-    /// <summary>Joined client, any thread: the rows the server sent of one character (empty: none).</summary>
+    /// <summary>Joined client, any thread: the rows the server sent of one character, those that fit this game's mods (empty: none).</summary>
     internal static OwnBoneRow[] ClientRowsOf(EntityId entity)
     {
-        lock (Gate) return Received.GetValueOrDefault(entity.Value) ?? [];
+        lock (Gate) return Received.TryGetValue(entity.Value, out var rows) ? FittingLocked(rows) : [];
+    }
+
+    // The bones two versions of a mod have at one joint can differ: a row moves the bone it was made for, or none.
+    private static OwnBoneRow[] FittingLocked(OwnBoneRow[] rows)
+    {
+        var differs = new List<BoneSetEntry>();
+        var fit = OwnBoneNames.Fitting(rows, differs);
+        foreach (var set in differs)
+            if (DiffersTold.Add(set.Number))
+                _host.Log(LogLevel.Warn, $"own bones: the mod {set.Mod} is another version here than on the server: {set.Full} has other bones. " +
+                    $"What looks change about a bone that isn't the same one here is not drawn. Install the server's version of {set.Mod} to see it");
+        return fit;
     }
 
     /// <summary>Server (tick thread): the entity's shape (null or without own bones: as the mods made them). Sent to Kiln clients when a
@@ -299,17 +319,28 @@ internal static class OwnBoneShapeSync
     }
 
     /// <summary>The rows of a look's own bones, in the world or in a preview. A name of a loaded mod that draws nothing is said in the
-    /// log, once with each reason. Any thread.</summary>
+    /// log, once with each reason, and those of one set in one line: a mod that isn't cooked here has all of its bones there. Any
+    /// thread.</summary>
     internal static OwnBoneRow[] RowsOf(IReadOnlyDictionary<string, BoneAdjustment>? bones)
     {
         if (bones is null || bones.Count == 0) return [];
         var idle = new List<(string Name, string Why)>();
         var rows = OwnBoneNames.Rows(bones, idle);
-        foreach (var (name, why) in idle)
+        foreach (var set in idle.GroupBy(static i => (i.Name[..i.Name.IndexOf('/')], i.Why)))
         {
+            string[] names;
             lock (Gate)
-                if (IdleTold.Count >= MostTold || !IdleTold.Add((name, why))) continue;
-            _host.Log(LogLevel.Warn, $"own bones: a character's look adjusts {name}, and nothing of it is drawn: {why}. The look keeps it");
+            {
+                if (_idleLines >= MostTold) break;
+                names = [.. set.Where(static i => IdleTold.Add(i)).Select(static i => i.Name)];
+                if (names.Length == 0) continue;
+                _idleLines++;
+            }
+            const int named = 4;
+            var more = names.Length > named ? $" and {names.Length - named} more" : "";
+            var it = names.Length == 1 ? "it" : "them";
+            _host.Log(LogLevel.Warn, $"own bones: a character's look adjusts {string.Join(", ", names.Take(named))}{more}, and nothing of {it} is drawn: " +
+                $"{set.Key.Why}. The look keeps {it}");
         }
         return rows;
     }
@@ -381,7 +412,7 @@ internal static class OwnBoneShapeSync
                     foreach (var e in entries)
                     {
                         Received[e.Entity] = e.Rows;
-                        GiveLocked(e.Entity, e.Rows);
+                        GiveLocked(e.Entity, FittingLocked(e.Rows));
                     }
                 }
                 return true;
@@ -437,6 +468,7 @@ internal static class OwnBoneShapeSync
     private static void DropReceivedLocked()
     {
         Received.Clear();
+        DiffersTold.Clear();   // the next server can have another version
         _clientSession = 0;
         CharacterEditorShape.OwnMayHaveChanged(any: false);
         FollowSinkLocked();
@@ -454,7 +486,10 @@ internal static class OwnBoneShapeSync
         if (!ReferenceEquals(sink, _sink)) Given.Clear();
         (_sink, _givenFor) = (sink, version);
         if (!_host.IsClient) return;
-        foreach (var (entity, rows) in _host.IsServer ? Shapes : Received) GiveLocked(entity, rows);
+        if (_host.IsServer)
+            foreach (var (entity, rows) in Shapes) GiveLocked(entity, rows);
+        else
+            foreach (var (entity, rows) in Received) GiveLocked(entity, FittingLocked(rows));
     }
 
     private static void GiveLocked(uint entity, OwnBoneRow[] rows)

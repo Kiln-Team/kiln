@@ -160,7 +160,7 @@ namespace DocSnippets.docs_services_appearance_8
     {
         public async Task Run()
         {
-#line 329 "docs/kiln/services/appearance.md"
+#line 332 "docs/kiln/services/appearance.md"
 var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
 {
@@ -183,7 +183,7 @@ namespace DocSnippets.docs_services_appearance_9
     {
         public async Task Run()
         {
-#line 415 "docs/kiln/services/appearance.md"
+#line 418 "docs/kiln/services/appearance.md"
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
 var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent

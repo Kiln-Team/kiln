@@ -29,12 +29,14 @@ internal static class SpringStrengths
 
     private static void Tell(float player) => BoneSinks.Springs?.Strength(0, player);
 
-    internal static void Set(BoneSetEntry set, float strength)
+    /// <summary>What a mod says for its set <paramref name="full"/>, which needn't be there yet: its number follows from its name.</summary>
+    internal static void Set(string mod, string full, float strength)
     {
+        var number = BoneCatalog.Number(full);
         lock (Gate)
         {
-            Own[set.Full] = (set.Mod, set.Number, strength);
-            BoneSinks.Springs?.Strength(set.Number, strength);
+            Own[full] = (mod, number, strength);
+            BoneSinks.Springs?.Strength(number, strength);
         }
     }
 
