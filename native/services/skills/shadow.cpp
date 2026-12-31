@@ -78,6 +78,7 @@ KilnOwner g_owner = 0;
 const KilnWorldApi* W = nullptr;
 const KilnClientApi* C = nullptr;
 const KilnPlayersApi* P = nullptr;  // the players' records: who to map without walking the entity map (player_scan.h)
+const KilnWorldChangesInternalApi* g_world_changes = nullptr;  // the entities that are new (player_scan.h); null: not on this build
 
 void logf(int level, const char* fmt, ...) {
     if (!g_api) return;
@@ -1277,6 +1278,11 @@ void ready() {
     C = static_cast<const KilnClientApi*>(g_api->service(kstr("kiln.client"), 1));
     P = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
     if (P && (P->header.size < sizeof(KilnPlayersApi) || !P->raw_slot)) P = nullptr;
+    const auto* changes = static_cast<const KilnWorldChangesInternalApi*>(
+        g_api->service(kstr(KILN_WORLD_CHANGES_INTERNAL_SERVICE), KILN_WORLD_CHANGES_INTERNAL_VERSION));
+    if (changes && changes->header.version == KILN_WORLD_CHANGES_INTERNAL_VERSION &&
+        changes->header.size >= sizeof *changes && changes->read)
+        g_world_changes = changes;
 }
 
 uint32_t level() { return g_level.load(); }
@@ -1484,6 +1490,9 @@ struct WorldOps {
     bool has_player_state(KilnEntity e) {
         uint32_t sz = 0;
         return W->component(e, H_PLAYERSTATE, &sz) != nullptr;
+    }
+    int32_t read_changes(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) {
+        return g_world_changes ? g_world_changes->read(epoch, cursor, out, cap, n) : KILN_WORLD_CHANGES_INACTIVE;
     }
 };
 }  // namespace
