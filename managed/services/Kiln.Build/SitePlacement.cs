@@ -217,7 +217,20 @@ public static partial class Build
     private static uint AskSite(EntityId actor, WorldPosition low, WorldPosition high)
     {
         const GameplayActions actions = GameplayActions.Build | GameplayActions.Terraform;
-        return OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
+        return AskZones(actor, low, high, actions);
+    }
+
+    private static uint AskZones(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions) =>
+        OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
+
+    // RespectZones for a prop that is to be removed: the zone that denies the actor breaking there (uint.MaxValue: it cannot
+    // be decided, also on a server with no zone check), else 0. The box is kiln.build's own for a prop (props.cpp: half a
+    // metre round its position), asked 1 cm inward.
+    internal static uint ZoneOfRemoval(EntityId actor, WorldPosition p)
+    {
+        var (low, high) = Inward(new(p.X - .5, p.Y - .5, p.Z - .5), new(p.X + .5, p.Y + .5, p.Z + .5));
+        try { return AskZones(actor, low, high, GameplayActions.Break); }
+        catch (KilnUnavailableException) { return uint.MaxValue; }
     }
 
     // The cell a refusal names: the refused footprint halved along cell faces. The halves share their face, so together

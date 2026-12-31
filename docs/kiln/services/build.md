@@ -120,7 +120,9 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
 - **What `RespectZones` checks.** A voxel or prop edit, `write_blocks`, water and `PlanSite`/`ApplySite` are refused
-  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Touching a face, edge
+  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Since 0.2.0-dev.33.45
+  also `RemoveProp`/`TryRemoveProp` (they ignored the flag before; a removal asks whether the actor may break there, as a
+  player's own dismantling does). Touching a face, edge
   or corner is not inside: the box asked about is 1 cm smaller on every face (the zone is never shrunk). A voxel edit's
   box is the one round the cells it changes (bases still take the whole box; a shape's margin of untouched cells doesn't
   count), a prop's the 1 m box round its position, water's the box checked, fringe included, a site's its footprint.
@@ -497,7 +499,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
 
 `TryRemoveProp` answers every removal with a defined result, the switch or not: `PropRemoveRefusal.None` (removed),
 `NotFound` (no entity has the id: gone already), `Canceled` (a `BuildEditingEvent` handler canceled it), `HoldsItems`,
-`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
+`ItemsUnreadable`, `Zone` (since 0.2.0-dev.33.45: `RespectZones` is set and a zone denies the actor breaking there, or the
+zones cannot be checked; `PropRemoveResult.Zone` is its id, `uint.MaxValue` when unchecked). `RemoveProp(e, o)` is
+`TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
 creature, pet, farm animal, villager, projectile or animal bait id (`ArgumentException`: kiln.build never removes those), a
 transaction the options cannot join, and kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
 

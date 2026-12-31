@@ -138,7 +138,8 @@ public enum BuildFlags
     /// where the voxel tiles are loaded, and it is saved with the world.</summary>
     None = 0,
     /// <summary>Refuse when a <c>Gameplay.Protect</c> zone denies the <see cref="BuildOptions.Actor"/> building or
-    /// terraforming there (for edits made on a player's behalf).</summary>
+    /// terraforming there, or (a prop removal, since 0.2.0-dev.33.45) breaking there (for edits made on a player's
+    /// behalf).</summary>
     RespectZones = 1 << 0,
     /// <summary>Allow touching a player base's build zone.</summary>
     InBases = 1 << 1,
