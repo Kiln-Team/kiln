@@ -28,7 +28,7 @@ export function OptionalFiles({ files, on, busy, onPress, onPage }: {
                     {/* (one that can't go there can still be taken away) */}
                     <input type="checkbox" className="k-check" checked={ticked} disabled={busy || (!!f.cannot && !ticked)} onChange={() => onPress(f.id)} />
                     <span className="k-mi-file-text">
-                      <span><bdi className="k-mi-file-title">{f.title}</bdi> <span className="k-hint">{fmtBytes(f.size)}</span></span>
+                      <span><bdi className="k-mi-file-title">{f.title}</bdi> <span className="k-hint k-mi-file-size">{fmtBytes(f.size)}</span></span>
                       {f.about && <span className="k-hint" dir="auto">{f.about}</span>}
                       {needs.length > 0 && <span className="k-hint">{s("install.optional.needs", { names: needs.join(", ") })}</span>}
                       {!f.cannot && f.instead.map((i) => (
