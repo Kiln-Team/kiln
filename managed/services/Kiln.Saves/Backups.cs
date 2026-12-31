@@ -61,7 +61,8 @@ internal static class SavesBackups
         // resume a previous attempt's scratch directory, even after a clock rollback.
         if (folder.EndsWith('.') || folder.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) folder += "-1";
         var dest = Path.Combine(Dir, folder);
-        for (var n = 2; Directory.Exists(dest); n++) dest = Path.Combine(Dir, folder = $"{created:yyyyMMdd-HHmmss}-{name}-{n}");
+        // a file with that name is in the way as well
+        for (var n = 2; Path.Exists(dest); n++) dest = Path.Combine(Dir, folder = $"{created:yyyyMMdd-HHmmss}-{name}-{n}");
         SweepScratch();
         var tmp = Path.Combine(Dir, $"_{Guid.NewGuid():N}.partial");
         var journal = Path.Combine(tmp, ".kiln-copy");
