@@ -49,6 +49,34 @@ pub fn record_install(dirs: &DataDirs, refs: &[LibraryRef], record: &Record, own
     })
 }
 
+/// Writes down that these Library entries, already on disk with the exact file of `record`, belong to its project
+/// ([`How::Hash`]). Clears any open matching question for them and records the player's yes.
+pub(in crate::crucible::catalog) fn record_take_over(dirs: &DataDirs, refs: &[LibraryRef], record: &Record, owner: Option<&str>) -> Result<()> {
+    if refs.is_empty() {
+        return Ok(());
+    }
+    let mods = mods_of(record);
+    Ledger::change(dirs, |ledger| {
+        for r in refs {
+            let key = choice::key(r.kind, &r.id);
+            ledger.questions.remove(&key);
+            ledger.answers.insert(key, super::ledger::Answer { project: record.project.clone(), yes: true, owner: owner.map(str::to_string) });
+            ledger.put(Installed {
+                library_ref: r.clone(),
+                project: record.project.clone(),
+                version_id: record.id.clone(),
+                also: Vec::new(),
+                version: record.version.clone(),
+                owner: owner.map(str::to_string),
+                sha256: record.primary().sha256.clone(),
+                slug: Some(record.slug.clone()),
+                mods: mods.clone(),
+                how: How::Hash,
+            });
+        }
+    })
+}
+
 /// The mods a record's file holds, without the ones of a kind this Kiln does not know.
 pub(in crate::crucible::catalog) fn mods_of(record: &Record) -> Vec<(ModKind, String)> {
     record.mods().into_iter().filter_map(|(k, m)| Some((mod_kind(k)?, m.to_string()))).collect()
