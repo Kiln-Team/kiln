@@ -755,12 +755,12 @@ copy of the file. A set is of the mod that declares it: another mod's models can
 | The set | Where |
 |---|---|
 | Every bone of yours swings | Anywhere a look goes, the game's own slots too (armor, cosmetics, hair and beards, body parts) |
-| The set has [`strands`](strands.md) | The same: anywhere a look goes |
+| The set has [`strands`](strands.md), or since 0.2.0-dev.33.46 [`followProportions`, `adjustable` or `springs`](springs.md) | The same: anywhere a look goes |
 | Some bone doesn't swing (for a clip or code to move) | A part in a place of your own (`bodyParts` with `"place"`). In the game's own slots the game poses the model itself, so Kiln refuses the look there and names the bone |
 
 ### What the cook writes
-`assets/cooked/<set>.kbones` (your bones, their rest and what swings; for a set with [`strands`](strands.md) also their numbers, and
-every model of the set is cooked twice, at rest and moving), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
+`assets/cooked/<set>.kbones` (your bones, their rest and what swings; for a set with [`strands`](strands.md), `followProportions`, `adjustable` or [`springs`](springs.md)
+also their numbers, and every model of the set is cooked twice, at rest and moving; the moving one's box has room for the springs' limits and for a slider), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
 player's skeleton with your bones after it, under a GUID that follows from the mod's id and the set's name (`"was"` keeps it through a rename), with
 its entry in `assets.json`. That file is a copy of the game's skeleton, made on each machine from its own game: it is in `assets/cooked/`, which never
 ships (`kiln pack` stops at one, KILN047). A server's cook writes the same files.

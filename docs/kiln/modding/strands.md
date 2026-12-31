@@ -212,7 +212,7 @@ different (up to 8 %), so that the locks don't all move in step.
 - Up to 76 strands, and up to 153 bones of your own.
 - A strand can hang on a bone of the player, on a bone of yours that doesn't move, or on a bone of a strand **earlier in the
   list**. So list a braid before the chain that hangs from it.
-- Two strands can't share a bone. A bone of yours that is in no strand keeps its place.
+- Two strands can't share a bone. A bone of yours that is in no strand keeps its place, unless it has a [spring](springs.md#springs).
 - The model is skinned: weight the mesh to the bones. `attach` isn't for a set with strands.
 - A bone without weight is fine. The cook warns only when a whole strand has no weight on any model of the set.
 
@@ -406,6 +406,9 @@ A [bone set](character-bones.md#bone-sets) takes one of them, never both.
 | In the game's character screens | Stands still | Should move |
 | Seen in a real game | Yes, by the wearer | Not yet |
 | Take it for | Short, firm things: a small tail, a skirt's chains | Long hair, beards, braids, long tails, ribbons |
+
+For a single bone that gives a little (an ear, a pouch), take a [spring](springs.md#springs). A set with strands can have springs on its
+other bones, let its bones [follow the body](springs.md#following-the-body) and take a [slider's](springs.md#sliders) numbers (since 0.2.0-dev.33.46).
 
 Nothing changes for the sets you have with `swing`.
 

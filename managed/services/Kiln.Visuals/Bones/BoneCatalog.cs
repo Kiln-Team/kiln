@@ -25,13 +25,17 @@ public sealed record StrandInfo(string RootBone, string TipBone, string? Preset 
 public sealed class BoneSetInfo
 {
     internal BoneSetInfo(string name, string mod, IReadOnlyList<string> bones, IReadOnlyList<SwingingLine> lines, string displayName,
-        IReadOnlyList<StrandInfo>? strands = null)
+        IReadOnlyList<StrandInfo>? strands = null, BoneRigEntry? rig = null)
     {
         Name = name;
         Mod = mod;
         Bones = bones;
         Lines = lines;
         Strands = strands ?? [];
+        FollowingBones = rig?.Following ?? [];
+        AdjustableBones = rig?.Adjustable ?? [];
+        Springs = rig?.Springs ?? [];
+        FemaleSprings = rig?.FemaleSprings ?? [];
         DisplayName = displayName;
     }
 
@@ -47,6 +51,17 @@ public sealed class BoneSetInfo
     /// <summary>The strands of its bones driven by Kiln's hair and strand solver. Empty when the set uses <see cref="Lines"/> or has no strands.
     /// Not yet seen in a real game.</summary>
     public IReadOnlyList<StrandInfo> Strands { get; }
+    /// <summary>The names of its bones that follow the body's proportions: they move and thicken with the bone they hang on. Since
+    /// 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
+    public IReadOnlyList<string> FollowingBones { get; }
+    /// <summary>The names of its bones a character's look may move, turn and size: what a slider can be made for. Since 0.2.0-dev.33.46
+    /// (mod API 0.2.86). Not yet seen in a real game.</summary>
+    public IReadOnlyList<string> AdjustableBones { get; }
+    /// <summary>The springs of its bones. Since 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
+    public IReadOnlyList<SpringInfo> Springs { get; }
+    /// <summary>The springs of its bones on a female body: <see cref="Springs"/> unless the set gives that body its own. Since
+    /// 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
+    public IReadOnlyList<SpringInfo> FemaleSprings { get; }
     /// <summary>The set's name as players read it, never empty.</summary>
     public string DisplayName { get; }
     /// <summary><see cref="DisplayName"/>.</summary>
@@ -94,10 +109,12 @@ public sealed class BoneClipInfo
 /// <param name="Cooked">The cooked <c>.kbones</c> file, "" where there is none (a dedicated server, an uncooked mod).</param>
 /// <param name="Lines">The swinging lines as the block gives them.</param>
 /// <param name="Strands">The strands as the block gives them, or as the cooked file has them (without a preset's name).</param>
-/// <param name="StrandModels">How many cooked models hang on the strands.</param>
+/// <param name="StrandModels">How many cooked models Kiln draws in another's place: those of a set with strands or a rig.</param>
+/// <param name="Rig">What follows the body, can be adjusted or springs; null for a set that says none of it.</param>
 internal sealed record BoneSetEntry(string Mod, string Name, uint Number, string DisplayName, IReadOnlyList<string> Bones,
     IReadOnlyDictionary<string, int> Joints, IReadOnlySet<string> Swinging, string Cooked, string? Was = null,
-    IReadOnlyList<SwingingLine>? Lines = null, IReadOnlyList<StrandInfo>? Strands = null, int StrandModels = 0)
+    IReadOnlyList<SwingingLine>? Lines = null, IReadOnlyList<StrandInfo>? Strands = null, int StrandModels = 0,
+    BoneRigEntry? Rig = null)
 {
     public string Full => $"{Mod}:{Name}";
 }

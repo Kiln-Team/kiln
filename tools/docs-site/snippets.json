@@ -39,6 +39,11 @@
     "docs/kiln/modding/strands.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" }
     } },
+    "docs/kiln/modding/springs.md": { "cover": "all", "fences": {
+      "1": {"wrap": "members"},
+      "2": {"wrap": "method"},
+      "3": { "wrap": "method" }
+    } },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },

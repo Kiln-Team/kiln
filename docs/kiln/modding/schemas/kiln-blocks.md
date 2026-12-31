@@ -642,28 +642,46 @@ A clip for bones: a bone set's own, the player's, or both, laid over what the ga
 
 Type: array of string
 
+## boneRules
+
+What one bone of a set does differently from the rest of it (Kiln.Blocks BoneRules). Since 0.2.0-dev.33.46, not yet seen in a real game.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `adjustable` | boolean |  | Left out: as the set says. |
+| `followProportions` | boolean |  | Left out: as the set says. |
+
 ## boneSetBlock
 
 Bones of a mod's own on the player's skeleton, read from one glTF file made from kiln skeleton player. Since 0.2.0-dev.33.34.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `adjustable` | boolean |  | A character's look may move, turn and size the set's bones: what a slider needs. Since 0.2.0-dev.33.46, not yet seen in a real game. Default `false`. |
+| `bones` | object |  | What single bones do differently from followProportions and adjustable, by the bone's name. Since 0.2.0-dev.33.46, not yet seen in a real game. |
 | `female` | [boneSetFemale](#bonesetfemale) |  |  |
+| `followProportions` | boolean |  | The set's bones follow the body's proportions: a longer or thicker bone of the player's moves and thickens the own bones on it. Since 0.2.0-dev.33.46, not yet seen in a real game. Default `false`. |
 | `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
 | `name` | string |  | The set's name as players read it. |
-| `rest` | string |  | Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `rest` | string |  | Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands, followProportions, adjustable or springs). Left out: the bind pose of model. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `springs` | array of [spring](#spring) |  | Springs on the set's bones, one a bone, and none on a bone of a strand. Since 0.2.0-dev.33.46, not yet seen in a real game. max items 153 |
 | `strands` | array of [strand](#strand) |  | Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.43, not yet seen in a real game. max items 76 |
 | `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
 | `was` | [name](#name) |  |  |
 
 ## boneSetFemale
 
-What differs on the female body for a bone set with strands: its own resting pose glTF, its own strand list, or both. Either field may be omitted to keep the set's own.
+What the female body has of its own: a resting pose glTF, springs or strands. What is left out stays as the set's.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `rest` | string |  | A glTF file with the same own bones in the female resting pose (no mesh needed). Left out: the set's own resting pose. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `springs` | array of [spring](#spring) |  | Springs for the female body; an empty list gives it none. Left out: the set's own springs. Since 0.2.0-dev.33.46, not yet seen in a real game. max items 153 |
 | `strands` | array of [strand](#strand) |  | Strands for the female body (same own bones). Left out: the set's own strands. min items 1 max items 76 |
+
+## boneSetMoved
+
+A bone set whose bones Kiln moves: with strands, springs, or bones that follow the body or can be adjusted.
 
 ## buffTag
 
@@ -2285,6 +2303,27 @@ Where the player sits or lies: metres from the thing's origin in its own axes, a
 |---|---|---|---|
 | `at` | array of number |  | min items 3 max items 3 |
 | `facing` | number |  |  |
+
+## spring
+
+A spring on one bone of a set (Kiln.Blocks SpringBlock): the bone stays behind when the body moves, swings back and settles. Since 0.2.0-dev.33.46, not yet seen in a real game.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bone` | string | yes | The bone it moves, as the glTF file names it. min length 1 |
+| `damping` | number |  | How soon it settles: below 1 it swings past its place, at 1 and above it does not. Default `0.85`. min 0.05 max 4 |
+| `drag` | number |  | How much the air holds it back, per second. With 0 the bone comes back to its place at a steady run. Default `0`. min 0 max 50 |
+| `gravity` | number |  | How much of the game's gravity pulls at it when the body leans: 0 none, below 0 it lifts. Default `0`. min -10 max 10 |
+| `inertia` | number or object |  | How much of the body's movement it takes up: one number, or linear, vertical and angular. Default `1`. |
+| `maxOffset` | array of number |  | How far it may go to the character's left (x), up (y) and forward (z), in metres. Default `[0.02,0.02,0.02]`. min items 3 max items 3 |
+| `maxSquash` | number |  | The most it stretches or squashes the bone, as a share of its size. Default `0.05`. min 0 max 0.5 |
+| `maxTilt` | number |  | The most it turns the bone, in degrees. Default `10`. min 0 max 90 |
+| `minOffset` | array of number |  | How far it may go to the character's right (x), down (y) and back (z), in metres. Default `[-0.02,-0.02,-0.02]`. min items 3 max items 3 |
+| `omega` | number |  | How stiff it is, in radians a second: a bone that is let go swings about omega / 6.28 times a second. Default `16`. min 0.5 max 200 |
+| `scaleWithBoneSize` | boolean |  | Its way and its limits grow with the size the character's look gives the bone. Default `false`. |
+| `squash` | number |  | Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its place, and squashes it per centimetre below: 0.1 makes it a tenth longer at 1 cm, as far as maxSquash lets it. Default `0`. min 0 max 1 |
+| `tilt` | number |  | Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place: 2 turns it by 2 degrees at 1 cm. Default `0`. min 0 max 90 |
+| `wind` | number |  | How much of the wind moves it. It takes hold through drag: above 0 it needs a drag above 0. Default `0`. min 0 max 10 |
 
 ## state
 

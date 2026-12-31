@@ -289,13 +289,76 @@
   "additionalProperties": false,
   "$defs": {
     "boneNames": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "boneSetMoved": {
+      "description": "A bone set whose bones Kiln moves: with strands, springs, or bones that follow the body or can be adjusted.",
+      "anyOf": [
+        { "required": ["strands"], "properties": { "strands": { "type": "array", "minItems": 1 } } },
+        { "required": ["followProportions"], "properties": { "followProportions": { "const": true } } },
+        { "required": ["adjustable"], "properties": { "adjustable": { "const": true } } },
+        { "required": ["springs"], "properties": { "springs": { "type": "array", "minItems": 1 } } },
+        { "required": ["female"], "properties": { "female": { "type": "object", "required": ["springs"], "properties": { "springs": { "type": "array", "minItems": 1 } } } } },
+        { "required": ["bones"], "properties": { "bones": { "type": "object", "not": { "additionalProperties": { "properties": { "followProportions": { "const": false }, "adjustable": { "const": false } } } } } } }
+      ]
+    },
+    "boneRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What one bone of a set does differently from the rest of it (Kiln.Blocks BoneRules). Since 0.2.0-dev.33.46, not yet seen in a real game.",
+      "properties": {
+        "followProportions": { "type": "boolean", "description": "Left out: as the set says." },
+        "adjustable": { "type": "boolean", "description": "Left out: as the set says." }
+      }
+    },
+    "spring": {
+      "type": "object",
+      "required": ["bone"],
+      "additionalProperties": false,
+      "description": "A spring on one bone of a set (Kiln.Blocks SpringBlock): the bone stays behind when the body moves, swings back and settles. Since 0.2.0-dev.33.46, not yet seen in a real game.",
+      "properties": {
+        "bone": { "type": "string", "minLength": 1, "description": "The bone it moves, as the glTF file names it." },
+        "omega": { "type": "number", "minimum": 0.5, "maximum": 200, "default": 16, "description": "How stiff it is, in radians a second: a bone that is let go swings about omega / 6.28 times a second." },
+        "damping": { "type": "number", "minimum": 0.05, "maximum": 4, "default": 0.85, "description": "How soon it settles: below 1 it swings past its place, at 1 and above it does not." },
+        "inertia": {
+          "anyOf": [
+            { "type": "number", "minimum": 0, "maximum": 10 },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "linear": { "type": "number", "minimum": 0, "maximum": 10, "default": 1, "description": "Starting, stopping and changing direction on level ground." },
+                "vertical": { "type": "number", "minimum": 0, "maximum": 10, "default": 1, "description": "Up and down: a jump, a landing, a step." },
+                "angular": { "type": "number", "minimum": 0, "maximum": 10, "default": 1, "description": "Turning of the bone it hangs on." }
+              }
+            }
+          ],
+          "default": 1,
+          "description": "How much of the body's movement it takes up: one number, or linear, vertical and angular."
+        },
+        "gravity": { "type": "number", "minimum": -10, "maximum": 10, "default": 0, "description": "How much of the game's gravity pulls at it when the body leans: 0 none, below 0 it lifts." },
+        "wind": { "type": "number", "minimum": 0, "maximum": 10, "default": 0, "description": "How much of the wind moves it. It takes hold through drag: above 0 it needs a drag above 0." },
+        "drag": { "type": "number", "minimum": 0, "maximum": 50, "default": 0, "description": "How much the air holds it back, per second. With 0 the bone comes back to its place at a steady run." },
+        "tilt": { "type": "number", "minimum": 0, "maximum": 90, "default": 0, "description": "Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place: 2 turns it by 2 degrees at 1 cm." },
+        "maxTilt": { "type": "number", "minimum": 0, "maximum": 90, "default": 10, "description": "The most it turns the bone, in degrees." },
+        "squash": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its place, and squashes it per centimetre below: 0.1 makes it a tenth longer at 1 cm, as far as maxSquash lets it." },
+        "maxSquash": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.05, "description": "The most it stretches or squashes the bone, as a share of its size." },
+        "minOffset": { "type": "array", "items": { "type": "number", "minimum": -1, "maximum": 0 }, "minItems": 3, "maxItems": 3, "default": [-0.02, -0.02, -0.02], "description": "How far it may go to the character's right (x), down (y) and back (z), in metres." },
+        "maxOffset": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "default": [0.02, 0.02, 0.02], "description": "How far it may go to the character's left (x), up (y) and forward (z), in metres." },
+        "scaleWithBoneSize": { "type": "boolean", "default": false, "description": "Its way and its limits grow with the size the character's look gives the bone." }
+      },
+      "if": {
+        "required": ["wind"], "properties": { "wind": { "type": "number", "exclusiveMinimum": 0 } },
+        "not": { "required": ["drag"], "properties": { "drag": { "exclusiveMinimum": 0 } } }
+      },
+      "then": { "properties": { "wind": { "maximum": 0, "x-kiln-message": "wind takes hold through drag: give drag a number above 0" } } }
+    },
     "boneSetFemale": {
       "type": "object",
       "additionalProperties": false,
-      "description": "What differs on the female body for a bone set with strands: its own resting pose glTF, its own strand list, or both. Either field may be omitted to keep the set's own.",
+      "description": "What the female body has of its own: a resting pose glTF, springs or strands. What is left out stays as the set's.",
       "properties": {
         "rest": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "A glTF file with the same own bones in the female resting pose (no mesh needed). Left out: the set's own resting pose."},
-        "strands": {"type": "array", "minItems": 1, "maxItems": 76, "items": {"$ref": "#/$defs/strand"}, "description": "Strands for the female body (same own bones). Left out: the set's own strands."}
+        "strands": {"type": "array", "minItems": 1, "maxItems": 76, "items": {"$ref": "#/$defs/strand"}, "description": "Strands for the female body (same own bones). Left out: the set's own strands."},
+        "springs": { "type": "array", "maxItems": 153, "items": { "$ref": "#/$defs/spring" }, "description": "Springs for the female body; an empty list gives it none. Left out: the set's own springs. Since 0.2.0-dev.33.46, not yet seen in a real game." }
       }
     },
     "boneSetBlock": {
@@ -314,18 +377,24 @@
           },
           "x-kiln-message": "swing and strands cannot both be set on one bone set: keep one"
         },
+        { "not": { "required": ["rest"], "not": { "$ref": "#/$defs/boneSetMoved" } }, "x-kiln-message": "rest is only for bone sets with strands, followProportions, adjustable or springs: add one of them or remove \"rest\"" },
+        { "not": { "required": ["female"], "not": { "$ref": "#/$defs/boneSetMoved" } }, "x-kiln-message": "female is only for bone sets with strands, followProportions, adjustable or springs: add one of them or remove \"female\"" },
         {
-          "if": { "required": ["rest"] },
-          "then": {
-            "required": ["strands"],
-            "properties": { "strands": { "type": "array", "minItems": 1 } }
-          }
+          "not": {
+            "required": ["female"], "properties": { "female": { "type": "object", "required": ["strands"] } },
+            "not": { "required": ["strands"], "properties": { "strands": { "type": "array", "minItems": 1 } } }
+          },
+          "x-kiln-message": "female.strands: the set has no strands of its own: give it \"strands\" too, for the other body"
         },
         {
-          "if": { "required": ["female"] },
+          "if": { "required": ["swing"], "properties": { "swing": { "type": "array", "minItems": 1 } } },
           "then": {
-            "required": ["strands"],
-            "properties": { "strands": { "type": "array", "minItems": 1 } }
+            "properties": {
+              "followProportions": { "const": false, "x-kiln-message": "followProportions cannot be used with swing: the game moves swinging bones itself. Keep one" },
+              "adjustable": { "const": false, "x-kiln-message": "adjustable cannot be used with swing: the game moves swinging bones itself. Keep one" },
+              "bones": { "maxProperties": 0, "x-kiln-message": "bones cannot be used with swing: the game moves swinging bones itself. Keep one" },
+              "springs": { "maxItems": 0, "x-kiln-message": "springs cannot be used with swing: the game moves swinging bones itself. Keep one" }
+            }
           }
         }
       ],
@@ -334,7 +403,11 @@
         "model": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file whose armature has the player's bones and the mod's."},
         "swing": {"type": "array", "items": {"$ref": "#/$defs/modelChain"}, "description": "Lines of own bones the game swings by itself."},
         "strands": {"type": "array", "maxItems": 76, "items": {"$ref": "#/$defs/strand"}, "description": "Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.43, not yet seen in a real game."},
-        "rest": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model."},
+        "followProportions": { "type": "boolean", "default": false, "description": "The set's bones follow the body's proportions: a longer or thicker bone of the player's moves and thickens the own bones on it. Since 0.2.0-dev.33.46, not yet seen in a real game." },
+        "adjustable": { "type": "boolean", "default": false, "description": "A character's look may move, turn and size the set's bones: what a slider needs. Since 0.2.0-dev.33.46, not yet seen in a real game." },
+        "bones": { "type": "object", "additionalProperties": { "$ref": "#/$defs/boneRules" }, "description": "What single bones do differently from followProportions and adjustable, by the bone's name. Since 0.2.0-dev.33.46, not yet seen in a real game." },
+        "springs": { "type": "array", "maxItems": 153, "items": { "$ref": "#/$defs/spring" }, "description": "Springs on the set's bones, one a bone, and none on a bone of a strand. Since 0.2.0-dev.33.46, not yet seen in a real game." },
+        "rest": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands, followProportions, adjustable or springs). Left out: the bind pose of model."},
         "female": {"$ref": "#/$defs/boneSetFemale"},
         "was": {"$ref": "#/$defs/name"}
       }

@@ -128,6 +128,19 @@ A rigid model on one joint: a slot of the skeleton (Head, Chest, HandPalmR, ...)
 
 Type: string
 
+## boneRules
+
+What one bone of a set does differently from the rest of it (Kiln.Blocks BoneRules). Since 0.2.0-dev.33.46, not yet seen in a real game.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `adjustable` | boolean |  | Left out: as the set says. |
+| `followProportions` | boolean |  | Left out: as the set says. |
+
+## boneSetMoved
+
+A bone set whose bones Kiln moves: with strands, springs, or bones that follow the body or can be adjusted.
+
 ## code
 
 Type: string or object
@@ -298,6 +311,27 @@ gain and normalize exclude each other
 | `gain` | number |  |  |
 | `normalize` | number |  | Loudness target in LUFS (e.g. -24). |
 | `start` | number |  | min 0 |
+
+## spring
+
+A spring on one bone of a set (Kiln.Blocks SpringBlock): the bone stays behind when the body moves, swings back and settles. Since 0.2.0-dev.33.46, not yet seen in a real game.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bone` | string | yes | The bone it moves, as the glTF file names it. min length 1 |
+| `damping` | number |  | How soon it settles: below 1 it swings past its place, at 1 and above it does not. Default `0.85`. min 0.05 max 4 |
+| `drag` | number |  | How much the air holds it back, per second. With 0 the bone comes back to its place at a steady run. Default `0`. min 0 max 50 |
+| `gravity` | number |  | How much of the game's gravity pulls at it when the body leans: 0 none, below 0 it lifts. Default `0`. min -10 max 10 |
+| `inertia` | number or object |  | How much of the body's movement it takes up: one number, or linear, vertical and angular. Default `1`. |
+| `maxOffset` | array of number |  | How far it may go to the character's left (x), up (y) and forward (z), in metres. Default `[0.02,0.02,0.02]`. min items 3 max items 3 |
+| `maxSquash` | number |  | The most it stretches or squashes the bone, as a share of its size. Default `0.05`. min 0 max 0.5 |
+| `maxTilt` | number |  | The most it turns the bone, in degrees. Default `10`. min 0 max 90 |
+| `minOffset` | array of number |  | How far it may go to the character's right (x), down (y) and back (z), in metres. Default `[-0.02,-0.02,-0.02]`. min items 3 max items 3 |
+| `omega` | number |  | How stiff it is, in radians a second: a bone that is let go swings about omega / 6.28 times a second. Default `16`. min 0.5 max 200 |
+| `scaleWithBoneSize` | boolean |  | Its way and its limits grow with the size the character's look gives the bone. Default `false`. |
+| `squash` | number |  | Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its place, and squashes it per centimetre below: 0.1 makes it a tenth longer at 1 cm, as far as maxSquash lets it. Default `0`. min 0 max 1 |
+| `tilt` | number |  | Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place: 2 turns it by 2 degrees at 1 cm. Default `0`. min 0 max 90 |
+| `wind` | number |  | How much of the wind moves it. It takes hold through drag: above 0 it needs a drag above 0. Default `0`. min 0 max 10 |
 
 ## stepTool
 
