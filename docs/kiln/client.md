@@ -282,7 +282,7 @@ key, a wrong type or a value out of its bound gives the default and one kiln.log
 (`kiln.map trace` lines in kiln.log); the environment variable `KILN_MAP_LAYERS_TRACE=1` does the same; off by default, a side
 section's value replaces the top-level one ([services/map.md](services/map.md#diagnosing-a-layer-that-never-draws)).
 `"developer_debugging"`: `true` writes `kiln/state/debug/<pid>.json` and serves a local control pipe, so `kiln debug` can prove which process it attaches to ([modding/debugging.md](modding/debugging.md)); default `false`, and a side section's value replaces the top-level one.
-`"cooked"`: what kiln.assets does with a mod's cooked file no cook of this game made (no receipt lists it,
+`"cooked"`: what kiln.assets does with a mod's prepared file (mod authors call preparing cooking) that was not made from this game (no receipt lists it,
 [modding/cooking.md](modding/cooking.md)): `"warn"` (the default, `kCookedDefault` in `native/services/assets/cooktrust.h`)
 loads it with one warning per mod, `"local"` does not load it, `"any"` loads it (development servers); read by
 kiln.assets itself, with the same side sections.
@@ -674,8 +674,8 @@ and its KAP/1 listener binds 127.0.0.1 only.
   a mod's `OnLoad`, wait for the read as before), and Kiln.Replication disconnects no client on its default while
   replication.json is unread. Files whose defaults would allow more (permissions, bans, base members) are never answered
   from before they are read; the ban list and the base members file are read on the pool at the start too. Each loaded
-  mod's `blocks/`, `quests/` and `mod-values/` folders, and whether it has cooked audio, are looked up once per load of
-  the mod, and Kiln.Audio's first index of the mods' cooked audio is built on the pool.
+  mod's `blocks/`, `quests/` and `mod-values/` folders, and whether it has prepared audio, are looked up once per load of
+  the mod, and Kiln.Audio's first index of the mods' prepared audio is built on the pool.
 - Stop: the game destroys the server world when the player leaves to the menu, joins another server or quits.
   `KILN_WORLD_STOPPING` arrives on the server thread with the world intact: `ServerStoppingEvent` (`Reason`
   `world-stopping`) to every mod, then each `server` mod unloads (dependents first, `OnUnload`, its owner revoked: its

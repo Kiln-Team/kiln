@@ -1138,7 +1138,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
             return Err(missing_mod(&m.id));
         }
         if let Some(entry) = cooked.get(&k) && rs.iter().any(|r| crate::hash::key_of(&r.path).as_deref() == Some(crate::hash::MOD_MANIFEST)) {
-            return Err(err(ErrorCode::Refused, format!("the pack carries cooked files of {} ({entry}): they are made on each machine from its own game", m.id)));
+            return Err(err(ErrorCode::Refused, format!("the pack carries prepared files of {} ({entry}): they are made on each machine from its own game", m.id)));
         }
         let have = if m.kind == ModKind::Plugin { rs[0].sha256.clone() } else { crate::hash::of_mod_records(m.kind, rs)? };
         if have != m.hash {

@@ -77,7 +77,7 @@ export function ownerScript(o: Partial<StartScript> = {}): StartScript {
 }
 
 const LABELS: Record<string, string> = {
-  cook: "Cooking mods", "boot-snapshot": "Making the game data for OnBoot mods (once per game update)", profile: "Checking the profile",
+  cook: "Preparing mods", "boot-snapshot": "Making the game data for OnBoot mods (once per game update)", profile: "Checking the profile",
   steam: "Starting the game through Steam",
 };
 /** start_progress LAUNCHER_STEPS. */
@@ -264,7 +264,7 @@ export function mockProgress(gameId: string, nowMs = Date.now()): StartTimeline 
     const took = cooking ? null : at;
     steps.push({ id: "cook", ms: 0, tookMs: took, done: Math.min(i, s.cook.length), total: s.cook.length, keys, parts, partMs });
     const n = s.cook.length;
-    shown.push({ id: "cook", label: cooking ? (n === 1 ? `Cooking ${s.cook[i].name}` : `Cooking ${s.cook[i].name} (${i + 1} of ${n})`) : LABELS.cook,
+    shown.push({ id: "cook", label: cooking ? (n === 1 ? `Preparing ${s.cook[i].name}` : `Preparing ${s.cook[i].name} (${i + 1} of ${n})`) : LABELS.cook,
       detail: cooking && t - partMs > 1000 ? "kiln: cooking assets/cook.json (modelcook)" : null, done: i, total: n, ms: 0, tookMs: took, state: "done", launcher: true });
     if (cooking) return finish();
   }

@@ -49,23 +49,49 @@ internal static class DefinitionsExport
             (_seen, _readAt) = (now, step);
             GemForgeRecipes.Read(json);  // recipes at the Gem Forge came or went
             if (same) return;
-            var file = FilePath;
-            var text = new StringBuilder(json.Length + 96)
-                .Append("{\"format\": 1, \"written\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
-                .Append("\", \"definitions\": ").Append(json).Append("}\n").ToString();
-            // written off the tick (HTR, 2026-12-10: a write on the server tick waits for the disk); a write that fails is
-            // tried again at a later check, off the tick too
-            _last = json;
-            OffTickWriter.Write(file, text, e =>
-            {
-                _last = null;
-                Warn(e);
-            });
+            WriteExport(json);
         }
         catch (Exception e)
         {
             Warn(e);
         }
+    }
+
+    // Separate method so the closure capturing `json` is never allocated on Tick's quiet fast path.
+    private static void WriteExport(string json)
+    {
+        var file = FilePath;
+        var text = new StringBuilder(json.Length + 96)
+            .Append("{\"format\": 1, \"written\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
+            .Append("\", \"definitions\": ").Append(json).Append("}\n").ToString();
+        // written off the tick (HTR, 2026-12-10: a write on the server tick waits for the disk); skip rewrite when
+        // the file on disk already holds the same definitions (ignoring the "written" stamp), and retry on failure
+        _last = json;
+        OffTickWriter.WriteIfChanged(file, text, static e =>
+        {
+            _last = null;
+            Warn(e);
+        }, existing => SamePayload(existing, json));
+    }
+
+    /// <summary>True when <paramref name="existing"/> is already a format-1 definitions export carrying the exact same
+    /// <paramref name="definitionsJson"/> payload (differing at most in its <c>"written"</c> stamp).</summary>
+    internal static bool SamePayload(string existing, string definitionsJson)
+    {
+        const string prefix = "{\"format\": 1, \"written\": \"";
+        const string mid = "\", \"definitions\": ";
+        if (!existing.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        var close = existing.IndexOf('"', prefix.Length);
+        if (close < 0) return false;
+        var afterStamp = existing.AsSpan(close);
+        if (!afterStamp.StartsWith(mid, StringComparison.Ordinal)) return false;
+        var body = afterStamp[mid.Length..];
+        if (body.EndsWith("\r\n", StringComparison.Ordinal)) body = body[..^2];
+        else if (body.EndsWith("\n", StringComparison.Ordinal)) body = body[..^1];
+        else return false;
+        return body.Length == definitionsJson.Length + 1
+            && body.StartsWith(definitionsJson, StringComparison.Ordinal)
+            && body[^1] == '}';
     }
 
     /// <summary>As on world load, include a refused item even before its stand-in registers.</summary>

@@ -1,6 +1,7 @@
 //! A version's signed record (the contract's 5.2): the only thing Kiln installs from. Checked in the contract's
 //! order, for the version asked for, for the project the player chose it on, and against the feed's taken-back list.
-//! A file may hold several mods (`parts`), the main one first.
+//! A file may hold several mods (`parts`), the main one first. A version may have optional files beside the main one,
+//! each with its own mods: what a record says of those, and nothing else in it, can change after publishing (`rev`).
 
 use super::envelope::{self, Address, Check, required};
 use super::failure::Failure;
@@ -29,6 +30,43 @@ pub struct RecordFile {
     pub size: u64,
     /// `f/<sha256>.zip`.
     pub key: String,
+    /// Of an optional file: what its author calls it, and one line about it. Words in another form than the contract's
+    /// count as none.
+    #[serde(default, deserialize_with = "title")]
+    pub title: Option<String>,
+    #[serde(default, deserialize_with = "about")]
+    pub about: Option<String>,
+    /// The mods in an optional file. None: Kiln does not install it, it is a download by hand.
+    #[serde(default, deserialize_with = "present")]
+    pub mods: Option<Vec<Part>>,
+    /// What an optional file needs besides the record's own `deps`.
+    #[serde(default, deserialize_with = "present")]
+    pub deps: Option<Vec<RecordDep>>,
+}
+
+/// The longest title and line about an optional file, in characters.
+const TITLE: usize = 80;
+const ABOUT: usize = 200;
+
+pub(super) fn title<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    words(d, TITLE)
+}
+
+pub(super) fn about<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    words(d, ABOUT)
+}
+
+fn words<'de, D: serde::Deserializer<'de>>(d: D, max: usize) -> Result<Option<String>, D::Error> {
+    let said = serde_json::Value::deserialize(d)?;
+    Ok(said.as_str().filter(|t| envelope::is_plain_text(t, max)).map(str::to_string))
+}
+
+/// `rev` of a record or of the feed's entry of it: a positive integer when it is there.
+pub(super) fn revision<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    match u64::deserialize(d)? {
+        0 => Err(serde::de::Error::custom("rev is a positive integer")),
+        n => Ok(n),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -72,7 +110,7 @@ impl RecordDep {
     }
 }
 
-/// One mod in a primary file that holds several.
+/// One mod in a primary file that holds several, or in an optional file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Part {
     pub kind: String,
@@ -111,6 +149,13 @@ pub struct Record {
     /// Present only when the file holds more than one mod: see [`Record::mods`].
     #[serde(default, deserialize_with = "present")]
     pub parts: Option<Vec<Part>>,
+    /// How often what it says of its optional files changed since it was published.
+    #[serde(default, deserialize_with = "revision")]
+    pub rev: u64,
+    /// What it says of its optional files could not be had as the feed's list has it: it is only true of the main file,
+    /// and it names no optional ones.
+    #[serde(skip)]
+    pub main_only: bool,
     /// Its author withdrew it, and it was had only because it was asked for by name: say so before installing it. From
     /// the feed, not from the record.
     #[serde(skip)]
@@ -122,9 +167,10 @@ impl Record {
         &self.files[0]
     }
 
-    /// The versions of Kiln the file's own mods ask for.
-    pub fn kiln_ranges(&self) -> impl Iterator<Item = &str> {
-        self.deps.iter().filter(|d| d.kind_of == "required" && d.of_kiln()).map(|d| d.range.as_str())
+    /// The versions of Kiln the main file's mods ask for, and those of the optional file `beside`.
+    pub fn kiln_ranges(&self, beside: Option<usize>) -> impl Iterator<Item = &str> {
+        let more = beside.and_then(|n| self.files.get(n)).and_then(|f| f.deps.as_ref());
+        self.deps.iter().chain(more.into_iter().flatten()).filter(|d| d.kind_of == "required" && d.of_kiln()).map(|d| d.range.as_str())
     }
 
     /// The mods the primary file holds as (kind word, mod id), the main one first.
@@ -135,10 +181,49 @@ impl Record {
         }
     }
 
-    /// Whether the mods found in the downloaded file are exactly these: kind and id, letter case ignored. Otherwise
-    /// nothing goes into a profile.
-    pub fn holds_exactly(&self, found: &[(ModKind, &str)]) -> bool {
-        let Some(wanted) = self.mods().into_iter().map(|(k, m)| Some((mod_kind(k)?, m.to_ascii_lowercase()))).collect::<Option<BTreeSet<_>>>()
+    /// The mods of file `n` (0: the primary one) as [`Record::mods`] gives them.
+    pub fn mods_in(&self, n: usize) -> Vec<(&str, &str)> {
+        match self.files.get(n).filter(|_| n > 0) {
+            Some(file) => file.mods.iter().flatten().map(|p| (p.kind.as_str(), p.mod_id.as_str())).collect(),
+            None if n == 0 => self.mods(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The places in `files` of the optional files Kiln can install: their mods are named, are of kinds this Kiln knows,
+    /// and are in no other file of the version.
+    pub fn optional(&self) -> Vec<usize> {
+        let mut had: BTreeSet<(&str, String)> = self.mods().into_iter().map(|(k, m)| (k, m.to_ascii_lowercase())).collect();
+        (1..self.files.len()).filter(|&n| {
+            let own: Vec<(&str, String)> = self.mods_in(n).into_iter().map(|(k, m)| (k, m.to_ascii_lowercase())).collect();
+            let fine = !own.is_empty() && is_archive(&self.files[n].name)
+                && own.iter().all(|m| mod_kind(m.0).is_some() && !had.contains(m));
+            if fine {
+                had.extend(own);
+            }
+            fine
+        }).collect()
+    }
+
+    /// The place in `files` of the file with these bytes, among the ones Kiln installs.
+    pub fn file_of(&self, sha256: &str) -> Option<usize> {
+        std::iter::once(0).chain(self.optional()).find(|&n| self.files[n].sha256 == sha256)
+    }
+
+    /// The optional file (its place in `files`) that brings this mod.
+    pub fn optional_with(&self, kind: ModKind, id: &str) -> Option<usize> {
+        self.optional().into_iter().find(|&n| self.mods_in(n).iter().any(|(k, m)| mod_kind(k) == Some(kind) && m.eq_ignore_ascii_case(id)))
+    }
+
+    /// The version has a file that is a download by hand.
+    pub fn has_by_hand(&self) -> bool {
+        !self.main_only && self.files.len() > 1 + self.optional().len()
+    }
+
+    /// Whether the mods found in the downloaded file `n` are exactly the ones the record names for it: kind and id, letter
+    /// case ignored. Otherwise nothing goes into a profile.
+    pub fn holds_exactly(&self, n: usize, found: &[(ModKind, &str)]) -> bool {
+        let Some(wanted) = self.mods_in(n).into_iter().map(|(k, m)| Some((mod_kind(k)?, m.to_ascii_lowercase()))).collect::<Option<BTreeSet<_>>>()
         else {
             return false;
         };
@@ -160,24 +245,31 @@ impl Record {
                     && f.key == format!("f/{}.zip", f.sha256)
                     && f.size <= MAX_FILE
             })
-            && self.files.first().is_some_and(|f| {
-                let name = f.name.to_ascii_lowercase();
-                [".kiln", ".zip", ".7z"].iter().any(|e| name.ends_with(e))
-            });
-        let deps = self.deps.len() <= 256
-            && self.deps.iter().all(|d| {
+            && self.files.first().is_some_and(|f| is_archive(&f.name));
+        let needs = |deps: &[RecordDep]| deps.len() <= 256
+            && deps.iter().all(|d| {
                 identity(&d.kind, &d.mod_id)
                     && d.project.as_deref().is_none_or(envelope::is_project_id)
                     && d.url.as_deref().is_none_or(https_url)
             });
-        let parts = self.parts.as_ref().is_none_or(|parts| {
+        let listed = |mods: &[Part]| {
             let mut seen = BTreeSet::new();
-            (2..=20).contains(&parts.len())
-                && parts.iter().all(|p| {
+            mods.len() <= 20
+                && mods.iter().all(|p| {
                     identity(&p.kind, &p.mod_id)
                         && (p.version.is_empty() || envelope::is_plain_text(&p.version, 64))
                         && seen.insert((p.kind.as_str(), p.mod_id.to_ascii_lowercase()))
                 })
+        };
+        let deps = needs(&self.deps);
+        let optional = self.files.iter().all(|f| {
+            (f.role == "optional" || f.mods.is_none() && f.deps.is_none())
+                && f.mods.as_ref().is_none_or(|m| !m.is_empty() && listed(m))
+                && f.deps.as_ref().is_none_or(|d| needs(d))
+        });
+        let parts = self.parts.as_ref().is_none_or(|parts| {
+            parts.len() >= 2
+                && listed(parts)
                 && parts.first().is_some_and(|p| p.kind == self.kind && p.mod_id == self.mod_id)
         });
         envelope::is_version_id(&self.id)
@@ -187,8 +279,34 @@ impl Record {
             && envelope::is_plain_text(&self.version, 64)
             && files
             && deps
+            && optional
             && parts
     }
+
+    /// Nothing but what the records say of their optional files differs: all that may change after publishing.
+    fn same_version(&self, other: &Record) -> bool {
+        self.without_optional() == other.without_optional()
+    }
+
+    /// The record with nothing said of its optional files.
+    fn without_optional(&self) -> Record {
+        let mut out = self.clone();
+        for f in &mut out.files {
+            (f.title, f.about, f.mods, f.deps) = (None, None, None, None);
+        }
+        Record { rev: 0, main_only: false, withdrawn: false, ..out }
+    }
+
+    /// The record for its main file alone.
+    fn main_file_only(&self) -> Record {
+        Record { main_only: true, rev: self.rev, ..self.without_optional() }
+    }
+}
+
+/// A name the site takes for a file with mods in it.
+fn is_archive(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [".kiln", ".zip", ".7z"].iter().any(|e| name.ends_with(e))
 }
 
 /// An absolute https address with a host and no user info, of at most 300 characters.
@@ -254,17 +372,36 @@ pub struct Want<'a> {
     pub exact: bool,
 }
 
+/// How old a kept record may be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fresh {
+    /// Not below this `rev`.
+    Listed(u64),
+    /// The site is asked whatever is kept.
+    Ask,
+}
+
 impl Client<'_> {
     /// The record of a version, for installing it: the kept one or a fresh one, checked, and against a feed that passed
     /// a check. Without such a feed there is no record ("couldn't check").
     pub fn record(&self, want: &Want<'_>) -> Result<Record, Failure> {
-        let record = self.signed_record(want)?;
-        self.not_taken_back(record, &self.check_feed()?, want.exact)
+        if !envelope::is_version_id(want.id) {
+            return Err(Failure::NotFound);
+        }
+        self.record_by(want, &self.check_feed()?)
     }
 
     /// [`Client::record`] against a feed the caller has just had from [`Client::check_feed`].
     pub(super) fn record_by(&self, want: &Want<'_>, feed: &Feed) -> Result<Record, Failure> {
-        self.not_taken_back(self.signed_record(want)?, feed, want.exact)
+        self.not_taken_back(self.signed_record(want, Fresh::Listed(feed.rev(want.id)))?, feed, want.exact)
+    }
+
+    /// [`Client::record_by`] for a window that opens on one version: when the feed does not name the version (an older
+    /// one, by its link), nothing says whether the kept record is still the last word on its optional files, so the site
+    /// is asked.
+    pub(super) fn record_shown(&self, want: &Want<'_>, feed: &Feed) -> Result<Record, Failure> {
+        let fresh = if feed.names(want.id) { Fresh::Listed(feed.rev(want.id)) } else { Fresh::Ask };
+        self.not_taken_back(self.signed_record(want, fresh)?, feed, want.exact)
     }
 
     fn not_taken_back(&self, mut record: Record, feed: &Feed, exact: bool) -> Result<Record, Failure> {
@@ -276,35 +413,62 @@ impl Client<'_> {
     }
 
     /// The record of a version, the kept one or a fresh one, checked for what was asked: whether the version was taken
-    /// back since is not looked at yet.
-    fn signed_record(&self, want: &Want<'_>) -> Result<Record, Failure> {
+    /// back since is not looked at yet. The kept one does while its `rev` is not below the one the feed names. A fetched
+    /// one that is still below it is an old copy on the way here: not kept, so the next look asks again. What cannot be
+    /// had as the feed names it, or says something else of the version itself than the kept one, leaves the main file:
+    /// that part of a record never changes.
+    fn signed_record(&self, want: &Want<'_>, fresh: Fresh) -> Result<Record, Failure> {
         if !envelope::is_version_id(want.id) {
             return Err(Failure::NotFound);
         }
         let name = format!("records/{}.json", want.id);
-        let kept = self.cache.read(&name, MAX_RECORD).and_then(|b| match verify(&b, &self.keys, want.id, None) {
-            Ok(_) => Some(b),
-            Err(_) => {
+        let check = |bytes: &[u8]| verify(bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted);
+        let kept = self.cache.read(&name, MAX_RECORD).filter(|b| {
+            let good = verify(b, &self.keys, want.id, None).is_ok();
+            if !good {
                 self.cache.remove(&name);
-                None
             }
+            good
         });
-        let bytes = match kept {
-            Some(b) => b,
-            None => {
-                let (_, index) = self.index_with("mods")?;
-                let url = index.record.replace("{id}", want.id);
-                let resp = self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_RECORD))?;
-                if resp.status != 200 {
-                    return Err(self.refused(&url, resp.status, &resp));
-                }
-                resp.body
-            }
+        let keep = |bytes: &[u8]| {
+            self.cache.write(&name, bytes).map_err(Failure::disk)?;
+            self.cache.trim("records", &super::cache::RECORDS);
+            Ok(())
         };
-        let record = verify(&bytes, &self.keys, want.id, want.project).map_err(Failure::Untrusted)?;
-        self.cache.write(&name, &bytes).map_err(Failure::disk)?;
-        self.cache.trim("records", &super::cache::RECORDS);
-        Ok(record)
+        let least = if let Fresh::Listed(rev) = fresh { rev } else { 0 };
+        let had = match &kept {
+            Some(bytes) => {
+                let record = check(bytes)?;
+                keep(bytes)?;
+                if fresh != Fresh::Ask && record.rev >= least {
+                    return Ok(record);
+                }
+                Some(record)
+            }
+            None => None,
+        };
+        let fetched = self.fetch_record(want.id).and_then(|bytes| Ok((check(&bytes)?, bytes)));
+        match (fetched, had) {
+            (Ok((new, bytes)), had) if new.rev >= least.max(had.as_ref().map_or(0, |h| h.rev)) && had.as_ref().is_none_or(|h| new.same_version(h)) => {
+                keep(&bytes)?;
+                Ok(new)
+            }
+            // (one from before the last change, as a cache on the way may still have it: Kiln has seen a later one)
+            (Ok((new, _)), Some(had)) if fresh == Fresh::Ask && new.rev < had.rev && new.same_version(&had) => Ok(had),
+            (_, Some(had)) => Ok(had.main_file_only()),
+            (Ok((new, _)), None) => Ok(new.main_file_only()),
+            (Err(f), None) => Err(f),
+        }
+    }
+
+    fn fetch_record(&self, id: &str) -> Result<Vec<u8>, Failure> {
+        let (_, index) = self.index_with("mods")?;
+        let url = index.record.replace("{id}", id);
+        let resp = self.send(Request::get(&url).header("Accept", "application/json").max_response(MAX_RECORD))?;
+        if resp.status != 200 {
+            return Err(self.refused(&url, resp.status, &resp));
+        }
+        Ok(resp.body)
     }
 
     /// The record of a version as it is kept, checked again, without a request. It says nothing of whether the

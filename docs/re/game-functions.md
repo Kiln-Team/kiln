@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 1.0.2, stable
+- Version: 1.0.3, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -900,6 +900,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.waterRaster` | Water Raster Pass | client | render | internal | observe, before, after, override | `-` | `render/WaterRaster` | - |
 | `render.preWater` | Pre Water Pass | client | render | internal | observe, before, after, override | `-` | `render/PreWater` | - |
 | `render.glowPre` | Glow Preparation Pass | client | render | internal | observe, before, after, override | `-` | `render/GlowPre` | - |
+| `render.postUpscale` | Finished Picture Pass | client | render | internal | observe, before, after, override | `-` | `render/PostUpscale` | - |
 | `render.veinProcess` | Mesher Surface Processing | client | render | internal | observe, before, after, override | `-` | `render/VeinProcess` | - |
 | `render.hideThreshold` | Hide Threshold | client | render | internal | observe, before, after, override | `-` | `render/HideThreshold` | - |
 | `render.viewCulling` | View Culling Setup | client | render | internal | taps only | `-` | `render/ViewCulling` | - |
@@ -10743,6 +10744,16 @@ Records the preparation of the glow. Has one caller.
 - Stability: internal; capability: `-`
 - Parameters: scope: opaquePtr (rcx), object: opaquePtr (rdx), description: opaquePtr (r8)
 - Returns: `opaquePtr`
+
+### `render.postUpscale`
+
+Records the last step on the world's picture: glow, colour table, tone curve and encoding, then FXAA and sharpening. What follows it is the game's UI. Has one caller.
+
+- Stable id: `0x00360551`
+- Symbol: `render/PostUpscale` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), object: opaquePtr (rdx), description: opaquePtr (r8)
+- Returns: `void`
 
 ### `render.veinProcess`
 

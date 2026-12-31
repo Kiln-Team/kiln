@@ -420,10 +420,10 @@ mod tests {
     /// `kiln boot-snapshot` by hand starts nothing: their line says what failed, and the reason says what to do.
     #[test]
     fn by_hand_the_warning_says_only_what_failed() {
-        let r = make_with(Err("the cook tools need Python 3.10 or newer and none was found. The easiest way: set KILN_PYTHON".into()), &game(), false, None, &mut |_| {}, &|| false);
+        let r = make_with(Err("preparing mods needs Python 3.10 or newer and none was found. The easiest way: set KILN_PYTHON".into()), &game(), false, None, &mut |_| {}, &|| false);
         assert!(r.warning().unwrap().contains("The game starts without it"), "{:?}", r.warning());
         assert_eq!(r.warning_by_hand().as_deref(),
-                   Some("The game data for OnBoot mods was not made: the cook tools need Python 3.10 or newer and none was found. The easiest way: set KILN_PYTHON"));
+                   Some("The game data for OnBoot mods was not made: preparing mods needs Python 3.10 or newer and none was found. The easiest way: set KILN_PYTHON"));
         // the other warnings are the same both ways, and a skip or a snapshot in place says nothing
         let f = Fake::new(Some(0), "{\"status\": \"reused\", \"key\": \"k\", \"path\": \"/x\", \"emptyKinds\": [\"skills\"]}", vec![]);
         let r = make(&f, &game(), false, None, &mut |_| {}, &|| false);
@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn no_python_or_no_tool_is_unavailable() {
-        let r = make_with(Err("the cook tools need Python 3.10 or newer and no python3 was found".into()), &game(), false, None, &mut |_| {}, &|| false);
+        let r = make_with(Err("preparing mods needs Python 3.10 or newer and no python3 was found".into()), &game(), false, None, &mut |_| {}, &|| false);
         assert_eq!(r.status, "unavailable");
         assert!(r.warning().unwrap().contains("no python3 was found"));
         let root = std::env::temp_dir().join(format!("kiln-bootsnap-none-{}", std::process::id()));

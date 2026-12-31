@@ -10,15 +10,15 @@ const status = (p: Partial<GameStatus>, r: Partial<InstallState> = {}): GameStat
 
 describe("the restart by itself", () => {
   test("the game, then a start under way, then unsaved work, then a task hold it; nothing: it restarts", () => {
-    expect(restartHold({ running: true, launching: true, unsaved: "studio", task: "Cook mods" })).toEqual({ kind: "game" });
-    expect(restartHold({ running: false, launching: true, unsaved: "studio", task: "Cook mods" })).toEqual({ kind: "launch" });
-    expect(restartHold({ running: false, unsaved: "editor", task: "Cook mods" })).toEqual({ kind: "unsaved", who: "editor" });
-    expect(restartHold({ running: false, unsaved: null, task: "Cook mods" })).toEqual({ kind: "task", title: "Cook mods" });
+    expect(restartHold({ running: true, launching: true, unsaved: "studio", task: "Preparing mods" })).toEqual({ kind: "game" });
+    expect(restartHold({ running: false, launching: true, unsaved: "studio", task: "Preparing mods" })).toEqual({ kind: "launch" });
+    expect(restartHold({ running: false, unsaved: "editor", task: "Preparing mods" })).toEqual({ kind: "unsaved", who: "editor" });
+    expect(restartHold({ running: false, unsaved: null, task: "Preparing mods" })).toEqual({ kind: "task", title: "Preparing mods" });
     expect(restartHold({ running: false, unsaved: null, task: null })).toBeNull();
   });
   test("the save editor writing a save (a restore has no unsaved changes) is waited for, after the game and its start", () => {
     expect(restartHold({ running: false, writing: true, unsaved: null, task: null })).toEqual({ kind: "writing" });
-    expect(restartHold({ running: false, writing: true, unsaved: "editor", task: "Cook mods" })).toEqual({ kind: "writing" });
+    expect(restartHold({ running: false, writing: true, unsaved: "editor", task: "Preparing mods" })).toEqual({ kind: "writing" });
     expect(restartHold({ running: false, launching: true, writing: true, unsaved: null, task: null })).toEqual({ kind: "launch" });
     expect(restartHold({ running: true, writing: true, unsaved: null, task: null })).toEqual({ kind: "game" });
   });

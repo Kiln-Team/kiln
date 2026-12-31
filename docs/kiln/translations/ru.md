@@ -51,7 +51,7 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | setting | настройка |
 | switch on / off | включить / выключить |
 | lit / put out (flame toggles) | горит, зажечь / потушен, потушить |
-| cook (make mod assets) | запекать, «Запечь заново» |
+| cook (make mod assets) | подготовить / подготовка, «Подготовить снова» |
 | roll back | откатить, откат |
 | safe idle | безопасный простой |
 | step aside (for another loader) | уступить место |
@@ -146,7 +146,7 @@ launcher itself (columns, buttons, units: «Позиция», «В сети», �
 - **Game words kept apart from the game's.** `recipe` is «рецепт» (the game says both «схема» and «рецепт»),
   `Instruments` is «Музыкальные инструменты» (the game's «Инструменты» would collide with Tools), and Inventory is
   «Инвентарь» (the game also uses it).
-- **Cook** = «запекать / запечь» (a kiln bakes; it matches the brand). A reviewer may prefer «собрать».
+- **Cook** = «подготовить / подготовка» since 1.1.1, when the English text became "prepare"; before, «запекать / запечь».
 - **Runtime** = «рантайм» (short for tabs). The alternative «среда выполнения» is too long for the nav.
 - **Native load phases** Dllmain, Early, Boot, World are kept in English as phase names (they match native.json values).
 - **Steam / Steam Deck menu names** in `deck.help.*` (Свойства, Общие, Параметры запуска, Питание, Переключиться на

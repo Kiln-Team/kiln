@@ -58,7 +58,7 @@ Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English 
 | Unload (a mod in a running server) | Quitar (review 1; was Descargar, the word for download) |
 | Library | Biblioteca |
 | Community | Comunidad |
-| cook (mod content) | procesar / procesado |
+| cook (mod content) | preparar / preparado |
 | safe idle | reposo seguro |
 | hook | hook (verb: poner un hook, enganchar) |
 | proxy | proxy |
@@ -157,7 +157,7 @@ Answered in review 1 (SantiagoAgudelo369 on #93, and the game's own es-ES texts)
   "Opciones de lanzamiento" (Spain may show "Parámetros de lanzamiento"), "Archivos instalados", "Verificar la
   integridad de los archivos del juego", "Añadir un juego ajeno a Steam a mi biblioteca", and Steam Deck "Energía",
   "Cambiar a Escritorio".
-- **cook = "procesar".** Answered: good; "cocinar" would puzzle anyone who does not know Unreal. Kept.
+- **cook = "preparar"** (until 1.1.0: "procesar"): the English text says "prepare" since 1.1.1; "cocinar" would puzzle anyone who does not know Unreal.
 - **runtime and launcher kept in English.** Answered: fine, players say *el launcher* daily and *el runtime* is
   understood. Kept.
 - **ban = "vetar".** Answered: players say **banear** ("lo banearon del servidor"); *vetar* sounds like politics. Now

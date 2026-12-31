@@ -801,9 +801,9 @@ public sealed class ServerCookTests : IDisposable
             var result = ServerCookJobRunner.RunProcess(cli, ["run", "test"], _root, vars,
                 TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(60), 0, null, ct);
             Assert.True(result.Succeeded, result.Tail);
-            var ran = Regex.Matches(result.Tail, "cooking mod ").Count;
+            var ran = Regex.Matches(result.Tail, "preparing mod ").Count;
             write.WriteLine($"Pre-launch cook count: {ran}. {result.Tail}");
-            Assert.False(result.Tail.Contains("warning: could not cook", StringComparison.Ordinal), result.Tail);
+            Assert.False(result.Tail.Contains("warning: could not prepare", StringComparison.Ordinal), result.Tail);
             Assert.Equal(count, ran);
         }
         void Host(int count)

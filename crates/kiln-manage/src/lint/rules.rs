@@ -177,6 +177,8 @@ pub(crate) fn run(l: &mut Linter) {
         skipped_refs += vfx(&mut out, m, cat);
         hook_modules(&mut out, m);
         material_kiln(&mut out, m);
+        vfx_kiln(&mut out, m);
+        screen_kiln(&mut out, m);
         material_cuts(&mut out, m);
         surfaces(&mut out, m);
         quests_native(&mut out, m);
@@ -4683,6 +4685,42 @@ fn material_cuts(out: &mut Out, m: &LMod) {
                 shader.as_str().unwrap_or(""))).pointer(&format!("/materials/{}/shader", ptr_seg(&b.key))));
         }
     }
+}
+
+/// KL329: an effect with a field Kiln 1.1.1 brought. An older Kiln refuses the block.
+fn vfx_kiln(out: &mut Out, m: &LMod) {
+    wants_kiln(out, m, codes::VFX_KILN, "1.1.1", || {
+        let (file, name, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            f.root.as_ref()?.get("vfx")?.as_object()?.iter().find_map(|b| {
+                let field = ["load"].into_iter().find(|k| b.value.get(k).is_some())?;
+                Some((in_mod(m, &f.path), &b.key, field))
+            })
+        })?;
+        Some(format!("effect \"{name}\" in {file} has \"{field}\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect."))
+    });
+}
+
+/// KL335: a screen effect on the world alone or by the distance, in `screenEffects` or written in place (a status's, an effect's `screen`).
+/// A Kiln before 1.1.1 refuses the block.
+fn screen_kiln(out: &mut Out, m: &LMod) {
+    fn placed(effect: &Node) -> Option<&'static str> {
+        ["distance", "place"].into_iter().find(|k| effect.get(k).is_some())
+    }
+    fn inline(n: &Node) -> Option<&'static str> {
+        let own = |x: &super::json::Member| if x.key == "screen" { placed(&x.value) } else { None };
+        let members = n.as_object().into_iter().flatten().find_map(|x| own(x).or_else(|| inline(&x.value)));
+        members.or_else(|| n.as_array().into_iter().flatten().find_map(inline))
+    }
+    wants_kiln(out, m, codes::SCREEN_KILN, "1.1.1", || {
+        let (file, what, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            let root = f.root.as_ref()?;
+            let mut named = root.get("screenEffects").and_then(Node::as_object).into_iter().flatten();
+            let found = named.find_map(|b| Some((format!("screen effect \"{}\"", b.key), placed(&b.value)?)));
+            let (what, field) = found.or_else(|| Some(("a screen effect".to_string(), inline(root)?)))?;
+            Some((in_mod(m, &f.path), what, field))
+        })?;
+        Some(format!("{what} in {file} has \"{field}\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect and what uses it."))
+    });
 }
 
 /// KL320 to KL325 over one mod. Returns how many references a missing catalog left unchecked.

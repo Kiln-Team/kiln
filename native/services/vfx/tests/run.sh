@@ -33,6 +33,7 @@ python3 -I "$here/effect_room_sigdb_test.py"
 bash "$here/run_texture_pool.sh"
 # its signatures on every stored client build (read-only; says so and passes where there are none)
 python3 -I "$here/texture_pool_sigdb_test.py"
+python3 -I "$here/texture_turns_sigdb_test.py"
 
 bash "$here/run_boot_build.sh"
 

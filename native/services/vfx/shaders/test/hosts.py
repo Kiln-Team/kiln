@@ -44,6 +44,7 @@ HOSTS = {
     "vfxgpu": Host("native/services/vfx/shaders/gpu/build.sh", ("vg_",), (VULKAN,), ("native/services/vfx/shaders/gpu/vfxgpu.cpp",)),
     "screengpu": Host(f"{SCREEN}/tests/build.sh", ("sg_",), (ABI, VULKAN),
                       (f"{SCREEN}/tests/screengpu.cpp", *(f"{SCREEN}/{n}.cpp" for n in ("pass", "chain", "core", "backdrop", "exposure")))),
+    "worldgpu": Host(f"{SCREEN}/tests/build.sh", ("wg_",), (ABI, VULKAN), tuple(f"{SCREEN}/{n}.cpp" for n in ("tests/worldgpu", "world_pass", "core"))),
     # On Linux tools/vfxcook/tests/subsurface_gpu.py builds this one itself.
     "subsurface_gpu": Host("", ("vg_", "skin_"), (VULKAN,), ("tools/vfxcook/tests/subsurface_gpu.cpp",)),
 }

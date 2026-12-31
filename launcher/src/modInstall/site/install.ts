@@ -22,6 +22,21 @@ export type Look =
   | { state: "unchecked"; reason: string; page: string };
 
 export type RowName = "new" | "in-library" | "same" | "older" | "newer" | "elsewhere" | "pack" | "needs-kiln" | "older-kiln" | "no-kiln";
+/** An optional file of the version that Kiln can install. Its title (or its file's name) and its line are its author's. */
+export interface OptionalFile {
+  /** What it is ticked by. */
+  id: string; title: string; about: string | null; size: number;
+  /** `<kind>/<id>` of its mods. */
+  mods: string[];
+  /** It is there now; it is there after the button. */
+  have: boolean; ticked: boolean;
+  /** The files (`id`) it does not work without. */
+  needs: string[];
+  /** Copies from elsewhere it takes the place of. */
+  instead: { name: string; version: string; from: "github" | "nexus" | "file" }[];
+  /** Why it can't go there. */
+  cannot: { row: RowName } | null;
+}
 export interface View {
   row: RowName;
   key?: string; have?: string; from?: "github" | "nexus" | "file"; pack?: string; keys?: string[];
@@ -54,6 +69,27 @@ export interface View {
   /** Servers: only the game runs this download; and the mods whoever joins may need too. */
   gameOnly?: boolean;
   players?: string[];
+  optional?: OptionalFile[];
+  /** The version has files that are downloads by hand, on its page. */
+  byHand?: boolean;
+  /** What the site says of its optional files could not be had just now. */
+  unknownFiles?: boolean;
+  /** The button would change nothing. */
+  nothing?: boolean;
+}
+
+/** The ticks after a press on the file `id`: one that comes takes along those it needs, and one that goes those that need
+ *  it. */
+export function pressTick(files: readonly OptionalFile[], on: readonly string[], id: string): string[] {
+  const goes = on.includes(id);
+  const needs = (f: OptionalFile, other: string) => f.needs.includes(other);
+  const moves = new Set([id]);
+  for (let before = 0; before < moves.size;) {
+    before = moves.size;
+    for (const f of files)
+      if (files.some((g) => moves.has(g.id) && (goes ? needs(f, g.id) : needs(g, f.id)))) moves.add(f.id);
+  }
+  return files.map((f) => f.id).filter((x) => (moves.has(x) ? !goes : on.includes(x)));
 }
 
 export type Target = { kind: "profile"; id: string } | { kind: "server"; id: string };
@@ -69,7 +105,9 @@ async function call<T>(command: string, args: Record<string, unknown> = {}): Pro
 export const links = () => call<string[]>("mod_install_links");
 export const look = (link: string) => call<Look>("mod_install_look", { link });
 export const picture = (token: number) => call<string | null>("mod_install_picture", { token });
-export const view = (token: number, target: Target, gameId: GameId | null) => call<View>("mod_install_view", { token, target, gameId });
+/** `optional`: the ticked files; null: as they are there now. */
+export const view = (token: number, target: Target, gameId: GameId | null, optional: string[] | null = null) =>
+  call<View>("mod_install_view", { token, target, gameId, optional });
 /** Task result: an update's `{outcomes, asks}` for a profile, `{refs}` for a server. */
 export const start = (token: number, target: Target, confirmed: boolean, gameId: GameId | null, stay = false) =>
   call<TaskId>("mod_install_start", { token, target, confirmed, gameId, stay });

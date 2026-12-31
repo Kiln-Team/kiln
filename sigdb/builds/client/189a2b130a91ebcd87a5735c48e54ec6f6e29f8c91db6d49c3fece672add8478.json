@@ -109,9 +109,9 @@
     }
   },
   "declared": {
-    "symbols": 4090,
-    "constants": 3708,
-    "features": 713
+    "symbols": 4095,
+    "constants": 3709,
+    "features": 714
   },
   "features": {
     "abilities.attributes": true,
@@ -509,6 +509,7 @@
     "quests.watch_triggers": true,
     "render.camera": true,
     "render.capture_world": true,
+    "render.finished_frame": true,
     "render.fog_fade": true,
     "render.fog_height": true,
     "render.fog_live": true,
@@ -2114,6 +2115,7 @@
     "render/PerspectiveProjection": "0xf8e3d0",
     "render/PipelineShaderCreate": "0xff7e40",
     "render/PlantZones": "0x113e20",
+    "render/PostUpscale": "0xa62d60",
     "render/PreWater": "0x74ef0",
     "render/PrimaryFrame": "0x867e50",
     "render/PrimaryFrame.PrimaryViewCall": "0x868267",
@@ -6061,6 +6063,7 @@
     "speed/seq.modrm": "0xa7",
     "speed/seq.time": "0x180",
     "stages/client.scene": "0x188",
+    "stages/finished.encoding": "0x50",
     "stages/scene.view": "0xa8",
     "stages/view.aa": "0xf38",
     "stages/view.colour": "0x140",
@@ -10883,6 +10886,10 @@
       "symbols": {
         "@stages/FeatureWord": "static",
         "@stages/Final": "static",
+        "@stages/FinishedCall": "static",
+        "@stages/FinishedEncoding": "static",
+        "@stages/FinishedEncodingAgain": "static",
+        "@stages/FinishedTarget": "static",
         "@stages/Glow": "static",
         "@stages/GlowInput": "static",
         "@stages/Inputs": "static",
@@ -10890,10 +10897,12 @@
         "@stages/Primary": "static",
         "@stages/ViewState": "static",
         "@stages/Visibility": "static",
+        "render/PostUpscale": "static",
         "stages/UsesOutput": "static"
       },
       "constants": {
         "stages/client.scene": "static",
+        "stages/finished.encoding": "static",
         "stages/scene.view": "static",
         "stages/view.aa": "static",
         "stages/view.colour": "static",
@@ -10902,6 +10911,7 @@
         "stages/view.post": "static"
       },
       "features": {
+        "render.finished_frame": "static",
         "render.frame_glow": "static",
         "render.frame_output": "static",
         "render.frame_stages": "static"

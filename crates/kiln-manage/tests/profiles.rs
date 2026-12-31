@@ -502,7 +502,7 @@ fn shipped_cook_outputs_never_reach_the_library_or_the_folder_the_game_loads() {
     let r = library::import(&dirs, std::slice::from_ref(&k), &mut NoProgress).unwrap();
     let e = refs(&r, ModKind::Kiln, "blades");
     assert_eq!(e.hash, hash::mod_identity(&k).unwrap());
-    assert!(r.notes.iter().any(|n| n.text.contains("its cooked files (assets/cooked) were left out")), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.text.contains("its prepared files (assets/cooked) were left out")), "{:?}", r.notes);
     let folder = library::path_of(&dirs, &e).unwrap();
     assert!(folder.join("assets/assets.json").is_file() && !folder.join("assets/cooked").exists(), "the mod's files, without the cooked folder");
     // another payload under the same hash changes nothing in the Library: it never gets there
@@ -739,14 +739,14 @@ fn a_copy_that_is_being_cooked_is_neither_replaced_nor_removed() {
     let mut p = profile::save(&dirs, &p).unwrap();
     let e = profile::activate(&dirs, &p.id, &inst).unwrap_err();
     assert_eq!(e.code, ErrorCode::Busy, "{e}");
-    assert!(e.message.contains("cooking blades"), "{}", e.message);
+    assert!(e.message.contains("preparing blades"), "{}", e.message);
     assert!(std::fs::read_to_string(copy.join("kiln.mod.json")).unwrap().contains("1.0.0"), "the copy is as the cook found it");
     assert!(copy.join("assets/.kiln-cooked-prev-0123456789ab/cooked/a.bin").is_file(), "its set-aside is there");
     // a profile without the mod keeps the copy while it is cooked, and says so
     p.mods.kiln.clear();
     let p0 = profile::save(&dirs, &p).unwrap();
     let a = profile::activate(&dirs, &p0.id, &inst).unwrap();
-    assert!(a.warnings.iter().any(|w| w.contains("kept the unused profile copy") && w.contains("Kiln is cooking blades")), "{:?}", a.warnings);
+    assert!(a.warnings.iter().any(|w| w.contains("kept the unused profile copy") && w.contains("Kiln is preparing blades")), "{:?}", a.warnings);
     assert!(copy.join("assets/.kiln-cooked-prev-0123456789ab/cooked/a.bin").is_file());
     // the cook ended: the other version replaces the copy
     drop(cooking);

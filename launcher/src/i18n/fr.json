@@ -6926,17 +6926,17 @@
       "cookedDetail": "Leurs modèles, animations et sons sont faits pour ce jeu.",
       "oneNotCooked": "{name} : pas préparé",
       "manyNotCooked": "{count} mods n'ont pas été préparés",
-      "failedRestOthers.one": "{count} autre mod a été préparé. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
-      "failedRestOthers.other": "{count} autres mods ont été préparés. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
-      "failedRest": "Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
+      "failedRestOthers.one": "{count} autre mod a été préparé. Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
+      "failedRestOthers.other": "{count} autres mods ont été préparés. Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
+      "failedRest": "Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
       "cookingOne": "Préparation de {name}",
       "cookingMany": "Préparation de {count} mods",
       "cookingDetail": "Création de leurs modèles, animations et sons à partir de votre jeu, puis le jeu se lance.",
       "bootData": "Données du jeu pour les mods OnBoot",
       "notCookedTitle": "Des mods n'ont pas été préparés",
       "startsAnyway": "{error} Le jeu se lance quand même.",
-      "currentTitle": "{name} : déjà préparé",
-      "currentDetail": "Ses fichiers ont été faits pour ce jeu et cette version du mod : il n'y a rien à préparer.",
+      "currentTitle": "{name} : déjà préparé",
+      "currentDetail": "Ses fichiers ont été faits pour ce jeu et cette version du mod : il n'y a rien à préparer.",
       "cookAnyway": "Préparer quand même",
       "bootDataNotMade": "Les données du jeu pour les mods OnBoot n'ont pas été créées",
       "taskMulti": "Préparation de {active} mods ({done} sur {total} terminés)",
@@ -9651,6 +9651,8 @@
         "undrawable": "Cette apparence ne s'affiche pas encore en 3D.",
         "loadFailed": "La vue 3D n'a pas pu démarrer.",
         "modPart": "Certaines apparences de mods ne s'affichent pas encore en 3D ; l'apparence du jeu les remplace.",
+        "modTooLarge": "Certains modèles ou textures de {mods} sont trop volumineux pour l'aperçu 3D.",
+        "modPartTooLarge": "Un modèle de mod est trop volumineux pour l'aperçu 3D ; l'apparence du jeu le remplace.",
         "restoring": "Rétablissement de la vue 3D…",
         "noStatus": "Le lanceur n'a pas pu vérifier les fichiers du personnage 3D.",
         "actions": {
@@ -10711,7 +10713,7 @@
       },
       "mod-cook": {
         "title": "Kiln n’a pas pu préparer les ressources des mods",
-        "text": "Des modèles, des animations ou des sons peuvent manquer ou être obsolètes pour {mods}. Dans Mods, ouvrez le menu du mod et choisissez « Préparer de nouveau ». Kiln réessaie aussi au lancement du jeu."
+        "text": "Des modèles, des animations ou des sons peuvent manquer ou être obsolètes pour {mods}. Choisissez « Préparer de nouveau » ici ou dans le menu du mod, dans Mods. Kiln réessaie aussi au lancement du jeu."
       },
       "game-data": {
         "title": "Le jeu a peut-être besoin d'une copie propre de ses données",
@@ -10864,7 +10866,7 @@
       },
       "effect-textures": {
         "title": "Effets invisibles : plus de place pour leurs textures",
-        "text": "Le jeu garde les textures de tous les effets dans un seul bloc de mémoire graphique, et elles n’ont pas toutes tenu. Certains effets, du jeu ou d’un mod, restent invisibles.",
+        "text": "Il y avait à la fois plus d’effets à l’écran que votre mémoire graphique ne peut en contenir. Certains, du jeu ou d’un mod, sont restés invisibles à ce moment-là.",
         "texture": "La première laissée de côté : {texture}.",
         "mods": "Mods avec le plus de textures d’effets : {mods}."
       },
@@ -10961,7 +10963,7 @@
       "creature-room": "Pour voir ce que chaque mod utilise, un administrateur tape /kiln.templates dans le chat.\nSi des créatures d’un mod manquent ou ne réagissent pas, mettez à jour Kiln et vos mods, puis relancez. Si cela continue, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "model-room": "Fermez le jeu et relancez-le : le bloc repart vide.\nAvoir autour de vous moins de montures, de créatures et de pièces de construction différentes à la fois peut aider.\nMettez vos mods à jour : une version plus récente utilise peut-être des modèles plus petits.\nSi des modèles manquent toujours, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "program-room": "Si kiln/config/content.json contient \"expandedRoom\": false, mettez true à la place.\nMettez à jour Kiln et vos mods, puis relancez le jeu.\nSi des sorts ou des bonus ne font toujours rien, envoyez un rapport d’assistance depuis Kiln pour que nous voyions pourquoi.",
-      "effect-textures": "Fermez le jeu et relancez-le. Ce qui n’a pas tenu est chargé à nouveau.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
+      "effect-textures": "Vous n’avez rien à faire : un effet laissé de côté peut s’afficher la prochaine fois qu’il est joué.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, relancez le jeu. Si cela ne suffit pas, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "effect-data": "Fermez le jeu et relancez-le.\nMettez à jour Kiln et vos mods.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "missing-content": {
         "copied": "Fermez le jeu ou arrêtez le serveur. Ne continuez pas à jouer dans ce monde avant cela : la copie ne contient rien de ce qui se passe ensuite.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSur la page des sauvegardes (pour un serveur : sa page de copies de secours), restaurez la copie marquée « copie de sécurité du contenu de mods ». Elle ne remet que ce monde.\nRelancez avec Kiln.",
@@ -11862,7 +11864,7 @@
       "oldData": "Utiliser les données d'avant",
       "alsoFor": "Cela les change aussi pour {profiles}.",
       "noCopy": "Il n'y a pas de copie de ses données d'avant : les données actuelles restent.",
-      "leaves": "Retiré, car la mise à jour l'avait ajouté : {names}"
+      "leaves": "Retiré : {names}"
     },
     "history": {
       "open": "Ce qui a changé",

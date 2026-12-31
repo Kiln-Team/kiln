@@ -1,9 +1,13 @@
 //! Installing one mod from its link ([`ModLink`]): what the site says of it ([`look`]), what that means for a profile
 //! ([`view`]), and the install ([`install`]). The install is the update engine's: the plan `view` made is downloaded,
 //! imported, switched and undone as an update is, one group with one save. Nothing is written before [`install`].
+//!
+//! The version's optional files ([`super::optional`]) are part of the same view and the same group: the window's ticks
+//! say which of them the profile will have. With the main mod there already, a view with other ticks changes only them.
 
 use super::updates::ledger::Ledger;
-use super::updates::{Place, Site, entry, lists, mods_of, of_record};
+use super::optional::{OptionalFile, Picks};
+use super::updates::{Place, Site, entry, file_title, lists, mods_in, mods_of, of_record};
 use super::answers::Fact;
 use super::{Check, Failure, ModLink, ModVersion, Project, Record, RevokedWhy, Want};
 use crate::library::LibraryRef;
@@ -115,7 +119,7 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
     project.adult |= listed.adult;
     let other = newest.is_some_and(|e| e.mv != mv);
     let want = Want { id: &mv, project: Some(&project.id), exact: link.version.is_some() };
-    let record = match client.record_by(&want, &feed) {
+    let record = match client.record_shown(&want, &feed) {
         Ok(r) if r.slug == project.slug => r,
         Ok(_) => return Looked::NotFound { page },
         Err(f) => {
@@ -220,7 +224,7 @@ impl Found {
         }
     }
 
-    /// The mods of its file, the main one first.
+    /// The mods of its main file, the main one first.
     pub fn mods(&self) -> Vec<(ModKind, String)> {
         mods_of(&self.record)
     }
@@ -236,7 +240,7 @@ impl Found {
         });
         match part {
             Some(p) => shown(&p.name),
-            None if self.record.parts.is_none() => self.title(),
+            None if self.record.parts.is_none() && mods_of(&self.record).iter().any(|(k, m)| *k == kind && m.eq_ignore_ascii_case(id)) => self.title(),
             None => shown(id),
         }
     }
@@ -255,13 +259,15 @@ impl Found {
         self.newest.as_deref()
     }
 
-    pub(super) fn source(&self, version: String, same_source: Option<bool>, owner_changed: Option<bool>) -> Source {
+    /// The file `n` of the version (0: the main one), for a mod that is `version` in it.
+    pub(super) fn source(&self, n: usize, version: String, same_source: Option<bool>, owner_changed: Option<bool>) -> Source {
+        let file = &self.record.files[n];
         Source::Catalog {
             project: self.project.id.clone(),
             version_id: self.record.id.clone(),
             version,
-            sha256: self.record.primary().sha256.clone(),
-            size: self.record.primary().size,
+            sha256: file.sha256.clone(),
+            size: file.size,
             beta: self.beta,
             same_source,
             owner: self.owner.clone(),
@@ -287,8 +293,13 @@ pub enum Row {
     New,
     /// In the Library, not in this profile: nothing to download.
     InLibrary,
-    /// `key`: the mod in the profile (`<kind>/<id>`).
-    Same { key: String },
+    /// `key`: the mod in the profile (`<kind>/<id>`). `from`: when set, the copy has the same bytes from another place;
+    /// taking it over switches its updates to kiln.nexus without a download.
+    Same {
+        key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<From>,
+    },
     Older { have: String },
     Newer { have: String },
     /// `newer`: the player's copy has the higher version.
@@ -395,12 +406,23 @@ pub struct View {
     pub running: bool,
     pub server_bound: bool,
     pub keeps_none: bool,
+    /// The version's optional files that Kiln can install.
+    pub optional: Vec<OptionalFile>,
+    /// It has files that are downloads by hand, on its page.
+    pub by_hand: bool,
+    /// What the site says of its optional files could not be had just now ([`Record::main_only`]).
+    pub unknown_files: bool,
+    /// The button would change nothing: the version is there, and so are the ticked files alone.
+    pub nothing: bool,
+    /// The ticks this was made for.
+    #[serde(skip)]
+    ticks: Option<Vec<String>>,
 }
 
 impl View {
     /// Only the player's yes lets it in.
     fn asks(&self) -> bool {
-        self.new_owner || self.withdrawn || matches!(self.row, Row::Newer { .. } | Row::Elsewhere { .. })
+        self.new_owner || self.withdrawn || matches!(self.row, Row::Newer { .. } | Row::Elsewhere { .. } | Row::Same { from: Some(_), .. })
     }
 }
 
@@ -428,13 +450,36 @@ pub(super) struct Copies<'a> {
 }
 
 impl Copies<'_> {
+    /// Its bytes are those of the version's file that has this mod.
     fn same_file(&self, r: &LibraryRef) -> bool {
-        self.receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()) == Some(self.record.primary().sha256.as_str())
+        let n = of_record(self.record, r.kind, &r.id).map_or(0, |of| of.file);
+        self.receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()) == Some(self.record.files[n].sha256.as_str())
     }
 
-    /// Exactly the version asked about.
-    pub fn is_this(&self, r: &LibraryRef) -> bool {
+    /// Exactly the version asked about, already this project's.
+    pub fn is_this(&self, site: &Site, r: &LibraryRef) -> bool {
+        (self.ledger.of(r).is_some_and(|c| c.project == self.project && c.is(&self.record.id))
+            || self.ledger.of(r).is_none() && self.ledger.linked(r).is_some_and(|a| a.project == self.project) && self.same_file(r))
+            && !site.elsewhere(r, self.project)
+    }
+
+    /// Same file as this version, from another place (not mapped by hand and not another project of the site): can
+    /// become this project's without a download or change of files.
+    pub fn take_over(&self, site: &Site, r: &LibraryRef) -> bool {
+        self.same_file(r)
+            && self.elsewhere(site, r)
+            && self.receipts.manual(r.kind, &r.id).is_none()
+            && self.ledger.of(r).is_none()
+    }
+
+    /// Exactly the version asked about, or the same bytes from another place.
+    pub fn is_version(&self, r: &LibraryRef) -> bool {
         self.ledger.of(r).is_some_and(|c| c.project == self.project && c.is(&self.record.id)) || self.same_file(r)
+    }
+
+    /// This project's: it came from there, or it is one of this version's files.
+    pub fn is_own(&self, r: &LibraryRef) -> bool {
+        self.ledger.of(r).is_some_and(|c| c.project == self.project) || self.is_version(r)
     }
 
     /// Not this project's, as far as Kiln knows: only the player's yes puts this version in its place. (A mod the player
@@ -503,8 +548,16 @@ pub(super) struct At<'a> {
     pub copies: &'a Copies<'a>,
     /// The copies of the download's mods that are there.
     pub present: &'a [Have],
-    /// The copies of the project's earlier versions that the new one no longer holds.
+    /// The copies of the project's earlier versions that the new one no longer holds, and those of the optional files that
+    /// are not ticked.
     pub dropped: &'a [Have],
+    pub picks: &'a Picks,
+}
+
+/// The files of `record` that `group` takes mods from.
+pub(super) fn files_of(record: &Record, group: &Group) -> BTreeSet<usize> {
+    let mods = group.mods.iter().map(|m| (m.kind, &m.id)).chain(group.brings.iter().map(|a| (a.kind, &a.id)));
+    mods.filter_map(|(kind, id)| of_record(record, kind, id)).map(|of| of.file).collect()
 }
 
 /// The copies it replaces, the parts it brings and takes away, and the mods it needs. `mods`: the download's mods that
@@ -514,9 +567,10 @@ pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(M
     let dirs = ctx.dirs;
     let record = &found.record;
     let project = found.project.id.as_str();
-    let At { profile, games, copies, present, dropped } = *at;
+    let At { profile, games, copies, present, dropped, picks } = *at;
     let ledger = copies.ledger;
-    let Some((main_kind, main_id)) = mods.first().cloned() else { return Ok(Changes::none(String::new())) };
+    let first = mods.first().cloned().or_else(|| dropped.first().map(|h| (h.kind, h.r.id.clone())));
+    let Some((main_kind, main_id)) = first else { return Ok(Changes::none(String::new())) };
     let mut group = Group { id: key(main_kind, &main_id), mods: Vec::new(), brings: Vec::new(), leaves: Vec::new() };
     let mut also = Vec::new();
     let mut stopped = None;
@@ -532,7 +586,9 @@ pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(M
         let Some(of) = of_record(record, *kind, id) else { continue };
         let name = found.name(*kind, id);
         match present.iter().find(|h| h.kind == *kind && h.r.id.eq_ignore_ascii_case(id)) {
-            Some(h) if copies.is_this(&h.r) => {}
+            Some(h) if copies.is_this(site, &h.r) || copies.take_over(site, &h.r) || of.file > 0 && copies.is_version(&h.r) => {}
+            // (one the player put in the place of an optional file's stays; only a tick of theirs changes it)
+            Some(h) if picks.have.contains(&of.file) && copies.elsewhere(site, &h.r) => {}
             Some(h) => {
                 // (what the window calls somebody else's, the engine takes only with a yes)
                 let same_source = if copies.elsewhere(site, &h.r) { Some(false) } else { site.same_source(&h.r, project) };
@@ -544,34 +600,39 @@ pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(M
                     name,
                     from: h.r.clone(),
                     version: of.version.clone(),
-                    source: found.source(of.version.clone(), same_source, owner_changed),
+                    source: found.source(of.file, of.version.clone(), same_source, owner_changed),
                     fit: fit(games, found, *kind, &of.api, of.side),
                     side: Some(of.side),
                     shared_with_server: shared_with_server(dirs, &h.r),
                     published: Some(crate::util::rfc3339(record.published / 1000)),
                     notes: notes.clone(),
-                    size: Some(record.primary().size),
+                    size: Some(record.files[of.file].size),
                     data_too_big: crate::updates::before::data_too_big(dirs, profile, &paths, &h.r.id),
-                    confirmed: false,
+                    // (the tick is the yes: the window says whose copy its file takes the place of)
+                    confirmed: of.file > 0 && same_source == Some(false),
                     page_url: Some(found.project.page()),
                     needed_by: None,
                 });
             }
-            None if lists(&before, *kind, id) => {}
+            // (a file that is ticked now comes whole)
+            None if lists(&before, *kind, id) && (of.file == 0 || picks.have.contains(&of.file)) => {}
             // (also when the Library has it: the download is left out then, but not the last look at whether it was pulled)
             None => {
-                let source = found.source(of.version.clone(), None, None);
-                group.brings.push(Addition { kind: *kind, id: id.clone(), name, version: of.version, source, needed_by: None });
+                let source = found.source(of.file, of.version.clone(), None, None);
+                group.brings.push(Addition { kind: *kind, id: id.clone(), name, version: of.version, source, needed_by: None, chosen: of.file > 0 });
             }
         }
     }
     for h in dropped {
-        group.leaves.push(LeavingMod { kind: h.kind, id: h.r.id.clone(), name: name_of(dirs, &h.r), from: h.r.clone(), enabled: h.enabled });
+        group.leaves.push(LeavingMod { kind: h.kind, id: h.r.id.clone(), name: name_of(dirs, &h.r), from: h.r.clone(), enabled: h.enabled,
+            chosen: of_record(record, h.kind, &h.r.id).is_some_and(|of| of.file > 0) });
     }
     let planned: Vec<(ModKind, String)> = all.iter().cloned().chain(dropped.iter().map(|h| (h.kind, h.r.id.clone()))).collect();
     let (own_mods, own_brings) = (group.mods.len(), group.brings.len());
     let place = Place { ctx, profile, games, others: &[] };
-    let needs = site.needed(&place, record, &found.title(), stays_on(present), &planned).and_then(|needed| {
+    // (a file that stays as it is needs nothing new)
+    let files = files_of(record, &group);
+    let needs = site.needed(&place, record, &files, &found.title(), stays_on(present), &planned).and_then(|needed| {
         group.brings.extend(needed.brings);
         group.mods.extend(needed.mods);
         // (the link's own version is put together above)
@@ -584,8 +645,15 @@ pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(M
     Ok(Changes { group, also, stopped, new_owner })
 }
 
-/// What the window says about `profile`, and the plan its button carries out. Reads only.
+/// What the window says about `profile`, and the plan its button carries out. Reads only. The optional files that are
+/// there stay, and none is added.
 pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(View, Plan)> {
+    view_with(ctx, site, found, profile, None)
+}
+
+/// [`view`] with the optional files the player ticked ([`OptionalFile::id`]), those that are there already too. None: as
+/// they are now.
+pub fn view_with(ctx: &Ctx, site: &Site, found: &Found, profile: &str, ticks: Option<&[String]>) -> Result<(View, Plan)> {
     let dirs = ctx.dirs;
     let record = &found.record;
     let project = found.project.id.as_str();
@@ -594,39 +662,45 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
     let pins = Pins::of(dirs, &profile.id)?;
     let ledger = site.ledger();
     let receipts = site.receipts()?;
-    let mods = mods_of(record);
-    let Some((main_kind, main_id)) = mods.first().cloned() else {
+    let own = mods_of(record);
+    let Some((main_kind, main_id)) = own.first().cloned() else {
         return Err(Error::new(ErrorCode::Unsupported, "This is a kind of mod this Kiln doesn't know. Update Kiln first."));
     };
+    let copies = Copies { ledger: &ledger, receipts: &receipts, project, record };
+    let there: Vec<Have> = ModKind::ALL.iter().flat_map(|kind| profile.mods.list(*kind).iter().filter_map(|m| have(&profile, *kind, &m.id))).collect();
+    let anywhere = |_: Side| true;
+    let picks = Picks::of(&copies, &there, &anywhere, ticks);
+    let mods: Vec<(ModKind, String)> = own.iter().cloned().chain(picks.mods(record, &anywhere)).collect();
 
     let present: Vec<Have> = mods.iter().filter_map(|(k, id)| have(&profile, *k, id)).collect();
-    // copies of this project's earlier versions that the new one no longer holds
-    let mut dropped: Vec<Have> = Vec::new();
-    for kind in ModKind::ALL {
-        dropped.extend(profile.mods.list(kind).iter().filter_map(|m| have(&profile, kind, &m.id))
-            .filter(|h| !lists(&mods, h.kind, &h.r.id) && ledger.of(&h.r).is_some_and(|c| c.project == project)));
-    }
-    let copies = Copies { ledger: &ledger, receipts: &receipts, project, record };
-    let here = site.held(record);
+    // copies of this project's earlier versions that the new one no longer holds, and of optional files without a tick
+    let dropped: Vec<Have> = there.iter().filter(|h| !lists(&mods, h.kind, &h.r.id) && leaves(&copies, h)).cloned().collect();
+    let here = site.held(record, 0);
     let held = here.is_some();
 
-    // the main mod first
+    // the main mod first; the row is about the main file, and the list about the others
+    let of_main = |h: &&Have| if ledger.is_optional(&h.r) { lists(&own, h.kind, &h.r.id) } else { !is_beside(record, h) };
     let is_main = |h: &&Have| h.kind == main_kind && h.r.id.eq_ignore_ascii_case(&main_id);
     let main_first = |list: Vec<&'_ Have>| -> Option<Have> { list.iter().copied().find(is_main).or(list.first().copied()).cloned() };
-    let changing: Vec<&Have> = present.iter().filter(|h| !copies.is_this(&h.r)).chain(&dropped).collect();
+    // (an optional file's copy with the same bytes stays, wherever it came from)
+    let need_change = |h: &Have| !copies.is_this(site, &h.r) && (!copies.take_over(site, &h.r) || pins.by(h.kind, &h.r.id).is_some())
+        && !(is_beside(record, h) && copies.is_version(&h.r));
+    let changing: Vec<&Have> = present.iter().filter(|h| need_change(h)).chain(&dropped).collect();
+    let own_changing: Vec<&Have> = changing.iter().copied().filter(of_main).collect();
     let pack = changing.iter().find_map(|h| pins.by(h.kind, &h.r.id));
-    let other = changing.iter().find(|h| copies.elsewhere(site, &h.r));
+    let other = own_changing.iter().find(|h| copies.elsewhere(site, &h.r));
     let mut row = if let Some(pack) = pack {
         let keys = present.iter().chain(&dropped).filter(|h| pins.by(h.kind, &h.r.id).is_some()).map(|h| key(h.kind, &h.r.id)).collect();
         Row::Pack { pack: shown(pack), keys }
     } else if let Some(other) = other {
         let to = of_record(record, other.kind, &other.r.id).map_or_else(|| record.version.clone(), |of| of.version);
         Row::Elsewhere { have: shown(&other.r.version), from: copies.came_from(&other.r), newer: newer(&other.r.version, &to) }
-    } else if let Some(old) = main_first(changing.clone()) {
+    } else if let Some(old) = main_first(own_changing) {
         let have = copies.version(&old.r);
         if copies.is_older(&old.r, found.newest.as_deref()) { Row::Newer { have } } else { Row::Older { have } }
-    } else if let Some(first) = main_first(present.iter().collect()) {
-        Row::Same { key: key(first.kind, &first.r.id) }
+    } else if let Some(first) = main_first(present.iter().filter(of_main).collect()) {
+        let from = main_first(present.iter().filter(of_main).filter(|h| copies.take_over(site, &h.r)).collect()).map(|h| copies.came_from(&h.r));
+        Row::Same { key: key(first.kind, &first.r.id), from }
     } else if held {
         Row::InLibrary
     } else {
@@ -634,32 +708,42 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
     };
 
     if !matches!(row, Row::Same { .. } | Row::Pack { .. })
-        && let Some(no) = kiln_stops(dirs, &games, found, &mods, here.as_deref())
+        && let Some(no) = kiln_stops(dirs, &games, found, &own, here.as_deref())
     {
         row = no;
     }
-    let settled = matches!(row, Row::Same { .. } | Row::Pack { .. } | Row::NeedsKiln { .. } | Row::OlderKiln { .. } | Row::NoKiln);
+    let cannot = |n: usize| wrong_kiln(dirs, &games, found, &mods_in(record, n), Some(n), site.held(record, n).as_deref());
+    let optional = picks.list(site, &copies, &there, cannot);
+    let mut settled = matches!(row, Row::Pack { .. } | Row::NeedsKiln { .. } | Row::OlderKiln { .. } | Row::NoKiln);
 
-    let Changes { group, also, stopped, new_owner } = if settled {
+    let Changes { group, also, mut stopped, new_owner } = if settled {
         Changes::none(key(main_kind, &main_id))
     } else {
-        let at = At { profile: &profile, games: &games, copies: &copies, present: &present, dropped: &dropped };
+        let at = At { profile: &profile, games: &games, copies: &copies, present: &present, dropped: &dropped, picks: &picks };
         changes(ctx, site, found, &at, &mods, &mods)?
     };
+    let nothing = group.mods.is_empty() && group.brings.is_empty() && group.leaves.is_empty();
+    // (the main mod is there and its optional files are as ticked: whatever it needs, nothing is asked)
+    if nothing && matches!(row, Row::Same { .. }) {
+        (settled, stopped) = (true, None);
+    } else if !settled {
+        stopped = stops(found, &picks, &optional, there.iter().any(|h| waits(&copies, h))).or(stopped);
+    }
 
-    let downloads = |s: &Source| if let Source::Catalog { version_id, size, .. } = s { Some((version_id.clone(), *size)) } else { None };
-    let mut files: Vec<(String, u64)> = group.mods.iter().filter_map(|m| downloads(&m.source))
+    let mut files: Vec<(String, String, u64)> = group.mods.iter().filter_map(|m| downloads(&m.source))
         .chain(group.brings.iter().filter_map(|a| downloads(&a.source))).collect();
     files.sort();
     files.dedup();
-    files.retain(|(version, _)| !site.holds(version));
-    let download_bytes = files.iter().map(|(_, size)| size).sum();
+    files.retain(|(version, sha256, _)| !site.holds(version, sha256));
+    let download_bytes = files.iter().map(|(_, _, size)| size).sum();
 
     let running = crate::modpack::pack::running_game(dirs, &profile.id, &mut |g| (ctx.running)(g))?;
     let parts = found.parts(|kind, id| {
-        present.iter().find(|h| h.kind == kind && h.r.id.eq_ignore_ascii_case(id) && !copies.is_this(&h.r)).map(|h| copies.version(&h.r))
+        present.iter().find(|h| h.kind == kind && h.r.id.eq_ignore_ascii_case(id) && need_change(h)).map(|h| copies.version(&h.r))
     });
-    let unknown_fit = !settled && mods.iter().filter_map(|(kind, id)| Some((*kind, of_record(record, *kind, id)?)))
+    let goes_in = |kind: ModKind, id: &str| group.mods.iter().any(|m| m.kind == kind && m.id.eq_ignore_ascii_case(id))
+        || group.brings.iter().any(|a| a.kind == kind && a.id.eq_ignore_ascii_case(id));
+    let unknown_fit = !settled && mods.iter().filter(|(kind, id)| goes_in(*kind, id)).filter_map(|(kind, id)| Some((*kind, of_record(record, *kind, id)?)))
         .any(|(kind, of)| fit(&games, found, kind, &of.api, of.side) == Compatibility::Unknown);
     let keeps_none = crate::kept::keep_count(dirs) == 0;
     let view = View {
@@ -667,7 +751,8 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         row,
         also,
         parts,
-        leaves: group.leaves.iter().map(|l| l.name.clone()).collect(),
+        // (what the player took a tick from, the list says)
+        leaves: group.leaves.iter().filter(|l| !l.chosen).map(|l| l.name.clone()).collect(),
         stopped,
         new_owner,
         withdrawn: record.withdrawn,
@@ -676,10 +761,14 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         running: running.is_some(),
         server_bound: profile.server.is_some(),
         keeps_none,
+        optional,
+        by_hand: record.has_by_hand(),
+        unknown_files: record.main_only,
+        nothing,
+        ticks: ticks.map(<[String]>::to_vec),
     };
-    let empty = group.mods.is_empty() && group.brings.is_empty() && group.leaves.is_empty();
     let plan = Plan {
-        groups: if settled || empty || view.stopped.is_some() { Vec::new() } else { vec![group] },
+        groups: if settled || nothing || view.stopped.is_some() { Vec::new() } else { vec![group] },
         blocked: Vec::new(),
         running: running.map(|g| g.id),
         server_bound: view.server_bound,
@@ -688,6 +777,47 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         profile: profile.id,
     };
     Ok((view, plan))
+}
+
+/// The version, the file and the size of what is downloaded for a mod.
+pub(super) fn downloads(s: &Source) -> Option<(String, String, u64)> {
+    if let Source::Catalog { version_id, sha256, size, .. } = s { Some((version_id.clone(), sha256.clone(), *size)) } else { None }
+}
+
+/// Whether the copy is a mod of one of the version's optional files.
+pub(super) fn is_beside(record: &Record, h: &Have) -> bool {
+    of_record(record, h.kind, &h.r.id).is_some_and(|of| of.file > 0)
+}
+
+/// Whether a copy that none of the files that go in holds is taken out: the project's own.
+pub(super) fn leaves(copies: &Copies, h: &Have) -> bool {
+    copies.is_own(&h.r) && !unknown(copies, h)
+}
+
+/// The main file does not hold it, and what the site says of the optional ones could not be had: it may be in one of them.
+fn unknown(copies: &Copies, h: &Have) -> bool {
+    copies.record.main_only && copies.is_own(&h.r) && of_record(copies.record, h.kind, &h.r.id).is_none()
+}
+
+/// Nobody knows what became of the copy in this version. (One of this very version stays as it is.)
+pub(super) fn waits(copies: &Copies, h: &Have) -> bool {
+    unknown(copies, h) && !copies.is_version(&h.r)
+}
+
+/// What the ticks themselves stop: a file for another Kiln, or (`waits`) files nobody can say anything of just now.
+pub(super) fn stops(found: &Found, picks: &Picks, optional: &[OptionalFile], waits: bool) -> Option<Stopped> {
+    if waits {
+        let message = format!("Couldn't check the optional files of {} on kiln.nexus. Try again in a moment.", found.title());
+        return Some(Stopped { message, page_url: None, again: true });
+    }
+    let (n, file) = picks.offered.iter().zip(optional).find(|(_, f)| f.ticked && f.cannot.is_some())?;
+    let title = file_title(&found.record, *n);
+    let message = if matches!(file.cannot, Some(Row::OlderKiln { .. })) {
+        format!("{title} is made for an older Kiln. Take its tick off to go on without it.")
+    } else {
+        format!("{title} needs a newer Kiln. Update Kiln first, or take its tick off to go on without it.")
+    };
+    Some(Stopped { message, page_url: None, again: false })
 }
 
 pub(super) fn has_core(folder: &std::path::Path) -> bool {
@@ -716,13 +846,14 @@ fn kiln_stops(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKin
     if !games.iter().any(|g| g.kiln.is_some() || has_core(&g.game.path)) {
         return Some(Row::NoKiln);
     }
-    wrong_kiln(dirs, games, found, mods, here)
+    wrong_kiln(dirs, games, found, mods, None, here)
 }
 
 /// What stops `mods` in one of `games`: a Kiln that is too new for one of them, or else one that is too old. By the mod API
 /// the site's record names, or by the `kiln` range the mod itself names: its own file's, of a copy the Library holds
-/// (`here`), else the one the record has. Too new comes first: updating another game's Kiln would not help then.
-pub(super) fn wrong_kiln(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKind, String)], here: Option<&[LibraryRef]>) -> Option<Row> {
+/// (`here`), else the one the record has. `beside`: the optional file they are in. Too new comes first: updating another game's Kiln would not help then.
+pub(super) fn wrong_kiln(dirs: &DataDirs, games: &[Runtime], found: &Found, mods: &[(ModKind, String)], beside: Option<usize>, here: Option<&[LibraryRef]>)
+                         -> Option<Row> {
     let mut too_old = None;
     for (kind, id) in mods {
         let copy = here.into_iter().flatten().find(|r| r.kind == *kind && r.id.eq_ignore_ascii_case(id));
@@ -733,14 +864,14 @@ pub(super) fn wrong_kiln(dirs: &DataDirs, games: &[Runtime], found: &Found, mods
             let on = std::slice::from_ref(g);
             if declared.as_ref().is_some_and(|d| github_select::asks_older_kiln(d, has, *kind))
                 || copy.is_some_and(|r| is_for_older_kiln(dirs, r, on))
-                || found.record.kiln_ranges().any(|range| asks_older_kiln(range, on))
+                || found.record.kiln_ranges(beside).any(|range| asks_older_kiln(range, on))
             {
                 let has = if newer(crate::version(), version) { crate::version() } else { version.as_str() };
                 return Some(Row::OlderKiln { has: has.to_string() });
             }
             let api = declared.as_ref().filter(|d| github_select::asks_newer_kiln(d, has, *kind)).map(|d| d.api_version.clone());
             let range = copy.and_then(|r| needs_kiln(dirs, r, on))
-                .or_else(|| found.record.kiln_ranges().find(|range| asks_newer_kiln(range, on)).map(str::to_string));
+                .or_else(|| found.record.kiln_ranges(beside).find(|range| asks_newer_kiln(range, on)).map(str::to_string));
             if too_old.is_none() && (api.is_some() || range.is_some()) {
                 too_old = Some(Row::NeedsKiln { api, needs_kiln: range, has: version.clone() });
             }
@@ -769,7 +900,7 @@ pub(super) fn changed() -> Error {
 /// asked. Err with the reason `changed`: the window has to show it anew first (the mod came in meanwhile, a needed one is
 /// another, the profile is a server's now).
 pub fn as_shown(ctx: &Ctx, site: &Site, found: &Found, profile: &str, said: &View, yes: bool) -> Result<Plan> {
-    let (now, plan) = view(ctx, site, found, profile)?;
+    let (now, plan) = view_with(ctx, site, found, profile, said.ticks.as_deref())?;
     // (a game that started or closed changes when it goes in, which the outcome says)
     let same = View { running: said.running, download_bytes: said.download_bytes, ..now.clone() } == *said;
     if !same || plan.groups.is_empty() || (now.asks() && !yes) {
@@ -782,4 +913,63 @@ pub fn as_shown(ctx: &Ctx, site: &Site, found: &Found, profile: &str, said: &Vie
 pub fn install(ctx: &Ctx, plan: &Plan, yes: bool, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
     let plan = if yes { confirmed(plan) } else { plan.clone() };
     apply::update(ctx, &plan, None, progress)
+}
+
+/// Other mods of the version in the Library that came out of the exact same files, its optional ones too.
+pub(super) fn add_archive_siblings(dirs: &DataDirs, site: &Site, found: &Found, copies: &Copies, refs: &mut Vec<LibraryRef>) {
+    for receipt in &copies.receipts.receipts {
+        let r = &receipt.library_ref;
+        if !refs.contains(r)
+            && of_record(&found.record, r.kind, &r.id).is_some()
+            && copies.take_over(site, r)
+            && apply::in_library(dirs, r)
+        {
+            refs.push(r.clone());
+        }
+    }
+}
+
+fn take_over_now(dirs: &DataDirs, site: &Site, found: &Found, profile: &str) -> Result<usize> {
+    let profile = crate::profile::get(dirs, profile)?;
+    let pins = Pins::of(dirs, &profile.id)?;
+    let ledger = site.ledger();
+    let receipts = site.receipts()?;
+    let copies = Copies { ledger: &ledger, receipts: &receipts, project: &found.project.id, record: &found.record };
+    let present: Vec<Have> = found.mods().iter().filter_map(|(k, id)| have(&profile, *k, id)).collect();
+    if present.iter().any(|h| pins.by(h.kind, &h.r.id).is_some() && !copies.is_this(site, &h.r)) {
+        return Ok(0);
+    }
+    let mut refs: Vec<LibraryRef> = present.iter().filter(|h| copies.take_over(site, &h.r)).map(|h| h.r.clone()).collect();
+    if refs.is_empty() {
+        return Ok(0);
+    }
+    add_archive_siblings(dirs, site, found, &copies, &mut refs);
+    super::updates::record_take_over(dirs, &refs, &found.record, found.owner())?;
+    site.read_again();
+    Ok(refs.len())
+}
+
+/// Links the profile's copies that are byte for byte `found`'s file to this project (`How::Hash`), without downloading
+/// or changing any file. Returns how many copies were linked (0 if nothing could be taken over now).
+pub fn take_over(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<usize> {
+    let (view, _) = view(ctx, site, found, profile)?;
+    if !matches!(view.row, Row::Same { from: Some(_), .. }) {
+        return Ok(0);
+    }
+    take_over_now(ctx.dirs, site, found, profile)
+}
+
+/// Right after the install window's button for a same-file copy from elsewhere: links it if the profile still matches
+/// what the window `said`. Err with reason `changed` if anything changed meanwhile.
+pub fn take_over_as_shown(ctx: &Ctx, site: &Site, found: &Found, profile: &str, said: &View, yes: bool) -> Result<usize> {
+    let (now, _) = view(ctx, site, found, profile)?;
+    let same = View { running: said.running, download_bytes: said.download_bytes, ..now.clone() } == *said;
+    if !same || !matches!(now.row, Row::Same { from: Some(_), .. }) || !yes {
+        return Err(changed());
+    }
+    let n = take_over_now(ctx.dirs, site, found, profile)?;
+    if n == 0 {
+        return Err(changed());
+    }
+    Ok(n)
 }

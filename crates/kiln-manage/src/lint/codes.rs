@@ -86,12 +86,14 @@ rules! {
     VFX_HOOK_KILN = "KL326", "vfx-hook-kiln", Warning, "a hook module of ABI 2 in a mod that still loads on a Kiln older than 0.2.0-dev.33.28, which draws its particles without the hook";
     BLOCK_COOK = "KL327", "block-cook", Error, "a model file or clip an animation or body block names that is not there: its cook fails, and a player's game goes on without the block";
     MATERIAL_KILN = "KL328", "material-kiln", Warning, "a material with a field of Kiln 1.1 in a mod that still loads on an older Kiln, which refuses the material";
+    VFX_KILN = "KL329", "vfx-kiln", Warning, "an effect with a field of Kiln 1.1.1 in a mod that still loads on an older Kiln, which refuses the effect";
     MATERIAL_BUDGET = "KL330", "material-budget", Error, "more new building materials than the game has ids for";
     MATERIAL_COUNT = "KL331", "material-count", Warning, "a mod with many building materials, which every mod shares room for";
     MATERIAL_REF = "KL332", "material-reference", Warning, "a game material the catalog does not have";
     MATERIAL_POOL = "KL334", "material-pool", Error, "a building material pool, or a blueprint's materialPool, that kiln.worldtables refuses";
     MATERIAL_CUT = "KL337", "material-cut", Warning, "a material whose shader cuts holes, and which the game draws whole";
     SURFACE_TEXTURE = "KL333", "surface-texture", Error, "a building surface's PNG that kiln.surfaces refuses, or reads otherwise than it looks";
+    SCREEN_KILN = "KL335", "screen-kiln", Warning, "a screen effect with a place or a distance in a mod that still loads on a Kiln older than 1.1.1, which refuses the effect";
     RUN_BINDING = "KL340", "run-binding", Error, "an effect's run native with a parameter Blocks cannot bind, or a required one with nothing to bind in that effect";
     LEECH_PLACE = "KL341", "leech-place", Error, "a leech in a spell block: a spell's program reads no hit, so leech works only in a weapon's, armour's, perk's or talent's onHit or onKill";
     PERK_VALUE = "KL342", "perk-value", Warning, "a perk that changes a stat or has an on-hit chance and no value: its tooltip shows no number, as Kiln guesses none";

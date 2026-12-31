@@ -17,7 +17,6 @@ use crate::task::Progress;
 use crate::updates::apply::env::{self, Runtime};
 use crate::updates::apply::{download, for_an_older_kiln, needs_newer_kiln, planning::canceled, switching, Ctx, Failed, Fetched, LeavingMod, Outcome, Plan,
     Ready, ReadyMod, Switched};
-use crate::updates::choice;
 use crate::{Error, ErrorCode, Result};
 use serde_json::{json, Value};
 
@@ -39,19 +38,13 @@ pub fn fetch(ctx: &Ctx, host: &dyn Host, plan: &Plan, groups: Option<&[String]>,
         match download::download_group(ctx, &here.profile, group, progress) {
             Ok(g) => got.push(g),
             Err(e) if e.code == ErrorCode::Canceled => return Err(e),
-            Err(error) => out.failed.push(Failed {
-                group: group.id.clone(),
-                names: group.mods.iter().map(|m| m.name.clone()).collect(),
-                mods: group.mods.iter().map(|m| choice::key(m.kind, &m.id)).collect(),
-                error,
-                api: None,
-            }),
+            Err(error) => out.failed.push(group.failed(error)),
         }
     }
     for mut group in download::merged(ctx.dirs, got)? {
         canceled(progress)?;
         let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new(),
-            leaving: Vec::new(), from_site: Vec::new() };
+            leaving: group.leaving.clone(), from_site: Vec::new() };
         let done = download::complete(ctx, &here.profile, &mut group).map_err(|e| (e, None)).and_then(|()| {
             match obstacle(ctx.dirs, &here, &games, &group.mods, &still_there(&here, &group.leaving)) {
                 Some(why) => Err(why),
@@ -105,7 +98,11 @@ fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod], 
                 && !mods.iter().any(|m| m.kind == other.kind && m.id == *id)
             {
                 let name = env::name_of(dirs, &other.from);
-                let message = format!("The new version no longer has {}, which {name} needs. It waits.", gone.name);
+                let message = if gone.chosen {
+                    format!("{name} needs {}, so it stays on the server.", gone.name)
+                } else {
+                    format!("The new version no longer has {}, which {name} needs. It waits.", gone.name)
+                };
                 return Some((Error::new(ErrorCode::Refused, message).with_detail(json!({ "stops": name })), None));
             }
             if let Some(m) = mods.iter().find(|m| m.kind == other.kind && m.id == *id)
@@ -149,7 +146,7 @@ fn ordered(dirs: &DataDirs, mods: &[ReadyMod]) -> Vec<ReadyMod> {
 
 fn moved(m: &ReadyMod, folder: String) -> Moved {
     Moved { kind: m.kind, id: m.id.clone(), name: m.name.clone(), folder, from: m.from.clone(), to: m.to.clone(), switched_on: m.switch_on,
-        switched_off: false, removed: false, since: None }
+        switched_off: false, removed: false, chosen: false, since: None }
 }
 
 /// A part the new version no longer has, taken off the server. (One that was switched off is switched off again by the
@@ -158,7 +155,7 @@ fn removal(here: &Here, gone: &LeavingMod) -> Moved {
     let now = here.find(gone.kind, &gone.id);
     Moved { kind: gone.kind, id: gone.id.clone(), name: gone.name.clone(), folder: now.map_or_else(|| gone.id.clone(), |n| n.folder.clone()),
         from: Some(gone.from.clone()), to: gone.from.clone(), switched_on: now.is_some_and(|n| !n.enabled), switched_off: false, removed: true,
-        since: None }
+        chosen: gone.chosen, since: None }
 }
 
 /// What [`put`] would ask a yes to before it puts `ready` in: [`joins`] for the server as it is now.
@@ -272,7 +269,8 @@ fn put_in(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bo
         }
     })?;
     record::take_out(ctx.dirs, instance, |e| e.mods.is_empty())?;
-    Ok(Switched { profile: ready.profile.clone(), group: ready.group.clone(), mods: ready.mods.clone(), notes: ready.notes.clone(),
+    let leaving = leaving.into_iter().cloned().collect();
+    Ok(Switched { profile: ready.profile.clone(), group: ready.group.clone(), mods: ready.mods.clone(), leaving, notes: ready.notes.clone(),
         activated: Vec::new(), not_activated: Vec::new(), history: id })
 }
 
@@ -507,7 +505,7 @@ pub fn record_written(ctx: &Ctx, host: &dyn Host, ready: &[Ready], backup: Optio
     let entry = Entry { backup, state: State::Done, told: true, ..Entry::waiting(Reach::Rented, mods.chain(gone).collect()) };
     let history = record::add(ctx.dirs, host.instance(), entry)?;
     for r in ready {
-        let done = Switched { profile: r.profile.clone(), group: r.group.clone(), mods: r.mods.clone(), notes: r.notes.clone(),
+        let done = Switched { profile: r.profile.clone(), group: r.group.clone(), mods: r.mods.clone(), leaving: r.leaving.clone(), notes: r.notes.clone(),
             activated: Vec::new(), not_activated: Vec::new(), history };
         switching::went_in(ctx, r, &Outcome::Updated(done));
     }

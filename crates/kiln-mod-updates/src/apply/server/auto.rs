@@ -175,6 +175,13 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
     let taken = record::taken_back(dirs, instance)?;
     let mut eligible = Vec::new();
     for g in &planned.groups {
+        // (one that only takes mods off, an optional file the new version no longer has, waits for the player)
+        if g.mods.is_empty() {
+            report.waiting.extend(g.leaves.iter().filter(|l| judge.chosen(l.kind, &l.id)).map(|l| Waiting {
+                profile: super::profile_id(&instance.id), kind: l.kind, id: l.id.clone(), name: l.name.clone(), version: None,
+                rules: vec![Rule::BringsAnother], blocked: None, with: None }));
+            continue;
+        }
         if g.mods.iter().any(|m| taken.iter().any(|t| t.kind == m.kind && t.id == m.id && t.version == m.version)) {
             report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, Vec::new(), Some(Why::Undone), None)));
             continue;

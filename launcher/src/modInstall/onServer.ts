@@ -33,11 +33,11 @@ export const namesOf = (mods: { name: string; to: { version: string }; removed?:
 /** It is on a running server and goes live at its next restart: said, with the way to take it back before that. */
 export function sayStaged(qc: QueryClient, at: Target, done: Switched[]) {
   const mods = done.flatMap((s) => s.mods);
-  if (!mods.length) return;
+  if (!done.length) return;
   const last = done.filter((s) => s.history > 0);
   const actions = last.length === 1 ? [{ label: t("modInstall.server.takeBack"), onClick: () => void takeBack(qc, at, last[0].history) }]
     : [{ label: t("modInstall.history.open"), onClick: () => openWindow({ kind: "history", at }) }];
-  toast.ok(t("modInstall.server.live"), namesOf(mods), { actions });
+  toast.ok(t("modInstall.server.live"), namesOf(mods) || undefined, { actions });
 }
 
 /** Takes back what still waits for a start. -> whether. */

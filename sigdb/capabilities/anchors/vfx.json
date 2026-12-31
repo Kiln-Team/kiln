@@ -3,6 +3,9 @@
   "area": "vfx",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/vfx.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
+    "docs/re/effect-pictures.md#3-no-room-in-the-pool-dis-code-run": [
+      "## 3. No room in the"
+    ],
     "docs/re/vfx.md#10-the-effects-texture-pool-dis-logs": [
       "- **The allocation itself"
     ],
@@ -218,13 +221,28 @@
       "void KILN_CALL t_report"
     ],
     "native/services/vfx/texture_pool_hook.cpp#install": [
-      "if (g_hook.install(g_api"
+      "bool install() {"
+    ],
+    "native/services/vfx/texture_pool_hook.cpp#install_turns": [
+      "bool install_turns()"
     ],
     "native/services/vfx/texture_pool_hook.cpp#make_loader": [
       "if (p.changes()) set_pool"
     ],
     "native/services/vfx/texture_pool_hook.cpp#read_settings": [
       "if (!g_at.properties"
+    ],
+    "native/services/vfx/texture_turns.cpp#Turns::answer": [
+      "bool Turns::answer(uintptr_t"
+    ],
+    "native/services/vfx/texture_turns.cpp#Turns::frame": [
+      "Turns::Frame Turns::"
+    ],
+    "native/services/vfx/texture_turns.cpp#kFreePages": [
+      "constexpr int64_t kFreePages"
+    ],
+    "native/services/vfx/texture_turns.cpp#kNoNode": [
+      "constexpr uint8_t kNoNode"
     ],
     "native/services/vfx/vfx.cpp#kiln_plugin_main": [
       "extern \"C\" KILN_EXPORT KilnResult"

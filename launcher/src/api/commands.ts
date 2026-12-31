@@ -2407,7 +2407,7 @@ export interface AssetsStatus {
     counts?: Record<string, number>;
     extracted?: string | null;
     /** Items of Kiln mods (`modded/`): `current` false = the mods changed, the overlay is rebuilt on its own. */
-    modded?: { items: number; icons: number; current: boolean; version: string | null; generated: string | null; mods: string[] } | null;
+    modded?: { items: number; icons: number; current: boolean; version: string | null; inputFingerprint?: string | null; generated: string | null; mods: string[] } | null;
   };
   /** gameart additions as for the editor; `markers`: map/game/markers.json (from the game) or map/data/markers.json
    * (a local copy) present; `counts.markers`/`markerCategories`/`placeNames`/`markerLanguages`: the last extraction. */
@@ -3471,7 +3471,7 @@ export interface BootSnapshot {
 export const cookPlan = (gameId: GameId) => call<CookJob[]>("cook_plan", { gameId });
 /** A task (result CookRun): applies the active profile when it changed, then cooks the mods that need it (each from
  *  nothing), or with `modId` that one mod whatever its record says. Holds the game's lock (no start meanwhile); its
- *  Cancel stops the tool that runs. Refuses while the game runs ("Cook again" also right after a start). A mod's
+ *  Cancel stops the tool that runs. Refuses while the game runs ("Prepare again" also right after a start). A mod's
  *  failed cook is in the result, never the task's error. */
 export const cookRun = (gameId: GameId, modId: string | null = null) => call<TaskId>("cook_run", { gameId, modId });
 /** Play once with another profile: a task (result BootSnapshot) that makes the boot game-data snapshot when an enabled

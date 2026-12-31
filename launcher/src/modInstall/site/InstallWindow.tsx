@@ -12,6 +12,7 @@ import { useT } from "../../i18n";
 import { safeExternalUrl } from "../../pages/mods/details";
 import { useServers } from "../../pages/servers/serverApi";
 import { addToServer } from "../../pages/servers/serverModsFlows";
+import { checkModUpdates } from "../../shell/modUpdates";
 import { Badge, Button, Spinner, Toggle, errorText, fmtBytes, runTask, toast } from "../../ui";
 import { serverProfile, type Failed, type UpdateResult } from "../api";
 import { askPage, manage, refresh, sayResult, sayUpdated, sayWaiting } from "../flows";
@@ -21,6 +22,7 @@ import { failedSentence, isQuestion, plainNotes, serverError, serverSays } from 
 import { verifyDestination } from "./browse/detail";
 import * as api from "./install";
 import { FOR_KILN_MS, INSTALL_EVENT, newestOf, useInstallStore, type Look, type Target, type View } from "./install";
+import { OptionalFiles } from "./OptionalFiles";
 import { stayAfterAdd, stayOn } from "./stay";
 import { useSiteT } from "./words";
 import "./style.css";
@@ -153,7 +155,9 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const [fixed] = useState(() => useInstallStore.getState().fixed);
   const [older] = useState(() => useInstallStore.getState().older);
   const [stay, setStay] = useState(!!older?.stay);
-  const [viewed, setViewed] = useState<{ token: number; target: Target; view: View } | null>(null);
+  /** The optional files the player ticked, for the target they were ticked for. None yet: as they are there. */
+  const [picks, setPicks] = useState<{ token: number; target: Target; ids: string[] } | null>(null);
+  const [viewed, setViewed] = useState<{ token: number; target: Target; gameId: string | null; again: number; ids: string[] | null; view: View } | null>(null);
   /** `yes`: the player may say yes to it all the same (who made the mod is in question). `kiln`: a newer Kiln comes
    *  first, which only the downloaded mod said. */
   const [failure, setFailure] = useState<{ text: string; yes?: boolean; kiln?: NeededKiln } | null>(null);
@@ -165,6 +169,8 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   /** One press: a second one before the window changes installs nothing. */
   const pressed = useRef(false);
   const box = useRef<HTMLDivElement>(null);
+  /** The button installs what the last answer for its place said, so two ticks in a row are asked one after the other. */
+  const turns = useRef(new Map<string, Promise<unknown>>());
 
   /** The look under way, and the token of the one that is shown. */
   const looks = useRef(0);
@@ -191,7 +197,11 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const about = look?.state === "found" ? look : null;
   const token = about?.token ?? null;
   // (never the answer for another place than the one that is picked)
-  const view = viewed && viewed.token === token && viewed.target === target ? viewed.view : null;
+  const view = viewed && viewed.token === token && viewed.target === target && viewed.gameId === gameId && viewed.again === again ? viewed.view : null;
+  const ids = picks && picks.token === token && picks.target === target ? picks.ids : null;
+  /** The answer is for other ticks than the ones on screen: the next one is on its way. */
+  const behind = !!view && viewed!.ids !== ids;
+  const ticks = ids ?? view?.optional?.filter((f) => f.ticked).map((f) => f.id) ?? [];
   const { ready, meant, closes } = useMeant(box, [look, view, failure]);
 
   useEffect(() => {
@@ -215,12 +225,14 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   useEffect(() => {
     if (token === null || !target) return;
     let live = true;
-    setViewed(null);
     setFailure(null);
-    api.view(token, target, gameId).then((view) => { if (live) setViewed({ token, target, view }); })
+    const place = `${target.kind}/${target.id}`;
+    const look = (turns.current.get(place) ?? Promise.resolve()).then(() => (live ? api.view(token, target, gameId, ids) : null));
+    turns.current.set(place, look.catch(() => {}));
+    look.then((view) => { if (live && view) setViewed({ token, target, gameId, again, ids, view }); })
       .catch((e) => { if (live) setFailure({ text: errorText(e) }); });
     return () => { live = false; };
-  }, [token, target, gameId, again]);
+  }, [token, target, gameId, again, ids]);
 
   /** This window is still the one on screen (not closed, nor replaced by a newer link). */
   const here = () => useInstallStore.getState().seq === seq;
@@ -229,7 +241,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const anew = () => { setChanged(true); return load(); };
 
   const install = async (confirmed: boolean) => {
-    if (token === null || !target || !view || !about || pressed.current) return;
+    if (token === null || !target || !view || behind || !about || pressed.current) return;
     pressed.current = true;
     setWorking("install");
     setFailure(null);
@@ -237,6 +249,15 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     useInstallStore.getState().setBusy(true);
     try {
       if (fixed) await verifyDestination(fixed);
+      if (view.row === "same" && view.from) {
+        await runTask(() => api.start(token, target, confirmed, gameId, !!older && stay), { quiet: true });
+        const profile = target.kind === "server" ? serverProfile(target.id) : target.id;
+        await refresh(qc, profile).catch(() => {});
+        void checkModUpdates(qc, { offline: true }).catch(() => {});
+        toast.ok(s("install.linked", { name: about.title }));
+        leave();
+        return;
+      }
       // a server's older copy, and a server on another computer, take it the update's way, as a profile does
       if (target.kind === "profile" || view.update) {
         const server = target.kind === "server" ? target.id : null;
@@ -266,7 +287,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
           const done = result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : []));
           if (result.live === "staged") sayStaged(qc, at, done);
           else sayUpdated(qc, at, done, !!view.keepsNone, fixed?.pack ? s("browse.action.inPack", { name: about.title, pack: fixed.name })
-            : view.row === "older" ? undefined : s("install.done", { name: about.title }));
+            : view.row === "older" ? undefined : s(view.row === "same" ? "install.optional.done" : "install.done", { name: about.title }));
           sayWaiting(qc, result.outcomes.filter((o): o is Extract<typeof o, { state: "waiting" }> => o.state === "waiting"));
           // Profiles keep the choice with the download, including while the game runs.
           if (server && older && stay) {
@@ -376,13 +397,18 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   // while it installs they stay where they are, off: a second click there must not land on another button
   const button = (id: string, label: string, run: () => void, opts: { primary?: boolean; held?: boolean } = {}) =>
     opts.held && deck
-      ? <HoldButton key={id} id={`mi-${id}`} disabled={!!working} onConfirm={run}>{label}</HoldButton>
-      : <Button key={id} variant={opts.primary ? "primary" : undefined} data-testid={`mi-${id}`} disabled={!!working || (!deck && !ready)}
+      ? <HoldButton key={id} id={`mi-${id}`} disabled={!!working || behind} onConfirm={run}>{label}</HoldButton>
+      : <Button key={id} variant={opts.primary ? "primary" : undefined} data-testid={`mi-${id}`} disabled={!!working || behind || (!deck && !ready)}
           onClick={() => { if (deck || meant()) run(); }}>{label}</Button>;
   const kilnFirst = (from: "game" | "launcher") =>
     button("kiln", s("install.updateKiln"), from === "game" ? getKiln : () => void updateLauncher(), { primary: true });
   const retry = () => button("retry", t("modInstall.tryAgain"), () => { setChanged(false); void load(); }, { primary: true });
   const newest = () => button("newest", s("install.newest"), () => useInstallStore.getState().open(newestOf(link)));
+
+  /** The version is there and other optional files are ticked than it has. */
+  const edits = view?.row === "same" && view.nothing === false;
+  /** Without a Kiln they run with there is nothing to pick. */
+  const files = !view || view.gameOnly || (view.row === "same" && view.from) || ["no-kiln", "needs-kiln", "older-kiln"].includes(view.row) ? [] : view.optional ?? [];
 
   /** The buttons of the row, beside Close. */
   const actions = (): ReactNode[] => {
@@ -401,7 +427,11 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     const asks = view.newOwner;
     const go = (label: string, confirmed: boolean) => button("go", label, () => void install(confirmed), { primary: true, held: confirmed });
     switch (view.row) {
-      case "same": return [button("show", s("install.show"), showIt, { primary: true })];
+      // (from another place, byte for byte the same: the press links it, and its optional files are for after that)
+      case "same": if (view.from) return [go(s("install.replace"), true)];
+        // (opened for its optional files: they are what is asked for again)
+        if (view.unknownFiles) return [retry()];
+        return [edits ? go(t("common.save"), asks) : button("show", s("install.show"), showIt, { primary: true })];
       case "pack": return [button("manage", t("modInstall.manageMyself"), () => void manageMyself()),
         button("show", s("install.openPack"), showIt, { primary: true })];
       case "no-kiln": return onServer ? [] : [button("kiln", s("install.installKiln"), getKiln, { primary: true })];
@@ -422,12 +452,14 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   };
 
   /** Nothing stands in the way: a press on the row's button installs this version. */
-  const goes = !!view && !view.stopped && !view.gameOnly && !["same", "pack", "no-kiln", "needs-kiln", "older-kiln"].includes(view.row);
+  const goes = !!view && !view.stopped && !view.gameOnly && (!["same", "pack", "no-kiln", "needs-kiln", "older-kiln"].includes(view.row) || (view.row === "same" && !!view.from));
 
   /** What the row says. */
   const says = (v: View): string | null => {
     switch (v.row) {
-      case "same": return s("install.row.same");
+      case "same": return v.from
+        ? s(v.from === "github" ? "install.row.github" : v.from === "nexus" ? "install.row.nexus" : "install.row.file")
+        : s("install.row.same");
       case "in-library": return s("install.row.inLibrary");
       case "older": return v.have === about!.version ? t("modInstall.newUploadOf", { version: about!.version }) : `${v.have ?? ""} → ${about!.version}`;
       case "newer": return s("install.row.newer", { have: v.have ?? "" });
@@ -524,6 +556,11 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
             )}
             {!fixed && paneled.length > 0 && <p className="k-hint" data-testid="mi-away">{s("install.otherServers", { names: paneled.map((x) => x.name).join(", ") })}</p>}
             {!fixed && profiles && !mine.length && !hosted.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
+            {view && target && token !== null && (files.length > 0 || view.byHand) && (
+              <OptionalFiles files={files} on={ticks} busy={!!working} onPress={(id) => { setChanged(false); setPicks({ token, target, ids: api.pressTick(files, ticks, id) }); }}
+                onPage={view.byHand ? () => openPage(about.page) : undefined} />
+            )}
+            {view?.unknownFiles && !view.stopped && <p className="k-hint" data-testid="mi-files-unknown">{s("install.optional.unknown")}</p>}
             <div className="k-mi-row" aria-live="polite">
               {target && !view && !failure && <p className="k-mi-wait" role="status"><Spinner /> {t("modInstall.window.planning")}</p>}
               {view && !failure && (
@@ -556,13 +593,15 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                           </ul>
                         </Fragment>
                       ))}
-                      {view.downloadBytes > 0 && <p className="k-hint">{t("modInstall.window.size", { size: fmtBytes(view.downloadBytes) })}</p>}
                     </section>
+                  )}
+                  {(behind || (view.downloadBytes > 0 && (view.also.length > 0 || files.length > 0))) && (
+                    <p className="k-hint" data-testid="mi-size">{behind ? <Spinner /> : t("modInstall.window.size", { size: fmtBytes(view.downloadBytes) })}</p>
                   )}
                   {(view.leaves?.length ?? 0) > 0 && <p className="k-mi-note warn">{s(onServer ? "install.leavesServer" : "install.leaves", { names: view.leaves!.join(", ") })}</p>}
                   {onServer && (view.players?.length ?? 0) > 0 && <p data-testid="mi-players">{s("install.players", { names: view.players!.join(", ") })}</p>}
                   {view.unknownFit && !view.stopped && <p className="k-mi-note warn">{t(onServer ? "modInstall.server.unknownFit" : "modInstall.ask.unknownFit", { name: about.title, version: about.version })}</p>}
-                  {view.running && !onServer && !["same", "pack"].includes(view.row) && <p className="k-mi-note">{s("install.running")}</p>}
+                  {view.running && !onServer && (edits || !["same", "pack"].includes(view.row)) && <p className="k-mi-note">{s("install.running")}</p>}
                   {view.running && view.update && !view.stopped && <p className="k-mi-note">{s("install.serverStaged")}</p>}
                   {view.serverBound && <p className="k-mi-note warn">{t("modInstall.ask.serverProfile")}</p>}
                   {view.keepsNone && <p className="k-mi-note warn">{t("modInstall.ask.keepsNone")}</p>}

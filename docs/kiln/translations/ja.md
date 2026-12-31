@@ -45,7 +45,7 @@ choices) carry the game's own Japanese names. Words for Kiln's own screens are K
 | Library / Catalog | ライブラリ / カタログ |
 | install / uninstall / repair | インストール / アンインストール / 修復 |
 | roll back | ロールバック |
-| cook (build mod assets for this game) | クック, Cook again = 再クック |
+| cook (build mod assets for this game) | 準備, Prepare again = もう一度準備 |
 | switch on / off, on / off | オンにする / オフにする, オン / オフ |
 | lit / put out (Kiln's flame switch) | 点灯 / 消灯; light it = 灯す, put it out = 消す |
 | safe idle | 安全待機 (sentences: 安全待機モード) |

@@ -25,6 +25,17 @@
 .k-mi-target.on { border-color: var(--k-gold-400); color: var(--k-gold-400); }
 .k-mi-target:disabled { cursor: default; opacity: .7; }
 .k-mi-install .k-mi-servers { flex-basis: 100%; margin-top: 4px; }
+/* the optional files: the whole line is the tick's */
+.k-mi-files { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-mi-file { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; cursor: pointer; }
+.k-mi-file .k-check { margin-top: 3px; }
+.k-mi-file:has(:disabled) { cursor: default; }
+.k-mi-file-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.k-mi-file-title { font-weight: 600; }
+.k-mi-file-size { white-space: nowrap; }
+.k-mi-file .k-mi-note { display: inline; }
+.deck .deck-dialog.k-mi-deck .k-mi-files { gap: .25rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-file { gap: 1rem; min-height: 3rem; padding: .5rem 0; scroll-margin: 1rem; }
 /* "Stay on this version": words like the window's own, no heading (the new look sets every label in small capitals) */
 .k-mi-stay .k-toggle .k-toggle-text .k-label { font-family: inherit; font-size: inherit; font-weight: 500; line-height: inherit; letter-spacing: 0; text-transform: none; font-variant-caps: normal; }
 /* (as wide as the window: "up" from any button finds it) */

@@ -460,15 +460,18 @@ with Undo; a kept copy also shows "Kiln kept your earlier file … ago." with "P
 block says the next start after a change takes longer once. An EML or XHL mod without such a file says so in place of
 the form.
 
-## Cooking mods
+## Preparing mods
+
+**Preparing** a mod makes its files fit this game version. Players read this word everywhere (since 1.1.1); mod authors
+call it cooking, and so do `kiln cook`, `cook.json`, the task kinds and the rest of this section.
 
 **Starting a local server.** After the backup, the launcher prepares the server's own enabled mods, including
-packages, on starts and restarts. If any need cooking, Overview shows **Preparing mods**, each active mod's name
-and number, and how long it has been cooking. Large mods can take minutes. The world-loading estimate and timeout
-exclude that time. Canceling during preparation or quitting the launcher stops the tools and the start. A failed
-cook leaves a warning on Overview and in the Console. The server starts with the files available.
+packages, on starts and restarts. If any need it, Overview shows **Preparing mods**, each active mod's name
+and number, and how long it has taken so far. Large mods can take minutes. The world-loading estimate and timeout
+exclude that time. Canceling during preparation or quitting the launcher stops the tools and the start. A mod
+that could not be prepared leaves a warning on Overview and in the Console. The server starts with the files available.
 [Server mods](../dedicated-servers.md#mods-on-the-server) explains how to retry. An SSH start uses the remote
-machine's `kilnctl`. The launcher does no local cooking for rented or control-port servers.
+machine's `kilnctl`. The launcher prepares nothing for rented or control-port servers.
 
 A mod with a cook recipe (`assets/cook.json`, `impact/cook.json`, or looks and sounds declared in its blocks) has files
 that are made on each PC from that PC's game: models, animations, sounds, Impact programs. They are never shipped, and
@@ -487,9 +490,9 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   out. It is woken by the watcher when the game's profile or its Kiln changed (whoever wrote it), when the game's exe
   changed (a game update), when a game ended and at the launcher's start, and by the window coming to the front, at most
   every three minutes (mods copied in from outside). Nothing due: nothing is shown, and an unchanged game (names, sizes
-  and write times of what the plan reads) is not even locked. It shows one task, "Cook mods in the background" (kind
-  `cook_ahead`, stage `<game>/<mod1>,<mod2>,...`), and every currently cooking mod's row shows "Cooking" with the task's
-  small progress; while several mods cook at once the task shows a steady count ("Cooking N mods (done of total done)")
+  and write times of what the plan reads) is not even locked. It shows one task, "Preparing mods in the background" (kind
+  `cook_ahead`, stage `<game>/<mod1>,<mod2>,...`), and every currently cooking mod's row shows "Preparing" with the task's
+  small progress; while several mods cook at once the task shows a steady count ("Preparing N mods (done of total done)")
   whose percentage never moves backwards (one mod alone shows its tool's lines and no percentage: there is nothing to
   count); nothing comes in front. While Steam updates the game nothing is cooked, and a
   cook that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well
@@ -504,7 +507,7 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   batch keep cooking: the stopped tool exits, the mod keeps the cooked files, receipts and record it had, and the next
   round cooks it again a moment later. A game that starts stops it the same way, and it goes on after the game ended.
   Its task's Cancel stops all running mods; that game's cook then waits for the next Play or the next change. While it
-  waits the task says so (its stage is then `<game>/`, so no row says "Cooking"). Closing the launcher, or its restart
+  waits the task says so (its stage is then `<game>/`, so no row says "Preparing"). Closing the launcher, or its restart
   into an update, ends the tools first, and nothing half done counts.
 - **No endless work.** Interrupted again and again it starts less and less often (every two seconds five times, then
   twice as long each time, at most five minutes; a mod that got done, or a change, starts that over). A cook that ran and
@@ -533,18 +536,18 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   record it reads is the game's `kiln/state/cooked.json`. A vanilla start and "play once" do not cook; "play once" with
   another profile still makes the game data for its OnBoot mods (below).
 - **One cook of a game at a time** (0.2.0-dev.33.31, `kiln_manage::cook_turn`). A `cook_run` asked for while another one
-  of the same game runs (Play during a "Cook again", "Cook again" during Play's cook) does not fail on the game's lock: it
+  of the same game runs (Play during a "Prepare again", "Prepare again" during Play's cook) does not fail on the game's lock: it
   waits, shows the running cook's progress, gets its result and cooks only what is left (a mod that failed there is not
-  tried again at once; "Cook again" answers with its own mod only, with the running cook's result when that just made
-  it). A waiting Play goes before a waiting "Cook again", which also waits from a Play being pressed until Steam was
+  tried again at once; "Prepare again" answers with its own mod only, with the running cook's result when that just made
+  it). A waiting Play goes before a waiting "Prepare again", which also waits from a Play being pressed until Steam was
   asked. `boot_snapshot_run` (play once) and the Kiln install a start needs first (a part a mod asks for, the launcher's
   own Kiln after a test build: `runtime_install` with `forStart`) wait the same way; an install the player asks for by
   itself is refused after ten seconds, as before. While another program holds the lock (kilnctl, `kiln cook`, a second
   launcher) the task says "Waiting for the launcher's other work" at once and tries again until the lock is free or the
   task is canceled. A Cancel while Play waits cancels that start, and the cook that runs goes on; once Play's own cook
   runs, a Cancel stops that cook and the start goes on, as before. A game updated during the wait is cooked for the build
-  it has then. "Cook again" on a mod whose cook is current cooks nothing
-  on that press: the notice says so, and its "Cook anyway" cooks it.
+  it has then. "Prepare again" on a mod whose cook is current cooks nothing
+  on that press: the notice says so, and its "Prepare anyway" cooks it.
 - **The game data for OnBoot mods** (dev.28, `kiln_manage::boot_snapshot`, `shell/bootSnapshot.ts`): Play's
   `cook_run` then makes the snapshot of the game's data that `Mod.OnBoot` reads, when an enabled Kiln mod of the start
   has `"boot": true` or `"required"` in its kiln.mod.json (a server leaves out client-only mods). Once per game build:
@@ -565,38 +568,40 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   missing, the newest one's plain `cooked` folder becomes `assets/cooked` again (without receipts: the next cook that
   ends well writes them), and every set-aside of the mod is deleted only after a cook of it that ended well. A mod whose
   cooked files no receipt lists (an older Kiln's cook) is due too.
-- **What the player sees.** "Cooking <mod>" (or "Cooking N mods"), then one task showing "Cooking <mod> (i of n)" and
-  each line the tools print when one mod cooks, or a steady count ("Cooking N mods (done of total done)") whose
+- **What the player sees.** "Preparing <mod>" (or "Preparing N mods"), then one task showing "Preparing <mod> (i of n)" and
+  each line the tools print when one mod cooks, or a steady count ("Preparing N mods (done of total done)") whose
   percentage never moves backwards while several cook at once, then "Starting" as before. Nothing is said when nothing
   needs a cook.
 - **Never stuck.** Each tool runs within limits: 30 minutes for one recipe, 10 minutes without a line, 2 minutes for a
   check. One that passes a limit is stopped with every process it started (its process group; on Windows its job), its
-  mod is reported as not cooked, and the next mod and the start go on. The task's Cancel stops the tool that runs the
+  mod is reported as not prepared, and the next mod and the start go on. The task's Cancel stops the tool that runs the
   same way; the game then starts with what was cooked. A tool's very long lines are cut and only the end of what it said
   is kept.
-- **One at a time.** Play's cook and "Cook again" hold the game's lock (`kiln/state/cook.lock`) for their whole run, and a start with mods holds
+- **One at a time.** Play's cook and "Prepare again" hold the game's lock (`kiln/state/cook.lock`) for their whole run, and a start with mods holds
   it, and the lock of each mod folder it loads, until Steam was asked: the game never starts while a cook writes its mods
   (also one cooked for another game that loads the same Library entry), and a start that finds a cook running waits a
-  moment, then says so. "Cook again" is refused while the game runs and in the two minutes after a start through the
+  moment, then says so. "Prepare again" is refused while the game runs and in the two minutes after a start through the
   launcher (Steam may still be starting the game). Two cooks of one folder (two games that load one Library entry,
   `kiln cook` beside the launcher) wait for each other, and a Library entry another game loads is not cooked while that
-  game runs or was just started (the mod is reported as not cooked: "… loads this mod's folder too …"). A cook stops
+  game runs or was just started (the mod is reported as not prepared: "… loads this mod's folder too …"). A cook stops
   when the game is started from Steam meanwhile.
 - **A failed cook stops nothing.** The other mods are cooked and the game starts. One notice stays until closed:
-  "<mod> was not cooked", each such mod's name with the tools' own last lines (a missing input after a game update, a
-  glTF the cook refuses), how many others were cooked, and that a mod that could not be cooked keeps running on the
-  files it has (those of its last cook, or none if it was never cooked here). On the Deck the notice is the dialog that holds long text and closes
+  "<mod> was not prepared", each such mod's name with the tools' own last lines (a missing input after a game update, a
+  glTF the cook refuses), how many others were prepared, and that a mod that could not be prepared keeps running on
+  the files it has (those from the last time, or none if it was never prepared here). Its **Prepare again** button
+  (1.1.2) does what the mod's menu does, for every mod the notice names that still needs it; the notice comes back with
+  the reason when it fails again, or when the game runs. On the Deck the notice is the dialog that holds long text and closes
   with B. When no tool can run at all (Linux without Python 3.10 or newer, or without a zstd decoder), every due mod
   gets the one sentence that says what to install. The failed mod is tried again at the next start. The background cook
-  says the same notice, once, names the mod on its row ("Not cooked", the tools' words on hover) and does not try it
+  says the same notice, once, names the mod on its row ("Not prepared", the tools' words on hover) and does not try it
   again by itself while the mod, the game's build and Kiln are the same; a mod that waits for a newer Kiln, or for
   another game to end, is not a failure to it. A missing Python or zstd is said once, and once there is one, the next
   time the window comes to the front the mods are cooked.
   The task keeps a warning with the affected names even if the OnBoot data is current. A full [Doctor](doctor.md)
   check and a [support report](support-report.md) also show the affected mod IDs.
-- **"Cook again"** in a mod's menu (the main list's "More for <mod>", for a Kiln mod that is on and has something to
+- **"Prepare again"** in a mod's menu (the main list's "More for <mod>", for a Kiln mod that is on and has something to
   cook; on the Deck's Mods screen: Y on that mod's row) cooks that one mod whatever its record says, and answers "<mod>
-  cooked" or the same notice.
+  prepared" or the same notice. Doctor's finding about such a mod has the same button.
 - **Where the files go.** Into `assets/cooked` of the folder the game loads the mod from (the Library entry where the
   game reads the Library through Z:, else Kiln's copy in the game), and nowhere else (the cook tools refuse any other
   place), so the mod keeps its identity: the next activation keeps the copy, and a server sees the same mod. The tools

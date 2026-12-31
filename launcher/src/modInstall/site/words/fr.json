@@ -77,9 +77,11 @@
     "leaves": "Retire {name} : la nouvelle version ne l'a plus."
   },
   "undo": {
-    "returns": "Ce que la mise à jour avait retiré est remis en place : {names}",
+    "returns": "Remis en place : {names}",
     "takenDown": "{name} {version} a été retiré : Kiln ne le remet donc pas. Mettez-le à jour ou retirez-le.",
-    "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod."
+    "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod.",
+    "removed": "Retiré : {name}",
+    "removedLater": "Retiré quand vous fermez le jeu."
   },
   "server": {
     "recalled": "Cette mise à jour a été retirée avant le redémarrage du serveur : Kiln l'a donc annulée. Le serveur reste tel qu'il est.",
@@ -175,7 +177,21 @@
     "serverStaged": "Le serveur continue de tourner. Ce sera actif à son prochain redémarrage.",
     "working": "Installation…",
     "done": "{name} installé",
-    "failed": "Rien n'a été installé"
+    "linked": "{name} : les mises à jour viennent maintenant de kiln.nexus",
+    "failed": "Rien n'a été installé",
+    "optional": {
+      "title": "Fichiers facultatifs",
+      "needs": "Nécessite {names}",
+      "github": "Remplace {name} {version} de GitHub.",
+      "nexus": "Remplace {name} {version} de Nexus Mods.",
+      "file": "Remplace {name} {version} installé depuis un fichier.",
+      "newerKiln": "Demande un Kiln plus récent.",
+      "olderKiln": "Conçu pour un Kiln plus ancien.",
+      "byHand": "La page du mod propose d'autres fichiers à télécharger à la main.",
+      "unknown": "Impossible de vérifier les fichiers facultatifs pour le moment.",
+      "menu": "Fichiers facultatifs…",
+      "done": "Fichiers facultatifs de {name} modifiés"
+    }
   },
   "pack": {
     "linked.one": "{count} mod vient de sa propre page sur kiln.nexus.",

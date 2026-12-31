@@ -256,6 +256,9 @@ made nothing yet. kiln.ui asks it when it gets ready, for `limits.sceneViews`.
 `kiln.internal.scene_views` belongs to kiln.content (`native/services/content/include/kiln_scene_views.h`, since 1.0, game
 clients only): that field's number for this start, settled in that one call and read by kiln.ui, which makes the room
 ([render.md](../render.md#room-for-a-second-view-since-10)).
+`kiln.internal.ui.finished` belongs to kiln.ui (`native/services/ui/finished_frame_internal.h`, since 1.1.1, game clients
+only): the place between the finished picture of the world and the HUD. kiln.screen attaches its callbacks there and says
+what it needs while an effect on the world plays ([screen.md](screen.md)).
 Two more belong to services and resolve for the managed host too: `kiln.internal.client_reads.characters` (kiln.characters)
 and `kiln.internal.client_reads.time` (kiln.time), both `native/services/client_reads_internal.h`, since 1.0 and on game
 clients only. Kiln.Host calls `demand(reads)` there before the main menu when an installed C# mod uses

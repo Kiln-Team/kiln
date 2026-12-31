@@ -1,6 +1,6 @@
 //! One cook asked for (Play's, "Cook again") runs at a time for each game in this program. One asked for while another
 //! runs does not fail on the game's lock ([`crate::state::lock_game`]): it waits its turn, hears what the running one
-//! says, gets what it cooked, and then cooks only what is left (docs/kiln/launcher/app.md "Cooking mods"). The
+//! says, gets what it cooked, and then cooks only what is left (docs/kiln/launcher/app.md "Preparing mods"). The
 //! background cook needs no turn: it gives way ([`crate::give_way`]) and Play joins it ([`crate::cook_ahead`]).
 //!
 //! Another program that holds the game's lock (kilnctl, `kiln cook`, a second launcher) has no turn to wait for:

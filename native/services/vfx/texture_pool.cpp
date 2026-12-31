@@ -2,6 +2,7 @@
 #include "texture_pool.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -81,11 +82,81 @@ Plan plan(const Game& game, Need need) {
     return p;
 }
 
+Plan plan(const Game& game, const std::vector<Texture>& textures, const std::vector<Effect>& effects, bool can_turn) {
+    Plan p = plan(game, sum(textures, game.skip));
+    p.can_turn = can_turn;
+    p.turns = can_turn && !p.fits();
+    p.held.assign(effects.size(), false);
+    if (!p.turns && !p.fits()) return p;
+
+    std::map<std::string_view, uint32_t> number;
+    std::vector<uint64_t> size;
+    for (const Texture& t : textures)
+        if (number.try_emplace(t.id, static_cast<uint32_t>(size.size())).second) size.push_back(texture_bytes(t, game.skip) + kDriverRoom);
+    struct Candidate {
+        size_t effect = 0;
+        std::set<uint32_t> textures;
+        uint64_t whole = 0;
+    };
+    std::vector<Candidate> order;
+    uint64_t largest = 0;
+    for (size_t i = 0; i < effects.size(); ++i) {
+        Candidate c;
+        c.effect = i;
+        for (const std::string& id : effects[i].pictures)
+            if (const auto it = number.find(id); it != number.end() && c.textures.insert(it->second).second) c.whole += size[it->second];
+        largest = std::max(largest, c.whole);
+        order.push_back(std::move(c));
+    }
+    const uint64_t share = game.pool < kPoolMax ? std::min(most_added(game.memory, game.skip) / kMiB * kMiB, kPoolMax - game.pool) : 0;
+    const uint64_t reserve = at_size(kReserve, game.skip), beside = reserve + kTurnsEffects * largest;
+    const uint64_t most = !p.turns ? UINT64_MAX : share > beside ? share - beside : 0;
+    const uint32_t kept = kOwnTextures + kTurnsSlots;
+    const uint32_t most_textures = !p.turns ? UINT32_MAX : game.slots > kept ? game.slots - kept : 0;
+    std::stable_sort(order.begin(), order.end(), [&](const Candidate& a, const Candidate& b) {
+        const bool first = effects[a.effect].load == Load::start, other = effects[b.effect].load == Load::start;
+        return first != other ? first : a.whole < b.whole;
+    });
+    std::vector<bool> in(size.size());
+    uint64_t turning = 0;  // the largest effect that is not held
+    for (const Candidate& c : order) {
+        const Effect& e = effects[c.effect];
+        uint64_t bytes = 0;
+        uint32_t more = 0;
+        for (const uint32_t t : c.textures)
+            if (!in[t]) bytes += size[t], ++more;
+        if (e.load != Load::play && bytes <= most - p.held_bytes && more <= most_textures - p.held_textures) {
+            for (const uint32_t t : c.textures) in[t] = true;
+            p.held[c.effect] = true;
+            p.held_effects++, p.held_textures += more, p.held_bytes += bytes;
+            continue;
+        }
+        turning = std::max(turning, c.whole);
+        if (e.load != Load::start) continue;
+        auto use = std::find_if(p.late.begin(), p.late.end(), [&](const ModUse& m) { return m.mod == e.mod; });
+        if (use == p.late.end()) use = p.late.insert(p.late.end(), ModUse{e.mod, 0, 0});
+        use->textures++;
+    }
+    if (!p.turns) return p;
+    // No more than what is held, the room for turns and the reserve: the rest of the card's share stays the game's.
+    const uint64_t want = std::max(std::min(p.held_bytes + beside, wanted(p.need, game.skip)), at_size(kModRoom + kReserve, game.skip));
+    p.pool = game.pool + std::min(round_up(want, kMiB), share);
+    p.short_bytes = short_of(p);
+    // Where the mods' part is too small for that, keeping it free would throw every effect out at once: then only for one that waits.
+    if (p.pool - game.pool >= p.held_bytes + reserve + turning) p.ahead = turning;
+    return p;
+}
+
 Plan refused(const Plan& p) {
     Plan own = p;
     own.refused = p.pool;
     own.pool = p.game.pool;
+    own.ahead = 0;
     own.short_bytes = short_of(own);
+    own.turns = own.can_turn && !own.fits();
+    own.held_effects = own.held_textures = 0, own.held_bytes = 0;
+    own.late.clear();
+    own.held.assign(p.held.size(), false);
     return own;
 }
 
@@ -97,9 +168,15 @@ std::string boot_line(const Plan& p, bool made) {
     }
     if (p.refused)
         return "effect textures: the game could not make a pool of " + mib(p.refused) + " MiB: it has its own " + mib(p.pool) + " MiB, and " +
-               theirs(p.need) + " share it. Some effects may be invisible";
+               theirs(p.need) + (p.turns ? " take turns in it: an effect loads when it first plays" : " share it. Some effects may be invisible");
     std::string out = "effect textures: the game's " + mib(p.game.pool) + " MiB and " + mib(p.need.bytes) + " MiB of mods (" +
-                      mod_list(p.need.mods, false, "") + ") in a pool of " + mib(p.pool) + " MiB";
+                      mod_list(p.need.mods, false, "") + ")" + (p.turns ? " take turns" : "") + " in a pool of " + mib(p.pool) + " MiB";
+    if (p.turns) {
+        out += ": " + std::to_string(p.held_effects) + " of the mods' " + std::to_string(p.held.size()) +
+               " effects load at the start and stay, the others load when they first play";
+        if (!p.late.empty()) out += ". Too many ask to load at the start; how many of them do not: " + mod_list(p.late, true, "");
+        return out;
+    }
     if (p.short_bytes) {
         const std::string added = mib(p.pool - p.game.pool);
         out += ". ";

@@ -334,6 +334,7 @@ struct TapLayout {
     int64_t output_kind = -1, output_use = 0, in_exposure = -1;
 };
 inline constexpr uint8_t kTapType = 0xF1;  // kiln-game-value: not a game value: Kiln's own command type, above upscale/client.cmd.last (checked)
+inline constexpr uint8_t kFinishedType = 0xF2;  // kiln-game-value: not a game value: Kiln's own command type for the finished picture (finished_frame.h)
 inline constexpr uint32_t kTapBytes = 32;  // kiln-game-value: not a game value: Kiln's own command's size
 inline constexpr size_t kTapHeader = 8;    // kiln-game-value: sigdb upscale/client.cmd.type_at (the game's header: u16 size at 0, the type inside; checked below)
 inline constexpr size_t kInMax = 0x100;    // kiln-game-value: not a game value: how far Kiln reads into the upscaler inputs at most
@@ -351,7 +352,7 @@ inline bool small_offset(int64_t v, int64_t max) { return v >= 0 && v <= max; }
 
 inline bool tap_layout_ok(const TapLayout& l, char (&why)[160]) {
     why[0] = 0;
-    if (l.cmd_last < 0 || l.cmd_last >= kTapType) {
+    if (l.cmd_last < 0 || l.cmd_last >= kTapType) {  // the other types of Kiln's are higher
         std::snprintf(why, sizeof why, "the game's render command types reach 0x%llx: Kiln's command type 0x%x is not above them",
                       static_cast<unsigned long long>(l.cmd_last), kTapType);
         return false;
@@ -392,7 +393,11 @@ inline bool world_layout_ok(const TapLayout& l, char (&why)[160]) {
     return true;
 }
 
-// What a kept game picture needs on top of world_layout_ok: how the game declares an image a compute pass writes.
+// How the game declares an image a compute pass writes (the FSR 3 branch's output), apart from one that is read.
+inline bool written_use_ok(const TapLayout& l) {
+    return l.output_kind >= 0 && l.output_kind <= 0xFF && l.output_use > 0 && l.output_kind != l.input_kind && l.output_use != l.input_use;
+}
+// What a kept game picture needs on top of world_layout_ok: that use, and the exposure.
 inline bool picture_layout_ok(const TapLayout& l) {
     return l.output_kind >= 0 && l.output_kind <= 0xFF && l.output_use > 0 && l.output_kind != l.color_kind &&
            l.output_use != l.color_use && l.in_exposure >= 0 && !(l.in_exposure & 3) &&
@@ -402,18 +407,18 @@ inline bool picture_layout_ok(const TapLayout& l) {
 struct Tap {
     uint32_t seq = 0, slot = 0;
 };
-inline void make_tap(const TapLayout& l, uint32_t seq, uint32_t slot, uint8_t (&out)[kTapBytes]) {
+inline void make_tap(const TapLayout& l, uint32_t seq, uint32_t slot, uint8_t (&out)[kTapBytes], uint8_t type = kTapType) {
     std::memset(out, 0, sizeof out);
     const uint16_t size = static_cast<uint16_t>(kTapBytes);
     std::memcpy(out, &size, sizeof size);
-    out[l.type_at] = kTapType;
+    out[l.type_at] = type;
     const uint64_t magic = kTapMagic, ids = (static_cast<uint64_t>(seq) << 32) | slot, check = kTapMagic ^ ids;
     std::memcpy(out + kTapHeader, &magic, sizeof magic);
     std::memcpy(out + kTapHeader + sizeof magic, &ids, sizeof ids);
     std::memcpy(out + kTapHeader + 2 * sizeof magic, &check, sizeof check);
 }
-inline bool read_tap(const TapLayout& l, const uint8_t* cmd, Tap* out) {
-    if (!cmd || cmd[l.type_at] != kTapType) return false;
+inline bool read_tap(const TapLayout& l, const uint8_t* cmd, Tap* out, uint8_t type = kTapType) {
+    if (!cmd || cmd[l.type_at] != type) return false;
     uint16_t size = 0;
     uint64_t magic = 0, ids = 0, check = 0;
     std::memcpy(&size, cmd, sizeof size);

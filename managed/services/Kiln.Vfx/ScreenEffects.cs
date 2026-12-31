@@ -37,7 +37,21 @@ public readonly record struct ScreenHandle(uint Value)
 /// <param name="Sent">Relay messages this process has sent.</param>
 /// <param name="Received">Relay messages this process has received.</param>
 public sealed record ScreenStatus(bool Available, bool Native, bool Enabled, bool Ready, int Playing, string Transfer, int Width, int Height, uint Format,
-    long Plays, long Refused, long Frames, long Skipped, double PipelineMs, string Reason, bool Relay, long Sent, long Received);
+    long Plays, long Refused, long Frames, long Skipped, double PipelineMs, string Reason, bool Relay, long Sent, long Received)
+{
+    /// <summary>The effects drawn on the world alone, under the game's UI (<see cref="ScreenPlace.World"/>). Since 1.1.1.</summary>
+    public ScreenWorldStatus World { get; init; } = new(false, 0, 0, 0, 0, 0, "");
+}
+
+/// <summary>What the effects on the world alone are doing on this client (<see cref="ScreenStatus.World"/>). Since 1.1.1.</summary>
+/// <param name="Available">Such an effect would show here (<see cref="ScreenEffects.WorldAvailable"/>).</param>
+/// <param name="Playing">How many of them are playing.</param>
+/// <param name="Frames">Frames of the game they were drawn in.</param>
+/// <param name="Width">Width in pixels of the last picture they were drawn on.</param>
+/// <param name="Height">Height in pixels of the last picture they were drawn on.</param>
+/// <param name="GpuMs">What they took on the graphics card, in milliseconds: the usual frame of the last 31. 0 until measured.</param>
+/// <param name="Reason">Why they can't be drawn, or what the last frame lacked, "" when nothing.</param>
+public sealed record ScreenWorldStatus(bool Available, int Playing, long Frames, int Width, int Height, double GpuMs, string Reason);
 
 /// <summary>
 /// Full-screen effects: colour grading, a tint, a vignette, fades and flashes (<see cref="ScreenEffect"/>).
@@ -48,7 +62,7 @@ public sealed record ScreenStatus(bool Available, bool Native, bool Enabled, boo
 /// Client code plays on this client, from any thread. Server code (a dedicated server, or the hosting client's world) sends the effect to Kiln
 /// clients: <see cref="Play"/> to all of them, <see cref="PlayFor"/> to one player, <see cref="PlayNear"/> to those near a place. The message carries
 /// the whole effect, so a client needs Kiln and not the mod; a vanilla client sees nothing. A dedicated server draws nothing itself.
-/// The effect is drawn over the frame the game presents, so it covers the game's UI too.
+/// The effect is drawn over the frame the game presents, so it covers the game's UI too, unless its <see cref="ScreenEffect.Place"/> is the world.
 /// </summary>
 public static unsafe class ScreenEffects
 {
@@ -68,6 +82,22 @@ public static unsafe class ScreenEffects
             if (t == null) return false;
             var s = new ScreenNative.Status { Size = (uint)sizeof(ScreenNative.Status) };
             return t->GetStatus(&s) == 0 && s.Enabled != 0;
+        }
+    }
+
+    /// <summary>An effect on the world alone (<see cref="ScreenPlace.World"/>, or one with a <see cref="ScreenEffect.Distance"/>) played here would
+    /// show (client; capability <c>kiln.screen</c>); <see cref="ScreenStatus.World"/> says why not. Server: the relay is open, as
+    /// <see cref="Available"/>; each client then decides for itself. Since 1.1.1.
+    /// <para>False on a client whose game version Kiln doesn't know that place in, and where the graphics card can't do it. Such an effect is then not
+    /// drawn at all: <see cref="Play"/> answers <see cref="ScreenHandle.None"/>, and kiln.log says once why.</para></summary>
+    [AnyThread]
+    public static bool WorldAvailable
+    {
+        get
+        {
+            if (VfxCore.ServerSide) return ScreenRelay.Open;
+            var t = ScreenNative.T;
+            return t != null && ScreenNative.ReadStatus(t).Available != 0;
         }
     }
 
@@ -188,6 +218,20 @@ public static unsafe class ScreenEffects
         return h.IsNone ? null : ScreenNative.ReadInfo(h.Value)?.Shown;
     }
 
+    /// <summary>The effect it plays, every number in its range and filled in: its place, its distance (null: everywhere alike) and its strength as
+    /// last set (<see cref="SetStrength"/>) included; no tint, vignette or fill where there is none. Since 1.1.1.
+    /// <para>Client: from kiln.screen; one fading out still answers. A relayed handle (from server code): the effect as it was sent. Null as for
+    /// <see cref="StrengthOf"/>. Never throws.</para></summary>
+    /// <seealso cref="StrengthOf"/>
+    /// <seealso cref="Play"/>
+    [AnyThread]
+    public static ScreenEffect? EffectOf(ScreenHandle h)
+    {
+        if (h.IsNone) return null;
+        var e = (h.Value & ScreenRelay.RemoteBit) != 0 ? ScreenRelay.EffectOf(h.Value) : ScreenNative.ReadEffect(h.Value);
+        return e is { } n ? ScreenNative.ToEffect(n) : null;
+    }
+
     /// <summary>What kiln.screen and the relay are doing. On a dedicated server <see cref="ScreenStatus.Native"/> is false.</summary>
     [AnyThread]
     public static ScreenStatus Status()
@@ -197,14 +241,20 @@ public static unsafe class ScreenEffects
         if (t == null)
             return new ScreenStatus(Available, false, false, false, 0, "", 0, 0, 0, 0, 0, 0, 0, 0, Client.IsDedicatedServer ? "no screen on a dedicated server" : "kiln.screen is not here",
                 ScreenRelay.Open, ScreenRelay.Sent, ScreenRelay.ReceivedCount);
-        var s = new ScreenNative.Status { Size = (uint)sizeof(ScreenNative.Status) };
-        t->GetStatus(&s);
-        var n = 0;
-        while (n < 128 && s.Reason[n] != 0) n++;
-        var reason = Encoding.UTF8.GetString(s.Reason, n);
+        var all = ScreenNative.ReadStatus(t);
+        ref var s = ref all.V1;
+        var reason = Text(all.V1.Reason, 128);
+        var world = ScreenNative.EffectOfFn == null ? new ScreenWorldStatus(false, 0, 0, 0, 0, 0, "this kiln.screen draws over everything only")
+            : new ScreenWorldStatus(all.Available != 0, (int)all.Playing, (long)all.Frames, (int)all.Width, (int)all.Height, all.GpuMs, Text(all.WorldReason, 160));
         return new ScreenStatus(Available, true, s.Enabled != 0, s.Ready != 0, (int)s.Playing, s.Transfer switch { 0 => "linear", 1 => "sRGB", _ => "PQ" },
             (int)s.Width, (int)s.Height, s.Format, (long)s.Plays, (long)s.Refused, (long)s.Frames, (long)s.Skipped, s.PipelineMs, reason, ScreenRelay.Open,
-            ScreenRelay.Sent, ScreenRelay.ReceivedCount);
+            ScreenRelay.Sent, ScreenRelay.ReceivedCount) { World = world };
+        static string Text(byte* text, int size)
+        {
+            var n = 0;
+            while (n < size && text[n] != 0) n++;
+            return Encoding.UTF8.GetString(text, n);
+        }
     }
 
     private static void Check(ScreenEffect effect)
@@ -218,17 +268,25 @@ public static unsafe class ScreenEffects
 
     internal static ScreenHandle PlayLocal(ScreenEffect effect, ulong owner)
     {
-        var t = ScreenNative.T;
-        if (t == null || !LocalAvailable)
+        var n = ScreenNative.Placed(effect);
+        if (!LocalTakes(n.Place))
         {
             if (Interlocked.Exchange(ref _warnedOff, 1) == 0)
-                ScreenLog.Warn(t == null ? "kiln.screen is not here (a dedicated server, kiln-screen.dll missing, or off by kiln/config/screen.json): nothing shows"
+                ScreenLog.Warn(ScreenNative.T == null ? "kiln.screen is not here (a dedicated server, kiln-screen.dll missing, or off by kiln/config/screen.json): nothing shows"
                                          : "kiln.screen is off: nothing shows (its log line says why)");
             return ScreenHandle.None;
         }
-        var n = ScreenNative.From(effect);
-        return new ScreenHandle(t->Play(owner, &n));
+        return new ScreenHandle(ScreenNative.T->Play(owner, &n.V1));
     }
+
+    /// <summary>Whether to hand kiln.screen an effect for this place. The two places fail on their own. What the world lacks kiln.screen says itself as it
+    /// refuses; one from before 1.1.1 would draw it over everything, and so would this one with a place it doesn't know.</summary>
+    internal static bool LocalTakes(uint place) => place switch
+    {
+        (uint)ScreenPlace.Screen => LocalAvailable,
+        (uint)ScreenPlace.World => ScreenNative.EffectOfFn != null,
+        _ => false,
+    };
 
     /// <summary>The calling mod, watched so that its effects stop when it unloads (here and, for the relay, on the clients); null:
     /// Kiln's own play. False for a late call (code of a mod that already unloaded: its thread, a timer, an await; logged once):

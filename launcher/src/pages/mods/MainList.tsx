@@ -64,6 +64,7 @@ import { hiddenClashCount } from "../../shell/foreignClash";
 import { noteModsLit, useForgeEggs } from "../../shell/forgeEggs";
 import { EASE_OUT, animateGated, switchFx } from "../../ui/motion";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
+import { toolText } from "../../ui/taskTitle";
 import { formatLocale, useT } from "../../i18n";
 import { MoreDot, moreLabel, useBarGenie } from "./barMore";
 import { MOD_DETAILS_ID, ModDetails, type ModDetailsActions, type ModDetailsCompanion } from "./ModDetails";
@@ -310,7 +311,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   };
   const cfg = useQuery({ queryKey: qk.configs({ profile: pid ?? "" }), queryFn: () => api.configList({ profile: pid! }), enabled: !!pid });
   const withConfig = useMemo(() => new Set((cfg.data ?? []).map((f) => f.mod).filter(Boolean) as string[]), [cfg.data]);
-  // the mods the launcher cooks for this game (models, animations, sounds made from the game): "Cook again" in their menu
+  // the mods the launcher cooks for this game (models, animations, sounds made from the game): "Prepare again" in their menu
   const cook = useQuery({ queryKey: ["cook_plan", game.id], queryFn: () => api.cookPlan(game.id) });
   const cookable = useMemo(() => new Map((cook.data ?? []).map((j) => [j.id, j])), [cook.data]);
   // the mod the background cook works on now (it is cooked when it is installed: shell/cookAhead.tsx)
@@ -938,9 +939,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ...(hiddenClashes > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: hiddenClashes }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
     // (33.12 R16) the rows' height: a pick here is kept; without one a short window gets compact rows (./density.ts)
     ...(newLook && visibleRows.length > 0 ? [
-      { label: t("newLook.density.comfortable"), icon: density === "comfortable" ? <Check aria-hidden /> : undefined, sep: true,
+      { label: t("newLook.density.comfortable"), checked: density === "comfortable", sep: true,
         title: t("newLook.density.hint"), onSelect: () => setDensity("comfortable") },
-      { label: t("newLook.density.compact"), icon: density === "compact" ? <Check aria-hidden /> : undefined,
+      { label: t("newLook.density.compact"), checked: density === "compact",
         title: densityChoice ? t("newLook.density.hint") : t("newLook.density.autoHint"), onSelect: () => setDensity("compact") },
     ] : []),
   ];
@@ -1192,7 +1193,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 : compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />)}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
               {cookingNow && <CookingTrack gameId={game.id} label={t("mods.list.cooking")} />}
-              {notCooked && <span className="k-tone-warn" data-testid="mod-not-cooked" title={notCooked.last?.error ?? undefined}>{t("mods.list.notCooked")}</span>}
+              {notCooked && <span className="k-tone-warn" data-testid="mod-not-cooked" title={notCooked.last?.error ? toolText(notCooked.last.error) : undefined}>{t("mods.list.notCooked")}</span>}
               {(r.duplicates || comp?.duplicates) && (
                 <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
                   {t("shell.mods.duplicate")}

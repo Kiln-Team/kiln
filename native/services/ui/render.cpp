@@ -30,6 +30,7 @@
 #include "services/kiln_render.h"
 #include "render_texture.h"
 #include "faces.h"
+#include "finished_frame.h"
 #include "gpu_frames.h"
 #include "frame_stages.h"
 #include "terrain_region.h"
@@ -225,6 +226,8 @@ void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_f
         g_visual_frames.fetch_add(1, std::memory_order_relaxed);
         g_visual_ms.store(GetTickCount64(), std::memory_order_relaxed);
     }
+    // the frame recorded next on this thread is drawn with exactly this camera
+    if (finished_frame::wants_camera()) finished_frame::camera(d.pos, d.rot, d.fov_y, d.aspect);
     if (!g_visual_logged.exchange(true, std::memory_order_relaxed))
         logf(KILN_LOG_INFO, "render: first rendered camera at (%.1f, %.1f, %.1f) m, rotation (%.3f, %.3f, %.3f, %.3f), fov %g rad, "
              "aspect %g, near %g, far %g (present %llu)", d.pos[0] * kFixed, d.pos[1] * kFixed, d.pos[2] * kFixed, d.rot[0],

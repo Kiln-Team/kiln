@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <cstring>
 #include <utility>
+#include "finished_frame.h"
 #include "frame_stages.h"
 #include "mesh_draw.h"
 #include "scene_picture.h"
@@ -24,7 +25,7 @@ struct Layout {
     int64_t host{}, client{}, world{}, scene{}, state{}, post{}, aa{}, colour{}, output{}, input_colour{};
     int64_t preview{}, preview_scene{};
     int64_t camera{}, projection{}; // of the call that returned (0: not on this build)
-    bool glow{}, final{}, can_preview{};
+    bool glow{}, final{}, can_preview{}, finished{};
 };
 bool load_layout(Layout& l) {
     auto field = [](const char* key, int64_t& v) {
@@ -39,6 +40,7 @@ bool load_layout(Layout& l) {
         !field("preview/scene.view", state) || !field("stages/scene.view", l.state) || state != l.state ||
         !field("stages/view.colour", l.colour)) return false;
     l.glow = feature("render.frame_glow") && field("stages/view.post", l.post);
+    l.finished = l.glow && feature("render.finished_frame");
     l.can_preview = field("preview/client.preview", l.preview) && field("preview/instance.scene", l.preview_scene);
     l.final = feature("render.frame_output") && field("stages/view.output", l.output) && l.output != l.colour;
     if (!field("stages/view.aa", l.aa) || !field("upscale/client.in.color", l.input_colour)) l.aa = 0;
@@ -151,6 +153,12 @@ struct Game final : Backend {
             return get(f.state, layout.post, post) && post == uintptr_t(s.object) &&
                    get(uintptr_t(s.description), 0, input) && input == s.colour;
         }
+        case finished: {
+            uintptr_t post{};
+            // kiln-game-value: sigdb @stages/FinishedTarget: the description begins with the image the last step writes
+            return get(f.state, layout.post, post) && post == uintptr_t(s.object) &&
+                   get(uintptr_t(s.description), 0, s.colour) && s.colour.graph == f.graph && s.colour.id;
+        }
         case KILN_RENDER_BEFORE_AA:
         case KILN_RENDER_AFTER_SCENE:
             if (uintptr_t(s.object) != f.state + layout.aa ||
@@ -164,7 +172,10 @@ struct Game final : Backend {
         }
         return false;
     }
-    void visit(Frame& f, const Stage& s) override { mesh::visit(f,s); }
+    void visit(Frame& f, const Stage& s) override {
+        if (s.bit == finished) finished_frame::visit(f, s);
+        else mesh::visit(f,s);
+    }
 };
 Game game;
 Router router(game);
@@ -199,6 +210,11 @@ template<Place place> void* before(void* scope, void* object, void* desc) {
             (current->seen & KILN_RENDER_BEFORE_WATER)) current->water_returned = true;
     }
     return result;
+}
+// Behind the call, whoever else is on it: the picture is finished then.
+void after_upscale(void* scope, void* object, void* desc) {
+    next<Record>(Place::finished)(scope, object, desc);
+    router.stage({finished, Place::finished, scope, object, desc});
 }
 
 // The outside link brackets the upscaler and the depth consumer regardless of registration
@@ -251,6 +267,7 @@ bool Game::attach(Place p) {
     case Place::view: return wrap(render::view::kStableId, &view);
     case Place::water: return wrap(render::preWater::kStableId, &before<Place::water>);
     case Place::glow: return layout.glow && wrap(render::glowPre::kStableId, &before<Place::glow>);
+    case Place::finished: return layout.finished && wrap(render::postUpscale::kStableId, &after_upscale);
     case Place::record: return layout.aa && wrap(render::passRecord::kStableId, &record);
     case Place::witness: return layout.final && wrap(render::passRecord::kStableId, &witness);
     case Place::effects1: return render::sceneDraw::call_firstEffectPass::wrap(g_owner, &order,
@@ -295,6 +312,11 @@ KilnResult KILN_CALL watch(KilnOwner owner, uint32_t mask, KilnHandle* out) {
     if (out) *out = 0;
     if (!accepting.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     return router.watch(owner, mask, out);
+}
+KilnResult watch_finished(KilnHandle* out) {
+    *out = 0;
+    if (!accepting.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    return router.watch(g_owner, finished, out, finished);
 }
 KilnResult KILN_CALL read(KilnOwner owner, KilnHandle handle, KilnRenderStages* out) { return router.read(owner, handle, out); }
 void retire(KilnOwner owner) {

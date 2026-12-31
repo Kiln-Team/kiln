@@ -3,9 +3,9 @@
 //! request.
 
 use super::Site;
-use super::ledger::Question;
+use super::ledger::{Installed, Question};
 use super::steps::page_of;
-use crate::crucible::catalog::{Feed, RevokedWhy};
+use crate::crucible::catalog::{Feed, ModLink, RevokedWhy};
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::profile::Profile;
@@ -14,6 +14,7 @@ use crate::updates::choice;
 use crate::Result;
 use serde::Serialize;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 /// Why a version was pulled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -57,6 +58,16 @@ pub struct Together {
     pub name: String,
     /// `<kind>/<id>`, at least two.
     pub mods: Vec<String>,
+}
+
+/// A project whose version in a profile has optional files, for the entry that opens its window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WithFiles {
+    /// `<kind>/<id>` of its mods in the profile, those of the optional files too.
+    pub mods: Vec<String>,
+    /// The link of the version the profile has.
+    pub link: String,
 }
 
 /// A question, asked once for all mods of a download.
@@ -114,7 +125,7 @@ impl Site<'_> {
         let ledger = self.ledger();
         // a pulled version stays pulled however old the list is; what is offered is the last list's word
         let Some(feed) = self.kept() else { return Ok(Vec::new()) };
-        if ledger.entries.is_empty() && ledger.answers.is_empty() && !feed.names_harmful_files() {
+        if ledger.all().next().is_none() && ledger.answers.is_empty() && !feed.names_harmful_files() {
             return Ok(Vec::new());
         }
         let mods = mods_of(profile);
@@ -127,7 +138,7 @@ impl Site<'_> {
             let (mut gone, mut outdated, mut owner_changed) = (false, false, false);
             // (a part of the list that is not here says nothing)
             if let Some((id, Ok(listed))) = project.map(|p| (p, feed.project(p))) {
-                let newest = feed.newest(id).ok().flatten().filter(|_| listed.is_some_and(|p| p.holds(r.kind.as_str(), &r.id)));
+                let newest = feed.newest(id).ok().flatten().filter(|_| listed.is_some_and(|p| p.has(r.kind.as_str(), &r.id)));
                 // an earlier version the site went back to is nothing for this copy either
                 let withdrawn = || copy.is_some_and(|c| c.versions().all(|mv| matches!(feed.revoked(id, mv), Ok(Some(_)))));
                 gone = newest.is_none_or(|e| withdrawn() && !self.is_newer(id, &e.mv, &e.v, r));
@@ -187,7 +198,7 @@ impl Site<'_> {
     pub fn downloads_of(&self, profile: &Profile) -> Result<Vec<Together>> {
         let dirs = self.client.dirs;
         let ledger = self.ledger();
-        if ledger.entries.is_empty() {
+        if ledger.all().next().is_none() {
             return Ok(Vec::new());
         }
         let mods = mods_of(profile);
@@ -197,14 +208,47 @@ impl Site<'_> {
             if ledger.of(r).is_none() || out.iter().any(|t| t.mods.contains(&key)) {
                 continue;
             }
-            // the main mod is the first of a record's
             let of = ledger.download_of(r.kind, &r.id);
-            let main = ledger.of(r).and_then(|c| c.mods.first());
             let here: Vec<&LibraryRef> = mods.iter().filter(|m| of.iter().any(|(k, id)| *k == m.kind && id.eq_ignore_ascii_case(&m.id))).collect();
             if here.len() > 1 {
+                // the main mod is the first of a main file's
+                let main = here.iter().filter(|m| !ledger.is_optional(m)).find_map(|m| ledger.of(m)).or(ledger.of(r)).and_then(|c| c.mods.first());
                 let named = here.iter().find(|m| main.is_some_and(|(k, id)| *k == m.kind && id.eq_ignore_ascii_case(&m.id))).unwrap_or(&here[0]);
                 out.push(Together { name: name_of(dirs, named), mods: here.iter().map(|m| choice::key(m.kind, &m.id)).collect() });
             }
+        }
+        Ok(out)
+    }
+
+    /// The projects of `profile` with optional files to add or to take away, from what is kept: no request.
+    pub fn with_files(&self, profile: &str) -> Result<Vec<WithFiles>> {
+        self.with_files_of(&crate::profile::get(self.client.dirs, profile)?)
+    }
+
+    /// [`Site::with_files`] for mods that are no saved profile.
+    pub fn with_files_of(&self, profile: &Profile) -> Result<Vec<WithFiles>> {
+        let ledger = self.ledger();
+        let Some(feed) = self.kept().filter(|_| ledger.all().next().is_some()) else { return Ok(Vec::new()) };
+        let mut projects: BTreeMap<&str, Vec<&Installed>> = BTreeMap::new();
+        let mods = mods_of(profile);
+        for copy in mods.iter().filter_map(|r| ledger.of(r)) {
+            projects.entry(&copy.project).or_default().push(copy);
+        }
+        let mut out = Vec::new();
+        for (project, copies) in projects {
+            // (the main file says which version it is; the main one may have been taken out by hand)
+            let main = copies.iter().find(|c| !ledger.is_optional(&c.library_ref)).unwrap_or(&copies[0]);
+            let mv = main.version_id.as_str();
+            let record = self.client.kept_record(mv);
+            let has = copies.iter().any(|c| ledger.is_optional(&c.library_ref)) || match &record {
+                Some(r) if r.rev >= feed.rev(mv) => !r.optional().is_empty(),
+                _ => feed.project(project).ok().flatten().is_some_and(|p| !p.opt.is_empty()),
+            };
+            let Some(slug) = record.map(|r| r.slug).or_else(|| copies.iter().find_map(|c| c.slug.clone())).filter(|_| has) else { continue };
+            // (without a version it means the one that is offered now)
+            let newest = feed.newest(project).ok().flatten().is_some_and(|e| e.mv == mv);
+            let link = ModLink { slug, version: (!newest).then(|| mv.to_string()) }.url();
+            out.push(WithFiles { mods: copies.iter().map(|c| choice::key(c.library_ref.kind, &c.library_ref.id)).collect(), link });
         }
         Ok(out)
     }

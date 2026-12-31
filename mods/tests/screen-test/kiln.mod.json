@@ -6,5 +6,6 @@
   "entryAssembly": "ScreenTest.dll",
   "side": "both",
   "clients": "kiln",
+  "dependencies": { "kiln": ">=1.1.1" },
   "description": "PASS/FAIL lines for kiln.screen and ScreenEffectBlock in kiln.log. A dedicated server checks the blocks, what their programs signal and the relay; a client plays each effect on a key (docs/kiln/services/screen.md, Manual test)."
 }

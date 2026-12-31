@@ -14,7 +14,7 @@ import { keyOf, serverOf, type Outcome, type Plan, type Ready, type ServerPrevie
 import { handOver, sayStaged, serverGoBack } from "./onServer";
 import { sayRecalled } from "./site/server";
 import { needsYes, type Question } from "./site/types";
-import { serverError, undoError } from "./words";
+import { serverError, undoError, waitWords, wentWords } from "./words";
 
 /** The profile on screen. `flush` saves what the list still holds back, before anything reads the profile (false: that
  *  failed, and was said). */
@@ -117,9 +117,10 @@ const notesOf = (s: Switched) => [...s.notes, ...s.notActivated].join(" ");
 /** The message after updates went in, with Undo. `said`: its title, for what was no update. */
 export function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = false, said?: string) {
   const mods = done.flatMap((s) => s.mods);
-  if (!mods.length) return;
+  const leaving = done.flatMap((s) => s.leaving ?? []);
+  if (!done.length || (!mods.length && !leaving.length && !said)) return;
   const title = said ?? (mods.length === 1 ? t("modInstall.toast.updatedOne", { name: mods[0].name, version: mods[0].to.version })
-    : t("modInstall.toast.updatedMany", { count: mods.length }));
+    : mods.length ? t("modInstall.toast.updatedMany", { count: mods.length }) : wentWords({ mods, leaving }));
   const last = done.filter((s) => s.history > 0);
   // one update can be taken back from here; several are listed in "What changed", each with its own Undo
   const actions = keepsNone || !last.length ? undefined
@@ -132,10 +133,10 @@ export function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsN
 /** "Ready. It goes in when you close the game.", with Cancel. */
 export function sayWaiting(qc: QueryClient, waiting: Ready[]) {
   for (const r of waiting) {
-    const names = r.mods.map((m) => `${m.name} ${m.to.version}`).join(", ");
+    const names = r.mods.length ? wentWords(r) : (r.leaving ?? []).map((l) => l.name).join(", ");
     // (there the mod's page and its row have the Cancel)
-    if (onDeck()) toast.info(`${names} · ${t("modInstall.waiting")}`);
-    else toast.info(t("modInstall.waiting"), names,
+    if (onDeck()) toast.info([names, waitWords(t, r)].filter(Boolean).join(" · "));
+    else toast.info(waitWords(t, r), names || undefined,
       { actions: [{ label: t("common.cancel"), onClick: () => void cancelWaiting(qc, r.profile, r.group) }] });
   }
 }
@@ -178,7 +179,7 @@ export function sayResult(qc: QueryClient, at: Target, result: UpdateResult, kee
  *  task, which can be canceled. */
 export async function runPlan(qc: QueryClient, at: Target, plan: Plan, groups: string[] | null, started?: (task: TaskId) => void)
   : Promise<UpdateResult | "canceled" | "failed"> {
-  const keys = plan.groups.filter((g) => !groups || groups.includes(g.id)).flatMap((g) => g.mods.map(keyOf));
+  const keys = plan.groups.filter((g) => !groups || groups.includes(g.id)).flatMap((g) => [...g.mods, ...(g.leaves ?? [])].map(keyOf));
   store().mark(at.profile, keys, "updating");
   try {
     return await runTask<UpdateResult>(async () => {
@@ -332,8 +333,9 @@ export async function setChoice(qc: QueryClient, change: api.Change) {
 export function sayApplied(qc: QueryClient, outcomes: Outcome[]) {
   // (`history` 0: the profile had it already, so it was told before)
   const done = outcomes.filter((o): o is Extract<Outcome, { state: "updated" }> => o.state === "updated" && o.history > 0);
+  const mods = done.flatMap((o) => o.mods), leaving = done.flatMap((o) => o.leaving ?? []);
   if (done.length)
-    toast.ok(t("modInstall.toast.afterClose", { names: done.flatMap((o) => o.mods.map((m) => `${m.name} ${m.to.version}`)).join(", ") }),
+    toast.ok(mods.length ? t("modInstall.toast.afterClose", { names: wentWords({ mods }) }) : wentWords({ mods, leaving }),
       done.map(notesOf).filter(Boolean).join(" ") || undefined, { ms: 0 });
   for (const o of outcomes)
     if (o.state === "failed") toast.error({ ...o.error } satisfies KilnError, t("modInstall.toast.notApplied", { names: o.names.join(", ") }));

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "screenEffects": {
+    "haze": { "fill": { "color": "#a8bccb", "amount": 0.7 }, "distance": 20 },
+    "near": { "saturation": 0, "place": "world", "distance": { "from": 8, "full": 4, "around": "camera" } },
+    "under": { "exposure": 1, "place": "world" },
+    "over": { "exposure": 1, "place": "screen" },
+    "bad-place": { "place": "hud" },
+    "bad-both": { "place": "screen", "distance": 20 },
+    "bad-zero": { "distance": 0 },
+    "bad-from": { "distance": { "sky": 0 } },
+    "bad-field": { "distance": { "from": 5, "to": 9 } },
+    "bad-sky": { "distance": { "from": 5, "sky": 2 } }
+  }
+}

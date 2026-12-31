@@ -150,6 +150,48 @@
     "vfx/texture_config.slots": {
       "min_votes": 1
     },
+    "vfx/texture_loader.records": {
+      "min_votes": 2
+    },
+    "vfx/texture_loader.page": {
+      "min_votes": 1
+    },
+    "vfx/texture_loader.pool": {
+      "min_votes": 1
+    },
+    "vfx/texture_loader.free_slots": {
+      "min_votes": 1
+    },
+    "vfx/texture_record.error": {
+      "min_votes": 1
+    },
+    "vfx/texture_record.generation": {
+      "min_votes": 1
+    },
+    "vfx/gpu_pool.ring_head": {
+      "min_votes": 1
+    },
+    "vfx/gpu_pool.ring_tail": {
+      "min_votes": 1
+    },
+    "vfx/sys.texture_loader": {
+      "min_votes": 1
+    },
+    "vfx/sys.idle_oldest": {
+      "min_votes": 1
+    },
+    "vfx/vfx_slot.next": {
+      "min_votes": 1
+    },
+    "vfx/vfx_slot.refs": {
+      "min_votes": 1
+    },
+    "vfx/vfx_slot.state": {
+      "min_votes": 1
+    },
+    "vfx/vfx_slot.pictures": {
+      "min_votes": 2
+    },
     "vfx/device.properties": {
       "min_votes": 1
     },
@@ -625,6 +667,138 @@
           },
           "pattern": "49 8B 84 24 ?? ?? 00 00 48 89 45 ?? 41 8B 84 24 ?? ?? 00 00 89 45 ?? 41 8B 84 24 ?? ?? 00 00 89 45 ?? 44 88 ?? ?? E8 {vfx/TextureLoaderCreate:rel32} 48 89 83 ?? ?? 00 00",
           "offset": 43
+        }
+      ]
+    },
+    "vfx/TextureTryCreate": {
+      "comment": "Makes a picture of the loader: (loader, record index) -> 1 done, 0 again next frame. A picture the pool has no room for is \"done\" too, with the allocator's answer in its record: 0x27 no room, 0x26 no node left (docs/re/effect-pictures.md 3).",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 55 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? 00 00 8B FA 33 F6 48 C1 E7 06 48 8B D9 48 03 B9 {vfx/texture_loader.records:d32} 44 8B FA 48 39 77 ?? 75"
+        }
+      ]
+    },
+    "@vfx/TextureTryCreate.page": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureTryCreate",
+            "size": 1536
+          },
+          "pattern": "4C 8B 43 {vfx/texture_loader.page:d8} 33 D2 66 C7 85 ?? ?? ?? ?? 00 01 F2 0F 10 40 10 0F 10 08 48 8B 40 08 49 8D 48 FF"
+        }
+      ]
+    },
+    "@vfx/TextureTryCreate.pool": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureTryCreate",
+            "size": 1536
+          },
+          "pattern": "48 23 C1 48 8D 4B {vfx/texture_loader.pool:d8} 49 F7 F0 48 8D 54 24 ?? 4C 8B C0 48 8D 85 ?? ?? ?? ?? 48 89 44 24 20 E8 ?? ?? ?? ?? 80 7C 24 ?? 00 74"
+        }
+      ]
+    },
+    "@vfx/TextureTryCreate.refused": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureTryCreate",
+            "size": 1536
+          },
+          "pattern": "41 B0 0E 41 8B D7 48 8B CB E8 {vfx/TextureSetError:rel32} B0 01"
+        }
+      ]
+    },
+    "@vfx/TextureSetError.store": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureSetError",
+            "size": 64
+          },
+          "pattern": "48 8B 81 {vfx/texture_loader.records:d32} 48 8B F9 44 8B CA 49 C1 E1 06 46 88 44 08 {vfx/texture_record.error:d8}"
+        }
+      ]
+    },
+    "vfx/TextureAcquire": {
+      "comment": "A reference to a picture by its id: its record, a new one from the list of free slots (docs/re/effect-pictures.md 1).",
+      "find": [
+        {
+          "pattern": "40 55 53 57 48 8B EC 48 83 EC 60 48 8B 42 08 48 8B FA 48 0B 02 48 8B D9 75 08 48 83 C4 60 5F 5B 5D C3"
+        }
+      ]
+    },
+    "@vfx/TextureAcquire.slot": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureAcquire",
+            "size": 768
+          },
+          "pattern": "4C 8B BB {vfx/texture_loader.free_slots:d32} 4D 85 FF 0F 84 ?? ?? ?? ?? 33 C9 4C 89 B4 24 ?? ?? ?? ?? 0F 57 C0"
+        }
+      ]
+    },
+    "@vfx/TextureAcquire.generation": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureAcquire",
+            "size": 768
+          },
+          "pattern": "66 C7 46 ?? 01 00 88 46 {vfx/texture_record.generation:d8} 84 C0 75 04 C6 46 ?? 01"
+        }
+      ]
+    },
+    "vfx/PoolTakeBack": {
+      "comment": "(pool, frames done) Room given back in frames the card is done with becomes free again; a ring keeps it until then.",
+      "find": [
+        {
+          "pattern": "40 57 41 54 41 57 48 83 EC 30 48 8B 81 {vfx/gpu_pool.ring_tail:d32} 45 0F B6 E0 4C 8B FA 48 8B F9 48 39 81 {vfx/gpu_pool.ring_head:d32} 0F 84"
+        }
+      ]
+    },
+    "vfx/EffectEvictOldest": {
+      "comment": "(system) Throws the effect out that nobody has used for longest: the head of the idle list.",
+      "find": [
+        {
+          "pattern": "48 83 EC 28 83 B9 {vfx/sys.idle_count:d32} 00 4C 8B C1 75 07 32 C0 48 83 C4 28 C3 8B 81 {vfx/sys.idle_oldest:d32} 85 C0 75 04 33 C9 EB 11 FF C8 48 8D 0C 40 48 C1 E1 06 49 03 88 ?? ?? 00 00 49 2B 88 {vfx/sys.vfx_table:d32}"
+        }
+      ]
+    },
+    "@vfx/EffectEvictOldest.call": {
+      "comment": "vfx/EffectEvict: (system, index) gives back all an effect holds. For one without references only.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/EffectEvictOldest",
+            "size": 160
+          },
+          "pattern": "48 03 D0 E8 {vfx/EffectEvict:rel32} B0 01 48 83 C4 28 C3"
+        }
+      ]
+    },
+    "@vfx/EffectEvict.pictures": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/EffectEvict",
+            "size": 1024
+          },
+          "pattern": "48 39 AC 1F ?? ?? ?? ?? 76 ?? 4C 89 7C 24 20 4D 8B FD 66 90 48 8B 94 1F {vfx/vfx_slot.pictures:d32} 48 8B 8E ?? ?? ?? ?? 48 83 C2 04 4A 8D 14 FA E8 ?? ?? ?? ?? 48 8B 84 1F {vfx/vfx_slot.pictures:d32} 48 8B 8E {vfx/sys.texture_loader:d32} 4A 8D 14 F8"
+        }
+      ]
+    },
+    "@vfx/EffectEvict.idle": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/EffectEvict",
+            "size": 1024
+          },
+          "pattern": "80 64 1F {vfx/vfx_slot.state:d8} FE 66 44 39 6C 1F {vfx/vfx_slot.refs:d8} 75 ?? 48 8B 86 {caps/vfx.pending:d32} 49 8B D4 48 C1 EA 06 41 0F B6 CC 48 8B 14 D0 48 D3 EA F6 C2 01 75 ?? 8B 04 1F 44 8B 44 1F {vfx/vfx_slot.next:d8} 85 C0"
         }
       ]
     },
@@ -1184,6 +1358,44 @@
       ],
       "constants": [
         "vfx/sys.data_store"
+      ]
+    },
+    "vfx.texture_turns": {
+      "symbols": [
+        "vfx/TextureTryCreate",
+        "@vfx/TextureTryCreate.page",
+        "@vfx/TextureTryCreate.pool",
+        "@vfx/TextureTryCreate.refused",
+        "@vfx/TextureSetError.store",
+        "vfx/TextureAcquire",
+        "@vfx/TextureAcquire.slot",
+        "@vfx/TextureAcquire.generation",
+        "vfx/PoolTakeBack",
+        "vfx/EffectEvictOldest",
+        "@vfx/EffectEvictOldest.call",
+        "vfx/EffectEvict",
+        "@vfx/EffectEvict.pictures",
+        "@vfx/EffectEvict.idle"
+      ],
+      "constants": [
+        "vfx/texture_loader.records",
+        "vfx/texture_loader.page",
+        "vfx/texture_loader.pool",
+        "vfx/texture_loader.free_slots",
+        "vfx/texture_record.error",
+        "vfx/texture_record.generation",
+        "vfx/gpu_pool.ring_head",
+        "vfx/gpu_pool.ring_tail",
+        "vfx/sys.texture_loader",
+        "vfx/sys.idle_oldest",
+        "vfx/sys.idle_count",
+        "vfx/sys.vfx_table",
+        "caps/vfx.table_stride",
+        "caps/vfx.pending",
+        "vfx/vfx_slot.next",
+        "vfx/vfx_slot.refs",
+        "vfx/vfx_slot.state",
+        "vfx/vfx_slot.pictures"
       ]
     },
     "vfx.data_use": {
