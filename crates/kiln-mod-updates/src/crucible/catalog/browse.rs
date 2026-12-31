@@ -554,6 +554,18 @@ pub struct FileLine {
     #[serde(deserialize_with = "line")]
     pub name: String,
     pub size: u64,
+    /// Of an optional file, as its record has them.
+    #[serde(default, deserialize_with = "super::record::title")]
+    pub title: Option<String>,
+    #[serde(default, deserialize_with = "super::record::about")]
+    pub about: Option<String>,
+    /// Kiln can install the optional file: the site names its mods.
+    #[serde(default, rename(deserialize = "mods"), deserialize_with = "names_mods")]
+    pub installs: bool,
+}
+
+fn names_mods<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?.as_array().is_some_and(|mods| !mods.is_empty()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

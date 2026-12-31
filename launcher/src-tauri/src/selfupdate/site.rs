@@ -3,7 +3,7 @@
 
 use kiln_launcher_lib::state::{blocking, dirs};
 use kiln_mod_updates::crucible::site::updates::ledger::Ledger;
-use kiln_mod_updates::crucible::site::updates::{Asked, Site, SiteNote, Together};
+use kiln_mod_updates::crucible::site::updates::{Asked, Site, SiteNote, Together, WithFiles};
 use kiln_mod_updates::crucible::site::{self, Client};
 use kiln_manage::library::LibraryRef;
 use kiln_manage::manifest::ModKind;
@@ -122,13 +122,14 @@ pub(crate) fn count(dirs: &DataDirs, installed: Vec<String>) {
     });
 }
 
-/// What the mod list shows of the site: notes on installed mods, the mods the player is asked about, and the mods that
-/// came in one download.
+/// What the mod list shows of the site: notes on installed mods, the mods the player is asked about, the mods that came
+/// in one download, and those whose version has optional files.
 #[derive(Debug, Default, Serialize)]
 pub(crate) struct Said {
     notes: Vec<SiteNote>,
     questions: Vec<Asked>,
     downloads: Vec<Together>,
+    optional: Vec<WithFiles>,
 }
 
 /// From what is on the disk: no request. A part that cannot be read is left out, never the Update buttons.
@@ -139,6 +140,7 @@ pub(crate) fn said(dirs: &DataDirs, profile: &str) -> Said {
         notes: site.notes(profile).unwrap_or_default(),
         questions: site.questions(),
         downloads: site.downloads(profile).unwrap_or_default(),
+        optional: site.with_files(profile).unwrap_or_default(),
     }
 }
 
@@ -146,7 +148,12 @@ pub(crate) fn said(dirs: &DataDirs, profile: &str) -> Said {
 pub(crate) fn said_of(dirs: &DataDirs, mods: &kiln_manage::profile::Profile) -> Said {
     let Some(connections) = Connections::new(true) else { return Said::default() };
     let site = connections.site(dirs);
-    Said { notes: site.notes_of(mods).unwrap_or_default(), questions: Vec::new(), downloads: site.downloads_of(mods).unwrap_or_default() }
+    Said {
+        notes: site.notes_of(mods).unwrap_or_default(),
+        questions: Vec::new(),
+        downloads: site.downloads_of(mods).unwrap_or_default(),
+        optional: site.with_files_of(mods).unwrap_or_default(),
+    }
 }
 
 /// The mods a choice about `kind`/`id` counts for: all of its download.

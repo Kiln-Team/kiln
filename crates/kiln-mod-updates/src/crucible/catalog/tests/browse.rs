@@ -2,7 +2,7 @@
 
 use super::site::{Answer, ok, status, with_header};
 use super::*;
-use crate::crucible::catalog::browse::{CardPage, Got, PackQuery, Query, Trouble, Works};
+use crate::crucible::catalog::browse::{CardPage, Got, PackQuery, Query, Trouble, VersionView, Works};
 use serde_json::{Value, json};
 
 const PACK: &str = "pck_aaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -424,6 +424,13 @@ fn the_filters_words_come_in_one_go_and_are_as_old_as_the_oldest() {
     b.site.put(&format!("{NEXUS}/categories"), status(500));
     let got = b.client().browse_lists().unwrap();
     assert_eq!((got.data.categories.len(), got.as_of.as_deref(), got.trouble.unwrap().why), (8, Some("2026-12-19T12:00:00Z"), "server"));
+}
+
+#[test]
+fn a_versions_page_lists_its_optional_files() {
+    let v: VersionView = serde_json::from_value(json("mod-version-optional.json")).unwrap();
+    let files: Vec<_> = v.files.iter().map(|f| (f.role.as_str(), f.title.as_deref(), f.about.is_some(), f.installs)).collect();
+    assert_eq!(files, [("primary", None, false, false), ("optional", Some("Wind chimes"), true, true), ("optional", Some("Window patterns"), true, false)]);
 }
 
 #[test]

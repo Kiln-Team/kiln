@@ -28,10 +28,10 @@ fn a_record_is_fetched_checked_against_the_feed_and_kept() {
     assert_eq!(record.mods(), [("kiln", "steady-lanterns")]);
     assert!(!record.withdrawn);
     assert_eq!(record.deps[1].url.as_deref(), Some("https://example.org/tallow-core"));
-    assert!(record.holds_exactly(&[(ModKind::Kiln, "Steady-Lanterns")]));
-    assert!(!record.holds_exactly(&[(ModKind::Eml, "steady-lanterns")]));
-    assert!(!record.holds_exactly(&[(ModKind::Kiln, "steady-lanterns"), (ModKind::Kiln, "other")]));
-    assert!(!record.holds_exactly(&[]));
+    assert!(record.holds_exactly(0, &[(ModKind::Kiln, "Steady-Lanterns")]));
+    assert!(!record.holds_exactly(0, &[(ModKind::Eml, "steady-lanterns")]));
+    assert!(!record.holds_exactly(0, &[(ModKind::Kiln, "steady-lanterns"), (ModKind::Kiln, "other")]));
+    assert!(!record.holds_exactly(0, &[]));
     assert_eq!(b.site.asked(&record_url(RECORD)), 1);
 
     b.site.forget();
@@ -156,12 +156,12 @@ fn a_record_with_parts_holds_all_of_them() {
         (ModKind::Eml, "WILDFOLD_Bear"),
         (ModKind::Eml, "wildfold_herds"),
     ];
-    assert!(four.holds_exactly(&found));
-    assert!(!four.holds_exactly(&found[..3]), "one fewer");
-    assert!(!four.holds_exactly(&[found[0], found[1], found[2], (ModKind::Eml, "stranger")]), "one other");
-    assert!(!four.holds_exactly(&[found[0], found[1], found[2], found[3], (ModKind::Eml, "stranger")]), "one more");
-    assert!(!four.holds_exactly(&[found[0], found[1], found[2], found[2]]), "one twice");
-    assert!(!four.holds_exactly(&[found[0], (ModKind::Eml, "wildfold"), found[2], found[3]]), "one of another kind");
+    assert!(four.holds_exactly(0, &found));
+    assert!(!four.holds_exactly(0, &found[..3]), "one fewer");
+    assert!(!four.holds_exactly(0, &[found[0], found[1], found[2], (ModKind::Eml, "stranger")]), "one other");
+    assert!(!four.holds_exactly(0, &[found[0], found[1], found[2], found[3], (ModKind::Eml, "stranger")]), "one more");
+    assert!(!four.holds_exactly(0, &[found[0], found[1], found[2], found[2]]), "one twice");
+    assert!(!four.holds_exactly(0, &[found[0], (ModKind::Eml, "wildfold"), found[2], found[3]]), "one of another kind");
 }
 
 /// Entries `n` more than the four, each with an id of its own.

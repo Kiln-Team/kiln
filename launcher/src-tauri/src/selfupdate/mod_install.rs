@@ -184,9 +184,10 @@ fn site_of<'a>(connections: &'a Option<Connections>, dirs: &'a kiln_manage::path
     connections.as_ref().map(|c| c.site(dirs)).ok_or_else(|| Error::new(kiln_manage::ErrorCode::Unsupported, "kiln.nexus is not open."))
 }
 
-/// What the window says about `target`, kept for its button. Reads only.
+/// What the window says about `target`, kept for its button. Reads only. `optional`: the optional files that are ticked
+/// (`id`), those that are there already too; None: as they are there now.
 #[tauri::command]
-pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String>) -> Result<Value, Error> {
+pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String>, optional: Option<Vec<String>>) -> Result<Value, Error> {
     blocking(move || {
         let found = found_of(token)?;
         let dirs = dirs()?;
@@ -195,14 +196,14 @@ pub async fn mod_install_view(token: u64, target: Target, game_id: Option<String
         with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
             let mut view = match &target {
                 Target::Profile { id } => {
-                    let (view, _) = install::view(ctx, &site, &found, id)?;
+                    let (view, _) = install::view_with(ctx, &site, &found, id, optional.as_deref())?;
                     if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
                         open.profiles.insert(id.clone(), view.clone());
                     }
                     to_value(view)?
                 }
                 Target::Server { id } => {
-                    let (view, _) = server::view(ctx, &site, &found, &instance::get(id)?)?;
+                    let (view, _) = server::view_with(ctx, &site, &found, &instance::get(id)?, optional.as_deref())?;
                     if let Some(open) = OPEN.lock().unwrap().get_mut(&token) {
                         open.servers.insert(id.clone(), view.clone());
                     }
