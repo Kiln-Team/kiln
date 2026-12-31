@@ -11018,7 +11018,7 @@
       },
       "effect-textures": {
         "title": "Efeitos invisíveis: não há espaço para as texturas",
-        "text": "Mais efeitos foram mostrados ao mesmo tempo do que cabem na sua memória de vídeo. Alguns, do jogo ou de um mod, ficaram invisíveis naquele momento.",
+        "text": "Foram mostrados ao mesmo tempo mais efeitos do que cabem na sua memória de vídeo. Alguns, do jogo ou de um mod, ficaram invisíveis naquele momento.",
         "texture": "A primeira que ficou de fora: {texture}.",
         "mods": "Mods com mais texturas de efeitos: {mods}."
       },
