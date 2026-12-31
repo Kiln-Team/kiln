@@ -350,6 +350,14 @@ bool join_model(const Layout& l, const kpl::Guid& guid, const std::vector<const 
     return true;
 }
 
+uint64_t resource_gen() {
+    if (!g_inside) return 0;
+    if (g_inside->header.size >= offsetof(KilnAssetsInternalApi, resource_generation) + sizeof g_inside->resource_generation &&
+        g_inside->resource_generation)
+        return g_inside->resource_generation();
+    return g_inside->registry_generation();
+}
+
 void join_all() {
     auto joins = std::make_unique<Joins>();
     joins->files = read_files();
@@ -370,7 +378,7 @@ void join_all() {
     std::lock_guard lock(g_join_mu);
     publish_locked(std::move(out));
     if (!g_inside) return;
-    joins->registry = g_inside->registry_generation();
+    joins->registry = resource_gen();
     g_joins = std::move(joins);
 }
 
@@ -469,7 +477,7 @@ void regions_unload() { g_on.store(false, std::memory_order_release); }
 
 void regions_refresh() {
     if (!g_inside || !regions_active()) return;
-    const uint64_t now = g_inside->registry_generation();
+    const uint64_t now = resource_gen();
     std::lock_guard lock(g_join_mu);
     if (!g_joins || g_joins->registry == now) return;
     try {
@@ -497,7 +505,7 @@ void regions_refresh() {
                                     "(kiln/state/registry.json has the mods that changed it)", name.c_str(), mods.c_str());
         }
         if (changed) publish_locked(std::move(next));
-        g_joins->registry = g_inside->registry_generation();
+        g_joins->registry = resource_gen();
     } catch (const std::exception& e) {
         g_joins->registry = now;
         logf(KILN_LOG_WARN, "visuals: the models with hidden regions could not be looked at again: %s", e.what());

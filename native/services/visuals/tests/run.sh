@@ -228,6 +228,7 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload rig rig_broken springs; do
     "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones" "$scenario"
 done
+KILN_OUT=$KILN_OUT bash "$here/strand_routes_test.sh"
 
 # Preview figure strand slots (strand_figure_core.h + strand_figure.cpp): inventory, tinting, barber and creator figures
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \

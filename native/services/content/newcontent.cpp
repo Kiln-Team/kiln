@@ -3933,7 +3933,10 @@ bool asset_generation(uint64_t* out) {
             return false;
         table.store(t = x, std::memory_order_release);
     }
-    *out = t->registry_generation();
+    *out = (t->header.size >= offsetof(KilnAssetsInternalApi, resource_generation) + sizeof t->resource_generation &&
+            t->resource_generation)
+               ? t->resource_generation()
+               : t->registry_generation();
     return *out != 0;
 }
 

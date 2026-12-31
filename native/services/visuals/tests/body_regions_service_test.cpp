@@ -174,6 +174,8 @@ static uint32_t g_put_flags = 0, g_puts = 0;
 static KilnAssetsApi g_assets{};
 // kiln.internal.assets: whose copy is served, as the store answers it; `g_model` is what a read gives
 static uint64_t g_generation = 1;
+static uint64_t g_reg_only_generation = 1;
+static int g_serves_calls = 0;
 static bool g_ours = false;
 static std::string g_composed;
 static KilnAssetsInternalApi g_inside{};
@@ -222,9 +224,13 @@ static void assets_setup() {
 
 static void inside_setup() {
     g_inside.header = {sizeof g_inside, KILN_ASSETS_INTERNAL_VERSION};
-    g_inside.registry_generation = [] { return g_generation; };
+    g_inside.registry_generation = [] { return g_reg_only_generation; };
+    g_inside.resource_generation = [] { return g_generation; };
     g_inside.composed_by = [](const KilnAssetKey*, KilnStr mods, uint32_t) { g_composed.assign(mods.ptr, mods.len); };
-    g_inside.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t { return owner == 7 && g_ours; };
+    g_inside.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t {
+        ++g_serves_calls;
+        return owner == 7 && g_ours;
+    };
 }
 static size_t times(const std::string& log, const char* text) {
     size_t n = 0;
@@ -419,11 +425,15 @@ int main(int argc, char** argv) {
     g_instances[9][kCount] = 0;
 
     // ---- another mod replaces the model later ----
+    g_serves_calls = 0;
     kbr::regions_refresh();  // nothing changed since the join: nothing is read or put
-    CHECK(g_puts == 1);
+    CHECK(g_puts == 1 && g_serves_calls == 0);
+    ++g_reg_only_generation;  // unrelated reference/blob/icon moves registry_generation only: no refresh
+    kbr::regions_refresh();
+    CHECK(g_puts == 1 && g_serves_calls == 0);
     ++g_generation;  // another resource changed
     kbr::regions_refresh();
-    CHECK(g_puts == 1);
+    CHECK(g_puts == 1 && g_serves_calls == 1);
     // the same vertices (other materials, say): joined into the mod's copy
     Bytes painted = stock;
     painted[0] ^= 1;
