@@ -6,6 +6,7 @@
 #include <iostream>
 #include "fake_gf.h"
 #include "../npcai.cpp"
+#include "../../world/entity_changes.h"
 
 namespace {
 thread_local bool test_tick = true;
@@ -16,6 +17,7 @@ bool exists[6] = {false, true, true, true, true, false};
 bool has_health[6] = {false, true, true, true, false, true};
 bool is_villager[6] = {false, false, false, true, true, true};
 constexpr uint32_t kFaction = 1, kNpc = 2, kHealth = 3;
+int walks = 0;  // searches of the world for villagers
 bool body_row = true;
 uint32_t gunther_mode = KILN_VILLAGER_CIVILIAN, gunther_flags = 0;
 bool game_hostile(void* a, void* b) { return a && b && *static_cast<const uint8_t*>(a) != *static_cast<const uint8_t*>(b); }
@@ -66,6 +68,7 @@ int main() {
     };
     world.find = [](uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t* count) -> KilnResult {
         *count = 0;
+        ++walks;
         for (KilnEntity e = 1; e < 6; ++e)
             if (exists[e] && hash == kNpc && is_villager[e] && *count < cap) out[(*count)++] = e;
         return KILN_OK;
@@ -134,6 +137,34 @@ int main() {
     g_vb_pre = 0;
     tick();
     assert(g_bodies.count(3) && !call_hostile(&factions[2], &factions[3]));
+
+    // the entity feed (since 0.2.0-dev.33.46): the same scans, and the world is searched only for a change
+    static KilnWorldChangesInternalApi changes{};
+    changes.read = [](uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) {
+        return kw::entity_changes::log().read(epoch, cursor, out, cap, n);
+    };
+    kw::entity_changes::log().start();
+    on_world(&stop, nullptr);
+    walks = 0, g_vb_pre = 0;
+    ticks(4 * kVbScanEvery);
+    assert(walks == 4 && g_bodies.count(3));  // without it: every scan
+    on_world(&stop, nullptr);
+    g_world_changes = &changes;
+    walks = 0, g_vb_pre = 0;
+    ticks(4 * kVbScanEvery);
+    assert(walks == 1 && g_bodies.size() == 1 && g_bodies.count(3) && g_shielded.count(3));
+    kw::entity_changes::log().record(4, KILN_WORLD_CHANGE_BORN);  // someone on the list already, or no villager: no search
+    kw::entity_changes::log().record(1, KILN_WORLD_CHANGE_BORN);
+    ticks(kVbScanEvery);
+    assert(walks == 1);
+    exists[5] = true;
+    kw::entity_changes::log().record(5, KILN_WORLD_CHANGE_BORN);
+    ticks(kVbScanEvery);
+    assert(walks == 2 && g_bodies.count(5) && g_shielded.count(5) && !call_hostile(&factions[2], &factions[5]));
+    exists[5] = false;
+    ticks(kVbScanEvery);
+    assert(walks == 3 && !g_bodies.count(5) && g_bodies.count(3));
+    g_world_changes = nullptr;
 
     // a start without combat bodies: nothing is scanned, nothing hooked for villagers
     clear_entities();

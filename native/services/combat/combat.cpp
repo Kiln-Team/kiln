@@ -59,6 +59,7 @@
 #include "inline_hit_layout.h"
 #include "environment_damage.h"
 #include "villager_guard.h"
+#include "../world/entity_list.h"
 #include "../world/kiln_world_changes_internal.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/items.g.h"
@@ -254,6 +255,7 @@ bool g_vg_backstop_told = false;          // tick: its loss was logged
 uint64_t g_vg_pres = 0;                   // tick: Pre runs since the guard was armed (the scans below)
 constexpr uint64_t kVgScanEvery = 25;     // Pre runs between scans for villagers with a body and backstop checks (~1 s)
 std::vector<uint32_t> g_vg_bodies;        // tick: the villagers with a body the last scan found (the Pre floor's civilians)
+kw::EntityList g_vg_villagers{640};       // tick: every villager; the world is walked only when one may have come or gone
 std::mutex g_vg_mu;                         // the backstop's skipped deaths, to put back to 1 in Pre
 std::vector<uint32_t> g_vg_skipped;         // g_vg_mu
 std::string g_vg_detail;                    // tick: why not armed / no backstop
@@ -1490,6 +1492,7 @@ void reset_world(const char* why) {
     sync_mid_hooks();
     g_vg.clear();
     g_vg_bodies.clear();
+    g_vg_villagers.reset();
     {
         std::lock_guard l(g_vg_mu);
         g_vg_skipped.clear();
@@ -1659,12 +1662,10 @@ void villager_guard_pre() {
     if (g_vg_pres++ % kVgScanEvery == 0) {
         if (g_vg_backstop_set || g_vg_backstop.load()) villager_backstop_check();
         if (g_world_api && g_world_api->find) {
-            static std::vector<KilnEntity> buf(4096);
-            uint32_t n = 0;
+            kw::WorldPorts ports{g_world_api, g_world_changes, kDynamicNpcHash};
             g_vg_bodies.clear();
-            if (g_world_api->find(kDynamicNpcHash, buf.data(), static_cast<uint32_t>(buf.size()), &n) == KILN_OK)
-                for (uint32_t i = 0; i < n && i < buf.size(); ++i)
-                    if (villager_body(buf[i])) g_vg_bodies.push_back(buf[i]);
+            for (KilnEntity e : g_vg_villagers.update(g_vg_pres, ports))
+                if (villager_body(e)) g_vg_bodies.push_back(e);
         }
     }
     std::vector<uint32_t> skipped;
