@@ -10,7 +10,30 @@
       "tint": "#dff2ff",
       "emissive": { "map": "textures/runes.png", "color": "#7fd4ff", "strength": 8 }
     },
-    "frost_grip": { "kind": "cloth", "tint": "#2a2f3a" }
+    "frost_grip": { "kind": "cloth", "tint": "#2a2f3a" },
+    "frost_grip_woven": {
+      "kind": "cloth",
+      "tint": "#2a2f3a",
+      "detail": {
+        "normal": "textures/weave_n.png",
+        "occlusion": "textures/weave_ao.png",
+        "uvScale": 8
+      }
+    },
+    "frost_weathered": {
+      "kind": "metal",
+      "albedo": "textures/steel.png",
+      "normal": "textures/steel_n.png",
+      "metallicRoughness": "textures/steel_mr.png",
+      "height": "textures/steel_h.png",
+      "tint": "#dff2ff",
+      "secondLayer": {
+        "blend": { "map": "textures/frost_mask.png", "heightRange": 0.35 },
+        "tint": "#d8ecff",
+        "roughness": 0.85,
+        "metallic": 0
+      }
+    }
   },
   "vfx": {
     "frost_sparks": {

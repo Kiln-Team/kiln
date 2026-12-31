@@ -227,11 +227,12 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
 
   /** A submesh's material record: the index's (by id, with the submesh's render flags) or the spike's inline one. */
   const materialOf = (sm) => materialDesc(typeof sm.material === 'string' ? s.art.materials[sm.material] : sm.material, sm.flags ?? null);
-  const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2'];
+  const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2',
+    'blend', 'albedo1', 'normal1', 'params1', 'height', 'height1', 'tint0_1', 'tint1_1', 'tint2_1', 'overlayNormal', 'overlayAo'];
   /** A material without the character's tint layers (its mask maps are not even loaded). */
   const untinted = (desc) => {
-    const { tint0, tint1, tint2, ...maps } = desc.maps ?? {};
-    return { ...desc, tintBits: 0, maps };
+    const { tint0, tint1, tint2, tint0_1, tint1_1, tint2_1, ...maps } = desc.maps ?? {};
+    return { ...desc, tintBits: 0, tintBits1: 0, maps };
   };
 
   /** A material and the textures it holds for as long as it lives (released when the pool frees it). */
@@ -239,7 +240,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     const maps = {}, held = [];
     try {
       await Promise.all(MAP_ROLES.filter((r) => desc.maps?.[r]).map(async (role) => {
-        const srgb = role === 'albedo';
+        const srgb = role === 'albedo' || role === 'albedo1';
         const key = texKey(desc.maps[role], srgb, false);
         try {
           maps[role] = await texture(desc.maps[role], srgb, false);

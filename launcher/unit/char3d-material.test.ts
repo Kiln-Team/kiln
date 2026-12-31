@@ -82,3 +82,47 @@ test("a material: maps, UV scale, two-sided, anisotropy, reflectance, the cornea
   Mat.disposeMaterial(cap);
   expect(freed).toBe(1);
 });
+
+test("two blended layers and repeating detail overlay: defines, uniforms, vertex colors, and shader patches", () => {
+  const shared = Mat.sharedUniforms();
+  const maps = {
+    albedo: tex(), normal: tex(), params: tex(), height: tex(),
+    blend: tex(), albedo1: tex(), normal1: tex(), params1: tex(), height1: tex(), tint1_1: tex(),
+    overlayNormal: tex(), overlayAo: tex(),
+  };
+  const layered = desc({
+    pbrFlags: ["SampleAo"],
+    layerParameters: 3,
+    blendMapTexcoordScaling: [2, 3],
+    texCoordScaling: [1, 1],
+    texCoordScaling1: [4, 4],
+    constantReflectance: 0.4,
+    constantReflectance1: 0.8,
+    heightBlendingRange1: 0.3,
+    tintBits1: 2,
+    overlayNormalMapTexCoordScaling: [8, 8],
+    overlayNormalMapVertexColorChannelSwizzle: 255,
+  });
+  const defs = Mat.definesOf(layered, "opaque", maps).defines;
+  for (const need of ["KILN_PARAMS", "KILN_AO", "KILN_LAYER2", "KILN_BLEND_MAP", "KILN_HEIGHT_BLEND", "KILN_TINT1", "KILN_NORMAL1", "KILN_PARAMS1", "KILN_OVERLAY", "KILN_OVERLAY_AO"]) {
+    expect(defs).toContain(need);
+  }
+  const mat = Mat.createMaterial(layered, { maps, shared });
+  expect(mat.vertexColors).toBe(false);  // blendMap + overlay swizzle 255 needs no vertex color
+  const u = mat.userData.kiln.uniforms;
+  expect(u.kBlendScale.value.toArray()).toEqual([2, 3]);
+  expect(u.kScale1.value.toArray()).toEqual([4, 4]);
+  expect(u.kOverlayScale.value.toArray()).toEqual([8, 8]);
+  expect(u.kHeightRange1.value).toBe(0.3);
+  expect(u.kTintBits1.value).toBe(2);
+  // Vertex-colour blend or overlay vertex channel enables vertexColors when geometry has color
+  const vtxBlend = Mat.createMaterial(desc({ layerParameters: 5, overlayNormalMapVertexColorChannelSwizzle: 1 }), { maps: { albedo: tex(), albedo1: tex(), overlayNormal: tex() }, shared });
+  expect(vtxBlend.vertexColors).toBe(true);
+  expect(vtxBlend.userData.kiln.uniforms.kBlendChannel.value).toBe(1);
+  // Patch compiles all new defines cleanly against this three.js
+  const sh = { uniforms: {} as Record<string, unknown>, fragmentShader: THREE.ShaderLib.physical.fragmentShader, vertexShader: THREE.ShaderLib.physical.vertexShader };
+  Mat.patchShader(sh, defs, u);
+  expect(sh.fragmentShader).toContain("smoothstep( kCenter - kHeightRange1, kCenter + kHeightRange1, 2.0 * kRawBlend - 1.0 )");
+  expect(sh.fragmentShader).toContain("normalize( normal + ( kOvWorld - kVertNormal ) )");
+  expect(sh.fragmentShader).toContain("texture2D( kOverlayAo, kUvOverlay ).r");
+});

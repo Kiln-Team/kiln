@@ -116,6 +116,7 @@ export const PBR_FLAGS = ['EnableDissolve', 'EnableHashedAlpha', 'EnableGradient
   'EnableAnisotropicSpecular', 'FlipBackfaceNormals', 'MultiplyAlphaByVertexAlpha', 'DisableFrostShader', 'DisableSnowShader',
   'DisableWetnessShader', 'EnableFrostShaderGlitter', 'LegacyTranslucency', 'FoliageTranslucency'];
 const layer0 = (v) => (Array.isArray(v) ? v[0] : v);  // a block field per layer
+const layer1 = (v) => (Array.isArray(v) ? v[1] : null);
 const fin = (...xs) => xs.find((x) => typeof x === 'number' && Number.isFinite(x));
 const pairOf = (v) => {
   if (Array.isArray(v) && v.length >= 2 && typeof v[0] === 'number' && typeof v[1] === 'number' && Number.isFinite(v[0]) && Number.isFinite(v[1])) return [v[0], v[1]];
@@ -125,9 +126,11 @@ const pairOf = (v) => {
 
 /**
  * A material record -> the one material.js reads: {guid, name, pbrFlags, renderFlags, tintBits, texCoordScaling,
- * constantReflectance, multiplyAlbedoVertexColorChannelSwizzle, anisotropyStrength, maps}. FORMAT.md keeps the render
- * flags on the submesh (`flags`) and the PBR flags on the material (`flags`); the spike has both on the material. Where
- * the index's own field is empty or null, the decoded `block` (every field per layer: layer 0 is the one drawn) gives it.
+ * constantReflectance, multiplyAlbedoVertexColorChannelSwizzle, anisotropyStrength, layerParameters,
+ * blendMapTexcoordScaling, texCoordScaling1, constantReflectance1, heightBlendingRange1, tintBits1,
+ * anisotropyStrength1, overlayNormalMapTexCoordScaling, overlayNormalMapVertexColorChannelSwizzle, maps}. FORMAT.md
+ * keeps the render flags on the submesh (`flags`) and the PBR flags on the material (`flags`); the spike has both on
+ * the material. Where the index's own field is empty or null, the decoded `block` gives it.
  */
 export function materialDesc(m, submeshFlags = null) {
   if (!m) return { pbrFlags: [], renderFlags: submeshFlags ?? [], maps: {} };
@@ -137,14 +140,28 @@ export function materialDesc(m, submeshFlags = null) {
   const b = m.block ?? {};
   const bits = typeof b.flags === 'number' ? b.flags : null;
   const pbrFlags = Array.isArray(m.flags) && m.flags.length ? m.flags : bits != null ? PBR_FLAGS.filter((_, i) => (bits >>> i) & 1) : [];
-  const scale = pairOf(m.texCoordScaling) ?? pairOf(Array.isArray(b.texCoordScaling) ? b.texCoordScaling[0] : b.texCoordScaling);
+  const posPair = (s) => (s && s[0] > 0 && s[1] > 0 ? s : [1, 1]);
+  const scale = pairOf(m.texCoordScaling) ?? pairOf(layer0(b.texCoordScaling));
+  const scale1 = pairOf(m.texCoordScaling1) ?? pairOf(layer1(b.texCoordScaling));
+  const blendScale = pairOf(m.blendMapTexcoordScaling) ?? pairOf(b.blendMapTexcoordScaling);
+  const overlayScale = pairOf(m.overlayNormalMapTexCoordScaling) ?? pairOf(b.overlayNormalMapTexCoordScaling);
+  const hasOverlay = !!(m.maps?.overlayNormal);
   return {
     guid: m.guid, name: m.name, effect: m.effect, pbrFlags, renderFlags: submeshFlags ?? [],
     tintBits: fin(m.tintBits, b.albedoTintShaderData?.[0]?.enableLayerBitMask, 0),
-    texCoordScaling: scale && scale[0] > 0 && scale[1] > 0 ? scale : [1, 1],
+    texCoordScaling: posPair(scale),
     constantReflectance: fin(m.constantReflectance, layer0(b.constantReflectance), 0.5),
     multiplyAlbedoVertexColorChannelSwizzle: fin(m.albedoVertexColorSwizzle, m.multiplyAlbedoVertexColorChannelSwizzle, b.multiplyAlbedoVertexColorChannelSwizzle, 255),
     anisotropyStrength: fin(m.anisotropyStrength, layer0(b.anisotropyStrength), b.anisotropy, 0),
+    layerParameters: fin(m.layerParameters, b.layerParameters, 0),
+    blendMapTexcoordScaling: posPair(blendScale),
+    texCoordScaling1: posPair(scale1),
+    constantReflectance1: fin(m.constantReflectance1, layer1(b.constantReflectance), 0.5),
+    heightBlendingRange1: fin(m.heightBlendingRange1, layer1(b.heightBlendingRange), 1.0),
+    tintBits1: fin(m.tintBits1, b.albedoTintShaderData?.[1]?.enableLayerBitMask, 0),
+    anisotropyStrength1: fin(m.anisotropyStrength1, layer1(b.anisotropyStrength), 0),
+    overlayNormalMapTexCoordScaling: posPair(overlayScale),
+    overlayNormalMapVertexColorChannelSwizzle: fin(m.overlayNormalMapVertexColorChannelSwizzle, b.overlayNormalMapVertexColorChannelSwizzle, hasOverlay ? 255 : 0),
     maps: m.maps ?? {},
   };
 }
