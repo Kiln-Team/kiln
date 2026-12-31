@@ -995,6 +995,9 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     }
 
     private const uint TeleportCountComponent = 0xbffe34ef;  // keen::ecs::TeleportCount: the counter is its first byte
+    // keen::ecs::EntityAttachment, keen::ecs::ServerSlotAttachment: a player has one of them while seated on another entity
+    // (docs/re/world.md "A seated player's focus")
+    private const uint EntityAttachmentComponent = 0x73d5ab7d, SlotAttachmentComponent = 0x430f162d;
 
     internal PredictionWatch.Player ReadLocalPlayer()
     {
@@ -1007,14 +1010,17 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             if (combat->Health(state.Local, &health) == KilnAbi.Ok) dead = health.Dead != 0;
         }
         byte? teleports = null;
+        var attached = false;
         var world = (WorldPrefix*)ServiceUtf8("kiln.world"u8, 1);
         if (world != null && world->Header.Size >= (uint)sizeof(WorldPrefix) && world->Component != null)
         {
             uint size = 0;
             var count = (byte*)world->Component(state.Local, TeleportCountComponent, &size);
             if (count != null && size >= 1) teleports = *count;
+            attached = world->Component(state.Local, EntityAttachmentComponent, &size) != null ||
+                world->Component(state.Local, SlotAttachmentComponent, &size) != null;
         }
-        return new(state.Local, dead, teleports);
+        return new(state.Local, dead, teleports, attached);
     }
 
     /// <summary>What currently holds the hosted server world's step (UI thread, only when HostedPause trips):
