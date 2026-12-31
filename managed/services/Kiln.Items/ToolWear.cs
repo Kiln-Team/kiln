@@ -321,6 +321,12 @@ public static unsafe partial class Items
                 old.Detach?.Invoke();
                 return Track(new ToolWearRule(tool, handle, mod, owner, modId));
             });
+            if (mod is { Gone: true } || rule.Gone)
+            {
+                Rules.TryRemove(new KeyValuePair<(ulong, uint), ToolWearRule>((owner, tool.Value), rule));
+                Remove(rule, fromOwner: false);
+                return new ToolWearResult { Reason = "ModUnloaded" };
+            }
             Start();
             if (!DrainRules(t)) Changed(tool, before, Read(t, tool));
             return new ToolWearResult { Ok = true, Rule = rule };
@@ -331,8 +337,8 @@ public static unsafe partial class Items
             if (rule.Mod is { } mod)
             {
                 Action retire = () => Remove(rule, fromOwner: false);
-                mod.Retiring += retire;
-                rule.Detach = () => mod.Retiring -= retire;
+                if (mod.TryOnRetiring(retire)) rule.Detach = () => mod.Retiring -= retire;
+                else Remove(rule, fromOwner: false);
             }
             return rule;
         }

@@ -174,8 +174,12 @@ public static unsafe class EcsPrograms
             };
         }
         binding.Handle = handle;
-        mod.Retiring += binding.Dispose;
         ClientBindings.Watch(binding);
+        if (!mod.TryOnRetiring(binding.Dispose))
+        {
+            binding.Dispose();
+            return new EcsProgramBinding(false, "the mod has unloaded", world, null);
+        }
         var (state, why) = binding.WorldState();
         return state is ProgramRefused or ProgramFaulted or ProgramSkipped ||
             (state == ProgramPending && why == "registered from the next client world")
@@ -364,7 +368,11 @@ public static unsafe class EcsPrograms
             return result;
         }
         binding.Handle = handle;
-        mod.Retiring += binding.Dispose;
+        if (!mod.TryOnRetiring(binding.Dispose))
+        {
+            binding.Dispose();
+            return 3;
+        }
         bound = binding;
         return 0;
     }
