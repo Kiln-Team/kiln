@@ -674,7 +674,9 @@ join check judges the tree again each step, until it passes. The rest of the tre
 - **A copy first:** before anything changes, the tree as it was is written to `kiln.log` and to
   `kiln/data/kiln.skills/trees/<date>-<time>-<n>.txt` (node id and level per line). The line "player entity N joined with a
   skill tree over its points" says which file is whose.
-- **What is reported:** `GameNodesRefundedEvent` and `strips()` say which nodes and how many levels.
+- **What is reported:** `GameNodesRefundedEvent` and `strips()` say which nodes and how many levels. Once in the world, the
+  player reads "Your skills now cost more than your skill points, so N skill levels were given back": in chat in the server's
+  language, the player who hosts on their own screen.
 - **A mod that wants the whole reset** can do it from that event (`Progression.Respec`, [recipe](#respec-and-loadout-mods-a-recipe)).
 - Only the server needs this Kiln. A vanilla server, or an older Kiln, resets the whole tree as before. If Kiln can't take a
   step (the game's sum can't be read), the game's own reset happens and `kiln.log` says why.

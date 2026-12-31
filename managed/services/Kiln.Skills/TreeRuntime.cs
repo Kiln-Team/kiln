@@ -262,6 +262,7 @@ public static partial class Skills
                 }
                 foreach (var gone in GameTree.TakeStrips())
                     if (Events.HasSubscribers<GameNodesRefundedEvent>()) Events.Post(gone);
+                LoginNotice.Tick();
                 try
                 {
                     GameTreeGate.Tick();  // kiln#236: clients without Kiln while the tree moves the game's indices

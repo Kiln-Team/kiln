@@ -487,6 +487,9 @@ constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
 // kiln-rules says how far a glider's step is and on which clock, for Kiln.Rules' air currents
 // (services/rules/kiln_rules_internal.h, since mod API 0.2.80): without it no player is ever lifted.
 constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
+// kiln-skills says whose skill tree gave levels back at a join, for the line Kiln.Skills tells that player
+// (services/skills/kiln_skills_internal.h, since 0.2.0-dev.33.45).
+constexpr std::string_view kSkillsInternalService = "kiln.internal.skills";
 // Kiln.Content reads authoritative budgets and drains refusal diagnostics. Keep
 // the published table private to Kiln services and the managed host.
 constexpr std::string_view kBuffRoomService = "kiln.internal.buff_room";
@@ -512,7 +515,8 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kAssetsInternalService || sv(name) == kRiderViewService || sv(name) == kFlightLeadService ||
         sv(name) == kFootLeadService || sv(name) == kDrawnSlotsService || sv(name) == kCreatureModelService || sv(name) == kBoneLayerService ||
         sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
-        sv(name) == kOfferReachService || sv(name) == kRulesInternalService || sv(name) == kBuffRoomService ||
+        sv(name) == kOfferReachService || sv(name) == kRulesInternalService || sv(name) == kSkillsInternalService ||
+        sv(name) == kBuffRoomService ||
         sv(name) == kSpellEquipmentService || sv(name) == kBuildRemovedPropsService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)

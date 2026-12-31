@@ -42,6 +42,7 @@
 #include "kiln_boot_collector.hpp"
 #include "kiln_game_enum.hpp"
 #include "kiln_skills.h"
+#include "kiln_skills_internal.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_assets.h"
 #include "services/kiln_profile.h"
@@ -1089,10 +1090,12 @@ struct StripPending {
     bool repair = false;  // kiln#236: the repair of a saved tree for the edited tree (not unknown ids)
     bool trimmed = false;  // levels given back from a tree over its points (trim_afford.h)
     std::string copy = {};  // trimmed: where the tree as it was is written (keep_copy)
+    uint32_t given = 0;     // trimmed, on the first of its records: how many levels in all
 };
 std::vector<StripPending> g_strip_pending;
 std::mutex g_trim_mu;
 trim::Sessions g_trim;  // trees over their points, while their levels are given back one by one (g_trim_mu)
+std::vector<KilnSkillsTrim> g_trim_told;  // what Kiln.Skills tells players, until it takes it (g_strip_mu)
 std::atomic<uint64_t> g_stripped{0};
 std::atomic<uint64_t> g_step{0};
 
@@ -1400,7 +1403,7 @@ bool trim_one(uint8_t* iter, uint8_t* u, void* tree, uint8_t* ui) {
     return false;
 }
 
-// The check passed a list: what the rounds before gave back is recorded (GameNodesRefundedEvent).
+// The check passed a list: what the rounds before gave back is recorded (GameNodesRefundedEvent) and the player is told.
 void trim_passed(uint8_t* iter) {
     std::optional<trim::Session> done;
     const uint8_t* u = login_list(iter);
@@ -1418,7 +1421,8 @@ void trim_passed(uint8_t* iter) {
         KilnSkillsStrip& s = g_strips.add(g_step.load());
         for (size_t k = first; k < given.size() && s.count < 16; ++k, ++s.count)
             s.ids[s.count] = given[k].first, s.levels[s.count] = given[k].second;
-        g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), false, true, done->copy});
+        g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), false, true, done->copy,
+                                   first ? 0u : static_cast<uint32_t>(done->levels_given())});
     }
 }
 
@@ -2356,6 +2360,19 @@ const KilnSkillsApi kTable = {
     &t_cost_unlock, &t_disconnected_native, &t_bridge_state,
 };
 
+// kiln.internal.skills, for managed Kiln.Skills alone (since 0.2.0-dev.33.45)
+uint32_t KILN_CALL ti_take_trims(KilnSkillsTrim* out, uint32_t capacity) {
+    if (!out) return 0;
+    std::lock_guard lock(g_strip_mu);
+    const auto n = static_cast<uint32_t>(std::min<size_t>(g_trim_told.size(), capacity));
+    std::copy_n(g_trim_told.begin(), n, out);
+    g_trim_told.erase(g_trim_told.begin(), g_trim_told.begin() + n);
+    return n;
+}
+const KilnSkillsInternalApi kInternalTable = {
+    {sizeof(KilnSkillsInternalApi), KILN_SKILLS_INTERNAL_VERSION}, sizeof(KilnSkillsInternalApi), 0, &ti_take_trims,
+};
+
 // ------------------------------------------------------------------------------------------------ ticks ---------
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
@@ -2380,6 +2397,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         {
             std::lock_guard lock(g_strip_mu);
             if (KilnSkillsStrip* r = g_strips.find(p.seq)) r->entity = who, s = *r;
+            if (p.given && who && g_trim_told.size() < 64) g_trim_told.push_back({who, p.given});
         }
         std::string ids;
         for (uint32_t k = 0; k < s.count && k < 16; ++k) ids += (k ? ", " : "") + hex32(s.ids[k]) + " L" + std::to_string(s.levels[k] >> 5);
@@ -2405,8 +2423,9 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     if (ev->kind == KILN_WORLD_SERVER) shadow::server_world_stopping();
     if (ev->kind == KILN_WORLD_SERVER) {
-        std::lock_guard lock(g_trim_mu);
+        std::scoped_lock lock(g_trim_mu, g_strip_mu);
         g_trim.clear();
+        g_trim_told.clear();
     }
     if (ev->kind == KILN_WORLD_CLIENT) shadow::client_world_stopping();
     const uintptr_t T = g_api->singleton(ev->world, kstr("g38_skilltree::SkillTree"));
@@ -2604,6 +2623,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);
+    api->register_service(owner, kstr(KILN_SKILLS_INTERNAL_SERVICE), &kInternalTable);
     const KilnResult rc = api->register_service(owner, kstr(KILN_SKILLS_SERVICE), &kTable);
     if (rc != KILN_OK) look::shutdown_labels();  // a failed registration gets no on_unload
     return rc;
