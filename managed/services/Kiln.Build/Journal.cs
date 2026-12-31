@@ -883,7 +883,7 @@ public static partial class Build
                     {
                         await new HistoryWait(run);
                         reversal.Settled();
-                        waitStart = DateTime.UtcNow;
+                        waitStart = Build.Elapsed;
                         left = _jobSettings.CellsPerTick;
                         continue;
                     }
