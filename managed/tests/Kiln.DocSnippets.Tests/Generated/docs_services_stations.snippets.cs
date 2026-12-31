@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_stations_17
     {
         public async Task Run()
         {
-#line 1448 "docs/kiln/services/stations.md"
+#line 1449 "docs/kiln/services/stations.md"
 Blocks.Define("swap-essence", new RecipeBlock
 {
     Station = Stations.GemForge,
@@ -26,7 +26,7 @@ namespace DocSnippets.docs_services_stations_18
     {
         public async Task Run()
         {
-#line 1491 "docs/kiln/services/stations.md"
+#line 1492 "docs/kiln/services/stations.md"
 EntityId forge = EntityId.None;
 var window = Ui.Window("Essence ritual", ui => ui.Text($"At forge {forge}"), new UiWindowOptions { StartOpen = false });
 Ui.Crafting.AddPanel("Essence ritual", (ui, screen) =>
