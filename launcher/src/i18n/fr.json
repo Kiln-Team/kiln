@@ -485,7 +485,7 @@
       "xpOf": ", {xp:N0} XP sur {needed:N0}",
       "xpPending": " (+{pending:N0})",
       "pointsUnspent": ". {points} points de compétence sur {total} non dépensés.",
-      "overBudget": " Dépassement : le jeu réinitialise l'arbre à la prochaine connexion.",
+      "overBudget": " Dépassement : à la prochaine connexion, les niveaux pour lesquels il manque des points sont rendus.",
       "noProgression": "Aucune donnée de progression.",
       "reading": "Lecture…",
       "setLevel": "Définir le niveau",

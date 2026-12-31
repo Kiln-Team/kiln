@@ -47,7 +47,7 @@ enum {
     KILN_PROG_HAS_SKILLS = 0x02u,    /* points_spent, nodes */
     KILN_PROG_HAS_POINTS = 0x04u,    /* points_total, points_from_*; points_available also needs KILN_PROG_HAS_SKILLS */
     KILN_PROG_HAS_KNOWLEDGE = 0x08u, /* points_givable */
-    KILN_PROG_OVER_BUDGET = 0x10u,   /* points_spent > points_total: the game resets the tree at the next login */
+    KILN_PROG_OVER_BUDGET = 0x10u,   /* points_spent > points_total: at the next login the levels not paid for go back */
     KILN_PROG_AT_CAP = 0x20u,        /* level >= level_cap: the game discards new experience */
     KILN_PROG_SNAPSHOT = 0x40u,      /* read from another thread: the last snapshot (step says when) */
 };

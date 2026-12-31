@@ -439,7 +439,7 @@
       "xpOf": ", {xp:N0} of {needed:N0} XP",
       "xpPending": " (+{pending:N0})",
       "pointsUnspent": ". {points} of {total} skill points unspent.",
-      "overBudget": " Over budget: the game resets the tree at the next login.",
+      "overBudget": " Over budget: the levels this player can't pay for go back at the next login.",
       "noProgression": "No progression data.",
       "reading": "Reading…",
       "setLevel": "Set level",

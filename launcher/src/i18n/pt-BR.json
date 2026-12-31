@@ -343,7 +343,7 @@
       "xpOf": ", {xp:N0} de {needed:N0} XP",
       "xpPending": " (+{pending:N0})",
       "pointsUnspent": ". {points} de {total} pontos de habilidade não gastos.",
-      "overBudget": " Acima do limite: o jogo redefine a árvore no próximo login.",
+      "overBudget": " Acima do limite: no próximo login, os níveis para os quais faltam pontos são devolvidos.",
       "noProgression": "Sem dados de progressão.",
       "reading": "Lendo…",
       "setLevel": "Definir nível",

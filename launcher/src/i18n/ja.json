@@ -340,7 +340,7 @@
       "xpOf": "、{xp:N0} / {needed:N0} XP",
       "xpPending": "（+{pending:N0}）",
       "pointsUnspent": "。未使用のスキルポイント {points} / {total}。",
-      "overBudget": "上限超過: 次回のログイン時にゲームがスキルツリーをリセットします。",
+      "overBudget": "上限超過: 次回のログイン時に、ポイントが足りない分のレベルが戻されます。",
       "noProgression": "成長データがありません。",
       "reading": "読み込み中…",
       "setLevel": "レベルを設定",

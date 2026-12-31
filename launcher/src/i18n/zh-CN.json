@@ -340,7 +340,7 @@
       "xpOf": "，经验值 {xp:N0}/{needed:N0}",
       "xpPending": " （+{pending:N0}）",
       "pointsUnspent": "。可用技能点：{points}/{total}。",
-      "overBudget": " 已超支，下次登录时游戏会重置技能树。",
+      "overBudget": " 已超支，下次登录时会退回点数不足的技能等级。",
       "noProgression": "暂无角色成长数据。",
       "reading": "正在读取…",
       "setLevel": "设置等级",

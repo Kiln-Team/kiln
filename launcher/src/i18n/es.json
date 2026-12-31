@@ -343,7 +343,7 @@
       "xpOf": ", {xp:N0} de {needed:N0} XP",
       "xpPending": " (+{pending:N0})",
       "pointsUnspent": ". {points} de {total} puntos de habilidad sin gastar.",
-      "overBudget": " Por encima del límite: el juego reinicia el árbol en el próximo inicio de sesión.",
+      "overBudget": " Por encima del límite: en el próximo inicio de sesión se devuelven los niveles para los que faltan puntos.",
       "noProgression": "No hay datos de progreso.",
       "reading": "Leyendo…",
       "setLevel": "Fijar nivel",

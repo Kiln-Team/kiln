@@ -620,7 +620,7 @@
       "xpOf": ", {xp:N0} z {needed:N0} PD",
       "xpPending": " (+{pending:N0})",
       "pointsUnspent": ". Niewydane punkty umiejętności: {points} z {total}.",
-      "overBudget": " Ponad budżet: gra zresetuje drzewko przy następnym logowaniu.",
+      "overBudget": " Ponad budżet: przy następnym logowaniu zostaną cofnięte poziomy, na które brakuje punktów.",
       "noProgression": "Brak danych postępu.",
       "reading": "Odczytywanie…",
       "setLevel": "Ustaw poziom",

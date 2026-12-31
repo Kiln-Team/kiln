@@ -191,8 +191,9 @@ foreach (var e in GameTree.Edits) Log.Info($"{e.DisplayName} 0x{e.Node:x8}: {e.S
   taken away) is taken out; their points come back and the rest of the tree stays. The login guard repairs against whatever
   tree the worlds load, edited or the game's own, so **removing the mod** is the same case the other way: a level above the
   game's maxLevel is cut back, a node that only the mod's links reached is taken out, the rest stays (not the game's free reset
-  of the whole tree). A **cost raise** stays the game's own case: a character whose nodes now cost more than their points gets
-  the game's free reset of the whole tree at the next join (their points come back), as with the skills registry's `cost`.
+  of the whole tree). After a **cost raise** a character whose nodes now cost more than their points loses the levels they
+  can't pay for at the next join (their points come back; before 0.2.0-dev.33.45 the game reset the whole tree), as with the
+  skills registry's `cost`.
   Kiln does not grant the difference: a save keeps no price, so a level taken before the raise and one taken after it look the
   same, and only a record of what each level was paid (Kiln.Rules' skill-cost record, per character) could tell them apart; see
   ["Open"](#kiln236-open) below.
@@ -339,7 +340,7 @@ What the issue asked that this release does not do, and what each would take:
   `PlayerRules.SkillCost`): a row for every level of a raised node taken while the raise applies, the levels without one
   taken at the old price at the first join after it (the difference as a discount), rows clamped to the price when the raise
   ends; and the join check's total (`SkillPointsTotal`), which only the game's check and kiln.progression's program read today.
-  Until then the game's free reset of the whole tree (the points come back).
+  Until then the levels a player can't pay for go back at the next join (the points come back).
 - **`TalentEffect.GameNode` of a node that only unlocks an ability** (the double jump `0xffd5f940`: no program). The ability is
   gated by the item sequence's `requiredSkill`, the game's IsUnlocked of that node, on the server and in the client's own
   prediction, so it needs an IsUnlocked answer per player for a game node, sent to the player's client like the shadow table.
