@@ -216,7 +216,7 @@ impl GameLevels {
 
     /// The level of a captured (stdout/stderr) line.
     pub fn classify(&self, line: &str) -> ConsoleLevel {
-        // "could not cook": a captured log of a Kiln before 1.1.2
+        // "could not cook": a captured log of a Kiln before 1.1.1
         if line.strip_prefix("kiln-launcher: ").or_else(|| line.strip_prefix("kilnctl: ")).and_then(|l| l.strip_prefix("warning: could not "))
             .is_some_and(|l| l.starts_with("prepare ") || l.starts_with("cook ")) {
             return ConsoleLevel::Warn;
