@@ -1011,16 +1011,21 @@
           "description": "How much of the body's movement it takes up: one number, or linear, vertical and angular."
         },
         "gravity": { "type": "number", "minimum": -10, "maximum": 10, "default": 0, "description": "How much of the game's gravity pulls at it when the body leans: 0 none, below 0 it lifts." },
-        "wind": { "type": "number", "minimum": 0, "maximum": 10, "default": 0, "description": "How much of the wind moves it. It takes hold through drag: without drag there is none." },
+        "wind": { "type": "number", "minimum": 0, "maximum": 10, "default": 0, "description": "How much of the wind moves it. It takes hold through drag: above 0 it needs a drag above 0." },
         "drag": { "type": "number", "minimum": 0, "maximum": 50, "default": 0, "description": "How much the air holds it back, per second. With 0 the bone comes back to its place at a steady run." },
-        "tilt": { "type": "number", "minimum": 0, "maximum": 90, "default": 0, "description": "Degrees it turns the bone per centimetre it is off its place." },
+        "tilt": { "type": "number", "minimum": 0, "maximum": 90, "default": 0, "description": "Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place: 2 turns it by 2 degrees at 1 cm." },
         "maxTilt": { "type": "number", "minimum": 0, "maximum": 90, "default": 10, "description": "The most it turns the bone, in degrees." },
-        "squash": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Share of its size it stretches the bone per centimetre it is above its place, and squashes it per centimetre below." },
+        "squash": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its place, and squashes it per centimetre below: 0.1 makes it a tenth longer at 1 cm, as far as maxSquash lets it." },
         "maxSquash": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.05, "description": "The most it stretches or squashes the bone, as a share of its size." },
         "minOffset": { "type": "array", "items": { "type": "number", "minimum": -1, "maximum": 0 }, "minItems": 3, "maxItems": 3, "default": [-0.02, -0.02, -0.02], "description": "How far it may go to the character's right (x), down (y) and back (z), in metres." },
         "maxOffset": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "default": [0.02, 0.02, 0.02], "description": "How far it may go to the character's left (x), up (y) and forward (z), in metres." },
         "scaleWithBoneSize": { "type": "boolean", "default": false, "description": "Its way and its limits grow with the size the character's look gives the bone." }
-      }
+      },
+      "if": {
+        "required": ["wind"], "properties": { "wind": { "type": "number", "exclusiveMinimum": 0 } },
+        "not": { "required": ["drag"], "properties": { "drag": { "exclusiveMinimum": 0 } } }
+      },
+      "then": { "properties": { "wind": { "maximum": 0, "x-kiln-message": "wind takes hold through drag: give drag a number above 0" } } }
     },
     "strand": {
       "type": "object",

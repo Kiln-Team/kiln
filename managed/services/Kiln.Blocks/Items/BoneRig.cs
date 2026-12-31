@@ -39,20 +39,22 @@ public sealed record SpringBlock
     /// <summary>How much of the game's gravity pulls at it when the body leans, -10 to 10: 0 none, below 0 it lifts.</summary>
     public double Gravity { get; init; }
 
-    /// <summary>How much of the wind moves it, 0 to 10. It takes hold through <see cref="Drag"/>: without drag there is none.</summary>
+    /// <summary>How much of the wind moves it, 0 to 10. It takes hold through <see cref="Drag"/>: above 0 it needs a drag above 0.</summary>
     public double Wind { get; init; }
 
     /// <summary>How much the air holds it back, per second, 0 to 50. With 0 the bone comes back to its place at a steady run.</summary>
     public double Drag { get; init; }
 
-    /// <summary>Degrees it turns the bone per centimetre it is off its place, 0 to 90. 0: it only moves it.</summary>
+    /// <summary>Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place, 0 to 90: 2 turns it by
+    /// 2 degrees at 1 cm. 0: it only moves it.</summary>
     public double Tilt { get; init; }
 
     /// <summary>The most it turns the bone, in degrees, 0 to 90.</summary>
     public double MaxTilt { get; init; } = 10;
 
-    /// <summary>Share of its size it stretches the bone per centimetre it is above its place, and squashes it per centimetre below, 0 to 1.
-    /// 0: it keeps its size.</summary>
+    /// <summary>Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its place, and
+    /// squashes it per centimetre below, 0 to 1: 0.1 makes it a tenth longer at 1 cm, as far as <see cref="MaxSquash"/> lets it. 0: it keeps
+    /// its size.</summary>
     public double Squash { get; init; }
 
     /// <summary>The most it stretches or squashes the bone, as a share of its size, 0 to 0.5.</summary>
@@ -158,6 +160,7 @@ internal static class BoneRig
                     var of = spec.FloatCount == 1 ? spec.Name : spec.Name == "inertia" ? $"inertia.{Inertia[k]}" : $"{spec.Name}[{k}]";
                     throw new BlockError(ctx.Block, $"{at}.{of}", $"{Shown(v)} is outside [{Shown(spec.Min)}, {Shown(spec.Max)}]");
                 }
+            if (s.Wind > 0 && s.Drag == 0) throw new BlockError(ctx.Block, $"{at}.wind", "wind takes hold through drag: give drag a number above 0");
         }
     }
 

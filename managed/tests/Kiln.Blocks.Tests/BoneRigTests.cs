@@ -359,6 +359,7 @@ public sealed class BoneRigTests : IDisposable
                         : part != null ? new JsonObject { [part] = v }
                         : new JsonArray([.. Enumerable.Range(0, 3).Select(i => (JsonNode)(i == k ? v : 0.0))]);
                     var spring = new JsonObject { ["bone"] = "ear_L", [spec.Name] = value };
+                    if (spec.Name == "wind") spring["drag"] = 1;  // it needs one
                     return BlockJson.Parse<BoneSetBlock>(new JsonObject { ["model"] = "ears.gltf", ["springs"] = new JsonArray(new JsonObject { ["bone"] = "horn" }, spring) }.ToJsonString());
                 }
                 var field = $"springs[1].{spec.Name}{(part != null ? "." + part : spec.FloatCount == 3 ? $"[{k}]" : "")}";
@@ -370,6 +371,30 @@ public sealed class BoneRigTests : IDisposable
         Assert.Contains("0.3 is outside [-1, 0]", Refused(new BoneSetBlock { Model = "ears.gltf", Springs = [new() { Bone = "ear_L", MinOffset = new(0, 0.3f, 0) }] }, "springs[0].minOffset[1]"));
         Refused(new BoneSetBlock { Model = "ears.gltf", Springs = [new() { Bone = "ear_L", Omega = double.NaN }] }, "springs[0].omega");
         Refused(new BoneSetBlock { Model = "ears.gltf", Female = new() { Springs = [new() { Bone = "ear_L", Drag = -1 }] } }, "female.springs[0].drag");
+    }
+
+    [Fact]
+    public void Wind_without_drag_would_do_nothing_and_is_refused()
+    {
+        BoneSetBlock With(double wind, double drag) => new() { Model = "ears.gltf", Springs = [new() { Bone = "ear_L", Wind = wind, Drag = drag }] };
+        Assert.Equal("wind takes hold through drag: give drag a number above 0", Refused(With(0.5, 0), "springs[0].wind"));
+        Assert.Contains("give drag a number", Refused(new BoneSetBlock { Model = "ears.gltf", Female = new() { Springs = With(1, 0).Springs } }, "female.springs[0].wind"));
+        Compiler.Lower(_mod, "good", With(0.5, 0.1));
+        Compiler.Lower(_mod, "good", With(0, 0));
+    }
+
+    /// <summary>In C# as in JSON: a movement nobody names is taken up as it is.</summary>
+    [Fact]
+    public void What_an_inertia_leaves_out_is_1()
+    {
+        var sideways = new SpringInertia(1, 1, 0.6);
+        Assert.Equal(sideways, new SpringInertia { Angular = 0.6 });
+        Assert.Equal(sideways, new SpringInertia(Angular: 0.6));
+        Assert.Equal(sideways, BlockJson.Parse<BoneSetBlock>("""{"model":"ears.gltf","springs":[{"bone":"ear_L","inertia":{"angular":0.6}}]}""").Springs[0].Inertia);
+        Assert.Equal(new SpringInertia(1, 1, 1), new SpringInertia());
+        Assert.Equal(new SpringInertia(1, 1, 1), new SpringBlock().Inertia);
+        Assert.Equal(new SpringInertia(0.5, 0.5, 0.5), new SpringInertia(0.5));
+        Assert.Equal(new SpringInertia(0, 0, 0), default(SpringInertia));  // no constructor runs: the one way to all 0 without writing it
     }
 
     [Fact]

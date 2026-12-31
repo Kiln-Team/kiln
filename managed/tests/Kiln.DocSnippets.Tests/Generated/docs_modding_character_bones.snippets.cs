@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_character_bones_1
     {
         public async Task Run()
         {
-#line 186 "docs/kiln/modding/character-bones.md"
+#line 194 "docs/kiln/modding/character-bones.md"
 Blocks.Define("braid", new BoneSetBlock
 {
     Model = "models/braid.glb",
@@ -37,7 +37,7 @@ namespace DocSnippets.docs_modding_character_bones_2
     {
         public async Task Run()
         {
-#line 209 "docs/kiln/modding/character-bones.md"
+#line 217 "docs/kiln/modding/character-bones.md"
 CharacterBones.Play(player, "open");                                    // the block's weight, speed and fade
 CharacterBones.Play(player, "open", new() { Weight = 0.8f, Fade = 0.3f });
 CharacterBones.SetPlace(player, "open", 0.5f);                          // held half way: one number, sent only when it changes
@@ -60,7 +60,7 @@ namespace DocSnippets.docs_modding_character_bones_3
     {
         public async Task Run()
         {
-#line 227 "docs/kiln/modding/character-bones.md"
+#line 235 "docs/kiln/modding/character-bones.md"
 CharacterBones.Set(me, "j17_Head", BoneTurn.Euler(0, 0, 10));           // degrees, added to the pose
 CharacterBones.Set(me, "frill/frill_l", new BoneTurn { Rotation = BoneTurn.Euler(0, 25, 0).Rotation, Weight = 0.5f });
 CharacterBones.Set(me, "Head", new BoneTurn { Scale = new(1.2f, 1.2f, 1.2f) });
@@ -80,7 +80,7 @@ namespace DocSnippets.docs_modding_character_bones_4
     {
         public async Task Run()
         {
-#line 248 "docs/kiln/modding/character-bones.md"
+#line 256 "docs/kiln/modding/character-bones.md"
 CharacterBones.SetSpringStrength("elf", 0.5f);                          // your own set, until your mod unloads
 var half = CharacterBones.GetSpringStrength("elf");                     // 0.5: without the player's own setting
 Log.Info($"{half} of the mod's, {CharacterBones.SpringStrength} of the player's");
@@ -93,7 +93,7 @@ namespace DocSnippets.docs_modding_character_bones_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 263 "docs/kiln/modding/character-bones.md"
+#line 271 "docs/kiln/modding/character-bones.md"
 [Subscribe]
 private void Opened(BoneClipStartedEvent e)
 {

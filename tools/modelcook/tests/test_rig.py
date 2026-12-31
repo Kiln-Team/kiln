@@ -109,7 +109,7 @@ class Fields(unittest.TestCase):
             for value, ok in ((lo, True), (hi, True), (lo - 0.01, False), (hi + 0.01, False), (float("nan"), False), (True, False), ("1", False)):
                 with self.subTest(name=name, value=value):
                     given = value if n == 1 or name == "inertia" else [value, lo if name == "minOffset" else hi, lo]
-                    spring = {"bone": "ear", name: given}
+                    spring = {"bone": "ear", "drag": 1, name: given}  # wind above 0 needs a drag
                     if ok:
                         self.parse(springs=[spring])
                     else:
@@ -126,9 +126,17 @@ class Fields(unittest.TestCase):
                 ({"springs": [{"bone": "ear", "minOffset": 0}]}, r"springs\[0\]\.minOffset"), ({"springs": [{"bone": "ear", "maxOffset": [0, 0]}]}, r"springs\[0\]\.maxOffset"),
                 ({"springs": [{"bone": "ear", "maxOffset": [0, 2, 0]}]}, r"springs\[0\]\.maxOffset\[1\]"),
                 ({"springs": [{"bone": "ear", "scaleWithBoneSize": 1}]}, r"springs\[0\]\.scaleWithBoneSize"),
-                ({"female": {"springs": [{"bone": "ear", "omega": 0}]}}, r"female\.springs\[0\]\.omega")):
+                ({"female": {"springs": [{"bone": "ear", "omega": 0}]}}, r"female\.springs\[0\]\.omega"),
+                ({"springs": [{"bone": "ear", "wind": 0.5}]}, r"springs\[0\]\.wind"), ({"springs": [{"bone": "ear", "wind": 0.5, "drag": 0}]}, r"springs\[0\]\.wind"),
+                ({"female": {"springs": [{"bone": "ear", "wind": 1}]}}, r"female\.springs\[0\]\.wind")):
             with self.subTest(block=block), self.assertRaisesRegex(RI.RigError, rf"^boneSets\.elf\.{path}: "):
                 self.parse(**block)
+
+    def test_wind_takes_hold_through_drag(self):
+        with self.assertRaisesRegex(RI.RigError, r"springs\[0\]\.wind: wind takes hold through drag: give drag a number above 0$"):
+            self.parse(springs=[{"bone": "ear", "wind": 0.5}])
+        self.assertEqual(self.parse(springs=[{"bone": "ear", "wind": 0.5, "drag": 0.1}]).springs[0].get("wind"), 0.5)
+        self.assertEqual(self.parse(springs=[{"bone": "ear", "wind": 0}]).springs[0].get("wind"), 0)
 
     def test_what_counts_as_using_it(self):
         for block, used in (({}, False), ({"followProportions": False, "adjustable": False, "springs": [], "bones": {"ear": {"adjustable": False}}}, False),

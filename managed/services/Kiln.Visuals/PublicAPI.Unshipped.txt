@@ -1842,7 +1842,7 @@ Kiln.SpringInertia.Equals(Kiln.SpringInertia other) -> bool
 Kiln.SpringInertia.Linear.get -> double
 Kiln.SpringInertia.Linear.init -> void
 Kiln.SpringInertia.SpringInertia() -> void
-Kiln.SpringInertia.SpringInertia(double Linear, double Vertical, double Angular) -> void
+Kiln.SpringInertia.SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1) -> void
 Kiln.SpringInertia.SpringInertia(double all) -> void
 Kiln.SpringInertia.Vertical.get -> double
 Kiln.SpringInertia.Vertical.init -> void

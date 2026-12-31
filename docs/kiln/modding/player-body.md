@@ -13,6 +13,7 @@ heights are older.
 | Take a piece of the game's body away (its ears, a finger) and keep the face, skin and settings | a `bodyRegions` block, `hidesRegions` in a look or `BodyRegions.Hide` | [Places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334), *Regions* |
 | Bones the player's skeleton doesn't have, that swing by themselves or that you animate | a `boneSets` block, `bones` in a look | [Bones of your own](character-bones.md) |
 | Long hair, a beard, a tail or ribbons that hang, swing and stay out of the body | a `boneSets` block with `strands`, `bones` in a look | [Hair that moves](strands.md) |
+| Ears, horns or a pouch that stay on a bigger head, take a slider's numbers or give a little when the character moves | a `boneSets` block with `followProportions`, `adjustable` or `springs`, `bones` in a look | [Follow, slide, spring](springs.md) |
 | Another posture or movement over the game's own animation, on the player's bones or yours | a `boneClips` block (with `while`, no code at all), `CharacterBones.Play` | [Clips](character-bones.md#clips) |
 | One bone turned, moved or sized from code, every frame if you like | `CharacterBones.Set` | [Code](character-bones.md#code) |
 | Bones of your own shaped for each character: longer ears, bigger horns, with a slider in the creator | `BodyShape.OwnBones`, `CharacterBody.Set` or `CharacterEditor.SetDraft` | [An ear slider and a horn slider](#an-ear-slider-and-a-horn-slider-since-020-dev3346) |
