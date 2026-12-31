@@ -74,7 +74,7 @@
     "leaves": "{name} を取り除きます。新しいバージョンには含まれていません。"
   },
   "undo": {
-    "returns": "更新で取り除かれたため、元に戻します: {names}",
+    "returns": "元に戻します: {names}",
     "takenDown": "{name} {version} は取り下げられたため、Kiln は元に戻しません。更新するか、削除してください。",
     "takenDownPack": "{name} {version} は取り下げられたため、Kiln は元に戻しません。パックを更新するか、モッドを削除してください。",
     "removed": "{name} を削除"

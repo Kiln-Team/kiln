@@ -77,7 +77,7 @@
     "leaves": "Retire {name} : la nouvelle version ne l'a plus."
   },
   "undo": {
-    "returns": "Ce que la mise à jour avait retiré est remis en place : {names}",
+    "returns": "Remis en place : {names}",
     "takenDown": "{name} {version} a été retiré : Kiln ne le remet donc pas. Mettez-le à jour ou retirez-le.",
     "takenDownPack": "{name} {version} a été retiré : Kiln ne revient donc pas en arrière. Mettez le pack à jour ou retirez le mod.",
     "removed": "{name} retiré"

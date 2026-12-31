@@ -77,7 +77,7 @@
     "leaves": "Tira {name}: a versão nova não o tem mais."
   },
   "undo": {
-    "returns": "Volta, porque a atualização tinha tirado: {names}",
+    "returns": "Volta: {names}",
     "takenDown": "{name} {version} foi removido do site, então o Kiln não o coloca de volta. Atualize o mod ou remova-o.",
     "takenDownPack": "{name} {version} foi removido do site, então o Kiln não volta atrás. Atualize o pacote ou remova o mod.",
     "removed": "{name} removido"
