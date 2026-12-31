@@ -523,6 +523,11 @@ Kiln.DefinitionRegistrationState.Retained = 3 -> Kiln.DefinitionRegistrationStat
 Kiln.DefinitionTiming
 Kiln.DefinitionTiming.AllowNextStart = 1 -> Kiln.DefinitionTiming
 Kiln.DefinitionTiming.RequireRegistered = 0 -> Kiln.DefinitionTiming
+Kiln.DependentMod
+Kiln.DependentMod.Files.get -> Kiln.ModFiles!
+Kiln.DependentMod.Id.get -> string!
+Kiln.DependentMod.Name.get -> string!
+Kiln.DependentMod.Version.get -> string!
 Kiln.DisplayNameSource
 Kiln.DisplayNameSource.Catalog = 2 -> Kiln.DisplayNameSource
 Kiln.DisplayNameSource.Derived = 0 -> Kiln.DisplayNameSource
@@ -1238,6 +1243,7 @@ Kiln.LibraryWorld.LibraryWorld() -> void
 Kiln.LibraryWorld.Role.get -> Kiln.LibraryRole
 Kiln.LibraryWorld.Status.get -> Kiln.LibraryStatus
 Kiln.Lifecycle
+Kiln.Limits
 Kiln.LogLevel
 Kiln.LogLevel.Debug = 4 -> Kiln.LogLevel
 Kiln.LogLevel.Error = 1 -> Kiln.LogLevel
@@ -1288,6 +1294,7 @@ Kiln.ModConfig<T>
 Kiln.ModConfig<T>.Value.get -> T!
 Kiln.ModContext
 Kiln.ModContext.DataDirectory.get -> string!
+Kiln.ModContext.Dependents.get -> System.Collections.Generic.IReadOnlyList<Kiln.DependentMod!>!
 Kiln.ModContext.EmfLua.get -> Kiln.EmfLua!
 Kiln.ModContext.Files.get -> Kiln.ModFiles!
 Kiln.ModContext.GameLog.get -> Kiln.GameLogEvents!
@@ -2228,6 +2235,7 @@ override Kiln.DefinitionRegistrationOptions.ToString() -> string!
 override Kiln.DefinitionRegistrationResult.Equals(object? obj) -> bool
 override Kiln.DefinitionRegistrationResult.GetHashCode() -> int
 override Kiln.DefinitionRegistrationResult.ToString() -> string!
+override Kiln.DependentMod.ToString() -> string!
 override Kiln.EcsProgramBinding.Equals(object? obj) -> bool
 override Kiln.EcsProgramBinding.GetHashCode() -> int
 override Kiln.EcsProgramBinding.ToString() -> string!
@@ -2522,6 +2530,7 @@ static Kiln.Lifecycle.IsServerRunning.get -> bool
 static Kiln.Lifecycle.ModsLoaded.get -> bool
 static Kiln.Lifecycle.Phase.get -> Kiln.ServerPhase
 static Kiln.Lifecycle.StartedAtStep.get -> ulong
+static Kiln.Limits.GetRoom(string! name, Kiln.CapacityWorldKind? world = null) -> Kiln.CapacityQueryResult!
 static Kiln.LoopWait.operator !=(Kiln.LoopWait left, Kiln.LoopWait right) -> bool
 static Kiln.LoopWait.operator ==(Kiln.LoopWait left, Kiln.LoopWait right) -> bool
 static Kiln.ModChangelogEntry.operator !=(Kiln.ModChangelogEntry? left, Kiln.ModChangelogEntry? right) -> bool

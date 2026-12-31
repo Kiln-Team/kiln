@@ -1,4 +1,9 @@
 #nullable enable
+Kiln.BuildMaterials
+Kiln.BuildShapeKind
+Kiln.BuildShapeKind.Roof = 2 -> Kiln.BuildShapeKind
+Kiln.BuildShapeKind.Terrain = 0 -> Kiln.BuildShapeKind
+Kiln.BuildShapeKind.Wall = 1 -> Kiln.BuildShapeKind
 Kiln.BuildingAction
 Kiln.BuildingAction.Dismantle = 4 -> Kiln.BuildingAction
 Kiln.BuildingAction.Place = 1 -> Kiln.BuildingAction
@@ -197,6 +202,7 @@ Kiln.UrlOpenResult.Unavailable = 3 -> Kiln.UrlOpenResult
 [KILNX002]static Kiln.SteamGuard.TryHold(string! reason, out System.IDisposable? hold) -> bool
 [KILNX002]static Kiln.SteamGuardStatus.operator !=(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool
 [KILNX002]static Kiln.SteamGuardStatus.operator ==(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool
+const Kiln.BuildMaterials.Capability = "client.build_materials" -> string!
 const Kiln.BuildingInput.Capability = "client.building_input" -> string!
 const Kiln.BuildingInput.MaxScale = 1024 -> float
 const Kiln.BuildingInput.QueueTimeoutMilliseconds = 5000 -> int
@@ -211,6 +217,12 @@ override Kiln.CrosshairHit.GetHashCode() -> int
 override Kiln.GameInputResult.Equals(object? obj) -> bool
 override Kiln.GameInputResult.GetHashCode() -> int
 override Kiln.GameInputResult.ToString() -> string!
+static Kiln.BuildMaterials.Add(Kiln.BuildShapeKind shape, Kiln.ItemId material) -> bool
+static Kiln.BuildMaterials.Available.get -> bool
+static Kiln.BuildMaterials.Clear(Kiln.BuildShapeKind shape) -> bool
+static Kiln.BuildMaterials.Get(Kiln.BuildShapeKind shape) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+static Kiln.BuildMaterials.GetAll(Kiln.BuildShapeKind shape) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+static Kiln.BuildMaterials.Remove(Kiln.BuildShapeKind shape, Kiln.ItemId material) -> bool
 static Kiln.BuildingInput.Available.get -> bool
 static Kiln.BuildingInput.Dismantle(Kiln.EntityId prop, Kiln.WorldPosition position, System.Numerics.Quaternion rotation, System.Numerics.Vector3? scale = null, uint expectedSession = 0) -> Kiln.BuildingInputResult!
 static Kiln.BuildingInput.Place(Kiln.WorldPosition position, System.Numerics.Quaternion rotation, System.Numerics.Vector3? scale = null, uint expectedSession = 0) -> Kiln.BuildingInputResult!
