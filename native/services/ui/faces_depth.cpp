@@ -37,6 +37,11 @@
 // in an image of the game's graph as well. That image is declared here the way the FSR 3 branch declares the image its
 // compute pass writes, so the game's own tracker makes the barriers before Kiln's command and before the next pass that
 // samples it. The order is fixed: declare, flush, resolve the views, the executor's link, and only then the command.
+//
+// Effects on the finished picture (finished_frame.cpp, sigdb feature render.finished_frame, since 1.1.1): they want the
+// depth of the player's own pass inside the tap's command and take it themselves, without a copy. Their own command, type
+// 0xF2, is written behind the pass that finishes the picture. It uses this file's calls of the game and its one link on
+// the executor.
 #include <windows.h>
 
 #include <atomic>
@@ -46,6 +51,7 @@
 
 #include "cmd_window.h"
 #include "faces.h"
+#include "finished_frame.h"
 #include "game_functions/render.g.h"
 #include "render_texture_core.h"
 #include "render_texture_vk.h"
@@ -84,9 +90,11 @@ std::atomic<bool> g_on{false};         // the links are in and the tap runs
 std::atomic<bool> g_installed{false};  // want() finished setting depth_subs()
 std::atomic<bool> g_tried{false};      // want() tried to install once
 std::atomic<bool> g_wanted{false};     // a drawable batch wants depth now (faces.cpp): without one the links pass through
+std::atomic<bool> g_effects{false};   // effects on the finished picture want the depth now (finished_frame.cpp)
 std::atomic<bool> g_surfaces{false};  // scene surfaces (scene_surface.cpp) test against the depth now
 std::atomic<bool> g_depth_ok{false};  // the depth part may run (ui.world_faces.depth, its layout)
 std::atomic<bool> g_world_ok{false};  // the colour part may run (render.capture_world, its layout)
+std::atomic<bool> g_commands_ok{false};  // the common part and both uses of an image are known (finished_frame.cpp)
 std::atomic<bool> g_pictures_ok{false};  // kept game pictures may be written (render.scene_picture, its layout)
 bool g_world_feature = false;         // render.capture_world resolved (g_mu)
 std::atomic<uint32_t> g_seq{0};
@@ -106,6 +114,8 @@ struct Recorded {
     uint32_t seq = 0;
     VkImageView view = VK_NULL_HANDLE;  // the depth's (null: no depth this frame)
     kfaces::DepthFrame frame;
+    bool copy = false;                  // a batch or a surface wants the depth: faces.cpp copies it
+    kui::finished_frame::Place place;   // the frame whose finished picture wants it (number 0: none)
     kui::rtex::WorldSource color;       // the colour's (view null: no world capture this frame)
     kui::rtex::PictureWrites pictures;  // the kept game pictures this pass writes
 };
@@ -347,9 +357,10 @@ public:
     }
 };
 
-// `depth`: a batch or a scene surface wants the depth; `world`: a world capture is due; `view`: the checked second view
+// `depth`: a batch or a scene surface wants the depth; `effects`: the finished picture of this pass does; `world`: a world capture is due; `view`: the checked second view
 // this pass belongs to (then no depth for faces, and `world` means this view feeds a texture).
-void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool world, uint64_t view) {
+void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool copy, bool effects, bool world, uint64_t view) {
+    bool depth = copy || effects;
     auto* f = kui::stages::current;
     const uint64_t id = f ? f->photo : 0;
     auto* visit = id ? kui::photo::visiting : nullptr;
@@ -376,6 +387,9 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         skip(why);
         depth = false;
     }
+    if (effects) kui::finished_frame::take(depth, why, *f, rec.place);
+    if (depth && !copy && !rec.place.number) depth = false, rec.view = VK_NULL_HANDLE;
+    rec.copy = depth && copy;
     if (world && !read_color(inputs, view ? &finished : nullptr, color_handle, &rec.color, &why)) {
         if (view) kui::rtex::view_no_source(view, why);
         else kui::rtex::world_no_source(why, id);
@@ -503,11 +517,13 @@ void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent
     const uint64_t view = second ? f->view : 0;
     const bool depth = !second && g_depth_ok.load(std::memory_order_relaxed) &&
                        (g_wanted.load(std::memory_order_acquire) || g_surfaces.load(std::memory_order_acquire));
+    // the player's own view, which the stages checked (finished_frame.cpp watches one, so they do)
+    const bool effects = g_effects.load(std::memory_order_acquire) && f && f->kind == kui::stages::Kind::primary && f->number;
     const bool world = g_world_ok.load(std::memory_order_relaxed) &&
                        (second ? view && kui::rtex::view_wanted(view) : kui::rtex::world_wanted());
-    if (g_on.load(std::memory_order_acquire) && (depth || world) && !kui::vkwork::gate.stopped()) {
+    if (g_on.load(std::memory_order_acquire) && (depth || effects || world) && !kui::vkwork::gate.stopped()) {
         const kui::work_time::Own time(kui::work_time::Part::pictures);
-        tap(ev.ctx, static_cast<const uint8_t*>(ev.state), static_cast<const uint8_t*>(ev.input), depth, world, view);
+        tap(ev.ctx, static_cast<const uint8_t*>(ev.state), static_cast<const uint8_t*>(ev.input), depth, effects, world, view);
     } else if (g_exec_live.load(std::memory_order_acquire) && !g_window.open()) {
         drop_idle_exec();
     }
@@ -537,8 +553,12 @@ void on_exec_before(kiln::gate::functions::render::cmdExecute::BeforeEvent& ev) 
     const auto* cmd = static_cast<const uint8_t*>(ev.cmd);
     uint8_t c[kfaces::kTapBytes];
     kfaces::Tap t;
-    if (cmd && copy_guarded(c, cmd, L.type_at + 1) && c[L.type_at] == kfaces::kTapType && copy_guarded(c, cmd, sizeof c) &&
-        kfaces::read_tap(L, c, &t)) {
+    if (!cmd || !copy_guarded(c, cmd, L.type_at + 1)) return;
+    if (c[L.type_at] == kfaces::kFinishedType && copy_guarded(c, cmd, sizeof c) && kfaces::read_tap(L, c, &t, kfaces::kFinishedType)) {
+        if (g_on.load(std::memory_order_relaxed)) kui::finished_frame::execute(static_cast<VkCommandBuffer>(ev.cmdBuf), t.seq, t.slot);
+        return ev.cancel();
+    }
+    if (c[L.type_at] == kfaces::kTapType && copy_guarded(c, cmd, sizeof c) && kfaces::read_tap(L, c, &t)) {
         Recorded r;
         {
             std::lock_guard lk(g_rec_mu);
@@ -546,7 +566,9 @@ void on_exec_before(kiln::gate::functions::render::cmdExecute::BeforeEvent& ev) 
         }
         const bool run = g_on.load(std::memory_order_relaxed) && !kui::vkwork::gate.stopped() && r.seq == t.seq;
         const kui::work_time::Own time(kui::work_time::Part::copies, r.pictures.frame);
-        if (run && r.view) {
+        if (run && r.view && r.place.number)
+            kui::finished_frame::depth(static_cast<VkCommandBuffer>(ev.cmdBuf), r.view, r.frame, r.place);
+        if (run && r.view && r.copy) {
             const int rc = record_copy_guarded(static_cast<VkCommandBuffer>(ev.cmdBuf), r.view, &r.frame, t.seq);
             if (rc < 0) stop("a fault while recording Kiln's depth copy in the game's command buffer");
             else if (!rc) skip("the depth copy was not recorded (no overlay device yet, or an image)");
@@ -602,6 +624,8 @@ void start(const KilnApi* api, KilnOwner) {
             kfaces::copy_text(world_why, sizeof world_why, g_state.why);
         }
         g_depth_ok.store(depth_feature && layout);
+        g_commands_ok.store(base && layout && cst("upscale/client.fsr.output_kind", &L.output_kind) &&
+                            cst("upscale/client.fsr.output_use", &L.output_use) && kfaces::written_use_ok(L));
         world = world_feature && layout && kfaces::world_layout_ok(L, world_why);
         if (world_feature && layout && !world)
             logf(KILN_LOG_WARN, "render: world captures: the colour input's layout check failed (%s): world captures are off", world_why);
@@ -616,7 +640,7 @@ void start(const KilnApi* api, KilnOwner) {
 }
 
 void want() {
-    if (!g_depth_ok.load() && !g_world_ok.load()) return;  // nothing to install for (checked before the one try)
+    if (!g_depth_ok.load() && !g_world_ok.load() && !g_commands_ok.load()) return;  // nothing to install for (checked before the one try)
     if (g_tried.exchange(true)) return;
     namespace gf = kiln::gate::functions;
     const KilnGateFunctionsApi* gf_api = depth_gf_api(g_api);
@@ -675,6 +699,42 @@ void want() {
 bool pictures_ok() { return g_pictures_ok.load(std::memory_order_acquire); }
 void wanted(bool on) { g_wanted.store(on, std::memory_order_release); }
 void surfaces_wanted(bool on) { g_surfaces.store(on, std::memory_order_release); }
+void effects_wanted(bool on) { g_effects.store(on, std::memory_order_release); }
+
+bool commands_ok(char (&why)[160]) {
+    why[0] = 0;
+    if (g_commands_ok.load(std::memory_order_acquire)) return true;
+    std::lock_guard lk(g_mu);
+    kfaces::copy_text(why, sizeof why, *g_state.why ? g_state.why : "the game's render commands are not known on this build");
+    return false;
+}
+bool commands_on(char (&why)[160]) {
+    why[0] = 0;
+    if (g_on.load(std::memory_order_acquire)) return true;
+    std::lock_guard lk(g_mu);
+    kfaces::copy_text(why, sizeof why, *g_state.why ? g_state.why : "the links on the game's render commands are not in");
+    return false;
+}
+KilnResult use(void* scope, const uint8_t (&handle)[16], bool write) {
+    const uint64_t use = static_cast<uint64_t>(write ? L.output_use : L.input_use);
+    const auto declared = kiln::gate::functions::render::passDeclareUse::call(
+        g_owner, scope, handle, static_cast<uint8_t>(write ? L.output_kind : L.input_kind), &use);
+    if (!declared.ok()) return declared.status;
+    return kiln::gate::functions::render::passFlushBarriers::call(g_owner, scope, L.flush_mask).status;
+}
+bool texture(const uint8_t (&handle)[16], VkImageView* view, uint32_t* width, uint32_t* height, uint8_t* format) {
+    uint64_t v = 0;
+    if (!read_texture(handle, &v, width, height, format)) return false;
+    *view = reinterpret_cast<VkImageView>(v);
+    return true;
+}
+KilnResult command(void* scope, uint32_t seq, uint32_t slot) {
+    uint8_t cmd[kfaces::kTapBytes];
+    kfaces::make_tap(L, seq, slot, cmd, kfaces::kFinishedType);
+    g_window.emitting();  // the window, then the link, then the write, as in tap()
+    if (const KilnResult rc = ensure_exec(); rc != KILN_OK) return rc;
+    return write_guarded(scope, cmd) ? KILN_OK : KILN_ERR_INTERNAL;
+}
 
 kfaces::DepthState state() {
     std::lock_guard lk(g_mu);

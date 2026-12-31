@@ -37,6 +37,8 @@
 #include "character_preview.h"
 #include "render_texture.h"
 #include "faces.h"
+#include "finished_frame.h"
+#include "finished_frame_internal.h"
 #include "scene_surface.h"
 #include "surface_shader.h"
 #include "mesh_glow.h"
@@ -1102,7 +1104,7 @@ extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
         KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
-        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"" KILN_UI_NATIVE_SERVICE "\",\"" KILN_UI_SESSIONS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\",\"kiln.internal.ui.memory\",\"kiln.internal.ui.glyphs\"]}";
+        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"" KILN_UI_NATIVE_SERVICE "\",\"" KILN_UI_SESSIONS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\",\"kiln.internal.ui.memory\",\"kiln.internal.ui.glyphs\",\"" KILN_FINISHED_FRAME_SERVICE "\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1180,6 +1182,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         overlay_store::ready(g_api, g_owner);  // the same two
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
+        finished_frame::ready();
         scene::ready(g_api, g_owner);
         wview::ready(g_api, g_owner);  // limits.sceneViews: called once more right before the game's own code
     };
@@ -1191,6 +1194,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         info->on_unload = [](void*) {
             wview::views_shutdown();
             region::shutdown();
+            finished_frame::shutdown();
             stages::shutdown();
             art_exit();
             preview_unload();
@@ -1253,6 +1257,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{"kiln.internal.ui.overlay", sizeof("kiln.internal.ui.overlay") - 1}, &kOverlayDemand);
     // the card's memory for the host's memory line (Kiln-internal, ui_memory_internal.h)
     api->register_service(owner, KilnStr{"kiln.internal.ui.memory", sizeof("kiln.internal.ui.memory") - 1}, &kMemoryTable);
+    // the place between the finished world and the HUD, for kiln.screen (Kiln-internal, finished_frame_internal.h)
+    api->register_service(owner, KilnStr{KILN_FINISHED_FRAME_SERVICE, sizeof(KILN_FINISHED_FRAME_SERVICE) - 1}, finished_frame::table());
     // letters as pictures, for the texts Kiln.Ui puts on things in the world (Kiln-internal, glyphs_internal.h)
     api->register_service(owner, KilnStr{"kiln.internal.ui.glyphs", sizeof("kiln.internal.ui.glyphs") - 1}, &kGlyphsTable);
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);

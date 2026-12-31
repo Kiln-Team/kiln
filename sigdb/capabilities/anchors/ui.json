@@ -586,6 +586,15 @@
     "native/services/ui/faces_depth.cpp#write_guarded": [
       "bool write_guarded(void"
     ],
+    "native/services/ui/finished_frame.cpp#visit": [
+      "void visit(const stages"
+    ],
+    "native/services/ui/frame_stages.cpp#Game::attach": [
+      "bool attach(Place) override"
+    ],
+    "native/services/ui/frame_stages.cpp#after_upscale": [
+      "void after_upscale(void"
+    ],
     "native/services/ui/frame_stages.cpp#load_layout": [
       "bool load_layout(Layout"
     ],
@@ -800,6 +809,9 @@
     "native/services/ui/terrain_region.cpp#worker": [
       "uint8_t worker(Batch"
     ],
+    "native/services/ui/tests/render_sigdb_test.py#finished": [
+      "def finished(data):"
+    ],
     "native/services/ui/tests/scene_capture_sigdb_test.py#run": [
       "def run(exe, client)"
     ],
@@ -865,6 +877,9 @@
     ],
     "sigdb/symbols/client.d/backpack-scroll.json": [
       "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/frame-stages.json#render.finished_frame": [
+      "\"render.finished_frame"
     ],
     "sigdb/symbols/client.d/frame-stamps.json#render.work_time": [
       "\"render.work_time\": {"

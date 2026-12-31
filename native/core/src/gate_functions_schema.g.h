@@ -5404,6 +5404,12 @@ inline constexpr KilnSigArg kParams_Render_GlowPre[] = {
     {{"description", 11}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Render_PostUpscale[] = {
+    {{"scope", 5}, KILN_SIG_PTR, 8u},
+    {{"object", 6}, KILN_SIG_PTR, 8u},
+    {{"description", 11}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Render_VeinProcess[] = {
     {{"mesher", 6}, KILN_SIG_PTR, 8u},
 };
@@ -6896,6 +6902,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"render.waterRaster", "Water Raster Pass", "render/WaterRaster", "", 0x00360418u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.preWater", "Pre Water Pass", "render/PreWater", "", 0x00360419u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.glowPre", "Glow Preparation Pass", "render/GlowPre", "", 0x0036041au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.postUpscale", "Finished Picture Pass", "render/PostUpscale", "", 0x00360551u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.veinProcess", "Mesher Surface Processing", "render/VeinProcess", "", 0x0036041bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.hideThreshold", "Hide Threshold", "render/HideThreshold", "", 0x0036041cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 0u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
     {"render.viewCulling", "View Culling Setup", "render/ViewCulling", "", 0x0036041du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Render_ViewCulling, 2u},
@@ -7903,6 +7910,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Render_WaterRaster, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Render_PreWater, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Render_GlowPre, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Render_PostUpscale, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Render_VeinProcess, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

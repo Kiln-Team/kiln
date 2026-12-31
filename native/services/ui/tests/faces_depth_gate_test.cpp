@@ -18,6 +18,9 @@
 //  - Kept game pictures (1.0): without a lease nothing is asked, declared or resolved more than before; with one the
 //    images are declared as a compute pass's output before the flush, resolved after it, and given up when no command
 //    of theirs reached the game's list.
+//  - The finished picture (1.1.1, finished_frame.cpp): its two commands and their order in the game's list, the depth
+//    handed over at the tap's own command without a copy, camera and player of that same frame, what a frame lacks, a
+//    fault, and nothing at all while nobody wants it.
 // Host only (ASan/UBSan): the guarded reads are plain reads here (stubs/windows.h). PassRecord and CmdExecute are driven
 // with invoke_for_test (the subscribers without the game's code). CmdExecute's fake stands in for the game's executor.
 #include <cstdarg>
@@ -35,6 +38,7 @@
 #include "services/game_functions_core.h"
 
 #include "../faces_depth.cpp"
+#include "../finished_frame.cpp"
 #include "gf_lookup_count.h"
 
 // ---- kiln-ui's globals and faces.cpp's side, as faces_depth.cpp uses them ----
@@ -158,6 +162,7 @@ std::map<std::string, int64_t> g_consts = {
     {"upscale/client.tex.format", 0x21},     {"upscale/client.in.color", 0x10},       {"upscale/client.fsr.color_kind", 7},
     {"upscale/client.fsr.color_use", 0x8490}, {"upscale/client.fsr.output_kind", 1},
     {"upscale/client.fsr.output_use", 0x20000000},  {"mesh/input.exposure", 0xa0}};
+KilnClientApi g_client_api{};
 std::set<std::string> g_features = {"ui.world_faces.depth", "render.capture_world", "render.scene_picture"};
 KilnResult KILN_CALL fake_constant(KilnStr n, int64_t* out) {
     const auto it = g_consts.find(std::string(n.ptr, n.len));
@@ -203,6 +208,10 @@ struct Game {
     std::vector<uint64_t> declared_id;
     uint64_t flush_mask = 0;
     std::vector<uint8_t> game_ran;  // the types of the commands the game's executor ran
+    // the finished picture (its handle starts 0xF0): another view at every resolve, as a swap chain image has
+    alignas(16) uint8_t target[0x80]{};
+    uint64_t target_views = 0xF000;
+    std::string order;  // what Kiln called for it: d(eclare) f(lush) r(esolve)
 };
 Game g_game;
 
@@ -232,6 +241,7 @@ void game_cmd(uint8_t type) {
 const KilnGateFunctionsApi* g_gf = nullptr;
 // kiln.gate.functions for depth_gf_api()'s fallback (bind_from); the table is bound throughout, so it is never asked
 const void* KILN_CALL fake_service(KilnStr n, uint32_t) {
+    if (std::string_view(n.ptr, n.len) == KILN_CLIENT_SERVICE) return &g_client_api;
     if (std::string_view(n.ptr, n.len) != KILN_GATE_FUNCTIONS_SERVICE) return nullptr;
     kiln_test::note_gf_lookup();
     return g_gf;
@@ -256,14 +266,14 @@ void execute(Chunk* first) {
             gf::render::cmdExecute::invoke_for_test(g_gf, g_game.state, nullptr, reinterpret_cast<void*>(0xCB), cmd);
     }
 }
-uint32_t kiln_cmds(Chunk* first) {
+uint32_t kiln_cmds(Chunk* first, uint8_t type = kfaces::kTapType) {
     uint32_t n = 0;
     for (uint8_t* chunk = first->head; chunk; chunk = get<uint8_t*>(chunk, 0)) {
         Chunk* c = nullptr;
         for (auto& k : g_game.chunks)
             if (k.head == chunk) c = &k;
         uint8_t* end = get<uint8_t*>(chunk, 0x08);
-        for (uint8_t* cmd = c->data; cmd < end; cmd += get<uint16_t>(cmd, 0)) n += cmd[2] == kfaces::kTapType;
+        for (uint8_t* cmd = c->data; cmd < end; cmd += get<uint16_t>(cmd, 0)) n += cmd[2] == type;
     }
     return n;
 }
@@ -506,6 +516,272 @@ void kept_picture_cases() {
     check(!g_due_asked && g_game.declared.size() == 1, "after the last one: as before the first");
     g_want_world = false;
 }
+// ---- the finished picture ----
+int g_finished_watches = 0, g_finished_ends = 0;  // frame_stages.cpp's side
+bool g_finished_supported = true;
+struct FinishedCall {
+    char what = 0;          // 'd'epth, 'r'ead, 'w'rite
+    size_t ran_before = 0;  // the game's commands run before it
+    KilnFinishedDepth depth{};
+    KilnFinishedPicture picture{};
+};
+std::vector<FinishedCall> g_finished;
+bool g_finished_throws = false;
+void KILN_CALL finished_depth(const KilnFinishedDepth* d, void* user) {
+    check(user == &g_finished && d->size == sizeof *d && d->cmd == reinterpret_cast<void*>(0xCB), "the depth callback gets its record");
+    g_finished.push_back({'d', g_game.game_ran.size(), *d, {}});
+}
+void KILN_CALL finished_picture(const KilnFinishedPicture* p, void* user) {
+    if (g_finished_throws) throw 1;
+    check(user == &g_finished && p->size == sizeof *p && p->cmd == reinterpret_cast<void*>(0xCB), "the picture callback gets its record");
+    g_finished.push_back({p->step == KILN_FINISHED_READ ? 'r' : 'w', g_game.game_ran.size(), {}, *p});
+}
+std::string finished_calls() {
+    std::string out;
+    for (const auto& c : g_finished) out += c.what;
+    return out;
+}
+alignas(16) uint8_t g_upscale[0x100]{};  // the last picture pass's description: its target +0, its encoding +0x50
+// One whole frame of the player's: the depth tap's pass, the pass that finishes the picture (0x06 before Kiln's commands),
+// then the UI's (0x07).
+Chunk* record_finished(uint64_t number, kui::stages::Kind kind = kui::stages::Kind::primary) {
+    kui::stages::Borrow scope(kind);
+    scope.frame.kind = kind;
+    scope.frame.number = number;
+    scope.frame.completed = number - 2;
+    scope.frame.graph = colour_graph();
+    Chunk* first = record_frame();
+    if (kind == kui::stages::Kind::primary) {  // the stages hand over no other view
+        kui::stages::Stage s{kui::stages::finished, kui::stages::Place::finished, g_game.ctx, nullptr, g_upscale, {}};
+        std::memcpy(&s.colour, g_upscale, sizeof s.colour);
+        kui::finished_frame::visit(scope.frame, s);
+    }
+    game_cmd(0x07);
+    return first;
+}
+void clear_finished() {
+    clear_pass();
+    g_finished.clear();
+    g_game.order.clear();
+}
+const KilnFinishedFrameApi& finished_api() { return *static_cast<const KilnFinishedFrameApi*>(kui::finished_frame::table()); }
+std::string finished_reason(bool available) {
+    KilnFinishedFrameState st{};
+    st.size = sizeof st;
+    check(finished_api().state(&st) == KILN_OK && st.available == (available ? 1u : 0u), "the finished picture says whether it can run");
+    return st.reason;
+}
+
+void finished_cases(HookLog& log) {
+    using kui::stages::Kind;
+    namespace ff = kui::finished_frame;
+    const auto& api = finished_api();
+    // a fresh session of the tap, as in world_cases
+    g_on.store(true);
+    {
+        std::lock_guard lk(g_mu);
+        g_state.faulted = false;
+    }
+    kui::faces_depth::start(kui::g_api, kOwner);
+    for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
+    std::memset(g_upscale, 0xF0, 16);
+    put<uint32_t>(g_game.target, 0x10, 3440);
+    put<uint32_t>(g_game.target, 0x14, 1440);
+    g_game.target[0x21] = static_cast<uint8_t>(VK_FORMAT_B8G8R8A8_UNORM);
+
+    // P0. A build without the place: said, nothing linked.
+    ff::ready();
+    check(finished_reason(false).find("render.finished_frame") != std::string::npos && api.want(KILN_FINISHED_PICTURE) == KILN_ERR_UNAVAILABLE &&
+              !g_finished_watches,
+          "no sigdb feature: unavailable with the reason, nothing watched");
+    g_features.insert("render.finished_frame");
+    g_consts["stages/finished.encoding"] = 0x50;
+    ff::ready();
+    check(finished_reason(true).empty(), "the place is known: it can run");
+    check(api.attach(&finished_depth, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT && api.attach(&finished_depth, &finished_picture, &g_finished) == KILN_OK &&
+              api.attach(&finished_depth, &finished_picture, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "one consumer, with both callbacks");
+
+    // P1. Nobody wants it (a player without such a mod): no link, no question, no call of the game's, no command.
+    clear_finished();
+    const uint32_t declares = g_game.declares;
+    Chunk* c = record_finished(100);
+    check(!g_finished_watches && !exec_subs() && !ff::wants_camera() && g_game.declares == declares && g_game.order.empty() && !kiln_cmds(c) &&
+              !kiln_cmds(c, kfaces::kFinishedType),
+          "nobody wants it: no link, no call of the game's, no command");
+
+    // P2. The picture alone. Two commands behind the pass, before the UI's; the depth isn't touched.
+    check(api.want(KILN_FINISHED_PICTURE) == KILN_OK && api.want(KILN_FINISHED_PICTURE) == KILN_OK && g_finished_watches == 1 && !ff::wants_camera(),
+          "wanted: one watch, no camera");
+    c = record_finished(101);
+    check(g_game.order == "dfrdfr", "declare, flush, resolve, for each of the two steps");
+    check(g_game.declared.size() == 2 && g_game.declared[0] == std::pair<uint8_t, uint8_t>(0xF0, 7) && g_game.declared_use[0] == 0x8490 &&
+              g_game.declared[1] == std::pair<uint8_t, uint8_t>(0xF0, 1) && g_game.declared_use[1] == 0x20000000 && g_game.flush_mask == 0x7ffffffffull,
+          "the target is declared as read by a compute step, then as written by one");
+    check(!kiln_cmds(c) && kiln_cmds(c, kfaces::kFinishedType) == 2 && exec_subs() == 1, "two commands of its own, none for the depth");
+    execute(c);
+    check(finished_calls() == "rw" && g_finished[0].ran_before == 2 && g_finished[1].ran_before == 2 && !ran(kfaces::kFinishedType) && ran(0x07) == 1,
+          "both run behind the game's picture and before its UI, and the game never sees them");
+    {
+        const auto &r = g_finished.at(0).picture, &w = g_finished.at(1).picture;
+        check(r.frame == 101 && r.completed == 99 && w.frame == 101 && r.width == 3440 && r.height == 1440 &&
+                  r.format == VK_FORMAT_B8G8R8A8_UNORM && !r.hdr && r.view != w.view && r.view && w.view,
+              "frame, size and format; each step gets the view resolved after its own flush");
+        KilnFinishedFrameState st{};
+        st.size = sizeof st;
+        check(api.state(&st) == KILN_OK && st.frame == 101 && !*st.reason, "the state names the last frame");
+    }
+
+    // P3. With the depth and the player. The tap's one command hands the depth over; nothing is copied for faces.
+    const int64_t metre = int64_t{1} << 32;
+    const float half = std::sqrt(0.5f);
+    const int64_t eye[3] = {1000 * metre, 50 * metre, -300 * metre};
+    const float right[4] = {0, half, 0, half};  // the camera looks along +x
+    check(api.want(KILN_FINISHED_PICTURE | KILN_FINISHED_DEPTH | KILN_FINISHED_PLAYER) == KILN_OK && g_finished_watches == 1 && ff::wants_camera(),
+          "more is wanted: the same watch, and the camera");
+    ff::camera(eye, right, 1.5707964f, 2.0f);
+    g_game.input[8] = 1;
+    put<float>(g_game.input, 0, -0.25f);
+    put<float>(g_game.input, 4, 0.125f);
+    clear_finished();
+    c = record_finished(102);
+    g_game.input[8] = 0;
+    check(kiln_cmds(c) == 1 && kiln_cmds(c, kfaces::kFinishedType) == 2 && g_game.declared.size() == 3 && g_game.declared[0].first == 0xA0,
+          "with a distance: the depth is declared at the tap");
+    ff::camera(eye, right, 0.5f, 1.0f);  // the next frame's camera, before this one runs
+    execute(c);
+    check(finished_calls() == "drw" && g_finished[0].ran_before == 1 && g_copies.empty(), "the depth comes first, before the upscaler, without a copy");
+    {
+        const auto& d = g_finished.at(0).depth;
+        check(d.frame == 102 && d.completed == 100 && d.view == reinterpret_cast<void*>(0xD00D) && d.width == 1280 && d.height == 720 &&
+                  d.tex_width == 1920 && d.tex_height == 1080 && d.near_plane == 0.1f && d.far_plane == 1000.0f && d.jitter[0] == -0.25f && d.jitter[1] == 0.125f,
+              "the depth's sizes, planes and jitter");
+        check(std::fabs(d.tan_y - 1) < 1e-5f && std::fabs(d.tan_x - 2) < 1e-5f, "the camera of the frame that was recorded, not the next one's");
+        // the player stands 4 m east and 2 m south of the camera, feet 3 m below it: 4 m ahead, 2 m to the right, 2 m down
+        check(d.player == 1 && std::fabs(d.centre[0] - 2) < 1e-4f && std::fabs(d.centre[1] + 2) < 1e-4f && std::fabs(d.centre[2] - 4) < 1e-4f,
+              "the player's centre, 1 m above the feet, as the camera sees it");
+    }
+    // a batch wants the depth in the same frame: one command, both get it
+    kui::faces_depth::wanted(true);
+    ff::camera(eye, right, 1, 1);
+    clear_finished();
+    c = record_finished(103);
+    execute(c);
+    check(kiln_cmds(c) == 1 && finished_calls() == "drw" && g_copies.size() == 1, "a batch and an effect share the tap's command");
+    kui::faces_depth::wanted(false);
+
+    // P4. What a frame can lack: its camera, its depth, the player. The picture's two steps still come.
+    clear_finished();
+    c = record_finished(104);
+    execute(c);
+    check(finished_calls() == "rw" && !kiln_cmds(c) && finished_reason(true).find("camera") != std::string::npos,
+          "a frame without its camera: no depth, and the reason");
+    ff::camera(eye, right, 1, 1);
+    g_game.tex[0x21] = VK_FORMAT_UNDEFINED;
+    clear_finished();
+    execute(record_finished(105));
+    g_game.tex[0x21] = VK_FORMAT_R32_SFLOAT;
+    check(finished_calls() == "rw" && finished_reason(true).find("distance") != std::string::npos, "no depth for the frame: the same");
+    clear_finished();
+    execute(record_finished(106));
+    check(finished_calls() == "rw", "a camera is spent by the frame it was for");
+    g_client_api.state = [](KilnClientState* st) -> KilnResult { return st->flags = 0, KILN_OK; };
+    ff::camera(eye, right, 1, 1);
+    clear_finished();
+    execute(record_finished(107));
+    check(finished_calls() == "drw" && !g_finished[0].depth.player && !g_finished[0].depth.centre[2] && finished_reason(true).empty(),
+          "no player: the camera is the centre");
+
+    // P5. No other view: a photo, a second view and a preview declare nothing.
+    for (const Kind kind : {Kind::photo, Kind::secondary, Kind::preview, Kind::unknown}) {
+        ff::camera(eye, right, 1, 1);
+        clear_finished();
+        c = record_finished(108, kind);
+        execute(c);
+        check(!kiln_cmds(c) && !kiln_cmds(c, kfaces::kFinishedType) && g_game.declared.empty() && g_finished.empty(), "another view: nothing");
+    }
+
+    // P6. The encodings and the formats.
+    check(api.want(KILN_FINISHED_PICTURE) == KILN_OK && !ff::wants_camera(), "the last distance went: no camera any more");
+    for (const uint8_t encoding : {uint8_t{1}, uint8_t{2}}) {
+        g_upscale[0x50] = encoding;
+        g_game.target[0x21] = static_cast<uint8_t>(VK_FORMAT_R16G16B16A16_SFLOAT);
+        clear_finished();
+        execute(record_finished(110));
+        check(finished_calls() == "rw" && g_finished[0].picture.hdr == 1 && g_finished[0].picture.format == VK_FORMAT_R16G16B16A16_SFLOAT, "HDR is told apart");
+        g_game.target[0x21] = static_cast<uint8_t>(VK_FORMAT_B8G8R8A8_UNORM);
+        clear_finished();
+        c = record_finished(111);
+        check(!kiln_cmds(c, kfaces::kFinishedType) && finished_reason(true).find("format") != std::string::npos, "8 bits said to be HDR: left alone, and said");
+        execute(c);
+    }
+    g_upscale[0x50] = 0;
+
+    // P7. A command run again late, when its place in the ring holds another frame's.
+    clear_finished();
+    Chunk* old = record_finished(120);
+    for (int i = 0; i < 8; ++i) c = record_finished(121 + i);
+    execute(old);
+    check(g_finished.empty() && !ran(kfaces::kFinishedType), "an overwritten step is taken and draws nothing");
+    execute(c);
+    check(finished_calls() == "rw" && g_finished[0].picture.frame == 128, "the newest one draws");
+
+    // P8. The last effect ends between recording and execution: the commands are still taken, then everything goes.
+    clear_finished();
+    c = record_finished(130);
+    check(api.want(0) == KILN_OK && g_finished_ends == 1, "nobody wants it any more: the watch ends");
+    check(api.attach(nullptr, nullptr, nullptr) == KILN_OK, "the consumer goes");
+    execute(c);
+    check(g_finished.empty() && !ran(kfaces::kFinishedType), "what was recorded is taken and draws nothing");
+    clear_finished();
+    for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) c = record_finished(131 + i);
+    check(!exec_subs() && g_game.order.empty() && !kiln_cmds(c, kfaces::kFinishedType), "then the executor's link goes and nothing is called");
+    check(api.attach(&finished_depth, &finished_picture, &g_finished) == KILN_OK, "a consumer can come again");
+
+    // P9. The stages could not link.
+    g_finished_supported = false;
+    check(api.want(KILN_FINISHED_PICTURE) == KILN_OK && finished_reason(false).find("link") != std::string::npos, "no link on the pass: unavailable with the reason");
+    g_finished_supported = true;
+
+    // P10. kiln.ui is going: no command, no error.
+    const int errors = g_error_logs;
+    log.dead.insert(kOwner);
+    c = record_finished(140);
+    log.dead.erase(kOwner);
+    check(!kiln_cmds(c, kfaces::kFinishedType) && g_error_logs == errors && finished_reason(true).empty(), "a retiring owner: no command, no fault");
+
+    // P11. A fault in the consumer: off for the session, said once; the game's commands go on.
+    clear_finished();
+    g_finished_throws = true;
+    c = record_finished(141);
+    execute(c);
+    g_finished_throws = false;
+    check(g_error_logs == errors + 1 && !ran(kfaces::kFinishedType) && ran(0x07) == 1, "a fault while drawing: one line, the frame goes on");
+    check(finished_reason(false).find("fault") != std::string::npos && api.want(KILN_FINISHED_PICTURE) == KILN_ERR_UNAVAILABLE, "it stays off, and says why");
+    clear_finished();
+    c = record_finished(142);
+    execute(c);
+    check(g_finished.empty() && g_game.order.empty() && g_error_logs == errors + 1, "nothing is asked of the game any more");
+
+    // P12. The game has no room for the command.
+    ff::g_off.store(false);
+    check(api.want(KILN_FINISHED_PICTURE) == KILN_OK, "(a new session)");
+    for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
+    begin_frame(16);
+    g_game.alloc_fails = true;
+    {
+        kui::stages::Borrow scope(Kind::primary);
+        scope.frame.number = 150;
+        kui::stages::Stage s{kui::stages::finished, kui::stages::Place::finished, g_game.ctx, nullptr, g_upscale, {}};
+        std::memcpy(&s.colour, g_upscale, sizeof s.colour);
+        ff::visit(scope.frame, s);
+    }
+    g_game.alloc_fails = false;
+    check(finished_reason(false).find("command") != std::string::npos && g_error_logs == errors + 2, "no room for the command: off, said once");
+    ff::g_off.store(false);
+    ff::shutdown();
+    for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
+}
 // The command cannot be written: nothing of it may look like a picture later. Stops the tap for good, so it runs last.
 void lost_picture_command() {
     const uint64_t graph = colour_graph();
@@ -738,7 +1014,8 @@ void run() {
     HookLog log;
     log.symbols = {{"upscale/client.PassRecord", 0x14011c020ull},   {"upscale/client.CmdExecute", 0x14101f9e0ull},
                    {"upscale/client.DeclareUse", 0x14004edd0ull},   {"upscale/client.FlushBarriers", 0x140049940ull},
-                   {"upscale/client.CmdChunkAlloc", 0x140fe8b40ull}, {"upscale/client.ResolveHandle", 0x141056d40ull}};
+                   {"upscale/client.CmdChunkAlloc", 0x140fe8b40ull}, {"upscale/client.ResolveHandle", 0x141056d40ull},
+                   {"GetComponent", 0x140200000ull}};
     log.features = {"ui.world_faces.depth"};
     kiln::gate::GameFunctionsCore core(make_env(&log));
     g_gf = core.table();
@@ -748,6 +1025,13 @@ void run() {
     api.constant = &fake_constant;
     api.feature = &fake_feature;
     api.service = &fake_service;
+    api.world = [](uint32_t kind) -> uintptr_t { return kind == KILN_WORLD_CLIENT ? 0x3000 : 0; };
+    g_client_api.header.size = sizeof g_client_api;
+    g_client_api.state = [](KilnClientState* st) -> KilnResult {
+        st->flags = KILN_CLIENT_LOCAL_PLAYER;
+        st->local_player = 9;
+        return KILN_OK;
+    };
     kui::g_api = &api;
     kui::g_owner = kOwner;
     setup_game();
@@ -758,16 +1042,23 @@ void run() {
         g_game.declared.push_back({*static_cast<const uint8_t*>(handle), kind});
         g_game.declared_use.push_back(*static_cast<const uint64_t*>(use));
         g_game.declared_id.push_back(static_cast<const uint64_t*>(handle)[1]);
+        g_game.order += 'd';
     });
     auto flush = gf::render::passFlushBarriers::set_fake(g_gf, [](void*, uint64_t mask) {
         ++g_game.flushes;
         g_game.flush_mask = mask;
+        g_game.order += 'f';
     });
     auto alloc = gf::render::cmdChunkAlloc::set_fake(g_gf, [](void*) -> void* {
         return g_game.alloc_fails ? nullptr : static_cast<void*>(new_chunk(sizeof(Chunk::data))->head);
     });
     auto resolve = gf::render::resolveHandle::set_fake(g_gf, [](const void* handle) -> void* {
         const uint64_t id = static_cast<const uint64_t*>(handle)[1];
+        if (*static_cast<const uint8_t*>(handle) == 0xF0) {
+            g_game.order += 'r';
+            put<uint64_t>(g_game.target, 0x38, ++g_game.target_views);
+            return g_game.target;
+        }
         if (*static_cast<const uint8_t*>(handle) != 0xC0) return g_game.tex;
         if (id == colour_id() || id == colour_id() + 1) return g_game.color;
         g_game.resolved_pictures.push_back(id);
@@ -777,7 +1068,18 @@ void run() {
     auto executor = gf::render::cmdExecute::set_fake(g_gf, [](void*, void*, void*, const void* cmd) {
         g_game.game_ran.push_back(static_cast<const uint8_t*>(cmd)[2]);
     });
-    check(declare.ok() && flush.ok() && alloc.ok() && resolve.ok() && executor.ok(), "the game's calls are faked");
+    // the player's drawn place: 4 m east, 3 m down and 2 m south of the camera of finished_cases
+    auto component = gf::world::getComponent::set_fake(g_gf, [](void* out, void* world, uint32_t hash, uint32_t entity) -> void* {
+        alignas(8) static uint8_t row[176]{};
+        const int64_t metre = int64_t{1} << 32;
+        const int64_t at[3] = {1004 * metre, 47 * metre, -302 * metre};
+        std::memcpy(row, at, sizeof at);
+        const bool own = world == reinterpret_cast<void*>(0x3000) && hash == 0x3b8476dd && entity == 9;
+        const std::pair<const void*, uint64_t> slice{own ? row : nullptr, own ? sizeof row : 0};
+        std::memcpy(out, &slice, sizeof slice);
+        return out;
+    });
+    check(declare.ok() && flush.ok() && alloc.ok() && resolve.ok() && executor.ok() && component.ok(), "the game's calls are faked");
 
     // the colour's layout check: an offset overlapping the depth's handle turns world captures off, not world faces
     g_consts["upscale/client.in.color"] = 0x18;
@@ -971,6 +1273,7 @@ void run() {
     check(exec_subs() == 0, "after the stop, the link goes once the window closes");
 
     world_cases();
+    finished_cases(log);
     lost_picture_command();
 
     // 1B review test 6: every depth_gf_api() call (want, ensure_exec) took gf::bound(), none looked the service up
@@ -1024,6 +1327,18 @@ bool secondary_colour(const Frame& f, const void*, const void* input, Image& col
     std::memcpy(&colour, static_cast<const uint8_t*>(input) + 0x10, sizeof colour);
     colour.id += fdt::g_second_smoothed;
     return true;
+}
+KilnResult watch_finished(KilnHandle* out) {
+    ++fdt::g_finished_watches;
+    *out = 9000;
+    return KILN_OK;
+}
+KilnResult KILN_CALL read(KilnOwner owner, KilnHandle handle, KilnRenderStages* out) {
+    if (owner != fdt::kOwner || handle != 9000) return KILN_ERR_NOT_FOUND;
+    if (!out) return ++fdt::g_finished_ends, KILN_OK;
+    out->supported = fdt::g_finished_supported ? finished : 0;
+    out->available = out->supported;
+    return KILN_OK;
 }
 }  // namespace kui::stages
 namespace kui::scene_pictures {

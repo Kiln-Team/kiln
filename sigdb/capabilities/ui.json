@@ -1211,6 +1211,32 @@
       "confidence": "checked",
       "note": "The scene's output selector and both colour slots match. Require a completed pass before use."
     },
+    "render.finished_frame": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["render.frame_glow", "render.gpu_frames"],
+        "constants": ["stages/finished.encoding", "upscale/client.fsr.input_kind", "upscale/client.fsr.input_use", "upscale/client.fsr.output_kind", "upscale/client.fsr.output_use"]
+      },
+      "hooks": [
+        {"symbol": "render/PostUpscale", "mode": "observe", "at": "native/services/ui/frame_stages.cpp#Game::attach"},
+        {"symbol": "upscale/client.PassRecord", "mode": "observe", "at": "native/services/ui/faces_depth.cpp#want"},
+        {"symbol": "upscale/client.CmdExecute", "mode": "steer", "at": "native/services/ui/faces_depth.cpp#want"}
+      ],
+      "writes": [
+        {
+          "what": "behind the pass that finishes the world's picture: its target declared for a compute step's read, then for a compute step's write (the FSR 3 branch's kinds and uses, the game's own tracker), and one 32-byte command of Kiln's for each; Kiln's executor link takes them and kiln.screen records its copy and its effect into the frame's command buffer",
+          "via": ["render/PostUpscale", "upscale/client.DeclareUse", "upscale/client.FlushBarriers", "upscale/client.CmdChunkAlloc", "upscale/client.CmdExecute", "upscale/client.ResolveHandle"],
+          "constants": ["upscale/client.fsr.input_kind", "upscale/client.fsr.input_use", "upscale/client.fsr.output_kind", "upscale/client.fsr.output_use"],
+          "at": "native/services/ui/finished_frame.cpp#visit"
+        }
+      ],
+      "evidence": ["sigdb/symbols/client.d/frame-stages.json#render.finished_frame", "native/services/ui/finished_frame.cpp#visit", "native/services/ui/frame_stages.cpp#after_upscale", "native/services/ui/tests/render_sigdb_test.py#finished"],
+      "confidence": "checked",
+      "note": "The place between the finished world and the HUD (since 1.1.1; docs/re/frame-order.md), for effects on the world. Links, declares and writes nothing until such an effect plays. Checked on 6 clients and in unit tests; not yet seen in a running game"
+    },
     "render.terrain_region": {
       "kind": "sigdb-feature",
       "sides": ["client"],

@@ -107,6 +107,21 @@ void retire(KilnOwner) {}
 int ends;
 void invalidate(uint32_t) { ++ends; }
 }
+// finished_frame.cpp: effects on the finished picture ask for the camera of the frame that is recorded next
+namespace finished_frame {
+bool wanted = false;
+int cameras = 0;
+int64_t eye[3];
+float turn[4], half = 0, wide = 0;
+bool wants_camera() { return wanted; }
+void camera(const int64_t (&position)[3], const float (&rotation)[4], float fov_y, float aspect) {
+    ++cameras;
+    std::memcpy(eye, position, sizeof eye);
+    std::memcpy(turn, rotation, sizeof turn);
+    half = fov_y;
+    wide = aspect;
+}
+}
 // scene_surface.cpp is Windows glue (its logic is scene_surface_core.h, tests/scene_surface_test.cpp): the scene surfaces
 namespace scene {
 KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
@@ -690,6 +705,19 @@ int main() {
             krender::Camera cam{};
             assert(kui::render_camera(&cam));
             assert(std::fabs(cam.pos[0] - 10.0) < 1e-5);
+        }
+
+        // Effects on the finished picture get the live world's camera with every frame, untouched, and only while they ask.
+        {
+            namespace ff = kui::finished_frame;
+            assert(!ff::cameras);
+            ff::wanted = true;
+            write_visual(kLiveWorld, 12.0, 3.0, -7.5, 0.5f, 0.8f, kW / kH, 0.1f, 2000.0f);
+            write_visual(kOtherWorld, 999.0, 999.0, 999.0, 1.0f, 1.2f, 1.0f, 0.5f, 50.0f);
+            ff::wanted = false;
+            write_visual(kLiveWorld, 13.0, 3.0, -7.5, 0.5f, 0.8f, kW / kH, 0.1f, 2000.0f);
+            assert(ff::cameras == 1 && ff::eye[0] == int64_t{12} << 32 && ff::eye[2] == -(int64_t{15} << 31));
+            assert(ff::turn[1] == std::sin(0.25f) && ff::half == 0.8f && ff::wide == kW / kH);
         }
 
         // Two VisualFrameReady calls before one present (e.g. a non-presenting frame then a presenting one): newest wins.
