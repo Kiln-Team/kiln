@@ -13,6 +13,7 @@ import { pickGameNames } from "../admin/pick/names";
 import { useAssetsStatus } from "../components/GameArt";
 import { useOwnSettings } from "../pages/servers/ownSettings";
 import { useWorldReset } from "../pages/servers/worldReset";
+import { useGpuRest } from "../shell/gpuRest";
 import { configureAdmin, type AdminHost, type AdminTransport } from "./admin";
 import {
   adminCall, adminConnect, adminDisconnect, adminSubscribe, adminUnsubscribe, isTauri, logsCrashReports, onKilnEvent, serverRestart,
@@ -71,6 +72,8 @@ export const launcherAdminHost: AdminHost = {
   useArtStatus: () => useAssetsStatus().data?.admin,
   /** the launcher's own words for a map without art (its Game art prepares it) */
   useMapNoArt: () => undefined,
+  /** a game runs and nobody uses the window: the relief leaves the graphics card */
+  useMapFlat: useGpuRest,
   crashReportsFromDisk: (serverId) => logsCrashReports({ server: serverId }),
   restartManagedServer: (serverId) => serverRestart(serverId),
   /** "Use my settings" on the Configs page's "Locked for players": the player's own client configs, copied to a server on

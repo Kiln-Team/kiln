@@ -179,6 +179,17 @@ export interface GameMapOptions extends L.LayerOptions {
   onError?: (message: string) => void;
 }
 
+/** Gives a context's graphics memory back now, not when the page's garbage is collected. */
+function release(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement) {
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  canvas.width = canvas.height = 1;
+}
+export function hasWebGl2(): boolean {
+  const c = document.createElement("canvas"), gl = c.getContext("webgl2");
+  if (gl) release(gl, c);
+  return !!gl;
+}
+
 /** The relief as a Leaflet layer: one full-viewport canvas in the tile pane, redrawn on move/zoom. */
 export class GameMapLayer extends L.Layer {
   declare options: GameMapOptions;
@@ -187,6 +198,7 @@ export class GameMapLayer extends L.Layer {
   private prog!: WebGLProgram;
   private u!: (n: string) => WebGLUniformLocation | null;
   private ready = false;
+  private gone = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private frame = 0;
   private repeats = 0;
@@ -211,6 +223,7 @@ export class GameMapLayer extends L.Layer {
     }
     this.gl = gl;
     c.addEventListener("webglcontextlost", (e) => {
+      if (this.gone) return;
       e.preventDefault();
       this.ready = false;
       this.options.onError?.(tr("admin.map.contextLost"));
@@ -238,12 +251,14 @@ export class GameMapLayer extends L.Layer {
     Height.timeoutMs = this.options.timeoutMs;
     this.load()
       .then(() => {
+        if (this.gone) return;
         this.ready = true;
         c.style.visibility = "";
         this.redraw();
         this.options.onReady?.();
       })
       .catch((e) => {
+        if (this.gone) return;
         console.error(e);
         this.options.onError?.(String(e?.message ?? e));
       });
@@ -255,6 +270,9 @@ export class GameMapLayer extends L.Layer {
   onRemove(map: L.Map) {
     this.pause();
     map.off("move zoom viewreset resize", this.redraw, this);
+    this.gone = true;
+    this.ready = false;
+    if (this.gl) release(this.gl, this.canvas);
     this.canvas?.remove();
     this.lmap = null;
     return this;
@@ -329,7 +347,7 @@ export class GameMapLayer extends L.Layer {
       let next = 0;
       // a few at a time: 100 decoded 1024² bitmaps at once would spike memory
       const worker = async () => {
-        while (next < jobs.length) {
+        while (next < jobs.length && !this.gone) {
           const [x, y] = jobs[next++];
           const img = await bitmap(`${root}gpu/${dir}/${x}_${y}.webp`, init, ms);
           gl.activeTexture(gl.TEXTURE0 + unit);

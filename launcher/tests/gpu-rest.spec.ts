@@ -1,0 +1,99 @@
+// (1.1.2) shell/gpuRest.ts: a game runs and nobody uses the window: big pictures, clips and the admin map's relief leave
+// the graphics card; all of it is back when the player comes back or the game ends, and the page did not move for it.
+// (The 3D character: char3d-editor.spec.ts; the fire: fire-teardown.spec.ts; the timing: unit/gpu-rest.test.ts.)
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import config from "../playwright.config";
+import { open } from "./browse";
+import { BASE, DETAIL, FOG, png } from "./fixtures/reliefArt";
+import { back, leave } from "./fixtures/windowFocus";
+
+test.use({ launchOptions: { executablePath: config.use?.launchOptions?.executablePath, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] } });
+
+type Mock = { externalStart: (id: string) => void; stopGame: (id?: string) => void; calls: () => string[] };
+const game = (page: Page, on: boolean) => page.evaluate((run) => {
+  const m = (window as unknown as { __kilnMock: Mock }).__kilnMock;
+  if (run) m.externalStart("client-steam"); else m.stopGame("client-steam");
+}, on);
+const WAIT = { timeout: 15_000 };
+
+const big = `data:image/png;base64,${png(512, [90, 60, 40]).toString("base64")}`;
+const clipUrl = "https://cdn.frostdev.io/im/" + "c".repeat(64);
+const clip = { id: "img_" + "a".repeat(26), video: clipUrl, url: big, thumb: big, width: 512, height: 512, caption: "A lantern", durationMs: 600 };
+const still = { id: "img_" + "b".repeat(26), url: big, thumb: big, width: 512, height: 512, caption: "Still" };
+const seed = {
+  body: { "busy-hands": `![Demo](media:${clip.id})\n\n![Still](media:${still.id})` },
+  gallery: { "busy-hands": [clip, still] },
+};
+
+/** Every picture and clip of the page: its address, what is decoded of it, its place. */
+const media = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLImageElement | HTMLVideoElement>("img, video")].map((el) => {
+  const r = el.getBoundingClientRect();
+  return { src: el.getAttribute("src"), poster: el.getAttribute("poster"), box: [r.x, r.y, r.width, r.height].map(Math.round).join() };
+}));
+const bigOnes = (page: Page) => page.evaluate((src) => document.querySelectorAll(`img[src="${src}"], video[src], video[poster]`).length, big);
+
+test("Browse: big pictures and clips go while a game runs and the window is left, and come back as they were", async ({ page }) => {
+  await open(page, { path: "/browse/mod/busy-hands", seed, clips: { [clipUrl]: readFileSync(new URL("./fixtures/kiln-clip.webm", import.meta.url)) } });
+  const video = page.getByTestId("browse-tab-about").locator("video");
+  await video.scrollIntoViewIfNeeded();
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), WAIT).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => [...document.images].every((i) => i.complete)), WAIT).toBe(true);
+
+  // no game: a window in the background keeps everything
+  await leave(page);
+  await page.waitForTimeout(3500);
+  expect(await bigOnes(page)).toBeGreaterThanOrEqual(2);
+  const before = await media(page);
+  const at = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
+
+  await game(page, true);
+  await expect.poll(() => bigOnes(page), WAIT).toBe(0);
+  const gone = await media(page);
+  expect(gone.map((m) => m.box)).toEqual(before.map((m) => m.box));
+  expect(await video.evaluate((v: HTMLVideoElement) => v.networkState)).toBe(0); // NETWORK_EMPTY: no file held
+  // small ones stay: only the big picture's places changed
+  expect(gone.filter((m, i) => m.src !== before[i]!.src).length).toBe(before.filter((m) => m.src === big || m.src === clipUrl).length);
+
+  // the player comes back while the game runs
+  await back(page);
+  expect(await media(page)).toEqual(before);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), WAIT).toBeCloseTo(at, 1);
+
+  // left again: the game's end alone brings it back
+  await leave(page);
+  await expect.poll(() => bigOnes(page), WAIT).toBe(0);
+  await game(page, false);
+  await expect.poll(() => media(page), WAIT).toEqual(before);
+  expect(await page.evaluate(() => (window as unknown as { __kilnMock: Mock }).__kilnMock.calls().filter((c) => c === "app_rest").length)).toBe(4);
+});
+
+test("the admin map: the relief's WebGL context goes, the flat tiles stay, and the relief is made again", async ({ page }) => {
+  const TILE = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#302d26"/></svg>';
+  await page.route("**/assets-local/map/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/gpu/base.bin")) return route.fulfill({ contentType: "application/octet-stream", body: BASE });
+    if (path.includes("/gpu/d/")) return route.fulfill({ contentType: "image/png", body: DETAIL });
+    if (path.includes("/gpu/f/")) return route.fulfill({ contentType: "image/png", body: FOG });
+    if (path.includes("/tiles/")) return route.fulfill({ contentType: "image/svg+xml", body: TILE });
+    return route.fulfill({ status: 404, body: "" });
+  });
+  await page.goto("/#/servers/lab/admin/map");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  if (await page.evaluate(() => location.hash !== "#/servers/lab/admin/map")) await page.evaluate(() => { location.hash = "#/servers/lab/admin/map"; });
+  const map = page.locator(".ka-map");
+  await expect(map).toHaveAttribute("data-relief", "ready", { timeout: 60_000 });
+  const relief = await page.evaluateHandle(() => [...document.querySelectorAll<HTMLCanvasElement>(".ka-map .leaflet-tile-pane > canvas")].map((c) => c.getContext("webgl2")).find(Boolean)!);
+  expect(await relief.evaluate((gl) => gl.isContextLost())).toBe(false);
+
+  await game(page, true);
+  await leave(page);
+  await expect(map).toHaveAttribute("data-relief", "off", WAIT);
+  expect(await relief.evaluate((gl) => gl.isContextLost())).toBe(true);
+  await expect(page.locator(".ka-map .leaflet-tile-pane > canvas")).toHaveCount(0);
+  expect(await page.locator(".ka-map img.leaflet-tile").count()).toBeGreaterThan(0);
+
+  await back(page);
+  await expect(map).toHaveAttribute("data-relief", "ready", { timeout: 60_000 });
+  await expect(page.locator(".ka-map .leaflet-tile-pane > canvas")).toHaveCount(1);
+});

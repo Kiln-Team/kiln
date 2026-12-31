@@ -82,6 +82,7 @@ const setDraftShape = (shape: ZoneShapeName) => {
 };
 const setDraftLook = (look: ZoneLook | null) => { const d = useZoneDraftShape.getState().d; if (d && (d.look ?? null) !== look) useZoneDraftShape.getState().set({ ...d, look }); };
 const noSelf = (): string | null => null;
+const neverFlat = () => false;
 
 interface MapUi {
   vis: Record<string, boolean> | null;
@@ -264,6 +265,9 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const artStatus = adminHost().useArtStatus();
   // a host's own words while there is no map art (Kilnwarden makes none); undefined: the launcher's
   const noArt = adminHost().useMapNoArt(artStatus);
+  const flat = (adminHost().useMapFlat ?? neverFlat)();
+  const flatRef = useRef(flat);
+  flatRef.current = flat;
   const probe = `${artStatus?.extracted ?? ""}|${artStatus?.map ?? ""}`;
   // the hosted art: only where the host makes none itself (its art state says canExtract: false, as Kilnwarden's always
   // does and the launcher's without the game); a host still making its own (the launcher with the game) is waited for.
@@ -375,7 +379,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       },
       stopFollow: () => { setUi({ follow: null }); },
       error: (m) => toastError({ message: m }),
-    }, { look: uiRef.current.look, view: viewRef.current, relief: !!art, readability: readabilityRef.current, remote: !!art && art.remote, localRoot: mapRoot() });
+    }, { look: uiRef.current.look, view: viewRef.current, relief: !!art, flat: flatRef.current, readability: readabilityRef.current, remote: !!art && art.remote, localRoot: mapRoot() });
     eng.current = e;
     const ro = new ResizeObserver(() => { e.map.invalidateSize(); e.game?.redraw(); });
     ro.observe(box.current);
@@ -395,6 +399,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     return () => { ro.disconnect(); e.destroy(); eng.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [art]);
+  useEffect(() => { eng.current?.setFlat(flat); }, [flat]);
   // the finder with or without map art (a plain background): the art's copy, else the host's asset API; again when the
   // host's roots change or on "Try again" (after the engine's effect: eng.current is this map's)
   useEffect(() => {

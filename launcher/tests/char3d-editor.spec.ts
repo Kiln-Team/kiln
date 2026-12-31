@@ -12,6 +12,7 @@ import { mkdirSync } from "node:fs";
 import config from "../playwright.config";
 import { pickerModLooks, syntheticModLooks } from "../unit/char-index-fixture";
 import { artFile, drawableArt, type DrawableArt } from "./char3d/drawable";
+import { leave } from "./fixtures/windowFocus";
 
 test.use({ launchOptions: { executablePath: config.use?.launchOptions?.executablePath, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--js-flags=--expose-gc"] } });
 
@@ -393,13 +394,21 @@ test("the game running: the view drops its WebGL context and says why; it comes 
   await appearance(page).click();
   await drawing(page);
   const d = await page.evaluateHandle(() => (document.querySelector(".ke-lv-host") as Host).__char3d!.debug);
+  // an edit not saved yet
+  await lookTab(page, "hair").click();
+  await pick(page, "hair", 0x01d5f450);
+  await expect.poll(() => hairModel(page)).toBe("m:hair:2");
   await mock(page, (m) => m.externalStart("client-steam"));
+  await leave(page);
   await standIn(page, "game", "The 3D view is off while the game runs", null);
   // freed: no GL object left (three's live counts at dispose), the context lost
   expect(await d.evaluate((x) => x.leftover)).toEqual({ geometries: 0, textures: 0 });
   expect(await d.evaluate((x) => x.renderer.getContext().isContextLost())).toBe(true);
+  await page.waitForTimeout(3500); // (shell/gpuRest.ts LEFT_MS)
   await mock(page, (m) => m.stopGame("client-steam"));
   await drawing(page);
+  await expect(lookTab(page, "hair")).toHaveAttribute("aria-selected", "true");
+  expect(await hairModel(page)).toBe("m:hair:2");
 });
 
 test("a lost WebGL context: the stand-in while it may come back, the character again when it does; lost for good: Try again", async ({ page }) => {
