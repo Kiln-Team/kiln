@@ -453,7 +453,7 @@ fn a_material_of_1_1_wants_kiln_1_1() {
         }
     }
     // what 1.0 has already asks for nothing newer
-    for material in [r#""kind": "metal", "tint": "#ffffff""#, r#""kind": "transparent", "shader": "s.spv""#] {
+    for material in [r##""kind": "metal", "tint": "#ffffff""##, r#""kind": "transparent", "shader": "s.spv""#] {
         assert!(lint(">=1.0.0", material).0.is_empty(), "{material}");
     }
 }
