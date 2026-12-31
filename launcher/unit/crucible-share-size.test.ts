@@ -4,13 +4,18 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { crucibleError, shareLimitOf, shareLine } from "../src/crucible/state";
-import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
 import { flatten, placeholders } from "../src/i18n/format";
 
 const LOCALES = ["de", "en", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"];
 const WHY = ["signIn", "link", "file", "pack"] as const;
+const WHY_FILE = ["signIn", "link"] as const;
 const raw = (tag: string) => JSON.parse(readFileSync(join(import.meta.dir, "..", "src", "i18n", `${tag}.json`), "utf8"));
-const refused = (shareLimit: string) => ({ code: "refused", message: "raw", detail: { shareLimit, bytes: 5 * 2 ** 30, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20 } });
+const refused = (shareLimit: string, file?: { name: string; bytes: number }) => ({
+  code: "refused",
+  message: "raw",
+  detail: { shareLimit, bytes: 5 * 2 ** 30, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, ...(file ? { file } : {}) },
+});
 const reset = () => { resetLocalesForTests(); setLanguage("en"); };
 beforeEach(reset);
 afterEach(reset);
@@ -23,14 +28,46 @@ test("a pack too large to share is said in every language, with its size and the
     setLanguage(tag);
     for (const why of WHY) {
       const key = `crucible.share.tooLarge.${why}`;
+      expect(table[key], `${tag}:${key}`).toBeTruthy();
       expect(placeholders(table[key]).sort(), `${tag}:${key}`).toEqual(placeholders(en[key]).sort());
       const text = crucibleError(refused(why), true);
       expect(text, `${tag}:${why}`).toBe(table[key].replace("{size}", "5.0 GB").replace("{limit}", "512 MB").replace("{fileLimit}", "256 MB"));
       if (tag !== "en") expect(text).not.toContain("This pack");
     }
+    for (const why of WHY_FILE) {
+      const key = `crucible.share.tooLarge.${why}File`;
+      expect(table[key], `${tag}:${key}`).toBeTruthy();
+      expect(placeholders(table[key]).sort(), `${tag}:${key}`).toEqual(placeholders(en[key]).sort());
+      const text = crucibleError(refused(why, { name: "Big Mod 1.2.0", bytes: 300 * 2 ** 20 }), true);
+      expect(text, `${tag}:${why}File`).toBe(table[key].replace("{name}", "Big Mod 1.2.0").replace("{size}", "300 MB").replace("{fileLimit}", "256 MB"));
+      if (tag !== "en") expect(text).not.toContain("Without signing in");
+    }
+    expect(table["crucible.share.newLink"], `${tag}:crucible.share.newLink`).toBeTruthy();
+    if (tag !== "en") expect(table["crucible.share.newLink"]).not.toBe(en["crucible.share.newLink"]);
     expect(crucibleError({ code: "busy", message: "raw", detail: { uploadUnconfirmed: true } }, true)).toBe(table["crucible.share.unconfirmed"]);
     expect(shareLine("Crucible is checking the file")).toBe(table["crucible.share.checking"]);
   }
+});
+
+test("a file over the anonymous limit names the file and its size; without detail.file it says the pack size", () => {
+  expect(crucibleError({
+    code: "refused",
+    message: "raw",
+    detail: { shareLimit: "signIn", bytes: 496 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 } },
+  }, true)).toBe("Big Textures 1.2.0 is 300 MB. Without signing in, Crucible takes files up to 256 MB. Sign in with Discord to share it, or save it as a file.");
+  expect(crucibleError({
+    code: "refused",
+    message: "raw",
+    detail: { shareLimit: "link", bytes: 496 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 } },
+  }, true)).toBe("Big Textures 1.2.0 is 300 MB. This link was made without signing in, so it takes files up to 256 MB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.");
+  expect(crucibleError(refused("link"), true))
+    .toBe("This link was made without signing in, so it takes packs up to 512 MB with files up to 256 MB. This pack is 5.0 GB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.");
+  // malformed detail.file or a non-anonymous limit falls back to the pack/file text
+  expect(crucibleError({ code: "refused", message: "raw", detail: { shareLimit: "signIn", bytes: 600 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "", bytes: 300 * 2 ** 20 } } }, true))
+    .toBe("Without signing in, Crucible takes packs up to 512 MB with files up to 256 MB. This pack is 600 MB. Sign in with Discord to share it, or save it as a file.");
+  expect(crucibleError(refused("pack", { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 }), true))
+    .toBe("This pack is 5.0 GB. Crucible takes packs up to 512 MB. Save it as a file and send it yourself, or share a smaller one.");
+  expect(t("crucible.share.newLink")).toBe("Make a new link");
 });
 
 test("only those errors are read so; every other keeps its words", () => {

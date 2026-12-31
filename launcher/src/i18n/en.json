@@ -8892,7 +8892,9 @@
       "unconfirmed": "Crucible has not confirmed a large file yet. Try again in a few minutes: only the files it still lacks are sent.",
       "tooLarge": {
         "signIn": "Without signing in, Crucible takes packs up to {limit} with files up to {fileLimit}. This pack is {size}. Sign in with Discord to share it, or save it as a file.",
-        "link": "This link was made without signing in, so it takes packs up to {limit} with files up to {fileLimit}. This pack is {size}. Save it as a file, or sign in and share a copy of the profile.",
+        "signInFile": "{name} is {size}. Without signing in, Crucible takes files up to {fileLimit}. Sign in with Discord to share it, or save it as a file.",
+        "link": "This link was made without signing in, so it takes packs up to {limit} with files up to {fileLimit}. This pack is {size}. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.",
+        "linkFile": "{name} is {size}. This link was made without signing in, so it takes files up to {fileLimit}. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.",
         "file": "One file in this pack is {size}. Crucible takes files up to {limit}. Save the pack as a file and send it yourself, or share a smaller one.",
         "pack": "This pack is {size}. Crucible takes packs up to {limit}. Save it as a file and send it yourself, or share a smaller one."
       },
@@ -8905,6 +8907,7 @@
       "changedTitle": "Your pack changed",
       "updateAsk": "Update the link for friends? {changes}",
       "updateLink": "Update link",
+      "newLink": "Make a new link",
       "codeLabel": "Code",
       "linkCopied": "Link copied",
       "codeCopied": "Code copied",

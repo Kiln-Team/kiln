@@ -512,10 +512,15 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   remembers the pack per profile (the "Pack changed" pill: mods added, updated or switched, removed); a share stopped
   midway is finished by the next press (`POST /uploads` for the same files).
 - **Share limits (33.43).** Before sending a file, the launcher reports a size refusal as `refused` with
-  `detail {shareLimit, bytes, limitBytes, fileLimitBytes?}`. A `shareLimit` of `signIn` offers sign-in to raise the
-  anonymous limit. A value of `link` means the link itself carries that limit. The service can also set limits on
-  the whole pack (`pack`) and on one file (`file`). A 422 `bad-index` response about size produces the same detail
-  and never starts another pack.
+  `detail {shareLimit, bytes, limitBytes, fileLimitBytes?, file?: {name, bytes}}`. For `signIn` and `link`, when a file
+  is over the anonymous per-file limit, `detail.file` names the largest such file (as the player knows it, with its byte
+  size) and the message speaks of that file rather than the pack total. A `shareLimit` of `signIn` offers sign-in to
+  raise the anonymous limit. A value of `link` means the link itself carries that limit: the share UI offers Discord
+  sign-in (when signed out) or "Make a new link" (when signed in), calling `ShareRequest.newLink: true` to create a new
+  account-owned link for the same profile (carrying over its linked mods) and retiring the old link's owner key once
+  Crucible answers while leaving the old link untouched for friends who have it. The service can also set limits on the
+  whole pack (`pack`) and on one file (`file`). A 422 `bad-index` response about size produces the same detail and never
+  starts another pack.
 - **Reader version (33.43).** A pack that exceeds any 33.42 limit (512 MiB per file, stored archive or packaged
   entry, 2 GiB packed or 4 GiB unpacked) requires at least `>=0.2.0-dev.33.43`. A higher requirement from a mod or
   layer stays in place.

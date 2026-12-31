@@ -359,20 +359,26 @@ impl<'p> Sending<'p> {
 pub const CHECKING: &str = "Crucible is checking the file";
 
 /// A pack, or a file of one, is over what Crucible takes. Nothing was sent. `why`: signIn (an account may send more),
-/// link (made without an account, which keeps its limits), pack, file.
-fn over_limit(why: &str, bytes: u64, limit: u64) -> Error {
+/// link (made without an account, which keeps its limits), pack, file. `oversized`: when an anonymous limit is tripped
+/// by a file over the per-file cap, the largest such file as `(name, bytes)`.
+fn over_limit(why: &str, bytes: u64, limit: u64, oversized: Option<(&str, u64)>) -> Error {
     let anonymous = crate::mod_size::SITE_ANONYMOUS;
     let (file, pack) = (anonymous.0 >> 20, anonymous.1 >> 20);
     let (size, most) = (crate::util::human_size(bytes), crate::util::human_size(limit));
-    let message = match why {
-        "signIn" => format!("Without signing in, Crucible takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Sign in with Discord to share it, or save it as a file."),
-        "link" => format!("This link was made without signing in, so it takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Save it as a file, or sign in and share a copy of the profile."),
-        "file" => format!("One file in this pack is {size}. Crucible takes files up to {most}. Save the pack as a file and send it yourself, or share a smaller one."),
+    let message = match (why, oversized) {
+        ("signIn", Some((name, n))) => format!("{name} is {}. Without signing in, Crucible takes files up to {file} MB. Sign in with Discord to share it, or save it as a file.", crate::util::human_size(n)),
+        ("signIn", None) => format!("Without signing in, Crucible takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Sign in with Discord to share it, or save it as a file."),
+        ("link", Some((name, n))) => format!("{name} is {}. This link was made without signing in, so it takes files up to {file} MB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.", crate::util::human_size(n)),
+        ("link", None) => format!("This link was made without signing in, so it takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has."),
+        ("file", _) => format!("One file in this pack is {size}. Crucible takes files up to {most}. Save the pack as a file and send it yourself, or share a smaller one."),
         _ => format!("This pack is {size}. Crucible takes packs up to {most}. Save it as a file and send it yourself, or share a smaller one."),
     };
     let mut detail = serde_json::json!({ "shareLimit": why, "bytes": bytes, "limitBytes": limit });
     if matches!(why, "signIn" | "link") {
         detail["fileLimitBytes"] = anonymous.0.into();
+        if let Some((name, n)) = oversized {
+            detail["file"] = serde_json::json!({ "name": name, "bytes": n });
+        }
     }
     err(ErrorCode::Refused, message).with_detail(detail)
 }
@@ -387,7 +393,7 @@ fn size_refusal(message: &str) -> Option<Error> {
     let (before, after) = message.split_once("over the ")?;
     let (limit, rest) = after.split_once("-byte limit")?;
     let bytes = before.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).next_back()?;
-    Some(over_limit(if rest.starts_with(" per file") { "file" } else { "pack" }, bytes.parse().ok()?, limit.parse().ok()?))
+    Some(over_limit(if rest.starts_with(" per file") { "file" } else { "pack" }, bytes.parse().ok()?, limit.parse().ok()?, None))
 }
 
 /// The service's refusal, in its own words (`{error, message}`), as a Kiln error.
@@ -1712,6 +1718,10 @@ pub struct ShareRequest {
     /// None: the ones of the last share.
     #[serde(default)]
     pub link: Option<Vec<String>>,
+    /// Replace an anonymous link with a new account-owned link for the same profile (ignored when no link exists yet or
+    /// the current link already belongs to an account).
+    #[serde(default)]
+    pub new_link: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1884,7 +1894,7 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
         }
         apply_archive_kiln(&mut ix, total);
         if total > crate::mod_size::SITE_UPLOAD {
-            return Err(over_limit("pack", total, crate::mod_size::SITE_UPLOAD));
+            return Err(over_limit("pack", total, crate::mod_size::SITE_UPLOAD, None));
         }
         Ok(ShareFiles { index: ix, paths, total })
     })()
@@ -1905,12 +1915,27 @@ pub(crate) fn send(c: &Crucible, uploads: &[Upload], files: &ShareFiles, cancele
     Ok(to_send)
 }
 
+/// The largest file of `ix` that exceeds `limit`, named as the player knows it.
+fn largest_over(ix: &PackIndex, limit: u64) -> Option<(String, u64)> {
+    let label = |name: String, version: &str| {
+        let v = linked::said(version);
+        if v.is_empty() { name } else { format!("{name} {v}") }
+    };
+    let mods = ix.mods.iter().filter_map(|m| Some((label(linked::name_of(m), &m.version), m.file.as_ref()?.size)));
+    let layer = ix.layer.iter().filter_map(|l| Some((label(linked::said(&l.id), &l.version), l.file.as_ref()?.size)));
+    let overrides = ix.overrides.iter().map(|o| (linked::said(&o.path), o.size.unwrap_or(0)));
+    mods.chain(layer).chain(overrides)
+        .filter(|(_, size)| *size > limit)
+        .reduce(|a, b| if b.1 > a.1 { b } else { a })
+}
+
 /// What Crucible takes without an account, checked before anything is sent. `link`: the pack has such a link already.
 fn anonymous_size(files: &ShareFiles, link: bool) -> Result<()> {
     let (file, pack) = crate::mod_size::SITE_ANONYMOUS;
-    let large = file_list(&files.index).iter().any(|f| f["size"].as_u64().is_some_and(|n| n > file));
-    if large || files.total > pack {
-        return Err(over_limit(if link { "link" } else { "signIn" }, files.total, pack));
+    let large = largest_over(&files.index, file);
+    if large.is_some() || files.total > pack {
+        let oversized = large.as_ref().map(|(name, bytes)| (name.as_str(), *bytes));
+        return Err(over_limit(if link { "link" } else { "signIn" }, files.total, pack, oversized));
     }
     Ok(())
 }
@@ -1932,7 +1957,7 @@ fn file_list(ix: &PackIndex) -> Vec<Value> {
 /// their authenticated route. Neither creating an anonymous share nor receiving it needs a Discord session.
 pub fn share(dirs: &DataDirs, c: &Crucible, req: &ShareRequest, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
     let src = ShareSource::of_profile(dirs, req)?;
-    share_source(dirs, c, src, req.link.as_deref(), req.title.as_deref(), game, progress)
+    share_source(dirs, c, src, req.link.as_deref(), req.title.as_deref(), req.new_link, game, progress)
 }
 
 /// (0.2.0-dev.32.37, Pawz) Share a server's pack for its players (crate::server::players_pack): its mods, the client-only
@@ -1947,7 +1972,7 @@ pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::insta
     }
     let src = ShareSource { key: server_key(&server.id), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request: p.request.clone(),
         settings: Some(p.captured.clone()) };
-    share_source(dirs, c, src, link, title, game, progress)
+    share_source(dirs, c, src, link, title, false, game, progress)
 }
 
 /// The shared.json key of a server's pack.
@@ -1968,22 +1993,30 @@ pub fn shared_server(dirs: &DataDirs, server: &crate::server::instance::ServerIn
 }
 
 /// `link`: the mods to link to, by [`pack::link_key`]; None: the ones of the last share.
-fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Option<&[String]>, title: Option<&str>, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
+/// `new_link`: when the stored link was made without an account, create a new account-owned link for the same profile
+/// instead of updating the anonymous one (retiring the old owner key once Crucible answers).
+fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Option<&[String]>, title: Option<&str>, new_link: bool, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
     static SHARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = SHARING.lock().map_err(|_| err(ErrorCode::Busy, "Another share stopped unexpectedly. Restart Kiln and try again."))?;
     let mut all = shared_all(dirs);
     let key = &src.key.clone();
-    let rec = all.profiles.get(key).cloned();
-    let mut link: Vec<String> = link.map(<[String]>::to_vec).or_else(|| rec.as_ref().map(|r| r.link.clone())).unwrap_or_default();
+    let old = all.profiles.get(key).cloned();
+    let was_anonymous = old.as_ref().is_some_and(|r| r.pack.owner.as_ref().is_some_and(|o| o.id.is_empty()));
+    let replace = new_link && was_anonymous;
+    let mut link: Vec<String> = link.map(<[String]>::to_vec).or_else(|| old.as_ref().map(|r| r.link.clone())).unwrap_or_default();
     link.retain(|k| ModKind::ALL.iter().any(|kind| src.profile.mods.list(*kind).iter().any(|m| pack::link_key(*kind, &m.id) == *k)));
+    let rec = if replace { None } else { old };
     // the same profile, unchanged, with files still to send: finish that share, with the links it was taken with
     let resume = rec.as_ref().filter(|r| r.pending && r.link == link && src.changes(&r.index).is_empty());
+    let anonymous = if replace { false } else { rec.as_ref().map(|r| r.pack.owner.as_ref().is_some_and(|o| o.id.is_empty())).unwrap_or(!c.signed_in()) };
+    if !anonymous && !c.signed_in() {
+        return Err(err(ErrorCode::AuthFailed, "Sign in with Discord to update this account-owned share."));
+    }
     src.request.links = match resume {
         Some(r) => r.index.mods.iter().filter_map(|m| Some((pack::link_key(m.kind, &m.id), m.source.clone()?))).collect(),
         None => links_for(&src.profile, &link)?,
     };
     let src = &src;
-    let anonymous = rec.as_ref().map(|r| r.pack.owner.as_ref().is_some_and(|o| o.id.is_empty())).unwrap_or(!c.signed_in());
     let mut owner = if anonymous {
         let kept = ownership::load(dirs, &c.ep.api, key)?;
         let kept = kept.filter(|o| o.pack.as_deref() == rec.as_ref().map(|r| r.pack.id.as_str()));
@@ -1999,7 +2032,6 @@ fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Optio
             }
         }
     } else {
-        if !c.signed_in() { return Err(err(ErrorCode::AuthFailed, "Sign in with Discord to update this account-owned share.")); }
         None
     };
     let scoped = Crucible { ep: c.ep, transport: c.transport, session: if anonymous { None } else { c.session.clone() }, owner_key: owner.as_ref().map(|o| o.key.clone()), agent: c.agent.clone(), finish: c.finish };
@@ -2025,6 +2057,9 @@ fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Optio
         }
         let body = serde_json::json!({ "index": files.index, "title": title.filter(|t| !t.trim().is_empty()).map(str::to_string).unwrap_or_else(|| files.index.name.clone()) });
         progress.report(Some(0.32), "asking Crucible for upload slots");
+        if progress.canceled() {
+            return Err(err(ErrorCode::Canceled, "canceled"));
+        }
         let answer = match &rec {
             Some(r) => match c.call(Method::Post, &format!("{prefix}/packs/{}/versions", r.pack.id), Some(&serde_json::json!({ "index": files.index, "changes": files.index.changes })), true) {
                 Ok(v) => {
@@ -2041,9 +2076,10 @@ fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Optio
             None => {
                 let value = match c.call(Method::Post, &format!("{prefix}/quickshare"), Some(&body), true) {
                     Ok(v) => v,
-                    // Only a rejected session on a NEW private link may fall back. Bans, moderation, budgets and
-                    // all existing account-owned updates keep their refusal; no anonymous reset of an old pack.
-                    Err(e) if !anonymous && e.code == ErrorCode::AuthFailed => {
+                    // Only a rejected session on a NEW private link may fall back. Bans, moderation, budgets,
+                    // existing account-owned updates, and replacing an anonymous link with an account link keep their
+                    // refusal; no anonymous reset of an old pack.
+                    Err(e) if !anonymous && !replace && e.code == ErrorCode::AuthFailed => {
                         anonymous_size(&files, false)?;
                         let o = ownership::Owner { pack: None, key: crate::hash::hex(&crate::util::random_bytes::<32>()?) };
                         ownership::retire(dirs, &c.ep.api, key)?;
@@ -2063,6 +2099,9 @@ fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Optio
     };
     let c = expired_fallback.as_ref().unwrap_or(c);
     let pack_view = answer.pack.clone().ok_or_else(|| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))?;
+    if replace {
+        ownership::retire(dirs, &c.ep.api, key)?;
+    }
     if let Some(o) = owner.as_mut() {
         o.pack = Some(pack_view.id.clone());
         ownership::save(dirs, &c.ep.api, key, o)?;

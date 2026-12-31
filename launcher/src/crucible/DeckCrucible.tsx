@@ -34,7 +34,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   const shared = useProfileShare(profileId);
   const run = useShareRun((s) => s.runs[profileId]);
   const task = useTasks((s) => (run?.taskId ? s.tasks[run.taskId] : undefined));
-  const [signIn, setSignIn] = useState(false);
+  const [signIn, setSignIn] = useState<false | "share" | "newLink">(false);
   const [exporting, setExporting] = useState(false);
   const refusal = useShareRefusal(profileId);
   const fix = refusal && packRefusalFix(refusal);
@@ -82,12 +82,19 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
       </div>
     );
   } else body = <p className="deck-line">{t("crucible.share.starting")}</p>;
+  const limit = shareLimitOf(run?.error);
   const buttons = uploading ? undefined
     : confirm ? <DeckButton primary onClick={() => void startShare(qc, profileId)} id="crucible-share-confirm" autoFocus>{t("crucible.share.confirmShare")}</DeckButton>
-    : (needsSignIn && (changed || !pack || pending || run?.error?.code === "auth_failed")) || shareLimitOf(run?.error) === "signIn" ? <DeckButton primary onClick={() => setSignIn(true)}>{t("crucible.share.signIn")}</DeckButton>
+    : run?.error && run.error.code !== "auth_failed" && limit === "link"
+      ? (signedIn
+        ? <DeckButton primary id="crucible-new-link" autoFocus onClick={() => void startShare(qc, profileId, undefined, true)}>{t("crucible.share.newLink")}</DeckButton>
+        : <DeckButton primary id="crucible-signin" autoFocus onClick={() => setSignIn("newLink")}>{t("crucible.share.signIn")}</DeckButton>)
+    : (needsSignIn && (changed || !pack || pending || run?.error?.code === "auth_failed")) || limit === "signIn"
+      ? <DeckButton primary onClick={() => setSignIn(run?.error?.code === "auth_failed" && run.newLink ? "newLink" : "share")}>{t("crucible.share.signIn")}</DeckButton>
     : run?.error && fix ? <DeckButton primary id="crucible-share-fix" autoFocus onClick={() => fixShare(qc, profileId, fix)}>{fix.label}</DeckButton>
+    : run?.error && run.error.code !== "auth_failed" ? <DeckButton primary onClick={() => void startShare(qc, profileId, undefined, !!run.newLink)}>{t("common.retry")}</DeckButton>
     : changed ? <DeckButton primary id="crucible-share-update" onClick={() => void startShare(qc, profileId)}>{t("crucible.share.updateLink")}</DeckButton>
-    : pending || (run?.error && run.error.code !== "auth_failed") ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</DeckButton>
+    : pending ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</DeckButton>
     : <DeckButton primary onClick={onClose}>{t("common.ok")}</DeckButton>;
   return (
     <>
@@ -97,7 +104,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
       </>}>
         {body}
       </Dialog>
-      {signIn && <DeckSignIn onClose={() => setSignIn(false)} onDone={() => { setSignIn(false); void qc.invalidateQueries({ queryKey: crk.status }).then(() => startShare(qc, profileId)); }} />}
+      {signIn && <DeckSignIn onClose={() => setSignIn(false)} onDone={() => { const next = signIn === "newLink"; setSignIn(false); void qc.invalidateQueries({ queryKey: crk.status }).then(() => startShare(qc, profileId, undefined, next)); }} />}
     </>
   );
 }

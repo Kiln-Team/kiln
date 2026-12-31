@@ -405,19 +405,21 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
   const share = (req: CrucibleShareRequest): CrucibleShareResult => {
     const prof = d.profiles.get(req.profile) ?? err("not_found", "No profile '" + req.profile + "'.");
     const was = shared.get(prof.id);
-    const n = (was?.version.number ?? 0) + 1;
-    const code = was?.pack.code ?? (prof.id === "ember-run" ? "H7QK-3MZP" : ["T6WB-4NHJ", "C9KF-5RXD", "P3VM-8QGA"][codeSeq++ % 3]);
+    const replace = !!req.newLink && !!was && !was.pack.owner?.id;
+    const prev = replace ? undefined : was;
+    const n = (prev?.version.number ?? 0) + 1;
+    const code = prev?.pack.code ?? (!replace && prof.id === "ember-run" ? "H7QK-3MZP" : ["T6WB-4NHJ", "C9KF-5RXD", "P3VM-8QGA"][codeSeq++ % 3]);
     const mods = MOD_KINDS.reduce((s, k) => s + (prof.mods[k] ?? []).length, 0);
-    const p: CruciblePack = was?.pack ?? { id: "pk_" + prof.id, slug: prof.id, code, url: SITE + "/p/" + code, title: req.title ?? prof.name, summary: "",
+    const p: CruciblePack = prev?.pack ?? { id: replace ? "pk_" + prof.id + "_" + codeSeq : "pk_" + prof.id, slug: prof.id, code, url: SITE + "/p/" + code, title: req.title ?? prof.name, summary: "",
       icon: null, owner: account() || FLAGS.has("accountshare") ? { ...ME } : { id: "", name: "Anonymous" }, visibility: "link", upvotes: 0, comments: 0, installs: 0, mods, builds: [26404966] };
     p.mods = mods;
     const size = Math.round((12 + mods * 6) * MB);
-    const ver: CrucibleVersion = { id: "pv_" + prof.id.replace(/-/g, "") + n, number: n, version: n + ".0.0", changes: was ? "Updated by the launcher." : null, size, published: now(), status: "ready" };
+    const ver: CrucibleVersion = { id: "pv_" + prof.id.replace(/-/g, "") + (replace ? "_" + codeSeq + "_" : "") + n, number: n, version: n + ".0.0", changes: prev ? "Updated by the launcher." : null, size, published: now(), status: "ready" };
     // the full check runs a few minutes after an upload
     checks.set(ver.id, { state: "queued", full: false, ok: true, errors: [], warnings: [], notes: [], summary: { errors: 0, warnings: 0, notes: 0 } });
     ver.checks = clone(checks.get(ver.id)!);
     shared.set(prof.id, { pack: p, version: ver, snapshot: snap(prof) });
-    return { pack: clone(p), version: ver, files: mods + 1, uploaded: was ? Math.round(size / 9) : Math.round(size * 0.7), skipped: was ? size - Math.round(size / 9) : Math.round(size * 0.3), copied: false };
+    return { pack: clone(p), version: ver, files: mods + 1, uploaded: prev ? Math.round(size / 9) : Math.round(size * 0.7), skipped: prev ? size - Math.round(size / 9) : Math.round(size * 0.3), copied: false };
   };
   const changedOf = (pid: string): CrucibleShared["changed"] => {
     const s = shared.get(pid)!;
@@ -529,6 +531,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     if ((FLAGS.has("shared") || FLAGS.has("pending")) && d.profiles.has("ember-run")) {
       share({ profile: "ember-run" });
       const s = shared.get("ember-run")!;
+      if (FLAGS.has("anonshare")) s.pack.owner = { id: "", name: "Anonymous" };
       if (FLAGS.has("shared")) s.snapshot = s.snapshot.filter((x) => !x.startsWith("kiln/weather-plus@")).map((x) => (x.startsWith("kiln/night-sky@") ? "kiln/night-sky@0.2.0" : x));
       s.version.published = ago(3);
     }
@@ -663,10 +666,12 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     },
     crucible_share: (a) => {
       const req = a.request as CrucibleShareRequest;
-      if (!account() && shared.get(req.profile)?.pack.owner?.id) err("auth_failed", "Sign in with Discord to update this account-owned share.");
+      const was = shared.get(req.profile);
+      const replace = !!req.newLink && !!was && !was.pack.owner?.id;
+      if (!account() && (was?.pack.owner?.id || replace)) err("auth_failed", "Sign in with Discord to update this account-owned share.");
       if (!online) err("network", "Kiln can't reach Crucible.");
       const prof = d.profiles.get(req.profile) ?? err("not_found", "No profile '" + req.profile + "'.");
-      const again = shared.has(prof.id);
+      const again = !!was && !replace;
       const mods = MOD_KINDS.reduce((s, k) => s + (prof.mods[k] ?? []).length, 0);
       const total = again ? Math.max(2, Math.round(mods * 0.7)) : 12 + mods * 6;
       return d.startTask("crucible_share", "Share " + prof.name, [0, 0.25, 0.5, 0.75].map((f) => "Uploading " + Math.round(total * f) + " of " + total + " MB"), () => share(req), 400);

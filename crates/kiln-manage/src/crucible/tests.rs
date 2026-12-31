@@ -156,8 +156,9 @@ impl Fake {
         out["crucible"] = serde_json::json!({ "pack": pack, "version": vid, "slug": slug, "code": show_code(code), "number": number });
         let cdn = if s.foreign_url { "https://evil.example" } else { CDN_BASE };
         for m in out["mods"].as_array_mut().unwrap() {
-            let sha = m["file"]["sha256"].as_str().unwrap().to_string();
-            m["file"]["url"] = format!("{cdn}/f/{sha}.zip").into();
+            if let Some(sha) = m.get("file").and_then(|f| f["sha256"].as_str()).map(str::to_string) {
+                m["file"]["url"] = format!("{cdn}/f/{sha}.zip").into();
+            }
         }
         if let Some(l) = out.get_mut("layer").and_then(|l| l.get_mut("file")) {
             let sha = l["sha256"].as_str().unwrap().to_string();
@@ -587,20 +588,151 @@ fn a_pack_over_the_services_size_is_said_before_anything_is_sent() {
     assert_eq!(fake.sent().len() - before, 1, "no new pack on a proxy size refusal");
 
     // without an account
-    let index = |sizes: &[u64]| {
+    let named_index = |entries: &[(Option<&str>, &str, &str, u64)]| {
         let ix = &shared(&a, &pid).unwrap().unwrap();
         let mut index = shared_all(&a).profiles[&ix.profile].index.clone();
         let one = index.mods[0].clone();
-        index.mods = sizes.iter().map(|n| { let mut m = one.clone(); m.file.as_mut().unwrap().size = *n; m }).collect();
-        ShareFiles { index, paths: BTreeMap::new(), total: sizes.iter().sum() }
+        index.mods = entries.iter().map(|(name, id, ver, n)| {
+            let mut m = one.clone();
+            m.name = name.map(str::to_string);
+            m.id = (*id).into();
+            m.version = (*ver).into();
+            m.file.as_mut().unwrap().size = *n;
+            m
+        }).collect();
+        ShareFiles { index, paths: BTreeMap::new(), total: entries.iter().map(|e| e.3).sum() }
     };
+    let index = |sizes: &[u64]| named_index(&sizes.iter().map(|n| (None, "alpha", "1.0.0", *n)).collect::<Vec<_>>());
     anonymous_size(&index(&[256 << 20, 256 << 20]), false).unwrap();
-    for sizes in [&[(256 << 20) + 1][..], &[200 << 20; 3][..]] {
-        let e = anonymous_size(&index(sizes), false).unwrap_err();
-        assert_eq!(e.detail.as_ref().unwrap()["fileLimitBytes"], 256 << 20);
-        assert_eq!(limit(e).1, "signIn");
-        assert_eq!(limit(anonymous_size(&index(sizes), true).unwrap_err()).1, "link");
+
+    // one file over the 256 MB per-file limit (even when total <= 512 MB): names the largest such file
+    let one_big = named_index(&[
+        (Some("Small Tweaks"), "small", "0.5.0", 100 << 20),
+        (Some("Big Textures"), "big-tex", "1.2.0", 300 << 20),
+    ]);
+    for (is_link, why) in [(false, "signIn"), (true, "link")] {
+        let e = anonymous_size(&one_big, is_link).unwrap_err();
+        let d = e.detail.clone().unwrap();
+        assert_eq!(limit(e.clone()), (ErrorCode::Refused, why.into(), 400 << 20, 512 << 20));
+        assert_eq!(d["fileLimitBytes"], 256 << 20);
+        assert_eq!(d["file"], serde_json::json!({ "name": "Big Textures 1.2.0", "bytes": 300 << 20 }));
+        assert!(e.message.contains("Big Textures 1.2.0") && e.message.contains("300.0 MB") && e.message.contains("256 MB"), "{}", e.message);
+        assert!(!e.message.contains("This pack is"), "{}", e.message);
     }
+
+    // two files over 256 MB: picks the largest one; falls back to mod id when no display name is set
+    let two_big = named_index(&[
+        (Some("Medium Pack"), "med", "1.0.0", 280 << 20),
+        (None, "huge-mod", "2.3.0", 310 << 20),
+    ]);
+    let e = anonymous_size(&two_big, false).unwrap_err();
+    let d = e.detail.clone().unwrap();
+    assert_eq!(limit(e), (ErrorCode::Refused, "signIn".into(), 590 << 20, 512 << 20));
+    assert_eq!(d["file"], serde_json::json!({ "name": "huge-mod 2.3.0", "bytes": 310 << 20 }));
+
+    // only the total is over 512 MB: no file field, message speaks of the pack's size as before
+    let total_only = index(&[200 << 20; 3]);
+    for (is_link, why) in [(false, "signIn"), (true, "link")] {
+        let e = anonymous_size(&total_only, is_link).unwrap_err();
+        let d = e.detail.clone().unwrap();
+        assert_eq!(limit(e.clone()), (ErrorCode::Refused, why.into(), 600 << 20, 512 << 20));
+        assert_eq!(d["fileLimitBytes"], 256 << 20);
+        assert!(d.get("file").is_none(), "unexpected file detail: {d}");
+        assert!(e.message.contains("This pack is 600.0 MB"), "{}", e.message);
+    }
+}
+
+#[test]
+fn new_link_replaces_an_anonymous_link_with_an_account_link() {
+    let t = tmp("new-link");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let signed_out = Crucible::new(&ep, &fake, "0");
+    let signed_in = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+
+    // First share signed out, with alpha linked instead of uploaded.
+    let first_req = ShareRequest { profile: pid.clone(), link: Some(vec!["kiln/alpha".into()]), ..Default::default() };
+    let first = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &signed_out, &first_req, None, &mut NoProgress)).unwrap();
+    assert_eq!(first.pack.owner.as_ref().unwrap().id, "");
+    let old_owner = ownership::load(&a, &ep.api, &pid).unwrap().unwrap();
+    assert_eq!(old_owner.pack.as_deref(), Some(first.pack.id.as_str()));
+
+    let new_req = ShareRequest { profile: pid.clone(), new_link: true, ..Default::default() };
+
+    // Signed out with newLink: AuthFailed, nothing sent, old record and owner key untouched.
+    let sent_before = fake.sent().len();
+    assert_eq!(share(&a, &signed_out, &new_req, None, &mut NoProgress).unwrap_err().code, ErrorCode::AuthFailed);
+    assert_eq!(fake.sent().len(), sent_before);
+    assert_eq!(shared(&a, &pid).unwrap().unwrap().pack.id, first.pack.id);
+    assert_eq!(ownership::load(&a, &ep.api, &pid).unwrap().unwrap().key, old_owner.key);
+    assert!(ownership::retired(&a, &ep.api, &pid).unwrap().is_empty());
+
+    // Canceled before Crucible answers: old record and owner key stay as they are.
+    struct Canceled;
+    impl Progress for Canceled {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn canceled(&self) -> bool { true }
+    }
+    let sent_before = fake.sent().len();
+    assert_eq!(share(&a, &signed_in, &new_req, None, &mut Canceled).unwrap_err().code, ErrorCode::Canceled);
+    assert_eq!(fake.sent().len(), sent_before);
+    assert_eq!(shared(&a, &pid).unwrap().unwrap().pack.id, first.pack.id);
+    assert_eq!(ownership::load(&a, &ep.api, &pid).unwrap().unwrap().key, old_owner.key);
+    assert!(ownership::retired(&a, &ep.api, &pid).unwrap().is_empty());
+
+    // Refused by Crucible (size limit or rejected session): old record and owner key stay; no anonymous fallback.
+    fake.s.lock().unwrap().over_limit = Some("the pack is 5368709120 bytes, over the 4294967296-byte limit");
+    assert_eq!(share(&a, &signed_in, &new_req, None, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+    assert_eq!(shared(&a, &pid).unwrap().unwrap().pack.id, first.pack.id);
+    assert_eq!(ownership::load(&a, &ep.api, &pid).unwrap().unwrap().key, old_owner.key);
+    assert!(ownership::retired(&a, &ep.api, &pid).unwrap().is_empty());
+    fake.s.lock().unwrap().over_limit = None;
+
+    fake.s.lock().unwrap().reject_sessions = true;
+    assert_eq!(share(&a, &signed_in, &new_req, None, &mut NoProgress).unwrap_err().code, ErrorCode::AuthFailed);
+    assert_eq!(shared(&a, &pid).unwrap().unwrap().pack.id, first.pack.id);
+    assert_eq!(ownership::load(&a, &ep.api, &pid).unwrap().unwrap().key, old_owner.key);
+    assert!(ownership::retired(&a, &ep.api, &pid).unwrap().is_empty());
+    fake.s.lock().unwrap().reject_sessions = false;
+
+    // Signed in with newLink: makes a new account-owned pack, takes over `link`, replaces the record, retires old key.
+    add_mods(&a, &pid, &t.0, &["gamma"]);
+    let next = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &signed_in, &new_req, None, &mut NoProgress)).unwrap();
+    assert_ne!(next.pack.id, first.pack.id);
+    assert_ne!(next.pack.code, first.pack.code);
+    assert_eq!(next.version.number, 1);
+    assert_eq!(next.pack.owner.as_ref().unwrap().id, OWNER);
+    let state = shared(&a, &pid).unwrap().unwrap();
+    assert_eq!(state.pack.id, next.pack.id);
+    assert!(state.requires_sign_in);
+    assert_eq!(state.link, vec!["kiln/alpha"]);
+    assert_eq!(shared_all(&a).profiles[&pid].index.format, 3, "linked mod carried over to the new pack");
+    assert!(ownership::load(&a, &ep.api, &pid).unwrap().is_none(), "active anonymous owner key moved out");
+    let retired = ownership::retired(&a, &ep.api, &pid).unwrap();
+    assert!(retired.iter().any(|o| o.key == old_owner.key && o.pack.as_deref() == Some(first.pack.id.as_str())), "old owner key retired, not lost");
+
+    // The old link is not deleted: a friend with the old code still sees the version it had (without gamma).
+    let friend = DataDirs::at(t.0.join("friend"));
+    let (old_pv, _) = preview(&friend, &signed_out, &first.pack.code, None).unwrap();
+    assert_eq!(old_pv.pack.id, first.pack.id);
+    assert!(!old_pv.index.mods.iter().any(|m| m.id == "gamma"));
+
+    // On a link that already belongs to an account: newLink changes nothing (ordinary update to version 2).
+    add_mods(&a, &pid, &t.0, &["delta"]);
+    let updated = share(&a, &signed_in, &new_req, None, &mut NoProgress).unwrap();
+    assert_eq!((updated.pack.id, updated.pack.code, updated.version.number), (next.pack.id, next.pack.code, 2));
+
+    // On a profile with no link yet: newLink changes nothing (signed out -> anonymous; signed in -> account).
+    let fresh_anon = crate::profile::create(&a, "Fresh anon", None).unwrap();
+    add_mods(&a, &fresh_anon.id, &t.0, &["alpha"]);
+    let r_anon = share(&a, &signed_out, &ShareRequest { profile: fresh_anon.id.clone(), new_link: true, ..Default::default() }, None, &mut NoProgress).unwrap();
+    assert_eq!(r_anon.pack.owner.unwrap().id, "");
+
+    let fresh_acct = crate::profile::create(&a, "Fresh acct", None).unwrap();
+    add_mods(&a, &fresh_acct.id, &t.0, &["alpha"]);
+    let r_acct = share(&a, &signed_in, &ShareRequest { profile: fresh_acct.id.clone(), new_link: true, ..Default::default() }, None, &mut NoProgress).unwrap();
+    assert_eq!(r_acct.pack.owner.unwrap().id, OWNER);
 }
 
 #[test]
