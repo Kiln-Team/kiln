@@ -65,7 +65,7 @@ struct GpuWorld {
     float hdr;
     GpuDistance at[kLayers];
 };
-static_assert(sizeof(GpuWorld) == 48 + 32 * kLayers);
+static_assert(sizeof(GpuWorld) == 48 + 32 * kLayers);  // kiln-game-value: not a game value: what world.hlsl reads, Kiln's own
 static_assert(sizeof(GpuFrame) <= kWorldAt && kWorldAt % 256 == 0 && sizeof(GpuWorld) <= kSlotBytes - kWorldAt && kSlotBytes % 256 == 0);
 
 #define KWORLD_DEVICE_FNS(X)                                                                                                         \
