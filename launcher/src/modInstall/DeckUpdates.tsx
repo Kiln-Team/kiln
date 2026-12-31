@@ -13,7 +13,7 @@ import { acceptSource, cancelWaiting, manage, openWindow, goBack, setChoice, upd
 import { updateLabel, rowSays } from "./RowUpdate";
 import { useAutomaticSettings } from "./Settings";
 import type { ModInstall, RowMod } from "./useModInstall";
-import { blockedSentence, shortWhy, waitingSentence } from "./words";
+import { blockedSentence, shortWhy, waitingSentence, waitWords } from "./words";
 import { DeckHome } from "./site/browse/Mine";
 import { openFiles } from "./site/files";
 import { leadsToUpdate, noteOf, noteWord, SiteDeckButton, SiteDeckNote, SiteTogether } from "./site/Notes";
@@ -43,7 +43,7 @@ export function deckRowWords(mi: ModInstall | null, mod: RowMod, t: TFunction): 
   if (note) out.push(siteT(noteWord(note)));
   if (mi.choice(mod) === "stay") out.push(t("modInstall.staysOn", { version: mod.entry.version }));
   const state = mi.state(mod);
-  if (state?.is === "queued") out.push(t("modInstall.waiting"));
+  if (state?.is === "queued") out.push(waitWords(t, state.ready, keyFor(mod)));
   if (state?.is === "blocked" && !QUIET.includes(state.blocked.why)) {
     const pack = state.blocked.why === "pinned" ? mi.pack(mod) : undefined;
     out.push(pack ? t("modInstall.updatesWith", { pack: pack.pack }) : shortWhy(t, state.blocked.why));
@@ -116,7 +116,7 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
       {!leads && update}
       {state?.is === "queued" && (
         <div className="k-mi-page-line" data-testid="deck-waiting">
-          <p className="deck-note">{t("modInstall.waiting")}</p>
+          <p className="deck-note">{waitWords(t, state.ready, key)}</p>
           <DeckButton id="mi-cancel" onClick={() => void cancelWaiting(qc, mi.at.profile, state.ready.group)}>{t("common.cancel")}</DeckButton>
         </div>
       )}
@@ -219,7 +219,7 @@ export function DeckUpdateList<R extends RowMod & { key: string; name: string; f
         end={<Word tone="warn">{t("newLook.deck.modDetails")}</Word>} onClick={() => page.current(row)} />;
     if (state!.is === "queued") {
       const { ready } = state!;
-      return <Row key={row.key} {...common} sub={t("modInstall.waiting")} a={t("common.cancel")} end={<Word tone="info">{t("common.cancel")}</Word>}
+      return <Row key={row.key} {...common} sub={waitWords(t, ready, keyFor(row))} a={t("common.cancel")} end={<Word tone="info">{t("common.cancel")}</Word>}
         onClick={() => void cancelWaiting(qc, mi.at.profile, ready.group)} />;
     }
     const version = state!.is === "offer" ? state!.offer.version : undefined;

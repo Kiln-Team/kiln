@@ -77,7 +77,8 @@
     "returns": "元に戻します: {names}",
     "takenDown": "{name} {version} は取り下げられたため、Kiln は元に戻しません。更新するか、削除してください。",
     "takenDownPack": "{name} {version} は取り下げられたため、Kiln は元に戻しません。パックを更新するか、モッドを削除してください。",
-    "removed": "{name} を削除"
+    "removed": "{name} を削除",
+    "removedLater": "ゲーム終了後に削除されます。"
   },
   "server": {
     "recalled": "この更新はサーバーの再起動前に取り下げられたため、Kiln が取り消しました。サーバーは今のままです。",

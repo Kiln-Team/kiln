@@ -13,7 +13,7 @@ import { BlockedActions } from "./BlockedActions";
 import { Frame } from "./Frame";
 import { cancelWaiting, cancelWork, closeWindow, goBack, notUpdated, openWindow, refresh, runPlan, sayResult, updateMany, updateNow, useModInstallStore,
   type Ended, type Win, type Work } from "./flows";
-import { blockedSentence, failedSentence, isQuestion, planReasons, plainNotes, questionAbout, serverError } from "./words";
+import { blockedSentence, failedSentence, isQuestion, planReasons, plainNotes, questionAbout, serverError, sizeOf, waitWords, wentWords } from "./words";
 import { forSite, groupNeedsYes, SiteGroupNotes } from "./site/Plan";
 import { needsYes } from "./site/types";
 import { useSiteT } from "./site/words";
@@ -70,8 +70,8 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
 
   const waitsForYes = (g: Group) => groupNeedsYes(g) && !said.has(g.id);
   const chosen = plan?.groups.filter((g) => !off.has(g.id) && !waitsForYes(g)) ?? [];
-  const count = chosen.reduce((n, g) => n + g.mods.length, 0);
-  const names = plan?.groups.flatMap((g) => g.mods).find((m) => keyOf(m) === single)?.name
+  const count = chosen.reduce((n, g) => n + sizeOf({ mods: g.mods, leaving: g.leaves }), 0);
+  const names = plan?.groups.flatMap((g) => [...g.mods, ...(g.leaves ?? [])]).find((m) => keyOf(m) === single)?.name
     ?? plan?.blocked.find((b) => keyOf(b) === single)?.name;
   const title = !mods ? t("modInstall.window.titleAll") : names ? t("modInstall.window.titleOne", { name: names }) : t("modInstall.window.title");
 
@@ -210,7 +210,7 @@ function PlanGroup({ group, choose, server, keepsNone, on, locked, said, onYes, 
 }) {
   const t = useT();
   const site = useSiteT();
-  const names = group.mods.map((m) => m.name).join(", ");
+  const names = (group.mods.length ? group.mods : group.leaves ?? []).map((m) => m.name).join(", ");
   return (
     <li className={"k-mi-item" + (choose ? " choose" : "") + (on || locked ? "" : " off")} data-testid="update-group">
       {choose && <Toggle checked={on} disabled={locked} onChange={onChange} aria-label={t("modInstall.window.include", { name: names })} />}
@@ -316,7 +316,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
     others: r.mods.filter((m) => r.brings.includes(keyOf(m))).map((m) => `${m.name} ${m.to.version}`).join(", "),
   });
   const pageOf = (f: Failed) => plan?.groups.flatMap((g) => g.mods).find((m) => f.mods.includes(keyOf(m)) && m.pageUrl)?.pageUrl ?? null;
-  const done = updated.reduce((n, o) => n + o.mods.length, 0);
+  const done = updated.reduce((n, o) => n + sizeOf(o), 0);
   // (a running server: it is in place and goes live at the next restart)
   const staged = result.live === "staged";
   const waits = (what: string) => busy !== null && busy !== what;
@@ -332,7 +332,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
               {updated.map((o) => (
                 <li key={o.group} className="k-mi-item row">
                   <div>
-                    <p>{o.mods.map((m) => `${m.name} ${m.to.version}`).join(", ")}</p>
+                    <p>{wentWords(o)}</p>
                     {[...o.notes, ...o.notActivated].map((n) => <p key={n} className="k-hint">{n}</p>)}
                   </div>
                   {o.history > 0 && !plan?.keepsNone && (
@@ -348,8 +348,8 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
         {waiting.map((o) => (
           <section key={o.group} className="k-mi-item row" data-testid="result-waiting">
             <div>
-              <p className="k-mi-head">{t("modInstall.waiting")}</p>
-              <p className="k-hint">{o.mods.map((m) => `${m.name} ${m.to.version}`).join(", ")}</p>
+              <p className="k-mi-head">{waitWords(t, o)}</p>
+              <p className="k-hint">{o.mods.length ? wentWords(o) : (o.leaving ?? []).map((l) => l.name).join(", ")}</p>
             </div>
             <Button size="s" loading={busy === o.group} disabled={busy !== null} onClick={() => void alone(o.group, async () => {
               await cancelWaiting(qc, o.profile, o.group);

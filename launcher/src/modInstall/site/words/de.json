@@ -80,7 +80,8 @@
     "returns": "Wieder dabei: {names}",
     "takenDown": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Version nicht wieder ins Profil. Aktualisiere die Mod oder entferne sie.",
     "takenDownPack": "{name} {version} wurde zurückgezogen, deshalb geht Kiln nicht zurück. Aktualisiere das Pack oder entferne die Mod.",
-    "removed": "{name} entfernt"
+    "removed": "{name} entfernt",
+    "removedLater": "Wird entfernt, sobald das Spiel zu ist."
   },
   "server": {
     "recalled": "Dieses Update wurde vor dem Neustart des Servers zurückgezogen, deshalb hat Kiln es zurückgenommen. Der Server bleibt, wie er ist.",
