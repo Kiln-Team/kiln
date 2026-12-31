@@ -13,12 +13,13 @@ namespace kcam {
 inline double left_after(double dt, double seconds) { return seconds > 0 ? std::exp(-3.0 * dt / seconds) : 0.0; }
 
 // One exact step of a critically damped spring: x goes to 0, 95 % of it in `seconds`, and starts and ends softly.
+constexpr double kSettles = 4.744;  // what is left after as many time constants: 5 %
 inline void settle(double* x, double* speed, double dt, double seconds) {
     if (!(seconds > 0)) {
         *x = *speed = 0;
         return;
     }
-    const double w = 4.744 / seconds, b = *speed + w * *x, e = std::exp(-w * dt);
+    const double w = kSettles / seconds, b = *speed + w * *x, e = std::exp(-w * dt);
     const double next = (*x + b * dt) * e;
     *speed = (b - w * (*x + b * dt)) * e;
     *x = next;
@@ -32,6 +33,15 @@ inline void ease_to(double* x, double* speed, double to, double dt, double secon
 }
 inline void ease_to(Vec3* v, Vec3* speed, const Vec3& to, double dt, double seconds) {
     ease_to(&v->x, &speed->x, to.x, dt, seconds), ease_to(&v->y, &speed->y, to.y, dt, seconds), ease_to(&v->z, &speed->z, to.z, dt, seconds);
+}
+
+// The same after a point that is at `to` now and moves on evenly by `rate` a second. x stays a little behind it; it is never
+// faster than the point has been and never gets ahead of it. seconds > 0.
+inline void trail(double* x, double* speed, double to, double rate, double dt, double seconds) {
+    const double behind = 2 * rate * seconds / kSettles;
+    double off = *x - (to - behind), more = *speed - rate;
+    settle(&off, &more, dt, seconds);
+    *x = to + rate * dt - behind + off, *speed = rate + more;
 }
 
 }  // namespace kcam

@@ -256,6 +256,21 @@ public sealed class BridgeHostTests
         Assert.True(Assert.Single(_results).Ok);
     }
 
+    // The same for the extra turn: a client of a Kiln from before 33.46 gets everything but the turn.
+    [Theory]
+    [InlineData(CameraWireAbi.RemoteParts, true)]
+    [InlineData(CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurn, false)]
+    public void A_guest_gets_a_camera_that_turns_further_as_far_as_its_Kiln_reads_it(ulong clientCaps, bool turns)
+    {
+        var p = NewPair(clientCaps: clientCaps);
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Requests.Turn(), _results.Add);
+        p.Pump();
+        Assert.True(Assert.Single(p.ClientLocal.Calls).Request!.SameAs(turns ? Requests.Turn() : Requests.Orbit()));
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        Assert.True(Assert.Single(_results).Ok);
+    }
+
     [Fact]
     public void The_hosts_own_player_gets_a_camera_that_moves_and_tilts()
     {
@@ -281,6 +296,8 @@ public sealed class BridgeHostTests
     [InlineData("lead")]
     [InlineData("tilt")]
     [InlineData("tremble")]
+    [InlineData("turn")]
+    [InlineData("turn back")]
     [InlineData("all")]
     public void What_a_mod_asks_of_a_moving_camera_is_what_the_players_native_camera_gets(string what)
     {
@@ -292,7 +309,9 @@ public sealed class BridgeHostTests
             "lead" => plain with { Lead = new CameraLead { Seconds = -0.5f } },
             "tilt" => plain with { Tilt = new CameraTilt() },
             "tremble" => plain with { BySpeed = trembles, TrembleHz = 12 },
-            _ => plain with { BySpeed = [.. rows, new(60, 3, 20) { TrembleMetres = 0.1f }], Lead = new CameraLead(), Tilt = new CameraTilt { DegreesPerTurnRate = -0.1f } },
+            "turn" => plain with { Turn = new CameraTurn { YawDegrees = 30, PitchDegrees = -60, DegreesPerSecond = 40, RestsFor = TimeSpan.FromMilliseconds(800) } },
+            "turn back" => plain with { Turn = new CameraTurn { DegreesPerSecond = 60 } },   // to nothing, at a rate of its own
+            _ => plain with { Turn = new CameraTurn { PitchDegrees = 20 }, BySpeed = [.. rows, new(60, 3, 20) { TrembleMetres = 0.1f }], Lead = new CameraLead(), Tilt = new CameraTilt { DegreesPerTurnRate = -0.1f } },
         };
 
         var current = NewPair();
@@ -349,6 +368,8 @@ public sealed class BridgeHostTests
     [Theory]
     [InlineData("motion without a profile")]
     [InlineData("tilt without a profile")]
+    [InlineData("turn without a profile")]
+    [InlineData("a turn of a heading camera")]
     [InlineData("a lead that is no number")]
     [InlineData("a tremble without end")]
     public void A_moving_camera_with_wrong_parts_or_numbers_never_leaves_the_server(string what)
@@ -358,6 +379,8 @@ public sealed class BridgeHostTests
         {
             "motion without a profile" => Requests.Motion() with { Parts = CameraWireAbi.PartMotion },
             "tilt without a profile" => Requests.Tilt() with { Parts = CameraWireAbi.PartMotion | CameraWireAbi.PartTilt },
+            "turn without a profile" => Requests.Turn() with { Parts = CameraWireAbi.PartMotion | CameraWireAbi.PartTurn },
+            "a turn of a heading camera" => Requests.Turn() with { RotationMode = CameraWireAbi.FollowHeading },
             "a lead that is no number" => Requests.Motion() with { LeadSeconds = float.NaN },
             _ => Requests.Tilt() with { TrembleHz = float.PositiveInfinity },
         }, _results.Add);
@@ -365,7 +388,7 @@ public sealed class BridgeHostTests
         Assert.Equal((false, CameraReasons.MalformedRemote), (Assert.Single(_results).Ok, _results[0].Reason));
         Assert.DoesNotContain(p.ServerNet.Sent, s => s.Id == CameraMessage.Apply);
         Assert.Empty(p.ClientLocal.Calls);
-        Assert.Throws<ArgumentException>(() => p.Server.Submit(11, TransportOp.Apply, 8, 1, Guest, Requests.Tilt() with { Parts = Requests.Tilt().Parts | 128 }, _results.Add));   // a part no Kiln knows
+        Assert.Throws<ArgumentException>(() => p.Server.Submit(11, TransportOp.Apply, 8, 1, Guest, Requests.Tilt() with { Parts = Requests.Tilt().Parts | 256 }, _results.Add));   // a part no Kiln knows
     }
 
     // 0.2.0-dev.33.28: Camera.Kick on a server's lease, on a guest's client and on the host's own.

@@ -229,6 +229,7 @@ public sealed class ServiceStartTests
     [InlineData("creature_control.flight.ridden", "needs kiln.creature_control")]
     [InlineData("creature_control.flight.landing", "needs kiln.creature_control")]
     [InlineData("creature_control.flight.body", "needs kiln.creature_control")]
+    [InlineData("creature_control.flight.step_height", "needs kiln.creature_control")]
     public void A_row_a_service_reports_itself_is_there_after_the_first_tick(string row, string because)
     {
         var (state, reason, text) = Started.Value.Row(row);

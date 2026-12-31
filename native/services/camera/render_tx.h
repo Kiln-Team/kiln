@@ -23,6 +23,7 @@
 // is written. Blend in from the view shown before (the natural one on a fresh apply), blend out over the duration's
 // last part toward the fresh natural view, End blends the last shown view out to the natural one. With a follow profile
 // the view a blend starts from moves along with the target (follow_hold.h); it stays where it is once End's target is gone.
+// An update from FREE_ORBIT to FREE_ORBIT blends the profile's numbers and the lens alone: the player's view counts at once.
 //
 // Threads. Backend methods: the core's lock is held, the client world's thread (world_stopped: any thread, atomics
 // only). step(): the client Pre, outside the core's lock; it reports to the core after letting its own lock go.
@@ -48,6 +49,7 @@
 #include "snapshot.h"
 #include "state.h"
 #include "timeline.h"
+#include "turn.h"
 
 namespace kcam {
 
@@ -206,6 +208,8 @@ private:
         uint32_t blend_in_ms = 0;
         View from;              // blend-in origin
         Hold from_hold;         //   and the target it moves along with
+        bool orbits = false;    //   a FREE_ORBIT view of this lease and target too: it goes on turning with the player's
+        Orbit from_orbit;       //   and how it stands then
         double from_held = 0;   //   and how much nearer than asked rock held it (metres)
         bool opens = false;     //   nothing had kept it clear of rock for this target (COLLISION_CLOSER)
         bool from_opened = false;  //   and it was opened by the speed
@@ -224,9 +228,11 @@ private:
         bool pose = false, fov = false;  // which channels are written
         bool opened = false;             //   the lens for the target's speed (or on the way back from it)
         Hold hold;                       // the target of this frame's view
+        Orbit orbit;                     // and how a follow camera's view stands round its turning point
         CloserCamera::Frame closer;      // what COLLISION_CLOSER did with it
         double held = 0;                 //   and how much nearer than asked it is drawn (metres)
         MotionState motion;              // what the target's own movement did with it
+        TurnState turn;                  // how far it is turned further than the player's own
         Vec3 kick;                       // what kicks add to it (the camera's axes)
     };
     struct Report {
@@ -290,11 +296,13 @@ private:
     View last_out_;
     int64_t last_frame_ns_ = 0;    // when that was drawn
     Hold last_hold_;                // the target last_out_ was drawn for, and where it was then
+    Orbit last_orbit_;              // and how it stood round its turning point
     double last_held_ = 0;          // how much nearer than asked rock held it
     bool last_opened_ = false;      // its lens was opened by the target's speed
     bool last_overridden_ = false;  // last frame's view was ours
     CloserCamera closer_;
     MotionCamera motion_;
+    TurnCamera turn_;
     uint64_t r_caps_ = 0;  // this frame's capability bits
     SampleSet r_samples_{};
     std::atomic<uint64_t> c_frames_{0}, c_pose_{0}, c_fov_{0}, c_faults_{0};

@@ -26248,6 +26248,44 @@
       ]
     },
     {
+      "id": "creatureFlight.groundRay",
+      "displayName": "Creature Flight: Ground Ray",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "creature-flight/GroundRay",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "creature_flight.ground_ray",
+      "doc": "Scope anchor for the mid-function tap that gives a creature on a flight its own step height: the ground ray of its movement step, before its two ends are worked out.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "reach",
+          "symbol": "creature-flight/GroundRay",
+          "mode": "modify",
+          "checked": false,
+          "capability": "creature_flight.ground_ray",
+          "reads": [
+            {
+              "name": "above",
+              "reg": "xmm9",
+              "type": "f32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "above",
+              "reg": "xmm9",
+              "type": "f32"
+            }
+          ],
+          "notes": "Twice at most in a creature's movement step: how far above the feet the ray begins, in metres, the template's maxStepHeightVoxels. How far below them it looks is worked out already and stays the template's. For a creature on a flight whose body has a step height Kiln writes that one."
+        }
+      ]
+    },
+    {
       "id": "npcai.sightRange",
       "displayName": "Npcai: Sight Range",
       "side": "both",

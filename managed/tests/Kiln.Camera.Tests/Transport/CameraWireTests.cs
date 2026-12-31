@@ -170,6 +170,24 @@ public sealed class CameraWireTests
         Assert.False(Decodes([.. rowless, 0, 0, 0, 63]));
     }
 
+    // The extra turn: one more part, last of all, with a bit of its own.
+    [Fact]
+    public void A_client_without_the_turn_bit_gets_the_bytes_of_a_profile_without_it()
+    {
+        byte[] Bytes(CameraWireRequest r) => CameraWire.Mutation(CameraMessage.Apply, H, 0, r, CameraWireAbi.MaxBody)!;
+        var turn = Requests.Turn();
+        Assert.Same(turn, CameraWire.For(turn, CameraWireAbi.RemoteParts));
+        Assert.Equal(Bytes(Requests.Orbit()), Bytes(CameraWire.For(turn, CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurn)));
+        Assert.Equal(CameraWireAbi.TurnBytes, Bytes(turn).Length - Bytes(Requests.Orbit()).Length);
+        Assert.Equal(Bytes(Requests.Orbit()).AsSpan(CameraWireAbi.CommonHeaderBytes + 4), Bytes(turn).AsSpan(CameraWireAbi.CommonHeaderBytes + 4)[..^CameraWireAbi.TurnBytes]);   // but for its part bit nothing moved
+        Assert.True(CameraWire.TryMutation(CameraMessage.Apply, Bytes(turn), CameraWireAbi.MaxBody, 256, out var back));
+        Assert.True(turn.SameAs(back!.Request));
+        for (var cut = 1; cut <= CameraWireAbi.TurnBytes; cut++) Assert.False(CameraWire.TryMutation(CameraMessage.Apply, Bytes(turn)[..^cut], CameraWireAbi.MaxBody, 256, out _));
+        // without the rows and the tilt it is still there; and one of nothing is one (it says how fast to go back)
+        var alone = CameraWire.For(turn with { TurnYaw = 0, TurnPitch = 0 }, CameraWireAbi.RemoteParts & ~(CameraWireAbi.CapLocalMotion | CameraWireAbi.CapLocalTilt));
+        Assert.Equal((CameraReasons.None, true, 30f, 700u), (CameraWire.Validate(alone), alone.Has(CameraWireAbi.PartTurn), alone.TurnRate, alone.TurnRestMs));
+    }
+
     [Fact]
     public void A_push_past_its_limits_or_without_a_lease_decodes_to_nothing()
     {
@@ -194,11 +212,12 @@ public sealed class CameraWireTests
     public unsafe void A_request_comes_through_the_native_shape_unchanged()
     {
         foreach (var r in new[] { Requests.Lens(), Requests.Path(3, 2000), Requests.Profile(), Requests.Closer(), Requests.Motion(), Requests.Motion() with { SpeedRows = [], SpeedEaseMs = 0 }, Requests.Tilt(),
-                     Requests.Profile() with { Parts = Requests.Profile().Parts | CameraWireAbi.PartTilt, TiltPerRate = -0.1f, TiltMost = 3 }, Requests.Tilt() with { TiltPerRate = 0, TiltMost = 0, TiltEaseMs = 0 } })
+                     Requests.Profile() with { Parts = Requests.Profile().Parts | CameraWireAbi.PartTilt, TiltPerRate = -0.1f, TiltMost = 3 }, Requests.Tilt() with { TiltPerRate = 0, TiltMost = 0, TiltEaseMs = 0 },
+                     Requests.Turn(), Requests.Turn() with { TurnYaw = 0, TurnPitch = 0, TurnRestMs = 0 } })
         {
             var keys = new CameraNative.Key[Math.Max(1, r.Keys.Length)];
             var q = CameraNativeWire.ToNative(r, keys);
-            Assert.Equal(0u, q.Parts & (CameraWireAbi.PartMotion | CameraWireAbi.PartTilt));   // native has no such parts
+            Assert.Equal(0u, q.Parts & (CameraWireAbi.PartMotion | CameraWireAbi.PartTilt | CameraWireAbi.PartTurn));   // native has no such parts
             fixed (CameraNative.Key* k = keys)
             {
                 q.Keys = r.Keys.Length == 0 ? null : k;
@@ -234,7 +253,7 @@ public sealed class CameraWireTests
         Assert.Equal(CameraReasons.Bounds, CameraWire.Validate(Requests.Path(257, 120000)));
     }
 
-    public static TheoryData<string> Corruptions() => ["parts 128", "tilt without profile", "tilt NaN", "tilt most -1", "tremble NaN", "tremble -1", "tremble hz -1", "tremble hz NaN", "tremble without its part", "motion without profile", "speed NaN", "speed -1", "speeds not rising", "row infinite", "lead NaN", "most -1", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
+    public static TheoryData<string> Corruptions() => ["parts 256", "turn without profile", "turn of a heading camera", "turn NaN", "turn yaw 181", "turn pitch -86", "turn rate 0", "turn rate 91", "turn rest 5001", "tilt without profile", "tilt NaN", "tilt most -1", "tremble NaN", "tremble -1", "tremble hz -1", "tremble hz NaN", "tremble without its part", "motion without profile", "speed NaN", "speed -1", "speeds not rising", "row infinite", "lead NaN", "most -1", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
         "camera id 46", "transition 3", "timing 2", "path and profile", "mode and lens", "keyed fov without keys", "first key not at 0",
         "keys out of order", "key after duration", "infinite position", "quaternion not unit", "duration 0", "duration 120001",
         "blends past duration", "priority 1001", "distance -0.2", "shake amplitude -0.1", "shake frequency -1", "falloff past duration",
@@ -246,7 +265,15 @@ public sealed class CameraWireTests
     {
         CameraWireRequest r = what switch
         {
-            "parts 128" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 128 },
+            "parts 256" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 256 },
+            "turn without profile" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | CameraWireAbi.PartTurn, TurnRate = 25 },
+            "turn of a heading camera" => Requests.Turn() with { RotationMode = CameraWireAbi.FollowHeading },
+            "turn NaN" => Requests.Turn() with { TurnPitch = float.NaN },
+            "turn yaw 181" => Requests.Turn() with { TurnYaw = 181 },
+            "turn pitch -86" => Requests.Turn() with { TurnPitch = -86 },
+            "turn rate 0" => Requests.Turn() with { TurnRate = 0 },
+            "turn rate 91" => Requests.Turn() with { TurnRate = 91 },
+            "turn rest 5001" => Requests.Turn() with { TurnRestMs = 5001 },
             "tilt without profile" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | CameraWireAbi.PartTilt },
             "tilt NaN" => Requests.Tilt() with { TiltPerRate = float.NaN },
             "tilt most -1" => Requests.Tilt() with { TiltMost = -1 },

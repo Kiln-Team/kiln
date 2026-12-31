@@ -81,6 +81,7 @@ pub const KILN_FLIGHT_READING_LOOK_ONLY: i32 = -2147483648;
 pub const KILN_FLIGHT_READING_PIVOT: i32 = 16;
 pub const KILN_FLIGHT_READING_PLACE: i32 = 64;
 pub const KILN_FLIGHT_READING_PROFILE: i32 = 2;
+pub const KILN_FLIGHT_READING_STEP_HEIGHT: i32 = 128;
 pub const KILN_FLIGHT_READING_VELOCITY_ORDER: i32 = 1;
 pub const KILN_FLIGHT_SUSPENDED: i32 = 7;
 pub const KILN_FLIGHT_TAKING_OFF: i32 = 1;
@@ -128,6 +129,7 @@ pub const KILN_TAKE_OFF_BODY: i32 = 2;
 pub const KILN_TAKE_OFF_LIFT: i32 = 0;
 pub const KILN_TAKE_OFF_PROFILE: i32 = 1;
 pub const KILN_TAKE_OFF_RUNNING: i32 = 1;
+pub const KILN_TAKE_OFF_STEP_HEIGHT: i32 = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -251,7 +253,7 @@ pub struct KilnFlightBody {
     pub from: [f32; 3],
     pub to: [f32; 3],
     pub radius: f32,
-    pub reserved: u32,
+    pub step_height: f32,
 }
 
 #[repr(C)]

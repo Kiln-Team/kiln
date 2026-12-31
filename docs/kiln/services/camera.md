@@ -221,6 +221,11 @@ heading camera whose target points straight up or down on its first frame); one 
 While a follow camera blends in or out, what it blends from or to moves along with its target (since
 0.2.0-dev.33.28): a camera behind a target at 45 m/s starts at its distance and stays there. The blend starts from where
 the last picture stood relative to the target, so nothing jumps; a target that is gone leaves the view where it was.
+An `Update` from `FreeOrbit` to `FreeOrbit` on the same target blends only the profile's numbers (distance, offsets, and what
+the lead, the lean and the rest add) and the lens. The player's own view counts in full from the first frame on, and so does
+a [turn](#turning-the-view-further-than-the-players-own-turn), so the mouse does not lag while the camera moves off or comes
+closer (since 0.2.0-dev.33.46; before, the mouse counted only as far as the blend had got). Every other blend turns the view
+over too: in from the game's view and back to it, between two cameras or two targets, and to or from another rotation mode.
 
 A `Shake` moves the camera without turning it, in the camera's own axes, never further than `AmplitudeMetres`; equal
 seeds give equal shakes whatever the frame rate, `Falloff` fades it over the duration's last part, and `End` stops it.
@@ -347,6 +352,74 @@ var push = Camera.Kick(lease, new Vector3(0, -0.06f, 0), TimeSpan.FromMillisecon
 - **A client that cannot do it** shows the profile without the lean and the tremble, and the request is `Ok`:
   `CameraCapability.LocalTilt` says so before; `CameraCapability.LocalKick` is the push.
 
+### Turning the view further than the player's own: Turn
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86, experimental, `KILNX038`), a `FreeOrbit` profile can turn the view softly by an angle
+on top of the player's own: down the slope in front of a glider, up at the sky under a balloon. The player keeps turning the
+view, and the turn waits while they do.
+
+```csharp
+static readonly CameraTurn DownTheSlope = new()
+{
+    YawDegrees = 0, PitchDegrees = -20,                   // right and up; negative: left and down
+    DegreesPerSecond = 25, RestsFor = TimeSpan.FromMilliseconds(600),   // the defaults
+};
+var glide = air with { Turn = DownTheSlope };
+var result = await Camera.Set(rider, new CameraOverride(Profile: glide, Duration: TimeSpan.FromSeconds(120)));
+
+// later: another angle, and back to none
+await Camera.Update(lease, new CameraOverride(Profile: glide with { Turn = DownTheSlope with { PitchDegrees = -35 } }, Duration: TimeSpan.FromSeconds(120)), CameraUpdateTiming.Restart);
+await Camera.Update(lease, new CameraOverride(Profile: air, Duration: TimeSpan.FromSeconds(120)), CameraUpdateTiming.Restart);
+```
+
+| | Range | Unless set |
+|---|---|---|
+| `YawDegrees`, about the world's up, to the right | -180 to 180 | 0 |
+| `PitchDegrees`, about the view's right, up | -85 to 85 | 0 |
+| `DegreesPerSecond`, the fastest it turns, both angles together | 5 to 90 | 25 |
+| `RestsFor`, how long the player has to leave the view alone first | 0 to 5 s, whole milliseconds | 600 ms |
+
+- **What is on the screen:** the game's own orbit, turned. The horizon stays level. The player's own pitch and the turn's
+  together stay within 85° up or down: where the player looks steeply down already, less of the turn is left.
+- **When it moves:** only after the player's own view has been still for `RestsFor`. While the player turns the view, the turn
+  keeps its value and the mouse works as without it. "Still" is less than 0.1° in all; less than 0.1 s of `RestsFor`
+  counts as 0.1 s, which is what Kiln needs to see it. A camera that has just begun waits too.
+- **How it moves:** it starts and ends softly and never goes faster than `DegreesPerSecond`. The path is the same at every
+  frame rate.
+- **A new value** needs no blend. The turn goes on from where it is and as fast as it goes, and bends toward the new value,
+  so a mod may send one a few times a second while a slope changes. Yaw goes the short way round, and an asked value that
+  crosses 180° (179, then -179) does not send it round the other way.
+- **Back to none:** 0 and 0, or a profile without `Turn`, take the same soft way back, also only while the view rests. Without
+  `Turn` it goes at the rate and with the rest time of the turn that was there.
+- **The end:** `Camera.End` and a duration that runs out take the turn back over `CameraBlend.Out`, together with everything
+  else of the profile. For the turn's own rate, update to no turn first and end the camera when the
+  snapshot says 0.
+- **A hard end** starts from none: another camera, another target, a target that is put more than 30 m away in one frame, a
+  lost target, another world, a frame drawn without this camera, and a view of the game's own that jumps by more than 90° in
+  one frame.
+- **Menus:** Kiln does not look at which menu is open. When the game moves its own view for a menu, the turn waits, as for the
+  mouse, and stays on the picture. A mod whose camera should not turn a menu's view ends it, or updates to no turn, when the
+  menu opens.
+- **With `Closer`, blends, `Lead`, `Tilt` and the rest:** they work on the turned view. The camera looks for rock where it really
+  stands.
+- **What it does right now:** `Camera.GetVisual().Snapshot` has `TurnYawDegrees` and `TurnPitchDegrees`; `Pose` holds them already.
+- **Refused** with `ArgumentException` and the field's name: a turn in another rotation mode, a value that is not finite or out of
+  range. `FreeOrbit` still takes no `Rotation`.
+- **A client that cannot do it** (a Kiln before 0.2.0-dev.33.46, or the row `camera.local_turn` is off) shows the profile without
+  the turn, and the request is `Ok`. `CameraCapability.LocalTurn` says so before.
+
+Only the picture turns. What else goes by a view on the client:
+
+| Goes by the player's own view: not turned | Goes by the drawn view: turned |
+|---|---|
+| aim, the crosshair's ray, the build cursor | what is drawn at all (culling), level of detail |
+| the direction the character walks and glides, what the server hears | shadows, the picture's upscaling |
+| the ray that decides whether a health bar is hidden behind something | Kiln's own overlays, `CameraVisualSnapshot.Project` |
+
+So the middle of the screen is no longer where the player aims while the view is turned. Leave the turn out while the player
+aims or builds. Not known: where the game draws its name plates and health bars in a turned view, and which view its sound
+listener takes. Not yet seen in a real game: the turn itself; by the tests it should look as described.
+
 Limits: there is no distance from the player. A key or a camera position Kiln derives may be anywhere inside the world
 bound, ±1,000,000 m on each axis. A path, a shake and a lens read no position of the player and run on the clock alone,
 through a hitch too; only a follow profile reads one, its target's, copied each client step. A camera that would leave the
@@ -454,7 +527,8 @@ has a lens or none does; keyed lenses cannot combine with a standalone lens. Ble
 milliseconds with In + Out ≤ Duration. A `CameraCloser`'s metres are any finite value of 0 or more and its times whole
 milliseconds of 0 or more; it is refused without `Collision: Closer`. `BySpeed` has at most 16 rows, their speeds 0 or
 more and strictly rising; its other numbers, `Lead.Seconds` and `Tilt.DegreesPerTurnRate` are any finite value;
-`TrembleMetres`, `TrembleHz`, `Lead.MostMetres` and `Tilt.MostDegrees` 0 or more. A push is finite and inside the world bound on
+`TrembleMetres`, `TrembleHz`, `Lead.MostMetres` and `Tilt.MostDegrees` 0 or more. A `CameraTurn` has the ranges of
+[its table](#turning-the-view-further-than-the-players-own-turn) and only goes with `FreeOrbit`. A push is finite and inside the world bound on
 each axis, its two times whole milliseconds, together 1 ms to 120 s. Rotational shake, splines, looping and
 `AimToo` are not implemented (`AimToo` refuses `InputPolicyUnsupported`).
 

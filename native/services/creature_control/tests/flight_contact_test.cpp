@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // A flight's own collision body and what a flying creature hit: the production hooks and taps over the real dispatcher,
 // with a stand-in for the game's movement step. It makes the upright shape from the step's config, puts it with both poses
-// on the sweep's frame, and then reads shape, poses, masks, centre and hits the way the game's sweep does.
+// on the sweep's frame, and then reads shape, poses, masks, centre and hits the way the game's sweep does. Behind the casts it
+// looks for the ground under the feet, from the template's step height above them, and lifts the creature onto what it finds.
 #include <array>
 #include <cmath>
 #include <cstdarg>
@@ -47,6 +48,7 @@ namespace {
 using namespace kcc;
 using ShapeTap = gf::creatureFlight::bodySweep::tap_shape;
 using HitsTap = gf::world::riderContact::tap_sweepHits;
+using RayTap = gf::creatureFlight::groundRay::tap_reach;
 
 constexpr KilnEntity kHorse = 5000, kOther = 5001, kRock = 5002, kPlayer = 16;
 constexpr uint64_t kGrounded = 1, kFlying = uint64_t{1} << 39;
@@ -130,6 +132,10 @@ float g_frame_noise = 0;      // the frame holds another radius than the descrip
 const void* g_seen_config = nullptr;
 int g_lookups = 0;
 bool g_aligned = true;
+std::vector<float> g_ground;  // the heights with a surface under the creature, a lip or a floor; none: no ground ray
+float g_above = -1;           // how far above the feet the step's ray began, -1: none ran
+float g_holds = -1;           // the step height with which the step holds a creature that stands on the ground, -1: it doesn't
+float g_feet = 0;             // the height of the feet after the step
 
 struct alignas(16) Shape {
     float centre[4];
@@ -207,7 +213,34 @@ void cast(const Shape& shape, V from, V to) {
     g_casts.push_back(seen);
 }
 
-void game_step(void*, void*, void*, void*, void* row, void*, void*, void*, void*) {
+// The ground ray (server 0x71030): from the creature's own config, whatever config the step was handed.
+void ground_ray(const Config& handed, uint64_t state) {
+    g_feet = g_from.y + g_way.y * static_cast<float>(g_passes);
+    if (g_ground.empty()) return;
+    KilnRegisters regs{};
+    const float step = g_template.step_voxels, below = std::max(step, g_template.height);
+    const float upper[4]{step, 11, 12, 13};
+    std::memcpy(&regs.xmm9, upper, sizeof upper);
+    std::memcpy(&regs.xmm4, &below, sizeof below);
+    const KilnRegisters in = regs;
+    RayTap::trigger_for_test(regs);
+    CHECK(!std::memcmp(&regs.xmm4, &in.xmm4, sizeof in.xmm4) && regs.rsi == in.rsi && regs.r9 == in.r9);
+    std::memcpy(&g_above, &regs.xmm9, sizeof g_above);
+    const float start = g_feet + g_above, end = g_feet - below;
+    float found = -INFINITY;
+    for (const float y : g_ground)
+        if (y <= start && y >= end) found = std::max(found, y);
+    // In the air it lifts feet below the ground by what the step moved them down, on the ground it holds them within a step.
+    if (state & kGrounded) {
+        Config now;  // the step reads it again here
+        std::memcpy(&now, g_seen_config, sizeof now);
+        CHECK(handed.width == now.width && handed.height == now.height && handed.step_props == now.step_props);
+        g_holds = now.step_voxels;
+    }
+    if (found > g_feet) g_feet = std::min(found, g_feet + std::max(0.0f, -g_way.y * static_cast<float>(g_passes)));
+}
+
+void game_step(void*, void*, void*, void*, void* row, void* slots, void*, void*, void*) {
     g_seen_config = static_cast<const void* const*>(row)[1];
     CHECK(static_cast<const void* const*>(row)[0] == g_row[0]);
     Config config;
@@ -229,6 +262,9 @@ void game_step(void*, void*, void*, void*, void* row, void*, void*, void*, void*
         cast(props, from, to);
         from = to;
     }
+    uint64_t state = 0;
+    std::memcpy(&state, static_cast<const uint8_t*>(static_cast<void**>(slots)[0]) + g_layout.actor_state, sizeof state);
+    ground_ray(config, state);
 }
 
 gf::CallResult<void*> entity_id(void* ctx, void* out) {
@@ -267,7 +303,7 @@ KilnWorldApi g_world{};
 uint64_t g_step = 100;
 
 struct Build {
-    bool body_layout = true, contact_layout = true, held = false;
+    bool body_layout = true, contact_layout = true, held = false, step_height_held = false;
     std::string missing_feature, missing_constant, missing_symbol;
 };
 void setup(const Build& build = {}) {
@@ -282,6 +318,7 @@ void setup(const Build& build = {}) {
         else if (name == "world/RiderContactSweep") *out = 0x4000;
         else if (name == "world/RiderContactPush") *out = 0x5000;
         else if (name == "creature-flight/BodySweep") *out = 0x6000;
+        else if (name == "creature-flight/GroundRay") *out = 0x7000;
         else return false;
         return true;
     };
@@ -321,7 +358,7 @@ void setup(const Build& build = {}) {
         *out = it->second.position;
         return KilnResult{KILN_OK};
     };
-    contact_init(&g_world, build.body_layout, build.contact_layout, build.held);
+    contact_init(&g_world, build.body_layout, build.contact_layout, build.held, build.step_height_held);
     g_creatures.clear();
     g_creatures[kHorse], g_creatures[kOther];
     g_found.clear();
@@ -330,6 +367,8 @@ void setup(const Build& build = {}) {
     g_jump_shape = false;
     g_frame_noise = 0;
     g_way = {0, 0, 0.5f};
+    g_from = {10, 50, 10};
+    g_ground.clear();
     g_rock_exists = true;
     g_logged = g_lookups = 0;
     contact_pre(1, ++g_step);
@@ -356,12 +395,14 @@ void result(const Result& r, KilnEntity e = kHorse) {
 
 const KilnFlightBody kBody{{0, 1.5f, 0}, {0, 2.5f, 0}, 0.5f, 0};  // War Horse's: 1.0 to 3.0 over the hooves
 
-// The Pre of the next step, with one followed creature.
-void pre(const KilnFlightBody* body, Q rotation = {}, bool read = false, V velocity = {0, 0, 30}, KilnEntity e = kHorse) {
+// The Pre of the next step, with one followed creature. `stepped`: the body's step height counts.
+void pre(const KilnFlightBody* body, Q rotation = {}, bool read = false, V velocity = {0, 0, 30}, KilnEntity e = kHorse,
+         bool stepped = false) {
     contact_pre(1, ++g_step);
     InTheAir creature;
     creature.entity = e;
     creature.body = body;
+    creature.stepped = stepped;
     creature.read = read;
     std::memcpy(creature.rotation, &rotation, sizeof rotation);
     creature.velocity = {velocity.x, velocity.y, velocity.z};
@@ -375,6 +416,7 @@ void move(KilnEntity e = kHorse, const Job& job = g_server_job) {
     int iter = 0, frame = 0, platform = 0, a7 = 0, a8 = 0, a9 = 0;
     g_casts.clear();
     g_seen_config = nullptr;
+    g_above = g_holds = -1;
     if (!gf::rules::resolveActorCollider::invoke_for_test(&ctx, &iter, &frame, &platform, g_row, slots, &a7, &a8, &a9).ok())
         game_step(&ctx, &iter, &frame, &platform, g_row, slots, &a7, &a8, &a9);  // a build without the step's address
 }
@@ -589,20 +631,137 @@ void builds_without_the_places() {
     }
 }
 
+// ---- the body's step height ----
+
+constexpr float kFeet = 50, kStepsDown = 0.1f;
+KilnFlightBody stepping(float height) {
+    KilnFlightBody b = kBody;
+    b.step_height = height;
+    return b;
+}
+// How far the creature came down in twenty steps of 0.1 m, with a lip `lip` above its feet and the floor 30 m below.
+float comes_down(const KilnFlightBody* body, bool stepped, float lip) {
+    g_from = {10, kFeet, 10}, g_way = {0, -kStepsDown, 0};
+    g_ground = {kFeet + lip, kFeet - 30};
+    for (int i = 0; i < 20; ++i) {
+        pre(body, {}, false, {0, -6, 0}, kHorse, stepped);
+        move();
+        CHECK(body ? capsule(*body, {}) : stock());  // the step height changes nothing about the casts
+        g_from.y = g_feet;
+    }
+    return kFeet - g_from.y;
+}
+
+void a_lip_above_the_feet() {
+    setup();
+    actor(kHorse, kFlying);
+    const float all = 20 * kStepsDown;
+    const auto about = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+    // As before: within the template's 0.85 m above the feet the lip takes back what each step went down.
+    CHECK(about(comes_down(nullptr, false, 0.5f), 0) && g_above == 0.85f);
+    CHECK(about(comes_down(&kBody, false, 0.5f), 0) && g_above == 0.85f);
+    CHECK(about(comes_down(&kBody, false, 0.9f), all));  // out of the ray's reach
+    // 0: nothing above the feet counts, and the body is the same as without.
+    const KilnFlightBody none = stepping(0), some = stepping(0.3f), more = stepping(2.5f);
+    CHECK(about(comes_down(&none, true, 0.5f), all) && g_above == 0);
+    CHECK(about(comes_down(&none, true, 0.01f), all));
+    // A value counts to its own height.
+    CHECK(about(comes_down(&some, true, 0.2f), 0) && g_above == 0.3f);
+    CHECK(about(comes_down(&some, true, 0.5f), all));
+    CHECK(about(comes_down(&more, true, 2.4f), 0) && g_above == 2.5f);
+    CHECK(flight_step_height_state(nullptr) == KILN_CAP_REASON_NONE && !g_logged);
+
+    // The floor below the feet is found as before, however high the ray begins.
+    g_ground = {kFeet - 0.05f};
+    for (const float height : {0.0f, 0.3f}) {
+        const KilnFlightBody b = stepping(height);
+        g_from.y = kFeet;
+        pre(&b, {}, false, {0, -6, 0}, kHorse, true);
+        move();
+        CHECK(about(g_feet, height > 0 ? kFeet - 0.05f : kFeet - 0.1f));  // 0 lifts no foot out of the ground either
+    }
+}
+
+void the_step_height_is_its_flights_alone() {
+    setup();
+    const KilnFlightBody none = stepping(0);
+    const auto step_of = [&](KilnEntity e = kHorse, const Job& job = g_server_job) {
+        g_from.y = kFeet;
+        g_ground = {kFeet - 1};
+        move(e, job);
+        return g_above;
+    };
+    constexpr float usual = 0.85f;
+    actor(kHorse, kFlying), actor(kOther, kFlying);
+    pre(&none, {}, true, {}, kHorse, true);
+    CHECK(step_of() == 0);
+    CHECK(step_of(kOther) == usual);                 // another creature
+    CHECK(step_of(kHorse, g_client_job) == usual);   // the client's copy of it
+    CHECK(step_of() == 0);
+    actor(kHorse, kGrounded);
+    CHECK(step_of() == usual && g_holds == usual);   // on foot
+    // The engine still flies it while it touches the ground: what holds it there is its own step height too, and not the
+    // height at which the body begins.
+    actor(kHorse, kFlying | kGrounded);
+    CHECK(step_of() == 0 && g_holds == 0);
+    pre(&kBody);
+    CHECK(step_of() == usual && std::abs(g_holds - 1) < 1e-5f);  // without one: as before
+    actor(kHorse, kFlying);
+    pre(nullptr, {}, true);                          // a flight that is only read
+    CHECK(step_of() == usual);
+    pre(nullptr, {}, true, {}, kHorse, true);        // no body, so no step height
+    CHECK(step_of() == usual);
+    contact_pre(1, ++g_step);                        // nobody any more
+    contact_commit(reinterpret_cast<uintptr_t>(g_server));
+    CHECK(step_of() == usual);
+    CHECK(g_template.step_voxels == usual && g_template.step_props == 0.55f);
+}
+
+void builds_without_the_rays_place() {
+    Build builds[4];
+    builds[0].missing_feature = "creature_flight.ground_ray";
+    builds[1].step_height_held = true;
+    builds[2].missing_symbol = "creature-flight/GroundRay";
+    builds[3].missing_feature = "creature_flight.body_sweep";
+    const uint32_t reasons[]{KILN_CAP_REASON_SYMBOL_MISSING, KILN_CAP_REASON_POLICY, KILN_CAP_REASON_FAULTED,
+                             KILN_CAP_REASON_SYMBOL_MISSING};
+    const KilnFlightBody none = stepping(0);
+    for (int i = 0; i < 4; ++i) {
+        setup(builds[i]);
+        actor(kHorse, kFlying);
+        g_ground = {kFeet - 1};
+        pre(&none, {}, false, {}, kHorse, true);
+        const int installs = g_gf.installs;
+        pre(&none, {}, false, {}, kHorse, true);
+        std::string why;
+        CHECK(flight_step_height_state(&why) == reasons[i] && !why.empty() && g_gf.installs == installs);
+        CHECK(g_logged == (i == 2 ? 1 : 0));  // said once
+        // The body stays, where there is one.
+        CHECK(flight_body_state(nullptr) == (i == 3 ? KILN_CAP_REASON_SYMBOL_MISSING : KILN_CAP_REASON_NONE));
+        move();
+        CHECK(g_above == 0.85f && (i == 3 ? stock() : capsule(none, {})));
+    }
+}
+
 void a_body_kiln_takes() {
-    CHECK(valid_flight_body(kBody));
-    const auto with = [](auto change) {
+    CHECK(valid_flight_body(kBody, false) && valid_flight_body(kBody, true));
+    const auto with = [](auto change, bool stepped = false) {
         KilnFlightBody b = kBody;
         change(b);
-        return valid_flight_body(b);
+        return valid_flight_body(b, stepped);
     };
+    for (const float good : {0.0f, 0.001f, 0.85f, 8.0f}) CHECK(with([good](auto& b) { b.step_height = good; }, true));
+    for (const float bad : {-0.001f, -1.0f, 8.01f, 1e9f, NAN, INFINITY, -INFINITY}) {
+        CHECK(!with([bad](auto& b) { b.step_height = bad; }, true));
+        CHECK(!with([bad](auto& b) { b.step_height = bad; }));
+    }
     CHECK(with([](auto& b) { b.radius = 0.05f; }) && with([](auto& b) { b.radius = 8; }));
     CHECK(with([](auto& b) { b.from[1] = -16, b.to[2] = 16; }));
     for (const float bad : {0.0f, 0.049f, 8.1f, -1.0f, NAN, INFINITY})
         CHECK(!with([bad](auto& b) { b.radius = bad; }));
     for (const float bad : {16.1f, -16.1f, NAN, INFINITY, -INFINITY})
         for (int i = 0; i < 3; ++i) CHECK(!with([=](auto& b) { b.from[i] = bad; }) && !with([=](auto& b) { b.to[i] = bad; }));
-    CHECK(!with([](auto& b) { b.reserved = 1; }));
+    CHECK(!with([](auto& b) { b.step_height = 1; }));  // set, and the caller doesn't say so
 }
 
 // ---- what it hit ----
@@ -759,6 +918,10 @@ void costs_nothing_unread() {
     CHECK(g_gf.installs == with_body + 1);  // the hits' place
     pre(&kBody, {}, true);
     CHECK(g_gf.installs == with_body + 1);
+    pre(&kBody, {}, true, {}, kHorse, true);
+    CHECK(g_gf.installs == with_body + 2);  // the ground ray's place, with the first body that has a step height
+    pre(&kBody, {}, true, {}, kHorse, true);
+    CHECK(g_gf.installs == with_body + 2);
     // Another world: what was found is of the old one.
     move();
     contact_pre(2, 1);
@@ -774,6 +937,9 @@ int main() {
     an_odd_cast_stays_the_games();
     another_sweep_turns_the_body_off();
     builds_without_the_places();
+    a_lip_above_the_feet();
+    the_step_height_is_its_flights_alone();
+    builds_without_the_rays_place();
     a_body_kiln_takes();
     what_it_hit();
     which_hit_counts();

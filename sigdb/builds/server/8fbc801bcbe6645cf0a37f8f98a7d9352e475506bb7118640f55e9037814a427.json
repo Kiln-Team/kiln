@@ -56,7 +56,7 @@
   "declared": {
     "symbols": 1547,
     "constants": 1632,
-    "features": 360
+    "features": 361
   },
   "features": {
     "abilities.attributes": true,
@@ -142,6 +142,7 @@
     "crafting.sources": true,
     "creature_flight.body_sweep": true,
     "creature_flight.contact_hits": true,
+    "creature_flight.ground_ray": true,
     "creature_flight.velocity_stores": true,
     "creatures.ai": true,
     "creatures.animation_time": true,
@@ -655,6 +656,7 @@
     "creature-flight/ActiveVelocityStore": "0x1d543c",
     "creature-flight/BodySweep": "0x647c44",
     "creature-flight/FlyingStep": "0x1d48b0",
+    "creature-flight/GroundRay": "0x710a6",
     "creature-flight/NeutralVelocityStore": "0x1d533a",
     "creature-flight/WriteVelocityRecord": "0xe49d0",
     "creatures/ActionExec": "0x120ed0",
@@ -4252,7 +4254,8 @@
       "symbols": {
         "@creature-flight/BodySweep.hits": "static",
         "@creature-flight/BodySweep.voxel": "static",
-        "creature-flight/BodySweep": "static"
+        "creature-flight/BodySweep": "static",
+        "creature-flight/GroundRay": "static"
       },
       "constants": {
         "creature-flight/capsule.length": "static",
@@ -4275,7 +4278,8 @@
       },
       "features": {
         "creature_flight.body_sweep": "static",
-        "creature_flight.contact_hits": "static"
+        "creature_flight.contact_hits": "static",
+        "creature_flight.ground_ray": "static"
       }
     },
     "creature-stats": {

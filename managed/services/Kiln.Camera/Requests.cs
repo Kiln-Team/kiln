@@ -106,6 +106,7 @@ internal static class CameraRequests
             else if (profile.Closer is not null) throw Bad("Profile.Closer needs Profile.Collision Closer");
             r.Motion = Motion(profile, api);
             r.Tilt = Tilt(profile, api);
+            r.Turn = Turn(profile, api);
             if (!float.IsFinite(profile.Distance) || profile.Distance < 0f) throw Bad($"Profile.Distance {profile.Distance} is not a finite distance of 0 metres or more");
             var o = profile.OffsetLocal;
             if (!float.IsFinite(o.X) || !float.IsFinite(o.Y) || !float.IsFinite(o.Z)) throw Bad("Profile.OffsetLocal is not a finite vector");
@@ -182,6 +183,20 @@ internal static class CameraRequests
         var ease = Millis(tilt.Ease, "Profile.Tilt.Ease", api);
         return tilt.DegreesPerTurnRate == 0f || tilt.MostDegrees == 0f ? default
             : new CameraNative.Tilt { DegreesPerTurnRate = tilt.DegreesPerTurnRate, MostDegrees = tilt.MostDegrees, EaseMs = ease };
+    }
+
+    private static CameraNative.Turn Turn(CameraProfile profile, string api)
+    {
+        if (profile.Turn is not { } turn) return default;
+        ArgumentException Bad(string what) => new($"{api}: {what}", "request");
+        if (profile.RotationMode != CameraRotationMode.FreeOrbit)
+            throw Bad($"Profile.Turn needs RotationMode.FreeOrbit, not {profile.RotationMode}: it turns the player's own view further");
+        if (!(turn.YawDegrees is >= -180f and <= 180f)) throw Bad($"Profile.Turn.YawDegrees {turn.YawDegrees} is not -180 to 180 degrees");
+        if (!(turn.PitchDegrees is >= -85f and <= 85f)) throw Bad($"Profile.Turn.PitchDegrees {turn.PitchDegrees} is not -85 to 85 degrees");
+        if (!(turn.DegreesPerSecond is >= 5f and <= 90f)) throw Bad($"Profile.Turn.DegreesPerSecond {turn.DegreesPerSecond} is not 5 to 90 degrees a second");
+        var rests = Millis(turn.RestsFor, "Profile.Turn.RestsFor", api);
+        if (rests > 5000) throw Bad($"Profile.Turn.RestsFor {turn.RestsFor} is not 0 to 5 s");
+        return new CameraNative.Turn { YawDegrees = turn.YawDegrees, PitchDegrees = turn.PitchDegrees, DegreesPerSecond = turn.DegreesPerSecond, RestsMs = rests };
     }
 
     /// <summary>A checked push of the view (native/services/camera/kick.h, valid_kick).</summary>

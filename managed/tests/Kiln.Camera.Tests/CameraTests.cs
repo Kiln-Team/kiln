@@ -221,21 +221,23 @@ public sealed class CameraTests
         kiln.Capabilities.ClearOverride("camera.local_pose");
         kiln.Capabilities.ClearOverride("camera.local_profile");
         const CameraCapability parts = CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake;
-        Assert.Equal(parts | CameraCapability.LocalCloser | CameraCapability.LocalMotion | CameraCapability.LocalTilt | CameraCapability.LocalKick, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
-        // a follow camera that comes closer, goes by its target's movement, leans or trembles needs no row of its own: without it the profile works
-        // as before, and the bit says so
+        Assert.Equal(parts | CameraCapability.LocalCloser | CameraCapability.LocalMotion | CameraCapability.LocalTilt | CameraCapability.LocalTurn | CameraCapability.LocalKick, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
+        // a follow camera that comes closer, goes by its target's movement, leans, trembles or turns further needs no row of its own: without it the profile
+        // works as before, and the bit says so
         kiln.Capabilities.Override("camera.local_closer", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_motion", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_tilt", false, "switched off by the test");
+        kiln.Capabilities.Override("camera.local_turn", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_kick", false, "switched off by the test");
         Assert.Equal(parts, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
-        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer, BySpeed = [new(20), new(45, 2.5f, 14) { TrembleMetres = 0.03f }], Lead = new(), Tilt = new() } };
+        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer, BySpeed = [new(20), new(45, 2.5f, 14) { TrembleMetres = 0.03f }], Lead = new(), Tilt = new(), Turn = new() { PitchDegrees = -40 } } };
         var held = kiln.As(mod, () => Camera.Update(lens.Result.Lease, closer));
         kiln.Step();
         Assert.True(held.Result.Ok);
         kiln.Capabilities.ClearOverride("camera.local_closer");
         kiln.Capabilities.ClearOverride("camera.local_motion");
         kiln.Capabilities.ClearOverride("camera.local_tilt");
+        kiln.Capabilities.ClearOverride("camera.local_turn");
         kiln.Capabilities.ClearOverride("camera.local_kick");
         Assert.Equal(CameraCapability.ServerMode, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.ServerMode)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Camera.GetCapabilities((CameraEndpoint)9)));

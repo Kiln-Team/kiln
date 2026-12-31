@@ -84,7 +84,7 @@ internal static class CameraJson
 
     private static CameraProfile ReadProfile(JsonElement p)
     {
-        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer", "bySpeed", "speedEase", "lead", "tilt", "trembleHz");
+        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer", "bySpeed", "speedEase", "lead", "tilt", "trembleHz", "turn");
         return new CameraProfile(Entity(Required(p, "follow")), Float(Required(p, "distance")), Vector(Required(p, "offsetLocal")),
             Optional(p, "offsetWorldY", Float, 0f), Optional(p, "rotationMode", Name<CameraRotationMode>, CameraRotationMode.FreeOrbit),
             MaybeValue(p, "rotation", Rotation), Optional(p, "collision", Name<CameraCollisionPolicy>, CameraCollisionPolicy.None))
@@ -95,6 +95,7 @@ internal static class CameraJson
             Lead = Maybe(p, "lead", ReadLead),
             Tilt = Maybe(p, "tilt", ReadTilt),
             TrembleHz = Optional(p, "trembleHz", Float, Absent.TrembleHz),
+            Turn = Maybe(p, "turn", ReadTurn),
         };
     }
 
@@ -121,6 +122,17 @@ internal static class CameraJson
         {
             Seconds = Optional(l, "seconds", Float, absent.Seconds), MostMetres = Optional(l, "mostMetres", Float, absent.MostMetres),
             Ease = Optional(l, "ease", Time, absent.Ease),
+        };
+    }
+
+    private static CameraTurn ReadTurn(JsonElement t)
+    {
+        Fields(t, "turn", "yawDegrees", "pitchDegrees", "degreesPerSecond", "restsFor");
+        var absent = new CameraTurn();
+        return new CameraTurn
+        {
+            YawDegrees = Optional(t, "yawDegrees", Float, absent.YawDegrees), PitchDegrees = Optional(t, "pitchDegrees", Float, absent.PitchDegrees),
+            DegreesPerSecond = Optional(t, "degreesPerSecond", Float, absent.DegreesPerSecond), RestsFor = Optional(t, "restsFor", Time, absent.RestsFor),
         };
     }
 
@@ -290,6 +302,15 @@ internal static class CameraJson
                     w.WriteEndObject();
                 }
                 if (p.TrembleHz != Absent.TrembleHz) w.WriteNumber("trembleHz", p.TrembleHz);
+                if (p.Turn is { } turn)
+                {
+                    w.WriteStartObject("turn");
+                    w.WriteNumber("yawDegrees", turn.YawDegrees);
+                    w.WriteNumber("pitchDegrees", turn.PitchDegrees);
+                    w.WriteNumber("degreesPerSecond", turn.DegreesPerSecond);
+                    w.WriteNumber("restsFor", Ms(turn.RestsFor));
+                    w.WriteEndObject();
+                }
                 w.WriteEndObject();
             }
             if (r.Path is { } path)
