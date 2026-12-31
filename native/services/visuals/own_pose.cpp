@@ -53,6 +53,11 @@ static_assert(sizeof(TurnRow) == sizeof(KilnOwnBonesTurn) && offsetof(TurnRow, o
                   offsetof(TurnRow, turn) == offsetof(KilnOwnBonesTurn, turn) &&
                   offsetof(TurnRow, scale) == offsetof(KilnOwnBonesTurn, scale),
               "a turn row is the ABI's");
+static_assert(sizeof(ShapeRow) == sizeof(KilnOwnBonesShape) && offsetof(ShapeRow, joint) == offsetof(KilnOwnBonesShape, joint) &&
+                  offsetof(ShapeRow, turn) == offsetof(KilnOwnBonesShape, turn) &&
+                  offsetof(ShapeRow, offset) == offsetof(KilnOwnBonesShape, offset) &&
+                  offsetof(ShapeRow, scale) == offsetof(KilnOwnBonesShape, scale),
+              "ShapeRow is KilnOwnBonesShape");
 static_assert(int{kbc::kTurn} == int{KILN_OWN_BONES_TURN} && int{kbc::kPlace} == int{KILN_OWN_BONES_PLACE} &&
                   int{kbc::kSize} == int{KILN_OWN_BONES_SIZE} && int{kbc::kReplaces} == int{KILN_OWN_BONES_REPLACES},
               "the flags are the ABI's");
@@ -613,6 +618,38 @@ KilnResult KILN_CALL set_player_rest(KilnOwner, const KilnOwnBonesRestJoint* joi
     return KILN_OK;
 }
 
+// The rows of a shape, or false: more than a character has, or one that is none.
+bool shape_rows(const KilnOwnBonesShape* rows, uint32_t count, uint32_t row_size, std::vector<ShapeRow>* out) {
+    if (count > kMaxShapes || bad_list(rows, count, row_size, sizeof(KilnOwnBonesShape))) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        out->push_back(row_of<ShapeRow>(rows, i, row_size));
+        if (!valid(out->back())) return false;
+    }
+    return true;
+}
+
+KilnResult KILN_CALL set_shapes(KilnOwner owner, KilnEntity entity, const KilnOwnBonesShape* rows, uint32_t count,
+                                uint32_t row_size) {
+    if (g_server) return KILN_ERR_UNAVAILABLE;
+    std::vector<ShapeRow> list;
+    if (!entity || !shape_rows(rows, count, row_size, &list)) return KILN_ERR_INVALID_ARGUMENT;
+    return g_table.shapes(owner, entity, std::move(list)) ? KILN_OK : KILN_ERR_REVOKED;
+}
+
+KilnResult KILN_CALL set_preview_shapes(KilnOwner owner, int32_t save_slot, const KilnOwnBonesShape* rows, uint32_t count,
+                                        uint32_t row_size) {
+    if (g_server) return KILN_ERR_UNAVAILABLE;
+    std::vector<ShapeRow> list;
+    if (save_slot < kFigure || save_slot > UINT16_MAX || !shape_rows(rows, count, row_size, &list)) return KILN_ERR_INVALID_ARGUMENT;
+    return g_table.preview_shapes(owner, save_slot, std::move(list)) ? KILN_OK : KILN_ERR_REVOKED;
+}
+
+KilnResult KILN_CALL set_spring_strength(KilnOwner owner, uint32_t set, float strength) {
+    if (g_server) return KILN_ERR_UNAVAILABLE;
+    if (!(strength >= 0.f && strength <= kMaxSpringStrength)) return KILN_ERR_INVALID_ARGUMENT;
+    return g_table.set_spring_strength(owner, set, strength) ? KILN_OK : KILN_ERR_REVOKED;
+}
+
 const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION},
                                &set_sets,
                                &set_clips,
@@ -622,7 +659,10 @@ const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION}
                                &drawn,
                                &clear_owner,
                                &status,
-                               &set_player_rest};
+                               &set_player_rest,
+                               &set_shapes,
+                               &set_preview_shapes,
+                               &set_spring_strength};
 
 bool world_stages() {
     return g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof g_world->game_world_session &&

@@ -458,6 +458,57 @@ void where_a_bone_is() {
     check(!t.drawn(5, 1, 105, &d) && !t.drawn(6, 1, 102, &d) && !t.drawn(5, 2, 102, &d), "no such bone, character or set");
 }
 
+kop::ShapeRow shape(uint32_t set, uint16_t joint, float x, float scale = 1) {
+    return {set, joint, 0, {0, 0, 0, 1}, {x, 0, 0}, {scale, scale, scale}};
+}
+
+void shapes_are_kept() {
+    // what a row has to be
+    const kop::ShapeRow good = shape(1, 102, 0.5f, 1.5f);
+    check(kop::valid(good), "a row");
+    const auto bad = [&](auto&& change, const char* msg) {
+        kop::ShapeRow r = good;
+        change(r);
+        check(!kop::valid(r), msg);
+    };
+    bad([](auto& r) { r.set = 0; }, "no set");
+    bad([](auto& r) { r.joint = 101; }, "a player bone");
+    bad([](auto& r) { r.joint = 255; }, "past the last joint there can be");
+    bad([](auto& r) { r.reserved = 1; }, "the reserved field");
+    bad([](auto& r) { r.scale[1] = 0; }, "a scale of 0");
+    bad([](auto& r) { r.scale[1] = -1; }, "a scale below 0");
+    bad([](auto& r) { r.scale[2] = 1000.5f; }, "a scale over 1000");
+    bad([](auto& r) { r.scale[0] = std::nanf(""); }, "a scale that is no number");
+    bad([](auto& r) { r.offset[2] = -100.5f; }, "an offset over 100 m");
+    bad([](auto& r) { r.offset[2] = std::nanf(""); }, "an offset that is no number");
+    bad([](auto& r) { r.turn[3] = 0; }, "a turn without direction");
+    bad([](auto& r) { r.turn[0] = HUGE_VALF; }, "a turn that is no number");
+
+    // by owner and character, and by owner and preview
+    kop::Table t;
+    check(t.shapes(1, 5, {shape(1, 102, 1), shape(2, 102, 2)}) && t.shapes(2, 5, {shape(1, 102, 3)}), "two owners");
+    auto rows = t.shapes_of(5, 1);
+    check(rows.size() == 2 && rows[0].offset[0] == 1 && rows[1].offset[0] == 3, "a set's rows, the later owner's last");
+    check(t.shapes_of(6, 1).empty() && t.shapes_of(5, 3).empty() && t.preview_shapes_of(kop::kFigure, 1).empty(), "nobody else's");
+    check(t.preview_shapes(1, kop::kFigure, {shape(1, 103, 4)}) && t.preview_shapes(1, 0, {shape(1, 103, 5)}), "the figure and the first slot");
+    check(t.preview_shapes_of(kop::kFigure, 1).at(0).offset[0] == 4 && t.preview_shapes_of(0, 1).at(0).offset[0] == 5 &&
+              t.preview_shapes_of(1, 1).empty(),
+          "each preview its own");
+    check(t.shapes(1, 5, {}) && t.shapes_of(5, 1).size() == 1 && t.shapes_of(5, 2).empty(), "an empty list takes the owner's away");
+
+    // the springs' strength: the player's for every set times the mod's for its own
+    check(t.spring_strength(1) == 1, "nobody set one");
+    check(t.set_spring_strength(1, 0, 0.5f) && t.set_spring_strength(2, 1, 3.f), "the player's and a mod's");
+    check(near(t.spring_strength(1), 1.5f) && near(t.spring_strength(2), 0.5f), "one times the other");
+    check(t.set_spring_strength(1, 0, 4.f) && t.spring_strength(1) == kop::kMaxSpringStrength, "never over the most");
+    check(t.set_spring_strength(1, 0, 0.f) && t.spring_strength(1) == 0, "off is off");
+
+    t.retire(1);
+    check(t.preview_shapes_of(kop::kFigure, 1).empty() && t.shapes_of(5, 1).size() == 1 && near(t.spring_strength(1), 3.f), "an owner's go with it");
+    t.retire(2);
+    check(t.shapes_of(5, 1).empty() && t.spring_strength(1) == 1, "and the other's");
+}
+
 // Nothing is cut: every character and set that is asked for gets its pose.
 void as_many_as_are_asked_for() {
     kop::Table t;
@@ -497,6 +548,11 @@ void racing() {
         for (int i = 0; !stop.load(); ++i) {
             t.playing(1, 5, {kop::ClipRow{1, 0, 1, 1, std::nanf(""), 0, 0, 0, 0}});
             t.turns(1, 5, {kop::TurnRow{1, 102, kbc::kTurn, 0, 1, {0, 0, 0, 1}, {}, {1, 1, 1}}});
+            t.shapes(1, 5, {shape(1, 102, 0.1f)});
+            t.preview_shapes(1, i & 1 ? kop::kFigure : 0, {shape(1, 102, 0.1f)});
+            t.set_spring_strength(1, 1, static_cast<float>(i & 3));
+            (void)t.preview_shapes_of(0, 1);
+            (void)t.spring_strength(1);
             if (i & 1) (void)t.pose_for(6, 1);
             if (i % 64 == 0) t.set_sets(1, {set});
             (void)t.drawn(5, 1, 102, &d);
@@ -524,6 +580,7 @@ int main(int argc, char** argv) {
         sets_change_and_swing();
         clips_and_turns();
         where_a_bone_is();
+        shapes_are_kept();
         as_many_as_are_asked_for();
         racing();
     }

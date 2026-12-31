@@ -133,6 +133,18 @@ struct TurnRow {
     float turn[4], offset[3], scale[3];
 };
 
+// A character's own adjustment of an adjustable bone (since 0.2.0-dev.33.46).
+struct ShapeRow {
+    uint32_t set;
+    uint16_t joint, reserved;
+    float turn[4], offset[3], scale[3];
+    friend bool operator==(const ShapeRow&, const ShapeRow&) = default;
+};
+// kiln-game-value: not a game value: Kiln's own limits for the adjusted bones of one character and the springs' strength
+constexpr uint32_t kMaxShapes = 256;
+constexpr float kMaxSpringStrength = 4.f;
+constexpr int32_t kFigure = -1;  // the preview that is no save slot of the character list
+
 inline bool valid(const ClipRow& r) {
     return std::isfinite(r.weight) && std::isfinite(r.speed) && std::isfinite(r.fade_in) && std::isfinite(r.fade_out) &&
            (std::isnan(r.place) || std::isfinite(r.place));
@@ -142,6 +154,19 @@ inline bool valid(const TurnRow& r) {
                     r.scale[2], r.weight})
         if (!(std::fabs(f) <= 1000.f)) return false;
     return !(r.flags & ~(kbc::kTurn | kbc::kPlace | kbc::kSize | kbc::kReplaces));
+}
+
+inline bool valid(const ShapeRow& r) {
+    float length = 0;
+    for (float f : r.turn) {
+        if (!(std::fabs(f) <= 1000.f)) return false;
+        length += f * f;
+    }
+    for (float f : r.offset)
+        if (!(std::fabs(f) <= 100.f)) return false;
+    for (float f : r.scale)
+        if (!(f > 0.f && f <= 1000.f)) return false;
+    return length >= 0.25f && r.set && !r.reserved && r.joint >= kGameJoints && r.joint < kGameJoints + kMaxOwn;
 }
 
 // Where a bone was last submitted, in the character's space and relative to its parent.
@@ -253,6 +278,57 @@ public:
         else
             owners_[owner].turns[entity] = std::move(rows);
         return true;
+    }
+    bool shapes(uint64_t owner, uint32_t entity, std::vector<ShapeRow> rows) {
+        std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
+        if (rows.empty())
+            owners_[owner].shapes.erase(entity);
+        else
+            owners_[owner].shapes[entity] = std::move(rows);
+        return true;
+    }
+    // `save_slot`: kFigure, or a character of the main menu's list.
+    bool preview_shapes(uint64_t owner, int32_t save_slot, std::vector<ShapeRow> rows) {
+        std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
+        if (rows.empty())
+            owners_[owner].preview_shapes.erase(save_slot);
+        else
+            owners_[owner].preview_shapes[save_slot] = std::move(rows);
+        return true;
+    }
+    // `set` 0: every set. 1 is what everybody has, so it is not kept.
+    bool set_spring_strength(uint64_t owner, uint32_t set, float strength) {
+        std::lock_guard lock(mu_);
+        if (kiln::retire::gone(owner)) return false;
+        if (strength == 1.f)
+            owners_[owner].strengths.erase(set);
+        else
+            owners_[owner].strengths[set] = strength;
+        return true;
+    }
+    // What the springs of `set` are multiplied by: everybody's for every set times everybody's for this one.
+    float spring_strength(uint32_t set) {
+        std::lock_guard lock(mu_);
+        float all = 1.f;
+        for (const auto& [owner, o] : owners_)
+            for (uint32_t which : {0u, set})
+                if (const auto s = o.strengths.find(which); s != o.strengths.end()) all *= s->second;
+        return std::min(all, kMaxSpringStrength);
+    }
+    // The rows of one set, by the owners' and their lists' order.
+    std::vector<ShapeRow> shapes_of(uint32_t entity, uint32_t set) {
+        std::lock_guard lock(mu_);
+        std::vector<ShapeRow> out;
+        shape_rows(&Owner::shapes, entity, set, &out);
+        return out;
+    }
+    std::vector<ShapeRow> preview_shapes_of(int32_t save_slot, uint32_t set) {
+        std::lock_guard lock(mu_);
+        std::vector<ShapeRow> out;
+        shape_rows(&Owner::preview_shapes, save_slot, set, &out);
+        return out;
     }
     void retire(uint64_t owner) {
         std::lock_guard lock(mu_);
@@ -486,6 +562,9 @@ private:
         Clips clips;
         std::map<uint32_t, std::vector<ClipRow>> playing;  // by character
         std::map<uint32_t, std::vector<TurnRow>> turns;
+        std::map<uint32_t, std::vector<ShapeRow>> shapes;
+        std::map<int32_t, std::vector<ShapeRow>> preview_shapes;  // by save slot; kFigure
+        std::map<uint32_t, float> strengths;                      // by set; 0: every one
     };
     struct Entry {
         std::shared_ptr<const Set> set;  // as of this step: own_poses hands out its parents
@@ -525,6 +604,14 @@ private:
         }
         std::stable_sort(clips->begin(), clips->end(), [](const ClipRow& a, const ClipRow& b) { return a.order < b.order; });
         std::stable_sort(turns->begin(), turns->end(), [](const TurnRow& a, const TurnRow& b) { return a.order < b.order; });
+    }
+
+    template <class Lists, class Key>
+    void shape_rows(Lists Owner::*lists, Key key, uint32_t set, std::vector<ShapeRow>* out) const {
+        for (const auto& [owner, o] : owners_)
+            if (const auto list = (o.*lists).find(key); list != (o.*lists).end())
+                for (const ShapeRow& r : list->second)
+                    if (r.set == set) out->push_back(r);
     }
 
     std::mutex mu_;
