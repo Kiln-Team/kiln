@@ -165,6 +165,20 @@ class TheCatalogue(Catalogue):
             self.assertTrue(asks, path)
             self.assertEqual([], [n for n, src in asks.items() if "tools/release/authenticode-root.pem" not in src], path)
 
+    def test_a_step_that_packs_a_launcher_has_every_script_that_the_packing_loads(self):
+        """A step sees only the files it names, and only a release runs these: a script that build-linux.sh began to load was missing there (1.0.2)."""
+        loads = {}
+        for name in ("build-linux.sh", "build-windows.sh"):
+            with open(f"{KILN}/tools/launcher/{name}", encoding="utf-8") as f:
+                loads[f"tools/launcher/{name}"] = {f"tools/launcher/{n}" for n in re.findall(r'^source "\$here/(.+)"$', f.read(), re.M)}
+            self.assertTrue(loads[f"tools/launcher/{name}"], name)
+        with open(f"{KILN}/pipeline/steps.toml", "rb") as f:
+            steps = tomllib.load(f)["step"]
+        packs = {n: set(s["src"]) for n, s in steps.items() if loads.keys() & set(s.get("src", ()))}
+        self.assertLessEqual({"launcher-appimage"}, set(packs))
+        for script, needed in loads.items():
+            self.assertEqual({}, {n: needed - src for n, src in packs.items() if script in src and needed - src}, script)
+
     def test_the_tag_of_enshwick_and_the_rust_it_pins_move_together(self):
         """Enshwick's own rust-toolchain.toml is not in this repository, and a release only sees at its end that the two don't fit."""
         with open(f"{KILN}/native/plugins/enshwick/tools/build-runtime.sh", encoding="utf-8") as f:

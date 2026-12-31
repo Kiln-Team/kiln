@@ -32,8 +32,8 @@ why     = "updater signatures verify against the launcher's built-in key, signed
 
 [check.check-appimage-direct]
 run     = "pipeline/run/check-appimage.sh linux direct"
-src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:runtime/kiln-runtime-*.zip",
-           "release:linux/*.AppImage"]
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "tools/launcher/appimage-media.sh",
+           "release:runtime/kiln-runtime-*.zip", "release:linux/*.AppImage"]
 needs   = ["Xvfb", "dbus-run-session", "fusermount"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
 tier    = "release"
@@ -48,8 +48,8 @@ why     = "AppImage --selftest on a private display (distribution direct)"
 
 [check.check-appimage-nexus]
 run     = "pipeline/run/check-appimage.sh nexus/linux nexus"
-src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:runtime/kiln-runtime-*.zip",
-           "release:nexus/linux/*.AppImage"]
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "tools/launcher/appimage-media.sh",
+           "release:runtime/kiln-runtime-*.zip", "release:nexus/linux/*.AppImage"]
 needs   = ["Xvfb", "dbus-run-session", "fusermount"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
 only    = ["stable", "dev"]
