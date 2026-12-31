@@ -803,6 +803,34 @@ public class WriterOrderTests : IDisposable
         Assert.All(Directory.GetDirectories(backups, "*-taken-2"), d => Assert.Empty(Directory.GetFileSystemEntries(d)));
     }
 
+    /// <summary>(kiln#452) While a restore by the launcher or kilnctl that was cut short waits to be put right, the next
+    /// start refuses a restore staged here: it is refused at once, and what was staged before stays.</summary>
+    [Fact]
+    public void A_restore_is_refused_while_a_cut_one_is_to_be_put_right()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        var server = Temp("server");
+        FakeSavesTable.Paths[SavesNative.PathBackups] = Directory.CreateDirectory(Path.Combine(server, "kiln", "backups")).FullName;
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        SavesBackups.Create("first", 1, 1001, SaveReason.Backup);
+        SavesBackups.Create("second", 1, 1001, SaveReason.Backup);
+        SavesBackups.StageRestore("first");
+        var staged = SavesBackups.PendingRestore();
+        Assert.EndsWith("-first", staged);
+        var cut = Path.Combine(server, ".kiln-restore.json");
+        File.WriteAllText(cut, "{}");
+        var e = Assert.Throws<InvalidOperationException>(() => SavesBackups.StageRestore("second"));
+        Assert.Contains(cut, e.Message);
+        Assert.Contains("Start the server once with the launcher or kilnctl", e.Message);
+        Assert.Equal(staged, SavesBackups.PendingRestore());
+        File.Delete(cut);
+        SavesBackups.StageRestore("second");
+        Assert.EndsWith("-second", SavesBackups.PendingRestore());
+    }
+
     [Theory]
     [InlineData("close")]
     [InlineData("failed")]

@@ -16,7 +16,7 @@
 //! Restore with the server stopped: a `kilnctl` or `kiln` backup is first unpacked whole into a staging folder in the
 //! server folder; only then what it replaces moves to `<backup_dir>/before-restore-<stamp>/` and its files into place,
 //! all of it or none ([`restore_over`]); one that was cut short is taken back before the next start ([`settle_restore`]),
-//! unless the world's files changed since (the server ran without Kiln, or somebody changed them): that one stays.
+//! unless the world's files changed since (the server ran without the launcher or kilnctl, or somebody changed them): that one stays.
 //! These folders are listed too (`replaced`). A `mods-off` backup is put back file by file, all or nothing, after a backup of
 //! what it replaces into its own set (crate::saves::restore_server). While it runs: a kiln backup is staged for the
 //! next start (Kiln.Saves `backup_restore`); the others are refused.
@@ -1502,7 +1502,7 @@ fn keep_played(server: &Path, marker: &Marker, aside: &Path, paths: &[(PathBuf, 
         Some(why) => Ok(format!("the restore of the backup {} was cut short (a power cut, or Kiln was closed), and Kiln could not \
             confirm whether the world changed since ({why}): its world stays as it is now; {before}", marker.backup)),
         None => Ok(format!("the restore of the backup {} was cut short (a power cut, or Kiln was closed), and the world changed \
-            since (the server ran without Kiln, or files were changed): its world stays as it is now; {before}", marker.backup)),
+            since (the server ran without the launcher or kilnctl, or files were changed): its world stays as it is now; {before}", marker.backup)),
     }
 }
 

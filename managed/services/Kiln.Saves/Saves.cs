@@ -323,7 +323,8 @@ public static class Saves
     /// <summary>Stages a restore of backup <paramref name="name"/> (its folder name or its given name, newest match)
     /// for the next server start: kiln.saves applies it before the game opens its save (the files it replaces are kept
     /// in <c>kiln/backups/_before-restore-&lt;stamp&gt;</c>). Stop the server afterwards (it saves on the way out: that
-    /// is fine, the restore replaces it). Returns the backup that will be restored.</summary>
+    /// is fine, the restore replaces it). Returns the backup that will be restored. Throws InvalidOperationException while a
+    /// restore by the launcher or kilnctl that was cut short is still to be put right.</summary>
     [RequiresCapability("kiln.saves")]
     public static BackupInfo RestoreOnNextStart(string name) => SavesBackups.StageRestore(name);
 
