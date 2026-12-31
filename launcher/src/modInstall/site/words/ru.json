@@ -188,7 +188,7 @@
     "failed": "Ничего не установлено",
     "optional": {
       "title": "Необязательные файлы",
-      "needs": "Нужен: {names}",
+      "needs": "Требуется: {names}",
       "github": "Заменит {name} {version} с GitHub.",
       "nexus": "Заменит {name} {version} с Nexus Mods.",
       "file": "Заменит {name} {version} из файла.",

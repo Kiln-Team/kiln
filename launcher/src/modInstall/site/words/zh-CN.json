@@ -74,7 +74,7 @@
     "leaves": "移除 {name}：新版本里已经没有它。"
   },
   "undo": {
-    "returns": "放回来：{names}",
+    "returns": "放回：{names}",
     "takenDown": "{name} {version} 已被下架，因此 Kiln 不会把它放回去。请更新它，或移除它。",
     "takenDownPack": "{name} {version} 已被下架，因此 Kiln 不会回退。请更新整合包，或移除该模组。",
     "removed": "已移除 {name}",
