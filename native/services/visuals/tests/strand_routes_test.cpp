@@ -171,6 +171,8 @@ bool copy_player_parents(uint16_t out[102]) {
     for (uint32_t i = 1; i < 102; ++i) out[i] = static_cast<uint16_t>(i - 1);
     return true;
 }
+std::vector<ShapeRow> shapes_of(uint32_t, uint32_t) { return {}; }
+float spring_strength(uint32_t) { return 1; }
 }  // namespace kop
 
 namespace kpl {
@@ -184,7 +186,8 @@ bool may_restore_slot(uint64_t, uint32_t, uint32_t, uint32_t) { return true; }
 
 namespace kbl {
 bool entity_thickness(uint32_t, float[102]) { return false; }
-void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void>, uint64_t) {}
+bool entity_sizes(uint32_t, Sizes*) { return false; }
+void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, const uint8_t*, std::shared_ptr<const void>, uint64_t) {}
 void withdraw_pose_thickness(uint32_t, const void*) {}
 }  // namespace kbl
 
