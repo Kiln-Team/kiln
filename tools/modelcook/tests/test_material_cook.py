@@ -1161,6 +1161,32 @@ class AgainstTheBuilder(Base):
         with self.subTest(reader="builder"):
             self.assertEqual([m.get("effect") for m in self.cook(root)["materials"]], ["Grid"])
 
+    def test_second_layer_and_detail_candidates_match_builder(self):
+        good = {
+            "kind": "cutout",
+            "secondLayer": {"blend": {"map": "tex/b.png", "uvScale": 2, "heightRange": 0.3}, "tint": "#224411", "roughness": 0.9},
+            "detail": {"normal": "tex/n.png", "occlusion": "tex/ao.png", "uvScale": 8, "vertexChannel": "r"},
+        }
+        bad_l2 = {"secondLayer": {"tint": "#224411"}}  # missing blend
+        bad_det = {"detail": {}}  # empty detail
+        self.assertTrue(MB._material_candidate(good))
+        self.assertTrue(MB._material_candidate({"secondLayer": {"blend": "r"}, "detail": "tex/n.png"}))
+        self.assertFalse(MB._material_candidate(bad_l2))
+        self.assertFalse(MB._material_candidate(bad_det))
+        self.assertFalse(MB._material_candidate({"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": 0}}}))
+        self.assertFalse(MB._material_candidate({"kind": "transparent", "shader": "a.spv", "detail": "tex/n.png"}))
+        # A valid layered Pbr material wins over a later transparent Grid definition of the same name
+        p = self.mod("layers-grid", [dict(ByName.STEP, material="steel")])
+        root = p.parent.parent
+        (root / "blocks").mkdir(exist_ok=True)
+        (root / "blocks/a.json").write_text(json.dumps({"format": 1, "materials": {"steel": good}}))
+        (root / "blocks/b.json").write_text(json.dumps({"format": 1, "materials": {"steel": Transparent.VEIL}}))
+        self.run_recipe(p)
+        d = self.model_of(p, "s")
+        self.assertEqual([(m["renderEffectId"], sorted(m["materialFlags"])) for m in d["materials"]],
+                         [("Pbr", ["AlphaTested", "Foliage"])] * len(d["materials"]))
+        self.assertGreaterEqual(len(d["materials"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

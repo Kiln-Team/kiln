@@ -82,7 +82,9 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `vertexAlpha` | Multiply the albedo's alpha by the model's vertex alpha. For a material that cuts by alpha. Since 0.2.0-dev.33.42 | false |
 | `translucent` | Light through from behind (warns above 1) | by kind |
 | `dissolve` | `true` or `{"color", "width", "noiseTiling", "noiseBlend"}`: the game can fade it in and out with an edge glow | off |
-| `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap | 1 |
+| `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap. `secondLayer` and `detail` have their own | 1 |
+| [`secondLayer`](#fine-detail-and-two-blended-layers) | A second surface blended over the first by a mask PNG or a vertex colour channel, with optional height blending. Since 1.1.0 | none |
+| [`detail`](#fine-detail-and-two-blended-layers) | Fine repeating detail normal map and optional ambient occlusion (scratches, weave, pores). Since 1.1.0 | none |
 | `shader` | `transparent` only, and required there: the compiled surface hook, a `.spv` relative to your mod's folder. Any other kind refuses it | |
 | `shaderConstants` | `transparent` only: up to 16 numbers the hook reads, in order | none |
 | `was` | The old name after a rename: the id stays | |
@@ -318,6 +320,113 @@ GUID, before applying any material blocks for it. This can include a whole repla
 `assets.json`. If Kiln can't read it, the shader isn't PBR or the layout can't carry the edit safely, Kiln leaves the edit out and says why
 in `kiln.log`. When a material has parts that keep the game's light, Kiln warns and the other parts can still use it.
 
+## Fine detail and two blended layers
+
+Since 1.1.0. **Status:** verified on the built bytes and through the game's own G-buffer shader on a real GPU, offscreen; not yet seen in a running game client. Put `"kiln": ">=1.1.0"` in your manifest's `dependencies` (an older Kiln refuses fields it does not know).
+
+Use `detail` to tile a small normal and ambient-occlusion picture many times over a surface for close-up grain (cloth weave, scratches, pores). Use `secondLayer` to blend a second whole surface over the first (moss over stone, frost or rust over steel) using either a mask PNG or a channel of the model's vertex colour, optionally guided by `height` maps. Both work on every Pbr kind (`opaque`, `metal`, `cutout`, `foliage`, `cloth`, `emissive`, `dithered`), with `replaces`, and beside `subsurface` (neither goes with `transparent` or `edits`).
+
+### Recipe: woven cloth detail and frosted steel
+
+Start with `detail` for close-up grain, or add `secondLayer` with a mask PNG (`blend`). Plain values work without pictures on the second layer, just as on the first:
+
+```jsonc
+{
+  "format": 1,
+  "materials": {
+    "woven_cloth": {
+      "kind": "cloth",
+      "tint": "#2a2f3a",
+      "detail": {
+        "normal": "textures/weave_n.png",
+        "occlusion": "textures/weave_ao.png",
+        "uvScale": 8
+      }
+    },
+    "frosted_steel": {
+      "kind": "metal",
+      "albedo": "textures/steel.png",
+      "normal": "textures/steel_n.png",
+      "metallicRoughness": "textures/steel_mr.png",
+      "height": "textures/steel_h.png",
+      "secondLayer": {
+        "blend": { "map": "textures/frost_mask.png", "heightRange": 0.35 },
+        "tint": "#d8ecff",
+        "roughness": 0.85,
+        "metallic": 0
+      }
+    }
+  }
+}
+```
+```csharp
+Blocks.Define("woven_cloth", new MaterialBlock
+{
+    Kind = MaterialKind.Cloth,
+    Tint = "#2a2f3a",
+    Detail = new MaterialDetailBlock { Normal = "textures/weave_n.png", Occlusion = "textures/weave_ao.png", UvScale = 8 },
+});
+
+Blocks.Define("frosted_steel", new MaterialBlock
+{
+    Kind = MaterialKind.Metal,
+    Albedo = "textures/steel.png",
+    Normal = "textures/steel_n.png",
+    MetallicRoughness = "textures/steel_mr.png",
+    Height = "textures/steel_h.png",
+    SecondLayer = new MaterialLayerBlock
+    {
+        Blend = new MaterialBlendBlock { Map = "textures/frost_mask.png", HeightRange = 0.35f },
+        Tint = "#d8ecff",
+        Roughness = 0.85f,
+        Metallic = 0f,
+    },
+});
+```
+
+The pictures are in `mods/samples/MaterialSample/textures`, to start from:
+
+| Picture | What it shows |
+|---|---|
+| `weave_n.png`, `weave_ao.png` | One small patch of weave that repeats without a seam: its slopes, and how dark it is between the threads |
+| `steel.png`, `steel_n.png`, `steel_mr.png` | The steel: colour, slopes, metal and roughness |
+| `steel_h.png` | How high the steel stands, in grey: white is high. With `heightRange` below 1 the frost fills the low places first |
+| `frost_mask.png` | Where the frost lies: black is bare steel, white is all frost, grey a mix |
+
+Then name the blocks in your model step, `"materialMap": { "blade": "frosted_steel", "grip": "woven_cloth" }` ([On a model](#on-a-model)), and cook. The sample's Frosted Sword wears such a pair, `frost_weathered` and `frost_grip_woven`.
+
+### `detail` fields
+Short form: `"detail": "textures/pores_n.png"` sets `normal` at `uvScale` 1 and full strength everywhere.
+
+| Field | Value | Default |
+|---|---|---|
+| `normal` | PNG, tangent space, green up; or `{"map", "strength", "yDown"}`. Optional when `occlusion` is set (Kiln emits a flat normal so the game's shader applies `occlusion`) | flat when `occlusion` is set |
+| `occlusion` | PNG, linear, in R. Multiplies the surface's occlusion | none |
+| `uvScale` | Repeats of the detail maps: a number or `[u, v]` | 1 |
+| `vertexChannel` | `"r"`, `"g"`, `"b"` or `"a"`: weight the detail by that channel of the model's vertex colour (`0` none, `1` full) | full strength everywhere |
+
+### `secondLayer` fields
+`secondLayer` takes the same per-surface fields as the first layer (`albedo`, `tint`, `tintMask`, `normal`, `params`, `metallicRoughness`, `occlusion`, `roughness`, `metallic`, `reflectance`, `emissive`, `height`, `anisotropy`, `uvScale`) plus required `blend`:
+
+- **Starts from plain solid defaults** (`roughness` 0.7, `metallic` 0, `reflectance` 0.503, `uvScale` 1), whatever `kind` the material has, so adding rust or moss onto a `metal` material stays non-metallic unless you set `metallic` on `secondLayer`.
+- **Short forms for `blend`:** a PNG path (`"textures/mask.png"`, linear R: black shows layer 1, white shows layer 2), or a vertex colour channel (`"r"`, `"g"`, `"b"`, `"a"`).
+- **Object form for `blend`:**
+
+| Field | Value | Default |
+|---|---|---|
+| `map` | PNG, linear, in R (`0` first layer, `1` second). Set either `map` or `vertexChannel`, not both | |
+| `uvScale` | Repeats of `map`: a number or `[u, v]`. Only with `map` | 1 |
+| `vertexChannel` | `"r"`, `"g"`, `"b"` or `"a"`: read the blend weight from the model's vertex colour instead of a PNG | |
+| `heightRange` | Transition width for height blending, above `0` up to `1` (warns above `1`). Smaller values (for example `0.25`) sharpen the seam where one layer's `height` map rises above the other's | 1 (linear blend, height maps ignored) |
+
+**How the game draws both:**
+- Every map shares the model's single UV set (`TEXCOORD_0`), multiplied by its own `uvScale` (first layer, second layer, blend map and detail each tile independently, always wrap).
+- A model without vertex colours counts as white, 1 in every channel: `"blend": "r"` then shows the second layer alone, and `detail.vertexChannel` changes nothing. A glTF whose colours have no alpha has 1 in `a`. Paint the channel in your 3D program first, or use a mask PNG.
+- On the back of a double-sided surface (`cloth` and `foliage` are, by default) the slopes of `detail.normal`, and those of the maps under it, count only about a third. `"flipBackNormals": false` keeps them in full.
+- On `cutout`, `foliage` and `dithered` materials, alpha cut and dithering always come from the first layer's `albedo` alone.
+- `anisotropy` and `emissive` still share one G-buffer slot across the whole material: setting `anisotropy` on either layer disables glow on both (with a warning).
+- Each distinct texture counts toward the shared 16,383 streamed-texture budget (plain constant maps are shared across layers and materials). Each UV group keeps its own feedback list of up to 8 textures.
+
 ## On a model
 In a model step of `assets/cook.json`, `material` and `materialMap` take a block's name as well as a game material ([models.md](models.md)):
 ```json
@@ -461,7 +570,6 @@ For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 
 ## Not yet
-- Two blended layers and overlay normals. The writer carries them, since the game's own materials use them; a block can't say them yet.
 - A transparent material's hook seen in a game client: the graft runs on the game's own shader on a headless GPU, not yet in a running game. Opaque surface shaders come after.
 - A particle that draws a model with a material needs a particle module of its own.
 

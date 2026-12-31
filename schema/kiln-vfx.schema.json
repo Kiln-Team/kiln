@@ -167,6 +167,150 @@
     },
     "materialPng": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png", "description": "Relative to your mod's folder. A power of two on both sides, 4 to 16384 (tested up to 4096; larger warns)." },
     "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "vertexChannel": { "enum": ["r", "g", "b", "a"], "description": "A channel of the model's vertex colour: r, g, b or a. Since 1.1.0." },
+    "materialBlend": {
+      "description": "How the second layer blends over the first: a PNG mask (linear, in R: 0 first layer, 1 second), a vertex colour channel (\"r\", \"g\", \"b\" or \"a\"), or an object with heightRange and uvScale. Since 1.1.0.",
+      "oneOf": [
+        { "$ref": "#/$defs/vertexChannel" },
+        { "$ref": "#/$defs/materialPng" },
+        {
+          "type": "object",
+          "properties": {
+            "map": { "$ref": "#/$defs/materialPng", "description": "Linear, in R: 0 is the first layer, 1 is the second layer." },
+            "uvScale": {
+              "description": "Repeats of the blend map: a number, or [u, v]. Default 1. Only with map.",
+              "oneOf": [ { "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2 } ]
+            },
+            "vertexChannel": { "$ref": "#/$defs/vertexChannel", "description": "Read the blend weight from this channel of the model's vertex colour instead of a PNG mask." },
+            "heightRange": { "type": "number", "exclusiveMinimum": 0, "description": "Transition width for height blending, above 0 up to 1. Smaller values sharpen the seam where one layer's height map rises above the other's. Default 1 (linear blend, height maps ignored). Warns above 1." },
+            "comment": {}
+          },
+          "additionalProperties": false,
+          "oneOf": [ { "required": ["map"] }, { "required": ["vertexChannel"] } ],
+          "if": { "required": ["vertexChannel"] },
+          "then": { "not": { "required": ["uvScale"] } }
+        }
+      ]
+    },
+    "materialLayer": {
+      "type": "object",
+      "description": "A second surface layer blended over the first layer. Starts from plain solid defaults (roughness 0.7, metallic 0, reflectance 0.503, uvScale 1) regardless of kind; plain values work without pictures. Cutout and dithered alpha still come from the first layer's albedo. Since 1.1.0.",
+      "properties": {
+        "blend": { "$ref": "#/$defs/materialBlend", "description": "How this layer blends over the first: a PNG mask, a vertex colour channel (r, g, b, a), or an object with heightRange and uvScale." },
+        "albedo": { "$ref": "#/$defs/materialPng", "description": "Colour, sRGB." },
+        "tint": { "$ref": "#/$defs/colour", "description": "sRGB. Multiplies the albedo; without one it is the colour." },
+        "tintMask": { "$ref": "#/$defs/materialPng", "description": "Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the second layer's albedo." },
+        "anisotropy": {
+          "description": "The shine along the strands on the second layer: a strength, a direction map, or both.",
+          "oneOf": [
+            { "$ref": "#/$defs/unit" },
+            { "$ref": "#/$defs/materialPng" },
+            {
+              "type": "object",
+              "properties": {
+                "map": { "$ref": "#/$defs/materialPng" },
+                "strength": { "$ref": "#/$defs/unit" },
+                "rotation": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
+                "comment": {}
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "height": { "$ref": "#/$defs/materialPng", "description": "Linear, in R: used with blend.heightRange below 1 and blended for rain wetness. Without one, height counts as 1." },
+        "normal": {
+          "description": "A tangent-space normal map, green up as in glTF and Blender.",
+          "oneOf": [
+            { "$ref": "#/$defs/materialPng" },
+            {
+              "type": "object",
+              "properties": {
+                "map": { "$ref": "#/$defs/materialPng" },
+                "strength": { "type": "number", "minimum": 0, "description": "Scales the slope. Default 1. Warns above 16." },
+                "yDown": { "type": "boolean", "description": "Green points down, as in DirectX maps." },
+                "comment": {}
+              },
+              "required": ["map"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "params": { "$ref": "#/$defs/materialPng", "description": "The game's own layout, linear: R metallic, G roughness, B occlusion, A reflectance if reflectance says \"params\"." },
+        "metallicRoughness": { "$ref": "#/$defs/materialPng", "description": "glTF's layout, linear: G roughness, B metallic." },
+        "occlusion": { "$ref": "#/$defs/materialPng", "description": "Linear, in R." },
+        "roughness": { "$ref": "#/$defs/unit", "description": "The value without a map, a factor with one. Default 0.7." },
+        "metallic": { "$ref": "#/$defs/unit", "description": "The value without a map, a factor with one. Default 0." },
+        "reflectance": {
+          "description": "Non-metal specular, a number (warns above 1), or \"params\". Default 0.503.",
+          "oneOf": [ { "type": "number", "minimum": 0 }, { "enum": ["params"] } ]
+        },
+        "emissive": {
+          "description": "What glows on the second layer: a PNG, a colour, or both with a strength.",
+          "oneOf": [
+            { "$ref": "#/$defs/materialPng" },
+            { "$ref": "#/$defs/colour" },
+            {
+              "type": "object",
+              "properties": {
+                "map": { "$ref": "#/$defs/materialPng" },
+                "color": { "$ref": "#/$defs/colour" },
+                "strength": { "type": "number", "minimum": 0 },
+                "exposure": { "type": "number" },
+                "comment": {}
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "uvScale": {
+          "description": "Repeats of the second layer's maps: a number, or [u, v]. Default 1.",
+          "oneOf": [ { "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2 } ]
+        },
+        "comment": {}
+      },
+      "required": ["blend"],
+      "additionalProperties": false,
+      "not": { "anyOf": [ { "required": ["params", "metallicRoughness"] }, { "required": ["params", "occlusion"] } ] },
+      "if": { "properties": { "reflectance": { "const": "params" } }, "required": ["reflectance"] },
+      "then": { "required": ["params"] }
+    },
+    "materialDetail": {
+      "description": "Fine repeating detail layered over the surface (scratches, weave, pores): a normal-map PNG, or an object with normal, occlusion, uvScale and vertexChannel. Since 1.1.0.",
+      "oneOf": [
+        { "$ref": "#/$defs/materialPng" },
+        {
+          "type": "object",
+          "properties": {
+            "normal": {
+              "description": "Repeating tangent-space normal map, green up as in glTF and Blender. Optional if occlusion is given (Kiln emits a flat normal so the game's shader applies occlusion).",
+              "oneOf": [
+                { "$ref": "#/$defs/materialPng" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "map": { "$ref": "#/$defs/materialPng" },
+                    "strength": { "type": "number", "minimum": 0, "description": "Scales the slope. Default 1. Warns above 16." },
+                    "yDown": { "type": "boolean", "description": "Green points down, as in DirectX maps." },
+                    "comment": {}
+                  },
+                  "required": ["map"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "occlusion": { "$ref": "#/$defs/materialPng", "description": "Repeating ambient occlusion, linear, in R. Multiplies the surface's occlusion." },
+            "uvScale": {
+              "description": "Repeats of the detail maps: a number, or [u, v]. Default 1.",
+              "oneOf": [ { "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2 } ]
+            },
+            "vertexChannel": { "$ref": "#/$defs/vertexChannel", "description": "Weight the detail normal and occlusion by this channel of the model's vertex colour (0 none, 1 full). Default full strength everywhere." },
+            "comment": {}
+          },
+          "additionalProperties": false,
+          "anyOf": [ { "required": ["normal"] }, { "required": ["occlusion"] } ]
+        }
+      ]
+    },
     "subsurface": {
       "description": "Light under the skin. True uses the defaults, false leaves the game's light.",
       "oneOf": [
@@ -291,6 +435,8 @@
           "description": "Repeats of every map: a number, or [u, v]. Default 1.",
           "oneOf": [ { "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2 } ]
         },
+        "secondLayer": { "$ref": "#/$defs/materialLayer", "description": "A second surface layer blended over the first by a mask or vertex colour channel, with optional height blending. Pbr kinds only. Since 1.1.0." },
+        "detail": { "$ref": "#/$defs/materialDetail", "description": "Fine repeating detail normal and/or ambient occlusion layered over the surface. Pbr kinds only. Since 1.1.0." },
         "shader": { "type": "string", "pattern": "\\.[sS][pP][vV]$", "x-kiln-file": "mod", "description": "Kind transparent only, and required there: the compiled surface hook (SPIR-V) relative to your mod's folder. Every other kind draws with the game's own shaders and refuses it." },
         "shaderConstants": { "type": "array", "items": { "type": "number" }, "maxItems": 16, "description": "Kind transparent only: numbers the surface hook reads, in order. Default none." },
         "was": { "type": "string", "minLength": 1, "description": "The block's old name: the id stays the old one, so a model that names it doesn't notice the rename." },

@@ -52,6 +52,28 @@
       "part": 0,
       "file": "cooked/ember_sword_visual.bin",
       "mode": "new"
+    },
+    {
+      "kind": "resource",
+      "guid": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b5",
+      "type": "keen::RenderModel",
+      "part": 0,
+      "file": "cooked/frosted_sword.bin",
+      "mode": "new",
+      "patch": [
+        {
+          "offset": 272,
+          "blob": "cooked/frost_sword.blob"
+        }
+      ]
+    },
+    {
+      "kind": "resource",
+      "guid": "b6e0a9c4-71d3-4f28-8a55-0c94de21f7a4",
+      "type": "keen::ecs::TemplateResource",
+      "part": 0,
+      "file": "cooked/frosted_sword_visual.bin",
+      "mode": "new"
     }
   ]
 }

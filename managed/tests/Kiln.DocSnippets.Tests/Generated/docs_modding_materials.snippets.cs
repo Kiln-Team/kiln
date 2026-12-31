@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_materials_2
     {
         public async Task Run()
         {
-#line 110 "docs/kiln/modding/materials.md"
+#line 112 "docs/kiln/modding/materials.md"
 Blocks.Define("coat-cloth", new MaterialBlock { Kind = MaterialKind.Cloth, Albedo = "textures/coat.png", TintMask = "textures/coat_mask.png" });
 Blocks.Define("coat", new CosmeticBlock
 {
@@ -26,7 +26,7 @@ namespace DocSnippets.docs_modding_materials_3
     {
         public async Task Run()
         {
-#line 166 "docs/kiln/modding/materials.md"
+#line 168 "docs/kiln/modding/materials.md"
 Blocks.Define("strands", new MaterialBlock
 {
     Kind = MaterialKind.Dithered, Albedo = "textures/strands.png", Normal = "textures/strands_n.png", Roughness = 0.45f,
@@ -34,6 +34,40 @@ Blocks.Define("strands", new MaterialBlock
     DoubleSided = true, FlipBackNormals = false,
 });
 Blocks.Define("long-braid", new HairBlock { Name = "Long Braid", Look = new WornLook { Model = "models/braid.glb", Materials = { ["*"] = "strands" } } });
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_materials_5
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 363 "docs/kiln/modding/materials.md"
+Blocks.Define("woven_cloth", new MaterialBlock
+{
+    Kind = MaterialKind.Cloth,
+    Tint = "#2a2f3a",
+    Detail = new MaterialDetailBlock { Normal = "textures/weave_n.png", Occlusion = "textures/weave_ao.png", UvScale = 8 },
+});
+
+Blocks.Define("frosted_steel", new MaterialBlock
+{
+    Kind = MaterialKind.Metal,
+    Albedo = "textures/steel.png",
+    Normal = "textures/steel_n.png",
+    MetallicRoughness = "textures/steel_mr.png",
+    Height = "textures/steel_h.png",
+    SecondLayer = new MaterialLayerBlock
+    {
+        Blend = new MaterialBlendBlock { Map = "textures/frost_mask.png", HeightRange = 0.35f },
+        Tint = "#d8ecff",
+        Roughness = 0.85f,
+        Metallic = 0f,
+    },
+});
 #line default
         }
     }

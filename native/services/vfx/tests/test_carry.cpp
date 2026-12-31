@@ -746,6 +746,47 @@ static void hair_materials(const fs::path& root) {
     change("hair: the direction turned", "full", "anisotropy", R"({"map": "tex/c.png", "strength": 0.5, "rotation": 90})");
 }
 
+// Two blended layers + repeating detail overlay: carry-over across starts with >10 maps and >16 files, including layer-2 tintMask.
+static void layers_and_detail(const fs::path& root) {
+    const fs::path dir = root / "layers", cache = root / "layers-cache";
+    fs::create_directories(dir / "tex");
+    fs::create_directories(dir / "blocks");
+    write_png(dir / "tex/a.png", 16, 16, 1);
+    write_png(dir / "tex/b.png", 16, 16, 2);
+    write_png(dir / "tex/n.png", 16, 16, 3);
+    write_png(dir / "tex/mr.png", 16, 16, 4);
+    write_png(dir / "tex/ao.png", 16, 16, 5);
+    write_png(dir / "tex/h.png", 16, 16, 6);
+    write_png(dir / "tex/mask.png", 16, 16, 7, false, 5);
+    write_png(dir / "tex/blend.png", 16, 16, 8);
+    write_png(dir / "tex/ov_n.png", 16, 16, 9);
+    write_png(dir / "tex/ov_ao.png", 16, 16, 10);
+    ojson mats = kvb::parse_relaxed(R"({
+        "plain": {"albedo": "tex/a.png"},
+        "layered": {
+            "albedo": "tex/a.png", "normal": "tex/n.png", "metallicRoughness": "tex/mr.png", "occlusion": "tex/ao.png",
+            "height": "tex/h.png", "tintMask": "tex/mask.png", "emissive": "tex/a.png",
+            "secondLayer": {
+                "blend": {"map": "tex/blend.png", "uvScale": 2, "heightRange": 0.3},
+                "albedo": "tex/b.png", "normal": "tex/n.png", "metallicRoughness": "tex/mr.png", "occlusion": "tex/ao.png",
+                "height": "tex/h.png", "tintMask": "tex/mask.png", "emissive": "tex/b.png", "uvScale": 4
+            },
+            "detail": {"normal": "tex/ov_n.png", "occlusion": "tex/ov_ao.png", "uvScale": 8, "vertexChannel": "r"}
+        }
+    })");
+    write_blocks(dir, mats);
+    kvb::ModInput mod = read_mod("layers-mod", dir);
+    std::string index;
+    case_("layers+detail: first build", mod, cache, nullptr, 0, 2, &index);
+    std::vector<kvb::MaterialRecord> recs = records_of(index);
+    CHECK(rec(recs, "layered").maps.size() == 19);
+    case_("layers+detail: second start from carry index", mod, cache, &index, 2, 0, &index);
+    write_png(dir / "tex/blend.png", 16, 16, 11);
+    case_("layers+detail: blend map changed", mod, cache, &index, 1, 1, &index);
+    write_png(dir / "tex/ov_ao.png", 16, 16, 12);
+    case_("layers+detail: detail occlusion changed", mod, cache, &index, 1, 1, &index);
+}
+
 // The index cut off at every length (a crash, a full disk) and with single bytes changed: refused, or it reads as what was written.
 static void damaged(const std::string& index) {
     std::vector<kvb::MaterialRecord> out;
@@ -1183,6 +1224,7 @@ int main(int argc, char** argv) {
     stored_hash(root);
     tint_masks(root);
     hair_materials(root);
+    layers_and_detail(root);
     damaged(first_index);
     thread_rule();
     picture_size(root);
