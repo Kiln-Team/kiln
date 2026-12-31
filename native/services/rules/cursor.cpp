@@ -166,7 +166,7 @@ void capture(const CaptureTap::Event& ev) {
 void hk_altar_capture(const CaptureTap::Event& ev) {
     if (!g_altar_placement.load(std::memory_order_acquire)) return;
     candidate = {};
-    if (!kiln_rules_bridge::any_altar_rules()) return;
+    if (!kiln_rules_bridge::any_altar_placement()) return;
     __try { capture(ev); }
     __except (EXCEPTION_EXECUTE_HANDLER) { g_faults.fetch_add(1, std::memory_order_relaxed); }
 }
@@ -474,15 +474,7 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         g_altar.helper_return = -helper_frame;
         // Three saved registers and the return address, qualified by the CursorFlags prologue and epilogue.
         g_altar.caller_stack = outer_locals + 4 * sizeof(uintptr_t);
-        g_subs.altar_final = FinalTap::observe(owner, &hk_altar_final, 0, 0, "rules/AltarPlacementFinal");
-        if (g_subs.altar_final) g_subs.altar_capture = CaptureTap::observe(owner, &hk_altar_capture, 0, 0, "rules/AltarPlacementCapture");
-        if (g_subs.altar_capture && g_subs.altar_final) {
-            g_altar_placement.store(true, std::memory_order_release);
-            hooks |= KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
-        } else {
-            g_subs.altar_capture.reset();
-            g_subs.altar_final.reset();
-        }
+        hooks |= KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
     }
     if (feature("rules.active_altar_removal") && RemovalTap::is_resolved() &&
         gf::content::itemRegistryFind::is_resolved() && cst("rules/altar.removal_zones", &g_altar.removal_zones_offset) &&
@@ -496,6 +488,22 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         if (g_subs.altar_removal) hooks |= KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL;
     }
     return hooks;
+}
+
+// Other mods patch the bytes at rules/AltarPlacementFinal as well, so that hook goes in last: never without the other half.
+// Both do nothing until g_altar_placement says that the pair is complete.
+bool hook_altar_placement() {
+    g_subs.altar_capture = CaptureTap::observe(g_owner, &hk_altar_capture, 0, 0, "rules/AltarPlacementCapture");
+    if (g_subs.altar_capture) g_subs.altar_final = FinalTap::observe(g_owner, &hk_altar_final, 0, 0, "rules/AltarPlacementFinal");
+    if (g_subs.altar_final) {
+        g_altar_placement.store(true, std::memory_order_release);
+        return true;
+    }
+    kiln_rules_bridge::log(KILN_LOG_ERROR, g_subs.altar_capture
+        ? "hooking the build cursor's verdict (rules/AltarPlacementFinal) failed: ActiveAltarPlacement stays off"
+        : "hooking the build cursor's bounds (rules/AltarPlacementCapture) failed: ActiveAltarPlacement stays off");
+    g_subs.altar_capture.reset();
+    return false;
 }
 
 uint64_t cleared() { return g_cleared.load(std::memory_order_relaxed); }

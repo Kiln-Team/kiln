@@ -223,11 +223,12 @@ int main() {
         store(g_local, &scoped);
         load(g_local, &out);
         check(out.active_altar_placement == KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT, "native ignores unknown scoped bits");
-        check(g_altar_slots.load() == 1, "a placement grant activates the scoped callbacks");
+        check(g_altar_slots.load() == 1 && g_altar_placement_slots.load() == 1, "a placement grant activates the scoped callbacks");
         scoped.active_altar_placement = 0;
         scoped.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
         store(g_local, &scoped);
-        check(g_altar_slots.load() == 1, "replacing placement with removal keeps a single active snapshot");
+        check(g_altar_slots.load() == 1 && g_altar_placement_slots.load() == 0,
+              "replacing placement with removal keeps a single active snapshot, and none for placement");
         store(g_local, nullptr);
         check(g_altar_slots.load() == 0, "clearing the final grant returns both scoped callbacks to idle");
     }

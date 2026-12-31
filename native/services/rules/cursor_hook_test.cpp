@@ -11,6 +11,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@ const uint8_t* removal_item = nullptr;
 bool kiln_rules_bridge::any_altar_rules() {
     return rule.active_altar_placement || (rule.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
 }
+bool kiln_rules_bridge::any_altar_placement() { return rule.active_altar_placement != 0; }
 bool kiln_rules_bridge::cursor_rules(void* cctx, KilnRulesPlayer* out) {
     ++lookups;
     if (throws) throw 1;
@@ -507,6 +509,11 @@ int main() {
     run_altar_final(final_regs);
     run_altar_removal(idle_removal);
     check(lookups == idle_lookups, "idle altar hooks skip entity resolution");
+    rule.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
+    run_altar_capture(capture_regs);
+    run_altar_final(final_regs);
+    rule.flags = 0;
+    check(lookups == idle_lookups, "... and those of placement also while only the removal rule is active");
     auto incomplete_types = *fake_types::types();
     incomplete_types.type_field = nullptr;
     auto reflection_api = api;
@@ -630,7 +637,166 @@ int main() {
     find_item_faults = false;
     check(inhibited == 1 && g_faults.load() == removal_faults_before + 1,
           "itemRegistryFind fault increments cursor faults and preserves removal inhibitor");
-    g_altar_placement.store(false);
+    // ActiveAltarPlacement's two hooks go in when a rule set first asks for the rule: other mods patch the bytes at
+    // rules/AltarPlacementFinal too. Here the real install_altar, rule snapshots and place_altar_hooks.
+    static const uintptr_t capture_at = reinterpret_cast<uintptr_t>(image + 0xb00), final_at = fn_at() + 0x27f,
+                           removal_at = reinterpret_cast<uintptr_t>(image + 0xc00);
+    struct Field { const char* name; uint32_t offset; const void* type; };
+    struct Type { uint8_t kind; uint32_t size; std::vector<Field> fields; };
+    static const Type flag{KILN_TYPE_BOOL, 1, {}}, reference{KILN_TYPE_OBJECT_REFERENCE, 16, {}};
+    static const Type equipment{KILN_TYPE_STRUCT, 80, {{"requiresAltarSlot", 0, &flag}, {"placedEntity", 8, &reference},
+                                                       {"voxelObject", 24, &reference}, {"terrainVoxelObject", 40, &reference}}};
+    static const Type item_info{KILN_TYPE_STRUCT, 80, {{"equipment", 0, &equipment}}};
+    KilnTypesApi types{};
+    types.type_by_name = [](KilnStr) { return reinterpret_cast<const KilnType*>(&item_info); };
+    types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        const auto& type = *reinterpret_cast<const Type*>(t);
+        out->kind = type.kind;
+        out->type_size = type.size;
+        out->field_count = static_cast<uint32_t>(type.fields.size());
+        return KILN_OK;
+    };
+    types.type_field = [](const KilnType* t, uint32_t i, KilnTypeField* out) -> KilnResult {
+        const auto& f = reinterpret_cast<const Type*>(t)->fields[i];
+        out->name = KilnStr{f.name, std::strlen(f.name)};
+        out->offset = f.offset;
+        out->type = reinterpret_cast<const KilnType*>(f.type);
+        return KILN_OK;
+    };
+    static std::vector<std::string> rows;
+    static KilnCapsApi caps{};
+    caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
+        if (state == KILN_CAP_UNAVAILABLE && reason == KILN_CAP_REASON_FAULTED && !(g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT))
+            rows.emplace_back(name.ptr, name.len);
+        auto fly = kDefault;  // a kiln.caps subscriber runs inside this call and may set rules
+        fly.flags = KILN_RULES_FLY_ANYWHERE;
+        store(g_players[9], &fly);
+        store(g_players[9], nullptr);
+        return KILN_OK;
+    };
+    KilnApi altar_api = api;
+    altar_api.service = [](KilnStr name, uint32_t version) -> const void* {
+        return std::string_view(name.ptr, name.len) == KILN_CAPS_SERVICE ? &caps : service(name, version);
+    };
+    altar_api.feature = [](KilnStr) { return true; };
+    altar_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
+        const std::string_view n(name.ptr, name.len);
+        if (n == "rules/AltarPlacementCapture") *out = capture_at;
+        else if (n == "rules/AltarPlacementFinal") *out = final_at;
+        else if (n == "rules/AltarRemovalInhibitor") *out = removal_at;
+        else if (n == "rules/AltarCursorMainReturn") *out = 0x12345;
+        else return symbol(name, out);
+        return KILN_OK;
+    };
+    altar_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        static const std::map<std::string_view, int64_t> known{
+            {"tools/area.bases", 0x10}, {"tools/area.count", 0x10 + offsetof(List, count)}, {"tools/area.shape", offsetof(Base, shape)},
+            {"tools/area.abandoned", offsetof(Base, abandoned)}, {"build/zone.stride", sizeof(Base)}, {"build/zone.entity", offsetof(Base, entity)},
+            {"rules/altar.zones", 0x198}, {"rules/altar.bounds", 0x50}, {"rules/altar.bounds_end", 0x50 + offsetof(altar::Bounds, high)},
+            {"rules/altar.query_item", 0x70}, {"rules/altar.helper_frame", -0x158}, {"rules/altar.outer_locals", 0x140},
+            {"rules/altar.removal_zones", 0x198}, {"rules/altar.removal_registry", 0x1b8}, {"rules/altar.removal_item", 0x60},
+            {"rules/altar.removal_point", 0x20}, {"rules/altar.removal_handle", 0x10}, {"rules/altar.removal_kind", 0x18},
+            {"rules/altar.removal_result", 0xe8}};
+        const auto it = known.find(std::string_view(name.ptr, name.len));
+        if (it == known.end()) return KILN_ERR_NOT_FOUND;
+        *out = it->second;
+        return KILN_OK;
+    };
+    g_api = &altar_api;
+    g_gf.custom_resolve = [&](std::string_view name, uintptr_t* out) {
+        return altar_api.symbol(KilnStr{name.data(), name.size()}, out) == KILN_OK;
+    };
+    constexpr uint32_t kPlacement = KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
+    const std::vector<uintptr_t> both{capture_at, final_at};
+    auto wish = kDefault;
+    wish.active_altar_placement = KILN_RULES_ALTAR_PLACEMENT_MASK;
+    // a new game: on_ready's altar part up to the offer
+    auto start = [&] {
+        for (Slot* s : {&g_players[7], &g_players[8], &g_local}) store(*s, nullptr);
+        g_altar_hooks.store(nullptr);
+        g_altar_placement.store(false);
+        rebuild_gf();
+        installed.clear();
+        logs.clear();
+        rows.clear();
+        g_hooks = install_altar(&altar_api, 1, &types, true, true);
+    };
+    auto offer = [] { offer_altar_hooks(&hook_altar_placement); };
+    auto tapped = [&](uint32_t verdict) {
+        rule = wish;
+        capture_regs.rdi = final_regs.rbx = reinterpret_cast<uintptr_t>(primary);
+        put(helper_frame.data() + 0x50, inside);
+        *primary = verdict;
+        CaptureTap::trigger_for_test(capture_regs);
+        run_stored(final_regs);
+        FinalTap::trigger_for_test(final_regs);
+        rule = kDefault;
+        return *primary;
+    };
+
+    start();
+    offer();
+    check(g_hooks == (kPlacement | KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL) && installed == std::vector<uintptr_t>{removal_at},
+          "at the start both altar rules are available, and only the removal rule's hook is in");
+    auto other = kDefault;
+    other.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | KILN_RULES_BUILD_OUTSIDE_BASES;  // Kiln Creative
+    other.active_altar_placement = 1u << 31;                                              // no flag Kiln knows
+    store(g_players[7], &other);
+    store(g_local, &other);
+    check(installed.size() == 1 && tapped(safe | relax) == (safe | relax), "rule sets without the placement rule hook nothing more");
+
+    installed.clear();
+    store(g_players[7], &wish);
+    check(installed == both && (g_hooks & kPlacement) && rows.empty() && logs.empty(), "the first request puts both hooks in at once");
+    check(tapped(safe | relax) == safe, "... and the rule works from then on");
+    store(g_players[7], nullptr);
+    store(g_local, &wish);
+    check(installed == both && tapped(safe | relax) == safe, "a later request finds the same hooks");
+
+    start();
+    offer();
+    installed.clear();
+    store(g_local, &wish);
+    check(installed == both && tapped(safe | relax) == safe, "a request for the local player alone does the same");
+
+    start();
+    installed.clear();
+    store(g_players[7], &wish);
+    check(installed.empty(), "a request before on_ready hooks nothing");
+    offer();
+    check(installed == both, "... on_ready then does");
+
+    int once = 0;
+    for (int round = 0; round < 200; ++round) {
+        start();
+        installed.clear();
+        std::thread one([&] { store(g_players[7], &wish); }), two([&] { store(g_players[8], &wish); });
+        offer();
+        one.join();
+        two.join();
+        once += installed == both && g_altar_placement.load();
+    }
+    check(once == 200, "requests on two threads beside on_ready put the hooks in exactly once");
+
+    for (const auto& [target, name] : {std::pair{capture_at, "rules/AltarPlacementCapture"}, std::pair{final_at, "rules/AltarPlacementFinal"}}) {
+        start();
+        offer();
+        installed.clear();
+        g_gf.fail_target = target;
+        store(g_players[7], &wish);
+        const int attempts = g_gf.attempts.load();
+        check(!(g_hooks & kPlacement) && (g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL) &&
+                  rows == std::vector<std::string>{"rules.active_altar_placement"},
+              std::string(name) + " refused: the status bit and the capability row say so");
+        check(logs.size() == 1 && logs[0].find(name) != std::string::npos, std::string(name) + " refused: one log line names it");
+        check(std::find(installed.begin(), installed.end(), final_at) == installed.end() && tapped(safe | relax) == (safe | relax),
+              std::string(name) + " refused: nothing on the shared bytes, the game's verdict stands");
+        store(g_players[7], nullptr);
+        store(g_players[7], &wish);
+        check(g_gf.attempts.load() == attempts && logs.size() == 1 && rows.size() == 1, std::string(name) + " refused: not tried again");
+        g_gf.fail_target = 0;
+    }
+    start();
     fake_types::use(fake_types::kOld);
     std::printf("cursor hook: %d failure(s)\n", failures);
     return failures ? 1 : 0;

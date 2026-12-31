@@ -182,7 +182,8 @@ u32)`: `0x9e850` (the main checks), then bit 0 (invalid transform) from the acto
   on the client, two on the server), so its "overlap objects" stayed off next to Kiln (XHL, 2026-11-25). Its
   `MissingCall` signature (the material check's call and the store, + `0xe2` .. + `0xfa`) ends right before Kiln's site.
   Other code seen on this function in players' `hooks.json`: Unified Tweaks Live's patch at the epilogue (+ `0x27f`, 8
-  bytes) and CarryOn's jump at the entry; both are clear of the site. `native/services/rules/rules_sigdb_test.py` checks
+  bytes) and CarryOn's jump at the entry; both are clear of the site. Kiln's `rules/AltarPlacementFinal` is on the bytes of
+  Unified Tweaks Live's patch, but only after a rule set asked for `ActiveAltarPlacement`. `native/services/rules/rules_sigdb_test.py` checks
   all of this on both executables, `cursor_hook_test.cpp` runs the hook and Building Tools' lookup without a game.
 
 The bit numbers below are server 26430253's and client 26430625's. kiln-rules takes them from the running build's own
