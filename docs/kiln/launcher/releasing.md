@@ -735,7 +735,8 @@ sources that passed preflight.
 1. **Find the predecessor.** The release script fetches tags and confirms the advertised tag objects with
    `git ls-remote` on origin. It uses the API history's version order for `vX.Y.Z` and `vX.Y.Z-dev.N[.M]`.
    It ignores beta tags and local-only tags. The most recent earlier release must be a distinct ancestor
-   of the selected commit. The 1.0.0 cut can use the final 0.x release. Later versions require a stable API
+   of the selected commit. The first stable release can use the final 0.x release: that is the lowest 1.x whose
+   `docs/kiln/release-notes/<version>.toml` names the `stable` channel. Later versions require a stable API
    predecessor. Preflight stops for a newer published version, a conflicting tag for this version or a ledger
    entry showing a missing later release. A stable hotfix may follow its own X.Y line while a higher dev
    version is out on a separate branch. The branches must share a stable release on that line. Publish that

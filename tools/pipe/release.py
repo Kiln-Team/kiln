@@ -347,6 +347,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "build.to": (str, "folder in which a build leaves VERSION/{release,image,symbols,relay}"),
     "build.catalog": (str, "folder with the catalog of the game's data (client.json, server.json), where `kiln catalog build` writes it: the samples are compiled with it"),
     "build.runs": (list, "more folders with runs that count: where the door keeps those of other machines"),
+    "build.dotnet": (str, "folder of a .NET SDK 10 that only the guard of a stable release uses (it reads the last SDK's metadata). A machine that signs and does not build has none on PATH"),
     "build.check": (str, "command that has a check of the release $VERSION run elsewhere, $CHECK being --full or --base …. It is only shown to whoever lacks one"),
     "sign.updater": (str, "the updater's key; its password is in the same name with .password"),
     "sign.kept": (str, "folder that keeps every signed file, so that the same bytes are signed once; else <state>/signed-files"),

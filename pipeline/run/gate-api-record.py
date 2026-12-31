@@ -31,6 +31,9 @@ def predecessors(p, git, clone, commit, env):
             packages = list(Path(os.environ["PIPE_DEP"], "api-baseline").glob("*.nupkg"))
             if len(packages) != 1:
                 sys.exit("gate-api-record: api-baseline must supply one pinned Kiln.Api package")
+            if p.get("build.dotnet"):
+                sdk = os.path.expanduser(p["build.dotnet"])
+                env = {**env, "DOTNET_ROOT": sdk, "PATH": os.pathsep.join([sdk, env.get("PATH", os.defpath)])}
             if p.get("build.releases"):
                 args += ["--releases", os.path.expanduser(p["build.releases"])]
             with tempfile.TemporaryDirectory() as work:

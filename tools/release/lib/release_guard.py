@@ -48,6 +48,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -66,6 +67,7 @@ NOT_PACKED = {"Kiln.Host", "Kiln.Sdk.Tasks"}
 # pack.sh: what it builds into the package besides Kiln.Api (the projects of the release's own tree)
 PACKED_PROJECTS = {"managed/Kiln.Testing", "managed/Kiln.Game"}
 CHECKSUMS = "SHA256SUMS"
+RELEASE_DATA = re.compile(r"docs/kiln/release-notes/(\d+\.\d+\.\d+)\.toml")
 
 
 class Refused(Exception):
@@ -185,6 +187,7 @@ def predecessors(repo, commit, version, described=None, *, origin=False, release
                         f"nothing would be compared")
         raise Refused(problems, notes)
     candidate = apigate.tree(str(repo), commit, False)
+    first = first_stable(candidate)
     ledgers = [candidate]
     selected = []
     following = version
@@ -192,11 +195,11 @@ def predecessors(repo, commit, version, described=None, *, origin=False, release
         sha = release_commit(repo, tag, advertised)
         selected.append((tag, sha))
         previous = apigate.tree(str(repo), sha, False)
-        problems.extend(release_problems(repo, commit, following, tag, previous))
+        problems.extend(release_problems(repo, commit, following, tag, previous, first))
         if not launcher_only(releases, tag, sha):
             break
         ledgers.append(previous)
-        # Only the transition to 1.0.0 can use a 0.x API. The cut itself might be runtime-only.
+        # Only the first stable release can use a 0.x API. The cut itself might be runtime-only.
         following = tag[1:]
         notes.append(f"{tag} shipped the launcher and runtime only: keeping its source checks and looking back for the SDK")
     else:
@@ -230,7 +233,24 @@ def predecessors(repo, commit, version, described=None, *, origin=False, release
     return selected, notes
 
 
-def release_problems(repo, commit, version, tag, t):
+def first_stable(t):
+    """The stable release that ends 0.x: the lowest 1.x whose release data name the stable channel, in the candidate's tree. The versions before it
+    were test builds only (1.0.0 to 1.0.3). 1.0.0 when no release data say so."""
+    stable = []
+    for path in t.files():
+        m = RELEASE_DATA.fullmatch(path)
+        if not m or apihistory.release_key(m[1])[0] < (1, 0, 0):
+            continue
+        try:
+            data = tomllib.loads(t.read(path) or "")
+        except tomllib.TOMLDecodeError as e:
+            raise Refused([f"{path} is not valid TOML: {e}"])
+        if "stable" in data.get("channels", []):
+            stable.append(apihistory.release_key(m[1])[0])
+    return min(stable, default=(1, 0, 0))
+
+
+def release_problems(repo, commit, version, tag, t, first=(1, 0, 0)):
     problems = []
     sha = t.rev
     if sha == commit:
@@ -245,8 +265,8 @@ def release_problems(repo, commit, version, tag, t):
         problems.append(f"the API gate cannot use {tag}: {apigate.unreadable(t, has, text)}")
     elif apihistory.release_key(tag[1:])[0][0] >= 1 and v < apigate.FREEZE:
         problems.append(f"{tag} has a pre-freeze mod API {text}")
-    elif apihistory.release_key(version)[0] > (1, 0, 0) and v < apigate.FREEZE:
-        problems.append(f"{version} is after the 1.0.0 cutover: missing stable release history after {tag}")
+    elif apihistory.release_key(version)[0] > first and v < apigate.FREEZE:
+        problems.append(f"{version} is after the {'.'.join(map(str, first))} cutover: missing stable release history after {tag}")
     if (t.read("VERSION") or "").strip().split("-")[0] != tag[1:].split("-")[0]:
         problems.append(f"VERSION at {sha[:10]} does not match release tag {tag}")
     if "schema/registry/ids.lock.json" not in t.files():
