@@ -190,6 +190,9 @@ still decides whether the player can perform the action and whether the item use
 native hooks. Check `Rules.Status().ActiveAltarPlacement` and `Rules.Status().ActiveAltarRemoval`, or the corresponding
 capabilities `rules.active_altar_placement` and `rules.active_altar_removal`. A joined client needs its own hooks for
 matching cursor feedback. The server applies its own check even when the joined client's cursor still follows vanilla.
+The placement hooks go into the game when a rule set first asks for `ActiveAltarPlacement`, and stay until the game ends:
+without such a rule set Kiln leaves that code to other mods. If they cannot go in then, the status and the capability
+turn off.
 
 The built-in Creative preset requests `IgnoreActiveAltarRemovalInhibitors`, so ordinary objects it places on an active
 Flame Altar's own platform can also be picked up or dismantled. This is a session rule: turning Creative off withdraws

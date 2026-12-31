@@ -8,7 +8,6 @@
 #include <thread>
 
 namespace {
-std::atomic<uint32_t> g_hooks{0xFFFFFFFFu};
 #include "rules_managed.inc"
 
 int failures = 0;
@@ -55,10 +54,49 @@ void test_managed_writer() {
     store(g_players[e], nullptr);
     g_api = nullptr;
 }
+
+// ActiveAltarPlacement's hooks go in at the first request, and a refusal is reported to kiln.caps, whose subscribers may set
+// rules on the same thread: none of the store's locks may still be held then, for a player and for any other entity.
+void test_altar_hooks_after_the_locks() {
+    static int placed = 0;
+    static bool open = true;
+    const auto place = [] {
+        ++placed;
+        std::thread([] {
+            for (std::mutex* m : {&g_publish_mu, &g_extra_mu, &g_rule_sync_mu}) {
+                const bool free = m->try_lock();
+                if (free) m->unlock();
+                open = open && free;
+            }
+        }).join();
+        return true;
+    };
+    KilnRulesPlayer wish = kDefault;
+    wish.active_altar_placement = KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT;
+    for (const KilnEntity e : {KilnEntity{14}, KilnEntity{kMaxPlayer + 5}}) {
+        placed = 0;
+        open = true;
+        offer_altar_hooks(place);
+        KilnRulesPlayer other = kDefault;
+        other.flags = KILN_RULES_IGNORE_ENEMIES;
+        ti_set_managed(e, &other, KILN_RULES_CLIENT_ALL);
+        check(placed == 0, "a rule set without the placement rule leaves its hooks out");
+        ti_set_managed(e, &wish, KILN_RULES_CLIENT_ALL);
+        check(placed == 1 && open, "the first request places the hooks once, with no lock of the store held");
+        ti_set_managed(e, nullptr, KILN_RULES_CLIENT_ALL);
+        ti_set_managed(e, &wish, KILN_RULES_CLIENT_ALL);
+        check(placed == 1, "a later request does not place them again");
+        ti_set_managed(e, nullptr, KILN_RULES_CLIENT_ALL);
+        check(g_altar_placement_slots.load() == 0, "clearing the request leaves no count behind");
+    }
+    g_altar_hooks.store(nullptr);
+}
 }
 
 int main() {
+    g_hooks = 0xFFFFFFFFu;  // every hook of this build is there
     test_managed_writer();
+    test_altar_hooks_after_the_locks();
     check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
     check(offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
@@ -574,11 +612,12 @@ int main() {
         store(g_local, &scoped);
         load(g_local, &out);
         check(out.active_altar_placement == KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT, "native ignores unknown scoped bits");
-        check(g_altar_slots.load() == 1, "a placement grant activates the scoped callbacks");
+        check(g_altar_slots.load() == 1 && g_altar_placement_slots.load() == 1, "a placement grant activates the scoped callbacks");
         scoped.active_altar_placement = 0;
         scoped.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
         store(g_local, &scoped);
-        check(g_altar_slots.load() == 1, "replacing placement with removal keeps a single active snapshot");
+        check(g_altar_slots.load() == 1 && g_altar_placement_slots.load() == 0,
+              "replacing placement with removal keeps a single active snapshot, and none for placement");
         store(g_local, nullptr);
         check(g_altar_slots.load() == 0, "clearing the final grant returns both scoped callbacks to idle");
     }

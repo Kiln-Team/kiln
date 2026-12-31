@@ -20,7 +20,7 @@ namespace kiln_rules_glide_input { int tick() { return 0; } uint32_t lost() { re
 
 namespace {
 // rules.cpp's world ticks (its Windows-only part; test-rules.sh cuts them out), with what they read
-std::atomic<uint32_t> g_hooks{0}, g_hooks2{0};
+std::atomic<uint32_t> g_hooks2{0};
 std::mutex g_detail_mu;
 std::string g_detail = "every hook installed";
 uint32_t g_client_guards = 0;

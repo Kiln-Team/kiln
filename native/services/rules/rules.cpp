@@ -50,6 +50,7 @@
 #include <unordered_map>
 
 #include "kiln_api.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_rules.h"
 #include "kiln_rules_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told each rule a set changes (G8)
@@ -144,6 +145,7 @@ std::atomic<uint32_t> g_roll_slots{0};     // NO_LANDING_ROLL: the same (roll.cp
 std::atomic<uint32_t> g_turn_slots{0};     // a glider turn factor (plain or while Back is held) other than 1 (glide_input.cpp)
 std::atomic<uint32_t> g_dive_slots{0};     // GLIDE_DIVE_ON_HELD: the same (glide_input.cpp)
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
+std::atomic<uint32_t> g_altar_placement_slots{0};  // those with ActiveAltarPlacement
 std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
 // Exact live counts + lock-free active bitmask for lazy hook subscription and line-1 callback gating.
 constexpr uint32_t kRuleFly = 1u << 0;
@@ -201,6 +203,39 @@ uint32_t recompute_active_rule_kinds() {
 }
 
 void sync_rule_hooks();
+
+std::atomic<uint32_t> g_hooks{0};  // KilnRulesStatus.hooks
+
+// ActiveAltarPlacement's two hooks (cursor.cpp). One is on bytes that other mods patch too, so they go in only when a rule
+// set first asks for the rule, and then stay until the game ends. on_ready puts their installer here (offer_altar_hooks)
+// where the build has them; the first request takes it. Never under a lock of this file: kiln.caps' subscribers run on
+// this thread and may set rules.
+std::atomic<bool (*)()> g_altar_hooks{nullptr};
+
+void place_altar_hooks() {
+    const auto place = g_altar_hooks.exchange(nullptr);
+    if (!place || place()) return;
+    g_hooks &= ~KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
+    // Kiln.Rules lowers the row at its start only, when the bit was still set
+    constexpr char kRow[] = "rules.active_altar_placement", kWhy[] = "its hooks could not be installed (kiln.log says which)";
+    const auto* caps = static_cast<const KilnCapsApi*>(
+        g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof KILN_CAPS_SERVICE - 1}, KILN_CAPS_VERSION));
+    if (caps && caps->report)
+        caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                     KilnStr{kWhy, sizeof kWhy - 1});
+}
+
+// exchange, not store: a request that found nothing here a moment before is then in the count.
+void offer_altar_hooks(bool (*place)()) {
+    g_altar_hooks.exchange(place);
+    if (g_altar_placement_slots.load(std::memory_order_relaxed)) place_altar_hooks();
+}
+
+// What a change of the stored rules asks of the hooks. Whoever stores calls it, after the store's locks are released.
+void settle_hooks(bool need_sync) {
+    if (need_sync) sync_rule_hooks();
+    if (g_altar_placement_slots.load(std::memory_order_relaxed)) place_altar_hooks();
+}
 
 constexpr float kMaxGlideSink = 10.0f;
 constexpr float kMaxGlideAccel = 100.0f;
@@ -313,6 +348,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         const bool now_roll = (d.flags & KILN_RULES_NO_LANDING_ROLL) != 0;
         const bool was_turn = wants_glide_turn(s.value), now_turn = wants_glide_turn(d);
         const bool was_dive = wants_glide_dive(s.value), now_dive = wants_glide_dive(d);
+        const bool was_placement = s.value.active_altar_placement != 0, now_placement = d.active_altar_placement != 0;
         const bool was_tune = kiln_tool_tuning::any_radius(s.value), now_tune = kiln_tool_tuning::any_radius(d);
         const uint32_t was_k = rule_kinds_of(s.value);
         const uint32_t now_k = rule_kinds_of(d);
@@ -332,6 +368,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (now_noclip && !was_noclip) g_noclip_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_noglider && !was_noglider) g_noglider_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_altar && !was_altar) g_altar_slots.fetch_add(1, std::memory_order_relaxed);
+        if (now_placement && !was_placement) g_altar_placement_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_tune && !was_tune) g_tune_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_air && !was_air) g_air_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_updraft && !was_updraft) g_updraft_slots.fetch_add(1, std::memory_order_relaxed);
@@ -350,6 +387,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (added_k) g_active_rule_kinds.fetch_or(added_k, std::memory_order_release);
         s.value = d;
         if (was_altar && !now_altar) g_altar_slots.fetch_sub(1, std::memory_order_relaxed);
+        if (was_placement && !now_placement) g_altar_placement_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_flight && !now_flight) g_flight_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_noclip && !now_noclip) g_noclip_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_noglider && !now_noglider) g_noglider_slots.fetch_sub(1, std::memory_order_relaxed);
@@ -376,7 +414,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
 }
 
 void store(Slot& s, const KilnRulesPlayer* r) {
-    if (store_slot(s, r)) sync_rule_hooks();
+    settle_hooks(store_slot(s, r));
 }
 
 bool load(const Slot& s, KilnRulesPlayer* out) {
@@ -607,7 +645,6 @@ std::atomic<uint64_t> g_apply_arm_epoch{0}, g_digger_arm_epoch{0}, g_glide_arm_e
 const KilnHooksApi* g_hooks_v2 = nullptr;
 uintptr_t g_upgrade_ret = 0;
 const KilnClientApi* g_client = nullptr;
-std::atomic<uint32_t> g_hooks{0};
 std::atomic<uint32_t> g_hooks2{0};  // KILN_RULES_HOOK2_*
 std::mutex g_detail_mu;
 std::string g_detail = "starting";
@@ -1893,7 +1930,7 @@ bool can_hold_extra(KilnEntity entity) {
     return false;
 }
 
-void sync_hooks_on_tick(KilnOwner) { sync_rule_hooks(); }
+void sync_hooks_on_tick(KilnOwner) { settle_hooks(true); }
 
 // A hook that failed when it was placed is gone for good: every player's rules are put together without it now, and
 // Kiln.Rules hears of it (external_revision), so that the player's game leaves the value out as this server does.
@@ -1905,7 +1942,7 @@ void drop_lost_hooks() {
         std::lock_guard pub(g_publish_mu);
         for (const auto& [e, snap] : g_store.hooks_lost(hooks)) need_sync |= publish_hook_snapshot_nosync(e, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
 }
 
 void clear_all_world() {
@@ -1921,7 +1958,7 @@ void clear_all_world() {
             need_sync |= store_slot(g_extra[i], nullptr);
         }
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
 }
 
 void clear_all() {
@@ -1931,7 +1968,7 @@ void clear_all() {
         const auto updates = g_store.clear_all(false, g_hooks.load(std::memory_order_relaxed));
         for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
 }
 
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
@@ -1942,7 +1979,9 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
         const auto updates = g_store.revoke_owner(owner, g_hooks.load(std::memory_order_relaxed));
         for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
     }
-    if (need_sync) kiln::retire::on_tick<sync_hooks_on_tick>(g_api, g_owner, 0);
+    // a set that said None may have held another mod's ActiveAltarPlacement back
+    if (need_sync || g_altar_placement_slots.load(std::memory_order_relaxed))
+        kiln::retire::on_tick<sync_hooks_on_tick>(g_api, g_owner, 0);
 }
 
 void KILN_CALL on_unload(void*) { kiln::retire::shut_down(); }
@@ -2019,7 +2058,7 @@ KilnResult set_native_told(KilnOwner layer_owner, KilnOwner note_owner, KilnEnti
             g_store.set_native(layer_owner, entity, clearing ? nullptr : &v, g_hooks.load(std::memory_order_relaxed), &before, &after);
         need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
     tell_rules_set(note_owner, entity, before, after);
     return KILN_OK;
 }
@@ -2056,7 +2095,7 @@ KilnResult KILN_CALL ti_set_managed_by(KilnOwner owner, KilnEntity entity, const
             g_store.set_managed(entity, clearing ? nullptr : &v, client_mask, g_hooks.load(std::memory_order_relaxed), &before, &after);
         need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
     tell_rules_set(owner, entity, before, after);
     return KILN_OK;
 }
@@ -2072,7 +2111,7 @@ KilnResult KILN_CALL ti_clear_entity_session(KilnEntity entity, uint32_t flags, 
             g_store.clear_entity_session(entity, flags, g_hooks.load(std::memory_order_relaxed), incoming_handle);
         need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
     return KILN_OK;
 }
 KilnResult KILN_CALL ti_set_policy(const KilnRulesPolicyNative* policy) {
@@ -2083,7 +2122,7 @@ KilnResult KILN_CALL ti_set_policy(const KilnRulesPolicyNative* policy) {
         const auto updates = g_store.set_policy(policy, g_hooks.load(std::memory_order_relaxed));
         for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
     return KILN_OK;
 }
 uint64_t KILN_CALL ti_external_revision() { return g_store.external_revision(); }
@@ -2122,7 +2161,7 @@ KilnResult KILN_CALL ti_set_gate_field(KilnEntity entity, uint32_t field, uint32
                                     owner_handle);
         if (rc == KILN_OK && changed) need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
     return rc;
 }
 KilnResult KILN_CALL ti_set_gate_layer(KilnEntity entity, const KilnRulesGateLayer* layer) {
@@ -2135,7 +2174,7 @@ KilnResult KILN_CALL ti_set_gate_layer(KilnEntity entity, const KilnRulesGateLay
         const KilnRulesPlayer snap = g_store.set_gate_layer(entity, layer, g_hooks.load(std::memory_order_relaxed));
         need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
-    if (need_sync) sync_rule_hooks();
+    settle_hooks(need_sync);
     return KILN_OK;
 }
 KilnResult KILN_CALL ti_get_gate_layer(KilnEntity entity, KilnRulesGateLayer* out) {
@@ -2681,7 +2720,9 @@ void KILN_CALL on_ready(void*) {
     const bool common = gf::world::currentEntityId::is_resolved() && gf::items::jobStorage::is_resolved() && L.storage_kind >= 0;
     if (common) g_hooks |= kiln_rules_cursor::install_altar(g_api, g_owner, types,
         (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0);
-    LOGI("active altar placement %s, removal %s", g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "on" : "OFF",
+    if (g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT) offer_altar_hooks(&kiln_rules_cursor::hook_altar_placement);
+    LOGI("active altar placement %s, removal %s",
+         g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "available (hooked when a rule set first asks for it)" : "OFF",
          g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL ? "on" : "OFF");
     {  // since 0.2.0-dev.32.17: the landing read, where the build's reflection agrees with sigdb
         std::string landing_off;
@@ -2767,6 +2808,7 @@ bool any_tool_radius() { return g_tune_slots.load(std::memory_order_relaxed) != 
 void set_local_rules_hook(void (*fn)()) { g_on_local_rules_changed.store(fn, std::memory_order_release); }
 #ifndef KILN_RULES_HOST_TEST
 bool any_altar_rules() { return g_altar_slots.load(std::memory_order_relaxed) != 0; }
+bool any_altar_placement() { return g_altar_placement_slots.load(std::memory_order_relaxed) != 0; }
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }
 bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
 uint32_t program_entity(void* program_ctx) { return current_entity_of(program_ctx); }
