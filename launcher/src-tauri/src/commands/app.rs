@@ -1899,6 +1899,8 @@ mod task_tests {
 
     #[test]
     fn initial_stage_is_present_on_the_first_task_event() {
+        // its task is in the process's task table: a test that freezes the data folder would be refused meanwhile
+        let _serial = crate::folder::test_serial();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
         let seen2 = seen.clone();
         let sink = super::Sink::Fn(std::sync::Arc::new(move |ev, payload| {
