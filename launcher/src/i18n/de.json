@@ -12000,6 +12000,11 @@
       "one": "Für diese Welt nicht mehr fragen",
       "other": "Für diese Welten nicht mehr fragen"
     },
+    "quietNote": {
+      "one": "Vor dem Spielen wird bei {count} Welt nicht nach ausgeschalteten Mods gefragt.",
+      "other": "Vor dem Spielen wird bei {count} Welten nicht nach ausgeschalteten Mods gefragt."
+    },
+    "askAgain": "Wieder fragen",
     "failed": "Die Mods konnten nicht eingeschaltet werden, daher wurde das Spiel nicht gestartet"
   },
   "memoryNotice": {

@@ -76,7 +76,8 @@ asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): th
   they need first (files to prepare) is done before the game starts. When they can't be switched on, the launcher says
   why and the game doesn't start; the next Play asks again.
 - **Play anyway** starts the game as it is and changes nothing. With **Don't ask again for this world** ticked, that
-  world is left out from then on, on this PC.
+  world is left out from then on, on this PC. The Saves page says how many worlds that is, and **Ask again** there takes
+  it back for all of them.
 - It never holds a start up: no answer within two seconds, or a file that can't be read, and the game starts as before.
   A start without mods, from Steam or of a server doesn't ask.
 

@@ -3,6 +3,7 @@
 //   bun x playwright test tests/world-mods.spec.ts   (SHOTS_DIR=... keeps screenshots)
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { cutOff, LANGUAGES, speak } from "./deck-languages";
 
 type Mock = Record<string, (...x: unknown[]) => unknown>;
 const mock = <T,>(page: Page, fn: string, ...args: unknown[]) =>
@@ -64,6 +65,19 @@ test.describe("on the desktop", () => {
     await play(page);
     await expect.poll(() => plays(page), { timeout: 15_000 }).toBe(3);
     await expect(d).toHaveCount(0);
+    await mock(page, "stopGame");
+
+    // the Saves page says so and takes it back: Play asks again
+    await page.evaluate(() => { location.hash = "/saves"; });
+    const row = page.getByTestId("saves-ask-again");
+    await expect(row).toContainText("Play doesn't ask about switched-off mods for 1 world.");
+    await row.scrollIntoViewIfNeeded();
+    await shot(page, "saves");
+    await row.getByRole("button", { name: "Ask again" }).click();
+    await expect(row).toHaveCount(0);
+    await page.evaluate(() => { location.hash = "/"; });
+    await play(page);
+    await expect(d).toBeVisible();
   });
 
   test("with the keyboard: Escape cancels, Enter switches the mod on and plays", async ({ page }) => {
@@ -145,6 +159,15 @@ test.describe("on the Deck, with a controller", () => {
     await pad(page, "a");
     await expect.poll(() => running(page), { timeout: 15_000 }).toBe(true);
     expect(await isOn(page)).toBe(true);
+  });
+
+  test("in every language nothing of the question is cut off", async ({ page }) => {
+    await ask(page);
+    for (const lang of LANGUAGES) {
+      await speak(page, lang);
+      await shot(page, "deck-" + lang);
+      expect(await cutOff(page, "world-mods"), lang).toEqual([]);
+    }
   });
 
   test("the pad ticks the box and reaches Play anyway", async ({ page }) => {

@@ -11913,6 +11913,11 @@
       "one": "Don't ask again for this world",
       "other": "Don't ask again for these worlds"
     },
+    "quietNote": {
+      "one": "Play doesn't ask about switched-off mods for {count} world.",
+      "other": "Play doesn't ask about switched-off mods for {count} worlds."
+    },
+    "askAgain": "Ask again",
     "failed": "The mods could not be switched on, so the game did not start"
   },
   "memoryNotice": {

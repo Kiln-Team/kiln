@@ -32,6 +32,11 @@ export function quietWorld(worlds: readonly WorldNeeds[], store: PlayedStore = p
   try { store.setItem(QUIET_WORLDS_KEY, JSON.stringify(ids)); } catch { /* no storage: the next start asks again */ }
 }
 
+/** The Saves page takes every "Don't ask again" back. */
+export function askAgain(store: PlayedStore = pageStore): void {
+  try { store.setItem(QUIET_WORLDS_KEY, "[]"); } catch { /* no storage: nothing was kept either */ }
+}
+
 /** Each mod once, in the order the worlds name them. */
 export const neededMods = (worlds: readonly WorldNeeds[]) =>
   [...new Map(worlds.flatMap((w) => w.mods).map((m) => [m.id, m])).values()];

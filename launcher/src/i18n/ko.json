@@ -11730,6 +11730,10 @@
     "quiet": {
       "other": "이 월드에 대해 다시 묻지 않기"
     },
+    "quietNote": {
+      "other": "월드 {count}개는 플레이하기 전에 꺼진 모드에 대해 묻지 않습니다."
+    },
+    "askAgain": "다시 묻기",
     "failed": "모드를 켜지 못해 게임을 시작하지 않았습니다"
   },
   "memoryNotice": {

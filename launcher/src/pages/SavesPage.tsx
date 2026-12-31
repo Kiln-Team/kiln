@@ -11,6 +11,7 @@ import { SaveBackups } from "../components/SaveBackups";
 import { SaveTransferCard } from "../components/SaveTransfer";
 import { useT, type TFunction } from "../i18n";
 import { formatOvergrownWorld, matchWorldEnvelope, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
+import { askAgain, quietWorlds } from "../shell/worldMods";
 import { Badge, Banner, Button, Card, EmptyState, Menu, Page, PageHeader, Table, errorText, fmtAgo, fmtBytes, toast, type Column } from "../ui";
 
 /** A slot's kind as a word (lower case: the Badge capitalizes it). */
@@ -36,6 +37,7 @@ export default function SavesPage() {
   const backups = useQuery({ queryKey: qk.backups(game?.id ?? ""), queryFn: () => api.savesBackups(game!.id), enabled: !!game });
   const [archiving, setArchiving] = useState<{ slot: LogicalSaveSlot; freeSlot: boolean } | null>(null);
   const [makingBackup, setMakingBackup] = useState(false);
+  const [quiet, setQuiet] = useState(() => quietWorlds().length);
   const backupsRef = useRef<HTMLDivElement>(null);
 
   if (!game) return <Page><PageHeader title={t("saves.title")} sub={t("saves.noGame")} /></Page>;
@@ -255,6 +257,12 @@ export default function SavesPage() {
             </span>
           </div>
         ))}
+        {quiet > 0 && (
+          <div data-testid="saves-ask-again" className="k-row k-muted" style={{ gap: 8, flexWrap: "wrap", padding: "10px 8px" }}>
+            <span>{t("worldMods.quietNote", { count: quiet })}</span>
+            <Button size="s" onClick={() => { askAgain(); setQuiet(0); }}>{t("worldMods.askAgain")}</Button>
+          </div>
+        )}
       </Card>
       <SaveArchivesCard gameId={game.id} />
       <div ref={backupsRef} data-testid="saves-backups-section" tabIndex={-1}>

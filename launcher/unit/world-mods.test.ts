@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { LibraryEntry, Profile, WorldNeeds } from "../src/api/commands";
 import type { PlayedStore } from "../src/shell/sfiWarnings";
-import { neededMods, quietWorld, quietWorlds, switchedOn } from "../src/shell/worldMods";
+import { askAgain, neededMods, quietWorld, quietWorlds, switchedOn } from "../src/shell/worldMods";
 
 const store = (text: string | null = null): PlayedStore & { text: string | null } => ({
   text, getItem() { return this.text; }, setItem(_, v) { this.text = v; },
@@ -14,6 +14,8 @@ test("don't ask again is kept by world, once each, and nonsense in the store ask
   quietWorld([world("a", "x")], s);
   quietWorld([world("b", "x"), world("a", "y")], s);
   expect(quietWorlds(s)).toEqual(["a", "b"]);
+  askAgain(s);
+  expect(quietWorlds(s)).toEqual([]);
   expect(quietWorlds(store("{"))).toEqual([]);
   expect(quietWorlds(store('{"a":1}'))).toEqual([]);
   expect(quietWorlds(store('["a",3]'))).toEqual(["a"]);

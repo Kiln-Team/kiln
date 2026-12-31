@@ -12616,6 +12616,13 @@
       "many": "Nie pytaj więcej o te światy",
       "other": "Nie pytaj więcej o te światy"
     },
+    "quietNote": {
+      "one": "Przed grą nie ma pytania o wyłączone mody dla {count} świata.",
+      "few": "Przed grą nie ma pytania o wyłączone mody dla {count} światów.",
+      "many": "Przed grą nie ma pytania o wyłączone mody dla {count} światów.",
+      "other": "Przed grą nie ma pytania o wyłączone mody dla {count} świata."
+    },
+    "askAgain": "Pytaj znowu",
     "failed": "Nie udało się włączyć modów, więc gra nie wystartowała"
   },
   "memoryNotice": {

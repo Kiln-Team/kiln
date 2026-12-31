@@ -11732,6 +11732,10 @@
     "quiet": {
       "other": "不再询问此世界"
     },
+    "quietNote": {
+      "other": "有 {count} 个世界在开始游戏前不会询问已关闭的模组。"
+    },
+    "askAgain": "重新询问",
     "failed": "无法启用这些模组，因此游戏没有启动"
   },
   "memoryNotice": {
