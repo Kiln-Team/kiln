@@ -4645,7 +4645,7 @@ fn material_kiln(out: &mut Out, m: &LMod) {
     });
 }
 
-/// KL329: a screen effect on the world alone or by the distance, in `screenEffects` or written in place (a status's, an effect's `screen`).
+/// KL335: a screen effect on the world alone or by the distance, in `screenEffects` or written in place (a status's, an effect's `screen`).
 /// A Kiln before 1.1.1 refuses the block.
 fn screen_kiln(out: &mut Out, m: &LMod) {
     fn placed(effect: &Node) -> Option<&'static str> {

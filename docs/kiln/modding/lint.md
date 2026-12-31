@@ -780,15 +780,6 @@ kiln.mod.json:6:29: warning KL328: material "frost_blade" in blocks/materials.js
 ```
 Fix: `"dependencies": { "kiln": ">=1.1.0" }`.
 
-### KL329 screen-kiln
-Warning. A screen effect in `blocks/*.json`, in `screenEffects` or written in place, has a `place` or a `distance`
-([new in 1.1.1](screen-effects.md#on-the-world-alone-since-111)), and the manifest still lets an older Kiln load the mod. That Kiln refuses the
-effect and the status, spell or effect that uses it. An effect written in code is not checked.
-```text
-kiln.mod.json:6:29: warning KL329: screen effect "haze" in blocks/screen.json has "distance", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect and what uses it. Write "kiln": ">=1.1.1" under "dependencies"
-```
-Fix: `"dependencies": { "kiln": ">=1.1.1" }`.
-
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
 own 11. A material's id is a byte in a cell, so the room can't grow. At boot, kiln.worldtables gives ids in sorted GUID order and refuses the rest by name, so which block is over depends on the other mods.
@@ -835,6 +826,15 @@ blocks/s.json:3:37: error KL333: tex/odd.png: 6x8 is not a power of two on both 
 blocks/s.json:6:84: warning KL333: tex/normal_grey.png is greyscale: a normal map's red and green are its direction, so this one is flat
 ```
 Fix: resize or re-save the image: colour maps (albedo, emissive) in sRGB, data maps (roughness, metallic, reflectance, height, AO) as greyscale, normal maps as RGB.
+
+### KL335 screen-kiln
+Warning. A screen effect in `blocks/*.json`, in `screenEffects` or written in place, has a `place` or a `distance`
+([new in 1.1.1](screen-effects.md#on-the-world-alone-since-111)), and the manifest still lets an older Kiln load the mod. That Kiln refuses the
+effect and the status, spell or effect that uses it. An effect written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL335: screen effect "haze" in blocks/screen.json has "distance", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect and what uses it. Write "kiln": ">=1.1.1" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.1" }`.
 
 ### KL340 run-binding
 An effect's `"run": "<modid>.<Name>"` (since 0.2.0-dev.29) whose native, as this mod's `impact/natives.json` declares it, has a

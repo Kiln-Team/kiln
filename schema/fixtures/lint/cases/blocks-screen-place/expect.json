@@ -50,7 +50,7 @@
       "severity": "error"
     },
     {
-      "code": "KL329",
+      "code": "KL335",
       "col": 1,
       "file": "kiln.mod.json",
       "line": 1,

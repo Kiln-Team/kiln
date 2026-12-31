@@ -458,7 +458,7 @@ fn a_material_of_1_1_wants_kiln_1_1() {
     }
 }
 
-/// KL329: a screen effect on the world or by the distance (1.1.1), named or written in place, while an older Kiln may load the mod.
+/// KL335: a screen effect on the world or by the distance (1.1.1), named or written in place, while an older Kiln may load the mod.
 #[test]
 fn a_screen_effect_on_the_world_wants_kiln_1_1_1() {
     let dir = tmp("screen-kiln");
@@ -466,7 +466,7 @@ fn a_screen_effect_on_the_world_wants_kiln_1_1_1() {
     let lint = |kiln: &str, blocks: &str| {
         std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{ "id": "fx", "version": "1.0.0", "apiVersion": "1.0", "license": "MIT", "dependencies": {{ "kiln": "{kiln}" }} }}"#)).unwrap();
         std::fs::write(dir.join("blocks/s.json"), format!(r#"{{ "format": 1, {blocks} }}"#)).unwrap();
-        codes_of(&run(&[dir.clone()], &opts()), "KL329")
+        codes_of(&run(&[dir.clone()], &opts()), "KL335")
     };
     for (blocks, says) in [
         (r#""screenEffects": { "red": { "exposure": 1 }, "haze": { "exposure": 1, "distance": 20 } }"#, "screen effect \"haze\" in blocks/s.json has \"distance\""),

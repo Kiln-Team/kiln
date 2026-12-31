@@ -89,7 +89,7 @@ ScreenEffects.Play(new ScreenEffect { Tint = "#ffb060", Distance = new ScreenDis
   a near fire in front of a far hill gets the hill's share.
 - Effects on the world run before the ones over everything, each group by `order`.
 - **It needs Kiln 1.1.1.** Put `"kiln": ">=1.1.1"` under `dependencies` in your manifest: an older Kiln refuses a block with one of these fields
-  ([KL329](lint.md#kl329-screen-kiln) says so). A server sends such an effect on; a client whose Kiln is older shows nothing.
+  ([KL335](lint.md#kl335-screen-kiln) says so). A server sends such an effect on; a client whose Kiln is older shows nothing.
 - **Where it can't be drawn it isn't drawn at all,** never over the HUD instead: on a game version Kiln doesn't know the place in, or a graphics card that
   can't do it. `ScreenEffects.WorldAvailable` says whether it can, `ScreenEffects.Status().World.Reason` why not, and `kiln.log` says it once.
 - `ScreenEffects.EffectOf(h)` reads the whole effect back while it plays, its place and distance filled in and its strength as last set.
