@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 """What the game's own code does with an effect whose picture is not in the pool (docs/re/effect-pictures.md). The routines are
 read out of the client executable and stepped through as data (code_stepper.py), on a made-up effect system with a tiny pool;
-the graphics driver, the files and the streaming thread are Python. The executable is only read, never run.
+the graphics driver, the files and the streaming thread are Python. The executable is only read, never run. Kiln's part from 3 on is
+its own code (texture_turns.cpp), built here as a library.
 
 It shows, on every client build given:
 
@@ -12,16 +13,22 @@ It shows, on every client build given:
  4. one chosen idle effect can go while the game's own, idle for longer, stay;
  5. an effect that was given up while it waited can be cleared, with its picture still being read or already there;
  6. an evicted effect loads again at its next play;
- 7. a large picture after many small idle effects: as many as it takes leave at once, also when the free room lies in pieces.
+ 7. a large picture after many small idle effects: as many as it takes leave at once, also when the free room lies in pieces;
+ 8. a picture that takes just the room that came back is shown, and nobody else goes for it;
+ 9. with only effects that play in the pool nobody goes, and the one that waits comes when one of them ends.
 
 Usage: effect_pictures_code_test.py [--exe <enshrouded.exe> ...] [--build N] (else the stored copies). Without any exe it says
-so and exits 0. Needs python3-capstone."""
+so and exits 0. Needs python3-capstone and g++."""
 import argparse
+import ctypes
 import glob
 import hashlib
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
+import weakref
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -69,7 +76,8 @@ OUTSIDE = {
 
 MD = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 M32 = 0xffffffff
-PAGE = 0x10000
+PAGE = 0x20000  # as Kiln counts a picture: whole pages of 64 KiB, and 128 KiB for the driver
+MS = 16  # a frame
 NO_ROOM = 0x27
 checks = 0
 
@@ -153,13 +161,13 @@ class World:
         # the effects' data store: large enough never to matter here
         self.call('range_init', s + 0x1c60, self.heap, 0x4000, 64)
         t = self.loader
-        self.textures = c.alloc(0x40 * 16)
-        free = c.alloc(4 * 16)
-        for n in range(16):
-            c.write(free + 4 * n, 15 - n, 4)
+        self.textures = c.alloc(0x40 * 40)
+        free = c.alloc(4 * 40)
+        for n in range(40):
+            c.write(free + 4 * n, 39 - n, 4)
         ring = c.alloc(4 * 64)
         for off, v in ((8, self.heap), (0x10, self.heap), (0x18, self.heap), (0x20, PAGE), (0x28, self.heap), (0x590, self.heap),
-                       (0x598, free), (0x5a0, 15), (0x5a8, 16), (0x5c8, self.textures), (0x5d8 + 8, c.alloc(8)), (0x5d8 + 0x10, 64),
+                       (0x598, free), (0x5a0, 39), (0x5a8, 40), (0x5c8, self.textures), (0x5d8 + 8, c.alloc(8)), (0x5d8 + 0x10, 64),
                        (0x5d8 + 0x28, c.alloc(32 * 64)), (0x5d8 + 0x40, c.alloc(4 * 64)), (0x638, c.alloc(8)), (0x640, 64),
                        (0x658, c.alloc(8)), (0x660, 64), (0x30 + 0x540, ring), (0x30 + 0x548, 64)):
             c.write(t + off, v, 8)
@@ -175,6 +183,7 @@ class World:
         self.view = c.alloc(0x700)
         c.write(self.view, self.scene, 8)
         self.count = self.made = 0
+        self.names = {}
 
     # ---- the outside ----
     def s_alloc(self, c):
@@ -287,6 +296,7 @@ class World:
         """Registers an effect that names these (picture, pages); returns its index."""
         c, n = self.c, self.count
         self.count += 1
+        self.names[n] = pictures
         r = c.alloc(0x100 + 0x18 * len(pictures))
         c.write(r + 0x30, 64, 4)   # its data, 64 bytes of zeroes: the picture's numbers are written into it
         c.write(r + 0x2c, 0xf0 - 0x2c, 4)
@@ -374,35 +384,68 @@ class World:
             self.stop(n)
 
 
+READ = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64)
+EVICT = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint64, ctypes.c_uint32)
+
+
+def build_turns(into):
+    """Kiln's own code (texture_turns.cpp) as a library."""
+    here = Path(__file__).resolve().parent
+    out = Path(into) / 'turns.so'
+    subprocess.run(['g++', '-std=c++20', '-O1', '-Wall', '-Wextra', '-shared', '-fPIC', '-pthread', here / 'texture_turns_shim.cpp',
+                    here.parent / 'texture_turns.cpp', here.parent / 'texture_pool.cpp', '-o', out], check=True)
+    lib = ctypes.CDLL(str(out))
+    p, u32_, u64_, i = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint64, ctypes.c_int
+    for name, back, args in (('new', p, [READ, READ, EVICT]), ('delete', None, [p]), ('effect', None, [p, u32_]), ('picture', None, [p, ctypes.c_char_p, u32_]),
+                             ('begin', None, [p, u64_, u64_, i]), ('again', i, [p, u64_, u32_, u64_]), ('answer', i, [p, u64_, u32_, u64_, i]),
+                             ('frame', i, [p, u64_, u64_, u32_])):
+        f = getattr(lib, 'turns_' + name)
+        f.restype, f.argtypes = back, args
+    return lib
+
+
 class Kiln:
-    """The part Kiln would play (the plan's way): in front of the routine that makes a picture, and once a frame."""
+    """Kiln's part, its own code (texture_turns.cpp): in front of the routine that makes a picture, and once a frame."""
+    LIB = None
 
     def __init__(self, world, mine, ahead=0):
-        """mine: the mods' effects and the pages of their pictures. ahead: pages to keep free, so that a first play finds room."""
-        self.w, self.mine, self.ahead, self.want = world, mine, ahead, False
-        self.full = {}  # a picture that found no room -> the pool's free pages then
-        c, create = world.c, world.at['create']
+        """mine: the mods' effects. ahead: pages to keep free, so that a first play finds room."""
+        self.w, self.thrown = world, []
+        c, create, lib = world.c, world.at['create'], self.LIB
+
+        def read(at, out, n):
+            ctypes.memmove(out, c.bytes(at, n), n)
+            return 1
+
+        def write(at, data, n):
+            c.put(at, ctypes.string_at(data, n))
+            return 1
+
+        def evict(sys_, index):
+            self.thrown.append(index)
+            world.call('evict', sys_, index)
+            return 1
+
+        self.calls = READ(read), READ(write), EVICT(evict)  # kept: the library holds only their addresses
+        self.turns = lib.turns_new(*self.calls)
+        weakref.finalize(self, lib.turns_delete, self.turns)
+        for n in mine:
+            lib.turns_effect(self.turns, n)
+            for name, pages in world.names[n]:
+                lib.turns_picture(self.turns, name.encode(), pages)
+        lib.turns_begin(self.turns, world.loader, ahead * PAGE, ahead > 0)
 
         def hook(cpu):
-            loader, index = cpu.r['rcx'], cpu.r['rdx'] & M32
-            free = cpu.read(loader + 0x38 + 0x10, 4)
-            if self.full.get(index) == free:
-                self.want = True
-                return 0  # nothing came back since: do not make the image again, nor the game's line about it
-            self.full.pop(index, None)
+            loader, index, now = cpu.r['rcx'], cpu.r['rdx'] & M32, world.frame_now * MS
+            if lib.turns_again(self.turns, loader, index, now):
+                return 0
             back, sp, saved = cpu.r['rip'], cpu.r['rsp'], dict(cpu.r)
             del cpu.stubs[create]
             answer = self._run(cpu, create, loader, index)
             cpu.stubs[create] = hook
             cpu.r.update({k: saved[k] for k in ('rbx', 'rbp', 'rsi', 'rdi', 'r12', 'r13', 'r14', 'r15')})
             cpu.r['rsp'], cpu.r['rip'] = sp, back
-            record = cpu.read(loader + 0x5c8, 8) + 0x40 * index
-            if answer & 255 and cpu.read(record + 0x38, 1) == NO_ROOM:
-                cpu.write(record + 0x38, 0, 1)
-                self.full[index] = free
-                self.want = True
-                return answer & ~255
-            return answer
+            return lib.turns_answer(self.turns, loader, index, now, answer & 255)
 
         c.stubs[create] = hook
 
@@ -420,18 +463,7 @@ class Kiln:
 
     def update(self):
         """From the effects' update of the client world, on the thread the game itself evicts on."""
-        w, want, self.want = self.w, self.want, False
-        pool = w.loader + 0x30
-        if w.c.read(pool + 0x528, 8) != w.c.read(pool + 0x530, 8):
-            return  # what was given back in the last two frames is still on its way
-        # A picture that was refused although that much is free: the free room lies in pieces, so as much again.
-        short = max(self.ahead, 1) if want else self.ahead - w.c.read(pool + 8 + 0x10, 4)
-        for n in w.idle():
-            if short <= 0:
-                return
-            if n in self.mine:
-                w.call('evict', w.sys, n)
-                short -= self.mine[n]
+        assert self.LIB.turns_frame(self.turns, self.w.sys, self.w.frame_now * MS, self.w.count) >= 0, 'Kiln stopped making room'
 
 
 def scenarios(image, where, build):
@@ -478,9 +510,9 @@ def scenarios(image, where, build):
     w = world(10)
     a, b = w.effect(('a', 6)), w.effect(('b', 6))
     w.load(a)
-    k = Kiln(w, {a: 6, b: 6})
+    k = Kiln(w, [a, b])
     w.play(b)
-    check(k.want and w.error(b) == 0 and w.pending(b), f'{build}: "not yet" instead of "no room": the picture stays asked for')
+    check(w.error(b) == 0 and w.pending(b), f'{build}: "not yet" instead of "no room": the picture stays asked for')
     frames = 0
     while not w.sent:
         w.frame(k.update)
@@ -509,7 +541,7 @@ def scenarios(image, where, build):
     own, m1, m2, m3 = w.effect(('own', 4)), w.effect(('m1', 4)), w.effect(('m2', 4)), w.effect(('m3', 4))
     w.load(own, m1, m2)
     check(w.idle() == [own, m1, m2], f'{build}: three idle effects, the game\'s own the longest')
-    k = Kiln(w, {m1: 4, m2: 4, m3: 4})
+    k = Kiln(w, [m1, m2, m3])
     w.play(m3)
     for _ in range(6):
         w.arrive()
@@ -523,7 +555,7 @@ def scenarios(image, where, build):
         w = world(12)
         small = [w.effect((f's{n}', 2)) for n in range(6)]
         large = w.effect(('large', pages))
-        k = Kiln(w, {**{n: 2 for n in small}, large: pages}, ahead=8)
+        k = Kiln(w, [*small, large], ahead=8)
         for n in small:
             w.load(n)
             for _ in range(4 if kept else 0):
@@ -540,6 +572,38 @@ def scenarios(image, where, build):
         w.arrive()
         w.frame(k.update)
         check(w.ready(large) and w.starts(large) == 2, f'{build}: and it starts in the next frame')
+
+    # 8. The room that comes back is just what the waiting picture takes, so as much is free as when it was refused.
+    w = world(12)
+    a, b, m = w.effect(('a', 6)), w.effect(('b', 6)), w.effect(('m', 6))
+    w.load(a, b)
+    k = Kiln(w, [a, b, m])
+    w.play(m)
+    for _ in range(10):  # its bytes take their time
+        w.frame(k.update)
+    check(len(w.sent) == 1 and w.used() == 12 and k.thrown == [a] and w.idle() == [b],
+          f'{build}: a picture that is being read asks for no more room: only the oldest idle effect went')
+    w.arrive()
+    w.frame(k.update)
+    check(w.ready(m) and w.starts(m) == 2 and w.ready(b) and w.made == 4, f'{build}: and its effect starts in the next frame')
+
+    # 9. All that plays has the room, and one of them ends.
+    w = world(6)
+    a, b = w.effect(('a', 6)), w.effect(('b', 6))
+    k = Kiln(w, [a, b])
+    w.play(a)
+    w.arrive()
+    w.frame(k.update)
+    w.play(b)
+    for _ in range(100):
+        w.frame(k.update)
+    check(w.ready(a) and w.pending(b) and not k.thrown and w.made == 2 and len(w.log) == 1,
+          f'{build}: an effect that plays is never thrown out, and 100 frames of waiting make one image in vain')
+    w.stop(a)
+    for _ in range(12):
+        w.arrive()
+        w.frame(k.update)
+    check(k.thrown == [a] and w.ready(b) and w.starts(b) == 2, f'{build}: it ends, and the one that waited starts')
 
     # 5. An effect given up while it waited.
     for when in ('while its picture is read', 'after its picture was refused'):
@@ -581,9 +645,11 @@ def main():
         print(f'effect_pictures_code_test: needs the executable of {REFERENCE} to compare with')
         return 1
     ref = images[REFERENCE][0]
-    for build, (image, starts) in sorted(images.items()):
-        if args.build in (None, build):
-            scenarios(image, addresses(ref, image, starts), build)
+    with tempfile.TemporaryDirectory() as tmp:
+        Kiln.LIB = build_turns(tmp)
+        for build, (image, starts) in sorted(images.items()):
+            if args.build in (None, build):
+                scenarios(image, addresses(ref, image, starts), build)
     missing = sorted({b for b, _ in BUILDS.values()} - set(images))
     if missing:
         print(f'note: not checked, no copy here: {", ".join(map(str, missing))}')

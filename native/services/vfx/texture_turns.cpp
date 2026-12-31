@@ -64,7 +64,8 @@ bool Turns::again(uintptr_t loader, uint32_t index, uint64_t now_ms, Attempt* a)
     if (!loader || loader != loader_.load(std::memory_order_acquire)) return false;
     uintptr_t records = 0;
     if (!get(loader + at_.pool + kFreePages, &a->free_pages) || !get(loader + at_.records, &records) || !records ||
-        !get(records + uint64_t{index} * kTextureRecord + at_.generation, &a->generation))
+        !get(records + uint64_t{index} * kTextureRecord + at_.generation, &a->generation) ||
+        !get(records + uint64_t{index} * kTextureRecord + at_.error, &a->error))
         return false;
     {
         std::lock_guard lock(mu_);
@@ -87,17 +88,20 @@ bool Turns::again(uintptr_t loader, uint32_t index, uint64_t now_ms, Attempt* a)
 bool Turns::answer(uintptr_t loader, uint32_t index, uint64_t now_ms, const Attempt& a, bool done) {
     if (!a.ours) return done;
     making_.fetch_sub(1);
-    if (!done) return false;  // the game itself says "again": the resource is not loaded, or the streaming has no place
+    // "No room" is a new error of this call. One from before is a failed read's, which the game leaves there.
     uintptr_t records = 0;
     uint8_t error = 0;
     const uint8_t none = 0;
-    const bool read = get(loader + at_.records, &records) && records && get(records + uint64_t{index} * kTextureRecord + at_.error, &error);
-    if (!read || (error != kNoRoom && error != kNoNode) || !access_.write(records + uint64_t{index} * kTextureRecord + at_.error, &none, sizeof none)) {
-        std::lock_guard lock(mu_);
-        full_.erase(index);
-        return true;
-    }
+    const bool refused = done && !a.error && get(loader + at_.records, &records) && records &&
+                         get(records + uint64_t{index} * kTextureRecord + at_.error, &error) && (error == kNoRoom || error == kNoNode) &&
+                         access_.write(records + uint64_t{index} * kTextureRecord + at_.error, &none, sizeof none);
     std::lock_guard lock(mu_);
+    if (!refused) {
+        // Also when the game itself says "again": the picture has its room and is being read, so from now on the game is asked every frame,
+        // however much is free. Only its own "done" shows the effect.
+        full_.erase(index);
+        return done;
+    }
     const auto [it, fresh] = full_.try_emplace(index);
     Full& f = it->second;
     if (fresh || f.generation != a.generation) f.since = now_ms;

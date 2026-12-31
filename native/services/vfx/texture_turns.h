@@ -66,12 +66,12 @@ public:
     struct Attempt {
         bool ours = false;
         uint32_t free_pages = 0;
-        uint8_t generation = 0;
+        uint8_t generation = 0, error = 0;
     };
     // true: no more is free than at this picture's last refusal, so answer "again next frame" without asking the game: it would make the
     // image in vain and write a line into its log.
     bool again(uintptr_t loader, uint32_t index, uint64_t now_ms, Attempt* a);
-    // What to answer when the game's routine said `done`.
+    // What to answer when the game's routine said `done` (false: the picture's bytes, or its resource, are still on their way).
     bool answer(uintptr_t loader, uint32_t index, uint64_t now_ms, const Attempt& a, bool done);
 
     // Once a frame, on the thread the game starts effects on. `registered`: how many effects the system knows (another number: their

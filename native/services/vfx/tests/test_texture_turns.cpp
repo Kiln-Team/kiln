@@ -120,8 +120,10 @@ struct Game {
     }
 
     // ---- the pictures ----
-    bool create(uint32_t place) {  // the game's own routine
+    // The game's own routine. While the bytes are on their way it answers "again", and "done" from when they are there.
+    bool create(uint32_t place) {
         Record& r = live[place];
+        if (r.pages.second) return !r.reading;
         const uint32_t want = pictures[static_cast<size_t>(r.picture)].pages;
         for (uint32_t from = 0, run = 0; from < used_pages.size(); ++from) {
             run = used_pages[from] ? 0 : run + 1;
@@ -131,7 +133,7 @@ struct Game {
             count();
             r.reading = true;
             ++made;
-            return true;
+            return false;
         }
         ++refused;
         records[place * 64 + static_cast<size_t>(kAt.error)] = 0x27;
@@ -143,6 +145,9 @@ struct Game {
         if (kiln.again(l, place, now, &a)) return false;
         return kiln.answer(l, place, now, a, create(place));
     }
+    void ask(uint32_t place) {
+        if (create_with_kiln(place)) live[place].waiting = false, live[place].there = live[place].pages.second != 0;
+    }
     uint64_t take(uint32_t picture) {
         if (const auto it = place_of.find(picture); it != place_of.end()) return ++live[it->second].refs, it->second | 0x100000;
         if (free_places.empty()) return 0;
@@ -153,7 +158,8 @@ struct Game {
         live[place] = {};
         live[place].picture = static_cast<int>(picture), live[place].refs = 1;
         records[place * 64 + static_cast<size_t>(kAt.error)] = 0;
-        live[place].waiting = !create_with_kiln(place);
+        live[place].waiting = true;
+        ask(place);
         return place | 0x100000;
     }
     void give(uint64_t handle) {
@@ -246,10 +252,12 @@ struct Game {
         }
         ring_ends();
         count();
+        std::vector<uint32_t> arrived;
         for (uint32_t p = 0; p < live.size(); ++p) {
-            if (live[p].reading && arrives) live[p].reading = false, live[p].there = true;
-            if (live[p].waiting) live[p].waiting = !create_with_kiln(p);
+            if (live[p].reading && arrives) arrived.push_back(p);
+            if (live[p].waiting) ask(p);
         }
+        for (const uint32_t p : arrived) live[p].reading = false, ask(p);
         for (uint32_t e = 0; e < effects.size(); ++e)
             if (pending(e)) activate(e);
     }
@@ -523,6 +531,16 @@ void another_list() {
     g->frame();
     check(g->last.fault && g->thrown.empty(), "an idle list that holds an effect in use is not the list that was read about: hands off");
 }
+void a_failed_read() {
+    // The place of a picture keeps the error of a failed read, also when the next read went well: here the same number as "no room"
+    auto g = three(0, false);
+    const uintptr_t l = reinterpret_cast<uintptr_t>(g->loader.data());
+    uint8_t& error = g->records[5 * 64 + static_cast<size_t>(kAt.error)];
+    error = 0x27;
+    tp::Turns::Attempt a;
+    check(!g->kiln.again(l, 5, g->now, &a) && g->kiln.answer(l, 5, g->now, a, true) && error == 0x27 && !g->kiln.again(l, 5, g->now, &a), "an error from before the call is not \"no room\": the answer stays the game's");
+    g->kiln.answer(l, 5, g->now, a, true);
+}
 void a_place_again() {
     auto g = three(0, false);
     g->play(0), g->play(1);
@@ -556,7 +574,7 @@ int main() {
         {"room ahead", room_ahead}, {"in pieces", in_pieces}, {"the game's own", the_games_own}, {"only the game's", only_the_games}, {"in use", in_use},
         {"shared", shared}, {"shared with one in use", shared_with_one_in_use}, {"let go", let_go}, {"let go after a refusal", let_go_after_a_refusal},
         {"slots", slots}, {"quiet", quiet}, {"others come and go", others_come_and_go}, {"a busy place", a_busy_place}, {"another loader", another_loader}, {"on two threads", on_two_threads}, {"it faults", it_faults},
-        {"another list", another_list}, {"a place again", a_place_again}, {"where it is", where_it_is}};
+        {"another list", another_list}, {"a failed read", a_failed_read}, {"a place again", a_place_again}, {"where it is", where_it_is}};
     for (const auto& [name, run] : cases) std::printf("-- %s\n", name), run();
     std::printf("texture-turns-test: %s\n", g_failed ? "FAILED" : "all passed");
     return g_failed ? 1 : 0;
