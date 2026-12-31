@@ -14,6 +14,7 @@
 #include <map>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "body_regions.h"
@@ -177,6 +178,7 @@ static uint64_t g_generation = 1;
 static uint64_t g_reg_only_generation = 1;
 static int g_serves_calls = 0;
 static bool g_ours = false;
+static const Bytes* g_put_over = nullptr;  // a mod's copy that lands right after Kiln's next put, from another thread
 static std::string g_composed;
 static KilnAssetsInternalApi g_inside{};
 // a mod's own copy of the model is served from now on
@@ -205,6 +207,7 @@ static void assets_setup() {
         ++g_puts;
         g_ours = true;
         ++g_generation;
+        if (g_put_over) mod_puts(*std::exchange(g_put_over, nullptr));
         return KILN_OK;
     };
     g_assets.blob_read = [](const KilnContentHash* h, void* b, size_t c, size_t* n) -> KilnResult {
@@ -426,8 +429,11 @@ int main(int argc, char** argv) {
 
     // ---- another mod replaces the model later ----
     g_serves_calls = 0;
-    kbr::regions_refresh();  // nothing changed since the join: nothing is read or put
-    CHECK(g_puts == 1 && g_serves_calls == 0);
+    kbr::regions_refresh();  // the join's own put moved the generation: one look, nothing is read or put
+    CHECK(g_puts == 1 && g_serves_calls == 1);
+    kbr::regions_refresh();  // and none while nothing changes
+    CHECK(g_puts == 1 && g_serves_calls == 1);
+    g_serves_calls = 0;
     ++g_reg_only_generation;  // unrelated reference/blob/icon moves registry_generation only: no refresh
     kbr::regions_refresh();
     CHECK(g_puts == 1 && g_serves_calls == 0);
@@ -461,6 +467,21 @@ int main(int argc, char** argv) {
     CHECK(g_puts == 10 && !g_ours && !kbr::regions_active() && times(g_log, "another mod replaces model") == 2);
     g_model = stock;
     kbr::regions_ready(&g_caps, true);
+    CHECK(g_puts == 11);
+    // a mod's copy that lands while Kiln joins: the next refresh joins into it, with nothing else registered meanwhile
+    g_put_over = &painted;
+    mod_puts(stock);
+    kbr::regions_refresh();
+    CHECK(g_puts == 12 && !g_ours);
+    kbr::regions_refresh();
+    CHECK(g_puts == 13 && g_ours && g_put[0] == painted[0] && kbr::regions_active());
+    // the same during the first join
+    g_model = stock;
+    g_put_over = &painted;
+    kbr::regions_ready(&g_caps, true);
+    CHECK(g_puts == 14 && !g_ours);
+    kbr::regions_refresh();
+    CHECK(g_puts == 15 && g_ours && g_put[0] == painted[0] && kbr::regions_active());
 
     // a fault in InstanceSetBlendShapes is handed to the stage, which turns both features off (body_places_stage_test.cpp)
     CHECK(!g_faulted);
@@ -476,7 +497,7 @@ int main(int argc, char** argv) {
 
     // a server, and a side where parts are not drawn, read nothing
     kbr::regions_ready(&g_caps, false);
-    CHECK(g_cap_state == KILN_CAP_UNAVAILABLE && g_cap_reason == KILN_CAP_REASON_SERVICE_MISSING && g_puts == 11);
+    CHECK(g_cap_state == KILN_CAP_UNAVAILABLE && g_cap_reason == KILN_CAP_REASON_SERVICE_MISSING && g_puts == 15);
 
     if (failures) std::printf("body_regions_service_test: %d failure(s)\n%s", failures, g_log.c_str());
     else std::printf("body_regions_service_test: ok\n");
