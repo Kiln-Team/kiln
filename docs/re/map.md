@@ -379,10 +379,14 @@ this review Kiln wrote its map rows best first (priority, then camera distance),
 swapped slots, and icons, whenever the camera or a followed marker changed which was nearer, while the tooltip (named
 from the slot every frame) followed the row. Since 0.2.0-dev.31.30 the map's rows go into the list in a slot order
 without priority or distance (source, namespace, generation, key; `select.cpp` `admit`), so a slot keeps its row while
-the set of admitted rows stays the same. Still open (pre-existing, not changed): a marker set again with another icon,
-or one marker replaced by another in the same Post, at the same count, keeps the old icon on an open map until the next
-rebuild; the tooltip follows at once. A fix would have to make the layer rebuild (a count change or one of the game's
-own triggers), which is not a small change for a 31.x patch.
+the set of admitted rows stays the same. That left a marker set again with another icon,
+or one marker replaced by another in the same Post, at the same count: the old icon stayed until the next rebuild.
+
+**A changed icon (1.0.2).** After every client SimStep kiln.markers compares the icon types of its rows, and the slot they
+start at, with the last step's (`map_list.h` `MapIcons`). When they differ it asks for a rebuild (`invalidate_markers`,
+"Shared marker-layer invalidation" below), so the next UI frame of an open map takes the new icons. Read again in client
+27410447: the canvas calls the rebuild `0xdbe540` in every frame of an open map (`0xc43e8b`). It compares the four counts
+and the pin generation, sets `+0xc1b4` when one differs, and returns when the byte is 0 (`0xdbe5df`).
 
 ### The pin colour (GitHub #162; client 26430625 `5d9ef2f1…`, data build 1287369) [static] [refl] [data]
 
@@ -454,15 +458,13 @@ and the byte stays 0. What that rests on:
 - **Kiln's rows only.** The byte is written in Kiln's own entries beyond the game's count, with the rest of the row, at the
   client Post and after every client SimStep (MapKeep, "The list in a frame"), on the main thread outside the UI frame.
   The game's rows keep their bytes; a game row that later takes one of Kiln's old slots keeps Kiln's old byte, which its
-  (non-custom) type never reads. One exception, the known icon issue above: when the game's count grows by as many rows
-  as Kiln's shrinks in the same step, the layer does not rebuild, so a slot it kept with one of Kiln's custom-pin types
-  draws that pin, in Kiln's old colour, at the game row's position until the next rebuild. The byte is one of the 8
-  either way (Kiln never writes another), so no pin is ever drawn on the black base.
+  (non-custom) type never reads. When the game's count grows by as many rows as Kiln's
+  shrinks in the same step, Kiln asks for the rebuild ("A changed icon" above). The byte is one of the 8 either way (Kiln
+  never writes another), so no pin is ever drawn on the black base.
 - **Only the custom-pin types show it.** The draw reads the byte for a custom-pin type only, so the colour shows on the
   10 `icon_*` types and nowhere else; on the others the byte is written and ignored.
 - **No stale colour.** The colour is read from the slot every frame, so a new `Rgba` shows at the next Post. The icon
-  type is the layer's kept one (the known issue above): a marker set again from another type to a custom-pin type, at
-  the same count, draws without the colour until the next rebuild.
+  type is the layer's kept one, and Kiln asks for a rebuild when it changes ("A changed icon" above).
 - **Cost.** Kiln: one sRGB-to-CIELAB conversion and 8 distances per Map row and Post (the palette's Lab values are
   computed once). The game: none beyond what it does for a player's pin.
 
