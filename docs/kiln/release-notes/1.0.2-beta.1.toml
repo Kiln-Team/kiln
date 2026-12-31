@@ -6,6 +6,7 @@ sdk_site = true
 headline = "Add mods to any pack or server from their page, browse blueprints, make data packs in the launcher and watch short clips. Back up your worlds before testing."
 summary  = "A beta update for the Kiln 1.0 launcher: clearer mod pages, blueprints, standalone data packs and moving pictures. Characters should show their own bodies in the main menu, many more mods should fit side by side, and new versions of ShroudForge should run beside Kiln. Mod API 1.0.0."
 hold     = ""
+unchecked = "The full check ran on a commit two small changes before the built one, and 1,053 of its 1,054 steps are green. The last one, the test of compiled poses, needs a finished kiln with models, and is green with this release's own. After it only a few words of the launcher and the list of files for the Linux packages changed, and every check that these touch ran again on the commit that was built."
 
 [nexus]
 banner = ""
@@ -55,3 +56,9 @@ check = "check-commit-words"
 file = "commit e7cb0439a263 of kiln"
 finding = "line 3 matches entry 5 of words.attribution"
 reason = "a commit of 33.45, as accepted there: I read the message, it means the behaviour of the game's own creatures and credits nobody"
+
+[[accept]]
+check = "check-commit-words"
+file = "RELEASE-NOTES.md"
+finding = "line 46 matches entry 6 of words.banned"
+reason = "the notes credit the contributor of pull request 518 by their public GitHub name"
