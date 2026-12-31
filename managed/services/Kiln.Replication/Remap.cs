@@ -172,8 +172,9 @@ internal static unsafe class ItemRemap
         }
     }
 
-    /// <summary>Every step (tick thread): the table every 2 s (content can grow at any time), the peers every step (each
-    /// publication classifies the peers that are behind a machine now: until it, kiln.repl.net remaps a new peer).</summary>
+    /// <summary>Every step of the server world (tick thread): the table every 2 s (content can grow at any time), the peers
+    /// every step (each publication classifies the peers that are behind a machine now: until it, kiln.repl.net remaps a new
+    /// peer).</summary>
     internal static void Tick()
     {
         var t = ReplNetNative.T;
@@ -182,6 +183,13 @@ internal static unsafe class ItemRemap
             // The harness scripts the remap inputs. It still uses the mod selectors and the vanilla peer rule.
             if (t != null && (t->Capabilities() & ReplNetNative.CapRemap) != 0)
                 PublishPeers(t, SelectedPeers());
+            return;
+        }
+        // A game that hosted keeps this step after its world ended, and the client world drives it once the player joins a
+        // server: nobody joins here and the table cannot go in. The next hosted world's first step is due at once.
+        if (!Backend.Current.OnServerWorldThread)
+        {
+            _tick = 0;
             return;
         }
         if (!_required) Require();  // also when the remap cannot run: then it refuses (a no-op where nobody joins)
