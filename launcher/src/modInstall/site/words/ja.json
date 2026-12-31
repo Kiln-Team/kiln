@@ -186,7 +186,58 @@
       "byHand": "モッドのページに、手動でダウンロードするファイルがほかにもあります。",
       "unknown": "オプションファイルを今は確認できませんでした。",
       "menu": "オプションファイル…",
-      "done": "{name} のオプションファイルを変更しました"
+      "done": "{name} のオプションファイルを変更しました",
+      "differ": "一部のインストール先にしかありません: {names}。チェックを変えるまでは、それぞれ今のファイルのままです。変えると、選んだすべてのインストール先に同じチェックが適用されます。",
+      "goes": "外すもの: {names}",
+      "stay": "ここのオプションファイルはそのままです。"
+    },
+    "pickOne": "インストール先を1つ以上選んでください。",
+    "multi": {
+      "installIn": {
+        "other": "{count} か所にインストール"
+      },
+      "anywayIn": {
+        "other": "それでも {count} か所にインストール"
+      },
+      "new": "新規",
+      "inLibrary": "すでにライブラリにあります",
+      "already": "すでにあります",
+      "done": {
+        "other": "{count} か所にインストールしました"
+      },
+      "failedHead": {
+        "other": "{count} か所で失敗しました"
+      },
+      "alreadyHead": "すでにあります",
+      "asksHead": "先に確認があります",
+      "skippedHead": "インストールしていません",
+      "changed": "ここで状態が変わったため、何もインストールしませんでした。",
+      "lookAgain": "もう一度見る",
+      "serverAsks": "ダウンロードしました。先に確認が必要です。",
+      "installed": "インストール済み",
+      "undone": "元に戻しました",
+      "working": "{place} にインストール中…",
+      "doneToast": {
+        "other": "{name} を {count} か所にインストールしました"
+      },
+      "partialToast": "{name}: {done} か所にインストール、{failed} か所で失敗"
+    },
+    "progress": {
+      "waiting": "別のインストールを待機中",
+      "downloading": "ダウンロード中",
+      "checking": "ダウンロードを確認中",
+      "unpacking": "展開中",
+      "placing": "{place} に入れています",
+      "placingAny": "入れています",
+      "linking": "kiln.nexus と紐付け中",
+      "of": "{done} / {total}",
+      "resumed": "{at} から再開",
+      "itemOf": "{item} / {items}",
+      "etaSec": "残り約 {n} 秒",
+      "etaMin": "残り約 {n} 分",
+      "etaHour": "残り約 {h} 時間 {m} 分",
+      "stalled": "kiln.nexus から {seconds} 秒間データが届いていません。引き続き試しています",
+      "stalledAny": "{seconds} 秒間データが届いていません。引き続き試しています"
     }
   },
   "pack": {

@@ -1,10 +1,11 @@
 // What the Browse pages share: chips, numbers, the one button of a mod (always about the place mods go to), and the
 // picker of that place.
 import { ArrowUpCircle, Check, ChevronDown, Clock3, Download, RefreshCw, Server, ThumbsUp, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { type CSSProperties, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { formatLocale } from "../../../i18n";
 import { taskCancel } from "../../../api/commands";
 import { fmtBytes, IconButton, Spinner, toast } from "../../../ui";
+import { useDescribedInstallProgress } from "../InstallActivity";
 import { useSiteT } from "../words";
 import { AdultChip } from "./Adult";
 import { buttonOf, type CardButton, type FileLine, type KindLabel, type Mark, type ModCard } from "./api";
@@ -106,14 +107,34 @@ export function InstallProgress({ name, press, large, testId = "browse-do" }: {
   name: string; press: NonNullable<ReturnType<typeof usePress>>; large?: boolean; testId?: string;
 }) {
   const st = useSiteT();
+  const tipId = useId();
+  const info = useDescribedInstallProgress(press.task);
   const size = large ? " k-btn-l" : " k-btn-s";
-  const pct = press.progress === null ? null : Math.round(Math.max(0, Math.min(1, press.progress)) * 100);
-  const hint = press.bytes ? st("browse.do.bytes", { done: fmtBytes(press.bytes.done), total: fmtBytes(press.bytes.total) }) : undefined;
+  const fallbackPct = press.progress === null ? null : Math.round(Math.max(0, Math.min(1, press.progress)) * 100);
+  const pct = info ? info.percent : fallbackPct;
+  const bytesHint = press.bytes ? st("browse.do.bytes", { done: fmtBytes(press.bytes.done), total: fmtBytes(press.bytes.total) }) : undefined;
+  const hint = info?.summary ?? bytesHint;
   const bar = (
-    <span className={`k-btn k-bw-do going${size}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label={st("browse.do.goingAria", { name })}
-      title={hint} data-testid={testId} data-state="going" style={{ "--p": `${pct ?? 0}%` } as CSSProperties}>
-      <span className="k-bw-do-bar" aria-hidden />
-      <Faces shown="going" large={large} icon={<Spinner />} text={large && pct !== null ? st("browse.do.goingPct", { pct }) : st("browse.do.going")} />
+    <span className="k-bw-do-wrap">
+      <span
+        className={`k-btn k-bw-do going${pct === null ? " indeterminate" : ""}${size}`}
+        tabIndex={0}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct ?? undefined}
+        aria-valuetext={hint}
+        aria-label={st("browse.do.goingAria", { name })}
+        aria-describedby={hint ? tipId : undefined}
+        title={hint}
+        data-testid={testId}
+        data-state="going"
+        style={{ "--p": `${pct ?? 0}%` } as CSSProperties}
+      >
+        <span className="k-bw-do-bar" aria-hidden />
+        <Faces shown="going" large={large} icon={<Spinner />} text={large && pct !== null ? st("browse.do.goingPct", { pct }) : st("browse.do.going")} />
+      </span>
+      {hint && <span id={tipId} className="k-bw-do-tip" role="tooltip" data-testid="browse-do-detail">{hint}</span>}
     </span>
   );
   if (!large || !press.task) return bar;

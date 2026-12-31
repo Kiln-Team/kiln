@@ -1,12 +1,15 @@
-// The optional files of a version in its install window: one tick each, for this target. What a tick changes besides (a
+// The optional files of a version in its install window: one tick each, for every place it goes into. What a tick changes besides (a
 // file it needs, a copy it takes the place of) stands under it. The title and the line are the author's own words.
 import { useT } from "../../i18n";
 import { fmtBytes } from "../../ui";
 import type { OptionalFile } from "./install";
 import { useSiteT } from "./words";
 
-export function OptionalFiles({ files, on, busy, onPress, onPage }: {
-  files: OptionalFile[]; on: readonly string[]; busy: boolean; onPress: (id: string) => void;
+export function OptionalFiles({ files, on, differ = [], busy, onPress, onPage }: {
+  files: OptionalFile[]; on: readonly string[];
+  /** Files that only some of the places have: neither ticked nor not, until the player says it. */
+  differ?: readonly string[];
+  busy: boolean; onPress: (id: string) => void;
   /** The version has files Kiln does not install: opens the mod's page, where they are. */
   onPage?: () => void;
 }) {
@@ -21,12 +24,13 @@ export function OptionalFiles({ files, on, busy, onPress, onPage }: {
           <ul className="k-mi-files" aria-labelledby="mi-optional">
             {files.map((f) => {
               const ticked = on.includes(f.id);
+              const some = differ.includes(f.id);
               const needs = f.needs.flatMap((id) => titleOf(id) ?? []);
               return (
                 <li key={f.id}>
                   <label className="k-mi-file" data-testid="mi-file">
                     {/* (one that can't go there can still be taken away) */}
-                    <input type="checkbox" className="k-check" checked={ticked} disabled={busy || (!!f.cannot && !ticked)} onChange={() => onPress(f.id)} />
+                    <input type="checkbox" className="k-check" checked={ticked && !some} ref={(el) => { if (el) el.indeterminate = some; }} disabled={busy || (!!f.cannot && !ticked)} onChange={() => onPress(f.id)} />
                     <span className="k-mi-file-text">
                       <span><bdi className="k-mi-file-title">{f.title}</bdi> <span className="k-hint k-mi-file-size">{fmtBytes(f.size)}</span></span>
                       {f.about && <span className="k-hint" dir="auto">{f.about}</span>}
@@ -41,6 +45,7 @@ export function OptionalFiles({ files, on, busy, onPress, onPage }: {
               );
             })}
           </ul>
+          {differ.length > 0 && <p className="k-hint" data-testid="mi-files-differ">{s("install.optional.differ", { names: differ.flatMap((id) => titleOf(id) ?? []).join(", ") })}</p>}
         </>
       )}
       {onPage && (

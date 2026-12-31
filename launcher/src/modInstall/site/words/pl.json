@@ -198,7 +198,73 @@
       "byHand": "Na stronie moda jest więcej plików do ręcznego pobrania.",
       "unknown": "Nie udało się teraz sprawdzić plików opcjonalnych.",
       "menu": "Pliki opcjonalne…",
-      "done": "Zmieniono pliki opcjonalne: {name}"
+      "done": "Zmieniono pliki opcjonalne: {name}",
+      "differ": "Nie wszędzie: {names}. Każde miejsce zachowa swoje pliki, dopóki nie zmienisz zaznaczenia. Potem zaznaczenia obowiązują we wszystkich miejscach.",
+      "goes": "Usunie: {names}",
+      "stay": "Pliki opcjonalne pozostaną tu bez zmian."
+    },
+    "pickOne": "Wybierz co najmniej jedno miejsce.",
+    "multi": {
+      "installIn": {
+        "one": "Zainstaluj w {count} miejscu",
+        "few": "Zainstaluj w {count} miejscach",
+        "many": "Zainstaluj w {count} miejscach",
+        "other": "Zainstaluj w {count} miejscach"
+      },
+      "anywayIn": {
+        "one": "Zainstaluj mimo to w {count} miejscu",
+        "few": "Zainstaluj mimo to w {count} miejscach",
+        "many": "Zainstaluj mimo to w {count} miejscach",
+        "other": "Zainstaluj mimo to w {count} miejscach"
+      },
+      "new": "Nowy",
+      "inLibrary": "Już w bibliotece",
+      "already": "Już tu jest",
+      "done": {
+        "one": "Zainstalowano w {count} miejscu",
+        "few": "Zainstalowano w {count} miejscach",
+        "many": "Zainstalowano w {count} miejscach",
+        "other": "Zainstalowano w {count} miejscach"
+      },
+      "failedHead": {
+        "one": "Nie udało się w {count} miejscu",
+        "few": "Nie udało się w {count} miejscach",
+        "many": "Nie udało się w {count} miejscach",
+        "other": "Nie udało się w {count} miejscach"
+      },
+      "alreadyHead": "Już tu jest",
+      "asksHead": "Najpierw ma pytanie",
+      "skippedHead": "Nie zainstalowano",
+      "changed": "Coś się tutaj zmieniło, więc nic nie zainstalowano.",
+      "lookAgain": "Sprawdź ponownie",
+      "serverAsks": "Pobrano. Najpierw jest pytanie.",
+      "installed": "Zainstalowano",
+      "undone": "Cofnięto",
+      "working": "Instalowanie w {place}…",
+      "doneToast": {
+        "one": "Zainstalowano {name} w {count} miejscu",
+        "few": "Zainstalowano {name} w {count} miejscach",
+        "many": "Zainstalowano {name} w {count} miejscach",
+        "other": "Zainstalowano {name} w {count} miejscach"
+      },
+      "partialToast": "{name}: zainstalowano w {done}, błąd w {failed}"
+    },
+    "progress": {
+      "waiting": "Oczekiwanie na inną instalację",
+      "downloading": "Pobieranie",
+      "checking": "Sprawdzanie pobranego pliku",
+      "unpacking": "Rozpakowywanie",
+      "placing": "Umieszczanie w {place}",
+      "placingAny": "Umieszczanie",
+      "linking": "Łączenie z kiln.nexus",
+      "of": "{done} z {total}",
+      "resumed": "Wznawianie od {at}",
+      "itemOf": "{item} z {items}",
+      "etaSec": "zostało ok. {n} s",
+      "etaMin": "zostało ok. {n} min",
+      "etaHour": "zostało ok. {h} godz. {m} min",
+      "stalled": "Brak danych z kiln.nexus od {seconds} s, nadal próbuję",
+      "stalledAny": "Brak danych od {seconds} s, nadal próbuję"
     }
   },
   "pack": {

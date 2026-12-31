@@ -190,7 +190,63 @@
       "byHand": "La página del mod tiene más archivos para descargar a mano.",
       "unknown": "No se pudieron comprobar los archivos opcionales ahora.",
       "menu": "Archivos opcionales…",
-      "done": "Archivos opcionales de {name} cambiados"
+      "done": "Archivos opcionales de {name} cambiados",
+      "differ": "No está en todos los destinos: {names}. Cada destino conserva sus archivos hasta que cambies una casilla. Entonces las casillas valen para todos.",
+      "goes": "Quita: {names}",
+      "stay": "Sus archivos opcionales se quedan como están."
+    },
+    "pickOne": "Elige al menos un destino.",
+    "multi": {
+      "installIn": {
+        "one": "Instalar en {count} lugar",
+        "other": "Instalar en {count} lugares"
+      },
+      "anywayIn": {
+        "one": "Instalar de todos modos en {count} lugar",
+        "other": "Instalar de todos modos en {count} lugares"
+      },
+      "new": "Nuevo",
+      "inLibrary": "Ya está en la biblioteca",
+      "already": "Ya está ahí",
+      "done": {
+        "one": "Instalado en {count} lugar",
+        "other": "Instalado en {count} lugares"
+      },
+      "failedHead": {
+        "one": "Falló en {count} lugar",
+        "other": "Falló en {count} lugares"
+      },
+      "alreadyHead": "Ya está ahí",
+      "asksHead": "Tiene una pregunta primero",
+      "skippedHead": "No instalado",
+      "changed": "Algo cambió aquí, así que no se instaló nada.",
+      "lookAgain": "Volver a mirar",
+      "serverAsks": "Descargado. Antes hay una pregunta.",
+      "installed": "Instalado",
+      "undone": "Deshecho",
+      "working": "Instalando en {place}…",
+      "doneToast": {
+        "one": "{name} instalado en {count} lugar",
+        "other": "{name} instalado en {count} lugares"
+      },
+      "partialToast": "{name}: instalado en {done}, falló en {failed}"
+    },
+    "progress": {
+      "waiting": "Esperando a otra instalación",
+      "downloading": "Descargando",
+      "checking": "Comprobando la descarga",
+      "unpacking": "Descomprimiendo",
+      "placing": "Colocándolo en {place}",
+      "placingAny": "Colocándolo en su sitio",
+      "linking": "Vinculando con kiln.nexus",
+      "of": "{done} de {total}",
+      "resumed": "Continúa desde {at}",
+      "itemOf": "{item} de {items}",
+      "etaSec": "quedan unos {n} s",
+      "etaMin": "quedan unos {n} min",
+      "etaHour": "quedan unas {h} h {m} min",
+      "stalled": "Sin datos de kiln.nexus desde hace {seconds} segundos, Kiln sigue intentándolo",
+      "stalledAny": "Sin datos desde hace {seconds} segundos, Kiln sigue intentándolo"
     }
   },
   "pack": {
