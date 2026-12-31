@@ -233,7 +233,7 @@ impl Found {
         self.owner.as_deref()
     }
 
-    /// The mod's name as its file says it, else the project's.
+    /// The mod's name as its file says it, else the project's or its optional file's.
     pub(super) fn name(&self, kind: ModKind, id: &str) -> String {
         let part = self.shown.as_ref().and_then(|v| {
             v.parts.iter().find(|p| super::mod_kind(&p.kind) == Some(kind) && p.mod_id.eq_ignore_ascii_case(id))
@@ -241,7 +241,11 @@ impl Found {
         match part {
             Some(p) => shown(&p.name),
             None if self.record.parts.is_none() && mods_of(&self.record).iter().any(|(k, m)| *k == kind && m.eq_ignore_ascii_case(id)) => self.title(),
-            None => shown(id),
+            None => match of_record(&self.record, kind, id) {
+                // (as the window lists it)
+                Some(of) if of.file > 0 && mods_in(&self.record, of.file).len() == 1 => file_title(&self.record, of.file),
+                _ => shown(id),
+            },
         }
     }
 
