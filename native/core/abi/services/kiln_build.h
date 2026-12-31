@@ -497,7 +497,7 @@ typedef struct KilnBuildOverlapResult {
     uint32_t size;       /* in: sizeof(KilnBuildOverlapResult) = 24 */
     uint32_t complete;   /* 1: all loaded candidates decided and the requested cells resident, never proof of clearance */
     uint32_t incomplete; /* KILN_BUILD_OVERLAP_* (0 when complete) */
-    uint32_t scanned;    /* top-level candidates examined */
+    uint32_t scanned;    /* top-level candidates measured; since 0.2.0-dev.33.47 without those certain to be out of the box's reach */
     uint32_t count;      /* matches; more than capacity = KILN_ERR_BUFFER_TOO_SMALL (ask again with count) */
     uint32_t undecided;  /* candidates whose requested extents could neither match nor be ruled out */
 } KilnBuildOverlapResult;
@@ -572,7 +572,7 @@ typedef struct KilnBuildApi {
     /* ---- bases (tick) ---- */
     KilnResult(KILN_CALL* bases)(KilnBuildBase* out, size_t capacity, size_t* count);
 
-    /* ---- items (thread-safe once the world ran) ---- */
+    /* ---- items (tick: both read the game's live item registry) ---- */
     /* The voxel material an item places (building material items: "Stone Block" ...); 0 = none / unknown. */
     uint32_t(KILN_CALL* item_material)(uint32_t item_id);
     /* The template an item places (prop items); NOT_FOUND when it places none. */
