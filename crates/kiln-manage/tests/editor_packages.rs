@@ -440,6 +440,89 @@ fn an_update_of_the_same_size_and_time_is_no_longer_current() {
     assert!(seen.items.to_string().contains("Race Medal"), "{}", seen.items);
 }
 
+/// "Install the mod again" is what a damaged package's problem says: the good one has the same size and directory.
+#[test]
+fn a_damaged_package_that_is_installed_again_is_read_again() {
+    let s = setup("reinstalled", PathMode::Copy);
+    let at = s.game.path.join("kiln/mods").join(format!("{ID}.kiln"));
+    pack_stored(&mod_files("1.0.0"), &at);
+    let good = std::fs::read(&at).unwrap();
+    let mut bad = good.clone();
+    let i = bad.windows(10).position(|w| w == b"Race Token").unwrap();
+    bad[i] = b'L';
+    let install = |bytes: &[u8], secs: u64| {
+        std::fs::write(&at, bytes).unwrap();
+        std::fs::File::options().write(true).open(&at).unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)).unwrap();
+    };
+    install(&bad, 1_700_000_000);
+    let (inp, info, _) = build(&s, Some(&s.game));
+    assert!(!info.problems.is_empty());
+    install(&good, 1_700_003_600);
+    assert!(!modded::current(&inp, &s.art), "the good package is not read");
+    let (_, info, _) = build(&s, Some(&s.game));
+    assert_eq!((info.problems.len(), info.items), (0, 2), "{:?}", info.problems);
+}
+
+/// The files a mod only names (in a report the game no longer writes again when it says the same) are followed too.
+#[test]
+fn a_changed_file_that_a_mods_files_name_is_no_longer_current() {
+    let s = setup("named", PathMode::Copy);
+    let mut files = mod_files("1.0.0");
+    // an icon and a material's picture in folders of their own; the blocks file that names the picture is over 4 MB
+    replace(&mut files, "content/items.json", "icons/token.png", "icons/deep/token.png");
+    let icon = files.remove("icons/token.png").unwrap();
+    files.insert("icons/deep/token.png".into(), icon);
+    files.insert("textures/deep/skin.png".into(), png([70, 60, 50, 255]));
+    replace(&mut files, "blocks/races.json", "\"format\":1", &format!("\"format\":1,\"note\":\"{}\"", "x".repeat(5 << 20)));
+    replace(&mut files, "blocks/races.json", "\"bodyParts\":{", "\"materials\":{\"skin\":{\"kind\":\"opaque\",\"albedo\":\"textures/deep/skin.png\"}},\"bodyParts\":{");
+    let dir = lay(&files, &s.game.path.join("kiln/mods"), As::Folder);
+    let at = modded_looks::report_path(&s.game.path, ID);
+    report(&s.game.path);
+    let mut said = read_json(&at);
+    said["blocks"]["skin"] = json!({ "material": modded_looks::derive_guid(ID, "material", "skin"),
+        "definition": { "kind": "opaque", "albedo": "textures/deep/skin.png" } });
+    said["blocks"]["ears"]["worn"]["materials"] = json!({ "*": "skin" });
+    put(&at, said.to_string().as_bytes());
+    let (inp, info, seen) = build(&s, Some(&s.game));
+    assert!(info.problems.is_empty(), "{:?}", info.problems);
+    assert!(seen.looks["materials"].get(format!("{ID}:skin")).is_some(), "{}", seen.looks);
+
+    let art = kiln_manage::gameart::read_source(&s.art);
+    for name in ["models/brow.glb", "models/ears.gltf", "models/ears.bin", "textures/ears.png", "textures/deep/skin.png", "pics/elf.png",
+        "icons/deep/token.png", "assets/charm.png", "assets/retex.png"] {
+        let f = dir.join(name);
+        let before = modded::compare(&inp, modded::read_info(&s.art).as_ref(), art.as_ref());
+        assert!(before.current, "{name}");
+        // another content of the same size and time
+        let time = std::fs::metadata(&f).unwrap().modified().unwrap();
+        let mut b = std::fs::read(&f).unwrap();
+        *b.last_mut().unwrap() ^= 1;
+        std::fs::write(&f, &b).unwrap();
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(time).unwrap();
+        let after = modded::compare(&inp, modded::read_info(&s.art).as_ref(), art.as_ref());
+        assert!(!after.current && after.inputs != before.inputs, "{name}");
+        // put back: the overlay is of this content after all
+        *b.last_mut().unwrap() ^= 1;
+        std::fs::write(&f, &b).unwrap();
+        assert!(modded::current(&inp, &s.art), "{name}: put back");
+    }
+
+    // a file that is missing or too large does not have the overlay built again and again (`build` asks), and a good one does
+    let bin = std::fs::read(dir.join("models/ears.bin")).unwrap();
+    std::fs::remove_file(dir.join("models/ears.bin")).unwrap();
+    let mut huge = png([1, 1, 1, 255]);
+    huge.resize(9 << 20, 0);
+    put(&dir.join("pics/elf.png"), &huge);
+    let (_, info, _) = build(&s, Some(&s.game));
+    assert!(["ears.bin", "elf.png"].iter().all(|n| info.problems.iter().any(|p| p.contains(n))), "{:?}", info.problems);
+    put(&dir.join("models/ears.bin"), &bin);
+    assert!(!modded::current(&inp, &s.art), "the missing file is there now");
+    build(&s, Some(&s.game));
+    put(&dir.join("pics/elf.png"), &png([1, 1, 1, 255]));
+    assert!(!modded::current(&inp, &s.art), "the picture is small enough now");
+}
+
 /// As Kiln.Host loads them: with drop-ins on, a folder in kiln/mods wins over the profile's package of its id.
 #[test]
 fn a_dropped_in_folder_wins_over_the_profiles_package() {

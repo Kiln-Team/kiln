@@ -9741,6 +9741,8 @@
         "undrawable": "This look can't be drawn in 3D yet.",
         "loadFailed": "The 3D view could not start.",
         "modPart": "Some mod looks can't be shown in 3D yet; the game's look stands in.",
+        "modTooLarge": "Some models or textures from {mods} are too large for the 3D preview.",
+        "modPartTooLarge": "A mod model is too large for the 3D preview; the game's look stands in.",
         "restoring": "Getting the 3D view back…",
         "noStatus": "The launcher could not check the 3D character's files.",
         "actions": {"prepare": "Make it now", "update": "Update it", "retry": "Try again", "cancel": "Cancel", "games": "Open Settings", "render": "Open Settings", "again": "Try again", "refresh": "Try again"}

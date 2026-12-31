@@ -855,3 +855,116 @@ fn found_add_inactive_profile_respects_and_clears_companion_opt_outs() {
     assert!(after_comp.mods.kiln[0].enabled);
     assert!(after_comp.companion_opt_outs.is_empty(), "explicit found::add of companion must clear companion_opt_outs");
 }
+
+#[test]
+fn mid_install_profile_write_emits_no_greeneye_note_and_keeps_mod_enabled() {
+    use kiln_manage::library;
+    use kiln_manage::task::Progress;
+    use std::sync::{Arc, Condvar, Mutex};
+
+    let t = tmp("mid-install-profile");
+    let (dirs, inst) = game(&t.0);
+    let b1 = bundle::create(&stage(&t.0, "v1", true), &t.0.join("out-1"), &opts(1_793_880_000, "1111111")).unwrap();
+    let s2 = stage(&t.0, "v2", true);
+    put(&s2, &format!("{GREENEYE_PART}/{GREENEYE_DLL}"), b"greeneye plugin v2 updated bytes");
+    let b2 = bundle::create(&s2, &t.0.join("out-2"), &opts(1_793_880_060, "2222222")).unwrap();
+
+    // Install v1 and activate a profile holding an enabled Greeneye mod plus a second Kiln mod to remove mid-update.
+    install::install(&dirs, &inst, &b1, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let [settings, gameplay] = pair_files(&t.0, "1.0.0");
+    let imp = library::import(&dirs, &[gameplay, settings], &mut NoProgress).unwrap();
+    let by = |id: &str| imp.imported.iter().find(|r| r.id == id).unwrap().clone();
+    let ge_ref = by("unlock-map-markers");
+    let extra_ref = by("worst-map-controls");
+    let mut p = profile::create(&dirs, "MidInstall", None).unwrap();
+    p.mods.greeneye.push(profile::ProfileMod { id: ge_ref.id.clone(), version: ge_ref.version.clone(), hash: ge_ref.hash.clone(), enabled: true });
+    p.mods.kiln.push(profile::ProfileMod { id: extra_ref.id.clone(), version: extra_ref.version.clone(), hash: extra_ref.hash.clone(), enabled: true });
+    let mut p = profile::save(&dirs, &p).unwrap();
+    let first_act = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert!(!first_act.warnings.iter().any(|w| w.contains("Greeneye")), "{:?}", first_act.warnings);
+
+    // Pause a real v2 update right after new files (including v2 kiln-greeneye.dll) are placed and before the v2
+    // receipt is written.
+    struct PauseBeforeReceipt {
+        state: Arc<(Mutex<(bool, bool)>, Condvar)>, // (paused_at_verify, resume_allowed)
+    }
+    impl Progress for PauseBeforeReceipt {
+        fn report(&mut self, _fraction: Option<f32>, message: &str) {
+            if message == "checking the installed files" {
+                let (lock, cv) = &*self.state;
+                let mut g = lock.lock().unwrap();
+                g.0 = true;
+                cv.notify_all();
+                while !g.1 {
+                    g = cv.wait(g).unwrap();
+                }
+            }
+        }
+    }
+
+    let gate = Arc::new((Mutex::new((false, false)), Condvar::new()));
+    let dirs_bg = dirs.clone();
+    let inst_bg = inst.clone();
+    let b2_bg = b2.clone();
+    let gate_bg = gate.clone();
+    let installer = std::thread::spawn(move || {
+        let mut prog = PauseBeforeReceipt { state: gate_bg };
+        install::install(&dirs_bg, &inst_bg, &b2_bg, &InstallOptions::default(), &mut prog)
+    });
+
+    {
+        let (lock, cv) = &*gate;
+        let mut g = lock.lock().unwrap();
+        while !g.0 {
+            g = cv.wait(g).unwrap();
+        }
+    }
+
+    // Confirm we are in the exact broken window: v2 DLL is already on disk, while kiln/.install.json still names v1.
+    assert_eq!(std::fs::read(inst.path.join(GREENEYE_DLL)).unwrap(), b"greeneye plugin v2 updated bytes");
+    let old_receipt = install::read_receipt(&inst.path).unwrap().unwrap();
+    assert_ne!(old_receipt.runtime.version, bundle::read(&b2).unwrap().version);
+
+    // Player removes the other mod and writes/activates the profile while the install runs: no GreenEye warning or
+    // prerequisite note, and the written profile keeps the Greeneye mod enabled.
+    p.mods.kiln.clear();
+    let p = profile::save(&dirs, &p).unwrap();
+    let mid_act = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert!(!mid_act.warnings.iter().any(|w| w.contains("Greeneye") || w.contains(GREENEYE_DLL)), "{:?}", mid_act.warnings);
+    let mid_preview = profile::resolve_preview_in(&dirs, &p, RunSide::Client, Some(&inst.path)).unwrap();
+    assert!(!mid_preview.warnings.iter().any(|w| w.contains("Greeneye") || w.contains(GREENEYE_DLL)), "{:?}", mid_preview.warnings);
+    let ge_row = engine_mods::status(&inst.path).into_iter().find(|s| s.kind == ModKind::Greeneye).unwrap();
+    assert_eq!(ge_row.prerequisite, None, "no prerequisite note while install holds InstallLock");
+    assert_eq!(install::greeneye_issue(&inst.path), None);
+    let written = profile::read_game_profile(&inst.path).unwrap().unwrap();
+    assert!(written.mods.greeneye.iter().any(|m| m.id == "unlock-map-markers" && m.enabled),
+        "profile written mid-install must keep Greeneye mod enabled: {:?}", written.mods.greeneye);
+
+    // Let the v2 install finish cleanly.
+    {
+        let (lock, cv) = &*gate;
+        let mut g = lock.lock().unwrap();
+        g.1 = true;
+        cv.notify_all();
+    }
+    installer.join().unwrap().unwrap();
+    assert_eq!(install::greeneye_issue(&inst.path), None);
+
+    // Now tamper with kiln-greeneye.dll with no install running (and leave a crashed-install marker behind): the note
+    // must appear as today in activation, preview, and engine status, while profile.json still keeps the mod enabled.
+    put(&inst.path, GREENEYE_DLL, b"tampered greeneye bytes");
+    put(&inst.path, "kiln/.install.lock", format!("{} {} os\n", std::process::id(), kiln_manage::util::now_unix()).as_bytes());
+    assert_eq!(install::greeneye_issue(&inst.path), Some(install::GreeneyeIssue::Modified));
+    let tampered_act = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert!(tampered_act.warnings.iter().any(|w| w.contains("Greeneye mods affected: unlock-map-markers") && w.contains("differs from the installed copy")),
+        "{:?}", tampered_act.warnings);
+    let tampered_preview = profile::resolve_preview_in(&dirs, &p, RunSide::Client, Some(&inst.path)).unwrap();
+    assert!(tampered_preview.warnings.iter().any(|w| w.contains("Greeneye mods affected: unlock-map-markers") && w.contains("differs from the installed copy")),
+        "{:?}", tampered_preview.warnings);
+    let tampered_row = engine_mods::status(&inst.path).into_iter().find(|s| s.kind == ModKind::Greeneye).unwrap();
+    let pre = tampered_row.prerequisite.expect("really modified DLL must still surface prerequisite");
+    assert_eq!(pre.greeneye, Some(install::GreeneyeIssue::Modified));
+    assert!(!pre.available);
+    let written_after = profile::read_game_profile(&inst.path).unwrap().unwrap();
+    assert!(written_after.mods.greeneye.iter().any(|m| m.id == "unlock-map-markers" && m.enabled));
+}

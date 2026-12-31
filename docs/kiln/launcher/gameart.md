@@ -24,15 +24,23 @@ The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves the three 
 `tools/launcher/fetch-*.sh`).
 
 ## In the app (automatic, no buttons)
-- `<GameArtAuto/>` (mounted by the shell, `launcher/src/components/GameArt.tsx`) reads `app_assets_status` every 15 s and on window
-  focus, and runs the work in the background, one kind at a time, when:
+- `<GameArtAuto/>` (mounted by the shell, `launcher/src/components/GameArt.tsx`) reads `app_assets_status` every 60 s while
+  focused and on window focus (when stale past 30 s), and runs the work in the background, one kind at a time, when:
   - the art is missing (first launch) and a client is found;
   - the installed game's data build changed (`current: false`: a game update) or the recipe was bumped;
-  - the mods changed (`editor.modded.current: false`): active profile, library, `<game>/kiln/mods/`, or the game's
-    `kiln/state/content-definitions.json` (the overlay of mod items is rebuilt; the art itself is not re-extracted).
-- While it runs: the task shows in the header's task tray (its name and a small step track). Errors: a toast once per
-  state (same game build and mod set: no retry for 10 minutes; a new build or mod set retries at once;
-  `steam_updating` retries at the next check) and a line in `<data>/logs/launcher.log`.
+  - the mods' content changed (`editor.modded.current: false`): active profile, library, `<game>/kiln/mods/`, block
+    reports, or `<game>/kiln/state/content-definitions.json` (excluding its `"written"` stamp; the overlay of mod items
+    and looks is rebuilt without re-extracting the game's own art).
+- While a background cook (`cook_ahead`), cook, mod/pack/runtime install, or profile activation is writing files, the
+  mods' overlay waits until it finishes and files stay quiet for 2.5 s (coalescing rapid changes into a single run). The
+  old overlay is drawn meanwhile, and the save editor says "Preparing game art…". The game's own art (missing, or after
+  a game update) needs none of those files and does not wait.
+- While it runs: the task shows in the header's task tray (its name and a small step track), except that a mod-only
+  refresh (`stage: "modded"`) that finishes within 3 s shows nothing in the tray; longer runs, extractions of the game's
+  own art, and errors always show. Errors: a toast once per state (same game build and mod input fingerprint: no retry
+  for 10 minutes; a new build or mod content change retries at once; `steam_updating` and a canceled run start again at
+  the next check) and a line in `<data>/logs/launcher.log`. An overlay that is still out of date after its run though
+  nothing changed is not made again for 10 minutes either.
 - Settings → Game art shows status only: source, game build, counts, size, last run, mod items and their mods.
 - The editor shows placeholders and one line, "Preparing game art…", while the art is missing or being made; it
   remounts when the art or the mod overlay changes. The admin map shows "Preparing map art…" and probes again when the
@@ -57,7 +65,8 @@ The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves the three 
   - While one runs, a second call for the same kind returns the running task's id (one start at a time). Task titles:
     "Prepare game art", "Extract map art", "Prepare character art"; copies "Import editor art", "Import map assets".
 - `app_assets_status()` → `AssetsStatus`. Additions (all optional for older readers): `editor.{source, build, gameId,
-  gameBuild, current, canExtract, task, counts, extracted, modded: {items, icons, current, version, generated, mods}}`,
+  gameBuild, current, canExtract, task, counts, extracted, modded: {items, icons, current, version, inputFingerprint,
+  generated, mods}}`,
   `admin.{source, build, gameBuild, current, canExtract, markers, task, counts, extracted}`,
   `character.{present, bytes, source, build, gameBuild, current, canExtract, task, counts, extracted, problems}`.
   `current`: true = extracted from the installed data build with the current recipe; false = the game (or the recipe)
@@ -300,17 +309,18 @@ map-data point.
   "Dornenfeste"), search finds "Dornenfeste"; without `game/` the map shows the local set's 57 categories and no language
   choice; with both, the game's markers and the local finder.
 
-## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 5)
+## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 7)
 The save editor names and draws items of Kiln mods, in saves that hold them and in its catalog. The launcher writes an
 overlay next to the art, `<data>/editor-assets/modded/{items.json, icons/*.webp, source.json}`, and the editor merges it
 into its item tables before it reads a save (`gamedata.js mergeModded`; launcher/src/editor/UPSTREAM.md).
 
 Definitions (first source per GUID wins):
 1. Runtime exports: `<game>/kiln/state/content-definitions.json`, written by **Kiln.Content** whenever its definitions
-   change (`DefinitionsExport.cs`: every 25 ticks it compares `NewContent.DefinitionsJson()` with the last write; atomic
-   tmp + rename; `{format: 1, written, definitions: […]}`). It holds every mod's code-defined and data-pack items,
-   `@definitions` a server synced to this client, and placeholders. Plus the files in `$KILN_CONTENT_DEFINITIONS` (a
-   path list, for tests and tools).
+   change (`DefinitionsExport.cs`: every 25 ticks it compares `NewContent.DefinitionsJson()` with the last write and
+   skips rewriting on restart when the file on disk already holds the same `definitions`, atomic tmp + rename;
+   `{format: 1, written, definitions: […]}`). It holds every mod's code-defined and data-pack items, `@definitions` a
+   server synced to this client, and placeholders. Plus the files in `$KILN_CONTENT_DEFINITIONS` (a path list, for tests
+   and tools).
 2. Data packs (`content/*.json` `items.add`, Kiln's JSON with comments) of the mods in the active profile
    (`kiln/profile.json`, game-side paths translated), `<game>/kiln/mods/*` (not `.disabled`) and the launcher library
    (`library/kiln/*/*`).
@@ -330,9 +340,22 @@ right before any cook; where they say none, the cooked model's `<stem>.model.jso
 `assets/cooked`, a package's in `<data>/<id>/.kiln-content/<sha256>/assets/cooked`, and the status check follows both,
 so a cook that ends after the overlay was made rebuilds it. A cooked file whose GUID is not the one the look of that
 model asks for (cooked under another mod id) is not used, and `problems` in `looks.json` names both GUIDs. A mod that
-cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and `source.json`). A
-rebuild reads at most 1 GB of one package and decodes no picture over 256 MB of pixels. A status check of an unchanged
-set reads only each package's directory and manifest and the file times.
+cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and `source.json`).
+
+`looks.json` also has the mods' own `MaterialBlock`s a look or an override uses (`materials`): their pictures are made
+at most 1024 px wide and high, a few at a time, and written as lossless WebP into `looks/<mod>/_mat/`. Of the enabled
+mods that replace one game material (`replaces`) the first in the load order draws, as in the game. A material with no
+colour the preview can draw (its picture cannot be read, or it is `transparent` and gives neither `albedo` nor `tint`)
+is left out: the model then shows its glTF's own. `overrides` are the enabled mods' `mode: "override"` steps in
+`assets/cook.json` for the models of the character figure (`character-assets/index.json`): a mod built for the Gate comes
+before an older one, then the later in the load order wins ([assets.md](../services/assets.md)). Where such a step maps
+no material, the model takes those of its `base`, as the cook does.
+
+What is read is bounded, so a rebuild stays small in memory whatever a mod holds: at most 16 GB of one package in all,
+128 MB for a model's file and 256 MB for a model with every file it names (what the preview takes), 256 MB for a
+material's PNG, which may be up to 16384 px wide and high (it is made smaller while it is read; an interlaced one up to
+256 MB of pixels), and 10 GB of copies per mod. Nothing is copied when the disk is nearly full. A mod that goes over one
+of the sizes is marked `tooLarge`, and the Appearance editor says so.
 
 Per item: `id` = FNV-1a-32 of the GUID's 16 bytes in memory order (kiln.content's `NewContent.IdOf`, checked against
 the lab export), `debug` = its name, `base` = its base item, names per language (`texts.<lang>.name`, else
@@ -344,10 +367,22 @@ PNG (`iconFile` in exports, a `Z:\…` path under Proton translated; relative to
 `item:<name>` or GUID alias (the editor extraction writes `.icon-index.json`: GUID → icon name); the base item's
 extracted icon. Model and other kitbash references never change the icon (icons are baked per item GUID). PNGs are
 fitted into 96x96 lossless WebP. `assets.json` `texture` entries that retexture a vanilla item icon become icon
-overrides of that vanilla item. Status: `modded.current` compares a fingerprint of every input (paths, sizes, mtimes
-of the exports, packs, `assets.json`, PNGs, the `.kiln` files and what their directories say of each entry, the art's
-build) with the one recorded in
-`modded/source.json`.
+overrides of that vanilla item.
+
+Status: `modded.current` compares two things with what `modded/source.json` recorded, both by content, since the game and
+a cook write files again that say the same (`modded_fp.rs`):
+- a fingerprint of the inputs that can be listed: which mods, their packs, `assets.json`, PNGs, blocks files, cook recipe,
+  block reports and cooked sidecars, the runtime exports without their `"written"` stamp, and the editor art's build. A
+  `.kiln` package counts by its size, time and directory (never hashed whole; a damaged one that is installed again
+  differs only in its time);
+- `read`: every file outside packages the build read, with its SHA-256 then, also those a mod only names (a look's model
+  and its textures, preview pictures, icons in folders of their own). One that was missing or could not be read then is
+  read once it can be; one over its size limit is followed by its size.
+
+A file is hashed again only when its size, time, file ID or change time is another (`filecache.rs`, kept across launcher
+starts), so a status check of an unchanged set reads file stats, each package's directory and manifest, and the mods'
+`kiln.mod.json`. On a drive that gives no file IDs (exFAT and some network drives on Windows) size and time decide, and
+each launcher start hashes once.
 
 Saves: the editor finds a character's lists by known item ids, so the overlay is merged before a save is read. A
 stack no table knows (an item of a newer game version or DLC than Kiln's lists, or of a mod that is not installed)
@@ -410,7 +445,7 @@ Copies have `source: "copy"` and `from`. The fetch script's older `{from, copied
 
 ## Game updates
 - The `.kfc` version string changes with every data build; `status` compares it (header read only, cheap), so after an
-  update `<GameArtAuto/>` re-extracts on its own within 15 s of the launcher seeing it.
+  update `<GameArtAuto/>` re-extracts on its own once the launcher sees it.
 - A changed `UiTextureResource` layout is followed through the exe's reflection (fields by name). A renamed field, a
   new pixel format (BC6H), renamed textures (`Shield` → `shield`), a reordered font list (the editor names fonts by
   index) or a changed map set (not 10x10 tiles of 1024²) would need a recipe update; the extraction then fails with a

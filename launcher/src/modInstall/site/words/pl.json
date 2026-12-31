@@ -162,7 +162,7 @@
     },
     "updates": "Aktualizuje też:",
     "also": "Instaluje też:",
-    "neededBy": "wymaga: {by}",
+    "neededBy": "wymagany przez: {by}",
     "partOf": "razem z: {by}",
     "leaves": "Nie jest już częścią, więc zniknie z profilu: {names}",
     "leavesServer": "Nie jest już częścią, więc zniknie z serwera: {names}",

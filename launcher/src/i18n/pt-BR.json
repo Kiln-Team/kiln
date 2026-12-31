@@ -9767,6 +9767,8 @@
         "undrawable": "Esta aparência ainda não pode ser desenhada em 3D.",
         "loadFailed": "A visualização 3D não pôde iniciar.",
         "modPart": "Algumas aparências de mods ainda não aparecem em 3D; a aparência do jogo fica no lugar.",
+        "modTooLarge": "Alguns modelos ou texturas de {mods} são grandes demais para a prévia em 3D.",
+        "modPartTooLarge": "Um modelo de mod é grande demais para a prévia em 3D; a aparência do jogo fica no lugar.",
         "restoring": "Recuperando a visualização 3D…",
         "noStatus": "O launcher não conseguiu verificar os arquivos do personagem 3D.",
         "actions": {

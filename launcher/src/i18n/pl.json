@@ -10269,6 +10269,8 @@
         "undrawable": "Tego wyglądu nie da się jeszcze narysować w 3D.",
         "loadFailed": "Nie udało się uruchomić widoku 3D.",
         "modPart": "Niektórych wyglądów z modów nie da się jeszcze pokazać w 3D; zastępuje je wygląd z gry.",
+        "modTooLarge": "Niektóre modele lub tekstury z {mods} są za duże do podglądu 3D.",
+        "modPartTooLarge": "Model z moda jest za duży do podglądu 3D; zastępuje go wygląd z gry.",
         "restoring": "Przywracanie widoku 3D…",
         "noStatus": "Launcher nie mógł sprawdzić plików postaci 3D.",
         "actions": {

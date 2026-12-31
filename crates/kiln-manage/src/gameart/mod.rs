@@ -24,6 +24,7 @@ pub mod looks;
 pub mod map;
 mod mod_tree;
 pub mod modded;
+mod modded_fp;
 pub mod modded_looks;
 pub mod refl;
 pub mod res;
