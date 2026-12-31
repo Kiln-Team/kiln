@@ -1428,7 +1428,7 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
         d->errors.push_back(where + ": expected an object, got " + value.dump());
         return false;
     }
-    p.unknown(value, "", {"particles", "light", "decals", "sound", "cullDistance", "was", "gameSpriteModule", "comment"});
+    p.unknown(value, "", {"particles", "light", "decals", "sound", "cullDistance", "load", "was", "gameSpriteModule", "comment"});
     VfxDef def;
     def.name = name;
     def.id_name = name;
@@ -1479,6 +1479,11 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
             def.cull_max = r.max;
         }
         if (def.cull_max <= 0) p.err("cullDistance", "must be above 0");
+    }
+    if ((it = value.find("load")) != value.end()) {
+        if (*it == "start") def.load = kvx::texpool::Load::start;
+        else if (*it == "play") def.load = kvx::texpool::Load::play;
+        else if (*it != "auto") p.err("load", "expected \"auto\", \"start\" or \"play\", got " + it->dump());
     }
     if ((it = value.find("gameSpriteModule")) != value.end() && p.boolean(*it, "gameSpriteModule", &def.game_sprite) && def.game_sprite)
         p.note("gameSpriteModule", "a diagnostic: its particles draw with a game module, which takes the first colour and size, the texture and the mesh, and bakes in the rest");

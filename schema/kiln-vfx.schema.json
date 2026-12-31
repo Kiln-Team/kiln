@@ -25,6 +25,7 @@
           "description": "Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75].",
           "oneOf": [ { "type": "number", "exclusiveMinimum": 0 }, { "$ref": "#/$defs/positiveRange" } ]
         },
+        "load": { "enum": ["auto", "start", "play"], "description": "When the effect loads, which matters while the textures of all mods' effects don't fit the game's pool. start: with the game, before all others, for a hit that has to show at once. play: when it plays, a few frames late the first time, for a rare effect with large textures. auto: Kiln decides, those with the smallest textures first. Default auto. An older Kiln refuses the effect. Since 1.1.1." },
         "was": { "type": "string", "minLength": 1, "description": "The block's old name: the id stays the old one, so nothing that names this effect notices the rename." },
         "gameSpriteModule": { "type": "boolean", "description": "A diagnostic: draw the particles with one of the game's own sprite modules, to tell a problem in the data from one in Kiln's module. It takes the first colour and size, the texture and the mesh; the rest is baked into that module." },
         "comment": {}

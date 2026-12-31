@@ -458,6 +458,32 @@ fn a_material_of_1_1_wants_kiln_1_1() {
     }
 }
 
+/// KL329: an effect's field Kiln 1.1.1 brought, while the manifest lets an older Kiln load the mod (it refuses the effect).
+#[test]
+fn an_effect_of_1_1_1_wants_kiln_1_1_1() {
+    let dir = tmp("vfx-kiln");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let lint = |kiln: &str, load: &str| {
+        std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT", "clients": "mod", "dependencies": {{ "kiln": "{kiln}" }} }}"#)).unwrap();
+        std::fs::write(dir.join("blocks/fx.json"), format!(r#"{{ "format": 1, "vfx": {{ "plain": {{ "particles": [ {{ "burst": 1 }} ] }}, "hit": {{ {load}"particles": [ {{ "burst": 1 }} ] }} }} }}"#)).unwrap();
+        let r = run(&[dir.clone()], &opts());
+        (codes_of(&r, "KL329"), r.to_text())
+    };
+    for load in ["auto", "start", "play"] {
+        let load = format!(r#""load": "{load}", "#);
+        for kiln in [">=1.0.0", ">=1.1.0", "*"] {
+            let (found, text) = lint(kiln, &load);
+            assert_eq!(found.len(), 1, "{kiln} {text}");
+            assert!(found[0].2.starts_with("effect \"hit\" in blocks/fx.json has \"load\"") && found[0].2.contains("\">=1.1.1\""), "{}", found[0].2);
+            assert!(!text.contains(": error "), "{text}");
+        }
+        assert!(lint(">=1.1.1", &load).0.is_empty() && lint(">=1.1.1-beta.1", &load).0.is_empty());
+    }
+    assert!(lint(">=1.0.0", "").0.is_empty(), "what 1.0 has already asks for nothing newer");
+    let (_, text) = lint(">=1.1.1", r#""load": "later", "#);
+    assert!(text.contains(": error ") && text.contains("load"), "a wrong word names its field: {text}");
+}
+
 fn tmp(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint").join(name);
     let _ = std::fs::remove_dir_all(&d);

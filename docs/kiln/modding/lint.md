@@ -780,6 +780,14 @@ kiln.mod.json:6:29: warning KL328: material "frost_blade" in blocks/materials.js
 ```
 Fix: `"dependencies": { "kiln": ">=1.1.0" }`.
 
+### KL329 vfx-kiln
+Warning. An effect in `blocks/*.json` has `load` ([new in 1.1.1](vfx.md#when-an-effect-loads)), and the manifest still lets an older Kiln load
+the mod. That Kiln refuses the effect, so nothing of it shows. An effect written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL329: effect "meteor_hit" in blocks/effects.json has "load", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect. Write "kiln": ">=1.1.1" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.1" }`.
+
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
 own 11. A material's id is a byte in a cell, so the room can't grow. At boot, kiln.worldtables gives ids in sorted GUID order and refuses the rest by name, so which block is over depends on the other mods.

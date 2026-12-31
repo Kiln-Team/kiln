@@ -428,9 +428,29 @@ kiln.log says at the start what it came to:
 effect textures: the game's 80 MiB and 150 MiB of mods (My Mod 90, Other Mod 60) take turns in a pool of 200 MiB: 1006 of the mods' 1372 effects load at the start and stay, the others load when they first play
 ```
 
-What hurts most is a short hit effect with a 2048 × 2048 texture: it is over before it could show. A smaller texture is the best cure.
+What hurts most is a short hit effect with a 2048 × 2048 texture: it is over before it could show. A smaller texture is the best cure, and `load` the second best.
 
 On a game build where Kiln cannot make room (`Capabilities.Why("vfx.texture_turns")` says so) nothing stays loaded while not everything fits, and a texture that finds no room stays away. This comes from running the game's own code outside the game: nobody has seen effects take turns in a running game yet.
+
+#### When an effect loads
+Since 1.1.1 an effect can say when it wants to load. Most effects don't need it.
+
+```jsonc
+{ "format": 1, "vfx": {
+    "meteor_hit": { "load": "start",
+      "particles": [ { "burst": 40, "lifetime": [0.3, 0.8], "speed": [3, 9], "size": [0.4, 0], "texture": "vfx/spark.png", "blend": "additive" } ] },
+    "boss_storm": { "load": "play",
+      "particles": [ { "rate": 60, "lifetime": 3, "size": [4, 9], "texture": "vfx/storm.png", "blend": "alpha" } ] } } }
+```
+C#: `Load = VfxLoad.Start` on the `VfxBlock`.
+
+| `load` | When it loads |
+|---|---|
+| `auto` (the default) | Kiln decides: at the start while everything fits, else those with the smallest textures first |
+| `start` | At the start, before all others. For a hit that has to show the moment it lands. When more ask for it than fit, those with the smallest textures stay loaded, and kiln.log says how many of which mod don't |
+| `play` | When it plays, also while everything fits. For a rare effect with large textures, so that it leaves the room to others |
+
+An older Kiln refuses an effect that has `load`, so write `"kiln": ">=1.1.1"` under `dependencies` ([KL329](lint.md#kl329-vfx-kiln)).
 
 ### Effect data
 Each effect also brings a small block of numbers that the graphics card reads while it plays (what its modules do). The game keeps the blocks of all loaded effects in one store of **512 KiB**. Its own 1,611 effects have 5.5 MiB of them (typically 3 KiB each), so it holds only those in use and those used lately, and when a new one needs room it drops the one unused longest. An effect that Kiln holds for the session (every effect block, and [Vfx.Preload](../services/vfx.md)) is never dropped. When nothing can be dropped, the next effect stays **invisible** until there is room, a short one for good, and the game logs nothing.
@@ -459,7 +479,7 @@ Where `fog` doesn't apply, two workarounds still help. Both are **untested**: no
 ## Check your work
 | Tool | Says |
 |---|---|
-| `kiln lint` | The schema's mistakes, and [KL211](lint.md#kl211-clients-vfx), [KL314](lint.md#kl314-block-reference), [KL320](lint.md#kl320-vfx-budget) to [KL325](lint.md#kl325-vfx-untextured): clients, names, the budget, parameters, textures, flipbooks, untextured glows |
+| `kiln lint` | The schema's mistakes, and [KL211](lint.md#kl211-clients-vfx), [KL314](lint.md#kl314-block-reference), [KL320](lint.md#kl320-vfx-budget) to [KL325](lint.md#kl325-vfx-untextured), [KL329](lint.md#kl329-vfx-kiln): clients, names, the budget, parameters, textures, flipbooks, untextured glows |
 | VS Code | Completion and hover for fields, game VFX and parameters, the budget on a block's name, snippets (`vfx-burst`, `vfx-trail`, `vfx-light`, `vfx-flipbook`, `vfx-game`, `vfx-parameters`). [vscode.md](vscode.md) |
 | `kiln blocks show <name>` | What a block became, on a running server |
 | `kiln-vfxcook check --mod <built mod>` | The builder's own report, offline, from a Kiln checkout ([details](../services/vfx-cook.md#kiln-vfxcook)) |

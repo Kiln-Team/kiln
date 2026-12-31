@@ -16,6 +16,7 @@ One effect. It needs particles, a light or decals.
 | `decals` | array of [decal](#decal) |  | Flat images on the ground, or on whatever lies under them. Each takes one of the 64 entries (warns above 55). max items 64 |
 | `gameSpriteModule` | boolean |  | A diagnostic: draw the particles with one of the game's own sprite modules, to tell a problem in the data from one in Kiln's module. It takes the first colour and size, the texture and the mesh; the rest is baked into that module. |
 | `light` | [light](#light) |  |  |
+| `load` | `"auto"` \| `"start"` \| `"play"` |  | When the effect loads, which matters while the textures of all mods' effects don't fit the game's pool. start: with the game, before all others, for a hit that has to show at once. play: when it plays, a few frames late the first time, for a rare effect with large textures. auto: Kiln decides, those with the smallest textures first. Default auto. An older Kiln refuses the effect. Since 1.1.1. |
 | `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light or each decal takes one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB. max items 32 |
 | `sound` | string |  | A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX. min length 1 |
 | `was` | string |  | The block's old name: the id stays the old one, so nothing that names this effect notices the rename. min length 1 |

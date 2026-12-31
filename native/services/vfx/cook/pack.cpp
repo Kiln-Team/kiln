@@ -530,6 +530,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         std::vector<std::pair<Guid, Bytes>> built_vfx;
         std::vector<std::string> vfx_names;
         std::vector<std::vector<std::string>> vfx_textures;  // the ids of the textures each names
+        std::vector<kvx::texpool::Load> vfx_load;
         BudgetNeed need;
         std::vector<std::string> used_meshes, used_textures;
         std::set<Module> particle_modules;
@@ -712,6 +713,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             built_blocks.push_back(info);
             built_vfx.emplace_back(v.guid, std::move(v.resource));
             vfx_names.push_back(mod.id + ":" + b.def.name);
+            vfx_load.push_back(b.def.load);
             std::set<std::string> named;
             for (const ParticleDef& p : b.def.particles)
                 if (!p.is_model() && !p.texture.empty()) named.insert(guid_text(tex_of(p)));
@@ -1029,7 +1031,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             const Bytes& resource = built_vfx[i].second;
             out.effect_data.push_back({mod.name.empty() ? mod.id : mod.name, guid_text(built_vfx[i].first),
                                        kvx::datastore::data_bytes(resource.data(), resource.size())});
-            kvx::texpool::Effect pictures{out.effect_data.back().mod, {}, std::move(vfx_textures[i])};
+            kvx::texpool::Effect pictures{out.effect_data.back().mod, {}, std::move(vfx_textures[i]), vfx_load[i]};
             std::memcpy(pictures.guid.data(), built_vfx[i].first.b, pictures.guid.size());
             out.effect_pictures.push_back(std::move(pictures));
             add_resource(out, shared, built_vfx[i].first, kTypeVfx, std::move(built_vfx[i].second), vfx_names[i], false, mod.id);

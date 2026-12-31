@@ -67,6 +67,12 @@ Kiln.VertexChannel.A = 3 -> Kiln.VertexChannel
 Kiln.VertexChannel.B = 2 -> Kiln.VertexChannel
 Kiln.VertexChannel.G = 1 -> Kiln.VertexChannel
 Kiln.VertexChannel.R = 0 -> Kiln.VertexChannel
+Kiln.VfxBlock.Load.get -> Kiln.VfxLoad?
+Kiln.VfxBlock.Load.init -> void
+Kiln.VfxLoad
+Kiln.VfxLoad.Auto = 0 -> Kiln.VfxLoad
+Kiln.VfxLoad.Play = 2 -> Kiln.VfxLoad
+Kiln.VfxLoad.Start = 1 -> Kiln.VfxLoad
 override Kiln.MaterialBlendBlock.Equals(object? obj) -> bool
 override Kiln.MaterialBlendBlock.GetHashCode() -> int
 override Kiln.MaterialBlendBlock.ToString() -> string!
