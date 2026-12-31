@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (the entity-map walks of kiln.world and kiln.spawn: the occupancy words and record pointers they read anyway)
 // A walk over the game's entity map reads one record per entity, and the records lie all over the game's memory: with
 // some 22,000 entities the walk is mostly waiting for them. ask_for_records names the records of one 64-slot word of
 // the map to the processor, so they are on their way while the walk still works on the word before. It reads only the
