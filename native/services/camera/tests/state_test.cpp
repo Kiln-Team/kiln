@@ -503,8 +503,12 @@ void test_validation() {
         local.cut_rise_x = -.375f;
         local.cut_rise_z = 2;
         CHECK(valid(local)); // steep slopes are advisory
-        local.size = sizeof(local) - 1;
+        local.size = offsetof(KilnCameraRequest, turn) - 1;
         CHECK(!valid(local));
+        local.size = offsetof(KilnCameraRequest, turn);  // a plugin built with 1.0 before the turn: what lies behind is not read
+        local.turn.degrees_per_second = NAN;
+        CHECK(valid(local));
+        local.turn = KilnCameraTurn{};
         local.size = sizeof(local);
         local.parts &= ~KILN_CAMERA_CUT_ABOVE;
         CHECK(!valid(local));

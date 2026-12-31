@@ -212,6 +212,11 @@ internal static class CameraRequests
                 {
                     DegreesPerTurnRate = r.Tilt.DegreesPerTurnRate, MostDegrees = r.Tilt.MostDegrees, Ease = TimeSpan.FromMilliseconds(r.Tilt.EaseMs),
                 },
+                Turn = r.Turn.DegreesPerSecond == 0f ? null : new CameraTurn
+                {
+                    YawDegrees = r.Turn.YawDegrees, PitchDegrees = r.Turn.PitchDegrees, DegreesPerSecond = r.Turn.DegreesPerSecond,
+                    RestsFor = TimeSpan.FromMilliseconds(r.Turn.RestsMs),
+                },
             };
             profile = Moving(profile, r.Motion);
         }

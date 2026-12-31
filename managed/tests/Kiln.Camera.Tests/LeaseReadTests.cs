@@ -183,6 +183,26 @@ public sealed unsafe class LeaseReadTests
     }
 
     [Fact]
+    public void A_camera_that_turns_further_than_the_player_reads_back_with_its_turn()
+    {
+        using var kiln = Started(out var mod, out _);
+        var profile = new CameraProfile(Player, 8, new Vector3(0, 1.8f, 0))
+        {
+            Turn = new CameraTurn { YawDegrees = -40, PitchDegrees = 12.5f, DegreesPerSecond = 30, RestsFor = TimeSpan.FromMilliseconds(250) },
+        };
+        var asked = new CameraOverride(Profile: profile, Duration: TimeSpan.FromSeconds(4));
+        var set = kiln.As(mod, () => Camera.SetLocal(asked));
+        kiln.Step();
+        Assert.True(set.Result.Ok);
+        Assert.Equal(asked, Camera.InfoOf(set.Result.Lease)!.Request);
+        var plain = asked with { Profile = profile with { Turn = null } };
+        var held = kiln.As(mod, () => Camera.Update(set.Result.Lease, plain));
+        kiln.Step();
+        Assert.True(held.Result.Ok);
+        Assert.Equal(plain, Camera.InfoOf(set.Result.Lease)!.Request);
+    }
+
+    [Fact]
     public void The_lease_in_force_reads_first_and_a_waiting_candidate_after_it()
     {
         using var kiln = Started(out var mod, out var other);

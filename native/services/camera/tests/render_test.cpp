@@ -3896,6 +3896,39 @@ void test_turn() {
     CHECK(g.untouched_elsewhere() && g.fov_reg == kNaturalFov);
 }
 
+// AimToo: the turn belongs to the view, so what the player aims by goes along with it, bit for bit: while it turns, while an
+// update blends to another distance and turn, and as the player looks round. (Lean, tremble and kicks stay out: aim_sway.)
+void test_turn_and_aim() {
+    FakeAim aim;
+    TurnRig g(kTurn | KILN_CAMERA_CAP_LOCAL_AIM);
+    g.backend.set_aim(&aim);
+    Result r;
+    const KilnCameraLease lease = g.apply(30, aim_too(g.turning(60, -20)), &r);
+    g.pre(), g.frame(0), g.pre();
+    aim.input();
+    g.pre();
+    CHECK(r.seen && r.r.ok && aim.held);
+    double furthest = 0;
+    const auto fly = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            const EnginePose shown = g.pose();
+            g.fly();
+            aim.input();
+            CHECK(carries(aim.pubs.back(), shown));
+            furthest = std::fmax(furthest, std::fabs(g.visual().turn_yaw_degrees));
+        }
+    };
+    fly(450);
+    CHECK(furthest == 60 && apart(g.rotation(), g.look) > 50);
+    KilnCameraRequest q = aim_too(g.turning(-30, 10, 500));
+    q.profile.distance = 14;
+    g.change(lease, q);
+    fly(15);
+    for (int i = 0; i < 40; ++i) g.look = normalize(mul(about_y(i * 2), about_x(5))), fly(1);
+    fly(400);
+    CHECK(near(g.visual().turn_yaw_degrees, -30, 1e-2) && aim.pubs.size() > 700);
+}
+
 void test_turn_updates() {
     // A slope that grows under the creature: 10 degrees a second, said five times a second. The picture turns evenly, with
     // and without a blend of the update's own, and its place with it.
@@ -4329,6 +4362,7 @@ int main(int argc, char** argv) {
                  {"kick_edges", test_kick_edges},
                  {"aim_sway", test_aim_without_sway},
                  {"turn", test_turn},
+                 {"turn_aim", test_turn_and_aim},
                  {"turn_updates", test_turn_updates},
                  {"turn_none", test_turn_none_is_as_before},
                  {"turn_ends", test_turn_ends},
