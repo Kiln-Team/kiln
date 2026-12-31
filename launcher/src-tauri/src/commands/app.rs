@@ -435,7 +435,18 @@ pub fn spawn_task_to(
     title: String,
     work: impl FnOnce(&mut dyn Progress) -> Result<serde_json::Value, Error> + Send + 'static,
 ) -> super::TaskId {
-    let mut p = match new_task(sink, kind, title) {
+    spawn_task_to_staged(sink, kind, title, None, work)
+}
+
+/// [`spawn_task_to`] with an initial `Task.stage` present on the very first `kiln://task` event.
+pub fn spawn_task_to_staged(
+    sink: &Sink,
+    kind: &str,
+    title: String,
+    stage: Option<&str>,
+    work: impl FnOnce(&mut dyn Progress) -> Result<serde_json::Value, Error> + Send + 'static,
+) -> super::TaskId {
+    let mut p = match new_task(sink, kind, title, stage) {
         Ok(p) => p,
         // the data folder is held: announced as failed, with its id
         Err((task, cancel)) => {
@@ -463,7 +474,7 @@ pub fn spawn_task_to(
 
 /// A new task, announced, for whoever runs its work: [`spawn_task_to`], and the background cook, which drives its own
 /// ([`open_task`]). Err: the data folder is held; the failed task, which nobody was told of yet.
-fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, (Task, Arc<AtomicBool>)> {
+fn new_task(sink: &Sink, kind: &str, title: String, stage: Option<&str>) -> Result<TaskProgress, (Task, Arc<AtomicBool>)> {
     let n = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     let id = format!("{kind}-{n}-{:x}", kiln_manage::util::now_unix());
     let cancel = Arc::new(AtomicBool::new(false));
@@ -472,7 +483,7 @@ fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, (Tas
         kind: kind.to_string(),
         title,
         state: TaskState::Running,
-        stage: None,
+        stage: stage.map(str::to_owned),
         progress: None,
         message: None,
         started: kiln_manage::util::now_rfc3339(),
@@ -536,7 +547,7 @@ fn end_task(p: TaskProgress, out: Result<serde_json::Value, Error>) {
 /// A task its caller drives on its own thread: None, and nothing said, while the data folder is held. `progress.cancel_flag()` turns true
 /// after `task_cancel`; [`close_task`] ends it.
 pub(crate) fn open_task(sink: &Sink, kind: &str, title: &str) -> Option<TaskProgress> {
-    new_task(sink, kind, title.to_string()).ok()
+    new_task(sink, kind, title.to_string(), None).ok()
 }
 
 pub(crate) fn close_task(p: TaskProgress, out: Result<serde_json::Value, Error>) {
@@ -1163,6 +1174,9 @@ pub struct ModdedAssets {
     pub current: bool,
     /// Changes whenever the overlay is rebuilt (the editor uses it to refetch `modded/items.json`).
     pub version: Option<String>,
+    /// Short digest of the current mod inputs (changes whenever mod inputs change, even before a rebuild).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_fingerprint: Option<String>,
     pub generated: Option<String>,
     pub mods: Vec<String>,
 }
@@ -1264,11 +1278,13 @@ pub fn assets_status() -> Result<AssetsStatus, Error> {
     let modded = editor_dir.join("icons").is_dir().then(|| {
         let inp = kiln_manage::gameart::modded::collect_inputs(&d, game.as_ref());
         let info = kiln_manage::gameart::modded::read_info(&editor_dir);
+        let now = kiln_manage::gameart::modded::compare(&inp, info.as_ref(), es.as_ref());
         ModdedAssets {
             items: info.as_ref().map_or(0, |i| i.items),
             icons: info.as_ref().map_or(0, |i| i.icons),
-            current: kiln_manage::gameart::modded::current_with(&inp, info.as_ref(), es.as_ref()),
+            current: now.current,
             version: info.as_ref().map(|i| i.fingerprint.chars().skip(5).take(12).collect::<String>() + &i.generated),
+            input_fingerprint: Some(now.inputs.chars().skip(5).take(12).collect()),
             generated: info.as_ref().map(|i| i.generated.clone()),
             mods: kiln_manage::gameart::modded::unique_mod_ids(&inp.mods),
         }
@@ -1521,7 +1537,8 @@ fn extract_editor_task(app: &AppHandle) -> Result<super::TaskId, Error> {
     if need_art {
         refuse_steam_updating(game.as_ref().unwrap())?;
     }
-    Ok(spawn_task(app, "app_assets_import", "Preparing game art".into(), move |p| {
+    let stage = (!need_art).then_some("modded");
+    Ok(spawn_task_to_staged(&Sink::from(app), "app_assets_import", "Preparing game art".into(), stage, move |p| {
         let r = (|| {
             if need_art {
                 let g = game.as_ref().unwrap();
@@ -1878,6 +1895,26 @@ mod task_tests {
         let event = serde_json::to_value(&task).unwrap();
         assert_eq!(event["stage"], "world");
         assert_eq!(serde_json::from_value::<Task>(event).unwrap().stage.as_deref(), Some("world"));
+    }
+
+    #[test]
+    fn initial_stage_is_present_on_the_first_task_event() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let seen2 = seen.clone();
+        let sink = super::Sink::Fn(std::sync::Arc::new(move |ev, payload| {
+            if ev == super::events::TASK {
+                seen2.lock().unwrap().push(payload);
+            }
+        }));
+        let p = super::new_task(&sink, "app_assets_import", "Preparing game art".into(), Some("modded")).unwrap();
+        assert_eq!(p.task.stage.as_deref(), Some("modded"));
+        super::end_task(p, Ok(json!({})));
+        let events = seen.lock().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["state"], "running");
+        assert_eq!(events[0]["stage"], "modded");
+        assert_eq!(events[1]["state"], "done");
+        assert_eq!(events[1]["stage"], "modded");
     }
 }
 

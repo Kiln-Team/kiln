@@ -1,11 +1,13 @@
 // The game art and the items of Kiln mods, for both shells (KilnEditor.jsx on the desktop, deck/DeckEditor.jsx): the
 // mod overlay (<art>/modded/items.json) is merged into the editor's tables before a save is read and again when it
 // changes (the open character is read again then, unless it has changes); a missing icon becomes a neutral square;
-// `hint` is the one line while the launcher makes the art from the game ("Preparing game art…") or cannot.
+// `hint` is the one line while the launcher makes the art from the game ("Preparing game art…"), also while the mods'
+// part waits for an install or a cook and is still the old one, or cannot.
 import { useEffect, useRef, useState } from 'react';
 import { assetsPresent, IS_TAURI, ASSET_BASE } from '../src/platform.js';
 import { mergeModded } from '../src/gamedata.js';
-import { useAssetsStatus, useExtractTask } from '../../components/GameArt';
+import { hasArtWriter, useAssetsStatus, useExtractTask } from '../../components/GameArt';
+import { useTasks } from '../../ui';
 import { reopenIfClean } from './session.js';
 import { PLACEHOLDER } from './parts.jsx';
 import { t } from '../../i18n';
@@ -79,7 +81,9 @@ export function useEditorArt(root) {
     document.addEventListener('error', onError, true);
     return () => document.removeEventListener('error', onError, true);
   }, [root]);
-  const preparing = IS_TAURI && (task || (assets === false && e?.canExtract !== false));
+  const writing = useTasks((s) => hasArtWriter(s.tasks));
+  const waiting = writing && e?.modded?.current === false;
+  const preparing = IS_TAURI && (task || waiting || (assets === false && e?.canExtract !== false));
   // hintKey: the launcher key of the line (KilnEditor.jsx sets the dev script's name in code); hint: its text
   // the dev script's line only in the browser dev server (the mock); every built launcher says what a player can do
   const hintKey = preparing ? 'editor.art.preparing'

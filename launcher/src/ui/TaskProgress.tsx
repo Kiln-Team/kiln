@@ -17,9 +17,20 @@ export { displayTaskMessage, displayTaskTitle };
 
 interface Waiter { resolve: (r: unknown) => void; reject: (e: KilnError) => void }
 
+/** Mod-only game-art refreshes that finish within this window stay hidden from the header task tray. */
+export const QUIET_MODDED_MS = 3_000;
+
+export interface TaskTiming {
+  /** Browser timestamp (ms) when the task was first observed live (or its backend `started` stamp if older). */
+  seen: number;
+  /** Browser timestamp (ms) when a live-observed task transitioned to a finished state. */
+  ended?: number;
+}
+
 interface TaskStore {
   tasks: Record<TaskId, Task>;
   order: TaskId[];
+  timings: Record<TaskId, TaskTiming>;
   upsert: (t: Task) => void;
   clearFinished: () => void;
 }
@@ -62,6 +73,7 @@ function endedText(task: Task): string {
 export const useTasks = create<TaskStore>((set, get) => ({
   tasks: {},
   order: [],
+  timings: {},
   upsert: (news) => {
     const s = get();
     // every page shows a task's error from here, so it is put into the player's language once
@@ -72,13 +84,30 @@ export const useTasks = create<TaskStore>((set, get) => ({
     const was = s.tasks[task.id];
     if (was && finished(was) && !finished(task)) return;
     const order = s.order.includes(task.id) ? s.order : [task.id, ...s.order].slice(0, 30);
-    set({ tasks: pruned({ ...s.tasks, [task.id]: task }, order), order });
+    const nextTasks = pruned({ ...s.tasks, [task.id]: task }, order);
+    const timings = { ...s.timings };
+    const nowMs = Date.now();
+    if (!timings[task.id] && !finished(task)) {
+      const parsed = Date.parse(task.started);
+      // Anchor live-started tasks to browser ms so a fast (<3 s) task straddling a 1-second RFC3339 boundary is not
+      // miscounted; an already-running task loaded after a reload keeps its backend start timestamp.
+      const seen = Number.isFinite(parsed) && nowMs - parsed > 1500 ? parsed : nowMs;
+      timings[task.id] = { seen };
+    } else if (timings[task.id] && finished(task) && timings[task.id].ended === undefined) {
+      timings[task.id] = { ...timings[task.id], ended: nowMs };
+    }
+    for (const id of Object.keys(timings)) {
+      if (!(id in nextTasks)) delete timings[id];
+    }
+    set({ tasks: nextTasks, order, timings });
     settle(task);
   },
   clearFinished: () => {
     const s = get();
     const keep = s.order.filter((id) => !finished(s.tasks[id]));
-    set({ order: keep, tasks: Object.fromEntries(keep.map((id) => [id, s.tasks[id]])) });
+    const timings: Record<TaskId, TaskTiming> = {};
+    for (const id of keep) if (s.timings[id]) timings[id] = s.timings[id];
+    set({ order: keep, tasks: Object.fromEntries(keep.map((id) => [id, s.tasks[id]])), timings });
   },
 }));
 
@@ -244,13 +273,70 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   );
 }
 
+/** True for a game-art task that only refreshes the mods' overlay (not the game's own art). */
+export function isQuietModdedTask(task: Task): boolean {
+  return task.kind === "app_assets_import" && task.stage === "modded";
+}
+
+function taskStartMs(task: Task, timing?: TaskTiming): number | null {
+  if (timing) return timing.seen;
+  const parsed = Date.parse(task.started);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function taskEndMs(task: Task, timing?: TaskTiming): number | null {
+  if (timing?.ended !== undefined) return timing.ended;
+  if (!task.finished) return null;
+  const parsed = Date.parse(task.finished);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** True while a mod-only refresh is within `QUIET_MODDED_MS` (or finished within it). Errors always show. */
+function hiddenQuietModded(task: Task, now: number, timing?: TaskTiming): boolean {
+  if (!isQuietModdedTask(task)) return false;
+  if (task.state === "failed") return false;
+  const start = taskStartMs(task, timing);
+  if (start === null) return false;
+  if (!finished(task)) return now - start < QUIET_MODDED_MS;
+  const end = taskEndMs(task, timing);
+  if (end === null) return false;
+  return end - start < QUIET_MODDED_MS;
+}
+
+/** Remaining ms until the earliest hidden running mod-only refresh crosses `QUIET_MODDED_MS`, or null if none. */
+export function nextQuietRevealMs(
+  tasks: Record<TaskId, Task>,
+  order: TaskId[],
+  now = Date.now(),
+  timings?: Record<TaskId, TaskTiming>,
+): number | null {
+  let soonest: number | null = null;
+  for (const id of order) {
+    const task = tasks[id];
+    if (!task || finished(task) || !isQuietModdedTask(task)) continue;
+    const start = taskStartMs(task, timings?.[id]);
+    if (start === null) continue;
+    const left = QUIET_MODDED_MS - (now - start);
+    if (left > 0 && (soonest === null || left < soonest)) soonest = left;
+  }
+  return soonest;
+}
+
 /** The tasks the list shows, in its order. Play waits for the background cook that runs and tells its progress as its own
  *  (src-tauri/src/commands/cook.rs), so the two are one cook and Play's entry stands for both: while Play waits (its
- *  task's stage is "<game>/", the background cook's "<game>/<mods>"), and while Play still shows the result. */
-export function shownTasks(tasks: Record<TaskId, Task>, order: TaskId[]): TaskId[] {
+ *  task's stage is "<game>/", the background cook's "<game>/<mods>"), and while Play still shows the result. Mod-only
+ *  game-art refreshes (`stage: "modded"`) stay hidden from the tray if they finish within `QUIET_MODDED_MS` (errors
+ *  always show). */
+export function shownTasks(
+  tasks: Record<TaskId, Task>,
+  order: TaskId[],
+  now = Date.now(),
+  timings?: Record<TaskId, TaskTiming>,
+): TaskId[] {
   const plays = order.map((id) => tasks[id]).filter((x) => x.kind === "cook_run" && x.stage && (x.state === "running" || x.state === "done"));
   return order.filter((id) => {
     const x = tasks[id];
+    if (hiddenQuietModded(x, now, timings?.[id])) return false;
     if (x.kind !== "cook_ahead") return true;
     if (!finished(x)) return !plays.some((p) => p.state === "running" && x.stage?.startsWith(p.stage!));
     const run = x.result as (CookRun & { gameId?: string; joined?: boolean }) | undefined;
@@ -266,8 +352,16 @@ export function shownTasks(tasks: Record<TaskId, Task>, order: TaskId[]): TaskId
 /** The header's tasks: the running task's name and a small step track; opens the list. Nothing shows while idle. */
 export function TaskTray() {
   const t = useT();
-  const { tasks, order: all, clearFinished } = useTasks();
-  const order = shownTasks(tasks, all);
+  const { tasks, order: all, timings, clearFinished } = useTasks();
+  const [tick, setTick] = useState(0);
+  const now = Date.now();
+  const order = shownTasks(tasks, all, now, timings);
+  const nextReveal = nextQuietRevealMs(tasks, all, now, timings);
+  useEffect(() => {
+    if (nextReveal === null) return;
+    const id = setTimeout(() => setTick((n) => n + 1), Math.max(10, nextReveal));
+    return () => clearTimeout(id);
+  }, [nextReveal, tick]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const runningIds = order.filter((id) => !finished(tasks[id]));

@@ -2407,7 +2407,7 @@ export interface AssetsStatus {
     counts?: Record<string, number>;
     extracted?: string | null;
     /** Items of Kiln mods (`modded/`): `current` false = the mods changed, the overlay is rebuilt on its own. */
-    modded?: { items: number; icons: number; current: boolean; version: string | null; generated: string | null; mods: string[] } | null;
+    modded?: { items: number; icons: number; current: boolean; version: string | null; inputFingerprint?: string | null; generated: string | null; mods: string[] } | null;
   };
   /** gameart additions as for the editor; `markers`: map/game/markers.json (from the game) or map/data/markers.json
    * (a local copy) present; `counts.markers`/`markerCategories`/`placeNames`/`markerLanguages`: the last extraction. */
