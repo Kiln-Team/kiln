@@ -27,6 +27,9 @@ struct GpuFrame {
 };
 static_assert(sizeof(GpuEffect) == 96 && sizeof(GpuFrame) == 16 + 96 * KILN_SCREEN_MAX_EFFECTS);
 
+// What a caller handed over, which may be built against an older header: the fields its size covers, the defaults for the rest. False: too
+// small to be one.
+bool take_effect(const KilnScreenEffect* from, KilnScreenEffect* to);
 // The effect's numbers made safe: NaN to the field's default, the rest into its range.
 KilnScreenEffect sanitize(const KilnScreenEffect& raw);
 // One effect at full strength, for the shader.
@@ -45,14 +48,24 @@ public:
     bool info(uint32_t handle, KilnScreenEffectInfo* out) const;
     // who plays it (0: no such effect): the Gate records an old stop or strength under that owner (lane G15)
     KilnOwner owner_of(uint32_t handle) const;
+    // effect_of (since 1.1.1): the effect as it plays, in full
+    bool effect(uint32_t handle, KilnScreenEffect* out) const;
     uint32_t stop_owner(KilnOwner owner, bool immediate);
+    // Everything, or what plays at one place (KILN_SCREEN_PLACE_*).
     void clear();
+    uint32_t clear(uint32_t place);
     uint32_t count() const;
+    uint32_t count(uint32_t place) const;
 
     // The render thread, once a frame. Moves every effect to `now` (seconds, any clock that only goes up), drops those that ended, and fills
     // frame.count and frame.effects. An effect's clock starts at the first compose that sees it, so one that waits for the pipeline to be
     // built still plays whole. Returns frame.count: 0 can also mean only that everything is faded out this instant.
+    // The effects over all the game shows; those between the world and the UI have a frame of their own:
     uint32_t compose(double now, GpuFrame& frame);
+    // where the game records its frame (world_pass.cpp),
+    uint32_t compose_world(double now, GpuFrame& frame);
+    // and while the game draws no world (a menu, a loading screen) this ends those whose time is up. One no frame has shown yet waits.
+    void pass_time_without_world(double now);
 
 private:
     struct Live {
@@ -71,6 +84,8 @@ private:
         double seen = 0;
     };
     static float level(Live& l, double now, bool* done);
+    template <class Draw>
+    void run(uint32_t place, double now, bool start, Draw&& draw);
 
     mutable std::mutex mu_;
     std::vector<Live> live_;  // in the order they run

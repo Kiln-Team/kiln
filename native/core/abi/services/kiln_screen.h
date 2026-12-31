@@ -6,6 +6,8 @@
  * How: kiln.ui's pre-overlay callback (kiln_ui.h). While something plays, each present copies the frame the game is about to show, runs one
  * full-screen pass over it with Kiln's own shaders, and chains its work into the present through a semaphore. While nothing plays the present
  * passes through as if the service were not there. The pass runs after the game's UI is in the image, so it also draws over the game's UI.
+ * Since 1.1.1 an effect can go between the finished world and the game's UI instead (KilnScreenEffect.place): then it runs inside the game's
+ * own frame, and the UI stays as it is.
  *
  * Threads: every function may be called from any thread.
  * Handles: Kiln's own (1..2^32-1, not reused in a process). A finished handle just reads as not playing.
@@ -26,8 +28,13 @@ extern "C" {
 /* How many effects can play at once. A play beyond it is refused (0, one log line). */
 #define KILN_SCREEN_MAX_EFFECTS 8u
 
+/* KilnScreenEffect.place (since 1.1.1) */
+#define KILN_SCREEN_PLACE_SCREEN 0u /* over all the game shows, its UI too */
+#define KILN_SCREEN_PLACE_WORLD 1u  /* on the finished picture of the world, under the game's UI. Runs before every effect of the other place */
+
 /* Values outside the ranges below are clamped, and a NaN reads as the field's "no change". KilnScreenEffect zeroed is not "no change":
- * start from kiln_screen_effect_defaults. Colours are sRGB, as in #rrggbb, 0..1. */
+ * start from kiln_screen_effect_defaults. Colours are sRGB, as in #rrggbb, 0..1.
+ * size tells which fields are there: those a caller built against an older header doesn't know keep their default. */
 typedef struct KilnScreenEffect {
     uint32_t size;          /* sizeof(KilnScreenEffect) */
     int32_t order;          /* lower runs first; among equals, the older first */
@@ -45,6 +52,8 @@ typedef struct KilnScreenEffect {
     float vignette_radius;  /* where it starts: 0 the centre, 1 the corners. 0.5 */
     float vignette_softness;/* how far past that it takes to reach full, 0.001..2. 0.5 */
     float fill[4];          /* rgb the whole picture goes to this colour, a how much (0..1): a fade or a flash. a = 0 */
+    /* since 1.1.1 */
+    uint32_t place;         /* KILN_SCREEN_PLACE_*. SCREEN */
 } KilnScreenEffect;
 
 typedef struct KilnScreenStatus {
@@ -62,6 +71,15 @@ typedef struct KilnScreenStatus {
     uint64_t skipped;       /* frames left alone because the GPU had not finished that image's last 2 frames (its last 1 in 0.2.0-dev.33.18 and earlier) */
     double pipeline_ms;     /* how long the pipeline took to build */
     char reason[128];       /* why it is off, "" = it is not */
+    /* since 1.1.1; filled when size covers them. The place between the world and the game's UI: */
+    uint8_t world_available; /* 1: an effect with KILN_SCREEN_PLACE_WORLD can play. 0: play refuses it, world_reason says why */
+    uint8_t world_reserved[3];
+    uint32_t world_playing; /* effects playing there; they count in `playing` too */
+    uint64_t world_frames;  /* the game's frames one was drawn in */
+    uint32_t world_width, world_height; /* the picture last drawn on */
+    float world_gpu_ms;     /* GPU time of a frame's effects there (median of up to 31), 0 = not measured */
+    uint32_t world_reserved2;
+    char world_reason[160]; /* why it can't run, or what the last frame lacked; "" = nothing */
 } KilnScreenStatus;
 
 #define KILN_SCREEN_BACKDROP_NONE 0u
@@ -119,7 +137,7 @@ typedef struct KilnScreenEffectInfo {
 typedef struct KilnScreenApi {
     KilnServiceHeader header; /* { sizeof(KilnScreenApi), KILN_SCREEN_VERSION } */
     KilnResult(KILN_CALL* status)(KilnScreenStatus* out);
-    /* 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing). */
+    /* 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing; for KILN_SCREEN_PLACE_WORLD also: status says world_available 0). */
     uint32_t(KILN_CALL* play)(KilnOwner owner, const KilnScreenEffect* effect);
     /* immediate: gone from the next frame. Otherwise it fades by its fade_out from where it is. KILN_ERR_NOT_FOUND: it had already ended. */
     KilnResult(KILN_CALL* stop)(uint32_t handle, int32_t immediate);
@@ -156,6 +174,11 @@ typedef struct KilnScreenApi {
      *   its length and fade out run); one fading out still answers, as is_playing says 1. KILN_ERR_INVALID_ARGUMENT: out NULL or
      *   out->size too small. */
     KilnResult(KILN_CALL* effect_info)(uint32_t handle, KilnScreenEffectInfo* out);
+
+    /* ---- since 1.1.1 (appended; check header.size >= offsetof(KilnScreenApi, effect_of) + sizeof(void*)) ----
+     * effect_of: the whole effect as it plays, every number as play put it into its range, `strength` as the last set_strength left it.
+     *   Set out->size first; the fields it covers are filled. Any thread. KILN_ERR_NOT_FOUND as for effect_info. */
+    KilnResult(KILN_CALL* effect_of)(uint32_t handle, KilnScreenEffect* out);
 } KilnScreenApi;
 
 /* The game's frosted glass (its RenderSystemResource and menu bundle) with the approved design's saturation and edges. */
@@ -202,6 +225,7 @@ static inline KilnScreenEffect kiln_screen_effect_defaults(void) {
     e.vignette_softness = 0.5f;
     e.fill[0] = e.fill[1] = e.fill[2] = 0.0f;
     e.fill[3] = 0.0f;
+    e.place = KILN_SCREEN_PLACE_SCREEN;
     return e;
 }
 

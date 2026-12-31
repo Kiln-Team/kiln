@@ -194,6 +194,68 @@ int main() {
         check(!info_of(m, h, &i), "info: none once its length has run, with no fade out");
     }
     {
+        // between the world and the UI (since 1.1.1): two places, each with frames of its own
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.exposure = 1;
+        const uint32_t over = m.play(1, e);
+        e.place = KILN_SCREEN_PLACE_WORLD;
+        e.exposure = 2;
+        e.fade_in = 1;
+        e.fade_out = 1;
+        const uint32_t under = m.play(1, e);
+        check(m.count() == 2 && m.count(KILN_SCREEN_PLACE_WORLD) == 1 && m.count(KILN_SCREEN_PLACE_SCREEN) == 1, "place: one plays at each");
+        GpuFrame f{};
+        KilnScreenEffectInfo i;
+        check(m.compose(5, f) == 1 && near(f.effects[0].grade[0], 2) && info_of(m, under, &i) && i.phase == KILN_SCREEN_PHASE_WAITING, "place: a present draws the one over everything alone");
+        check(m.compose_world(10, f) == 0 && m.compose_world(10.5, f) == 1 && near(f.effects[0].grade[0], 4) && near(f.effects[0].shape[3], 0.5f),
+              "place: the world's frame draws the other, its clock from its own first frame");
+        m.pass_time_without_world(12);
+        check(info_of(m, under, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING, "no world: time goes on");
+        check(m.stop(under, false), "no world: stopped");
+        m.pass_time_without_world(12);
+        m.pass_time_without_world(13.5);
+        check(!m.playing(under) && m.playing(over), "no world: its fade out ends all the same");
+        const uint32_t waits = m.play(1, e);
+        m.pass_time_without_world(20);
+        check(info_of(m, waits, &i) && i.phase == KILN_SCREEN_PHASE_WAITING, "no world: one that hasn't begun waits for it");
+        check(m.clear(KILN_SCREEN_PLACE_WORLD) == 1 && m.count() == 1 && m.playing(over), "clear: one place alone");
+        for (uint32_t k = 1; k < KILN_SCREEN_MAX_EFFECTS; ++k) m.play(1, e);
+        check(m.play(1, e) == 0, "the limit counts both places together");
+    }
+    {
+        // a caller from before 1.1.1 hands over 100 bytes; what lies behind them isn't read
+        struct {
+            KilnScreenEffect e;
+            uint32_t behind;
+        } old{kiln_screen_effect_defaults(), 1};
+        old.e.size = 100;
+        old.e.exposure = 2;
+        old.e.place = KILN_SCREEN_PLACE_WORLD;
+        KilnScreenEffect e;
+        check(take_effect(&old.e, &e) && e.size == sizeof e && e.exposure == 2 && e.place == KILN_SCREEN_PLACE_SCREEN, "an older header's effect: over everything, as it was");
+        old.e.size = 99;
+        check(!take_effect(&old.e, &e) && !take_effect(nullptr, &e), "too small for one: refused");
+        old.e.size = sizeof old;
+        check(take_effect(&old.e, &e) && e.place == KILN_SCREEN_PLACE_WORLD && e.size == sizeof e, "a newer header's: what this Kiln knows of it");
+        e.place = 7;
+        check(sanitize(e).place == KILN_SCREEN_PLACE_SCREEN, "a place that isn't one: over everything");
+    }
+    {
+        // effect_of (since 1.1.1): the whole effect as it plays
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults(), got;
+        e.exposure = 100;
+        e.order = -3;
+        e.fill[2] = 0.25f;
+        e.place = KILN_SCREEN_PLACE_WORLD;
+        const uint32_t h = m.play(1, e);
+        m.set_strength(h, 0.5f);
+        check(m.effect(h, &got) && got.exposure == 8 && got.order == -3 && got.fill[2] == 0.25f && got.place == KILN_SCREEN_PLACE_WORLD && got.strength == 0.5f,
+              "effect: every number in its range, and the strength as last set");
+        check(m.stop(h, true) && !m.effect(h, &got), "effect: none once it ended");
+    }
+    {
         // plays and stops from other threads against a render thread
         Mixer m;
         std::atomic<bool> stop{false};
@@ -202,6 +264,7 @@ int main() {
             double t = 0;
             while (!stop) {
                 m.compose(t, f);
+                m.compose_world(t, f);
                 t += 0.001;
             }
         });
@@ -211,6 +274,7 @@ int main() {
             workers.emplace_back([&, w] {
                 KilnScreenEffect e = kiln_screen_effect_defaults();
                 e.fade_out = 0.01f;
+                e.place = w & 1 ? KILN_SCREEN_PLACE_WORLD : KILN_SCREEN_PLACE_SCREEN;
                 for (int i = 0; i < 20000; ++i) {
                     const uint32_t h = m.play(static_cast<KilnOwner>(w + 1), e);
                     if (h) ++played;

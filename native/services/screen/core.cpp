@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 
 namespace kscreen {
 namespace {
@@ -19,6 +21,15 @@ void safe_colour(float (&c)[4], const float (&fallback)[4]) {
 }  // namespace
 
 float srgb_to_linear(float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); }
+
+bool take_effect(const KilnScreenEffect* from, KilnScreenEffect* to) {
+    constexpr size_t kFirst = offsetof(KilnScreenEffect, place);  // as it was before 1.1.1
+    if (!from || from->size < kFirst) return false;
+    *to = kiln_screen_effect_defaults();
+    std::memcpy(to, from, std::min<size_t>(from->size, sizeof *to));
+    to->size = sizeof *to;
+    return true;
+}
 
 KilnScreenEffect sanitize(const KilnScreenEffect& raw) {
     const KilnScreenEffect d = kiln_screen_effect_defaults();
@@ -38,6 +49,7 @@ KilnScreenEffect sanitize(const KilnScreenEffect& raw) {
     e.vignette_radius = safe(e.vignette_radius, d.vignette_radius, 0, 1);
     e.vignette_softness = safe(e.vignette_softness, d.vignette_softness, 0.001f, 2);
     safe_colour(e.fill, d.fill);
+    if (e.place != KILN_SCREEN_PLACE_WORLD) e.place = KILN_SCREEN_PLACE_SCREEN;
     return e;
 }
 
@@ -127,6 +139,16 @@ KilnOwner Mixer::owner_of(uint32_t handle) const {
     return 0;
 }
 
+bool Mixer::effect(uint32_t handle, KilnScreenEffect* out) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    for (const Live& l : live_) {
+        if (l.handle != handle) continue;
+        *out = l.e;
+        return true;
+    }
+    return false;
+}
+
 uint32_t Mixer::stop_owner(KilnOwner owner, bool immediate) {
     std::lock_guard<std::mutex> lk(mu_);
     uint32_t n = 0;
@@ -151,9 +173,19 @@ void Mixer::clear() {
     live_.clear();
 }
 
+uint32_t Mixer::clear(uint32_t place) {
+    std::lock_guard<std::mutex> lk(mu_);
+    return static_cast<uint32_t>(std::erase_if(live_, [&](const Live& l) { return l.e.place == place; }));
+}
+
 uint32_t Mixer::count() const {
     std::lock_guard<std::mutex> lk(mu_);
     return static_cast<uint32_t>(live_.size());
+}
+
+uint32_t Mixer::count(uint32_t place) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return static_cast<uint32_t>(std::count_if(live_.begin(), live_.end(), [&](const Live& l) { return l.e.place == place; }));
 }
 
 float Mixer::level(Live& l, double now, bool* done) {
@@ -179,10 +211,14 @@ float Mixer::level(Live& l, double now, bool* done) {
     return l.fade_from * (1.0f - static_cast<float>(gone / e.fade_out));
 }
 
-uint32_t Mixer::compose(double now, GpuFrame& frame) {
-    std::lock_guard<std::mutex> lk(mu_);
-    uint32_t n = 0;
+// Moves the effects of one place to `now` and hands each that shows to draw. start: one that hasn't begun begins now, else it goes on waiting.
+template <class Draw>
+void Mixer::run(uint32_t place, double now, bool start, Draw&& draw) {
     for (auto it = live_.begin(); it != live_.end();) {
+        if (it->e.place != place || (!it->started && !start)) {
+            ++it;
+            continue;
+        }
         if (!it->started) {
             it->started = true;
             it->start = now;
@@ -199,11 +235,32 @@ uint32_t Mixer::compose(double now, GpuFrame& frame) {
         if (it->fading) it->phase = KILN_SCREEN_PHASE_FADING_OUT;
         else if (it->e.fade_in > 0 && now - it->start < it->e.fade_in) it->phase = KILN_SCREEN_PHASE_FADING_IN;
         else it->phase = KILN_SCREEN_PHASE_HOLDING;
-        if (weight > 0 && n < KILN_SCREEN_MAX_EFFECTS) frame.effects[n++] = to_gpu(it->e, weight);
+        if (weight > 0) draw(*it, weight);
         ++it;
     }
-    frame.count = n;
-    return n;
+}
+
+uint32_t Mixer::compose(double now, GpuFrame& frame) {
+    std::lock_guard<std::mutex> lk(mu_);
+    frame.count = 0;
+    run(KILN_SCREEN_PLACE_SCREEN, now, true, [&](const Live& l, float weight) {
+        if (frame.count < KILN_SCREEN_MAX_EFFECTS) frame.effects[frame.count++] = to_gpu(l.e, weight);
+    });
+    return frame.count;
+}
+
+uint32_t Mixer::compose_world(double now, GpuFrame& frame) {
+    std::lock_guard<std::mutex> lk(mu_);
+    frame.count = 0;
+    run(KILN_SCREEN_PLACE_WORLD, now, true, [&](const Live& l, float weight) {
+        if (frame.count < KILN_SCREEN_MAX_EFFECTS) frame.effects[frame.count++] = to_gpu(l.e, weight);
+    });
+    return frame.count;
+}
+
+void Mixer::pass_time_without_world(double now) {
+    std::lock_guard<std::mutex> lk(mu_);
+    run(KILN_SCREEN_PLACE_WORLD, now, false, [](const Live&, float) {});
 }
 
 }  // namespace kscreen

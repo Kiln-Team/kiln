@@ -36,5 +36,10 @@ g++ -std=c++2b -O1 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=a
     -I"$here/../../../core/abi" -I"$here/../../../third_party/imgui/vulkan-headers/include" -I"$here/.." \
     "$here/test_pass.cpp" "$out/pass_src/pass.cpp" "$out/pass_src/chain.cpp" "$here/../core.cpp" "$here/../backdrop.cpp" "$here/../exposure.cpp" -o "$out/test_pass_asan"
 "$out/test_pass_asan"
+# the service itself (screen.cpp), with kiln.ui and the clock played by the test: the two places an effect can go to
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
+    -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" -I"$here/.." \
+    "$here/test_service.cpp" "$here/../core.cpp" "$here/../backdrop.cpp" "$here/../exposure.cpp" -o "$out/test_service_asan"
+"$out/test_service_asan"
 # where the world's effects go: the place between the finished world and the UI in the game's program (KILN_CLIENT_EXE; read as a file)
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/frame_spot_test.py"

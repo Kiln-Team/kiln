@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -681,7 +682,11 @@ int sg_target(int format, int color_space, int w, int h, int kind, int count, ui
     return static_cast<int>(t.images.size());
 }
 
-uint32_t sg_play(const KilnScreenEffect* e) { return g_mixer.play(1, *e); }
+// test_gpu.py's record is the one of a caller from before 1.1.1, so this whole test also shows that such an effect draws as it did
+uint32_t sg_play(const KilnScreenEffect* e) {
+    KilnScreenEffect full;
+    return kscreen::take_effect(e, &full) ? g_mixer.play(1, full) : 0;
+}
 // The backdrop, as kiln.screen's table takes it: e set asks for it (owner 1), e NULL lets go. 0 or a KilnResult.
 int sg_backdrop(const KilnScreenBackdrop* e, int immediate) {
     if (!e) return g_backdrop.let_go(1, immediate != 0) ? 0 : 2;
@@ -718,7 +723,7 @@ void sg_clear(void) {
     g_mixer.clear();
     g_backdrop.clear();
 }
-int sg_effect_size(void) { return static_cast<int>(sizeof(KilnScreenEffect)); }
+int sg_effect_size(void) { return static_cast<int>(offsetof(KilnScreenEffect, place)); }
 int sg_frame_size(void) { return static_cast<int>(sizeof(kscreen::GpuFrame)); }
 
 // What kiln.ui's present hook does with the frame of image `index`, the game's work for it signalling t.rendered[index]: the pass's

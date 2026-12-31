@@ -1037,6 +1037,23 @@ void vg_cmd_copy_image(int image, int buffer)
     vkCmdPipelineBarrier(g_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
 }
 
+// For code of Kiln's own that records into this command buffer (screen/tests/worldgpu.cpp): instance, physical device, device, command buffer.
+uint32_t vg_handles(void** out)
+{
+    out[0] = g_instance;
+    out[1] = g_phys;
+    out[2] = g_dev;
+    out[3] = g_cmd;
+    return g_family;
+}
+void* vg_image_view(int image) { return g_images[image].view; }
+int vg_can_store(int format)   // whether a compute shader can write an image of it here
+{
+    VkFormatProperties p{};
+    vkGetPhysicalDeviceFormatProperties(g_phys, (VkFormat)format, &p);
+    return (p.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
+}
+
 // Ends recording, submits, waits with a timeout. Results reach the host mapping. gpuMs: top to bottom of the command buffer.
 int vg_submit_wait(uint32_t timeoutMs, double* gpuMs)
 {

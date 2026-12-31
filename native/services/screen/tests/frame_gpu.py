@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The proof for docs/re/frame-order.md, on a real graphics card and headless: a screen effect of Kiln's between the finished world and the
-game's UI, with the scene's depth.
+"""kiln.screen's effects between the finished world and the game's UI, on a real graphics card and headless (docs/re/frame-order.md).
 
-    python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--cost] [--picture DIR]
+    python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--part picture|distance] [--validate] [--cost] [--picture DIR]
 
-Needs glslc, numpy and a Vulkan device. With KILN_GAME (read only) the game's own two last steps run around Kiln's: PostUpscale before it and,
-in HDR, CompositeFrame after it. Without it a plain picture stands in for them and those checks are left out.
+Needs glslc, g++, numpy and a Vulkan device. It plays the game around the code Kiln ships (world_pass.cpp, core.cpp, shaders/build/world_*.spv,
+through worldgpu.cpp). With KILN_GAME (read only) the game's own two last steps run around Kiln's: PostUpscale before it and, in HDR,
+CompositeFrame after it. Without it a plain picture stands in for them and those checks are left out.
 What it shows:
-  1. How the picture is encoded where Kiln would draw: SDR and HDR, from the game's own shader.
-  2. The order works out: PostUpscale, a copy, distance and today's effect in one dispatch (shaders/screen.hlsl, its code unchanged), then the
-     UI. Pixels nearer than `from` keep the game's bits, far ones and the sky get the whole effect, an opaque pixel of the UI is the same to the bit
-     with and without the effect, in SDR and in HDR.
+  1. How the picture is encoded where Kiln draws: SDR and HDR, from the game's own shader.
+  2. The order works out: PostUpscale, Kiln's two steps, then the UI. The world has the effect, an opaque pixel of the UI is the same to the bit
+     with and without it, in SDR and in HDR, and nothing changes while nothing plays, while Kiln still builds and after the end.
   3. The distance meets the bigger picture: depth at 1/1, 1/1.5, 1/1.72, 1/2 and 1/3 of the output size, sampled with a jitter that changes
      every frame. Against 64 rays per pixel, once it has settled: how much a pixel's amount moves from frame to frame, how far it is off at
      edges, and that while the view turns no pixel has an amount that isn't there within 2.5 depth texels (a trail). The plain ways
      (nearest texel, filters without a memory) are measured beside it, and one that does trail, to see that it is noticed.
-  --cost times the steps at 3840x2160 instead. --picture writes the synthetic scene with and without the effect as PNG.
-What it can't show: the pass inside the game's frame, the game's jitter and depth, or how it looks there. Exit code 0: every check held.
+  --validate runs the shipped steps alone under Khronos' validation layer with its synchronization checks. --cost times the steps at 3840x2160
+  instead. --picture writes the synthetic scene with and without the effect as PNG.
+What it can't show: the steps inside the game's frame, the game's jitter and depth, or how it looks there. Exit code 0: every check held.
 """
 import argparse
 import ctypes
@@ -39,20 +39,23 @@ sys.path.insert(0, str(VFX / "test"))
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--device", default="NVIDIA")
 ap.add_argument("--cost", action="store_true")
+ap.add_argument("--validate", action="store_true")
+ap.add_argument("--part", choices=("picture", "distance"), help="1 and 2, or 3, alone")
 ap.add_argument("--picture")
 args = ap.parse_args()
 OUT = Path(os.environ.setdefault("KILN_OUT", str(Path(tempfile.gettempdir()) / "kiln-vfx-gpu")))
 OUT.mkdir(parents=True, exist_ok=True)
-subprocess.run([str(VFX / "gpu" / "build.sh")], check=True, capture_output=True)
+for script in (VFX / "gpu" / "build.sh", HERE / "build.sh"):
+    subprocess.run([str(script)], check=True, stdout=subprocess.DEVNULL)
 
 import gpu  # noqa: E402
 
-RGBA8, RGBA16F, R32F, R16F = 37, 97, 100, 76
-BYTES = {RGBA8: 4, RGBA16F: 8, R32F: 4, R16F: 2}
+RGBA8, BGRA8, A2R10G10B10, A2B10G10R10, RGBA16F, R32F, R16F = 37, 44, 58, 64, 97, 100, 76
+BYTES = {RGBA8: 4, BGRA8: 4, A2R10G10B10: 4, A2B10G10R10: 4, RGBA16F: 8, R32F: 4, R16F: 2}
 W, H = 640, 360
 NEAR, FAR, FOV = 0.1, 4000.0, math.radians(60.0)
 FROM, FULL = 20.0, 40.0
-DEV = gpu.Gpu(args.device, 0)
+DEV = gpu.Gpu(args.device, 1 if args.validate else 0)
 LIB = DEV.lib
 LIB.vg_graphics_pipeline.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                      ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int, ctypes.c_int,
@@ -162,9 +165,9 @@ def image(w, h, fmt, kind, pixels=None):
 def read(img, w, h, fmt):
     raw = ctypes.create_string_buffer(w * h * BYTES[fmt])
     DEV.ok(LIB.vg_read_image(img, raw), "read")
-    kind = {RGBA8: np.uint8, RGBA16F: np.float16, R16F: np.float16}[fmt]
+    kind = {RGBA8: np.uint8, BGRA8: np.uint8, RGBA16F: np.float16, R16F: np.float16}.get(fmt, np.uint32)
     a = np.frombuffer(raw, kind)
-    return a.reshape(h, w) if fmt == R16F else a.reshape(h, w, 4)
+    return a.reshape(h, w) if a.size == w * h else a.reshape(h, w, 4)
 
 
 def without_format(code):
@@ -247,6 +250,76 @@ class Steps:
         self.dispatch("cs_world", self.world)
 
 
+# ---- what Kiln ships ----------------------------------------------------------------------------------------------------
+class Effect(ctypes.Structure):      # KilnScreenEffect
+    _fields_ = [("size", ctypes.c_uint32), ("order", ctypes.c_int32)] + [(n, ctypes.c_float) for n in (
+        "strength", "fade_in", "seconds", "fade_out", "exposure", "contrast", "saturation", "gamma", "temperature")] + [
+        ("tint", ctypes.c_float * 4), ("vignette", ctypes.c_float * 4), ("vignette_radius", ctypes.c_float), ("vignette_softness", ctypes.c_float),
+        ("fill", ctypes.c_float * 4), ("place", ctypes.c_uint32)]
+
+
+class Picture(ctypes.Structure):     # KilnFinishedPicture
+    _fields_ = [("size", ctypes.c_uint32), ("step", ctypes.c_uint32), ("frame", ctypes.c_uint64), ("completed", ctypes.c_uint64), ("cmd", ctypes.c_void_p),
+                ("view", ctypes.c_void_p), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32), ("format", ctypes.c_uint32), ("hdr", ctypes.c_uint32)]
+
+
+READ, WRITE = 1, 2
+LIB.vg_handles.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+LIB.vg_image_view.restype = ctypes.c_void_p
+
+
+class Kiln:
+    """kiln.screen's list and world pass, called where kiln.ui calls them. LAG: how many frames the GPU is behind, as the game reports it."""
+
+    LAG = 2
+
+    def __init__(self):
+        self.lib = lib = ctypes.CDLL(str(OUT / "libworldgpu.so"))
+        lib.wg_open.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32]
+        lib.wg_play.argtypes = [ctypes.POINTER(Effect)]
+        lib.wg_clock.argtypes = [ctypes.c_double]
+        lib.wg_picture.argtypes = [ctypes.POINTER(Picture)]
+        lib.wg_release.argtypes = [ctypes.c_uint64]
+        lib.wg_log.restype = ctypes.c_char_p
+        if lib.wg_effect_size() != ctypes.sizeof(Effect):
+            sys.exit("KilnScreenEffect has another size than this test's")
+        self.handles = (ctypes.c_void_p * 4)()
+        lib.wg_open(self.handles, LIB.vg_handles(self.handles))
+        self.number = 0
+        self.now = 10.0
+
+    def play(self, **fields):
+        e = Effect()
+        self.lib.wg_defaults(ctypes.byref(e))
+        e.place = 1
+        for name, value in fields.items():
+            setattr(e, name, type(getattr(e, name))(*value) if isinstance(value, tuple) else value)
+        return self.lib.wg_play(ctypes.byref(e))
+
+    def stop(self, handle):
+        self.lib.wg_stop(handle, 1)
+
+    def record(self, target, w, h, fmt, hdr=False, lag=None):
+        """Both steps of a frame, the target's layouts moved as the game does it."""
+        self.number += 1
+        self.now += 1 / 60
+        self.lib.wg_clock(self.now)
+        done = max(0, self.number - 1 - (self.LAG if lag is None else lag))
+        for step in (READ, WRITE):
+            LIB.vg_cmd_sample(target) if step == READ else LIB.vg_cmd_storage(target)
+            self.lib.wg_picture(ctypes.byref(Picture(ctypes.sizeof(Picture), step, self.number, done, self.handles[3], LIB.vg_image_view(target), w, h, fmt, hdr)))
+        LIB.vg_cmd_storage(target)
+
+    def ready(self):
+        if not self.lib.wg_present(1):
+            sys.exit("Kiln's steps don't get ready:\n" + self.lib.wg_log().decode())
+
+    def status(self):
+        frames, skipped, ms, off = ctypes.c_uint64(), ctypes.c_uint64(), ctypes.c_float(), ctypes.c_int()
+        self.lib.wg_status(*(ctypes.byref(v) for v in (frames, skipped, ms, off)))
+        return frames.value, skipped.value, ms.value, off.value
+
+
 def srgb(c):
     c = np.maximum(c, 0)
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
@@ -294,131 +367,215 @@ def ui_picture():
     return np.round(ui * 255).astype(np.uint8)
 
 
-def order(hdr):
-    fmt = RGBA16F if hdr else RGBA8
-    print(f"{'HDR' if hdr else 'SDR'}: the finished picture, Kiln's effect, the UI", flush=True)
-    world, z = synthetic_world()
-    scene = np.concatenate([world, np.ones((H, W, 1))], 2)
-    target = image(W, H, fmt, 6)
-    steps = Steps(W, H, fmt, target)
-    expected = srgb(world @ TO_2020.T if hdr else world)
-    if not hdr:
-        expected = np.clip(expected, 0, 1)
-    if gpu.have_game():
-        glob = gpu.GPC or gpu.GpcLayouts()
-        gpu.GPC = glob
-        name = "renderer/post/post_processing.gpc"
-        post, names, _, g = glob.build(DEV, name, "PostProcessing_Composite_PostUpscaleLayout", 0)
-        shader = [p for p in g["computePipelines"] if "PostUpscale" in p["name"]][0]["computeShader"]
-        post_pipe = DEV.compute(post, glob.module(name, shader), shader_entry(glob.module(name, shader)), "PostUpscale")
-        constants, m = DEV.buffer(336)
-        m[:] = bytes(336)
-        # exposure 1; flags: take alpha as 1, in SDR go back to Rec.709; the size; no bloom; gamma 1. No colour table and no tone curve: they
-        # come before the encoding this checks.
-        struct.pack_into("<3fI2I2f", m, 0, 1, 1, 1, 256 | (0 if hdr else 4096), W, H, 1 / W, 1 / H)
-        struct.pack_into("<f", m, 56, 1.0)
-        DEV.ok(LIB.vg_bind_buffer(post, *names["g_constants"][:2], constants), "constants")
-        DEV.ok(LIB.vg_bind_image(post, *names["g_sceneColor"][:2], 0, image(W, H, RGBA16F, 0, scene.astype(np.float16))), "scene")
-        DEV.ok(LIB.vg_bind_image(post, *names["g_result"][:2], 0, target), "result")
-    else:
-        stand_in = image(W, H, fmt, 0, np.concatenate([expected, np.ones((H, W, 1))], 2).astype(np.float16) if hdr
-                         else np.round(np.concatenate([expected, np.ones((H, W, 1))], 2) * 255).astype(np.uint8))
-        filling = steps.layout(stand_in)
-        fill_pipe = steps.draws(filling, [0, 0, 0, 0, 0])
-    ui = ui_picture()
-    ui_image = image(W, H, RGBA8, 0, ui)
-    ratio = 1.5
-    dw, dh = round(W / ratio), round(H / ratio)
-    js = jitters(ratio)
-    depths = [image(dw, dh, R32F, 0, depth_at(dw, dh, j)) for j in js]
-    over = steps.layout(ui_image)
-    over_pipe = steps.draws(over, [1, 1, 7, 1, 7])   # its colour is multiplied by its alpha already
-    composite = None
-    if hdr and gpu.have_game():
-        name = "composite_frame.gpc"
-        comp, names, _, g = gpu.GPC.build(DEV, name, "CompositeFrameLayout", 0)
-        shader = g["computePipelines"][0]["computeShader"]
-        comp_pipe = DEV.compute(comp, gpu.GPC.module(name, shader), shader_entry(gpu.GPC.module(name, shader)), "CompositeFrame")
-        constants, m = DEV.buffer(48)
-        struct.pack_into("<2I2f2I2fI", m, 0, 1, 2, 250.0, 0.6, W, H, 1 / W, 1 / H, 3)   # as the game fills them (0x90a2f0): Rec.2020, PQ
-        screen = image(W, H, RGBA16F, 5)
-        DEV.ok(LIB.vg_bind_buffer(comp, *names["g_constants"][:2], constants), "constants")
-        DEV.ok(LIB.vg_bind_image(comp, *names["g_scene"][:2], 0, target), "scene")
-        DEV.ok(LIB.vg_bind_image(comp, *names["g_ui"][:2], 0, ui_image), "ui")
-        DEV.ok(LIB.vg_bind_image(comp, *names["g_result"][:2], 0, screen), "screen")
-        composite = comp_pipe, comp, screen
-    haze = dict(exposure=0.8, saturation=0.35, tint=(0.7, 0.85, 1.0, 1.0), fill=(0.5, 0.6, 0.75, 0.55))
-    steps.effect(**haze)
+class Game:
+    """The game's last steps in one frame of W x H: the finished picture, then the UI. Kiln's are recorded between them."""
 
-    def run(effect, with_ui, i, final=True):
-        DEV.begin()
+    def __init__(self, hdr):
+        self.hdr = hdr
+        self.fmt = RGBA16F if hdr else RGBA8
+        world, self.z = synthetic_world()
+        scene = np.concatenate([world, np.ones((H, W, 1))], 2)
+        self.target = target = image(W, H, self.fmt, 6)
+        self.steps = steps = Steps(W, H, self.fmt, target)
+        expected = srgb(world @ TO_2020.T if hdr else world)
+        self.expected = expected = expected if hdr else np.clip(expected, 0, 1)
+        self.fill = self.composite = self.post = None
         if gpu.have_game():
-            LIB.vg_cmd_storage(target)
-            LIB.vg_cmd_bind_compute(post_pipe, post)
+            glob = gpu.GPC or gpu.GpcLayouts()
+            gpu.GPC = glob
+            name = "renderer/post/post_processing.gpc"
+            post, names, _, g = glob.build(DEV, name, "PostProcessing_Composite_PostUpscaleLayout", 0)
+            shader = [p for p in g["computePipelines"] if "PostUpscale" in p["name"]][0]["computeShader"]
+            self.post = DEV.compute(post, glob.module(name, shader), shader_entry(glob.module(name, shader)), "PostUpscale"), post
+            constants, m = DEV.buffer(336)
+            m[:] = bytes(336)
+            # exposure 1; flags: take alpha as 1, in SDR go back to Rec.709; the size; no bloom; gamma 1. No colour table and no tone curve: they
+            # come before the encoding this checks.
+            struct.pack_into("<3fI2I2f", m, 0, 1, 1, 1, 256 | (0 if hdr else 4096), W, H, 1 / W, 1 / H)
+            struct.pack_into("<f", m, 56, 1.0)
+            DEV.ok(LIB.vg_bind_buffer(post, *names["g_constants"][:2], constants), "constants")
+            DEV.ok(LIB.vg_bind_image(post, *names["g_sceneColor"][:2], 0, image(W, H, RGBA16F, 0, scene.astype(np.float16))), "scene")
+            DEV.ok(LIB.vg_bind_image(post, *names["g_result"][:2], 0, target), "result")
+        else:
+            filling = steps.layout(image(W, H, self.fmt, 0, self.encoded(expected)))
+            self.fill = steps.draws(filling, [0, 0, 0, 0, 0]), filling
+        self.ui = ui_picture()
+        ui_image = image(W, H, RGBA8, 0, self.ui)
+        over = steps.layout(ui_image)
+        self.over = steps.draws(over, [1, 1, 7, 1, 7]), over   # its colour is multiplied by its alpha already
+        if hdr and gpu.have_game():
+            name = "composite_frame.gpc"
+            comp, names, _, g = gpu.GPC.build(DEV, name, "CompositeFrameLayout", 0)
+            shader = g["computePipelines"][0]["computeShader"]
+            pipe = DEV.compute(comp, gpu.GPC.module(name, shader), shader_entry(gpu.GPC.module(name, shader)), "CompositeFrame")
+            constants, m = DEV.buffer(48)
+            struct.pack_into("<2I2f2I2fI", m, 0, 1, 2, 250.0, 0.6, W, H, 1 / W, 1 / H, 3)   # as the game fills them (0x90a2f0): Rec.2020, PQ
+            screen = image(W, H, RGBA16F, 5)
+            DEV.ok(LIB.vg_bind_buffer(comp, *names["g_constants"][:2], constants), "constants")
+            DEV.ok(LIB.vg_bind_image(comp, *names["g_scene"][:2], 0, target), "scene")
+            DEV.ok(LIB.vg_bind_image(comp, *names["g_ui"][:2], 0, ui_image), "ui")
+            DEV.ok(LIB.vg_bind_image(comp, *names["g_result"][:2], 0, screen), "screen")
+            self.composite = pipe, comp, screen
+        self.shows_ui = not hdr or self.composite is not None
+
+    def encoded(self, rgb):
+        a = np.concatenate([rgb, np.ones((H, W, 1))], 2)
+        return a.astype(np.float16) if self.hdr else np.round(a * 255).astype(np.uint8)
+
+    def frame(self, between=None, ui=False, wanted=True):
+        """One frame; `between` records what Kiln does. What the player would see, or the finished picture without the UI."""
+        DEV.begin()
+        if self.post:
+            LIB.vg_cmd_storage(self.target)
+            LIB.vg_cmd_bind_compute(*self.post)
             LIB.vg_cmd_dispatch((W + 7) // 8, (H + 7) // 8, 1)
             LIB.vg_cmd_barrier()
         else:
-            steps.draw(target, fill_pipe, filling, 0)
-        if effect:
-            steps.record_copy()
-            steps.record_world()
-        shown = target
-        if with_ui and not hdr:
-            steps.draw(target, over_pipe, over)
-        LIB.vg_cmd_storage(target)
-        if with_ui and composite:
-            LIB.vg_cmd_sample(target)
-            LIB.vg_cmd_bind_compute(composite[0], composite[1])
+            self.steps.draw(self.target, *self.fill, 0)
+        if between:
+            between()
+        shown = self.target
+        if ui and not self.hdr:
+            self.steps.draw(self.target, *self.over)
+        LIB.vg_cmd_storage(self.target)
+        if ui and self.composite:
+            LIB.vg_cmd_sample(self.target)
+            LIB.vg_cmd_bind_compute(*self.composite[:2])
             LIB.vg_cmd_dispatch((W + 7) // 8, (H + 7) // 8, 1)
-            LIB.vg_cmd_storage(target)
-            shown = composite[2]
+            LIB.vg_cmd_storage(self.target)
+            shown = self.composite[2]
         DEV.submit()
-        return read(shown, W, H, fmt) if final else None
+        return read(shown, W, H, self.fmt) if wanted else None
 
-    plain = run(False, False, 0)
-    if gpu.have_game():
-        got = plain[..., :3].astype(float) / (1 if hdr else 255)
-        off = np.abs(got - expected) / np.maximum(expected, 1)
-        check(f"the game's shader leaves the sRGB curve on {'Rec.2020' if hdr else 'Rec.709'}, 1 is white" + (", brighter stays above 1" if hdr else ""),
-              off.max() < (0.004 if hdr else 1.01 / 255), f"largest difference {off.max():.5f}, brightest value {got.max():.3f}")
-    for i in range(2 * len(js)):
-        j = i % len(js)
-        steps.set_depth(depths[j], dw, dh, js[j], 1.0, 0.9, float(hdr))
-        run(True, False, j, final=False)
-    changed = run(True, False, 0)
-    much = read(steps.kept, W, H, R16F).astype(float)
-    near = much == 0
-    check("nearer than `from`: the game's picture to the bit", near.sum() > 20000 and np.array_equal(changed[near], plain[near]), f"{near.sum()} pixels")
-    full = much == 1
-    base = plain[..., :3].astype(float) / (1 if hdr else 255)
-    c = from_srgb(base)
-    if hdr:
-        c = c @ np.linalg.inv(TO_2020).T
-    c = c * haze["exposure"]
+    def linear(self, picture):
+        c = from_srgb(picture[..., :3].astype(float) / (1 if self.hdr else 255))
+        return c @ np.linalg.inv(TO_2020).T if self.hdr else c
+
+    def off_by(self, picture, linear):
+        """How far a picture is from linear light, in the picture's own encoding."""
+        wanted = srgb(linear @ TO_2020.T if self.hdr else linear)
+        return np.abs(picture[..., :3].astype(float) / (1 if self.hdr else 255) - (wanted if self.hdr else np.clip(wanted, 0, 1)))
+
+
+HAZE = dict(exposure=math.log2(0.8), saturation=0.35, tint=(srgb(0.7), srgb(0.85), 1.0, 1.0), fill=(srgb(0.5), srgb(0.6), srgb(0.75), 0.55))
+
+
+def hazed(c):
+    """HAZE worked out here: linear light in and out."""
+    c = c * 0.8
     grey = (c @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
-    c = grey + (c - grey) * haze["saturation"]
-    c = c * np.array(haze["tint"][:3])
-    c = c + (np.array(haze["fill"][:3]) - c) * haze["fill"][3]
-    wanted = srgb(c @ TO_2020.T if hdr else c)
-    got = changed[..., :3].astype(float) / (1 if hdr else 255)
-    off = np.abs(got - (wanted if hdr else np.clip(wanted, 0, 1)))[full]
-    check("from `full` on and in the sky: the whole effect", full.sum() > 20000 and np.isinf(z)[full].sum() > 10000 and off.max() < 0.006,
-          f"{full.sum()} pixels, {np.isinf(z)[full].sum()} of them sky, largest difference {off.max():.5f}")
-    if hdr:
+    c = (grey + (c - grey) * 0.35) * np.array([0.7, 0.85, 1.0])
+    return c + (np.array([0.5, 0.6, 0.75]) - c) * 0.55
+
+
+def whole(game, kiln):
+    """An effect on all of the world, under the UI."""
+    print(f"{'HDR' if game.hdr else 'SDR'}: the finished picture, Kiln's effect, the UI", flush=True)
+    same = np.array_equal
+    draw = lambda: kiln.record(game.target, W, H, game.fmt, game.hdr)
+    plain, plain_ui = game.frame(), game.frame(ui=True)
+    if game.post:
+        got = plain[..., :3].astype(float) / (1 if game.hdr else 255)
+        off = np.abs(got - game.expected) / np.maximum(game.expected, 1)
+        check(f"the game's shader leaves the sRGB curve on {'Rec.2020' if game.hdr else 'Rec.709'}, 1 is white" + (", brighter stays above 1" if game.hdr else ""),
+              off.max() < (0.004 if game.hdr else 1.01 / 255), f"largest difference {off.max():.5f}, brightest value {got.max():.3f}")
+    check("nothing plays: the game's picture to the bit", same(game.frame(draw), plain))
+    h = kiln.play(**HAZE)
+    before = kiln.status()[0]
+    first = game.frame(draw)
+    check("a frame Kiln isn't ready for is the game's", kiln.status()[0] > before or same(first, plain))
+    kiln.ready()
+    changed = game.frame(draw)
+    off = game.off_by(changed, hazed(game.linear(plain)))
+    check("all of the world has the effect", kiln.status()[0] > before and off.max() < 0.006 and not same(changed, plain), f"largest difference {off.max():.5f}")
+    if game.hdr:
         sun = plain[..., :3].max(2) > 2
-        kept = got[sun].max()
-        check("the sun stays brighter than white under the effect", kept > 1.05, f"{kept:.2f}")
-    check("alpha is untouched", np.array_equal(changed[..., 3], plain[..., 3]))
-    if not hdr or composite:
-        a, b = run(False, True, 0), run(True, True, 0)
-        solid, clear = ui[..., 3] == 255, ui[..., 3] == 0
-        check("an opaque pixel of the UI is the same to the bit with the effect", np.array_equal(a[solid], b[solid]), f"{solid.sum()} pixels")
-        world_changed = np.any(a[..., :3] != b[..., :3], 2)
-        check("and the world around it has the effect", world_changed[clear & full].mean() > 0.99, f"{100 * world_changed[clear & full].mean():.1f} % of the far pixels changed")
-        if args.picture and not hdr:
+        check("the sun stays brighter than white under it", changed[sun][:, :3].max() > 1.05, f"{changed[sun][:, :3].max():.2f}")
+    check("alpha is untouched", same(changed[..., 3], plain[..., 3]))
+    if game.shows_ui:
+        b = game.frame(draw, ui=True)
+        solid, clear = game.ui[..., 3] == 255, game.ui[..., 3] == 0
+        check("an opaque pixel of the UI is the same to the bit with the effect", same(plain_ui[solid], b[solid]), f"{solid.sum()} pixels")
+        world = np.any(plain_ui[..., :3] != b[..., :3], 2)[clear].mean()
+        check("and the world around it has it", world > 0.99, f"{100 * world:.1f} % of its pixels changed")
+        if args.picture and not game.hdr:
             Path(args.picture).mkdir(parents=True, exist_ok=True)
-            png(Path(args.picture) / "frame-without.png", np.ascontiguousarray(a[..., :3]))
-            png(Path(args.picture) / "frame-with.png", np.ascontiguousarray(b[..., :3]))
+            png(Path(args.picture) / "frame-without.png", np.ascontiguousarray(plain_ui[..., :3]))
+            png(Path(args.picture) / "frame-whole.png", np.ascontiguousarray(b[..., :3]))
+    kiln.stop(h)
+    check("stopped: the game's picture to the bit", same(game.frame(draw), plain))
+    # a second effect after the first, and darker corners: their place on the screen
+    a, b = kiln.play(exposure=1.0, order=1), kiln.play(vignette=(0, 0, 0, 1), vignette_radius=0.4, vignette_softness=0.5)
+    x, y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
+    away = np.hypot(x * W / H, y) / (0.5 * math.hypot(W / H, 1))
+    s = np.clip((away - 0.4) / 0.5, 0, 1)
+    off = game.off_by(game.frame(draw), game.linear(plain) * (1 - s * s * (3 - 2 * s))[..., None] * 2)
+    check("two effects in their order, one with dark corners", off.max() < (0.012 if game.hdr else 0.006), f"largest difference {off.max():.5f}")
+    kiln.stop(a)
+    kiln.stop(b)
+
+
+def formats(kiln):
+    """Every format the game's picture can have: an effect that changes nothing leaves all its values, and one that does arrives in the right channels."""
+    rng = np.random.default_rng(1)
+    for fmt, name in ((RGBA8, "RGBA8"), (BGRA8, "BGRA8"), (A2B10G10R10, "A2B10G10R10"), (A2R10G10B10, "A2R10G10B10"), (RGBA16F, "RGBA16F")):
+        if not LIB.vg_can_store(fmt):   # then the game, which writes it the same way, can't have it here either
+            print(f"  --   {name}: no compute shader can write it on this device", flush=True)
+            continue
+        w, h = 200, 120
+        given = rng.integers(0, 2 ** 32, (h, w), np.uint32) if fmt != RGBA16F else rng.random((h, w, 4)).astype(np.float16)
+        source, target = image(w, h, fmt, 0, given), image(w, h, fmt, 6)
+        steps = Steps(w, h, fmt, target)
+        layout = steps.layout(source)
+        pipe = steps.draws(layout, [0, 0, 0, 0, 0])
+
+        def frame():
+            DEV.begin()
+            steps.draw(target, pipe, layout, 0)
+            kiln.record(target, w, h, fmt, fmt == RGBA16F)
+            DEV.submit()
+            return read(target, w, h, fmt)
+        one = kiln.play()
+        frame()
+        kiln.ready()
+        got = frame()
+        same = np.abs(got - given.reshape(got.shape)).max() < 0.002 if fmt == RGBA16F else np.array_equal(got.view(np.uint32).reshape(h, w), given)
+        check(f"{name}: an effect that changes nothing changes nothing", same)
+        kiln.stop(one)
+        one = kiln.play(fill=(1, 0, 0, 1))
+        got = frame()[0, 0]
+        value = {RGBA8: lambda v: tuple(v[:3] / 255), BGRA8: lambda v: tuple(v[2::-1] / 255), A2B10G10R10: lambda v: tuple((int(v) >> s & 1023) / 1023 for s in (0, 10, 20)),
+                 A2R10G10B10: lambda v: tuple((int(v) >> s & 1023) / 1023 for s in (20, 10, 0)), RGBA16F: lambda v: tuple(v[:3] / srgb(TO_2020[:, 0]))}[fmt](got)
+        check(f"{name}: red is red", np.allclose(value, (1, 0, 0) if fmt != RGBA16F else (1, 1, 1), atol=0.005), str(tuple(round(float(v), 3) for v in value)))
+        kiln.stop(one)
+
+
+def in_flight(game, kiln):
+    """The GPU some frames behind, the images on their way out, another size."""
+    draw = lambda lag=None: kiln.record(game.target, W, H, game.fmt, game.hdr, lag)
+    plain = game.frame()
+    one = kiln.play(**HAZE)
+    game.frame(draw)
+    kiln.ready()
+    drawn, skipped, *_ = kiln.status()
+    for _ in range(12):
+        game.frame(lambda: draw(4), wanted=False)
+    a, b, *_ = kiln.status()
+    check("the GPU 4 frames behind: every frame is drawn in", (a - drawn, b - skipped) == (12, 0), f"{a - drawn} drawn, {b - skipped} left alone")
+    kept = kiln.number
+    for _ in range(8):
+        last = game.frame(lambda: draw(kiln.number - kept))
+    c, d, ms, _ = kiln.status()
+    check("nothing of what the GPU still uses is touched: such a frame is the game's", d - b >= 2 and np.array_equal(last, plain), f"{c - a} drawn, {d - b} left alone")
+    check("the GPU time is measured", 0 < ms < 20, f"{ms:.3f} ms")
+    kiln.stop(one)
+    check("the images are kept while a frame may use them", not kiln.lib.wg_release(kept - 1))
+    check("and go once it is through", kiln.lib.wg_release(kiln.number) == 1)
+    one = kiln.play(**HAZE)
+    game.frame(draw)
+    kiln.ready()
+    check("the next effect has them again", not np.array_equal(game.frame(draw), plain) and not kiln.status()[3])
+    kiln.stop(one)
 
 
 def shader_entry(code):
@@ -519,11 +676,31 @@ def cost():
 
 if args.cost:
     cost()
+elif args.validate:
+    missed = DEV.control("sync")
+    check("the layer notices what it should", not missed, ", ".join(missed))
+    kiln = Kiln()
+    for hdr in (False, True):
+        game = Game(hdr)
+        whole(game, kiln)
+        in_flight(game, kiln)
+    formats(kiln)
+    kiln.lib.wg_close()
+    found = [f for f in DEV.validation() if f["severity"] == "error"]
+    for f in found:
+        print(f"  {f['count']} x {f['id']}: {f['message'][:600]}", flush=True)
+    check("it has nothing to say about Kiln's steps", not found)
 else:
     if not gpu.have_game():
         print("KILN_GAME isn't set: the game's own steps are left out", flush=True)
-    order(False)
-    order(True)
-    distance()
+    kiln = Kiln()
+    if args.part != "distance":
+        for hdr in (False, True):
+            whole(Game(hdr), kiln)
+        in_flight(Game(False), kiln)
+        formats(kiln)
+    if args.part != "picture":
+        distance()
+    kiln.lib.wg_close()
 print("FAILED: " + "; ".join(failures) if failures else "all held", flush=True)
 sys.exit(1 if failures else 0)
