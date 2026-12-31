@@ -462,7 +462,7 @@ the form.
 
 ## Preparing mods
 
-**Preparing** a mod makes its files fit this game version. Players read this word everywhere (since 1.1.2); mod authors
+**Preparing** a mod makes its files fit this game version. Players read this word everywhere (since 1.1.1); mod authors
 call it cooking, and so do `kiln cook`, `cook.json`, the task kinds and the rest of this section.
 
 **Starting a local server.** After the backup, the launcher prepares the server's own enabled mods, including
