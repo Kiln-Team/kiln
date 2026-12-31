@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use tauri::AppHandle;
 
-fn dir(pack_id: &str) -> Result<PathBuf, Error> {
+pub(super) fn dir(pack_id: &str) -> Result<PathBuf, Error> {
     studio::dir_of(&dirs()?, pack_id)
 }
 

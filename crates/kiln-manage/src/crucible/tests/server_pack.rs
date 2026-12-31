@@ -42,7 +42,7 @@ fn write(p: PathBuf, text: &str) {
 
 /// The owner's PC: a server with alpha (both sides) and srvonly (server only) from the Library, a mod put there by hand,
 /// hud (client only) picked for players, and settings files of each kind.
-fn owner_server(t: &Tmp) -> (DataDirs, ServerInstance) {
+pub(super) fn owner_server(t: &Tmp) -> (DataDirs, ServerInstance) {
     let dirs = DataDirs::at(t.0.join("owner"));
     let alpha = lib_mod(&dirs, &t.0, "alpha", "both");
     let srv = lib_mod(&dirs, &t.0, "srvonly", "server");

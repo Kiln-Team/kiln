@@ -540,6 +540,7 @@ pub fn run(program: &'static program::Program) {
             commands::crucible::server_players_pack_set,
             commands::crucible::crucible_share_server,
             commands::crucible::crucible_server_shared,
+            commands::crucible::crucible_unshare,
             commands::crucible::crucible_server_preview,
             commands::crucible::crucible_server_put,
             commands::crucible::crucible_trust,

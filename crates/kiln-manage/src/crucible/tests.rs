@@ -14,6 +14,9 @@ pub(super) mod mod_updates;
 /// (0.2.0-dev.32.37) A server's pack for its players and a Crucible code put on a server, against this fake.
 #[cfg(test)]
 mod server_pack;
+/// Delete a pack shared from here (delete.rs), against this fake.
+#[cfg(test)]
+mod delete;
 
 const KEY: &str = "sessionkeysessionkeysessionkeysessionkey123"; // 43 characters, as a relay session
 const OWNER: &str = "195336310146334720";
@@ -42,6 +45,8 @@ struct State {
     limit_search: bool,                // GET /search answers 429 (slow down)
     completes: std::collections::VecDeque<(u16, &'static str)>, // the next answers to /complete: (status, error); 0: none in time
     over_limit: Option<&'static str>,  // a new version is refused with this message (its size)
+    deletes: std::collections::VecDeque<(u16, &'static str)>, // the next answers to DELETE: (status, error); 0: no connection
+    deleted: Vec<String>,              // what DELETE asked for (path and query)
     fail: BTreeMap<String, u16>,       // API paths (/codes/EMBE-RRUN) that answer this status (a service in trouble)
 }
 
@@ -250,7 +255,7 @@ impl Fake {
             (Method::Post, ["quickshare"]) | (Method::Post, ["packs"]) => {
                 s.seq += 1;
                 let id = format!("pck_{}", s.seq);
-                let code = format!("H7QK3MZ{}", &CODE_ALPHABET[s.packs.len()..s.packs.len() + 1]);
+                let code = format!("H7QK3MZ{}", &CODE_ALPHABET[s.packs.len() + s.deleted.len()..][..1]);
                 s.packs.insert(id.clone(), (code, "ember-run".into(), jbody["title"].as_str().unwrap_or("x").into(), None));
                 if anonymous { s.anonymous_keys.insert(id.clone(), owner_key.unwrap().into()); }
                 let (vid, uploads, have) = Self::add_version(&mut s, &id, jbody["index"].clone());
@@ -345,6 +350,28 @@ impl Fake {
                     s.public.remove(*id);
                 }
                 json(200, serde_json::json!({ "pack": Self::pack_view(&s, id) }))
+            }
+            (Method::Delete, ["packs", id]) => {
+                s.deleted.push(req.url.path_and_query.trim_start_matches("/kiln/crucible/api/v1").to_string());
+                if let Some((status, error)) = s.deletes.pop_front() {
+                    return if status == 0 { Err(crate::net::network_error(&req.url)) } else { json(status, serde_json::json!({ "error": error, "message": "Said by the service." })) };
+                }
+                if !anonymous && (!authed || s.reject_sessions) {
+                    return json(401, serde_json::json!({ "error": "signed-out", "message": "Sign in with Discord first." }));
+                }
+                if s.gone.contains(*id) {
+                    return json(410, serde_json::json!({ "error": "gone", "message": "This pack is no longer on Crucible." }));
+                }
+                if !s.packs.contains_key(*id) || (!anonymous && s.anonymous_keys.contains_key(*id)) {
+                    return json(404, serde_json::json!({ "error": "not-found", "message": "This pack is not on Crucible." }));
+                }
+                let public = s.public.contains(*id);
+                if !anonymous && req.url.path_and_query.split_once("?visibility=").map(|q| q.1) != Some(if public { "public" } else { "link" }) {
+                    return json(409, serde_json::json!({ "error": "changed", "message": "This pack was changed." }));
+                }
+                s.packs.remove(*id);
+                s.gone.insert(id.to_string());
+                json(200, if public { serde_json::json!({ "deleted": true, "filesUntil": "2027-02-06T00:00:00Z" }) } else { serde_json::json!({ "deleted": true }) })
             }
             (Method::Post, ["versions", _, "installed"]) => {
                 s.installs += 1;

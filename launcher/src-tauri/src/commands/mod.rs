@@ -461,6 +461,7 @@ pub const NAMES: &[&str] = &[
     "server_players_pack_set",
     "crucible_share_server",
     "crucible_server_shared",
+    "crucible_unshare",
     "crucible_server_preview",
     "crucible_server_put",
     "crucible_trust",
