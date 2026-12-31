@@ -41,7 +41,7 @@ language.name: 한국어. Plural forms: `other` only.
 | config(s) | 구성 | setting(s) | 설정 |
 | switch on / off; on / off | 켜기 / 끄기; 켜짐 / 꺼짐 | install / uninstall Kiln | 설치 / 제거 |
 | hook | 후크 | proxy | 프록시 |
-| cook (asset cooking) | 쿡 (쿡 중, 다시 쿡) | tick | 틱 |
+| cook (asset cooking) | 준비 (준비 중, 다시 준비) | tick | 틱 |
 | overlay | 오버레이 | upscaler | 업스케일러 |
 | frame cap | 프레임 제한 | frame generation | 프레임 생성 |
 | readout (graphics) | 정보 표시 | render scale / preset | 렌더링 배율 / 렌더링 프리셋 |
@@ -101,7 +101,7 @@ Confirm words (common.confirmWord.*): clean 정리, delete 삭제, forget 잊기
   끄기, and "The flame decides what loads" became "스위치가 정합니다".
 - **In the game, not yet the game's word.** The creative menu's item category "Building" is 건축 (the game has 건물,
   which means a structure).
-- **"cook"** is kept as the loan 쿡 (쿡 중, 쿡 완료, 다시 쿡). A native speaker may prefer 빌드 or 변환.
+- **"cook"** is 준비 (준비 중, 준비 완료, 다시 준비) since 1.1.2, when the English text became "prepare"; before, the loan 쿡.
 - **Phase names.** dllmain is left as Dllmain (a code name); early, boot, world are 초기, 부팅, 월드.
 - **Deck tab "Kiln", "Rich Presence", "Mod Manager Download", "Enshrouded Interactive Map"** stay in English (product
   or Discord/Nexus feature names).

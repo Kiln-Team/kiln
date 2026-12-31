@@ -96,7 +96,8 @@ what it says.
   package's cook must not change the package's files: ship `assets/assets.json`, `assets/cook.json` and
   `blocks/*.materials.json` as your own cook writes them, or that cook fails with a notice and the folder is unpacked
   again (so is a package's folder whose earlier cooked files could not be put back after a failed cook).
-  "Cook again" in a mod's menu (the Deck: Y on its row) cooks one mod whenever you want. Details:
+  "Prepare again" in a mod's menu (the Deck: Y on its row) and on the notice about a mod that failed cooks one mod
+  whenever you want: the launcher says "prepare" to players. Details:
   [../launcher/app.md](../launcher/app.md), "Preparing mods".
 - **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force] [--no-cache]`
   cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
