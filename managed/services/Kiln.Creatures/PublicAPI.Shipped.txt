@@ -420,6 +420,20 @@ Kiln.CircleState.State.get -> Kiln.EnemyState
 Kiln.CircleState.State.init -> void
 Kiln.CircleState.TargetLost.get -> bool
 Kiln.CircleState.TargetLost.init -> void
+Kiln.ControlledTargetInfo
+Kiln.ControlledTargetInfo.<Clone>$() -> Kiln.ControlledTargetInfo!
+Kiln.ControlledTargetInfo.ControlledTargetInfo() -> void
+Kiln.ControlledTargetInfo.Creature.get -> Kiln.EntityId
+Kiln.ControlledTargetInfo.Creature.init -> void
+Kiln.ControlledTargetInfo.DisplayName.get -> string!
+Kiln.ControlledTargetInfo.DisplayName.init -> void
+Kiln.ControlledTargetInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ControlledTargetInfo.DisplayNameSource.init -> void
+Kiln.ControlledTargetInfo.Equals(Kiln.ControlledTargetInfo? other) -> bool
+Kiln.ControlledTargetInfo.Pending.get -> bool
+Kiln.ControlledTargetInfo.Pending.init -> void
+Kiln.ControlledTargetInfo.Target.get -> Kiln.EntityId
+Kiln.ControlledTargetInfo.Target.init -> void
 Kiln.CreatureAdminCommands
 Kiln.CreatureChangedEvent
 Kiln.CreatureChangedEvent.Entity.get -> Kiln.EntityId
@@ -524,6 +538,30 @@ Kiln.CreatureKind.Enemy = 1 -> Kiln.CreatureKind
 Kiln.CreatureKind.None = 0 -> Kiln.CreatureKind
 Kiln.CreatureKind.Villager = 4 -> Kiln.CreatureKind
 Kiln.CreatureKind.Wildlife = 2 -> Kiln.CreatureKind
+Kiln.CreatureMove
+Kiln.CreatureMove.Cancel() -> bool
+Kiln.CreatureMove.Completion.get -> System.Threading.Tasks.Task<Kiln.MoveEnd>!
+Kiln.CreatureMove.Creature.get -> Kiln.EntityId
+Kiln.CreatureMove.Ended.get -> bool
+Kiln.CreatureMove.Next.get -> int
+Kiln.CreatureMove.Options.get -> Kiln.MoveAlongOptions!
+Kiln.CreatureMove.Points.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldPosition>!
+Kiln.CreatureNoiseInfo
+Kiln.CreatureNoiseInfo.<Clone>$() -> Kiln.CreatureNoiseInfo!
+Kiln.CreatureNoiseInfo.Creature.get -> Kiln.EntityId
+Kiln.CreatureNoiseInfo.Creature.init -> void
+Kiln.CreatureNoiseInfo.CreatureNoiseInfo() -> void
+Kiln.CreatureNoiseInfo.DisplayName.get -> string!
+Kiln.CreatureNoiseInfo.DisplayName.init -> void
+Kiln.CreatureNoiseInfo.Equals(Kiln.CreatureNoiseInfo? other) -> bool
+Kiln.CreatureNoiseInfo.IsLatestSuspicion.get -> bool
+Kiln.CreatureNoiseInfo.IsLatestSuspicion.init -> void
+Kiln.CreatureNoiseInfo.Position.get -> Kiln.WorldPosition
+Kiln.CreatureNoiseInfo.Position.init -> void
+Kiln.CreatureNoiseInfo.ReactPosition.get -> Kiln.WorldPosition?
+Kiln.CreatureNoiseInfo.ReactPosition.init -> void
+Kiln.CreatureNoiseInfo.Source.get -> Kiln.EntityId
+Kiln.CreatureNoiseInfo.Source.init -> void
 Kiln.CreatureRank
 Kiln.CreatureRank.Boss = 2 -> Kiln.CreatureRank
 Kiln.CreatureRank.Elite = 1 -> Kiln.CreatureRank
@@ -539,6 +577,7 @@ Kiln.CreatureRef.Attacks.get -> Kiln.AttackControl
 Kiln.CreatureRef.Circle(Kiln.CircleOrder! order) -> Kiln.CircleResult!
 Kiln.CreatureRef.Circling.get -> Kiln.CircleState?
 Kiln.CreatureRef.Command.get -> Kiln.CreatureCommands
+Kiln.CreatureRef.ControlledTarget.get -> Kiln.ControlledTargetInfo?
 Kiln.CreatureRef.CreatureRef() -> void
 Kiln.CreatureRef.DamageFactor.get -> float
 Kiln.CreatureRef.DamageFactor.set -> void
@@ -556,9 +595,11 @@ Kiln.CreatureRef.Features.get -> Kiln.CreatureRef.FeatureAccess!
 Kiln.CreatureRef.FlyTo(Kiln.WorldPosition place, bool holdFire = true) -> Kiln.CircleResult!
 Kiln.CreatureRef.Footing.get -> Kiln.BodyFooting
 Kiln.CreatureRef.ForgetTarget(Kiln.EntityId target) -> void
+Kiln.CreatureRef.HoldThreat(Kiln.EntityId target) -> Kiln.ThreatHoldResult!
 Kiln.CreatureRef.Home.get -> Kiln.WorldPosition
 Kiln.CreatureRef.Home.set -> void
 Kiln.CreatureRef.Inspect() -> Kiln.CreatureInfo?
+Kiln.CreatureRef.LastNoise.get -> Kiln.CreatureNoiseInfo?
 Kiln.CreatureRef.Level.get -> int
 Kiln.CreatureRef.Level.set -> void
 Kiln.CreatureRef.Loot.get -> Kiln.CreatureRef.LootAccess!
@@ -577,19 +618,24 @@ Kiln.CreatureRef.LootAccess.Tier.get -> int?
 Kiln.CreatureRef.LootAccess.Tier.set -> void
 Kiln.CreatureRef.Model.get -> Kiln.GameModelRef
 Kiln.CreatureRef.Model.set -> void
+Kiln.CreatureRef.Move.get -> Kiln.CreatureMove?
+Kiln.CreatureRef.MoveAlong(System.Collections.Generic.IEnumerable<Kiln.WorldPosition>! points, Kiln.MoveAlongOptions? options = null) -> Kiln.MoveAlongResult!
 Kiln.CreatureRef.Phase.get -> uint
 Kiln.CreatureRef.PreferTarget(Kiln.EntityId target, double seconds = 5, float threat = 5000) -> void
 Kiln.CreatureRef.ReleaseTarget() -> void
+Kiln.CreatureRef.ReleaseThreat(Kiln.EntityId target) -> Kiln.ThreatHoldResult!
 Kiln.CreatureRef.Reset() -> int
 Kiln.CreatureRef.Resistance.get -> Kiln.CreatureRef.ResistanceAccess!
 Kiln.CreatureRef.ResistanceAccess
 Kiln.CreatureRef.ResistanceAccess.Reset(Kiln.DamageKind kind) -> void
 Kiln.CreatureRef.ResistanceAccess.this[Kiln.DamageKind kind].get -> float
 Kiln.CreatureRef.ResistanceAccess.this[Kiln.DamageKind kind].set -> void
+Kiln.CreatureRef.Rouse() -> Kiln.RouseResult!
 Kiln.CreatureRef.Scale.get -> float
 Kiln.CreatureRef.Scale.set -> void
 Kiln.CreatureRef.SetPhase(System.Guid phase) -> void
 Kiln.CreatureRef.SetPhase(string! name) -> void
+Kiln.CreatureRef.Settle() -> Kiln.RouseResult!
 Kiln.CreatureRef.SpeedFactor.get -> float
 Kiln.CreatureRef.SpeedFactor.set -> void
 Kiln.CreatureRef.State.get -> Kiln.EnemyState
@@ -927,6 +973,56 @@ Kiln.GuardOrder.Target.get -> Kiln.EntityId
 Kiln.GuardOrder.Target.init -> void
 Kiln.GuardOrder.ThreatsSent.get -> int
 Kiln.Is
+Kiln.JobHandlerInfo
+Kiln.JobHandlerInfo.<Clone>$() -> Kiln.JobHandlerInfo!
+Kiln.JobHandlerInfo.DisplayName.get -> string!
+Kiln.JobHandlerInfo.DisplayName.init -> void
+Kiln.JobHandlerInfo.Equals(Kiln.JobHandlerInfo? other) -> bool
+Kiln.JobHandlerInfo.Id.get -> uint
+Kiln.JobHandlerInfo.Id.init -> void
+Kiln.JobHandlerInfo.JobHandlerInfo() -> void
+Kiln.JobHandlerInfo.Mine.get -> bool
+Kiln.JobHandlerInfo.Mine.init -> void
+Kiln.JobHandlerInfo.Mod.get -> string?
+Kiln.JobHandlerInfo.Mod.init -> void
+Kiln.MoveAlongOptions
+Kiln.MoveAlongOptions.<Clone>$() -> Kiln.MoveAlongOptions!
+Kiln.MoveAlongOptions.Allies.get -> bool
+Kiln.MoveAlongOptions.Allies.init -> void
+Kiln.MoveAlongOptions.Arrive.get -> double
+Kiln.MoveAlongOptions.Arrive.init -> void
+Kiln.MoveAlongOptions.Equals(Kiln.MoveAlongOptions? other) -> bool
+Kiln.MoveAlongOptions.Fights.get -> Kiln.MoveFights
+Kiln.MoveAlongOptions.Fights.init -> void
+Kiln.MoveAlongOptions.MoveAlongOptions() -> void
+Kiln.MoveAlongOptions.NeedsClearLine.get -> bool
+Kiln.MoveAlongOptions.NeedsClearLine.init -> void
+Kiln.MoveAlongOptions.StuckAfter.get -> System.TimeSpan
+Kiln.MoveAlongOptions.StuckAfter.init -> void
+Kiln.MoveAlongOptions.TimeLimit.get -> System.TimeSpan
+Kiln.MoveAlongOptions.TimeLimit.init -> void
+Kiln.MoveAlongResult
+Kiln.MoveAlongResult.<Clone>$() -> Kiln.MoveAlongResult!
+Kiln.MoveAlongResult.Deconstruct(out bool Ok, out Kiln.CreatureMove? Move, out string? Reason) -> void
+Kiln.MoveAlongResult.DisplayName.get -> string!
+Kiln.MoveAlongResult.Equals(Kiln.MoveAlongResult? other) -> bool
+Kiln.MoveAlongResult.Move.get -> Kiln.CreatureMove?
+Kiln.MoveAlongResult.Move.init -> void
+Kiln.MoveAlongResult.MoveAlongResult(bool Ok, Kiln.CreatureMove? Move, string? Reason) -> void
+Kiln.MoveAlongResult.Ok.get -> bool
+Kiln.MoveAlongResult.Ok.init -> void
+Kiln.MoveAlongResult.Reason.get -> string?
+Kiln.MoveAlongResult.Reason.init -> void
+Kiln.MoveEnd
+Kiln.MoveEnd.Arrived = 0 -> Kiln.MoveEnd
+Kiln.MoveEnd.Cancelled = 4 -> Kiln.MoveEnd
+Kiln.MoveEnd.Gone = 3 -> Kiln.MoveEnd
+Kiln.MoveEnd.Stuck = 1 -> Kiln.MoveEnd
+Kiln.MoveEnd.TimedOut = 2 -> Kiln.MoveEnd
+Kiln.MoveFights
+Kiln.MoveFights.Drop = 1 -> Kiln.MoveFights
+Kiln.MoveFights.OnTheWay = 0 -> Kiln.MoveFights
+Kiln.MoveFights.Resume = 2 -> Kiln.MoveFights
 Kiln.NpcView
 Kiln.NpcView.Creature.get -> Kiln.CreatureRef
 Kiln.NpcView.Entity.get -> Kiln.EntityId
@@ -939,6 +1035,22 @@ Kiln.NpcView.Position.get -> Kiln.WorldPosition?
 Kiln.NpcView.State.get -> Kiln.EnemyState
 Kiln.NpcView.Target.get -> Kiln.EntityId
 Kiln.NpcView.TargetDistance.get -> double?
+Kiln.RouseResult
+Kiln.RouseResult.<Clone>$() -> Kiln.RouseResult!
+Kiln.RouseResult.After.get -> Kiln.EnemyState
+Kiln.RouseResult.After.init -> void
+Kiln.RouseResult.Before.get -> Kiln.EnemyState
+Kiln.RouseResult.Before.init -> void
+Kiln.RouseResult.Changed.get -> bool
+Kiln.RouseResult.Changed.init -> void
+Kiln.RouseResult.Deconstruct(out bool Ok, out bool Changed, out Kiln.EnemyState Before, out Kiln.EnemyState After, out string? Reason) -> void
+Kiln.RouseResult.DisplayName.get -> string!
+Kiln.RouseResult.Equals(Kiln.RouseResult? other) -> bool
+Kiln.RouseResult.Ok.get -> bool
+Kiln.RouseResult.Ok.init -> void
+Kiln.RouseResult.Reason.get -> string?
+Kiln.RouseResult.Reason.init -> void
+Kiln.RouseResult.RouseResult(bool Ok, bool Changed, Kiln.EnemyState Before, Kiln.EnemyState After, string? Reason) -> void
 Kiln.RuleAction
 Kiln.RuleAction.ToJson() -> string!
 Kiln.RuleCondition
@@ -1051,6 +1163,20 @@ Kiln.StateCondition.WantsToFlee = 17 -> Kiln.StateCondition
 Kiln.StateCondition.WantsToLand = 24 -> Kiln.StateCondition
 Kiln.StateCondition.WantsToSleep = 27 -> Kiln.StateCondition
 Kiln.StateCondition.WasHookshotTargetRecently = 20 -> Kiln.StateCondition
+Kiln.ThreatHoldResult
+Kiln.ThreatHoldResult.<Clone>$() -> Kiln.ThreatHoldResult!
+Kiln.ThreatHoldResult.Changed.get -> bool
+Kiln.ThreatHoldResult.Changed.init -> void
+Kiln.ThreatHoldResult.Deconstruct(out bool Ok, out bool Held, out bool Changed, out string? Reason) -> void
+Kiln.ThreatHoldResult.DisplayName.get -> string!
+Kiln.ThreatHoldResult.Equals(Kiln.ThreatHoldResult? other) -> bool
+Kiln.ThreatHoldResult.Held.get -> bool
+Kiln.ThreatHoldResult.Held.init -> void
+Kiln.ThreatHoldResult.Ok.get -> bool
+Kiln.ThreatHoldResult.Ok.init -> void
+Kiln.ThreatHoldResult.Reason.get -> string?
+Kiln.ThreatHoldResult.Reason.init -> void
+Kiln.ThreatHoldResult.ThreatHoldResult(bool Ok, bool Held, bool Changed, string? Reason) -> void
 Kiln.Villager
 Kiln.Villager.AnimationGraph.get -> Kiln.AnimationGraphInfo?
 Kiln.Villager.Entity.get -> Kiln.EntityId
@@ -1403,6 +1529,7 @@ Kiln.Villagers
 abstract Kiln.VillagerFightOrder.<Clone>$() -> Kiln.VillagerFightOrder!
 const Kiln.Animals.ReadCapability = "animals.read" -> string!
 const Kiln.Animals.WriteCapability = "animals.write" -> string!
+const Kiln.Creatures.DefaultNoiseAwareness = 0.1 -> float
 const Kiln.Villager.MaxRange = 256 -> double
 const Kiln.Villagers.HoldCapability = "villagers.hold" -> string!
 const Kiln.Villagers.HoldRadius = 4 -> double
@@ -1439,10 +1566,16 @@ override Kiln.CircleResult.ToString() -> string!
 override Kiln.CircleState.Equals(object? obj) -> bool
 override Kiln.CircleState.GetHashCode() -> int
 override Kiln.CircleState.ToString() -> string!
+override Kiln.ControlledTargetInfo.Equals(object? obj) -> bool
+override Kiln.ControlledTargetInfo.GetHashCode() -> int
+override Kiln.ControlledTargetInfo.ToString() -> string!
 override Kiln.CreatureChangedEvent.ToString() -> string!
 override Kiln.CreatureInfo.Equals(object? obj) -> bool
 override Kiln.CreatureInfo.GetHashCode() -> int
 override Kiln.CreatureInfo.ToString() -> string!
+override Kiln.CreatureNoiseInfo.Equals(object? obj) -> bool
+override Kiln.CreatureNoiseInfo.GetHashCode() -> int
+override Kiln.CreatureNoiseInfo.ToString() -> string!
 override Kiln.CreatureRef.ToString() -> string!
 override Kiln.CreatureSpawnRule.Equals(object? obj) -> bool
 override Kiln.CreatureSpawnRule.GetHashCode() -> int
@@ -1463,9 +1596,24 @@ override Kiln.GuardOptions.ToString() -> string!
 override Kiln.GuardOrder.Equals(object? obj) -> bool
 override Kiln.GuardOrder.GetHashCode() -> int
 override Kiln.GuardOrder.ToString() -> string!
+override Kiln.JobHandlerInfo.Equals(object? obj) -> bool
+override Kiln.JobHandlerInfo.GetHashCode() -> int
+override Kiln.JobHandlerInfo.ToString() -> string!
+override Kiln.MoveAlongOptions.Equals(object? obj) -> bool
+override Kiln.MoveAlongOptions.GetHashCode() -> int
+override Kiln.MoveAlongOptions.ToString() -> string!
+override Kiln.MoveAlongResult.Equals(object? obj) -> bool
+override Kiln.MoveAlongResult.GetHashCode() -> int
+override Kiln.MoveAlongResult.ToString() -> string!
+override Kiln.RouseResult.Equals(object? obj) -> bool
+override Kiln.RouseResult.GetHashCode() -> int
+override Kiln.RouseResult.ToString() -> string!
 override Kiln.RulesStatus.Equals(object? obj) -> bool
 override Kiln.RulesStatus.GetHashCode() -> int
 override Kiln.RulesStatus.ToString() -> string!
+override Kiln.ThreatHoldResult.Equals(object? obj) -> bool
+override Kiln.ThreatHoldResult.GetHashCode() -> int
+override Kiln.ThreatHoldResult.ToString() -> string!
 override Kiln.Villager.ToString() -> string!
 override Kiln.VillagerAttackAsk.Equals(object? obj) -> bool
 override Kiln.VillagerAttackAsk.GetHashCode() -> int
@@ -1568,14 +1716,20 @@ static Kiln.ArsenalInfo.operator ==(Kiln.ArsenalInfo? left, Kiln.ArsenalInfo? ri
 static Kiln.ArsenalRulesStatus.operator !=(Kiln.ArsenalRulesStatus? left, Kiln.ArsenalRulesStatus? right) -> bool
 static Kiln.ArsenalRulesStatus.operator ==(Kiln.ArsenalRulesStatus? left, Kiln.ArsenalRulesStatus? right) -> bool
 static Kiln.Arsenals.Action(string! name, System.Action<Kiln.NpcView!>! run) -> void
+static Kiln.Arsenals.Actions.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.Arsenals.Available.get -> bool
 static Kiln.Arsenals.Condition(string! name, System.Func<Kiln.NpcView!, bool>! check, double every = 1) -> void
 static Kiln.Arsenals.ConditionStats(Kiln.RuleCondition! condition) -> (ulong Evaluated, ulong True)
+static Kiln.Arsenals.Conditions.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.Arsenals.Define(string! name, Kiln.ArsenalSpec! spec) -> Kiln.ArsenalHandle!
 static Kiln.Arsenals.Extend(System.Guid arsenal, Kiln.ArsenalSpec! spec) -> Kiln.ArsenalHandle!
 static Kiln.Arsenals.Extend(string! template, Kiln.ArsenalSpec! spec) -> Kiln.ArsenalHandle!
+static Kiln.Arsenals.FindAction(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.Arsenals.FindCondition(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.Arsenals.FindJobHandler(uint id) -> Kiln.JobHandlerInfo?
 static Kiln.Arsenals.Info(System.Guid id) -> Kiln.ArsenalInfo?
 static Kiln.Arsenals.JobHandler(uint id, nint function, nint user = 0) -> void
+static Kiln.Arsenals.JobHandlers.get -> System.Collections.Generic.IReadOnlyList<Kiln.JobHandlerInfo!>!
 static Kiln.Arsenals.OfTemplate(string! template) -> System.Guid?
 static Kiln.Arsenals.PumpCost.get -> (double Milliseconds, long Pumps)
 static Kiln.Arsenals.Refresh() -> int
@@ -1592,9 +1746,13 @@ static Kiln.CircleResult.operator !=(Kiln.CircleResult? left, Kiln.CircleResult?
 static Kiln.CircleResult.operator ==(Kiln.CircleResult? left, Kiln.CircleResult? right) -> bool
 static Kiln.CircleState.operator !=(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
 static Kiln.CircleState.operator ==(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
+static Kiln.ControlledTargetInfo.operator !=(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool
+static Kiln.ControlledTargetInfo.operator ==(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool
 static Kiln.CreatureAdminCommands.Register() -> Kiln.CommandRegistration!
 static Kiln.CreatureInfo.operator !=(Kiln.CreatureInfo? left, Kiln.CreatureInfo? right) -> bool
 static Kiln.CreatureInfo.operator ==(Kiln.CreatureInfo? left, Kiln.CreatureInfo? right) -> bool
+static Kiln.CreatureNoiseInfo.operator !=(Kiln.CreatureNoiseInfo? left, Kiln.CreatureNoiseInfo? right) -> bool
+static Kiln.CreatureNoiseInfo.operator ==(Kiln.CreatureNoiseInfo? left, Kiln.CreatureNoiseInfo? right) -> bool
 static Kiln.CreatureRanks.AddElite(string! pattern) -> System.IDisposable!
 static Kiln.CreatureRanks.AddNotElite(string! pattern) -> System.IDisposable!
 static Kiln.CreatureRanks.DisplayName(this Kiln.CreatureRank rank) -> string!
@@ -1617,6 +1775,7 @@ static Kiln.Creatures.ApplyJson(string! sectionJson, string! owner, string! sour
 static Kiln.Creatures.Available.get -> bool
 static Kiln.Creatures.FootingOf(Kiln.EntityId body) -> Kiln.BodyFooting
 static Kiln.Creatures.GuardOrders.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuardOrder!>!
+static Kiln.Creatures.MakeNoise(Kiln.WorldPosition position, float range, Kiln.EntityId source = default(Kiln.EntityId), float awareness = 0.1, bool sneaking = false) -> void
 static Kiln.Creatures.Near(Kiln.WorldPosition center, double radius, Kiln.CreatureKind? kind = null) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 static Kiln.Creatures.Of(Kiln.EntityId entity) -> Kiln.CreatureRef
 static Kiln.Creatures.RefreshCopies(Kiln.EntityId entity = default(Kiln.EntityId)) -> int
@@ -1649,12 +1808,22 @@ static Kiln.Is.TargetBetween(double min, double max) -> Kiln.RuleCondition!
 static Kiln.Is.TargetBeyond(double metres) -> Kiln.RuleCondition!
 static Kiln.Is.TargetWithin(double metres) -> Kiln.RuleCondition!
 static Kiln.Is.TimeBetween(double from, double to) -> Kiln.RuleCondition!
+static Kiln.JobHandlerInfo.operator !=(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
+static Kiln.JobHandlerInfo.operator ==(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
+static Kiln.MoveAlongOptions.operator !=(Kiln.MoveAlongOptions? left, Kiln.MoveAlongOptions? right) -> bool
+static Kiln.MoveAlongOptions.operator ==(Kiln.MoveAlongOptions? left, Kiln.MoveAlongOptions? right) -> bool
+static Kiln.MoveAlongResult.operator !=(Kiln.MoveAlongResult? left, Kiln.MoveAlongResult? right) -> bool
+static Kiln.MoveAlongResult.operator ==(Kiln.MoveAlongResult? left, Kiln.MoveAlongResult? right) -> bool
+static Kiln.RouseResult.operator !=(Kiln.RouseResult? left, Kiln.RouseResult? right) -> bool
+static Kiln.RouseResult.operator ==(Kiln.RouseResult? left, Kiln.RouseResult? right) -> bool
 static Kiln.RuleIds.Attack(string! name) -> System.Guid
 static Kiln.RuleIds.Derive(string! mod, string! kind, string! name) -> System.Guid
 static Kiln.RuleIds.Fnv(System.Guid g) -> uint
 static Kiln.RuleIds.Phase(string! name) -> System.Guid
 static Kiln.RulesStatus.operator !=(Kiln.RulesStatus? left, Kiln.RulesStatus? right) -> bool
 static Kiln.RulesStatus.operator ==(Kiln.RulesStatus? left, Kiln.RulesStatus? right) -> bool
+static Kiln.ThreatHoldResult.operator !=(Kiln.ThreatHoldResult? left, Kiln.ThreatHoldResult? right) -> bool
+static Kiln.ThreatHoldResult.operator ==(Kiln.ThreatHoldResult? left, Kiln.ThreatHoldResult? right) -> bool
 static Kiln.VillagerAttackAsk.operator !=(Kiln.VillagerAttackAsk? left, Kiln.VillagerAttackAsk? right) -> bool
 static Kiln.VillagerAttackAsk.operator ==(Kiln.VillagerAttackAsk? left, Kiln.VillagerAttackAsk? right) -> bool
 static Kiln.VillagerAttackChoice.Ability(string! id) -> Kiln.VillagerAttackChoice!
@@ -1718,6 +1887,7 @@ static Kiln.Villagers.Of(Kiln.EntityId entity) -> Kiln.Villager?
 static Kiln.Villagers.Watch(Kiln.EntityId entity) -> void
 static readonly Kiln.GuardOptions.Default -> Kiln.GuardOptions!
 static readonly Kiln.GuardOptions.EventOnly -> Kiln.GuardOptions!
+static readonly Kiln.MoveAlongOptions.Default -> Kiln.MoveAlongOptions!
 static readonly Kiln.VillagerAttackChoice.MaxHold -> System.TimeSpan
 static readonly Kiln.VillagerFollowOptions.Default -> Kiln.VillagerFollowOptions!
 static readonly Kiln.VillagerHoldOptions.Default -> Kiln.VillagerHoldOptions!

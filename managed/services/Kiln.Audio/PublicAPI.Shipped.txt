@@ -366,6 +366,7 @@ static Kiln.Sound.PlayLoopOn(Kiln.SoundId cue, Kiln.EntityId entity, float volum
 static Kiln.Sound.PlayMusic(Kiln.SoundId cue, float volume = 1, System.TimeSpan fadeIn = default(System.TimeSpan)) -> Kiln.SoundHandle
 static Kiln.Sound.PlayOn(Kiln.SoundId cue, Kiln.EntityId entity, float volume = 1) -> Kiln.SoundHandle
 static Kiln.Sound.Replace(Kiln.SoundId cue, Kiln.SoundId replacement) -> bool
+static Kiln.Sound.ReplacementOf(Kiln.SoundId cue) -> Kiln.SoundId?
 static Kiln.Sound.Restore(Kiln.SoundId cue) -> void
 static Kiln.Sound.SetPitch(Kiln.SoundHandle h, float pitch, System.TimeSpan fade = default(System.TimeSpan)) -> void
 static Kiln.Sound.SetPosition(Kiln.SoundHandle h, Kiln.WorldPosition at) -> void

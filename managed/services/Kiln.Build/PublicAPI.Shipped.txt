@@ -1,4 +1,33 @@
 #nullable enable
+Kiln.AltarPlacementCheck
+Kiln.AltarPlacementCheck.<Clone>$() -> Kiln.AltarPlacementCheck!
+Kiln.AltarPlacementCheck.Allowed.get -> bool?
+Kiln.AltarPlacementCheck.AltarLimit.get -> int?
+Kiln.AltarPlacementCheck.AltarLimit.init -> void
+Kiln.AltarPlacementCheck.AltarPlacementCheck() -> void
+Kiln.AltarPlacementCheck.DisplayName.get -> string!
+Kiln.AltarPlacementCheck.Equals(Kiln.AltarPlacementCheck? other) -> bool
+Kiln.AltarPlacementCheck.Limits.get -> Kiln.BaseLimits?
+Kiln.AltarPlacementCheck.Limits.init -> void
+Kiln.AltarPlacementCheck.OverlappingBases.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerBase!>?
+Kiln.AltarPlacementCheck.OverlappingBases.init -> void
+Kiln.AltarPlacementCheck.Placement.get -> Kiln.PlacementCheck!
+Kiln.AltarPlacementCheck.Placement.init -> void
+Kiln.AltarPlacementCheck.Refused.get -> Kiln.AltarRefusal
+Kiln.AltarPlacementCheck.Refused.init -> void
+Kiln.AltarPlacementCheck.Shroud.get -> Kiln.ShroudReading?
+Kiln.AltarPlacementCheck.Shroud.init -> void
+Kiln.AltarPlacementCheck.Unknown.get -> Kiln.AltarRefusal
+Kiln.AltarPlacementCheck.Unknown.init -> void
+Kiln.AltarRefusal
+Kiln.AltarRefusal.AltarLimit = 32 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.NoBuildZone = 2 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.None = 0 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.NpcNoBuildZone = 4 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.OutsidePlayableArea = 1 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.Shroud = 8 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.Water = 16 -> Kiln.AltarRefusal
+Kiln.AltarRefusals
 Kiln.AltarSize
 Kiln.AltarSize.<Clone>$() -> Kiln.AltarSize!
 Kiln.AltarSize.AltarLevel.get -> int
@@ -179,6 +208,8 @@ Kiln.BuildEditEvent
 Kiln.BuildEditEvent.Actor.get -> Kiln.EntityId
 Kiln.BuildEditEvent.Box.get -> Kiln.CellBox
 Kiln.BuildEditEvent.Changed.get -> bool
+Kiln.BuildEditEvent.ChangedCells.get -> Kiln.CellBox
+Kiln.BuildEditEvent.ChangedCellsExact.get -> bool
 Kiln.BuildEditEvent.JournalId.get -> long
 Kiln.BuildEditEvent.Kind.get -> Kiln.BuildEditKind
 Kiln.BuildEditEvent.Label.get -> string?
@@ -186,6 +217,7 @@ Kiln.BuildEditEvent.Origin.get -> string!
 Kiln.BuildEditEvent.PropsPlaced.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 Kiln.BuildEditEvent.PropsRemoved.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 Kiln.BuildEditEvent.Result.get -> Kiln.BuildResult?
+Kiln.BuildEditEvent.ReversedId.get -> long
 Kiln.BuildEditKind
 Kiln.BuildEditKind.Add = 3 -> Kiln.BuildEditKind
 Kiln.BuildEditKind.Dig = 2 -> Kiln.BuildEditKind
@@ -208,6 +240,7 @@ Kiln.BuildEditingEvent.Box.get -> Kiln.CellBox
 Kiln.BuildEditingEvent.Kind.get -> Kiln.BuildEditKind
 Kiln.BuildEditingEvent.Label.get -> string?
 Kiln.BuildEditingEvent.Origin.get -> string!
+Kiln.BuildEventCells
 Kiln.BuildException
 Kiln.BuildException.BuildException(string! message, int code = 0) -> void
 Kiln.BuildException.Code.get -> int
@@ -236,6 +269,23 @@ Kiln.BuildHistoryDepth.DisplayName.get -> string!
 Kiln.BuildHistoryDepth.Entries.get -> int
 Kiln.BuildHistoryDepth.Entries.init -> void
 Kiln.BuildHistoryDepth.Equals(Kiln.BuildHistoryDepth? other) -> bool
+Kiln.BuildHistoryOptions
+Kiln.BuildHistoryOptions.<Clone>$() -> Kiln.BuildHistoryOptions!
+Kiln.BuildHistoryOptions.Actor.get -> Kiln.EntityId
+Kiln.BuildHistoryOptions.Actor.init -> void
+Kiln.BuildHistoryOptions.BasePermission.get -> System.Func<Kiln.PlayerBase!, bool>?
+Kiln.BuildHistoryOptions.BasePermission.init -> void
+Kiln.BuildHistoryOptions.BuildHistoryOptions() -> void
+Kiln.BuildHistoryOptions.CancellationToken.get -> System.Threading.CancellationToken
+Kiln.BuildHistoryOptions.CancellationToken.init -> void
+Kiln.BuildHistoryOptions.CellsPerTick.get -> int?
+Kiln.BuildHistoryOptions.CellsPerTick.init -> void
+Kiln.BuildHistoryOptions.DisplayName.get -> string!
+Kiln.BuildHistoryOptions.Equals(Kiln.BuildHistoryOptions? other) -> bool
+Kiln.BuildHistoryOptions.MillisecondsPerTick.get -> double?
+Kiln.BuildHistoryOptions.MillisecondsPerTick.init -> void
+Kiln.BuildHistoryOptions.RespectZones.get -> bool
+Kiln.BuildHistoryOptions.RespectZones.init -> void
 Kiln.BuildJob
 Kiln.BuildJob.Cancel() -> void
 Kiln.BuildJob.Completed.get -> System.Threading.Tasks.Task<Kiln.BuildJobResult!>!
@@ -268,6 +318,8 @@ Kiln.BuildJobResult.<Clone>$() -> Kiln.BuildJobResult!
 Kiln.BuildJobResult.BuildJobResult(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, string! Reason) -> void
 Kiln.BuildJobResult.Canceled.get -> bool
 Kiln.BuildJobResult.Canceled.init -> void
+Kiln.BuildJobResult.CellsChanged.get -> long
+Kiln.BuildJobResult.CellsChanged.init -> void
 Kiln.BuildJobResult.Deconstruct(out bool Succeeded, out bool Canceled, out bool RollbackComplete, out long JournalId, out string! Reason) -> void
 Kiln.BuildJobResult.DisplayName.get -> string!
 Kiln.BuildJobResult.Equals(Kiln.BuildJobResult? other) -> bool
@@ -316,8 +368,14 @@ Kiln.BuildOptions.Label.get -> string?
 Kiln.BuildOptions.Label.init -> void
 Kiln.BuildOptions.LoadTimeout.get -> System.TimeSpan
 Kiln.BuildOptions.LoadTimeout.init -> void
+Kiln.BuildOptions.Loot.get -> Kiln.PropLoot
+Kiln.BuildOptions.Loot.init -> void
+Kiln.BuildOptions.LootNode.get -> uint
+Kiln.BuildOptions.LootNode.init -> void
 Kiln.BuildOptions.MillisecondsPerTick.get -> double?
 Kiln.BuildOptions.MillisecondsPerTick.init -> void
+Kiln.BuildOptions.ReleaseForEveryMod.get -> bool
+Kiln.BuildOptions.ReleaseForEveryMod.init -> void
 Kiln.BuildOptions.Scale.get -> float?
 Kiln.BuildOptions.Scale.init -> void
 Kiln.BuildOptions.Transaction.get -> Kiln.BuildTransaction?
@@ -352,6 +410,24 @@ Kiln.BuildRefusal.DryRun = 4 -> Kiln.BuildRefusal
 Kiln.BuildRefusal.None = 0 -> Kiln.BuildRefusal
 Kiln.BuildRefusal.NotLoaded = 3 -> Kiln.BuildRefusal
 Kiln.BuildRefusal.Zone = 1 -> Kiln.BuildRefusal
+Kiln.BuildReleaseResult
+Kiln.BuildReleaseResult.<Clone>$() -> Kiln.BuildReleaseResult!
+Kiln.BuildReleaseResult.Box.get -> Kiln.CellBox
+Kiln.BuildReleaseResult.Box.init -> void
+Kiln.BuildReleaseResult.BuildReleaseResult(Kiln.CellBox Box, long Chunks, Kiln.BuildRefusal Refusal, uint Zone) -> void
+Kiln.BuildReleaseResult.Chunks.get -> long
+Kiln.BuildReleaseResult.Chunks.init -> void
+Kiln.BuildReleaseResult.Deconstruct(out Kiln.CellBox Box, out long Chunks, out Kiln.BuildRefusal Refusal, out uint Zone) -> void
+Kiln.BuildReleaseResult.DisplayName.get -> string!
+Kiln.BuildReleaseResult.Equals(Kiln.BuildReleaseResult? other) -> bool
+Kiln.BuildReleaseResult.KeptByOthers.get -> long
+Kiln.BuildReleaseResult.KeptByOthers.init -> void
+Kiln.BuildReleaseResult.Ok.get -> bool
+Kiln.BuildReleaseResult.Reason.get -> string?
+Kiln.BuildReleaseResult.Refusal.get -> Kiln.BuildRefusal
+Kiln.BuildReleaseResult.Refusal.init -> void
+Kiln.BuildReleaseResult.Zone.get -> uint
+Kiln.BuildReleaseResult.Zone.init -> void
 Kiln.BuildResult
 Kiln.BuildResult.<Clone>$() -> Kiln.BuildResult!
 Kiln.BuildResult.BlocksWritten.get -> int
@@ -485,6 +561,7 @@ Kiln.BuildTransaction.Dispose() -> void
 Kiln.BuildTransaction.JournalId.get -> long
 Kiln.BuildTransaction.Options.get -> Kiln.BuildOptions!
 Kiln.BuildTransaction.Owner.get -> string!
+Kiln.BuildTransaction.Rollback(Kiln.BuildHistoryOptions? options = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 Kiln.CaptureOptions
 Kiln.CaptureOptions.Anchor.get -> Kiln.CellPos?
 Kiln.CaptureOptions.Anchor.init -> void
@@ -542,6 +619,10 @@ Kiln.JournalInfo
 Kiln.JournalInfo.<Clone>$() -> Kiln.JournalInfo!
 Kiln.JournalInfo.At.get -> System.DateTimeOffset
 Kiln.JournalInfo.At.init -> void
+Kiln.JournalInfo.Box.get -> Kiln.CellBox?
+Kiln.JournalInfo.Box.init -> void
+Kiln.JournalInfo.Boxes.get -> System.Collections.Generic.IReadOnlyList<Kiln.CellBox>!
+Kiln.JournalInfo.Boxes.init -> void
 Kiln.JournalInfo.Cells.get -> long
 Kiln.JournalInfo.Cells.init -> void
 Kiln.JournalInfo.Deconstruct(out long Id, out string! Owner, out string! Label, out Kiln.BuildEditKind Kind, out System.DateTimeOffset At, out long Cells, out int PropsPlaced, out int PropsRemoved) -> void
@@ -609,6 +690,8 @@ Kiln.PasteOptions.Label.get -> string?
 Kiln.PasteOptions.Label.init -> void
 Kiln.PasteOptions.LoadTimeout.get -> System.TimeSpan
 Kiln.PasteOptions.LoadTimeout.init -> void
+Kiln.PasteOptions.Loot.get -> Kiln.PropLoot
+Kiln.PasteOptions.Loot.init -> void
 Kiln.PasteOptions.Mode.get -> Kiln.PasteMode
 Kiln.PasteOptions.Mode.init -> void
 Kiln.PasteOptions.Offset.get -> Kiln.CellPos
@@ -803,6 +886,22 @@ Kiln.PropGeometry.Prop.init -> void
 Kiln.PropGeometry.PropGeometry(Kiln.PlacedProp! Prop, Kiln.WorldAabb? Model, bool? HasVisibleModel, string! Reason) -> void
 Kiln.PropGeometry.Reason.get -> string!
 Kiln.PropGeometry.Reason.init -> void
+Kiln.PropLoot
+Kiln.PropLoot.Fresh = 2 -> Kiln.PropLoot
+Kiln.PropLoot.None = 1 -> Kiln.PropLoot
+Kiln.PropLoot.Template = 0 -> Kiln.PropLoot
+Kiln.PropLootState
+Kiln.PropLootState.Container.get -> Kiln.EntityId
+Kiln.PropLootState.Container.init -> void
+Kiln.PropLootState.Deconstruct(out Kiln.EntityId Container, out uint Node, out bool Rolled) -> void
+Kiln.PropLootState.DisplayName.get -> string!
+Kiln.PropLootState.Equals(Kiln.PropLootState other) -> bool
+Kiln.PropLootState.Node.get -> uint
+Kiln.PropLootState.Node.init -> void
+Kiln.PropLootState.PropLootState() -> void
+Kiln.PropLootState.PropLootState(Kiln.EntityId Container, uint Node, bool Rolled) -> void
+Kiln.PropLootState.Rolled.get -> bool
+Kiln.PropLootState.Rolled.init -> void
 Kiln.PropOverlap
 Kiln.PropOverlap.<Clone>$() -> Kiln.PropOverlap!
 Kiln.PropOverlap.Complete.get -> bool
@@ -819,6 +918,35 @@ Kiln.PropOverlap.Scanned.get -> int
 Kiln.PropOverlap.Scanned.init -> void
 Kiln.PropOverlap.Undecided.get -> int
 Kiln.PropOverlap.Undecided.init -> void
+Kiln.PropRayHit
+Kiln.PropRayHit.<Clone>$() -> Kiln.PropRayHit!
+Kiln.PropRayHit.Deconstruct(out Kiln.PropGeometry! Prop, out Kiln.WorldPosition Point, out double Distance) -> void
+Kiln.PropRayHit.DisplayName.get -> string!
+Kiln.PropRayHit.Distance.get -> double
+Kiln.PropRayHit.Distance.init -> void
+Kiln.PropRayHit.Equals(Kiln.PropRayHit? other) -> bool
+Kiln.PropRayHit.Point.get -> Kiln.WorldPosition
+Kiln.PropRayHit.Point.init -> void
+Kiln.PropRayHit.Prop.get -> Kiln.PropGeometry!
+Kiln.PropRayHit.Prop.init -> void
+Kiln.PropRayHit.PropRayHit(Kiln.PropGeometry! Prop, Kiln.WorldPosition Point, double Distance) -> void
+Kiln.PropRayResult
+Kiln.PropRayResult.<Clone>$() -> Kiln.PropRayResult!
+Kiln.PropRayResult.Complete.get -> bool
+Kiln.PropRayResult.Complete.init -> void
+Kiln.PropRayResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Kiln.PropRayHit!>! Hits, out bool Complete, out string! Reason) -> void
+Kiln.PropRayResult.DisplayName.get -> string!
+Kiln.PropRayResult.Equals(Kiln.PropRayResult? other) -> bool
+Kiln.PropRayResult.First.get -> Kiln.PropRayHit?
+Kiln.PropRayResult.Hits.get -> System.Collections.Generic.IReadOnlyList<Kiln.PropRayHit!>!
+Kiln.PropRayResult.Hits.init -> void
+Kiln.PropRayResult.PropRayResult(System.Collections.Generic.IReadOnlyList<Kiln.PropRayHit!>! Hits, bool Complete, string! Reason) -> void
+Kiln.PropRayResult.Reason.get -> string!
+Kiln.PropRayResult.Reason.init -> void
+Kiln.PropRayResult.Scanned.get -> int
+Kiln.PropRayResult.Scanned.init -> void
+Kiln.PropRayResult.Undecided.get -> int
+Kiln.PropRayResult.Undecided.init -> void
 Kiln.PropRemoveRefusal
 Kiln.PropRemoveRefusal.Canceled = 2 -> Kiln.PropRemoveRefusal
 Kiln.PropRemoveRefusal.HoldsItems = 3 -> Kiln.PropRemoveRefusal
@@ -890,6 +1018,8 @@ Kiln.SchematicProp.Rotation.init -> void
 Kiln.SchematicProp.SchematicProp(System.Guid Template, string! Name, System.Numerics.Vector3 Offset, System.Numerics.Quaternion Rotation, uint ItemId) -> void
 Kiln.SchematicProp.Template.get -> System.Guid
 Kiln.SchematicProp.Template.init -> void
+Kiln.SchematicProp.Values.get -> string?
+Kiln.SchematicProp.Values.init -> void
 Kiln.SchematicSiteOptions
 Kiln.SchematicSiteOptions.<Clone>$() -> Kiln.SchematicSiteOptions!
 Kiln.SchematicSiteOptions.Actor.get -> Kiln.EntityId
@@ -1049,6 +1179,7 @@ Kiln.StructurePlacement.Once = 0 -> Kiln.StructurePlacement
 Kiln.StructureRefusal
 Kiln.StructureRefusal.Busy = 4 -> Kiln.StructureRefusal
 Kiln.StructureRefusal.ModNotLoaded = 5 -> Kiln.StructureRefusal
+Kiln.StructureRefusal.ModUnloaded = 7 -> Kiln.StructureRefusal
 Kiln.StructureRefusal.NoPosition = 2 -> Kiln.StructureRefusal
 Kiln.StructureRefusal.None = 0 -> Kiln.StructureRefusal
 Kiln.StructureRefusal.PasteFailed = 6 -> Kiln.StructureRefusal
@@ -1064,6 +1195,26 @@ Kiln.StructureResult.Placed.get -> bool
 Kiln.StructureResult.Reason.get -> string?
 Kiln.StructureResult.Record.get -> Kiln.PlaceOnceRecord?
 Kiln.StructureResult.Refusal.get -> Kiln.StructureRefusal
+Kiln.UndoCheckResult
+Kiln.UndoCheckResult.<Clone>$() -> Kiln.UndoCheckResult!
+Kiln.UndoCheckResult.Deconstruct(out long Id, out bool Found, out bool Redo, out Kiln.BuildRefusal Refusal, out uint Zone, out Kiln.CellBox? RefusedAt) -> void
+Kiln.UndoCheckResult.DisplayName.get -> string!
+Kiln.UndoCheckResult.Equals(Kiln.UndoCheckResult? other) -> bool
+Kiln.UndoCheckResult.Found.get -> bool
+Kiln.UndoCheckResult.Found.init -> void
+Kiln.UndoCheckResult.Id.get -> long
+Kiln.UndoCheckResult.Id.init -> void
+Kiln.UndoCheckResult.Ok.get -> bool
+Kiln.UndoCheckResult.Reason.get -> string?
+Kiln.UndoCheckResult.Redo.get -> bool
+Kiln.UndoCheckResult.Redo.init -> void
+Kiln.UndoCheckResult.Refusal.get -> Kiln.BuildRefusal
+Kiln.UndoCheckResult.Refusal.init -> void
+Kiln.UndoCheckResult.RefusedAt.get -> Kiln.CellBox?
+Kiln.UndoCheckResult.RefusedAt.init -> void
+Kiln.UndoCheckResult.UndoCheckResult(long Id, bool Found, bool Redo, Kiln.BuildRefusal Refusal, uint Zone, Kiln.CellBox? RefusedAt) -> void
+Kiln.UndoCheckResult.Zone.get -> uint
+Kiln.UndoCheckResult.Zone.init -> void
 Kiln.UndoResult
 Kiln.UndoResult.<Clone>$() -> Kiln.UndoResult!
 Kiln.UndoResult.CellsKept.get -> long
@@ -1084,11 +1235,17 @@ Kiln.UndoResult.PropsRestored.get -> int
 Kiln.UndoResult.PropsRestored.init -> void
 Kiln.UndoResult.Reason.get -> string!
 Kiln.UndoResult.Reason.init -> void
+Kiln.UndoResult.Refusal.get -> Kiln.BuildRefusal
+Kiln.UndoResult.Refusal.init -> void
+Kiln.UndoResult.RefusedAt.get -> Kiln.CellBox?
+Kiln.UndoResult.RefusedAt.init -> void
 Kiln.UndoResult.UndoResult(long Id, string! Label, long CellsRestored, long CellsKept, int PropsRemoved, int PropsRestored, bool Complete) -> void
 Kiln.UndoResult.WaterMissing.get -> double
 Kiln.UndoResult.WaterMissing.init -> void
 Kiln.UndoResult.WaterRestored.get -> double
 Kiln.UndoResult.WaterRestored.init -> void
+Kiln.UndoResult.Zone.get -> uint
+Kiln.UndoResult.Zone.init -> void
 Kiln.Voxel
 Kiln.Voxel.Deconstruct(out ushort Raw) -> void
 Kiln.Voxel.Equals(Kiln.Voxel other) -> bool
@@ -1220,6 +1377,9 @@ const Kiln.Build.PlacementCapability = "build.placement" -> string!
 const Kiln.KeptChunk.Cells = 32 -> int
 const Kiln.Schematic.FormatVersion = 1 -> int
 const Kiln.Water.UnitsPerCell = 256 -> int
+override Kiln.AltarPlacementCheck.Equals(object? obj) -> bool
+override Kiln.AltarPlacementCheck.GetHashCode() -> int
+override Kiln.AltarPlacementCheck.ToString() -> string!
 override Kiln.AltarSize.Equals(object? obj) -> bool
 override Kiln.AltarSize.GetHashCode() -> int
 override Kiln.AltarSize.ToString() -> string!
@@ -1244,6 +1404,9 @@ override Kiln.BlockQueryResult.ToString() -> string!
 override Kiln.BuildHistoryDepth.Equals(object? obj) -> bool
 override Kiln.BuildHistoryDepth.GetHashCode() -> int
 override Kiln.BuildHistoryDepth.ToString() -> string!
+override Kiln.BuildHistoryOptions.Equals(object? obj) -> bool
+override Kiln.BuildHistoryOptions.GetHashCode() -> int
+override Kiln.BuildHistoryOptions.ToString() -> string!
 override Kiln.BuildJobProgress.Equals(object? obj) -> bool
 override Kiln.BuildJobProgress.GetHashCode() -> int
 override Kiln.BuildJobProgress.ToString() -> string!
@@ -1253,6 +1416,9 @@ override Kiln.BuildJobResult.ToString() -> string!
 override Kiln.BuildJobSettings.Equals(object? obj) -> bool
 override Kiln.BuildJobSettings.GetHashCode() -> int
 override Kiln.BuildJobSettings.ToString() -> string!
+override Kiln.BuildReleaseResult.Equals(object? obj) -> bool
+override Kiln.BuildReleaseResult.GetHashCode() -> int
+override Kiln.BuildReleaseResult.ToString() -> string!
 override Kiln.BuildResult.Equals(object? obj) -> bool
 override Kiln.BuildResult.GetHashCode() -> int
 override Kiln.BuildResult.ToString() -> string!
@@ -1287,9 +1453,16 @@ override Kiln.PlayerBase.ToString() -> string!
 override Kiln.PropGeometry.Equals(object? obj) -> bool
 override Kiln.PropGeometry.GetHashCode() -> int
 override Kiln.PropGeometry.ToString() -> string!
+override Kiln.PropLootState.GetHashCode() -> int
 override Kiln.PropOverlap.Equals(object? obj) -> bool
 override Kiln.PropOverlap.GetHashCode() -> int
 override Kiln.PropOverlap.ToString() -> string!
+override Kiln.PropRayHit.Equals(object? obj) -> bool
+override Kiln.PropRayHit.GetHashCode() -> int
+override Kiln.PropRayHit.ToString() -> string!
+override Kiln.PropRayResult.Equals(object? obj) -> bool
+override Kiln.PropRayResult.GetHashCode() -> int
+override Kiln.PropRayResult.ToString() -> string!
 override Kiln.PropRemoveResult.Equals(object? obj) -> bool
 override Kiln.PropRemoveResult.GetHashCode() -> int
 override Kiln.PropRemoveResult.ToString() -> string!
@@ -1312,6 +1485,9 @@ override Kiln.SiteConflict.ToString() -> string!
 override Kiln.SiteProp.Equals(object? obj) -> bool
 override Kiln.SiteProp.GetHashCode() -> int
 override Kiln.SiteProp.ToString() -> string!
+override Kiln.UndoCheckResult.Equals(object? obj) -> bool
+override Kiln.UndoCheckResult.GetHashCode() -> int
+override Kiln.UndoCheckResult.ToString() -> string!
 override Kiln.UndoResult.Equals(object? obj) -> bool
 override Kiln.UndoResult.GetHashCode() -> int
 override Kiln.UndoResult.ToString() -> string!
@@ -1332,6 +1508,9 @@ override Kiln.WaterResult.ToString() -> string!
 override Kiln.WorldAabb.Equals(object? obj) -> bool
 override Kiln.WorldAabb.GetHashCode() -> int
 override Kiln.WorldAabb.ToString() -> string!
+static Kiln.AltarPlacementCheck.operator !=(Kiln.AltarPlacementCheck? left, Kiln.AltarPlacementCheck? right) -> bool
+static Kiln.AltarPlacementCheck.operator ==(Kiln.AltarPlacementCheck? left, Kiln.AltarPlacementCheck? right) -> bool
+static Kiln.AltarRefusals.DisplayName(Kiln.AltarRefusal refusal) -> string!
 static Kiln.AltarSize.operator !=(Kiln.AltarSize? left, Kiln.AltarSize? right) -> bool
 static Kiln.AltarSize.operator ==(Kiln.AltarSize? left, Kiln.AltarSize? right) -> bool
 static Kiln.BaseLimits.operator !=(Kiln.BaseLimits? left, Kiln.BaseLimits? right) -> bool
@@ -1359,8 +1538,10 @@ static Kiln.Build.BoxBetween(Kiln.WorldPosition a, Kiln.WorldPosition b) -> Kiln
 static Kiln.Build.BreakBox(Kiln.CellBox box, Kiln.BlockBreakOptions? options = null) -> Kiln.BlockBreakResult!
 static Kiln.Build.CellOf(Kiln.WorldPosition p) -> Kiln.CellPos
 static Kiln.Build.CenterOf(Kiln.CellPos c) -> Kiln.WorldPosition
+static Kiln.Build.CheckAltarPlacement(Kiln.WorldPosition position, System.Numerics.Quaternion rotation = default(System.Numerics.Quaternion), string? item = null) -> Kiln.AltarPlacementCheck!
 static Kiln.Build.CheckPlacement(string! item, Kiln.WorldPosition position, System.Numerics.Quaternion rotation) -> Kiln.PlacementCheck!
 static Kiln.Build.CheckPlacementZones(Kiln.WorldPosition noBuildMin, Kiln.WorldPosition noBuildMax, Kiln.WorldPosition boundsMin, Kiln.WorldPosition boundsMax) -> Kiln.PlacementZones
+static Kiln.Build.CheckUndo(long id, Kiln.BuildHistoryOptions! options) -> Kiln.UndoCheckResult!
 static Kiln.Build.ConfigureHistory(Kiln.BuildHistoryDepth! depth, string? owner = null) -> void
 static Kiln.Build.ConfigureJobs(Kiln.BuildJobSettings! settings) -> void
 static Kiln.Build.CornerOf(Kiln.CellPos c) -> Kiln.WorldPosition
@@ -1379,6 +1560,7 @@ static Kiln.Build.JournalOwner(Kiln.BuildOptions? options = null) -> string!
 static Kiln.Build.Keep(Kiln.CellBox box) -> void
 static Kiln.Build.KeptChunks() -> System.Collections.Generic.IReadOnlyList<Kiln.KeptChunk>!
 static Kiln.Build.Load(Kiln.CellBox box, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
+static Kiln.Build.LootOf(Kiln.EntityId entity) -> Kiln.PropLootState?
 static Kiln.Build.MaterialOf(uint itemId) -> byte
 static Kiln.Build.Paint(Kiln.BuildShape shape, byte material, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!
 static Kiln.Build.PatchesAvailable.get -> bool
@@ -1398,13 +1580,16 @@ static Kiln.Build.Props(Kiln.CellBox box, Kiln.PropFilter filter = Kiln.PropFilt
 static Kiln.Build.Props(Kiln.WorldPosition min, Kiln.WorldPosition max, Kiln.PropFilter filter = Kiln.PropFilter.Placed) -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedProp!>!
 static Kiln.Build.PropsOverlapping(Kiln.WorldPosition min, Kiln.WorldPosition max, Kiln.PropExtent extent = Kiln.PropExtent.Model, Kiln.PropFilter filter = Kiln.PropFilter.Placed) -> Kiln.PropOverlap!
 static Kiln.Build.RaiseStructureEvent(string! name, Kiln.PlaceStructureOptions? options = null) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Kiln.StructureResult!>!>!
+static Kiln.Build.RaycastProps(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.PropExtent extent = Kiln.PropExtent.Collider, Kiln.PropFilter filter = Kiln.PropFilter.Static) -> Kiln.PropRayResult!
 static Kiln.Build.Read(Kiln.CellBox box) -> Kiln.Voxel[]!
 static Kiln.Build.ReadAsync(Kiln.CellBox box, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.Voxel[]!>!
 static Kiln.Build.ReadCell(Kiln.CellPos c) -> Kiln.Voxel
 static Kiln.Build.ReadInto(Kiln.CellBox box, System.Span<Kiln.Voxel> cells) -> bool
 static Kiln.Build.Redo(string? owner = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 static Kiln.Build.RedoHistory(string? owner = null) -> System.Collections.Generic.IReadOnlyList<Kiln.JournalInfo!>!
+static Kiln.Build.RedoWith(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 static Kiln.Build.Release(Kiln.CellBox box) -> long
+static Kiln.Build.ReleaseWith(Kiln.CellBox box, Kiln.BuildOptions! options) -> Kiln.BuildReleaseResult!
 static Kiln.Build.RemoveProp(Kiln.EntityId entity, Kiln.BuildOptions? options = null) -> bool
 static Kiln.Build.Replace(Kiln.BuildShape shape, byte from, byte to, Kiln.BuildOptions? options = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!
 static Kiln.Build.ShapeBox(Kiln.ShapeOp op, Kiln.BuildShape shape, double levelY = NaN) -> Kiln.CellBox
@@ -1424,6 +1609,8 @@ static Kiln.Build.TryRead(Kiln.CellBox box, out Kiln.Voxel[]! cells) -> bool
 static Kiln.Build.TryRemoveProp(Kiln.EntityId entity, Kiln.BuildOptions? options = null) -> Kiln.PropRemoveResult!
 static Kiln.Build.Undo(string? owner = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 static Kiln.Build.UndoEntry(long id, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.UndoEntryWith(long id, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.UndoWith(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 static Kiln.Build.WasPlaced(string! key) -> bool
 static Kiln.Build.Write(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Voxel> cells, Kiln.BuildOptions? options = null, System.ReadOnlySpan<bool> mask = default(System.ReadOnlySpan<bool>)) -> Kiln.BuildResult!
 static Kiln.Build.WriteAsync(Kiln.CellBox box, Kiln.Voxel[]! cells, Kiln.BuildOptions? options = null, bool[]? mask = null) -> System.Threading.Tasks.Task<Kiln.BuildResult!>!
@@ -1431,8 +1618,12 @@ static Kiln.Build.WriteIfUnchanged(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Vo
 static Kiln.BuildCommands.Register() -> Kiln.CommandRegistration!
 static Kiln.BuildCommands.SchematicDirectory.get -> string!
 static Kiln.BuildCommands.SchematicPath(string! name) -> string!
+static Kiln.BuildEventCells.ChangedCells(this Kiln.BuildEvent! e) -> Kiln.CellBox?
+static Kiln.BuildEventCells.ChangedCellsReason(this Kiln.BuildEvent! e) -> string!
 static Kiln.BuildHistoryDepth.operator !=(Kiln.BuildHistoryDepth? left, Kiln.BuildHistoryDepth? right) -> bool
 static Kiln.BuildHistoryDepth.operator ==(Kiln.BuildHistoryDepth? left, Kiln.BuildHistoryDepth? right) -> bool
+static Kiln.BuildHistoryOptions.operator !=(Kiln.BuildHistoryOptions? left, Kiln.BuildHistoryOptions? right) -> bool
+static Kiln.BuildHistoryOptions.operator ==(Kiln.BuildHistoryOptions? left, Kiln.BuildHistoryOptions? right) -> bool
 static Kiln.BuildJobProgress.operator !=(Kiln.BuildJobProgress? left, Kiln.BuildJobProgress? right) -> bool
 static Kiln.BuildJobProgress.operator ==(Kiln.BuildJobProgress? left, Kiln.BuildJobProgress? right) -> bool
 static Kiln.BuildJobResult.operator !=(Kiln.BuildJobResult? left, Kiln.BuildJobResult? right) -> bool
@@ -1440,6 +1631,8 @@ static Kiln.BuildJobResult.operator ==(Kiln.BuildJobResult? left, Kiln.BuildJobR
 static Kiln.BuildJobSettings.operator !=(Kiln.BuildJobSettings? left, Kiln.BuildJobSettings? right) -> bool
 static Kiln.BuildJobSettings.operator ==(Kiln.BuildJobSettings? left, Kiln.BuildJobSettings? right) -> bool
 static Kiln.BuildOptions.Default.get -> Kiln.BuildOptions!
+static Kiln.BuildReleaseResult.operator !=(Kiln.BuildReleaseResult? left, Kiln.BuildReleaseResult? right) -> bool
+static Kiln.BuildReleaseResult.operator ==(Kiln.BuildReleaseResult? left, Kiln.BuildReleaseResult? right) -> bool
 static Kiln.BuildResult.operator !=(Kiln.BuildResult? left, Kiln.BuildResult? right) -> bool
 static Kiln.BuildResult.operator ==(Kiln.BuildResult? left, Kiln.BuildResult? right) -> bool
 static Kiln.BuildShape.Box(Kiln.WorldPosition center, double halfX, double halfY, double halfZ) -> Kiln.BuildShape
@@ -1477,8 +1670,14 @@ static Kiln.PlayerBase.operator ==(Kiln.PlayerBase? left, Kiln.PlayerBase? right
 static Kiln.PropExtents.DisplayName(Kiln.PropExtent extent) -> string!
 static Kiln.PropGeometry.operator !=(Kiln.PropGeometry? left, Kiln.PropGeometry? right) -> bool
 static Kiln.PropGeometry.operator ==(Kiln.PropGeometry? left, Kiln.PropGeometry? right) -> bool
+static Kiln.PropLootState.operator !=(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
+static Kiln.PropLootState.operator ==(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
 static Kiln.PropOverlap.operator !=(Kiln.PropOverlap? left, Kiln.PropOverlap? right) -> bool
 static Kiln.PropOverlap.operator ==(Kiln.PropOverlap? left, Kiln.PropOverlap? right) -> bool
+static Kiln.PropRayHit.operator !=(Kiln.PropRayHit? left, Kiln.PropRayHit? right) -> bool
+static Kiln.PropRayHit.operator ==(Kiln.PropRayHit? left, Kiln.PropRayHit? right) -> bool
+static Kiln.PropRayResult.operator !=(Kiln.PropRayResult? left, Kiln.PropRayResult? right) -> bool
+static Kiln.PropRayResult.operator ==(Kiln.PropRayResult? left, Kiln.PropRayResult? right) -> bool
 static Kiln.PropRemoveResult.operator !=(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
 static Kiln.PropRemoveResult.operator ==(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
 static Kiln.Schematic.Capture(Kiln.CellBox box, Kiln.CaptureOptions? options = null) -> Kiln.Schematic!
@@ -1502,6 +1701,8 @@ static Kiln.SiteConflict.operator !=(Kiln.SiteConflict? left, Kiln.SiteConflict?
 static Kiln.SiteConflict.operator ==(Kiln.SiteConflict? left, Kiln.SiteConflict? right) -> bool
 static Kiln.SiteProp.operator !=(Kiln.SiteProp? left, Kiln.SiteProp? right) -> bool
 static Kiln.SiteProp.operator ==(Kiln.SiteProp? left, Kiln.SiteProp? right) -> bool
+static Kiln.UndoCheckResult.operator !=(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
+static Kiln.UndoCheckResult.operator ==(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
 static Kiln.UndoResult.operator !=(Kiln.UndoResult? left, Kiln.UndoResult? right) -> bool
 static Kiln.UndoResult.operator ==(Kiln.UndoResult? left, Kiln.UndoResult? right) -> bool
 static Kiln.Voxel.Air.get -> Kiln.Voxel
@@ -1537,6 +1738,8 @@ static Kiln.WorldAabb.operator ==(Kiln.WorldAabb? left, Kiln.WorldAabb? right) -
 ~override Kiln.CellPos.Equals(object obj) -> bool
 ~override Kiln.KeptChunk.Equals(object obj) -> bool
 ~override Kiln.KeptChunk.ToString() -> string
+~override Kiln.PropLootState.Equals(object obj) -> bool
+~override Kiln.PropLootState.ToString() -> string
 ~override Kiln.SiteCell.Equals(object obj) -> bool
 ~override Kiln.SiteCell.ToString() -> string
 ~override Kiln.Voxel.Equals(object obj) -> bool
