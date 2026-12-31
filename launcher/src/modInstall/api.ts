@@ -28,6 +28,8 @@ export interface PlanMod {
   dataTooBig: boolean; confirmed: boolean; pageUrl: string | null;
   /** What its author wrote about this version: plain text, at most 20,000 characters. */
   notes: string | null;
+  /** The mod of the group that needs this version: it is updated for that one. */
+  neededBy?: string | null;
 }
 /** `brings`: what comes along that the profile does not have. `leaves`: what goes, being no part of the new version. */
 export interface Group { id: string; mods: PlanMod[]; brings?: { kind: ModKind; id: string; name: string; version: string; neededBy: string | null }[]; leaves?: { kind: ModKind; id: string; name: string }[] }

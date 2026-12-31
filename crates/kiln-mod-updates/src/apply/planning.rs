@@ -122,7 +122,7 @@ pub(super) fn plan_of(ctx: &Ctx, profile: &Profile, games: &[Runtime], wanted: &
     };
     #[cfg(feature = "catalog")]
     if let Some(site) = ctx.site {
-        site.complete(profile, &mut plan);
+        site.complete(ctx, profile, games, &mut plan);
     }
     plan.download_bytes = download_bytes(&read, &plan.groups);
     Ok(plan)
@@ -351,43 +351,63 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         Ok(x) => x,
         Err(e) => return Ok(Err(blocked(s, e.why, e.message, None))),
     };
+    let needs = env::needs(ctx.dirs, r).into_iter().map(|(id, _)| id).collect();
+    Ok(planned(ctx, profile, games, s, Known { version, in_library, have }, got).map(|m| (m, needs)))
+}
+
+/// The mod as the plan has it, once its source said what the new version is.
+fn planned(ctx: &Ctx, profile: &Profile, games: &[Runtime], s: &ModUpdateStatus, known: Known, got: FromSource) -> std::result::Result<PlanMod, Blocked> {
+    let r = &s.library_ref;
+    let Known { version, in_library, have } = known;
     // the mod's own version in the site's download, which may hold several
     #[cfg(feature = "catalog")]
     let version = match &got.source {
         Source::Catalog { version, .. } => version.clone(),
         _ => version,
     };
-    let (fit, side) = match verdict(ctx, games, s, &version, in_library, got.declared.as_ref()) {
-        Ok(x) => x,
-        Err(b) => return Ok(Err(b)),
-    };
+    let (fit, side) = verdict(ctx, games, s, &version, in_library, got.declared.as_ref())?;
     // not marked for the build of the game here: it may work, and nobody says so
     #[cfg(feature = "catalog")]
-    let fit = match ctx.site.filter(|_| source.provider == Provider::Catalog) {
+    let fit = match ctx.site.filter(|_| s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog)) {
         Some(site) if fit == Compatibility::Compatible
             && !site.marked_for(s, &games.iter().filter_map(|g| g.game.build_id.as_deref()).collect::<Vec<_>>()) => Compatibility::Unknown,
         _ => fit,
     };
-    Ok(Ok((
-        PlanMod {
-            kind: r.kind,
-            id: r.id.clone(),
-            name: name.clone(),
-            from: LibraryRef { kind: r.kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() },
-            version,
-            source: got.source,
-            fit,
-            side,
-            shared_with_server: env::shared_with_server(ctx.dirs, r),
-            published: got.published,
-            notes: got.notes,
-            size: got.size,
-            data_too_big: before::data_too_big(ctx.dirs, profile, &games.iter().map(|g| g.game.path.clone()).collect::<Vec<_>>(), &have.id),
-            confirmed: false,
-            page_url: s.page_url.clone(),
-        },
-        env::needs(ctx.dirs, r).into_iter().map(|(id, _)| id).collect(),
-    )))
+    Ok(PlanMod {
+        kind: r.kind,
+        id: have.id.clone(),
+        name: s.name.clone(),
+        from: LibraryRef { kind: r.kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() },
+        version,
+        source: got.source,
+        fit,
+        side,
+        shared_with_server: env::shared_with_server(ctx.dirs, r),
+        published: got.published,
+        notes: got.notes,
+        size: got.size,
+        data_too_big: before::data_too_big(ctx.dirs, profile, &games.iter().map(|g| g.game.path.clone()).collect::<Vec<_>>(), &have.id),
+        confirmed: false,
+        page_url: s.page_url.clone(),
+        needed_by: None,
+    })
+}
+
+/// The update of a mod that another one needs newer than the profile has it: planned as its own update is, without what
+/// an earlier answer keeps back. `s` is no check's answer: it names the version, of the site's, or of the Library
+/// (`in_library`).
+#[cfg(feature = "catalog")]
+pub(crate) fn needed_newer(ctx: &Ctx, profile: &Profile, games: &[Runtime], s: &ModUpdateStatus, have: &ProfileMod, in_library: bool)
+                           -> std::result::Result<PlanMod, Blocked> {
+    let r = &s.library_ref;
+    let got = if in_library {
+        from_library(ctx, r)
+    } else {
+        from_site(ctx, s, &LibraryRef { kind: r.kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() })
+    };
+    let got = got.map_err(|e| blocked(s, e.why, e.message, None))?;
+    let version = s.candidate_version.clone().unwrap_or_else(|| r.version.clone());
+    planned(ctx, profile, games, s, Known { version, in_library, have: have.clone() }, got)
 }
 
 /// Whether a check's answer is worth a word in the mod's row. A mod with no source, one no check has asked about yet

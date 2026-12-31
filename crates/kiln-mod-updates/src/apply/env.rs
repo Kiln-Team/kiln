@@ -18,7 +18,7 @@ const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 
 /// One game of a profile.
 #[derive(Debug, Clone)]
-pub(crate) struct Runtime {
+pub struct Runtime {
     pub game: GameInstall,
     pub side: RunSide,
     /// The installed Kiln's version and mod API. None: this cannot be told, so no release is known to fit.

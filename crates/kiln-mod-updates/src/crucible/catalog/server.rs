@@ -1,12 +1,12 @@
 //! Installing one mod from its link onto a server: what the site's mod means for that server ([`view`]). Where the
 //! server has an older version, and on a server on another computer, the button's plan is the update's own
 //! ([`crate::updates::apply::server`]): settings are kept, there is a way back, and parts the new version dropped are
-//! taken off. Else (a server on this PC that has none of it, or a copy the update leaves alone) the download goes into
+//! taken off. The same where the server has a mod the new one needs in a version it does not work with. Else (a server on this PC that has none of it, or a copy the update leaves alone) the download goes into
 //! the Library ([`fetch`]) and the server's own add flow puts it on, with its own questions (`server::add`). Nothing
 //! here writes into a server's folder.
 
-use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, wrong_kiln};
-use super::updates::{Site, mods_of, of_record};
+use super::install::{Also, At, Copies, FilePart, Found, From, Have, Row, Stopped, changed, changes, confirmed, fit, has_core, key, stays_on, wrong_kiln};
+use super::updates::{Needed, Place, Site, mods_of, of_record};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, RunSide, Side};
@@ -245,9 +245,9 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         }
     }
     let settled = game_only || matches!(row, Row::Same { .. } | Row::NeedsKiln { .. } | Row::OlderKiln { .. } | Row::NoKiln);
-    // the update's way: an older version there (never over a copy put there by hand), and everything on a server that
-    // has no add flow
-    let update = !settled && (!on_this_pc || (matches!(row, Row::Older { .. } | Row::Elsewhere { newer: false, .. })
+    // the update's way: an older version there (never over a copy put there by hand), a needed mod that has to change
+    // (below), and everything on a server that has no add flow
+    let mut update = !settled && (!on_this_pc || (matches!(row, Row::Older { .. } | Row::Elsewhere { newer: false, .. })
         && !changing.iter().any(|m| m.by_hand)));
 
     let mut plan = ServerPlan { server: instance.id.clone(), update: None, mods: Vec::new(), site: Vec::new(), library: Vec::new(), kiln };
@@ -262,8 +262,15 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         mods.iter().filter_map(|(kind, id)| Some((*kind, of_record(record, *kind, id)?)))
             .any(|(kind, of)| fit(&there.games, found, kind, &of.api, of.side) == Compatibility::Unknown)
     });
+    let here: Vec<Have> = present.iter().map(|m| m.copy()).collect();
+    let mut needed = Ok(Needed::default());
+    if let Some(there) = there.as_ref().filter(|_| !update) {
+        let place = Place { ctx, profile: &as_profile(instance, &have), games: &there.games, others: &[] };
+        needed = site.needed(&place, record, &found.title(), stays_on(&here), &all);
+        // a mod there that has to be another version for it: the update's way changes both, and there is a way back
+        update = needed.as_ref().is_ok_and(|n| !n.mods.is_empty());
+    }
     if let Some(there) = there.filter(|_| update) {
-        let here: Vec<Have> = present.iter().map(|m| m.copy()).collect();
         let gone: Vec<Have> = dropped.iter().map(|m| m.copy()).collect();
         let at = At { profile: &there.profile, games: &there.games, copies: &copies, present: &here, dropped: &gone };
         let mut c = changes(ctx, site, found, &at, &mods, &all)?;
@@ -282,7 +289,7 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
         let downloads = |s: &Source| if let Source::Catalog { version_id, size, .. } = s { Some((version_id.clone(), *size)) } else { None };
         sizes.extend(c.group.mods.iter().filter_map(|m| downloads(&m.source)));
         sizes.extend(c.group.brings.iter().filter_map(|a| downloads(&a.source)));
-        sizes.retain(|(version, _)| !held || *version != record.id);
+        sizes.retain(|(version, _)| !site.holds(version));
         let empty = c.group.mods.is_empty() && c.group.brings.is_empty() && c.group.leaves.is_empty();
         if stopped.is_none() && !empty {
             sizes.sort();
@@ -309,11 +316,10 @@ pub fn view_on(ctx: &Ctx, site: &Site, found: &Found, host: &dyn Host) -> Result
                 sizes.push((record.id.clone(), record.primary().size));
             }
         }
-        let profile = as_profile(instance, &have);
-        match site.needed(&profile, record, &found.title(), &all) {
+        match needed {
             Ok(needed) => {
-                for a in needed {
-                    also.push(Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default() });
+                for a in needed.brings {
+                    also.push(Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default(), have: None, part: false });
                     plan.mods.push((a.kind, a.id.clone()));
                     match &a.source {
                         Source::Library { hash } => {
@@ -397,7 +403,9 @@ fn cannot_now(host: &dyn Host, by_hand: &[(ModKind, String)], group: &crate::upd
 fn as_profile(instance: &ServerInstance, have: &[Has]) -> crate::profile::Profile {
     let mut mods = crate::profile::ProfileMods::default();
     for m in have {
-        mods.list_mut(m.kind).push(crate::profile::ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: String::new(), enabled: m.enabled });
+        // (one put there by hand is no copy of the Library's)
+        let hash = m.source.as_ref().map(|r| r.hash.clone()).unwrap_or_default();
+        mods.list_mut(m.kind).push(crate::profile::ProfileMod { id: m.id.clone(), version: m.version.clone(), hash, enabled: m.enabled });
     }
     crate::profile::Profile {
         format: 1, id: updates::profile_id(&instance.id), name: instance.name.clone(), created: String::new(), updated: String::new(),

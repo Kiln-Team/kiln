@@ -70,6 +70,7 @@
     "beta": "这是测试版：该项目还没有正式版。",
     "brings": "同时添加 {name} {version}。",
     "needs": "同时添加 {by} 需要的 {name} {version}。",
+    "newer": "{by} 需要这个版本。",
     "leaves": "移除 {name}：新版本里已经没有它。"
   },
   "undo": {
@@ -147,8 +148,10 @@
       "client": "仅游戏",
       "server": "仅服务端"
     },
+    "updates": "同时更新：",
     "also": "同时安装：",
     "neededBy": "{by} 需要",
+    "partOf": "随 {by} 提供",
     "leaves": "不再包含在内，因此会从配置中移除：{names}",
     "leavesServer": "不再包含在内，因此会从服务器中移除：{names}",
     "players": "加入的玩家可能也需要：{names}",

@@ -37,6 +37,8 @@ export interface InstallMockMod {
   dataTooBig?: boolean;
   /** Keys that update in one group with this one. */
   together?: string[];
+  /** Mods (keys) its new version needs at least this new: one the target has older is updated in the same group. */
+  needsNewer?: Record<string, string>;
   /** Ids the new version brings that the plan does not show. */
   brings?: string[];
   /** The download fails with this (`failTimes` times; every time without it). A question (`detail.reason`) fails until
@@ -169,8 +171,11 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       if (!isOffer(v)) { if (v) out.blocked.push(v); continue; }
       if (grouped.has(m.key)) continue;
       const together = [m, ...all.filter((x) => mods.get(m.key)?.together?.includes(x.key))];
-      const planned: PlanMod[] = together.flatMap((x) => {
-        const to = verdict(x);
+      const newer = Object.entries(mods.get(m.key)?.needsNewer ?? {}).flatMap(([key, version]) => {
+        const x = all.find((y) => y.key === key && compareVersions(version, y.version) === 1);
+        return x && !together.includes(x) ? [{ x, to: { version, pageUrl: null }, neededBy: nameOf(m.kind, m.id) }] : [];
+      });
+      const planned: PlanMod[] = [...together.map((x) => ({ x, to: verdict(x), neededBy: null })), ...newer].flatMap(({ x, to, neededBy }) => {
         if (!isOffer(to)) return [];
         grouped.add(x.key);
         const over = mods.get(x.key) ?? {};
@@ -178,7 +183,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         out.downloadBytes += size;
         return [{ kind: x.kind, id: x.id, name: nameOf(x.kind, x.id), from: { kind: x.kind, id: x.id, version: x.version, hash: x.hash }, version: to.version,
           source: { provider: "github" }, fit: over.fit ?? "compatible", side: "both", sharedWithServer: !!over.sharedWithServer,
-          published: "2026-12-18T14:00:00Z", size, dataTooBig: !!over.dataTooBig, confirmed: confirmed.includes(x.key), pageUrl: to.pageUrl, notes: over.notes ?? null }];
+          published: "2026-12-18T14:00:00Z", size, dataTooBig: !!over.dataTooBig, confirmed: confirmed.includes(x.key), pageUrl: to.pageUrl, notes: over.notes ?? null, neededBy }];
       });
       out.groups.push(site.planned({ id: m.key, mods: planned }));
     }
@@ -252,9 +257,9 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     stay: (key: string) => { choices.mods[key] = "stay"; },
     stays: (key: string) => choices.mods[key] === "stay",
     save: (profile: Profile) => { handlers.profile_save({ profile }); },
-    record: (profile: string, added: LibraryRef[], name: string) => {
+    record: (profile: string, added: LibraryRef[], name: string, changes: HistoryEntry["changes"] = []) => {
       const history = entries.length + 1;
-      entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: [name], changes: [], added, undone: false,
+      entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: [name], changes, added, undone: false,
         notes: [], auto: false, told: false });
       return history;
     },

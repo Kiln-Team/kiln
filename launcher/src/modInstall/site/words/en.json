@@ -73,6 +73,7 @@
     "beta": "This is a beta: the project has no release yet.",
     "brings": "Also adds {name} {version}.",
     "needs": "Also adds {name} {version}, which {by} needs.",
+    "newer": "{by} needs this version.",
     "leaves": "Takes out {name}: the new version no longer has it."
   },
   "undo": {
@@ -151,8 +152,10 @@
       "client": "game only",
       "server": "server only"
     },
+    "updates": "Also updates:",
     "also": "Also installs:",
     "neededBy": "needed by {by}",
+    "partOf": "comes with {by}",
     "leaves": "No longer part of it, so it leaves the profile: {names}",
     "leavesServer": "No longer part of it, so it comes off the server: {names}",
     "players": "Players who join may need these too: {names}",

@@ -2,6 +2,7 @@
 // `start` are the links that wait when the launcher opens, `cases` what each link answers; `__kilnInstallMock.link(l)`
 // is one that arrives later. A link without a case is a new mod.
 import type { LibraryRef, ModKind, Profile } from "../../api/commands";
+import type { HistoryEntry } from "../api";
 import { above, linkCase, overReal } from "./browse/mock";
 import type { About, View } from "./install";
 
@@ -13,6 +14,8 @@ export interface LinkCase {
   views?: Record<string, Partial<View>>;
   /** What the install adds. */
   mod?: { kind: ModKind; id: string; version: string };
+  /** The mods of the profile it updates with it (`view.also` with `have` says them). */
+  updates?: { kind: ModKind; id: string; version: string }[];
   /** The mod's picture, instead of one that works. */
   picture?: string;
   /** The install ends this way instead. `changed`: the window's answer is out of date, and `then` is what the site says
@@ -35,7 +38,7 @@ export interface LinkMockDeps {
   save: (profile: Profile) => void;
   stay: (key: string) => void;
   /** Writes the install down, so Undo works. -> its number. */
-  record: (profile: string, added: LibraryRef[], name: string) => number;
+  record: (profile: string, added: LibraryRef[], name: string, changes?: HistoryEntry["changes"]) => number;
   /** Onto a server the update's way (../mockServer.ts). */
   serverInstall: (server: string, mod: { kind: ModKind; id: string; name: string; to: LibraryRef }) => unknown;
 }
@@ -136,9 +139,17 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
           mods: [{ kind: mod.kind, id: mod.id, name: about.title, from: null, to, switchOn: true }] };
         if (c.result === "waiting" || viewOf(c, target).running) return { outcomes: [{ state: "waiting", ...ready }], asks: [] };
         const list = p.mods[mod.kind] ?? [];
-        deps.save({ ...p, mods: { ...p.mods, [mod.kind]: [...list.filter((m) => m.id !== mod.id), { id: mod.id, version: mod.version, hash: r.hash, enabled: true }] } });
+        const next = { ...p.mods, [mod.kind]: [...list.filter((m) => m.id !== mod.id), { id: mod.id, version: mod.version, hash: r.hash, enabled: true }] };
+        const changes = (c.updates ?? []).flatMap((u) => {
+          const was = next[u.kind]?.find((m) => m.id === u.id);
+          if (!was) return [];
+          const now = { ...u, hash: deps.addDownload(u.kind, u.id, u.version) };
+          next[u.kind] = next[u.kind]!.map((m) => (m === was ? { ...m, version: now.version, hash: now.hash } : m));
+          return [{ kind: u.kind, id: u.id, from: { kind: u.kind, id: u.id, version: was.version, hash: was.hash }, to: now }];
+        });
+        deps.save({ ...p, mods: next });
         if (a.stay) deps.stay(mod.kind + "/" + mod.id);
-        return { outcomes: [{ state: "updated", ...ready, history: deps.record(p.id, [r], about.title), notActivated: [] }], asks: [] };
+        return { outcomes: [{ state: "updated", ...ready, history: deps.record(p.id, [r], about.title, changes), notActivated: [] }], asks: [] };
       }, c.installMs ?? 120);
     },
     mod_install_added: () => null,
