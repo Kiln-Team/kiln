@@ -147,7 +147,7 @@ Plan plan(const Game& game, const std::vector<Texture>& textures, const std::vec
     return p;
 }
 
-Plan refused(const Plan& p, const std::vector<Effect>& effects) {
+Plan refused(const Plan& p) {
     Plan own = p;
     own.refused = p.pool;
     own.pool = p.game.pool;
@@ -156,9 +156,7 @@ Plan refused(const Plan& p, const std::vector<Effect>& effects) {
     own.turns = own.can_turn && !own.fits();
     own.held_effects = own.held_textures = 0, own.held_bytes = 0;
     own.late.clear();
-    own.held.assign(effects.size(), false);
-    for (size_t i = 0; own.turns && i < effects.size(); ++i)
-        if (effects[i].pictures.empty() && effects[i].load != Load::play) own.held[i] = true, own.held_effects++;
+    own.held.assign(p.held.size(), false);
     return own;
 }
 

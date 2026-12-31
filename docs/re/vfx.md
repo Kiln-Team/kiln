@@ -1175,8 +1175,8 @@ Addresses are RVAs of client 27410447 (exe `189a2b13…`); the six builds from 2
 
 kiln.vfx (`texture_pool.h`, `texture_pool_hook.cpp`) hooks the constructor once mods bring effect textures, and only for the
 effects' call puts a pool size into the config that holds the mods' textures too; the game's own value is back in it right after
-the call. When the game cannot allocate that pool, the call is made once more with the game's own. Since 1.1.1, where not all of them fit,
-it also hooks the routine that makes one texture and lets idle effects of mods make room (`texture_turns.h`, sigdb feature
+the call. When the game cannot allocate that pool, the call is made once more with the game's own. Since 1.1.1
+it also hooks the routine that makes one texture and lets idle effects of mods make room when one finds none (`texture_turns.h`, sigdb feature
 `vfx.texture_turns`; [effect-pictures.md](effect-pictures.md) §3). Nothing of this was seen in a running game yet.
 
 ## 11. The effects' data store **[dis]**
@@ -1232,7 +1232,8 @@ VFX table is the larger one (§4.3.3), the grown store's allocator also gets 4,0
 effects, and with the game's number few or none would be left for any other effect. The number is read from the constructor's five
 values, so it also follows a table another loader made (at most 4,096); in every other start it is the game's. When the device refuses, the
 buffer is made once more at the game's size. Kiln holds effects only up to the added part (at most 128 KiB when the store is not
-grown). `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
+grown). The store is not grown when the larger texture pool (§10) was refused: a full store is what makes the game throw out its own idle
+effects, and in a larger one their 256.4 MiB of textures would stay and leave the mods' effects no room in the game's 256 MiB. `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
 this was seen in a running game yet.
 
 ## 12. What starting an effect takes **[dis]**
