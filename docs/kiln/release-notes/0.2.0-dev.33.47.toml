@@ -2,7 +2,7 @@ schema   = 1
 version  = "0.2.0-dev.33.47"
 api      = "0.2.86"
 channels = ["dev"]
-headline = "A Docker server should keep your mods' settings, a pack that is too large to share says which file it is, and the pause menu should look like the game's own again."
+headline = "A Docker server should keep your mods' settings, sharing says which file is too large, and the pause menu should look like the game's own again."
 summary  = "Kiln, the framework for Enshrouded mods, a repair patch: a Docker server should keep your mods' settings, a pack that is too large to share says which file is too large, and the pause menu should look like the game's own again."
 hold     = ""
 
