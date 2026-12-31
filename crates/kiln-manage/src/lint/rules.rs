@@ -4659,19 +4659,51 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
         }
         // A material's maps: what the builder refuses, said earlier. Bigger than a particle's, as a surface is close to the camera.
         for b in root.get("materials").and_then(Node::as_object).into_iter().flatten() {
-            let map = |key: &'static str| {
-                let v = b.value.get(key)?;
+            fn map_in<'a>(obj: &'a Node, prefix: &str, key: &'static str) -> Option<(String, &'a str, Span)> {
+                let v = obj.get(key)?;
                 let file = v.get("map").unwrap_or(v);
                 let name = file.as_str()?;
-                (key != "emissive" || !name.starts_with('#')).then_some((key, name, file.span))
-            };
-            let surface = |(key, path)| {
-                let file = b.value.get("subsurface")?.get(key)?;
-                Some((path, file.as_str()?, file.span))
-            };
+                (key != "emissive" || !name.starts_with('#')).then_some((format!("{prefix}{key}"), name, file.span))
+            }
             let maps = ["albedo", "tintMask", "anisotropy", "height", "normal", "params", "metallicRoughness", "occlusion", "emissive"];
-            let scattering = [("mask", "subsurface/mask"), ("thickness", "subsurface/thickness")];
-            for (key, name, span) in maps.into_iter().filter_map(map).chain(scattering.into_iter().filter_map(surface)) {
+            let mut entries: Vec<(String, &str, Span)> = maps.into_iter().filter_map(|k| map_in(&b.value, "", k)).collect();
+            if let Some(sub) = b.value.get("subsurface") {
+                for (key, path) in [("mask", "subsurface/mask"), ("thickness", "subsurface/thickness")] {
+                    if let Some(file) = sub.get(key) {
+                        if let Some(name) = file.as_str() {
+                            entries.push((path.to_string(), name, file.span));
+                        }
+                    }
+                }
+            }
+            if let Some(l2) = b.value.get("secondLayer") {
+                entries.extend(maps.into_iter().filter_map(|k| map_in(l2, "secondLayer/", k)));
+                if let Some(blend) = l2.get("blend") {
+                    let file = blend.get("map").unwrap_or(blend);
+                    if let Some(name) = file.as_str().filter(|s| !matches!(*s, "r" | "g" | "b" | "a")) {
+                        let ptr = if blend.get("map").is_some() { "secondLayer/blend/map" } else { "secondLayer/blend" };
+                        entries.push((ptr.to_string(), name, file.span));
+                    }
+                }
+            }
+            if let Some(det) = b.value.get("detail") {
+                if let Some(name) = det.as_str() {
+                    entries.push(("detail".to_string(), name, det.span));
+                } else {
+                    if let Some(n) = det.get("normal") {
+                        let file = n.get("map").unwrap_or(n);
+                        if let Some(name) = file.as_str() {
+                            entries.push(("detail/normal".to_string(), name, file.span));
+                        }
+                    }
+                    if let Some(occ) = det.get("occlusion") {
+                        if let Some(name) = occ.as_str() {
+                            entries.push(("detail/occlusion".to_string(), name, occ.span));
+                        }
+                    }
+                }
+            }
+            for (key, name, span) in entries {
                 let Some((w, h)) = png_size(&normalize(&m.root.join(name.replace('\\', "/")))) else { continue };
                 let at = format!("/materials/{}/{key}", ptr_seg(&b.key));
                 if !w.is_power_of_two() || !h.is_power_of_two() {

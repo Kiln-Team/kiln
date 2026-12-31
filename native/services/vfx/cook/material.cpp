@@ -254,13 +254,15 @@ void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
         r |= kMatTranslucent;
         b |= kPbrFoliageTranslucency;
     }
-    if (!d.occlusion.empty() || !d.params.empty()) b |= kPbrSampleAo;
+    if (!d.occlusion.empty() || !d.params.empty() ||
+        (d.second_layer && (!d.second_layer->occlusion.empty() || !d.second_layer->params.empty())))
+        b |= kPbrSampleAo;
     if (d.contact_shadows) b |= kPbrContactShadows;
     if (!d.frost) b |= kPbrDisableFrost;
     if (!d.snow) b |= kPbrDisableSnow;
     if (!d.wetness) b |= kPbrDisableWetness;
     if (d.gradient) b |= kPbrGradientMap;
-    if (d.anisotropy > 0) b |= kPbrAnisotropic;
+    if (d.anisotropy > 0 || (d.second_layer && d.second_layer->anisotropy > 0)) b |= kPbrAnisotropic;
     if (d.vertex_alpha) b |= kPbrVertexAlpha;
     *render = r;
     *block = b;
@@ -286,8 +288,9 @@ namespace {
 void set_f(Bytes& b, size_t at, float v) { std::memcpy(&b[at], &v, 4); }
 void set_u(Bytes& b, size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); }
 
-// What every one of the game's single-layer blocks holds where a block says nothing. Slots for textures stay 0: the loader writes handles there.
-Bytes pbr_block(const MaterialDef& d, uint32_t flags, uint32_t tint_bits) {
+// What every one of the game's blocks holds where a block says nothing. Slots for textures stay 0: the loader writes handles there.
+// Without second_layer or detail, every byte stays identical to a single-layer block.
+Bytes pbr_block(const MaterialDef& d, uint32_t flags, uint32_t tint_bits, uint32_t tint_bits1) {
     Bytes b(kPbrBlockSize, 0);
     set_f(b, kPbrTexCoordScaling, d.uv_scale[0]);
     set_f(b, kPbrTexCoordScaling + 4, d.uv_scale[1]);
@@ -300,6 +303,29 @@ Bytes pbr_block(const MaterialDef& d, uint32_t flags, uint32_t tint_bits) {
     set_f(b, kPbrTranslucencyStrength, d.translucent);
     set_f(b, kPbrEmissiveShaderData, d.has_emissive ? d.emissive_strength : 1.0f);
     set_f(b, kPbrEmissiveShaderData + 4, d.emissive_exposure);
+    if (d.second_layer) {
+        const MaterialLayerDef& l = *d.second_layer;
+        const uint32_t layer_params = l.blend.use_map ? 3u : (1u | (l.blend.vertex_channel << 2));
+        set_u(b, kPbrLayerParameters, layer_params);
+        if (l.blend.use_map) {
+            set_f(b, kPbrBlendUvScale, l.blend.uv_scale[0]);
+            set_f(b, kPbrBlendUvScale + 4, l.blend.uv_scale[1]);
+        }
+        set_f(b, kPbrTexCoordScaling1, l.uv_scale[0]);
+        set_f(b, kPbrTexCoordScaling1 + 4, l.uv_scale[1]);
+        set_f(b, kPbrAnisotropyStrength1, l.anisotropy);
+        set_f(b, kPbrConstantReflectance1, l.reflectance_from_params ? -1.0f : l.reflectance);
+        set_u(b, kPbrTintBits1, tint_bits1);
+        set_f(b, kPbrHeightBlendingRange1, l.blend.height_range);
+        set_f(b, kPbrEmissiveShaderData1, l.has_emissive ? l.emissive_strength : 1.0f);
+        set_f(b, kPbrEmissiveShaderData1 + 4, l.emissive_exposure);
+    }
+    if (d.detail) {
+        const MaterialDetailDef& det = *d.detail;
+        set_u(b, kPbrOverlaySwizzle, det.vertex_channel);
+        set_f(b, kPbrOverlayUvScale, det.uv_scale[0]);
+        set_f(b, kPbrOverlayUvScale + 4, det.uv_scale[1]);
+    }
     if (d.dissolve) {
         for (int c = 0; c < 3; ++c) set_f(b, kPbrDissolveColor + c * 4, d.dissolve_color[c]);
         set_f(b, kPbrDissolveWidthInv, 1.0f / d.dissolve_width);
@@ -476,6 +502,48 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         r.value[1] = rough;
     }
     if (!d.height.empty()) read(add(MapRecipe::Kind::height, kPbrHeightMap, "height", kFormatBc4Unorm), 0, d.height, "height");
+    if (d.second_layer) {
+        const MaterialLayerDef& l = *d.second_layer;
+        if (l.has_emissive) {
+            MapRecipe& r = add(MapRecipe::Kind::emissive, kPbrEmissiveMap1, "emissive1", kFormatBc7Srgb);
+            if (!l.emissive_map.empty()) read(r, 0, l.emissive_map, "secondLayer.emissive");
+            for (int c = 0; c < 3; ++c) r.value[c] = l.emissive_color[c];
+        }
+        {
+            MapRecipe& r = add(MapRecipe::Kind::albedo, kPbrAlbedoMap1, "albedo1", kFormatBc7Srgb);
+            if (!l.albedo.empty()) read(r, 0, l.albedo, "secondLayer.albedo");
+            for (int c = 0; c < 3; ++c) r.value[c] = l.tint[c];
+            r.value[3] = 0.5f;  // alpha cut always reads layer 0's albedo alone
+        }
+        {
+            MapRecipe& r = add(MapRecipe::Kind::normal, kPbrNormalMap1, "normal1", kFormatBc5Unorm);
+            if (!l.normal.empty()) {
+                read(r, 0, l.normal, "secondLayer.normal");
+                r.value[0] = l.normal_strength;
+                r.value[1] = l.normal_y_down ? 1.0f : 0.0f;
+            }
+        }
+        {
+            const bool packed = l.params.empty() && (!l.metallic_roughness.empty() || !l.occlusion.empty());
+            MapRecipe& r = add(packed ? MapRecipe::Kind::packed : MapRecipe::Kind::params, kPbrParamsMap1, "material1",
+                               l.reflectance_from_params ? kFormatBc7Unorm : kFormatBc1Unorm);
+            float metal = l.metallic, rough = l.roughness;
+            if (!l.params.empty()) {
+                read(r, 0, l.params, "secondLayer.params");
+                metal = l.has_metallic ? l.metallic : 1.0f;
+                rough = l.has_roughness ? l.roughness : 1.0f;
+            } else if (packed) {
+                read(r, 0, l.metallic_roughness, "secondLayer.metallicRoughness");
+                read(r, 1, l.occlusion, "secondLayer.occlusion");
+                metal = l.metallic_roughness.empty() || l.has_metallic ? l.metallic : 1.0f;
+                rough = l.metallic_roughness.empty() || l.has_roughness ? l.roughness : 1.0f;
+            }
+            r.value[0] = metal;
+            r.value[1] = rough;
+        }
+        if (!l.height.empty()) read(add(MapRecipe::Kind::height, kPbrHeightMap1, "height1", kFormatBc4Unorm), 0, l.height, "secondLayer.height");
+        if (l.blend.use_map) read(add(MapRecipe::Kind::height, kPbrBlendMap, "blend", kFormatBc4Unorm), 0, l.blend.map, "secondLayer.blend");
+    }
     // One map a channel, as the game has them. Whether a channel holds anything is known only from its pixels: build_material leaves out what is empty.
     if (!d.tint_mask.empty()) {
         static constexpr const char* kWhat[3] = {"tint0", "tint1", "tint2"};
@@ -485,11 +553,35 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
             r.value[0] = static_cast<float>(c);
         }
     }
+    if (d.second_layer && !d.second_layer->tint_mask.empty()) {
+        static constexpr const char* kWhat1[3] = {"tint0_1", "tint1_1", "tint2_1"};
+        for (int c = 0; c < 3; ++c) {
+            MapRecipe& r = add(MapRecipe::Kind::tint_mask, kPbrTintMasks1[c], kWhat1[c], kFormatBc4Unorm);
+            read(r, 0, d.second_layer->tint_mask, "secondLayer.tintMask");
+            r.value[0] = static_cast<float>(c);
+        }
+    }
     // Always a map: without one the shader takes the strength for 0. BC7 where the game has BC1: alpha is the strength of each place.
     if (d.anisotropy > 0) {
         MapRecipe& r = add(MapRecipe::Kind::anisotropy, kPbrAnisotropyMap, "anisotropy", kFormatBc7Unorm);
         if (!d.anisotropy_map.empty()) read(r, 0, d.anisotropy_map, "anisotropy");
         r.value[0] = d.anisotropy_rotation;
+    }
+    if (d.second_layer && d.second_layer->anisotropy > 0) {
+        MapRecipe& r = add(MapRecipe::Kind::anisotropy, kPbrAnisotropyMap1, "anisotropy1", kFormatBc7Unorm);
+        if (!d.second_layer->anisotropy_map.empty()) read(r, 0, d.second_layer->anisotropy_map, "secondLayer.anisotropy");
+        r.value[0] = d.second_layer->anisotropy_rotation;
+    }
+    if (d.detail) {
+        const MaterialDetailDef& det = *d.detail;
+        // The shader gates the whole overlay pass (including overlayAoMap) on overlayNormalMap != 0, so a flat normal is emitted when only occlusion is given.
+        MapRecipe& r = add(MapRecipe::Kind::normal, kPbrOverlayNormalMap, "overlay_normal", kFormatBc5Unorm);
+        if (!det.normal.empty()) {
+            read(r, 0, det.normal, "detail.normal");
+            r.value[0] = det.normal_strength;
+            r.value[1] = det.normal_y_down ? 1.0f : 0.0f;
+        }
+        if (!det.occlusion.empty()) read(add(MapRecipe::Kind::height, kPbrOverlayAoMap, "overlay_ao", kFormatBc4Unorm), 0, det.occlusion, "detail.occlusion");
     }
     add_scattering();
     return out;
@@ -657,9 +749,23 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
 
 bool empty_tint_mask(const MaterialMap& map) {
     // A BC4 block of zeros is 0 in all its pixels, and what the encoder makes of them.
-    return std::find(std::begin(kPbrTintMasks), std::end(kPbrTintMasks), map.slot) != std::end(kPbrTintMasks) &&
-           std::all_of(map.chain.data.begin(), map.chain.data.end(), [](uint8_t b) { return b == 0; });
+    const bool is_mask = std::find(std::begin(kPbrTintMasks), std::end(kPbrTintMasks), map.slot) != std::end(kPbrTintMasks) ||
+                         std::find(std::begin(kPbrTintMasks1), std::end(kPbrTintMasks1), map.slot) != std::end(kPbrTintMasks1);
+    return is_mask && std::all_of(map.chain.data.begin(), map.chain.data.end(), [](uint8_t b) { return b == 0; });
 }
+
+namespace {
+// Which feedback list a slot belongs to: 0 = layer 0 (0x64), 1 = layer 1 (0x68), 2 = blend (0x08), 3 = overlay (0xcc), -1 = none.
+int feedback_group(uint32_t slot) {
+    if (slot == kPbrTranslucencyMap) return -1;
+    if (slot == kPbrBlendMap) return 2;
+    if (slot == kPbrOverlayNormalMap || slot == kPbrOverlayAoMap) return 3;
+    if (slot == kPbrAlbedoMap1 || slot == kPbrNormalMap1 || slot == kPbrEmissiveMap1 || slot == kPbrParamsMap1 || slot == kPbrHeightMap1 ||
+        slot == kPbrAnisotropyMap1 || slot == kPbrTintMasks1[0] || slot == kPbrTintMasks1[1] || slot == kPbrTintMasks1[2])
+        return 1;
+    return 0;
+}
+}  // namespace
 
 bool material_maps(const MaterialDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why) {
     for (const MapRecipe& r : material_recipes(d)) {
@@ -678,18 +784,21 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
     m.effect = kEffectPbr;
     m.flags = render;
     m.signature = kPbrSignature;
-    uint32_t tint_bits = 0;
-    for (const MaterialMap& map : maps)
-        for (uint32_t c = 0; c < 3; ++c)
-            if (map.slot == kPbrTintMasks[c] && !empty_tint_mask(map)) tint_bits |= 1u << c;
-    m.data = pbr_block(d, block, tint_bits);
+    uint32_t tint_bits = 0, tint_bits1 = 0;
+    for (const MaterialMap& map : maps) {
+        if (empty_tint_mask(map)) continue;
+        for (uint32_t c = 0; c < 3; ++c) {
+            if (map.slot == kPbrTintMasks[c]) tint_bits |= 1u << c;
+            if (map.slot == kPbrTintMasks1[c]) tint_bits1 |= 1u << c;
+        }
+    }
+    m.data = pbr_block(d, block, tint_bits, tint_bits1);
     m.debug_name = "kiln_" + mod + "_" + d.name;
     const Guid guid = material_guid(d, mod);
     const uint32_t bundle = first_guid_field(guid);
-    // In the order the game's own materials list them: the emissive map first, then albedo, normal, params, height, the tint masks and the
-    // direction map. The feedback list names them all, the masks too: one it left out would stay at its mip tail. The loader ends the game
-    // above eight, which only every map there is comes to: then the last, the direction, does with its mip tail.
-    std::vector<uint32_t> feedback;
+    // Each UV scale group gets its own feedback list (at most kMaxFeedbackImages = 8 each; the loader ends the game past 8):
+    // layer 0 (0x64), layer 1 (0x68), blendMap (0x08), overlay (0xcc). When a single layer has all 9 maps, the last (anisotropy) stays at its mip tail.
+    std::vector<uint32_t> fb[4];
     uint64_t sort = 0;
     for (const MaterialMap& map : maps) {
         if (empty_tint_mask(map)) continue;
@@ -697,8 +806,8 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
         image.data_offset = map.slot;
         image.texture = streamed_texture(map.chain, kCategoryMaterialChain, bundle, sort);
         image.texture.debug_name = "Material_" + mod + "_" + d.name + "_" + map.what + "_map_0";
-        // The last map describes light passing through the material, outside the layers.
-        if (map.slot != kPbrTranslucencyMap && feedback.size() < kMaxFeedbackImages) feedback.push_back(static_cast<uint32_t>(m.images.size()));
+        const int g = feedback_group(map.slot);
+        if (g >= 0 && fb[g].size() < kMaxFeedbackImages) fb[g].push_back(static_cast<uint32_t>(m.images.size()));
         m.images.push_back(std::move(image));
         ++sort;
     }
@@ -711,16 +820,20 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
         }
         return true;
     }
-    if (feedback.size() > kMaxFeedbackImages) {
-        *why = "uses " + std::to_string(feedback.size()) + " textures: the game's limit for one surface is " + std::to_string(kMaxFeedbackImages);
-        return false;
+    static constexpr uint32_t kFbOffsets[4] = {kPbrLayerFeedback, kPbrLayerFeedback1, kPbrBlendFeedback, kPbrOverlayFeedback};
+    for (int g = 0; g < 4; ++g) {
+        if (fb[g].size() > kMaxFeedbackImages) {
+            *why = "uses " + std::to_string(fb[g].size()) + " textures in one feedback list: the game's limit is " + std::to_string(kMaxFeedbackImages);
+            return false;
+        }
+        if (g == 0 || !fb[g].empty()) m.feedbacks.push_back({kFbOffsets[g], std::move(fb[g])});
     }
-    m.feedbacks.push_back({kPbrLayerFeedback, std::move(feedback)});
     out->guid = guid;
     out->resource = write_material(m);
     out->render_flags = render;
     out->block_flags = block;
     out->tint_bits = tint_bits;
+    out->tint_bits1 = tint_bits1;
     return true;
 }
 
