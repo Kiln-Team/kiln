@@ -258,7 +258,7 @@
       "code": "Open a KS code",
       "share": "Share a blueprint",
       "offline": "Crucible is unavailable. Try again shortly.",
-      "again": "Check your connection and try again.",
+      "again": "Check your connection and load the blueprints again.",
       "empty": "No blueprints found",
       "cells": "Cells {n}",
       "props": "Props {n}",
