@@ -175,6 +175,7 @@
     "serverStaged": "O servidor continua ligado. Passa a valer na próxima reinicialização.",
     "working": "Instalando…",
     "done": "{name} instalado",
+    "linked": "{name}: as atualizações agora vêm do kiln.nexus",
     "failed": "Nada foi instalado"
   },
   "pack": {

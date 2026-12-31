@@ -175,6 +175,7 @@
     "serverStaged": "Der Server läuft weiter. Aktiv wird es beim nächsten Neustart.",
     "working": "Wird installiert …",
     "done": "{name} installiert",
+    "linked": "{name}: Updates kommen jetzt von kiln.nexus",
     "failed": "Es wurde nichts installiert"
   },
   "pack": {

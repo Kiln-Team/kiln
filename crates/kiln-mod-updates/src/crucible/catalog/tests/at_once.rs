@@ -273,3 +273,135 @@ fn two_installs_at_the_same_time_both_go_in() {
     });
     assert_eq!(w.mods(), ["bell 1.0.0", "lamp 1.0.0", "rug 1.0.0", "torch 1.0.0", "wick 1.0.0"]);
 }
+
+/// James's bug: copy imported from a file whose manifest names GitHub (no GitHub receipt, source origin "manifest"),
+/// byte for byte the file kiln.nexus offers. Pressing Replace takes it over without downloading, marks it installed,
+/// and stops GitHub from offering updates. Also checks GitHub receipt, Nexus receipt, plain file, multi-mod download,
+/// manual source, modpack pin, switched-off mod, and non-identical versions.
+#[test]
+fn same_file_from_manifest_github_does_not_end_in_silent_have() {
+    use crate::crucible::catalog::updates::How;
+    use crate::crucible::catalog::updates::ledger::Ledger;
+    use crate::manifest::UpdatesSpec;
+    use crate::updates::coordinator::{self, CheckItem, CheckOptions, UpdateProvider};
+    use crate::updates::receipt;
+    use crate::updates::status::{ModUpdateStatus, Provider, SourceOrigin, UpdateState};
+    use std::sync::Mutex;
+
+    struct FakeProvider(Provider, Mutex<Vec<String>>);
+    impl UpdateProvider for FakeProvider {
+        fn provider(&self) -> Provider {
+            self.0
+        }
+        fn check(&self, items: &[CheckItem], _: &CheckOptions, _: &mut dyn crate::task::Progress) -> crate::Result<Vec<ModUpdateStatus>> {
+            self.1.lock().unwrap().extend(items.iter().map(|i| i.target.library_ref.id.clone()));
+            Ok(items.iter().map(|i| {
+                let mut s = i.status(false).with_state(UpdateState::Available);
+                s.candidate_version = Some("9.9.9".into());
+                s
+            }).collect())
+        }
+    }
+
+    let spec = UpdatesSpec::Github { repository: "ember/lamp".into(), tag_pattern: "v{version}".into(), asset: None, channel: Default::default() };
+
+    // 1. Main case (James's PC): imported from file, manifest names GitHub, source origin "manifest", same bytes
+    let mut w = world("card-manifest-gh-same");
+    let zip = zip_with_updates(&["lamp"], "1.15.1", "gh-same", &[], &[], "client", false, Some("ember/lamp"));
+    let (mv, _) = w.publish_bytes(own("lamps", "1.15.1", &["lamp"]), zip.clone());
+    let refs = w.import_bytes("lamp-gh-same", &zip);
+    w.switch_off("lamp");
+    // first check records source origin "manifest" and asks GitHub
+    let gh = FakeProvider(Provider::Github, Mutex::default());
+    let opts = CheckOptions { offline: false, refresh: true, automatic: false, now: w.secs(), api_version: "0.2.20".into() };
+    let before = {
+        let site = w.site();
+        coordinator::check(&w.b.dirs, &[&gh as &dyn UpdateProvider, &site], &opts, &mut NoProgress).unwrap()
+    };
+    assert_eq!(gh.1.lock().unwrap().as_slice(), ["lamp"], "before takeover GitHub is asked");
+    assert_eq!(before.mods[0].source.as_ref().unwrap().provider, Provider::Github);
+    assert_eq!(receipt::load(&w.b.dirs).unwrap().source(ModKind::Kiln, "lamp").unwrap().origin, SourceOrigin::Manifest);
+    assert_eq!(receipt::load(&w.b.dirs).unwrap().receipt(&refs[0]).unwrap().provider, receipt::ReceiptProvider::Local, "no GitHub receipt");
+
+    assert_eq!(w.card("lamps", None), Press::TakeOver);
+    let dl_before = w.downloads();
+    let found = w.found("lamps", None);
+    let linked = w.with_ctx(false, |ctx, site| install::take_over(ctx, site, &found, &w.pid).unwrap());
+    assert_eq!(linked, 1);
+    assert_eq!(w.downloads(), dl_before, "no download");
+    assert_eq!(w.mods(), ["lamp 1.15.1 off"], "switched-off mod stays switched off");
+    let entry = Ledger::read(&w.b.dirs).of(&refs[0]).unwrap().clone();
+    assert_eq!((entry.how, entry.version_id.as_str(), entry.slug.as_deref()), (How::Hash, mv.as_str(), Some("lamps")));
+    assert_eq!(w.card("lamps", None), Press::Have, "after takeover it is already this project's");
+
+    // after a restart (fresh Site) and next update check: GitHub is NOT asked and kiln.nexus claims it
+    gh.1.lock().unwrap().clear();
+    let after = {
+        let fresh_site = w.site();
+        coordinator::check(&w.b.dirs, &[&gh as &dyn UpdateProvider, &fresh_site], &opts, &mut NoProgress).unwrap()
+    };
+    assert!(gh.1.lock().unwrap().is_empty(), "GitHub must no longer be asked: {:?}", gh.1.lock().unwrap());
+    assert_eq!((after.mods[0].source.as_ref().unwrap().provider, after.mods[0].state), (Provider::Catalog, UpdateState::Current));
+
+    // later version on kiln.nexus is offered from kiln.nexus, not GitHub
+    w.publish(own("lamps", "1.16.0", &["lamp"]));
+    let next = {
+        let fresh_site = w.site();
+        coordinator::check(&w.b.dirs, &[&gh as &dyn UpdateProvider, &fresh_site], &opts, &mut NoProgress).unwrap()
+    };
+    assert!(gh.1.lock().unwrap().is_empty());
+    assert_eq!((next.mods[0].source.as_ref().unwrap().provider, next.mods[0].state, next.mods[0].candidate_version.as_deref()),
+        (Provider::Catalog, UpdateState::Available, Some("1.16.0")));
+
+    // 2. Multi-mod download: every mod of the archive that is the same file becomes the project's
+    let mut w = world("card-multi-same");
+    let mzip = zip_with_updates(&["lamp", "wick"], "1.0.0", "bundle", &[], &[], "client", false, Some("ember/bundle"));
+    w.publish_bytes(own("bundle", "1.0.0", &["lamp", "wick"]), mzip.clone());
+    let mrefs = w.import_bytes("bundle-gh", &mzip);
+    receipt::update(&w.b.dirs, |f| {
+        f.accept(ModKind::Kiln, "lamp", &spec, SourceOrigin::Manifest, w.secs());
+        f.accept(ModKind::Kiln, "wick", &spec, SourceOrigin::Manifest, w.secs());
+        (true, ())
+    }).unwrap();
+    assert_eq!(w.card("bundle", None), Press::TakeOver);
+    let found = w.found("bundle", None);
+    assert_eq!(w.with_ctx(false, |ctx, site| install::take_over(ctx, site, &found, &w.pid).unwrap()), 2);
+    let ledger = Ledger::read(&w.b.dirs);
+    assert!(mrefs.iter().all(|r| ledger.of(r).is_some_and(|c| c.how == How::Hash)));
+    assert_eq!(w.card("bundle", None), Press::Have);
+
+    // 3. Older, newer, and same-version-different-bytes copies with manifest GitHub source open the question window
+    for (tag, have_ver, salt) in [("older", "1.14.0", "gh-old"), ("newer", "1.16.0", "gh-new"), ("same-num-diff-bytes", "1.15.1", "gh-other")] {
+        let mut w = world(&format!("card-manifest-gh-{tag}"));
+        let site_zip = zip_with_updates(&["lamp"], "1.15.1", "site", &[], &[], "client", false, Some("ember/lamp"));
+        let local_zip = zip_with_updates(&["lamp"], have_ver, salt, &[], &[], "client", false, Some("ember/lamp"));
+        w.publish_bytes(own("lamps", "1.15.1", &["lamp"]), site_zip);
+        w.import_bytes(&format!("lamp-{tag}"), &local_zip);
+        receipt::update(&w.b.dirs, |f| { f.accept(ModKind::Kiln, "lamp", &spec, SourceOrigin::Manifest, w.secs()); (true, ()) }).unwrap();
+        assert_eq!(w.card("lamps", None), Press::Ask(Ask::Elsewhere), "{tag} must ask first");
+        // confirming Replace in the install window installs it cleanly (never silent)
+        let (_, plan) = w.view("lamps", None);
+        let done = w.with_ctx(false, |ctx, _| install::install(ctx, &plan, true, &mut NoProgress).unwrap());
+        assert!(matches!(done.as_slice(), [Outcome::Updated(_)]), "{tag}: {done:?}");
+        assert_eq!(w.mods(), ["lamp 1.15.1"]);
+        assert_eq!(w.card("lamps", None), Press::Have, "{tag}: installed after confirmation");
+    }
+
+    // 4. Manual source (receipts.manual) with same bytes keeps today's way (question first)
+    let mut w = world("card-manual-same");
+    w.publish_bytes(own("lamps", "1.15.1", &["lamp"]), zip.clone());
+    w.import_bytes("lamp-manual", &zip);
+    receipt::set_manual_source(&w.b.dirs, ModKind::Kiln, "lamp", &spec, true, w.secs()).unwrap();
+    assert_eq!(w.card("lamps", None), Press::Ask(Ask::Elsewhere), "manual source with same bytes must still ask first");
+    let found = w.found("lamps", None);
+    assert_eq!(w.with_ctx(false, |ctx, site| install::take_over(ctx, site, &found, &w.pid).unwrap()), 0);
+
+    // 5. Modpack-pinned mod with same bytes keeps today's way (question first)
+    let mut w = world("card-pack-same");
+    w.publish_bytes(own("lamps", "1.15.1", &["lamp"]), zip.clone());
+    let refs = w.import_bytes("lamp-pack", &zip);
+    w.in_pack(&refs[0]);
+    assert_eq!(w.card("lamps", None), Press::Ask(Ask::Pack), "modpack mod with same bytes must still ask first");
+    let found = w.found("lamps", None);
+    assert_eq!(w.with_ctx(false, |ctx, site| install::take_over(ctx, site, &found, &w.pid).unwrap()), 0);
+}
