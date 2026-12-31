@@ -73,6 +73,7 @@
     "beta": "È una beta: il progetto non ha ancora una versione finale.",
     "brings": "Aggiunge anche {name} {version}.",
     "needs": "Aggiunge anche {name} {version}, che serve a {by}.",
+    "newer": "{by} richiede questa versione.",
     "leaves": "Toglie {name}: la nuova versione non la contiene più."
   },
   "undo": {
@@ -151,8 +152,10 @@
       "client": "solo gioco",
       "server": "solo server"
     },
+    "updates": "Aggiorna anche:",
     "also": "Installa anche:",
     "neededBy": "richiesto da {by}",
+    "partOf": "incluso in {by}",
     "leaves": "Non ne fa più parte, quindi esce dal profilo: {names}",
     "leavesServer": "Non ne fa più parte, quindi viene tolto dal server: {names}",
     "players": "Chi si unisce potrebbe averne bisogno: {names}",

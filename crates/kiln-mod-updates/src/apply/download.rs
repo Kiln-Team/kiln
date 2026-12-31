@@ -132,7 +132,13 @@ pub(super) fn download_group(ctx: &Ctx, profile: &Profile, group: &Group, progre
         }
         let refs = one(ctx, m, progress).map_err(|e| about(m, e))?;
         let new = expected(ctx.dirs, m, &refs).map_err(|e| about(m, e))?;
-        got.mods.push(ReadyMod { kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: Some(m.from.clone()), to: new.clone(), switch_on: false });
+        // (one that another mod needs is of no use switched off)
+        let switch_on = m.needed_by.is_some() && !have.enabled;
+        if let Some(by) = &m.needed_by {
+            let on = if switch_on { " and switched on" } else { "" };
+            got.notes.push(format!("{} is updated to {} too{on}: {by} needs it.", m.name, new.version));
+        }
+        got.mods.push(ReadyMod { kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: Some(m.from.clone()), to: new.clone(), switch_on });
         got.extras.extend(refs.into_iter().filter(|r| *r != new));
         note_site(&mut got.from_site, &m.source);
     }
@@ -446,7 +452,7 @@ fn newest<'a>(from: impl Iterator<Item = &'a LibraryRef>, kind: ModKind, id: &st
 }
 
 /// Why this mod of the profile keeps its version whatever comes with another mod's update.
-fn fixed(dirs: &DataDirs, profile: &Profile, kind: ModKind, id: &str) -> Result<Option<String>> {
+pub(crate) fn fixed(dirs: &DataDirs, profile: &Profile, kind: ModKind, id: &str) -> Result<Option<String>> {
     if choice::load(dirs).choices.of(kind, id) == Choice::Stay {
         return Ok(Some("you chose to stay on it".into()));
     }

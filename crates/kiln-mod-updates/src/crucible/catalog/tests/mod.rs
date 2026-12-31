@@ -1,6 +1,7 @@
 //! The client's tests. The signed fixtures are Crucible's, byte for byte (`fixtures/api-v1/`, see its TEST-KEY.md): they
 //! are signed with a test key that only test code trusts, and [`sign`] makes more with it.
 
+mod addons;
 mod answers;
 mod at_once;
 mod browse;

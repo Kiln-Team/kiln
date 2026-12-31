@@ -45,6 +45,8 @@ pub struct New<'a> {
     /// (mod, the project that carries it). A mod of another kind, without an address of its own: `<kind>/<mod>`; with
     /// a `!` after it the record says that it comes with Kiln.
     pub needs: &'a [(&'a str, Option<&'a str>)],
+    /// The versions of one of `needs` it works with; any, when it is not named here.
+    pub ranges: &'a [(&'a str, &'a str)],
     /// (mod, the versions of it that this one does not work with)
     pub clashes: &'a [(&'a str, &'a str)],
     /// The catalog's kind word of the last mod; the others are Kiln mods.
@@ -70,8 +72,14 @@ pub struct New<'a> {
     pub left_out: bool,
 }
 
+impl New<'_> {
+    fn range_of(&self, needed: &str) -> &str {
+        self.ranges.iter().find(|(m, _)| *m == needed).map_or("*", |(_, range)| range)
+    }
+}
+
 pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'a> {
-    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false, left_out: false }
+    New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], ranges: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false, left_out: false }
 }
 
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
@@ -243,7 +251,7 @@ impl World {
 
     /// Publishes a version: its file, its record and the list that offers it. -> the version's id.
     pub fn publish(&mut self, v: New) -> String {
-        let needs: Vec<(&str, &str)> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| (*m, "*")).chain(v.kiln.map(|range| ("kiln", range))).collect();
+        let needs: Vec<(&str, &str)> = v.needs.iter().filter(|_| v.stated).map(|(m, _)| (*m, v.range_of(m))).chain(v.kiln.map(|range| ("kiln", range))).collect();
         let zip = match v.bare {
             Some(dll) => bare_zip(dll, v.version),
             None => zip_of(v.mods, v.version, v.project, v.own, &needs, v.side, v.left_out),
@@ -260,7 +268,7 @@ impl World {
         let named = |m: &str| if v.capitals { m.to_uppercase() } else { v.listed.unwrap_or(m).to_string() };
         let own = |m: &str| v.own.iter().find(|(x, _)| *x == m).map_or(v.version, |(_, own)| own);
         let deps: Vec<Value> = v.needs.iter().map(|(m, p)| match p {
-            Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": id_of("prj_", p)}),
+            Some(p) => json!({"type": "required", "kind": "kiln", "mod": m, "range": v.range_of(m), "project": id_of("prj_", p)}),
             None if m.contains('/') => {
                 let (kind, m) = m.split_once('/').unwrap();
                 let mut dep = json!({"type": "required", "kind": kind, "mod": m.trim_end_matches('!'), "range": "*", "project": null});
@@ -269,7 +277,7 @@ impl World {
                 }
                 dep
             }
-            None => json!({"type": "required", "kind": "kiln", "mod": m, "range": "*", "project": null,
+            None => json!({"type": "required", "kind": "kiln", "mod": m, "range": v.range_of(m), "project": null,
                 "name": m.to_uppercase(), "url": format!("https://example.org/{m}")}),
         }).chain(v.kiln.filter(|_| !v.unsaid).map(|range| json!({"type": "required", "kind": "kiln", "mod": "kiln", "range": range, "project": null})))
         .chain(v.clashes.iter().map(|(m, range)| json!({"type": "incompatible", "kind": "kiln", "mod": m, "range": range, "project": null,
