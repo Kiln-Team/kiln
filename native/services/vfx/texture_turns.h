@@ -34,7 +34,9 @@ struct TurnsLayout {
 
 constexpr uint64_t kWaitMs = 1500;    // a picture that finds no room for this long is said
 constexpr uint32_t kSlotsKept = 16;   // texture slots kept free while effects take turns, so that the game need not throw out its own
-constexpr uint64_t kLookMs = 250;     // after nothing was left to throw out: when to look again, unless the idle list changed
+constexpr uint64_t kLookMs = 250;     // after nothing was left to throw out: when to look again
+constexpr uint64_t kLookSoonMs = 50;  // the same when the idle list has changed since, which it does in most frames of a busy place
+constexpr uint64_t kAskMs = 250;      // a refused picture is tried again when more is free than then; when less is, not before this
 
 // What the pool has, as the last frame read it.
 struct Room {
@@ -66,7 +68,8 @@ public:
         uint32_t free_pages = 0;
         uint8_t generation = 0;
     };
-    // true: nothing came back since this picture's last refusal, so answer "again next frame" without asking the game.
+    // true: no more is free than at this picture's last refusal, so answer "again next frame" without asking the game: it would make the
+    // image in vain and write a line into its log.
     bool again(uintptr_t loader, uint32_t index, uint64_t now_ms, Attempt* a);
     // What to answer when the game's routine said `done`.
     bool answer(uintptr_t loader, uint32_t index, uint64_t now_ms, const Attempt& a, bool done);
@@ -95,7 +98,7 @@ private:
     struct Full {  // a picture that found no room
         uint32_t free_pages = 0;
         uint8_t generation = 0;
-        uint64_t since = 0, asked = 0;
+        uint64_t since = 0, asked = 0, tried = 0;
     };
     // One look at an effect of the mods: what it holds, and whether it may go.
     enum class Hold : uint8_t { none, idle, used };
@@ -117,7 +120,7 @@ private:
     uint32_t registered_ = 0;
     uint64_t ahead_ = 0;
     bool turns_ = false, off_ = false;
-    uint64_t looked_ms_ = 0;                     // nothing was left then, with this idle list:
+    uint64_t looked_ms_ = 0;                     // nothing was left then (0: something was), with this idle list:
     std::array<uint32_t, 2> looked_{};
 
     std::atomic<int> making_{0};                 // threads inside the game's routine
