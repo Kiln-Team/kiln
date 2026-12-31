@@ -268,6 +268,8 @@ _ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 sw
   your bones may also move in it, not only turn.
 - `female.rest` is her resting pose, `female.springs` her own list of springs. Leave one out and she uses the set's. An empty
   list, `"springs": []`, gives her none.
+- When a look has a `female` model of its own, your bones stand in that file where the set's `model` has them. Where they stand on
+  her goes into `female.rest`.
 
 ```jsonc
 "female": { "rest": "models/elf_ears_female_rest.glb", "springs": [ { "bone": "ear_L", "stiffness": 30 }, { "bone": "ear_R", "stiffness": 30 } ] }
