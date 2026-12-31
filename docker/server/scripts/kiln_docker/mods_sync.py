@@ -1184,6 +1184,19 @@ def _kept_meta(kept: Path) -> dict[str, Any]:
     return _json_doc(_read_capped(kept / KEPT_META_FILE, MAX_MANIFEST_READ)) or {}
 
 
+def _kept_files(kept: Path) -> set[tuple[str, str]]:
+    return {(rel, sha256_file(kept / rel)) for rel in _files_under(kept)}
+
+
+def _park(kept: Path) -> Path:
+    """Gives a kept file or folder a free name beside it, where nothing puts it back by itself. Returns the new path."""
+    n = 1
+    while os.path.lexists(aside := kept.with_name(f"{kept.name}.kept-{n}")):
+        n += 1
+    os.rename(kept, aside)
+    return aside
+
+
 def _keep_owner_files(server_dir: Path, state_dir: Path, unit: str, placed: dict[str, Any] | None) -> list[str]:
     """Copies the owner's files of a unit's folder to `mods-kept`, before the folder is replaced or removed. Raises when
     one cannot be copied: the caller then leaves the folder as it is."""
@@ -1196,11 +1209,8 @@ def _keep_owner_files(server_dir: Path, state_dir: Path, unit: str, placed: dict
         if rel in waiting:
             if sha256_file(src) == sha256_file(dst):
                 continue
-            n = 1
-            while os.path.lexists(aside := dst.with_name(f"{dst.name}.kept-{n}")):
-                n += 1
-            os.rename(dst, aside)
-            _log_unit(unit, f"an earlier kept {rel} is now {rel}.kept-{n} in {kept}")
+            aside = _park(dst)
+            _log_unit(unit, f"an earlier kept {rel} is now {aside.name} in {aside.parent}")
         _copy_file(src, dst)
         copied.append(rel)
     if rels:
@@ -1327,10 +1337,10 @@ def _list_source(server_dir: Path, src_path: Path, inner: str, unit: str) -> dic
 
 
 def _place_folder(
-    server_dir: Path, state_dir: Path, src_path: Path, inner: str, unit: str, lists: dict[str, dict[str, Any]], olds: list[str]
+    server_dir: Path, state_dir: Path, src_path: Path, inner: str, unit: str, lists: dict[str, dict[str, Any]], old: str | None
 ) -> tuple[dict[str, Any], list[str]]:
     """Places a unit's folder from a source: unpacked in a stage, the owner's files put in, swapped by rename. An error
-    before the swap leaves the old folder as it is. `lists`: the units' `_placed_files`; `olds`: the units whose place it
+    before the swap leaves the old folder as it is. `lists`: the units' `_placed_files`; `old`: the unit whose place it
     takes, whose files go into it as its own old folder's do. Returns (its list, the files `mods-kept` can drop now)."""
     dst, kept = server_dir / unit, state_dir / KEPT_DIR_NAME / unit
     stage = _open_stage(server_dir, unit)
@@ -1338,12 +1348,16 @@ def _place_folder(
     try:
         _unpack(src_path, inner, new)
         files = _placed_files(new, unit)
-        for old in olds:
+        if old is not None:
             if (server_dir / old).is_dir():
                 _keep_owner_files(server_dir, state_dir, old, lists.get(old))
-            if not _files_under(kept):
+            olds_kept = state_dir / KEPT_DIR_NAME / old
+            if not _kept_files(olds_kept) <= _kept_files(kept):  # else a sync that was stopped has moved them already
+                if _files_under(kept):
+                    aside = _park(kept)
+                    _log_unit(unit, f"its own earlier settings are older than those of {old}; they wait in {aside}")
                 shutil.rmtree(kept, ignore_errors=True)  # at most a marker
-                os.rename(state_dir / KEPT_DIR_NAME / old, kept)
+                os.rename(olds_kept, kept)
         if dst.is_dir() and not dst.is_symlink():
             _keep_owner_files(server_dir, state_dir, unit, lists.get(unit))
         back, same, left = _put_back(state_dir, unit, new)
@@ -1516,17 +1530,18 @@ def sync_mods_directory(
 
     def same_mod(src_path: Path, inner: str, unit: str) -> list[str]:
         """The units whose settings a new unit takes over: the same mod (by its folder kind and id) under another name, as
-        a zip without a top folder makes `Mod-1.0.8` of what was `Mod-1.0.7`, that no source places any more. [] also when
-        it is not clear whose settings these would be: they stay where the log says."""
+        a zip without a top folder makes `Mod-1.0.8` of what was `Mod-1.0.7`, that no source places any more; the first one
+        has all their files. What was in the server until now is newer than what only waits in `mods-kept`. [] also when it
+        is not clear whose settings these would be: they stay where the log says."""
         if unit in ours:
             return []
         read = (_zip_reader if src_path.is_file() else _folder_reader)(src_path)
         mod_id = _mod_id(lambda rel, cap: read(f"{inner}/{rel}" if inner else rel, cap))
         root = unit.rsplit("/", 1)[0] + "/"
-        here = {u for u in ours if u.startswith(root) and _mod_id(_folder_reader(server_dir / u)) == mod_id}
+        here = {u for u in {*ours, *lists} if u.startswith(root) and _mod_id(_folder_reader(server_dir / u)) == mod_id}
         waiting = {root + p.name for p in (kept_root / root).glob("*") if _kept_meta(p).get("id") == mod_id}
-        others = here | {u for u in waiting if u != unit and not (server_dir / u).exists()}
-        if mod_id is None or not others:
+        waiting = {u for u in waiting if u != unit and not (server_dir / u).exists()}
+        if mod_id is None or not here | waiting:
             return []
         stay = set(protected)
         for rel, path, explicit in mod_sources(mods_dir):
@@ -1534,18 +1549,19 @@ def sync_mods_directory(
                 stay.update(source_dests(path, explicit))
             except Exception:  # a source that fails keeps what it placed
                 stay.update(_entry_dests(prev_entries.get(rel)))
-        for u in sorted(others & stay):
+        for u in sorted((here | waiting) & stay - {unit}):
             _log_unit(unit, f"the same mod is also in {server_dir / u}, which keeps its own settings")
 
         def files(u: str) -> set[tuple[str, str]]:
             own = _owner_files(server_dir / u, u, lists.get(u)) if u in here else []
-            paths = [(rel, server_dir / u / rel) for rel in own] + [(rel, kept_root / u / rel) for rel in _files_under(kept_root / u)]
-            return {(rel, sha256_file(path)) for rel, path in paths}
+            return {(rel, sha256_file(server_dir / u / rel)) for rel in own} | _kept_files(kept_root / u)
 
-        found = {u: have for u in sorted(others - stay) if (have := files(u))}
+        gone = here & ours - stay
+        # one that this sync placed, or one that was stopped, has taken over already what there was
+        found = {u: have for u in sorted(gone or (set() if here - ours else waiting - stay)) if (have := files(u))}
         olds = sorted(found, key=lambda u: -len(found[u]))
-        # after a stop half way its own kept folder has them all already
-        most = files(unit) or (found[olds[0]] if olds else set())
+        # what waits under the new name itself is one of those that only wait
+        most = (set() if gone else files(unit)) or (found[olds[0]] if olds else set())
         if all(have <= most for have in found.values()):
             return olds
         where = ", ".join(str(kept_root / u) for u in olds)
@@ -1554,7 +1570,7 @@ def sync_mods_directory(
 
     def place_folder(src_path: Path, inner: str, unit: str) -> None:
         olds = same_mod(src_path, inner, unit)
-        lists[unit], done = _place_folder(server_dir, state_dir, src_path, inner, unit, lists, olds)
+        lists[unit], done = _place_folder(server_dir, state_dir, src_path, inner, unit, lists, olds[0] if olds else None)
         # at once: after a stop the next sync must not take this version's files for the owner's
         write_json_atomic(manifest_path, {**prev_doc, "placedFiles": lists})
         for old in olds:
