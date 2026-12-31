@@ -420,6 +420,17 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     internal bool StepWasWater { get; private set; }
     private bool _props;
     private long _restored, _kept;
+    // Since 0.2.0-dev.33.45: for some ticks after the cells under it are cut the game's add takes nothing, or lets the water
+    // run off (measured on 33.26: 4 to 6 ticks). A redo that has cut cells waits before its first water step, and asks
+    // again, a tick later each time, when an add into an open cell (or one whose voxel tile is gone) still takes nothing.
+    // One that cut nothing never waits.
+    private const int SettleTicks = 8, AsksPerCell = 8, AsksInAll = 32;
+    private int _settle, _asked, _askedInAll;
+    private bool _cut;
+    /// <summary>The last step did nothing: this tick is one to let pass (<see cref="Settled"/>).</summary>
+    internal bool WaitingToSettle { get; private set; }
+    internal void Settled() { if (_settle > 0) _settle--; }
+    private static bool Open(Voxel v) => v.IsAir && !v.IsBuilding;
     private int _removed, _putBack;
     private bool _complete = true;
     private readonly List<string> _why = new();
@@ -459,9 +470,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     // split: budget is the caller's whole per-tick budget, so a block bigger than it may go in parts (CellSlabs).
     internal int Step(int budget, bool split = true)
     {
-        WaitingForWater = false; WaitingForItems = false; NeedsRoom = false; StepWasWater = false;
+        WaitingForWater = false; WaitingForItems = false; WaitingToSettle = false; NeedsRoom = false; StepWasWater = false;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
-        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) { StepWasWater = true; return StepWater(); }
+        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) return StepWaterTurn();
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
@@ -484,6 +495,8 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 var r = Build.WriteCore(box, before, mask, new BuildOptions { Flags = BuildFlags.InBases, Journal = false }, Inverse);
                 _restored += r.CellsChanged;
                 _complete &= !r.Refused && r.Verified;
+                for (var k = 0; r.Changed && k < count; k++)
+                    if (mask[k] && Open(before[k]) && !Open(now[k])) { _cut = true; _settle = SettleTicks; break; }
             }
             _cells.Advance(box);
             if (_cells.Finished) { _patch--; _cells = null; }
@@ -578,6 +591,12 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
         if (_waterPatch < 0) return StepItems();
+        return StepWaterTurn();
+    }
+
+    private int StepWaterTurn()
+    {
+        if (_settle > 0) { WaitingToSettle = true; return 0; }
         StepWasWater = true;
         return StepWater();
     }
@@ -648,6 +667,12 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                     : Kiln.Water.Writes.Add(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2, false);
                 if (result.Item1 is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget && result.Item2 == 0)
                 { WaitingForWater = true; return 0; }
+                if (_cut && desired > 0 && credit < 0 && result is (WaterStatus.Ok, 0) && _asked < AsksPerCell && _askedInAll < AsksInAll
+                    && (!Kiln.Water.World.IsLoaded(box) || Open(Kiln.Water.World.Read(box)[0])))
+                {
+                    _asked++; _askedInAll++;
+                    _settle = 1; WaitingToSettle = true; return 0;
+                }
                 var changed = Math.Clamp(result.Item2, 0, desired);
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
@@ -681,6 +706,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 
     private void NextWaterCell()
     {
+        _asked = 0;
         if (++_waterStep < Current.Before.Length) return;
         if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
         _waterPatch--; _waterStep = 0; _waterOrder = null; _water = null;
@@ -789,7 +815,8 @@ public static partial class Build
     // Since 0.2.0-dev.32.18 undo and redo go at the job pace (BuildJobSettings.CellsPerTick a tick, whole engine blocks)
     // and one at a time, in call order, across every owner. A reversal that has used its cells for this tick waits on
     // Kiln's own job pump (HistoryWait), not a mod's scheduler, which drops queued continuations when its mod unloads.
-    // Water steps keep their own pace (128 a tick) and their wait (Water.World.NextTick), as before.
+    // Water steps keep their own pace (128 a tick) and, until the run has waited on the pump once (OnPump), their wait
+    // (Water.World.NextTick), as before.
     private static async Task<UndoResult?> ReverseEntry(Func<HashSet<long>?, JournalEntry?> select, bool redo, TimeSpan? timeout)
     {
         EnsurePump();
@@ -849,11 +876,19 @@ public static partial class Build
                         else await ItemsTick(run);
                         continue;
                     }
+                    if (reversal.WaitingToSettle)
+                    {
+                        await new HistoryWait(run);
+                        reversal.Settled();
+                        waitStart = DateTime.UtcNow;
+                        left = _jobSettings.CellsPerTick;
+                        continue;
+                    }
                     if (reversal.WaitingForWater)
                     {
                         if (DateTime.UtcNow - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
-                        await WaterTick(run);
+                        if (OnPump(run)) await new HistoryWait(run); else await WaterTick(run);
                         continue;
                     }
                     // This tick's cells are used (or what is left holds no whole block): go on next tick.
@@ -871,7 +906,11 @@ public static partial class Build
                 waitStart = DateTime.UtcNow; tilesSince = null;
                 if (!reversal.StepWasWater) left -= count;
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
-                else if (++waterSteps >= 128 && !reversal.Done) { waterSteps = 0; await WaterTick(run); }
+                else if (++waterSteps >= 128 && !reversal.Done)
+                {
+                    waterSteps = 0;
+                    if (OnPump(run)) await new HistoryWait(run); else await WaterTick(run);
+                }
             }
             if (!recorded) Journal.Reversed(e, reversal.Inverse, redo, revision);
             var result = reversal.Result;
@@ -900,6 +939,11 @@ public static partial class Build
 
     private static bool Ended(HistoryRun run, long session) =>
         run.Queue.Ended || session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
+
+    // Whether the run's next water wait is on Kiln's pump too (HistoryWait). A run the pump has resumed once (its turn, a
+    // slice of blocks, the ticks after a cut) goes on outside its mod's SynchronizationContext, and the mod's scheduler
+    // completes its tasks inside it: .NET would then go on in the thread pool, where the game's water can't be read.
+    private static bool OnPump(HistoryRun run) => run.Mod is not null && SynchronizationContext.Current is null;
 
     // A water step's wait, as before 0.2.0-dev.32.18: the starting mod's scheduler, else Kiln's service tick. A mod's
     // scheduler drops the continuation when the mod unloads; the run then gives up its turn (HistoryRun.Retired), so if it

@@ -18,6 +18,8 @@ public sealed partial class WaterTests
         internal string Denial = "";
         internal Func<CellBox, string>? DenyBox;
         internal int Waits, Keeps, UnloadedWrites, ExtraWaterOnAdd;
+        // The game's add answers Ok and takes nothing, as it does for some ticks after the cells under it were cut.
+        internal Func<bool>? TakesNothing;
         // The game's Add reports what it was asked for; the cells read back this much less (kw-lab: a filled basin's top
         // cell read 248 of 256 units after the game reported every cell added).
         internal int ShortOnAdd;
@@ -47,6 +49,7 @@ public sealed partial class WaterTests
         {
             Calls.Add("water add"); Radii.Add(radius);
             if (UnloadedWrites-- > 0) return (RetryStatus, 0);
+            if (TakesNothing?.Invoke() == true) return (WaterStatus.Ok, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
             var left = units + ExtraWaterOnAdd - ShortOnAdd; ExtraWaterOnAdd = 0; ShortOnAdd = 0; // another flow joins before the after-sample

@@ -332,6 +332,12 @@ sampled top cell can read 248 of 256 units) and still counts as complete, `Water
 volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 
+**Water after a cut (since 0.2.0-dev.33.45).** For some ticks after the cells under it are cut, the game's add takes nothing,
+or lets the water run off. So a redo that has cut cells waits 8 ticks before its first water, and asks again, a tick later
+each time, when an add into an open cell still takes nothing (up to 8 times a cell and 32 in all) before that water counts
+as missing. A reversal that cut nothing, or has no water, waits for nothing. A mod's own `Water.Pour` or `Water.Fill` does
+not wait: give it those ticks after cutting.
+
 Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
 of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),
