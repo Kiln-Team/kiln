@@ -504,6 +504,41 @@ public sealed class ModContext
     /// callbacks) here so the mod's load context can be collected.</summary>
     internal event Action? Retiring;
 
+    // TryOnRetiring checks and subscribes under it, and Retire takes the handlers under it after it marked the mod gone: a
+    // subscription is either run by Retire or refused, never stored and missed.
+    private readonly object _retireLock = new();
+
+    /// <summary>Whether the mod has retired (<see cref="Retire"/> ran or is running).</summary>
+    internal bool Gone => !_alive;
+
+    /// <summary>Subscribes <paramref name="cleanup"/> to <see cref="Retiring"/>, unless this mod is already
+    /// <see cref="Gone"/>: then it stores nothing and answers false, and the caller backs out of what it was about to keep
+    /// for the mod (a task or a timer that calls after the unload). Any thread.</summary>
+    internal bool TryOnRetiring(Action cleanup)
+    {
+        ArgumentNullException.ThrowIfNull(cleanup);
+        lock (_retireLock)
+        {
+            if (Gone) return false;
+            Retiring += cleanup;
+            return true;
+        }
+    }
+
+    // The caller holds its service lock through this check and publishing the entry. Cleanup takes the same
+    // lock to drop the entries and the watch. A mod may have gone since its first registration.
+    internal bool TryWatchRetirement(HashSet<ModContext> watched, Action<ModContext> cleanup)
+    {
+        if (Gone) return false;
+        if (watched.Contains(this)) return true;
+        if (!TryOnRetiring(() => cleanup(this))) return false;
+        watched.Add(this);
+        return true;
+    }
+
+    /// <summary>How many handlers <see cref="Retiring"/> holds now. For tests.</summary>
+    internal int RetiringHandlers => Retiring?.GetInvocationList().Length ?? 0;
+
     internal readonly Queue<Action> Pending = new();
     internal readonly object PendingLock = new();
 
@@ -516,7 +551,9 @@ public sealed class ModContext
             _alive = false;
             if (LiveByInfo.TryGetValue(Info, out var weak) && weak.TryGetTarget(out var current) && ReferenceEquals(current, this)) LiveByInfo.Remove(Info);
         }
-        if (Retiring is { } retiring)
+        Action? handlers;
+        lock (_retireLock) handlers = Retiring;
+        if (handlers is { } retiring)
             foreach (Action cleanup in retiring.GetInvocationList())
                 try { cleanup(); } catch { /* one service's cleanup must not stop the others or the unload */ }
         Retiring = null;
