@@ -475,6 +475,16 @@ const Case cases[]{
         build(m);
         assert(reported(KILN_VFX_SOLID_RUNS) == 1 && !mesh_glow_shaders_patched());
     }},
+    {"mesh-glow-off-leaves-the-mark-out", [] {
+        skin_demand = 1;
+        const auto spv = make_spv();
+        std::ofstream(root / "mesh-glow-patch.off") << glow_key_record(spv) << "\n";
+        start();
+        auto m = make(spv);
+        assert(handle_code(m) == solid_only && !mesh_glow_shaders_patched());
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1 && skin_last.load() != KILN_VFX_SUBSURFACE_PATCHED);
+    }},
     {"solid-module-refused-falls-to-mark-glow", [] {
         skin_demand = 1;
         deny_modules = {all3};
@@ -544,6 +554,18 @@ const Case cases[]{
         assert((pipes == std::vector<uint32_t>{all3, glow_mark, glow, model}) && partial == 3);
         assert(!mesh_glow_shaders_patched());
         assert(fs::exists(root / disabled) && fs::exists(root / "subsurface-patch.off") && fs::exists(root / "mesh-glow-patch.off"));
+    }},
+    {"solid-and-mark-pipelines-refused-keep-the-glow", [] {
+        skin_demand = 1;
+        deny_pipes = {all3, glow_mark};
+        start();
+        auto m = make(make_spv());
+        build(m);
+        assert((pipes == std::vector<uint32_t>{all3, glow_mark, glow}) && partial == 2);
+        // the game makes more pipelines of the same module: they keep the glow too
+        build(m);
+        assert(pipes.back() == glow && mesh_glow_shader_offsets(nullptr, nullptr));
+        assert(!fs::exists(root / "mesh-glow-patch.off"));
     }},
     {"solid-only-pipeline-refused-falls-to-stock", [] {
         glow_on = false;

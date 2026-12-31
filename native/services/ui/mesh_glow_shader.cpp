@@ -201,7 +201,8 @@ shader_swap::Verdict patch_entry(Entry& e, bool glow, bool mark, bool want_solid
     const bool base_off = g_swap.off_locked(e.key);
     auto result = glow && !base_off ? patch_glow(e) : V::leave;
     const auto& base = result == V::patched ? e.patched : e.original;
-    if (mark) {
+    // On the off list the shader stays the game's own: only the solid layer, which has its own list, may still go on it.
+    if (mark && !base_off) {
         try {
             auto m = std::make_unique<Entry>();
             m->key = e.key;
@@ -360,24 +361,26 @@ struct ExtraBatch {
 
     VkResult make_base(Entry* base, const VkShaderModuleCreateInfo* info, VkShaderModule* module) const {
         VkResult r = VK_SUCCESS;
-        if (base && base->layer == 1 && base->allowed() &&
-            subsurface::can_retry(subsurface::Part::mark, device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
-            bool tried = false;
-            {
-                subsurface::Attempt guard(mark_shader(*base));
-                if (guard) tried = g_swap.create_tracked(device, info, module, base, &r, [&](const auto* copy) {
-                    return real.create_shader_module(device, copy, allocator, module);
-                });
-            }
-            if (tried) {
-                if (r == VK_SUCCESS) {
-                    subsurface::patched();
-                    return r;
+        if (base && base->layer == 1) {
+            if (base->allowed() &&
+                subsurface::can_retry(subsurface::Part::mark, device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
+                bool tried = false;
+                {
+                    subsurface::Attempt guard(mark_shader(*base));
+                    if (guard) tried = g_swap.create_tracked(device, info, module, base, &r, [&](const auto* copy) {
+                        return real.create_shader_module(device, copy, allocator, module);
+                    });
                 }
-                if (r == VK_ERROR_DEVICE_LOST) return r;
-                mark_refused(*base, r);
+                if (tried) {
+                    if (r == VK_SUCCESS) {
+                        subsurface::patched();
+                        return r;
+                    }
+                    if (r == VK_ERROR_DEVICE_LOST) return r;
+                    mark_refused(*base, r);
+                }
             }
-            base = base->base;
+            base = base->base;  // without the mark: the glow copy, or the game's own
         }
         if (g_swap.create_shader_module(swap_real(real), device, info, allocator, module, &r, base, &told_refused)) return r;
         return real.create_shader_module(device, info, allocator, module);

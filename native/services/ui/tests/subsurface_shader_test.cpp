@@ -18,6 +18,7 @@
 #include "../../vfx/kiln_vfx_subsurface_internal.h"
 #include "../mesh_glow_patch.h"
 #include "../mesh_glow_shader.h"
+#include "../shader_swap.h"
 #include "../subsurface_mark.h"
 #include "../subsurface_shader.h"
 #include "../ui.h"
@@ -330,6 +331,18 @@ const Case cases[]{
         assert(tag(m) == mark);
         build(m, true);
         assert(!mesh_glow_shaders_patched() && !mesh_glow_shader_offsets(nullptr, nullptr));
+    }},
+    {"glow-off-listed", [] {  // on the glow's off list the shader stays the game's own, without the mark too
+        const uint32_t w[]{0, 0, 0, 0, model};
+        char record[64];
+        std::snprintf(record, sizeof record, "%zu-%016llx v%u\n", sizeof w,
+                      static_cast<unsigned long long>(shader_swap::fnv64(w, sizeof w)), mesh_glow::kPatchVersion);
+        std::ofstream(root / "mesh-glow-patch.off") << record;
+        start();
+        auto m = make(model);
+        assert(tag(m) == model);
+        build(m, true);
+        assert(!mesh_glow_shaders_patched() && last != KILN_VFX_SUBSURFACE_PATCHED);
     }},
     {"light-module", [] {
         deny_modules = {lit};
