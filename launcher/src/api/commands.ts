@@ -4840,8 +4840,12 @@ export interface PackUpdateRequest {
 /** links::Resume. firstStart is also true at the first start after an update from a launcher without Crucible: only
  *  packWaiting (a Get Kiln download whose name lost its code, at the first start) lets the start read the clipboard. */
 export interface CrucibleResume { firstStart: boolean; code: string | null; packWaiting: boolean }
-/** Same profile again = a new version of its pack. */
-export interface CrucibleShareRequest { profile: string; title?: string; /** Mods (kind/id) to link to instead of carrying; left out: those of the last share. */ link?: string[] }
+/** Same profile again = a new version of its pack (unless `newLink` replaces an anonymous link with an account link). */
+export interface CrucibleShareRequest {
+  profile: string; title?: string;
+  /** Mods (kind/id) to link to instead of carrying; left out: those of the last share. */ link?: string[];
+  /** Replace an anonymous link with a new account-owned link for the same profile (ignored if already account-owned or unshared). */ newLink?: boolean;
+}
 export interface CrucibleShareResult {
   pack: CruciblePack; version: CrucibleVersion; files: number;
   /** Bytes sent. */

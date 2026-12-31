@@ -336,6 +336,42 @@ test("Deck shows the refused size, the limit and Save as file", async ({ page })
   await expect(page.locator('[data-deck-id="crucible-save-file"]')).toBeVisible();
 });
 
+for (const signedIn of [false, true]) test(`Deck anonymous link too large offers ${signedIn ? "Make a new link" : "Sign in with Discord"} and makes a new link`, async ({ page }) => {
+  await openDeck(page, signedIn ? "/?deck=steamdeck&discord=in&crucible=shared,anonshare#/" : "/?deck=steamdeck&crucible=shared#/");
+  const detail = signedIn
+    ? { shareLimit: "link", bytes: 600 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20 }
+    : { shareLimit: "link", bytes: 496 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 } };
+  await page.evaluate((d) => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
+    .planCommand("crucible_share", { error: { code: "refused", message: "raw", detail: d } }), detail);
+  await focusOn(page, "crucible-share");
+  await pad(page, "a");
+  const dialog = page.locator('[data-deck-dialog="crucible-share"]');
+  await dialog.getByRole("button", { name: "Update link" }).click();
+  await expect(page.getByTestId("deck-crucible-error")).toContainText(signedIn
+    ? "This link was made without signing in, so it takes packs up to 512 MB with files up to 256 MB. This pack is 600 MB."
+    : "Big Textures 1.2.0 is 300 MB. This link was made without signing in, so it takes files up to 256 MB.");
+  await expect(dialog.locator('[data-deck-id="crucible-save-file"]')).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Update link" })).toHaveCount(0);
+  if (signedIn) {
+    const btn = dialog.locator('[data-deck-id="crucible-new-link"]');
+    await expect(btn).toHaveText("Make a new link");
+    await expect(dialog.getByRole("button", { name: "Sign in with Discord" })).toHaveCount(0);
+    await btn.click();
+    await expect(page.getByTestId("deck-qr")).toHaveCount(0);
+  } else {
+    const btn = dialog.locator('[data-deck-id="crucible-signin"]');
+    await expect(btn).toHaveText("Sign in with Discord");
+    await expect(dialog.locator('[data-deck-id="crucible-new-link"]')).toHaveCount(0);
+    await btn.click();
+    await expect(page.getByTestId("deck-qr")).toBeVisible();
+  }
+  await expect(page.getByTestId("deck-crucible-code")).toHaveText("T6WB-4NHJ", { timeout: 25_000 });
+  const shares = (await packRequests(page)).filter((r) => r.cmd === "crucible_share");
+  expect(shares).toHaveLength(1);
+  expect((shares[0].args as { request: unknown }).request).toEqual({ profile: "ember-run", newLink: true });
+});
+
 test("an edited pending share keeps the update choice on Deck without a QR code", async ({ page }) => {
   await openDeck(page, "/?deck=steamdeck&crucible=pending,shared#/");
   await focusOn(page, "crucible-share");

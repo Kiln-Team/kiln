@@ -8691,7 +8691,9 @@
       "unconfirmed": "Crucible 还没有确认一个大文件。请几分钟后再试：只会发送它还缺少的文件。",
       "tooLarge": {
         "signIn": "不登录时，Crucible 最大接受 {limit} 的整合包，单个文件最大 {fileLimit}。这个整合包有 {size}。请用 Discord 登录后分享，或另存为文件。",
-        "link": "这个链接是在未登录时创建的，所以最大接受 {limit} 的整合包，单个文件最大 {fileLimit}。这个整合包有 {size}。请另存为文件，或登录后分享该配置方案的副本。",
+        "signInFile": "{name} 有 {size}。不登录时，Crucible 接受的单个文件最大为 {fileLimit}。请用 Discord 登录后分享，或另存为文件。",
+        "link": "这个链接是在未登录时创建的，所以整合包最大 {limit}，单个文件最大 {fileLimit}。这个整合包有 {size}。用你的 Discord 账号新建一个链接，限额会更高。记得把新链接发给朋友，旧链接会一直停留在现在的版本。你也可以把整合包另存为文件。",
+        "linkFile": "{name} 有 {size}。这个链接是在未登录时创建的，所以单个文件最大 {fileLimit}。用你的 Discord 账号新建一个链接，限额会更高。记得把新链接发给朋友，旧链接会一直停留在现在的版本。你也可以把整合包另存为文件。",
         "file": "这个整合包里有一个 {size} 的文件。Crucible 接受的单个文件最大为 {limit}。请把整合包另存为文件自行发送，或分享一个更小的。",
         "pack": "这个整合包有 {size}。Crucible 接受的整合包最大为 {limit}。请另存为文件自行发送，或分享一个更小的。"
       },
@@ -8704,6 +8706,7 @@
       "changedTitle": "你的整合包已更改",
       "updateAsk": "要为朋友更新链接吗？{changes}",
       "updateLink": "更新链接",
+      "newLink": "新建链接",
       "codeLabel": "代码",
       "linkCopied": "链接已复制",
       "codeCopied": "代码已复制",

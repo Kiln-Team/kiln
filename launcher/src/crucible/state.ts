@@ -103,6 +103,8 @@ export interface ShareRun {
   link?: string[];
   /** What the site did not take as a link, while the refusal's button puts one after the other right. */
   notLinks?: string[];
+  /** Replacing an anonymous link with a new account-owned link (kept across sign-in/fix retries of this attempt). */
+  newLink?: boolean;
 }
 export const useShareRun = create<{ runs: Record<string, ShareRun>; set: (r: ShareRun) => void; clear: (pid: string) => void }>((set) => ({
   runs: {},
@@ -150,9 +152,13 @@ addErrorWords(linkedError);
 export function crucibleError(e: unknown, share = false): string {
   const k = api.toKilnError(e);
   const why = shareLimitOf(k);
-  const d = (k.detail ?? {}) as { bytes?: unknown; limitBytes?: unknown; fileLimitBytes?: unknown; uploadUnconfirmed?: unknown };
+  const d = (k.detail ?? {}) as { bytes?: unknown; limitBytes?: unknown; fileLimitBytes?: unknown; file?: unknown; uploadUnconfirmed?: unknown };
   if (why && typeof d.bytes === "number" && typeof d.limitBytes === "number") {
     const fileLimit = typeof d.fileLimitBytes === "number" ? d.fileLimitBytes : d.limitBytes;
+    const f = d.file && typeof d.file === "object" ? (d.file as { name?: unknown; bytes?: unknown }) : null;
+    if ((why === "signIn" || why === "link") && typeof f?.name === "string" && f.name && typeof f.bytes === "number") {
+      return t(`crucible.share.tooLarge.${why}File`, { name: f.name, size: fmtBytes(f.bytes), fileLimit: fmtBytes(fileLimit) });
+    }
     return t(`crucible.share.tooLarge.${why}`, { size: fmtBytes(d.bytes), limit: fmtBytes(d.limitBytes), fileLimit: fmtBytes(fileLimit) });
   }
   if (d.uploadUnconfirmed === true) return t("crucible.share.unconfirmed");

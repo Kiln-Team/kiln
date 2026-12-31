@@ -141,12 +141,14 @@ test("a rejected cached account session shows an actionable sign-in rather than 
   await expect(page.getByTestId("crucible-share-changed")).toBeVisible();
 });
 
-for (const [why, detail, text, button] of [
-  ["signIn", { bytes: 1.3 * 2 ** 30, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20 },
+for (const [label, why, detail, text, button] of [
+  ["signIn", "signIn", { bytes: 1.3 * 2 ** 30, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20 },
     "Without signing in, Crucible takes packs up to 512 MB with files up to 256 MB. This pack is 1.3 GB. Sign in with Discord to share it, or save it as a file.", "Sign in with Discord"],
-  ["pack", { bytes: 6 * 2 ** 30, limitBytes: 4 * 2 ** 30 },
+  ["signIn with file", "signIn", { bytes: 496 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 } },
+    "Big Textures 1.2.0 is 300 MB. Without signing in, Crucible takes files up to 256 MB. Sign in with Discord to share it, or save it as a file.", "Sign in with Discord"],
+  ["pack", "pack", { bytes: 6 * 2 ** 30, limitBytes: 4 * 2 ** 30 },
     "This pack is 6.0 GB. Crucible takes packs up to 4.0 GB. Save it as a file and send it yourself, or share a smaller one.", "Retry"],
-] as const) test(`a pack too large to share says the size and the limit, with Save as file beside it (${why})`, async ({ page }) => {
+] as const) test(`a pack too large to share says the size and the limit, with Save as file beside it (${label})`, async ({ page }) => {
   await open(page, "/?mock=1#/");
   await page.evaluate(([shareLimit, detail]) => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
     .planCommand("crucible_share", { error: { code: "refused", message: "raw", detail: { shareLimit, ...detail } } }), [why, detail] as const);
@@ -157,12 +159,55 @@ for (const [why, detail, text, button] of [
   const first = page.getByTestId("crucible-share-pop").getByRole("button", { name: button });
   await expect(first).toBeVisible();
   if (why === "signIn") {
+    await expect(page.getByTestId("crucible-share-pop").getByRole("button", { name: "Retry" })).toHaveCount(0);
     await first.click();
     await page.getByTestId("kc-signin-open").click();
     await expect(page.getByTestId("crucible-code")).toHaveText("H7QK-3MZP", { timeout: 20_000 });
-    expect((await requests(page)).filter((r) => r.cmd === "crucible_share")).toHaveLength(1);
+    const shares = (await requests(page)).filter((r) => r.cmd === "crucible_share");
+    expect(shares).toHaveLength(1);
+    expect(shares[0].args.request).toEqual({ profile: "ember-run" });
   }
 });
+
+for (const signedIn of [false, true]) for (const withFile of [false, true]) {
+  test(`an anonymous link over its size limit makes a new link (${signedIn ? "signed in" : "signed out"}, ${withFile ? "file named" : "pack total"})`, async ({ page }) => {
+    await open(page, signedIn ? "/?mock=1&discord=in&crucible=shared,anonshare#/" : "/?mock=1&crucible=shared#/");
+    const detail = withFile
+      ? { shareLimit: "link", bytes: 496 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 } }
+      : { shareLimit: "link", bytes: 600 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20 };
+    const text = withFile
+      ? "Big Textures 1.2.0 is 300 MB. This link was made without signing in, so it takes files up to 256 MB. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file."
+      : "This link was made without signing in, so it takes packs up to 512 MB with files up to 256 MB. This pack is 600 MB. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file.";
+    await page.evaluate((d) => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
+      .planCommand("crucible_share", { error: { code: "refused", message: "raw", detail: d } }), detail);
+    await page.getByTestId("crucible-share").click();
+    await page.getByTestId("crucible-update-link").click();
+    const pop = page.getByTestId("crucible-share-pop");
+    await expect(page.getByTestId("crucible-share-error")).toHaveText(text);
+    await expect(page.getByTestId("crucible-save-file")).toBeVisible();
+    await expect(pop.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    if (signedIn) {
+      const btn = page.getByTestId("crucible-new-link");
+      await expect(btn).toHaveText("Make a new link");
+      await expect(pop.getByRole("button", { name: "Sign in with Discord" })).toHaveCount(0);
+      await btn.click();
+      await expect(page.getByTestId("kc-signin-open")).toHaveCount(0);
+    } else {
+      const btn = page.getByTestId("crucible-signin");
+      await expect(btn).toHaveText("Sign in with Discord");
+      await expect(page.getByTestId("crucible-new-link")).toHaveCount(0);
+      await btn.click();
+      await page.getByTestId("kc-signin-open").click();
+    }
+    await expect(pop).toContainText("Link copied. Paste it to your friends.", { timeout: 20_000 });
+    await expect(page.getByTestId("crucible-link")).toHaveText("frostdev.io/kiln/crucible/p/T6WB-4NHJ");
+    await expect(page.getByTestId("crucible-code")).toHaveText("T6WB-4NHJ");
+    await expect(pop).toContainText("Version 1");
+    const shares = (await requests(page)).filter((r) => r.cmd === "crucible_share");
+    expect(shares).toHaveLength(1);
+    expect(shares[0].args.request).toEqual({ profile: "ember-run", newLink: true });
+  });
+}
 
 test("Crucible off in this build: no share button", async ({ page }) => {
   await page.goto("/?mock=1&crucible=off#/");
