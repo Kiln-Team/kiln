@@ -1,0 +1,136 @@
+{
+  "id": "mv_lxz3fibjm6k26jjwbvcfrwzpl3",
+  "project": {
+    "id": "prj_lgugp25k6wcmeq3gyxug2re42l",
+    "slug": "emberglass",
+    "title": "Emberglass"
+  },
+  "version": "1.2.0",
+  "channel": "release",
+  "state": "published",
+  "stateAt": "2026-12-18T15:00:00.000Z",
+  "published": "2026-12-18T15:00:00.000Z",
+  "api": ">=0.2.60",
+  "builds": [
+    "any"
+  ],
+  "side": "both",
+  "changelog": "- Chimes for the porch, as an optional file.",
+  "files": [
+    {
+      "role": "primary",
+      "name": "emberglass-1.2.0.kiln",
+      "sha256": "51a433d2da1d50a46b6178ae3490396bd56aeb311893ac60f85ac65ef1db8ace",
+      "size": 284697
+    },
+    {
+      "role": "optional",
+      "name": "emberglass-chimes.zip",
+      "sha256": "5f94d3f84598bd62721e9fffd10d1c1c69db355c268e25b79da2cf269e7b0e4f",
+      "size": 90000,
+      "title": "Wind chimes",
+      "about": "Glass chimes for the porch, and the sounds they make at night.",
+      "mods": [
+        {
+          "kind": "eml",
+          "mod": "emberglass_chimes",
+          "version": "1.0.3",
+          "side": "both",
+          "api": null
+        },
+        {
+          "kind": "eml",
+          "mod": "emberglass_night",
+          "version": "",
+          "side": "client",
+          "api": ">=0.2.64"
+        }
+      ],
+      "deps": [
+        {
+          "type": "required",
+          "kind": "kiln",
+          "mod": "cinder-library",
+          "range": ">=4.2",
+          "name": "Cinder Library",
+          "project": {
+            "id": "prj_fqac5g4kxoz3bvgz6hf636ulor",
+            "slug": "cinder-library",
+            "title": "Cinder Library"
+          },
+          "external": null,
+          "note": null
+        },
+        {
+          "type": "required",
+          "kind": "kiln",
+          "mod": "kiln",
+          "range": ">=0.2.64",
+          "name": "kiln",
+          "project": null,
+          "external": null,
+          "note": null
+        },
+        {
+          "type": "incompatible",
+          "kind": "eml",
+          "mod": "still_air",
+          "range": "<2.0.0",
+          "name": "still_air",
+          "project": null,
+          "external": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "role": "optional",
+      "name": "emberglass-patterns.pdf",
+      "sha256": "c7c8ccdf97d670aa197b364eab6aa25898fe892ad40549b811a3ca15e14139f4",
+      "size": 94096,
+      "title": "Window patterns",
+      "about": "Twelve patterns to build after, for printing."
+    }
+  ],
+  "parts": [],
+  "deps": [
+    {
+      "type": "required",
+      "kind": "kiln",
+      "mod": "cinder-library",
+      "range": ">=4.0",
+      "name": "Cinder Library",
+      "project": {
+        "id": "prj_fqac5g4kxoz3bvgz6hf636ulor",
+        "slug": "cinder-library",
+        "title": "Cinder Library"
+      },
+      "external": null,
+      "note": null
+    }
+  ],
+  "downloads": 310,
+  "checks": {
+    "ok": true,
+    "complete": true,
+    "summary": {
+      "passed": 3,
+      "failed": 0,
+      "unknown": 0
+    },
+    "noCode": false
+  },
+  "compat": {
+    "state": "verified",
+    "kiln": "0.2.0-dev.33.18",
+    "api": "0.2.67",
+    "at": "2026-12-18T15:01:10.000Z"
+  },
+  "review": {
+    "state": "done",
+    "scannedAt": "2026-12-18T14:59:30.000Z",
+    "reviewedAt": "2026-12-18T15:00:00.000Z",
+    "facts": []
+  },
+  "record": "https://cdn.frostdev.io/m/mv/mv_lxz3fibjm6k26jjwbvcfrwzpl3.json"
+}

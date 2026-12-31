@@ -15,6 +15,7 @@ mod hosts;
 mod install;
 mod keys;
 mod marks;
+mod optional;
 mod packs;
 mod records;
 mod server;
@@ -50,6 +51,8 @@ pub const PROJECT: &str = "prj_qy2jnln2uelrgnv7l4aajb4n63";
 pub const LIBRARY_RECORD: &str = "mv_o34ccae6l6xnnnzbnzta7svoed";
 pub const LIBRARY: &str = "prj_fqac5g4kxoz3bvgz6hf636ulor";
 pub const PARTS_RECORD: &str = "mv_m4nwrnb3vub4ifpmiiar35sbdw";
+pub const OPTIONAL_RECORD: &str = "mv_lxz3fibjm6k26jjwbvcfrwzpl3";
+pub const OPTIONAL_PROJECT: &str = "prj_lgugp25k6wcmeq3gyxug2re42l";
 pub const WITHDRAWN: &str = "mv_r4e5xrktu3soa6vfntuwbf22jb";
 pub const QUARANTINED: &str = "mv_ejmagru5dmcejekwue5x73memw";
 

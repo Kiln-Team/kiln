@@ -227,7 +227,7 @@ impl Home {
         assert_eq!(look["state"], "found", "{link}: {look}");
         let token = look["token"].as_u64().unwrap();
         let target = mod_install::Target::Profile { id: self.pid.clone() };
-        (token, wait(mod_install::mod_install_view(token, target, self.gid())).unwrap())
+        (token, wait(mod_install::mod_install_view(token, target, self.gid(), None)).unwrap())
     }
 
     /// The window's button: the task it starts.
@@ -773,7 +773,7 @@ fn onto(h: &Home, to: &ServerInstance, slug: &str) -> Value {
     let look = h.look(&format!("kiln://crucible/mod/{slug}"));
     assert_eq!(look["state"], "found", "{look}");
     let token = look["token"].as_u64().unwrap();
-    let view = wait(mod_install::mod_install_view(token, mod_install::Target::Server { id: to.id.clone() }, h.gid())).unwrap();
+    let view = wait(mod_install::mod_install_view(token, mod_install::Target::Server { id: to.id.clone() }, h.gid(), None)).unwrap();
     let out = mod_install::server_download(&h.d, h.gid().as_deref(), token, to.id.clone(), false, &mut NoProgress)
         .unwrap_or_else(|e| panic!("{slug} for the server: {e:?}\n{view}"));
     let refs: Vec<LibraryRef> = serde_json::from_value(out["refs"].clone()).unwrap();
@@ -1390,7 +1390,7 @@ fn page_asks(h: &Home, command: &str, a: &Value, sink: &kiln_launcher_lib::comma
         "mod_browse_going" => out(wait(browse::mod_browse_going())?),
         "mod_browse_install" => out(browse::press(sink, &h.d, &arg::<String>(a, "project"), arg(a, "version"), arg(a, "stay"), target().expect("a target"), h.gid())?),
         "mod_install_look" => out(wait(mod_install::mod_install_look(arg(a, "link")))?),
-        "mod_install_view" => wait(mod_install::mod_install_view(arg(a, "token"), target().expect("a target"), h.gid())),
+        "mod_install_view" => wait(mod_install::mod_install_view(arg(a, "token"), target().expect("a target"), h.gid(), arg(a, "optional"))),
         "mod_install_start" => {
             let stay = mod_install::stay_version(arg(a, "token"), arg(a, "stay"))?;
             let plan = mod_install::profile_plan(arg(a, "token"), h.pid.clone(), arg(a, "confirmed"))?;

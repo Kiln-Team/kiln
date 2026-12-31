@@ -203,6 +203,13 @@ fn by_hand(name: &str) -> String {
     format!("{name} was put on this server by hand. Update it from the list below, which asks first.")
 }
 
+/// The mods of a group that only takes mods off (`only`), as blocked ones: no other mod speaks for them.
+fn only_leaves(only: bool) -> impl Fn(Vec<super::LeavingMod>, Why, fn(&str) -> String) -> Vec<Blocked> {
+    move |leaves, why, message| leaves.into_iter().filter(|_| only).map(|l| Blocked {
+        message: message(&l.name), kind: l.kind, id: l.id, name: l.name, version: None, why, api: None, needs_kiln: None, page_url: None,
+    }).collect()
+}
+
 /// [`super::plan`] for a server: its mods, the fit against the Kiln it has, and what can only go in while it is
 /// stopped. Nothing is written.
 pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
@@ -242,6 +249,7 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
             plan.groups.push(group);
             continue;
         };
+        let only_leaves = only_leaves(group.mods.is_empty());
         blocked.extend(group.mods.into_iter().map(|m| {
             let (why, message) = if hand(m.kind, &m.id) {
                 (Why::ByHand, by_hand(&m.name))
@@ -249,7 +257,7 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
                 (Why::Unavailable, format!("It goes together with {kept}, which was put on this server by hand. Update both from the list below, which asks first."))
             };
             Blocked { kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why, message, api: None, needs_kiln: None, page_url: m.page_url }
-        }));
+        }).chain(only_leaves(group.leaves, Why::ByHand, by_hand)));
     }
     blocked.append(&mut plan.blocked);
     plan.blocked = blocked;
@@ -271,11 +279,13 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
                 plan.groups.push(group);
                 continue;
             }
+            let stop = |name: &str| -> String { format!("{name} can only change while the server is stopped. Stop it, then update.") };
+            let only_leaves = only_leaves(group.mods.is_empty());
             plan.blocked.extend(group.mods.into_iter().map(|m| Blocked {
-                message: format!("{} can only change while the server is stopped. Stop it, then update.", m.name),
+                message: stop(&m.name),
                 kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why: Why::NeedsStop, api: None, needs_kiln: None,
                 page_url: m.page_url,
-            }));
+            }).chain(only_leaves(group.leaves, Why::NeedsStop, stop)));
         }
     }
     if plan.groups.len() != groups {

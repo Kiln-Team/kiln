@@ -3,6 +3,7 @@
 //! [`super::server`]); this only decides, by the rule the Update buttons of the mod list follow.
 
 use super::install::{self, Found, Row, View, changed};
+use super::optional::OptionalFile;
 use super::server::{self, ServerPlan, ServerView};
 use super::updates::Site;
 use crate::server::instance::ServerInstance;
@@ -46,6 +47,8 @@ pub enum Ask {
     Stopped,
     /// A server runs none of it.
     GameOnly,
+    /// It is new there and has optional files to pick from.
+    Files,
 }
 
 /// What a press comes to.
@@ -71,6 +74,11 @@ fn of_row(row: &Row) -> Option<Press> {
 /// The first of `asks` that holds, else go.
 fn first(asks: &[(bool, Ask)]) -> Press {
     asks.iter().find(|(holds, _)| *holds).map_or(Press::Go, |(_, ask)| Press::Ask(*ask))
+}
+
+/// The window has something to pick. (An update takes those that are there along, and asks nothing.)
+fn offers(files: &[OptionalFile]) -> bool {
+    files.iter().any(|f| f.cannot.is_none())
 }
 
 /// What only a plan with copies to replace asks: today's rule of the Update buttons.
@@ -99,6 +107,7 @@ pub fn press(found: &Found, view: &View, plan: &Plan) -> Press {
         (!view.leaves.is_empty(), Ask::Parts),
         (view.server_bound, Ask::ServerBound),
         (view.unknown_fit, Ask::UnknownFit),
+        (new && offers(&view.optional), Ask::Files),
     ]);
     if asks == Press::Go && !new { of_update(plan) } else { asks }
 }
@@ -121,6 +130,7 @@ pub fn press_server(found: &Found, view: &ServerView, plan: &ServerPlan) -> Pres
         (!view.leaves.is_empty(), Ask::Parts),
         (!view.players.is_empty(), Ask::Players),
         (view.unknown_fit, Ask::UnknownFit),
+        (new && offers(&view.optional), Ask::Files),
     ]);
     match &plan.update {
         Some(update) if asks == Press::Go && !new => of_update(update),

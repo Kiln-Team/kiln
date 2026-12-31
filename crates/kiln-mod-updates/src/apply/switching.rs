@@ -127,7 +127,10 @@ fn remove(dirs: &DataDirs, name: &str) -> Result<()> {
 
 /// Whether two groups are about the same mod of the same profile: the newer one replaces the older.
 fn overlaps(a: &Ready, b: &Ready) -> bool {
-    a.profile == b.profile && a.mods.iter().any(|m| b.mods.iter().any(|o| o.kind == m.kind && o.id == m.id))
+    let takes_out = |a: &Ready, b: &Ready| a.leaving.iter().any(|l| {
+        b.mods.iter().any(|o| o.kind == l.kind && o.id == l.id) || b.leaving.iter().any(|o| o.kind == l.kind && o.id == l.id)
+    });
+    a.profile == b.profile && (a.mods.iter().any(|m| b.mods.iter().any(|o| o.kind == m.kind && o.id == m.id)) || takes_out(a, b) || takes_out(b, a))
 }
 
 fn enqueue(dirs: &DataDirs, ready: &Ready) -> Result<()> {
@@ -148,10 +151,12 @@ fn unqueue(dirs: &DataDirs, ready: &Ready) -> Result<()> {
     };
     let had = queue.groups.len();
     let same = |a: &ReadyMod, b: &ReadyMod| a.kind == b.kind && a.id == b.id;
+    // (a group that only takes mods out brings nothing)
+    let taken_out = |g: &Ready| !g.mods.is_empty() || g.leaving.iter().all(|l| ready.leaving.iter().any(|o| o.kind == l.kind && o.id == l.id));
     queue.groups.retain(|g| {
         let replaced = g.profile == ready.profile
             && (g.mods.iter().any(|m| ready.mods.iter().any(|o| same(m, o) && m.to != o.to))
-                || g.mods.iter().all(|m| ready.mods.iter().any(|o| same(m, o) && m.to == o.to)));
+                || taken_out(g) && g.mods.iter().all(|m| ready.mods.iter().any(|o| same(m, o) && m.to == o.to)));
         g != ready && !replaced
     });
     if queue.groups.len() == had { Ok(()) } else { save_queue(dirs, &queue) }
@@ -231,7 +236,7 @@ fn untouched(profile: &Profile, m: &ReadyMod) -> bool {
 }
 
 fn names(ready: &Ready) -> Vec<String> {
-    ready.mods.iter().map(|m| m.name.clone()).collect()
+    super::names_of(&ready.mods, &ready.leaving)
 }
 
 fn failed(ready: &Ready, error: Error, api: Option<String>) -> Outcome {

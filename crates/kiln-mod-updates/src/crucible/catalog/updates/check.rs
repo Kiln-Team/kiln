@@ -79,14 +79,16 @@ fn sourceless(ledger: &Ledger, receipts: &ReceiptFile, t: &Target) -> bool {
 }
 
 /// "Is this mod that project?", when one project holds the mod's identity: with the version when the file is the one
-/// the site lists for it. Several projects for one name: no question, no guess.
+/// the site lists for it. Several projects for one name: no question, no guess. A mod of an optional file is asked about
+/// by that file alone: by its name it is an ordinary mod.
 fn question(t: &Target, receipts: &ReceiptFile, feed: &Feed) -> std::result::Result<Option<Question>, Failure> {
     let r = &t.library_ref;
     let kind = r.kind.as_str();
     let sha = receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()).or(t.package_sha256.as_deref());
     let by_file = match sha {
         Some(sha) => feed.by_file(kind, &r.id, sha)?
-            .map(|(p, e)| (p, Some(SameFile { version_id: e.mv.clone(), version: e.v.clone(), sha256: sha.to_string() }))),
+            .map(|found| (found, false)).or(feed.by_optional_file(kind, &r.id, sha)?.map(|found| (found, true)))
+            .map(|((p, e), optional)| (p, Some(SameFile { version_id: e.mv.clone(), version: e.v.clone(), sha256: sha.to_string(), optional }))),
         None => None,
     };
     let found = match by_file {
@@ -128,7 +130,7 @@ impl Site<'_> {
         let r = &t.library_ref;
         let entry = match feed.project(claim.project).and_then(|p| Ok(p.zip(feed.newest(claim.project)?))) {
             // (a project that no longer has this very mod offers nothing for it, whatever else it has)
-            Ok(Some((project, entry))) if project.holds(r.kind.as_str(), &r.id) => entry,
+            Ok(Some((project, entry))) if project.has(r.kind.as_str(), &r.id) => entry,
             // on hold, withdrawn, gone or somebody else's by now: not offered any more
             Ok(_) => return s.unknown(UnknownReason::ReleaseRemoved),
             Err(_) => return s.unknown(UnknownReason::Network),

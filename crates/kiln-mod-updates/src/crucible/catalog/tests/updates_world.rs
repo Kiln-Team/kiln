@@ -82,6 +82,50 @@ pub fn new<'a>(project: &'a str, version: &'a str, mods: &'a [&'a str]) -> New<'
     New { project, version, mods, api: ">=0.2.0", beta: false, age: 48 * HOUR, needs: &[], ranges: &[], clashes: &[], kind: "kiln", own: &[], capitals: false, builds: &["any"], bare: None, stated: false, listed: None, side: "both", kiln: None, unsaid: false, left_out: false }
 }
 
+/// An optional file of a version.
+#[derive(Clone, Copy)]
+pub struct Beside<'a> {
+    pub title: &'a str,
+    /// (mod, its version)
+    pub mods: &'a [(&'a str, &'a str)],
+    pub side: &'a str,
+    pub api: &'a str,
+    /// (mod, the versions of it, the project that carries it)
+    pub needs: &'a [(&'a str, &'a str, Option<&'a str>)],
+    /// The mods that are really in the file.
+    pub holds: Option<&'a [&'a str]>,
+    /// A download by hand: the record names no mods.
+    pub by_hand: bool,
+}
+
+pub const fn beside<'a>(title: &'a str, mods: &'a [(&'a str, &'a str)]) -> Beside<'a> {
+    Beside { title, mods, side: "both", api: ">=0.2.0", needs: &[], holds: None, by_hand: false }
+}
+
+impl Beside<'_> {
+    /// Its bytes: the same ones whenever its mods, their versions and what they need are the same.
+    pub fn zip(&self) -> Vec<u8> {
+        let own: Vec<&str> = self.mods.iter().map(|(m, _)| *m).collect();
+        let needs: Vec<(&str, &str)> = self.needs.iter().map(|(m, range, _)| (*m, *range)).collect();
+        zip_of(self.holds.unwrap_or(&own), "1.0.0", self.title, self.mods, &needs, self.side, false)
+    }
+
+    /// What the record says of it.
+    fn listed(&self, sha: &str, size: usize) -> Value {
+        let mut file = json!({"role": "optional", "name": format!("{}.zip", self.title), "sha256": sha, "size": size, "key": format!("f/{sha}.zip"),
+            "title": self.title, "about": format!("{}, in one line.", self.title)});
+        if self.by_hand {
+            return file;
+        }
+        file["mods"] = self.mods.iter().map(|(m, v)| json!({"kind": "kiln", "mod": m, "version": v, "side": self.side, "api": self.api})).collect::<Vec<_>>().into();
+        if !self.needs.is_empty() {
+            file["deps"] = self.needs.iter().map(|(m, range, p)| json!({"type": "required", "kind": "kiln", "mod": m, "range": range,
+                "project": p.map(|p| id_of("prj_", p)), "bundled": *m == "kiln"})).collect::<Vec<_>>().into();
+        }
+        file
+    }
+}
+
 /// The zip of a version: one folder per mod, each with its manifest. `own`: the mods with another version; `depends`:
 /// what the first one's manifest says it needs, each in the versions it names.
 fn zip_of(mods: &[&str], version: &str, salt: &str, own: &[(&str, &str)], depends: &[(&str, &str)], side: &str, left_out: bool) -> Vec<u8> {
@@ -129,6 +173,8 @@ pub struct Listed {
     pub no_packs: bool,
     pub adult: bool,
     pub ids: Vec<String>,
+    /// The mods of its optional files.
+    pub opt: Vec<String>,
     /// The catalog's kind word of an id that is not a Kiln mod.
     pub kinds: BTreeMap<String, String>,
     pub release: Option<Value>,
@@ -171,6 +217,10 @@ pub struct World {
     /// The sha256 of each version's file.
     pub files: BTreeMap<String, String>,
     pub split: bool,
+    /// The records as they were last published.
+    pub records: BTreeMap<String, Value>,
+    /// The optional files of the version that is published next, as the record has them.
+    beside: Vec<Value>,
     seq: u64,
 }
 
@@ -195,7 +245,7 @@ pub fn world(tag: &str) -> World {
     game::write_record(&b.dirs, &game, None).unwrap();
     let pid = profile::create(&b.dirs, "Main", None).unwrap().id;
     profile::activate(&b.dirs, &pid, &game).unwrap();
-    World { b, game, pid, projects: BTreeMap::new(), revoked: Vec::new(), files: BTreeMap::new(), split: false, seq: 4000 }
+    World { b, game, pid, projects: BTreeMap::new(), revoked: Vec::new(), files: BTreeMap::new(), split: false, records: BTreeMap::new(), beside: Vec::new(), seq: 4000 }
 }
 
 impl World {
@@ -216,6 +266,9 @@ impl World {
             let p = id_of("prj_", name);
             let ids: Vec<Value> = l.ids.iter().map(|m| json!([l.kinds.get(m).map_or("kiln", String::as_str), m])).collect();
             let mut listed = json!({"p": p, "o": l.owner, "ids": ids, "release": l.release, "beta": l.beta});
+            if !l.opt.is_empty() {
+                listed["opt"] = l.opt.iter().map(|m| json!(["kiln", m])).collect::<Vec<_>>().into();
+            }
             if l.no_packs {
                 listed["packs"] = "none".into();
             }
@@ -262,6 +315,38 @@ impl World {
         self.publish_file(v, sha, size)
     }
 
+    /// [`World::publish`] with these optional files.
+    pub fn publish_with(&mut self, v: New, files: &[Beside]) -> String {
+        for f in files {
+            let zip = f.zip();
+            let sha = crate::hash::sha256_hex(&zip);
+            self.beside.push(f.listed(&sha, zip.len()));
+            self.b.site.put(&format!("https://cdn.frostdev.io/f/{sha}.zip"), ok(zip));
+        }
+        self.publish(v)
+    }
+
+    fn put_record(&self, mv: &str) {
+        self.b.site.put(&record_url(mv), ok(sign("signed-mod-version", self.records[mv].to_string().as_bytes()).to_string().into_bytes()));
+    }
+
+    /// What the record says is another thing now, as `rev`; `list`: the list says so too.
+    pub fn change_record(&mut self, project: &str, mv: &str, rev: u64, list: bool, change: impl FnOnce(&mut Value)) {
+        let record = self.records.get_mut(mv).unwrap();
+        change(record);
+        record["rev"] = rev.into();
+        self.put_record(mv);
+        if list {
+            self.list_says(project, rev);
+        }
+    }
+
+    /// The list's `rev` of the version the project offers.
+    pub fn list_says(&mut self, project: &str, rev: u64) {
+        self.projects.get_mut(project).unwrap().release.as_mut().unwrap()["rev"] = rev.into();
+        self.serve();
+    }
+
     pub(super) fn publish_file(&mut self, v: New, sha: String, size: u64) -> String {
         let mv = id_of("mv_", &format!("{} {}", v.project, v.version));
         let project = id_of("prj_", v.project);
@@ -293,14 +378,24 @@ impl World {
             record["parts"] = v.mods.iter().enumerate().map(|(i, m)| json!({"kind": kind(i), "mod": named(m), "version": own(m), "side": v.side, "api": v.api}))
                 .collect::<Vec<_>>().into();
         }
-        self.b.site.put(&record_url(&mv), ok(sign("signed-mod-version", record.to_string().as_bytes()).to_string().into_bytes()));
-        let entry = json!({"mv": mv, "v": v.version, "api": v.api, "b": v.builds, "sha": [sha]});
+        let beside = std::mem::take(&mut self.beside);
+        record["files"].as_array_mut().unwrap().extend(beside.iter().cloned());
+        self.records.insert(mv.clone(), record);
+        self.put_record(&mv);
+        let mut shas = vec![json!(sha)];
+        shas.extend(beside.iter().map(|f| f["sha256"].clone()));
+        let entry = json!({"mv": mv, "v": v.version, "api": v.api, "b": v.builds, "sha": shas});
         self.files.insert(mv.clone(), sha);
         let listed = self.projects.entry(v.project.to_string()).or_insert_with(|| Listed { owner: "aaaaaaaaaaaa".into(), ..Listed::default() });
         for (i, m) in v.mods.iter().enumerate() {
             if !listed.ids.iter().any(|x| x.eq_ignore_ascii_case(m)) {
                 listed.ids.push(named(m));
                 listed.kinds.insert(named(m), kind(i).to_string());
+            }
+        }
+        for m in beside.iter().filter_map(|f| f["mods"].as_array()).flatten().map(|m| m["mod"].as_str().unwrap()) {
+            if !listed.opt.iter().any(|x| x == m) {
+                listed.opt.push(m.to_string());
             }
         }
         listed.versions.push(mv.clone());
