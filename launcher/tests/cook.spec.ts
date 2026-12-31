@@ -265,7 +265,7 @@ test("Prepare again after Play: while the game runs it says so and stays; then i
   await expect(notice).toBeVisible({ timeout: 15_000 });
   // each mod and each line of its tools begins a line of its own
   const lines = (await notice.locator(".k-toast-detail").innerText()).split("\n");
-  expect(lines.filter((l) => l.startsWith("New Items: ") || l.startsWith("Weather Plus: "))).toHaveLength(2);
+  expect(lines.filter((l) => l === "New Items:" || l === "Weather Plus:")).toHaveLength(2);
   expect(lines.filter((l) => l.startsWith("modelcook: input"))).toHaveLength(2);
   await expect.poll(async () => (await calls(page)).filter((c) => c === "launch_play").length, { timeout: 15_000 }).toBe(1);
   await expect(page.locator(".k-head-state")).toHaveText(/Starting|Running/, { timeout: 10_000 });
