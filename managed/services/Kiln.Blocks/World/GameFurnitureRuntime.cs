@@ -702,7 +702,7 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
 
         void Said(ContainerChange c)
         {
-            if (!c.Done) GameFurnitureRuntime.Note($"rule|{plan.Id}|{c.Message}", $"game furniture: {plan.Id}: {c.Message}");
+            if (!c.Ok) GameFurnitureRuntime.Note($"rule|{plan.Id}|{c.Message}", $"game furniture: {plan.Id}: {c.Message}");
         }
     }
 

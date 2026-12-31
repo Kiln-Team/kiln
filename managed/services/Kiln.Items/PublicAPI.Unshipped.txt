@@ -16,7 +16,7 @@ Kiln.AreaDepositedEvent.Result.get -> Kiln.AreaDepositResult!
 Kiln.AreaDepositedEvent.Target.get -> Kiln.DepositTarget!
 Kiln.DepositEntry
 Kiln.DepositEntry.Chest.get -> Kiln.EntityId
-Kiln.DepositEntry.Count.get -> ulong
+Kiln.DepositEntry.Count.get -> int
 Kiln.DepositEntry.DisplayName.get -> string!
 Kiln.DepositEntry.Item.get -> Kiln.ItemId
 Kiln.DepositEntry.Reason.get -> Kiln.DepositReason
@@ -182,14 +182,14 @@ Kiln.LootKnowledge.Value.get -> uint
 Kiln.LootKnowledge.Value.init -> void
 Kiln.LootLeft
 Kiln.LootLeft.<Clone>$() -> Kiln.LootLeft!
-Kiln.LootLeft.Deconstruct(out Kiln.ItemId Item, out Kiln.LootSources Source, out Kiln.LootLeftReason Reason, out string? ModId, out Kiln.LootRule? Rule, out long Millis) -> void
+Kiln.LootLeft.Deconstruct(out Kiln.ItemId Item, out Kiln.LootSources Source, out Kiln.LootLeftReason Reason, out string? ModId, out Kiln.LootRule? Rule, out long LeftAtMs) -> void
 Kiln.LootLeft.DisplayName.get -> string!
 Kiln.LootLeft.Equals(Kiln.LootLeft? other) -> bool
 Kiln.LootLeft.Item.get -> Kiln.ItemId
 Kiln.LootLeft.Item.init -> void
-Kiln.LootLeft.LootLeft(Kiln.ItemId Item, Kiln.LootSources Source, Kiln.LootLeftReason Reason, string? ModId, Kiln.LootRule? Rule, long Millis) -> void
-Kiln.LootLeft.Millis.get -> long
-Kiln.LootLeft.Millis.init -> void
+Kiln.LootLeft.LootLeft(Kiln.ItemId Item, Kiln.LootSources Source, Kiln.LootLeftReason Reason, string? ModId, Kiln.LootRule? Rule, long LeftAtMs) -> void
+Kiln.LootLeft.LeftAtMs.get -> long
+Kiln.LootLeft.LeftAtMs.init -> void
 Kiln.LootLeft.ModId.get -> string?
 Kiln.LootLeft.ModId.init -> void
 Kiln.LootLeft.Reason.get -> Kiln.LootLeftReason
@@ -336,7 +336,7 @@ static Kiln.SalvageGot.operator ==(Kiln.SalvageGot? left, Kiln.SalvageGot? right
 static Kiln.SalvageResult.operator !=(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
 static Kiln.SalvageResult.operator ==(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
 static Kiln.Items.Transfers.KeepAmount(Kiln.ItemId item, int amount, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> Kiln.TransferRule!
-static Kiln.Items.Transfers.KeptAmount(Kiln.ItemId item, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> uint
+static Kiln.Items.Transfers.KeptAmount(Kiln.ItemId item, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> int
 Kiln.ContainerContentsEvent
 Kiln.ContainerContentsEvent.Came.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemCount>!
 Kiln.ContainerContentsEvent.Container.get -> Kiln.EntityId

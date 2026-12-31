@@ -228,9 +228,9 @@ public sealed partial class ContainerRulesTests : IDisposable
             Assert.False(Containers.FiltersAvailable);
             Assert.Null(Containers.Of(A));
             Assert.False(Containers.Accepts(A, new(Iron)));
-            Assert.False(Containers.SetAccepts(A, null).Done);
-            Assert.False(Containers.SetCraftingStock(A, true).Done);
-            Assert.False(Containers.SetAreaDeposit(A, true).Done);
+            Assert.False(Containers.SetAccepts(A, null).Ok);
+            Assert.False(Containers.SetCraftingStock(A, true).Ok);
+            Assert.False(Containers.SetAreaDeposit(A, true).Ok);
         }, () => (_store.Records[A.Value], _stock.Calls), refused: static _ => false);
     }
 
@@ -282,16 +282,16 @@ public sealed partial class ContainerRulesTests : IDisposable
     {
         ContainerRules.SetKind("m", Box, "crate", "a:iron");
         var set = Set(A, "a:wood");
-        Assert.True(set.Done && set.Kept, set.Message);
+        Assert.True(set.Ok && set.Kept, set.Message);
         Run();
         Assert.Equal([Wood], _native.Placed[A.Value]);
         Assert.False(_native.Placed.ContainsKey(B.Value));
         Assert.Equal(new ContainerSettings(A, "a:wood", true, null, null, null, null), ContainerRules.Of(A));
         Assert.Equal(new ContainerSettings(B, "a:iron", false, null, null, null, null), ContainerRules.Of(B));
-        Assert.True(Set(A, ItemSelector.All).Done);  // everything, though its block takes less
+        Assert.True(Set(A, ItemSelector.All).Ok);  // everything, though its block takes less
         Run();
         Assert.True(ContainerRules.Accepts(A, new(Iron)) && ContainerRules.Accepts(A, new(Wood)));
-        Assert.True(Set(A, null).Done);              // its block's again
+        Assert.True(Set(A, null).Ok);              // its block's again
         Run();
         Assert.Empty(_native.Placed);
         Assert.Empty(_store.Records);
@@ -336,18 +336,18 @@ public sealed partial class ContainerRulesTests : IDisposable
     public void What_is_no_container_or_cannot_filter_is_told_why()
     {
         var no = Set(new EntityId(999), "a:iron");
-        Assert.False(no.Done);
+        Assert.False(no.Ok);
         Assert.Contains("no inventory", no.Message);
         Assert.Null(ContainerRules.Of(new EntityId(999)));
         _native.Why = "not on this game build";
         no = Set(A, "a:iron");
-        Assert.False(no.Done);
+        Assert.False(no.Ok);
         Assert.Contains("not on this game build", no.Message);
         ContainerRules.SetKind("m", Box, "crate", "a:iron");
         Run();
         Assert.Single(_game.Lines);  // once, not every second
         _game.Running = false;
-        Assert.False(Set(A, "a:iron").Done);
+        Assert.False(Set(A, "a:iron").Ok);
         Assert.True(ContainerRules.Accepts(A, new(Wood)));
     }
 
@@ -470,7 +470,7 @@ public sealed partial class ContainerRulesTests : IDisposable
     {
         _store.Keeps = false;
         var set = Set(A, "a:iron");
-        Assert.True(set.Done);
+        Assert.True(set.Ok);
         Assert.False(set.Kept);
         Assert.Contains("until the world closes", set.Message);
         ContainerRules.Load(B, "{ \"m\": { \"accepts\": 5 } }");
@@ -486,7 +486,7 @@ public sealed partial class ContainerRulesTests : IDisposable
     {
         _game.InBases.Add(A.Value);
         var set = ContainerRules.SetStock(A, true, "m", keep: true);
-        Assert.Equal((true, true, "set"), (set.Done, set.Kept, set.Message));
+        Assert.Equal((true, true, "set"), (set.Ok, set.Kept, set.Message));
         Run();
         Assert.Equal((true, (bool?)null), _stock.Set[A.Value]);
         Assert.False(_stock.Set.ContainsKey(B.Value));
@@ -495,7 +495,7 @@ public sealed partial class ContainerRulesTests : IDisposable
         var calls = _stock.Calls;
         Run();
         Assert.Equal(calls, _stock.Calls);  // told once, not every second
-        Assert.True(ContainerRules.SetStock(A, null, "m", keep: true).Done);
+        Assert.True(ContainerRules.SetStock(A, null, "m", keep: true).Ok);
         Run();
         Assert.Empty(_stock.Set);
         Assert.Empty(_store.Records);
@@ -551,14 +551,14 @@ public sealed partial class ContainerRulesTests : IDisposable
         Assert.Contains("no crafting stock", ContainerRules.SetDeposit(B, true, "m", keep: true).Message);
         _game.InStocks.Add(B.Value);  // a Magic chest
         Assert.Equal("set", ContainerRules.SetDeposit(B, true, "m", keep: true).Message);
-        Assert.False(ContainerRules.SetStock(new EntityId(999), true, "m", keep: true).Done);
+        Assert.False(ContainerRules.SetStock(new EntityId(999), true, "m", keep: true).Ok);
         _stock.AddsWhy = "another module patched it";
         var no = ContainerRules.SetStock(B, true, "m", keep: true);
-        Assert.False(no.Done);
+        Assert.False(no.Ok);
         Assert.Contains("another module", no.Message);
-        Assert.True(ContainerRules.SetStock(B, false, "m", keep: true).Done);  // taking out still works
+        Assert.True(ContainerRules.SetStock(B, false, "m", keep: true).Ok);  // taking out still works
         _stock.DepositsWhy = "not on this game build";
-        Assert.False(ContainerRules.SetDeposit(B, true, "m", keep: true).Done);
+        Assert.False(ContainerRules.SetDeposit(B, true, "m", keep: true).Ok);
         Run();
         Assert.Contains("another module patched it", Assert.Single(_game.Lines));  // A's own, said once
     }

@@ -56,7 +56,7 @@ public enum DepositReason
 public sealed class DepositEntry
 {
     internal DepositEntry(AreaDepositNative.Row r) =>
-        (Item, Chest, Count, Reason) = (new(r.Item), new(r.Chest), r.Count, (DepositReason)r.Reason);
+        (Item, Chest, Count, Reason) = (new(r.Item), new(r.Chest), (int)Math.Min(r.Count, int.MaxValue), (DepositReason)r.Reason);
     /// <summary>The item.</summary>
     public ItemId Item { get; }
     /// <summary>The item's name for players. Never null.</summary>
@@ -64,7 +64,7 @@ public sealed class DepositEntry
     /// <summary>None means this amount stayed with the player.</summary>
     public EntityId Chest { get; }
     /// <summary>How many of the item moved or stayed.</summary>
-    public ulong Count { get; }
+    public int Count { get; }
     /// <summary>Why this amount moved or stayed.</summary>
     public DepositReason Reason { get; }
 }

@@ -163,6 +163,7 @@ public sealed unsafe class TeleportCastTests
         Assert.Equal((1, 15u, 7u, 90f, 1000.0), (_casts, _asked.Flags, _asked.Player, _asked.YawDeg, _asked.Target.X));
         Assert.Equal((TeleportCastState.Waiting, TeleportCastEnd.None, false, true), (cast.State, cast.End, cast.FromGame, cast.Running));
         Assert.Equal((P, There), (cast.Player, cast.Target!.Value));
+        Assert.Null(cast.From);  // it has not started: no place yet, never 0,0,0
         Assert.False(cast.Completion.IsCompleted);
         Teleport.Cast(P, There);
         Assert.Equal(0u, _asked.Flags);
@@ -271,7 +272,9 @@ public sealed unsafe class TeleportCastTests
         Assert.Equal(1, _watches);
         var cast = Teleport.Cast(P, There);
         Assert.Same(cast, Teleport.CurrentCast(P));
+        _record.From = new WorldNative.Vec3 { X = 10, Y = 20, Z = 30 };
         Report(TeleportCastState.Casting);
+        Assert.Equal(new WorldPosition(10, 20, 30), cast.From);
         Report(TeleportCastState.Landing);
         Assert.Equal(3000.0, _sentTo.X);
         Assert.Equal(Elsewhere, cast.Target);

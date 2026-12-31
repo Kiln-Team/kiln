@@ -562,10 +562,10 @@ public static unsafe partial class Items
 
         /// <summary>Since 1.0.0. Largest active amount rule for this item, source and transfer kind. With no owner
         /// reads only global rules. Zero if none is set or this Kiln has no amount rules. Excludes whole-item and slot locks.</summary>
-        public static uint KeptAmount(ItemId item, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
+        public static int KeptAmount(ItemId item, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
         {
             var t = AmountTable;
-            return t == null ? 0 : t->KeptAmount(owner.Value, item.Value, (uint)kinds);
+            return t == null ? 0 : (int)Math.Min(t->KeptAmount(owner.Value, item.Value, (uint)kinds), int.MaxValue);
         }
 
         /// <summary>A transfer into or out of <paramref name="container"/> does not run (the caller is told it moved

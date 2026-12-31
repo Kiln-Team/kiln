@@ -23,10 +23,10 @@ public sealed record ContainerSettings(EntityId Container, ItemSelector? Accepts
 }
 
 /// <summary>What became of a change to a placed container.</summary>
-/// <param name="Done">The change holds now (a filter within a moment: its items are looked up first).</param>
+/// <param name="Ok">The change holds now (a filter within a moment: its items are looked up first).</param>
 /// <param name="Kept">It is kept with the world and there again after a restart, while the mod that set it is loaded.</param>
 /// <param name="Message">What happened, or why nothing did.</param>
-public sealed record ContainerChange(bool Done, bool Kept, string Message);
+public sealed record ContainerChange(bool Ok, bool Kept, string Message);
 
 /// <summary>A player tried to put items into a container that does not take them (<see cref="ContainerBlock.Accepts"/>,
 /// <see cref="Containers.SetAccepts"/>). Posted once for each try on the server, after the game refused it: nothing moved. The

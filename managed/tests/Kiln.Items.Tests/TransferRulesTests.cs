@@ -288,7 +288,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
     public void Amounts_need_the_new_tail_and_the_read_names_the_same_item_owner_and_kind()
     {
         ItemId item = new(17);
-        Assert.Equal(0u, Items.Transfers.KeptAmount(item, Chest));
+        Assert.Equal(0, Items.Transfers.KeptAmount(item, Chest));
         Assert.Throws<KilnUnavailableException>(() => Items.Transfers.KeepAmount(item, 9, Chest));
         Assert.Empty(Rules);
         Assert.Equal(536, sizeof(ItemsNative.WithKeptAmount));
@@ -299,7 +299,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
         using var keep = Items.Transfers.KeepAmount(item, 9, Chest, TransferKinds.QuickStack);
         var rule = Assert.Single(Rules);
         Assert.Equal((4u, 17u, Chest.Value, 9u, 1u), (rule.Type, rule.Item, rule.Entity, rule.Reserved, rule.Kinds));
-        Assert.Equal(9u, Items.Transfers.KeptAmount(item, Chest, TransferKinds.QuickStack));
+        Assert.Equal(9, Items.Transfers.KeptAmount(item, Chest, TransferKinds.QuickStack));
     }
 
     [Fact]
