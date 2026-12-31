@@ -5,6 +5,7 @@ channels = ["dev"]
 headline = "Kiln should now make room for many mods, show your own body everywhere the game draws you, and run beside new versions of ShroudForge."
 summary  = "Kiln, the framework for Enshrouded mods, a patch: it should make room when many mods fill the game's tables, show your own body everywhere the game draws you, and run beside new versions of ShroudForge."
 hold     = ""
+unchecked = "The full check ran on the commit that was built, and 964 of its 968 steps are green. The other four were each run again by hand. The contract tests are red in the check because their list of files lacks what the newest of them read; with the whole source tree all 2,080 pass. One image test had no build image on its machine, and is green where there is one. The test of compiled looks needs a finished kiln, and is green with this release's own. One timing test took 17.7 milliseconds on a busy rented machine where 16 are allowed, and was green when it was repeated."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.45, a patch: it should make room when many mods fill the game's tables, show your own body everywhere the game draws you, and run beside new versions of ShroudForge."
