@@ -263,6 +263,10 @@ test("Prepare again after Play: while the game runs it says so and stays; then i
   await play.click();
   const notice = page.locator(".k-toast", { hasText: "2 mods were not prepared" });
   await expect(notice).toBeVisible({ timeout: 15_000 });
+  // each mod and each line of its tools begins a line of its own
+  const lines = (await notice.locator(".k-toast-detail").innerText()).split("\n");
+  expect(lines.filter((l) => l.startsWith("New Items: ") || l.startsWith("Weather Plus: "))).toHaveLength(2);
+  expect(lines.filter((l) => l.startsWith("modelcook: input"))).toHaveLength(2);
   await expect.poll(async () => (await calls(page)).filter((c) => c === "launch_play").length, { timeout: 15_000 }).toBe(1);
   await expect(page.locator(".k-head-state")).toHaveText(/Starting|Running/, { timeout: 10_000 });
   await again(notice).click();
@@ -346,6 +350,7 @@ test.describe("in the Deck view", () => {
     await expect(notice).toBeVisible();
     await expect(notice).toContainText("modelcook: input bronze_model: 9c38c7f0-fd0a-41a6-b91e-9a16287b8f59 is not in enshrouded.kfc (game update or wrong side?)");
     await expect(notice).toContainText("The game starts all the same");
+    expect(await notice.locator("[data-deck-notice]").innerText()).toContain("(modelcook)\nmodelcook: input");
     const box = await notice.boundingBox();
     expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 800, JSON.stringify(box)).toBeTruthy();
     await pad("b");

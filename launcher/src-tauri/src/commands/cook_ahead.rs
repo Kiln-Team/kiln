@@ -1396,7 +1396,7 @@ print('ok: 1 file(s)')
         let mut cooked_and_failed = round(Stop::Done, 2);
         cooked_and_failed.prepass_failed = true;
         assert_eq!(g.after(&sink, cooked_and_failed, false), None);
-        assert_eq!(last(), (TaskState::Done, "2 cooked".into()));
+        assert_eq!(last(), (TaskState::Done, "2 prepared".into()));
 
         let mut g = with_open_task(&sink);
         g.open.as_mut().unwrap().prepass_ran = true;
