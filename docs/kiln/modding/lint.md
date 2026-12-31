@@ -771,6 +771,23 @@ blocks/fox.json:4:72: error KL327: animation fox-moves: models/fox.gltf has no a
 ```
 Fix: use the animation's name as the file has it, or add the animation or the file. A block written in code is not checked.
 
+### KL328 material-kiln
+Warning. A material in `blocks/*.json` has `secondLayer`, `detail` or, on a solid kind, `shader`
+([new in 1.1](materials.md#fine-detail-and-two-blended-layers)), and the manifest still lets an older Kiln load the mod. That Kiln refuses the
+material, so what wears it doesn't look as you made it. A material written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL328: material "frost_blade" in blocks/materials.json has "secondLayer", new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material. Write "kiln": ">=1.1.0" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.0" }`.
+
+### KL329 vfx-kiln
+Warning. An effect in `blocks/*.json` has `load` ([new in 1.1.1](vfx.md#when-an-effect-loads)), and the manifest still lets an older Kiln load
+the mod. That Kiln refuses the effect, so nothing of it shows. An effect written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL329: effect "meteor_hit" in blocks/effects.json has "load", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect. Write "kiln": ">=1.1.1" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.1" }`.
+
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their
 own 11. A material's id is a byte in a cell, so the room can't grow. At boot, kiln.worldtables gives ids in sorted GUID order and refuses the rest by name, so which block is over depends on the other mods.

@@ -653,6 +653,18 @@ void cook_tests() {
         CHECK(shared_tex == 1);
         CHECK(shared.r.effect_textures.size() == 1 && shared.r.effect_pictures.size() == 1 && shared.r.effect_pictures[0].pictures.size() == 1);
 
+        // when an effect loads, as its author says: for the texture pool's plan, and nothing else of the effect changes
+        using kvx::texpool::Load;
+        for (const auto& [word, load] : {std::pair{"", Load::automatic}, {R"("load":"auto",)", Load::automatic}, {R"("load":"start",)", Load::start}, {R"("load":"play",)", Load::play}}) {
+            const Cooked said = cook(std::string("{") + word + R"("particles":[{"burst":1,"texture":"vfx/spark.png"}]})", known);
+            CHECK(said.r.errors.empty() && said.r.effect_pictures.size() == 1 && said.r.effect_pictures[0].load == load);
+            CHECK(said.vfx == cook(R"({"particles":[{"burst":1,"texture":"vfx/spark.png"}]})", known).vfx);
+        }
+        for (const char* wrong : {R"({"load":"later","particles":[{"burst":1}]})", R"({"load":true,"particles":[{"burst":1}]})"}) {
+            const Cooked refused = cook(wrong, known);
+            CHECK(refused.r.blocks.empty() && has(refused.r.errors, "load: expected \"auto\", \"start\" or \"play\""));
+        }
+
         // Unseen model particle with spinAxis, orbit, spin, roll and omitted size draws as a 1 m camera-facing sprite keeping spin/roll.
         const Cooked motion_fb = cook(R"({"particles":[{"burst":2,"lifetime":3,"model":"prop:Unseen","spinAxis":[0,0,1],"spin":90,"roll":45,
             "orbit":{"axis":[0,1,0],"radius":2.0,"degreesPerSecond":120}}]})", known);

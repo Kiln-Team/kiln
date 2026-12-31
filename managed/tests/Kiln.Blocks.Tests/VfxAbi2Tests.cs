@@ -229,6 +229,23 @@ public sealed class VfxAbi2Tests
     }
 
     [Fact]
+    public void Load_is_one_word_in_both_spellings_and_changes_nothing_else()
+    {
+        var block = new VfxBlock { Particles = [Spark] };
+        Assert.False(Compiler.VfxDefinition(block).ContainsKey("load"));
+        foreach (var (load, word) in new[] { (VfxLoad.Auto, "auto"), (VfxLoad.Start, "start"), (VfxLoad.Play, "play") })
+        {
+            var written = Compiler.VfxDefinition(block with { Load = load });
+            Assert.Equal(word, (string?)written["load"]);
+            Assert.Equal(load, BlockJson.Parse<VfxBlock>(written.ToJsonString()).Load);
+            Assert.Equal(WithVfx(block).Vfx.Guid, WithVfx(block with { Load = load }).Vfx.Guid);
+        }
+        Assert.Null(BlockJson.Parse<VfxBlock>(Compiler.VfxDefinition(block).ToJsonString()).Load);
+        var e = Assert.ThrowsAny<Exception>(() => BlockJson.Parse<VfxBlock>("{\"load\":\"later\",\"particles\":[{\"burst\":1}]}"));
+        Assert.Contains("load", e.ToString());
+    }
+
+    [Fact]
     public void Particle_space_round_trips_and_is_absent_by_default()
     {
         var block = new VfxBlock { Particles = [Spark, Spark with { Space = ParticleSpace.World },

@@ -33,7 +33,7 @@ A `vfx` section in any `blocks/*.json`. C# blocks serialise to the same shape.
     } } }
 ```
 
-Block: `particles` (a list), `light`, `sound`, `cullDistance` (far, or `[near, far]`; default `[50, 75]`), `was` (the old name after a rename). It needs
+Block: `particles` (a list), `light`, `sound`, `cullDistance` (far, or `[near, far]`; default `[50, 75]`), `load` (`auto`, `start` or `play`, since 1.1.1), `was` (the old name after a rename). It needs
 particles, a light, or both. `gameSpriteModule: true` is a diagnostic: the particles draw with one of the game's own sprite modules, which tells a problem
 in the data from one in Kiln's module. That module takes the first colour and size, the texture and the mesh, and bakes in the rest. A block using it is
 refused if this game no longer has the module. Because it's a choice, the builder reports it as a note, not a warning: kiln.log has it once, at Info, from

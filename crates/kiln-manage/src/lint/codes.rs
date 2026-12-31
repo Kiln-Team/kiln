@@ -85,6 +85,8 @@ rules! {
     VFX_UNTEXTURED = "KL325", "vfx-untextured", Warning, "an additive sprite with no texture: it draws the game's soft round glow (a hard white square before 0.2.0-dev.32.37)";
     VFX_HOOK_KILN = "KL326", "vfx-hook-kiln", Warning, "a hook module of ABI 2 in a mod that still loads on a Kiln older than 0.2.0-dev.33.28, which draws its particles without the hook";
     BLOCK_COOK = "KL327", "block-cook", Error, "a model file or clip an animation or body block names that is not there: its cook fails, and a player's game goes on without the block";
+    MATERIAL_KILN = "KL328", "material-kiln", Warning, "a material with a field of Kiln 1.1 in a mod that still loads on an older Kiln, which refuses the material";
+    VFX_KILN = "KL329", "vfx-kiln", Warning, "an effect with a field of Kiln 1.1.1 in a mod that still loads on an older Kiln, which refuses the effect";
     MATERIAL_BUDGET = "KL330", "material-budget", Error, "more new building materials than the game has ids for";
     MATERIAL_COUNT = "KL331", "material-count", Warning, "a mod with many building materials, which every mod shares room for";
     MATERIAL_REF = "KL332", "material-reference", Warning, "a game material the catalog does not have";
