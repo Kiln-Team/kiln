@@ -575,8 +575,8 @@ impl Site<'_> {
                 return Err((Why::NeedsNewerKiln, format!("{name} holds a kind of mod this Kiln doesn't know. Update Kiln first."), None));
             }
             let ledger = self.ledger();
-            // what came out of an optional file waits for a record that says what became of it
-            if record.main_only && group.mods.iter().any(|m| of_this(&m) && ledger.is_optional(&m.from) && file(m.kind, &m.id).is_none()) {
+            // what the main file does not hold waits for a record that says whether an optional one does
+            if record.main_only && group.mods.iter().any(|m| of_this(&m) && file(m.kind, &m.id).is_none()) {
                 let (why, message) = unchecked(&name);
                 return Err((why, message, None));
             }

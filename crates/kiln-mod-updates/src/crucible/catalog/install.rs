@@ -782,13 +782,17 @@ pub(super) fn is_beside(record: &Record, h: &Have) -> bool {
 
 /// Whether a copy that none of the files that go in holds is taken out: the project's own.
 pub(super) fn leaves(copies: &Copies, h: &Have) -> bool {
-    copies.is_own(&h.r) && !waits(copies, h)
+    copies.is_own(&h.r) && !unknown(copies, h)
 }
 
-/// The copy came out of an optional file, and what the site says of those could not be had: nobody knows what became of it.
+/// The main file does not hold it, and what the site says of the optional ones could not be had: it may be in one of them.
+fn unknown(copies: &Copies, h: &Have) -> bool {
+    copies.record.main_only && copies.is_own(&h.r) && of_record(copies.record, h.kind, &h.r.id).is_none()
+}
+
+/// Nobody knows what became of the copy in this version. (One of this very version stays as it is.)
 pub(super) fn waits(copies: &Copies, h: &Have) -> bool {
-    copies.record.main_only && copies.ledger.is_optional(&h.r) && copies.is_own(&h.r) && !copies.is_this(&h.r)
-        && of_record(copies.record, h.kind, &h.r.id).is_none()
+    unknown(copies, h) && !copies.is_this(&h.r)
 }
 
 /// What the ticks themselves stop: a file for another Kiln, or (`waits`) files nobody can say anything of just now.
