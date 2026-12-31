@@ -187,8 +187,8 @@ std::atomic<uint32_t> g_hooks{0};  // KilnRulesStatus.hooks
 
 // ActiveAltarPlacement's two hooks (cursor.cpp). One is on bytes that other mods patch too, so they go in only when a rule
 // set first asks for the rule, and then stay until the game ends. on_ready puts their installer here (offer_altar_hooks)
-// where the build has them; the first request takes it. Never under g_rule_sync_mu: kiln.caps' subscribers run on this
-// thread and may set rules.
+// where the build has them; the first request takes it. Never under a lock of this file: kiln.caps' subscribers run on
+// this thread and may set rules.
 std::atomic<bool (*)()> g_altar_hooks{nullptr};
 
 void place_altar_hooks() {
@@ -254,7 +254,7 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     return true;
 }
 
-void store(Slot& s, const KilnRulesPlayer* r) {
+void store_slot(Slot& s, const KilnRulesPlayer* r) {
     KilnRulesPlayer d = kDefault;
     if (r) d = *r;
     auto clean = [](float v, float fallback) { return std::isfinite(v) && v >= 0.0f ? v : fallback; };
@@ -349,10 +349,19 @@ void store(Slot& s, const KilnRulesPlayer* r) {
         dec_kind(kRuleFallSpeed, g_fall_slots);
     }
     if (need_sync) sync_rule_hooks();
-    if (d.active_altar_placement) place_altar_hooks();
     if (local_vr_changed) {
         if (auto fn = g_on_local_rules_changed.load(std::memory_order_acquire)) fn();
     }
+}
+
+// Whoever stores under g_extra_mu calls store_slot, and this after the lock is released.
+void settle_altar_hooks() {
+    if (g_altar_placement_slots.load(std::memory_order_relaxed)) place_altar_hooks();
+}
+
+void store(Slot& s, const KilnRulesPlayer* r) {
+    store_slot(s, r);
+    settle_altar_hooks();
 }
 
 bool load(const Slot& s, KilnRulesPlayer* out) {
@@ -369,6 +378,34 @@ bool player_rules(uint32_t entity, KilnRulesPlayer* out) {
             if (g_extra_ids[i] == entity) return load(g_extra[i], out);
     *out = kDefault;
     return false;
+}
+
+// Any entity's rules: a player's own slot, or one of those for others. Null: none.
+KilnResult store_rules(KilnEntity entity, const KilnRulesPlayer* r) {
+    if (entity <= kMaxPlayer) {
+        store(g_players[entity], r);
+        return KILN_OK;
+    }
+    {
+        std::lock_guard lock(g_extra_mu);
+        int at = -1, free_at = -1;
+        for (int i = 0; i < kExtra; ++i) {
+            const uint32_t id = g_extra_ids[i];
+            if (id == entity) at = i;
+            else if (id == 0 && free_at < 0) free_at = i;
+        }
+        const bool clearing = !r || is_default(*r);
+        if (at < 0) {
+            if (clearing) return KILN_OK;
+            if (free_at < 0) return KILN_ERR_UNAVAILABLE;  // 16 other entities already have rules
+            at = free_at;
+        }
+        store_slot(g_extra[at], clearing ? nullptr : r);
+        g_extra_ids[at] = clearing ? 0 : entity;
+        g_extra_hint[at].store(clearing ? 0 : entity, std::memory_order_relaxed);
+    }
+    settle_altar_hooks();
+    return KILN_OK;
 }
 
 bool finite3(const float* v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); }
@@ -1794,7 +1831,7 @@ void clear_all() {
     for (int i = 0; i < kExtra; ++i) {
         g_extra_ids[i] = 0;
         g_extra_hint[i].store(0, std::memory_order_relaxed);
-        store(g_extra[i], nullptr);
+        store_slot(g_extra[i], nullptr);
     }
 }
 
@@ -1835,28 +1872,7 @@ KilnResult set_rules(KilnEntity entity, const KilnRulesPlayer* in) {
     if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
     KilnRulesPlayer v;
     if (!read_in(in, &v)) return KILN_ERR_INVALID_ARGUMENT;
-    const KilnRulesPlayer* r = in ? &v : nullptr;
-    if (entity <= kMaxPlayer) {
-        store(g_players[entity], r);
-        return KILN_OK;
-    }
-    std::lock_guard lock(g_extra_mu);
-    int at = -1, free_at = -1;
-    for (int i = 0; i < kExtra; ++i) {
-        const uint32_t id = g_extra_ids[i];
-        if (id == entity) at = i;
-        else if (id == 0 && free_at < 0) free_at = i;
-    }
-    const bool clearing = !r || is_default(*r);
-    if (at < 0) {
-        if (clearing) return KILN_OK;
-        if (free_at < 0) return KILN_ERR_UNAVAILABLE;  // 16 other entities already have rules
-        at = free_at;
-    }
-    store(g_extra[at], clearing ? nullptr : r);
-    g_extra_ids[at] = clearing ? 0 : entity;
-    g_extra_hint[at].store(clearing ? 0 : entity, std::memory_order_relaxed);
-    return KILN_OK;
+    return store_rules(entity, in ? &v : nullptr);
 }
 
 // the Gate's playerState (kiln-players.dll's binder) is told each rule a set changed (lane G8; coordinator rule 11-28)

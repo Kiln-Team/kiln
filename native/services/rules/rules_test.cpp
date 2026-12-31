@@ -14,9 +14,46 @@ void check(bool ok, const char* text) {
     if (!ok) ++failures;
 }
 bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+// ActiveAltarPlacement's hooks go in at the first request, and a refusal is reported to kiln.caps, whose subscribers may set
+// rules on the same thread: no lock of the store may still be held then, for a player and for any other entity.
+void test_altar_hooks_after_the_locks() {
+    static int placed = 0;
+    static bool open = true;
+    const auto place = [] {
+        ++placed;
+        std::thread([] {
+            for (std::mutex* m : {&g_extra_mu, &g_rule_sync_mu}) {
+                const bool free = m->try_lock();
+                if (free) m->unlock();
+                open = open && free;
+            }
+        }).join();
+        return true;
+    };
+    KilnRulesPlayer wish = kDefault;
+    wish.active_altar_placement = KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT;
+    for (const KilnEntity e : {KilnEntity{14}, KilnEntity{kMaxPlayer + 5}}) {
+        placed = 0;
+        open = true;
+        offer_altar_hooks(place);
+        KilnRulesPlayer other = kDefault;
+        other.flags = KILN_RULES_IGNORE_ENEMIES;
+        check(store_rules(e, &other) == KILN_OK && placed == 0, "a rule set without the placement rule leaves its hooks out");
+        check(store_rules(e, &wish) == KILN_OK && placed == 1 && open,
+              "the first request places the hooks once, with no lock of the store held");
+        store_rules(e, nullptr);
+        store_rules(e, &wish);
+        check(placed == 1, "a later request does not place them again");
+        store_rules(e, nullptr);
+        check(g_altar_placement_slots.load() == 0, "clearing the request leaves no count behind");
+    }
+    g_altar_hooks.store(nullptr);
+}
 }
 
 int main() {
+    test_altar_hooks_after_the_locks();
     check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
     check(sizeof(KilnRulesPlayer) == 100 && offsetof(KilnRulesPlayer, dig_radius) == 76 &&
