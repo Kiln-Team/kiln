@@ -6,7 +6,7 @@
 [KILNX037]Kiln.BoneAdjustment.BoneAdjustment() -> void
 [KILNX037]Kiln.BoneAdjustment.DisplayName.get -> string!
 [KILNX037]Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
-[KILNX037]Kiln.BoneAdjustment.IsGameShape.get -> bool
+[KILNX037]Kiln.BoneAdjustment.IsNormal.get -> bool
 [KILNX037]Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
 [KILNX037]Kiln.BoneAdjustment.Offset.init -> void
 [KILNX037]Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion

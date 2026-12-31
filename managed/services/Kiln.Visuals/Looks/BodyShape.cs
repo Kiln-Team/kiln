@@ -122,11 +122,12 @@ public sealed record BodyShape
     }
 
     /// <summary>What this character's look changes about bones of mods' own bone sets, by the bone's full name
-    /// <c>mod:set/bone</c> (<see cref="CharacterBones.Sets"/> lists them). Never null, copied when it is set; one that changes
-    /// nothing (<see cref="BoneAdjustment.IsGameShape"/>) is left out. A name nobody knows here (its mod is missing, or an older
-    /// version of it) stays in the look and in the save, isn't drawn, and works again when the mod is back. Drawn on Kiln clients
-    /// by models cooked with the set, in the world and in the game's character previews; colliders, step height and camera do not
-    /// follow. Since 0.2.0-dev.33.46 (mod API 0.2.86, not yet seen in a real game).</summary>
+    /// <c>mod:set/bone</c>. Never null, copied when it is set; one that changes nothing (<see cref="BoneAdjustment.IsNormal"/>) is
+    /// left out. Only the bones a set makes <c>adjustable</c> in its block take one: <c>BoneSetInfo.AdjustableBones</c> of
+    /// <see cref="CharacterBones.Sets"/> lists them. A name nobody knows here (its mod is missing, or an older version of it) stays
+    /// in the look and in the save, isn't drawn, and works again when the mod is back. While the mod is loaded, kiln.log says once
+    /// for each name that isn't there or isn't adjustable. Drawn on Kiln clients by models cooked with the set, in the world and in
+    /// the game's character previews; colliders, step height and camera do not follow. Since 0.2.0-dev.33.46 (mod API 0.2.86, not yet seen in a real game).</summary>
     /// <exception cref="ArgumentException">Set with a name that isn't <c>mod:set/bone</c>, with a null adjustment, or with more than
     /// 256 bones.</exception>
     public IReadOnlyDictionary<string, BoneAdjustment> OwnBones
@@ -225,7 +226,7 @@ public sealed record BodyShape
                 throw new ArgumentException($"'{name}' names no bone of a mod's set: write mod:set/bone, as in elf:ears/ear_L (a bone of " +
                     "the player's body belongs in Proportions)", nameof(OwnBones));
             if (a is null) throw new ArgumentException($"'{name}' has no adjustment", nameof(OwnBones));
-            if (!a.IsGameShape) copy[name] = a;
+            if (!a.IsNormal) copy[name] = a;
         }
         if (copy.Count > OwnBoneNames.MaxBones)
             throw new ArgumentException($"{copy.Count} adjusted bones: a character has at most {OwnBoneNames.MaxBones}", nameof(OwnBones));

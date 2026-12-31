@@ -21,7 +21,7 @@ internal readonly record struct DrawnShape(float Height, BoneSizeRow[] Bones, Ow
     private static bool Out(float factor) => factor is < 0.5f or > 2f;
     internal bool IsGame => Height == 1f && Bones.Length == 0 && Own.Length == 0;
     internal static DrawnShape Of(BodyShape? shape) => shape is null || shape.IsNormal ? Game
-        : new(shape.Height, BodyProportions.Rows(shape), OwnBoneNames.Rows(shape.OwnBones));
+        : new(shape.Height, BodyProportions.Rows(shape), OwnBoneShapeSync.RowsOf(shape.OwnBones));
     public bool Equals(DrawnShape o) => Height == o.Height && Bones.AsSpan().SequenceEqual(o.Bones) && Own.AsSpan().SequenceEqual(o.Own);
     public override int GetHashCode() => HashCode.Combine(Height, Bones.Length, Own.Length);
 }

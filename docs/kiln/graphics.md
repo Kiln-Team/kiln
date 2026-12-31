@@ -29,6 +29,7 @@ where the card runs it) or Intel XeSS ([below](#behind-the-games-fsr-3-phase-b))
 | `dlssRenderScale` | 0.33..1: with `custom`, the render width and height as a share of the output | 0.67 | " |
 | `dlssQualityScale`, `dlssBalancedScale`, `dlssPerformanceScale`, `dlssUltraPerformanceScale` | 0.33..1 each: with `perMode` | DLSS's own: 0.667, 0.58, 0.5, 0.333 | " |
 | `readout` | `true` / `false` | `false` | at once |
+| `springStrength` | 0 (off) to 4: how strongly the springs of mods' bones move, for all mods (since 0.2.0-dev.33.46; only by hand or from a mod, [Springs](modding/character-bones.md#code)) | 1 | at once |
 | `upscaler` | `game` (the game's own FSR 3), `amd` (AMD FSR: FSR 4 where the GPU runs it, else FSR 3.1), `xess` (Intel XeSS): what runs in place of the game's FSR 3 | `game` | at the next FSR 3 frame (in a world with FSR 3 chosen in the game), else when a world loads; Kiln's hooks go in only when it is not `game` at the game's start ([below](#behind-the-games-fsr-3-phase-b)) |
 | `amdUpscaler` | `auto` (FSR 3.1 until FSR 4 is confirmed in this game), `fsr3` (FSR 3.1), `fsr4` (AMD's selection: FSR 4 where it runs, else FSR 3.1; experimental): with `amd` | `auto` | at the next FSR 3 frame |
 

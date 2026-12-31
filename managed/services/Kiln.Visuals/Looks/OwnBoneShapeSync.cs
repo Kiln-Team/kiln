@@ -170,7 +170,7 @@ internal static class OwnBoneShapeSync
     /// <summary>How often a name that the catalogue has no joint for is looked up again: its mod's file can come or change without
     /// a word from the catalogue.</summary>
     private const int LookAgainMs = 1000;
-    private const int MostToldSets = 256;
+    private const int MostTold = 256;
 
     private static readonly object Gate = new();
     private static IOwnBoneHost _host = LiveHost.Instance;
@@ -182,7 +182,7 @@ internal static class OwnBoneShapeSync
     private static readonly Dictionary<uint, OwnBoneRow[]> Received = new();
     /// <summary>The entities the sink holds rows of.</summary>
     private static readonly HashSet<uint> Given = [];
-    private static readonly HashSet<string> MissingTold = new(StringComparer.Ordinal);
+    private static readonly HashSet<(string Name, string Why)> IdleTold = [];
     private static IOwnShapeSink? _sink;
     private static int _givenFor = -1, _resolvedFor = -1;
     private static long _resolvedAt;
@@ -205,7 +205,7 @@ internal static class OwnBoneShapeSync
             Shapes.Clear();
             Received.Clear();
             Given.Clear();
-            MissingTold.Clear();
+            IdleTold.Clear();
             _sink = null;
             _givenFor = _resolvedFor = -1;
             _resolvedAt = 0;
@@ -252,9 +252,7 @@ internal static class OwnBoneShapeSync
             if (bones is { Count: > 0 }) Names[entity.Value] = bones;
             else if (!Names.Remove(entity.Value)) return;
         }
-        var missing = new List<string>();
-        Change(entity.Value, OwnBoneNames.Rows(bones, missing));
-        TellMissing(missing);
+        Change(entity.Value, RowsOf(bones));
     }
 
     // Server: a character's rows as they are now, sent when they aren't what they were.
@@ -295,24 +293,25 @@ internal static class OwnBoneShapeSync
             (_resolvedFor, _resolvedAt) = (version, now);
             all = [.. Names];
         }
-        var missing = new List<string>();
-        foreach (var (entity, bones) in all) Change(entity, OwnBoneNames.Rows(bones, missing));
-        TellMissing(missing);
+        foreach (var (entity, bones) in all) Change(entity, RowsOf(bones));
 
         static bool InCatalog(string name) => OwnBoneNames.TrySplit(name, out var set, out _) && BoneCatalog.FindSet(set) is { Joints.Count: not 0 };
     }
 
-    // Once for each set: nothing is wrong when a mod is away, but somebody who looks for their ears finds the reason.
-    private static void TellMissing(List<string> names)
+    /// <summary>The rows of a look's own bones, in the world or in a preview. A name of a loaded mod that draws nothing is said in the
+    /// log, once with each reason. Any thread.</summary>
+    internal static OwnBoneRow[] RowsOf(IReadOnlyDictionary<string, BoneAdjustment>? bones)
     {
-        foreach (var group in names.GroupBy(static n => n[..n.IndexOf('/')]))
+        if (bones is null || bones.Count == 0) return [];
+        var idle = new List<(string Name, string Why)>();
+        var rows = OwnBoneNames.Rows(bones, idle);
+        foreach (var (name, why) in idle)
         {
             lock (Gate)
-                if (MissingTold.Count >= MostToldSets || !MissingTold.Add(group.Key)) continue;
-            var why = BoneCatalog.FindSet(group.Key) is null ? "its mod is not here, or has no such bones"
-                : "it has no such bones, or is not cooked here (kiln cook)";
-            _host.Log(LogLevel.Info, $"own bones: {string.Join(", ", group.Distinct().Take(4))}: {why}; the look keeps the adjustment, and nothing of it is drawn");
+                if (IdleTold.Count >= MostTold || !IdleTold.Add((name, why))) continue;
+            _host.Log(LogLevel.Warn, $"own bones: a character's look adjusts {name}, and nothing of it is drawn: {why}. The look keeps it");
         }
+        return rows;
     }
 
     /// <summary>Server: a new server world (or none): every character's rows go.</summary>

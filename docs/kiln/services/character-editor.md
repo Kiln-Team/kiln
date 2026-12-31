@@ -316,7 +316,8 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
 
 [Tests only; not yet seen in the game]
 
-The figure takes the staged draft's [`CharacterLook.Shape`](appearance.md#body-shape) at once: height, width and proportions.
+The figure takes the staged draft's [`CharacterLook.Shape`](appearance.md#body-shape) at once: height, width and proportions, and
+since 0.2.0-dev.33.46 the [bones of mods' sets](appearance.md#bones-of-mods-sets-since-020-dev3346) (`BodyShape.OwnBones`).
 So a slider needs no more than `SetDraft`:
 
 ```csharp
@@ -328,6 +329,9 @@ void SetLegs(float length)
 }
 ```
 
+- **Ears, horns, a tail:** sliders for bones of your own work the same way. The whole example, tab and all, is
+  [An ear slider and a horn slider](../modding/player-body.md#an-ear-slider-and-a-horn-slider-since-020-dev3346). Copy
+  `look.Shape.OwnBones` and change your bones in the copy, so that another mod's stay.
 - **Which call does what:** `SetDraft` stages a shape and shows it. `SetPreviewShape(shape)` only shows one, on the inventory and
   character pages too, and stages nothing. `SetPreview(look)` shows a whole look with the shape that look was given.
 - **Who wins:** `SetPreviewShape`, then `SetPreview`, then the draft, then the character's own shape. Of two mods, the one that
