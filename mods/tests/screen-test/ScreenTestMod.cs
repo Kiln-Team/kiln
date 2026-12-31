@@ -12,7 +12,8 @@ namespace ScreenTest;
 /// checks what the relay sends byte by byte.</item>
 /// <item>Client: each effect on a key, for a person to look at. Ctrl+8 a white flash with a vignette, half a second. Ctrl+Shift+8 a cold grade, on
 /// and off. Ctrl+Alt+8 a fade to black and back. Ctrl+Alt+9 all eight at once and a ninth refused, then stops them. Ctrl+Alt+0 (hosting) puts the
-/// status frozen-json on you for 3 s: the cold grade while it lasts, a flash as it starts.</item>
+/// status frozen-json on you for 3 s: the cold grade while it lasts, a flash as it starts. On the world alone, each on and off: Ctrl+Shift+9 a red
+/// world, Ctrl+Shift+0 a haze from 20 metres on, Ctrl+0 grey from 10 metres on with a sharp edge. The HUD keeps its colours in all three.</item>
 /// </list>
 /// </summary>
 public sealed class ScreenTestMod : Mod
@@ -24,11 +25,16 @@ public sealed class ScreenTestMod : Mod
     private readonly List<EntityId> _spawned = new();
     private ScreenHandle _cold;
     private readonly List<ScreenHandle> _many = new();
+    private readonly Dictionary<string, ScreenHandle> _world = new();
 
     private static readonly ScreenEffectBlock Flash = new() { Fill = new ScreenColor("#ffffff", 0.85f), Vignette = new ScreenVignette { Amount = 0.5f, Radius = 0.3f }, Seconds = 0, FadeOut = 0.5f };
     private static readonly ScreenEffectBlock Cold = new() { Temperature = -0.6f, Saturation = 0.7f, Vignette = new ScreenVignette { Color = "#10243a", Amount = 0.6f }, FadeIn = 1, FadeOut = 1 };
     private static readonly ScreenEffectBlock Fade = new() { Fill = "#000000", FadeIn = 2, Seconds = 1, FadeOut = 2, Order = 10 };
     private static readonly ScreenEffectBlock Hurt = new() { Tint = new ScreenColor("#ff4030", 0.35f), Vignette = new ScreenVignette { Color = "#400000", Amount = 0.8f }, FadeIn = 0.1f, Seconds = 0.3f, FadeOut = 0.6f, Range = 12 };
+    private static readonly ScreenEffectBlock Red = new() { Tint = "#ff3030", Place = ScreenPlace.World };
+    private static readonly ScreenEffectBlock Haze = new() { Fill = new ScreenColor("#a8bccb", 0.8f), Distance = 20, FadeIn = 1, FadeOut = 1 };
+    // nearly an edge, so that a person sees where 10 metres are
+    private static readonly ScreenEffectBlock Grey = new() { Saturation = 0, Distance = new ScreenDistance { From = 10, Full = 10.5f, Sky = 1, Around = ScreenAround.Player } };
 
     private void Info(string s) => Log.Info($"screen-test: INFO {s}");
     private bool Check(bool ok, string what)
@@ -42,7 +48,7 @@ public sealed class ScreenTestMod : Mod
     {
         var st = ScreenEffects.Status();
         Info($"OnLoad: side {Mods.Side}, {(Client.Available && Client.IsClient ? $"client {Client.State}" : "dedicated server")}, kiln.screen {(st.Native ? "present" : "absent")}, relay {(st.Relay ? "open" : "off")}, {st.Reason}");
-        Commands.Register("screentest", OnCommand, usage: "status|relay|flash|cold|fade|many|frozen", description: "kiln.screen test");
+        Commands.Register("screentest", OnCommand, usage: "status|relay|flash|cold|fade|many|frozen|red|haze|grey", description: "kiln.screen test");
         Check(ScreenTestSeams.NativeSizes == (100, 192, 56), $"the managed mirror has the C header's sizes: {ScreenTestSeams.NativeSizes}");
 
         if (Client.Available && Client.IsClient)
@@ -53,6 +59,9 @@ public sealed class ScreenTestMod : Mod
             KeyBindings.Register("screen-test.cold", "Ctrl+Shift+8", ToggleCold, "screen-test: a cold grade, on and off");
             KeyBindings.Register("screen-test.fade", "Ctrl+Alt+8", () => Play("fade", Fade), "screen-test: fade to black and back");
             KeyBindings.Register("screen-test.many", "Ctrl+Alt+9", Many, "screen-test: eight at once, a ninth refused");
+            KeyBindings.Register("screen-test.red", "Ctrl+Shift+9", () => ToggleWorld("red", Red), "screen-test: the world red, the HUD not, on and off");
+            KeyBindings.Register("screen-test.haze", "Ctrl+Shift+0", () => ToggleWorld("haze", Haze), "screen-test: haze from 20 m on, on and off");
+            KeyBindings.Register("screen-test.grey", "Ctrl+0", () => ToggleWorld("grey", Grey), "screen-test: grey from 10 m on, on and off");
             KeyBindings.Register("screen-test.frozen", "Ctrl+Alt+0", () => Context.Scheduler.Post(() => _ = Frozen()), "screen-test: the status frozen-json on you (hosting)");
         }
         // the same blocks in code as blocks/screen.json has; after the keys, so that a client's keys work whatever happens here
@@ -62,6 +71,9 @@ public sealed class ScreenTestMod : Mod
             var cold = Blocks.Define("cold", Cold);
             Blocks.Define("fade", Fade);
             var hurt = Blocks.Define("hurt", Hurt);
+            Blocks.Define("red", Red);
+            Blocks.Define("haze", Haze);
+            Blocks.Define("grey", Grey);
             Blocks.Define("frozen", new StatusBlock { Name = "Frozen", Seconds = 3, Screen = cold, OnApply = [new EffectBlock { Screen = flash }] });
             Blocks.Define("flash-hit", new EffectBlock { Screen = hurt });
         }
@@ -141,6 +153,13 @@ public sealed class ScreenTestMod : Mod
         Check(fill[20] == 1 && Math.Abs(fill[21] - 128 / 255f) < 1e-6 && fill[22] == 0 && fill[23] == 1, "a fill colour is its sRGB values and amount 1");
         Check(fill[14] == 0 && fill[15] == 0 && fill[16] == 0 && Math.Abs(fill[17] - 0.6f) < 1e-6, "a vignette's short form is that much black");
 
+        // on the world alone, and by the distance
+        Check(ScreenEffects.WorldAvailable, "an effect on the world can be sent as well");
+        var haze = ScreenEffects.Play(Haze);
+        Check(ScreenEffects.EffectOf(haze) is { Place: ScreenPlace.World, Distance: { From: 20, Full: 40, Sky: 1, Around: ScreenAround.Player } }, $"and read back, filled in: {ScreenEffects.EffectOf(haze)}");
+        ScreenEffects.Stop(haze, immediate: true);
+        Check(ScreenEffects.EffectOf(haze) == null, "until it is stopped");
+
         // what a play refuses
         string Thrown(Action a)
         {
@@ -150,6 +169,7 @@ public sealed class ScreenTestMod : Mod
         Check(Thrown(() => ScreenEffects.Play(new ScreenEffect { Exposure = 20 })).Contains("exposure: 20 is outside -8..8", StringComparison.Ordinal), "ScreenEffects.Play names the field out of range");
         Check(Thrown(() => ScreenEffects.Play(new ScreenEffect { Tint = "red" })).Contains("tint.color", StringComparison.Ordinal), "and a colour that is not #rrggbb");
         Check(Thrown(() => ScreenEffects.PlayNear(default, 0, Flash)) != "", "PlayNear needs a radius");
+        Check(Thrown(() => ScreenEffects.Play(Haze with { Place = ScreenPlace.Screen })).Contains("distance", StringComparison.Ordinal), "an effect over everything has no distance");
     }
 
     // ---- the same shape ----
@@ -158,7 +178,7 @@ public sealed class ScreenTestMod : Mod
     {
         var report = Blocks.Report();
         Check(report.TryGetValue("screen-test", out var mine) && mine.Errors.Count == 0, $"blocks/screen.json loads without errors: {(mine.Errors is { } e ? string.Join("; ", e) : "no report")}");
-        foreach (var name in new[] { "flash", "cold", "fade", "hurt" })
+        foreach (var name in new[] { "flash", "cold", "fade", "hurt", "red", "haze", "grey" })
         {
             var cs = Blocks.Find(name);
             var json = Blocks.Find($"{name}-json");
@@ -283,6 +303,9 @@ public sealed class ScreenTestMod : Mod
             case "cold": ToggleCold(); break;
             case "fade": Play("fade", Fade); break;
             case "many": Many(); break;
+            case "red": ToggleWorld("red", Red); break;
+            case "haze": ToggleWorld("haze", Haze); break;
+            case "grey": ToggleWorld("grey", Grey); break;
             case "frozen": Context.Scheduler.Post(() => _ = Frozen()); break;
             default: Info($"status: {ScreenEffects.Status()}"); break;
         }
@@ -298,7 +321,10 @@ public sealed class ScreenTestMod : Mod
         ScreenEffects.SetStrength(a, 0.25f);
         ScreenEffects.Stop(a, immediate: true);
         ScreenEffects.Stop(b);
-        Info($"relay: sent {a} and {b}; {ScreenEffects.Status().Sent} message(s) sent in all");
+        // on the world alone: a message of its own, which a client from before 1.1.1 doesn't know
+        var c = ScreenEffects.Play(new ScreenEffect { Exposure = -2, Distance = new ScreenDistance { From = 30, Full = 12.5f, Sky = 0.25f, Around = ScreenAround.Camera } });
+        ScreenEffects.Stop(c);
+        Info($"relay: sent {a}, {b} and {c}; {ScreenEffects.Status().Sent} message(s) sent in all");
     }
 
     // ---- the client's keys ----
@@ -320,6 +346,28 @@ public sealed class ScreenTestMod : Mod
         }
         _cold = ScreenEffects.Play(Cold);
         Info($"cold: {_cold}");
+    }
+
+    // One second later kiln.log says whether the game's frames had it.
+    private void ToggleWorld(string what, ScreenEffect e)
+    {
+        if (_world.Remove(what, out var on))
+        {
+            ScreenEffects.Stop(on);
+            Info($"{what}: stopping {on}");
+            return;
+        }
+        var before = ScreenEffects.Status().World.Frames;
+        var h = ScreenEffects.Play(e);
+        if (!Check(!h.IsNone, $"{what}: {h} on the world{(h.IsNone ? $", {ScreenEffects.Status().World.Reason}" : "")}")) return;
+        _world[what] = h;
+        if (!(Client.Available && Client.IsClient)) return;  // the console of a dedicated server: each client says for itself
+        _ = Task.Delay(1000).ContinueWith(_ =>
+        {
+            var w = ScreenEffects.Status().World;
+            if (!ScreenEffects.IsPlaying(h)) Info($"{what}: gone before it could be looked at: {w.Reason}");
+            else Check(w.Frames > before, $"{what}: drawn in {w.Frames - before} frames of a second, {w.Width}x{w.Height}, {w.GpuMs:0.00} ms on the graphics card{(w.Reason.Length > 0 ? $"; {w.Reason}" : "")}");
+        }, TaskScheduler.Default);
     }
 
     private void Many()

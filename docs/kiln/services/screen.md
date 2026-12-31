@@ -331,6 +331,11 @@ that is frames behind. `test_service.cpp`
 | Ctrl+Alt+8 | Fade to black over 2 s, black for 1 s, back over 2 s. The HUD goes black too | `INFO fade: #N` |
 | Ctrl+Alt+9 | Slightly brighter, tinted; again: it stops at once | `PASS eight play at once`, `PASS a ninth is refused` |
 | Ctrl+Alt+0, hosting | Cold for 3 s, with a flash as it starts | `INFO frozen: applied to you for 3 s` |
+| Ctrl+Shift+9 | The world turns red at once; the HUD, names over heads and damage numbers keep their colours. Open the inventory: it isn't red. Again: gone | `PASS red: #N on the world`, `screen: the first effect between the world and the HUD is drawn: …`, a second later `PASS red: drawn in N frames of a second` |
+| Ctrl+Shift+0 | A pale haze from 20 m on, thicker up to 40 m; what is near stays clear. No shimmer at edges when you turn or walk | `PASS haze: …` |
+| Ctrl+0 | All beyond 10 m around your character is grey, with a sharp edge on the ground. Zoom the camera in and out: the edge stays where it is. It stands still too with DLSS, FSR or a lower render scale | `PASS grey: …` |
+
+Each of the last three also in HDR and beside a campfire: smoke and flames take the haze of what is behind them.
 
 The backdrop, in a world (no test mod needed):
 

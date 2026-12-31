@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..
 import nettest  # noqa: E402
 
 CHANNEL, VERSION = "kiln:screen", "1"
-MSG_PLAY, MSG_STOP, MSG_STRENGTH = 1, 2, 3
+MSG_PLAY, MSG_STOP, MSG_STRENGTH, MSG_PLAY_PLACED = 1, 2, 3, 4
 fails = 0
 
 
@@ -99,6 +99,15 @@ def main():
         a1, i1, a2, i2 = r1.u32(), r1.boolean(), r2.u32(), r2.boolean()
         check(a1 == t1 and i1 is True, "Stop(immediate): the first's token")
         check(a2 == t2 and i2 is False, "Stop: the second's token, with its fade out")
+    # on the world alone (since 1.1.1): the same, then place, from, full, sky and around
+    p3 = c.take(CHANNEL, MSG_PLAY_PLACED, 3)
+    s3 = c.take(CHANNEL, MSG_STOP, 3)
+    check(p3 is not None and len(p3) == 120, f"an effect on the world is a message of its own, 120 bytes: {None if p3 is None else len(p3)}")
+    if p3 is not None and len(p3) == 120:
+        t3, f3, _ = play(p3)
+        check(f3 == [f32(x) for x in DEFAULTS[:5] + [-2] + DEFAULTS[6:]] and t3 not in (t1, t2), "its values as in the other message")
+        check(struct.unpack_from("<IfffI", p3, 100) == (1, 30, 12.5, 0.25, 1), "place 1, from 30 m, full at 12.5, the sky a quarter, from the camera")
+        check(s3 is not None and nettest.R(s3).u32() == t3, "and its stop is the same as for the others")
     print(f"{fails} FAIL")
     return 1 if fails else 0
 
