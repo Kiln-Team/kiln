@@ -2,6 +2,7 @@
 #include "texture_pool.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -81,11 +82,32 @@ Plan plan(const Game& game, Need need) {
     return p;
 }
 
+Plan plan(const Game& game, const std::vector<Texture>& textures, const std::vector<Effect>& effects, bool can_turn) {
+    Plan p = plan(game, sum(textures, game.skip));
+    p.can_turn = can_turn;
+    p.turns = can_turn && !p.fits();
+    if (!p.turns) return p;
+    std::map<std::string_view, uint64_t> size;
+    for (const Texture& t : textures) size.try_emplace(t.id, texture_bytes(t, game.skip) + kDriverRoom);
+    uint64_t largest = 0;
+    for (const Effect& e : effects) {
+        uint64_t whole = 0;
+        for (const std::string_view id : std::set<std::string_view>(e.pictures.begin(), e.pictures.end()))
+            if (const auto it = size.find(id); it != size.end()) whole += it->second;
+        largest = std::max(largest, whole);
+    }
+    // Where the mods' part is smaller than that, keeping it free would throw every effect out at once: then only for a picture that waits.
+    if (p.pool - game.pool >= largest + at_size(kReserve, game.skip)) p.ahead = largest;
+    return p;
+}
+
 Plan refused(const Plan& p) {
     Plan own = p;
     own.refused = p.pool;
     own.pool = p.game.pool;
+    own.ahead = 0;
     own.short_bytes = short_of(own);
+    own.turns = own.can_turn && !own.fits();
     return own;
 }
 
