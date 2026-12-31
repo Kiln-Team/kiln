@@ -296,8 +296,8 @@ dotnet build managed/Kiln.Game -c Release --artifacts-path $KILN_OUT/dotnet -p:K
   (`Test_Frost_Blade`, `Enemy_Test_Frostling`, …, two 8x8 pictures drawn for the test). The field names and section
   shapes mirror the game's reflection names (`maxStackSize`, `damageSetup.dmgMod`, enum names like `Common`/`Rare`),
   as the data-pack docs do. The catalog unit tests build synthetic KFC4/PE files in a temp folder.
-- **In a mod's build output**: a mod that uses `Kiln.GameIds` compiles the constants it references (names, ids, GUIDs
-  of game entries) into its own dll, the same identifiers its data packs would spell out by hand.
+- **In a mod's build output**: on a PC with a catalog the build puts every name, id and GUID of the chosen `Kiln.GameIds` sections
+  into the mod's dll and XML, used or not. A mod that uses none of them should set `<KilnGameIds>None</KilnGameIds>` (no path checks then either); one that does, only the sections it uses.
 
 ## Development
 - Tests: `cargo test -p kiln-manage --lib catalog` (reader, search, status, fixture vs schema) and
