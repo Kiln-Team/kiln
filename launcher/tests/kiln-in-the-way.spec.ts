@@ -1,6 +1,6 @@
 // Kiln is installed, but another dinput8.dll has the place of its own (or it is gone), so Kiln can't start: the "Kiln
 // Runtime" row beside Play and on the Deck's Home says what is in the way with Kiln Doctor's words, never "Ready"
-// (shell/kilnInTheWay.ts).
+// (shell/kilnInTheWay.ts). And the mod count beside it counts mods only: a folder that is no mod has a row, no place in it.
 import { expect, test, type Page } from "@playwright/test";
 
 type Mock = { __kilnMock: { setShroudforge: (s: string) => void; setProxy: (k: string) => void; setMissing: (f: string[]) => void } };
@@ -58,6 +58,15 @@ for (const [w, h, lang] of [[1024, 700, "en"], [1024, 700, "ru"], [1280, 800, "d
     await page.screenshot({ path: `test-results/kiln-in-the-way-${lang}-${w}.png` });
   });
 }
+
+test("the mod count counts mods: a folder in the game's mods folder that is none has a row and no place in it", async ({ page }) => {
+  await open(page);
+  const rows = page.locator(".k-d6-load li.k-mod");
+  await expect(rows.filter({ hasText: "screenshots" })).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.getByTestId("lit-count")).toHaveText(/^\d+ of \d+ on$/);
+  const [, total] = (await page.getByTestId("lit-count").innerText()).match(/of (\d+) on/)!;
+  expect(Number(total)).toBe((await rows.count()) - 1);
+});
 
 test.describe("the Deck's Home", () => {
   test.use({ viewport: { width: 1280, height: 800 } });

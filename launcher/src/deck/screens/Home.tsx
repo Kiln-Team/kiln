@@ -466,7 +466,7 @@ export default function Home() {
               <div className="deck-d6-load-titlewrap">
                 <h2>{t("newLook.modsTitle")}</h2>
                 <span className="deck-d6-lit" data-testid="deck-mods">
-                  {count ? t("newLook.litCount", { on: mods.count.on, total: visibleRows.length }) : mods.loading ? t("deck.mods.reading") : null}
+                  {count ? t("newLook.litCount", { on: mods.count.on, total: mods.count.on + mods.count.off }) : mods.loading ? t("deck.mods.reading") : null}
                 </span>
               </div>
               <div className="deck-d6-load-tools">
