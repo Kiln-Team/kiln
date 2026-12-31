@@ -53,6 +53,10 @@ internal static partial class Compiler
         public readonly Dictionary<string, int> Grow = new();
         /// <summary>Its model comes with an animation (FurnitureMotion), which puts both on the template: the look's own model is the item's only.</summary>
         public bool Moves;
+        /// <summary>The parts of its look that are rules on its template, its own and those of the look it took (<see cref="TakeLookRules"/>).</summary>
+        public readonly JsonObject LookFields = new();
+        /// <summary>The VFX it shows (a light, a look's): a game VFX by name comes as a rule once the running game can answer.</summary>
+        public VfxTarget? LookVfx;
         /// <summary>It provides a crafting prop that has no place in this game's table yet (a block of code, the first start): nothing is made until it has.</summary>
         public bool Waiting;
 
@@ -65,6 +69,44 @@ internal static partial class Compiler
             return root;
         }
     }
+
+    // What a block says of its look in a rule (a model by an item's name, tweakPlaced, the box of the placement check, a game VFX by name) is in no definition: a
+    // template or an item made from the block's has the game's there. So the block that takes the look gets the same rules, for the parts it has from the
+    // block. Called before its own parts are written: what it says itself comes later and wins.
+    private static void TakeLookRules(Placed p, PropBlock b, BlockHandle? source)
+    {
+        if (source?.Look is not { } look) return;
+        var ctx = p.Item.Ctx;
+        var visual = b.Visual != null ? ctx.Part(b.Visual, "visual") : null;
+        bool Of(string template) => template == look.Template || string.Equals(template, "item:" + source.GameName, StringComparison.OrdinalIgnoreCase);
+        bool Has(string component) => p.Copy.TryGetValue(component, out var from) ? Of(from) : Of(p.Starter) && !p.Remove.Contains(component);
+        foreach (var (path, value) in look.Fields)
+            if (Has(ComponentOf(path)) && !((visual?.Model != null || p.Moves) && ComponentOf(path) == "ModelResource")) p.LookFields[path] = value?.DeepClone();
+        if (p.LookFields.Count > 0) ctx.Low!.TemplateRules(p.Template, p.LookFields.DeepClone().AsObject());
+        if (look.Vfx is { } vfx && b.Light == null && visual?.Vfx == null && Has("VfxComponentResource"))
+        {
+            foreach (var (path, value) in VfxData.Component(ctx, vfx, p.Template, p.Add)) p.Fields[path] = value?.DeepClone();
+            p.LookVfx = vfx;
+        }
+        // a station that borrows a model keeps its own item and its own box
+        if (b is not StationBlock)
+            foreach (var (path, value) in look.Placing) p.Item.DataRules[path] = value?.DeepClone();
+    }
+
+    private static string ComponentOf(string path) => path.IndexOfAny(['.', '[']) is > 0 and var end ? path[..end] : path;
+
+    private static LookRules LookOf(Placed p, PropBlock b)
+    {
+        var fields = p.LookFields.DeepClone().AsObject();
+        foreach (var (path, value) in b.TweakPlaced.Json)
+            if (FurnitureParts.Look.Contains(ComponentOf(path))) fields[path] = value.DeepClone();
+        var placing = new JsonObject();
+        foreach (var (path, value) in p.Item.DataRules)
+            if (path.StartsWith(PlacementCollider, StringComparison.Ordinal)) placing[path] = value?.DeepClone();
+        return new LookRules(p.Template, fields, placing, p.LookVfx);
+    }
+
+    private const string PlacementCollider = "equipment.placementColliders[0]";
 
     /// <summary>What every placed thing says, on its item and its template.</summary>
     private static void PlacedParts(Placed p, PropBlock b, bool starterIsLook, StationKind? stationKind = null)
@@ -98,7 +140,9 @@ internal static partial class Compiler
             if (b.Light == null) light = QualifyVfx(light, PartOwner(b.Visual?.Name, p.Item.Ctx.Mod.Id), p.Item.Ctx.Mod.Id);
             // a station has these (except manual benches and Loom), a prop mostly doesn't. Added ones start zeroed, so the rotation is said.
             EnsureVfxComponents(p, stationKind);
-            foreach (var (k, v) in VfxData.Component(p.Item.Ctx, VfxData.Lower(p.Item.Ctx, light, field), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
+            var target = VfxData.Lower(p.Item.Ctx, light, field);
+            foreach (var (k, v) in VfxData.Component(p.Item.Ctx, target, p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
+            p.LookVfx = target;
             // A placed light stays on when the station stops, including on Loom's newly added component.
             if (stationKind is { Timed: true })
                 p.Fields["VfxComponent.toggleModifier"] = new JsonArray("IgnoreToggle");
@@ -207,6 +251,7 @@ internal static partial class Compiler
                 };
                 if (handle == null) StationModels.Check(ctx, n);
                 p.Copy["ModelResource"] = source;
+                TakeLookRules(p, b, handle);
                 if (!string.Equals(n, d.Starter, StringComparison.OrdinalIgnoreCase)) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = $"item:{n}.iconModel";
                 d.Refs["equipment.cursorModel"] = $"item:{n}";
@@ -287,7 +332,11 @@ internal static partial class Compiler
             d.Refs["equipment.cursorModel"] = shows;
             if (stripModelAnimation) RemoveStationAnimation(p);
             if (plainGhost) d.Refs["equipment.cursorSkinnedModel"] = "none";
-            if (!p.Moves) ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
+            if (!p.Moves)
+            {
+                ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
+                p.LookFields["ModelResource.model"] = shows;
+            }
         }
         if (v.Icon is { } icon) SetIcon(d, icon, "visual.icon", PartOwner(part.Name, ctx.Mod.Id));
         if (v.Dropped is { } dropped) d.Refs["iconModel"] = "item:" + ctx.ItemName(dropped, "visual.dropped");
@@ -388,7 +437,7 @@ internal static partial class Compiler
             for (var i = 0; i < boxes.Count; i++) p.Fields[$"{Group}.joltObjects[0].shapeIndexList[{i}]"] = i;
         }
         p.Fields[$"{Group}.joltObjects[0].hash"] = hash;
-        const string Placing = "equipment.placementColliders[0]";
+        const string Placing = PlacementCollider;
         Offset((k, v) => p.Item.DataRules[k] = v, $"{Placing}.dataArray[0]", centreAll);
         Shape((k, v) => p.Item.DataRules[k] = v, $"{Placing}.dataArray[0]", halfAll);
         // Several placed boxes and the cursor's bounding box are different shapes; they must not share a physics-cache key.
@@ -488,7 +537,9 @@ internal static partial class Compiler
     private static BlockHandle? FindBlockHandle(BlockContext ctx, ItemRef like, string item) =>
         ctx.Find(like.Value, "visual.like")
         ?? ctx.Mod.Handles.Values.FirstOrDefault(h => h.GameName == item)
-        ?? Blocks.AllMods.SelectMany(m => m.Handles.Values).FirstOrDefault(h => h.GameName == item);
+        ?? Blocks.AllMods.SelectMany(m => m.Handles.Values).FirstOrDefault(h => h.GameName == item)
+        // "<this mod>.<block>": its item's name, for a block that a data file has further down
+        ?? (item.StartsWith(ctx.Mod.Id + ".", StringComparison.Ordinal) ? ctx.Find(item[(ctx.Mod.Id.Length + 1)..], "visual.like") : null);
 
     private static string PlacedSource(BlockContext ctx, ItemRef like, string item) =>
         // A block's item may not be registered yet. Refer directly to the template it defines.
@@ -518,15 +569,16 @@ internal static partial class Compiler
         var d = new Draft(ctx, low, key, name, starter);
         var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"),
             look.Like is { } self ? PlacedSource(ctx, self, starter) : "item:" + starter);
+        var source = look.Like is { } l ? FindBlockHandle(ctx, l, starter) : null;
+        TakeLookRules(p, b, source);
         PlacedParts(p, b, starterIsLook: look.Like != null);
         if (look.Like != null && (b.Collider != null || b.Colliders != null))
             throw new BlockError(ctx.Block, b.Collider != null ? "collider" : "colliders", "a game item's look brings its own collision: a box of yours goes with a model of yours (visual.model)");
         if (look.Like == null) ApplyColliders(p, b, placement, key);
-        var source = look.Like is { } l ? FindBlockHandle(ctx, l, starter) : null;
         var has = LookParts(source, starter);
         var upgrade = KeepsItsKind(p, b, has, source?.UpgradeSource);
         CommitPlaced(ctx, low, p, b, name, key);
-        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = p.Is(has), UpgradeSource = upgrade };
+        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = p.Is(has), UpgradeSource = upgrade, Look = LookOf(p, b) };
     }
 
     // ---- stations -----------------------------------------------------------------------------------------------
@@ -663,7 +715,7 @@ internal static partial class Compiler
             var ledger = ctx.Mod;
             low.AfterCommit(() => StationMenuRuntime.AddInline(ledger, menuStation, tabs));
         }
-        return new StationHandle(mod, name, d.Guid, d.Game, s, station, menu, own ? d.Game : null, timed) { MenuStation = menuStation, Placed = p.Is(FurnitureKinds.Of(kind.Item)) };
+        return new StationHandle(mod, name, d.Guid, d.Game, s, station, menu, own ? d.Game : null, timed) { MenuStation = menuStation, Placed = p.Is(FurnitureKinds.Of(kind.Item)), Look = LookOf(p, s) };
     }
 
     private static void ApplyProcessing(Placed p, ProcessingBlock b, StationKind kind, string owner)
@@ -799,6 +851,13 @@ internal static partial class Compiler
         }
     }
 }
+
+/// <summary>What a placed block says of its look in rules, which reach its own template and item only (Compiler.TakeLookRules hands them on).</summary>
+/// <param name="Template">The template it defines.</param>
+/// <param name="Fields">Its template's rules, by path.</param>
+/// <param name="Placing">Its item's: the box of the placement check.</param>
+/// <param name="Vfx">The VFX it shows.</param>
+internal sealed record LookRules(string Template, JsonObject Fields, JsonObject Placing, VfxTarget? Vfx);
 
 /// <summary>A station's handle: where a recipe that names it goes.</summary>
 /// <param name="mod">The mod's id.</param>

@@ -636,6 +636,7 @@ Warning; since 0.2.0-dev.33.31 an error where the game is certain to leave the b
 A `vfx` field's `"game:<name>"` and GUIDs are [KL323](#kl323-vfx-reference)'s.
 An animation's `"then"` names a state of the same graph, not a block: one the graph lacks is said as a missing state (a graph from a premade or the game's has states the file doesn't show, so none is
 judged there). The `slot` of a body's `attachmentPoints` is one of the engine's (`Generic00`), no armor slot.
+Since 1.0.2-beta.1 (0.2.0-dev.33.45) a `visual.like` that leads back to its own block (`"a"` like `"b"`, `"b"` like `"a"`) is an error as well: Kiln.Blocks refuses every block of the circle. `kiln cook` says this rule's findings too.
 With the catalog, the same goes for an item a block names (`recipe.needs`, an eternal twin's `recipe.extra`, `like`, `dropsLike`, `dropped`) that is neither a block of the mod nor an item of the game.
 An item block's game name, `"<mod>.<block>"` (the form Kiln.Blocks names it by, and an eternal spell's default recipe uses), and the
 twin of a spell with an `eternal`, `"<mod>.<spell>-eternal"`, are the mod's own items.

@@ -91,6 +91,105 @@ public sealed class FurnitureKindTests : IDisposable
         Assert.Equal("kinds.shelf.prop", Base(Lower("spare", new PropBlock { Name = "Spare", Visual = Like("shelf") })));
     }
 
+    private static Dictionary<string, string> PlacingBox(JsonObject j) => j["itemDataRules"]?.AsObject()
+        .Where(x => x.Key.StartsWith("equipment.placementColliders[0]", StringComparison.Ordinal)).ToDictionary(x => x.Key, x => x.Value!.ToJsonString()) ?? [];
+
+    private static string? ShownBy(JsonObject j) => (string?)j["templateRules"]?["ModelResource.model"];
+
+    // A prop's box, its model by an item's name and what it tweaks are rules on its own item and template, which no copy of them has: a chest with the prop's
+    // look was placed with the game's box and showed the game's model.
+    [Fact]
+    public void What_a_prop_says_in_rules_reaches_every_block_that_takes_its_look()
+    {
+        var trough = Lower("trough", new PropBlock
+        {
+            Name = "Trough", Visual = new VisualBlock { Model = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c11" },
+            Collider = new BoxCollider { Size = new System.Numerics.Vector3(2, 1, 1) },
+        });
+        var box = PlacingBox(trough);
+        Assert.Contains("equipment.placementColliders[0].joltObjects[0].hash", box.Keys);
+        Assert.Equal(box, PlacingBox(Lower("full", new ContainerBlock { Name = "Full", Visual = Like("trough") })));
+        Assert.Equal(box, PlacingBox(Lower("bench", new SeatBlock { Name = "Bench", Visual = Like("trough") })));
+        Assert.Equal(box, PlacingBox(Lower("cot", new BedBlock { Name = "Cot", Visual = Like("trough") })));
+        Assert.Equal(box, PlacingBox(Lower("spare", new PropBlock { Name = "Spare", Visual = Like("trough") })));
+        // and on from the chest
+        Assert.Equal(box, PlacingBox(Lower("third", new ContainerBlock { Name = "Third", Visual = Like("full") })));
+        // a station borrows the model alone: it stands and is placed as itself
+        Assert.Empty(PlacingBox(Lower("anvil", new StationBlock { Name = "Anvil", Kind = StationKind.Forge, Visual = Like("trough") })));
+        Assert.Empty(_mod.Warnings);
+    }
+
+    [Fact]
+    public void A_model_by_an_items_name_comes_along_and_a_model_of_the_blocks_own_wins()
+    {
+        const string own = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c12";
+        var pot = Lower("pot", new PropBlock { Name = "Pot", Visual = new VisualBlock { Like = Cabinet, Model = "item:" + Vase } });
+        var model = $"item:{Vase}.iconModel";
+        Assert.Equal(model, ShownBy(pot));
+        Assert.Equal(model, ShownBy(Lower("full", new ContainerBlock { Name = "Full", Visual = Like("pot") })));
+        Assert.Equal(model, ShownBy(Lower("spare", new PropBlock { Name = "Spare", Visual = Like("pot") })));
+        Assert.Equal(model, ShownBy(Lower("third", new SeatBlock { Name = "Third", Visual = Like("full") })));
+        Assert.Equal(model, ShownBy(Lower("anvil", new StationBlock { Name = "Anvil", Kind = StationKind.Forge, Visual = Like("pot") })));
+
+        var j = Lower("mine", new ContainerBlock { Name = "Mine", Visual = new VisualBlock { Like = "pot", Model = own } });
+        Assert.Null(ShownBy(j));
+        Assert.Equal(own, (string?)Fields(j)["ModelResource.model"]);
+        Assert.Equal($"item:{Box[5..]}.iconModel", ShownBy(Lower("other", new ContainerBlock { Name = "Other", Visual = new VisualBlock { Like = "pot", Model = Box } })));
+    }
+
+    [Fact]
+    public void A_tweak_of_the_look_comes_along_and_the_rest_of_the_tweaks_stays_with_its_block()
+    {
+        const string model = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c11", mine = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c12";
+        Lower("pot", new PropBlock
+        {
+            Name = "Pot", Visual = Like(Vase),
+            TweakPlaced = new FieldValues { { new Field<string>("templates", "ModelResource.model"), model }, { new Field<int>("templates", "Destructible.health"), 5 } },
+        });
+        var chest = Lower("full", new ContainerBlock { Name = "Full", Visual = Like("pot") });
+        Assert.Equal(model, ShownBy(chest));
+        Assert.Null(chest["templateRules"]!["Destructible.health"]);
+        // its own tweak is the later rule
+        var own = Lower("own", new ContainerBlock { Name = "Own", Visual = Like("pot"), TweakPlaced = new FieldValues { { new Field<string>("templates", "ModelResource.model"), mine } } });
+        Assert.Equal(mine, (string?)own["templateTweak"]!["ModelResource.model"]);
+        Assert.Equal(mine, ShownBy(Lower("next", new PropBlock { Name = "Next", Visual = Like("own") })));
+    }
+
+    [Fact]
+    public void A_light_by_a_game_things_name_is_asked_for_again_for_the_block_that_takes_the_look()
+    {
+        Lower("lamp", new PropBlock { Name = "Lamp", Visual = Like(Vase), Light = VfxRef.Game("Prop_Torch01_Wall_On_Craftable") });
+        // the lamp's own definition says "none" until the running game has the torch's VFX
+        var chest = Lower("full", new ContainerBlock { Name = "Full", Visual = Like("lamp") });
+        Assert.Equal("none", (string?)Fields(chest)["VfxComponentResource.vfx"]);
+        var (_, low, _) = Compiler.Lower(_mod, "again", new ContainerBlock { Name = "Again", Visual = Like("lamp") });
+        Assert.Single(low.VfxLates);
+        var (_, own, _) = Compiler.Lower(_mod, "mine", new ContainerBlock { Name = "Mine", Visual = Like("lamp"), Light = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c12" });
+        Assert.Empty(own.VfxLates);
+    }
+
+    [Theory]
+    [InlineData("trough"), InlineData("kinds:trough"), InlineData("kinds.trough")]
+    public void The_look_may_stand_further_down_in_the_files(string named)
+    {
+        _mod.Pending["trough"] = () =>
+        {
+            Lower("trough", new PropBlock { Name = "Trough", Visual = new VisualBlock { Like = Cabinet, Model = "item:" + Vase } });
+            return _mod.Handles["trough"];
+        };
+        var j = Lower("full", new ContainerBlock { Name = "Full", Visual = Like(named) });
+        Assert.Equal("kinds.trough.prop", Copied(j, "ModelResource"));
+        Assert.Equal($"item:{Vase}.iconModel", ShownBy(j));
+    }
+
+    [Fact]
+    public void Two_blocks_that_take_each_others_look_are_refused()
+    {
+        _mod.Pending["one"] = () => { Lower("one", new PropBlock { Name = "One", Visual = Like("two") }); return _mod.Handles["one"]; };
+        _mod.Pending["two"] = () => { Lower("two", new PropBlock { Name = "Two", Visual = Like("one") }); return _mod.Handles["two"]; };
+        Assert.Contains("refers back to itself", Assert.Throws<BlockError>(() => Lower("full", new ContainerBlock { Name = "Full", Visual = Like("one") })).Message);
+    }
+
     [Fact]
     public void An_effect_of_the_look_plays_whether_the_chest_is_open_or_shut()
     {

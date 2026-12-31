@@ -3080,6 +3080,62 @@ fn gltf_animations(path: &Path) -> Option<HashSet<String>> {
     Some(animations.enumerate().map(|(i, a)| a.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).map_or_else(|| format!("animation{i}"), str::to_owned)).collect())
 }
 
+/// The kinds of block that are an item too: what a field that takes an item (`needs`, a look's `like`) accepts by name.
+fn has_item(kind: &str) -> bool {
+    matches!(kind, "spell" | "weapon" | "item" | "wand" | "armor" | "station" | "prop" | "container" | "door" | "bed" | "seat")
+}
+
+/// Blocks whose `visual.like` leads back to themselves. Kiln.Blocks compiles the block a look names first, meets the one it
+/// began with and refuses them all, so this is an error whatever the mod's code does.
+fn look_circles(out: &mut Out, m: &LMod, files: &[&LFile], sections: &[(&str, &str)], known: &HashMap<String, &'static str>, looks: &HashMap<&str, &Node>) {
+    // a block of this mod, as Kiln.Blocks takes its name: "bench", "<mod>:bench", or its item's "<mod>.bench"
+    let own = |name: &str| {
+        let rest = m.id.as_deref().and_then(|id| name.strip_prefix(id)).and_then(|r| r.strip_prefix([':', '.']));
+        [Some(name), rest].into_iter().flatten().find(|n| known.contains_key(*n)).map(str::to_string)
+    };
+    let mut like: HashMap<&str, (String, &LFile, Span)> = HashMap::new();
+    let mut order = vec![];
+    for f in files {
+        for (section, _) in sections {
+            for b in f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).into_iter().flatten() {
+                let Some(visual) = b.value.get("visual") else { continue };
+                // a look by its name in "looks" is said where the block names it
+                let (look, named) = match visual.as_str() {
+                    Some(name) => (looks.get(name).copied(), true),
+                    None => (Some(visual), false),
+                };
+                let Some(from) = look.and_then(|l| l.get("like")) else { continue };
+                if let Some(target) = from.as_str().and_then(own) {
+                    like.insert(b.key.as_str(), (target, *f, if named { visual.span } else { from.span }));
+                    order.push(b.key.as_str());
+                }
+            }
+        }
+    }
+    let mut done: HashSet<&str> = HashSet::new();
+    for start in order {
+        let mut path: Vec<&str> = vec![];
+        let mut at = start;
+        while !done.contains(at) {
+            if let Some(i) = path.iter().position(|p| *p == at) {
+                let (_, f, span) = &like[at];
+                let mut circle = path[i..].to_vec();
+                circle.push(at);
+                out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, *span, &format!(
+                    "block \"{at}\": its visual.like leads back to itself ({}), so no block of them has a look to give: Kiln.Blocks refuses them all at load; name a game item or a block with a look of its own", circle.join(" -> ")))
+                    .severity(Severity::Error));
+                break;
+            }
+            path.push(at);
+            match like.get_key_value(at).and_then(|(_, (target, ..))| like.get_key_value(target.as_str())) {
+                Some((next, _)) => at = next,
+                None => break,
+            }
+        }
+        done.extend(path);
+    }
+}
+
 /// Names inside a mod's blocks/*.json: a block field takes a block inline or by name. A name with ':' is another mod's and is not checked; blocks the
 /// mod's code defines count when the name appears in its code, so these are warnings. The rest is what Kiln.Blocks refuses at load, said earlier.
 fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
@@ -3396,6 +3452,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         .flat_map(|f| f.root.as_ref().and_then(|r| r.get("looks")).and_then(Node::as_object).into_iter().flatten())
         .map(|b| (b.key.as_str(), &b.value))
         .collect();
+    look_circles(out, m, &files, SECTIONS, &known, &looks);
     for f in &files {
         let mut names = vec![];
         let mut item_names = vec![];
@@ -3532,7 +3589,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             let id = m.id.as_deref()?;
             let rest = name.strip_prefix(id)?.strip_prefix('.')?;
             match known.get(rest) {
-                Some(kind) if matches!(*kind, "spell" | "weapon" | "item" | "wand" | "armor" | "station" | "prop") => Some(rest.to_string()),
+                Some(kind) if has_item(kind) => Some(rest.to_string()),
                 _ => rest.strip_suffix("-eternal").filter(|spell| eternal.contains(*spell)).map(str::to_string),
             }
         };
@@ -3541,7 +3598,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 continue;
             }
             match known.get(&name) {
-                Some(other) if !matches!(*other, "spell" | "weapon" | "item" | "wand" | "armor" | "station" | "prop") => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes an item", a_or_an(other)))),
+                Some(other) if !has_item(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes an item", a_or_an(other)))),
                 Some(_) => {}
                 None => {
                     if game.is_some_and(|g| !g.names.contains(&name)) {

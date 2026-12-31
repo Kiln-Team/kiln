@@ -70,6 +70,7 @@ internal static partial class Compiler
         // a look that moves: its pair waits for content, and the template stays the complete starter until then
         var motion = b is ContainerBlock or DoorBlock ? AnimatedFurniture(ctx, b, look, p, name) : null;
         p.Moves = motion != null;
+        TakeLookRules(p, b, source);
         var kind = new JsonObject { ["kind"] = b.GetType().Name.Replace("Block", "").ToLowerInvariant(), ["starter"] = starter };
         switch (b)
         {
@@ -127,13 +128,14 @@ internal static partial class Compiler
         CommitPlaced(ctx, low, p, b, name, key);
         if (motion != null) CommitMotion(ctx, low, motion, kind);
         has = p.Is(has);
+        var shows = LookOf(p, b);
         return b switch
         {
-            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has, UpgradeSource = upgrade },
-            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
-            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
-            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
-            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has, UpgradeSource = upgrade },
+            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade, Look = shows },
+            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has, UpgradeSource = upgrade, Look = shows },
         };
     }
 

@@ -41,6 +41,8 @@ public abstract class BlockHandle
     internal Guid PlacedBy(PropBlock p) => BlockIds.Derive(Mod, "template", $"{p.Was ?? Name}.{(p is StationBlock ? "station" : "prop")}");
     /// <summary>A glider: the wing a block that looks like it shows. Null: no glider.</summary>
     internal WingOf? Wing { get; init; }
+    /// <summary>What it says of its look in rules, which no copy of its template or item has: for a block that takes this one's look.</summary>
+    internal LookRules? Look { get; init; }
     /// <summary>The block's type, for what names a block of the wrong kind.</summary>
     internal abstract Type BlockType { get; }
 
