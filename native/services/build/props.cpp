@@ -1115,10 +1115,10 @@ kpb::Part read_part(Scan& scan, const KilnModelRefApi* mr, KilnEntity e, const R
     return p;
 }
 
-// True only when this part is certain not to reach [qmin, qmax], with no pose/model/collider error that would make the
-// prop undecided. Any missing pose, invalid pose, unknown template or overlap returns false so the caller measures it.
-bool part_provably_outside(Scan& scan, const KilnModelRefApi* mr, const KilnGamedataApi* gd, KilnEntity p,
-                           const Row& row, const RootPose* root_pose, const double qmin[3], const double qmax[3]) {
+// Adds a box that is certain to hold this part to `into`. False when no bound is certain (missing or invalid pose, unknown
+// template, model or collider): the caller measures the prop.
+bool add_part_bound(Scan& scan, const KilnModelRefApi* mr, const KilnGamedataApi* gd, KilnEntity p, const Row& row,
+                    const RootPose* root_pose, kpb::Box* into, bool* any) {
     if (scan.life && !row.readable) return false;
     if (row.link) return true;
     if (!row.snap.has_template) return false;
@@ -1143,7 +1143,8 @@ bool part_provably_outside(Scan& scan, const KilnModelRefApi* mr, const KilnGame
             const double wr = std::fabs(double{pose.scale[0]}) * c.reach;
             if (!kpb::bound_cube(pose, wr, &b)) return false;
         }
-        return !kpb::overlaps(b, qmin, qmax);
+        kpb::unite(into, any, b);
+        return true;
     }
     const auto& cm = cached_model(scan, mr, key, row.snap);
     const auto& part = cm.part;
@@ -1154,21 +1155,27 @@ bool part_provably_outside(Scan& scan, const KilnModelRefApi* mr, const KilnGame
                                        std::fabs(double{pose.scale[2]})});
     kpb::Box b{};
     if (!kpb::bound_cube(pose, max_scale * cm.reach, &b)) return false;
-    return !kpb::overlaps(b, qmin, qmax);
+    kpb::unite(into, any, b);
+    return true;
 }
 
-// True only when root and every loaded part below it are certain not to reach [qmin, qmax] and kept their incarnations.
+// True only when the prop's extent is certain not to meet [qmin, qmax] and its parts kept their incarnations. The extent is
+// the box around all parts, so it can meet the query in the gap between two of them.
 bool prop_provably_outside(Scan& scan, const KilnModelRefApi* mr, const KilnGamedataApi* gd, KilnEntity root,
                            const Row& root_row, const RootPose& root_pose, const double qmin[3], const double qmax[3],
                            std::vector<KilnEntity>& part_scratch) {
+    kpb::Box bound{};
+    bool any = false;
     if (scan.children.find(root) == scan.children.end()) {
-        if (!part_provably_outside(scan, mr, gd, root, root_row, &root_pose, qmin, qmax)) return false;
+        if (!add_part_bound(scan, mr, gd, root, root_row, &root_pose, &bound, &any)) return false;
+        if (any && kpb::overlaps(bound, qmin, qmax)) return false;
         return !scan.life || root_row.unchanged(scan.life, root);
     }
     if (!parts_of(scan, root, &part_scratch)) return false;
     for (KilnEntity p : part_scratch) {
         const Row& pr = scan.rows.at(p);
-        if (!part_provably_outside(scan, mr, gd, p, pr, p == root ? &root_pose : nullptr, qmin, qmax)) return false;
+        if (!add_part_bound(scan, mr, gd, p, pr, p == root ? &root_pose : nullptr, &bound, &any)) return false;
+        if (any && kpb::overlaps(bound, qmin, qmax)) return false;
     }
     if (scan.life)
         for (KilnEntity p : part_scratch)
