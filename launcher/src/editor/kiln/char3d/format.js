@@ -132,7 +132,10 @@ const pairOf = (v) => {
 export function materialDesc(m, submeshFlags = null) {
   if (!m) return { pbrFlags: [], renderFlags: submeshFlags ?? [], maps: {} };
   if (m.pbrFlags || m.renderFlags) {
-    return submeshFlags?.length ? { ...m, renderFlags: [...new Set([...(m.renderFlags ?? []), ...submeshFlags])] } : m;
+    // a mod's material has the index's name for the vertex colours
+    const swizzle = m.multiplyAlbedoVertexColorChannelSwizzle == null ? m.albedoVertexColorSwizzle : null;
+    const d = swizzle != null ? { ...m, multiplyAlbedoVertexColorChannelSwizzle: swizzle } : m;
+    return submeshFlags?.length ? { ...d, renderFlags: [...new Set([...(m.renderFlags ?? []), ...submeshFlags])] } : d;
   }
   const b = m.block ?? {};
   const bits = typeof b.flags === 'number' ? b.flags : null;

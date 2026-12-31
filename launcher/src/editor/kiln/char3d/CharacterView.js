@@ -237,7 +237,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
 
   /** A submesh's material record: the index's (by id, with the submesh's render flags) or the spike's inline one. */
   const materialOf = (sm) => materialDesc(typeof sm.material === 'string' ? s.art.materials[sm.material] : sm.material, sm.flags ?? null);
-  const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2', 'emissive'];
+  const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2'];
+  const MOD_MAP_ROLES = [...MAP_ROLES, 'emissive'];  // the game's own glow maps stay as they were: not drawn
   /** A material without the character's tint layers (its mask maps are not even loaded). */
   const untinted = (desc) => {
     const { tint0, tint1, tint2, ...maps } = desc.maps ?? {};
@@ -247,8 +248,9 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
   /** A material and the textures it holds for as long as it lives (released when the pool frees it). */
   async function makeMaterial(desc, pass, slot, hasColor, tints = null, texBase = null) {
     const maps = {}, held = [];
+    const roles = texBase ? MOD_MAP_ROLES : MAP_ROLES;
     try {
-      await Promise.all(MAP_ROLES.filter((r) => desc.maps?.[r]).map(async (role) => {
+      await Promise.all(roles.filter((r) => desc.maps?.[r]).map(async (role) => {
         const srgb = role === 'albedo' || role === 'emissive';
         const key = texKey(desc.maps[role], srgb, false, texBase);
         try {
@@ -264,7 +266,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       const mat = createMaterial(desc, { maps, shared: U, slot, pass, look, white, hasColor, tints });
       mat.userData.kilnTextures = held;
       if (texBase) mat.userData.kilnMod = true;
-      const lacking = MAP_ROLES.filter((r) => desc.maps?.[r] && !maps[r]);
+      const lacking = roles.filter((r) => desc.maps?.[r] && !maps[r]);
       if (lacking.length) mat.userData.kilnLacking = lacking;
       return mat;
     } catch (e) {

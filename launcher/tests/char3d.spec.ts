@@ -739,6 +739,11 @@ test("in the look editor: the stand-in until the first frame, then the 3D view; 
 
 test("mod body part with materials mapping draws with the game's skin shader and updates live on skin colour pick", async ({ page }) => {
   const cm = makeCubeman();
+  const armGuid = "00000000-0000-4000-8000-0000000000a1";
+  const index = cm.index as any;
+  index.models.arm.guid = armGuid;
+  index.materials["m-body"].maps.emissive = "skin-albedo";  // a glow map in the game's own material: not drawn, as ever
+  cm.files.set("index.json", new TextEncoder().encode(JSON.stringify(index)));
   await serve(page, cm);
   await bare(page);
   const bodyMatGuid = "00000000-0000-0000-0000-00000000b0d1";
@@ -769,6 +774,18 @@ test("mod body part with materials mapping draws with the game's skin shader and
     await drawn(page);
     expect((await stats(page)).parts.find((p: { slot: string }) => p.slot === "upperArms").meshes).toEqual(["upperArms:mod:sleeve"]);
   }
+  // made over a game model and mapping nothing: that model's materials, as the cook gives them
+  const over = cm.draw({ modArm: true }) as any;
+  over.parts.find((p: { slot: string }) => p.slot === "upperArms").model.base = armGuid;
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), over);
+  await drawn(page);
+  expect((await stats(page)).parts.find((p: { slot: string }) => p.slot === "upperArms").meshes).toEqual(["upperArms:mod:sleeve:cube_body_tint:opaque"]);
+  near((await pixelAt(page, sampleAt))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  expect(await page.evaluate(() => {
+    let glowing = 0;
+    (window as unknown as Win).__cv.view.debug.scene.traverse((o: any) => { if (o.isMesh && o.material.emissiveMap) glowing++; });
+    return glowing;
+  })).toBe(0);
   // a file without normals gets its own worked out, as the cook does: lit like any part, not black
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modArm: "plain", modArmMaterials: { "*": bodyMatGuid } }));
   await drawn(page);

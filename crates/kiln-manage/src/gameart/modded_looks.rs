@@ -956,6 +956,8 @@ struct ParsedMat {
     vertex_color: bool,
     vertex_alpha: bool,
     gradient: bool,
+    /// Drawn by a shader of the mod's own, which the view does not have.
+    transparent: bool,
     anisotropy: f32,
     uv_scale: [f32; 2],
 }
@@ -990,6 +992,7 @@ fn parse_material_def(def: &Value) -> ParsedMat {
         vertex_color: false,
         vertex_alpha: false,
         gradient: false,
+        transparent: kind == "transparent",
         anisotropy: 0.0,
         uv_scale: [1.0, 1.0],
     };
@@ -2043,6 +2046,19 @@ fn build_with(
             }
             chunk_start = chunk_end;
         }
+        // a metal and roughness picture that can't be read: its numbers alone (with no map the view would draw bare metal)
+        for plan in &plans {
+            if !matches!(results[plan.params_job], BakedUrls::None) {
+                continue;
+            }
+            let kind = BakeKind::ParamsSolid { metal: unit_byte(plan.parsed.metallic), rough: unit_byte(plan.parsed.roughness) };
+            if let (Ok(BakeOutput::One(webp)), Some(ms)) = (bake_job(&kind, None, None), mod_models.get_mut(&mat_defs[plan.def_idx].mod_lower)) {
+                let rel = format!("_mat/{}.webp", kind.hash_stem());
+                if ms.put(&rel, &webp, &mut problems) {
+                    results[plan.params_job] = BakedUrls::One(format!("{}/{}", ms.url, url_path(&rel)));
+                }
+            }
+        }
 
         for plan in plans {
             let md = &mat_defs[plan.def_idx];
@@ -2050,6 +2066,10 @@ fn build_with(
             let mut maps = Map::new();
             if let Some(i) = plan.albedo_job && let BakedUrls::One(u) = &results[i] {
                 maps.insert("albedo".into(), json!(u));
+            } else if p.albedo.is_some() || p.transparent {
+                // no colour to draw it with (a picture that can't be read, a surface shader of the mod's own): left out, so
+                // the view draws the glTF's own material rather than plain white
+                continue;
             }
             if let Some(i) = plan.normal_job && let BakedUrls::One(u) = &results[i] {
                 maps.insert("normal".into(), json!(u));
@@ -3109,7 +3129,7 @@ mod tests {
         let glass_alb = image::decode_webp(&std::fs::read(out.join(mats["bodies:glass-mat"]["maps"]["albedo"].as_str().unwrap().strip_prefix("modded/").unwrap())).unwrap()).unwrap();
         assert_eq!((glass_alb.w, glass_alb.h, glass_alb.px[0], glass_alb.px[1], glass_alb.px[2]), (1, 1, 0x33, 0xaa, 0x66));
         // outside PNG refused
-        assert!(mats["bodies:bad-mat"]["maps"].get("albedo").is_none());
+        assert!(!mats.contains_key("bodies:bad-mat"), "the view draws the glTF's own material: {v}");
         assert!(v["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("outside.png")));
         // fingerprint tracks material PNGs in blocks/*.json
         assert!(fingerprint_lines(&mods, Some(&game), None).contains(&dir.join("textures/skin-albedo.png")));
@@ -3256,6 +3276,36 @@ mod tests {
         assert_eq!((&v["materials"]["first:skin"]["guid"], &v["materials"]["second:skin"]["guid"]), (&json!(skin), &json!(skin)));
         // a switched-off mod has it on its own looks and nowhere else
         assert_eq!((red("off:skin"), &v["materials"]["off:skin"]["guid"]), (vec![0, 0, 255, 255], &Value::Null));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_material_with_nothing_to_draw_it_with_leaves_the_gltfs_own() {
+        let root = tmp("undrawn");
+        let dir = root.join("mods/m");
+        // a skin whose alpha says nothing: the game draws its colours
+        put(&dir.join("t/skin.png"), &solid_png(2, 2, [200, 150, 100, 0]));
+        put(&dir.join("t/cut.png"), &png_bytes(2, 1, &[200, 150, 100, 255, 9, 9, 9, 0]));
+        put(&dir.join("t/broken.png"), b"\x89PNG\r\n\x1a\nnot really");
+        put(&dir.join("t/params.png"), &solid_png(2, 2, [10, 200, 30, 0]));
+        let v = materials_of(&root, &[("m", json!({
+            "skin": { "albedo": "t/skin.png", "params": "t/params.png", "reflectance": "params" },
+            "cut": { "kind": "cutout", "albedo": "t/cut.png" },
+            "lost": { "albedo": "t/broken.png" },
+            "veil": { "kind": "transparent", "shader": "s.spv" },
+            "matte": { "albedo": "t/skin.png", "metallicRoughness": "t/broken.png", "roughness": 0.4 },
+            "odd": { "tint": "\u{e9}1", "emissive": "\u{e9}\u{e9}\u{e9}" },
+        }), &[("a", "skin"), ("b", "cut"), ("c", "lost"), ("d", "veil"), ("e", "matte"), ("f", "odd")])], &[]);
+        let px = |key: &str, map: &str| {
+            let url = v["materials"][key]["maps"][map].as_str().unwrap_or_else(|| panic!("{key} {map}: {v}"));
+            image::decode_webp(&std::fs::read(root.join("out").join(url)).unwrap()).unwrap().px[..4].to_vec()
+        };
+        assert_eq!(px("m:skin", "albedo"), [200, 150, 100, 255]);
+        assert_eq!(px("m:skin", "params"), [10, 200, 30, 1]);
+        assert_eq!(px("m:cut", "albedo"), [200, 150, 100, 255]);
+        assert!(v["materials"].get("m:lost").is_none() && v["materials"].get("m:veil").is_none(), "{v}");
+        assert_eq!(px("m:matte", "params"), [0, 102, 255, 255], "its numbers, not bare metal");
+        assert!(v["materials"].get("m:odd").is_some(), "{v}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

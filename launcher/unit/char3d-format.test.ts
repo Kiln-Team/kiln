@@ -166,6 +166,8 @@ test("materialDesc: FORMAT.md's material (PBR flags) with the submesh's render f
   expect(F.materialDesc(spike)).toBe(spike);
   expect(F.materialFlags(F.materialDesc(spike, ["DoubleSided"]))).toEqual(new Set(["AlphaTested", "DoubleSided", "SampleAo"]));
   expect(F.materialDesc(undefined, ["DoubleSided"]).renderFlags).toEqual(["DoubleSided"]);
+  // a mod's material block (modded/looks.json) that takes the vertex colours
+  expect(F.materialDesc({ pbrFlags: [], renderFlags: [], albedoVertexColorSwizzle: 0 }).multiplyAlbedoVertexColorChannelSwizzle).toBe(0);
 });
 
 test("materialDesc: an empty `flags` and null top-level fields come from the decoded block (per layer: layer 0)", () => {
