@@ -103,9 +103,9 @@ internal static class FurnitureGate
             switch (Has(theirs, m, mine))
             {
                 case Theirs.Other:
-                    return Say(m, $"your game has it from another version of {m.Owner}, or from other files", $"Install the version of {m.Owner} this server has and start your game again with the Kiln launcher, which cooks it (or run kiln cook).");
+                    return Say(m, $"your game has it from another version of {m.Owner}, or from other files", $"Install the version of {m.Owner} this server has and start your game again with the Kiln launcher, which prepares it (or run kiln cook).");
                 case Theirs.None:
-                    return Say(m, "your game does not have it", $"Install {m.Owner} and start your game again with the Kiln launcher, which cooks it (or run kiln cook); if you have it, update Kiln to 1.0 or newer, and your game's kiln.log says why it did not take this door.");
+                    return Say(m, "your game does not have it", $"Install {m.Owner} and start your game again with the Kiln launcher, which prepares it (or run kiln cook); if you have it, update Kiln to 1.0 or newer, and your game's kiln.log says why it did not take this door.");
                 case Theirs.Untold:
                     unknown ??= m;
                     break;

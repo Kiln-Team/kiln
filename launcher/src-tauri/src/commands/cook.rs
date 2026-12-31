@@ -1,4 +1,4 @@
-//! Tauri commands: cooking mods before the game starts (kiln_manage::cook; docs/kiln/launcher/app.md "Cooking mods").
+//! Tauri commands: cooking mods before the game starts (kiln_manage::cook; docs/kiln/launcher/app.md "Preparing mods").
 //! A mod with a cook recipe has files that are made on this PC from this game (models, animations, sounds). `cook_plan`
 //! says which mods of the game's profile need a cook now; `cook_run` cooks them (or one mod: "Cook again") as a task,
 //! with each line the tools print as its progress. A mod whose cook fails is reported as not cooked: the others are
@@ -51,8 +51,8 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let python = bundled_python(&app);
     let title = match &mod_id {
-        Some(id) => format!("Cooking {id}"),
-        None => "Cooking mods".to_string(),
+        Some(id) => format!("Preparing {id}"),
+        None => "Preparing mods".to_string(),
     };
     Ok(spawn_task(&app, "cook_run", title, move |p| {
         let dirs = dirs()?;
@@ -89,16 +89,16 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
             let shown_active = active.max(1);
             if active > 1 {
                 if failed > 0 {
-                    format!("Cooking {shown_active} mods ({done} of {total} done, {failed} failed)")
+                    format!("Preparing {shown_active} mods ({done} of {total} done, {failed} failed)")
                 } else {
-                    format!("Cooking {shown_active} mods ({done} of {total} done)")
+                    format!("Preparing {shown_active} mods ({done} of {total} done)")
                 }
             } else {
-                format!("Cooking {} ({} of {total})", job.name, (done + 1).min(total))
+                format!("Preparing {} ({} of {total})", job.name, (done + 1).min(total))
             }
         } else {
             match line {
-                None => format!("Cooking {} ({} of {total})", job.name, (done + 1).min(total)),
+                None => format!("Preparing {} ({} of {total})", job.name, (done + 1).min(total)),
                 Some(l) => format!("{}: {l}", job.name),
             }
         };
@@ -235,9 +235,9 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
     let failed = run.failed().count();
     if failed > 0 {
         let names = run.failed().take(5).map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ");
-        p.borrow_mut().report((run.mods.len() > 1).then_some(1.0), &format!("{} cooked, {failed} failed ({names})", run.mods.len() - failed));
+        p.borrow_mut().report((run.mods.len() > 1).then_some(1.0), &format!("{} prepared, {failed} failed ({names})", run.mods.len() - failed));
     } else if !play && !run.mods.is_empty() {
-        p.borrow_mut().report(None, &format!("{} cooked", run.mods.len()));
+        p.borrow_mut().report(None, &format!("{} prepared", run.mods.len()));
     }
     let mut v = to_value(run)?;
     if let (Some(s), Some(o)) = (snapshot, v.as_object_mut()) {
@@ -252,7 +252,7 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
 pub(super) fn turn_of(g: &GameInstall, p: &mut dyn Progress) -> Result<Turn, Error> {
     let p = std::cell::RefCell::new(p);
     let turn = cook_turn::take(&g.path, cook_turn::For::Start, &mut |s| match s {
-        Some(s) => p.borrow_mut().report(None, &format!("Cooking {} ({} of {})", s.job.name, (s.done + 1).min(s.total), s.total)),
+        Some(s) => p.borrow_mut().report(None, &format!("Preparing {} ({} of {})", s.job.name, (s.done + 1).min(s.total), s.total)),
         None => p.borrow_mut().report(None, WAITING),
     }, &|| p.borrow().canceled())?;
     cook_turn::free(&g.path, &mut || p.borrow_mut().report(None, WAITING), &|| p.borrow().canceled())?;

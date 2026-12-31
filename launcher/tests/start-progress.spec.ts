@@ -49,18 +49,18 @@ test("first start: the steps are named and Kiln says it is timing them; then the
   await mock(page).script({ scale: 0.12 });
   await mouth(page).click();
   // the cook, mod by mod, with the tools' line
-  await expect(page.locator(".k-start-line[role=status]").filter({ hasText: /^Cooking Kiln Equipment \(1 of 3\)/ })).toBeVisible();
+  await expect(page.locator(".k-start-line[role=status]").filter({ hasText: /^Preparing Kiln Equipment \(1 of 3\)/ })).toBeVisible();
   await expect(left(page)).toHaveText("First start with these mods on this PC: Kiln is timing it. Step 1 of 14.");
-  await expect(bar(page)).toHaveAttribute("aria-valuetext", /^Step 1 of 14: Cooking Kiln Equipment/);
+  await expect(bar(page)).toHaveAttribute("aria-valuetext", /^Step 1 of 14: Preparing Kiln Equipment/);
   const steps = page.getByRole("list", { name: "Steps of the start" });
   await expect(steps.getByRole("listitem")).toHaveCount(14);
-  await expect(steps.locator('[aria-current="step"]')).toContainText("Cooking Kiln Equipment");
+  await expect(steps.locator('[aria-current="step"]')).toContainText("Preparing Kiln Equipment");
   await page.waitForTimeout(1500);
   await shot(page, "first-start-play-1280x800");
   // Kiln's services: the step's line with what it works on and the count; still "Starting", never "Running" yet
   await expect(page.locator(".k-start-line[role=status]").filter({ hasText: /^Starting Kiln's services: kiln-vfx, building 85 materials \(13 of 31\)$/ })).toBeVisible({ timeout: 20_000 });
   await expect(mouth(page)).toHaveAccessibleName(/^Starting: Starting Kiln's services/);
-  await expect(steps.locator(".is-done").first()).toContainText(/Cooking mods\s*\d/);
+  await expect(steps.locator(".is-done").first()).toContainText(/Preparing mods\s*\d/);
   // boot.json is written, the game goes on loading: the bar stays until the main menu
   await expect(page.locator(".k-start-line[role=status]").filter({ hasText: /^Loading the mods/ })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".k-head-state")).not.toHaveText(/^Running/);
@@ -78,10 +78,10 @@ test("first start: the steps are named and Kiln says it is timing them; then the
   // it counts down (eventually: no fixed count in a fixed time on a loaded machine)
   await expect.poll(async () => seconds(await left(page).innerText()), { timeout: 20_000 }).toBeLessThan(a);
   await shot(page, "second-start-play-1280x800");
-  await expect(bar(page)).toHaveAttribute("aria-valuetext", /^\d+ percent, about .* left: Cooking/);
+  await expect(bar(page)).toHaveAttribute("aria-valuetext", /^\d+ percent, about .* left: Preparing/);
   // the pill on another page: the step and the time left
   await page.evaluate(() => { location.hash = "#/settings"; });
-  await expect(page.locator(".k-head-state")).toHaveText(/^about .* left · Cooking Kiln Equipment/);
+  await expect(page.locator(".k-head-state")).toHaveText(/^about .* left · Preparing Kiln Equipment/);
   await page.waitForTimeout(900); // the sheet rises
   await shot(page, "second-start-pill-1280x800");
   await page.evaluate(() => { location.hash = "#/"; });

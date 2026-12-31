@@ -365,7 +365,7 @@ pub(crate) fn cook_finding(install: &GameInstall, file: &crate::profile::Profile
     Some(DoctorFinding {
         id: "mod-cook".into(), check: Check::ModCook, level: Level::Warning,
         title: "Kiln could not prepare mod assets".into(),
-        text: format!("Models, animations or sounds may be missing or out of date for {mods}. In Mods, open the mod's menu and choose Cook again. Play also retries automatically."),
+        text: format!("Models, animations or sounds may be missing or out of date for {mods}. Choose Prepare again here or in the mod's menu in Mods. Play also retries automatically."),
         args: BTreeMap::from([("mods".into(), mods), ("count".into(), failed.len().to_string())]),
         fix: None,
         fingerprint: None,

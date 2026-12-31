@@ -148,7 +148,7 @@ programs may use it.
 
 ### Cooking without the launcher
 
-The [launcher](launcher/app.md#cooking-mods) prepares models, animations and sounds in the background.
+The [launcher](launcher/app.md#preparing-mods) prepares models, animations and sounds in the background.
 Without it, run `kilnctl client activate PROFILE --real`, then `kilnctl cook --real` with the game closed.
 For a copy outside Steam, use `--dir "path to the client"` in place of `--real` on both commands.
 Activation names the mods that need a cook. A cook applies pending changes to the active profile first.

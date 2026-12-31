@@ -7042,9 +7042,9 @@
       "cookedDetail": "Ihre Modelle, Animationen und Sounds sind für dieses Spiel erstellt.",
       "oneNotCooked": "{name} wurde nicht aufbereitet",
       "manyNotCooked": "{count} Mods wurden nicht aufbereitet",
-      "failedRestOthers.one": "{count} andere Mod wurde aufbereitet. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen ihrer letzten Aufbereitung, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" im Menü der Mod versucht es erneut.",
-      "failedRestOthers.other": "{count} andere Mods wurden aufbereitet. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen ihrer letzten Aufbereitung, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" im Menü der Mod versucht es erneut.",
-      "failedRest": "Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen ihrer letzten Aufbereitung, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" im Menü der Mod versucht es erneut.",
+      "failedRestOthers.one": "{count} andere Mod wurde aufbereitet. Beim Aufbereiten passt Kiln die Dateien einer Mod an diese Spielversion an. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen vom letzten Mal, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" steht auch im Menü der Mod.",
+      "failedRestOthers.other": "{count} andere Mods wurden aufbereitet. Beim Aufbereiten passt Kiln die Dateien einer Mod an diese Spielversion an. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen vom letzten Mal, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" steht auch im Menü der Mod.",
+      "failedRest": "Beim Aufbereiten passt Kiln die Dateien einer Mod an diese Spielversion an. Das Spiel startet trotzdem, und eine Mod, die nicht aufbereitet werden konnte, läuft mit den Dateien weiter, die sie hat: denen vom letzten Mal, oder keinen, wenn sie hier nie aufbereitet wurde. \"Neu aufbereiten\" steht auch im Menü der Mod.",
       "cookingOne": "{name} wird aufbereitet",
       "cookingMany": "{count} Mods werden aufbereitet",
       "cookingDetail": "Ihre Modelle, Animationen und Sounds werden aus deinem Spiel erstellt, dann startet das Spiel.",
@@ -10865,7 +10865,7 @@
       },
       "mod-cook": {
         "title": "Kiln konnte Mod-Dateien nicht aufbereiten",
-        "text": "Bei {mods} können Modelle, Animationen oder Sounds fehlen oder veraltet sein. Öffne unter „Mods“ das Menü der Mod und wähle „Neu aufbereiten“. Beim Spielen versucht Kiln es automatisch erneut."
+        "text": "Bei {mods} können Modelle, Animationen oder Sounds fehlen oder veraltet sein. Wähle „Neu aufbereiten“ hier oder unter „Mods“ im Menü der Mod. Beim Spielen versucht Kiln es automatisch erneut."
       },
       "game-data": {
         "title": "Das Spiel braucht vielleicht eine saubere Kopie seiner Daten",

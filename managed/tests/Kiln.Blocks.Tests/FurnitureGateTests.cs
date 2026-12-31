@@ -57,7 +57,7 @@ public sealed class FurnitureGateTests
         var server = Machine(client: false);
         var said = FurnitureGate.Difference(server, Sent(Machine(client: true, files: AnotherLeaf)));
         Assert.Equal("This server's door \"door\" of the mod furniture-fixture opens with an animation of its own, and your game has it from another version of furniture-fixture, or from " +
-                     "other files: the door you see would not be where it blocks. Install the version of furniture-fixture this server has and start your game again with the Kiln launcher, which cooks it (or run kiln cook). " +
+                     "other files: the door you see would not be where it blocks. Install the version of furniture-fixture this server has and start your game again with the Kiln launcher, which prepares it (or run kiln cook). " +
                      "(For the server's owner: modSync \"off\" lets such players in, and they see the game's own door there.)", said);
     }
 

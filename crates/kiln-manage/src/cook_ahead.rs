@@ -1,5 +1,5 @@
 //! The background cook: a mod is cooked when it is installed, not when the game starts
-//! (docs/kiln/launcher/app.md "Cooking mods"). One [`Ahead`] for each game. It cooks what [`crate::cook::plan`] says is
+//! (docs/kiln/launcher/app.md "Preparing mods"). One [`Ahead`] for each game. It cooks what [`crate::cook::plan`] says is
 //! due side by side through [`crate::cook_pool`] (smallest first, out of one budget of cores and memory), and reads the
 //! plan again after each batch: a mod added meanwhile joins, one removed, switched off or replaced drops out.
 //!

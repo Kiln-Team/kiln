@@ -916,7 +916,7 @@ impl PanicNotify {
 impl Drop for PanicNotify {
     fn drop(&mut self) {
         if let Some(tx) = self.tx.take() {
-            let _ = tx.send(WorkerMsg::Done(self.idx, WorkerResult::Failed(Error::new(ErrorCode::Internal, "a cook worker panicked"))));
+            let _ = tx.send(WorkerMsg::Done(self.idx, WorkerResult::Failed(Error::new(ErrorCode::Internal, "preparing the mod stopped unexpectedly (a bug in Kiln)"))));
         }
     }
 }
@@ -1238,7 +1238,7 @@ pub fn run_with_budget(
                             Ok(res) => guard.finish(res),
                             Err(_) => {
                                 w_stop.store(true, Ordering::SeqCst);
-                                guard.finish(WorkerResult::Failed(Error::new(ErrorCode::Internal, "a cook worker panicked")));
+                                guard.finish(WorkerResult::Failed(Error::new(ErrorCode::Internal, "preparing the mod stopped unexpectedly (a bug in Kiln)")));
                             }
                         }
                     });
@@ -1400,8 +1400,8 @@ pub(crate) fn cook_play_events(
     );
     match outcome.stop {
         PoolStop::Done => Ok(CookRun { mods: outcome.mods.into_iter().map(|(m, _)| m).collect(), activation: None }),
-        PoolStop::Running => Err(Error::new(ErrorCode::GameRunning, "The game was started while its mods were cooked: the cook was stopped.")),
-        PoolStop::Canceled | PoolStop::AskedAll => Err(Error::new(ErrorCode::Canceled, "the cook was stopped")),
+        PoolStop::Running => Err(Error::new(ErrorCode::GameRunning, "The game was started while its mods were being prepared: that was stopped.")),
+        PoolStop::Canceled | PoolStop::AskedAll => Err(Error::new(ErrorCode::Canceled, "preparing the mods was stopped")),
         PoolStop::Failed(e) => Err(e),
     }
 }

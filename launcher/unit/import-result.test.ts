@@ -218,7 +218,7 @@ test("multiple files: single skip alongside added mod shows full reason; multipl
 
 test("notes remain intact when nothing was skipped, and skipped files take precedence over notes", () => {
   const longNote =
-    "Night Owl: its cooked files (assets/cooked) were left out. They are made on each PC from its own game, never shipped: cook the mod on this one (kiln cook).";
+    "Night Owl: its prepared files (assets/cooked) were left out. They are made on each PC from its own game, never shipped: Kiln prepares the mod on this one (or run kiln cook).";
   const oneNote = summarize(report({
     imported: [{ kind: "kiln", id: "night-owl", version: "1.2.0", hash: "abc" }],
     names: { "kiln/night-owl": "Night Owl" },

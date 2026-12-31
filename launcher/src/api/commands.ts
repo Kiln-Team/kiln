@@ -3471,7 +3471,7 @@ export interface BootSnapshot {
 export const cookPlan = (gameId: GameId) => call<CookJob[]>("cook_plan", { gameId });
 /** A task (result CookRun): applies the active profile when it changed, then cooks the mods that need it (each from
  *  nothing), or with `modId` that one mod whatever its record says. Holds the game's lock (no start meanwhile); its
- *  Cancel stops the tool that runs. Refuses while the game runs ("Cook again" also right after a start). A mod's
+ *  Cancel stops the tool that runs. Refuses while the game runs ("Prepare again" also right after a start). A mod's
  *  failed cook is in the result, never the task's error. */
 export const cookRun = (gameId: GameId, modId: string | null = null) => call<TaskId>("cook_run", { gameId, modId });
 /** Play once with another profile: a task (result BootSnapshot) that makes the boot game-data snapshot when an enabled

@@ -95,13 +95,13 @@ test("a flow's track stands at the running step, between two steps at the next o
 });
 
 test("an indeterminate track that is told how far the work is gives that as its value (0 to 100)", () => {
-  const b = bar(html({ step: 1, label: "Cook mods", indeterminate: true, percent: 55 }));
+  const b = bar(html({ step: 1, label: "Preparing mods", indeterminate: true, percent: 55 }));
   expect(attr(b, "aria-valuenow")).toBe("55");
   expect(attr(b, "aria-valuemin")).toBe("0");
   expect(attr(b, "aria-valuemax")).toBe("100");
   expect(b).not.toContain("aria-valuetext");
   expect(b).not.toContain("title=");
-  expect(attr(bar(html({ step: 0, label: "Cook mods", indeterminate: true, percent: 140 })), "aria-valuenow")).toBe("100");
+  expect(attr(bar(html({ step: 0, label: "Preparing mods", indeterminate: true, percent: 140 })), "aria-valuenow")).toBe("100");
 });
 
 const I18N = join(import.meta.dir, "../src/i18n");

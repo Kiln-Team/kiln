@@ -18,10 +18,10 @@ const EXACT: Record<string, string> = {
   "Import editor art": "ui.taskTitles.importingEditorArt",
   "Importing map assets": "ui.taskTitles.importingMapAssets",
   "Import map assets": "ui.taskTitles.importingMapAssets",
-  "Cooking mods": "ui.taskTitles.cookingMods",
-  "Cook mods": "ui.taskTitles.cookingMods",
-  "Cooking mods in the background": "ui.taskTitles.cookingModsBackground",
-  "Cook mods in the background": "ui.taskTitles.cookingModsBackground",
+  "Preparing mods": "ui.taskTitles.cookingMods",
+  "Prepare mods": "ui.taskTitles.cookingMods",
+  "Preparing mods in the background": "ui.taskTitles.cookingModsBackground",
+  "Prepare mods in the background": "ui.taskTitles.cookingModsBackground",
   "Game data for OnBoot mods": "ui.taskTitles.bootSnapshot",
   "Updating the launcher": "ui.taskTitles.updatingLauncher",
   "Update the launcher": "ui.taskTitles.updatingLauncher",
@@ -58,7 +58,7 @@ const PATTERNS: readonly [RegExp, (m: RegExpMatchArray, tr: TFunction) => string
   [/^Checking (.+)'s files \(SteamCMD\)$/, (m, tr) => tr("ui.taskTitles.checkingServerFiles", { server: m[1] })],
   [/^(?:Repairing|Repair) Kiln (.+)$/, (m, tr) => tr("ui.taskTitles.repairingKiln", { version: m[1] })],
   [/^(?:Rolling back|Roll back) to (.+)$/, (m, tr) => tr("ui.taskTitles.rollingBack", { version: m[1] })],
-  [/^(?:Cooking|Cook) (.+)$/, (m, tr) => tr("ui.taskTitles.cookingMod", { name: m[1] })],
+  [/^(?:Preparing|Prepare) (.+)$/, (m, tr) => tr("ui.taskTitles.cookingMod", { name: m[1] })],
   [/^(?:Importing|Import) (\d+) items$/, (m, tr) => tr("ui.taskTitles.importingItems", { count: Number(m[1]) })],
   [/^(?:Importing|Import) (.+)$/, (m, tr) => tr("ui.taskTitles.importingOne", { name: m[1] })],
   [/^Syncing mods to (.+)$/, (m, tr) => tr("ui.taskTitles.syncingModsTo", { server: m[1] })],
@@ -148,15 +148,20 @@ const MESSAGE_PATTERNS: readonly [RegExp, (m: RegExpMatchArray, tr: TFunction) =
       ? tr("shell.startProgress.sfPassMod", { mod: isolateModName(mod), current: Number(m[2]), total: Number(m[3]) })
       : tr("shell.startProgress.sfPassCount", { current: Number(m[2]), total: Number(m[3]) });
   }],
-  [/^Cooking (\d+) mods \((\d+) of (\d+) done, (\d+) failed\)$/, (m, tr) => tr("shell.cook.taskMultiFailed", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]), failed: Number(m[4]) })],
-  [/^Cooking (\d+) mods \((\d+) of (\d+) done\)$/, (m, tr) => tr("shell.cook.taskMulti", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]) })],
-  [/^Cooking (.+) \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.cook.taskOneOf", { name: m[1], n: Number(m[2]), total: Number(m[3]) })],
-  [/^(\d+) cooked, (\d+) failed \((.+)\)$/, (m, tr) => tr("shell.cook.taskDoneFailed", { done: Number(m[1]), failed: Number(m[2]), names: m[3] })],
-  [/^(\d+) cooked$/, (m, tr) => tr("shell.cook.taskDone", { count: Number(m[1]) })],
+  [/^Preparing (\d+) mods \((\d+) of (\d+) done, (\d+) failed\)$/, (m, tr) => tr("shell.cook.taskMultiFailed", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]), failed: Number(m[4]) })],
+  [/^Preparing (\d+) mods \((\d+) of (\d+) done\)$/, (m, tr) => tr("shell.cook.taskMulti", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]) })],
+  // one mod's cook: after the ShroudForge lines above, which begin the same way
+  [/^Preparing (.+) \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.cook.taskOneOf", { name: m[1], n: Number(m[2]), total: Number(m[3]) })],
+  [/^(\d+) prepared, (\d+) failed \((.+)\)$/, (m, tr) => tr("shell.cook.taskDoneFailed", { done: Number(m[1]), failed: Number(m[2]), names: m[3] })],
+  [/^(\d+) prepared$/, (m, tr) => tr("shell.cook.taskDone", { count: Number(m[1]) })],
 ];
 
+/** What the tools of a cook printed, as a player reads it: "kiln: cooking <recipe>" (the words of `kiln cook`) says
+ *  "preparing" here too; the rest, file and tool names with it, stays as printed. */
+export const toolText = (text: string): string => text.replace(/(^|: )kiln: cooking /gm, "$1kiln: preparing ");
+
 /** Translates structured English cook task messages (background cook, Play cook, start progress) into the active
- *  locale; raw tool output lines and unknown messages pass through unchanged. */
+ *  locale; the tools' own lines come as `toolText` says them, unknown messages unchanged. */
 export function displayTaskMessage(message: string, tr: TFunction = t): string {
   const exact = EXACT_MESSAGES[message];
   if (exact) return tr(exact);
@@ -164,5 +169,5 @@ export function displayTaskMessage(message: string, tr: TFunction = t): string {
     const m = message.match(re);
     if (m) return fmt(m, tr);
   }
-  return message;
+  return toolText(message);
 }
