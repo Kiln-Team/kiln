@@ -702,3 +702,23 @@ fn an_unchanged_file_is_not_downloaded_again_with_an_update() {
     w.undo(id);
     assert_eq!(w.mods(), ["lamp 1.0.0", "night 2.0.0", "stars 1.0.0"]);
 }
+
+#[test]
+fn a_server_gets_what_its_own_files_need_and_nothing_of_the_games() {
+    let mut w = world("optional-server-needs");
+    let to = with_kiln(&w);
+    w.publish(new("oil", "1.0.0", &["oil"]));
+    w.publish(new("wax", "1.0.0", &["wax"]));
+    let night = Beside { side: "server", needs: &[("wax", "*", Some("wax"))], ..NIGHT };
+    w.publish_with(New { side: "client", needs: &[("oil", Some("oil"))], ..new("lamps", "1.0.0", &["lamp"]) }, &[night]);
+    let host = Live::new(to.clone());
+    let (found, view) = at(&w, &host, &["Night"]);
+    assert!(view.stopped.is_none() && !view.update, "{view:?}");
+    assert_eq!(view.also.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["wax"]);
+    let refs = w.with_ctx(false, |ctx, site| {
+        let plan = server::as_shown(ctx, site, &found, &to, &view, false).unwrap();
+        server::fetch(ctx, site, &plan, &mut NoProgress).unwrap()
+    });
+    crate::server::add::add_with(&w.b.dirs, &to, &refs, AddOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(on(&to.dir.clone().unwrap()), ["night 2.0.0", "stars 1.0.0", "wax 1.0.0"]);
+}
