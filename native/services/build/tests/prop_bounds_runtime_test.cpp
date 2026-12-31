@@ -821,6 +821,29 @@ int main() {
     template_gets = kb::g_measure_calls = 0;
     assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 1 && hit.prop.entity == 5000 && hit.parts == 2);
     assert(template_gets == 1 && kb::g_measure_calls == 1);
+
+    // 1d. The box lies in the gap between two parts. The extent is the box around all parts, so it is a match.
+    s_root_x = -2000;
+    s_leaf_x = 2000;
+    for (uint32_t ext : {uint32_t{KILN_BUILD_EXTENT_MODEL}, uint32_t{KILN_BUILD_EXTENT_COLLIDER}}) {
+        q.extent = ext;
+        assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 1 && hit.prop.entity == 5000 && hit.parts == 2);
+        assert(hit.model_min[0] < 0 && hit.model_max[0] > 10);
+    }
+    // With a part that is only bounded, the same gap is undecided.
+    shelf_id = kmr::fnv_guid(guid3);
+    shelf_modes = chest;
+    assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1 &&
+           r.incomplete == KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN);
+    // Every part on the same side: not measured.
+    s_root_x = 4000;
+    for (uint32_t ext : {uint32_t{KILN_BUILD_EXTENT_MODEL}, uint32_t{KILN_BUILD_EXTENT_COLLIDER}}) {
+        q.extent = ext;
+        kb::g_measure_calls = 0;
+        assert(query() == KILN_OK && r.complete && !r.count && !r.scanned && !kb::g_measure_calls);
+    }
+    shelf_id = 0;
+    s_root_x = 2455;
     child = false;
     s_leaf_x = 5000.0;
 
