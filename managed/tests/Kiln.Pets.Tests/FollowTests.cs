@@ -145,6 +145,76 @@ public sealed class FollowTests : IDisposable
         Assert.Equal((Vector3.Zero, PetFollower.Stop), _m.Writes[^1]);   // inside FollowDistance 3: stopped
     }
 
+    // The owner walks on at an even pace, the pet at its own walk or run, 60 steps a second.
+    private List<uint> Along(double pace, double walk, double run, int seconds)
+    {
+        var gaits = new List<uint>();
+        for (var i = 0; i < seconds * 60; i++)
+        {
+            Step();
+            var (move, speed) = _m.Writes[^1];
+            gaits.Add(speed);
+            var at = _m.At[3000];
+            _m.At[3000] = at with { X = at.X + move.X * (speed == PetFollower.Run ? run : speed == PetFollower.Walk ? walk : 0) / 60 };
+            _owner = _owner with { Position = _owner.Position with { X = _owner.Position.X + pace / 60 } };
+        }
+        return gaits;
+    }
+
+    [Theory]
+    [InlineData(3, 10, 5)]
+    [InlineData(4, 9, 4.5)]
+    [InlineData(4, 9, 6.7)]
+    public void An_owner_between_its_walk_and_its_run_does_not_change_its_gait_at_every_step(double follow, double run, double pace)
+    {
+        _def = _def with { Movement = new PetMovementPolicy { FollowDistance = follow, RunDistance = run } };
+        var gaits = Along(pace, 2.4, 7.5, 65).Skip(300).ToList();   // a minute, once it has caught up
+        Assert.DoesNotContain(PetFollower.Stop, gaits);
+        var changes = gaits.Zip(gaits.Skip(1)).Count(g => g.First != g.Second);
+        Assert.InRange(changes, 10, 70);   // it was over 1000
+        Assert.InRange(_m.At[3000].DistanceTo(_owner.Position), follow, run + 0.5);
+    }
+
+    [Fact]
+    public void A_pet_that_was_halted_or_ridden_runs_again_only_past_RunDistance()
+    {
+        Step(2);
+        Assert.Equal(PetFollower.Run, _m.Writes[^1].Speed);   // 20 m
+        void Again()
+        {
+            Step(2);
+            Assert.Equal(PetFollower.Walk, _m.Writes[^1].Speed);   // 8 m: RunDistance is 10
+            _m.At[3000] = new WorldPosition(9, 0, 0);
+            Step();
+            Assert.Equal(PetFollower.Run, _m.Writes[^1].Speed);    // 11 m
+            _m.At[3000] = new WorldPosition(12, 0, 0);
+            Step();
+            Assert.Equal(PetFollower.Run, _m.Writes[^1].Speed);    // 8 m, and it was running
+        }
+        _pet.Order = PetOrder.Stay;
+        _m.At[3000] = new WorldPosition(12, 0, 0);
+        Step();
+        _pet.Order = PetOrder.Follow;
+        Again();
+        _m.Drive = false;
+        Step();
+        _m.Drive = true;
+        Again();
+    }
+
+    [Fact]
+    public void A_pet_whose_two_distances_are_the_same_runs_up_to_it_and_stops()
+    {
+        _def = _def with { Movement = new PetMovementPolicy { FollowDistance = 6, RunDistance = 6 } };
+        Step(2);
+        _m.At[3000] = new WorldPosition(13.9, 0, 0);
+        Step();
+        Assert.Equal(PetFollower.Run, _m.Writes[^1].Speed);    // 6.1 m
+        _m.At[3000] = new WorldPosition(14.1, 0, 0);
+        Step();
+        Assert.Equal(PetFollower.Stop, _m.Writes[^1].Speed);   // 5.9 m
+    }
+
     [Fact]
     public void Nothing_is_written_without_the_brokers_authority()
     {
