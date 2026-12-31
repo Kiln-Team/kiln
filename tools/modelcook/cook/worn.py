@@ -144,22 +144,38 @@ def _in_mod(mod_dir, f):
     return p.is_relative_to(root) and p.is_file()
 
 
-def _set_name(bones):
-    return str(bones).rpartition(":")[2] if bones is not None else None
+def foreign_set(bones, mod):
+    """Why a model cannot be on this bone set when it is another mod's; None when it is the mod's own. "bones" is a set's name, or "<mod>:<name>"."""
+    owner, named, name = str(bones).rpartition(":")
+    if not named or owner == mod:
+        return None
+    return f"bones {bones!r}: a model is cooked on a bone set of its own mod, and {owner!r} is another one: define the set under \"boneSets\" in this mod " \
+           f"(from a glTF file with the same bones) and say \"bones\": \"{name}\""
+
+
+def _set_name(st, mod, where):
+    """The bone set a step names, without the mod's id. mod: gives that id, None when nothing says it."""
+    bones = st.get("bones")
+    if bones is None:
+        return None
+    if ":" in str(bones) and mod is not None and (own := mod()) and (why := foreign_set(bones, own)):
+        raise WornError(f"{where}: {st.get('model')}: {why}")
+    return str(bones).rpartition(":")[2]
 
 
 def _said(bones):
     return f"the bone set {bones!r}" if bones else "no \"bones\""
 
 
-def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
+def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None, mod=None):
     """The worn steps of every look in a mod's blocks/*.json, each file once, in file and name order. Files that aren't in the mod's folder are left out.
     said: the recipe's own worn steps, which a block's look of the same file has to agree with about "bones": a file is cooked on one skeleton.
     others: a list that takes the steps of the looks that wear a file in another way than the first look to name it: each with "look" (look_key),
-    "where" it is and the "first" one. A file of the recipe's own steps has none: what the recipe says wins."""
+    "where" it is and the "first" one. A file of the recipe's own steps has none: what the recipe says wins.
+    mod: a function that gives the mod's id, asked only when a look writes one: a look on another mod's bone set is refused."""
     out, seen, apart = [], {}, {}
     recipes = {st.get("model") for st in said}
-    on = {st.get("model"): (_set_name(st.get("bones")), "assets/cook.json") for st in said}
+    on = {st.get("model"): (_set_name(st, mod, "assets/cook.json"), "assets/cook.json") for st in said}
     for f, doc in J.block_documents(mod_dir) if blocks is None else blocks:
         looks = [(f"wornLooks.{n}", v) for n, v in (doc.get("wornLooks") or {}).items()]
         for section in ("cosmetics", "armor", "hair", "beards", "bodyParts"):
@@ -174,9 +190,10 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                     st["lods"] = [f for f in st["lods"] if _in_mod(mod_dir, f)]
                 if not _in_mod(mod_dir, st["model"]):
                     continue
-                bones, first = on.setdefault(st["model"], (_set_name(st.get("bones")), f"blocks/{f.name}"))
-                if bones != _set_name(st.get("bones")):
-                    raise WornError(f"{st['model']}: {first} wears it with {_said(bones)}, blocks/{f.name} with {_said(_set_name(st.get('bones')))}: "
+                mine = _set_name(st, mod, f"blocks/{f.name}: {name}")
+                bones, first = on.setdefault(st["model"], (mine, f"blocks/{f.name}"))
+                if bones != mine:
+                    raise WornError(f"{st['model']}: {first} wears it with {_said(bones)}, blocks/{f.name} with {_said(mine)}: "
                                     "one file is cooked on one skeleton, so give the other look a copy of the file")
                 if st["model"] not in seen:
                     seen[st["model"]] = st, f"blocks/{f.name}, {name}"

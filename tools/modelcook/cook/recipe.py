@@ -267,7 +267,7 @@ def load(path, given=None, *, extra_looks=True):
     W.recipe_looks([(i, st) for i, st in own_steps(doc) if st.get("op") == "worn"], others)
     named = {st.get("model") for st in own_worn}
     try:
-        looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks(), others=others)
+        looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks(), others=others, mod=lambda: _own_id(doc, p))
     except W.WornError as e:
         raise RecipeError(str(e)) from e
     # An explicit worn step replaces the block's step but still wears the file on the same body.
@@ -292,6 +292,15 @@ def load(path, given=None, *, extra_looks=True):
     if others:  # last, so every other step keeps its number: a report of a cook that did not make these is of the same steps but for them
         doc["steps"] = doc["steps"] + [dict(st, tool=TOOL) for st in others]
     return doc
+
+
+def _own_id(doc, p):
+    """The mod's id; None when neither the recipe nor a manifest says it."""
+    from anicook import recipe as anim_recipe
+    try:
+        return anim_recipe.mod_id(doc, p)
+    except anim_recipe.RecipeError:
+        return None
 
 
 def _creature_blocks(doc, p):
@@ -863,6 +872,8 @@ def _set_of(i, st, sets):
     ref = st.get("bones")
     if ref is None:
         return None
+    if sets and (why := W.foreign_set(ref, next(iter(sets.values())).full.partition(":")[0])):
+        raise RecipeError(f"step {i} (model) {st.get('gltf')}: {why}")
     s = sets.get(str(ref).rpartition(":")[2])
     if s is None or ":" in str(ref) and s.full != ref:
         have = f"it has {', '.join(sorted(sets))}" if sets else 'name it under "boneSets" in a blocks/*.json'

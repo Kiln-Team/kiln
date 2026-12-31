@@ -70,7 +70,7 @@ internal static partial class Compiler
 
     private static void CheckWorn(BlockContext ctx, WornLook l, bool named)
     {
-        CheckWornModel(ctx, l, named);
+        CheckWornModel(ctx, l, ctx.Mod.Id, named);
         if (l.Vfx is { } vfx)
         {
             VfxData.Lower(ctx, vfx, "vfx");
@@ -78,14 +78,15 @@ internal static partial class Compiler
         }
     }
 
-    private static void CheckPartLook(BlockContext ctx, WornLook look)
+    private static void CheckPartLook(BlockContext ctx, WornLook look, string owner)
     {
-        CheckWornModel(ctx, look);
+        CheckWornModel(ctx, look, owner);
         if (look.Vfx != null) ctx.Warn("look.vfx", "an effect on a worn look shows only on armor or vanity pieces");
     }
 
+    /// <param name="owner">The mod that wrote the look (<see cref="WornOwner"/>): its files and its bone sets are the look's.</param>
     /// <param name="named">A look by itself (wornLooks): a wing alone is one, for a cosmetic glider. On the body it is none.</param>
-    private static void CheckWornModel(BlockContext ctx, WornLook l, bool named = false)
+    private static void CheckWornModel(BlockContext ctx, WornLook l, string owner, bool named = false)
     {
         if (l.Like == null && l.Model == null && !(named && l.Animated != null))
             throw new BlockError(ctx.Block, "model", "a look says what it is: a model, or an item it looks like" + (l.Animated == null ? "" : " (animated is only for a cosmetic glider)"));
@@ -95,6 +96,8 @@ internal static partial class Compiler
             throw new BlockError(ctx.Block, "attach", $"\"{a}\" is not a slot; there are {string.Join(", ", Attachable.Order())}, or say j<index>");
         if (l.Attach != null && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "attach", "attach says where a glTF of yours sits: it needs a model file");
         if (l.Bones != null && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "bones", "bones says which bone set a glTF of yours is weighted to: it needs a model file");
+        if (l.Bones is { } set && set.LastIndexOf(':') is >= 0 and var colon && set[..colon].Trim() != owner)
+            throw new BlockError(ctx.Block, "bones", $"\"{set}\": a model is cooked on a bone set of its own mod, and \"{set[..colon]}\" is another one: define the set under boneSets in {owner} (from a glTF file with the same bones) and say \"{set[(colon + 1)..]}\"");
         if (l.Lods is { Count: > 0 } && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "lods", "levels of detail are files of a glTF of yours: it needs a model file");
         if (l.PixelSizes is { } ps)
         {
@@ -238,7 +241,7 @@ internal static partial class Compiler
     private static void ApplyWorn(Draft d, WornLook look, string owner, CosmeticSlot slot, string path)
     {
         var ctx = d.Ctx;
-        CheckWornModel(ctx, look);
+        CheckWornModel(ctx, look, owner);
         WarnGradient(ctx, look, owner, path, false, "The game gives it to hair and beards only; a part in a place gets it with \"gradient\"");
         var worn = new JsonObject();
         if (look.Vfx is { } effect)
