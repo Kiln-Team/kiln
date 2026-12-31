@@ -230,10 +230,11 @@ const char* kHeader =
     "; the other keys are the mod's settings (mod.json). Kiln mirrors this section to <game>/emf/config/<mod>.ini.\n";
 
 // On kiln-emf's disk thread (0.2.0-dev.29.17): a mod's setting_set or the `set` command runs on the tick. The store is
-// copied; the writes of one file keep their order (one thread), so the last value set is the one on disk.
+// copied; the writes of one file keep their order (one thread), so the last value set is the one on disk. A copy that
+// still waits is replaced by the newer one: it holds every value, and a mod that sets one each tick fills no queue.
 void persist(Store& st, bool switch_write = false) {
     if (switch_write) st.switch_write = std::make_shared<std::atomic<bool>>(true);
-    io_post("writing EMF mod settings", [copy = st] {
+    io_post_latest("writing EMF mod settings", st.mod, [copy = st] {
         const bool explicit_switch = copy.switch_write && copy.switch_write->load();
         if (write_section(copy, copy.ini, kHeader, !explicit_switch) && explicit_switch) copy.switch_write->store(false);
         // The game-wide mirror is an output for mods reading Windows' profile API, not the menu's switch source.

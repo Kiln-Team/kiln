@@ -69,6 +69,11 @@ void io_post(const char* what, std::function<void()> job) {
     pump_if_unthreaded();
 }
 
+void io_post_latest(const char* what, std::string key, std::function<void()> job) {
+    worker().post_latest(what ? what : "a disk job", std::move(key), std::move(job));
+    pump_if_unthreaded();
+}
+
 void io_stop(uint64_t timeout_ms) {
     worker().stop(timeout_ms);
     g_threaded = false;

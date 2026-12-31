@@ -500,6 +500,7 @@ void io_start();
 bool io_threaded();  // false when io_post would run on the caller
 void io_write(const std::filesystem::path& p, std::string text);  // atomic; a newer text of a waiting file replaces it
 void io_post(const char* what, std::function<void()> job);       // in order with the writes, on the disk thread
+void io_post_latest(const char* what, std::string key, std::function<void()> job);  // replaces a waiting one of the same key
 void io_stop(uint64_t timeout_ms);
 void commands_poll_files();  // commands.cpp, on the disk thread: emf_core.ini and emf/commands.txt while the server steps
 
