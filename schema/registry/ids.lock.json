@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "since": "0.1.0",
       "history": [
         {
@@ -15300,6 +15300,9 @@
         {
           "version": "1.0.0",
           "freeze": true
+        },
+        {
+          "version": "1.0.1"
         }
       ],
       "fields": {
@@ -32769,7 +32772,8 @@
           "symbol": "rules/AltarRemovalLayout",
           "modes": [],
           "taps": [
-            "altarRemovalInhibitor"
+            "altarRemovalInhibitor",
+            "altarRemovalBuildArea"
           ],
           "thread": "jobWorker",
           "params": [],
@@ -32787,10 +32791,24 @@
                 "candidateTarget:constOpaquePtr@rsi"
               ],
               "writes": []
+            },
+            {
+              "name": "altarRemovalBuildArea",
+              "mode": "modify",
+              "checked": false,
+              "reads": [
+                "inBuildArea:u8@al",
+                "cursorCtx:opaquePtr@rdi",
+                "candidateTarget:constOpaquePtr@rsi"
+              ],
+              "writes": [
+                "inBuildArea:u8@al"
+              ]
             }
           ],
           "capability": "rules.active_altar_removal",
           "tapCapabilities": [
+            "rules.active_altar_removal",
             "rules.active_altar_removal"
           ],
           "callingConvention": "win64",
@@ -32799,6 +32817,11 @@
             {
               "symbol": "rules/AltarRemovalInhibitor",
               "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "rules/AltarRemovalBuildArea",
+              "mutatesMemory": false,
               "order": null
             }
           ]

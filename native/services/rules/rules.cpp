@@ -144,7 +144,7 @@ std::atomic<uint32_t> g_updraft_slots{0};  // UPDRAFTS: the same (updraft.cpp)
 std::atomic<uint32_t> g_roll_slots{0};     // NO_LANDING_ROLL: the same (roll.cpp)
 std::atomic<uint32_t> g_turn_slots{0};     // a glider turn factor (plain or while Back is held) other than 1 (glide_input.cpp)
 std::atomic<uint32_t> g_dive_slots{0};     // GLIDE_DIVE_ON_HELD: the same (glide_input.cpp)
-std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
+std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal waivers
 std::atomic<uint32_t> g_altar_placement_slots{0};  // those with ActiveAltarPlacement
 std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
 // Exact live counts + lock-free active bitmask for lazy hook subscription and line-1 callback gating.
@@ -338,7 +338,9 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         const bool was_noglider = (s.value.flags & KILN_RULES_NO_GLIDER) != 0;
         const bool now_noglider = (d.flags & KILN_RULES_NO_GLIDER) != 0;
         const auto scoped = [](const KilnRulesPlayer& p) {
-            return p.active_altar_placement || (p.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
+            return p.active_altar_placement ||
+                   (p.flags & (KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | KILN_RULES_BUILD_OUTSIDE_BASES |
+                               KILN_RULES_IGNORE_NO_BUILD_ZONES));
         };
         const bool was_altar = scoped(s.value), now_altar = scoped(d);
         const auto jumps = [](const KilnRulesPlayer& p) { return (p.flags & KILN_RULES_AIR_JUMPS) || p.air_jump_speed > 0.0f; };
