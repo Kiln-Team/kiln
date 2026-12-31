@@ -6,6 +6,7 @@
 // the write).
 #include "../survivors.cpp"
 #include "../summon_staff.cpp"
+#include "../../world/entity_changes.h"
 
 #include <atomic>
 #include <chrono>
@@ -106,7 +107,14 @@ const void* KILN_CALL w_component(KilnEntity e, uint32_t h, uint32_t* size) {
     if (h == kBase && e == kAltar) return *size = 48, base_comp;
     return nullptr;
 }
+int saved_walks = 0;                                       // searches of the world for the survivors
+kw::entity_changes::Log& world_feed = kw::entity_changes::log();  // which entities came and went
+int32_t KILN_CALL wc_read(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) {
+    return world_feed.read(epoch, cursor, out, cap, n);
+}
+KilnWorldChangesInternalApi WC_ = {{sizeof(KilnWorldChangesInternalApi), KILN_WORLD_CHANGES_INTERNAL_VERSION}, &wc_read};
 KilnResult KILN_CALL w_find(uint32_t h, KilnEntity* out, uint32_t cap, uint32_t* n) {
+    if (h == kSaved) ++saved_walks;
     std::vector<KilnEntity> v;
     if (h == kSaved || h == kCommon) for (auto& [e, x] : npcs) v.push_back(e);
     if (h == kBed) for (auto& [e, x] : beds) v.push_back(e);
@@ -148,6 +156,7 @@ KilnResult KILN_CALL s_spawn(const KilnSpawnRequest* q, KilnEntity* out) {
         n.pos = use_spawn_pos_override ? spawn_pos_override : q->position;
         set_home(n, use_spawn_home_override ? spawn_home_override : q->position);
         npcs[e] = n;
+        world_feed.record(e, KILN_WORLD_CHANGE_BORN);
         *out = e;
         return KILN_OK;
     }
@@ -220,6 +229,7 @@ const void* KILN_CALL a_service(KilnStr n, uint32_t) {
     if (s == KILN_GAMEPLAY_SERVICE) return &G_;
     if (s == KILN_BUILD_SERVICE) return &B_;
     if (s == KILN_TICK_POST_INTERNAL_SERVICE) return &TP_;
+    if (s == KILN_WORLD_CHANGES_INTERNAL_SERVICE) return &WC_;
     return nullptr;
 }
 KilnResult KILN_CALL a_register(KilnOwner, KilnStr, const void*) { return KILN_OK; }
@@ -276,6 +286,7 @@ void setup() {
     A_.constant = &a_constant, A_.service = &a_service, A_.register_service = &a_register, A_.subscribe_world = &a_sub_world;
     A_.subscribe_tick = &a_sub_tick, A_.symbol = &a_symbol, A_.server_world = &a_world;
     g_clock = [] { return t_ms; };
+    world_feed.start();
     survivors_main(&A_, 5);
     survivors_ready();
     // two survivors: A (locked, a plain world Bool) and B (unlocked), both in the world near two beds
@@ -805,6 +816,70 @@ void summon_moved_villager() {
 }
 }  // namespace
 
+// Five minutes of a world in which the game moves a bed, a survivor leaves, comes back as another entity and changes
+// beds in between. `text`: what observe made of it, step by step.
+int observed_minutes(bool fed, std::string* text) {
+    npcs.clear(), beds.clear(), g_seen.clear();
+    beds[3000] = beds[3001] = 0;
+    KilnWorldEvent end{};
+    end.kind = KILN_WORLD_SERVER, end.event = KILN_WORLD_STOPPING;
+    on_world(&end, nullptr);
+    world_feed.invalidate();
+    g_world_changes = fed ? &WC_ : nullptr;
+    const auto comes = [](KilnEntity e, int who, uint32_t bed) {
+        Npc n;
+        std::memcpy(n.guid, roster[who].guid, 16);
+        n.pos = {100, 50, 100};
+        set_home(n, n.pos);
+        npcs[e] = n;
+        bed_field(e) = bed;
+        world_feed.record(e, KILN_WORLD_CHANGE_BORN);
+    };
+    const auto goes = [](KilnEntity e) {
+        world_feed.record(e, KILN_WORLD_CHANGE_RETIRED);
+        npcs.erase(e);
+    };
+    comes(2000, 0, 3000);
+    comes(2001, 1, 0);
+    uint64_t cursor = g_events.last();
+    const int before = saved_walks;
+    const uint64_t first = t_step;
+    text->clear();
+    while (t_step - first < 7200) {
+        const uint64_t at = t_step - first;
+        if (at % 3 == 0) world_feed.record(static_cast<uint32_t>(9000 + at), KILN_WORLD_CHANGE_BORN);  // something else
+        if (at == 1000) bed_field(2000) = 3001;
+        if (at == 2000) goes(2001);
+        if (at == 3000) comes(2050, 1, 0);
+        if (at == 4000) bed_field(2050) = 3000;
+        if (at == 5000) goes(2000), comes(2051, 0, 0);
+        if (at == 5001) bed_field(2051) = 3001;
+        if (at == 6000) bed_field(2051) = 0;
+        step();
+        KilnSurvivorEvent evs[8]{};
+        uint32_t n = 0;
+        t_events(cursor, evs, 8, &n);
+        for (uint32_t i = 0; i < n; ++i) {
+            *text += std::to_string(at) + ": " + std::to_string(evs[i].before.entity) + " bed " + std::to_string(evs[i].before.bed) +
+                     " -> " + std::to_string(evs[i].after.bed) + "\n";
+            cursor = evs[i].sequence;
+        }
+        if (at % 50 == 0)
+            for (const auto& [npc, state] : g_seen) *text += std::to_string(npc) + " is " + std::to_string(state.entity) + "\n";
+    }
+    return saved_walks - before;
+}
+
+void observing_walks_only_for_a_change() {
+    std::string plain, fed;
+    const int walks_plain = observed_minutes(false, &plain), walks_fed = observed_minutes(true, &fed);
+    std::printf("observe: %d walks over the world without the feed, %d with it\n", walks_plain, walks_fed);
+    check(plain == fed && plain.find("bed 3000 -> 3001") != std::string::npos && plain.find("bed 0 -> 3000") != std::string::npos,
+          "observe: the same events and survivors at the same steps with and without the feed");
+    check(walks_plain > 250, "observe: without the feed it walks once a second");
+    check(walks_fed <= 7200 / 640 + 6, "observe: with the feed it walks for a change and once in 640 steps");
+}
+
 int main() {
     setup();
     recruit_drains();
@@ -819,6 +894,7 @@ int main() {
     summon_new_villager_never_stood();
     summon_new_villager_must_still_live_alone_with_home();
     summon_moved_villager();
+    observing_walks_only_for_a_change();
     // N4: the world refused the bed program after on_ready: survivors.assign is no longer advertised
     prog_state = KILN_PROGRAM_REFUSED;
     publish_caps();

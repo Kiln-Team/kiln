@@ -20,8 +20,35 @@
 #include <vector>
 
 #include "kiln_world_changes_internal.h"
+#include "services/kiln_world.h"
 
 namespace kw {
+
+// The ports of EntityList over kiln.world. Without `changes` (not on this build) every update walks.
+struct WorldPorts {
+    const KilnWorldApi* world;
+    const KilnWorldChangesInternalApi* changes;
+    uint32_t hash;
+
+    int32_t read_changes(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t capacity, uint32_t* n) const {
+        return changes ? changes->read(epoch, cursor, out, capacity, n) : KILN_WORLD_CHANGES_INACTIVE;
+    }
+    bool find(std::vector<KilnEntity>* out) const {
+        uint32_t n = 0;
+        out->resize(256);
+        KilnResult rc = world->find(hash, out->data(), 256, &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+            out->resize(n + 64);
+            rc = world->find(hash, out->data(), static_cast<uint32_t>(out->size()), &n);
+        }
+        out->resize(rc == KILN_OK ? std::min<size_t>(n, out->size()) : 0);
+        return rc == KILN_OK;
+    }
+    bool has(KilnEntity entity) const {
+        uint32_t size = 0;
+        return world->component(entity, hash, &size) != nullptr;
+    }
+};
 
 class EntityList {
 public:
