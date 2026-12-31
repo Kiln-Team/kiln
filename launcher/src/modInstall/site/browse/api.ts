@@ -295,8 +295,19 @@ export type InstallResult =
  *  bytes while they come. */
 export const INSTALL_TASK = "mod_browse_install";
 export const BYTES_EVENT = "kiln://mod-browse-bytes";
-/** At most ten a second. `project` is the one the player pressed. */
-export interface Bytes { task: TaskId; project: string; target: Target; done: number; total: number }
+/** At most ten a second. Shared across every mod install / update task kind. */
+export interface Bytes {
+  task: TaskId;
+  project: string;
+  target: Target;
+  done: number;
+  total: number;
+  resumed?: number;
+  stage?: string;
+  item?: number;
+  items?: number;
+  itemName?: string;
+}
 
 // ---------------------------------------------------------------- the commands
 

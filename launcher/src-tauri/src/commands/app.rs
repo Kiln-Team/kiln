@@ -438,6 +438,16 @@ pub fn spawn_task_to(
     spawn_task_to_staged(sink, kind, title, None, work)
 }
 
+/// [`spawn_task_to`] whose closure receives the task's id (for progress events bound to the task).
+pub fn spawn_task_with_id(
+    sink: &Sink,
+    kind: &str,
+    title: String,
+    work: impl FnOnce(super::TaskId, &mut dyn Progress) -> Result<serde_json::Value, Error> + Send + 'static,
+) -> super::TaskId {
+    spawn_task_to_inner(sink, kind, title, None, work)
+}
+
 /// [`spawn_task_to`] with an initial `Task.stage` present on the very first `kiln://task` event.
 pub fn spawn_task_to_staged(
     sink: &Sink,
@@ -445,6 +455,16 @@ pub fn spawn_task_to_staged(
     title: String,
     stage: Option<&str>,
     work: impl FnOnce(&mut dyn Progress) -> Result<serde_json::Value, Error> + Send + 'static,
+) -> super::TaskId {
+    spawn_task_to_inner(sink, kind, title, stage, move |_, p| work(p))
+}
+
+fn spawn_task_to_inner(
+    sink: &Sink,
+    kind: &str,
+    title: String,
+    stage: Option<&str>,
+    work: impl FnOnce(super::TaskId, &mut dyn Progress) -> Result<serde_json::Value, Error> + Send + 'static,
 ) -> super::TaskId {
     let mut p = match new_task(sink, kind, title, stage) {
         Ok(p) => p,
@@ -457,13 +477,14 @@ pub fn spawn_task_to_staged(
         }
     };
     let id = p.task.id.clone();
+    let work_id = id.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let alone = ALONE_KINDS.contains(&p.task.kind.as_str());
         let _writing = (!alone).then(crate::state::writing);
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if !alone && let Some(e) = crate::snapshot::startup::refusal() { return Err(e); }
-            if p.task.kind == "mod_updates_auto" { work(&mut p) }
-            else { crate::process_check::interactive(|| work(&mut p)) }
+            if p.task.kind == "mod_updates_auto" { work(work_id, &mut p) }
+            else { crate::process_check::interactive(|| work(work_id, &mut p)) }
         }))
             .unwrap_or_else(|_| Err(Error::new(ErrorCode::Internal, "the task panicked (a bug; see launcher.log)")));
         drop(_writing);

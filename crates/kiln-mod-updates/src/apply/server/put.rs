@@ -30,12 +30,14 @@ pub fn fetch(ctx: &Ctx, host: &dyn Host, plan: &Plan, groups: Option<&[String]>,
     let games = here.runtime(ctx.dirs, host);
     let _alone = download::alone(ctx.dirs, progress)?;
     download::drop_old(ctx.dirs);
+    let chosen: Vec<_> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).collect();
+    let total_items: u32 = chosen.iter().map(|g| download::planned_items(&here.profile, g)).sum();
+    let mut item_index = 0u32;
     let mut out = Fetched::default();
     let mut got = Vec::new();
-    for group in plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))) {
+    for group in chosen {
         canceled(progress)?;
-        progress.stage("download");
-        match download::download_group(ctx, &here.profile, group, progress) {
+        match download::download_group(ctx, &here.profile, group, &mut item_index, total_items, progress) {
             Ok(g) => got.push(g),
             Err(e) if e.code == ErrorCode::Canceled => return Err(e),
             Err(error) => out.failed.push(group.failed(error)),

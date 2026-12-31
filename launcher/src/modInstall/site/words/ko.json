@@ -204,6 +204,22 @@
         "other": "{name}을(를) {count}곳에 설치했습니다"
       },
       "partialToast": "{name}: {done}곳 설치됨, {failed}곳 실패함"
+    },
+    "progress": {
+      "waiting": "다른 설치가 끝나길 기다리는 중",
+      "downloading": "다운로드 중",
+      "checking": "다운로드 확인 중",
+      "unpacking": "압축 푸는 중",
+      "placing": "{place}에 넣는 중",
+      "placingAny": "넣는 중",
+      "linking": "kiln.nexus에 연결하는 중",
+      "of": "{done} / {total}",
+      "resumed": "{at}부터 이어받기",
+      "itemOf": "{item} / {items}",
+      "etaSec": "약 {n}초 남음",
+      "etaMin": "약 {n}분 남음",
+      "etaHour": "약 {h}시간 {m}분 남음",
+      "stalled": "kiln.nexus에서 {seconds}초 동안 데이터가 오지 않았습니다. 계속 시도 중입니다"
     }
   },
   "pack": {

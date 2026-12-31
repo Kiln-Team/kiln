@@ -176,6 +176,11 @@ span.k-bw-do { cursor: default; }
 .k-btn.k-bw-do.going { position: relative; overflow: hidden; color: var(--k-text-0); }
 .k-bw-do.going .k-bw-faces { position: relative; }
 .k-bw-do-bar { position: absolute; inset: 0 auto 0 0; width: var(--p); background: linear-gradient(90deg, rgba(255, 112, 31, .3), rgba(255, 112, 31, .5)); transition: width .2s linear; }
+.k-bw-do.going.indeterminate .k-bw-do-bar { width: 38%; animation: k-bw-slide 1.25s ease-in-out infinite; transition: none; }
+@keyframes k-bw-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(290%); } }
+.k-bw-do-wrap { position: relative; display: inline-flex; }
+.k-bw-do-tip { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20; width: max-content; max-width: 300px; padding: 5px 8px; border: 1px solid var(--k-line-strong, var(--k-line)); border-radius: 6px; background: var(--k-bg-2); color: var(--k-text-0); font-size: 12px; line-height: 1.35; box-shadow: 0 4px 12px rgba(0, 0, 0, .35); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .12s; }
+.k-bw-do-wrap:hover .k-bw-do-tip, .k-bw-do-wrap:focus-within .k-bw-do-tip { opacity: 1; visibility: visible; }
 .k-bw-do.wait { opacity: .5; }
 .k-bw-do-row { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -387,8 +392,9 @@ span.k-bw-do { cursor: default; }
 .deck-bw-hero.blank { grid-template-columns: 26rem; }
 .deck-bw-hero-text { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
 .deck-bw-hero-text .deck-line { display: block; line-height: 1.35; }
-.deck-bw-going { position: relative; }
+.deck-bw-going { position: relative; overflow: hidden; }
 .deck-bw-going > i { position: absolute; inset: 0 auto 0 0; background: rgba(255, 112, 31, .42); transition: width .2s linear; }
+.deck-bw-going.indeterminate > i { animation: k-bw-slide 1.25s ease-in-out infinite; transition: none; }
 .deck-bw-going > span { position: relative; }
 .deck-bw-h { margin: .5rem 0 -.375rem; font: 650 1.1875rem/1.3 var(--k-font-ui); color: var(--k-text-2); }
 .deck-bw-text { max-width: 62rem; }
