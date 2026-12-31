@@ -647,7 +647,7 @@
         ],
         "literals": [
           "native/services/vfx/texture_turns.cpp#kFreePages the pool's allocator at +8 and its free pages at +0x10, as in the data store's",
-          "native/services/vfx/texture_turns.cpp#kNoRoom the allocator's answers 0x27 (no room) and 0x26 (no node left)"
+          "native/services/vfx/texture_turns.cpp#kNoNode the allocator's answers 0x26 (no node left) and 0x27 (no room)"
         ]
       },
       "hooks": [
@@ -667,11 +667,11 @@
             "vfx/texture_loader.records",
             "vfx/texture_record.error"
           ],
-          "at": "native/services/vfx/texture_turns.cpp#answer"
+          "at": "native/services/vfx/texture_turns.cpp#Turns::answer"
         }
       ],
       "evidence": [
-        "native/services/vfx/texture_turns.cpp#frame",
+        "native/services/vfx/texture_turns.cpp#Turns::frame",
         "docs/re/effect-pictures.md#3-no-room-in-the-pool-dis-code-run"
       ],
       "note": "Only when mods bring effect textures. Room is made with the game's own routine (vfx/EffectEvict), for idle effects of mods only, from the FxController's update. Without it a texture that finds no room stays away for the session, as in the game."
