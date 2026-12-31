@@ -3,7 +3,7 @@
 //! about the player's choice, so a mod that is taken out by hand is simply no longer chosen.
 
 use super::install::{Copies, From, Have, Row};
-use super::updates::{Site, file_title, mods_in, of_record};
+use super::updates::{Site, file_title, fits, mods_in, of_record};
 use super::{Record, mod_kind};
 use crate::manifest::{ModKind, Side};
 use crate::updates::apply::{name_of, shown};
@@ -51,10 +51,16 @@ pub(super) struct Picks {
     pub picked: BTreeSet<usize>,
 }
 
-/// The files the optional file `n` needs a mod of.
-fn needs(record: &Record, n: usize) -> impl Iterator<Item = usize> {
+/// The files the optional file `n` needs a mod of. (A copy from elsewhere that it works with is as good as theirs.)
+fn needs(copies: &Copies, there: &[Have], n: usize) -> impl Iterator<Item = usize> {
+    let record = copies.record;
+    let theirs = |kind: ModKind, id: &str, range: &str| there.iter()
+        .any(|h| h.kind == kind && h.r.id.eq_ignore_ascii_case(id) && !copies.is_own(&h.r) && fits(range, &h.r.version));
     record.files[n].deps.iter().flatten().filter(|d| d.kind_of == "required" && d.project.as_deref() == Some(record.project.as_str()))
-        .filter_map(|d| record.optional_with(mod_kind(&d.kind)?, &d.mod_id)).filter(move |of| *of != n)
+        .filter_map(move |d| {
+            let kind = mod_kind(&d.kind)?;
+            record.optional_with(kind, &d.mod_id).filter(|of| *of != n && !theirs(kind, &d.mod_id, &d.range))
+        })
 }
 
 /// The mods of file `n` that run at `runs`.
@@ -81,7 +87,7 @@ impl Picks {
         let stays = |n: usize| have.contains(&n) && copies_of(n).filter(|h| copies.is_own(&h.r)).all(|h| copies.is_this(&h.r));
         let mut queue: Vec<usize> = picked.iter().copied().filter(|n| !stays(*n)).collect();
         while let Some(n) = queue.pop() {
-            for other in needs(record, n).filter(|other| offered.contains(other)) {
+            for other in needs(copies, there, n).filter(|other| offered.contains(other)) {
                 if picked.insert(other) {
                     queue.push(other);
                 }
@@ -102,7 +108,7 @@ impl Picks {
             let (file, mods) = (&record.files[n], mods_in(record, n));
             let instead = there.iter().filter(|h| !self.have.contains(&n) && super::updates::lists(&mods, h.kind, &h.r.id))
                 .map(|h| Instead { name: name_of(site.client().dirs, &h.r), version: shown(&h.r.version), from: copies.came_from(&h.r) }).collect();
-            let mut needs: Vec<String> = needs(record, n).map(|of| record.files[of].sha256.clone()).collect();
+            let mut needs: Vec<String> = needs(copies, there, n).map(|of| record.files[of].sha256.clone()).collect();
             needs.sort();
             needs.dedup();
             OptionalFile {
