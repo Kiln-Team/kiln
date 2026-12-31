@@ -52,6 +52,19 @@ clients (`26430625`, `27054636`, `27063612`, `27093864`, `27234833`, `27410447`)
   `body_regions` hidden-region blend shapes already applied in AFTER. An optional `-100` observe tap on
   `preview/HairGradientTap` captures modded barber/creator hair and beard gradients after `character_editor.cpp`.
 
+### Bone shapes and proportions on a preview
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86). Sets with a rig block and no strands are drawn on the figure too
+([strand-slots.md](strand-slots.md#sets-with-a-rig-block-and-no-strands)).
+
+- A figure never reads a character's rows in the world. Its bone shapes are the ones of `set_preview_shapes`: save slot -1 for the
+  figure of the character creator, the barber, the inventory and the dye window, the save slot's own for a character in the main
+  menu's list (`LiveFigureGame::save_slot`, from the subject's kind and slot).
+- Its sizes are the ones the figure is drawn with (`kps::preview_sizes`): the same layer the preview's thickness comes from. An
+  unsized slot and an unmarked figure have none.
+- `publish_preview_pose_thickness` takes the set's bone flags beside its parents, so bones that follow the body are thickened
+  along the player's bone here as in the world. Test: `own_bones_follow` in `bone_service_test.cpp`.
+
 ## 3. Clock, first-update hold, shape thickness, and clean-up
 
 - **Clock:** `preview/Update` receives signed `nowNs` (`r8`) and `elapsedNs` (`r9`). `ClockState` uses `nowNs` delta

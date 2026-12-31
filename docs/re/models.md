@@ -436,7 +436,8 @@ Creature bodies are cooked today (docs/kiln/modding/models.md, Skinned models). 
 - Material flag bit 6 ("Foliage") on weapons; `RenderModelMaterial.materialFlags` = the material's own flags (sword: equal).
 - Joint name hash remains open. Blend-shape format is in [building.md](building.md) §3.4; dev.28 cloth/chain
   containers, packed scalars and chain frame are below. New authored cosmetic simulation still needs a client check.
-- How the renderer culls a skinned mesh animated outside its stored `boundingBox`, which is the exact bind-pose bounds on the game's own models.
+- What `boundingBox` is for, and whether a single mesh's sphere is tested. The GPU culling goes by the model's `boundingSphere` and reads no pose
+  ([bone-layer.md](bone-layer.md#bones-that-follow-the-body)); the box is the exact bind-pose bounds on the game's own models.
 - Pickup models (an item lying on the ground): which reference the pickup entity draws (`overridePickupEntity` is null on weapons).
 
 ## 9. Cloth and chains2 (dev.28; client 26430625 / server 26430253)
