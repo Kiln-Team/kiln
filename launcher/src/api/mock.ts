@@ -267,13 +267,15 @@ function downloadSteps(b: RuntimeBundle): TaskStep[] {
 interface MockManifest { id: string; name: string; version: string; side: "client" | "server" | "both"; requires?: Record<string, string>;
   incompatible?: string[]; phase?: NativePlanEntry["phase"]; description?: string; clients?: "none" | "kiln" | "mod";
   /** EMF: mod.json `depends` (id -> range, or {version, optional, url}). */
-  depends?: Record<string, string | { version?: string; optional?: boolean; url?: string }> }
+  depends?: Record<string, string | { version?: string; optional?: boolean; url?: string }>;
+  /** Kiln: the mods it can't do without, by their range. */
+  dependencies?: Record<string, string> }
 
 const seedMods: Record<ModKind, MockManifest[]> = {
   kiln: [
     { id: "new-items", name: LONG_COOK_NAME ? "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition" : "New Items", version: "1.0.0", side: "both", description: "Cloned weapons and armor", clients: "kiln" },
     { id: "big-stacks", name: "Big Stacks", version: "0.3.1", side: "server", description: "Larger stack sizes", clients: "none" },
-    { id: "more-hotbars", name: "More Hotbars", version: "2.1.0", side: "client", requires: { "ui-lib": "^1.0" }, description: "Two extra hotbars" },
+    { id: "more-hotbars", name: "More Hotbars", version: "2.1.0", side: "client", requires: { "ui-lib": "^1.0" }, dependencies: { "new-items": ">=1.0" }, description: "Two extra hotbars" },
     { id: "night-sky", name: "Night Sky", version: "0.9.0", side: "client", incompatible: ["weather-plus"], description: "Darker nights" },
     { id: "weather-plus", name: "Weather Plus", version: "1.4.2", side: "both", description: "More weather" },
   ],

@@ -542,6 +542,7 @@
       "tabs": "Części tej strony",
       "tab": {
         "about": "Opis",
+        "addons": "Dodatki",
         "pictures": "Obrazy",
         "versions": "Wersje",
         "changes": "Lista zmian"
@@ -564,6 +565,10 @@
       "open": "Otwórz na kiln.nexus",
       "report": "Zgłoś",
       "reportHint": "Otwiera jego stronę w przeglądarce, gdzie możesz go zgłosić"
+    },
+    "addons": {
+      "lead": "Dodatki do {title}. Każdy to osobny mod i działa tylko z nim.",
+      "for": "Dodatek do {title}"
     },
     "version": {
       "here": "Masz tę wersję",

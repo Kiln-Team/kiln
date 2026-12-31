@@ -499,6 +499,7 @@
       "tabs": "本页内容",
       "tab": {
         "about": "介绍",
+        "addons": "附加组件",
         "pictures": "图片",
         "versions": "版本",
         "changes": "更新日志"
@@ -521,6 +522,10 @@
       "open": "在 kiln.nexus 打开",
       "report": "举报",
       "reportHint": "在浏览器中打开它的页面，可在那里举报"
+    },
+    "addons": {
+      "lead": "为 {title} 增添内容。每个都是独立的模组，必须与它一起使用。",
+      "for": "{title} 的附加组件"
     },
     "version": {
       "here": "你已有此版本",

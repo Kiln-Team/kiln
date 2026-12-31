@@ -1,7 +1,7 @@
 // "Remove its settings too" (owner 2026-11-20; docs/kiln/launcher/app.md, Remove): the remove dialog, desktop and Deck,
 // has the box unchecked, so a removed mod's settings stay and come back when it is added again; checked, its settings go
 // with its last Library version (library_remove's `settings`, kiln_manage::mod_settings). Removing one version of
-// several keeps the mod, so no box. Browser mock: `__kilnMock.settingsRemoved()` lists the mods whose settings went.
+// several keeps the mod, so no box. The dialog also names the profile's mods that need the one that goes; it forbids nothing. Browser mock: `__kilnMock.settingsRemoved()` lists the mods whose settings went.
 import { expect, test, type Page } from "@playwright/test";
 
 const HINT = "Remove settings from this game and your profiles. Some mods store saved progress in these files. Kiln keeps a copy in backups.";
@@ -45,6 +45,20 @@ test.describe("desktop", () => {
     await openRemove(page, "New Items");
     dialog = page.getByRole("dialog", { name: "Remove New Items?" });
     await expect(dialog.getByRole("checkbox", { name: /Remove its settings too/ })).not.toBeChecked();
+  });
+
+  test("the mods of the profile that need it are named; Remove works all the same", async ({ page }) => {
+    await desktop(page);
+    await openRemove(page, "Night Sky");
+    await expect(page.getByRole("dialog", { name: "Remove Night Sky?" }).getByTestId("remove-needed")).toHaveCount(0);
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await openRemove(page, "New Items");
+    const dialog = page.getByRole("dialog", { name: "Remove New Items?" });
+    await expect(dialog.getByTestId("remove-needed")).toHaveText("More Hotbars needs New Items and won't work without it.");
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => libraryIds(page)).not.toContain("new-items");
+    expect(await libraryIds(page)).toContain("more-hotbars");
   });
 
   test("a mod with several versions: its whole Remove has the box and takes the settings after the last version", async ({ page }) => {
@@ -91,6 +105,8 @@ test.describe("desktop", () => {
     await box("New Items").click({ modifiers: ["Shift"] });
     await page.getByRole("toolbar", { name: "Selected mods" }).getByRole("button", { name: "Remove…" }).click();
     const dialog = page.getByRole("dialog", { name: "Remove 3 mods?" });
+    // the one that needs New Items goes with it
+    await expect(dialog.getByTestId("remove-needed")).toHaveCount(0);
     const settings = dialog.getByRole("checkbox", { name: /Remove their settings too/ });
     await expect(settings).not.toBeChecked();
     await expect(dialog).toContainText("Remove settings from this game and your profiles. Some mods store saved progress in these files. Kiln keeps a copy in backups.");
@@ -136,6 +152,7 @@ test.describe("Deck", () => {
     await expect(settings).toContainText("Remove its settings too");
     await expect(settings).toContainText(HINT);
     await expect(settings).toContainText("Off");
+    await expect(dialog.getByTestId("remove-needed")).toHaveText("More Hotbars needs New Items and won't work without it.");
     await pad(page, "a");
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => libraryIds(page)).not.toContain("new-items");

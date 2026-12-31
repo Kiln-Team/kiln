@@ -117,6 +117,25 @@ test("a mod's page: pictures go with the buttons, an older version is asked abou
   await expect(page.getByRole("heading", { name: "Ember UI Library" })).toBeVisible();
 });
 
+test("a mod's add-ons are a part of its page, and each leads back to its main mod", async ({ page }) => {
+  await deck(page, "/deck/browse/mod/weather-plus");
+  await id(page, "bw-tab-addons").click();
+  await expect(page.getByTestId("deck-addons").locator(".deck-row")).toHaveCount(2);
+  await expect(id(page, "bw-addon-deep-winter")).toContainText(/1\.0\.0 · .* MB · by Wren/);
+  await expect(id(page, "bw-addon-whispering-shroud")).toContainText("Beta");
+  await seek(page, "bw-addon-deep-winter");
+  await press(page, "a");
+  await expect(page.getByRole("heading", { name: "Deep Winter", level: 1 })).toBeVisible();
+  await expect(id(page, "bw-tab-addons")).toHaveCount(0);
+  await expect(id(page, "bw-main")).toHaveText("Add-on for Weather Plus");
+  await id(page, "bw-do").click();
+  await expect(id(page, "bw-do")).toHaveText("Installed");
+  await id(page, "bw-main").click();
+  await expect(page.getByRole("heading", { name: "Weather Plus", level: 1 })).toBeVisible();
+  await id(page, "bw-tab-addons").click();
+  await expect(id(page, "bw-addon-deep-winter")).toContainText("Installed");
+});
+
 for (const look of ["new", "classic"] as const) {
   test(`${look}: an older version over a newer copy: the pad reaches "Stay on this version" and the hold`, async ({ page }) => {
     await deck(page, "/deck/browse/mod/lantern-glow", {}, look);
