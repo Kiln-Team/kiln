@@ -43,7 +43,7 @@ enum class ModelCase { Shared, Missing, Contradictory, WrongTemplate, Truncated,
 ModelCase second = ModelCase::Shared;
 bool child = false, missing_pose = false;
 uint32_t template_flags = 0, transforms = 0;
-uint32_t walks = 0, item_reads = 0;
+uint32_t walks = 0, item_reads = 0, template_gets = 0;
 bool helper = false, linked = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false, player_spawned = false;
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_GAMEDATA_SERVICE) return gd_on ? &gd : nullptr;
@@ -214,7 +214,11 @@ int main() {
         s->has_template = 1;
         return KILN_OK;
     };
-    spawn.template_get = [](const KilnGuid*, KilnTemplateInfo* t) -> KilnResult { t->flags = template_flags; return KILN_OK; };
+    spawn.template_get = [](const KilnGuid*, KilnTemplateInfo* t) -> KilnResult {
+        ++template_gets;
+        t->flags = template_flags;
+        return KILN_OK;
+    };
     queries.header = {sizeof queries, KILN_QUERIES_VERSION};
     queries.coverage = [](uint32_t, const KilnVec3* lo, const KilnVec3*, KilnQueryCoverage* c) -> KilnResult {
         c->resident = lo->x >= 0;
@@ -269,7 +273,7 @@ int main() {
     KilnBuildPropGeometry hit{};
     hit.size = sizeof hit;
     auto query = [&] { return kb::props_overlapping(&q, &hit, 1, &r); };
-    assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 2 && hit.prop.entity == 5000);
+    assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 1 && hit.prop.entity == 5000);
     assert(reads == 2 && resolves == 1);
     assert(transforms == 2 && item_reads == 2);
     assert(hit.prop.position.x == 500 && hit.model_min[0] == 1 && hit.model_max[0] == 999);
@@ -384,7 +388,7 @@ int main() {
     assert(query() == KILN_OK && !r.complete && !r.count && !template_reads &&
            r.incomplete == KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN);
     gd.header.size = sizeof gd;
-    assert(query() == KILN_OK && r.complete && r.scanned == 2 && r.count == 1 && hit.prop.entity == 5000);
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.prop.entity == 5000);
     assert(template_reads == 1 && hit.model_min[0] == 9 && hit.model_max[0] == 11);
     assert(hit.flags == (KILN_BUILD_GEO_COLLIDER | KILN_BUILD_GEO_MATCH_COLLIDER));
     assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.flags == KILN_BUILD_GEO_COLLIDER);
@@ -557,7 +561,7 @@ int main() {
                r.undecided == 1 && r.count == hits);
     };
     decided(1);  // the shelf at x = 1000: no match, and nothing undecided
-    assert(r.scanned == 2 && hit.prop.entity == 5000);
+    assert(r.scanned == 1 && hit.prop.entity == 5000);
     q.filter = KILN_BUILD_PROPS_ALL;  // Build.PlanSite's own query over a site
     q.max = {32, 16, 32};
     decided(1);
@@ -731,7 +735,7 @@ int main() {
     template_flags = KILN_TEMPLATE_FLAG_KNOWN;
     assert(kb::prop_geometry(5000, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && hit.parts == 1 &&
            hit.model_min[0] == 1 && hit.model_max[0] == 999);
-    assert(query() == KILN_OK && r.complete && r.scanned == 2 && r.count == 1 && hit.prop.entity == 5000);
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.prop.entity == 5000);
     child = linked = true;
     assert(kb::prop_geometry(5000, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && hit.parts == 3 &&
            hit.model_max[1] == 27 && hit.model_max[2] == 38 && hit.model_min[2] == 5);
@@ -747,8 +751,125 @@ int main() {
     player_spawned = child = linked = false;
     template_flags = 0;
     count = 9001;
-    walks = transforms = reads = item_reads = resolves = 0;
-    assert(query() == KILN_OK && r.complete && r.scanned == count && r.count == 1);
+    walks = transforms = reads = item_reads = resolves = template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1);
     assert(walks == 1 && reads == count && transforms == count && item_reads == count && resolves == 1);
+    // Only the one prop whose bound reaches the query is classified and measured; the 9,000 far props are skipped.
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+
+    // Same skip check in collider mode over 9,001 props (1 reaching, 9,000 far at x = 1000).
+    q.extent = KILN_BUILD_EXTENT_COLLIDER;
+    template_gets = kb::g_measure_calls = template_reads = 0;
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.prop.entity == 5000);
+    assert(template_gets == 1 && kb::g_measure_calls == 1 && template_reads == 1);
+
+    // When no prop can reach the box, none is classified or measured at all (model and collider).
+    q.min = {5000, 0, 0};
+    q.max = {5010, 10, 10};
+    for (uint32_t ext : {uint32_t{KILN_BUILD_EXTENT_MODEL}, uint32_t{KILN_BUILD_EXTENT_COLLIDER}}) {
+        q.extent = ext;
+        template_gets = kb::g_measure_calls = 0;
+        assert(query() == KILN_OK && r.complete && r.count == 0 && r.scanned == 0 && r.undecided == 0);
+        assert(template_gets == 0 && kb::g_measure_calls == 0);
+    }
+    q.min = {0, 0, 0};
+    q.max = {10, 10, 10};
+
+    // Spatial pre-check edge cases:
+    // 1. Large prop whose origin is far outside the box (x = 2455, scaled up) but whose body reaches in.
+    // 2. Far prop (x = 5000) whose model or collider cannot be measured: still sets incomplete and undecided.
+    // 3. Entity without a readable position (transform returns NOT_FOUND): treated as today.
+    count = 3;  // entities 5000 and 5001
+    const auto saved_transform = world.transform;
+    static double s_root_x = 2455, s_leaf_x = 5000;
+    static float s_root_scale = 5.f;
+    static bool s_root_missing_pose = false;
+    s_root_x = 2455;
+    s_leaf_x = 5000;
+    s_root_scale = 5.f;
+    s_root_missing_pose = false;
+    world.transform = [](KilnEntity e, KilnTransform* t) -> KilnResult {
+        ++transforms;
+        if (e == 5000 && s_root_missing_pose) return KILN_ERR_NOT_FOUND;
+        if (e == 5001 && missing_pose) return KILN_ERR_NOT_FOUND;
+        t->position = {e == 5000 ? s_root_x : s_leaf_x, 5, 5};
+        t->rotation[0] = t->rotation[1] = t->rotation[2] = 0;
+        t->rotation[3] = 1;
+        t->scale[0] = t->scale[1] = t->scale[2] = e == 5000 ? s_root_scale : 1.f;
+        return KILN_OK;
+    };
+    // 1a. Model mode: 5000 at x=2455 with scale 5 and lmin[0]=-499 reaches [-40, 4950] -> hits [0, 10]; 5001 at x=5000 skipped.
+    q.extent = KILN_BUILD_EXTENT_MODEL;
+    second = ModelCase::Shared;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 1 && hit.prop.entity == 5000);
+    assert(hit.model_min[0] == -40 && hit.model_max[0] == 4950);
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    // 1b. Collider mode: 5000 at x=2455 with scale 5 and offset -490 reaches [0, 10] -> hits [0, 10]; 5001 at x=5000 skipped.
+    q.extent = KILN_BUILD_EXTENT_COLLIDER;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 1 && hit.prop.entity == 5000);
+    assert(hit.model_min[0] == 0 && hit.model_max[0] == 10);
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+
+    // 1c. Multi-part prop whose root is far outside (x=2000) but whose child stands inside [0, 10] (x=5): matched.
+    s_root_scale = 1.f;
+    s_leaf_x = 5.0;
+    child = true;
+    second = ModelCase::Shared;
+    q.extent = KILN_BUILD_EXTENT_MODEL;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && r.complete && r.count == 1 && r.scanned == 1 && hit.prop.entity == 5000 && hit.parts == 2);
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    child = false;
+    s_leaf_x = 5000.0;
+
+    // 2a. Far prop (5001 at x=5000) that can't be measured (model missing): NOT skipped, marks undecided & incomplete.
+    q.extent = KILN_BUILD_EXTENT_MODEL;
+    s_root_scale = 1.f;  // 5000 at x=2000 (reach 499) is now far from [0, 10] too
+    second = ModelCase::Missing;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && !r.complete && r.count == 0 && r.scanned == 1 && r.undecided == 1 &&
+           (r.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN));
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    // 2b. Far prop (5001 at x=5000) that can't be measured (collider unknown shape): NOT skipped, marks undecided & incomplete.
+    q.extent = KILN_BUILD_EXTENT_COLLIDER;
+    shelf_id = kmr::fnv_guid(guid3);
+    shelf_modes = R"([{"attachmentSlot":"Root","dataArray":[{"$type":"UnknownShape"}]}])";
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && !r.complete && r.count == 0 && r.scanned == 1 && r.undecided == 1 &&
+           (r.incomplete & KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN));
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    shelf_id = 0;
+
+    // 3a. Entity without a readable position (5001 missing_pose) with non-empty model & collider: NOT skipped, undecided.
+    second = ModelCase::Shared;
+    missing_pose = true;
+    q.extent = KILN_BUILD_EXTENT_MODEL;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && !r.complete && r.count == 0 && r.scanned == 1 && r.undecided == 1 &&
+           (r.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN));
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    q.extent = KILN_BUILD_EXTENT_COLLIDER;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && !r.complete && r.count == 0 && r.scanned == 1 && r.undecided == 1 &&
+           (r.incomplete & KILN_BUILD_OVERLAP_COLLIDER_UNKNOWN));
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    // 3b. Entity without a readable position whose template has no model / no collider: still measured & complete as today.
+    second = ModelCase::Empty;
+    q.extent = KILN_BUILD_EXTENT_MODEL;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && r.complete && r.count == 0 && r.scanned == 1 && r.undecided == 0);
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    absent = true;
+    q.extent = KILN_BUILD_EXTENT_COLLIDER;
+    template_gets = kb::g_measure_calls = 0;
+    assert(query() == KILN_OK && r.complete && r.count == 0 && r.scanned == 1 && r.undecided == 0);
+    assert(template_gets == 1 && kb::g_measure_calls == 1);
+    absent = false;
+    missing_pose = false;
+    second = ModelCase::Shared;
+    world.transform = saved_transform;
+
     std::puts("prop bounds runtime: PASS");
 }
