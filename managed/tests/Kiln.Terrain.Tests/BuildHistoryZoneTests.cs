@@ -344,6 +344,24 @@ public sealed class BuildHistoryZoneTests
     }
 
     [Fact]
+    public async Task Right_beside_a_base_is_outside_it()
+    {
+        using var kiln = Start();
+        const string owner = "player:95214";
+        var box = new CellBox(64, 104, 64, 2, 2, 2);  // 32..33 m on x and z, 52..53 m on y
+        Fill(kiln, box, 2, As(95214));
+        var options = new BuildHistoryOptions { BasePermission = _ => false };
+        Base(704, new(35, 52.5, 32.5), 2);  // from 33 m on x: they share a face
+        var undo = (await kiln.Run(() => Build.UndoWith(owner, null, options)))!;
+        Assert.True(undo.Complete, undo.Reason);
+        var redo = (await kiln.Run(() => Build.RedoWith(owner, null, options)))!;
+        Assert.True(redo.Complete, redo.Reason);
+        Base(705, new(34.5, 52.5, 32.5), 2);  // from 32.5 m: the row of cells beside it is inside
+        var inside = (await kiln.Run(() => Build.UndoWith(owner, null, options)))!;
+        Assert.Equal((BuildRefusal.Base, 705u), (inside.Refusal, inside.Zone));
+    }
+
+    [Fact]
     public async Task Without_a_permission_a_reversal_writes_inside_bases_as_before()
     {
         using var kiln = Start();

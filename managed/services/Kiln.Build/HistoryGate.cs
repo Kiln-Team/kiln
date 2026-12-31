@@ -190,11 +190,8 @@ internal sealed class HistoryGate
 
     private uint Zone(HistoryBox box, GameplayActions actions) => Build.ZoneRefusing(_actor, box.Low, box.High, actions);
 
-    // Touching counts, as for kiln.build's and Water's own base checks.
-    private static bool Touches(HistoryBox box, PlayerBase b) =>
-        box.High.X >= b.Center.X - b.Half.X && box.Low.X <= b.Center.X + b.Half.X
-        && box.High.Y >= b.Center.Y - b.Half.Y && box.Low.Y <= b.Center.Y + b.Half.Y
-        && box.High.Z >= b.Center.Z - b.Half.Z && box.Low.Z <= b.Center.Z + b.Half.Z;
+    // Sharing only a face is outside, as for kiln.build's and Water's own base checks.
+    private static bool Touches(HistoryBox box, PlayerBase b) => BuildWaterWorld.InBase(b, box.Low, box.High);
 
     private bool Permits(PlayerBase b)
     {
