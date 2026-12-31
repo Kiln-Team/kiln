@@ -748,3 +748,40 @@ fn an_update_that_only_takes_a_file_out_goes_on_the_players_word_and_says_what_w
     w.undo(s.history);
     assert_eq!(w.mods(), ["chimes 1.0.0", "lamp 1.1.0"]);
 }
+
+#[test]
+fn a_download_that_fails_leaves_every_mod_of_the_version_as_it_was() {
+    let mut w = lamps("optional-broken-off");
+    w.choose("lamps", &["Night"]);
+    let night = beside("Night", &[("night", "2.1.0"), ("stars", "1.0.0")]);
+    w.publish_with(new("lamps", "1.1.0", &["lamp"]), &[night]);
+    let url = format!("https://cdn.frostdev.io/f/{}.zip", crate::hash::sha256_hex(&night.zip()));
+    w.b.site.put(&url, super::site::ok(b"half of it".to_vec()));
+    let plan = w.plan(&["lamp"]);
+    assert!(matches!(w.update(&plan).as_slice(), [Outcome::Failed(_)]));
+    assert_eq!(w.mods(), ["lamp 1.0.0", "night 2.0.0", "stars 1.0.0"]);
+    w.b.site.put(&url, super::site::ok(night.zip()));
+    updated(&w.update(&plan));
+    assert_eq!(w.mods(), ["lamp 1.1.0", "night 2.1.0", "stars 1.0.0"]);
+}
+
+#[test]
+fn two_projects_with_the_same_mod_in_a_file_do_not_touch_each_others() {
+    let mut w = lamps("optional-shared");
+    w.publish_with(new("torches", "1.0.0", &["torch"]), &[beside("Torch chimes", &[("chimes", "3.0.0")])]);
+    w.choose("lamps", &["Chimes"]);
+    w.choose("torches", &[]);
+    assert_eq!(w.mods(), ["chimes 1.0.0", "lamp 1.0.0", "torch 1.0.0"]);
+    let (_, view, _) = w.ticked("torches", &["Torch chimes"]);
+    assert_eq!(view.optional[0].instead[0].version, "1.0.0", "the list says whose place it takes");
+    w.choose("torches", &["Torch chimes"]);
+    assert_eq!(list(&w.view("lamps", None).0.optional), ["Chimes", "Night"]);
+    // from here on it is the other project's: neither an update nor a tick of the first one takes it away
+    w.publish_with(new("lamps", "1.1.0", &["lamp"]), &[NIGHT]);
+    updated(&w.update(&w.plan(&["lamp"])));
+    w.choose("lamps", &["Night"]);
+    w.choose("lamps", &[]);
+    assert_eq!(w.mods(), ["chimes 3.0.0", "lamp 1.1.0", "torch 1.0.0"]);
+    w.choose("torches", &[]);
+    assert_eq!(w.mods(), ["lamp 1.1.0", "torch 1.0.0"]);
+}
