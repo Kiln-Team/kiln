@@ -25,6 +25,7 @@ import { HearthWhisper } from "../../shell/ForgeHearth";
 import { glimmerProps } from "../../ui/motion";
 import { ElapsedClock, clock, usePlayControl } from "../../shell/play";
 import { kilnStat } from "../../shell/playWord";
+import { inTheWayWords } from "../../shell/kilnInTheWay";
 import { applyingWord } from "../../shell/applying";
 import { startWords } from "../../shell/startProgress";
 import { StartBar } from "../../shell/StartPanel";
@@ -167,12 +168,15 @@ export default function Home() {
     : mods.count.off ? t("deck.shared.modsOnOff", { count: mods.count.on, off: mods.count.off }) : t("deck.shared.modsOn", { count: mods.count.on });
   const boot = bootLine(launch.data);
   const kilnVer = rt?.receipt?.runtime.version ?? null;
+  const inWay = inTheWayWords(rt);
   // Kiln's state and its next step
   let kilnWord: { text: string; tone: "ok" | "warn" | "err" | "idle" };
   if (!game) kilnWord = { text: t("deck.home.gameNotFound"), tone: "warn" };
   else if (change?.state === "failed") kilnWord = { text: t("deck.shared.whatFailed", { what: change.what }), tone: "err" };
   else if (!rt) kilnWord = { text: t("deck.shared.checking"), tone: "idle" };
   else if (!rt.installed) kilnWord = { text: kiln.shroudforge ? t("deck.home.shroudforgeHere") : t("deck.shared.kilnNotInstalled"), tone: "warn" };
+  // installed, but another DLL has Kiln's place: what is in the way, as Doctor says it
+  else if (inWay) kilnWord = { text: inWay.title, tone: "err" };
   // (dev.29) the game's Kiln came with a test build; Play puts this launcher's own in first (shell/play.ts)
   else if (rt.switchBack) kilnWord = { text: t("deck.home.kilnFromBeta", { version: kilnLabel(kilnVer ?? ""), to: kilnLabel(rt.switchBack.to) }), tone: "warn" };
   else if (rt.upgradeAvailable) kilnWord = { text: t("deck.home.kilnUpdateReady", { version: kilnLabel(kilnVer ?? "") }), tone: "warn" };
@@ -381,7 +385,7 @@ export default function Home() {
             {!setup && <div className="deck-d6-stats">
               <button
                 type="button"
-                className="deck-d6-stat-btn"
+                className={"deck-d6-stat-btn" + (inWay ? " in-way" : "")}
                 data-deck-id="home-runtime"
                 data-deck-a={t("common.open")}
                 onFocus={() => setFocusModKey(null)}
@@ -389,7 +393,7 @@ export default function Home() {
                   if (!game) setOpen("find");
                   // (33.17) the install only once the status says Kiln is not in the game; before it, the Kiln screen
                   else if (kilnStat({ known: !!s, failed: !!status.error, installed: !!rt?.installed }) === "missing" && !kiln.shroudforge) setOpen("install");
-                  else if (rt?.upgradeAvailable) setOpen("update");
+                  else if (rt?.upgradeAvailable && !inWay) setOpen("update");
                   else nav("/deck/kiln");
                 }}
               >
@@ -399,7 +403,7 @@ export default function Home() {
                   {kilnVer && <code className="deck-mono" title={kilnLabel(kilnVer)}>{kilnVer.split("+")[0]}</code>}
                 </span>
                 <span className={`deck-d6-stat-val ${runtimeTone}`} data-testid="deck-kiln-state">
-                  {rt?.installed && !rt.upgradeAvailable && !rt.switchBack && change?.state !== "failed" ? t("newLook.runtimeReady") : kilnWord.text}
+                  {rt?.installed && !inWay && !rt.upgradeAvailable && !rt.switchBack && change?.state !== "failed" ? t("newLook.runtimeReady") : kilnWord.text}
                 </span>
               </button>
 
@@ -442,7 +446,7 @@ export default function Home() {
               <div className="deck-d6-load-titlewrap">
                 <h2>{t("newLook.modsTitle")}</h2>
                 <span className="deck-d6-lit" data-testid="deck-mods">
-                  {count ? t("newLook.litCount", { on: mods.count.on, total: visibleRows.length }) : mods.loading ? t("deck.mods.reading") : null}
+                  {count ? t("newLook.litCount", { on: mods.count.on, total: mods.count.on + mods.count.off }) : mods.loading ? t("deck.mods.reading") : null}
                 </span>
               </div>
               <div className="deck-d6-load-tools">

@@ -122,6 +122,8 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
             Ok(false) => match game_data(input, false, None, t0.checked_add(budget)) {
                 Ok((f, _)) => Ok(Seen { findings: f.into_iter().collect(), ..Seen::default() }),
                 Err(why) if why == OUT_OF_TIME => Ok(Seen::cut_short()),
+                // its normal state, so this check is done: nothing found, nothing left out
+                Err(why) if why == super::SHROUDFORGE_WRITES_DATA => Ok(Seen::default()),
                 Err(why) => Err(why),
             },
             Ok(true) => Err("Steam is updating or checking the game's files: the data files were not compared.".into()),

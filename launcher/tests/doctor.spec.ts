@@ -81,6 +81,16 @@ test("a game without problems says so", async ({ page }) => {
   await expect(page.getByTestId("doctor-findings").locator("input, textarea")).toHaveCount(0);
 });
 
+test("a check that only says something is normal does not count as unfinished", async ({ page }) => {
+  await page.goto("/?mock=doctor-notes#/doctor");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(page.getByText("Kiln Doctor found nothing to fix")).toBeVisible();
+  await expect(page.getByText("Nothing to fix.")).toBeVisible();
+  await expect(page.getByTestId("doctor-notes")).toContainText("ShroudForge's own loader prepares the game's data files itself");
+  await expect(page.getByText("Some checks could not finish.")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "What Kiln Doctor couldn't check" })).toHaveCount(0);
+});
+
 test("all header controls fit at 1280px with Pack Studio and Community", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   // every tab shown (Settings > General > Tabs): the widest header
