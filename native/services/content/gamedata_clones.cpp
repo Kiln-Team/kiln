@@ -146,6 +146,9 @@ struct Def {
     std::string added_shape;                  // what of "addEvents" the bytes were built from (added_shape_of)
     std::vector<std::string> added_notes;     // warnings from building them
     bool shape_told = false;                  // the log said once that the list is another one now
+    gjson built_parts = gjson::object();      // templates: the parts the bytes were built from (parts_of)
+    std::string parts_told;                   // the parts the log last said wait for the next start
+    KilnOwner base_waits = 0;                 // whose definition with another base was refused while these bytes are in the game
     std::set<uint32_t> layered_subs;          // sub-sequences whose entries hold field layers of the added events
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
     std::map<uintptr_t, Registration> sequence_failures;
@@ -542,6 +545,51 @@ std::string added_shape_of(const gjson& body) {
     return out;
 }
 
+// The parts of a template that are in its bytes, which are built once in a process: {"<key of the definition>": {"<component or
+// path>": <what it says>}}. "fields" are layers over the bytes and are not among them.
+gjson parts_of(const gjson& body) {
+    gjson out = gjson::object();
+    for (const char* key : {"removeComponents", "addComponents", "copyComponents", "growArrays", "stripCombatColliders"}) {
+        const auto f = body.find(key);
+        if (f == body.end() || *f == false) continue;
+        gjson& part = out[key] = gjson::object();
+        if (f->is_object()) part = *f;
+        else if (!f->is_array()) part[key] = *f;
+        else
+            for (const gjson& name : *f) part[name.is_string() ? name.get<std::string>() : name.dump()] = true;
+    }
+    return out;
+}
+
+// What the definition says now that the clone's bytes were not built from: component or path -> the definition's key. Empty for a
+// stand-in, which has its own word for it.
+std::map<std::string, std::string> parts_waiting(const Def& d) {
+    std::map<std::string, std::string> out;
+    if (d.section != KILN_GD_TEMPLATES || !d.data || d.placeholder) return out;
+    const gjson now = parts_of(d.body);
+    static const gjson none = gjson::object();
+    const auto compare = [&](const gjson& a, const gjson& b) {
+        for (const auto& [key, part] : a.items()) {
+            const auto other = b.find(key);
+            const gjson& others = other == b.end() ? none : *other;
+            for (const auto& [name, v] : part.items())
+                if (const auto o = others.find(name); o == others.end() || !same_definition_json(*o, v)) out.emplace(name, key);
+        }
+    };
+    compare(now, d.built_parts);
+    compare(d.built_parts, now);
+    return out;
+}
+
+// "templates x: no component UpgradeStorage", for a component that waits for the next start with its definition
+bool only_waits(const std::string& err, const std::set<std::string>& waiting) {
+    static constexpr std::string_view kNone = "no component ";
+    const size_t at = err.rfind(kNone);
+    if (at == std::string::npos) return false;
+    const std::string name = err.substr(at + kNone.size());
+    return std::any_of(waiting.begin(), waiting.end(), [&](const std::string& w) { return lower(w) == lower(name.substr(0, name.find('#'))); });
+}
+
 std::string kind_brief(uint32_t type) {
     const TType* t = type_hash(type);
     return t ? t->brief : "?";
@@ -719,6 +767,13 @@ void apply_fields(Def& d, const GEntry& e) {
             // a joined player's too: the server's list can be another one than the last server's
             if (!std::exchange(d.shape_told, true)) LOGW("gamedata: clone %s: %s", d.name.c_str(), d.warnings.back().c_str());
         }
+        std::string parts;
+        for (const auto& [name, key] : parts_waiting(d)) parts += (parts.empty() ? "" : ", ") + name + (name == key ? "" : " (" + key + ")");
+        if (!parts.empty()) {
+            d.warnings.push_back("changed after this template was built, so in the game from the next start: " + parts);
+            if (parts != d.parts_told) LOGW("gamedata: clone %s: %s", d.name.c_str(), d.warnings.back().c_str());
+        }
+        d.parts_told = std::move(parts);
     };
     if (layered && d.applied_addr == e.addr && d.applied_failures == failures && d.applied_mod == d.mod &&
         same_definition_json(d.applied_fields, inputs)) {
@@ -777,6 +832,11 @@ void apply_fields(Def& d, const GEntry& e) {
         }
         if (d.section == KILN_GD_SEQUENCES) apply_added_fields(d, **c, &errs);
     }
+    // a field of a component the clone has only from the next start on: the note says so, once for all of them
+    std::set<std::string> waiting;
+    for (const Def* part : chain)
+        for (const auto& [name, key] : parts_waiting(*part)) waiting.insert(name);
+    std::erase_if(errs, [&](const std::string& e) { return only_waits(e, waiting); });
     d.applied_fields = errs.empty() ? std::move(inputs) : gjson{};
     d.applied_addr = e.addr;
     d.applied_mod = d.mod;
@@ -2608,6 +2668,7 @@ void register_template(Def& d, uintptr_t world) {
         size_t n = 0;
         if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);
+            d.built_parts = parts_of(d.body);
         } else {
             // A resource once served is registered by the game's own loop into every later world: with no place for it in
             // this one it is not served at all, so that loop never gets more than a table holds (gamedata_template_room.h).
@@ -2634,6 +2695,7 @@ void register_template(Def& d, uintptr_t world) {
                 d.state = "waiting", d.problem = err;
                 return;
             }
+            d.built_parts = parts_of(d.body);
             if (!put_clone(A, &key, bytes, d)) {
                 refuse(d, "kiln.assets refused the new resource");
                 return;
@@ -5350,7 +5412,11 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         if (it->placeholder && !d.placeholder && it->data && (it->base != d.base || it->name != d.name))
             return fail("its placeholder is in the game, made with the base " + it->base + " and the name " + it->name +
                         ": a definition with others takes its GUID back at the next start, if the game takes it");
-        if (!local_wins && it->base != d.base && it->data) return fail("a registered clone cannot change its base (" + it->base + "); use a new GUID");
+        if (!local_wins && it->base != d.base && it->data) {
+            it->base_waits = owner;
+            return fail("a registered clone cannot change its base (" + it->base + ") while the game runs: the new one is in the game from "
+                        "the next start (a new GUID: at once)");
+        }
         if (!local_wins && it->name != d.name && it->data) return fail("a registered clone cannot change its name (" + it->name + "); use a new GUID");
         if (local) {
             // the content sync (a server's definitions, or the round-trip self-check) of a clone this game defines
@@ -5427,7 +5493,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         }
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = std::move(d.body), it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground,
-            it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod, it->keeps = d.keeps;
+            it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod, it->keeps = d.keeps, it->base_waits = 0;
         if (state == "redefined" || state == "restored" || refused_def) it->reg_id = {};  // a receipt for the old content no longer names it
         if (refused_def) {
             it->state = "pending", it->problem.clear(), it->refusal = 0;
@@ -6092,6 +6158,26 @@ uint64_t clones_export_fingerprint() {
         add(&registered, 1), add(&has_data, 1), add(&d.orphan, 1), add(&d.placeholder, 1);
     }
     return h;
+}
+
+// What waits for the next start: a loaded mod's definitions that ask for other parts than their clones were built with.
+gjson clones_waiting() {
+    std::lock_guard l1(store_mutex());  // before g_mu, as everywhere
+    std::lock_guard lock(g_mu);
+    if (take_retired()) publish_budget();
+    gjson out = gjson::array();
+    const auto add = [&](const Def& d, const std::string& mod, const std::string& what, const std::string& key) {
+        if (!mod.empty())
+            out.push_back({{"mod", mod}, {"section", section_name(d.section)}, {"name", d.name}, {"what", what},
+                           {"reason", "RestartRequired: \"" + key + "\" changed after the clone was built"}});
+    };
+    for (const Def& d : g_defs) {
+        if (d.base_waits && !g_gone.count(d.base_waits)) add(d, mod_of_label(owner_label(d.base_waits)), "base", "base");
+        if (d.orphan || g_gone.count(d.owner)) continue;
+        for (const auto& [name, key] : parts_waiting(d)) add(d, d.mod, name, key);
+        if (d.section == KILN_GD_SEQUENCES && d.data && added_shape_of(d.body) != d.added_shape) add(d, d.mod, "addEvents", "addEvents");
+    }
+    return out;
 }
 
 uint64_t clones_export_changes() { std::lock_guard lock(g_mu); return g_export_changes; }
