@@ -6,9 +6,12 @@
 // the game code it calls is their own continuations and vfx/EffectEvict, which gives back what an idle effect holds
 #include "texture_pool_hook.h"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -49,6 +52,7 @@ std::atomic<bool> g_warned{false};  // a texture without room was answered
 std::mutex g_mu;  // everything below
 std::vector<Texture> g_textures;
 std::vector<Effect> g_effects;
+std::map<std::array<uint8_t, 16>, size_t> g_place;   // a GUID's place in g_effects
 std::string g_missed;                                // the last texture the game's log named as without room
 uint64_t g_slot_first_ms = 0, g_slot_last_ms = 0;    // its lines about a full slot table, without a break
 Plan g_plan;          // what the effects' loader was made with
@@ -99,7 +103,10 @@ void* make_loader(void* allocator, void* config) {
         if (!loader) {
             // The device has no room for the larger pool. Without a loader the game has no effects at all, so once more, now
             // exactly the game's own call: the first one gave everything back.
-            p = refused(p);
+            {
+                std::lock_guard lock(g_mu);
+                p = refused(p, g_effects);
+            }
             loader = g_hook.call<void*>(allocator, config);
         }
     }
@@ -112,7 +119,7 @@ void* make_loader(void* allocator, void* config) {
     const std::string line = boot_line(p, loader != nullptr);
     if (!loader)
         KV_E("%s", line.c_str());
-    else if (p.refused || !p.fits())
+    else if (p.refused || (!p.fits() && !p.turns))
         KV_W("%s", line.c_str());
     else
         KV_I("%s", line.c_str());
@@ -227,6 +234,8 @@ void set_mods(std::vector<Texture> textures, std::vector<Effect> effects) {
         std::lock_guard lock(g_mu);
         g_textures = std::move(textures);
         g_effects = std::move(effects);
+        g_place.clear();
+        for (size_t i = 0; i < g_effects.size(); ++i) g_place.try_emplace(g_effects[i].guid, i);
     }
     g_mods.store(any, std::memory_order_relaxed);
     if (!any || !g_api) return;  // no real game (the simulated one of labs): no pool
@@ -242,7 +251,7 @@ bool hold_textures() {
     {
         std::lock_guard lock(g_mu);
         if (g_textures.empty()) return true;
-        hold = g_made && g_plan.fits();
+        hold = g_made && (g_plan.fits() || g_plan.turns);
         // Asked while a world runs, so the renderer is long up: its loader was made without the hook seeing it. Said once.
         unseen = g_on && !g_seen;
         g_seen = true;
@@ -250,6 +259,18 @@ bool hold_textures() {
     if (unseen)
         KV_W("effect textures: the game made its pool without Kiln, so the mods' textures share the game's own. Some effects may be invisible");
     return hold;
+}
+
+bool holds(const uint8_t guid[16]) {
+    std::array<uint8_t, 16> key;
+    std::copy_n(guid, key.size(), key.begin());
+    std::lock_guard lock(g_mu);
+    const auto it = g_place.find(key);
+    if (it != g_place.end() && g_effects[it->second].load == Load::play) return false;
+    if (g_textures.empty()) return true;
+    if (!g_made) return false;
+    // an effect Kiln did not build (the game's, or one a mod brings in another way) counts nowhere: only while everything fits
+    return g_plan.fits() || (g_plan.turns && it != g_place.end() && it->second < g_plan.held.size() && g_plan.held[it->second]);
 }
 
 bool makes_room() { return g_turns.active(); }

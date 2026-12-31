@@ -22,9 +22,12 @@ void start(const KilnApi* api, KilnOwner owner);
 // that finds no room. {}: none (a build that was taken back).
 void set_mods(std::vector<Texture> textures, std::vector<Effect> effects = {});
 
-// Whether Kiln may hold effects' textures for the whole session (Vfx.Preload): a texture held is never given back, so only
-// while everything the mods bring fits the pool. Without mod textures: yes.
+// Whether Kiln may hold effects at all for the whole session (Vfx.Preload). A texture held is never given back, so where not everything
+// the mods bring fits the pool and Kiln cannot make room in it: no. Without mod textures: yes.
 bool hold_textures();
+// Whether it may hold this one: everything fits, or it is one the plan holds beside the room for the others' turns. Never an effect
+// whose author wants it loaded when it plays.
+bool holds(const uint8_t guid[16]);
 
 // Whether make_room has anything to do: mods bring effect textures and the game's loader was made with Kiln watching.
 bool makes_room();

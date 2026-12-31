@@ -187,9 +187,10 @@ public:
     virtual bool server_has(uint32_t /*entity*/) { return false; }
     virtual uint32_t create_direct(const Frame& f, const uint8_t guid[16]) = 0;  // the game's RenderCreateVfx, returns the instance
     virtual void preload(const Frame& f, const uint8_t guid[16]) = 0;
-    // Whether a preload may keep its reference now. It pins the VFX's textures in the effects' texture pool for the session
-    // (texture_pool.h), so the real game says no while the mods' textures do not all fit.
+    // Whether preloads may keep their references now, and whether this one may. One pins the VFX's textures in the effects' texture pool
+    // for the session (texture_pool.h), so while the mods' textures do not all fit, the real game holds what the plan says.
     virtual bool may_hold() const { return true; }
+    virtual bool holds(const uint8_t /*guid*/[16]) const { return true; }
     // Makes room in that pool for effects whose textures find none (texture_turns.h). Once an update, not inside the queue's lock.
     virtual void make_room(void* /*fxc*/) {}
     // The effects' data store, one buffer every loaded VFX takes a block of (data_store.h): what a VFX takes in it (fxc may be null:

@@ -1176,6 +1176,18 @@ static void test_data_store(const uint8_t built[16]) {
     check(sim_preloads() == before + 311 && logged("effect data: 313 effects stay loaded for the session (1219 KiB), 11 load when they first play") == 1,
           "data store: a game effect that is held counts too");
 
+    // one whose textures take turns with others (texture_pool_hook.h holds)
+    sim_set_not_held(0xe0);
+    for (uint32_t i = 0; i < 3; ++i) {
+        const auto g = nth_guid(i ? 0xe0 : 0xe1, i);
+        sim_add_known(g.data());
+        core_preload(g.data());
+    }
+    ticks(1);
+    check(sim_preloads() == before + 311 && logged("effect data: 313 effects stay loaded for the session (1219 KiB), 14 load when they first play") == 1,
+          "data store: one that is not to stay is counted, not held");
+    sim_set_not_held(-1);
+
     // the queue: as many as the larger VFX table has places (Kiln.Blocks preloads every registered effect in one update, up to 2,485 of
     // them). The full queue of test_preload_queue was the one warning.
     const int unknown = logged("vfx: preload: unknown VFX"), full = logged("VFX are waiting already");

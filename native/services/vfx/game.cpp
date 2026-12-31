@@ -547,6 +547,7 @@ public:
     }
 
     bool may_hold() const override { return texpool::hold_textures(); }
+    bool holds(const uint8_t guid[16]) const override { return texpool::holds(guid); }
 
     void make_room(void* fxc) override {
         if (!texpool::makes_room() || !g_guard_on.load(std::memory_order_relaxed)) return;

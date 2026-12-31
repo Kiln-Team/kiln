@@ -175,6 +175,12 @@ std::vector<tp::Effect> effects(int n) {
     for (int i = 0; i < n; ++i) out.push_back({"More Spells", {static_cast<uint8_t>(i), static_cast<uint8_t>(i >> 8), 1}, {"t" + std::to_string(i)}});
     return out;
 }
+const uint8_t* guid(int i) {
+    static uint8_t g[16];
+    std::memset(g, 0, sizeof g);
+    g[0] = static_cast<uint8_t>(i), g[1] = static_cast<uint8_t>(i >> 8), g[2] = 1;
+    return g;
+}
 // A frame of the game's: the effects' update, then its loader tries the waiting picture. true: that is done.
 bool frame(bool waits = true) {
     g_ms += 16;
@@ -209,6 +215,7 @@ void with_mods() {
     check(game_makes(kOther, 128 * MiB) == &g_loader && g_calls.size() == 1 && own_call(g_calls[0], 128 * MiB), "the other loader is made as it was");
     check(game_makes(kEffects) == &g_loader && g_calls.size() == 2 && own_call(g_calls[1], (256 + 76) * MiB), "the effects' loader gets the larger pool, nothing else changes");
     check(said(KILN_LOG_INFO, "and 55 MiB of mods (More Spells 55) in a pool of 332 MiB"), "the boot line");
+    check(tp::holds(guid(3)) && tp::holds(guid(999)), "every one of them, whoever brings it");
     check(tp::hold_textures() && !g_writes, "preloads hold; nothing goes through the raw tier");
 }
 void refused() {
@@ -217,7 +224,7 @@ void refused() {
     g_free = 300 * MiB;
     check(game_makes(kEffects) == &g_loader && g_calls.size() == 2 && own_call(g_calls[0], 332 * MiB) && own_call(g_calls[1]),
           "refused: once more, exactly as the game asked");
-    check(said(KILN_LOG_WARN, "could not make a pool of 332 MiB: it has its own 256 MiB") && !tp::hold_textures(), "said, and nothing is held");
+    check(said(KILN_LOG_WARN, "could not make a pool of 332 MiB: it has its own 256 MiB") && !tp::holds(guid(0)), "said, and nothing is held");
 }
 void refused_twice() {
     start();
@@ -227,6 +234,7 @@ void refused_twice() {
     check(said(KILN_LOG_ERROR, "nor its own of 256 MiB") && !tp::hold_textures() && !said(KILN_LOG_WARN, "without Kiln"), "said");
 }
 void no_room_on_the_card() {
+    g_no_turns = true;
     start();
     uint64_t memory = 256 * MiB;  // a sixteenth: 16 MiB
     std::memcpy(g_device.pad + 0x400, &memory, sizeof memory);
@@ -235,7 +243,7 @@ void no_room_on_the_card() {
     check(g_calls.size() == 1 && own_call(g_calls[0], 272 * MiB) && said(KILN_LOG_WARN, "may not fit") && !tp::hold_textures(), "the bound holds, and is said");
 }
 void memory_unknown() {
-    g_no_memory = true;
+    g_no_memory = g_no_turns = true;
     start(4096 * MiB);
     tp::set_mods(textures(400));
     game_makes(kEffects, 80 * MiB, 1);
@@ -312,6 +320,10 @@ void takes_turns() {
     tp::set_mods(textures(400), effects(400));  // 550 MiB: more than the card's share
     game_makes(kEffects);
     check(tp::makes_room() && !g_writes, "effects take turns");
+    // 512 slots, 147 of them for the game's and 64 for the turns: 301 stay
+    check(tp::hold_textures() && tp::holds(guid(0)) && tp::holds(guid(300)) && !tp::holds(guid(301)) && !tp::holds(guid(999)), "preloads hold what the plan keeps, and nothing Kiln did not count");
+    check(own_call(g_calls[0], (256 + 474) * MiB) && said(KILN_LOG_INFO, "in a pool of 730 MiB: 301 of the mods' 400 effects load at the start and stay") && !said(KILN_LOG_WARN, "effect textures"),
+          "the pool is what they and the turns take; said, and no warning");
     check(!frame() && g_made_pictures == 1 && g_records[64 + 0x38] == 0, "a picture without room: tried once, its error gone, again next frame");
     game_logs("[graphics] Could not create texture 'one'");
     check(!said(KILN_LOG_WARN, "invisible. Most used"), "the game's line alone is no warning");
@@ -380,6 +392,27 @@ void no_log() {
     game_makes(kEffects);
     check(own_call(g_calls[0], 332 * MiB) && said(KILN_LOG_WARN, "log is not readable"), "without the game's log the pool still grows");
 }
+void when_it_plays() {
+    start();
+    auto e = effects(40);
+    e[3].load = tp::Load::play;
+    tp::set_mods(textures(40), e);
+    check(!tp::holds(guid(4)), "before the pool is made nothing is held");
+    game_makes(kEffects);
+    check(own_call(g_calls[0], 332 * MiB) && tp::hold_textures() && !tp::holds(guid(3)) && tp::holds(guid(4)), "one that loads when it plays is not held");
+    tp::set_mods({}, e);
+    check(tp::hold_textures() && !tp::holds(guid(3)) && tp::holds(guid(4)), "nor without textures of mods");
+}
+void turns_in_the_games_pool() {
+    start();
+    auto e = effects(40);
+    e.push_back({"More Spells", {40, 0, 1}, {}});
+    tp::set_mods(textures(40), e);
+    g_free = 300 * MiB;
+    game_makes(kEffects);
+    check(tp::makes_room() && own_call(g_calls[1]) && said(KILN_LOG_WARN, "take turns in it"), "the larger pool refused: they take turns in the game's own");
+    check(tp::hold_textures() && !tp::holds(guid(0)) && tp::holds(guid(40)), "and only what needs no texture is held");
+}
 
 }  // namespace
 
@@ -399,7 +432,7 @@ int main() {
     const std::pair<const char*, void (*)()> cases[] = {{"without mods", without_mods}, {"with mods", with_mods}, {"refused", refused},
         {"refused twice", refused_twice}, {"no room on the card", no_room_on_the_card}, {"memory unknown", memory_unknown}, {"unreadable", unreadable},
         {"strange settings", strange_settings}, {"taken back", taken_back}, {"hook refused", hook_refused}, {"unknown build", unknown_build},
-        {"never seen", never_seen}, {"a texture without room", a_texture_without_room}, {"no log", no_log},
+        {"never seen", never_seen}, {"a texture without room", a_texture_without_room}, {"no log", no_log}, {"when it plays", when_it_plays}, {"turns in the game's pool", turns_in_the_games_pool},
         {"takes turns", takes_turns}, {"room ahead", room_ahead}, {"nothing left", nothing_left}, {"slots full", slots_full}, {"cannot turn", cannot_turn}, {"turns refused", turns_refused}};
     int failed = 0;
     for (const auto& [name, run] : cases) {

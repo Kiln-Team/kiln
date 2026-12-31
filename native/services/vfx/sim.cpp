@@ -205,6 +205,7 @@ public:
     void preload(const Frame&, const uint8_t*) override { ++preloads; }
     int64_t data_bytes(void*, const uint8_t guid[16]) override { return map_find(map(nullptr), guid) == 1 ? data_bytes_ : -1; }
     uint32_t hold_limit() const override { return hold_limit_; }
+    bool holds(const uint8_t guid[16]) const override { return guid[0] != not_held_; }
     bool data_use(void*, datastore::Use* out) override {
         if (!data_use_set_) return false;
         *out = data_use_;
@@ -222,6 +223,7 @@ public:
     }
     void add_known(const uint8_t guid[16]) { insert(guid, next_known_++); }
     int64_t data_bytes_ = -1;
+    int not_held_ = -1;  // the first byte of the GUIDs that do not stay
     uint32_t data_missing_ = 0, hold_limit_ = UINT32_MAX, next_known_ = kSimKnown;
     datastore::Use data_use_;
     bool data_use_set_ = false;
@@ -429,6 +431,7 @@ void sim_add_known(const uint8_t guid[16]) { sim()->add_known(guid); }
 void sim_set_data_bytes(int64_t bytes) { sim()->data_bytes_ = bytes; }
 void sim_set_data_missing(uint32_t bytes) { sim()->data_missing_ = bytes; }
 void sim_set_hold_limit(uint32_t bytes) { sim()->hold_limit_ = bytes; }
+void sim_set_not_held(int first_byte) { sim()->not_held_ = first_byte; }
 void sim_set_data_use(const datastore::Use* use) {
     sim()->data_use_set_ = use != nullptr;
     if (use) sim()->data_use_ = *use;
