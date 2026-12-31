@@ -1881,8 +1881,6 @@ internal static unsafe class CharacterEditorRuntime
         if (!look.ShapeNamed) overlay.Shape = null;
         else if (look.Shape.IsNormal && st.Mode == CharacterEditorNative.ModeBarber)
             (overlay.Shape, overlay.NormalShape) = (new LookShapeValue(), true);
-        // A barber draft that names a size speaks of the own bones too, also when there are none (LookShapeValue.OwnBones).
-        if (st.Mode == CharacterEditorNative.ModeBarber && overlay.Shape is { } named) named.OwnBones ??= new(StringComparer.Ordinal);
         var key = DraftKey.For(in st);
 
         // EncodeComponent writes the look fields only. Keep the remaining bytes of the current setup.
@@ -2134,8 +2132,11 @@ internal static unsafe class CharacterEditorRuntime
                 CharacterEditorParts.OnClosed();
 
                 if (mode == CharacterEditorMode.Barber && !_host.IsHosting)
+                {
+                    var own = effectiveOverlay?.Shape is null ? null : _host.OwnShape;
                     fixed (byte* setup = ev.Setup)
-                        CharacterEditorDraftNet.Finished(BarberOpening, effectiveOverlay, new(setup, CharacterEditorNative.SetupBytes));
+                        CharacterEditorDraftNet.Finished(BarberOpening, effectiveOverlay, new(setup, CharacterEditorNative.SetupBytes), own);
+                }
 
                 var finalLook = effectiveOverlay is { IsEmpty: false } ? effectiveOverlay.Over(gameLook) : gameLook;
                 if (mode == CharacterEditorMode.Creation && key.Id != Guid.Empty && effectiveOverlay is { IsEmpty: false })

@@ -25,7 +25,7 @@ import { gridKey, useEditorEnv } from './env.jsx';
 import { readOnly, useSession } from './session.js';
 import { COLOR_FIELDS, PROFILE_FIELDS, gameKnows, gameParts, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, styleName,
   swatch, viewOf, voiceBody, withPreset, hexId } from './looks.js';
-import { ID_FIELDS, clearLayer, decodeLook, layerEmpty, layerFields, layerParts, layerPlaces, overLook, shapeExtras, shapeOf, withPart, withPlace, withShape } from '../shared/character-look.mjs';
+import { ID_FIELDS, clearLayer, decodeLook, layerEmpty, layerFields, layerParts, layerPlaces, overLook, profileSize, shapeOf, withPart, withPlace, withProfileSize, withShape } from '../shared/character-look.mjs';
 import { MIN_KILN, modGroups, pendingMods, pickModField, pickRace, placeGroups, presetLook, runtimeReads, showsModLooks, useModLooks } from './mod-looks.js';
 import { gameName } from './game-names.js';
 import { lookArt } from './look-art.js';
@@ -1079,10 +1079,10 @@ export function ProfileLook({ value, onChange, disabled = false, mods: serverMod
   const named = PROFILE_FIELDS.some((f) => v[f] != null) || v.parts != null || v.shape != null;
   const sceneMods = Object.fromEntries(PROFILE_FIELDS.filter((f) => isModName(v[f])).map((f) => [f, v[f]]));
   const kiln = {
-    shape: <SizeTiles value={v.shape && Object.keys(v.shape).some((k) => k !== 'proportions' && k !== 'ownBones') ? v.shape : null} disabled={disabled} look={s.shown} scene={scene} keepWord={t('servers.characters.lookOwn')}
-      onChange={(shapeValue) => drop((n) => {
-        const kept = shapeValue ?? shapeExtras(n.shape);
-        if (kept) n.shape = kept; else delete n.shape;
+    shape: <SizeTiles value={profileSize(v.shape)} disabled={disabled} look={s.shown} scene={scene} keepWord={t('servers.characters.lookOwn')}
+      onChange={(size) => drop((n) => {
+        const shape = withProfileSize(n.shape, size);
+        if (shape) n.shape = shape; else delete n.shape;
       })} />,
     parts: parts.length ? <div className="ke-mcs" data-testid="profile-look-parts">{partCards}</div> : <Empty tab="parts" line={t('editor.look.partsNone')} />,
     mods: Object.keys(cards).length || parts.length

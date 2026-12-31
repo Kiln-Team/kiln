@@ -170,7 +170,7 @@ internal static class OwnBoneShapeSync
     /// <summary>How often a name that the catalogue has no joint for is looked up again: its mod's file can come or change without
     /// a word from the catalogue.</summary>
     private const int LookAgainMs = 1000;
-    private const int MostTold = 256;
+    private const int MostTold = 256;   // lines
 
     private static readonly object Gate = new();
     private static IOwnBoneHost _host = LiveHost.Instance;
@@ -183,6 +183,7 @@ internal static class OwnBoneShapeSync
     /// <summary>The entities the sink holds rows of.</summary>
     private static readonly HashSet<uint> Given = [];
     private static readonly HashSet<(string Name, string Why)> IdleTold = [];
+    private static int _idleLines;
     private static IOwnShapeSink? _sink;
     private static int _givenFor = -1, _resolvedFor = -1;
     private static long _resolvedAt;
@@ -206,6 +207,7 @@ internal static class OwnBoneShapeSync
             Received.Clear();
             Given.Clear();
             IdleTold.Clear();
+            _idleLines = 0;
             _sink = null;
             _givenFor = _resolvedFor = -1;
             _resolvedAt = 0;
@@ -299,17 +301,28 @@ internal static class OwnBoneShapeSync
     }
 
     /// <summary>The rows of a look's own bones, in the world or in a preview. A name of a loaded mod that draws nothing is said in the
-    /// log, once with each reason. Any thread.</summary>
+    /// log, once with each reason, and those of one set in one line: a mod that isn't cooked here has all of its bones there. Any
+    /// thread.</summary>
     internal static OwnBoneRow[] RowsOf(IReadOnlyDictionary<string, BoneAdjustment>? bones)
     {
         if (bones is null || bones.Count == 0) return [];
         var idle = new List<(string Name, string Why)>();
         var rows = OwnBoneNames.Rows(bones, idle);
-        foreach (var (name, why) in idle)
+        foreach (var set in idle.GroupBy(static i => (i.Name[..i.Name.IndexOf('/')], i.Why)))
         {
+            string[] names;
             lock (Gate)
-                if (IdleTold.Count >= MostTold || !IdleTold.Add((name, why))) continue;
-            _host.Log(LogLevel.Warn, $"own bones: a character's look adjusts {name}, and nothing of it is drawn: {why}. The look keeps it");
+            {
+                if (_idleLines >= MostTold) break;
+                names = [.. set.Where(static i => IdleTold.Add(i)).Select(static i => i.Name)];
+                if (names.Length == 0) continue;
+                _idleLines++;
+            }
+            const int named = 4;
+            var more = names.Length > named ? $" and {names.Length - named} more" : "";
+            var it = names.Length == 1 ? "it" : "them";
+            _host.Log(LogLevel.Warn, $"own bones: a character's look adjusts {string.Join(", ", names.Take(named))}{more}, and nothing of {it} is drawn: " +
+                $"{set.Key.Why}. The look keeps {it}");
         }
         return rows;
     }

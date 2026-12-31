@@ -286,12 +286,14 @@ foreach (var (bone, change) in CharacterBody.Of(player.Entity)?.OwnBones ?? Body
 - **At most 256 bones** on one character, of all mods together. An adjustment that changes nothing is left out.
 - **Which bones:** those a set makes `adjustable` in its block. The `AdjustableBones` of a set in `CharacterBones.Sets` list them, so
   a mod can offer sliders for another mod's set. An adjustment of another bone, or of one the set doesn't have, stays in the look and
-  draws nothing: kiln.log says so once for each name.
+  draws nothing: kiln.log says so once for each name, those of one set in one line.
 - **Over clips, under turns:** a clip that moves the ear moves the longer one, and `CharacterBones.Set` comes on top.
 - **Uneven sizes** (three different numbers) belong on the last bone of a line. The bones below take their parent's size, and are skewed
   by an uneven one. How light falls on an unevenly sized part is not known yet.
 - **A mod that is missing, or another version of it:** a name nobody knows stays in the look and in the save, is not sent and
   not drawn, and works again when the mod is back. The log is silent about a mod that isn't loaded.
+  On a server the players should have the same version of the mod as the server: a bone is sent by its number in the set, so where
+  a version lists the bones differently another bone moves.
 - **Like the rest of the shape** it is part of the look: the same events, saved with the character, compared by value. Colliders, step
   height, camera and labels don't follow it, nor do hits and reach.
 - **Kiln clients** get it on `kiln:own-bone-shapes`, a channel of its own: a Kiln without it draws the rest of the look. A host draws its own world.
