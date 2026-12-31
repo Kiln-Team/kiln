@@ -12465,7 +12465,7 @@
       "oldData": "Użyj danych sprzed aktualizacji",
       "alsoFor": "Zmienia je to też dla: {profiles}.",
       "noCopy": "Nie ma kopii danych sprzed aktualizacji, więc zostają obecne.",
-      "leaves": "Usuwane, bo dodała to aktualizacja: {names}"
+      "leaves": "Usuwane: {names}"
     },
     "history": {
       "open": "Co się zmieniło",

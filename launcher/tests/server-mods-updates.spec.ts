@@ -771,14 +771,14 @@ test("an update that brought a mod: What changed lists it, and going back says t
   await page.getByRole("complementary", { name: "Selected mod" }).getByTestId("details-goback").click();
   const back = page.getByTestId("server-back-window");
   await expect(back).toContainText("Isle Guard goes back to 1.0.0.");
-  await expect(back).toContainText("Removed again, because the update added it: Lamp Oil");
+  await expect(back).toContainText("Removed again: Lamp Oil");
   await expect(back.getByRole("radio")).toHaveCount(0);
   await page.getByTestId("undo-go").click();
   await expect(toastWith(page, "Going back at the next restart: Isle Guard 1.0.0, Lamp Oil")).toBeVisible();
   await page.getByTestId("what-changed").click();
   const entry = page.getByTestId("history-entry").first();
   await expect(entry).toContainText("Isle Guard 1.1.0 → 1.0.0");
-  await expect(entry).toContainText("Removed again, because the update added it: Lamp Oil");
+  await expect(entry).toContainText("Removed again: Lamp Oil");
   await page.keyboard.press("Escape");
   // (having looked at it while it waited does not use up what the start has to tell)
   await restart(page, "lab");
@@ -795,7 +795,7 @@ test("an update that takes a mod out: the row, the report, What changed and the 
   await expect(page.getByTestId("server-report")).toContainText(says);
   await page.getByTestId("what-changed").click();
   await expect(page.getByTestId("history-entry").first()).toContainText(says);
-  await expect(page.getByTestId("history-window")).not.toContainText("because the update added it");
+  await expect(page.getByTestId("history-window")).not.toContainText("Removed again");
   await page.keyboard.press("Escape");
   await page.getByRole("table", { name: "Server mods" }).getByText("isle-guard", { exact: true }).first().click();
   await page.getByRole("complementary", { name: "Selected mod" }).getByTestId("details-goback").click();
