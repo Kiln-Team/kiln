@@ -151,14 +151,16 @@ KilnAssetsApi assets = [] {
     a.header.size = sizeof a;
     return a;
 }();
-// What tells a placeholder's retry that something new could serve it: kiln.assets' registry generation, and, in the build
-// with kiln.gamedata, its template generation and its definitions' changes.
-uint64_t asset_gen = 1, template_gen = 0, gamedata_changes = 0;
-uint64_t KILN_CALL registry_generation() { return asset_gen; }
+// What tells a placeholder's retry that something new could serve it: kiln.assets' resource generation (falling back
+// to registry generation on older tables), and, in the build with kiln.gamedata, its template generation and definitions.
+uint64_t asset_gen = 1, reg_only_gen = 1, template_gen = 0, gamedata_changes = 0;
+uint64_t KILN_CALL registry_generation() { return reg_only_gen; }
+uint64_t KILN_CALL resource_generation() { return asset_gen; }
 KilnAssetsInternalApi assets_internal = [] {
     KilnAssetsInternalApi a{};
     a.header.size = sizeof a, a.header.version = KILN_ASSETS_INTERNAL_VERSION;
     a.registry_generation = &registry_generation;
+    a.resource_generation = &resource_generation;
     return a;
 }();
 const void* KILN_CALL service(KilnStr name, uint32_t) {
@@ -1211,6 +1213,18 @@ void case_placeholder_served() {
     check(server_steps(1000).calls == 0, "resolved: nothing more is looked up");
 }
 
+void case_placeholder_ignores_refs() {
+    server_with(8, true);
+    server_steps(200);
+    fake::reg_only_gen += 50;  // unrelated references/blobs/icons move registry_generation, not resource_generation
+    const Ran quiet = server_steps(200);
+    check(quiet.calls == 0, "unrelated registry_generation moves do not wake placeholder retries (" + std::to_string(quiet.calls) + ")");
+    serve_model();
+    server_to_due();
+    server_steps(8);
+    check(resolved_of(8) == 8, "resource_generation move still wakes and resolves placeholders");
+}
+
 // The world's item names: an item registered during play can be what a reference names.
 void case_placeholder_names() {
     server_with(1, true);
@@ -1553,6 +1567,7 @@ int main() {
         {"the icon of a mod's item without a picture", &case_borrowed_icon},
         {"placeholders: nothing looked up while nothing changes", &case_placeholder_quiet},
         {"placeholders: their mod's asset is registered", &case_placeholder_served},
+        {"placeholders: unrelated registry refs do not wake retries", &case_placeholder_ignores_refs},
         {"placeholders: an item name new to the world", &case_placeholder_names},
 #if KC_GAMEDATA
         {"placeholders: the template generation", &case_placeholder_gamedata},
