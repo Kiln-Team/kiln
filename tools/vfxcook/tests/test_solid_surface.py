@@ -179,6 +179,15 @@ def graft(fs, solid_mod):
         return r, (out.read_bytes() if out.exists() else None)
 
 
+def build_composer(exe):
+    """solid_compose.cpp: the older patches of the G-buffer shader and the solid graft, in the order kiln.ui applies them."""
+    ui, cook_dir = REPO / "native" / "services" / "ui", REPO / "native" / "services" / "vfx" / "cook"
+    subprocess.run(["g++", "-std=c++20", "-O1", f"-I{ui}", f"-I{cook_dir}", f"-I{REPO / 'native' / 'third_party'}",
+                    str(Path(__file__).resolve().parent / "solid_compose.cpp"), str(ui / "mesh_glow_patch.cpp"), str(ui / "subsurface_mark.cpp"),
+                    str(ui / "overlay_patch.cpp"), str(cook_dir / "solid_graft.cpp"), "-o", str(exe)], check=True)
+    return exe
+
+
 _GAME_GBUFFER = None
 _GAME_OTHERS = None
 
@@ -638,57 +647,13 @@ class Cooked(unittest.TestCase):
         gb, _ = game_shaders()
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            driver = d / "compose.cpp"
-            driver.write_text(r'''
-#include <cstdint>
-#include <cstdio>
-#include <fstream>
-#include <vector>
-#include "mesh_glow_patch.h"
-#include "subsurface_mark.h"
-#include "overlay_patch.h"
-#include "shaders/model_overlay_spv.h"
-#include "vfxcook.h"
-static std::vector<uint32_t> read_u32(const char* p) {
-    std::ifstream in(p, std::ios::binary | std::ios::ate);
-    size_t sz = static_cast<size_t>(in.tellg());
-    in.seekg(0);
-    std::vector<uint32_t> w(sz / 4);
-    in.read(reinterpret_cast<char*>(w.data()), static_cast<std::streamsize>(sz));
-    return w;
-}
-int main(int argc, char** argv) {
-    if (argc != 4) return 2;
-    auto fs = read_u32(argv[1]);
-    auto sm = read_u32(argv[2]);
-    std::vector<uint32_t> g, m, ov, fin;
-    kui::mesh_glow::Info gi;
-    if (kui::mesh_glow::patch(fs.data(), fs.size(), &g, &gi) != kui::mesh_glow::Verdict::patched) { std::fprintf(stderr, "glow: %s\n", gi.why); return 3; }
-    kui::subsurface::Info mi;
-    if (kui::subsurface::patch_mark(g.data(), g.size(), &m, &mi) != kui::subsurface::Verdict::patched) { std::fprintf(stderr, "mark: %s\n", mi.why); return 4; }
-    kui::overlay_patch::Info oi;
-    if (kui::overlay_patch::link(m.data(), m.size(), kui::overlay_patch::kBlockSpv, sizeof(kui::overlay_patch::kBlockSpv)/4, &ov, &oi) != kui::overlay_patch::Verdict::linked) { std::fprintf(stderr, "overlay: %s\n", oi.why); return 5; }
-    auto si = kvb::graft_solid_surface(ov.data(), ov.size(), reinterpret_cast<const uint8_t*>(sm.data()), sm.size() * 4, &fin);
-    if (si.verdict != kvb::SolidGraft::grafted) { std::fprintf(stderr, "solid: %s\n", si.why.c_str()); return 6; }
-    std::ofstream out(argv[3], std::ios::binary);
-    out.write(reinterpret_cast<const char*>(fin.data()), static_cast<std::streamsize>(fin.size() * 4));
-    return out ? 0 : 7;
-}
-''')
-            exe = d / "compose"
-            ui = REPO / "native" / "services" / "ui"
-            cook_dir = REPO / "native" / "services" / "vfx" / "cook"
-            subprocess.run([
-                "g++", "-std=c++20", "-O1", f"-I{ui}", f"-I{cook_dir}", f"-I{REPO / 'native' / 'third_party'}",
-                str(driver), str(ui / "mesh_glow_patch.cpp"), str(ui / "subsurface_mark.cpp"),
-                str(ui / "overlay_patch.cpp"), str(cook_dir / "solid_graft.cpp"), "-o", str(exe)
-            ], check=True)
+            exe = build_composer(d / "compose")
             sm_path = self.c.out / "cooked" / "solid_surface.spv"
             for name, fs in gb.items():
                 with self.subTest(name):
                     in_p, out_p = d / "in.spv", d / "out.spv"
                     in_p.write_bytes(fs)
-                    p = subprocess.run([str(exe), str(in_p), str(sm_path), str(out_p)], capture_output=True, text=True)
+                    p = subprocess.run([str(exe), str(in_p), str(sm_path), str(out_p), "gmos"], capture_output=True, text=True)
                     self.assertEqual(p.returncode, 0, f"{name}: {p.stdout}{p.stderr}")
                     if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
                         v = subprocess.run(["spirv-val", "--target-env", "vulkan1.3", "--scalar-block-layout", str(out_p)],

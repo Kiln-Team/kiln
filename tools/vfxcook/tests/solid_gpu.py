@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Solid surface shaders through all four real game Model_GBuffer_*GpuCulling2* shaders on a real GPU, headless.
 
-    python3 tools/vfxcook/tests/solid_gpu.py [--device NAME]
+    python3 tools/vfxcook/tests/solid_gpu.py [--device NAME] [--cost] [--variant N]
 
 Needs the game installed (KILN_GAME, read only), glslangValidator, glslc and a Vulkan device.
 What it proves on a real graphics card:
@@ -15,11 +15,19 @@ What it proves on a real graphics card:
      albedo, AO, normal, roughness, metallic, reflectance, emissive, respond to time and frontFacing, and run through the game's
      own G-buffer packing.
   5. Hostile hooks (endless loop, NaN in all 7 outputs, huge/negative values + zero normal) terminate cleanly and clamp/restore.
-  6. Non-mod draw timing (stock vs grafted) on the real GPU across all 4 variants.
+  6. A hook that changes nothing changes nothing, on every kind of material (also one with a second layer and detail): the graft reads and
+     writes back the right seven values.
+  7. Every field of KilnSolidContext is what its name says, on bent normals and with the camera far out and at negative coordinates.
+  8. Over each older patch (held-weapon glow, skin mark, character overlays), alone and together and with those patches at work, the graft
+     changes no pixel of a material without a shader, and a hook draws the same.
+  9. One material with detail, a second layer and a shader: the hook sees the blended surface, and nothing else of it changes.
+  --variant N does only the Nth of the four shaders (0..3), so four runs can share the work. --cost draws no checks: it times the game's
+  shader and the grafted one in turns, 268 million pixels each, on materials without a shader and on two with one.
 
 What it can't show: the game's own loader/vertex shaders/lighting pass, or in-game rendering. Exit code 0 means every check held.
 """
 import argparse
+import array
 import ctypes
 import hashlib
 import json
@@ -42,12 +50,15 @@ sys.path.insert(0, str(SHADERS / "test"))
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--device", default="NVIDIA")
+ap.add_argument("--cost", action="store_true")
+ap.add_argument("--variant", type=int, choices=range(4))
 args = ap.parse_args()
 
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
 subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})
 
 import gpu  # noqa: E402
+from test_solid_surface import build_composer  # noqa: E402
 from test_vfxcook import Mod, cook, run  # noqa: E402
 from kfc import material as checks  # noqa: E402
 
@@ -115,6 +126,17 @@ void main() {
 }
 """
 
+
+# The same screen with normals and tangents that bend from vertex to vertex: between them they are shorter than 1, as on a real model.
+def bent(vs, n, t):
+    vs = vs.replace(f"{n} = vec3(0.0, 0.0, 1.0);", f"{n} = normalize(vec3(uv.x - 0.5, 0.75 * uv.y - 0.25, 1.0));")
+    vs = vs.replace(f"{t} = vec4(1.0, 0.0, 0.0, 1.0);", f"{t} = vec4(normalize(vec3(1.0, 0.0, 0.5 - uv.x)), -1.0);")
+    assert vs.count("normalize(") == 2
+    return vs
+
+
+VS_V0_BENT, VS_V1_BENT = bent(VS_V0, "o2", "o3"), bent(VS_V1, "o3_norm", "o4_tang")
+
 KIT = '#include "kiln_solid.hlsl"\n'
 MAIN = '#include "kiln_solid_main.hlsl"\n'
 
@@ -132,6 +154,37 @@ void probe(inout KilnSolid s, KilnSolidContext c)
     s.emissive = float3(c.c1.w * pulse, clamp(c.worldPosition.x * 0.1f, 0.0f, 10.0f), c.c3.w);
 }
 #define KILN_SOLID probe
+""" + MAIN
+
+KEEP_HLSL = KIT + "void keep(inout KilnSolid s, KilnSolidContext c) {}\n#define KILN_SOLID keep\n" + MAIN
+
+# The surface as the hook finds it, shown as a glow: its colour, or its normal.
+SEEN_HLSL = KIT + """
+void seen(inout KilnSolid s, KilnSolidContext c) { s.emissive = c.c0.x == 0.0f ? s.color : s.normal * 0.5f + 0.5f; }
+#define KILN_SOLID seen
+""" + MAIN
+
+# One group of context fields at a time, as a glow that is never negative. c1.xyz: what is taken off the world position first.
+CONTEXT_HLSL = KIT + """
+void context(inout KilnSolid s, KilnSolidContext c)
+{
+    float3 v = 0.0f;
+    int group = (int)c.c0.x;
+    if (group == 0) v = float3(c.uv, c.coverage);
+    else if (group == 1) v = float3(c.uvFootprint * 128.0f, c.exposure);
+    else if (group == 2) v = c.worldPosition - c.c1.xyz + 4.0f;
+    else if (group == 3) v = c.modelPosition + 1.0f;
+    else if (group == 4) v = float3(c.worldFootprint, c.modelFootprint, 0.0f) * 32.0f;
+    else if (group == 5) v = c.viewDirection * 0.5f + 0.5f;
+    else if (group == 6) v = c.vertexNormal * 0.5f + 0.5f;
+    else if (group == 7) v = c.tangent * 0.5f + 0.5f;
+    else if (group == 8) v = c.bitangent * 0.5f + 0.5f;
+    else if (group == 9) v = c.vertexColor.rgb;
+    else if (group == 10) v = float3(c.vertexColor.a, c.time, c.frontFacing * 0.5f + 0.5f);
+    else if (group == 11) v = c.tint;
+    s.emissive = v;
+}
+#define KILN_SOLID context
 """ + MAIN
 
 HOSTILE_HLSL = KIT + """
@@ -218,6 +271,9 @@ def build_hooks(work_dir):
     src.mkdir(parents=True, exist_ok=True)
     (src / "probe.hlsl").write_text(PROBE_HLSL)
     (src / "hostile.hlsl").write_text(HOSTILE_HLSL)
+    (src / "keep.hlsl").write_text(KEEP_HLSL)
+    (src / "seen.hlsl").write_text(SEEN_HLSL)
+    (src / "context.hlsl").write_text(CONTEXT_HLSL)
     (src / "lava_cracks.hlsl").write_text(blocks[1])
     (src / "creeping_frost.hlsl").write_text(blocks[2])
     p = run("surface", "build", "--mod", str(work_dir), ok=(0,))
@@ -253,7 +309,13 @@ try:
         "normal.png": png(64, 64, lambda x, y: (128, 128, 0, 255) if x < 32 else (200, 128, 0, 255)),
         "emissive.png": png(64, 64, lambda x, y: (0, 0, 0, 255) if x < 32 else (255, 255, 255, 255)),
         "surfaces/build/probe.spv": hooks["probe"],
+        "blend.png": png(64, 64, lambda x, y: ((0, 85, 170, 255)[x // 16],) * 3 + (255,)),
+        "detail_n.png": png(64, 64, lambda x, y: (128, 128, 0, 255) if x < 32 else (192, 192, 0, 255)),
+        "detail_ao.png": png(64, 64, lambda x, y: (255, 0, 0, 255) if x < 32 else (128, 0, 0, 255)),
         "surfaces/build/hostile.spv": hooks["hostile"],
+        "surfaces/build/keep.spv": hooks["keep"],
+        "surfaces/build/seen.spv": hooks["seen"],
+        "surfaces/build/context.spv": hooks["context"],
         "surfaces/build/lava_cracks.spv": hooks["lava_cracks"],
         "surfaces/build/creeping_frost.spv": hooks["creeping_frost"],
         "surfaces/build/blade_runes.spv": hooks["blade_runes"],
@@ -277,7 +339,24 @@ try:
         "hostile_nan": {"tint": "#ffffff", "shader": "surfaces/build/hostile.spv", "shaderConstants": [2.0]},
         "hostile_huge": {"tint": "#ffffff", "shader": "surfaces/build/hostile.spv", "shaderConstants": [3.0]},
     }
-    NON_MOD = ("plain_opaque", "plain_metal", "plain_maps", "plain_dithered", "bad_hook")
+    layered = {
+        "albedo": "albedo.png", "metallicRoughness": "mr.png", "occlusion": "ao.png", "normal": "normal.png",
+        "emissive": {"map": "emissive.png", "color": "#ff8040", "strength": 4, "exposure": 1.0},
+        "secondLayer": {"blend": "blend.png", "tint": "#2050e0", "roughness": 0.25, "metallic": 0.5, "reflectance": 0.8},
+        "detail": {"normal": "detail_n.png", "occlusion": "detail_ao.png", "uvScale": 4},
+    }
+    materials["plain_layered"] = layered
+    materials["plain_skin"] = {"albedo": "albedo.png", "normal": "normal.png", "subsurface": True}
+    # A hook that changes nothing, on each of these.
+    KEPT = ("plain_opaque", "plain_metal", "plain_maps", "plain_dithered", "plain_layered", "plain_skin")
+    for nm in KEPT:
+        materials[f"keep_{nm}"] = {**materials[nm], "shader": "surfaces/build/keep.spv"}
+    materials["seen_color"] = {**layered, "shader": "surfaces/build/seen.spv"}
+    materials["seen_normal"] = {**layered, "shader": "surfaces/build/seen.spv", "shaderConstants": [1]}
+    CAMERA = (-1500.25, 812.5, 4321.125)
+    for group in range(12):
+        materials[f"context_{group}"] = {"tint": "#40c080", "shader": "surfaces/build/context.spv", "shaderConstants": [group, 0, 0, 0, *CAMERA]}
+    NON_MOD = ("plain_opaque", "plain_metal", "plain_maps", "plain_dithered", "bad_hook", "plain_layered", "plain_skin")
     mat_names = list(materials.keys())
     c = cook(Mod(str(tmp), "solid-gpu", None, raw_doc=json.dumps({"format": 1, "materials": materials}), files=files), tmp=str(tmp))
     assert not c.report["errors"], c.report["errors"]
@@ -369,6 +448,13 @@ try:
     depth = dev.ok(lib.vg_image(SIZE, SIZE, 1, VK["D32_sfloat"], 4, 2, None), "depth")
     vs_v0 = glsl(VS_V0, "solid_gbuffer_v0")
     vs_v1 = glsl(VS_V1, "solid_gbuffer_v1")
+    vs_v0_bent = glsl(VS_V0_BENT, "solid_gbuffer_v0_bent")
+    vs_v1_bent = glsl(VS_V1_BENT, "solid_gbuffer_v1_bent")
+    composer = build_composer(tmp / "compose")
+    if "g_rfxSamplers" in names:
+        si, j, _, count, _ = names["g_rfxSamplers"]
+        for e in range(max(count, 1)):
+            dev.ok(lib.vg_bind_sampler_repeat(layout, si, j, e), "rfx sampler repeat")
 
     def make_pipe(vs, fs, front=0):
         fm = (ctypes.c_int * len(GBUFFER))(*[VK[t[0]] for t in GBUFFER])
@@ -416,6 +502,91 @@ try:
             "emissive": rgb9e5(e),
         }
 
+    def furthest(a, b):
+        """The largest difference of any channel of two G-buffers, in steps of that channel."""
+        worst = 0
+        for k, (x, y) in enumerate(zip(a, b)):
+            if x == y:
+                continue
+            if k in (1, 3):   # 10:10:10:2, and 9:9:9 with a shared exponent
+                fields = ((0, 1023), (10, 1023), (20, 1023), (30, 3)) if k == 1 else ((0, 511), (9, 511), (18, 511), (27, 31))
+                for p, q in zip(array.array("I", x), array.array("I", y)):
+                    if p != q:
+                        worst = max(worst, *(abs((p >> s & m) - (q >> s & m)) for s, m in fields))
+            else:
+                kind = "h" if k == 4 else "B"
+                worst = max(worst, *(abs(p - q) for p, q in zip(array.array(kind, x), array.array(kind, y))))
+        return worst
+
+    def unit(v):
+        n = math.sqrt(sum(x * x for x in v))
+        return tuple(x / n for x in v)
+
+    def expected_context(group, x, y, front):
+        """What each group of CONTEXT_HLSL shows at a pixel of the bent screen: a triangle over (0,0), (2,0), (0,2)."""
+        u, v = (x + 0.5) / SIZE, (y + 0.5) / SIZE
+        corners, weights = ((0.0, 0.0), (2.0, 0.0), (0.0, 2.0)), (1 - u / 2 - v / 2, u / 2, v / 2)
+
+        def between(f):
+            return tuple(sum(w * f(*c)[k] for w, c in zip(weights, corners)) for k in range(3))
+
+        def shown(q):
+            return tuple(0.5 * k + 0.5 for k in unit(q))
+        n = between(lambda a, b: unit((a - 0.5, 0.75 * b - 0.25, 1.0)))
+        t = between(lambda a, b: unit((1.0, 0.0, 0.5 - a)))
+        cam = ((u - 0.5) * 4, (v - 0.5) * 4, -3.0)
+        cross = (n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0])
+        return {
+            0: (u, v, 1.0), 1: (128 / SIZE, 128 / SIZE, 0.5), 2: tuple(k + 4 for k in cam), 3: (2 * u + 1, 2 * v + 1, 1.25),
+            4: (32 * math.sqrt(2) * 4 / SIZE, 32 * math.sqrt(2) * 2 / SIZE, 0.0), 5: shown(tuple(-k for k in cam)), 6: shown(n), 7: shown(t),
+            8: shown(tuple(-k for k in cross)),   # the tangent's w is -1
+            9: (1.0, 0.5, 0.25), 10: (1.0, 2.5, 1.0 if front else 0.0), 11: (to_linear(0x40 / 255), to_linear(0xC0 / 255), to_linear(0x80 / 255)),
+        }[group]
+
+    def composed(fs, stages):
+        a, b = tmp / "compose_in.spv", tmp / "compose_out.spv"
+        a.write_bytes(fs)
+        p = subprocess.run([str(composer), str(a), str(solid_spv_path), str(b), stages], capture_output=True, text=True)
+        assert p.returncode == 0, (stages, p.stderr)
+        subprocess.run(["spirv-val", "--target-env", "vulkan1.3", "--scalar-block-layout", str(b)], check=True)
+        return b.read_bytes()
+
+    def measure(vname, vs, stock_fs, grafted_fs, names):
+        """Times both shaders in turns, each compiled twice over. A material with a second layer hangs on how many registers the driver gives
+        the whole shader (RTX 3080 Ti: 80 is quick, 93 to 96 is slow, and one of the game's own four is slow): any patch can turn that, both ways."""
+        big, layers, rounds, copies = 2048, 64, 6, 2
+        pixels = big * big * layers
+        if not BIG:
+            BIG.extend(dev.ok(lib.vg_image(big, big, 1, VK[f], b, 1, None), "big target") for f, b in GBUFFER)
+            BIG.append(dev.ok(lib.vg_image(big, big, 1, VK["D32_sfloat"], 4, 2, None), "big depth"))
+        pipes = [(k % 2, make_pipe(vs, (stock_fs, grafted_fs)[k % 2], front=1)[0]) for k in range(2 * copies)]
+        indirect[:20] = struct.pack("<5I", 3, layers, 0, 0, 0)
+
+        def once(pipe, slot):
+            for b in ("g_culledInstanceData", "g_culledMeshlets"):
+                if b in buffers:
+                    struct.pack_into("<II", buffers[b], 0, slot, 0)
+            dev.begin()
+            dev.ok(lib.vg_cmd_render(len(GBUFFER), (ctypes.c_int * len(GBUFFER))(*BIG[:-1]), BIG[-1], pipe, layout, index_id, indirect_id, 1, 20,
+                                     (ctypes.c_float * 4)(0, 0, 0, 0)), "render")
+            return dev.submit()
+        for nm in names:
+            times = [[] for _ in pipes]
+            for r in range(rounds + 1):   # one round to warm up; the order turns round each time
+                for k in range(len(pipes)) if r % 2 else reversed(range(len(pipes))):
+                    ms = once(pipes[k][1], slot_of[nm])
+                    if r:
+                        times[k].append(ms)
+            each = [statistics.median(t) for t in times]
+            ma, mb = statistics.median(each[0::2]), statistics.median(each[1::2])
+            print(f"COST {vname} {nm}: {ma:.2f} -> {mb:.2f} ms for {pixels / 1e6:.0f}M pixels ({(mb / ma - 1) * 100:+.1f} %, "
+                  f"{(mb - ma) * 1e6 / pixels * 2560 * 1440 / 1e3:+.1f} us for a full 2560x1440 screen); the game's, compiled {copies} times: "
+                  f"{' '.join(f'{x:.1f}' for x in each[0::2])}, with the graft: {' '.join(f'{x:.1f}' for x in each[1::2])}", flush=True)
+        indirect[:20] = struct.pack("<5I", 3, 1, 0, 0, 0)
+
+    BIG = []
+    if args.variant is not None:
+        variants = [variants[args.variant]]
     for vname, stock_fs in variants:
         fs_in = tmp / f"fs_{hashlib.sha256(stock_fs).hexdigest()[:8]}.spv"
         fs_out = tmp / f"graft_{hashlib.sha256(stock_fs).hexdigest()[:8]}.spv"
@@ -429,7 +600,20 @@ try:
         pipe_stock, ms_stock = make_pipe(vs, stock_fs, front=0)
         pipe_graft, ms_graft = make_pipe(vs, grafted_fs, front=0)
         pipe_graft_front, _ = make_pipe(vs, grafted_fs, front=1)
+        pipe_stock_front, _ = make_pipe(vs, stock_fs, front=1)
         print(f"  {vname}: compile stock={ms_stock:.2f}ms grafted={ms_graft:.2f}ms", flush=True)
+
+        if args.cost:
+            one = tmp / "one"
+            if not one.exists():   # what most players have: a single mod's shader
+                one.mkdir()
+                c1 = cook(Mod(str(one), "solid-one", None, raw_doc=json.dumps({"format": 1, "materials": {"blade": materials["blade"]}}), files=files), tmp=str(one))
+                assert not c1.report["errors"], c1.report["errors"]
+                (one / "solid.spv").write_bytes((c1.out / "cooked" / "solid_surface.spv").read_bytes())
+            run("surface", "graft", str(fs_in), str(one / "solid.spv"), "--out", str(one / "fs.spv"), ok=(0,))
+            measure(f"{vname}, 1 shader", vs, stock_fs, (one / "fs.spv").read_bytes(), ("plain_opaque", "plain_maps", "plain_layered"))
+            measure(f"{vname}, {len(hooks)} shaders", vs, stock_fs, grafted_fs, ("plain_opaque", "plain_maps", "plain_layered", "keep_plain_maps", "blade"))
+            continue
 
         # 1. Non-mod materials: bit-for-bit identical across all 6 G-buffer targets
         struct.pack_into("<f", buffers["g_constants"], 0xBC, 0.0)
@@ -511,7 +695,65 @@ try:
               and abs(v_huge["nx"] - 0.5) <= 0.015 and abs(v_huge["ny"] - 0.5) <= 0.015 and v_huge["z_bit"] == 2,
               str(v_huge))
 
-        # 6. Quick non-mod draw timing check (stock vs grafted, 100 timed draws after 10 warmup)
+        # 6. A hook that changes nothing
+        for nm in KEPT:
+            far = furthest(read_gbuffer(pipe_graft_front, nm), read_gbuffer(pipe_graft_front, f"keep_{nm}"))
+            check(f"{vname}: an empty hook leaves '{nm}' as it is", far <= 1, f"at most {far} step(s) of a channel")
+
+        # 7. The context, field by field
+        bent_vs = vs_v1_bent if is_v1_debug(stock_fs) else vs_v0_bent
+        struct.pack_into("<3i", buffers["g_constants"], 0x330, *(round(k * 131072) for k in CAMERA))
+        struct.pack_into("<f", buffers["g_constants"], 0xBC, 2.5)
+        struct.pack_into("<f", buffers["g_constants"], 0x240 + 20, 0.5)
+        for front in (1, 0):
+            pipe_bent, _ = make_pipe(bent_vs, grafted_fs, front=front)
+            for group in range(12):
+                g = read_gbuffer(pipe_bent, f"context_{group}")
+                worst = max(abs(a - b) for x, y in ((40, 60), (128, 128), (200, 90), (77, 201))
+                            for a, b in zip(values(g, x, y)["emissive"], expected_context(group, x, y, front)))
+                check(f"{vname}: context group {group}, {'front' if front else 'back'} face", worst <= 0.02, f"off by {worst:.4f}")
+        struct.pack_into("<3i", buffers["g_constants"], 0x330, 10 * 131072, 20 * 131072, 30 * 131072)
+        struct.pack_into("<f", buffers["g_constants"], 0xBC, 0.0)
+        struct.pack_into("<f", buffers["g_constants"], 0x240 + 20, 1.0)
+
+        # 8. Over the older patches, idle and at work: +40 of the instance holds the highlight and the glow, +44 the emissive factor and overlay
+        INSTANCES = ((0, 0xFFFFFF00), (1, 0xFFFFFF00), (0x00FF8001, 0xFFFFFF00), (0xA5C3F102, 0x7F40FFFF), (0xFFFFFFFF, 0x12345678))
+        stock_of = {}
+        for stages in ("g", "m", "o", "gm", "go", "mo", "gmo"):
+            before, _ = make_pipe(vs, composed(stock_fs, stages), front=1)
+            after, _ = make_pipe(vs, composed(stock_fs, stages + "s"), front=1)
+            same, kept, worked = True, True, set()
+            for m3, m4 in INSTANCES if len(stages) != 2 else INSTANCES[-1:]:
+                struct.pack_into("<II", buffers["g_instanceData"], 0x28, m3, m4)
+                for nm in NON_MOD:
+                    a = read_gbuffer(before, nm)
+                    same = same and a == read_gbuffer(after, nm)
+                    if (nm, m3) not in stock_of:
+                        stock_of[nm, m3] = read_gbuffer(pipe_stock_front, nm)
+                    if a != stock_of[nm, m3]:
+                        worked.add(nm)
+                kept = kept and furthest(read_gbuffer(before, "plain_maps"), read_gbuffer(after, "keep_plain_maps")) <= 1
+            struct.pack_into("<II", buffers["g_instanceData"], 0x28, 0, 0xFFFFFF00)
+            check(f"{vname}: over '{stages}' no pixel without a shader changes", same, f"the patches draw something on {sorted(worked)}")
+            check(f"{vname}: over '{stages}' the patches still draw on a material with a hook", kept)
+            check(f"{vname}: over '{stages}' a hook draws the same", read_gbuffer(after, "probe_mat") == read_gbuffer(pipe_graft_front, "probe_mat"))
+
+        # 9. Detail, a second layer and a shader on one material
+        plain = read_gbuffer(pipe_stock_front, "plain_layered")
+        check(f"{vname}: the game's own shader draws the layered material the same with a tag", plain == read_gbuffer(pipe_stock_front, "seen_color"))
+        color, normal = read_gbuffer(pipe_graft_front, "seen_color"), read_gbuffer(pipe_graft_front, "seen_normal")
+        others = max(furthest([*plain[:3], b"", *plain[4:]], [*g[:3], b"", *g[4:]]) for g in (color, normal))
+        check(f"{vname}: the shader on the layered material changes only what it writes", others <= 1, f"at most {others} step(s)")
+        shown, blended = 0.0, set()
+        for x in (16, 48, 80, 112, 144, 176, 208, 240):
+            v = values(color, x, 128)
+            blended.add(v["albedo"])
+            shown = max(shown, *(abs(a - to_linear(b / 255)) for a, b in zip(v["emissive"], v["albedo"])))
+        check(f"{vname}: the hook sees the blended colour of both layers", shown <= 0.02 and len(blended) >= 4, f"off by {shown:.4f}, {len(blended)} colours")
+        normals = {tuple(round(k, 2) for k in values(normal, x, 128)["emissive"]) for x in range(4, 256, 8)}
+        check(f"{vname}: the hook sees the normal with the detail in it", len(normals) >= 3, f"{len(normals)} normals")
+
+        # 10. Quick non-mod draw timing check (stock vs grafted, 100 timed draws after 10 warmup)
         for _ in range(10):
             draw_one(pipe_stock, "plain_maps")
             draw_one(pipe_graft, "plain_maps")
