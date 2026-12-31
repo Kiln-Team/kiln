@@ -95,7 +95,7 @@ why      = "the Rust tests of the launcher"
 [check.rust-sfi]
 # Tier nightly: a race between two tests of runtime_02 is mended, but the whole step was not run again since.
 run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path crates/sfi/Cargo.toml --workspace'"
-src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
+src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/core/src/boot_with_chain.h", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
             "mods/tests/**",
             "pipeline/run/cargo.sh", "pipeline/run/rustc-threads.sh"]
 covers   = ["crates/sfi/*/tests/*.rs", "crates/sfi/tests/ancestor_acl.rs"]
