@@ -28,6 +28,8 @@ public sealed partial class WaterTests
         internal bool ReadBackFails;
         // The game's Remove lowers a column's surface, whatever cell it aims at (kw-lab, server 27054986).
         internal bool ColumnRemove;
+        // The game's Add puts nothing into a solid cell: it tries the cell above, and stacks past one it meets on the way up.
+        internal bool Solids;
         internal readonly List<double> Radii = new();
         internal Action? Waiting;
         internal Task? WaitTask;
@@ -52,9 +54,13 @@ public sealed partial class WaterTests
             if (TakesNothing?.Invoke() == true) return (WaterStatus.Ok, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
+            bool Solid(CellPos c) => Solids && !FakeBuildTable.Get(c).IsAir;
+            if (Solid(p)) p = p with { Y = p.Y + 1 };
+            if (Solid(p)) return (WaterStatus.Ok, 0);
             var left = units + ExtraWaterOnAdd - ShortOnAdd; ExtraWaterOnAdd = 0; ShortOnAdd = 0; // another flow joins before the after-sample
             while (left > 0)
             {
+                while (Solid(p)) p = p with { Y = p.Y + 1 };
                 var n = Math.Min(256 - Wet.GetValueOrDefault(p), left);
                 Wet[p] = (ushort)(Wet.GetValueOrDefault(p) + n); left -= n;
                 p = p with { Y = p.Y + 1 };

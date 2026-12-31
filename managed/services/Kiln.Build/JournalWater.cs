@@ -19,6 +19,9 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
     public int Count => _packed is null ? _open.Count : _count;
     /// <summary>One patch. Packed: a copy, so change its credits with <see cref="SetCredit"/>.</summary>
     public WaterPatch this[int index] => _packed is { } blocks ? blocks[index / BlockColumns].Read(index % BlockColumns) : _open[index];
+    /// <summary>The column a patch is in.</summary>
+    public (int X, int Z) ColumnOf(int index) =>
+        _packed is { } blocks ? blocks[index / BlockColumns].At(index % BlockColumns) : (_open[index].Box.X, _open[index].Box.Z);
     /// <summary>The recorded cells, dry ones of a column included.</summary>
     public long Cells => _packed is null ? _open.Sum(p => (long)p.Before.Length) : _cells;
     /// <summary>What the record takes in memory, about.</summary>
@@ -111,6 +114,7 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
         internal long Volume => _wide?.Sum(c => (long)Math.Abs(c)) ?? _credits!.Sum(c => (long)Math.Abs((int)c));
         private static bool Empty(WaterPatch p, int i) => p.Before[i] == 0 && p.After[i] == 0 && p.Credits[i] == 0;
 
+        internal (int X, int Z) At(int column) => (_columns[column].X, _columns[column].Z);
         internal WaterPatch Read(int column)
         {
             var at = _columns[column];

@@ -400,11 +400,11 @@ internal static class Journal
 
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; no mod callback
 // occurs between reading and writing. Its inverse contains only actual changes, never cells skipped as conflicts.
-internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
+internal sealed partial class JournalReversal(JournalEntry entry, bool redo = false)
 {
     private int _waterPatch = entry.Water.Count - 1, _waterStep;
     private WaterPatch? _water;  // the patch the current step reads; its credits are the entry's to change (WaterLog.SetCredit)
-    private WaterPatch Current => _water ??= entry.Water[_waterPatch];
+    private WaterPatch Current => _water ??= Turn(_waterPatch);
     private int[]? _waterOrder;
     private long _waterRestored, _waterMissing = entry.WaterUnknownUnits;
     // The water this reversal is to restore, in units: every patch's credit and the volume the edit could not sample.
@@ -442,7 +442,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     internal bool WaitingForItems { get; private set; }
     /// <summary>How long a container put back may take to set up its inventory before its items are given up on.</summary>
     internal TimeSpan ItemsTimeout { get; init; } = TimeSpan.FromSeconds(20);
-    internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _itemsDone;
+    internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _swept && _itemsDone;
     internal UndoResult Result
     {
         get
@@ -472,7 +472,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     {
         WaitingForWater = false; WaitingForItems = false; WaitingToSettle = false; NeedsRoom = false; StepWasWater = false;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
-        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) return StepWaterTurn();
+        if ((_waterPatch >= 0 || !_swept) && (!redo || _patch < 0 && _props)) return StepWaterTurn();
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
@@ -590,15 +590,16 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             _props = true;
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
-        if (_waterPatch < 0) return StepItems();
+        if (_waterPatch < 0 && _swept) return StepItems();
         return StepWaterTurn();
     }
 
+    // The water's turn: the recorded cells, then what the water level kept them from (JournalWaterSweep.cs).
     private int StepWaterTurn()
     {
         if (_settle > 0) { WaitingToSettle = true; return 0; }
         StepWasWater = true;
-        return StepWater();
+        return _waterPatch >= 0 ? StepWater() : StepSweep();
     }
 
     // The items of the containers put back: done once every restore has ended (each ends itself: given, refused, or its
@@ -647,8 +648,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         var credit = patch.Credits[cell];
         var amount = Math.Abs(credit);
         var sample = Kiln.Water.World.Sample(box);
-        if (sample.Units is null && sample.Reason is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
-        { WaitingForWater = true; return 0; }
+        if (sample.Units is null && Later(sample.Reason)) { WaitingForWater = true; return 0; }
         if (sample.Units is null) { _waterMissing += amount; Incomplete(sample.Reason); }
         else
         {
@@ -658,8 +658,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             var desired = credit > 0 ? Math.Min(amount, now) : Math.Min(amount, Math.Max(0, before - now));
             // Direct game calls skip the game's own protection checks, and a base or zone may have appeared since the
             // edit. Re-apply the edit's rules to this write's footprint before every call, as the edit itself did.
-            var refusal = desired == 0 ? "" : Refusal(patch, box);
-            if (refusal.Length > 0) { _waterMissing += amount; Incomplete(refusal); }
+            // (asked also where the level leaves nothing to do here: what a rule refuses is not moved elsewhere)
+            var refusal = Refusal(patch.Rules, box);
+            if (refusal.Length > 0) { _waterMissing += amount; if (desired > 0) Incomplete(refusal); }
             else
             {
                 var result = desired == 0 ? (WaterStatus.Ok, 0) : credit > 0
@@ -676,6 +677,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 var changed = Math.Clamp(result.Item2, 0, desired);
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
+                else (credit < 0 ? _toPour : _toDraw).Add(_waterPatch, cell, amount - changed);
                 if (changed > 0)
                 {
                     // Consume the reversed volume now. A reversal that stops later (a timeout, an unload, a job's
@@ -710,13 +712,14 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         if (++_waterStep < Current.Before.Length) return;
         if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
         _waterPatch--; _waterStep = 0; _waterOrder = null; _water = null;
+        if (_waterPatch < 0) BeginSweeps();
     }
 
-    private static string Refusal(WaterPatch patch, CellBox cell)
+    private static string Refusal(WaterRules[] recorded, CellBox cell)
     {
         // The half-cell-radius write can reach the neighbouring columns, as Fill's pour can: check that fringe too.
         var footprint = cell with { X = cell.X - 1, Z = cell.Z - 1, SizeX = 3, SizeZ = 3 };
-        foreach (var rules in patch.Rules.Length > 0 ? patch.Rules : [WaterRules.Default])
+        foreach (var rules in recorded.Length > 0 ? recorded : [WaterRules.Default])
             if (Kiln.Water.World.Check(footprint, rules.Options) is { Length: > 0 } why) return why;
         return "";
     }
