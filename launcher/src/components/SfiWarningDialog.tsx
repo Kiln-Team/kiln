@@ -440,7 +440,7 @@ function WorldModsDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "world-
         ))}
       </ul>
       <p style={{ margin: 0 }}>{t("worldMods.note")}</p>
-      <label className="k-mem-mute" style={{ alignSelf: "flex-start" }} data-testid="world-mods-quiet">
+      <label className="k-mem-mute" style={{ alignSelf: "flex-start", ...(deck ? { fontSize: 18, padding: "6px 0" } : {}) }} data-testid="world-mods-quiet">
         <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.target.checked)} />
         <span>{t("worldMods.quiet", { count: ask.worlds.length })}</span>
       </label>
