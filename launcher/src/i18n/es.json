@@ -11016,7 +11016,7 @@
       },
       "effect-textures": {
         "title": "Efectos invisibles: no hay sitio para sus texturas",
-        "text": "El juego guarda las texturas de todos los efectos en un solo bloque de memoria gráfica y no cupieron todas. Algunos efectos, del juego o de un mod, quedan invisibles.",
+        "text": "Se mostraron a la vez más efectos de los que caben en tu memoria gráfica. Algunos, del juego o de un mod, quedaron invisibles en ese momento.",
         "texture": "La primera que quedó fuera: {texture}.",
         "mods": "Mods con más texturas de efectos: {mods}."
       },
@@ -11113,7 +11113,7 @@
       "creature-room": "Para ver cuánto usa cada mod, un administrador escribe /kiln.templates en el chat.\nSi faltan criaturas de un mod o no reaccionan, actualiza Kiln y tus mods y vuelve a iniciar. Si sigue igual, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "model-room": "Cierra el juego y vuelve a abrirlo: el bloque empieza vacío.\nPuede ayudar tener a tu alrededor menos monturas, criaturas y piezas de construcción distintas a la vez.\nActualiza tus mods: una versión más nueva puede usar modelos más pequeños.\nSi siguen faltando modelos, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "program-room": "Si kiln/config/content.json dice \"expandedRoom\": false, cámbialo a true.\nActualiza Kiln y tus mods y vuelve a abrir el juego.\nSi los hechizos o las mejoras siguen sin hacer nada, envía un informe de soporte desde Kiln para que veamos por qué.",
-      "effect-textures": "Cierra el juego y vuelve a abrirlo. Lo que no cupo se carga de nuevo.\nActualiza tus mods: una versión más nueva puede usar texturas más pequeñas.\nSi los efectos siguen invisibles, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
+      "effect-textures": "No tienes que hacer nada: un efecto que quedó fuera puede verse la próxima vez que se reproduzca.\nActualiza tus mods: una versión más nueva puede usar texturas más pequeñas.\nSi los efectos siguen invisibles, reinicia el juego. Si no ayuda, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "effect-data": "Cierra el juego y vuelve a abrirlo.\nActualiza Kiln y tus mods.\nSi los efectos siguen invisibles, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "missing-content": {
         "copied": "Cierra el juego o detén el servidor. No sigas jugando antes en este mundo: la copia no incluye nada de lo que pase después.\nVuelve a instalar el mod que falta. Si está instalado pero tuvo errores, actualízalo o repáralo.\nEn la página de partidas (en un servidor, en su página de copias de seguridad), restaura la copia marcada como «copia de seguridad del contenido de mods». Solo repone este mundo.\nVuelve a iniciar con Kiln.",

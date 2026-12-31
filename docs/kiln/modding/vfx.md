@@ -389,15 +389,15 @@ The game's own numbers are those of client 27410447. Kiln reads the VFX and mesh
 `kiln lint --profile <profile>` counts a whole mod list. The VS Code hover on a block's name shows what your mod uses.
 
 ### Effect textures
-The game keeps the textures of all effects in one block of graphics memory, the **texture pool**: 256 MiB, or 80 MiB on a card with less than 4,596 MiB, where it also leaves the largest mip level out. Its own effects name 256.4 MiB of textures, so there is no room to spare, and a texture that finds none leaves every effect that names it **invisible**, the game's own included, for as long as something holds it: often until the game is restarted.
+The game keeps the textures of all effects in one block of graphics memory, the **texture pool**: 256 MiB, or 80 MiB on a card with less than 4,596 MiB, where it also leaves the largest mip level out. Its own effects name 256.4 MiB of textures, so there is no room to spare, and when a texture finds none, the game leaves every effect that names it **invisible**, its own included, often until it is restarted.
 
-Since 0.2.0-dev.33.28 Kiln makes the pool larger at boot once a mod brings effect textures: by what they take (at least 32 MiB), 128 KiB for each of them, which some graphics drivers need, and 16 MiB to spare. On the small cards the 32 and the 16 are 8 and 4. It never adds more than a sixteenth of the graphics memory (a thirty-second on the small cards), and the pool never grows over 1 GiB, so **a long mod list can still not fit**. When the graphics card has no room for the larger pool, the game gets its own. kiln.log says what was made:
+Since 0.2.0-dev.33.28 Kiln makes the pool larger at boot once a mod brings effect textures: by what they take (at least 32 MiB), 128 KiB for each of them, which some graphics drivers need, and 16 MiB to spare. On the small cards the 32 and the 16 are 8 and 4. It never adds more than a sixteenth of the graphics memory (a thirty-second on the small cards), and the pool never grows over 1 GiB, so a long mod list can still not fit all at once. Then its effects [take turns](#when-not-everything-fits). When the graphics card has no room for the larger pool, the game gets its own. kiln.log says what was made:
 
 ```text
 effect textures: the game's 256 MiB and 127 MiB of mods (My Mod 127) in a pool of 411 MiB
 ```
 
-The pool also has a fixed number of places, 512, and the game's effects name 147 textures: all mods together can bring 365.
+The pool also has a fixed number of places, 512, and the game's effects name 147 textures: that leaves 365 for all mods together. With more, their effects take turns too.
 
 Keep your textures small; every player pays for them in graphics memory. A texture is stored as BC7 with all its mip levels, one and a third bytes per pixel, and takes whole 64 KiB pages:
 
@@ -414,7 +414,23 @@ Keep your textures small; every player pays for them in graphics memory. A textu
 
 Half the width and height is a quarter of the memory: 93 pictures that take 127 MiB take about 32 MiB at half size. Each PNG counts once, however many of your effects name it; the same PNG in two mods is two textures. The cook's report gives your mod's own figure (`budget.effectTextures`, [below](#check-your-work)). Textures you register yourself as raw assets are not counted.
 
-While everything does not fit, Kiln holds no references for [Vfx.Preload](../services/vfx.md) and for effect blocks, so that textures can take turns in the pool; an effect then loads when it first plays.
+#### When not everything fits
+While the textures of all mods fit, Kiln loads every effect block at the start and keeps it for the session, so its first play is not late. When they don't, since 1.1.1 the effects take turns, and you don't have to do anything:
+
+- **What stays loaded:** as many effects as fit, those with the smallest textures first, which is the most effects. A part of the pool stays free for the others: four times what the largest effect takes, and 64 of the places.
+- **The others load when they first play.** Such an effect starts a few frames late, by the time its textures take to read: a few milliseconds from an SSD, and an estimated 40 for a usual effect from a hard disk. It starts whole, and no frame waits for it. A play that is over before the textures are there is not shown; they go on loading for the next one.
+- **When the pool is full,** the mods' effects nobody has played for longest make room, and load again at their next play. Kiln never throws out an effect that plays, nor one of the game's own.
+- **Only what plays at the same time has to fit.** An effect that finds no room even then is invisible until there is some, and kiln.log names the texture (`effect textures: no room in the game's pool for ...`).
+
+kiln.log says at the start what it came to:
+
+```text
+effect textures: the game's 80 MiB and 150 MiB of mods (My Mod 90, Other Mod 60) take turns in a pool of 200 MiB: 1006 of the mods' 1372 effects load at the start and stay, the others load when they first play
+```
+
+What hurts most is a short hit effect with a 2048 × 2048 texture: it is over before it could show. A smaller texture is the best cure.
+
+On a game build where Kiln cannot make room (`Capabilities.Why("vfx.texture_turns")` says so) nothing stays loaded while not everything fits, and a texture that finds no room stays away. This comes from running the game's own code outside the game: nobody has seen effects take turns in a running game yet.
 
 ### Effect data
 Each effect also brings a small block of numbers that the graphics card reads while it plays (what its modules do). The game keeps the blocks of all loaded effects in one store of **512 KiB**. Its own 1,611 effects have 5.5 MiB of them (typically 3 KiB each), so it holds only those in use and those used lately, and when a new one needs room it drops the one unused longest. An effect that Kiln holds for the session (every effect block, and [Vfx.Preload](../services/vfx.md)) is never dropped. When nothing can be dropped, the next effect stays **invisible** until there is room, a short one for good, and the game logs nothing.
@@ -429,7 +445,7 @@ The game's store also has room for only 2,048 effects at once. Where Kiln made t
 VFX](#limits)), a store it makes bigger has room for 4,096, and the line ends `with room for 4096 effects at once`. The
 4 MiB stay: past about 3.5 MiB of the mods' effect data not all stays loaded, the rest loads when it first plays, and the line says how much.
 
-You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). A [boot copy of a game effect](resource-patches.md#resource-copies) (`resourceCopies` / `ResourceCopyBlock`) takes one VFX table slot and is counted in this effect data store too, while sharing the base effect's textures with no second texture slot. An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: when Kiln makes the store bigger, 64 KiB of it are to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
+You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). A [boot copy of a game effect](resource-patches.md#resource-copies) (`resourceCopies` / `ResourceCopyBlock`) takes one VFX table slot and is counted in this effect data store too, while sharing the base effect's textures with no second texture slot. An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: when Kiln makes the store bigger, 64 KiB of it are to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play. Where the mods' effect textures don't all fit their pool, it holds the ones that [stay loaded](#when-not-everything-fits) (none before 1.1.1). While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
 
 ### Lights and fog
 The game lights its volumetric fog (the haze and mist in the air) with every point light, Kiln's included, so each light shows as a soft glow, brightest at the light itself. A light's `fog` (C#: `LightBlock.Fog`) says how much of that glow it makes, from 0 to 1. The default, 1, is how every game light behaves. `"fog": 0` makes no glow in fog or mist, and the light still lights the room and everything in it the same. `"fog": 0.5` makes a glow about half as strong.
