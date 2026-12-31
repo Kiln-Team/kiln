@@ -751,6 +751,12 @@ void build_for_preview(int32_t save_slot, const Set& set, const Joint* game_102,
 
 bool copy_player_parents(uint16_t out[102]) { return g_table.copy_player_parents(out); }
 
+std::vector<ShapeRow> shapes_of(uint32_t entity, uint32_t set) { return g_table.shapes_of(entity, set); }
+
+std::vector<ShapeRow> preview_shapes_of(int32_t save_slot, uint32_t set) { return g_table.preview_shapes_of(save_slot, set); }
+
+float spring_strength(uint32_t set) { return g_table.spring_strength(set); }
+
 void init(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;

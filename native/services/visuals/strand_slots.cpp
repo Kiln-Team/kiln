@@ -483,6 +483,8 @@ struct LiveEquipGame {
     bool entity_thickness(uint32_t entity, float out[kop::kGameJoints]) { return kbl::entity_thickness(entity, out); }
     bool entity_sizes(uint32_t entity, kbl::Sizes* out) { return kbl::entity_sizes(entity, out); }
     bool player_parents(uint16_t out[kop::kGameJoints]) { return kop::copy_player_parents(out); }
+    std::vector<kop::ShapeRow> shapes(uint32_t entity, uint32_t set) { return kop::shapes_of(entity, set); }
+    float spring_strength(uint32_t set) { return kop::spring_strength(set); }
 
     const void* acquire_model(const kpl::Guid& g) {
         if (!models) return nullptr;

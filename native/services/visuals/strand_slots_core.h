@@ -13,7 +13,8 @@
 //      publish Drawn with that same placement, copy appearance every visit, and atomically switch visibility from the
 //      original instance to the companion in the same visit.
 // Since 0.2.0-dev.33.46 a set with a KRG1 and no strands goes the same way: the same routes, companions, one pose per
-// character and set and the same switch, only without a solver, a budget and the player's resting pose.
+// character and set and the same switch, only without a solver, a budget and the player's resting pose. A body's springs
+// (spring_motion_core.h) move their bones in stage 2 before the strands step, in either kind of set.
 // On any miss, load delay, refusal, fault or stage loss: the original resting model shows. Never both, never none, never
 // at the world's origin, and never release a pose while any companion is still linked to it.
 #pragma once
@@ -42,6 +43,7 @@
 #include "own_follow_core.h"
 #include "own_pose_core.h"
 #include "services/kiln_own_bones.h"
+#include "spring_motion_core.h"
 #include "strand_file_core.h"
 #include "strand_motion_core.h"
 
@@ -506,6 +508,7 @@ struct Stats {
     uint64_t solver_skips_budget = 0;
     uint64_t solver_skips_distant = 0;
     uint64_t solver_skips_hidden = 0;
+    uint64_t spring_steps = 0;  // of all springs of a character and set together
     uint64_t pose_submits = 0;
     uint64_t pose_releases = 0;
     uint64_t companions_created = 0;
@@ -690,14 +693,17 @@ public:
         // solver history when an unrelated mod reloads or a new companion becomes ready.
         if (!routes) {
             styles_.clear();
+            spring_styles_.clear();
             style_generation_ = 0;
         } else if (style_generation_ != routes->generation) {
             style_generation_ = routes->generation;
             std::set<std::pair<uint32_t, uint64_t>> revisions;
             for (const auto& r : routes->routes) revisions.emplace(r.set_number, r.set_revision);
-            std::erase_if(styles_, [&](const auto& row) {
+            const auto gone = [&](const auto& row) {
                 return !revisions.contains({row.first.set_number, row.first.set_revision});
-            });
+            };
+            std::erase_if(styles_, gone);
+            std::erase_if(spring_styles_, gone);
         }
 
         // 2. Release leftover model refs that belong to the still-live model manager.
@@ -950,10 +956,12 @@ public:
             pe.wanted_female = wp.female;
             pe.solved_this_pass = false;
             pe.pending_jump |= ei.teleport;
+            pe.springs.jumped |= ei.teleport;
             // Latch a figure discontinuity even when this update has no usable joint span.
             // Discard only time from before the discontinuity, never a later scheduler skip.
             if (opts.force_jumped || (opts.reset_motion_on_style_change && wp.style_changed)) {
                 pe.pending_jump = true;
+                pe.springs.jumped = true;
                 pe.has_last_visit_time = false;
                 budget_.reset_pending(budget_key(wp.entity, wp.set_number));
             }
@@ -1066,6 +1074,7 @@ public:
                 pe.has_last_world_size = false;
                 pe.has_last_visit_time = false;
                 budget_.reset_pending(bid);
+                pe.springs.jumped = true;
                 if (strands && !pe.motion.valid()) continue;
                 wp.jumped = true;
             }
@@ -1079,8 +1088,12 @@ public:
             }
             pe.pending_jump |= wp.jumped;
             wp.jumped = pe.pending_jump;
+            auto springs = get_or_make_springs(game, wp.route, wp.female, logs);
+            if (pe.springs.motion.style() != springs) pe.springs = SpringState{ksp::Motion(std::move(springs))};
 
             if (opts.step_nothing) {
+                if (pe.springs.jumped) pe.springs.motion.start_from_rest();
+                pe.springs.motion.last(wp.full_input.data() + kop::kGameJoints);
                 if (!strands) {
                     direct_work.push_back(wi);
                 } else if (wp.jumped) {
@@ -1099,10 +1112,10 @@ public:
             pe.last_visit_time_s = world_time_s_;
             pe.has_last_visit_time = true;
 
-            // Layer 6, the springs, belongs here, whatever else the set has: wp.full_input is layers 1 to 5 (rest, clips, shape,
-            // turns, proportions) of this visit from either stage, wp.world_place, visit_dt, wp.jumped, wind_mps and wp.thickness
-            // are this visit's, and what is written into the own joints of wp.full_input is what the strands step on and what a
-            // set without strands submits.
+            // Layer 6, the springs, whatever else the set has: wp.full_input was layers 1 to 5 of this visit (rest, clips, shape,
+            // turns, proportions). It is what the strands step on and what a set without strands submits.
+            if (pe.springs.motion.valid())
+                step_springs(game, pe, wp.world_place, visit_dt, wind_mps, wp.has_thickness ? wp.thickness : nullptr, wp.full_input);
 
             if (!strands) {
                 direct_work.push_back(wi);
@@ -1165,12 +1178,7 @@ public:
                     if (submit_and_publish(wp, pe, wp.full_input)) pe.pending_jump = false;
                     continue;
                 }
-                const uint32_t own = pe.file->own();
-                own_out_.resize(own);
-                pe.motion.last(own_out_.data());
-                full_out_ = wp.full_input;
-                std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),
-                            static_cast<size_t>(own) * sizeof(kop::Joint));
+                last_strands(pe, wp.full_input);
                 (void)submit_and_publish(wp, pe, full_out_);
             }
             if (game.faulted()) return;
@@ -1214,12 +1222,7 @@ public:
                         // Out of time / distant skip: show last() on the NEW 102 joints, NEVER rest in the middle of movement.
                         // Never hand off before a first solved step or across a discontinuity jump.
                         if (!pe.solved_once || !pe.motion.has_last() || wp.jumped) return;
-                        const uint32_t own = pe.file->own();
-                        own_out_.resize(own);
-                        pe.motion.last(own_out_.data());
-                        full_out_ = wp.full_input;
-                        std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),
-                                    static_cast<size_t>(own) * sizeof(kop::Joint));
+                        last_strands(pe, wp.full_input);
                         (void)submit_and_publish(wp, pe, full_out_);
                     });
                 stats_.solver_skips_budget += summary.skipped_budget;
@@ -1492,6 +1495,7 @@ public:
         entities_.clear();
         poses_.clear();
         styles_.clear();
+        spring_styles_.clear();
         retiring_poses_.clear();
         seen_in_pass_.clear();
         pass_started_ = false;
@@ -1520,7 +1524,10 @@ public:
         update_activity_flags();
     }
 
-    void clear_style_cache() { styles_.clear(); }
+    void clear_style_cache() {
+        styles_.clear();
+        spring_styles_.clear();
+    }
 
     // Preview updates have no world Pre watchdog. Retry on the next matched live BEFORE.
     void request_cleanup() { cleanup_pending_ = true; }
@@ -1588,6 +1595,18 @@ private:
         std::vector<kop::Joint> full;
     };
 
+    // The springs of one character and set. They wait for no budget, so what they start from rest for is kept apart from the
+    // strands'.
+    struct SpringState {
+        ksp::Motion motion{};
+        bool jumped = false;  // carried through a hidden slot or a late pose, like pending_jump
+        // What moves a bone without being a movement, as of the last step: the character's shape and proportions.
+        std::vector<kop::ShapeRow> shape{};
+        kbl::Sizes sizes{};
+        uint32_t settling = 0;  // steps in which the pose may still follow a change of the two
+        uint64_t look = 0;
+    };
+
     struct PoseEntry {
         uint32_t entity = 0;
         uint32_t set_number = 0;
@@ -1617,6 +1636,7 @@ private:
         float last_world_size[3]{1.0f, 1.0f, 1.0f};
         bool has_last_visit_time = false;
         double last_visit_time_s = 0.0;
+        SpringState springs;
 
         PreparedPose prepared;
     };
@@ -1691,6 +1711,71 @@ private:
         return built;
     }
 
+    // The springs of a route's body. Null: it has none, or they can't be used (said once), or nobody has said yet how the
+    // player's joints hang together; then it is asked again on the next visit.
+    template <class Game>
+    std::shared_ptr<const ksp::Style> get_or_make_springs(Game& game, const ResolvedRoute& route, bool female,
+                                                          std::vector<LogMessage>* logs) {
+        if (route.file->body(female).springs.empty()) return nullptr;
+        const StyleKey sk{route.set_number, route.set_revision, female};
+        if (const auto it = spring_styles_.find(sk); it != spring_styles_.end()) return it->second;
+        uint16_t parents[kop::kGameJoints];
+        if (!game.player_parents(parents)) return nullptr;
+        const char* why = nullptr;
+        auto built = ksp::Style::make(*route.file, parents, female, &why);
+        if (!built && logs && told_springs_refused_.size() < kMaxLogEntries && told_springs_refused_.insert(sk).second)
+            logs->push_back({true, "springs: bone set " + route.set_name + ".kbones (" + (female ? "female" : "default") +
+                                       ") keeps its bones at rest: " + (why ? why : "unknown reason")});
+        return spring_styles_[sk] = std::move(built);
+    }
+
+    // One step of a character's springs, once a visit whoever it is and however far: `full` is the pose they move their bones in.
+    // At strength 0 nothing else is asked or made, and they start from rest once it is more.
+    template <class Game>
+    void step_springs(Game& game, PoseEntry& pe, const ksm::Place& world, double seconds, const float wind[3],
+                      const float* thickness, std::vector<kop::Joint>& full) {
+        SpringState& s = pe.springs;
+        ksp::Frame frame{};
+        frame.strength = game.spring_strength(pe.set_number);
+        if (!(frame.strength > 0)) {
+            s.motion.start_from_rest();
+            return;
+        }
+        std::vector<kop::ShapeRow> shape = game.shapes(pe.entity, pe.set_number);
+        kbl::Sizes sizes;
+        if (!game.entity_sizes(pe.entity, &sizes)) sizes = {};
+        if (shape != s.shape || std::memcmp(&sizes, &s.sizes, sizeof sizes) != 0) {
+            s.shape = std::move(shape);
+            s.sizes = sizes;
+            s.settling = 2;  // the pose of this visit may have been made just before the change
+        }
+        if (s.settling) --s.settling, ++s.look;
+
+        frame.seconds = seconds;
+        frame.pose = full.data();
+        frame.count = static_cast<uint32_t>(full.size());
+        frame.world = world;
+        std::copy_n(wind, 3, frame.wind);
+        frame.shape_sizes = kop::shape_sizes(pe.file->set, s.shape, shape_sizes_) ? shape_sizes_.data() : nullptr;
+        frame.thickness = thickness;
+        frame.female = pe.motion_female;
+        frame.jumped = std::exchange(s.jumped, false);
+        frame.look = s.look;
+        if (!scratch_.reserve(s.motion.style()->workspace_bytes())) return;
+        if (s.motion.step(frame, full.data() + kop::kGameJoints, scratch_)) ++stats_.spring_steps;
+    }
+
+    // Into full_out_: this visit's joints with the strands as they were last solved. A spring's bone has moved on without them.
+    void last_strands(const PoseEntry& pe, const std::vector<kop::Joint>& full_input) {
+        const uint32_t own = pe.file->own();
+        own_out_.resize(own);
+        pe.motion.last(own_out_.data());
+        for (const kst::Spring& s : pe.file->body(pe.motion_female).springs)
+            own_out_[s.joint - kop::kGameJoints] = full_input[s.joint];
+        full_out_ = full_input;
+        std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(), static_cast<size_t>(own) * sizeof(kop::Joint));
+    }
+
     // Layers 1 to 5 of a pose, the same for both stages: the player's finished joints, then the set's own at the body's rest, with
     // clips, shape and turns by code (the game adapter's), and with their places where the character's proportions put them. False:
     // it can't be drawn.
@@ -1756,6 +1841,7 @@ private:
         pe.prepared.valid = false;
         pe.motion = ksm::Motion{};
         pe.motion_revision = 0;  // another pose starts anew, also without strands
+        pe.springs = {};
     }
 
     template <class Game>
@@ -1931,6 +2017,7 @@ private:
         seen_in_pass_.clear();
         budget_.clear();
         styles_.clear();
+        spring_styles_.clear();
         pass_started_ = false;
         pass_step_ = 0;
         pass_start_ns_ = 0;
@@ -1998,16 +2085,19 @@ private:
     std::vector<std::pair<const void*, const void*>> leftover_models_;
     uint64_t style_generation_ = 0;
     std::map<StyleKey, std::shared_ptr<const ksm::Style>> styles_;
+    std::map<StyleKey, std::shared_ptr<const ksp::Style>> spring_styles_;
 
     std::set<uint32_t> told_pose_refused_;
     std::set<std::string> told_load_failed_;
     std::set<std::string> told_style_refused_;
+    std::set<StyleKey> told_springs_refused_;
 
     ksm::Budget budget_;
     ksm::Scratch scratch_;
     std::vector<kop::Joint> own_out_;
     std::vector<kop::Joint> full_out_;
     std::vector<kop::Joint> verify_buf_;
+    std::vector<float> shape_sizes_;
     Stats stats_{};
 
     mutable std::mutex published_mu_;

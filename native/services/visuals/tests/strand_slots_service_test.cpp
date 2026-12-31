@@ -46,6 +46,7 @@
 #include "services/kiln_own_bones.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+#include "spring_set.h"
 #include "strand_file_core.h"
 #include "strand_slots.h"
 
@@ -823,6 +824,10 @@ int main(int argc, char** argv) {
     kst::File parsed{};
     const char* why = nullptr;
     assert(kst::parse(kbones.data(), kbones.size(), parsed, &why) && parsed.has_strands && !parsed.routes.empty());
+    if (mode == "springs") {
+        kbones = with_a_spring(kbones, parsed);
+        assert(!parsed.has_strands && parsed.bodies[0].springs.size() == 1);
+    }
     g_comp_skel = parsed.set.skeleton;
     g_parsed_own = parsed.own();
 
@@ -1018,7 +1023,7 @@ int main(int argc, char** argv) {
     drawn.size = sizeof drawn;
     CHECK(g_own_bones->drawn(kEntity, parsed.set.number, 102, &drawn) == KILN_OK);
     CHECK(std::fabs(drawn.position[0] - 10.0) < 1.0 && std::fabs(drawn.position[2] - 5.0) < 1.0);
-    CHECK((g_thickness_flags != nullptr) == rig);
+    CHECK((g_thickness_flags != nullptr) == (rig || mode == "springs"));
     if (rig) {
         const auto high = [&](uint32_t joint) {
             KilnOwnBonesDrawn d{};
@@ -1041,6 +1046,38 @@ int main(int argc, char** argv) {
         CHECK(is(high(102), -0.05f) && is(high(103), -0.05f));
     }
 
+    if (mode == "springs") {
+        // The whole way: the set's file, the character's place, the shape and the strength through the real service.
+        double x = 10;
+        uint64_t step = 2;
+        const kop::Joint& rest = parsed.bodies[0].rest[0];
+        const auto off = [&](double speed, int axis = 0) {
+            x += speed / 60;
+            tf.xyz[0] = static_cast<int64_t>(x * 4294967296.0);
+            ++step;
+            run_stage(20, step, sd);
+            env.live_inst(eq.handles[1])->set_views(kAllViews);
+            run_stage(10, step, sd);
+            CHECK(env.live_inst(comp_h) && env.live_inst(comp_h)->views() == kAllViews && !env.live_inst(eq.handles[1])->views());
+            CHECK(g_own_bones->drawn(kEntity, parsed.set.number, 102, &drawn) == KILN_OK);
+            return drawn.local_position[axis] - rest.place[axis];
+        };
+        const auto most = [&](double speed, int frames) {
+            float m = 0;
+            for (int i = 0; i < frames; ++i) m = std::max(m, std::fabs(off(speed)));
+            return m;
+        };
+        CHECK(most(0, 10) == 0);
+        CHECK(off(3) == 0 || off(3) < 0);
+        CHECK(most(3, 20) > 0.02f && most(3, 100) > 0 && most(3, 5) < 1e-4f && off(0) > 0 && most(0, 20) > 0.02f);
+        CHECK(g_own_bones->set_spring_strength(kModOwner, 0, 0) == KILN_OK && most(3, 20) == 0 && most(0, 20) == 0);
+        CHECK(g_own_bones->set_spring_strength(kModOwner, 0, 1) == KILN_OK && most(0, 5) == 0 && most(3, 20) > 0.02f && most(0, 120) > 0);
+        const KilnOwnBonesShape slider{parsed.set.number, 102, 0, {0, 0, 0, 1}, {0, 0.04f, 0}, {1, 1, 1}};
+        CHECK(g_own_bones->set_shapes(kModOwner, kEntity, &slider, 1, sizeof slider) == KILN_OK);
+        for (int i = 0; i < 20; ++i) CHECK(std::fabs(off(0, 1) - 0.04f) < 1e-5f);
+        kss::strands_unload();
+        return g_fails != 0;
+    }
     if (mode == "unload") {
         // Drawn can run on a mod thread while the client is shutting down.
         std::atomic<bool> started{false}, stop{false};

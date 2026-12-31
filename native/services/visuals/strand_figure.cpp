@@ -371,6 +371,8 @@ struct LiveFigureGame {
     }
     bool entity_sizes(uint32_t, kbl::Sizes* out) { return kps::preview_sizes(preview, out); }
     bool player_parents(uint16_t out[kop::kGameJoints]) { return kop::copy_player_parents(out); }
+    std::vector<kop::ShapeRow> shapes(uint32_t, uint32_t set) { return kop::preview_shapes_of(save_slot, set); }
+    float spring_strength(uint32_t set) { return kop::spring_strength(set); }
 
     bool entity_thickness(uint32_t, float out[kop::kGameJoints]) { return kps::preview_thickness(preview, out); }
 

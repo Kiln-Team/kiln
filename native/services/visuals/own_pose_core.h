@@ -303,6 +303,21 @@ inline void build(const Joint* game, const Set& set, const Clips& all, const std
     }
 }
 
+// The scales `shapes` gives the own bones of `set`, three for each, by build()'s rule: only adjustable bones, of two rows for one
+// the later. False: it adjusts none.
+inline bool shape_sizes(const Set& set, const std::vector<ShapeRow>& shapes, std::vector<float>& out) {
+    out.assign(size_t{3} * set.own(), 1.f);
+    bool any = false;
+    for (const ShapeRow& r : shapes) {
+        if (r.set != set.number || r.joint < kGameJoints || r.joint - kGameJoints >= set.own()) continue;
+        const uint32_t own = r.joint - kGameJoints;
+        if (set.swings[own] || !set.has(own, kAdjustable)) continue;
+        std::copy_n(r.scale, 3, out.begin() + size_t{3} * own);
+        any = true;
+    }
+    return any;
+}
+
 // What the game does for one character, given by own_pose.cpp inside its stage (a fake in the tests):
 //   uint32_t normal_pose();                                  the character's own pose handle
 //   uint32_t joints(Joint* out, uint32_t capacity);          its finished joints: how many there are (0: not ready); copies
