@@ -100,7 +100,7 @@ namespace DocSnippets.docs_services_pets_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 854 "docs/kiln/services/pets.md"
+#line 855 "docs/kiln/services/pets.md"
 [Subscribe]
 private void OnRequest(GateRequestEvent e)
 {
