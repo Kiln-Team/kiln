@@ -76,7 +76,8 @@
   "undo": {
     "returns": "更新时移掉了它，现在放回来：{names}",
     "takenDown": "{name} {version} 已被下架，因此 Kiln 不会把它放回去。请更新它，或移除它。",
-    "takenDownPack": "{name} {version} 已被下架，因此 Kiln 不会回退。请更新整合包，或移除该模组。"
+    "takenDownPack": "{name} {version} 已被下架，因此 Kiln 不会回退。请更新整合包，或移除该模组。",
+    "removed": "已移除 {name}"
   },
   "server": {
     "recalled": "此更新在服务器重启前已被下架，因此 Kiln 已将它撤回。服务器保持原样。",
@@ -171,7 +172,20 @@
     "serverStaged": "服务器会继续运行，下次重启后生效。",
     "working": "正在安装…",
     "done": "已安装 {name}",
-    "failed": "没有安装任何内容"
+    "failed": "没有安装任何内容",
+    "optional": {
+      "title": "可选文件",
+      "needs": "需要 {names}",
+      "github": "替换来自 GitHub 的 {name} {version}。",
+      "nexus": "替换来自 Nexus Mods 的 {name} {version}。",
+      "file": "替换从文件安装的 {name} {version}。",
+      "newerKiln": "需要更高版本的 Kiln。",
+      "olderKiln": "为旧版 Kiln 制作。",
+      "byHand": "模组页面上还有更多文件，需手动下载。",
+      "unknown": "暂时无法检查可选文件。",
+      "menu": "可选文件…",
+      "done": "已更改 {name} 的可选文件"
+    }
   },
   "pack": {
     "linked.one": "{count} 个模组来自它在 kiln.nexus 上的页面。",

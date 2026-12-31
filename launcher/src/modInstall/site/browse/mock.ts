@@ -80,8 +80,8 @@ export function linkCase(link: string): LinkCase | null {
   const late = above(apiOf(m), KILN.api) && version === m.version;
   return {
     look: { title: m.title, maker: m.by, summary: m.summary, version, beta: channel(version) !== "release", adult: !!m.adult, page: `https://kiln.nexus/mods/${m.slug}`, size: 900_000 + ((m.dl * 37) % 48_000_000) },
-    view: { also: (m.needs ?? []).map((s) => ({ name: MODS.find((x) => x.slug === s)?.title ?? s, version: MODS.find((x) => x.slug === s)?.version ?? "1.0.0", neededBy: m.title })), ...(late ? { row: "needs-kiln", api: apiOf(m), has: KILN.api, kiln: "game" as const } : {}) },
-    mod: { ...modOf(m), version }, picture: scene(m.slug),
+    view: { also: (m.needs ?? []).map((s) => ({ name: MODS.find((x) => x.slug === s)?.title ?? s, version: MODS.find((x) => x.slug === s)?.version ?? "1.0.0", neededBy: m.title })), ...(late ? { row: "needs-kiln", api: apiOf(m), has: KILN.api, kiln: "game" as const } : {}), byHand: version === m.version && !!m.byHand },
+    mod: { ...modOf(m), version }, picture: scene(m.slug), ...(version === m.version && m.files ? { files: m.files } : {}),
   };
 }
 
@@ -166,7 +166,8 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     const l = linesOf(m).find((x) => x.id === vid)!;
     const code = (m.kinds ?? ["kiln"])[0] !== "kiln";
     return {
-      ...l, project: { id: id(m.slug), slug: m.slug, title: m.title }, state: "published", changelog: changes(m, l.version) ?? "", files: [{ role: "primary", name: `${m.slug}-${l.version}.kiln`, size: l.size }],
+      ...l, project: { id: id(m.slug), slug: m.slug, title: m.title }, state: "published", changelog: changes(m, l.version) ?? "", files: [{ role: "primary", name: `${m.slug}-${l.version}.kiln`, size: l.size },
+        ...(l.version === m.version ? [...(m.files ?? []).map((f) => ({ role: "optional", name: `${m.slug}-${f.id}.zip`, size: f.size ?? 0, title: f.title, about: f.about ?? null, installs: true })), ...(m.byHand ?? []).map((f) => ({ role: "optional", installs: false, ...f }))] : [])],
       parts: [{ kind: (m.kinds ?? ["kiln"])[0], mod: m.slug, name: m.title, version: l.version, side: l.side }],
       deps: [...(m.needs ?? []).map((s) => ({ type: "required", kind: "kiln", mod: s, range: ">=1.0", name: find(s)?.title ?? s, project: find(s) ? { id: id(s), slug: s, title: find(s)!.title } : null, external: null, note: null })),
         ...(m.slug === "the-extraordinarily-complete-overhaul" ? [{ type: "optional", kind: "kiln", mod: "deep-winter", range: "*", name: "Deep Winter", project: { id: id("deep-winter"), slug: "deep-winter", title: "Deep Winter" }, external: null, note: "Snow on roofs" },
@@ -311,7 +312,7 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       if (now) return { state: "going", task: now.task };
       const line = a.version ? linesOf(m).find((l) => l.id === a.version) : null;
       const k = markOf(m, target);
-      const why: AskWhy | null = seed.ask?.[m.slug] ?? (line && k.have === "installed" && above(k.version!, line.version) ? "newer" : m.adult ? "adult" : k.kiln && !line ? "kiln" : k.have === "elsewhere" ? "elsewhere" : k.pack ? "pack" : m.needs?.length ? "also" : null);
+      const why: AskWhy | null = seed.ask?.[m.slug] ?? (line && k.have === "installed" && above(k.version!, line.version) ? "newer" : m.adult ? "adult" : k.kiln && !line ? "kiln" : k.have === "elsewhere" ? "elsewhere" : k.pack ? "pack" : m.needs?.length ? "also" : !line && m.files && k.have !== "installed" ? "files" : null);
       if (why) return { state: "ask", link: `kiln://crucible/mod/${m.slug}${line ? `/${line.id}` : ""}`, why };
       return { state: "going", task: install(m, target, line?.version ?? m.version, !!a.stay) };
     },

@@ -79,7 +79,8 @@
   "undo": {
     "returns": "Torna quello che l'aggiornamento aveva tolto: {names}",
     "takenDown": "{name} {version} è stata rimossa dal sito, quindi Kiln non la rimette. Aggiornala o rimuovila.",
-    "takenDownPack": "{name} {version} è stata rimossa dal sito, quindi Kiln non torna indietro. Aggiorna il pacchetto o rimuovi la mod."
+    "takenDownPack": "{name} {version} è stata rimossa dal sito, quindi Kiln non torna indietro. Aggiorna il pacchetto o rimuovi la mod.",
+    "removed": "{name} rimossa"
   },
   "server": {
     "recalled": "Questo aggiornamento è stato rimosso dal sito prima del riavvio del server, quindi Kiln l'ha ritirato. Il server resta com'è.",
@@ -175,7 +176,20 @@
     "serverStaged": "Il server resta acceso. Si attiva al prossimo riavvio.",
     "working": "Installazione…",
     "done": "{name} installata",
-    "failed": "Non è stato installato nulla"
+    "failed": "Non è stato installato nulla",
+    "optional": {
+      "title": "File facoltativi",
+      "needs": "Richiede {names}",
+      "github": "Sostituisce {name} {version} da GitHub.",
+      "nexus": "Sostituisce {name} {version} da Nexus Mods.",
+      "file": "Sostituisce {name} {version} installata da un file.",
+      "newerKiln": "Richiede un Kiln più recente.",
+      "olderKiln": "Fatto per un Kiln precedente.",
+      "byHand": "La pagina della mod ha altri file da scaricare a mano.",
+      "unknown": "Al momento non è possibile controllare i file facoltativi.",
+      "menu": "File facoltativi…",
+      "done": "File facoltativi di {name} modificati"
+    }
   },
   "pack": {
     "linked.one": "{count} mod arriva dalla sua pagina su kiln.nexus.",

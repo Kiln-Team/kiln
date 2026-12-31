@@ -257,14 +257,14 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     stay: (key: string) => { choices.mods[key] = "stay"; },
     stays: (key: string) => choices.mods[key] === "stay",
     save: (profile: Profile) => { handlers.profile_save({ profile }); },
-    record: (profile: string, added: LibraryRef[], name: string, changes: HistoryEntry["changes"] = []) => {
+    record: (profile: string, added: LibraryRef[], name: string, changes: HistoryEntry["changes"] = [], removed: HistoryEntry["removed"] = []) => {
       const history = entries.length + 1;
-      entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: [name], changes, added, undone: false,
+      entries.unshift({ id: history, at: new Date().toISOString(), profile, created: profileOf(profile).created, names: name ? [name] : [], changes, added, removed, undone: false,
         notes: [], auto: false, told: false });
       return history;
     },
   };
-  const link = linkMock(seed.links, emit, { ...profiles, serverInstall: (id, mod) => server.install(id, mod) });
+  const link = linkMock(seed.links, emit, { ...profiles, serverInstall: (id, mods, leaving) => server.install(id, mods, leaving), serverHas: (id, key) => server.has(id, key) });
   const browse = browseMock(emit, profiles);
 
   const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods, addDownload: deps.addDownload,
@@ -306,6 +306,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       const e = entries.find((x) => x.id === a.history) ?? reject("not_found", "This update is not in the list any more.");
       return { possible: !e.undone, whyNot: e.undone ? "This update was already undone." : null,
         leaves: e.added.map((r) => nameOf(r.kind, r.id)),
+        returns: (e.removed ?? []).map((r) => r.name),
         mods: e.changes.map((c) => {
           const over = mods.get(`${c.kind}/${c.id}`) ?? {};
           return { kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), from: c.from.version, to: c.to.version, settings: true, data: over.data ?? "none", dataAlso: over.dataAlso ?? [] };
@@ -321,6 +322,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         if (at >= 0) list[at] = { ...list[at], version: c.from.version, hash: c.from.hash };
       }
       for (const r of e.added) next.mods[r.kind] = (next.mods[r.kind] ?? []).filter((x) => x.id !== r.id);
+      for (const { kind, id, from } of e.removed ?? []) if (from) next.mods[kind] = [...(next.mods[kind] ?? []), { id, version: from.version, hash: from.hash, enabled: true }];
       handlers.profile_save({ profile: next });
       e.undone = true;
       return { profile: e.profile, history: e.id, notes: [], notActivated: e.changes.flatMap((c) => mods.get(`${c.kind}/${c.id}`)?.undoNote ?? []), mods: e.changes.map((c) => ({ kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), version: c.from.version })) };

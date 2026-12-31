@@ -29,7 +29,10 @@ export interface Question {
 /** The mods (keys) of the profile that came in one download, at least two: a choice about updates counts for all. */
 export interface Together { name: string; mods: string[] }
 
-export interface SiteSaid { notes: SiteNote[]; questions: Question[]; downloads: Together[] }
+/** A project whose version here has optional files: its mods (keys), and the link its window opens by. */
+export interface WithFiles { mods: string[]; link: string }
+
+export interface SiteSaid { notes: SiteNote[]; questions: Question[]; downloads: Together[]; optional?: WithFiles[] }
 
 /** Only the player's yes lets it in: the project has another owner, or the copy did not come from it. */
 export const needsYes = (m: PlanMod): boolean => !m.confirmed && m.source.provider === "catalog" && (m.source.ownerChanged === true || m.source.sameSource === false);

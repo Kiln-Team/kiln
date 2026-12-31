@@ -15,6 +15,7 @@ import { useAutomaticSettings } from "./Settings";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
 import { DeckHome } from "./site/browse/Mine";
+import { openFiles } from "./site/files";
 import { leadsToUpdate, noteOf, noteWord, SiteDeckButton, SiteDeckNote, SiteTogether } from "./site/Notes";
 import { siteT } from "./site/words";
 import "./deck.css";
@@ -81,8 +82,9 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
   const state = mi.state(mod);
   const pack = mi.pack(mod);
   const back = mi.back(mod);
+  const files = openFiles(mi.at, mi.data, mod);
   const source = mi.hasSource(mod);
-  if (!source && !pack && !back && !rowSays(mi, mod)) return null;
+  if (!source && !pack && !back && !files && !rowSays(mi, mod)) return null;
   const note = noteOf(mi, mod);
   const waits = mi.waiting(mod);
   const never = mi.neverAutomatic(mod);
@@ -165,6 +167,11 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
       {pack?.managed && (
         <div className="k-mi-page-line">
           <DeckButton id="mi-let-pack" onClick={() => void manage(qc, mi.at.profile, { kind, id: mod.id }, false)}>{t("modInstall.letPack", { pack: pack.pack })}</DeckButton>
+        </div>
+      )}
+      {files && (
+        <div className="k-mi-page-line">
+          <DeckButton id="mi-optional" a={t("common.open")} onClick={files}>{siteT("install.optional.menu")}</DeckButton>
         </div>
       )}
       {back && (

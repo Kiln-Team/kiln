@@ -79,7 +79,8 @@
   "undo": {
     "returns": "Wieder dabei, weil das Update sie herausgenommen hat: {names}",
     "takenDown": "{name} {version} wurde zurückgezogen, deshalb legt Kiln die Version nicht wieder ins Profil. Aktualisiere die Mod oder entferne sie.",
-    "takenDownPack": "{name} {version} wurde zurückgezogen, deshalb geht Kiln nicht zurück. Aktualisiere das Pack oder entferne die Mod."
+    "takenDownPack": "{name} {version} wurde zurückgezogen, deshalb geht Kiln nicht zurück. Aktualisiere das Pack oder entferne die Mod.",
+    "removed": "{name} entfernt"
   },
   "server": {
     "recalled": "Dieses Update wurde vor dem Neustart des Servers zurückgezogen, deshalb hat Kiln es zurückgenommen. Der Server bleibt, wie er ist.",
@@ -175,7 +176,20 @@
     "serverStaged": "Der Server läuft weiter. Aktiv wird es beim nächsten Neustart.",
     "working": "Wird installiert …",
     "done": "{name} installiert",
-    "failed": "Es wurde nichts installiert"
+    "failed": "Es wurde nichts installiert",
+    "optional": {
+      "title": "Optionale Dateien",
+      "needs": "Braucht {names}",
+      "github": "Ersetzt {name} {version} von GitHub.",
+      "nexus": "Ersetzt {name} {version} von Nexus Mods.",
+      "file": "Ersetzt {name} {version} aus einer Datei.",
+      "newerKiln": "Braucht ein neueres Kiln.",
+      "olderKiln": "Für ein älteres Kiln gemacht.",
+      "byHand": "Auf der Seite der Mod gibt es weitere Dateien zum Herunterladen von Hand.",
+      "unknown": "Die optionalen Dateien konnten gerade nicht geprüft werden.",
+      "menu": "Optionale Dateien…",
+      "done": "Optionale Dateien von {name} geändert"
+    }
   },
   "pack": {
     "linked.one": "{count} Mod kommt von ihrer eigenen Seite auf kiln.nexus.",

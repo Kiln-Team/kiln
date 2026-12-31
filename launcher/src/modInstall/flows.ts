@@ -117,7 +117,8 @@ const notesOf = (s: Switched) => [...s.notes, ...s.notActivated].join(" ");
 /** The message after updates went in, with Undo. `said`: its title, for what was no update. */
 export function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = false, said?: string) {
   const mods = done.flatMap((s) => s.mods);
-  if (!mods.length) return;
+  // (optional files that went alone: only what the caller says)
+  if (!done.length || (!mods.length && !said)) return;
   const title = said ?? (mods.length === 1 ? t("modInstall.toast.updatedOne", { name: mods[0].name, version: mods[0].to.version })
     : t("modInstall.toast.updatedMany", { count: mods.length }));
   const last = done.filter((s) => s.history > 0);
@@ -134,8 +135,8 @@ export function sayWaiting(qc: QueryClient, waiting: Ready[]) {
   for (const r of waiting) {
     const names = r.mods.map((m) => `${m.name} ${m.to.version}`).join(", ");
     // (there the mod's page and its row have the Cancel)
-    if (onDeck()) toast.info(`${names} · ${t("modInstall.waiting")}`);
-    else toast.info(t("modInstall.waiting"), names,
+    if (onDeck()) toast.info([names, t("modInstall.waiting")].filter(Boolean).join(" · "));
+    else toast.info(t("modInstall.waiting"), names || undefined,
       { actions: [{ label: t("common.cancel"), onClick: () => void cancelWaiting(qc, r.profile, r.group) }] });
   }
 }

@@ -11,6 +11,8 @@ import type { MenuItem } from "../ui";
 import * as api from "./api";
 import { keyOf, type Blocked, type ChoiceName, type Offer, type Ready, type Rows, type Rule, type Waiting } from "./api";
 import { goBack, manage, openWindow, ROWS_KEY, useModInstallStore, type Target } from "./flows";
+import { openFiles } from "./site/files";
+import { siteT } from "./site/words";
 
 /** The mod of a row, as the list names it. */
 export interface RowMod { kind: ModKind | null; id: string; entry: { version: string; hash: string } | null; failedLast?: boolean }
@@ -122,6 +124,7 @@ export function modInstallOf(at: Target, data: Rows, report: ReturnType<typeof u
     const pack = packs.get(key);
     if (offerOf(m)) items.push({ label: t("modInstall.whatsNew"), onSelect: () => openWindow({ kind: "update", at, mods: [key] }) });
     if (back) items.push({ label: t("modInstall.goBack", { version: back.version }), onSelect: () => void goBack(qc, at, back.history, true) });
+    if (openFiles(at, data, m)) items.push({ label: siteT("install.optional.menu"), onSelect: () => openFiles(at, data, m)?.() });
     if (pack) {
       items.push(pack.managed
         ? { label: t("modInstall.letPack", { pack: pack.pack }), onSelect: () => void manage(qc, profile, { kind: m.kind!, id: m.id }, false) }

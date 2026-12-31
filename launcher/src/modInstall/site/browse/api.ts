@@ -155,11 +155,18 @@ export interface Dependency {
   external: { name: string; url: string } | null;
   note: string | null;
 }
+export interface FileLine {
+  role: "primary" | "optional" | (string & {}); name: string; size: number;
+  /** An optional file's, in its author's words. */
+  title?: string | null; about?: string | null;
+  /** An optional file: Kiln can install it, in the install window. Else it is a download by hand. */
+  installs?: boolean;
+}
 export interface ModVersion extends VersionShort {
   project: ProjectRef; state: string;
   /** Markdown. */
   changelog: string;
-  files: { role: "primary" | "optional" | (string & {}); name: string; size: number }[];
+  files: FileLine[];
   parts: { kind: KindId; mod: string; name: string; version: string; side: string }[];
   deps: Dependency[]; downloads: number;
   checks: { ok: boolean; complete: boolean; noCode: boolean; summary: { passed: number; failed: number; unknown: number } };
@@ -260,7 +267,7 @@ export function buttonOf(m: Mark | undefined): CardButton {
 
 /** Why the install window has to open first (it words the case itself; this is for a hint or a test). */
 export type AskWhy = "also" | "kiln" | "elsewhere" | "newer" | "pack" | "players" | "adult" | "withdrawn" | "pulled" | "new-owner" | "parts" | "unknown-fit"
-  | "server-bound" | "no-way-back" | "stopped" | "game-only";
+  | "server-bound" | "no-way-back" | "stopped" | "game-only" | "files";
 /** What a press on Install or Update came to. Nothing was written unless it says `going`.
  *  - `going`: the task installs it. It goes on when the page closes; a second press for the same project and target answers
  *    with the same task. Cancel: `taskCancel(task)`.
