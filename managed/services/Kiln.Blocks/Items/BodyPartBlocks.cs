@@ -268,11 +268,11 @@ internal static partial class Compiler
         var look = ctx.Part(bp.Look, "look");
         var owner = WornOwner(ctx, bp.Look);
         CheckPartLook(ctx, look);
-        // in the game's own slot the game binds its own pose: only bones that swing or use strands can be on a part there
+        // in the game's own slot the game binds its own pose: only bones that swing, or a set Kiln poses, can be on a part there
         if (look.Bones != null)
         {
             var bs = BoneSetOf(ctx, owner, look);
-            if (bs.SwingsOnly == false && !bs.HasStrands)
+            if (bs.SwingsOnly == false && !bs.KilnPoses)
                 throw new BlockError(ctx.Block, "look.bones", $"\"{look.Bones}\" has bones that don't only swing, and in one of the game's slots the game poses the part itself: put the part in a place (place)");
         }
         WarnGradient(ctx, look, owner, "look", bp.Part is BodyPartSlot.Hair or BodyPartSlot.Beard,
@@ -391,9 +391,9 @@ internal static partial class Compiler
     }
 
     /// <summary>The number of the bone set a look's model is weighted to (0: the player's bones only), whether all its
-    /// bones only swing, and whether it uses Kiln's strand solver, as far as the model cooked on this PC says. The number is
+    /// bones only swing, and whether Kiln poses it (strands, springs, bones that follow the body or can be adjusted), as far as the model cooked on this PC says. The number is
     /// FNV-1a 32 of the set's full name; the cooked model's own wins (its set may keep an older name).</summary>
-    private static (uint Number, bool? SwingsOnly, bool HasStrands) BoneSetOf(BlockContext ctx, string owner, WornLook look)
+    private static (uint Number, bool? SwingsOnly, bool KilnPoses) BoneSetOf(BlockContext ctx, string owner, WornLook look)
     {
         if (string.IsNullOrWhiteSpace(look.Bones)) return (0, null, false);
         var written = look.Bones.Trim();
@@ -409,8 +409,7 @@ internal static partial class Compiler
                 return (number, null, false);
             if (set.TryGetProperty("number", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetUInt32(out var cooked) && cooked != 0) number = cooked;
             bool? swings = set.TryGetProperty("swingsOnly", out var s) && s.ValueKind is JsonValueKind.True or JsonValueKind.False ? s.GetBoolean() : null;
-            var hasStrands = set.TryGetProperty("hasStrands", out var hs) && hs.ValueKind == JsonValueKind.True;
-            return (number, swings, hasStrands);
+            return (number, swings, KilnPoses(set));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return (number, null, false); }
     }

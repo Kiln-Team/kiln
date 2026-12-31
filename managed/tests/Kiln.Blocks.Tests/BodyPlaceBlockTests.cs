@@ -268,15 +268,16 @@ public sealed class BodyPlaceBlockTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    public void In_one_of_the_games_slots_only_bones_that_swing_can_be_on_a_part(bool swingsOnly, bool hasStrands, bool refused)
+    [InlineData(false, "", true)]
+    [InlineData(true, "", false)]
+    [InlineData(false, ", \"hasStrands\": true", false)]
+    [InlineData(false, ", \"hasRig\": true", false)]
+    public void In_one_of_the_games_slots_only_bones_that_move_can_be_on_a_part(bool swingsOnly, string moved, bool refused)
     {
         // the cooked model says what its bone set is
         File_("models/tuft.glb", [1]);
         File_("assets/cooked/models_tuft.model.json", System.Text.Encoding.UTF8.GetBytes(
-            $$"""{ "attach": "", "boneSet": { "name": "{{ModId}}:tuft-bones", "number": 77, "swingsOnly": {{(swingsOnly ? "true" : "false")}}, "hasStrands": {{(hasStrands ? "true" : "false")}} } }"""));
+            $$"""{ "attach": "", "boneSet": { "name": "{{ModId}}:tuft-bones", "number": 77, "swingsOnly": {{(swingsOnly ? "true" : "false")}}{{moved}} } }"""));
         var mod = Mod();
         var part = new BodyPartBlock { Name = "Tuft", Part = BodyPartSlot.Hair, Look = new WornLook { Model = "models/tuft.glb", Bones = "tuft-bones" } };
         if (refused)
