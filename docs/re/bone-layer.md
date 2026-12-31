@@ -149,10 +149,10 @@ with a reason in the log, and its models keep their resting shape.
 
     | # | Setting | Unit | Range |
     |---|---|---|---|
-    | 0 | omega | rad/s | 0.5 to 200 |
+    | 0 | stiffness | rad/s | 0.5 to 200 |
     | 1 | damping | of critical | 0.05 to 4 |
     | 2, 3, 4 | inertia: level, vertical, turning | factor | 0 to 10 |
-    | 5 | gravity | factor | -10 to 10 |
+    | 5 | gravityScale | factor | -10 to 10 |
     | 6 | wind | factor | 0 to 10 |
     | 7 | drag | 1/s | 0 to 50 |
     | 8 | tilt | degrees per cm of offset | 0 to 90 |
@@ -220,6 +220,34 @@ multiply once: a scale of 1.5 on a body of thickness 1.2 is 1.8 across.
   pyramid **[spv]**. No joint and no pose goes into it. So a bone that reaches far out of the cooked sphere, by a clip, a shape, a
   spring or a longer body, should take the whole part with it when the sphere leaves the picture. The cook has to leave room;
   nothing at run time does. Whether the sphere of a single mesh is tested as well, and what `boundingBox` is for, was not read.
+
+## Springs
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86). `spring_motion_core.h` (`ksp`) has the motion, without the game; `Runtime::step_springs` in
+`strand_slots_core.h` calls it. A spring is a mass behind its bone. The bone's place after layers 1 to 5 is `P`, the mass is at
+`P + y`, in metres of a character of height 1:
+
+`y'' + (2 damping stiffness + drag) y' + stiffness^2 y = -drag (V - wind) + gravityScale 9.81 (down - down at the bind pose)`
+
+- **A step is the exact solution**, whatever the time: `P` goes straight through a frame, and what its speed changed by goes into
+  `y'` at the start, weighted by `inertia` (the anchor's turning, level, up and down). At a steady pace nothing pulls, so without
+  drag the bone is at its rest while the character runs.
+- **Limits** are in the spring's frame, which its anchor carries along. The offset is never past one. A mass at a limit stays there
+  until the pull has used up the push it came with.
+- **Drawn:** the offset on the bone's place; `tilt` by the part of it square to the bone, whose direction is the one to its child
+  bones, or its Y axis when it has none; `squash` times the centimetres up or down on the axis nearest the character's up, the
+  other two so that the volume stays. The player's strength multiplies all three, and the bone still keeps its limits.
+- **From rest, without a kick:** another body, file, base pose or world, a teleport, more than 3 m or 60 m/s in a frame, a pause
+  over 0.25 s, strength 0 before, and a figure's clock going back. A change of the shape or the proportions moves `P` and is no
+  movement: the swing goes on as it was. So does a change of the character's height.
+- **At rest it is the rest**, bit for bit, when nothing pulls.
+- **Between frame rates:** a free spring differs from one at 1440 frames a second by 0.4 mm in the mean and 1.3 mm at most at 60,
+  1.5 and 5 at 30. Hard against limits of 2 cm it is 2 mm in the mean and 14 at most at 60, because what the character did is known
+  only once a frame.
+- **Cost of a step** (measured on a server with a fast core): 0.03 us at strength 0, 0.8 us for one spring, 4 for 8, 19 for 40.
+
+Tests: `spring_motion_test.cpp`, `strand_slots_test.cpp`, `strand_figure_test.cpp`, and the scenarios `springs` of both service
+tests. Nobody has seen one in a game yet.
 
 ## Not done
 

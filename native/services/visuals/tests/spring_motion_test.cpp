@@ -1153,10 +1153,12 @@ void test_refusals() {
     Character c;
     const uint16_t a = c.add(17, {0.1, 1.7, 0}), b = c.add(a, {0.1, 1.8, 0});
     const std::vector<Spring> good{c.spring(a), c.spring(b)};
+    std::string said;
     auto made = [&](const std::vector<Spring>& s, const kop::Set& set, const uint16_t* parents) {
         const char* why = nullptr;
         const auto style = ksp::Style::make(set, records(s), set.rest, parents, false, &why);
         CHECK((style == nullptr) == (why != nullptr));
+        said = why ? why : "";
         return style != nullptr;
     };
     CHECK(made(good, c.set, c.parents));
@@ -1169,6 +1171,8 @@ void test_refusals() {
     };
     CHECK(!with([](Spring& s) { s.joint = 17; }) && !with([](Spring& s) { s.joint = 104; }));
     CHECK(!with([](Spring& s) { s.omega = 0; }) && !with([](Spring& s) { s.damping = NAN; }));
+    CHECK(!with([](Spring& s) { s.omega = 500; }) && said.find(" stiffness ") != said.npos);  // as a mod's file calls them
+    CHECK(!with([](Spring& s) { s.gravity = 11; }) && said.find(" gravityScale ") != said.npos);
     CHECK(!with([](Spring& s) { s.min_offset.y = 0.01f; }) && !with([](Spring& s) { s.max_offset.z = 2; }));
     CHECK(!with([](Spring& s) { s.frame.w = 5; }) && !with([](Spring& s) { s.frame = {0, 0, 0, 0}; }));
     kop::Set swings = c.set;
