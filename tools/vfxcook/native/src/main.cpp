@@ -404,6 +404,10 @@ int cmd_cook(const Args& a, bool write) {
             spit(out / "cooked/solid_surface.spv", r.solid_surface_module.data(), r.solid_surface_module.size());
             report["solidSurfaceModule"]["file"] = "cooked/solid_surface.spv";
         }
+        if (!r.solid_cut_module.empty()) {  // not served either: the game's depth and shadow shaders are to take their dispatch from it
+            spit(out / "cooked/solid_cut.spv", r.solid_cut_module.data(), r.solid_cut_module.size());
+            report["solidCutModule"]["file"] = "cooked/solid_cut.spv";
+        }
         ojson manifest = ojson::object();
         manifest["format"] = 1;
         manifest["entries"] = entries;
@@ -891,12 +895,18 @@ ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
     HookLinkInfo info;
     Bytes linked;
     const std::string kind = surface_hook_kind(code.data(), code.size());
-    const std::string bad = kind == "solid" ? check_solid_hook(code.data(), code.size(), &info, &linked)
-                                            : check_surface_hook(code.data(), code.size(), &info, &linked);
+    std::string bad = kind == "solid" ? check_solid_hook(code.data(), code.size(), &info, &linked)
+                                      : check_surface_hook(code.data(), code.size(), &info, &linked);
+    // A solid material's file may also say where there is nothing (KILN_CUT): held to the same rules, linked into a module of its own.
+    HookLinkInfo cut;
+    Bytes cut_linked;
+    const bool cuts = kind == "solid" && solid_hook_cuts(code.data(), code.size());
+    if (cuts && bad.empty()) bad = check_solid_cut(code.data(), code.size(), &cut, &cut_linked);
     ojson o = ojson::object();
     o["ok"] = bad.empty();
     if (!bad.empty()) o["problem"] = bad;
     if (!kind.empty()) o["kind"] = kind;
+    if (kind == "solid") o["cuts"] = cuts;
     o["bytes"] = code.size();
     o["abi"] = info.abi;
     o["instructions"] = info.instructions;
@@ -905,6 +915,7 @@ ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
     o["loops"] = info.loops;
     o["loopCap"] = info.loop_cap;
     o["clampedIndices"] = info.clamped;
+    if (cuts) o["cut"] = {{"cost", cut.cost}, {"loops", cut.loops}, {"loopCap", cut.loop_cap}, {"clampedIndices", cut.clamped}, {"linkedBytes", cut_linked.size()}};
     if (bad.empty()) o["linkedBytes"] = linked.size();
     if (linked_out) *linked_out = std::move(linked);
     return o;

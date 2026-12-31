@@ -1331,6 +1331,7 @@ const LinkKind kSpriteLink{"sprite",
                            "kiln_hooks.hlsl"};
 const LinkKind kSurfaceLink{"surface module", "defines no kiln_surface_hook (define KILN_SURFACE before including kiln_surface_main.hlsl)", "kiln_surface.hlsl"};
 const LinkKind kSolidLink{"solid surface module", "defines no kiln_solid_hook (define KILN_SOLID before including kiln_solid_main.hlsl)", "kiln_solid.hlsl"};
+const LinkKind kCutLink{"cut module", "defines no kiln_solid_cut (define KILN_CUT before including kiln_solid_main.hlsl)", "kiln_solid.hlsl"};
 std::vector<Slot> sprite_slots() {
     return {{0, "kiln_hook_spawn(", "kiln_hook_spawn(", "spawn"}, {0, "kiln_hook_update(", "kiln_hook_update(", "update"}, {0, "kiln_hook_draw(", "kiln_hook_draw(", "draw"}};
 }
@@ -1774,6 +1775,9 @@ const uint8_t kSurface[] = {
 const uint8_t kSolidSurface[] = {
 #embed "../shaders/build/surface/kiln_solid_linkable.spv"
 };
+const uint8_t kCut[] = {
+#embed "../shaders/build/surface/kiln_cut_linkable.spv"
+};
 
 struct CaseIn {
     uint32_t tag = 0;
@@ -1783,7 +1787,7 @@ struct CaseIn {
     size_t hook = 0;                    // which distinct hook module
 };
 
-// Writes this start's cases into Kiln's linkable module of one kind (transparent: SurfaceCases, solid: SolidCases).
+// Writes this start's cases into Kiln's linkable module of one kind (transparent: SurfaceCases, solid: SolidCases, what a solid one cuts: CutCases).
 class CaseWriter {
 protected:
     explicit CaseWriter(SpvModule& m) : m_(m), next_(m.bound) {}
@@ -1995,33 +1999,52 @@ public:
     }
 };
 
+// A solid material's shader has two link points, each in a module of its own: kiln_solid_hook(s, c), what the surface looks like, and
+// kiln_solid_cut(c), where there is none (since 1.1.1). Both modules hand a tag's tint and constants over in their context, c.
+struct SolidShape {
+    const char *hook, *cas, *call;  // the link point and the two functions the cook writes, by name
+    size_t looks;                   // the link point's parameters before c
+    size_t members, tint;           // the context: how many members, and which is the tint (the four vectors of constants follow it)
+    const char* broken;
+};
+constexpr SolidShape kSolidShape{"kiln_solid_hook(", "kiln_solid_case(", "kiln_solid_call(", 1, 20, 15,
+                                 "Kiln's solid surface module has another shape than its cook expects (a broken build of Kiln)"};
+constexpr SolidShape kCutShape{"kiln_solid_cut(", "kiln_cut_case(", "kiln_cut_call(", 0, 8, 3,
+                               "Kiln's cut module has another shape than its cook expects (a broken build of Kiln)"};
+
 class SolidCases : CaseWriter {
 public:
-    explicit SolidCases(SpvModule& m) : CaseWriter(m) {}
+    explicit SolidCases(SpvModule& m, const SolidShape& shape = kSolidShape) : CaseWriter(m), shape_(shape) {}
 
     std::string run(const std::vector<CaseIn>& cases, size_t hooks, Words* out, std::vector<uint32_t>* stubs) {
-        const Function* hook = find("kiln_solid_hook(");
-        const Function* cas = find("kiln_solid_case(");
-        const Function* call = find("kiln_solid_call(");
-        const char* broken = "Kiln's solid surface module has another shape than its cook expects (a broken build of Kiln)";
-        if (!hook || !cas || !call || hook->params.size() != 2 || cas->params.size() != 2 || call->params.size() != 3) return broken;
-        const uint32_t solid_ptr = m_.word(hook->params[0], 1), ctx_ptr = m_.word(hook->params[1], 1);
-        const uint32_t solid_t = pointee(solid_ptr), ctx_t = pointee(ctx_ptr), uint_t = pointee(m_.word(cas->params[0], 1));
-        const uint32_t void_t = hook->ret, bool_t = cas->ret;
-        const Type* st = type(solid_t);
+        const Function* hook = find(shape_.hook);
+        const Function* cas = find(shape_.cas);
+        const Function* call = find(shape_.call);
+        const char* broken = shape_.broken;
+        const size_t looks = shape_.looks;
+        if (!hook || !cas || !call || hook->params.size() != looks + 1 || cas->params.size() != 2 || call->params.size() != looks + 2) return broken;
+        const uint32_t ctx_ptr = m_.word(hook->params[looks], 1);
+        const uint32_t ctx_t = pointee(ctx_ptr), uint_t = pointee(m_.word(cas->params[0], 1));
+        const uint32_t ret_t = hook->ret, bool_t = cas->ret;
         const Type* ct = type(ctx_t);
-        if (!st || st->op != OpTypeStruct || st->w.size() != 7 || !ct || ct->op != OpTypeStruct || ct->w.size() != 20 ||
-            !type(void_t) || type(void_t)->op != OpTypeVoid || !type(bool_t) || type(bool_t)->op != OpTypeBool ||
-            !type(uint_t) || type(uint_t)->op != OpTypeInt || call->ret != void_t ||
+        if (!ct || ct->op != OpTypeStruct || ct->w.size() != shape_.members ||
+            !type(ret_t) || type(ret_t)->op != (looks ? OpTypeVoid : OpTypeFloat) || !type(bool_t) || type(bool_t)->op != OpTypeBool ||
+            !type(uint_t) || type(uint_t)->op != OpTypeInt || call->ret != ret_t ||
             m_.word(cas->params[1], 1) != ctx_ptr || m_.word(call->params[0], 1) != m_.word(cas->params[0], 1) ||
-            m_.word(call->params[1], 1) != solid_ptr || m_.word(call->params[2], 1) != ctx_ptr)
+            m_.word(call->params[looks + 1], 1) != ctx_ptr)
             return broken;
-        const uint32_t vec3 = ct->w[15], vec4 = ct->w[16];
+        if (looks) {
+            const uint32_t solid_ptr = m_.word(hook->params[0], 1);
+            const Type* st = type(pointee(solid_ptr));
+            if (!st || st->op != OpTypeStruct || st->w.size() != 7 || m_.word(call->params[1], 1) != solid_ptr) return broken;
+        }
+        const uint32_t tint_at = static_cast<uint32_t>(shape_.tint);
+        const uint32_t vec3 = ct->w[tint_at], vec4 = ct->w[tint_at + 1];
         if (!is_vector(vec3, 3) || !is_vector(vec4, 4)) return broken;
         const uint32_t float_t = type(vec4)->w[0];
-        if (type(vec3)->w[0] != float_t) return broken;
-        for (int k = 16; k < 20; ++k)
-            if (ct->w[k] != vec4) return broken;
+        if (type(vec3)->w[0] != float_t || (!looks && ret_t != float_t)) return broken;
+        for (uint32_t k = 1; k <= 4; ++k)
+            if (ct->w[tint_at + k] != vec4) return broken;
         for (const Inst& g : m_.globals) index(g);
 
         Words globals;
@@ -2035,20 +2058,26 @@ public:
             return value_or_type(OpConstant, float_t, {bits}, &globals);
         };
         auto v4 = [&](const float* x) { return value_or_type(OpConstantComposite, vec4, {f(x[0]), f(x[1]), f(x[2]), f(x[3])}, &globals); };
+        // A function's end where no hook ran: nothing changed (looks), nothing cut (1).
+        auto leave = [&](Words* to) {
+            if (looks) to->push_back(1u << 16 | OpReturn);
+            else to->insert(to->end(), {2u << 16 | OpReturnValue, f(1.0f)});
+        };
 
-        // copies of kiln_solid_hook(s, c): Linker turns each into a trampoline calling its distinct hook module
+        // copies of the link point: Linker turns each into a trampoline calling its distinct hook module
         Words copies;
         stubs->clear();
         for (size_t k = 0; k < hooks; ++k) {
-            const uint32_t id = fresh(), p0 = fresh(), p1 = fresh(), l = fresh();
+            const uint32_t id = fresh();
             copies.insert(copies.end(), {5u << 16 | OpFunction, hook->ret, id, 2u /* DontInline */, hook->type});
-            copies.insert(copies.end(), {3u << 16 | OpFunctionParameter, solid_ptr, p0});
-            copies.insert(copies.end(), {3u << 16 | OpFunctionParameter, ctx_ptr, p1});
-            copies.insert(copies.end(), {2u << 16 | OpLabel, l, 1u << 16 | OpReturn, 1u << 16 | OpFunctionEnd});
+            for (const Inst& p : hook->params) copies.insert(copies.end(), {3u << 16 | OpFunctionParameter, m_.word(p, 1), fresh()});
+            copies.insert(copies.end(), {2u << 16 | OpLabel, fresh()});
+            leave(&copies);
+            copies.push_back(1u << 16 | OpFunctionEnd);
             stubs->push_back(id);
         }
 
-        // kiln_solid_case(tag, c): fills c.tint (member 15) and c.c0..c3 (members 16..19)
+        // kiln_solid_case, kiln_cut_case (tag, c): fills c.tint and the four vectors after it
         Words case_fn = head(*cas);
         {
             const uint32_t tag = m_.word(cas->params[0], 2), c_ptr = m_.word(cas->params[1], 2);
@@ -2063,10 +2092,10 @@ public:
                 const uint32_t cs[4] = {v4(k), v4(k + 4), v4(k + 8), v4(k + 12)};
                 body.insert(body.end(), {2u << 16 | OpLabel, labels[i]});
                 const uint32_t pt = fresh();
-                body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v3, pt, c_ptr, u(15), 3u << 16 | OpStore, pt, tint});
+                body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v3, pt, c_ptr, u(tint_at), 3u << 16 | OpStore, pt, tint});
                 for (uint32_t j = 0; j < 4; ++j) {
                     const uint32_t pc = fresh();
-                    body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v4, pc, c_ptr, u(16 + j), 3u << 16 | OpStore, pc, cs[j]});
+                    body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v4, pc, c_ptr, u(tint_at + 1 + j), 3u << 16 | OpStore, pc, cs[j]});
                 }
                 body.insert(body.end(), {2u << 16 | OpReturnValue, yes});
             }
@@ -2074,10 +2103,10 @@ public:
             case_fn.insert(case_fn.end(), body.begin(), body.end());
         }
 
-        // kiln_solid_call(tag, s, c): dispatches to the tag's hook copy
+        // kiln_solid_call(tag, s, c), kiln_cut_call(tag, c): the tag's hook copy with what follows the tag
         Words call_fn = head(*call);
         {
-            const uint32_t tag = m_.word(call->params[0], 2), s_ptr = m_.word(call->params[1], 2), c_ptr = m_.word(call->params[2], 2);
+            const uint32_t tag = m_.word(call->params[0], 2);
             std::vector<uint32_t> per_hook(hooks), labels;
             for (uint32_t& l : per_hook) l = fresh();
             for (const CaseIn& c : cases) labels.push_back(per_hook[c.hook]);
@@ -2085,14 +2114,26 @@ public:
             const uint32_t miss = open_switch(tag, uint_t, cases, labels, &body);
             for (size_t k = 0; k < hooks; ++k) {
                 const uint32_t r = fresh();
-                body.insert(body.end(), {2u << 16 | OpLabel, per_hook[k], 6u << 16 | OpFunctionCall, void_t, r, (*stubs)[k], s_ptr, c_ptr, 1u << 16 | OpReturn});
+                body.insert(body.end(), {2u << 16 | OpLabel, per_hook[k], static_cast<uint32_t>(3 + call->params.size()) << 16 | OpFunctionCall, ret_t, r, (*stubs)[k]});
+                for (size_t i = 1; i < call->params.size(); ++i) body.push_back(m_.word(call->params[i], 2));
+                if (looks) body.push_back(1u << 16 | OpReturn);
+                else body.insert(body.end(), {2u << 16 | OpReturnValue, r});
             }
-            body.insert(body.end(), {2u << 16 | OpLabel, miss, 1u << 16 | OpReturn, 1u << 16 | OpFunctionEnd});
+            body.insert(body.end(), {2u << 16 | OpLabel, miss});
+            leave(&body);
+            body.push_back(1u << 16 | OpFunctionEnd);
             call_fn.insert(call_fn.end(), body.begin(), body.end());
         }
 
         return assemble(*cas, *call, case_fn, call_fn, globals, copies, out) ? "" : broken;
     }
+
+private:
+    const SolidShape& shape_;
+};
+class CutCases : public SolidCases {
+public:
+    explicit CutCases(SpvModule& m) : SolidCases(m, kCutShape) {}
 };
 
 // A mod's hook module of either kind (a particle's, a transparent material's), held to what both are held to before their own linking:
@@ -2218,6 +2259,11 @@ const ModuleInfo& linkable_solid() {
     return info;
 }
 
+const ModuleInfo& linkable_cut() {
+    static const ModuleInfo info{"kiln_cut_linkable", kCut, sizeof kCut, content_hash(kCut, sizeof kCut)};
+    return info;
+}
+
 namespace {
 
 // Validate the emitted words, including new results, calls, control flow and SSA, before either consumer gets them.
@@ -2230,7 +2276,7 @@ std::string check_surface_output(const Words& words, ModuleTarget target) {
     return Verifier(done, true).run();
 }
 
-// What the transparent and the solid surface module differ in, for the one way both are checked and linked.
+// What the transparent and the solid surface module and the cut module differ in, for the one way all are checked and linked.
 struct CaseKind {
     const ModuleInfo& (*base)();
     std::string (*write)(SpvModule& base, const std::vector<CaseIn>& cases, size_t hooks, Words* out, std::vector<uint32_t>* stubs);
@@ -2251,6 +2297,8 @@ const CaseKind kSurfaceCases{&linkable_surface, &write_cases<SurfaceCases>, "sur
                              kSurfaceLink, kSurfaceHook, kGridMaxTag};
 const CaseKind kSolidCases{&linkable_solid, &write_cases<SolidCases>, "solid surface module", "solid materials", "kiln_solid_hook(", "solid",
                            kSolidLink, kSolidHook, kSolidMaxTag};
+// The same files' other function, for the materials that have one.
+const CaseKind kCutCases{&linkable_cut, &write_cases<CutCases>, "cut module", "cutting materials", "kiln_solid_cut(", "cut", kCutLink, kSolidHook, kSolidMaxTag};
 
 // Kiln's module of this kind with these cases written and hooks[k] linked into the copy for hook k. infos[k]: what linking hook k found.
 // "" or why not, and which hook it was (*failed).
@@ -2381,6 +2429,12 @@ std::string link_solid_module(const std::vector<SolidCase>& cases, Bytes* linked
     return link_module(kSolidCases, cases, linked, info);
 }
 
+std::string check_solid_cut(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked) { return check_hook(kCutCases, data, size, info, linked); }
+
+std::string link_cut_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info) {
+    return link_module(kCutCases, cases, linked, info);
+}
+
 std::string surface_hook_kind(const uint8_t* data, size_t size) {
     if (!data || size < 20 || size % 4) return "";
     Words w(size / 4);
@@ -2405,7 +2459,9 @@ std::string surface_hook_kind(const uint8_t* data, size_t size) {
     return by_name;
 }
 
-bool is_solid_surface_module(const uint8_t* data, size_t size) {
+namespace {
+// Whether a module names something that begins with `prefix`. Reads no further than its functions, and nothing past its end.
+bool names_a(const uint8_t* data, size_t size, const char* prefix) {
     if (!data || size < 20 || size % 4) return false;
     Words w(size / 4);
     std::memcpy(w.data(), data, size);
@@ -2414,11 +2470,16 @@ bool is_solid_surface_module(const uint8_t* data, size_t size) {
         const uint32_t op = w[i] & 0xffff, wc = w[i] >> 16;
         if (wc == 0 || i + wc > w.size()) break;
         if (op == OpFunction) break;
-        if (op == OpName && wc >= 3 && text_of(w.data() + i + 2, wc - 2).rfind("kiln_solid_dispatch(", 0) == 0) return true;
+        if (op == OpName && wc >= 3 && text_of(w.data() + i + 2, wc - 2).rfind(prefix, 0) == 0) return true;
         i += wc;
     }
     return false;
 }
+}  // namespace
+
+bool is_solid_surface_module(const uint8_t* data, size_t size) { return names_a(data, size, "kiln_solid_dispatch("); }
+bool is_cut_module(const uint8_t* data, size_t size) { return names_a(data, size, "kiln_cut_dispatch("); }
+bool solid_hook_cuts(const uint8_t* data, size_t size) { return names_a(data, size, "kiln_solid_cut("); }
 
 
 // ---- the game's Grid fragment shader, with Kiln's surface dispatch grafted in -------------------------------------------------------

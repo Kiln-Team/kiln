@@ -37,6 +37,7 @@ HAVE_GLSLANG = shutil.which("glslangValidator") is not None
 HAVE_SPIRV_VAL = shutil.which("spirv-val") is not None
 ABI = 1  # KILN_SOLID_ABI
 PROBE = 256  # bytes per probe of kiln_solid_linkable.hlsl::cs_main
+CUT_PROBE = 32  # and of kiln_cut_linkable.hlsl::cs_main
 TAG_SHIFT = 18
 TAG_MASK = 0x1FFF << TAG_SHIFT
 
@@ -127,6 +128,56 @@ void hostile(inout KilnSolid s, KilnSolidContext c)
 }
 #define KILN_SOLID hostile
 """ + MAIN
+
+# A blade that ends where its left distance falls below 0, with a rim that glows by the same number (KILN_SOLID and KILN_CUT in one file).
+CUT_BLADE = KIT + """
+float blade_left(KilnCutContext c)
+{
+    return c.c0.x - c.modelPosition.y + c.uv.x * kiln_constant(c, 13u) - c.time * c.tint.r;
+}
+void blade_glow(inout KilnSolid s, KilnSolidContext c)
+{
+    s.emissive = c.tint * saturate(1.0f - blade_left(kiln_cut_context(c)));
+}
+#define KILN_SOLID blade_glow
+#define KILN_CUT blade_left
+""" + MAIN
+
+# Only a cut: nothing about the look changes.
+CUT_ONLY = KIT + """
+float half_of_it(KilnCutContext c) { return c.uv.y - 0.5f; }
+#define KILN_CUT half_of_it
+""" + MAIN
+
+# What c0.x picks: 1 an endless loop that counts up, 100 + n the bits BITS[n], else an index far out of its array.
+CUT_BITS = (0x7FC00000, 0xFFC00000, 0xFF800001, 0xFF800000, 0x7F800000, 0x80000000, 0x00000000, 0x80000001, 0xBF800000, 0x3F800000)
+CUT_HOSTILE = KIT + """
+float hostile_cut(KilnCutContext c)
+{
+    if (c.c0.x == 1.0f) {
+        float x = 0.0f;
+        [loop] while (x > -1.0f) { x += 1.0f; }
+        return -x;
+    }
+    uint bits[%d] = {%s};
+    if (c.c0.x >= 100.0f) return asfloat(bits[(uint)(c.c0.x - 100.0f)]);
+    float a[4] = {1.0f, 1.0f, 1.0f, -1.0f};
+    return a[(int)c.c0.y];
+}
+#define KILN_CUT hostile_cut
+""" % (len(CUT_BITS), ", ".join(f"{b}u" for b in CUT_BITS)) + MAIN
+
+# A solid shader as 1.1.0-beta.1's kit made it: its structs written out, so a change to the kit's can't hide here.
+FROZEN_110 = """
+struct KilnSolid { float3 color; float3 normal; float roughness; float metallic; float3 emissive; float ao; float reflectance; };
+struct KilnSolidContext {
+    float2 uv; float2 uvFootprint; float3 worldPosition; float worldFootprint; float3 modelPosition; float modelFootprint; float3 viewDirection;
+    float3 vertexNormal; float3 tangent; float3 bitangent; float4 vertexColor; float coverage; float time; float exposure; float frontFacing;
+    float3 tint; float4 c0; float4 c1; float4 c2; float4 c3;
+};
+void kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) { s.roughness = c.c3.w; s.color = c.tint; }
+[numthreads(32, 1, 1)] void cs_main() { KilnSolid s = (KilnSolid)0; KilnSolidContext c = (KilnSolidContext)0; kiln_solid_hook(s, c); }
+"""
 
 
 def build(sources):
@@ -273,6 +324,21 @@ class SolidProbe:
             "reflectance": out[12],
             "raw": out,
         }
+
+
+class CutProbe:
+    """Evaluates cooked/solid_cut.spv at cs_main through spvsim: whether the pixel is left out."""
+
+    def __init__(self, code):
+        self.sim = Sim(code)
+
+    def __call__(self, tag, uv=(0.25, 0.75), position=(0.0, 0.0, 0.0), time=0.0):
+        buf = Buffer("kiln_cut_probes", CUT_PROBE)
+        buf.put_u32(0, tag)
+        for i, val in enumerate((*uv, *position, time)):
+            buf.put_f32(4 + 4 * i, val)
+        self.sim.run({(0, 0): buf}, Buffer("pc", 16), 0)
+        return {0: False, 1: True}[buf.u32(28)]
 
 
 def material_tag(c, mod, name):
@@ -728,6 +794,151 @@ class Cooked(unittest.TestCase):
                         v = subprocess.run(["spirv-val", "--target-env", "vulkan1.3", "--scalar-block-layout", str(out_p)],
                                            capture_output=True, text=True)
                         self.assertEqual(v.returncode, 0, f"{name} spirv-val: {v.stdout}{v.stderr}")
+
+
+@unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
+class Cuts(unittest.TestCase):
+    """KILN_CUT (since 1.1.1): a second function in the same file, linked into a module of its own, cooked/solid_cut.spv."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kiln-cut-"))
+        cls.built = build({"blade": CUT_BLADE, "only": CUT_ONLY, "hostile": CUT_HOSTILE, "plain": TINT_GLOW, "frozen": FROZEN_110})
+        hooks = {k: v[0] for k, v in cls.built.items()}
+        files = {f"s/{k}.spv": v for k, v in hooks.items()}
+        blade = {"shader": "s/blade.spv", "shaderConstants": [0.5] + [0.0] * 12 + [2.0]}
+        numbers = {f"b{n}": [100.0 + n] for n in range(len(CUT_BITS))} | {"endless": [1.0], "far": [0.0, 1e9], "under": [0.0, -5.0], "inside": [0.0, 2.0]}
+        cls.c = cook(
+            MatMod(cls.tmp, "a", {
+                "short": {"kind": "cutout", "tint": "#ff0000", **blade},
+                "long": {"kind": "foliage", "tint": "#000000", "shader": "s/blade.spv", "shaderConstants": [1.5]},
+                "dither": {"kind": "dithered", "shader": "s/only.spv"},
+                "number": {"kind": "opaque", "alphaTest": 0.25, "shader": "s/only.spv"},
+                "whole": {"kind": "opaque", "tint": "#ff0000", **blade},
+                "metal": {"kind": "metal", "shader": "s/only.spv"},
+                "plain": {"kind": "cutout", "shader": "s/plain.spv", "shaderConstants": [0.5]},
+                "frozen": {"kind": "cutout", "tint": "#ffffff", "shader": "s/frozen.spv", "shaderConstants": [0.0] * 15 + [0.75]},
+            }, files=files),
+            MatMod(cls.tmp, "d", {name: {"kind": "cutout", "shader": "s/hostile.spv", "shaderConstants": k} for name, k in numbers.items()}, files=files),
+            tmp=cls.tmp)
+        cls.mats = {(m["mod"], m["name"]): m for m in cls.c.report["materials"]}
+        cls.path = cls.c.out / "cooked" / "solid_cut.spv"
+        cls.cut = CutProbe(cls.path.read_bytes())
+        cls.look = SolidProbe((cls.c.out / "cooked" / "solid_surface.spv").read_bytes())
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_report_says_whether_a_file_cuts(self):
+        for name, cuts in (("blade", True), ("only", True), ("hostile", True), ("plain", False), ("frozen", False)):
+            code, r = self.built[name]
+            self.assertTrue(r["ok"], (name, r))
+            self.assertEqual((r["kind"], r["abi"], r["cuts"], "cut" in r), ("solid", str(ABI), cuts, cuts), (name, r))
+            self.assertIn(b"kiln-vfx-solid-%d" % ABI, code)
+        cut = self.built["hostile"][1]["cut"]
+        self.assertEqual((cut["loops"], cut["clampedIndices"]), (1, 2), cut)
+        self.assertLessEqual(cut["cost"] * cut["loopCap"], self.built["hostile"][1]["budget"])
+        self.assertEqual(self.built["hostile"][1]["loops"], 0)   # its look is empty
+
+    def test_only_materials_that_can_have_holes_are_in_the_cut_module(self):
+        self.assertEqual((self.c.report["errors"], self.c.report["warnings"]), ([], []))
+        s = self.c.report["solidCutModule"]
+        self.assertEqual((s["file"], s["bytes"]), ("cooked/solid_cut.spv", self.path.stat().st_size))
+        cutting = {k for k, m in self.mats.items() if m.get("cuts")}
+        self.assertEqual({k for k in cutting if k[0] == "a"}, {("a", "short"), ("a", "long"), ("a", "dither"), ("a", "number")})
+        self.assertEqual((s["cases"], len(s["hooks"])), (len(cutting), 3))
+        self.assertEqual(self.c.report["solidSurfaceModule"]["cases"], len(self.mats))   # all of them keep their look
+        self.assertTrue(all(m["hook"] for m in self.mats.values()))
+        self.assertNotIn("solid_cut", json.dumps(self.c.manifest))
+
+    def test_the_cut_reads_the_materials_own_numbers(self):
+        short, long, whole = (material_tag(self.c, "a", n) for n in ("short", "long", "whole"))
+        at = lambda y: (0.3, y, -0.2)  # noqa: E731
+        # short: 0.5 - y + 2 * uv.x - time (its red tint)
+        self.assertEqual([self.cut(short, (0.0, 0.0), at(y)) for y in (0.4, 0.6)], [False, True])
+        self.assertEqual([self.cut(short, (0.25, 0.0), at(y)) for y in (0.9, 1.1)], [False, True])
+        self.assertEqual([self.cut(short, (0.0, 0.0), at(0.0), time) for time in (0.4, 0.6)], [False, True])
+        # long: 1.5 - y, with no use for the time (its tint is black)
+        self.assertEqual([self.cut(long, (0.5, 0.0), at(y), 9.0) for y in (1.4, 1.6)], [False, True])
+        for tag in (0, whole, 8191, 0xFFFFFFFE):   # nobody's, one that can't have holes, unknown ones
+            self.assertFalse(self.cut(tag, (0.0, 0.0), at(50.0), 50.0), tag)
+        for name in ("dither", "number"):
+            self.assertEqual([self.cut(material_tag(self.c, "a", name), (0.0, v)) for v in (0.4, 0.6)], [True, False])
+
+    def test_the_look_can_ask_for_the_same_number(self):
+        r = self.look(material_tag(self.c, "a", "short"), uv=(0.0, 0.0), model=(0.0, 0.25, 0.0), time=0.0)
+        self.assertAlmostEqual(r["emissive"][0], 0.75, places=5)   # 1 - (0.5 - 0.25)
+        # a file with a cut alone changes nothing about the look
+        kept = dict(color=(0.1, 0.2, 0.3), ao=0.5, normal=(0.0, 0.0, 1.0), roughness=0.25, emissive=(1.0, 2.0, 3.0), metallic=0.75, reflectance=0.5)
+        got = self.look(material_tag(self.c, "a", "dither"), **kept)
+        for k, want in kept.items():
+            for g, w in zip(got[k] if isinstance(want, tuple) else [got[k]], want if isinstance(want, tuple) else [want]):
+                self.assertAlmostEqual(g, w, places=6, msg=k)
+
+    def test_a_shader_of_1_1_0_beta_1_still_links(self):
+        r = self.look(material_tag(self.c, "a", "frozen"))
+        self.assertAlmostEqual(r["roughness"], 0.75, places=6)
+        self.assertEqual(r["color"], [1.0, 1.0, 1.0])
+
+    def test_only_a_number_below_0_cuts(self):
+        for n, bits in enumerate(CUT_BITS):
+            v = u2f(bits)
+            self.assertEqual(self.cut(material_tag(self.c, "d", f"b{n}")), v < 0.0, f"{bits:#x}: {v}")   # a NaN, 0 and -0 keep the surface
+
+    def test_hostile_cuts_end_and_stay_inside_their_arrays(self):
+        hostile = next(h for h in self.c.report["solidCutModule"]["hooks"] if h["loops"])
+        self.cut.sim.steps = 0
+        self.assertTrue(self.cut(material_tag(self.c, "d", "endless")))
+        self.assertLess(self.cut.sim.steps, 20 * hostile["cost"] * hostile["loopCap"] + 15000)
+        self.assertEqual([self.cut(material_tag(self.c, "d", n)) for n in ("far", "under", "inside")], [True, True, False])
+
+    @unittest.skipUnless(HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1", "needs spirv-val")
+    def test_the_linked_cut_module_passes_spirv_val(self):
+        p = subprocess.run(["spirv-val", "--target-env", "vulkan1.2", "--scalar-block-layout", str(self.path)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_no_cut_no_module(self):
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "none", {"x": {"kind": "cutout", "shader": "s.spv"}}, files={"s.spv": self.built["plain"][0]}), tmp=t)
+            self.assertIn("solidSurfaceModule", c.report)
+            self.assertNotIn("solidCutModule", c.report)
+            self.assertFalse((c.out / "cooked" / "solid_cut.spv").exists())
+            self.assertNotIn("cuts", c.report["materials"][0])
+
+    def test_refused(self):
+        bad = build({
+            "deriv": KIT + "float f(KilnCutContext c) { return ddx(c.uv.x); }\n#define KILN_CUT f\n" + MAIN,
+            "discard": KIT + "float f(KilnCutContext c) { if (c.uv.x < 0.5f) discard; return 1.0f; }\n#define KILN_CUT f\n" + MAIN,
+            "long": KIT + "float g(float3 p) { float n = 0.0f; " + "".join(f"n += kiln_noise3(p * {k + 1}.0f); " for k in range(16)) + "return n; }\n"
+                    "float f(KilnCutContext c) { return " + " + ".join(f"g(c.modelPosition + {k}.0f)" for k in range(16)) + "; }\n#define KILN_CUT f\n" + MAIN,
+            "signature": KIT + "void look(inout KilnSolid s, KilnSolidContext c) {}\nvoid kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) { look(s, c); }\n"
+                         "float kiln_solid_cut(float2 uv) { return uv.x; }\n[numthreads(32, 1, 1)] void cs_main() { KilnSolid s = (KilnSolid)0; "
+                         "KilnSolidContext c = (KilnSolidContext)0; kiln_solid_hook(s, c); s.ao = kiln_solid_cut(float2(0.0f, 0.0f)); }\n",
+            "neither": KIT + MAIN,
+        })
+        for name, (_, r) in bad.items():
+            self.assertFalse(r["ok"], (name, r))
+        self.assertIn("instructions long", bad["long"][1]["problem"])
+        self.assertIn("kiln_solid_cut() has another signature than Kiln's", bad["signature"][1]["problem"])
+
+    def test_a_refused_cut_refuses_the_file(self):
+        """A file is taken whole or not at all: no rim that glows along an edge nobody cut."""
+        code = self.built["blade"][0]
+        w = list(struct.unpack(f"<{len(code) // 4}I", code))
+        names, i = {}, 5
+        while i < len(w):
+            if w[i] & 0xFFFF == 5:
+                names[struct.pack(f"<{(w[i] >> 16) - 2}I", *w[i + 2:i + (w[i] >> 16)]).split(b"\0")[0].decode()] = i
+            i += w[i] >> 16
+        # the cut's name moves to the look's function: a cut of another signature
+        cut, look = (next(at for n, at in names.items() if n.startswith(prefix)) for prefix in ("kiln_solid_cut(", "blade_glow("))
+        w[cut + 1] = w[look + 1]
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "whole", {"x": {"kind": "cutout", "shader": "s.spv"}}, files={"s.spv": struct.pack(f"<{len(w)}I", *w)}), tmp=t)
+        self.assertEqual((c.report["materials"][0]["hook"], c.report["materials"][0]["tag"]), (False, 0))
+        self.assertTrue(any("kiln_solid_cut() has another signature" in x and "the game's own shaders" in x for x in c.report["warnings"]), c.report["warnings"])
+        self.assertNotIn("solidSurfaceModule", c.report)
 
 
 @unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")

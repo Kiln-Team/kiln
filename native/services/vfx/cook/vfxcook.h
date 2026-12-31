@@ -900,10 +900,17 @@ const ModuleInfo& linkable_solid();
 std::string check_solid_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
 std::string link_solid_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
 bool stamp_solid_module(Bytes* spv, std::string* why);
+// The same file's cut function (KILN_CUT, since 1.1.1; shaders/kiln_cut_linkable.hlsl): whether it has one, its check, and the start's module
+// of the materials that cut, for the game's depth and shadow shaders. The cases are SolidCases with the tags of the solid surface module.
+bool solid_hook_cuts(const uint8_t* data, size_t size);
+const ModuleInfo& linkable_cut();
+std::string check_solid_cut(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
+std::string link_cut_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
 // Returns "solid", "surface", or "" by inspecting the module's Kiln stamp or hook function name (for CLI auto-detection).
 std::string surface_hook_kind(const uint8_t* data, size_t size);
 // True when a linked surface module contains kiln_solid_dispatch (for CLI surface graft auto-detection).
 bool is_solid_surface_module(const uint8_t* data, size_t size);
+bool is_cut_module(const uint8_t* data, size_t size);  // the same for kiln_cut_dispatch
 
 enum class SolidGraft : uint8_t { grafted, not_gbuffer, refused };
 struct SolidGraftInfo {
@@ -1034,6 +1041,7 @@ struct BuiltMaterialBlock {
     std::vector<float> constants; // and the numbers it reads
     std::array<uint32_t, kGridWords> record{};  // a transparent surface's keen::GridRfxRenderMaterial words, as served
     bool hook = false;            // a transparent surface whose hook is linked into CookResult.surface_module (else it draws the stock grid in its tint)
+    bool cuts = false;            // a solid material whose hook also has a case in CookResult.solid_cut_module
     ContentHash hook_hash{};      // with hook: the hash of the hook module's bytes (a definition from code compares it with the boot build's)
     bool subsurface = false;
     bool edits = false;
@@ -1222,6 +1230,9 @@ struct CookResult {
     // grafted into the game's Model_GBuffer fragment shaders by kiln.ui.
     Bytes solid_surface_module;
     SurfaceLinkInfo solid_surface;
+    // Kiln's cut module with those of them whose shader cuts and whose material can have holes (link_cut_module); empty: none. Not served either.
+    Bytes solid_cut_module;
+    SurfaceLinkInfo solid_cut;
     uint64_t used_curve_bytes = 0;
     uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
