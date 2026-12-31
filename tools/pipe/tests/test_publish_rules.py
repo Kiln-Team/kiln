@@ -3,17 +3,19 @@
 import json
 import os
 import shutil
+import subprocess
+import sys
+import tempfile
+import time
 import tomllib
 import types
-import subprocess
-import tempfile
 import unittest
 import unittest.mock
 
 import publish
 from tests import kills
 from tests.prepared import Prepared
-from tests.world import KEY, KILN, KINDS, OLD, V, put, read, run
+from tests.world import KEY, KILN, KINDS, OLD, PIPE, V, put, read, run
 
 DATA = f"docs/kiln/release-notes/{V}.toml"
 
@@ -437,6 +439,85 @@ pathlib.Path({f"{w.base}/resumed"!r}).write_text("ok\\n")
         self.assertTrue(os.path.exists(f"{w.base}/resumed"), r1.out)
         self.assertIn("was accepted after UNSURE: finishing it with", r1.out)
         self.assertEqual(0, json.loads(read(plan_path))["door"]["exit"])
+
+    def _wire_deliver_build(self, w, *, gate=None):
+        """Wire build.start to a tiny fake build whose last step runs the real pipeline/run/deliver.py."""
+        w.check_whole()
+        dep = f"{w.base}/deliver-dep"
+        shutil.copytree(w.release, f"{dep}/release-part/release")
+        shutil.copytree(f"{w.base}/symbols", f"{dep}/symbols-part/symbols")
+        shutil.copytree(f"{w.base}/image", f"{dep}/server-image")
+        shutil.copytree(f"{w.base}/relay", f"{dep}/sign-updater")
+        script = f"{w.base}/fake_build.py"
+        put(script, f"""import os, pathlib, subprocess, sys, time
+gate = {gate!r}
+if gate:
+    g = pathlib.Path(gate)
+    g.mkdir(parents=True, exist_ok=True)
+    (g / "started").write_text(f"{{os.getpid()}}\\n", encoding="utf-8")
+    deadline = time.monotonic() + 15.0
+    while not (g / "go").exists():
+        if time.monotonic() >= deadline:
+            sys.exit("fake build timed out waiting for go")
+        time.sleep(0.05)
+env = {{
+    **os.environ,
+    "PIPE_DEP": {dep!r},
+    "PIPE_OUT": {f"{w.base}/deliver-out"!r},
+    "PIPE_REPORT": {f"{w.base}/deliver-report.json"!r},
+    "KILN_RELEASE_NAME": {V!r},
+    "KILN_RELEASE_PRIVATE": {f"{w.base}/private.toml"!r},
+    "KILN_DELIVER_WAIT_S": os.environ.get("KILN_DELIVER_WAIT_S", "0.5"),
+}}
+for args in ((), ("--verify",)):
+    r = subprocess.run([sys.executable, "-I", {f"{KILN}/pipeline/run/deliver.py"!r}, *args], cwd={KILN!r}, env=env)
+    if r.returncode:
+        sys.exit(r.returncode)
+""")
+        w.private(build__start=f"{sys.executable} {script}")
+
+    def test_build_with_deliver_step_finishes_under_pipe_run(self):
+        """`pipe run release:VERSION` starts a build whose final deliver step acquires work.lock and finishes cleanly."""
+        w = self.world(self.fresh)
+        self._wire_deliver_build(w)
+        r = w.pipe("run", f"release:{V}", KILN_DELIVER_WAIT_S="0.5")
+        self.assertEqual(0, r.code, r.out)
+        self.assertIn(f"ready: Kiln {V}", r.out)
+        self.assertTrue(os.path.isfile(f"{w.base}/built/{V}/release/SHA256SUMS"))
+        self.assertEqual("WAITS FOR A SIGN-OFF", w.status()["answer"])
+
+    def test_second_pipe_run_refused_while_first_is_building(self):
+        """While one `pipe run release:VERSION` is running build.start, a second run (and pipe go) is refused while the first's deliver still finishes."""
+        w = self.world(self.fresh)
+        gate = f"{w.base}/gate"
+        self._wire_deliver_build(w, gate=gate)
+        p1 = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "run", f"release:{V}"], cwd=w.kiln,
+                              env=w.env(KILN_DELIVER_WAIT_S="0.5"), text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out1 = ""
+        try:
+            deadline = time.monotonic() + 30.0
+            while not os.path.exists(f"{gate}/started"):
+                if p1.poll() is not None:
+                    out1, _ = p1.communicate(timeout=5)
+                    self.fail(f"first pipe run exited early ({p1.returncode}):\n{out1}")
+                if time.monotonic() >= deadline:
+                    self.fail("timed out waiting for first build.start to begin")
+                time.sleep(0.05)
+            r2 = w.pipe("run", f"release:{V}", KILN_DELIVER_WAIT_S="0.5")
+            self.assertEqual(3, r2.code, r2.out)
+            self.assertIn(f"pipe run works on {V} right now", r2.out)
+            r_go = w.pipe("go", V)
+            self.assertEqual(3, r_go.code, r_go.out)
+            self.assertIn(f"pipe run works on {V} right now", r_go.out)
+        finally:
+            os.makedirs(gate, exist_ok=True)
+            put(f"{gate}/go", "go\n")
+            if p1.poll() is None:
+                out1, _ = p1.communicate(timeout=180)
+            elif not out1:
+                out1, _ = p1.communicate(timeout=5)
+        self.assertEqual(0, p1.returncode, out1)
+        self.assertIn(f"ready: Kiln {V}", out1)
 
 
 if __name__ == "__main__":
