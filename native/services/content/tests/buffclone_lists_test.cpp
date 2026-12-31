@@ -77,6 +77,10 @@ KilnAssetsApi assets = [] {
 }();
 
 uintptr_t coll = 0;           // the game's BuffTypeCollectionResource
+using Guid = std::array<uint8_t, 16>;
+Guid own_coll{1};             // its GUID
+uintptr_t added_coll = 0;     // what any other GUID of the type holds: a collection the game does not read
+std::vector<Guid> listed{own_coll};  // the collections kiln.assets lists
 uint8_t* buff_registry = nullptr;  // the world's BuffRegistry: the collection at +0x20, as the game holds it
 
 uintptr_t KILN_CALL api_world(uint32_t kind) { return kind == KILN_WORLD_SERVER ? world_ptr : 0; }
@@ -382,13 +386,13 @@ const TType* type_named(const std::string& qname) {
 bool res_ready() { return true; }
 bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* out) {
     out->clear();
-    if (type == fake::t_coll.hash && fake::coll) out->push_back(std::array<uint8_t, 16>{1});
+    if (type == fake::t_coll.hash && fake::coll) *out = fake::listed;
     return true;
 }
-uintptr_t res_data(const uint8_t[16], uint32_t type, uint64_t* size) {
+uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size) {
     if (type != fake::t_coll.hash) return 0;
     if (size) *size = fake::arena_used;
-    return fake::coll;
+    return std::memcmp(guid, fake::own_coll.data(), 16) == 0 ? fake::coll : fake::added_coll;
 }
 
 void GRegistry::clear() { entries.clear(); by_id.clear(); by_name.clear(); by_lower.clear(); }
@@ -510,6 +514,7 @@ void make_game() {
     std::memcpy(el, &hash, 4), rel_to(el + 4, cfg), std::memcpy(el + 8, &size, 4);
     std::memcpy(cfg, &HEALTH, 4), std::memcpy(cfg + 4, &one, 4);
     fake::coll = reinterpret_cast<uintptr_t>(coll);
+    fake::own_coll = {1}, fake::listed = {fake::own_coll}, fake::added_coll = 0;
     fake::buff_registry = fake::arena(0x40);
     std::memcpy(fake::buff_registry + 0x20, &fake::coll, 8);
     for (uint32_t i = 0; i < kGameBuffs; ++i) {
@@ -650,6 +655,38 @@ void test_what_points_at_a_clone_reads_its_values() {
     check(value_by_id(kBase) == 1, "found by its id, the game's buff reads the game's value (" + std::to_string(value_by_id(kBase)) + ")");
 }
 
+// A pack of another loader can put a second collection into the game's data. The game goes on reading its own, so Kiln's copy is
+// made of that one, wherever it stands in the list; nothing says which it is only when its GUID is not there.
+void test_a_second_collection_in_the_games_data() {
+    std::printf("-- test_a_second_collection_in_the_games_data\n");
+    fake::Guid own{}, added{};
+    kc::guid_parse(kBuffCollection, own.data());
+    kc::guid_parse("b2c3d4e5-8001-4a8b-9c0d-4444444400aa", added.data());
+    for (const bool own_first : {true, false}) {
+        make_game();
+        fake::own_coll = own, fake::listed = own_first ? std::vector{own, added} : std::vector{added, own};
+        fake::added_coll = reinterpret_cast<uintptr_t>(fake::arena(0x20));  // empty: a copy of it would have no buffs
+        check(define("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c31", "Ration_A", kBase, {{"impactValues.0x4ea1c0de", 130}}) == KILN_OK,
+              std::string("two collections, the game's own ") + (own_first ? "first" : "last") + ": a clone is defined");
+        check(BM.ok && BM.coll == fake::coll && BM.n == kGameBuffs, "Kiln's copy is of the game's own collection");
+        check(value_by_id("Ration_A") == 130 && value_by_id(kBase) == 1, "the world finds the clone and the game's buff");
+        uint8_t id[16]{};
+        check(gd_text_buff_coll_guid(id) && std::memcmp(id, own.data(), 16) == 0, "the buff texts name the game's own collection too");
+    }
+    make_game();
+    fake::own_coll = {7}, fake::listed = {added, fake::Guid{7}};
+    std::string why;
+    check(!mirror_init(&why) && why.find(": 2 BuffTypeCollectionResource and none is the game's own") != std::string::npos,
+          "several without the game's own: refused, with how many there are (" + why + ")");
+    uint8_t id[16]{};
+    check(!gd_text_buff_coll_guid(id), "and the buff texts keep the game's");
+    make_game();
+    check(mirror_init(&why) && BM.coll == fake::coll, "one collection is the game's, whatever its GUID");
+    make_game();
+    fake::listed.clear();
+    check(!mirror_init(&why) && why.find(": 0 BuffTypeCollectionResource") != std::string::npos, "none listed: refused, and it says none (" + why + ")");
+}
+
 constexpr uint32_t STAMINA = 0x57a31a00u, SCALED = 0x5ca1ed00u;
 const char* const kLists = "0x3c6ef372";  // the game's second buff (record 1), given two simple configs and a scaled one
 
@@ -775,6 +812,7 @@ int main() {
     test_a_clone_sets_its_own_values();
     test_a_clone_of_a_clone_sets_its_own_values();
     test_what_points_at_a_clone_reads_its_values();
+    test_a_second_collection_in_the_games_data();
     test_no_room_for_the_lists();
     test_rules_on_the_base();
     std::printf("buffclone-lists-test: %d checks, %d failed\n", checks, failed);

@@ -3495,8 +3495,17 @@ bool mirror_init(std::string* err) {
     BM.f_entries = fm->offset + me->offset, BM.f_keys = fm->offset + mk->offset, BM.f_values = fm->offset + mv->offset;
     BM.f_buffs = fb->offset;
     std::vector<std::array<uint8_t, 16>> guids;
-    if (!res_list(BM.ct->hash, &guids) || guids.size() != 1) return fail("not exactly one BuffTypeCollectionResource");
-    BM.coll = res_data(guids[0].data(), BM.ct->hash);
+    if (!res_list(BM.ct->hash, &guids)) return fail("the game's list of BuffTypeCollectionResource is not readable");
+    const auto* own = game_buff_collection(guids);
+    if (!own) return fail(std::to_string(guids.size()) + " BuffTypeCollectionResource and none is the game's own (" + kBuffCollection + ")");
+    if (guids.size() > 1) {
+        std::string others;
+        for (const auto& g : guids)
+            if (g != *own) others += (others.empty() ? "" : ", ") + guid_text(g.data());
+        LOGI("gamedata: %zu buff collections are in the game's data; the game reads its own, and so does Kiln (added by a mod: %s)",
+             guids.size(), others.c_str());
+    }
+    BM.coll = res_data(own->data(), BM.ct->hash);
     uintptr_t ed = 0;
     if (!BM.coll || !blob_array(BM.coll + BM.f_buffs, &BM.orig, &BM.n) || !BM.n ||
         !blob_array(BM.coll + BM.f_entries, &ed, &BM.buckets0) || !BM.buckets0 || (BM.buckets0 & (BM.buckets0 - 1)))
@@ -4809,8 +4818,9 @@ bool gd_text_resolve(uint8_t reg_kind, uintptr_t client_world, uint32_t num, con
 bool gd_text_buff_coll_guid(uint8_t out[16]) {
     const TType* ct = type_named("keen::BuffTypeCollectionResource");
     std::vector<std::array<uint8_t, 16>> guids;
-    if (!ct || !res_list(ct->hash, &guids) || guids.size() != 1 || guids.front() == std::array<uint8_t, 16>{}) return false;
-    std::memcpy(out, guids.front().data(), 16);
+    const auto* own = ct && res_list(ct->hash, &guids) ? game_buff_collection(guids) : nullptr;
+    if (!own || *own == std::array<uint8_t, 16>{}) return false;
+    std::memcpy(out, own->data(), 16);
     return true;
 }
 
