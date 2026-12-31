@@ -3,7 +3,7 @@ version  = "1.0.4-beta.1"
 api      = "1.0.0"
 channels = ["beta"]
 sdk_site = true
-headline = "The pause menu looks like the game's own again, and a Docker server keeps the settings of your mods. Back up your worlds before testing."
+headline = "The pause menu should look like the game's own again, and a Docker server should keep your mods' settings. Back up your worlds before testing."
 summary  = "A small beta update with repairs for Kiln 1.0.3: the pause menu, mod settings on Docker servers and sharing large packs. Mod API 1.0.0."
 hold     = ""
 
