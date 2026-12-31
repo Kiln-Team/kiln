@@ -94,6 +94,7 @@ struct StrandMesh {
     uintptr_t locals = 0;
     uint32_t total_joints = 0;
     const uint16_t* own_parents = nullptr;
+    const uint8_t* own_flags = nullptr;
     std::shared_ptr<const void> set_file;
     std::shared_ptr<const Layer> of;
     std::shared_ptr<const Thickness> thickness;
@@ -175,7 +176,7 @@ void rebuild_thickness_locked() {
         if (sm.of != want || !sm.thickness) {
             // Both published tables can still be read. Only reuse amounts held by the pool alone.
             const auto free = std::find_if(g_factors.begin(), g_factors.end(), [](const auto& t) { return t.use_count() == 1; });
-            if (free == g_factors.end() || !kbl::thickness_of(want->sizes, sm.total_joints, sm.own_parents, **free)) {
+            if (free == g_factors.end() || !kbl::thickness_of(want->sizes, sm.total_joints, sm.own_parents, **free, sm.own_flags)) {
                 sm.thickness.reset();
                 sm.of.reset();
                 continue;
@@ -511,28 +512,34 @@ KilnResult KILN_CALL preview_slot_set(KilnOwner owner, uint32_t save_slot, float
 
 bool preview_draws() { return g_can.load(); }
 
+// The shape the figure of `pv` is drawn with now. Caller holds g_mu.
+static std::shared_ptr<const Layer> layer_of_preview_locked(const uint8_t* pv) {
+    if (t_preview == pv && t_shape) return t_shape;
+    for (const Mesh& m : g_meshes)
+        if (m.preview == pv) return layer_for_locked(m.subject);
+    return nullptr;
+}
+
+bool preview_sizes(const void* preview, kbl::Sizes* out) {
+    if (!preview || !out || !g_on.load(std::memory_order_acquire)) return false;
+    std::lock_guard lock(g_mu);
+    const auto layer = layer_of_preview_locked(static_cast<const uint8_t*>(preview));
+    if (!layer || !layer->sized || !layer->sizes.any()) return false;
+    *out = layer->sizes;
+    return true;
+}
+
 bool preview_thickness(const void* preview, float out[102]) {
     if (!preview || !out || !g_on.load(std::memory_order_acquire)) return false;
-    const auto* pv = static_cast<const uint8_t*>(preview);
     std::lock_guard lock(g_mu);
-    std::shared_ptr<const Layer> layer;
-    if (t_preview == pv && t_shape) {
-        layer = t_shape;
-    } else {
-        for (const Mesh& m : g_meshes) {
-            if (m.preview == pv) {
-                layer = layer_for_locked(m.subject);
-                break;
-            }
-        }
-    }
+    const auto layer = layer_of_preview_locked(static_cast<const uint8_t*>(preview));
     if (!layer || !layer->sized || !layer->sizes.any_thickness()) return false;
     std::memcpy(out, layer->base.factor, size_t{kbl::kJoints} * sizeof(float));
     return true;
 }
 
 void publish_preview_pose_thickness(const void* preview, uint32_t pose_handle, uintptr_t locals_at, uint32_t total_joints,
-                                    const uint16_t* own_parents, std::shared_ptr<const void> set_file) {
+                                    const uint16_t* own_parents, const uint8_t* own_flags, std::shared_ptr<const void> set_file) {
     if (!preview || !pose_handle || !locals_at || total_joints < kbl::kJoints || total_joints > kbl::kMaxJoints ||
         !g_on.load(std::memory_order_acquire))
         return;
@@ -560,6 +567,7 @@ void publish_preview_pose_thickness(const void* preview, uint32_t pose_handle, u
             sm.locals = locals_at;
             sm.total_joints = total_joints;
             sm.own_parents = own_parents;
+            sm.own_flags = own_flags;
             sm.set_file = std::move(set_file);
             sm.of.reset();
             sm.thickness.reset();
@@ -567,7 +575,7 @@ void publish_preview_pose_thickness(const void* preview, uint32_t pose_handle, u
             return;
         }
     }
-    g_strand_meshes.push_back({pv, sub, pose_handle, locals_at, total_joints, own_parents, std::move(set_file), {}, {}});
+    g_strand_meshes.push_back({pv, sub, pose_handle, locals_at, total_joints, own_parents, own_flags, std::move(set_file), {}, {}});
     rebuild_thickness_locked();
 }
 

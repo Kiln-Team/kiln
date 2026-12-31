@@ -161,6 +161,10 @@ KILN_OUT=$KILN_OUT bash "$here/body_feet_test.sh"
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_proportions_test.cpp" -o "$out/body-proportions-asan"
 "$out/body-proportions-asan"
+# Mods' bones that follow the body's proportions (own_follow_core.h): no seam to the skin for any pose, turn, depth and size
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/own_follow_test.cpp" -o "$out/own-follow-asan"
+"$out/own-follow-asan"
 # The rows the managed side hands over (data/bone_rows.txt) and those it is handed (bone_drawn_rows.txt), byte for byte: the
 # managed tests BoneSeamTests.cs and BoneRowBytesTests.cs read the same two files
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \

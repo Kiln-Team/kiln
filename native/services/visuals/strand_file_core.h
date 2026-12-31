@@ -191,6 +191,9 @@ struct Body {
     std::vector<Strand> strands;
     std::vector<Collider> colliders;
     std::vector<Spring> springs;  // ascending by joint, so a parent comes first; none of them is a strand's bone
+    // One per own bone, 1: a strand's bone after its first, whose link keeps its length on a body of other proportions. Empty: no
+    // strands, or no KRG1 (then nothing follows the body).
+    std::vector<uint8_t> inner;
 };
 
 struct File {
@@ -502,8 +505,12 @@ inline bool read_rig(Cursor& cur, File& parsed, const char** why) {
         if (spring_count > own) return refuse("KRG1 body has more springs than the set has bones");
         if (body_reserved != 0) return refuse("KRG1 body reserved field must be 0");
         std::vector<uint8_t> in_strand(own, 0);
+        if (!body.strands.empty()) body.inner.assign(own, 0);
         for (size_t si = 0; si < body.strands.size(); ++si)
-            for (uint16_t j : parsed.strand_bones(body, si)) in_strand[j - kGameJoints] = 1;
+            for (uint16_t j : parsed.strand_bones(body, si)) {
+                in_strand[j - kGameJoints] = 1;
+                if (j != body.strands[si].root_joint) body.inner[j - kGameJoints] = 1;
+            }
         body.springs.reserve(spring_count);
         for (uint16_t i = 0; i < spring_count; ++i) {
             if (!cur.has(kSpringHeaderBytes)) return refuse("KRG1 spring record header is truncated");

@@ -419,24 +419,24 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         if (!bad_file(f) && Set::parse(f.bytes, f.size, *set, &why)) {
             if (set->number == f.number) {
                 set->name = name_of(f);
-                // Older providers may leave name offsets unused. A joint named "KST1" is
+                // Older providers may leave name offsets unused. A joint named "KST1" or "KRG1" is
                 // ordinary text. Only inspect the tag immediately after the last packed name.
                 size_t tail = kSetHeaderBytes + static_cast<size_t>(set->own()) * kSetBoneBytes;
                 for (uint32_t j = 0; j < set->own() && tail < f.size; ++j) {
                     const auto* nul = static_cast<const uint8_t*>(std::memchr(f.bytes + tail, 0, f.size - tail));
                     tail = nul ? static_cast<size_t>(nul - f.bytes) + 1 : f.size;
                 }
-                if (tail + 3 <= f.size && std::memcmp(f.bytes + tail, "KST", 3) == 0) {
-                    set->has_strands = true;
+                if (tail + 3 <= f.size && (std::memcmp(f.bytes + tail, "KST", 3) == 0 || std::memcmp(f.bytes + tail, "KRG", 3) == 0)) {
+                    set->has_companions = true;
                     strand_nums.push_back(set->number);
                     auto sf = std::make_shared<kst::File>();
                     const char* strand_why = nullptr;
-                    if (kst::parse(f.bytes, f.size, *sf, &strand_why) && sf->has_strands) {
-                        sf->set.has_strands = true;
+                    if (kst::parse(f.bytes, f.size, *sf, &strand_why) && sf->is_ours()) {
+                        sf->set.has_companions = true;
                         sf->set.name = set->name;
                         strand_files.push_back(std::move(sf));
                     } else {
-                        logf(KILN_LOG_WARN, "own bones: ignoring strand data in %.200s.kbones: %s (showing rest model)",
+                        logf(KILN_LOG_WARN, "own bones: %.200s.kbones can't be used here: %s (showing rest model)",
                              set->name.c_str(), strand_why ? strand_why : "invalid extension");
                     }
                 }
@@ -742,6 +742,10 @@ bool is_strand_set(uint32_t set) {
 void build_for_entity(uint32_t entity, const Set& set, const Joint* game_102, const Joint* own_rest, int64_t now_ms,
                       std::vector<Joint>& out) {
     g_table.build_for_entity(entity, set, game_102, own_rest, now_ms, out);
+}
+
+void build_for_preview(int32_t save_slot, const Set& set, const Joint* game_102, const Joint* own_rest, std::vector<Joint>& out) {
+    g_table.build_for_preview(save_slot, set, game_102, own_rest, out);
 }
 
 bool copy_player_parents(uint16_t out[102]) { return g_table.copy_player_parents(out); }

@@ -63,7 +63,9 @@ struct Set {
     uint32_t number = 0;
     std::string name;  // "mod:set" from the managed side, for the log; empty: unknown
     bool swings_only = false;
-    bool has_strands = false;
+    // Its file has strands or a rig block (KST1, KRG1): strand_slots_core.h makes its pose and swaps the companions of its
+    // models in, and this table makes none.
+    bool has_companions = false;
     Uuid skeleton{}, cloth{};
     std::vector<uint16_t> parents;  // one per own joint, numbers in the set's skeleton
     std::vector<uint8_t> swings;    // one per own joint
@@ -71,6 +73,7 @@ struct Set {
     std::vector<uint8_t> bone_flags;  // kFollows | kAdjustable, one per own joint; empty: the set's file has no KRG1
 
     uint32_t own() const { return static_cast<uint32_t>(rest.size()); }
+    const uint8_t* flags() const { return bone_flags.size() == own() && own() ? bone_flags.data() : nullptr; }
     bool has(uint32_t own_bone, uint8_t flag) const { return own_bone < bone_flags.size() && (bone_flags[own_bone] & flag); }
     std::string called() const { return name.empty() ? "number " + std::to_string(number) : name; }
 
@@ -175,6 +178,69 @@ struct Drawn {
     float local_position[3], local_rotation[4], local_scale[3];
 };
 
+namespace detail {
+
+// Turn and size as the engine's matrices hold them: row r is where the joint's axis r points, times its size.
+struct Rows {
+    double m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+};
+inline Rows rows_of(const Joint& j) {
+    double x = j.turn[0], y = j.turn[1], z = j.turn[2], w = j.turn[3];
+    const double length = x * x + y * y + z * z + w * w, n = length > 0 ? 1.0 / std::sqrt(length) : 0.0;
+    x *= n, y *= n, z *= n, w = length > 0 ? w * n : 1.0;
+    const double r[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)},
+                            {2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)},
+                            {2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)}};
+    Rows out;
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 3; ++k) out.m[i][k] = r[i][k] * j.size[i];
+    return out;
+}
+// Child times parent, as the engine composes.
+inline Rows operator*(const Rows& a, const Rows& b) {
+    Rows out;
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 3; ++k) out.m[i][k] = a.m[i][0] * b.m[0][k] + a.m[i][1] * b.m[1][k] + a.m[i][2] * b.m[2][k];
+    return out;
+}
+
+}  // namespace detail
+
+// Reads joint `joint` of a whole pose (the player's joints, then the set's own) the way the engine puts it together: a parent's
+// size reaches the places of its children along the parent's own axes. `out->rotation` is the turns alone and `out->scale` the
+// sizes multiplied up axis by axis.
+inline void drawn_of(const std::vector<Joint>& pose, const uint16_t* player_parents, const uint16_t* own_parents, uint32_t joint,
+                     Drawn* out) {
+    // up to the root; a parent always has a smaller number, so this ends
+    uint8_t chain[kbc::kMaxJoints];
+    uint32_t n = 0;
+    for (uint32_t j = joint;;) {
+        chain[n++] = static_cast<uint8_t>(j);
+        const uint16_t parent = j < kGameJoints ? player_parents[j] : own_parents[j - kGameJoints];
+        if (parent >= j) break;
+        j = parent;
+    }
+    double at[3] = {};
+    detail::Rows axes;
+    kbc::Quat turn{};
+    kbc::Vec3 size{1, 1, 1};
+    while (n) {
+        const Joint& l = pose[chain[--n]];
+        for (int i = 0; i < 3; ++i)
+            at[i] += l.place[0] * axes.m[0][i] + l.place[1] * axes.m[1][i] + l.place[2] * axes.m[2][i];
+        axes = detail::rows_of(l) * axes;
+        turn = kbc::normalized(kbc::mul(turn, {l.turn[0], l.turn[1], l.turn[2], l.turn[3]}));
+        size = {size.x * l.size[0], size.y * l.size[1], size.z * l.size[2]};
+    }
+    const Joint& l = pose[joint];
+    *out = {{static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2])},
+            {turn.x, turn.y, turn.z, turn.w},
+            {size.x, size.y, size.z},
+            {l.place[0], l.place[1], l.place[2]},
+            {l.turn[0], l.turn[1], l.turn[2], l.turn[3]},
+            {l.size[0], l.size[1], l.size[2]}};
+}
+
 struct Counts {
     uint32_t sets, clips, wanted, poses, refused;
 };
@@ -183,11 +249,13 @@ struct Counts {
 using Clips = std::map<uint32_t, std::shared_ptr<const kbc::Clip>>;
 
 // The pose of one set for one character: the game's finished joints, then the set's own at rest (or `own_rest` when a
-// body-specific resting pose is supplied, e.g. kst::File::body(female).rest), its clips by order and the turns by code,
-// where for one bone and channel the last by order wins. `clips` and `turns` are in order already.
+// body-specific resting pose is supplied, e.g. kst::File::body(female).rest), its clips by order, the character's own shape
+// (`shapes`, since 0.2.0-dev.33.46: only adjustable bones; of two rows for one the later) and the turns by code, where for one
+// bone and channel the last by order wins. `clips` and `turns` are in order already. The shape lies between the two so that it
+// holds while a clip plays.
 inline void build(const Joint* game, const Set& set, const Clips& all, const std::vector<ClipRow>& clips,
                   const std::vector<TurnRow>& turns, int64_t now_ms, std::vector<Joint>& out,
-                  const Joint* own_rest = nullptr) {
+                  const Joint* own_rest = nullptr, const std::vector<ShapeRow>& shapes = {}) {
     out.resize(kGameJoints + set.own());
     std::memcpy(out.data(), game, kGameJoints * sizeof(Joint));
     std::memcpy(out.data() + kGameJoints, own_rest ? own_rest : set.rest.data(), set.own() * sizeof(Joint));
@@ -208,6 +276,18 @@ inline void build(const Joint* game, const Set& set, const Clips& all, const std
         }
     }
     std::array<uint8_t, kbc::kMaxJoints> taken{};
+    for (auto r = shapes.rbegin(); r != shapes.rend(); ++r) {
+        if (r->set != set.number || !moves(r->joint) || !set.has(r->joint - kGameJoints, kAdjustable) || taken[r->joint]) continue;
+        taken[r->joint] = 1;
+        kbc::Value v;
+        v.channels = kbc::kTurn | kbc::kPlace | kbc::kSize;
+        v.turn = kbc::normalized({r->turn[0], r->turn[1], r->turn[2], r->turn[3]});
+        v.place = {r->offset[0], r->offset[1], r->offset[2]};
+        v.size = {r->scale[0], r->scale[1], r->scale[2]};
+        Joint& j = out[r->joint];
+        kbc::turn_by_code(j.turn, j.place, j.size, v, false, 1.f);
+    }
+    taken = {};
     for (auto r = turns.rbegin(); r != turns.rend(); ++r) {
         if (r->set != set.number || !moves(r->joint)) continue;
         const uint8_t mine = r->flags & (kbc::kTurn | kbc::kPlace | kbc::kSize) & static_cast<uint8_t>(~taken[r->joint]);
@@ -343,7 +423,7 @@ public:
         if (!s) return 0;
         Entry& e = entries_[{entity, set}];
         e.asked = true;
-        if (s->swings_only || s->has_strands) return e.normal;
+        if (s->swings_only || s->has_companions) return e.normal;
         // one the game has no joints for yet would draw its skeleton's rest, far from the character
         return e.drawn.empty() ? 0 : e.pose;
     }
@@ -353,7 +433,7 @@ public:
         for (auto it = entries_.lower_bound({entity, 0}); it != entries_.end() && it->first.first == entity; ++it) {
             const Entry& e = it->second;
             if (!e.pose || e.drawn.empty()) continue;  // none, or not filled yet (pose_for)
-            if (out && n < capacity) out[n] = {it->first.second, e.pose, e.set->own(), e.set->parents.data(), e.set};
+            if (out && n < capacity) out[n] = {it->first.second, e.pose, e.set->own(), e.set->parents.data(), e.set, e.set->flags()};
             ++n;
         }
         if (count) *count = n;
@@ -449,7 +529,7 @@ public:
             if (!e.set) e.set = find_set(it->first.second);
             if (!e.set) continue;
             e.normal = game.normal_pose();
-            if (e.set->swings_only || e.set->has_strands) continue;
+            if (e.set->swings_only || e.set->has_companions) continue;
             if (!e.pose) {
                 if (step_ < e.retry_at) continue;
                 e.pose = game.create(e.set->skeleton, e.set->cloth);
@@ -486,14 +566,23 @@ public:
         step_ = 0;
     }
 
-    // Builds 102 finished joints + own rest/clips/turns for one entity and set, starting from `own_rest` when non-null.
+    // Builds 102 finished joints + own rest/clips/shape/turns for one entity and set, starting from `own_rest` when non-null.
     void build_for_entity(uint32_t entity, const Set& set, const Joint* game_102, const Joint* own_rest, int64_t now_ms,
                           std::vector<Joint>& out) {
         std::lock_guard lock(mu_);
         std::vector<ClipRow> clips;
         std::vector<TurnRow> turns;
+        std::vector<ShapeRow> shapes;
         rows(entity, &clips, &turns);
-        build(game_102, set, clips_, clips, turns, now_ms, out, own_rest);
+        if (set.flags()) shape_rows(&Owner::shapes, entity, set.number, &shapes);
+        build(game_102, set, clips_, clips, turns, now_ms, out, own_rest, shapes);
+    }
+    // The same for a preview's figure: the rest and the shape set for it. A figure plays no clip and nothing turns its bones.
+    void build_for_preview(int32_t save_slot, const Set& set, const Joint* game_102, const Joint* own_rest, std::vector<Joint>& out) {
+        std::lock_guard lock(mu_);
+        std::vector<ShapeRow> shapes;
+        if (set.flags()) shape_rows(&Owner::preview_shapes, save_slot, set.number, &shapes);
+        build(game_102, set, {}, {}, {}, 0, out, own_rest, shapes);
     }
     bool copy_player_parents(uint16_t out[kGameJoints]) {
         std::lock_guard lock(mu_);
@@ -510,30 +599,7 @@ public:
         if (it == entries_.end() || !it->second.set || player_.empty()) return false;
         const Entry& e = it->second;
         if (e.drawn.size() != kGameJoints + e.set->own() || joint >= e.drawn.size()) return false;
-        // up to the root; a parent always has a smaller number, so this ends
-        std::vector<uint32_t> chain;
-        for (uint32_t j = joint;;) {
-            chain.push_back(j);
-            const uint16_t parent = j < kGameJoints ? player_[j] : e.set->parents[j - kGameJoints];
-            if (parent >= j) break;
-            j = parent;
-        }
-        kbc::Vec3 pos{}, size{1, 1, 1};
-        kbc::Quat rot{};
-        for (auto j = chain.rbegin(); j != chain.rend(); ++j) {
-            const Joint& l = e.drawn[*j];
-            const kbc::Vec3 at = rotate(rot, {l.place[0] * size.x, l.place[1] * size.y, l.place[2] * size.z});
-            pos = {pos.x + at.x, pos.y + at.y, pos.z + at.z};
-            rot = kbc::normalized(kbc::mul(rot, {l.turn[0], l.turn[1], l.turn[2], l.turn[3]}));
-            size = {size.x * l.size[0], size.y * l.size[1], size.z * l.size[2]};
-        }
-        const Joint& l = e.drawn[joint];
-        *out = {{pos.x, pos.y, pos.z},
-                {rot.x, rot.y, rot.z, rot.w},
-                {size.x, size.y, size.z},
-                {l.place[0], l.place[1], l.place[2]},
-                {l.turn[0], l.turn[1], l.turn[2], l.turn[3]},
-                {l.size[0], l.size[1], l.size[2]}};
+        drawn_of(e.drawn, player_.data(), e.set->parents.data(), joint, out);
         return true;
     }
     Counts counts() {
