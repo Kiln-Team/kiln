@@ -4614,12 +4614,17 @@ fn wants_kiln(out: &mut Out, m: &LMod, code: &'static str, first: &str, why: imp
     out.push(d);
 }
 
+/// A file of the mod as its author knows it: from the mod's folder on.
+fn in_mod(m: &LMod, file: &Path) -> String {
+    file.strip_prefix(&m.root).unwrap_or(file).to_string_lossy().replace('\\', "/")
+}
+
 /// KL326: a module of hook ABI 2 (its hook reads what 0.2.0-dev.33.28 added to KilnContext) is not linked by an older Kiln, which
 /// draws the particle without it.
 fn hook_modules(out: &mut Out, m: &LMod) {
     wants_kiln(out, m, codes::VFX_HOOK_KILN, "0.2.0-dev.33.28", || {
         let module = newer_hook_module(&m.root.join("shaders"), 0)?;
-        let shown = module.strip_prefix(&m.root).unwrap_or(&module).to_string_lossy().replace('\\', "/");
+        let shown = in_mod(m, &module);
         Some(format!("{shown} has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: an older Kiln loads this mod and draws those particles without the hook."))
     });
 }
@@ -4631,7 +4636,7 @@ fn material_kiln(out: &mut Out, m: &LMod) {
             f.root.as_ref()?.get("materials")?.as_object()?.iter().find_map(|b| {
                 let solid = b.value.get("kind").and_then(Node::as_str) != Some("transparent");
                 let field = ["secondLayer", "detail"].into_iter().chain(solid.then_some("shader")).find(|k| b.value.get(k).is_some())?;
-                Some((&f.display, &b.key, field))
+                Some((in_mod(m, &f.path), &b.key, field))
             })
         })?;
         Some(format!("material \"{name}\" in {file} has \"{field}\", {}new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material.",
