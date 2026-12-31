@@ -28,9 +28,9 @@ static float weight_at(Backdrop& b, double t, bool can_draw = true) {
 int main() {
     {
         const KilnScreenBackdrop d = kiln_screen_backdrop_defaults();
-        check(sizeof(KilnScreenBackdrop) == 80 && sizeof(KilnScreenBackdropStatus) == 176 && sizeof(KilnScreenApi) == 80 &&
-                  offsetof(KilnScreenApi, backdrop) == 56 && offsetof(KilnScreenApi, effect_info) == 72 && sizeof(KilnScreenEffectInfo) == 24,
-              "the sizes the mirrors check (effect_info appended in 1.0)");
+        check(sizeof(KilnScreenBackdrop) == 80 && sizeof(KilnScreenBackdropStatus) == 176 && sizeof(KilnScreenApi) == 88 &&
+                  offsetof(KilnScreenApi, backdrop) == 56 && offsetof(KilnScreenApi, effect_info) == 72 && offsetof(KilnScreenApi, effect_of) == 80 && sizeof(KilnScreenEffectInfo) == 24,
+              "the sizes the mirrors check (effect_info appended in 1.0, effect_of in 1.1.1)");
         check(d.mode == KILN_SCREEN_BACKDROP_BLUR && near(d.tint[0], 192 / 255.0f) && near(d.darken[3], 112 / 255.0f) && near(d.fade_in, 0.22f),
               "defaults: the game's frosted-glass tint and darkener, the design's 220 ms");
         const GpuLook g = to_gpu(d);

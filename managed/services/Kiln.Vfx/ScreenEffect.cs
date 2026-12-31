@@ -13,10 +13,11 @@ namespace Kiln;
 /// var hurt = new ScreenEffect { Tint = new ScreenColor("#ff4030", 0.35f), Vignette = new ScreenVignette { Color = "#400000", Amount = 0.8f }, FadeIn = 0.1f, Seconds = 0.3f, FadeOut = 0.6f };
 /// var cold = new ScreenEffect { Temperature = -0.6f, Saturation = 0.7f };          // until stopped
 /// var flash = new ScreenEffect { Fill = "#ffffff", Seconds = 0, FadeOut = 0.5f };  // a white flash
+/// var haze = new ScreenEffect { Fill = new ScreenColor("#a8bccb", 0.7f), Distance = 20 };  // the world from 20 metres on, not the HUD (since 1.1.1)
 /// </code>
 /// The picture is graded in linear light, in this order: exposure and temperature, contrast, saturation, gamma, tint, vignette, fill. Then the whole
 /// effect is mixed in by <see cref="Strength"/> and its fades. Several effects playing at once run one after another, by <see cref="Order"/>.
-/// It is drawn over the frame the game presents, so it also covers the game's own UI.
+/// It is drawn over the frame the game presents, so it also covers the game's own UI, unless its <see cref="Place"/> is the world.
 /// </summary>
 public record ScreenEffect
 {
@@ -46,6 +47,15 @@ public record ScreenEffect
     public ScreenVignette? Vignette { get; init; }
     /// <summary>The whole picture goes to this colour, by its amount: a fade to black, or a flash with a fade out.</summary>
     public ScreenColor? Fill { get; init; }
+    /// <summary>Where it is drawn: over everything (<see cref="ScreenPlace.Screen"/>, the default), or on the world alone, under the game's UI
+    /// (<see cref="ScreenPlace.World"/>, the default with a <see cref="Distance"/>). Those on the world run before those over everything, each by
+    /// <see cref="Order"/>. Since 1.1.1.
+    /// <para>Where a client can't draw on the world alone (<see cref="ScreenEffects.WorldAvailable"/>), such an effect isn't drawn at all: it never
+    /// covers the UI instead.</para></summary>
+    public ScreenPlace? Place { get; init; }
+    /// <summary>Only what is far away, or only what is near: <c>20</c> begins at 20 metres from the player and has all of it from 40 on, or a
+    /// <see cref="ScreenDistance"/>. Left out: everywhere alike. Only on the world (<see cref="Place"/>). Since 1.1.1.</summary>
+    public ScreenDistance? Distance { get; init; }
 
     /// <summary>Seconds from start to gone, or null: until it is stopped.</summary>
     [JsonIgnore]
@@ -91,6 +101,16 @@ public record ScreenEffect
             Colour("fill.color", f.Color);
             Range("fill.amount", f.Amount, 0, 1);
         }
+        if (Place is { } place && !Enum.IsDefined(place)) out_.Add(("place", $"{place} is not a place: Screen or World"));
+        if (Distance is { } d)
+        {
+            if (Place == ScreenPlace.Screen) out_.Add(("distance", "an effect over everything has no distance: leave its place out, or make it the world"));
+            Range("distance.from", d.From, 0, 10000);
+            Range("distance.full", d.Full, 0, 10000);
+            Range("distance.sky", d.Sky, 0, 1);
+            if (d.Full == null && !(d.From > 0)) out_.Add(("distance.full", "how far away all of it shows is needed when it begins at 0"));
+            if (d.Around is { } around && !Enum.IsDefined(around)) out_.Add(("distance.around", $"{around} is nothing to measure from: Player or Camera"));
+        }
         return out_;
     }
 }
@@ -129,6 +149,100 @@ public sealed record ScreenVignette
 
     /// <summary>The short form: a vignette of this <see cref="Amount"/>, in black.</summary>
     public static implicit operator ScreenVignette(float amount) => new() { Amount = amount };
+}
+
+/// <summary>Where a screen effect is drawn (<see cref="ScreenEffect.Place"/>); in JSON <c>"screen"</c> or <c>"world"</c>. Since 1.1.1.</summary>
+[JsonConverter(typeof(ScreenPlaceConverter))]
+public enum ScreenPlace
+{
+    /// <summary>Over all the game shows, its HUD and menus too.</summary>
+    Screen = 0,
+    /// <summary>On the finished picture of the world, under the game's HUD and menus.</summary>
+    World = 1,
+}
+
+/// <summary>What a <see cref="ScreenDistance"/> is measured from; in JSON <c>"player"</c> or <c>"camera"</c>. Since 1.1.1.</summary>
+[JsonConverter(typeof(ScreenAroundConverter))]
+public enum ScreenAround
+{
+    /// <summary>This client's own player, from 1 metre above the feet: the same wherever the camera stands. The camera while the game shows no player.</summary>
+    Player = 0,
+    /// <summary>The camera.</summary>
+    Camera = 1,
+}
+
+/// <summary>How far away a screen effect shows: none of it at <see cref="From"/>, all of it at <see cref="Full"/> and on, softly in between. A
+/// <see cref="Full"/> below <see cref="From"/> turns it round: all of it on what is nearer than that, none on what is beyond.
+/// <code>
+/// Distance = 20                                             // begins at 20 metres, all of it from 40 on and on the sky
+/// Distance = new ScreenDistance { From = 10, Full = 60, Sky = 0.5f }
+/// Distance = new ScreenDistance { From = 8, Full = 4 }      // only what is around the player
+/// </code>
+/// Water counts where its surface is; smoke, flames and glass count as what is behind them. Since 1.1.1.</summary>
+[JsonConverter(typeof(ScreenDistanceConverter))]
+public sealed record ScreenDistance
+{
+    /// <summary>Metres, 0 to 10000: none of the effect up to here. Default 0.</summary>
+    public float? From { get; init; }
+    /// <summary>Metres, 0 to 10000: all of it from here on. Default twice <see cref="From"/>.</summary>
+    public float? Full { get; init; }
+    /// <summary>How much of it the sky gets, 0 to 1. Default 1; 0 when <see cref="Full"/> is below <see cref="From"/>.</summary>
+    public float? Sky { get; init; }
+    /// <summary>What it is measured from. Default the player.</summary>
+    public ScreenAround? Around { get; init; }
+
+    /// <summary>The short form: it begins at this many metres (<see cref="From"/>).</summary>
+    public static implicit operator ScreenDistance(float from) => new() { From = from };
+
+    // What kiln.screen gets for what is left out.
+    internal float FromOrDefault => From ?? 0;
+    internal float FullOrDefault => Full ?? Math.Min(2 * FromOrDefault, 10000);
+    internal float SkyOrDefault => Sky ?? (FullOrDefault < FromOrDefault ? 0 : 1);
+}
+
+internal sealed class ScreenPlaceConverter() : JsonStringEnumConverter<ScreenPlace>(JsonNamingPolicy.CamelCase, allowIntegerValues: false);
+
+internal sealed class ScreenAroundConverter() : JsonStringEnumConverter<ScreenAround>(JsonNamingPolicy.CamelCase, allowIntegerValues: false);
+
+internal sealed class ScreenDistanceConverter : JsonConverter<ScreenDistance>
+{
+    private const string Shape = "a distance is where it begins in metres (20), or { \"from\", \"full\", \"sky\", \"around\" }";
+
+    public override ScreenDistance? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        if (r.TokenType == JsonTokenType.Number) return new ScreenDistance { From = r.GetSingle() };
+        if (r.TokenType != JsonTokenType.StartObject) throw new JsonException(Shape);
+        var d = new ScreenDistance();
+        using var doc = JsonDocument.ParseValue(ref r);
+        foreach (var p in doc.RootElement.EnumerateObject())
+            d = p.Name switch
+            {
+                "from" => d with { From = p.Value.GetSingle() },
+                "full" => d with { Full = p.Value.GetSingle() },
+                "sky" => d with { Sky = p.Value.GetSingle() },
+                "around" => d with
+                {
+                    Around = p.Value.ValueKind != JsonValueKind.String ? throw new JsonException("\"around\" is \"player\" or \"camera\"") : p.Value.GetString() switch
+                    {
+                        "player" => ScreenAround.Player,
+                        "camera" => ScreenAround.Camera,
+                        var other => throw new JsonException($"\"around\" is \"player\" or \"camera\", not \"{other}\""),
+                    },
+                },
+                _ => throw new JsonException($"a distance has \"from\", \"full\", \"sky\" and \"around\", not \"{p.Name}\""),
+            };
+        return d;
+    }
+
+    public override void Write(Utf8JsonWriter w, ScreenDistance v, JsonSerializerOptions o)
+    {
+        w.WriteStartObject();
+        if (v.From is { } f) w.WriteNumber("from", f);
+        if (v.Full is { } full) w.WriteNumber("full", full);
+        if (v.Sky is { } s) w.WriteNumber("sky", s);
+        if (v.Around is { } a) w.WriteString("around", a == ScreenAround.Camera ? "camera" : "player");
+        w.WriteEndObject();
+    }
 }
 
 internal sealed class ScreenColorConverter : JsonConverter<ScreenColor>

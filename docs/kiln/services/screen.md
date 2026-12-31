@@ -1,6 +1,7 @@
 # kiln.screen / ScreenEffects: full-screen effects
 
-Colour grading, a tint, a vignette, fades and flashes, drawn over each frame the game presents. Forge: post chains (`PostChain`). Blocks:
+Colour grading, a tint, a vignette, fades and flashes, drawn over each frame the game presents or, since 1.1.1, [on the world alone](#on-the-world-alone-since-111),
+under the game's HUD and by the distance. Forge: post chains (`PostChain`). Blocks:
 [modding/screen-effects.md](../modding/screen-effects.md). Since 0.2.0-dev.32.2 also **the backdrop**: the world behind Kiln's menu and
 windows, blurred and dimmed like behind the game's own menus ([The backdrop](#the-backdrop-since-020-dev322)).
 
@@ -8,11 +9,11 @@ windows, blurred and dimmed like behind the game's own menus ([The backdrop](#th
 |---|---|
 | C table | `native/core/abi/services/kiln_screen.h` (`kiln.screen` v1) |
 | Native | `native/services/screen/` → `kiln/services/kiln-screen.dll`. Client only |
-| Shaders | `native/services/screen/shaders/screen.hlsl` and `backdrop.hlsl`, compiled to `shaders/build/*.spv` by `shaders/build.sh` (local `glslc`); the `.spv` are committed and embedded, so building Kiln needs no shader compiler |
-| Hook | kiln.ui's pre-overlay callback (`kiln_ui.h`: `subscribe_pre_overlay`, `set_pre_overlay_demand`, `add_swapchain_usage`) |
-| Managed | `managed/services/Kiln.Vfx/` (`ScreenEffects`, `ScreenEffect`, `ScreenColor`, `ScreenVignette`, `ScreenHandle`); the block is `ScreenEffectBlock` in Kiln.Blocks |
+| Shaders | `native/services/screen/shaders/screen.hlsl`, `backdrop.hlsl` and `world.hlsl`, compiled to `shaders/build/*.spv` by `shaders/build.sh` (local `glslc`); the `.spv` are committed and embedded, so building Kiln needs no shader compiler |
+| Hook | kiln.ui's pre-overlay callback (`kiln_ui.h`: `subscribe_pre_overlay`, `set_pre_overlay_demand`, `add_swapchain_usage`). For effects on the world kiln.ui's internal service `kiln.internal.ui.finished` (`native/services/ui/finished_frame.h`), which links itself behind the game's last picture pass only while one plays |
+| Managed | `managed/services/Kiln.Vfx/` (`ScreenEffects`, `ScreenEffect`, `ScreenColor`, `ScreenVignette`, `ScreenDistance`, `ScreenHandle`); the block is `ScreenEffectBlock` in Kiln.Blocks |
 | Network | Kiln channel `kiln:screen` v1, `required: false` |
-| Tests | `native/services/screen/tests/run.sh` (the effect list and its read back, the backdrop's requests), `tests/test_gpu.py` (the pass and the backdrop on a GPU), `mods/tests/screen-test` (blocks, programs, relay), `managed/tests/Kiln.Contract.Tests/ScreenEffectReadTests.cs` (the reads, client, server and host) |
+| Tests | `native/services/screen/tests/run.sh` (the effect list and its read back, the backdrop's requests, what the DLL asks of kiln.ui and when, too little graphics memory for the distances), `tests/test_gpu.py` (the pass and the backdrop on a GPU), `tests/frame_gpu.py` (effects on the world on a GPU), `mods/tests/screen-test` (blocks, programs, relay), `managed/tests/Kiln.Contract.Tests/ScreenEffectReadTests.cs` (the reads, client, server and host) |
 
 ## C#
 ```csharp
@@ -25,6 +26,9 @@ ScreenEffects.StrengthOf(cold);                                                 
 ScreenEffects.ShownOf(cold);                                                                      // client: how much the last frame showed (strength x its fade)
 ScreenEffects.PlayFor(player, effect);                                                            // server: that player's client
 ScreenEffects.PlayNear(position, 20, effect);                                                     // server: players within 20 m
+ScreenEffects.Play(new ScreenEffect { Saturation = 0, Place = ScreenPlace.World });               // since 1.1.1: the world grey, the HUD in colour
+ScreenEffects.Play(new ScreenEffect { Fill = new ScreenColor("#a8bccb", 0.7f), Distance = 20 }); // since 1.1.1: haze from 20 m on
+ScreenEffects.EffectOf(cold);                                                                     // since 1.1.1: the whole effect as it plays; null once it has ended
 ```
 | Field | Range, default | What |
 |---|---|---|
@@ -39,8 +43,10 @@ ScreenEffects.PlayNear(position, 20, effect);                                   
 | `Strength` | 0..1, 1 | how much of the whole effect shows |
 | `FadeIn`, `Seconds`, `FadeOut` | 0..60, 0..3600 or left out, 0..60 | `Seconds` left out: until stopped |
 | `Order` | int, 0 | several playing: lower first, then the older first |
+| `Place` (since 1.1.1) | `ScreenPlace.Screen`, `World`; `Screen`, with a `Distance` `World` | over all the game shows, or on the world alone, under its UI |
+| `Distance` (since 1.1.1) | metres, or `{ From, Full, Sky, Around }`; none | only what is far or only what is near: `From` 0..10000 (0) none of it up to here, `Full` 0..10000 (twice `From`) all of it from here on, below `From` turned round; `Sky` 0..1 (1, turned round 0); `Around` `ScreenAround.Player` or `Camera` (`Player`) |
 
-The picture is decoded to linear light (Rec.709), graded in that order, and encoded back, whatever the swapchain holds: 8-bit sRGB, 10-bit HDR10
+The picture is decoded to linear light (Rec.709), graded in the fields' order, and encoded back, whatever the swapchain holds: 8-bit sRGB, 10-bit HDR10
 (PQ, white at 203 cd/m²) or scRGB. A value out of range throws `ArgumentException` naming the field. Up to 8 effects play at once; one more is
 refused (`ScreenHandle.None`, one log line).
 
@@ -54,15 +60,59 @@ refused (`ScreenHandle.None`, one log line).
   much of it the last frame drawn showed: that strength times where its fade in or fade out stood, 0 before its first frame (its fade starts
   at the first frame that draws it); for a handle from server code on a hosting client, the host's own copy. Both are any thread and read
   null for `ScreenHandle.None`, a handle that never played, one that has ended, and where kiln.screen is not here (a dedicated server for
-  `ShownOf`, kiln-screen.dll missing or switched off, where `SetStrength` does nothing); neither throws.
+  `ShownOf`, kiln-screen.dll missing or switched off, where `SetStrength` does nothing); neither throws. `ScreenEffects.EffectOf(h)`
+  (since 1.1.1) is the whole effect, each number in its range and filled in, the strength as last set; null as `StrengthOf`.
 - **Blocks:** a status's screen effect plays on its player while it is applied, and an effect's on its target (or the players near the place): the
   program calls `kiln.Signal`, and the server relays. See [modding/screen-effects.md](../modding/screen-effects.md).
 
 ## How it draws
 At each present of the game window, while an effect plays: copy the swapchain image, run one full-screen triangle over the copy with every playing
 effect in one loop, write the result back into the image, and chain the work into the present by a semaphore. kiln.ui's overlay draws after it.
-This is after the game's UI is in the image, so **it covers the game's UI** (HUD, menus). Passes inside the game's frame, under its UI, are later
-work under the same API.
+This is after the game's UI is in the image, so **it covers the game's UI** (HUD, menus). An effect whose place is the world is drawn earlier,
+inside the game's own frame:
+
+## On the world alone (since 1.1.1)
+`ScreenEffect.Place`, `ScreenEffect.Distance`; `KilnScreenEffect.place`, `distance_*` in C. The guide with examples:
+[modding/screen-effects.md](../modding/screen-effects.md#on-the-world-alone-since-111). Not yet seen in a running game.
+
+**Where.** The game's `render/PostUpscale` is the last step on the world's picture: glow, colour table, tone curve, encoding, then FXAA and
+sharpening. The HUD, menus, floating names, health bars and damage numbers are drawn after it. The place is the same with DLSS, FSR 3, XeSS, TAA, FXAA and none,
+in SDR and HDR ([re/frame-order.md](../../re/frame-order.md)). kiln.ui records two commands there into the game's own command buffer: one that reads the picture and one that
+writes it, with the game's image barriers around them. Only the player's own view counts, no preview and no picture Kiln takes. The picture is decoded (sRGB curve; in HDR
+Rec.2020 to Rec.709, values over 1 kept), graded by the same code as at the screen, and encoded back. A menu that blurs the world blurs the effect with it.
+
+**The distance.** At the end of the scene's own depth the pass turns it into metres, once per depth texel and per different distance, and into how much of
+the effect shows there. Depth has the render size (behind an upscaler smaller than the picture) and is jittered; the pass takes the jitter back out,
+picks for each pixel the depth of the surface it belongs to, and keeps the last frame's amounts, so edges don't crawl. Up to 8 distances, one per effect; effects with the same
+one share it. In the depth: solid things, plants, characters, and water as its surface. Not in it: the sky (`Sky`), smoke, flames and
+glass, which count as what is behind them. `Around` the player is 1 m above the feet of the client's own player.
+
+**What a player without such a mod has:** no hook, no call, no image. kiln.ui links itself behind the pass when the first effect on the world plays, asks for the depth only while
+one with a distance does, and unlinks 3 s after the last one ended; its images go with it. `test_service` checks it.
+
+**When something is missing**
+- A game version without the place, a graphics card that can't write the picture, or the service off: `Play` refuses (`ScreenHandle.None`,
+  `KILN_SCREEN_PLACE_WORLD` in C the same), and `screen: no effect can play between the world and the HUD, so it isn't drawn at all: <why>` is in kiln.log
+  once. `WorldAvailable`, `Status().World.Reason` (`world_available`, `world_reason`) say it too. It is never drawn over the HUD instead.
+- A frame whose depth Kiln can't read: the effects with a distance are left out of that frame, the others are drawn. A timed effect doesn't hang on
+  that: its time begins once a frame has measured its distance, after 2 s at the latest.
+- Too little graphics memory for that many different distances: `screen: the graphics memory has room for …` is in kiln.log, and for the rest of the session at most
+  4, 2, 1 or none are drawn at once. One more isn't drawn while the others play, and ends in its time all the same. Effects in the world without a distance go on.
+- Something fails while it runs: `screen: effects between the world and the HUD are off, the game carries on: <what>`. The effects over everything go on.
+- A new picture size, SDR to HDR, another render size: the images are made again on a thread of their own; until then those frames are the game's.
+
+**Cost.** GPU time per frame at 3840x2160, one effect per distance, `tests/frame_gpu.py --cost` (the pass's own timestamps, median, headless):
+
+| GPU | Picture, depth | no distance | 1 distance | 2 | 4 | 8 |
+|---|---|---|---|---|---|---|
+| NVIDIA RTX 3080 Ti | SDR, 2560x1440 | 0.24 ms | 0.37 ms | 0.50 ms | 0.78 ms | 1.6 ms |
+| | SDR, 1920x1080 | 0.21 ms | 0.30 ms | 0.41 ms | 0.69 ms | 1.4 ms |
+| | HDR, 1920x1080 | 0.30 ms | 0.37 ms | 0.49 ms | 0.77 ms | 1.5 ms |
+| AMD Raphael iGPU (RADV) | SDR, 2560x1440 | 7.8 ms | 9.9 ms | 14 ms | 23 ms | 41 ms |
+| | HDR, 2560x1440 | 8.7 ms | 11 ms | 15 ms | 24 ms | 42 ms |
+
+It goes with the number of pixels, so about a quarter of it at 1920x1080 (not measured). Memory at 3840x2160: 33 MB for the copy (66 MB in HDR), and with distances 17 MB each for the kept
+amounts and 7 MB each at a render size of 2560x1440, room for 1, 2, 4 or 8.
 
 ## Safety
 - A present never waits for this. The pipeline, the copy and the rest are built on a thread of their own; until they exist the frames are the game's.
@@ -90,6 +140,8 @@ work under the same API.
 |---|---|---|---|
 | NVIDIA RTX 3080 Ti | 0.06 ms | 0.10 ms | 0.20 ms |
 | AMD Raphael iGPU (RADV) | 1.9 ms | 3.1 ms | 6.8 ms |
+
+Effects on the world: [their own table](#on-the-world-alone-since-111).
 
 ## The backdrop (since 0.2.0-dev.32.2)
 The world behind Kiln's menu and windows, calmed like behind the game's own tabbed menus (backpack, crafting, map). Kiln.Ui asks for it
@@ -222,6 +274,19 @@ if (s->header.size >= offsetof(KilnScreenApi, effect_info) + sizeof(void*)) {
 }
 ```
 
+Since 1.1.1 `KilnScreenEffect` goes on with `place` (`KILN_SCREEN_PLACE_SCREEN`, `_WORLD`), `distance_from`, `distance_full` (below 0, the default: no
+distance), `distance_sky` and `distance_around` (`KILN_SCREEN_AROUND_PLAYER`, `_CAMERA`); `size` says whether they are there, so a plugin built before plays as it
+did. `effect_of` (appended after `effect_info`) reads the whole effect back, and `KilnScreenStatus` goes on with `world_available`, `world_playing`,
+`world_frames`, `world_width`, `world_height`, `world_gpu_ms` and `world_reason`.
+```c
+if (s->header.size >= offsetof(KilnScreenApi, effect_of) + sizeof(void*)) {  // an older kiln.screen would draw it over everything
+    KilnScreenEffect haze = kiln_screen_effect_defaults();
+    haze.fill[0] = 0.66f; haze.fill[1] = 0.74f; haze.fill[2] = 0.80f; haze.fill[3] = 0.7f;
+    haze.place = KILN_SCREEN_PLACE_WORLD; haze.distance_from = 20; haze.distance_full = 40;
+    uint32_t h = s->play(owner, &haze);  // 0: status says why (world_reason)
+}
+```
+
 kiln.ui's pre-overlay callback is open to other native services: `subscribe_pre_overlay(owner, fn, gone, user, &handle)`. `fn` gets the frame
 (`KilnUiPreOverlay`: device, queue, swapchain, image, the game's semaphores, format, colour space, usage) and either submits its own work, waiting on
 those semaphores and signalling its own, or returns false having touched nothing.
@@ -232,6 +297,8 @@ native/services/screen/tests/run.sh                        # the effect list, th
 native/services/screen/tests/build.sh
 python3 native/services/screen/tests/test_gpu.py --device NVIDIA --validate
 python3 native/services/screen/tests/test_gpu.py --device RADV --validate
+python3 native/services/screen/tests/frame_gpu.py --device NVIDIA --part picture   # effects on the world: picture, far, distance (--ratio 1.5: one render size), short; --validate, --cost
+python native/services/vfx/shaders/gpu/windows.py -- native/services/screen/tests/frame_gpu.py --device "RX 6900" --part picture   # either of them on Windows
 ```
 `test_gpu.py` runs the same `pass.cpp`, `core.cpp`, `chain.cpp`, `backdrop.cpp` and `exposure.cpp` as the DLL, headless, under the Khronos validation layer with
 synchronization validation: every effect and combination against a reference written in Python on five swapchain formats, the fades reaching the pixels, a
@@ -250,7 +317,13 @@ exposure levelling: the GPU's measurement against the Python reference on the fi
 adaptation with its read back, the clamps for night and bright snow, the same level after a second at 30 and at 144 fps, a re-seed after
 the menu was away, a flash moving it only a little, switched off and on, the dim not levelled; with the smoothing, the seeding frame
 written over the kept eighth and a change blended into the levelled one. `--bench` times effect, blur and
-dim back to back. `mods/tests/screen-test` on a dedicated server checks the blocks and the relay; with
+dim back to back. `frame_gpu.py` runs `world_pass.cpp` with a finished picture and a depth of its own making, SDR and HDR, each format the game uses:
+what an effect changes against the reference, that a pixel no effect changes comes back exactly, that the HUD drawn after it is untouched, metres
+near and far, several distances at once and a frame without a depth, what a jittered depth of a smaller size leaves at an edge from frame to frame, a GPU
+that is frames behind, and a card with room for fewer distances than play. `test_world_pass.cpp` (in `run.sh`) runs the same file over a Vulkan made for it: the memory for
+4, 2, 1 or no distances, before and after a bigger window, and that all of it is given back. `test_service.cpp`
+(in `run.sh`) runs the DLL's own code against a kiln.ui made for it: nothing asked while nothing plays, what is asked when, refused and why.
+`mods/tests/screen-test` on a dedicated server checks the blocks and the relay; with
 `fixtures/screen_client.py` connected, `/screentest relay` checks every byte the relay sends.
 
 ### Manual test
@@ -263,6 +336,11 @@ dim back to back. `mods/tests/screen-test` on a dedicated server checks the bloc
 | Ctrl+Alt+8 | Fade to black over 2 s, black for 1 s, back over 2 s. The HUD goes black too | `INFO fade: #N` |
 | Ctrl+Alt+9 | Slightly brighter, tinted; again: it stops at once | `PASS eight play at once`, `PASS a ninth is refused` |
 | Ctrl+Alt+0, hosting | Cold for 3 s, with a flash as it starts | `INFO frozen: applied to you for 3 s` |
+| Ctrl+Shift+9 | The world turns red at once; the HUD, names over heads and damage numbers keep their colours. Open the inventory: it isn't red. Again: gone | `PASS red: #N on the world`, `screen: the first effect between the world and the HUD is drawn: …`, a second later `PASS red: drawn in N frames of a second` |
+| Ctrl+Shift+0 | A pale haze from 20 m on, thicker up to 40 m; what is near stays clear. No shimmer at edges when you turn or walk | `PASS haze: …` |
+| Ctrl+0 | All beyond 10 m around your character is grey, with a sharp edge on the ground. Zoom the camera in and out: the edge stays where it is. It stands still too with DLSS, FSR or a lower render scale | `PASS grey: …` |
+
+Each of the last three also in HDR and beside a campfire: smoke and flames take the haze of what is behind them.
 
 The backdrop, in a world (no test mod needed):
 

@@ -68,6 +68,18 @@ void retire(KilnOwner) {}
 void invalidate(uint32_t) {}
 void shutdown() {}
 }
+// the finished picture (finished_frame.cpp): the visits behind the game's last step
+namespace test { extern std::string trace; }
+namespace kui::finished_frame {
+int visits = 0;
+stages::Stage last{};
+void visit(const stages::Frame& f, const stages::Stage& s) {
+    assert(f.kind == stages::Kind::primary && s.bit == stages::finished && f.number);
+    ++visits;
+    last = s;
+    test::trace += 'F';
+}
+}  // namespace kui::finished_frame
 // the kept pictures of the world (scene_picture.cpp): what the stages tell them
 namespace kui::scene_pictures {
 bool waits = false;
@@ -92,7 +104,7 @@ struct Block {
 Block app, host, client, primary, preview, secondary, state, inputs, stock;
 uint32_t result = 1;
 int context{}, target{}, pass{}, post{};
-Block eye;
+Block eye, finish;  // finish: the last picture pass's description, its target first
 uint64_t number = 7;
 uint32_t session = 1;
 int active{}, sessions{}, samples{}, messages{}, original_views{}, original_passes{};
@@ -139,7 +151,8 @@ uint8_t stock_hide(void* camera, uint8_t mode) {
     return 7;
 }
 Pass passes[6]{};
-Record aa{}, inner{};
+Record aa{}, inner{}, upscale{};
+bool reject_upscale{}, foreign_upscale{};
 KilnHandle a{}, b{};
 void end() {
     retire(11);
@@ -165,6 +178,10 @@ void middle(void* ctx, void* up, void* in) {
         ++photos;
     }
     trace += ']';
+}
+void stock_upscale(void* ctx, void* object, void* desc) {
+    assert(ctx == &pass && object && desc == &finish);
+    trace += 'U';
 }
 template<int N> void* effect(void* ctx, void* o, void* in) {
     assert(ctx == &pass && o && in);
@@ -204,6 +221,7 @@ void* scene(void* out, void* v, void* c, void* i, void* t) {
         if (twice) projection(m, &desc);
     }
     if (aa) aa(&pass, state.data + 64, &inputs);
+    if (upscale) upscale(&pass, foreign_upscale ? static_cast<void*>(&stock) : &post, &finish);
     if (level_cut) eye.put(56 + offsetof(kphoto::View, near_plane), 1.f);
     if (tamper) eye.data[56] ^= 1;
     state.put(256, float(number)); state.put(320, float(number) + 0.5f);  // the scene draw's last act: this frame's matrices
@@ -246,6 +264,10 @@ KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void*
         }
     } else if (id == r::preWater::kStableId) {
         passes[1] = reinterpret_cast<Pass>(fn); *next_fn = reinterpret_cast<void*>(&effect<1>); *h = 1;
+    } else if (id == r::postUpscale::kStableId) {
+        if (reject_upscale) return KILN_ERR_UNAVAILABLE;
+        assert(!upscale);
+        upscale = reinterpret_cast<Record>(fn); *next_fn = reinterpret_cast<void*>(&stock_upscale); *h = 27;
     } else {
         assert(id == r::glowPre::kStableId);
         if (reject_glow) return KILN_ERR_UNAVAILABLE;
@@ -281,6 +303,7 @@ KilnResult remove(KilnHandle h) {
     else if (h == 24) named = nullptr;
     else if (h == 25) projection = nullptr;
     else if (h == 26) captured = nullptr;
+    else if (h == 27) upscale = nullptr;
     else if (h == 10) invoke = nullptr;
     else if (h == 11) aa = nullptr;
     else if (h == 12) inner = nullptr;
@@ -293,6 +316,60 @@ KilnRenderStages status(KilnOwner owner, KilnHandle h) {
     out.size = sizeof out;
     assert(read(owner, h, &out) == KILN_OK);
     return out;
+}
+// Kiln's own stage: the finished picture (1.1.1).
+void finished_picture() {
+    namespace ff = kui::finished_frame;
+    const auto off = [&] {
+        assert(read(77, b, nullptr) == KILN_OK && !upscale);
+        b = 0;
+    };
+    finish.put(0, Image{42, 9});
+    // never in a mod's mask, and a mod's whole mask adds no link for it
+    assert(watch(11, finished, &a) == KILN_ERR_INVALID_ARGUMENT && watch(11, every, &a) == KILN_ERR_INVALID_ARGUMENT && !active);
+    assert(watch(11, all, &a) == KILN_OK && active == 8 && !upscale);
+    frame();
+    assert(trace == "12345[A]" && !ff::visits);
+    // with it: one link more, behind the call, with the target as its picture
+    assert(watch_finished(&b) == KILN_OK && active == 9 && upscale);
+    frame();
+    assert(trace == "12345[A]UF" && ff::visits == 1 && ff::last.colour == (Image{42, 9}) && ff::last.scope == &pass &&
+           ff::last.object == &post && ff::last.description == &finish);
+    assert(status(77, b).available == finished && status(77, b).frame == number && status(77, b).reason == KILN_RENDER_STAGES_READY);
+    assert(status(11, a).available == all && read(11, b, nullptr) == KILN_ERR_NOT_FOUND);
+    assert(read(11, a, nullptr) == KILN_OK && active == 2 && invoke && upscale);
+    // alone: the view and this one link
+    frame();
+    assert(trace == "UF" && ff::visits == 2);
+    // a photo, a second view, a preview: never
+    for (auto kind : {Kind::photo, Kind::secondary, Kind::preview}) {
+        Borrow borrow(kind);
+        ++number;
+        assert(invoke(&result, &primary, &context, &eye, &target) == &result);
+    }
+    assert(invoke(&result, &preview, &context, &eye, &target) == &result && ff::visits == 2);
+    // another renderer's pass, a target of another graph, no target
+    foreign_upscale = true; frame(); foreign_upscale = false;
+    assert(ff::visits == 2 && status(77, b).reason == KILN_RENDER_STAGES_LAYOUT && !status(77, b).available);
+    for (const Image bad : {Image{43, 9}, Image{42, 0}}) {
+        finish.put(0, bad); frame(); finish.put(0, Image{42, 9});
+        assert(ff::visits == 2 && status(77, b).reason == KILN_RENDER_STAGES_LAYOUT);
+    }
+    frame();
+    assert(ff::visits == 3 && status(77, b).reason == KILN_RENDER_STAGES_READY);
+    // nobody any more: no link, and a call that is still under way passes through
+    const auto late = upscale;
+    off();
+    assert(!active);
+    late(&pass, &post, &finish);
+    assert(ff::visits == 3);
+    // the game's function can't be linked: said, and nothing else is touched
+    reject_upscale = true;
+    assert(watch_finished(&b) == KILN_OK && !upscale && !status(77, b).supported && status(77, b).reason == KILN_RENDER_STAGES_UNSUPPORTED);
+    reject_upscale = false;
+    off();
+    assert(!active);
+    std::puts("frame stages: the finished picture is linked alone, behind the call, for the player's own view");
 }
 void absence(KilnApi& api) {
     using kui::photo::no_equipment;
@@ -585,6 +662,7 @@ void run() {
         assert(late(&result, &primary, &context, &eye, &target) == &result);
         assert(read(11, a, nullptr) == KILN_ERR_NOT_FOUND && sessions + samples == reads);
     }
+    finished_picture();
     reject_glow = true;
     assert(watch(11, all, &a) == KILN_OK && status(11, a).reason == KILN_RENDER_STAGES_UNSUPPORTED);
     frame();

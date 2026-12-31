@@ -194,6 +194,151 @@ int main() {
         check(!info_of(m, h, &i), "info: none once its length has run, with no fade out");
     }
     {
+        // between the world and the UI (since 1.1.1): two places, each with frames of its own
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.exposure = 1;
+        const uint32_t over = m.play(1, e);
+        e.place = KILN_SCREEN_PLACE_WORLD;
+        e.exposure = 2;
+        e.fade_in = 1;
+        e.fade_out = 1;
+        const uint32_t under = m.play(1, e);
+        check(m.count() == 2 && m.count(KILN_SCREEN_PLACE_WORLD) == 1 && m.count(KILN_SCREEN_PLACE_SCREEN) == 1, "place: one plays at each");
+        GpuFrame f{};
+        KilnScreenEffectInfo i;
+        check(m.compose(5, f) == 1 && near(f.effects[0].grade[0], 2) && info_of(m, under, &i) && i.phase == KILN_SCREEN_PHASE_WAITING, "place: a present draws the one over everything alone");
+        check(m.compose_world(10, {}, f) == 0 && m.compose_world(10.5, {}, f) == 1 && near(f.effects[0].grade[0], 4) && near(f.effects[0].shape[3], 0.5f),
+              "place: the world's frame draws the other, its clock from its own first frame");
+        m.pass_time_without_world(12);
+        check(info_of(m, under, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING, "no world: time goes on");
+        check(m.stop(under, false), "no world: stopped");
+        m.pass_time_without_world(12);
+        m.pass_time_without_world(13.5);
+        check(!m.playing(under) && m.playing(over), "no world: its fade out ends all the same");
+        const uint32_t waits = m.play(1, e);
+        m.pass_time_without_world(20);
+        check(info_of(m, waits, &i) && i.phase == KILN_SCREEN_PHASE_WAITING, "no world: one that hasn't begun waits for it");
+        check(m.clear(KILN_SCREEN_PLACE_WORLD) == 1 && m.count() == 1 && m.playing(over), "clear: one place alone");
+        for (uint32_t k = 1; k < KILN_SCREEN_MAX_EFFECTS; ++k) m.play(1, e);
+        check(m.play(1, e) == 0, "the limit counts both places together");
+    }
+    {
+        // distances (since 1.1.1): effects with the same one share a layer, and one that a frame wasn't measured for isn't drawn in it
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.place = KILN_SCREEN_PLACE_WORLD;
+        const uint32_t all = m.play(1, e);
+        check(m.distances().count == 0, "distance: none of its own means none to measure");
+        e.distance_from = 20;
+        e.distance_full = 40;
+        const uint32_t a = m.play(1, e), b = m.play(1, e);
+        e.distance_around = KILN_SCREEN_AROUND_CAMERA;
+        const uint32_t c = m.play(1, e);
+        e.place = KILN_SCREEN_PLACE_SCREEN;
+        const uint32_t over = m.play(1, e);
+        const Layers need = m.distances();
+        check(need.count == 2 && need.at[0] == Distance{20, 40, 1, KILN_SCREEN_AROUND_PLAYER} && need.at[1].around == KILN_SCREEN_AROUND_CAMERA && over,
+              "distance: the different ones of the world's effects");
+        GpuFrame f{};
+        KilnScreenEffectInfo i;
+        check(m.compose_world(1, {}, f) == 1 && f.effects[0].shape[2] == 0 && info_of(m, a, &i) && i.phase == KILN_SCREEN_PHASE_WAITING && info_of(m, all, &i) &&
+                  i.phase == KILN_SCREEN_PHASE_HOLDING, "distance: a frame without depth draws the others, and one that hasn't begun waits");
+        Layers held;  // as the pass keeps them: a layer nothing uses any more in front
+        held.count = 3;
+        held.at[0] = {-1, -1, 0, 0};
+        held.at[1] = need.at[1];
+        held.at[2] = need.at[0];
+        check(m.compose_world(2, held, f) == 4 && f.effects[0].shape[2] == 0 && f.effects[1].shape[2] == 3 && f.effects[2].shape[2] == 3 && f.effects[3].shape[2] == 2,
+              "distance: each draws through its layer");
+        held.count = 2;
+        check(m.compose_world(3, held, f) == 2 && f.effects[1].shape[2] == 2 && info_of(m, b, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING && i.shown == 0, "distance: begun and not measured this time: left out and not shown, its time goes on");
+        m.stop(a, true);
+        m.stop(b, true);
+        check(m.distances().count == 1 && m.playing(c), "distance: what ended needs none");
+        // ranges
+        const auto made_safe = [&](float from, float full, float sky, uint32_t around, uint32_t place = KILN_SCREEN_PLACE_WORLD) {
+            KilnScreenEffect r = kiln_screen_effect_defaults();
+            r.place = place;
+            r.distance_from = from;
+            r.distance_full = full;
+            r.distance_sky = sky;
+            r.distance_around = around;
+            r = sanitize(r);
+            return std::vector<float>{r.distance_from, r.distance_full, r.distance_sky, static_cast<float>(r.distance_around)};
+        };
+        const float nan = std::nanf("");
+        const std::vector<float> none{0, -1, 1, KILN_SCREEN_AROUND_PLAYER};
+        check(made_safe(5, 2, 0.5f, 1) == std::vector<float>({5, 2, 0.5f, 1}), "distance: full below from stays, it is the near side");
+        check(made_safe(-5, 1e9f, 7, 9) == std::vector<float>({0, 10000, 1, 0}) && made_safe(nan, 3, nan, 0) == std::vector<float>({0, 3, 1, 0}), "distance: into its range");
+        check(made_safe(5, -0.5f, 0, 1) == none && made_safe(5, nan, 0, 1) == none && made_safe(5, 6, 0, 1, KILN_SCREEN_PLACE_SCREEN) == none, "distance: none, and none over everything");
+    }
+    {
+        // a distance no frame is measured for: no depth to read, or no memory for one more. It waits, and then its time runs
+        Mixer m;
+        GpuFrame f{};
+        KilnScreenEffectInfo i;
+        KilnScreenEffect e = kiln_screen_effect_defaults();
+        e.place = KILN_SCREEN_PLACE_WORLD;
+        e.seconds = 1;
+        e.distance_from = 10;
+        e.distance_full = 20;
+        const uint32_t drawn = m.play(1, e);
+        const Layers one = m.distances();
+        e.distance_from = 5;
+        const uint32_t left_out = m.play(1, e);
+        const double patience = Mixer::kPatience;
+        m.compose_world(10, one, f);
+        check(f.count == 1 && info_of(m, drawn, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING && i.shown == 1 && info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_WAITING,
+              "no room: the other one waits");
+        m.compose_world(10 + patience - 0.1, one, f);
+        check(info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_WAITING && !m.playing(drawn), "no room: it waits its full patience");
+        m.pass_time_without_world(30);  // a loading screen in between: the wait begins anew
+        m.compose_world(40, one, f);
+        check(info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_WAITING, "no room: time without a world doesn't count");
+        m.compose_world(40 + patience, one, f);
+        check(f.count == 0 && info_of(m, left_out, &i) && i.phase == KILN_SCREEN_PHASE_HOLDING && i.shown == 0, "no room: then it runs, not drawn and not said to be");
+        const uint32_t late = m.play(1, e);
+        m.compose_world(40 + patience + 0.5, m.distances(), f);
+        check(f.count == 2 && f.effects[1].shape[2] == 1 && info_of(m, left_out, &i) && i.shown == 1, "room again: drawn for what is left of its time");
+        m.compose_world(41 + patience, {}, f);
+        check(!m.playing(left_out) && m.playing(late), "no room: it ends and leaves its place to others");
+        m.compose_world(42 + patience, m.distances(), f);
+        check(!m.playing(late), "and one that was drawn ends as ever");
+    }
+    {
+        // a caller from before 1.1.1 hands over 100 bytes; what lies behind them isn't read
+        struct {
+            KilnScreenEffect e;
+            uint32_t behind;
+        } old{kiln_screen_effect_defaults(), 1};
+        old.e.size = 100;
+        old.e.exposure = 2;
+        old.e.place = KILN_SCREEN_PLACE_WORLD;
+        KilnScreenEffect e;
+        check(take_effect(&old.e, &e) && e.size == sizeof e && e.exposure == 2 && e.place == KILN_SCREEN_PLACE_SCREEN, "an older header's effect: over everything, as it was");
+        old.e.size = 99;
+        check(!take_effect(&old.e, &e) && !take_effect(nullptr, &e), "too small for one: refused");
+        old.e.size = sizeof old;
+        check(take_effect(&old.e, &e) && e.place == KILN_SCREEN_PLACE_WORLD && e.size == sizeof e, "a newer header's: what this Kiln knows of it");
+        e.place = 7;
+        check(sanitize(e).place == KILN_SCREEN_PLACE_SCREEN, "a place that isn't one: over everything");
+    }
+    {
+        // effect_of (since 1.1.1): the whole effect as it plays
+        Mixer m;
+        KilnScreenEffect e = kiln_screen_effect_defaults(), got;
+        e.exposure = 100;
+        e.order = -3;
+        e.fill[2] = 0.25f;
+        e.place = KILN_SCREEN_PLACE_WORLD;
+        const uint32_t h = m.play(1, e);
+        m.set_strength(h, 0.5f);
+        check(m.effect(h, &got) && got.exposure == 8 && got.order == -3 && got.fill[2] == 0.25f && got.place == KILN_SCREEN_PLACE_WORLD && got.strength == 0.5f,
+              "effect: every number in its range, and the strength as last set");
+        check(m.stop(h, true) && !m.effect(h, &got), "effect: none once it ended");
+    }
+    {
         // plays and stops from other threads against a render thread
         Mixer m;
         std::atomic<bool> stop{false};
@@ -202,6 +347,7 @@ int main() {
             double t = 0;
             while (!stop) {
                 m.compose(t, f);
+                m.compose_world(t, m.distances(), f);
                 t += 0.001;
             }
         });
@@ -211,6 +357,8 @@ int main() {
             workers.emplace_back([&, w] {
                 KilnScreenEffect e = kiln_screen_effect_defaults();
                 e.fade_out = 0.01f;
+                e.place = w & 1 ? KILN_SCREEN_PLACE_WORLD : KILN_SCREEN_PLACE_SCREEN;
+                e.distance_full = w == 3 ? 10.0f : -1.0f;
                 for (int i = 0; i < 20000; ++i) {
                     const uint32_t h = m.play(static_cast<KilnOwner>(w + 1), e);
                     if (h) ++played;

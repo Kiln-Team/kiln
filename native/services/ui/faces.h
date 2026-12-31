@@ -77,9 +77,25 @@ void start(const KilnApi* api, KilnOwner owner);  // ready: reads sigdb's names 
 void want();                                      // a batch wants depth: installs the links once (any thread)
 void wanted(bool on);                             // whether a drawable batch wants depth now: the tap idles without one
 void surfaces_wanted(bool on);                    // whether a scene surface tests against the depth now (scene_surface.cpp)
+// Whether effects on the finished picture want the depth now (finished_frame.cpp): their part of the tap's command needs
+// no overlay, and copies nothing.
+void effects_wanted(bool on);
 kfaces::DepthState state();
 // Why the latest frame had no depth tap ("" when it had one): the upscaler off, a frame skipped, the tap faulted.
 void last_skip(char (&out)[128]);
 // The game images a mesh can show can be written on this build (sigdb render.scene_picture and its layout).
 bool pictures_ok();
+
+// ---- for finished_frame.cpp: the same calls of the game's, the same link on its executor, another command ----
+// The tap's common part and the two ways an image of the game is used are known on this build. False: `why` says why.
+bool commands_ok(char (&why)[160]);
+// want() put the links in. False: they could not be installed or the tap stopped after a fault, `why` says which.
+bool commands_on(char (&why)[160]);
+// Declares an image of the game's graph in the pass being recorded, to be read by a compute step or written by one, and
+// flushes. KILN_OK, KILN_ERR_REVOKED (kiln.ui is going: no fault) or a fault.
+KilnResult use(void* scope, const uint8_t (&handle)[16], bool write);
+// After use(): the image's view, size and format, in this frame only.
+bool texture(const uint8_t (&handle)[16], VkImageView* view, uint32_t* width, uint32_t* height, uint8_t* format);
+// Writes a command of type kFinishedType into the pass's list. The executor hands its numbers to finished_frame::execute.
+KilnResult command(void* scope, uint32_t seq, uint32_t slot);
 }  // namespace kui::faces_depth

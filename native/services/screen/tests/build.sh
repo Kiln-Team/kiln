@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds kiln.screen's headless GPU runner into $KILN_OUT (default: a folder in the system temp dir). A test tool, not part of Kiln.
+# Builds kiln.screen's headless GPU runners (screengpu.cpp for test_gpu.py, worldgpu.cpp for frame_gpu.py) into $KILN_OUT (default: a folder in the system temp dir). A test tool, not part of Kiln.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../../.." && pwd)"
@@ -16,3 +16,6 @@ g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -c -I "$root/n
 g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -shared -I "$root/native/core/abi" -I "$root/native/third_party/imgui/vulkan-headers/include" -I "$here/.." \
     "$here/screengpu.cpp" "$out/screen_pass.o" "$out/screen_chain.o" "$out/screen_core.o" "$out/screen_backdrop.o" "$out/screen_exposure.o" -o "$out/libscreengpu.so" -lvulkan -pthread
 echo "$out/libscreengpu.so"
+g++ -std=c++23 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -shared -I "$root/native/core/abi" -I "$root/native/third_party/imgui/vulkan-headers/include" -I "$here/.." \
+    "$here/worldgpu.cpp" "$here/../world_pass.cpp" "$out/screen_core.o" -o "$out/libworldgpu.so" -lvulkan -pthread
+echo "$out/libworldgpu.so"

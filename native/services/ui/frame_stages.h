@@ -15,10 +15,13 @@ namespace kui::stages {
 constexpr uint32_t early = KILN_RENDER_BEFORE_WATER | KILN_RENDER_BEFORE_EFFECTS |
                            KILN_RENDER_BEFORE_GLOW | KILN_RENDER_BEFORE_AA;
 constexpr uint32_t all = early | KILN_RENDER_AFTER_SCENE;
-enum class Place : unsigned { view, water, effects1, effects2, effects3, glow, record, witness, count };
-constexpr uint32_t masks[] = {all, KILN_RENDER_BEFORE_WATER, KILN_RENDER_BEFORE_EFFECTS,
+// Kiln's own, never in a mod's mask: the world's picture is finished and the UI isn't on it yet (finished_frame.h).
+constexpr uint32_t finished = 1u << 16;
+constexpr uint32_t every = all | finished;
+enum class Place : unsigned { view, water, effects1, effects2, effects3, glow, record, witness, finished, count };
+constexpr uint32_t masks[] = {every, KILN_RENDER_BEFORE_WATER, KILN_RENDER_BEFORE_EFFECTS,
     KILN_RENDER_BEFORE_EFFECTS, KILN_RENDER_BEFORE_EFFECTS, KILN_RENDER_BEFORE_GLOW,
-    KILN_RENDER_BEFORE_AA | KILN_RENDER_AFTER_SCENE, KILN_RENDER_AFTER_SCENE};
+    KILN_RENDER_BEFORE_AA | KILN_RENDER_AFTER_SCENE, KILN_RENDER_AFTER_SCENE, finished};
 enum class Kind { unknown, primary, preview, photo, secondary };
 
 // Addresses exist only on the render thread's stack. A nested view always shadows its parent.
@@ -183,10 +186,10 @@ class Router {
 
 public:
     explicit Router(Backend& b) : host(b) {}
-    KilnResult watch(KilnOwner owner, uint32_t mask, KilnHandle* out) {
+    KilnResult watch(KilnOwner owner, uint32_t mask, KilnHandle* out, uint32_t allowed = all) {
         if (!out) return KILN_ERR_INVALID_ARGUMENT;
         *out = 0;
-        if (!owner || !mask || (mask & ~all)) return KILN_ERR_INVALID_ARGUMENT;
+        if (!owner || !mask || (mask & ~allowed)) return KILN_ERR_INVALID_ARGUMENT;
         bool update;
         {
             std::lock_guard lock(mu);
@@ -240,7 +243,7 @@ public:
             status(w.info, 0, why);
         }
     }
-    bool live(const Frame& f, uint32_t bit = all) {
+    bool live(const Frame& f, uint32_t bit = every) {
         std::lock_guard lock(mu);
         return f.epoch == epoch && (f.wanted & wanted & supported & bit);
     }
@@ -298,6 +301,8 @@ public:
 
 KilnResult KILN_CALL watch(KilnOwner, uint32_t, KilnHandle*);
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*);
+// Kiln's own watch of the finished picture, ended and read with read().
+KilnResult watch_finished(KilnHandle*);
 void retire(KilnOwner);
 void invalidate(uint32_t reason);
 void ready(bool cleanup);

@@ -835,6 +835,15 @@ blocks/s.json:6:84: warning KL333: tex/normal_grey.png is greyscale: a normal ma
 ```
 Fix: resize or re-save the image: colour maps (albedo, emissive) in sRGB, data maps (roughness, metallic, reflectance, height, AO) as greyscale, normal maps as RGB.
 
+### KL335 screen-kiln
+Warning. A screen effect in `blocks/*.json`, in `screenEffects` or written in place, has a `place` or a `distance`
+([new in 1.1.1](screen-effects.md#on-the-world-alone-since-111)), and the manifest still lets an older Kiln load the mod. That Kiln refuses the
+effect and the status, spell or effect that uses it. An effect written in code is not checked.
+```text
+kiln.mod.json:6:29: warning KL335: screen effect "haze" in blocks/screen.json has "distance", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect and what uses it. Write "kiln": ">=1.1.1" under "dependencies"
+```
+Fix: `"dependencies": { "kiln": ">=1.1.1" }`.
+
 ### KL340 run-binding
 An effect's `"run": "<modid>.<Name>"` (since 0.2.0-dev.29) whose native, as this mod's `impact/natives.json` declares it, has a
 parameter Kiln.Blocks cannot bind: its parameters are bound by name (`self`, `target`, `attacker`, `caster`, `position`, `attackMod`,

@@ -30,6 +30,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path[:0] = [str(HERE), str(ROOT / "native/services/vfx/shaders/test")]
+import hosts  # noqa: E402
 GPC = "renderer/renderer.gpc"
 # VkFormat, numpy dtype, channels. The three storage formats are part of the SPIR-V.
 R32F, RGBA32F, RGBA8UI, R32UI = 100, 109, 41, 98
@@ -44,7 +45,7 @@ def skip(reason):
 
 
 def device(args, out):
-    if not ctypes.util.find_library("vulkan"):
+    if not ctypes.util.find_library("vulkan-1" if hosts.WINDOWS else "vulkan"):
         skip("no Vulkan loader")
     import gpu
 
@@ -54,10 +55,13 @@ def device(args, out):
                 skip(what)
             super().fatal(what)
 
-    gpu.LIBRARY = "libsubsurface_gpu.so"
-    subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O1", "-shared", "-fPIC",
-                    "-I", ROOT / "native/third_party/imgui/vulkan-headers/include", HERE / "subsurface_gpu.cpp",
-                    "-lvulkan", "-o", out / gpu.LIBRARY], check=True)
+    gpu.LIBRARY = hosts.filename("subsurface_gpu")
+    if hosts.WINDOWS:
+        hosts.build("subsurface_gpu", out)
+    else:
+        subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O1", "-shared", "-fPIC",
+                        "-I", ROOT / "native/third_party/imgui/vulkan-headers/include", HERE / "subsurface_gpu.cpp",
+                        "-lvulkan", "-o", out / gpu.LIBRARY], check=True)
     try:
         dev = OptionalGpu(args.device, int(args.validate))
     except SystemExit as e:
@@ -236,6 +240,9 @@ def main():
     dev = device(args, out)
     try:
         if args.mode != "controls":
+            if args.cli is None and hosts.WINDOWS:
+                ui = ROOT / "native/services/ui"
+                args.cli = hosts.program(out / "patch", (ui / "subsurface_lighting.cpp", ui / "tests/subsurface_lighting_cli.cpp"), ())
             if args.cli is None or not args.cli.is_file():
                 ap.error("supply --cli PATH to subsurface_lighting_cli")
             args.cli = args.cli.resolve()
