@@ -352,6 +352,11 @@ internal static class SavesBackups
             throw new InvalidDataException($"Cannot restore backup '{name}': {e.Message}", e);
         }
         if (late || ModContext.LateCall("Saves.RestoreOnNextStart", caller)) return b;  // the late shapes and the retired instance
+        // (kiln#452) the next start would refuse it (saves.cpp, before the save is opened): say so now, in its words
+        var cut = CutRestore();
+        if (File.Exists(cut))
+            throw new InvalidOperationException($"nothing was staged: a restore by the launcher or kilnctl was cut short ({cut}). Start the server " +
+                "once with the launcher or kilnctl, which puts that right, then ask for this restore again");
         var req = new JsonObject
         {
             ["backup"] = Path.GetFileName(b.Directory),
@@ -364,6 +369,13 @@ internal static class SavesBackups
         WorldStore.WriteAtomic(Path.Combine(Dir, "restore.json"), System.Text.Encoding.UTF8.GetBytes(req.ToJsonString()));
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: restore of {Path.GetFileName(b.Directory)} (revision {b.Revision}) staged for the next server start");
         return b;
+    }
+
+    /// <summary>What the launcher and kilnctl leave in the server folder while a restore of theirs moves files.</summary>
+    private static string CutRestore()
+    {
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Dir)))!;
+        return Path.Combine(Path.GetFileName(parent) == "kiln" ? Path.GetDirectoryName(parent)! : parent, ".kiln-restore.json");
     }
 
     internal static bool CancelRestore()

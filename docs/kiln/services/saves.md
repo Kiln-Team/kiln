@@ -1218,7 +1218,7 @@ Two keys:
 | `await Saves.Request()` → `SaveResult` | Asks the game to save. Callers can share a save. A failed write, a 60 s acceptance timeout or closing the hosted world ends the affected requests. |
 | `await Saves.Backup(name)` → `BackupInfo` | Saves and copies the world, its matching manifest and blobs and any server character files on the tick thread. Waits up to 10 s for the writer. The task faults if the save fails or the copy cannot be verified. |
 | `Saves.Backups` | Lists completed backups, oldest first. Interrupted copies in partial folders are excluded. |
-| `Saves.RestoreOnNextStart(name)` | Checks the selected backup before replacing `kiln/backups/restore.json`. Returns the selected backup. Application waits for the next dedicated server start. |
+| `Saves.RestoreOnNextStart(name)` | Checks the selected backup before replacing `kiln/backups/restore.json`. Returns the selected backup. Application waits for the next dedicated server start. While `.kiln-restore.json` lies in the server folder (a restore by the launcher or `kilnctl` was cut short) it is refused at once and nothing is staged. |
 | `Saves.CancelRestore()` / `Saves.PendingRestore` | Cancel a pending request or read its folder name. An active recovery journal is separate from this request. |
 
 ### Dedicated server restores
