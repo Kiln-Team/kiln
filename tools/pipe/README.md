@@ -374,6 +374,8 @@ all that with the open sign-offs, and says `NOT A FRESH MACHINE` when a commit t
 Before a stable build starts, `gate-api-record` confirms the tags from `kiln.remote` in `kiln.repo`. It checks the predecessor,
 the package pinned by `api-baseline` (also used by `api-compat`) and the registry freeze. If the previous release had no SDK,
 `build.releases` in the private file names the parent of the retained `kiln-VERSION` folders that prove it shipped the launcher and runtime alone.
+The guard reads the last SDK with .NET. On a machine that signs and does not build, `build.dotnet` names the folder of a .NET SDK 10 for it; put none on
+`PATH` there, or the machine takes build steps.
 
 For `1.0.0-beta.N`, use matching notes and data files, `channels = ["beta"]`, an empty `nexus.files` list and the preceding release in
 `build.after`. Its SDK packages carry the full beta version and build stamps end in `.beta.N`. The SDK stays out of the web upload
