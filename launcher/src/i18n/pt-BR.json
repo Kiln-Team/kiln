@@ -8918,7 +8918,9 @@
       "unconfirmed": "O Crucible ainda não confirmou um arquivo grande. Tente de novo em alguns minutos: só são enviados os arquivos que ainda faltam.",
       "tooLarge": {
         "signIn": "Sem entrar com uma conta, o Crucible aceita pacotes de até {limit} com arquivos de até {fileLimit}. Este pacote tem {size}. Entre com o Discord para compartilhar ou salve como arquivo.",
-        "link": "Este link foi criado sem conta, então aceita pacotes de até {limit} com arquivos de até {fileLimit}. Este pacote tem {size}. Salve como arquivo, ou entre com o Discord e compartilhe uma cópia do perfil.",
+        "signInFile": "{name} tem {size}. Sem entrar com uma conta, o Crucible aceita arquivos de até {fileLimit}. Entre com o Discord para compartilhar o pacote, ou salve como arquivo.",
+        "link": "Este link foi criado sem conta, então aceita pacotes de até {limit} com arquivos de até {fileLimit}. Este pacote tem {size}. Com sua conta do Discord, um link novo aceita mais. Seus amigos vão precisar desse link novo; o antigo continua na versão atual. Você também pode salvar o pacote como arquivo.",
+        "linkFile": "{name} tem {size}. Este link foi criado sem conta, então aceita arquivos de até {fileLimit}. Com sua conta do Discord, um link novo aceita mais. Seus amigos vão precisar desse link novo; o antigo continua na versão atual. Você também pode salvar o pacote como arquivo.",
         "file": "Um arquivo deste pacote tem {size}. O Crucible aceita arquivos de até {limit}. Salve o pacote como arquivo e envie você mesmo, ou compartilhe um menor.",
         "pack": "Este pacote tem {size}. O Crucible aceita pacotes de até {limit}. Salve como arquivo e envie você mesmo, ou compartilhe um menor."
       },
@@ -8931,6 +8933,7 @@
       "changedTitle": "Seu pacote mudou",
       "updateAsk": "Atualizar o link para os amigos? {changes}",
       "updateLink": "Atualizar link",
+      "newLink": "Criar novo link",
       "codeLabel": "Código",
       "linkCopied": "Link copiado",
       "codeCopied": "Código copiado",

@@ -8802,7 +8802,9 @@
       "unconfirmed": "Crucible n'a pas encore confirmé un gros fichier. Réessayez dans quelques minutes : seuls les fichiers qui lui manquent encore sont envoyés.",
       "tooLarge": {
         "signIn": "Sans connexion, Crucible accepte des packs jusqu'à {limit} avec des fichiers jusqu'à {fileLimit}. Ce pack fait {size}. Connectez-vous avec Discord pour le partager, ou enregistrez-le en fichier.",
-        "link": "Ce lien a été créé sans connexion : il accepte des packs jusqu'à {limit} avec des fichiers jusqu'à {fileLimit}. Ce pack fait {size}. Enregistrez-le en fichier, ou connectez-vous et partagez une copie du profil.",
+        "signInFile": "{name} fait {size}. Sans connexion, Crucible accepte des fichiers jusqu'à {fileLimit}. Connectez-vous avec Discord pour partager le pack, ou enregistrez-le en fichier.",
+        "link": "Ce lien a été créé sans connexion : il accepte des packs jusqu'à {limit} avec des fichiers jusqu'à {fileLimit}. Ce pack fait {size}. Avec votre compte Discord, un nouveau lien accepte davantage. Vos amis auront besoin de ce nouveau lien ; l'ancien garde sa version actuelle. Vous pouvez aussi enregistrer le pack en fichier.",
+        "linkFile": "{name} fait {size}. Ce lien a été créé sans connexion : il accepte des fichiers jusqu'à {fileLimit}. Avec votre compte Discord, un nouveau lien accepte davantage. Vos amis auront besoin de ce nouveau lien ; l'ancien garde sa version actuelle. Vous pouvez aussi enregistrer le pack en fichier.",
         "file": "Un fichier de ce pack fait {size}. Crucible accepte des fichiers jusqu'à {limit}. Enregistrez le pack en fichier et envoyez-le vous-même, ou partagez-en un plus petit.",
         "pack": "Ce pack fait {size}. Crucible accepte des packs jusqu'à {limit}. Enregistrez-le en fichier et envoyez-le vous-même, ou partagez-en un plus petit."
       },
@@ -8815,6 +8817,7 @@
       "changedTitle": "Votre pack a changé",
       "updateAsk": "Mettre à jour le lien pour vos amis ? {changes}",
       "updateLink": "Mettre à jour le lien",
+      "newLink": "Créer un nouveau lien",
       "codeLabel": "Code",
       "linkCopied": "Lien copié",
       "codeCopied": "Code copié",
