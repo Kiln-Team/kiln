@@ -964,6 +964,15 @@ mod tests {
         assert_eq!(l.to_json(), r#"{"Body":null,"Voice":0,"Preset":0,"Hair":0,"Beard":0,"HairColor":0,"BeardColor":0,"Skin":0,"EyeBrows":0,"Eyes":0,"Shape":{"Height":1.1,"Width":0.85,"Labels":null,"Colliders":null,"Step":null,"Camera":null,"Tilt":[1,2]}}"#);
         assert_eq!(LookLayer::read(&serde_json::from_str(&l.to_json()).unwrap()).unwrap(), l);
         assert!(!l.is_empty());
+        // the body's proportions and the bones of mods' sets, also of a mod that is gone: kept as Kiln wrote them, also when the
+        // size is the game's or another one is chosen
+        let own = r#"{"Body":null,"Voice":0,"Preset":0,"Hair":0,"Beard":0,"HairColor":0,"BeardColor":0,"Skin":0,"EyeBrows":0,"Eyes":0,"Shape":{"Height":1.0,"Width":null,"Labels":null,"Colliders":null,"Step":null,"Camera":null,"OwnBones":{"elf:head/ear_L":{"s":[1,1.3,1]},"gone:set/tail":{"o":[0,0.1,0],"r":[0,0.6,0,0.8]}},"Proportions":{"Legs":{"Length":0.75,"Thickness":1.3}}}}"#;
+        let mut kept = LookLayer::read(&serde_json::from_str(own).unwrap()).unwrap();
+        assert_eq!(kept.to_json(), own);
+        assert!(!kept.is_empty());
+        kept.check_new(&LookLayer::default()).unwrap();
+        kept.shape.as_mut().unwrap().height = 1.5;
+        assert_eq!(kept.to_json(), own.replace("\"Height\":1.0", "\"Height\":1.5"));
         // Kiln's default height; a null shape is none
         assert_eq!(LookLayer::read(&serde_json::json!({"Shape": {"Width": 2}})).unwrap().shape.unwrap().height, 1.0);
         assert!(LookLayer::read(&serde_json::json!({"Shape": null})).unwrap().is_empty());

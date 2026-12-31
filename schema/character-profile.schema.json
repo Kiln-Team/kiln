@@ -235,6 +235,12 @@
               "additionalProperties": { "$ref": "#/$defs/boneSize" }
             }
           }
+        },
+        "ownBones": {
+          "type": "object", "maxProperties": 256,
+          "description": "Since 0.2.0-dev.33.46. What the shape changes about bones of mods' own, by full name (my-mod:elf/ear_L).",
+          "propertyNames": { "pattern": "^[^:/]+:[^:/]+/[A-Za-z0-9_]+$", "maxLength": 256 },
+          "additionalProperties": { "$ref": "#/$defs/boneAdjustment" }
         }
       }
     },
@@ -242,6 +248,14 @@
     "boneSize": {
       "type": "object", "additionalProperties": false,
       "properties": { "length": { "$ref": "#/$defs/factor" }, "thickness": { "$ref": "#/$defs/factor" } }
+    },
+    "boneAdjustment": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Metres along the parent's axes, at most 100 long." },
+        "rotation": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "A quaternion: x, y, z, w." },
+        "scale": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 }, "minItems": 3, "maxItems": 3 }
+      }
     },
     "spawn": {
       "oneOf": [

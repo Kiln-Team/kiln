@@ -31,6 +31,7 @@
 #include "preview_shape.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/preview.g.h"
+#include "own_follow_core.h"
 #include "own_pose.h"
 #include "own_pose_service.h"
 #include "strand_motion_core.h"
@@ -972,6 +973,20 @@ void drawn() {
     assert(g_own->set_player_rest(kMod, rest_joints, kJ, sizeof rest_joints[0]) == KILN_ERR_INVALID_ARGUMENT);
     assert(ksm::player_rest(&rest_out) && std::fabs(rest_out.bind[17].size[0] - 1.0f) < 1e-6f);
 
+    // The adjustments of own bones and the springs' strength: what is no row, no preview and no strength is refused whole.
+    KilnOwnBonesShape shapes[257]{};
+    for (auto& r : shapes) r = {1, kJ, 0, {0, 0, 0, 1}, {0, 0.1f, 0}, {1, 2, 1}};
+    constexpr uint32_t row = sizeof shapes[0];
+    assert(g_own->set_shapes(kMod, 1000, shapes, 256, row) == KILN_OK && g_own->set_shapes(kMod, 1000, nullptr, 0, 0) == KILN_OK);
+    assert(g_own->set_shapes(kMod, 1000, shapes, 257, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_shapes(kMod, 0, shapes, 1, row) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_shapes(kMod, 1000, nullptr, 1, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_shapes(kMod, 1000, shapes, 1, row - 4) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_preview_shapes(kMod, -1, shapes, 1, row) == KILN_OK && g_own->set_preview_shapes(kMod, 3, shapes, 1, row) == KILN_OK);
+    assert(g_own->set_preview_shapes(kMod, -2, shapes, 1, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_preview_shapes(kMod, 65536, shapes, 1, row) == KILN_ERR_INVALID_ARGUMENT);
+    shapes[1].scale[0] = 0;
+    assert(g_own->set_shapes(kMod, 1000, shapes, 2, row) == KILN_ERR_INVALID_ARGUMENT && g_own->set_preview_shapes(kMod, -1, shapes, 2, row) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_spring_strength(kMod, 0, 0) == KILN_OK && g_own->set_spring_strength(kMod, 1, 4) == KILN_OK);
+    for (float bad : {-0.1f, 4.1f, NAN}) assert(g_own->set_spring_strength(kMod, 0, bad) == KILN_ERR_INVALID_ARGUMENT);
+
     stop();
     assert(!ksm::player_rest(&rest_out));  // unload clears the stored rest pose
 }
@@ -1567,6 +1582,102 @@ void figure_selection_slots() {
     stop();
 }
 
+// A mod's bones that follow the body, on a character in the world and on the figure and the cards of the previews: a corner on
+// such a bone lies where it would lie if it hung on the player's bone. The same bones in a set that doesn't say so stay as they
+// were before.
+void own_bones_follow() {
+    start(2);
+    const std::vector<KilnBoneSizeRow> rows = {{17, 0, 1.5f, 1.5f}, {40, 0, 1, 2}};
+    const float half = std::sqrt(0.5f);
+    auto set = std::make_shared<kop::Set>();
+    set->parents = {17, 40, 103};  // one on the head, two in a line on an arm
+    set->rest = {{{0, 0, half, half}, {0.02f, 0.1f, 0.05f, 0}, {1, 1, 1, 0}},
+                 {{half, 0, 0, half}, {0.1f, 0.06f, -0.04f, 0}, {1, 1, 1, 0}},
+                 {{0, std::sin(0.3f), 0, std::cos(0.3f)}, {0.05f, 0.07f, 0.02f, 0}, {1, 1, 1, 0}}};
+    set->bone_flags = {kop::kFollows, kop::kFollows, kop::kFollows};
+    // The set on a character's finished joints, in `pose`.
+    const auto pose_on = [&](uint32_t pose, const std::vector<float>& player, const kbl::Sizes* sizes) {
+        std::vector<kop::Joint> joints(kJ);
+        std::memcpy(joints.data(), player.data(), kJ * sizeof(kop::Joint));
+        joints.insert(joints.end(), set->rest.begin(), set->rest.end());
+        if (sizes) kop::follow_places(*set, nullptr, *sizes, g_game->parents.data(), joints);
+        std::memcpy(g_game->locals_of(pose), joints.data(), joints.size() * sizeof(kop::Joint));
+    };
+    // How far the corners of own bone `i` lie from where the player's bone has them.
+    const auto seam = [&](uint32_t pose, uint32_t i) {
+        const auto on = [](const float* m, kbc::Vec3 v) {
+            return kbc::Vec3{v.x * m[0] + v.y * m[4] + v.z * m[8] + m[12], v.x * m[1] + v.y * m[5] + v.z * m[9] + m[13],
+                             v.x * m[2] + v.y * m[6] + v.z * m[10] + m[14]};
+        };
+        float worst = 0;
+        for (const kbc::Vec3 v : {kbc::Vec3{0, 0, 0}, {0.1f, 0, 0}, {0, 0.1f, 0}, {0, 0, 0.1f}, {-0.05f, 0.08f, 0.03f}}) {
+            kbc::Vec3 at = v;
+            uint32_t j = kJ + i;
+            for (; j >= kJ; j = set->parents[j - kJ]) {
+                const kop::Joint& r = set->rest[j - kJ];
+                at = kbl::rotate({r.turn[0], r.turn[1], r.turn[2], r.turn[3]}, at);
+                at = {at.x + r.place[0], at.y + r.place[1], at.z + r.place[2]};
+            }
+            const kbc::Vec3 want = on(g_game->matrices_of(pose) + j * 16, at), is = on(g_game->matrices_of(pose) + (kJ + i) * 16, v);
+            worst = std::max(worst, kbl::length_of({want.x - is.x, want.y - is.y, want.z - is.z}));
+        }
+        return worst;
+    };
+    const uint32_t follows = g_game->make({17, 40, 103}), plain = g_game->make({17, 40, 103});
+
+    Actor& a = *g_game->find(1000);
+    kbl::Sizes sizes;
+    assert(!kbl::entity_sizes(1000, &sizes));
+    size(1000, rows);
+    steps(3);
+    assert(kbl::entity_sizes(1000, &sizes) && sizes.length[17] == 1.5f && sizes.thickness[40] == 2 && !kbl::entity_sizes(1001, &sizes));
+    pose_on(follows, a.finished, &sizes), pose_on(plain, a.finished, nullptr);
+    const auto matrices = [&](uint32_t pose) {
+        Span out{g_game->matrices_of(pose), kJ + 3}, in{g_game->locals_of(pose), kJ + 3};
+        run_links<2>(&out, &in, g_game->poses.at(pose).hierarchy.data());
+    };
+    for (const uint32_t pose : {follows, plain}) {  // as the equipment stage does it, after the pose stage of the same step
+        kbl::publish_pose_thickness(1000, reinterpret_cast<uintptr_t>(g_game->locals_of(pose)), kJ + 3, set->parents.data(),
+                                    pose == follows ? set->flags() : nullptr, set, g_step);
+        matrices(pose);
+    }
+    assert(std::fabs(axis_length(g_game->matrices_of(follows) + 40 * 16, 1) - 2) < 1e-3f);
+    for (uint32_t i = 0; i < 3; ++i) assert(seam(follows, i) < 1e-5f && seam(plain, i) > 1e-2f);
+    // without the flags as before: the head's bone grows with the head, the ones on the arm not at all
+    for (int row = 0; row < 3; ++row)
+        assert(std::fabs(axis_length(g_game->matrices_of(plain) + 102 * 16, row) - 1.5f) < 1e-3f &&
+               std::fabs(axis_length(g_game->matrices_of(plain) + 103 * 16, row) - 1) < 1e-3f);
+    kbl::withdraw_pose_thickness(1000, set.get());
+    size(1000, {});
+    steps(3);
+    assert(!kbl::entity_sizes(1000, &sizes));
+
+    // the figure, then two cards of the main menu's list with a character of their own each
+    Preview figure(true), card(true);
+    assert(!kps::preview_sizes(figure.object.data(), &sizes));
+    assert(show(kMod, 1, rows) == KILN_OK);
+    assert(g_layer->preview_slot(kMod, 1, 1, rows.data() + 1, 1, sizeof(KilnBoneSizeRow)) == KILN_OK);
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    const auto previewed = [&](Preview& p, float head) {
+        assert(kps::preview_sizes(p.object.data(), &sizes) && sizes.length[17] == head && sizes.thickness[40] == 2);
+        pose_on(follows, p.figure.finished, &sizes), pose_on(plain, p.figure.finished, nullptr);
+        for (const uint32_t pose : {follows, plain}) {
+            kps::publish_preview_pose_thickness(p.object.data(), pose, reinterpret_cast<uintptr_t>(g_game->locals_of(pose)), kJ + 3,
+                                                set->parents.data(), pose == follows ? set->flags() : nullptr, set);
+            matrices(pose);
+        }
+        for (uint32_t i = 0; i < 3; ++i) assert(seam(follows, i) < 1e-5f && (seam(plain, i) > 1e-2f || (!i && head == 1)));
+        for (const uint32_t pose : {follows, plain}) kps::clear_preview_pose_thickness(p.object.data(), pose);
+    };
+    update(figure);
+    previewed(figure, 1.5f);
+    update(card, kFromTheGame, nullptr, kSelection, 1);
+    previewed(card, 1);
+    update(card, kFromTheGame, nullptr, kSelection, 2);
+    assert(!kps::preview_sizes(card.object.data(), &sizes));
+    stop();
+}
+
 // A slider and the game's drawing on threads of their own.
 void figure_threads() {
     start(1);
@@ -1723,6 +1834,7 @@ int main(int argc, char** argv) {
                                                             {"figure_identity", &figure_identity},
                                                             {"figure_clear", &figure_clear},
                                                             {"figure_selection_slots", &figure_selection_slots},
+                                                            {"own_bones_follow", &own_bones_follow},
                                                             {"figure_threads", &figure_threads},
                                                             {"parts_threads", &parts_threads},
                                                             {"bench", &bench}};

@@ -138,16 +138,23 @@ internal sealed record CookedStrandCollider(ushort JointA, ushort JointB, float 
 /// <summary>One own bone's local pose (relative to parent, game space; scale 1).</summary>
 internal readonly record struct CookedPoseJoint(float RotX, float RotY, float RotZ, float RotW, float PosX, float PosY, float PosZ);
 
-/// <summary>One body's resting pose, strands and custom colliders inside a <c>KST1</c> set.</summary>
+/// <summary>Parsed <c>KRG1</c> spring record: its numbers in <see cref="BoneRig.Settings"/>' order with x as the game has it, then its frame's turn.</summary>
+internal sealed record CookedSpring(ushort Joint, bool ScaleWithBoneSize, float[] Settings);
+
+/// <summary>One body's resting pose, strands and custom colliders inside a <c>KST1</c> set, and its springs from a <c>KRG1</c>.</summary>
 internal sealed record CookedStrandBody(
     IReadOnlyList<CookedPoseJoint> Rest,
     IReadOnlyList<CookedStrand> Strands,
-    IReadOnlyList<CookedStrandCollider> Colliders);
+    IReadOnlyList<CookedStrandCollider> Colliders)
+{
+    public IReadOnlyList<CookedSpring> Springs { get; init; } = [];
+}
 
-/// <summary>Parsed <c>KST1</c> source-to-companion model GUID route.</summary>
+/// <summary>Parsed source-to-companion model GUID route, from a <c>KST1</c> or a <c>KRG1</c>.</summary>
 internal sealed record CookedStrandRoute(Guid Source, Guid Companion);
 
-/// <summary>Parsed <c>.kbones</c> (<c>KBN1</c> plus optional <c>KST1</c> strand extension).</summary>
+/// <summary>Parsed <c>.kbones</c> (<c>KBN1</c> plus an optional <c>KST1</c> strand block and an optional <c>KRG1</c> rig block). Bind, bodies and routes are
+/// there with either block.</summary>
 internal sealed record CookedBoneSet(
     IReadOnlyList<string> Bones,
     IReadOnlySet<string> Swinging,
@@ -159,6 +166,10 @@ internal sealed record CookedBoneSet(
 {
     private static readonly CookedStrandBody EmptyBody = new([], [], []);
 
+    /// <summary>The flags of each own bone (<see cref="BoneRig.Follows"/>, <see cref="BoneRig.CanAdjust"/>). Empty: the file has no <c>KRG1</c>.</summary>
+    public IReadOnlyList<byte> BoneFlags { get; init; } = [];
+    public bool HasRig => BoneFlags.Count > 0;
+
     /// <summary>Body 1 (female) when <paramref name="female"/> is true and present, else body 0.</summary>
     public CookedStrandBody Body(bool female) => Bodies.Count == 0 ? EmptyBody : (female && Bodies.Count > 1 ? Bodies[1] : Bodies[0]);
 
@@ -169,19 +180,22 @@ internal sealed record CookedBoneSet(
 /// <summary>The cooked files, as far as the managed side reads them.</summary>
 internal static class BoneCooked
 {
-    // kiln-game-value: not a game value: Kiln's own .kbones (KBN1+KST1) and .kbclip (KBC1) binary record sizes
+    // kiln-game-value: not a game value: Kiln's own .kbones (KBN1+KST1+KRG1) and .kbclip (KBC1) binary record sizes
     private const int SetHeader = 48, SetBone = 48, ClipHeader = 36, ClipTrack = 12;
     // kiln-game-value: not a game value: KST1 block header, set header, pose joint (28 B), body header (8 B), strand header (28 B), collider and route byte sizes
     private const int ExtHeader = 12, SetBodyHeader = 12, PoseJointSize = 28, BodyHeaderSize = 8, StrandHeader = 28, ColliderSize = 32, RouteSize = 32, MaxSettingsFloats = 256;
+    // kiln-game-value: not a game value: KRG1 set header and spring header byte sizes
+    private const int RigHeaderSize = 16, SpringHeaderSize = 8;
 
-    /// <summary><c>KBN1</c> (+ optional <c>KST1</c>): the own bones in order (their joint numbers are 102 on), which of them swing, and the set's number.</summary>
+    /// <summary><c>KBN1</c> (+ optional <c>KST1</c> and <c>KRG1</c>): the own bones in order (their joint numbers are 102 on), which of them swing, and the set's number.</summary>
     public static (IReadOnlyList<string> Bones, IReadOnlySet<string> Swinging, uint Number) Set(byte[] b)
     {
         var parsed = ReadSet(b);
         return (parsed.Bones, parsed.Swinging, parsed.Number);
     }
 
-    /// <summary>Parses and validates a <c>KBN1</c> file including any optional trailing <c>KST1</c> strand block.</summary>
+    /// <summary>Parses and validates a <c>KBN1</c> file including its optional <c>KST1</c> strand block and <c>KRG1</c> rig block, in that order. It refuses
+    /// what the native reader refuses.</summary>
     public static CookedBoneSet ReadSet(byte[] b)
     {
         if (b.Length > OwnBonesNative.MaxFileBytes) throw new InvalidDataException("the bone set is larger than 32 MiB");
@@ -222,9 +236,12 @@ internal static class BoneCooked
             namesEnd = end + 1;
         }
 
-        var hasStrands = namesEnd != b.Length;
-        if (hasStrands && ((setFlags & 1) != 0 || swinging.Count > 0))
-            throw new InvalidDataException("a bone set cannot use both swing and strands");
+        var whole = b;
+        var hasBlocks = namesEnd != b.Length;
+        var rigAt = IsRig(b, namesEnd) ? namesEnd : -1;
+        var hasStrands = hasBlocks && rigAt < 0;
+        if (hasBlocks && ((setFlags & 1) != 0 || swinging.Count > 0))
+            throw new InvalidDataException(hasStrands ? "a bone set cannot use both swing and strands" : "a bone set cannot use swing with followProportions, adjustable or springs");
 
         var table = BoneStrands.Table;
         var maxPose = (float)table.MaxPoseCoord;
@@ -239,29 +256,39 @@ internal static class BoneCooked
             var px = TakeF32(b, ref posePos);
             var py = TakeF32(b, ref posePos);
             var pz = TakeF32(b, ref posePos);
-            kbnRest.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose));
+            kbnRest.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose, "KBN1"));
             for (var axis = 0; axis < 3; axis++)
             {
                 var scale = TakeF32(b, ref posePos);
-                if (!float.IsFinite(scale) || MathF.Abs(scale) > maxPose || (hasStrands && scale != 1))
+                if (!float.IsFinite(scale) || MathF.Abs(scale) > maxPose || (hasBlocks && scale != 1))
                     throw new InvalidDataException("invalid bone rest scale");
             }
         }
 
         if (!hasStrands)
-            return new CookedBoneSet(bones, swinging, number, HasStrands: false, [], [], []);
+        {
+            var plain = new CookedBoneSet(bones, swinging, number, HasStrands: false, [], [], []);
+            return rigAt < 0 ? plain : ReadRig(whole, rigAt, parents, plain, kbnRest);
+        }
 
         var pos = namesEnd;
         if (b.Length - pos < ExtHeader) throw new InvalidDataException("KST1 strand block header is truncated");
         if (!b.AsSpan(pos, 4).SequenceEqual("KST1"u8))
-            throw new InvalidDataException("unknown trailing data after bone names (expected KST1)");
+            throw new InvalidDataException("unknown trailing data after bone names (expected KST1 or KRG1)");
         pos += 4;
         var extVer = TakeU16(b, ref pos);
         var solverVer = TakeU16(b, ref pos);
         var payloadLen = TakeU32(b, ref pos);
         if (extVer != table.Format) throw new InvalidDataException("KST1 strand block version is not 1");
         if (solverVer != table.SolverVersion) throw new InvalidDataException("KST1 solver motion version is not 1");
-        if ((long)payloadLen != b.Length - pos) throw new InvalidDataException("KST1 payload length does not match the end of the file");
+        if ((long)payloadLen != b.Length - pos)
+        {
+            // a KRG1 may follow: from here on the KST1 is read as if it ended the file
+            if (payloadLen > b.Length - pos || !IsRig(b, pos + (int)payloadLen))
+                throw new InvalidDataException("KST1 payload length does not match the end of the file or the start of a KRG1 block");
+            rigAt = pos + (int)payloadLen;
+            b = b[..rigAt];
+        }
 
         if (b.Length - pos < SetBodyHeader) throw new InvalidDataException("KST1 set header is truncated");
         var bodyCount = TakeU16(b, ref pos);
@@ -274,7 +301,7 @@ internal static class BoneCooked
         if (kstFlags != 0) throw new InvalidDataException("KST1 set has unknown flags");
         if (setReserved != 0) throw new InvalidDataException("KST1 reserved field must be 0");
 
-        var bindPose = ReadPoseJoints(b, ref pos, own, maxPose, "KST1 bind pose is truncated");
+        var bindPose = ReadPoseJoints(b, ref pos, own, maxPose, "KST1", "bind pose");
         var totalJoints = BodyBoneNames.Joints + own;
         var bodies = new List<CookedStrandBody>(bodyCount);
 
@@ -291,7 +318,7 @@ internal static class BoneCooked
 
             IReadOnlyList<CookedPoseJoint> bodyRest = bi == 0
                 ? kbnRest
-                : ReadPoseJoints(b, ref pos, own, maxPose, "KST1 female rest pose is truncated");
+                : ReadPoseJoints(b, ref pos, own, maxPose, "KST1", "female rest pose");
             for (var i = 0; i < own; i++)
             {
                 var bind = LocalLength(bindPose[i]);
@@ -460,23 +487,128 @@ internal static class BoneCooked
             bodies.Add(new CookedStrandBody(bodyRest, strands, colliders));
         }
 
-        if (b.Length - pos < routeCount * RouteSize) throw new InvalidDataException("KST1 routes are truncated");
-        var routes = new List<CookedStrandRoute>(routeCount);
-        var seenSources = new HashSet<Guid>();
-        for (var ri = 0; ri < routeCount; ri++)
-        {
-            var src = TakeGuid(b, ref pos);
-            var comp = TakeGuid(b, ref pos);
-            if (src == Guid.Empty) throw new InvalidDataException("KST1 route source GUID is zero");
-            if (comp == Guid.Empty) throw new InvalidDataException("KST1 route companion GUID is zero");
-            if (src == comp) throw new InvalidDataException("KST1 route source and companion GUIDs are equal");
-            if (!seenSources.Add(src)) throw new InvalidDataException("KST1 route source GUID is duplicated");
-            routes.Add(new CookedStrandRoute(src, comp));
-        }
-
+        var routes = ReadRoutes(b, ref pos, routeCount, "KST1");
         if (pos != b.Length) throw new InvalidDataException("KST1 payload has unread trailing bytes");
 
-        return new CookedBoneSet(bones, swinging, number, HasStrands: true, bindPose, bodies, routes);
+        var set = new CookedBoneSet(bones, swinging, number, HasStrands: true, bindPose, bodies, routes);
+        return rigAt < 0 ? set : ReadRig(whole, rigAt, parents, set, kbnRest);
+    }
+
+    private static bool IsRig(byte[] b, int at) => b.Length - at >= 4 && b.AsSpan(at, 4).SequenceEqual("KRG1"u8);
+
+    private static List<CookedStrandRoute> ReadRoutes(byte[] b, ref int pos, int count, string tag)
+    {
+        if (b.Length - pos < (long)count * RouteSize) throw new InvalidDataException($"{tag} routes are truncated");
+        var routes = new List<CookedStrandRoute>(count);
+        var seen = new HashSet<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            var at = pos;
+            var src = TakeGuid(b, ref pos);
+            var comp = TakeGuid(b, ref pos);
+            if (src == Guid.Empty) throw new InvalidDataException($"{tag} route source GUID is zero");
+            if (comp == Guid.Empty) throw new InvalidDataException($"{tag} route companion GUID is zero");
+            if (src == comp) throw new InvalidDataException($"{tag} route source and companion GUIDs are equal");
+            if (!seen.Add(src)) throw new InvalidDataException($"{tag} route source GUID is duplicated");
+            if (tag == "KRG1" && i > 0 && b.AsSpan(at, 16).SequenceCompareTo(b.AsSpan(at - RouteSize, 16)) < 0)
+                throw new InvalidDataException("KRG1 routes are not in the order of their source GUIDs");
+            routes.Add(new CookedStrandRoute(src, comp));
+        }
+        return routes;
+    }
+
+    /// <summary>The <c>KRG1</c> from its tag at <paramref name="pos"/> to the end of the file. <paramref name="set"/> is what came before it: a plain set, or one with
+    /// a <c>KST1</c>, whose bind pose, rests and routes are the set's.</summary>
+    private static CookedBoneSet ReadRig(byte[] b, int pos, ushort[] parents, CookedBoneSet set, IReadOnlyList<CookedPoseJoint> kbnRest)
+    {
+        var own = set.Bones.Count;
+        if (b.Length - pos < ExtHeader) throw new InvalidDataException("KRG1 rig block header is truncated");
+        pos += 4;
+        if (TakeU16(b, ref pos) != BoneRig.Format) throw new InvalidDataException("KRG1 rig block version is not 1");
+        if (TakeU16(b, ref pos) != BoneRig.SpringSolver) throw new InvalidDataException("KRG1 spring motion version is not 1");
+        if (TakeU32(b, ref pos) != b.Length - pos) throw new InvalidDataException("KRG1 payload length does not match the end of the file");
+
+        if (b.Length - pos < RigHeaderSize) throw new InvalidDataException("KRG1 set header is truncated");
+        var bodyCount = TakeU16(b, ref pos);
+        var reserved = (uint)TakeU16(b, ref pos);
+        var flags = TakeU32(b, ref pos);
+        var routeCount = TakeU32(b, ref pos);
+        reserved |= TakeU32(b, ref pos);
+        if (bodyCount is < 1 or > 2) throw new InvalidDataException("KRG1 body count must be 1 or 2");
+        if (reserved != 0) throw new InvalidDataException("KRG1 reserved field must be 0");
+        if ((flags & ~1u) != 0) throw new InvalidDataException("KRG1 set has unknown flags");
+        if (routeCount > BoneRig.MaxRoutes) throw new InvalidDataException($"KRG1 route count exceeds {BoneRig.MaxRoutes}");
+        var hasRests = (flags & 1) != 0;
+        if (set.HasStrands)
+        {
+            if (hasRests) throw new InvalidDataException("KRG1 has rests of its own beside KST1's");
+            if (routeCount != 0) throw new InvalidDataException("KRG1 has routes of its own beside KST1's");
+            if (bodyCount != set.Bodies.Count) throw new InvalidDataException("KRG1 and KST1 have different body counts");
+        }
+        else if (!hasRests) throw new InvalidDataException("KRG1 without KST1 must have the bind pose and the rests");
+
+        var padded = (own + 3) / 4 * 4;
+        if (b.Length - pos < padded) throw new InvalidDataException("KRG1 bone flags are truncated");
+        var boneFlags = b.AsSpan(pos, own).ToArray();
+        if (boneFlags.Any(f => (f & ~(BoneRig.Follows | BoneRig.CanAdjust)) != 0)) throw new InvalidDataException("KRG1 bone has unknown flags");
+        if (b.AsSpan(pos + own, padded - own).ContainsAnyExcept((byte)0)) throw new InvalidDataException("KRG1 padding after the bone flags must be 0");
+        pos += padded;
+
+        var bind = set.Bind;
+        IReadOnlyList<CookedStrandBody> bodies = set.Bodies;
+        if (hasRests)
+        {
+            var maxPose = (float)BoneStrands.Table.MaxPoseCoord;
+            bind = ReadPoseJoints(b, ref pos, own, maxPose, "KRG1", "bind pose");
+            bodies = bodyCount == 1 ? [new(kbnRest, [], [])]
+                : [new(kbnRest, [], []), new(ReadPoseJoints(b, ref pos, own, maxPose, "KRG1", "female rest pose"), [], [])];
+            if (bind.Concat(bodies.SelectMany(x => x.Rest)).Any(j => MathF.Abs(j.PosX) > 100 || MathF.Abs(j.PosY) > 100 || MathF.Abs(j.PosZ) > 100))
+                throw new InvalidDataException("KRG1 local joint position exceeds 100 m");
+        }
+        bodies = [.. bodies.Select(x => x with { Springs = ReadSprings(b, ref pos, parents, x) })];
+
+        var routes = set.Routes;
+        if (!set.HasStrands) routes = ReadRoutes(b, ref pos, (int)routeCount, "KRG1");
+        if (pos != b.Length) throw new InvalidDataException("KRG1 payload has unread trailing bytes");
+        return set with { Bind = bind, Bodies = bodies, Routes = routes, BoneFlags = boneFlags };
+    }
+
+    private static List<CookedSpring> ReadSprings(byte[] b, ref int pos, ushort[] parents, CookedStrandBody body)
+    {
+        if (b.Length - pos < 4) throw new InvalidDataException("KRG1 body header is truncated");
+        var count = TakeU16(b, ref pos);
+        if (TakeU16(b, ref pos) != 0) throw new InvalidDataException("KRG1 body reserved field must be 0");
+        if (count > parents.Length) throw new InvalidDataException("KRG1 body has more springs than the set has bones");
+        var inStrand = new HashSet<int>();
+        foreach (var strand in body.Strands)
+            for (int at = strand.TipJoint; inStrand.Add(at) && at != strand.RootJoint; at = parents[at - BodyBoneNames.Joints]) { }
+        var springs = new List<CookedSpring>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (b.Length - pos < SpringHeaderSize) throw new InvalidDataException("KRG1 spring record header is truncated");
+            var joint = TakeU16(b, ref pos);
+            var floats = TakeU16(b, ref pos);
+            var flags = TakeU32(b, ref pos);
+            if (joint < BodyBoneNames.Joints || joint >= BodyBoneNames.Joints + parents.Length) throw new InvalidDataException("KRG1 spring joint is not an own bone of this set");
+            if (i > 0 && joint == springs[^1].Joint) throw new InvalidDataException("KRG1 two springs move the same bone");
+            if (i > 0 && joint < springs[^1].Joint) throw new InvalidDataException("KRG1 springs are not in the order of their joints");
+            if (inStrand.Contains(joint)) throw new InvalidDataException("KRG1 spring moves a strand's bone");
+            if (floats < BoneRig.SettingsFloats || floats > BoneRig.MaxSettingsFloats) throw new InvalidDataException("KRG1 spring settings count is out of range");
+            if ((flags & ~1u) != 0) throw new InvalidDataException("KRG1 spring has unknown flags");
+            if (b.Length - pos < floats * 4) throw new InvalidDataException("KRG1 spring settings are truncated");
+            var raw = new float[floats];
+            for (var f = 0; f < floats; f++) raw[f] = TakeF32(b, ref pos);
+            var n = 0;
+            foreach (var spec in BoneRig.Settings)
+                for (var k = 0; k < spec.FloatCount; k++, n++)
+                    if (!(raw[n] >= (float)spec.Min && raw[n] <= (float)spec.Max))
+                        throw new InvalidDataException($"KRG1 spring setting {spec.Name} is out of range");
+            var turn = raw[n] * raw[n] + raw[n + 1] * raw[n + 1] + raw[n + 2] * raw[n + 2] + raw[n + 3] * raw[n + 3];
+            if (!(turn is >= 0.999f and <= 1.001f)) throw new InvalidDataException("KRG1 spring frame is not a turn of length 1");
+            if (raw.Any(f => !float.IsFinite(f))) throw new InvalidDataException("KRG1 extra spring setting is not a finite number");
+            springs.Add(new CookedSpring(joint, (flags & 1) != 0, raw[..BoneRig.SettingsFloats]));
+        }
+        return springs;
     }
 
     private static double LocalLength(CookedPoseJoint joint)
@@ -487,20 +619,20 @@ internal static class BoneCooked
         return Math.Sqrt(x * x + y * y + z * z);
     }
 
-    private static CookedPoseJoint NormalizePose(float rx, float ry, float rz, float rw, float px, float py, float pz, float maxPose)
+    private static CookedPoseJoint NormalizePose(float rx, float ry, float rz, float rw, float px, float py, float pz, float maxPose, string tag)
     {
         foreach (var v in new[] { rx, ry, rz, rw, px, py, pz })
             if (!float.IsFinite(v) || MathF.Abs(v) > maxPose)
-                throw new InvalidDataException("KST1 pose joint value is not a usable number");
+                throw new InvalidDataException($"{tag} pose joint value is not a usable number");
         var norm2 = rx * rx + ry * ry + rz * rz + rw * rw;
-        if (norm2 < 0.25f) throw new InvalidDataException("KST1 pose joint turn has no direction");
+        if (norm2 < 0.25f) throw new InvalidDataException($"{tag} pose joint turn has no direction");
         var inv = 1f / MathF.Sqrt(norm2);
         return new CookedPoseJoint(rx * inv, ry * inv, rz * inv, rw * inv, px, py, pz);
     }
 
-    private static List<CookedPoseJoint> ReadPoseJoints(byte[] b, ref int pos, int own, float maxPose, string truncatedMsg)
+    private static List<CookedPoseJoint> ReadPoseJoints(byte[] b, ref int pos, int own, float maxPose, string tag, string pose)
     {
-        if (b.Length - pos < own * PoseJointSize) throw new InvalidDataException(truncatedMsg);
+        if (b.Length - pos < own * PoseJointSize) throw new InvalidDataException($"{tag} {pose} is truncated");
         var list = new List<CookedPoseJoint>(own);
         for (var i = 0; i < own; i++)
         {
@@ -511,7 +643,7 @@ internal static class BoneCooked
             var px = TakeF32(b, ref pos);
             var py = TakeF32(b, ref pos);
             var pz = TakeF32(b, ref pos);
-            list.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose));
+            list.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose, tag));
         }
         return list;
     }

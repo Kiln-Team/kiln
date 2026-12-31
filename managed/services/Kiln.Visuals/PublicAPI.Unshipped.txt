@@ -1,4 +1,22 @@
 #nullable enable
+[KILNX037]Kiln.BodyShape.OwnBones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneAdjustment!>!
+[KILNX037]Kiln.BodyShape.OwnBones.init -> void
+[KILNX037]Kiln.BoneAdjustment
+[KILNX037]Kiln.BoneAdjustment.<Clone>$() -> Kiln.BoneAdjustment!
+[KILNX037]Kiln.BoneAdjustment.BoneAdjustment() -> void
+[KILNX037]Kiln.BoneAdjustment.DisplayName.get -> string!
+[KILNX037]Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
+[KILNX037]Kiln.BoneAdjustment.IsNormal.get -> bool
+[KILNX037]Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.BoneAdjustment.Offset.init -> void
+[KILNX037]Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion
+[KILNX037]Kiln.BoneAdjustment.Rotation.init -> void
+[KILNX037]Kiln.BoneAdjustment.Scale.get -> System.Numerics.Vector3
+[KILNX037]Kiln.BoneAdjustment.Scale.init -> void
+[KILNX037]Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX037]Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+[KILNX037]Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX037]Kiln.BoneSetInfo.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
 [KILNX037]Kiln.CharacterDisplayPlace
 [KILNX037]Kiln.CharacterDisplayPlace.CharacterList = 0 -> Kiln.CharacterDisplayPlace
 [KILNX037]Kiln.CharacterLookDisplayingEvent
@@ -15,7 +33,57 @@
 [KILNX037]Kiln.EditorTabHideResult.Ok.get -> bool
 [KILNX037]Kiln.EditorTabHideResult.Reason.get -> string?
 [KILNX037]Kiln.EditorTabHideResult.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+[KILNX037]Kiln.SpringInertia
+[KILNX037]Kiln.SpringInertia.Angular.get -> double
+[KILNX037]Kiln.SpringInertia.Angular.init -> void
+[KILNX037]Kiln.SpringInertia.Deconstruct(out double Linear, out double Vertical, out double Angular) -> void
+[KILNX037]Kiln.SpringInertia.Equals(Kiln.SpringInertia other) -> bool
+[KILNX037]Kiln.SpringInertia.Linear.get -> double
+[KILNX037]Kiln.SpringInertia.Linear.init -> void
+[KILNX037]Kiln.SpringInertia.SpringInertia() -> void
+[KILNX037]Kiln.SpringInertia.SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1) -> void
+[KILNX037]Kiln.SpringInertia.SpringInertia(double all) -> void
+[KILNX037]Kiln.SpringInertia.Vertical.get -> double
+[KILNX037]Kiln.SpringInertia.Vertical.init -> void
+[KILNX037]Kiln.SpringInfo
+[KILNX037]Kiln.SpringInfo.<Clone>$() -> Kiln.SpringInfo!
+[KILNX037]Kiln.SpringInfo.Bone.get -> string!
+[KILNX037]Kiln.SpringInfo.Damping.get -> double
+[KILNX037]Kiln.SpringInfo.Drag.get -> double
+[KILNX037]Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
+[KILNX037]Kiln.SpringInfo.GravityScale.get -> double
+[KILNX037]Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
+[KILNX037]Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringInfo.MaxSquash.get -> double
+[KILNX037]Kiln.SpringInfo.MaxTilt.get -> double
+[KILNX037]Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
+[KILNX037]Kiln.SpringInfo.Squash.get -> double
+[KILNX037]Kiln.SpringInfo.Stiffness.get -> double
+[KILNX037]Kiln.SpringInfo.Tilt.get -> double
+[KILNX037]Kiln.SpringInfo.Wind.get -> double
+[KILNX037]override Kiln.BoneAdjustment.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BoneAdjustment.GetHashCode() -> int
+[KILNX037]override Kiln.BoneAdjustment.ToString() -> string!
 [KILNX037]override Kiln.EditorTabHideResult.ToString() -> string!
+[KILNX037]override Kiln.SpringInertia.GetHashCode() -> int
+[KILNX037]override Kiln.SpringInfo.Equals(object? obj) -> bool
+[KILNX037]override Kiln.SpringInfo.GetHashCode() -> int
+[KILNX037]override Kiln.SpringInfo.ToString() -> string!
+[KILNX037]static Kiln.BoneAdjustment.Euler(float x, float y, float z) -> Kiln.BoneAdjustment!
+[KILNX037]static Kiln.BoneAdjustment.operator !=(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+[KILNX037]static Kiln.BoneAdjustment.operator ==(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+[KILNX037]static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
+[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.get -> float
+[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.set -> void
+[KILNX037]static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
 [KILNX037]static Kiln.CharacterEditor.ClearHiddenTabs() -> void
 [KILNX037]static Kiln.CharacterEditor.HiddenTabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
 [KILNX037]static Kiln.CharacterEditor.HideTabs(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! tabs, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> Kiln.EditorTabHideResult!
+[KILNX037]static Kiln.SpringInertia.implicit operator Kiln.SpringInertia(double all) -> Kiln.SpringInertia
+[KILNX037]static Kiln.SpringInertia.operator !=(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+[KILNX037]static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+[KILNX037]static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+[KILNX037]static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+~[KILNX037]override Kiln.SpringInertia.Equals(object obj) -> bool
+~[KILNX037]override Kiln.SpringInertia.ToString() -> string

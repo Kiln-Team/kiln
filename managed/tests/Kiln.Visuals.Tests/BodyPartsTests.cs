@@ -574,6 +574,39 @@ public sealed class BodyPartsTests : IDisposable
     }
 
     [Fact]
+    public void Barber_draft_on_the_host_keeps_adjusts_and_takes_off_the_bones_of_mods_sets()
+    {
+        var baseLook = Preset(0).Look;
+        Spawn(P, baseLook);
+        AppearanceRuntime.Pump(1);
+        var worn = new BodyShape
+        {
+            OwnBones = new Dictionary<string, BoneAdjustment>
+            {
+                ["elf:head/ear_L"] = new() { Scale = new(1.5f) },
+                ["gone:tail/tip"] = new() { Offset = new(0, 0.02f, 0) },    // of a mod that isn't here
+            },
+        };
+        Assert.True(Appearance.Set(P, baseLook with { Shape = worn }));
+
+        // A visit that says nothing about the size keeps every bone.
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Skin = 0x51a0c0f2 }, baseLook));
+        Assert.Equal(worn, Appearance.Of(P)!.Shape);
+
+        // A slider moves one: the editor's look had both, so its draft has both.
+        var moved = worn with { OwnBones = new Dictionary<string, BoneAdjustment>(worn.OwnBones) { ["elf:head/ear_L"] = new() { Scale = new(2f) } } };
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Shape = LookShapeValue.From(moved) }, baseLook));
+        Assert.Equal(moved, Appearance.Of(P)!.Shape);
+        Assert.Equal(moved, _lookHost.Store[Key].ShapeOf());
+
+        // All taken off, the height stays.
+        var bare = BodyShape.Uniform(1.1f);
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Shape = LookShapeValue.From(bare) }, baseLook));
+        Assert.Equal(bare, Appearance.Of(P)!.Shape);
+        Assert.Empty(_lookHost.Store[Key].ShapeOf().OwnBones);
+    }
+
+    [Fact]
     public void Barber_draft_is_a_barber_change_so_a_handler_that_refuses_barber_changes_refuses_it()
     {
         var baseLook = Preset(0).Look;

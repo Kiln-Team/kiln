@@ -10,12 +10,13 @@ import struct
 from dataclasses import replace
 from pathlib import Path
 
+from kfc import mesh as kmesh
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 from kfc.util import guid_bytes, guid_text
 
-from . import chains as CH, fabric as FB, features as FT, geometry as G, gltf, material as MB, physics as PH, rendermodel as RM, skin as SK
+from . import chains as CH, fabric as FB, features as FT, geometry as G, gltf, material as MB, physics as PH, rendermodel as RM, rig as RI, skin as SK
 from .reuse import Mesh, Shared
 from .validate import AWAY, validate
 
@@ -181,6 +182,8 @@ def _target_id(target):
     base = (target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source, target.joint_count, (target.bone_set or {}).get("name"))
     if target.fold_to is None and not target.strand_companion and target.rest_bake is None:
         return base
+    if target.room is not None:
+        base = (*base, target.room)
     fold = tuple(sorted(target.fold_to.items())) if target.fold_to else None
     rb = tuple((n, tuple(x for row in m for x in row)) for n, m in sorted(target.rest_bake.items())) if target.rest_bake else None
     return (*base, fold, rb, target.strand_companion)
@@ -427,6 +430,35 @@ def _bound(k, t, gltf_files, target, attach, shared, sources=None):
     return docs, joint, warnings
 
 
+def _with_room(target, lods, packed, bounds):
+    """`bounds` (the file's axes, or None) with the room a bone set's springs and one slider need (rig.moved_box). It reads the places as the
+    model stores them, which are the same from the compiled maker and from Python."""
+    if packed is None:
+        off, scale, _, _ = RM.quantization([q for lod in lods for p in lod for q in p["positions"]])
+    else:
+        off, scale = packed.off, packed.scale
+
+    def vertices():
+        for p in (p for lod in lods for p in lod):
+            if packed is None:
+                rows = ((q, [j for j, _ in inf]) for q, inf in zip(p["positions"], p["influences"]))
+            else:
+                rows = zip(struct.iter_unpack("<II", memoryview(p["vb"])[:8 * p["n"]]), ([packed.smap[slot] for slot, _ in inf] for inf in SK.decode_stream(p["sb"])))
+            for q, joints in rows:
+                own = [j for j in joints if j >= target.game_joints]
+                if own:
+                    yield kmesh.unpack_pos21(*(kmesh.pack_pos21(q, scale, off) if packed is None else q), scale, off), own
+
+    box = RI.moved_box(target, vertices())
+    if box is None:
+        return bounds
+    lo, hi = box
+    lo, hi = [-hi[0], lo[1], lo[2]], [-lo[0], hi[1], hi[2]]  # game space to the file's axes
+    if bounds:
+        lo, hi = [min(a, b) for a, b in zip(lo, bounds["min"])], [max(a, b) for a, b in zip(hi, bounds["max"])]
+    return {"min": lo, "max": hi}
+
+
 def _exact_box(lods):
     """The box of a model's vertices in game space, which a body of the mod's own is sized and aimed at by."""
     mn, mx = G.bounds([q for lod in lods for p in lod for q in p["positions"]])
@@ -495,8 +527,9 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         raise StepError(f"mode override: {out_guid} is not a game RenderModel")
     if mode == "new" and k.by_guid(out_guid):
         raise StepError(f"mode new: {out_guid} already names a game resource")
-    if attach is not None and target is not None and (target.bone_set or {}).get("hasStrands"):
-        raise StepError(f"attach: {attach!r}: this model uses strand bone set {target.bone_set['name']}, so it must be skinned to the set's bones rather than attached rigidly")
+    if attach is not None and target is not None and target.kiln_poses:
+        kind = "strand bone set" if target.bone_set.get("hasStrands") else "bone set"
+        raise StepError(f"attach: {attach!r}: this model uses {kind} {target.bone_set['name']}, so it must be skinned to the set's bones rather than attached rigidly")
     made = shared.mesh(mesh) if mesh is not None else None
     mmap = dict(material_map or {})
     slots, materials = {}, []
@@ -576,6 +609,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         exact_box = {"min": RM._vec(packed.lo), "max": RM._vec(packed.hi)} if packed else _exact_box(lods)
         if bounds and joint is not None:  # "bounds" is in the file's axes, and an attached model's file has its origin at the joint
             bounds = {side: [float(v) + o for v, o in zip(bounds[side], attach_offset)] for side in ("min", "max")}
+        if target is not None and target.room is not None:
+            bounds = _with_room(target, lods, packed, bounds)
         desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds, packed=packed)
         made = Mesh(docs=docs, lods=lods, joint=joint, target=target, warnings=list(warnings), slot_keys=list(slots), morphs=morphs, cloth=cloth,
                     chains=chains, exact_box=exact_box, desc=desc, blob=blob, bounds=bounds, read=read, packed=packed)

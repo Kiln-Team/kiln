@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_player_body_1
     {
         public async Task Run()
         {
-#line 49 "docs/kiln/modding/player-body.md"
+#line 51 "docs/kiln/modding/player-body.md"
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:fin");             // worn from now on, saved with the character
 foreach (var (place, part) in BodyPlaces.Of(player.Entity))
     Log.Info($"{place.DisplayName}: {part.DisplayName}");
@@ -40,9 +40,47 @@ namespace DocSnippets.docs_modding_player_body_2
 {
     public sealed partial class Snippet : Mod
     {
+#line 89 "docs/kiln/modding/player-body.md"
+private IDisposable? _elfTab;
+
+[Subscribe]
+private void EditorOpened(CharacterEditorOpenedEvent e) => ShowElfTab();
+
+[Subscribe]
+private void DraftReset(CharacterEditorDraftResetEvent e) => ShowElfTab();     // the sliders go back with the draft
+
+private void ShowElfTab()
+{
+    if (!CharacterEditor.NativeTabsAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    float Size(string bone) => look.Shape.OwnBones.TryGetValue(bone, out var a) ? a.Scale.Y : 1f;
+
+    _elfTab = CharacterEditor.SetTab(new EditorTab("elf", "Elf",
+    [
+        new EditorSliderRow("ears", "Ear Length", 0.6f, 1.8f, Size("my-mod:elf/ear_L"),
+            OnChange: v => Adjust(new() { Scale = new(1, v, 1) }, "my-mod:elf/ear_L", "my-mod:elf/ear_R")),
+        new EditorSliderRow("horns", "Horn Size", 0.5f, 2f, Size("my-mod:elf/horn_L"),
+            OnChange: v => Adjust(new() { Scale = new(v, v, v) }, "my-mod:elf/horn_L", "my-mod:elf/horn_R")),
+    ], CharacterEditorShow.Both, Camera: CharacterEditorCamera.Head));
+}
+
+private static void Adjust(BoneAdjustment change, params string[] names)
+{
+    if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
+    var bones = new Dictionary<string, BoneAdjustment>(look.Shape.OwnBones);   // the other sliders and mods keep theirs
+    foreach (var name in names) bones[name] = change;
+    CharacterEditor.SetDraft(look with { Shape = look.Shape with { OwnBones = bones } });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_player_body_3
+{
+    public sealed partial class Snippet : Mod
+    {
         public async Task Run()
         {
-#line 100 "docs/kiln/modding/player-body.md"
+#line 165 "docs/kiln/modding/player-body.md"
 var parts = Capabilities.Is(BodyPlaces.Capability);                     // parts in places
 var regions = Capabilities.Is(BodyRegions.Capability);                  // hidden regions
 var bones = Capabilities.Is(CharacterBones.OwnBonesCapability);         // bones of mods' own

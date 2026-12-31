@@ -57,6 +57,26 @@ agreement, mutation isolation, and program/reflection layouts on all six measure
   (`0xa26fe9..0xa2703e`). Only a missing delta or a gap in Pre numbers needs the steady-clock interval. Pass it
   uncapped to `ksm::Motion`. Slices in one pass share the same interval and never sweep absent entities mid-pass.
 
+### Sets with a rig block and no strands
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86). A set whose `.kbones` has a `KRG1` ([bone-layer.md](bone-layer.md)) but no strands goes
+the same way: resting model in the game's slot, companion, routes, one pose per character and set, the same switch and the same
+clean-up. "Is it ours to pose" is `kst::File::is_ours()`: strands or a rig block.
+
+- Both stages make the pose with `Runtime::build_input`: rest, clips, the character's shape, turns, proportions. Stage 1 prepares
+  it, stage 2 takes it while the player's joints under it are still the same, and makes it again otherwise.
+- Without strands there is no `ksm::Motion`, no resting player skeleton (`set_player_rest`) and no share of the solver's budget:
+  every visit submits. A set with strands needs all three, as before.
+- Springs have one place, in stage 2, after the visit's time is known and before the strands. The figure's stage goes through the
+  same code. Stage 1 has neither the character's placement nor the time and steps nothing. On a repeated time (`step_nothing`) the
+  last motion is laid on the pose of now. They have no part in the budget: one step a visit, near or far, and none while every
+  slot is hidden or at strength 0. In a set with strands they go on in the visits the strands sit out.
+- The pose is refused, and the resting model shown, when a joint isn't finite, a turn has no direction, a place is over 100 km or
+  a size over a million. Sets with strands keep the solver's tighter limits.
+- Another body or another file under the same number starts the pose over from its own rest.
+- Tests: `strand_slots_test.cpp` runs the whole life of the runtime a second time with such sets, `strand_slots_service_test.cpp`
+  has the scenarios `rig` and `rig_broken`. Nobody has seen one in a game yet.
+
 ## 3. Clean-up order and independent Client Pre way out
 
 - In `body/InstanceBindPose` (`0x114220`), instances bound to a pose live on an intrusive doubly-linked list rooted at

@@ -53,6 +53,7 @@
 #include "services/kiln_world.h"
 #include "strand_figure.h"
 #include "strand_figure_core.h"
+#include "spring_set.h"
 #include "strand_file_core.h"
 #include "strand_slots.h"
 #include "strand_slots_core.h"
@@ -95,7 +96,8 @@ bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault) {
 
 namespace kbl {
 bool entity_thickness(uint32_t, float[102]) { return false; }
-void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void>, uint64_t) {}
+bool entity_sizes(uint32_t, Sizes*) { return false; }
+void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, const uint8_t*, std::shared_ptr<const void>, uint64_t) {}
 void withdraw_pose_thickness(uint32_t, const void*) {}
 }  // namespace kbl
 
@@ -1101,12 +1103,14 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: %s <strand.kbones>\n", argv[0]);
         return 2;
     }
-    const std::vector<uint8_t> kbones = read_file_bytes(argv[1]);
+    std::vector<uint8_t> kbones = read_file_bytes(argv[1]);
     CHECK(!kbones.empty());
     kst::File parsed{};
     const char* perr = nullptr;
     CHECK(kst::parse(kbones.data(), kbones.size(), parsed, &perr));
     CHECK(parsed.has_strands && !parsed.routes.empty());
+    const bool springs = argc > 2 && std::string_view(argv[2]) == "--springs";
+    if (springs) kbones = with_a_spring(kbones, parsed);
     const uint32_t strand_total_joints = kop::kGameJoints + parsed.own();
     g_pose_create_joints = strand_total_joints;
     g_comp_skel = parsed.set.skeleton;
@@ -1275,8 +1279,8 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
     CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
     pv.run_update(t += dt, dt, kGameCaller, 0x7788u);
-    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
-    CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
+    CHECK((g_scene1.find_inst_with_model(comp_bytes) == 0) == !springs);  // only strands wait for the hierarchy
+    CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == (springs ? 0u : kAllViews));
     deliver_hierarchy();  // no world, second set submission or new route registration
 
     t += dt;
@@ -1293,6 +1297,42 @@ int main(int argc, char** argv) {
     CHECK(std::fabs(g_scene1.lookup(comp_h)->tf.turn.y - want_tf.turn.y) < 1e-5f);
     const uint32_t strand_pose = g_scene1.lookup(comp_h)->pose();
     CHECK(strand_pose != 0 && strand_pose != pv.base_pose);
+
+    if (springs) {
+        // A slider puts the bone 10 cm beside the figure's axis, and that is no swing. Then the player turns the figure about.
+        const KilnOwnBonesShape slider{parsed.set.number, 102, 0, {0, 0, 0, 1}, {0.1f, 0.04f, 0}, {1, 1, 1}};
+        float angle = 0.25f;
+        const kop::Joint& rest = parsed.bodies[0].rest[0];
+        const auto most = [&](float by, int frames) {  // how far the bone gets from where the slider has put it
+            float m = 0;
+            for (int i = 0; i < frames; ++i) {
+                angle += by;
+                t += dt;
+                pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, angle, 0);
+                pv.run_update(t, dt, kGameCaller, 0x7788u);
+                const kop::Joint& now = g_scene1.poses.locals_of(strand_pose)[102];
+                for (int k = 0; k < 3; ++k) m = std::max(m, std::fabs(now.place[k] - rest.place[k] - slider.offset[k]));
+            }
+            return m;
+        };
+        CHECK(g_own_api->set_preview_shapes(kModOwner, -1, &slider, 1, sizeof slider) == KILN_OK);
+        CHECK(most(0, 60) < 1e-5f);
+        const float swing = most(0.1f, 10);
+        CHECK(swing > 0.005f && swing < 0.05f);
+        CHECK(g_own_api->set_spring_strength(kModOwner, 0, 0) == KILN_OK && most(0.1f, 10) < 1e-6f);
+        CHECK(g_own_api->set_spring_strength(kModOwner, 0, 1) == KILN_OK && most(0, 10) < 1e-6f);
+        CHECK(std::fabs(most(0.1f, 10) - swing) < 1e-3f);
+        CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof bf) == KILN_OK);
+        kpp::parts_unload();
+        ksf::figure_unload();
+        kss::strands_unload();
+        kbr::regions_unload();
+        kpl::places_unload();
+        kps::preview_unload();
+        kop::unload();
+        if (g_fails == 0) std::printf("strand_figure_service_test --springs: PASS (%d checks)\n", g_checks);
+        return g_fails == 0 ? 0 : 1;
+    }
 
     // 5. Preview body thickness via real preview_shape.cpp: thickens BOTH base pose AND strand pose matrices!
     KilnBoneSizeRow thick_row{};

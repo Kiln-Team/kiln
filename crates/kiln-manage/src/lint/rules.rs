@@ -2204,12 +2204,7 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
             }
         }
         if tool == "modelcook" && op == "boneSet" {
-            if let Some(strands) = s.get("strands") {
-                check_strand_list(out, &f.display, strands, &format!("/steps/{i}/strands"));
-            }
-            if let Some(fem_strands) = s.get("female").and_then(|fem| fem.get("strands")) {
-                check_strand_list(out, &f.display, fem_strands, &format!("/steps/{i}/female/strands"));
-            }
+            check_bone_set(out, &f.display, s, &format!("/steps/{i}"));
         }
         if tool == "soundcook" {
             if let Some(nm) = s.get("name")
@@ -3637,12 +3632,7 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
             }
         }
         "boneSets" => {
-            if let Some(strands) = n.get("strands") {
-                check_strand_list(out, file, strands, &format!("{ptr}/strands"));
-            }
-            if let Some(fem_strands) = n.get("female").and_then(|fem| fem.get("strands")) {
-                check_strand_list(out, file, fem_strands, &format!("{ptr}/female/strands"));
-            }
+            check_bone_set(out, file, n, ptr);
         }
         _ => {}
     }
@@ -3661,6 +3651,58 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
             _ => key,
         };
         block_relations(out, file, &member.value, child_kind, &format!("{ptr}/{}", ptr_seg(key)));
+    }
+}
+
+/// What the schema cannot say of a bone set (a `boneSets` block of blocks/*.json or a `boneSet` step of assets/cook.json): its lists of strands
+/// and springs, and that no bone has both, for each body. The bones between a strand's ends are in the glTF file: the cook and the game refuse those.
+fn check_bone_set(out: &mut Out, file: &str, set: &Node, ptr: &str) {
+    let female = set.get("female");
+    let (strands, springs) = (set.get("strands"), set.get("springs"));
+    let (own_strands, own_springs) = (female.and_then(|f| f.get("strands")), female.and_then(|f| f.get("springs")));
+    if let Some(list) = strands {
+        check_strand_list(out, file, list, &format!("{ptr}/strands"));
+    }
+    if let Some(list) = own_strands {
+        check_strand_list(out, file, list, &format!("{ptr}/female/strands"));
+    }
+    if let Some(list) = springs {
+        check_spring_list(out, file, list, strands, &format!("{ptr}/springs"));
+    }
+    if let Some(list) = own_springs {
+        check_spring_list(out, file, list, own_strands.or(strands), &format!("{ptr}/female/springs"));
+    } else if let (Some(list), Some(own)) = (springs, own_strands) {
+        spring_on_strand(out, file, list, own, &format!("{ptr}/springs"));
+    }
+}
+
+/// A bone takes one spring, and none when a strand of the same body has it.
+fn check_spring_list(out: &mut Out, file: &str, springs: &Node, strands: Option<&Node>, ptr: &str) {
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    for (i, spring) in springs.as_array().into_iter().flatten().enumerate() {
+        let Some(bone) = spring.get("bone") else { continue };
+        let Some(name) = bone.as_str().filter(|n| !n.is_empty()) else { continue };
+        if let Some(&at) = first.get(name) {
+            out.push(Diagnostic::new(file, codes::SCHEMA_RULE, bone.span, &format!("\"{name}\" has a spring already (springs[{at}]): a bone takes one")).pointer(&format!("{ptr}/{i}/bone")));
+        } else {
+            first.insert(name, i);
+        }
+    }
+    if let Some(strands) = strands {
+        spring_on_strand(out, file, springs, strands, ptr);
+    }
+}
+
+fn spring_on_strand(out: &mut Out, file: &str, springs: &Node, strands: &Node, ptr: &str) {
+    for (i, spring) in springs.as_array().into_iter().flatten().enumerate() {
+        let Some(bone) = spring.get("bone") else { continue };
+        let Some(name) = bone.as_str().filter(|n| !n.is_empty()) else { continue };
+        for strand in strands.as_array().into_iter().flatten() {
+            let (root, tip) = (strand.str_of("rootJoint").unwrap_or(""), strand.str_of("tipJoint").unwrap_or(""));
+            if name == root || name == tip {
+                out.push(Diagnostic::new(file, codes::SCHEMA_RULE, bone.span, &format!("\"{name}\" is a bone of the strand \"{root}\" to \"{tip}\": a bone takes a spring or a strand")).pointer(&format!("{ptr}/{i}/bone")));
+            }
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 # The bone layer: what was read in the game (0.2.0-dev.33.34)
 
-Behind `native/services/visuals/bone_layer.{cpp,h}`, `bone_layer_core.h`, `body_proportions_core.h` and
+Behind `native/services/visuals/bone_layer.{cpp,h}`, `bone_layer_core.h`, `body_proportions_core.h`, `own_follow_core.h` and
 `sigdb/symbols/{client,server}.d/bone-layer.json`. Addresses are those of client 27410447. Static reading only:
 **nothing here is seen in a running game yet.** `native/services/visuals/tests/bone_layer_sigdb_test.py` checks the
 addresses on the six measured clients and five measured servers.
@@ -84,11 +84,13 @@ sequence sets (`setStateMask`), minus what it takes away (`unsetStateMask`), the
 102 joints, X runs along a bone. 1 pelvis, 2 to 5 and 6 to 9 the legs (hip, knee, ankle, toe), 17 head with 18 to 38
 under it, 39 and 69 the shoulders, 100 and 101 helpers. Sets of a mod's own bones put theirs after joint 101.
 
-## The `.kbones` set file (`KBN1` and optional `KST1` block)
+## The `.kbones` set file (`KBN1`, optional `KST1` and `KRG1` blocks)
 
 Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), read by `native/services/visuals/own_pose_core.h`
 (`kop::Set`), `native/services/visuals/strand_file_core.h` (`kst::File`) and `managed/services/Kiln.Blocks/Items/BoneFiles.cs`
-(`BoneCooked`). Little-endian throughout:
+(`BoneCooked`). Little-endian throughout. After the names come tagged blocks, each at most once and in this order: `KST1`
+(strands), `KRG1` (rig, since 0.2.0-dev.33.46). Anything else there, a cut block or a byte too many: the whole file is refused
+with a reason in the log, and its models keep their resting shape.
 
 - **Base `KBN1` header (48 bytes):** `char[4] "KBN1"`, `u16 version` (1), `u16 game_joints` (102), `u16 own` (1..153),
   `u16 flags` (bit 0: every own bone swings), `u8 skeleton[16]`, `u8 cloth_collider[16]` (all zero), `u32 number` (FNV-1a 32 of
@@ -97,11 +99,11 @@ Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), rea
   `f32 pos[3]`, `f32 scale[3]`, `u32 name_offset` (from file start). For strand sets, these rows hold body 0's resting pose (`bodies[0].rest`).
 - **Names** are packed in joint order from `48 + 48 * own`, each immediately following the previous NUL terminator.
   The cook requires distinct, nonempty names made of ASCII letters, digits and underscores. A leading `j` followed by
-  a digit is reserved for player bones. Sets without strands end at the last NUL byte. The file limit is 32 MiB.
+  a digit is reserved for player bones. Sets without a block end at the last NUL byte. The file limit is 32 MiB.
 - **Optional `KST1` tagged block (starts right after the last name's NUL byte):** present only for sets with `strands`. When
   present, `KBN1.flags` bit 0 and every bone's swing bit stay `0`.
   - **Block header (12 bytes):** `char[4] "KST1"`, `u16 version` (1), `u16 solver_version` (1), `u32 payload_length` (must reach
-    exact EOF).
+    the exact end of the file or the start of a `KRG1`).
   - **Set header (12 bytes):** `u16 body_count` (`1` or `2`), `u16 route_count` (0..4096), `u32 flags` (0), `u32 reserved` (0).
   - **Bind pose (`own * 28` bytes, always present):** `own` × `{ f32 turn[4] (xyzw), f32 place[3] (xyz) }` relative to parent in
     game space (scale 1), exposed as `kst::File::bind`. Strand sets also require unit scale in the KBN1 rows.
@@ -130,6 +132,122 @@ Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), rea
       of the two endpoint width ratios between rest and bind.
   - **Routes (`route_count * 32` bytes):** `u8 source_guid[16]` (REST model GUID, non-zero, unique), `u8 companion_guid[16]`
     (derived companion GUID, non-zero, `!= source_guid`).
+- **Optional `KRG1` tagged block (after the names, or after a `KST1`; since 0.2.0-dev.33.46, mod API 0.2.86):** present only for
+  sets with `followProportions`, `adjustable` or `springs`. No bone of such a set swings, and the KBN1 rows have scale 1, as with
+  strands.
+  - **Block header (12 bytes):** `char[4] "KRG1"`, `u16 version` (1), `u16 spring_solver_version` (1), `u32 payload_length` (to
+    the exact end of the file).
+  - **Set header (16 bytes):** `u16 body_count` (`1` or `2`; the `KST1`'s when there is one), `u16` 0, `u32 flags` (bit 0
+    `HasRests`: set without a `KST1`, clear with one), `u32 route_count` (0..16384; 0 with a `KST1`), `u32` 0.
+  - **Bone flags (`own` bytes, then zeros up to a multiple of 4):** bit 0 the bone follows the body's proportions, bit 1 a
+    character can adjust it.
+  - **With `HasRests`:** the bind pose, then with two bodies the female rest, both `own * 28` bytes as in `KST1`. Body 0's rest is
+    KBN1's rows. Each place within 100 m of the parent.
+  - **Springs, once per body:** `u16 spring_count` (0..own), `u16` 0, then the springs, ascending by joint, one per bone and none
+    on a strand's bone: `u16 joint`, `u16 settings_count` (`>= 22`, `<= 64`), `u32 flags` (bit 0: offsets grow with the bone's
+    size), `f32[settings_count]`. Floats past 22 are checked finite and ignored. The 22, in order:
+
+    | # | Setting | Unit | Range |
+    |---|---|---|---|
+    | 0 | stiffness | rad/s | 0.5 to 200 |
+    | 1 | damping | of critical | 0.05 to 4 |
+    | 2, 3, 4 | inertia: level, vertical, turning | factor | 0 to 10 |
+    | 5 | gravityScale | factor | -10 to 10 |
+    | 6 | wind | factor | 0 to 10 |
+    | 7 | drag | 1/s | 0 to 50 |
+    | 8 | tilt | degrees per cm of offset | 0 to 90 |
+    | 9 | maxTilt | degrees | 0 to 90 |
+    | 10 | squash | factor | 0 to 1 |
+    | 11 | maxSquash | factor | 0 to 0.5 |
+    | 12, 13, 14 | minOffset x, y, z | m | -1 to 0 |
+    | 15, 16, 17 | maxOffset x, y, z | m | 0 to 1 |
+    | 18 to 21 | the spring's frame, x y z w | turn | length 1 (its square within 0.1 %) |
+
+    The frame turns the axes of the spring's anchor, which is the bone's parent, at the bind pose into the character's upright ones.
+  - **Routes (`route_count * 32` bytes):** as in `KST1`, in ascending order of `source_guid`.
+
+A Kiln before 33.46 looks only for a `KST1` behind the names. It takes a file with a `KRG1` alone as a plain set without routes,
+and refuses the strands of a file with both. In either case the resting models are drawn.
+
+## The layers of an own bone
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86). What an own bone's joint, relative to its parent, is made of, one after the other:
+
+1. the set's rest, of the character's body where the file has two;
+2. clips (`set_playing`);
+3. the character's own shape (`set_shapes`, `set_preview_shapes`): only bones with the adjustable flag; of two rows for a bone the
+   later one;
+4. turns by code (`set_turns`);
+5. the body's proportions, only bones with the follow flag: the place here, the thickness on the matrices (below);
+6. springs;
+7. strands.
+
+`kiln.internal.own_bones` `drawn` gives the joint after all of them, as it was submitted. Thickness is on the matrices and isn't
+in it. A row of the shape for an unknown set or for a bone that can't be adjusted is kept and draws nothing. The shapes go with
+their owner, and one owner's set can be another owner's to shape. Tests: `own_pose_test.cpp`, `strand_slots_test.cpp`,
+`strand_figure_test.cpp`.
+
+## Bones that follow the body
+
+`own_follow_core.h` has the places, `kbl::thicken` in `body_proportions_core.h` the matrices. Let `a` be the player's bone an own
+bone hangs on (the head for everything in 17 to 38), `length` and `t` its two factors, `T = (t, t, t)` for a round bone (the
+head's block, 39, 69) and `(1, t, t)` for any other, and `N` the own bone's turn and size from `a`, rows as the engine has them.
+
+- **Place, on a player's bone:** scaled by `(length, t, t)` along that bone's axes. In the head's block along the head's, as the
+  player's own face bones are. That uses the finished turns of the bones between. Without the player's skeleton
+  (`set_player_skeleton`) it is the bone's own axes, which is the same unless the head's length and thickness differ.
+- **Place, on another own bone:** only when both follow: `place x N x T x N^-1` with the parent's `N`.
+- **Matrix:** the three axis rows become `N x T x N^-1` times themselves. `thicken` reads that off the finished rows of `a` before
+  `a` is thickened itself, so the turn of clips, shapes, springs and strands is in it without anything published each frame. A
+  bone's own X is not the axis: an own bone may be turned against the player's.
+- A bone without the flag is drawn as before 33.46: its place stays, in the head's block it takes the head's thickness, anywhere
+  else none. In a strand only the first bone's place follows, the links keep their length.
+
+What the tests hold it to (`own_follow_test.cpp`, and `bone_service_test.cpp` through the services): with a length of 1, or on a
+round bone a length equal to its thickness, a corner on such a bone lies where it would lie on the player's bone, for any turn,
+depth and thickness, within a thousandth of a millimetre. So there should be no seam. The size of a shape and the thickness
+multiply once: a scale of 1.5 on a body of thickness 1.2 is 1.8 across.
+
+- **Three different sizes on a bone shear its children.** A parent's size is handed down in its own axes, so a child that is
+  turned against it comes out skewed. Uneven sizes belong on last bones.
+- **Light under uneven sizes.** Normals and tangents go through the same matrix as the places in the G-buffer vertex shader
+  (`Model_GBuffer_GpuCulling2_Instanced`, client 27410447) **[spv]**, not through its inverse transpose. That is right for turns
+  and for a size that is the same on all axes. Under uneven sizes a normal leans the wrong way: at 45 degrees by about 10 degrees
+  for a factor of 1.2 and 23 for 1.5 **[inf]**. The body's own thickness has had the same error since proportions exist. The other
+  passes' vertex shaders were not read, and nobody has compared the light in a game.
+- **The edge of the picture.** The GPU culling (`Culling2_Instanced` in `renderer/culling_2/culling_2.gpc`) tests the model's
+  `boundingSphere` times the instance's size at the instance's place: too few pixels, outside the frustum, behind the depth
+  pyramid **[spv]**. No joint and no pose goes into it. So a bone that reaches far out of the cooked sphere, by a clip, a shape, a
+  spring or a longer body, should take the whole part with it when the sphere leaves the picture. The cook has to leave room;
+  nothing at run time does. Whether the sphere of a single mesh is tested as well, and what `boundingBox` is for, was not read.
+
+## Springs
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86). `spring_motion_core.h` (`ksp`) has the motion, without the game; `Runtime::step_springs` in
+`strand_slots_core.h` calls it. A spring is a mass behind its bone. The bone's place after layers 1 to 5 is `P`, the mass is at
+`P + y`, in metres of a character of height 1:
+
+`y'' + (2 damping stiffness + drag) y' + stiffness^2 y = -drag (V - wind) + gravityScale 9.81 (down - down at the bind pose)`
+
+- **A step is the exact solution**, whatever the time: `P` goes straight through a frame, and what its speed changed by goes into
+  `y'` at the start, weighted by `inertia` (the anchor's turning, level, up and down). At a steady pace nothing pulls, so without
+  drag the bone is at its rest while the character runs.
+- **Limits** are in the spring's frame, which its anchor carries along. The offset is never past one. A mass at a limit stays there
+  until the pull has used up the push it came with.
+- **Drawn:** the offset on the bone's place; `tilt` by the part of it square to the bone, whose direction is the one to its child
+  bones, or its Y axis when it has none; `squash` times the centimetres up or down on the axis nearest the character's up, the
+  other two so that the volume stays. The player's strength multiplies all three, and the bone still keeps its limits.
+- **From rest, without a kick:** another body, file, base pose or world, a teleport, more than 3 m or 60 m/s in a frame, a pause
+  over 0.25 s, strength 0 before, and a figure's clock going back. A change of the shape or the proportions moves `P` and is no
+  movement: the swing goes on as it was. So does a change of the character's height.
+- **At rest it is the rest**, bit for bit, when nothing pulls.
+- **Between frame rates:** a free spring differs from one at 1440 frames a second by 0.4 mm in the mean and 1.3 mm at most at 60,
+  1.5 and 5 at 30. Hard against limits of 2 cm it is 2 mm in the mean and 14 at most at 60, because what the character did is known
+  only once a frame.
+- **Cost of a step** (measured on a server with a fast core): 0.03 us at strength 0, 0.8 us for one spring, 4 for 8, 19 for 40.
+
+Tests: `spring_motion_test.cpp`, `strand_slots_test.cpp`, `strand_figure_test.cpp`, and the scenarios `springs` of both service
+tests. Nobody has seen one in a game yet.
 
 ## Not done
 

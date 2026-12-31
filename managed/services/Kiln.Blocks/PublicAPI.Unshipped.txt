@@ -1,1 +1,61 @@
 #nullable enable
+[KILNX037]Kiln.BoneRules
+[KILNX037]Kiln.BoneRules.<Clone>$() -> Kiln.BoneRules!
+[KILNX037]Kiln.BoneRules.Adjustable.get -> bool?
+[KILNX037]Kiln.BoneRules.Adjustable.init -> void
+[KILNX037]Kiln.BoneRules.BoneRules() -> void
+[KILNX037]Kiln.BoneRules.Equals(Kiln.BoneRules? other) -> bool
+[KILNX037]Kiln.BoneRules.FollowProportions.get -> bool?
+[KILNX037]Kiln.BoneRules.FollowProportions.init -> void
+[KILNX037]Kiln.BoneSetBlock.Adjustable.get -> bool
+[KILNX037]Kiln.BoneSetBlock.Adjustable.init -> void
+[KILNX037]Kiln.BoneSetBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneRules!>!
+[KILNX037]Kiln.BoneSetBlock.Bones.init -> void
+[KILNX037]Kiln.BoneSetBlock.FollowProportions.get -> bool
+[KILNX037]Kiln.BoneSetBlock.FollowProportions.init -> void
+[KILNX037]Kiln.BoneSetBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>!
+[KILNX037]Kiln.BoneSetBlock.Springs.init -> void
+[KILNX037]Kiln.BoneSetFemaleBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>?
+[KILNX037]Kiln.BoneSetFemaleBlock.Springs.init -> void
+[KILNX037]Kiln.SpringBlock
+[KILNX037]Kiln.SpringBlock.<Clone>$() -> Kiln.SpringBlock!
+[KILNX037]Kiln.SpringBlock.Bone.get -> string!
+[KILNX037]Kiln.SpringBlock.Bone.init -> void
+[KILNX037]Kiln.SpringBlock.Damping.get -> double
+[KILNX037]Kiln.SpringBlock.Damping.init -> void
+[KILNX037]Kiln.SpringBlock.Drag.get -> double
+[KILNX037]Kiln.SpringBlock.Drag.init -> void
+[KILNX037]Kiln.SpringBlock.Equals(Kiln.SpringBlock? other) -> bool
+[KILNX037]Kiln.SpringBlock.GravityScale.get -> double
+[KILNX037]Kiln.SpringBlock.GravityScale.init -> void
+[KILNX037]Kiln.SpringBlock.Inertia.get -> Kiln.SpringInertia
+[KILNX037]Kiln.SpringBlock.Inertia.init -> void
+[KILNX037]Kiln.SpringBlock.MaxOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringBlock.MaxOffset.init -> void
+[KILNX037]Kiln.SpringBlock.MaxSquash.get -> double
+[KILNX037]Kiln.SpringBlock.MaxSquash.init -> void
+[KILNX037]Kiln.SpringBlock.MaxTilt.get -> double
+[KILNX037]Kiln.SpringBlock.MaxTilt.init -> void
+[KILNX037]Kiln.SpringBlock.MinOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringBlock.MinOffset.init -> void
+[KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.get -> bool
+[KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.init -> void
+[KILNX037]Kiln.SpringBlock.SpringBlock() -> void
+[KILNX037]Kiln.SpringBlock.Squash.get -> double
+[KILNX037]Kiln.SpringBlock.Squash.init -> void
+[KILNX037]Kiln.SpringBlock.Stiffness.get -> double
+[KILNX037]Kiln.SpringBlock.Stiffness.init -> void
+[KILNX037]Kiln.SpringBlock.Tilt.get -> double
+[KILNX037]Kiln.SpringBlock.Tilt.init -> void
+[KILNX037]Kiln.SpringBlock.Wind.get -> double
+[KILNX037]Kiln.SpringBlock.Wind.init -> void
+[KILNX037]override Kiln.BoneRules.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BoneRules.GetHashCode() -> int
+[KILNX037]override Kiln.BoneRules.ToString() -> string!
+[KILNX037]override Kiln.SpringBlock.Equals(object? obj) -> bool
+[KILNX037]override Kiln.SpringBlock.GetHashCode() -> int
+[KILNX037]override Kiln.SpringBlock.ToString() -> string!
+[KILNX037]static Kiln.BoneRules.operator !=(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
+[KILNX037]static Kiln.BoneRules.operator ==(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
+[KILNX037]static Kiln.SpringBlock.operator !=(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
+[KILNX037]static Kiln.SpringBlock.operator ==(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool

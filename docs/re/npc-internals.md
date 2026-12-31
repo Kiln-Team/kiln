@@ -68,7 +68,7 @@ skeleton, 5 LODs × 3 materials = 15 meshes.
 | Skin stream | 8 B per vertex: 4 × u8 indices into `skinningMap`, 4 × u8 weights summing to 255. Unused slots weight 0. So at most 256 model joints |
 | `mesh.skinVertexOffset` | cumulative vertex count of the groups before it |
 | Vertices | `PNTCT` in bind pose, game space, as for rigid models. 16,419 skinned meshes use it |
-| `boundingBox` | exact bounds of the bind-pose vertices (Vukah: stored = decoded). How the renderer culls a mesh animated outside it was not read **[hyp]**; a conservative box costs nothing |
+| `boundingBox` | exact bounds of the bind-pose vertices (Vukah: stored = decoded). The GPU culling goes by the model's sphere and reads no pose ([bone-layer.md](bone-layer.md#bones-that-follow-the-body)); what the box is for was not read. A conservative box costs nothing |
 | `positionScale`, `positionOffset`, `wholeModelRadius` | as for rigid models |
 | `materials` | as for rigid models. `RenderMaterialResource` + textures: `tools/modelcook`, kiln.assets `texture`. VFX and shaders are a separate topic |
 | `blendShapes`, `cloth`, `chain`, `sleeves`, `collider`, `sdf`, `skinnedTree` | empty is valid. In the 267 creature models: cloth 96, cloth collider 28, chain 11, sdf 1, **blend shapes 0**, sleeves 0, skinned tree 0. `modelcook` already forces them empty |

@@ -517,7 +517,7 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
     meshes.step = w.slice->step;
     if (thick && found) {
         // one made in an earlier step serves as long as the pose, its joints and the sizes are the same
-        const auto add = [&](const PoseRecord& pose, const uint16_t* parents, std::shared_ptr<const void> set_file) {
+        const auto add = [&](const PoseRecord& pose, const uint16_t* parents, const uint8_t* flags, std::shared_ptr<const void> set_file) {
             const auto locals_at = reinterpret_cast<uintptr_t>(pose.locals);
             for (const Mesh& m : had)
                 if (m.locals == locals_at && m.set_file == set_file && m.thickness->joints == pose.joints) {
@@ -525,9 +525,9 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
                     return;
                 }
             auto t = std::make_shared<Thickness>();
-            if (thickness_of(sizes, pose.joints, parents, *t)) meshes.poses.push_back({locals_at, std::move(t), std::move(set_file)});
+            if (thickness_of(sizes, pose.joints, parents, *t, flags)) meshes.poses.push_back({locals_at, std::move(t), std::move(set_file)});
         };
-        add(record, nullptr, nullptr);
+        add(record, nullptr, nullptr, nullptr);
         // the poses of the character's own bone sets: their first joints are the player's
         std::vector<kop::OwnPoseRef> refs(4);
         uint32_t count = 0;
@@ -543,7 +543,7 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
                 faulted();
                 return 0;
             }
-            if (ok) add(set, refs[i].parents, refs[i].set_file);
+            if (ok) add(set, refs[i].parents, refs[i].flags, refs[i].set_file);
         }
     }
 
@@ -1199,8 +1199,18 @@ bool entity_thickness(uint32_t entity, float out[102]) {
     return true;
 }
 
+bool entity_sizes(uint32_t entity, Sizes* out) {
+    if (!entity || !out || g_size_phase.load(std::memory_order_acquire) != kOn || g_fault.load(std::memory_order_acquire))
+        return false;
+    std::lock_guard lock(g_mu);
+    const auto it = g_characters.find(entity);
+    if (it == g_characters.end() || !it->second.sized || !it->second.sizes.any()) return false;
+    *out = it->second.sizes;
+    return true;
+}
+
 void publish_pose_thickness(uint32_t entity, uintptr_t locals_at, uint32_t total_joints, const uint16_t* own_parents,
-                            std::shared_ptr<const void> set_file, uint64_t step) {
+                            const uint8_t* own_flags, std::shared_ptr<const void> set_file, uint64_t step) {
     if (!entity || !locals_at || total_joints < kJoints || total_joints > kMaxJoints ||
         g_size_phase.load(std::memory_order_acquire) != kOn || g_fault.load(std::memory_order_acquire))
         return;
@@ -1213,7 +1223,7 @@ void publish_pose_thickness(uint32_t entity, uintptr_t locals_at, uint32_t total
         if (m.locals == locals_at && m.set_file == set_file && m.thickness && m.thickness->joints == total_joints) return;
     }
     auto t = std::make_shared<Thickness>();
-    if (!thickness_of(it->second.sizes, total_joints, own_parents, *t)) return;
+    if (!thickness_of(it->second.sizes, total_joints, own_parents, *t, own_flags)) return;
     entry.poses.push_back({locals_at, std::move(t), std::move(set_file)});
     publish_meshes_locked();
 }

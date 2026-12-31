@@ -292,6 +292,7 @@ struct LiveFigureGame {
     void* scene = nullptr;
     void* renderer = nullptr;
     void* models = nullptr;
+    int32_t save_slot = kop::kFigure;  // whose bone shapes: a character of the main menu's list, else the one figure's
     int makes = 0;
     const char* fault_name = nullptr;
     kvis::seh::Fault fault{};
@@ -346,12 +347,12 @@ struct LiveFigureGame {
     }
 
     void publish_pose_thickness(uint32_t, uint32_t pose, uint32_t total_joints, const uint16_t* own_parents,
-                                std::shared_ptr<const void> set_file, uint64_t) {
+                                const uint8_t* own_flags, std::shared_ptr<const void> set_file, uint64_t) {
         if (!preview || !pose) return;
         kbl::PoseRecord rec{};
         if (!find_pose_record(pose, &rec) || rec.joints != total_joints || !rec.locals) return;
         kps::publish_preview_pose_thickness(preview, pose, reinterpret_cast<uintptr_t>(rec.locals), total_joints,
-                                            own_parents, std::move(set_file));
+                                            own_parents, own_flags, std::move(set_file));
     }
 
     void unpublish_pose_thickness(uint32_t pose) {
@@ -362,16 +363,16 @@ struct LiveFigureGame {
         if (preview) kps::clear_preview_pose_thickness(preview, 0);
     }
 
-    // Never query the world's entity clips/turns table for a preview figure (LOOK.md §3 / C-figures.md #3).
+    // Never query the world's entity clips/turns table for a preview figure (LOOK.md §3 / C-figures.md #3). Its bone shapes are a
+    // list of the preview's own.
     void build_own_rest(uint32_t, const kop::Set& set, const kop::Joint* game_102, const kop::Joint* own_rest, int64_t,
                         std::vector<kop::Joint>& out) {
-        out.resize(kop::kGameJoints + set.own());
-        std::memcpy(out.data(), game_102, kop::kGameJoints * sizeof(kop::Joint));
-        const kop::Joint* src = own_rest ? own_rest : set.rest.data();
-        if (set.own() > 0 && src) {
-            std::memcpy(out.data() + kop::kGameJoints, src, set.own() * sizeof(kop::Joint));
-        }
+        kop::build_for_preview(save_slot, set, game_102, own_rest, out);
     }
+    bool entity_sizes(uint32_t, kbl::Sizes* out) { return kps::preview_sizes(preview, out); }
+    bool player_parents(uint16_t out[kop::kGameJoints]) { return kop::copy_player_parents(out); }
+    std::vector<kop::ShapeRow> shapes(uint32_t, uint32_t set) { return kop::preview_shapes_of(save_slot, set); }
+    float spring_strength(uint32_t set) { return kop::spring_strength(set); }
 
     bool entity_thickness(uint32_t, float out[kop::kGameJoints]) { return kps::preview_thickness(preview, out); }
 
@@ -674,7 +675,9 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
     void* models =
         renderer ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(renderer) + g_cst.scene_models)) : nullptr;
 
-    LiveFigureGame game{ev.preview, scene, renderer, models};
+    const Subject& subject = t_call.token.subject;
+    LiveFigureGame game{ev.preview, scene, renderer, models,
+                        subject.mode == SubjectMode::Selection ? int32_t{subject.creator_slot} : kop::kFigure};
     AfterInput ai{};
     ai.token = t_call.token;
     ai.unwinding = ev.unwinding();
