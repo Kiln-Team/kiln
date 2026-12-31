@@ -246,8 +246,9 @@ enum { KILN_FLIGHT_FALLING = 6 };
 
 /* Only in KilnFlightReading.phase (since mod API 0.2.80): the server is not moving this body now (for example, no player is near
  * enough for its world area to be active). The flight stays in force and resumes when the server moves the body again.
- * ReadFlight reports KILN_FLIGHT_SUSPENDED with KILN_FLIGHT_NOT_READY and zero velocity/commanded velocity;
- * drive_flight_velocity keeps returning KILN_FLIGHT_ACCEPTED (storing the order for resume, compatible with
+ * ReadFlight reports KILN_FLIGHT_SUSPENDED with zero velocity and commanded velocity. Its result is
+ * KILN_FLIGHT_NOT_READY for a flight Kiln controls, KILN_FLIGHT_NOT_STARTED for one it only watches.
+ * For a flight Kiln controls, drive_flight_velocity keeps returning KILN_FLIGHT_ACCEPTED (storing the order for resume, compatible with
  * callers made before mod API 0.2.80); inspect_flight keeps reporting the underlying phase. */
 enum { KILN_FLIGHT_SUSPENDED = 7 };
 
@@ -551,7 +552,9 @@ typedef struct KilnCreatureControlApi {
     /* Whether a landing would be accepted now: right below (landing NULL), or as the landing says. */
     KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
     /* Starts a landing, or says why not. A landing at a run (KILN_LAND_RUNNING) goes on under velocity orders until the
-     * feet touch the ground, or until the body, ordered down, is held within 0.3 m of it for 10 steps. A drop
+     * feet touch the ground, or until the body, ordered down, is held within 0.3 m of it for 10 steps. With RUNNING and
+     * KILN_LAND_AT_SITE, check_landing reports on the site. land uses it only to check the distance, then checks
+     * the ground one step ahead in the direction of travel. A drop
      * (KILN_LAND_DROP) asks nothing of the ground, takes no site and also takes over a landing that runs; the body then
      * stands, slides, falls or swims by the game's own rules. */
     KilnResult(KILN_CALL* land)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);

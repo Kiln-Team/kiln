@@ -792,7 +792,7 @@ void write_state() {
         doc["chain"] = {{"late", std::move(late)}};
     }
     const auto file = paths().state / L"native.json";
-    auto text = doc.dump(2) + "\n";
+    auto text = doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
     if (g_world_ran) queue_report(file, std::move(text));
     else if (!write_file_atomic(file, text)) KLOG_W("native: cannot write %s", u8(file).c_str());
 }

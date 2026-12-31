@@ -250,7 +250,8 @@ why      = "native suite under Wine {name}"
 discover = ["native/services/npcai/tests/schema_test.py", "native/services/vfx/shaders/test/test_*.py", "!native/services/vfx/shaders/test/test_gpu.py",
             "!native/services/vfx/shaders/test/test_layouts.py",
             "native/plugins/shroudtopia/tests/run.py", "native/plugins/shroudtopia/tests/runtime.py", "crates/sfi/kiln-sfi/tests/run-native-sanitizers.py",
-            "native/core/tests/test-native-defer-locks.py", "native/core/tests/test-native-defer-scheduler.py"]
+            "native/core/tests/test-native-defer-locks.py", "native/core/tests/test-native-defer-scheduler.py",
+            "native/core/tests/test-native-state-text.py"]
 name     = "path"
 run      = "pipeline/run/with-compilers.sh pipeline/run/script-test.sh {path}"
 src      = ["native/**", "schema/**", "sigdb/**", "tools/**", "crates/sfi/kiln-sfi/**", "pipeline/run/script-test.sh", "pipeline/run/python-test.py",

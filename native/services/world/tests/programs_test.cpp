@@ -1318,6 +1318,7 @@ int main() {
         static kiln::limits::LimitsEngine* g_eng=nullptr;
         static std::string last_json;
         static bool simulate_active_writer=false;
+        static KilnOwner retire_during_prepare=0;
         kiln::limits::LimitsEngine eng(
             [](KilnOwner o) { return o!=0 && o!=99; },
             [](std::string j) { last_json=std::move(j); },
@@ -1348,6 +1349,7 @@ int main() {
                     std::snprintf(out->reason,sizeof out->reason,"world.callbacks exceeds %llu",(unsigned long long)req->max_capacity);
                     return KILN_OK;
                 }
+                if (retire_during_prepare) kiln::retire::mark(retire_during_prepare);
                 out->admitted=1;out->ticket=777;out->proposed_capacity=sr.capacity;
                 out->needs_extension=sr.expanded?1u:0u;out->total_demand=sr.demand;out->headroom=sr.capacity-sr.demand;
                 return KILN_OK;
@@ -1447,6 +1449,22 @@ int main() {
             check_cb_agrees("LimitsEngine agrees after active-writer OOM cancel");
         }
         g_test_chunk_alloc_fail=false;
+        {
+            // Slot 128 needs another chunk. Revoke after prepare, before either the slot or its side is published.
+            g_client_on=true;
+            retire_during_prepare=8101;
+            KilnProgramDesc d=sys("lim_retired_128");
+            d.flags=KILN_PROGRAM_SYSTEM;
+            KilnHandle h=1;
+            const auto commits=sim_commits;
+            check(register_program_world(retire_during_prepare,KILN_WORLD_CLIENT,&d,&h)==KILN_ERR_REVOKED && !h &&
+                  sim_cancels==2 && sim_commits==commits && programs_registered()==127 && program_quota()==128 &&
+                  !g_slot_chunks[2].load() && !g_side_programs.load(),"retirement during prepare cancels growth without a slot or side");
+            retire_during_prepare=0;
+            check(register_program(8101,&d,&h,false)==KILN_ERR_REVOKED && !h && sim_cancels==2,
+                  "an already retired owner takes no ticket");
+            g_client_on=false;
+        }
         // Full-world refusal recorded onto world.programs in LimitsEngine:
         *reinterpret_cast<uint16_t*>(ww+L.programs_count)=896;
         engine_on=true;
