@@ -7,6 +7,7 @@
 #include <functional>
 #include <cmath>
 
+#include "../entity_map_ahead.h"
 #include "ecs_lookup.h"
 #include "game_functions/world.g.h"
 #include "transform_layout.h"
@@ -372,7 +373,9 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
 
     int mode = g_find_mode.load(std::memory_order_relaxed);
     uint32_t n = 0, checked = 0, disagree = 0;
+    kiln::entity_map::ask_for_records(bits, values, cap, 0, L.entity_layout);
     for (uint64_t w = 0; w < (cap + 63) / 64; ++w) {
+        kiln::entity_map::ask_for_records(bits, values, cap, w + 1, L.entity_layout);
         uint64_t word = rd<uint64_t>(bits + w * 8);
         while (word) {
             const unsigned b = static_cast<unsigned>(std::countr_zero(word));

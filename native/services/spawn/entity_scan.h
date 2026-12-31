@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "../entity_map_ahead.h"
+
 namespace kspawn::scan {
 
 struct EntityRaw {
@@ -31,7 +33,13 @@ inline size_t scan_all(const uint64_t* bits, const uint32_t* keys, const uintptr
     }
     const uint64_t words = (cap + 63) >> 6;
     size_t n = 0;
+    const auto ask = [&](uint64_t w) {
+        kiln::entity_map::ask_for_records(reinterpret_cast<uintptr_t>(bits), reinterpret_cast<uintptr_t>(recs), cap, w,
+                                          rec_template_off);
+    };
+    ask(0);
     for (uint64_t w = 0; w < words; ++w) {
+        ask(w + 1);
         uint64_t word = bits[w];
         while (word) {
             const unsigned b = static_cast<unsigned>(std::countr_zero(word));
@@ -74,7 +82,13 @@ inline size_t scan_by_template(const uint64_t* bits, const uint32_t* keys, const
     std::memcpy(wanted, want, sizeof wanted);
     const uint64_t words = (cap + 63) >> 6;
     size_t n = 0;
+    const auto ask = [&](uint64_t w) {
+        kiln::entity_map::ask_for_records(reinterpret_cast<uintptr_t>(bits), reinterpret_cast<uintptr_t>(recs), cap, w,
+                                          rec_template_off);
+    };
+    ask(0);
     for (uint64_t w = 0; w < words; ++w) {
+        ask(w + 1);
         uint64_t word = bits[w];
         while (word) {
             const unsigned b = static_cast<unsigned>(std::countr_zero(word));

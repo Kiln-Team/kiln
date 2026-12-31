@@ -9,6 +9,7 @@
 #include <set>
 #include <vector>
 
+#include "../../world/entity_changes.h"
 #include "player_scan.h"
 #define KILN_SKILLS_SHADOW_ACTIVE_ONLY
 #include "shadow.cpp"
@@ -32,6 +33,7 @@ struct FakeWorld {
     KilnResult find_rc = KILN_OK;               // a forced answer (KILN_OK: the real one)
     uint64_t finds = 0;
     KilnEntity next = 100;
+    kw::entity_changes::Log feed;               // kiln.world's own; off until start(), as on a build without it
 
     // the world
     KilnResult find(KilnEntity* out, uint32_t cap, uint32_t* n) {
@@ -53,12 +55,16 @@ struct FakeWorld {
         return true;
     }
     bool has_player_state(KilnEntity e) { return with_state.count(e) != 0; }
+    int32_t read_changes(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) {
+        return feed.read(epoch, cursor, out, cap, n);
+    }
 
     // what happens in it
     KilnEntity spawn(bool state) {
         const KilnEntity e = next++;
         entities.insert(e);
         if (state) with_state.insert(e);
+        feed.record(e, KILN_WORLD_CHANGE_BORN);
         return e;
     }
     KilnEntity join(uint32_t slot) {
@@ -67,6 +73,7 @@ struct FakeWorld {
         return e;
     }
     void destroy(KilnEntity e) {
+        feed.record(e, KILN_WORLD_CHANGE_RETIRED);
         entities.erase(e);
         with_state.erase(e);  // a record keeps its stale id until the slot is reused
     }
@@ -201,6 +208,49 @@ void walks_in_a_minute() {
     }
 }
 
+// The same minute with kiln.world's feed: one walk, and every PlayerState entity at the step a walk would map it, also
+// one without a player record.
+void the_feed_replaces_the_walks() {
+    FakeWorld w;
+    w.feed.start();
+    PlayerScan s;
+    for (uint32_t i = 0; i < 4; ++i) w.join(i);
+    for (int i = 0; i < 2000; ++i) w.spawn(false);
+    std::vector<KilnEntity> late;
+    for (uint32_t i = 0; i < 3600; ++i) {
+        for (KilnEntity e : late) w.with_state.insert(e);  // its parts came a step after itself
+        late.clear();
+        w.destroy(*w.entities.begin()), w.spawn(false), w.spawn(false);  // the count moves every step
+        if (i % 700 == 350) w.spawn(true);                               // a player template without a record
+        if (i % 700 == 500) late.push_back(w.spawn(false));
+        if (i % 900 == 450) w.join(i / 900 + 4);
+        check(s.step(w) == w.reference(), "with the feed: the same as a walk every step");
+    }
+    check(s.walks() == 1 + 3599 / PlayerScan::kFedPeriod, "with the feed only the planned walks are left");
+    std::printf("PASS with the feed: %llu walk(s) in 3600 busy steps, nothing mapped later\n",
+                static_cast<unsigned long long>(s.walks()));
+
+    const uint64_t before = s.walks();
+    for (uint32_t i = 0; i <= kw::entity_changes::Log::kCap; ++i) w.feed.record(500000 + i, KILN_WORLD_CHANGE_BORN);
+    const KilnEntity missed = w.spawn(true);
+    w.feed.invalidate();
+    check(s.step(w) == w.reference() && s.walks() == before + 1, "a feed that lost its place: one walk");
+    w.destroy(missed);
+    check(s.step(w) == w.reference() && s.walks() == before + 1, "and then the feed again");
+    w.feed.stop();
+    check(s.step(w) == w.reference() && s.walks() == before + 2, "a feed that ends: one walk");
+    w.spawn(true);
+    for (uint32_t i = 0; i < PlayerScan::kMinGap; ++i) s.step(w);
+    check(s.step(w) == w.reference() && s.walks() == before + 3, "and then the entity count again");
+    for (int i = 0; i < 80; ++i) w.spawn(true);
+    w.feed.start();
+    for (uint32_t i = 0; i < PlayerScan::kMinGap; ++i) s.step(w);  // named while the feed was off: the count's walk finds them
+    check(s.step(w).size() == PlayerScan::kMax, "at most 64");
+    w.spawn(true);
+    check(s.step(w).size() == PlayerScan::kMax, "at most 64 with one more named");
+    std::printf("PASS a feed that loses its place or ends falls back to the walk\n");
+}
+
 // Random worlds: never more than a walk gives; a player with a record is never missing; what is missing is a recent
 // PlayerState entity with no record.
 void random_worlds() {
@@ -271,6 +321,7 @@ int main() {
     a_walk_that_could_not_run_is_tried_next_step();
     at_most_64_and_a_reset();
     walks_in_a_minute();
+    the_feed_replaces_the_walks();
     random_worlds();
     shadow_active_flags_gate_idle_pre();
     if (g_fail) {
