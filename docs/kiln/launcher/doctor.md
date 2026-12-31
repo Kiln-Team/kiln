@@ -184,7 +184,8 @@ endings, and refuse edits that could activate an overflow entry or exceed the pr
 
 ## Consent, backups and Undo
 
-`doctor_scan(gameId)` returns findings, skipped checks and recent repairs. `doctor_repair(gameId, findingId, token)`
+`doctor_scan(gameId)` returns findings, skipped checks (`skipped`: could not look), checks that finished with something
+normal to say (`notes`) and recent repairs. `doctor_repair(gameId, findingId, token)`
 accepts only Doctor's own actions. The preview fingerprint includes the installation, relevant file evidence,
 chain content for line edits, and any affected mod list. Doctor rechecks the plan under `kiln/state/cook.lock`.
 Both repair and `doctor_undo(gameId, recordId)` require the game closed, an idle Steam record for a Steam install

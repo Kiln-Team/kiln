@@ -204,6 +204,11 @@ function DoctorFor({ game }: { game: GameInstall }) {
               {data.skipped.map((s, i) => <li key={i}>{s}</li>)}
             </ul>
           )}
+          {!!data?.notes?.length && (
+            <ul className="k-muted" style={{ margin: 0, paddingLeft: 18 }} aria-label={t("doctor.level.info")} data-testid="doctor-notes">
+              {data.notes.map((s, i) => <li key={i}>{s}</li>)}
+            </ul>
+          )}
           {data && data.history.length > 0 && <History t={t} history={data.history} blocked={blocked} busy={busy} onUndo={setUndoing} />}
         </div>
       )}

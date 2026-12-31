@@ -3262,7 +3262,10 @@ export interface DoctorScan {
   findings: DoctorFinding[];
   /** Newest first. */
   history: DoctorRecord[];
+  /** Checks that could not look, and why (English). */
   skipped: string[];
+  /** (0.2.0-dev.33.45) Checks that finished and have nothing to do, with what is normal here (English). Absent: none. */
+  notes?: string[];
   /** Unified component inventory for the game folder (kiln_manage::mixed_inventory). */
   inventory?: ComponentInventory;
 }

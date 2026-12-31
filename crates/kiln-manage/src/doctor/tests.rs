@@ -2481,9 +2481,12 @@ fn shroudforges_own_loader_beside_kiln_writes_the_data_files_and_nothing_warns()
     fx.write(crate::paths::game::EMF_CHAIN, b"[Kiln]\nshroudforge-loader.dll\n");
     let page = fx.scan();
     assert!(page.findings.iter().all(|f| f.id != MIXED_ID), "{:?}", page.findings);
-    assert!(page.skipped.iter().any(|s| s == SHROUDFORGE_WRITES_DATA), "{:?}", page.skipped);
+    // said as normal, not as a check that could not finish
+    assert_eq!(page.notes, [SHROUDFORGE_WRITES_DATA]);
+    assert!(page.skipped.iter().all(|s| s != SHROUDFORGE_WRITES_DATA), "{:?}", page.skipped);
     let before_play = quick(&fx);
     assert!(before_play.findings.iter().all(|f| f.id != MIXED_ID), "{:?}", before_play.findings);
+    assert!(before_play.skipped.iter().all(|s| !s.contains("ShroudForge")), "{:?}", before_play.skipped);
     // a data file that is gone is a fault whoever writes them
     let resources = std::fs::read(fx.game.join(DATA_FILES[1])).unwrap();
     std::fs::remove_file(fx.game.join(DATA_FILES[1])).unwrap();

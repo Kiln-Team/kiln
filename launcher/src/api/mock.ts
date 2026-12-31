@@ -2437,7 +2437,7 @@ function doctorVerifyLoop(f: DoctorFinding): DoctorFinding {
     ] } };
 }
 function doctorFindings(gameId: string): DoctorFinding[] {
-  if (FRESH || MODE === "doctor-clean" || gameId !== steamGame.id) return [];
+  if (FRESH || MODE === "doctor-clean" || MODE === "doctor-notes" || gameId !== steamGame.id) return [];
   if (MODE === "doctor-runtime") return [{
     id: "kiln-files", check: "kiln-files", level: "problem", title: "Missing files", text: "Kiln needs a repair.",
     args: { missing: "1", files: "kiln/kiln-core.dll", version: baseReceipt.runtime.version },
@@ -2545,7 +2545,9 @@ function doctorScanOf(gameId: string): DoctorScan {
   return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings,
     history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying && !live(gameId) ? { ...r, state: "done" } : { ...r }) : [],
     skipped: live(gameId) ? ["Close the game to check its data files."]
-      : gameId === steamGame.id && doctorVerifying ? ["Wait for Steam to finish before checking the game data."] : [] };
+      : gameId === steamGame.id && doctorVerifying ? ["Wait for Steam to finish before checking the game data."] : [],
+    // `?mock=doctor-notes`: ShroudForge's own loader starts with the game, and every check finished
+    ...(MODE === "doctor-notes" ? { notes: ["ShroudForge's own loader prepares the game's data files itself, so they differ from Steam's. That is normal, and Kiln did not check them."] } : {}) };
 }
 
 // ---------------------------------------------------------------- Kiln Doctor 0.2.0-dev.33: quick check, servers, Windows
