@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from anicook.graphgen import derive
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.util import guid_bytes, guid_text
 
 from . import fabric as FB
