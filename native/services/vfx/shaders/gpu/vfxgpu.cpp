@@ -691,6 +691,8 @@ int vg_graphics_pipeline(int layout, const void* vs, size_t vsSize, const char* 
 // kind 0: sampled, uploaded from pixels. kind 1: colour target. kind 2: depth target. kind 3: colour target that is also sampled.
 // kind 4: depth target that is also sampled. kind 5: storage image a compute shader writes and vg_read_image reads (also the dummy of
 // vg_init), left in the general layout.
+// kind 6: what the game's own output image can do: written by a compute shader, sampled and drawn to. It starts in the general layout, and
+// vg_cmd_storage brings it back there (for a storage write, and before the submit when vg_read_image comes next).
 int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPixel, int kind, const void* pixels)
 {
     ALIVE();
@@ -710,8 +712,11 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
                                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
-    im.storage = kind == 5;
+                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+    im.storage = kind == 5 || kind == 6;
+    if (kind == 6) im.layout = VK_IMAGE_LAYOUT_GENERAL;
     ci.usage = usage[kind];
     CHECK(vkCreateImage(g_dev, &ci, nullptr, &im.img), "image");
     VkMemoryRequirements mr{};
@@ -748,7 +753,7 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
         vg_buffer_free(stagingId);
         if (r) return r;
     }
-    if (kind == 5) {
+    if (im.storage) {
         int r = oneShot([](VkCommandBuffer c, void* u) {
             imageBarrier(c, *(Image*)u, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                          VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
@@ -957,6 +962,8 @@ static void moveImage(int id, VkImageLayout to, bool keep)
 
 // Makes an image readable by the following passes' shaders.
 void vg_cmd_sample(int image) { moveImage(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true); }
+// Back to the general layout, for a compute shader's writes (kind 6).
+void vg_cmd_storage(int image) { moveImage(image, VK_IMAGE_LAYOUT_GENERAL, true); }
 
 // depth < 0: none. keep 0: colours are cleared to `clear`, depth to 0 (reverse-Z: far). keep 1: both keep what they hold.
 // The viewport is upside down (height < 0), so clip space has y up as in OpenGL and row 0 of the image is the top of the picture.

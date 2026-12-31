@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The proof for docs/re/frame-order.md, on a real graphics card and headless: a screen effect of Kiln's between the finished world and the
+game's UI, with the scene's depth.
+
+    python3 native/services/screen/tests/frame_gpu.py [--device NAME] [--cost] [--picture DIR]
+
+Needs glslc, numpy and a Vulkan device. With KILN_GAME (read only) the game's own two last steps run around Kiln's: PostUpscale before it and,
+in HDR, CompositeFrame after it. Without it a plain picture stands in for them and those checks are left out.
+What it shows:
+  1. How the picture is encoded where Kiln would draw: SDR and HDR, from the game's own shader.
+  2. The order works out: PostUpscale, a copy, the distance step, today's effect (shaders/screen.hlsl, its code unchanged), then the UI. Pixels
+     nearer than `from` keep the game's bits, far ones and the sky get the whole effect, an opaque pixel of the UI is the same to the bit
+     with and without the effect, in SDR and in HDR.
+  3. The distance meets the bigger picture: depth at 1/1, 1/1.5, 1/1.72, 1/2 and 1/3 of the output size, sampled with a jitter that changes
+     every frame. Against 64 rays per pixel, once it has settled: how much a pixel's amount moves from frame to frame, how far it is off at
+     edges, and that while the view turns no pixel has an amount that isn't there within 2.5 depth texels (a trail). The plain ways
+     (nearest texel, filters without a memory) are measured beside it, and one that does trail, to see that it is noticed.
+  --cost times the steps at 3840x2160 instead. --picture writes the synthetic scene with and without the effect as PNG.
+What it can't show: the pass inside the game's frame, the game's jitter and depth, or how it looks there. Exit code 0: every check held.
+"""
+import argparse
+import ctypes
+import math
+import os
+import statistics
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+VFX = HERE.parents[1] / "vfx" / "shaders"
+sys.path.insert(0, str(VFX / "test"))
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("--device", default="NVIDIA")
+ap.add_argument("--cost", action="store_true")
+ap.add_argument("--picture")
+args = ap.parse_args()
+OUT = Path(os.environ.setdefault("KILN_OUT", str(Path(tempfile.gettempdir()) / "kiln-vfx-gpu")))
+OUT.mkdir(parents=True, exist_ok=True)
+subprocess.run([str(VFX / "gpu" / "build.sh")], check=True, capture_output=True)
+
+import gpu  # noqa: E402
+
+RGBA8, RGBA16F, R32F, R16F = 37, 97, 100, 76
+BYTES = {RGBA8: 4, RGBA16F: 8, R32F: 4, R16F: 2}
+W, H = 640, 360
+NEAR, FAR, FOV = 0.1, 4000.0, math.radians(60.0)
+FROM, FULL = 20.0, 40.0
+DEV = gpu.Gpu(args.device, 0)
+LIB = DEV.lib
+LIB.vg_graphics_pipeline.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                     ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_double)]
+failures = []
+
+
+def check(what, held, detail=""):
+    print(f"  {'ok  ' if held else 'FAIL'} {what}{': ' + detail if detail else ''}", flush=True)
+    if not held:
+        failures.append(what)
+
+
+# ---- the scene: distances along the view, for places on the screen in units of half its height (x right, y up) -----------------------------
+POSTS = [(-1.2, 0.18, 0.045, -1.0, 0.62, 4.0), (-0.75, -0.1, 0.012, -0.8, 0.5, 8.0), (-0.45, 0.0, 0.006, -0.7, 0.55, 9.0), (0.2, 0.3, 0.02, -0.9, 0.8, 5.0),
+         (0.75, 0.0, 0.09, -0.9, 0.35, 6.0)] + [(-1.7 + 0.11 * i, 0.25 * math.sin(i * 2.1), 0.005, -0.75, -0.25 + 0.1 * math.sin(i * 1.7), 7.0 + 0.2 * i) for i in range(30)]
+
+
+def distances(x, y):
+    """Along the view; inf is the sky."""
+    t = math.tan(FOV / 2)
+    with np.errstate(divide="ignore"):
+        z = np.where(y < -1e-3, 1.7 / np.maximum(-y * t, 1e-9), np.inf)
+    z = np.where((np.abs(x + 0.3) < 0.55) & (y < 0.3) & (y > -0.1), np.minimum(z, 45.0), z)          # a wall behind everything near
+    z = np.where((x - 1.25) ** 2 + (y - 0.1) ** 2 < 0.1, np.minimum(z, 25.0), z)                    # a ball half inside the haze
+    for x0, slant, half, low, top, at in POSTS:
+        z = np.where((np.abs(x - x0 - slant * y) < half) & (y > low) & (y < top), np.minimum(z, at), z)
+    return z
+
+
+def places(w, h, dx=0.0, dy=0.0):
+    """Screen places of a w x h grid whose samples sit dx, dy texels beside the centres."""
+    u = (np.arange(w) + 0.5 + dx) / w * 2 - 1
+    v = (np.arange(h) + 0.5 + dy) / h * 2 - 1
+    return np.meshgrid(u * W / H, -v)
+
+
+def amount(z, x, y):
+    t = math.tan(FOV / 2)
+    far = np.where(np.isinf(z), 1e9, z) * np.sqrt((x * t) ** 2 + (y * t) ** 2 + 1)
+    s = np.clip((far - FROM) / (FULL - FROM), 0, 1)
+    return s * s * (3 - 2 * s)
+
+
+def reverse_z(z):
+    with np.errstate(divide="ignore", invalid="ignore"):
+        d = (NEAR * FAR / z - NEAR) / (FAR - NEAR)
+    return np.where(np.isinf(z), 0.0, np.clip(d, 0, 1)).astype(np.float32)
+
+
+def seen(x, y, turn):
+    """The scene with the view turned by turn[0] output pixels to the side and turn[1] down."""
+    return distances(x + turn[0] * 2 / H, y - turn[1] * 2 / H)
+
+
+def depth_at(w, h, jitter, turn=(0, 0)):
+    x, y = places(w, h, -jitter[0], -jitter[1])
+    return reverse_z(seen(x, y, turn))
+
+
+def truth(turn=(0, 0), rays=8):
+    """Per pixel over rays x rays rays: the mean, the lowest and the highest amount."""
+    total, low, high = np.zeros((H, W)), np.ones((H, W)), np.zeros((H, W))
+    for j in range(rays):
+        for i in range(rays):
+            x, y = places(W, H, (i + 0.5) / rays - 0.5, (j + 0.5) / rays - 0.5)
+            one = amount(seen(x, y, turn), x, y)
+            total, low, high = total + one, np.minimum(low, one), np.maximum(high, one)
+    return total / rays ** 2, low, high
+
+
+def within(low, high, reach):
+    """The lowest and highest amount up to `reach` pixels away."""
+    for axis in (0, 1):
+        a, b = low.copy(), high.copy()
+        for s in range(-reach, reach + 1):
+            a, b = np.minimum(a, np.roll(low, s, axis)), np.maximum(b, np.roll(high, s, axis))
+        low, high = a, b
+    return low, high
+
+
+def halton(i, base):
+    f, r = 1.0, 0.0
+    while i:
+        f /= base
+        r += f * (i % base)
+        i //= base
+    return r
+
+
+def jitters(ratio):
+    return [(halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5) for i in range(max(8, math.ceil(8 * ratio * ratio)))]
+
+
+# ---- the steps --------------------------------------------------------------------------------------------------------
+def compiled(stage, entry):
+    spv = OUT / f"frame_{entry}.spv"
+    subprocess.run(["glslc", "--target-env=vulkan1.2", "-O", "-x", "hlsl", "-I", str(HERE.parent / "shaders"), f"-fshader-stage={stage}",
+                    f"-fentry-point={entry}", str(HERE / "frame_world.hlsl"), "-o", str(spv)], check=True)
+    return spv.read_bytes()
+
+
+def image(w, h, fmt, kind, pixels=None):
+    return DEV.ok(LIB.vg_image(w, h, 1, fmt, BYTES[fmt], kind, None if pixels is None else np.ascontiguousarray(pixels).tobytes()), "image")
+
+
+def read(img, w, h, fmt):
+    raw = ctypes.create_string_buffer(w * h * BYTES[fmt])
+    DEV.ok(LIB.vg_read_image(img, raw), "read")
+    kind = {RGBA8: np.uint8, RGBA16F: np.float16, R16F: np.float16}[fmt]
+    a = np.frombuffer(raw, kind)
+    return a.reshape(h, w) if fmt == R16F else a.reshape(h, w, 4)
+
+
+VS = compiled("vertex", "vs_main")
+FS = {e: compiled("fragment", e) for e in ("ps_world", "ps_copy")}
+MASK = compiled("compute", "cs_mask")
+
+
+class Steps:
+    """Kiln's three steps on a picture of one size and format: copy it, work out the amounts, draw the effect."""
+
+    def __init__(self, w, h, fmt):
+        self.w, self.h, self.fmt = w, h, fmt
+        self.copy = image(w, h, fmt, 3)
+        self.kept = image(w, h, R16F, 6)
+        sets = [[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (2, 1, 0), (0, 1, 0)]]
+        self.copying, self.world = DEV.layout(sets, 0), DEV.layout(sets, 0)
+        self.frame, self.frame_map = DEV.buffer(16 + 8 * 96)
+        self.view, self.view_map = DEV.buffer(64)
+        for lay in (self.copying, self.world):
+            DEV.ok(LIB.vg_bind_buffer(lay, 0, 0, self.frame), "frame")
+            DEV.ok(LIB.vg_bind_buffer(lay, 0, 4, self.view), "view")
+            DEV.ok(LIB.vg_bind_sampler(lay, 0, 6, 0), "sampler")
+        DEV.ok(LIB.vg_bind_image(self.world, 0, 1, 0, self.copy), "copy")
+        DEV.ok(LIB.vg_bind_image(self.world, 0, 3, 0, self.kept), "kept")
+        DEV.ok(LIB.vg_bind_image(self.world, 0, 5, 0, self.kept), "amount")
+        self.mask = DEV.compute(self.world, MASK, b"cs_mask", "cs_mask")
+        self.draw_copy = self.pipeline(self.copying, "ps_copy", [0, 0, 0, 0, 0])
+        self.draw_world = self.pipeline(self.world, "ps_world", [0, 0, 0, 0, 0])
+        self.draw_over = self.pipeline(self.copying, "ps_copy", [1, 1, 7, 1, 7])   # the UI: its colour is multiplied by its alpha already
+
+    def pipeline(self, layout, entry, blend):
+        ms = ctypes.c_double()
+        return DEV.ok(LIB.vg_graphics_pipeline(layout, VS, len(VS), b"vs_main", FS[entry], len(FS[entry]), entry.encode(), 1, (ctypes.c_int * 1)(self.fmt),
+                                               (ctypes.c_int * 5)(*blend), 0, 7, 0, 0, 0, ctypes.byref(ms)), entry)
+
+    def effect(self, exposure=1.0, saturation=1.0, tint=(1, 1, 1, 0), fill=(0, 0, 0, 0), strength=1.0, count=1):
+        one = struct.pack("<24f", exposure, 1, saturation, 1, 1, 1, 1, 1, *tint, 0, 0, 0, 0, 0, 1, 0, strength, *fill)
+        self.frame_map[:16 + 96] = struct.pack("<2f2I", self.w, self.h, count, 1) + one
+
+    def set_depth(self, img, w, h, jitter, width, keep, hdr=0.0, loose=0.0):
+        t = math.tan(FOV / 2)
+        DEV.ok(LIB.vg_bind_image(self.world, 0, 2, 0, img), "depth")
+        self.view_map[:60] = struct.pack("<15f", w, h, *jitter, t * self.w / self.h, t, NEAR, FAR, FROM, FULL, 1.0, width, keep, hdr, loose)
+
+    def record_mask(self):
+        LIB.vg_cmd_storage(self.kept)
+        LIB.vg_cmd_bind_compute(self.mask, self.world)
+        LIB.vg_cmd_dispatch((self.w + 7) // 8, (self.h + 7) // 8, 1)
+        LIB.vg_cmd_barrier()
+
+    def draw(self, target, pipe, layout, keep=1):
+        LIB.vg_cmd_pass_begin(1, (ctypes.c_int * 1)(target), -1, keep, (ctypes.c_float * 4)())
+        LIB.vg_cmd_draw(pipe, layout, 3, 1, 0, 0)
+        LIB.vg_cmd_pass_end()
+
+    def record_copy(self, target):
+        LIB.vg_cmd_sample(target)
+        self.draw(self.copy, self.draw_copy, self.copying, 0)
+        LIB.vg_cmd_sample(self.copy)
+
+    def record_world(self, target):
+        LIB.vg_cmd_sample(self.kept)
+        self.draw(target, self.draw_world, self.world)
+
+
+def srgb(c):
+    c = np.maximum(c, 0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
+
+
+def from_srgb(v):
+    return np.where(v <= 0.04045, v / 12.92, np.power((np.maximum(v, 0) + 0.055) / 1.055, 2.4))
+
+
+TO_2020 = np.array([[0.627404, 0.329282, 0.0433136], [0.069097, 0.91954, 0.0113612], [0.0163916, 0.0880132, 0.895595]])
+
+
+# ---- 1 and 2: the order, with the game's own shaders ------------------------------------------------------------------
+def png(path, rgb):
+    h, w, _ = rgb.shape
+    raw = b"".join(b"\0" + rgb[y].tobytes() for y in range(h))
+    part = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">2I5B", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw, 6)) + part(b"IEND", b""))
+
+
+def synthetic_world():
+    """Linear light, Rec.709: what the game's scene colour could hold after its exposure step."""
+    x, y = places(W, H)
+    z = distances(x, y)
+    sky = np.isinf(z)
+    t = math.tan(FOV / 2)
+    wx, wz = np.where(sky, 0, x * t * np.where(sky, 0, z)), np.where(sky, 0, z)
+    tiles = ((np.floor(wx / 2) + np.floor(wz / 2)) % 2)[..., None]
+    ground = np.array([0.12, 0.22, 0.05]) * (0.6 + 0.8 * tiles)
+    c = np.where((np.abs(z - 45) < 1e-6)[..., None], np.array([0.45, 0.3, 0.18]), ground)
+    c = np.where((np.abs(z - 25) < 1e-6)[..., None], np.array([0.6, 0.12, 0.08]), c)
+    for i, (*_, at) in enumerate(POSTS):
+        c = np.where((np.abs(z - at) < 1e-6)[..., None], np.array([0.5, 0.42, 0.12]) if i < 5 else np.array([0.1, 0.35, 0.06]), c)
+    c = np.where(sky[..., None], np.array([0.25, 0.45, 0.9]) * (1.3 - 0.5 * np.clip(y, 0, 1))[..., None], c)
+    c = np.where((sky & ((x - 1.1) ** 2 + (y - 0.75) ** 2 < 0.008))[..., None], np.array([6.0, 5.0, 3.0]), c)      # a sun, far above 1
+    return c, z
+
+
+def ui_picture():
+    ui = np.zeros((H, W, 4))
+    ui[H - 40:H - 16, 30:230] = (0.75 * 0, 0, 0, 0.5)
+    ui[H - 36:H - 20, 34:180] = (0.8, 0.1, 0.1, 1.0)
+    ui[16:56, W - 200:W - 20] = (0.9, 0.85, 0.7, 1.0)
+    ui[60:70, W - 200:W - 20] = (0.1, 0.1, 0.12, 0.6)
+    return np.round(ui * 255).astype(np.uint8)
+
+
+def order(hdr):
+    fmt = RGBA16F if hdr else RGBA8
+    print(f"{'HDR' if hdr else 'SDR'}: the finished picture, Kiln's effect, the UI", flush=True)
+    world, z = synthetic_world()
+    scene = np.concatenate([world, np.ones((H, W, 1))], 2)
+    steps = Steps(W, H, fmt)
+    target = image(W, H, fmt, 6)
+    DEV.ok(LIB.vg_bind_image(steps.copying, 0, 1, 0, target), "target")
+    expected = srgb(world @ TO_2020.T if hdr else world)
+    if not hdr:
+        expected = np.clip(expected, 0, 1)
+    if gpu.have_game():
+        glob = gpu.GPC or gpu.GpcLayouts()
+        gpu.GPC = glob
+        name = "renderer/post/post_processing.gpc"
+        post, names, _, g = glob.build(DEV, name, "PostProcessing_Composite_PostUpscaleLayout", 0)
+        shader = [p for p in g["computePipelines"] if "PostUpscale" in p["name"]][0]["computeShader"]
+        post_pipe = DEV.compute(post, glob.module(name, shader), shader_entry(glob.module(name, shader)), "PostUpscale")
+        constants, m = DEV.buffer(336)
+        m[:] = bytes(336)
+        # exposure 1; flags: take alpha as 1, in SDR go back to Rec.709; the size; no bloom; gamma 1. No colour table and no tone curve: they
+        # come before the encoding this checks.
+        struct.pack_into("<3fI2I2f", m, 0, 1, 1, 1, 256 | (0 if hdr else 4096), W, H, 1 / W, 1 / H)
+        struct.pack_into("<f", m, 56, 1.0)
+        DEV.ok(LIB.vg_bind_buffer(post, *names["g_constants"][:2], constants), "constants")
+        DEV.ok(LIB.vg_bind_image(post, *names["g_sceneColor"][:2], 0, image(W, H, RGBA16F, 0, scene.astype(np.float16))), "scene")
+        DEV.ok(LIB.vg_bind_image(post, *names["g_result"][:2], 0, target), "result")
+    else:
+        stand_in = image(W, H, fmt, 0, np.concatenate([expected, np.ones((H, W, 1))], 2).astype(np.float16) if hdr
+                         else np.round(np.concatenate([expected, np.ones((H, W, 1))], 2) * 255).astype(np.uint8))
+        filling = DEV.layout([[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (2, 1, 0), (0, 1, 0)]], 0)
+        DEV.ok(LIB.vg_bind_image(filling, 0, 1, 0, stand_in), "stand in")
+        fill_pipe = steps.pipeline(filling, "ps_copy", [0, 0, 0, 0, 0])
+    ui = ui_picture()
+    ui_image = image(W, H, RGBA8, 0, ui)
+    ratio = 1.5
+    dw, dh = round(W / ratio), round(H / ratio)
+    js = jitters(ratio)
+    depths = [image(dw, dh, R32F, 0, depth_at(dw, dh, j)) for j in js]
+    over = DEV.layout([[(6, 1, 0), (2, 1, 0), (2, 1, 0), (3, 1, 0), (6, 1, 0), (2, 1, 0), (0, 1, 0)]], 0)
+    DEV.ok(LIB.vg_bind_image(over, 0, 1, 0, ui_image), "ui")
+    composite = None
+    if hdr and gpu.have_game():
+        name = "composite_frame.gpc"
+        comp, names, _, g = gpu.GPC.build(DEV, name, "CompositeFrameLayout", 0)
+        shader = g["computePipelines"][0]["computeShader"]
+        comp_pipe = DEV.compute(comp, gpu.GPC.module(name, shader), shader_entry(gpu.GPC.module(name, shader)), "CompositeFrame")
+        constants, m = DEV.buffer(48)
+        struct.pack_into("<2I2f2I2fI", m, 0, 1, 2, 250.0, 0.6, W, H, 1 / W, 1 / H, 3)   # as the game fills them (0x90a2f0): Rec.2020, PQ
+        screen = image(W, H, RGBA16F, 5)
+        DEV.ok(LIB.vg_bind_buffer(comp, *names["g_constants"][:2], constants), "constants")
+        DEV.ok(LIB.vg_bind_image(comp, *names["g_scene"][:2], 0, target), "scene")
+        DEV.ok(LIB.vg_bind_image(comp, *names["g_ui"][:2], 0, ui_image), "ui")
+        DEV.ok(LIB.vg_bind_image(comp, *names["g_result"][:2], 0, screen), "screen")
+        composite = comp_pipe, comp, screen
+    haze = dict(exposure=0.8, saturation=0.35, tint=(0.7, 0.85, 1.0, 1.0), fill=(0.5, 0.6, 0.75, 0.55))
+    steps.effect(**haze)
+
+    def run(effect, with_ui, i, final=True):
+        DEV.begin()
+        if gpu.have_game():
+            LIB.vg_cmd_storage(target)
+            LIB.vg_cmd_bind_compute(post_pipe, post)
+            LIB.vg_cmd_dispatch((W + 7) // 8, (H + 7) // 8, 1)
+            LIB.vg_cmd_barrier()
+        else:
+            steps.draw(target, fill_pipe, filling, 0)
+        if effect:
+            steps.record_copy(target)
+            steps.record_mask()
+            steps.record_world(target)
+        shown = target
+        if with_ui and not hdr:
+            steps.draw(target, steps.draw_over, over)
+        LIB.vg_cmd_storage(target)
+        LIB.vg_cmd_storage(steps.kept)
+        if with_ui and composite:
+            LIB.vg_cmd_sample(target)
+            LIB.vg_cmd_bind_compute(composite[0], composite[1])
+            LIB.vg_cmd_dispatch((W + 7) // 8, (H + 7) // 8, 1)
+            LIB.vg_cmd_storage(target)
+            shown = composite[2]
+        DEV.submit()
+        return read(shown, W, H, fmt) if final else None
+
+    plain = run(False, False, 0)
+    if gpu.have_game():
+        got = plain[..., :3].astype(float) / (1 if hdr else 255)
+        off = np.abs(got - expected) / np.maximum(expected, 1)
+        check(f"the game's shader leaves the sRGB curve on {'Rec.2020' if hdr else 'Rec.709'}, 1 is white" + (", brighter stays above 1" if hdr else ""),
+              off.max() < (0.004 if hdr else 1.01 / 255), f"largest difference {off.max():.5f}, brightest value {got.max():.3f}")
+    for i in range(2 * len(js)):
+        j = i % len(js)
+        steps.set_depth(depths[j], dw, dh, js[j], 1.0, 0.9, float(hdr))
+        run(True, False, j, final=False)
+    changed = run(True, False, 0)
+    much = read(steps.kept, W, H, R16F).astype(float)
+    near = much == 0
+    check("nearer than `from`: the game's picture to the bit", near.sum() > 20000 and np.array_equal(changed[near], plain[near]), f"{near.sum()} pixels")
+    full = much == 1
+    base = plain[..., :3].astype(float) / (1 if hdr else 255)
+    c = from_srgb(base)
+    if hdr:
+        c = c @ np.linalg.inv(TO_2020).T
+    c = c * haze["exposure"]
+    grey = (c @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    c = grey + (c - grey) * haze["saturation"]
+    c = c * np.array(haze["tint"][:3])
+    c = c + (np.array(haze["fill"][:3]) - c) * haze["fill"][3]
+    wanted = srgb(c @ TO_2020.T if hdr else c)
+    got = changed[..., :3].astype(float) / (1 if hdr else 255)
+    off = np.abs(got - (wanted if hdr else np.clip(wanted, 0, 1)))[full]
+    check("from `full` on and in the sky: the whole effect", full.sum() > 20000 and np.isinf(z)[full].sum() > 10000 and off.max() < 0.006,
+          f"{full.sum()} pixels, {np.isinf(z)[full].sum()} of them sky, largest difference {off.max():.5f}")
+    if hdr:
+        sun = plain[..., :3].max(2) > 2
+        kept = got[sun].max()
+        check("the sun stays brighter than white under the effect", kept > 1.05, f"{kept:.2f}")
+    check("alpha is untouched", np.array_equal(changed[..., 3], plain[..., 3]))
+    if not hdr or composite:
+        a, b = run(False, True, 0), run(True, True, 0)
+        solid, clear = ui[..., 3] == 255, ui[..., 3] == 0
+        check("an opaque pixel of the UI is the same to the bit with the effect", np.array_equal(a[solid], b[solid]), f"{solid.sum()} pixels")
+        world_changed = np.any(a[..., :3] != b[..., :3], 2)
+        check("and the world around it has the effect", world_changed[clear & full].mean() > 0.99, f"{100 * world_changed[clear & full].mean():.1f} % of the far pixels changed")
+        if args.picture and not hdr:
+            Path(args.picture).mkdir(parents=True, exist_ok=True)
+            png(Path(args.picture) / "frame-without.png", np.ascontiguousarray(a[..., :3]))
+            png(Path(args.picture) / "frame-with.png", np.ascontiguousarray(b[..., :3]))
+
+
+def shader_entry(code):
+    from kfc.spirv import Module  # noqa: F401  (the path is set up by gpu.py)
+    words = struct.unpack(f"<{len(code) // 4}I", code)
+    at = 5
+    while at < len(words):
+        op, n = words[at] & 0xFFFF, words[at] >> 16
+        if op == 15:
+            return code[4 * (at + 3):4 * (at + n)].split(b"\0")[0]
+        at += n
+    raise SystemExit("no entry point")
+
+
+# ---- 3: distance against the bigger picture ----------------------------------------------------------------------------
+WAYS = [("nearest texel", 0.0, 0.0, 0), ("filter 1 texel", 1.0, 0.0, 0), ("filter 3 texels", 3.0, 0.0, 0), ("remembers freely", 1.0, 0.9, 1), ("1 texel, remembers", 1.0, 0.9, 0)]
+
+
+def distance():
+    print(f"distance from {FROM:g} to {FULL:g} m at {W}x{H}, against 64 rays per pixel", flush=True)
+    print(f"  {'depth size':16} {'way':20} {'a pixel moves by':>26} {'off at edges':>13} {'off elsewhere':>14} {'turning: stray':>15}")
+    steps = Steps(W, H, RGBA8)
+    steps.effect()
+    still, low, high = truth()
+    TURN, FRAMES = (3.0, 2.0), 24     # output pixels per frame: a slow turn, where something left behind would be seen best
+    _, turned_low, turned_high = truth((TURN[0] * FRAMES, TURN[1] * FRAMES))
+    for ratio in (1.0, 1.5, 1.72, 2.0, 3.0):
+        dw, dh = round(W / ratio), round(H / ratio)
+        js = jitters(ratio)
+        depths = [image(dw, dh, R32F, 0, depth_at(dw, dh, j)) for j in js]
+        moving = [image(dw, dh, R32F, 0, depth_at(dw, dh, js[k % len(js)], (TURN[0] * (k + 1), TURN[1] * (k + 1)))) for k in range(FRAMES)]
+        reach = math.ceil(2.5 * ratio)
+        a, b = within(low, high, reach)
+        edges = b - a > 0.15
+        a, b = within(turned_low, turned_high, reach)
+        for name, width, keep, loose in WAYS:
+            def frame(img, j, want=True):
+                steps.set_depth(img, dw, dh, j, width, keep, loose=loose)
+                DEV.begin()
+                steps.record_mask()
+                DEV.submit()
+                return read(steps.kept, W, H, R16F).astype(np.float32) if want else None
+            settle = (math.ceil(60 / len(js)) if keep else 0) * len(js)
+            for i in range(settle):
+                frame(depths[i % len(js)], js[i % len(js)], False)
+            cycle = np.stack([frame(depths[i], j) for i, j in enumerate(js)])
+            swing = np.abs(np.diff(cycle, axis=0)).max(0)
+            off = np.abs(cycle.mean(0) - still)
+            for k in range(FRAMES):
+                last = frame(moving[k], js[k % len(js)], k == FRAMES - 1)
+            # How far an amount is outside of everything there is within 2.5 depth texels: more than nothing would be a trail.
+            stray = np.maximum(np.maximum(a - last, last - b), 0).max()
+            largest, most = swing.max(), np.percentile(swing[edges], 99)
+            print(f"  {f'{dw}x{dh} (1/{ratio:g})':16} {name:20} {f'{largest:.3f} (99 %: {most:.3f})':>26} {off[edges].mean():13.3f} {off[~edges].max():14.4f} {stray:15.4f}", flush=True)
+            if loose:
+                check(f"1/{ratio:g}: a trail would be noticed", stray > 0.1, f"{stray:.4f} when last frame's value isn't held within this frame's texels")
+            elif keep:
+                if ratio < 3:
+                    check(f"1/{ratio:g}: no pixel's amount jumps between frames", largest < 0.1, f"{largest:.3f}")
+                else:   # a blade thinner than one depth texel is in one frame's depth and gone from the next: nothing here can know better
+                    check(f"1/{ratio:g}: 99 of 100 pixels at edges don't jump between frames", most < 0.12, f"{most:.3f}, the worst {largest:.3f}")
+                check(f"1/{ratio:g}: right away from edges", off[~edges].max() < 0.02, f"{off[~edges].max():.4f}")
+                check(f"1/{ratio:g}: nothing trails when the view turns", stray < 0.01, f"{stray:.4f}")
+                check(f"1/{ratio:g}: closer to the truth at edges than the wide filter", off[edges].mean() < wide, f"{off[edges].mean():.3f} against {wide:.3f}")
+            elif width == 3.0:
+                wide = off[edges].mean()
+
+
+# ---- --cost ------------------------------------------------------------------------------------------------------------
+def cost():
+    w, h = 3840, 2160
+    print(f"cost at {w}x{h}, median of 60 submits (a submit that does nothing is taken off)", flush=True)
+    for fmt, label in ((RGBA8, "SDR"), (RGBA16F, "HDR")):
+        steps = Steps(w, h, fmt)
+        steps.effect(exposure=0.8, saturation=0.35, tint=(0.7, 0.85, 1, 1), fill=(0.5, 0.6, 0.75, 0.55))
+        target = image(w, h, fmt, 6)
+        DEV.ok(LIB.vg_bind_image(steps.copying, 0, 1, 0, target), "target")
+        for ratio in (1.5, 2.0):
+            dw, dh = round(w / ratio), round(h / ratio)
+            global W, H
+            keep, (W, H) = (W, H), (w, h)
+            depth = image(dw, dh, R32F, 0, depth_at(dw, dh, (0.2, -0.1)))
+            W, H = keep
+            steps.set_depth(depth, dw, dh, (0.2, -0.1), 1.0, 0.9, float(fmt == RGBA16F))
+
+            def timed(record):
+                ms = []
+                for _ in range(70):
+                    DEV.begin()
+                    record()
+                    ms.append(DEV.submit())
+                return statistics.median(ms[10:])
+
+            idle = timed(lambda: None)
+
+            def all_steps():
+                steps.record_copy(target)
+                steps.record_mask()
+                steps.record_world(target)
+            parts = [("copy", lambda: steps.record_copy(target)), ("distance", steps.record_mask), ("draw", lambda: steps.record_world(target)), ("all three", all_steps)]
+            print(f"  {label}, depth {dw}x{dh}: " + ", ".join(f"{n} {timed(f) - idle:.3f} ms" for n, f in parts), flush=True)
+
+
+if args.cost:
+    cost()
+else:
+    if not gpu.have_game():
+        print("KILN_GAME isn't set: the game's own steps are left out", flush=True)
+    order(False)
+    order(True)
+    distance()
+print("FAILED: " + "; ".join(failures) if failures else "all held", flush=True)
+sys.exit(1 if failures else 0)
