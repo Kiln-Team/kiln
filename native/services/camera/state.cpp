@@ -60,6 +60,13 @@ bool valid_tilt(const KilnCameraTilt& t) {
     return !t.reserved && std::isfinite(t.degrees_per_turn_rate) && std::isfinite(t.most_degrees) && t.most_degrees >= 0.0f;
 }
 
+bool within(float v, float most) { return std::isfinite(v) && std::fabs(v) <= most; }
+bool valid_turn(const KilnCameraTurn& t, uint32_t rotation_mode) {
+    if (t.degrees_per_second == 0.0f) return t.yaw_degrees == 0.0f && t.pitch_degrees == 0.0f && !t.rests_ms;
+    return rotation_mode == KILN_CAMERA_FREE_ORBIT && within(t.yaw_degrees, 180.0f) && within(t.pitch_degrees, KILN_CAMERA_TURN_MOST_PITCH) &&
+           t.degrees_per_second >= KILN_CAMERA_TURN_LEAST_RATE && t.degrees_per_second <= KILN_CAMERA_TURN_MOST_RATE && t.rests_ms <= KILN_CAMERA_TURN_MOST_REST_MS;
+}
+
 uint32_t scope_of(uint32_t endpoint) { return endpoint == KILN_CAMERA_SERVER_MODE ? KILN_CAMERA_COMMIT_SERVER_STATE : KILN_CAMERA_COMMIT_CLIENT_FRAME; }
 
 }  // namespace
@@ -82,7 +89,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
             !std::isfinite(q.near_plane) || !std::isfinite(q.far_plane) ||
             q.near_plane <= 0 || q.near_plane >= q.far_plane) return false;
     } else q.near_plane = q.far_plane = 0;
-    if ((q.parts & kLevelParts) && (size < sizeof q || q.endpoint != KILN_CAMERA_LOCAL_VISUAL)) return false;
+    if ((q.parts & kLevelParts) && (size < offsetof(KilnCameraRequest, turn) || q.endpoint != KILN_CAMERA_LOCAL_VISUAL)) return false;
     if (!(q.parts & KILN_CAMERA_CUT_ABOVE)) q.cut_above = 0;
     if (!std::isfinite(q.cut_above)) return false;
     if (q.parts & KILN_CAMERA_CUT_SLOPE) {
@@ -153,7 +160,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
             if (p.collision_policy == KILN_CAMERA_COLLISION_CLOSER)
                 for (float v : {q.closer.ball_metres, q.closer.least_metres})
                     if (!std::isfinite(v) || v < 0.0f) return false;
-            if (!valid_motion(q.motion) || !valid_tilt(q.tilt)) return false;
+            if (!valid_motion(q.motion) || !valid_tilt(q.tilt) || !valid_turn(q.turn, p.rotation_mode)) return false;
             // a distance is 0 or more; how far, and how far the pivot is moved, is the mod's choice
             if (!std::isfinite(p.distance) || p.distance < 0.0f) return false;
             for (float v : p.offset_local)
@@ -181,7 +188,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     }
     q.profile.size = sizeof(KilnCameraProfile);
     if (q.profile.collision_policy != KILN_CAMERA_COLLISION_CLOSER) q.closer = KilnCameraCloser{};
-    if (!(q.parts & KILN_CAMERA_PROFILE)) q.motion = KilnCameraMotion{}, q.tilt = KilnCameraTilt{};
+    if (!(q.parts & KILN_CAMERA_PROFILE)) q.motion = KilnCameraMotion{}, q.tilt = KilnCameraTilt{}, q.turn = KilnCameraTurn{};
     if (!q.motion.speed_row_count) q.motion.speed_ease_ms = 0;  // no rows, no way back to nothing
     if (!trembles(q.motion)) q.motion.tremble_hz = 0;
     if (q.tilt.degrees_per_turn_rate == 0 || q.tilt.most_degrees == 0) q.tilt = KilnCameraTilt{};

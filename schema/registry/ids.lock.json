@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.1",
+      "version": "1.0.2",
       "since": "0.1.0",
       "history": [
         {
@@ -15303,6 +15303,9 @@
         },
         {
           "version": "1.0.1"
+        },
+        {
+          "version": "1.0.2"
         }
       ],
       "fields": {
@@ -47503,6 +47506,49 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "creatureFlight.groundRay": {
+          "id": 1360,
+          "since": "1.0.2",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "creature-flight/GroundRay",
+          "modes": [],
+          "taps": [
+            "reach"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "reach",
+              "mode": "modify",
+              "checked": false,
+              "reads": [
+                "above:f32@xmm9"
+              ],
+              "writes": [
+                "above:f32@xmm9"
+              ]
+            }
+          ],
+          "capability": "creature_flight.ground_ray",
+          "tapCapabilities": [
+            "creature_flight.ground_ray"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "creature-flight/GroundRay",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
         }
       },
       "retired": {},

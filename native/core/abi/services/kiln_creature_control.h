@@ -263,6 +263,9 @@ enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1, KILN_LAND_DROP = 2 };
 enum {
     KILN_TAKE_OFF_PROFILE = 1u << 0, /* profile's limits are set, else the defaults for its mode */
     KILN_TAKE_OFF_BODY = 1u << 1,    /* body is set, else the creature flies with the shape it has on foot */
+    /* Only with BODY (mod API 0.2.86): body.step_height is set, else the ground ray keeps the template's. An older service
+     * answers KILN_ERR_INVALID_ARGUMENT. */
+    KILN_TAKE_OFF_STEP_HEIGHT = 1u << 2,
 };
 enum {
     KILN_FLIGHT_VELOCITY_ATTITUDE = 1u << 0, /* attitude is set, else the body levels out */
@@ -312,6 +315,7 @@ enum {
     KILN_FLIGHT_READING_PIVOT = 1u << 4,          /* pivot is set: the last order's attitude turns the body about it */
     KILN_FLIGHT_READING_AHEAD = 1u << 5,          /* ahead, ahead_attitude and ahead_seconds are set */
     KILN_FLIGHT_READING_PLACE = 1u << 6,          /* place and max_mps are set: the last order named a place */
+    KILN_FLIGHT_READING_STEP_HEIGHT = 1u << 7,    /* only with BODY: body.step_height is set and in force */
     /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. No
      * landing answer is prepared for it, and a body the engine flies isn't watched. */
     KILN_FLIGHT_READING_LOOK_ONLY = 1u << 31,
@@ -323,11 +327,15 @@ enum {
  * origin, or KilnFlightVelocity.pivot. Values must be finite and the radius positive.
  * Kiln warns outside the tested range of 0.05 to 8 metres for the radius and -16 to 16 metres for each coordinate.
  * It counts from the first step in the air to the last under this flight. On the ground, and after the flight's end, the
- * creature has its usual shape again. Ground right below its feet holds a flying creature up whatever its body. */
+ * creature has its usual shape again. Ground right below its feet holds a flying creature up whatever its body.
+ * step_height: how far above the feet the game begins to look for that ground, metres, 0 to 8. Ground it finds above the
+ * feet takes back what a step went down, so under a lip the creature hangs. 0: it looks from the feet down and lifts nothing.
+ * Set only with KILN_TAKE_OFF_STEP_HEIGHT or KILN_FLIGHT_READING_STEP_HEIGHT, else 0: the template's own counts. Where a
+ * build can't take one (creature_control.flight.step_height), the body counts without. */
 typedef struct KilnFlightBody {
     float from[3], to[3];
     float radius;
-    uint32_t reserved;
+    float step_height; /* since mod API 0.2.86; before it `reserved`, 0 */
 } KilnFlightBody;
 
 /* KilnFlightContact.kind. UNKNOWN: the game does not say, or not on this build. A later Kiln may add numbers. */

@@ -1,6 +1,7 @@
 #nullable enable
 Kiln.CameraCapability.LocalCut = 8192 -> Kiln.CameraCapability
 Kiln.CameraCapability.LocalDetail = 16384 -> Kiln.CameraCapability
+Kiln.CameraCapability.LocalTurn = 32768 -> Kiln.CameraCapability
 Kiln.CameraOverride.CutAbove.get -> float?
 Kiln.CameraOverride.CutAbove.init -> void
 Kiln.CameraOverride.CutSlope.get -> Kiln.CameraCutSlope?
@@ -19,9 +20,30 @@ Kiln.CameraCutSlope.RiseX.get -> float
 Kiln.CameraCutSlope.RiseX.init -> void
 Kiln.CameraCutSlope.RiseZ.get -> float
 Kiln.CameraCutSlope.RiseZ.init -> void
+Kiln.CameraProfile.Turn.get -> Kiln.CameraTurn?
+Kiln.CameraProfile.Turn.init -> void
+Kiln.CameraTurn
+Kiln.CameraTurn.<Clone>$() -> Kiln.CameraTurn!
+Kiln.CameraTurn.CameraTurn() -> void
+Kiln.CameraTurn.DegreesPerSecond.get -> float
+Kiln.CameraTurn.DegreesPerSecond.init -> void
+Kiln.CameraTurn.Equals(Kiln.CameraTurn? other) -> bool
+Kiln.CameraTurn.PitchDegrees.get -> float
+Kiln.CameraTurn.PitchDegrees.init -> void
+Kiln.CameraTurn.RestsFor.get -> System.TimeSpan
+Kiln.CameraTurn.RestsFor.init -> void
+Kiln.CameraTurn.YawDegrees.get -> float
+Kiln.CameraTurn.YawDegrees.init -> void
+Kiln.CameraVisualSnapshot.TurnPitchDegrees.get -> float
+Kiln.CameraVisualSnapshot.TurnPitchDegrees.init -> void
+Kiln.CameraVisualSnapshot.TurnYawDegrees.get -> float
+Kiln.CameraVisualSnapshot.TurnYawDegrees.init -> void
 ~override Kiln.CameraCutSlope.Equals(object obj) -> bool
 override Kiln.CameraCutSlope.GetHashCode() -> int
 ~override Kiln.CameraCutSlope.ToString() -> string
+override Kiln.CameraTurn.Equals(object? obj) -> bool
+override Kiln.CameraTurn.GetHashCode() -> int
+override Kiln.CameraTurn.ToString() -> string!
 static Kiln.CameraCutSlope.operator !=(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
 static Kiln.CameraCutSlope.operator ==(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
 Kiln.CameraOverride.DetailCenter.get -> Kiln.WorldPosition?
@@ -255,3 +277,5 @@ static Kiln.CameraSpeedRow.operator ==(Kiln.CameraSpeedRow? left, Kiln.CameraSpe
 static Kiln.CameraTilt.operator !=(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
 *REMOVED*[KILNX038]static Kiln.CameraTilt.operator ==(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
 static Kiln.CameraTilt.operator ==(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
+static Kiln.CameraTurn.operator !=(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool
+static Kiln.CameraTurn.operator ==(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool

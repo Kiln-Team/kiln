@@ -373,6 +373,34 @@
       "confidence": "checked",
       "note": "KilnCameraRequest.tilt and the rows' tremble_metres: worked out from the target places and headings the follow profile samples anyway; no read of its own"
     },
+    "camera.local_turn": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "camera.local_profile"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: the follow profile's pose (camera.local_profile)",
+          "at": "native/services/camera/render_tx.cpp#LocalBackend::evaluate"
+        }
+      ],
+      "api": [
+        "Camera.SetLocal",
+        "Camera.Set"
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp#report_rows"
+      ],
+      "confidence": "checked",
+      "note": "KilnCameraRequest.turn: worked out from the game's own view, which the render transaction has read anyway; no read of its own"
+    },
     "camera.remote": {
       "kind": "service-row",
       "sides": [

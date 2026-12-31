@@ -4229,6 +4229,10 @@ inline constexpr TapDesc kTaps_CreatureFlight_BodySweep[] = {
     {"shape", "creature-flight/BodySweep", "creature_flight.body_sweep", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBP | KILN_GF_REG_R15, KILN_GF_REG_R15},
 };
 
+inline constexpr TapDesc kTaps_CreatureFlight_GroundRay[] = {
+    {"reach", "creature-flight/GroundRay", "creature_flight.ground_ray", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_XMM9, KILN_GF_REG_XMM9},
+};
+
 inline constexpr TapDesc kTaps_Npcai_SightRange[] = {
     {"seenFrom", "npcai/SightRange", "npcai.sight", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBX | KILN_GF_REG_R12 | KILN_GF_REG_RBP | KILN_GF_REG_XMM2, KILN_GF_REG_XMM2},
 };
@@ -6694,6 +6698,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.riderContact", "World: Rider Contact", "world/RiderContactId", "world.rider_mount_ids", 0x00360291u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_RiderContact, 3u},
     {"world.insideVoxelCollision", "World: Inside Voxel Collision", "world/InsideVoxelCollision", "world.rider_rock_check", 0x00360292u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 4u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"creatureFlight.bodySweep", "Creature Flight: Body Sweep", "creature-flight/BodySweep", "creature_flight.body_sweep", 0x00360293u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_CreatureFlight_BodySweep, 1u},
+    {"creatureFlight.groundRay", "Creature Flight: Ground Ray", "creature-flight/GroundRay", "creature_flight.ground_ray", 0x00360550u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_CreatureFlight_GroundRay, 1u},
     {"npcai.sightRange", "Npcai: Sight Range", "npcai/SightRange", "npcai.sight", 0x003602a0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Npcai_SightRange, 1u},
     {"ui.locaText", "Localized Text", "ui/LocaText", "", 0x003602adu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"ui.nineSlice", "UI Nine Slice", "ui/NineSlice", "", 0x003602aeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -7699,6 +7704,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Render_AllocateBindlessRange, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_World_InsideVoxelCollision, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_LocaText, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

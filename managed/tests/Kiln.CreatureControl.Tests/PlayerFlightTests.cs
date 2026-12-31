@@ -239,12 +239,13 @@ public sealed unsafe class PlayerFlightTests
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "abi-manifest.json")));
         var layouts = manifest.RootElement.GetProperty("headers").GetProperty("native/core/abi/services/kiln_creature_control.h")
             .GetProperty("layouts");
-        // C# groups three floats into a vector and calls three fields by a shorter name
+        // C# groups three floats into a vector, writes no underscores and calls some fields by a shorter name
         var renamed = new Dictionary<string, string>
         {
             ["KilnFlightReading.commandstep"] = "command_step", ["KilnFlightReading.takeoff"] = "take_off",
             ["KilnFlightReading.landingbroken"] = "landing_broken",
             ["KilnFlightReading.aheadattitude"] = "ahead_attitude", ["KilnFlightReading.aheadseconds"] = "ahead_seconds",
+            ["KilnFlightBody.stepheight"] = "step_height",
             ["KilnFlightVelocity.velocity"] = "velocity_x", ["KilnFlightVelocity.look"] = "look_x",
             ["KilnFlightVelocity.maxspeed"] = "max_mps", ["KilnFlightReading.maxspeed"] = "max_mps",
         };
@@ -429,7 +430,7 @@ public sealed unsafe class PlayerFlightTests
             _ = CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = body });
             Assert.Equal(2u, _stub.LastTakeOff.Flags);  // a body, and still the creature's own limits
             Assert.Equal((body.From, body.To, body.Radius), (_stub.LastTakeOff.Body.From, _stub.LastTakeOff.Body.To, _stub.LastTakeOff.Body.Radius));
-            Assert.Equal(0u, _stub.LastTakeOff.Body.Reserved);
+            Assert.Equal(0f, _stub.LastTakeOff.Body.StepHeight);  // and the creature's own step height
 
             _ = CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = body, Profile = new FlightProfile(6, 4, 20, 14) });
             Assert.Equal(3u, _stub.LastTakeOff.Flags);
@@ -439,6 +440,38 @@ public sealed unsafe class PlayerFlightTests
             Assert.Equal(2u, _stub.LastTakeOff.Flags);
         });
     });
+
+    [Fact]
+    public void A_take_off_carries_the_bodys_step_height() => OnStub(kiln =>
+    {
+        _stub.NextState = State(FlightPhase.TakingOff, FlightResult.Accepted);
+        var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
+        kiln.Run(() =>
+        {
+            foreach (var height in new[] { 0f, 0.3f, 8f })
+            {
+                _ = CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = body with { StepHeight = height } });
+                Assert.Equal((6u, height, 0.5f), (_stub.LastTakeOff.Flags, _stub.LastTakeOff.Body.StepHeight, _stub.LastTakeOff.Body.Radius));
+            }
+            foreach (var wrong in new[] { -0.01f, 8.01f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+                Assert.Throws<ArgumentOutOfRangeException>(() =>
+                    CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = body with { StepHeight = wrong } }));
+        });
+    });
+
+    [Fact]
+    public void A_body_without_a_step_height_is_the_body_it_was()
+    {
+        var body = new FlightBody(new(0, 1, 0), new(0, 2, 0), 0.5f);
+        Assert.Null(body.StepHeight);
+        Assert.Null(default(FlightBody).StepHeight);
+        Assert.True(body == new FlightBody(new(0, 1, 0), new(0, 2, 0), 0.5f));
+        Assert.False(body == body with { Radius = 0.6f });
+        var (from, to, radius) = body with { StepHeight = 0 };
+        Assert.Equal((body.From, body.To, body.Radius), (from, to, radius));
+        Assert.False(body == body with { StepHeight = 0 });  // 0 isn't "none said"
+        Assert.True(body with { StepHeight = 0.3f } == new FlightBody(from, to, radius) { StepHeight = 0.3f });
+    }
 
     [Fact]
     public void A_velocity_order_goes_as_it_is() => OnStub(kiln =>
@@ -743,6 +776,12 @@ public sealed unsafe class PlayerFlightTests
 
         var read = Read();
         Assert.Equal(new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f), read.Body);
+        reply.Body.StepHeight = 0.25f;
+        Assert.Null(Read().Body!.Value.StepHeight);  // the service doesn't say that it counts
+        reply.Flags |= 128;
+        Assert.Equal(0.25f, Read().Body!.Value.StepHeight);
+        reply.Body.StepHeight = 0;
+        Assert.Equal(0f, Read().Body!.Value.StepHeight);
         var hit = read.Contact!.Value;
         Assert.Equal((88ul, FlightContactKind.Terrain), (hit.Step, hit.Kind));
         Assert.Null(hit.Entity);

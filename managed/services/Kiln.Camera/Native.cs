@@ -89,6 +89,13 @@ internal static unsafe class CameraNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Turn
+    {
+        public float YawDegrees, PitchDegrees, DegreesPerSecond;
+        public uint RestsMs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct KickPush
     {
         public uint Size;
@@ -116,6 +123,7 @@ internal static unsafe class CameraNative
         public double DetailX, DetailY, DetailZ;
         public double CutPointX, CutPointZ;
         public float CutRiseX, CutRiseZ;
+        public Turn Turn;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -147,6 +155,7 @@ internal static unsafe class CameraNative
         public float TiltDegrees;
         public float KickX, KickY, KickZ;
         public uint Reserved2;
+        public float TurnYawDegrees, TurnPitchDegrees;
     }
 
     [StructLayout(LayoutKind.Sequential)]

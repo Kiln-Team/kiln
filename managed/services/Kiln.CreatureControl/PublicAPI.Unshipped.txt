@@ -17,6 +17,8 @@ Kiln.FlightBody.From.init -> void
 Kiln.FlightBody.Radius.get -> float
 *REMOVED*[KILNX038]Kiln.FlightBody.Radius.init -> void
 Kiln.FlightBody.Radius.init -> void
+Kiln.FlightBody.StepHeight.get -> float?
+Kiln.FlightBody.StepHeight.init -> void
 *REMOVED*[KILNX038]Kiln.FlightBody.To.get -> System.Numerics.Vector3
 Kiln.FlightBody.To.get -> System.Numerics.Vector3
 *REMOVED*[KILNX038]Kiln.FlightBody.To.init -> void

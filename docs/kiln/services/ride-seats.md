@@ -305,6 +305,9 @@ private bool HitHard(RideSessionId ride)
 }
 ```
 
+A creature that hangs under a ledge although its body is free: give the body a
+[`StepHeight`](creature-control.md#the-ground-under-the-feet-stepheight) (since 0.2.0-dev.33.46).
+
 The `Paperwing` sample (`mods/samples/Paperwing`) puts this together: `/paperwing ride` takes off at a run, steers by
 looking and lands, and `/paperwing sky` carries its rider 80 m up.
 

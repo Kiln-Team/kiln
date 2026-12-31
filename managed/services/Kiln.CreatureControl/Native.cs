@@ -152,14 +152,14 @@ internal static unsafe class CreatureControlNative
     }
 
     // KILN_TAKE_OFF_* flags
-    public const uint TakeOffHasProfile = 1, TakeOffHasBody = 2;
+    public const uint TakeOffHasProfile = 1, TakeOffHasBody = 2, TakeOffHasStepHeight = 4;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct FlightBody
     {
         public Vector3 From, To;
         public float Radius;
-        public uint Reserved;
+        public float StepHeight;  // with TakeOffHasStepHeight or ReadingHasStepHeight, else 0
     }
 
     // Players' flight (0.2.0-dev.33.28). profile.mode is KILN_FLIGHT_HOVER 0 or _MOMENTUM 1.
@@ -206,7 +206,7 @@ internal static unsafe class CreatureControlNative
 
     // KILN_FLIGHT_READING_* flags: a velocity order is in force; mode and profile, the body, the contact, the pivot are set
     public const uint ReadingVelocityDriven = 1, ReadingHasProfile = 2, ReadingHasBody = 4, ReadingHasContact = 8,
-        ReadingHasPivot = 16, ReadingHasAhead = 32, ReadingHasPlace = 64;
+        ReadingHasPivot = 16, ReadingHasAhead = 32, ReadingHasPlace = 64, ReadingHasStepHeight = 128;
     public const uint ReadingLookOnly = 1u << 31;  // on the way in: the flight keeps the rules it has
     // FlightVelocityCommand.Flags; a pivot only with an attitude, a place only with a zero velocity
     public const uint VelocityHasAttitude = 1, VelocityHasPivot = 2, VelocityHasPlace = 4, VelocityOnGround = 8;

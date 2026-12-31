@@ -151,6 +151,18 @@ public sealed class JsonTests
         Assert.Null(Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":null}}""").Profile!.Tilt);
     }
     [Fact]
+    public void A_profile_that_turns_further_round_trips()
+    {
+        // 0.2.0-dev.33.46
+        var plain = new CameraProfile(new EntityId(12), 8, new Vector3(0, 2, 0));
+        Assert.DoesNotContain("turn", Write(new CameraOverride(Profile: plain)));   // not set: as before
+        foreach (var turn in new[] { new CameraTurn(), new CameraTurn { YawDegrees = -179.5f, PitchDegrees = 60, DegreesPerSecond = 40, RestsFor = TimeSpan.FromSeconds(2) } })
+            Assert.Equal(plain with { Turn = turn }, Read(Write(new CameraOverride(Profile: plain with { Turn = turn }))).Profile);
+        var back = Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-40}}}""").Profile!;
+        Assert.Equal(new CameraTurn { PitchDegrees = -40 }, back.Turn);   // what it leaves out has its default
+        Assert.Null(Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":null}}""").Profile!.Turn);
+    }
+    [Fact]
     public void A_top_down_base_view_from_300_m_reads_from_json()
     {
         // 0.2.0-dev.31.25: no distance or size caps beyond the world bound
@@ -212,6 +224,10 @@ public sealed class JsonTests
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"tilt":{"mostDegrees":-4}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"tilt":[1,2]}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"trembleHz":-1}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"yaw":4}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"pitchDegrees":86}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"restsFor":0.5}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"rotationMode":"FollowHeading","turn":{}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"trembleHz":null}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"bySpeed":[{"metresPerSecond":2,"trembleMetres":-0.1}]}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"collision":"Closer","closer":{"ball":1}}}""")]

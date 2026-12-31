@@ -48,6 +48,20 @@ The ray's hit is `results.groundNormal`, `groundDistance` (the feet minus the gr
 whose feet are below the ground, by at most what the step moved it down. The ray looks at the template's step height, so
 over flat ground it holds a body whose shape begins higher up.
 
+The function (server 27410843: 0x71030, client 27410447: 0x25f940) is called at two places in the step and from nowhere else: for the
+place the sweep left, and in one case, which depends on what that one found, again for the place the step began at. It reads
+the config from the step's iterator and not from the step's fifth argument, so a config Kiln hands the step doesn't reach it.
+From the feet it goes up by `maxStepHeightVoxels` and down by the same, or by the height when the byte at +0x1c is set and
+that is more. Under the edge of a plateau less than a step height above the feet it therefore finds the plateau: the ground is
+above the feet, and the step gives back what it moved the creature down. Read in the code, not measured in a game.
+
+**`FlightBody.StepHeight`** (0.2.0-dev.33.46) goes in at `creature-flight/GroundRay` (server 0x710a6, client 0x25f9b6; the same
+bytes in all eleven measured executables, 26430253 to 27410843 and 26430625 to 27410447). There the way down is worked out
+already, and `xmm9` is only the way up from the feet. Kiln writes the flight's value there, so with 0 the ray still has its
+length below the feet. Behind the ray the step reads the step height once more, from the config it was handed, but only for a
+creature with the state flag 0 (on the ground): Kiln writes the flight's value into its copy at the same moment. In the sweep
+the step height is no more than where the upright shape begins, and there the capsule stands anyway.
+
 `attachmentEntityId` names a creature or prop under the feet only in some cases, not for every creature in the air.
 
 ## The velocity afterwards
@@ -126,7 +140,8 @@ the engine goes on from what is there.
 For a creature that Kiln follows and that has the state flag `Flying`:
 
 - **before the step** it gets a copy of its config that is as large as the capsule, so the game makes a capsule and not a
-  flat cylinder. The template is never written, and the ground ray keeps reading the template's step height;
+  flat cylinder. The template is never written, and the ground ray keeps reading the template's step height, unless the body
+  has its own ([above](#the-ground-ray));
 - **in each cast** (`creature-flight/BodySweep`, server 0x647c44, client 0x9aee44: the same bytes) Kiln writes the
   capsule's end, axis and radius to the sweep's frame and the rotation to both poses, and hands on a copy of the shape's
   descriptor with the turned centre, which the sweep's hit filter reads.

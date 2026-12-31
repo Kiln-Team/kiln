@@ -271,7 +271,7 @@ public static unsafe class Camera
             new CameraVisualSnapshot(pose, v.FovRadians * (180f / MathF.PI), v.Aspect, v.Near, v.Far, v.Frame, v.TargetSampleStep, v.Generation, age)
             {
                 HeldCloserMetres = v.HeldCloserMetres, TargetSpeed = v.TargetSpeed, TargetTurnRate = v.TargetTurnRate, TiltDegrees = v.TiltDegrees,
-                KickMetres = new Vector3(v.KickX, v.KickY, v.KickZ),
+                KickMetres = new Vector3(v.KickX, v.KickY, v.KickZ), TurnYawDegrees = v.TurnYawDegrees, TurnPitchDegrees = v.TurnPitchDegrees,
             });
     }
 

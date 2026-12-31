@@ -564,6 +564,9 @@ public static unsafe partial class CreatureControl
         if (!(FiniteFlightVector(b.From) && FiniteFlightVector(b.To) && float.IsFinite(b.Radius) && b.Radius > 0))
             throw new ArgumentOutOfRangeException(name,
                 "a flight body's ends must be finite and its radius finite and above zero");
+        if (b.StepHeight is { } height && height is not (>= 0 and <= 8))
+            throw new ArgumentOutOfRangeException(name,
+                "a flight body's step height must be 0 to 8 m, or null for the creature's own");
     }
 
     // Methods of their own: a lambda in the drive calls would cost an allocation in every one of them, warning or not.
@@ -617,6 +620,11 @@ public static unsafe partial class CreatureControl
             RequireBody(body, nameof(takeOff));
             request.Flags = CreatureControlNative.TakeOffHasBody;
             request.Body = new() { From = body.From, To = body.To, Radius = body.Radius };
+            if (body.StepHeight is { } height)
+            {
+                request.Flags |= CreatureControlNative.TakeOffHasStepHeight;
+                request.Body.StepHeight = height;
+            }
         }
         if (takeOff.Profile is not { } p) return request;
         RequireProfile(p, nameof(takeOff));
@@ -717,7 +725,12 @@ public static unsafe partial class CreatureControl
             Profile = mode is null ? null : new FlightProfile(r.Profile.Horizontal, r.Profile.Climb, r.Profile.Acceleration, r.Profile.Ceiling),
             Momentum = mode == FlightMode.Momentum ? new FlightMomentum(r.Profile.Deceleration, r.Profile.TurnRate) : null,
             Landing = ConvertLanding(in r.Landing),
-            Body = (r.Flags & CreatureControlNative.ReadingHasBody) != 0 ? new FlightBody(r.Body.From, r.Body.To, r.Body.Radius) : null,
+            Body = (r.Flags & CreatureControlNative.ReadingHasBody) != 0
+                ? new FlightBody(r.Body.From, r.Body.To, r.Body.Radius)
+                {
+                    StepHeight = (r.Flags & CreatureControlNative.ReadingHasStepHeight) != 0 ? r.Body.StepHeight : null,
+                }
+                : null,
             Contact = (r.Flags & CreatureControlNative.ReadingHasContact) != 0 ? ConvertContact(in r.Contact) : null,
             Pivot = (r.Flags & CreatureControlNative.ReadingHasPivot) != 0 ? r.Pivot : null,
             PositionAhead = ahead ? new WorldPosition(r.Ahead.X, r.Ahead.Y, r.Ahead.Z) : null,
