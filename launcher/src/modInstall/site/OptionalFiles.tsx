@@ -24,7 +24,7 @@ export function OptionalFiles({ files, on, busy, onPress, onPage }: {
               const needs = f.needs.flatMap((id) => titleOf(id) ?? []);
               return (
                 <li key={f.id}>
-                  <label className="k-mi-file" data-testid="mi-file">
+                  <label className="k-mi-file" data-testid="mi-file" data-deck-row="">
                     {/* (one that can't go there can still be taken away) */}
                     <input type="checkbox" className="k-check" checked={ticked} disabled={busy || (!!f.cannot && !ticked)} onChange={() => onPress(f.id)} />
                     <span className="k-mi-file-text">

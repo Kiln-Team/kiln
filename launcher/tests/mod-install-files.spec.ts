@@ -13,7 +13,7 @@ interface Call { command: string; args: Record<string, unknown> }
 interface W {
   __kilnInstallSeed: unknown;
   __kilnInstallMock: { calls: () => Call[]; downloads: () => Record<string, number>; link: (l: string) => void };
-  __kilnMock: { emit: (n: string, v: unknown) => void; serverMods: { put: (mods: unknown[]) => void; list: () => { id: string }[] } };
+  __kilnMock: { emit: (n: string, v: unknown) => void; serverMods: { put: (mods: unknown[]) => void; list: (server: string) => { id: string }[] } };
 }
 
 const LINK = "kiln://crucible/mod/night-lamp";
@@ -258,7 +258,10 @@ test("a place alone that was not picked with the ticks starts with its own files
 });
 
 test("Replace takes part as it is: its copy is linked and its optional files stay, the other place gets the ticked ones", async ({ page }) => {
-  await both(page, [], { views: { "profile/ember-run": { row: "same", key: "kiln/night-lamp", from: "github" } } });
+  await open(page, { more: { views: { "profile/ember-run": { row: "same", key: "kiln/night-lamp", from: "github" } } } });
+  await expect(inside(page, "mi-go")).toHaveText("Replace");
+  await expect(inside(page, "mi-file")).toHaveCount(0);
+  await inside(page, "mi-into-profile-vanilla-plus").click();
   await line(page, "Wind chimes").click();
   await expect(place(page, "ember-run")).toContainText("Its optional files stay as they are.");
   await expect(place(page, "vanilla-plus")).not.toContainText("Its optional files stay as they are.");
@@ -326,7 +329,7 @@ test("a profile and a server of this PC get the same files", async ({ page }) =>
   await expect(inside(page, "mi-summary")).toBeVisible({ timeout: 15_000 });
   await expect(inside(page, "mi-summary-done")).toContainText("Installed in 2 places");
   expect(await lamps(page)).toEqual(["lamp-chimes", "night-lamp"]);
-  const on = await page.evaluate(() => (window as unknown as W).__kilnMock.serverMods.list().map((m) => m.id));
+  const on = await page.evaluate(() => (window as unknown as W).__kilnMock.serverMods.list("lab").map((m) => m.id));
   expect(on).toEqual(expect.arrayContaining(["night-lamp", "lamp-chimes"]));
 });
 
@@ -357,10 +360,10 @@ test.describe("Deck", () => {
     const el = document.activeElement as HTMLElement | null;
     return el?.closest("[data-testid='mi-file']")?.querySelector(".k-mi-file-title")?.textContent ?? el?.dataset.testid ?? el?.dataset.deckId ?? null;
   });
-  async function seek(page: Page, what: string) {
+  async function seek(page: Page, what: string, way: "down" | "up" = "down") {
     for (let i = 0; i < 14 && (await on(page)) !== what; i++) {
       const was = await on(page);
-      await pad(page, "down");
+      await pad(page, way);
       if ((await on(page)) === was) await pad(page, "right");
     }
     expect(await on(page)).toBe(what);
@@ -381,6 +384,10 @@ test.describe("Deck", () => {
   test("a controller ticks a file for two places, and both get it", async ({ page }) => {
     await both(page, ["night-lamp", "lamp-moths"], {}, { deck: true });
     await expect(inside(page, "mi-files-differ")).toContainText("Moths");
+    // (from a place further right too the list is on the way down)
+    await seek(page, "mi-into-profile-vanilla-plus", "up");
+    await pad(page, "down");
+    expect(await on(page)).toBe("Wind chimes");
     await seek(page, "Night songs");
     await pad(page, "a");
     expect(await ticked(page)).toEqual(["Wind chimes", "Night songs", "Moths"]);
