@@ -191,6 +191,8 @@ async function both(page: Page, has: string[], more: Case = {}, also: Open = {})
   await holds(page, "vanilla-plus", has);
   await arrive(page);
   await expect(inside(page, "mi-file")).toHaveCount(5, { timeout: 15_000 });
+  // (on the Deck a press right after the window filled does nothing)
+  if (also.deck) await page.waitForTimeout(550);
   await inside(page, "mi-into-profile-vanilla-plus").click();
   await expect(place(page, "vanilla-plus")).toHaveAttribute("data-row", has.includes("night-lamp") ? "same" : "new");
 }
