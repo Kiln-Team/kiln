@@ -12,6 +12,8 @@
     "layeredOk": { "albedo": "tex/ok.png", "secondLayer": { "blend": "tex/ok.png", "albedo": "tex/ok.png" }, "detail": { "normal": "tex/ok.png", "occlusion": "tex/ok.png", "uvScale": 4 } },
     "layeredBad": { "secondLayer": { "blend": "tex/odd.png", "albedo": "tex/tiny.png" }, "detail": { "normal": "tex/odd.png", "occlusion": "tex/tiny.png" } },
     "seen": { "shader": "tex/hook.spv", "pictures": ["tex/ok.png", { "map": "tex/ok.png", "color": false }] },
-    "unseen": { "shader": "tex/hook.spv", "pictures": ["tex/odd.png", { "map": "tex/tiny.png", "color": false }] }
+    "unseen": { "shader": "tex/hook.spv", "pictures": ["tex/odd.png", { "map": "tex/tiny.png", "color": false }] },
+    "holed": { "kind": "metal", "alphaTest": true, "shader": "tex/cut.spv" },
+    "whole": { "kind": "metal", "shader": "tex/cut.spv" }
   }
 }

@@ -459,10 +459,44 @@ fn a_material_of_1_1_wants_kiln_1_1() {
         assert_eq!(found.len(), wants, "{kiln}: {found:?}");
         assert_eq!(found.iter().filter(|f| f.2.contains("has \"pictures\"") && f.2.contains("\">=1.1.1\"")).count(), usize::from(wants > 0), "{kiln}: {found:?}");
     }
+    // and so did holes: the shader says it, not the block. One line of the two is enough
+    std::fs::write(dir.join("cut.spv"), b"\x03\x02\x23\x07 kiln_solid_cut(struct-KilnCutContext\0").unwrap();
+    for (material, says) in [(r#""kind": "cutout", "shader": "cut.spv""#, "has a shader that cuts holes"),
+                             (r#""kind": "cutout", "shader": "cut.spv", "pictures": []"#, "has \"pictures\"")] {
+        for (kiln, wants) in [(">=1.0.0", 2), (">=1.1.0", 1), (">=1.1.1-beta.1", 0)] {
+            let found = lint(kiln, material).0;
+            assert_eq!(found.len(), wants, "{kiln}: {found:?}");
+            assert_eq!(found.iter().filter(|f| f.2.contains(says) && f.2.contains("\">=1.1.1\"")).count(), usize::from(wants > 0), "{kiln}: {found:?}");
+        }
+    }
     // what 1.0 has already asks for nothing newer
     for material in [r##""kind": "metal", "tint": "#ffffff""##, r#""kind": "transparent", "shader": "s.spv""#] {
         assert!(lint(">=1.0.0", material).0.is_empty(), "{material}");
     }
+}
+
+/// KL337: a shader that cuts holes, on a material whose model takes a pipeline of the game without any.
+#[test]
+fn a_shader_that_cuts_needs_a_material_that_can_have_holes() {
+    let dir = tmp("material-cut");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::write(dir.join("kiln.mod.json"), r#"{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT", "dependencies": { "kiln": ">=1.1.1" } }"#).unwrap();
+    std::fs::write(dir.join("cut.spv"), b"\x03\x02\x23\x07 kiln_solid_cut(struct-KilnCutContext\0").unwrap();
+    std::fs::write(dir.join("look.spv"), b"\x03\x02\x23\x07 kiln_solid_hook(struct-KilnSolid\0").unwrap();
+    let lint = |material: &str| {
+        std::fs::write(dir.join("blocks/m.json"), format!(r#"{{ "format": 1, "materials": {{ "blade": {{ {material} }} }} }}"#)).unwrap();
+        codes_of(&run(&[dir.clone()], &opts()), "KL337")
+    };
+    for whole in ["", r#""kind": "metal", "#, r#""kind": "cloth", "#, r#""kind": "cutout", "alphaTest": false, "#] {
+        let found = lint(&format!(r#"{whole}"shader": "cut.spv""#));
+        assert_eq!(found.len(), 1, "{whole}");
+        assert!(found[0].2.starts_with("cut.spv cuts holes (KILN_CUT)") && found[0].2.contains("\"alphaTest\": true"), "{}", found[0].2);
+        assert!(lint(&format!(r#"{whole}"shader": "look.spv""#)).is_empty(), "{whole}");
+    }
+    for holes in [r#""alphaTest": true"#, r#""alphaTest": 0.25"#, r#""kind": "metal", "alphaTest": true"#, r#""kind": "cutout""#, r#""kind": "foliage""#, r#""kind": "dithered""#] {
+        assert!(lint(&format!(r#"{holes}, "shader": "cut.spv""#)).is_empty(), "{holes}");
+    }
+    assert!(lint(r#""shader": "gone.spv""#).is_empty(), "a file that isn't there is KL501's");
 }
 
 fn tmp(name: &str) -> PathBuf {
