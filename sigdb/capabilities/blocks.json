@@ -267,7 +267,7 @@
         "managed/services/Kiln.Blocks/World/GameFurnitureStorage.cs#GameFurnitureRuntime.Store"
       ],
       "confidence": "checked",
-      "note": "follows kiln.gameplay. A piece that can't get its storage says why (GameFurnitureInfo.Why); seats and prompts don't need saves.furniture."
+      "note": "follows kiln.gameplay. A piece that can't get its storage says why (GameFurnitureInfo.Reason); seats and prompts don't need saves.furniture."
     },
     "blocks.kinds": {
       "kind": "managed-row",
