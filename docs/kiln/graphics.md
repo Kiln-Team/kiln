@@ -199,11 +199,11 @@ Kiln's upscaler stays off, with the reason `aside` and the tool's name, next to:
 pass already patched by another module, and Kiln's overlay hooks off. DLSSTweaks and another DLSS loader leave it alone
 (they only touch DLSS). See the table in [Living next to other tools](#living-next-to-other-tools).
 
-**The game's own XeSS (0.2.0-dev.33.1).** Since its 2026-12-01 patch (Steam build 27234833) the game ships Intel's
-`libxess.dll` of the XeSS SDK 3.0.2 in its folder (77,795,704 bytes, SHA-256 `251659dd…b807e5d5b7`, byte for byte the
-file of Kiln's `intel-xess` download) and loads it by name for its own XeSS option ("Disabling XeSS support on non-Intel
-devices for now" in `enshrouded.log` elsewhere). Up to 0.2.0-dev.32.38 the name alone made Kiln's upscaler step aside for
-every player. Now:
+**A `libxess.dll` next to the game (0.2.0-dev.33.1).** Since its 2026-12-01 patch (Steam build 27234833) the game ships
+Intel's `libxess.dll` of the XeSS SDK 3.0.2 in its folder (77,795,704 bytes, SHA-256 `251659dd…b807e5d5b7`, byte for byte the
+file of Kiln's `intel-xess` download). The game has code to load it by name ("Disabling XeSS support on non-Intel devices
+for now" in `enshrouded.log` on other cards). Kiln does not know whether the game uses the file on a PC.
+Up to 0.2.0-dev.32.38 the name alone made Kiln's upscaler step aside for every player. Now:
 - a file of the step-aside list with the size and SHA-256 of a copy Kiln knows (`graphics_aside.h` `kKnownUpscalerFiles`,
   the launcher's `game::KNOWN_UPSCALER_FILES`, kept equal by `crates/kiln-manage/tests/graphics_step_aside.rs`) is the
   game's own, whoever put it there, and never a reason;
@@ -220,16 +220,18 @@ The contents decide only which files are named next to another tool's, so they a
 other than the game's own is chosen and the file's size is a known one: at most once per game start (the launcher's
 status remembers the hash while the file is unchanged). A `libxess.dll` alone is never read: 78 MB on every start would
 decide nothing. Each start with such a file logs one line in kiln.log, whatever upscaler is chosen:
-> graphics: upscaler: libxess.dll (77795704 bytes, the size of the copy the game ships) next to the game is taken for the game's own XeSS: no other upscaler tool's files are next to it, so Kiln's upscaler does not step aside for it
+> graphics: upscaler: libxess.dll (77795704 bytes, the size of the copy Kiln knows) lies next to the game, and no other upscaler tool's file does. Kiln's upscaler does not step aside for it
+
+The line says nothing about whether the game uses the file.
 
 Add an entry to both lists when the game ships another upscaler file (its size and SHA-256 from a clean install). The
 support report's "Upscaler files" line lists every name Kiln steps aside for, the game's `libxess.dll` included, by name,
 size and time. Client-side graphics only: the same on a hosted world and a dedicated server's players.
 
 ### Limits
-- Only behind the game's **FSR 3** option. With DLSS chosen in the game, Kiln's DLSS settings apply instead. The game's
-  XeSS option is not where Kiln's XeSS runs: since its 2026-12-01 patch it runs the game's own `libxess.dll` (on Intel
-  GPUs only, its log says), and Kiln leaves it alone.
+- Only behind the game's **FSR 3** option. With DLSS chosen in the game, Kiln's DLSS settings apply instead. Kiln's
+  XeSS also runs behind FSR 3, not through the game's own XeSS code. Kiln leaves that code and the `libxess.dll` next
+  to the game alone.
 - Upscaling only: no frame generation in this release (AMD's frame generation DLL is downloaded with AMD FSR for a later
   phase, and not loaded).
 - Kiln does not change the render size or sharpness of FSR: the game's FSR quality and render scale decide.
