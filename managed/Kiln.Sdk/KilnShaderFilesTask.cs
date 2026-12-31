@@ -41,15 +41,17 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
         return true;
     }
 
+    private enum ShaderKind { Particle, Transparent, Solid }
+
     private void Check(string file, string name)
     {
-        var shaders = new List<(string Path, bool Surface)>();
+        var shaders = new List<(string Path, ShaderKind Kind)>();
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(file), Options);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
             foreach (var section in doc.RootElement.EnumerateObject())
-                if (section.Name != "comment") Shaders(section.Value, section.Name == "materials", shaders);
+                if (section.Name != "comment") Shaders(section.Value, section.Name == "materials" ? ShaderKind.Solid : ShaderKind.Particle, shaders);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -57,17 +59,21 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
         }
         var source = Path.Combine(ProjectDirectory, name);
         if (!File.Exists(source)) source = file;
-        foreach (var (shader, surface) in shaders.Distinct())
-            if (Problem(shader, surface) is { } why)
+        foreach (var (shader, kind) in shaders.Distinct())
+            if (Problem(shader, kind) is { } why)
                 Log.LogWarning(null, "KILN045", null, source, 0, 0, 0, 0, $"{name} names the shader \"{shader}\", {why}");
     }
 
     // every "shader" that names a compiled module, wherever a block has one ("comment" is nobody's)
-    private static void Shaders(JsonElement e, bool surface, List<(string Path, bool Surface)> into)
+    private static void Shaders(JsonElement e, ShaderKind kind, List<(string Path, ShaderKind Kind)> into)
     {
         if (e.ValueKind == JsonValueKind.Array)
-            foreach (var x in e.EnumerateArray()) Shaders(x, surface, into);
+            foreach (var x in e.EnumerateArray()) Shaders(x, kind, into);
         if (e.ValueKind != JsonValueKind.Object) return;
+        var current = kind;
+        if (kind == ShaderKind.Solid && e.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String &&
+            string.Equals(k.GetString(), "transparent", StringComparison.OrdinalIgnoreCase))
+            current = ShaderKind.Transparent;
         foreach (var p in e.EnumerateObject())
         {
             if (p.Name == "comment") continue;
@@ -75,25 +81,28 @@ public sealed class KilnShaderFiles : Microsoft.Build.Utilities.Task
             {
                 var value = p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("file", out var f) ? f : p.Value;
                 if (value.ValueKind == JsonValueKind.String && value.GetString() is { } path && path.EndsWith(".spv", StringComparison.OrdinalIgnoreCase))
-                    into.Add((path, surface));
+                    into.Add((path, current));
             }
-            Shaders(p.Value, surface, into);
+            Shaders(p.Value, current, into);
         }
     }
 
-    private string? Problem(string shader, bool surface)
+    private string? Problem(string shader, ShaderKind kind)
     {
+        var surface = kind != ShaderKind.Particle;
+        var fallback = kind == ShaderKind.Transparent ? Grid : SolidFallback;
         // an effect: as Kiln.Blocks' VfxCompiler refuses it; a material: the cook never reads such a file, and serves the material without it
         if (shader.StartsWith('/') || shader.StartsWith('\\') || shader.Contains("..", StringComparison.Ordinal) || shader.Contains(':'))
-            return $"which is not a path inside the mod folder: {(surface ? Grid : "Kiln refuses the effect")}. Put the module in the mod's folder and name it relative to that folder, without \"..\".";
+            return $"which is not a path inside the mod folder: {(surface ? fallback : "Kiln refuses the effect")}. Put the module in the mod's folder and name it relative to that folder, without \"..\".";
         if (Find(ModFolder, shader) is not null) return null;
-        return $"which is not in the mod folder ({Path.Combine(ModFolder, shader)}): {(surface ? Grid : "Kiln draws its own particle instead")}. " +
+        return $"which is not in the mod folder ({Path.Combine(ModFolder, shader)}): {(surface ? fallback : "Kiln draws its own particle instead")}. " +
             (Find(ProjectDirectory, shader) is { } own
                 ? $"The project has it, but the build does not copy it: add <None Update=\"{own}\" CopyToOutputDirectory=\"PreserveNewest\" /> to the project file."
                 : $"Build it with `kiln-vfxcook {(surface ? "surface" : "shader")} build --mod <project folder>`, then build the mod again (docs/kiln/modding/{(surface ? "materials" : "shaders")}.md).");
     }
 
     private const string Grid = "the material shows the game's grid pattern in its tint instead";
+    private const string SolidFallback = "the material draws with the game's own shaders instead";
 
     private static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
 
