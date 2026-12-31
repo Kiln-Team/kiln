@@ -605,6 +605,7 @@ public:
     // ---- Stage 1: after update_animation_graph_pose_2 (client world thread) ----
     // Creates missing poses and prepares 102 finished joints + own rest/clips/shape/turns (from body(female).rest) with the
     // body's proportions, WITHOUT calling Submit. Springs and strands need the character's placement: stage 2. Never releases any pose whose dep_count > 0.
+    // A set that no slot showed on its last visit gets no joints here: stage 2 makes them itself on the first visit that shows it.
     template <class PoseGame>
     void prepare_pose_entity(PoseGame& game, uint64_t session, uintptr_t scene, uint32_t entity, uint32_t base_pose,
                              const kop::Joint* finished_102, bool has_finished, int64_t now_ms,
@@ -632,7 +633,7 @@ public:
                 pe.retry_at_pass = 0;
                 pe.retry_in = kPoseRetrySteps;
             }
-            if (!finished_ok) {
+            if (!finished_ok || pe.hidden) {
                 pe.prepared.valid = false;
                 continue;
             }
@@ -978,7 +979,8 @@ public:
             pe.file_revision = wp.route.set_revision;
 
             // Skip solver work when all slots using this pose are currently hidden (e.g. first person / Hide).
-            if (!wp.any_visible) {
+            pe.hidden = !wp.any_visible;
+            if (pe.hidden) {
                 ++stats_.solver_skips_hidden;
                 continue;
             }
@@ -1616,6 +1618,7 @@ private:
         uint64_t wanted_revision = 0;
         bool wanted_female = false;
         bool demanded = false;
+        bool hidden = false;  // no slot showed it on its last visit: stage 1 has nothing to prepare
         uint64_t demanded_pass = 0;
 
         uint32_t pose_handle = 0;
