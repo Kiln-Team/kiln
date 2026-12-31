@@ -106,6 +106,11 @@ def checked_sounds(jobs, workers=MAX_SOUNDS):
         size = 0
 
     for index, j in enumerate(jobs, 1):
+        if j.get("skipped"):  # nothing cooked, nothing to check (recipe._skip)
+            if batch:
+                yield from flush()
+            yield j
+            continue
         if not exe:
             yield j
             continue

@@ -348,9 +348,10 @@ public static unsafe class Sound
     /// started yet reads the volume it starts at (0 with a fade-in). Since 0.2.0-dev.33.28.
     /// <para>Client: kiln.audio's value. A server's (relayed) handle: the last volume sent (a fade's target: the clients
     /// step the fade), while the server can know it still plays: until <see cref="Stop"/>, its mod unloading, the next
-    /// <see cref="PlayMusic"/> for a music track, or the end of a cooked one-shot's length. A sound whose end the server
-    /// can't know (a loop, a cue of the game's own) reads until then; the server keeps at least the 4096 newest of
-    /// those.</para>
+    /// <see cref="PlayMusic"/> for a music track, the end of a cooked one-shot's length, or, for a <see cref="SoundScene.Game"/>
+    /// or <see cref="SoundScene.Ambience"/> sound and a <see cref="PlayOn"/> one, the end of its hosted world (a client's
+    /// world end stops those; since 0.2.0-dev.33.45). A sound whose end the server can't know (a loop, a cue of the game's
+    /// own) reads until then; the server keeps at least the 4096 newest of those.</para>
     /// <para>Null for <see cref="SoundHandle.None"/>, an unknown or expired handle, a sound that has ended or been stopped
     /// (from the stop on, as <see cref="State"/> reads it), a voice-over line or narration (the player's setting), and
     /// where kiln.audio is not here or older. Never throws, also when a mod that has unloaded calls it.</para></summary>
@@ -616,8 +617,9 @@ internal static unsafe class AudioCore
         if (mod is null) return 0;
         lock (Lock)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
+            // TryOnRetiring, as Kiln.Vfx's VfxCore.Caller: a mod that is already gone (a late call) is not watched, so no
+            // cleanup is left stored on it and this set never holds it. Its owner is revoked: kiln.audio plays nothing for it.
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
                     var t = AudioNative.T;
                     if (t != null)
@@ -628,7 +630,8 @@ internal static unsafe class AudioCore
                     Subtitles.Retire(mod);
                     AudioRelay.Retire(mod);  // its relayed sounds (server code): stopped on the clients, forgotten here
                     lock (Lock) Watched.Remove(mod);
-                };
+                }))
+                Watched.Add(mod);
         }
         return mod.Owner;
     }

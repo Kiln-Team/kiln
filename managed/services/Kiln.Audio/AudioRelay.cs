@@ -42,7 +42,7 @@ internal static partial class AudioRelay
     internal sealed record PitchMsg(uint Token, float Pitch, long FadeNs);    // since 0.2.0-dev.33.28
 
     /// <summary>Server: a relayed sound while the server can know it plays (VolumeOf, and who a later set goes to).</summary>
-    private sealed class Sent_(ModContext? owner, byte kind, EntityId player, float volume, double? ends, long seq, int ms)
+    private sealed class Sent_(ModContext? owner, byte kind, EntityId player, float volume, double? ends, long seq, int ms, bool endsWithWorld)
     {
         public ModContext? Owner { get; } = owner;
         public byte Kind { get; } = kind;
@@ -53,6 +53,8 @@ internal static partial class AudioRelay
         public float Pitch;                        // the last pitch sent; 0: none (under Lock)
         public int Ms { get; } = ms;               // a cooked one-shot's length, else 0
         public double Started { get; } = Now;
+        public long Session { get; } = Lifecycle.ServerSession;  // the server world it played in
+        public bool EndsWithWorld { get; } = endsWithWorld;      // a Game or Ambience sound, or one that follows its entity
         public Loop_? Loop;                        // PlayLoopOn
     }
 
@@ -258,9 +260,10 @@ internal static partial class AudioRelay
         float radius, long fadeNs, EntityId player)
     {
         if (cue.IsNone) return SoundHandle.None;
-        Start();
         var owner = ModContext.CurrentMod;
-        if (owner is { Alive: false }) owner = null;  // a late call: relayed as before, but nothing here keeps the gone mod
+        // a late call of an unloaded mod plays nothing: no unload would stop it on the clients any more
+        if (owner is { Alive: false }) return SoundHandle.None;
+        Start();
         if (owner is not null) AudioCore.Owner();  // its sounds stop on the clients too when it unloads (Retire)
         var token = NextToken();
         var speed = kind == KindOn ? Speed(entity) : 0;
@@ -298,13 +301,13 @@ internal static partial class AudioRelay
             if (!local.IsNone)
                 lock (Lock) NoteHostLocalLocked(token, local);
         }
-        Remember(token, owner, kind, player, m.Volume, cue);
+        Remember(token, owner, kind, player, m.Volume, cue, scene);
         AudioLog.Debug($"relay {KindName(kind)} {cue} -> {n} Kiln client(s){(Client.IsHosting ? " + the host" : "")} (token {token & ~AudioCore.RemoteBit})");
         return new SoundHandle(token);
     }
 
     // The server's record of a relayed sound: its last volume sent, while it can know the sound plays.
-    private static void Remember(uint token, ModContext? owner, byte kind, EntityId player, float volume, SoundId cue,
+    private static void Remember(uint token, ModContext? owner, byte kind, EntityId player, float volume, SoundId cue, SoundScene scene,
         Loop_? loop = null)
     {
         var ms = CookIndex.Cue(cue.Cue) is { Loop: false, DurationMs: > 0 } c ? c.DurationMs : 0;
@@ -313,23 +316,29 @@ internal static partial class AudioRelay
         {
             if (kind == KindMusic)  // it replaces the Kiln track on every client (KILN_AUDIO_MUSIC_SLOT)
                 foreach (var k in Tokens.Where(kv => kv.Value.Kind == KindMusic).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
-            Tokens[token] = new Sent_(owner, kind, player, volume, ends, ++_seq, ms) { Loop = loop };
+            // a client's world end stops its Game and Ambience sounds and every sound that follows an entity (kiln.audio's
+            // WorldEnded); a host's Music and Ui ones play on into its menu, so the server can't know those ended with the world
+            var endsWithWorld = kind == KindOn || scene is SoundScene.Game or SoundScene.Ambience;
+            Tokens[token] = new Sent_(owner, kind, player, volume, ends, ++_seq, ms, endsWithWorld) { Loop = loop };
             if (Tokens.Count > 2 * KeepUnended) Prune();
         }
     }
 
-    // Under Lock: forgets what has run out, then the oldest of more than KeepUnended without a known end.
+    // Under Lock: forgets what has run out (or ended with its world), then the oldest of more than KeepUnended without a known end.
     private static void Prune()
     {
-        var now = Now;
-        foreach (var k in Tokens.Where(kv => kv.Value.Ends is { } end && end <= now).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
+        foreach (var k in Tokens.Where(kv => !Plays(kv.Value)).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
         // a PlayLoopOn sound is kept: forgetting it would take it from everyone who comes near later
         var unended = Tokens.Where(kv => kv.Value.Ends is null && kv.Value.Loop is null).OrderBy(kv => kv.Value.Seq)
             .Select(kv => kv.Key).ToList();
         for (var i = 0; i < unended.Count - KeepUnended; i++) Tokens.Remove(unended[i]);
     }
 
-    private static bool Plays(Sent_ s) => s.Ends is not { } end || end > Now;
+    // It may still play on a client: not past a cooked one-shot's length, and not a sound its server world's end stopped (a
+    // hosted world closed: a mod for both sides stays loaded, so no unload ends its records).
+    private static bool Plays(Sent_ s) =>
+        (s.Ends is not { } end || end > Now) &&
+        !(s.EndsWithWorld && (s.Session != Lifecycle.ServerSession || Lifecycle.Phase == ServerPhase.Idle));
 
     /// <summary>The last volume sent for a relayed sound, while the server can know it plays; else null. Any thread.</summary>
     public static float? VolumeOf(uint token)
@@ -436,7 +445,7 @@ internal static partial class AudioRelay
         if (owner is not null) AudioCore.Owner();  // Retire ends it
         var token = NextToken();
         var play = new PlayMsg(KindOn, (byte)SoundScene.Game, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), 0, token);
-        Remember(token, owner, KindOn, EntityId.None, play.Volume, cue, new Loop_(play, radius) { Serial = SerialOf(entity) });
+        Remember(token, owner, KindOn, EntityId.None, play.Volume, cue, SoundScene.Game, new Loop_(play, radius) { Serial = SerialOf(entity) });
         Hear(token, Listeners());
         AudioLog.Debug($"relay loop {cue} on entity {entity} within {radius} m (token {token & ~AudioCore.RemoteBit})");
         return new SoundHandle(token);
