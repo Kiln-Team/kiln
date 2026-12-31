@@ -66,7 +66,7 @@ EARS_FEMALE = [(n, p, (t[0], t[1] - 0.03125, t[2]) if p == "j17_Head" else t, q)
 TAIL = [("tail_0", "j1_Pelvis", (0.0, 0.0, -0.125), (0.6, 0.0, 0.0, 0.8)), ("tail_1", "tail_0", (0.0, 0.0, -0.25), STRAIGHT), ("tail_2", "tail_1", (0.0, 0.0, -0.25), STRAIGHT),
         ("pouch", "j1_Pelvis", (0.125, 0.0, 0.0), STRAIGHT)]
 
-EAR = {"bone": "ear_L", "omega": 18, "damping": 0.75, "inertia": {"linear": 1, "vertical": 0.5, "angular": 0.25}, "gravity": -0.5, "wind": 0.125, "drag": 1.5, "tilt": 2,
+EAR = {"bone": "ear_L", "stiffness": 18, "damping": 0.75, "inertia": {"linear": 1, "vertical": 0.5, "angular": 0.25}, "gravityScale": -0.5, "wind": 0.125, "drag": 1.5, "tilt": 2,
        "maxTilt": 12, "squash": 0.25, "maxSquash": 0.125, "minOffset": [-0.0625, -0.03125, 0], "maxOffset": [0.015625, 0.0078125, 0.25], "scaleWithBoneSize": True}
 
 
@@ -90,7 +90,7 @@ def sets():
                                    rig={"springs": [{"bone": "tip_L"}, EAR, dict(EAR, bone="ear_R")], "followProportions": True}),
             # a strand and beside it a pouch on a spring, in one set
             "tail.kbones": BS.read(tail, p, MOD, "tail", where="tail", strands=[{"rootJoint": "tail_0", "tipJoint": "tail_2", "preset": "tail"}],
-                                   rig={"springs": [{"bone": "pouch", "omega": 12, "gravity": 1}], "bones": {"tail_0": {"followProportions": True}}}),
+                                   rig={"springs": [{"bone": "pouch", "stiffness": 12, "gravityScale": 1}], "bones": {"tail_0": {"followProportions": True}}}),
         }
     for name, n in (("shapes.kbones", 6), ("ears.kbones", 1), ("tail.kbones", 2)):
         _routes(out[name], n)

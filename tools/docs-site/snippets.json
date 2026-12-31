@@ -495,9 +495,10 @@
       "5": { "wrap": "method" },
       "6": { "wrap": "members" },
       "7": { "wrap": "members" },
-      "8": { "wrap": "method" },
+      "8": { "wrap": "members", "stubs": ["uint OurChest"] },
       "9": { "wrap": "method" },
-      "10": { "wrap": "members" }
+      "10": { "wrap": "method" },
+      "11": { "wrap": "members" }
     } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

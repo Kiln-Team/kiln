@@ -804,6 +804,9 @@ internal static unsafe class CharacterEditorRuntime
     private static readonly Dictionary<(ulong Owner, ulong TabKey), TabEntry> Tabs = new();
     private static readonly Dictionary<ulong, HashSet<ulong>> OwnerUploadedImages = new();
     private static readonly Dictionary<ulong, OwnerPreviewState> EditorPreviews = new();
+    // The body's part slots mods show on their own (Item 0: hidden), the last one set at the end. Local: Visuals.SetLocalPreview's in
+    // the creator, where no character wears them; they lie under CharacterEditor.SetPreview's.
+    private static readonly List<(ulong Owner, VisualSlot Slot, uint Item, bool Local)> PreviewedParts = [];
     private static readonly Dictionary<ulong, Dictionary<VisualSlot, VisualOverride>> VisualsLocalPreviews = new();
     // World session each owner's layer-0 copy was last set in (Visuals drops its local previews on a session change).
     private static readonly Dictionary<ulong, uint> VisualsLocalPreviewSessions = new();
@@ -887,6 +890,7 @@ internal static unsafe class CharacterEditorRuntime
             Tabs.Clear();
             OwnerUploadedImages.Clear();
             EditorPreviews.Clear();
+            PreviewedParts.Clear();
             VisualsLocalPreviews.Clear();
             VisualsLocalPreviewSessions.Clear();
             WatchedMods.Clear();
@@ -1078,14 +1082,16 @@ internal static unsafe class CharacterEditorRuntime
     }
 
     /// <summary>The look the open editor's figure shows, for its parts: a mod's in the preview (the one set last), else the
-    /// staged draft as it would be applied now. Null: no editor is open, or its opening is not known yet.</summary>
+    /// staged draft as it would be applied now; over either the parts mods show slot by slot. Null: no editor is open, or its
+    /// opening is not known yet.</summary>
     internal static EditedLook? Edited()
     {
         CharacterLook? previewed;
         CharacterLook game, opened;
-        LookOverlayValue? staged;
+        LookOverlayValue? layer;
         bool hair, beard;
         ushort? slot;
+        (ulong Owner, VisualSlot Slot, uint Item, bool Local)[] parts;
         lock (Gate)
         {
             if (_openedLook is not { } first || _host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return null;
@@ -1095,14 +1101,17 @@ internal static unsafe class CharacterEditorRuntime
             var key = DraftKey.For(in st);
             // Native may already be on another character while the UI still holds the last OPENED.
             if (key != _openedDraft) return null;
-            staged = ResolveEffectiveOverlay(Staged.GetValueOrDefault(key), game);
+            layer = ResolveEffectiveOverlay(Staged.GetValueOrDefault(key), game);
             previewed = EditorPreviews.Values.Where(p => p.Look is not null).MaxBy(p => p.LookSet)?.Look;
             hair = Shows(VisualSlot.Hair);
             beard = Shows(VisualSlot.Beard);
+            parts = [.. PreviewedParts.Where(p => !p.Local || previewed is null).OrderBy(p => !p.Local)];
         }
-        if (previewed is null) return new(slot, staged, game, opened, hair, beard);
-        var (shown, layer) = AppearanceRuntime.Split(previewed, game);
-        return new(slot, layer.IsEmpty ? null : layer, shown, opened, hair, beard);
+        if (previewed is not null) (game, layer) = AppearanceRuntime.Split(previewed, game);
+        // In the figure's own copy of the look, so everything about a part of the draft holds for these too.
+        if (parts.Length != 0) (layer ??= new()).Parts ??= new(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in parts) layer!.Parts![VisualsNative.ExtraBodyPartSlots[p.Slot - VisualSlot.BodyHead].ToString()] = p.Item;
+        return new(slot, layer is { IsEmpty: false } ? layer : null, game, opened, hair, beard);
 
         // a style a mod shows on its own (SetPreview(VisualOverride)) is in the game's setup already
         static bool Shows(VisualSlot style) => EditorPreviews.Values.Any(p =>
@@ -1650,7 +1659,12 @@ internal static unsafe class CharacterEditorRuntime
         if (EventPageGone) return;
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (!IsBodySlot(entry.Slot))
-            throw new ArgumentException($"{api}: slot {entry.Slot} is not a character body slot (use Skin, EyeBrows, Eyes, Hair, or Beard)", nameof(entry));
+            throw new ArgumentException($"{api}: slot {entry.Slot} is not a character body slot (use Skin, EyeBrows, Eyes, Hair, Beard, or BodyHead to BodyFeet)", nameof(entry));
+        if (VisualsNative.IsBodyPartSlot((uint)entry.Slot))
+        {
+            SetPreviewPart(entry, owner, mod, screen, api);
+            return;
+        }
 
         var isClear = !entry.Hidden && entry.Item is null && entry.Colors is null && entry.GradientColor.IsNone;
         if (!isClear && (!_host.NativeAvailable || !_host.PreviewAvailable))
@@ -1688,6 +1702,32 @@ internal static unsafe class CharacterEditorRuntime
         CharacterEditorParts.Refresh();
     }
 
+    // A body part in one of the game's slots. The previews' own table in native has no row for it: the figure wears it as it wears
+    // a part of the draft (Edited).
+    private static void SetPreviewPart(VisualOverride entry, ulong owner, ModContext? mod, long screen, string api)
+    {
+        if (entry.Colors is not null || !entry.GradientColor.IsNone)
+            throw new ArgumentException($"{api}: {entry.Slot} cannot carry colours (body parts take the character's skin, eyebrow and " +
+                "eye colours: use VisualOverride.Recolor with Skin, EyeBrows or Eyes)", nameof(entry));
+        var row = VisualsNative.ToNative(new EntityId(1), entry, localPreview: true, api);  // the world's rules for everything else
+        if (row.Mode != VisualsNative.ModeNone && !_host.PreviewPartsAvailable)
+            throw ServiceCaps.Unavailable(CharacterEditor.PreviewPartsCapability, "the game's character preview can't wear mods' body parts here");
+
+        WatchMod(mod);
+        lock (Gate)
+        {
+            if (mod is { Alive: false } || screen != _screen) return;
+            SetPreviewedPartLocked(owner, entry, local: false);
+        }
+        CharacterEditorParts.Refresh();
+    }
+
+    private static void SetPreviewedPartLocked(ulong owner, VisualOverride entry, bool local)
+    {
+        PreviewedParts.RemoveAll(p => p.Owner == owner && p.Slot == entry.Slot && p.Local == local);
+        if (entry.Hidden || entry.Item is not null) PreviewedParts.Add((owner, entry.Slot, entry.Item?.Value ?? 0, local));
+    }
+
     internal static void ClearPreview(Assembly callerAssembly)
     {
         const string api = "CharacterEditor.ClearPreview";
@@ -1706,6 +1746,7 @@ internal static unsafe class CharacterEditorRuntime
         {
             if (mod is { Alive: false } || screen != _screen) return;
             EditorPreviews.Remove(owner);
+            PreviewedParts.RemoveAll(p => p.Owner == owner && !p.Local);
             if (_host.NativeAvailable)
                 _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
         }
@@ -1719,6 +1760,17 @@ internal static unsafe class CharacterEditorRuntime
     internal static void SyncVisualsLocalPreview(ulong owner, VisualOverride entry)
     {
         if (owner == 0 || !IsBodySlot(entry.Slot)) return;
+        if (VisualsNative.IsBodyPartSlot((uint)entry.Slot))
+        {
+            lock (Gate)
+            {
+                // At the barber the character itself wears it, and the figure what the character wears.
+                if (_cachedMode != CharacterEditorMode.Creation) return;
+                SetPreviewedPartLocked(owner, entry, local: true);
+            }
+            CharacterEditorParts.Refresh();
+            return;
+        }
         var isClear = !entry.Hidden && entry.Item is null && entry.Colors is null && entry.GradientColor.IsNone;
 
         CharacterEditorNative.PreviewStruct native = default;
@@ -1761,12 +1813,14 @@ internal static unsafe class CharacterEditorRuntime
     internal static void SyncVisualsLocalPreviewClearOwner(ulong owner)
     {
         if (owner == 0) return;
-        bool had;
+        bool had, part;
         lock (Gate)
         {
             had = VisualsLocalPreviews.Remove(owner);
             VisualsLocalPreviewSessions.Remove(owner);
+            part = PreviewedParts.RemoveAll(p => p.Owner == owner && p.Local) != 0;
         }
+        if (part) CharacterEditorParts.Refresh();
         if (had && _host.NativeAvailable && _host.PreviewAvailable)
             _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerVisuals);
     }
@@ -2018,6 +2072,7 @@ internal static unsafe class CharacterEditorRuntime
                     // A SetDraft already made for this session (its OPENED was still queued) stays.
                     staged = Staged.GetValueOrDefault(opened)?.Overlay;
                     EditorPreviews.Clear();
+                    PreviewedParts.Clear();
                 }
                 if (staleVisuals is not null && _host.PreviewAvailable)
                 {
@@ -2063,6 +2118,7 @@ internal static unsafe class CharacterEditorRuntime
                     if (mode == CharacterEditorMode.Creation)
                         ForgetVisualsLocalPreviewsLocked();
                     EditorPreviews.Clear();
+                    PreviewedParts.Clear();
                     _screen++;
                     _cachedMode = CharacterEditorMode.None;
                     _cachedCharacter = CharacterKey.None;
@@ -2209,6 +2265,7 @@ internal static unsafe class CharacterEditorRuntime
             }
             OwnerUploadedImages.Remove(owner);
             EditorPreviews.Remove(owner);
+            PreviewedParts.RemoveAll(p => p.Owner == owner);
             VisualsLocalPreviews.Remove(owner);
             VisualsLocalPreviewSessions.Remove(owner);
         }
@@ -2455,7 +2512,7 @@ internal static unsafe class CharacterEditorRuntime
     }
 
     internal static bool IsBodySlot(VisualSlot slot) =>
-        slot is VisualSlot.Skin or VisualSlot.EyeBrows or VisualSlot.Eyes or VisualSlot.Hair or VisualSlot.Beard;
+        slot is >= VisualSlot.Skin and <= VisualSlot.BodyFeet;
 
     internal static ulong HashId(string id)
     {
