@@ -37,6 +37,7 @@
 #include "services/kiln_survivors.h"
 #include "services/kiln_world.h"
 #include "../combat/gate_note.h"
+#include "../world/entity_list.h"
 #include "survivors_core.h"
 #include "summon_staff.h"
 #include "../../core/src/tick_post_internal.h"
@@ -56,6 +57,7 @@ const KilnCreaturesApi* C = nullptr;
 const KilnPlayersApi* P = nullptr;
 const KilnGameplayApi* G = nullptr;
 const KilnBuildApi* B = nullptr;
+const KilnWorldChangesInternalApi* g_world_changes = nullptr;  // which entities came and went; null: not on this build
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -188,13 +190,11 @@ std::vector<KilnEntity> find_all(uint32_t hash) {
     v.resize(std::min<size_t>(n, v.size()));
     return v;
 }
-void refresh_entities(bool force = false) {
-    const uint64_t st = step_now();
-    if (!force && st == g_ent_step) return;
-    g_ent_step = st;
+void take_entities(uint64_t step, const std::vector<KilnEntity>& saved) {
+    g_ent_step = step;
     g_by_npc.clear();
     g_npc_of.clear();
-    for (KilnEntity e : find_all(h_saved)) {
+    for (KilnEntity e : saved) {
         KilnEntitySnapshot s{};
         s.size = sizeof s;
         if (S->entity_info(e, &s) != KILN_OK || !s.has_template) continue;
@@ -202,6 +202,9 @@ void refresh_entities(bool force = false) {
         g_by_npc[id].push_back(e);
         g_npc_of[e] = id;
     }
+}
+void refresh_entities() {
+    if (const uint64_t st = step_now(); st != g_ent_step) take_entities(st, find_all(h_saved));
 }
 std::vector<KilnEntity> entities_of(uint32_t npc_id) {
     refresh_entities();
@@ -1098,6 +1101,9 @@ void advance(Req& r, uint64_t now, uint64_t step) {
 
 uint64_t g_next_observe = 0, g_observe_from = 0;
 bool g_observed_once = false;
+// observe's survivors: it asks once a second for as long as a world runs, and they hardly ever come or go. A request takes
+// its own look at the world (refresh_entities).
+kw::EntityList g_observed{640};
 // The baseline is taken 10 s after a world started: the game fills the NPCs' side of their beds from the saved bed side
 // over its first updates after a load, and that is no change a mod should hear of. Runs on Pre (at most once a second)
 // only when an event observer has polled t_events() and no bed write is in flight, so idle worlds never wake WaitWorldJobs.
@@ -1112,7 +1118,9 @@ void observe(uint64_t now) {
     }
     for (const auto& r : g_active)
         if (r->stage >= 20) return;
-    g_ent_step = ~0ull;
+    const uint64_t step = step_now();
+    kw::WorldPorts ports{W, g_world_changes, h_saved};
+    take_entities(step, g_observed.update(step, ports));
     const auto zs = zones();
     const uint32_t n = roster_count();
     for (uint32_t i = 0; i < n; ++i) {
@@ -1196,6 +1204,7 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     g_observe_from = 0;
     g_next_observe = 0;
     g_ent_step = ~0ull;
+    g_observed.reset();
 }
 
 // ---- the table
@@ -1382,6 +1391,9 @@ void survivors_ready() {
     P = svc<KilnPlayersApi>(KILN_PLAYERS_SERVICE, 1);
     G = svc<KilnGameplayApi>(KILN_GAMEPLAY_SERVICE, 1);
     B = svc<KilnBuildApi>(KILN_BUILD_SERVICE, 1);
+    if (const auto* changes = svc<KilnWorldChangesInternalApi>(KILN_WORLD_CHANGES_INTERNAL_SERVICE, KILN_WORLD_CHANGES_INTERNAL_VERSION);
+        changes && changes->header.version == KILN_WORLD_CHANGES_INTERNAL_VERSION && changes->read)
+        g_world_changes = changes;
     const bool staff_ok = staff::ready(A, O, P, K);
     row("survivors.summoning", staff_ok, staff::reason(),
         staff_ok ? "Summoning Staff placement and bed decisions" :
