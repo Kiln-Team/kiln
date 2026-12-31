@@ -1353,6 +1353,11 @@ static void test_prepare(const uint8_t* held, const uint8_t* unknown) {
     check(playing() == before + 64, "prepare: a frame starts no more than the queue does");
     ticks(15);
     check(playing() == before + 1024, "prepare: all of them");
+    g_ms_ahead += 1'000;
+    ticks(1);
+    const uint64_t asked = sim_load_states();
+    ticks(20);
+    check(sim_load_states() == asked && playing() == before + 1024, "prepare: and they are looked after once a second, not in every frame");
     core_prepare_retire(5);
     ticks(1);
     check(playing() == before, "prepare: and all end with their mod");

@@ -23,6 +23,7 @@ unsigned sim_culling_writes();
 uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();
+uint64_t sim_load_states();  // how often it was asked where a VFX is
 // The effects' data store of the simulated game (data_store.h): further VFX it knows, what each takes (-1: not known, as at first),
 // what preloads may hold (no limit at first), what data_use answers (null: nothing, as at first), and what an effect still needs.
 void sim_add_known(const uint8_t guid[16]);

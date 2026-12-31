@@ -35,7 +35,7 @@ constexpr uint32_t kMaxLive = 16384;
 constexpr uint32_t kMaxStartsPerUpdate = 64;
 constexpr float kPrepareMaxS = 600.f;
 constexpr size_t kMaxPrepared = 1024;      // each takes an instance of the game's, which has room for a few thousand
-constexpr uint64_t kPrepareAgainMs = 1000; // a prepared VFX that ended by itself is played again, not more often than this
+constexpr uint64_t kPrepareAgainMs = 1000; // how often a prepared VFX is looked after: one that ended by itself is played again then
 constexpr float kPrepareHeightM = 1e6f;    // kiln-game-value: not a game value: Kiln's own choice, far above every place and past every distance an effect is drawn from
 constexpr uint64_t kPendingTimeoutMs = 10000;
 // A hosting player's own server world has a new entity (an open wing) a few steps before their game's world gets its copy. A play on it
@@ -128,7 +128,7 @@ struct Prepared {
     std::map<KilnOwner, uint64_t> until;  // of now_ms()
     void* fxc = nullptr;
     uint32_t fx = 0;
-    uint64_t started_ms = 0;
+    uint64_t started_ms = 0, looked_ms = 0;
 };
 std::map<std::string, Prepared> g_prepared;
 std::set<KilnOwner> g_prepare_retired;
@@ -928,11 +928,14 @@ void update_prepared(Game& game, const Frame& f) {
         const uint8_t* guid = reinterpret_cast<const uint8_t*>(it->first.data());
         Prepared& p = it->second;
         std::erase_if(p.until, [now](const auto& u) { return u.second <= now; });
-        uint32_t instance = 0;
-        if (p.fx && (p.fxc != f.fxc || !game.lookup(f, p.fx, &instance))) p.fx = 0;
         bool gone = p.until.empty();
+        // Not every frame: up to 1,024 of them are kept, and the game ends none of them by itself.
+        const bool look = gone || now - p.looked_ms >= kPrepareAgainMs;
+        if (look) p.looked_ms = now;
+        uint32_t instance = 0;
+        if (p.fx && (p.fxc != f.fxc || (look && !game.lookup(f, p.fx, &instance)))) p.fx = 0;
         // The play is there and the VFX is not: its instance ended by itself, and nobody holds the VFX any more. So once more.
-        const bool lost = p.fx && now - p.started_ms >= kPrepareAgainMs && game.load_state(guid) == KILN_VFX_UNLOADED;
+        const bool lost = p.fx && look && !gone && game.load_state(guid) == KILN_VFX_UNLOADED;
         if (p.fx && (gone || lost)) {
             game.stop(f, p.fx, true);
             p.fx = 0;
@@ -947,7 +950,7 @@ void update_prepared(Game& game, const Frame& f) {
                 at.rot[3] = at.scale[0] = at.scale[1] = at.scale[2] = 1.f;
                 p.fx = game.play_at(f, guid, at, FxParams{}, FxTiming{});
                 p.fxc = f.fxc;
-                p.started_ms = now;
+                p.started_ms = p.looked_ms = now;
             }
             gone = known == 0;
         }

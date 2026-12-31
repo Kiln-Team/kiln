@@ -211,6 +211,7 @@ public:
     }
     // as the game: loaded while something plays it or a preload keeps it (what the game keeps idle is not simulated)
     int load_state(const uint8_t guid[16]) override {
+        ++load_states;
         const int64_t slot = map_slot(map(nullptr), guid);
         if (slot < 0) return -1;
         bool there = loaded_.contains(std::string(reinterpret_cast<const char*>(guid), 16));
@@ -277,7 +278,7 @@ public:
     bool shrink_table_ = false;
     void tick() { ++updates_; }
     uint64_t updates_ = 0;
-    uint64_t last_param_hash = 0, last_param_type = 0, last_param_instance = 0, last_param_size = 0, params_applied = 0, preloads = 0;
+    uint64_t last_param_hash = 0, last_param_type = 0, last_param_instance = 0, last_param_size = 0, params_applied = 0, preloads = 0, load_states = 0;
     uint8_t last_param[16] = {};
     FxParams last_start{};
     FxTiming last_timing{};
@@ -463,6 +464,7 @@ void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float) {
     std::memcpy(first_float, sim()->last_param, sizeof(float));
 }
 uint64_t sim_preloads() { return sim()->preloads; }
+uint64_t sim_load_states() { return sim()->load_states; }
 void sim_add_known(const uint8_t guid[16]) { sim()->add_known(guid); }
 void sim_set_data_bytes(int64_t bytes) { sim()->data_bytes_ = bytes; }
 void sim_set_data_missing(uint32_t bytes) { sim()->data_missing_ = bytes; }
