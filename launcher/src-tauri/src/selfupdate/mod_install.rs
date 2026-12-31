@@ -10,10 +10,11 @@
 use kiln_launcher_lib::commands::TaskId;
 use kiln_launcher_lib::commands::app::{launcher_log, spawn_task, to_value};
 use super::mod_updates::{for_preview, install_linked, running_or_starting, say_kiln, with_ctx};
-use super::site::Connections;
+use super::site::{Connections, chosen_with};
 use kiln_launcher_lib::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::crucible::links;
+use kiln_mod_updates::choice::{self, Choice};
 use kiln_mod_updates::crucible::site::install::{self, Found, Looked, Pulled};
 use kiln_mod_updates::crucible::site::updates::Site;
 use kiln_mod_updates::crucible::site::{ModLink, server};
@@ -226,10 +227,39 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
     let name = found.about().title;
     match target {
         Target::Profile { id } => {
+            let said = of(token, |o| o.profiles.get(&id).cloned())?;
+            if matches!(said.row, install::Row::Same { from: Some(_), .. }) {
+                let dirs = blocking(dirs).await?;
+                return Ok(spawn_task(&app, "mod_install_link", format!("Linking {name}"), move |_| {
+                    let connections = Connections::new(false);
+                    let site = site_of(&connections, &dirs)?;
+                    with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
+                        install::take_over_as_shown(ctx, &site, &found, &id, &said, confirmed)?;
+                        if stay == Some(true) {
+                            stay_for(&dirs, &found);
+                        }
+                        Ok(serde_json::json!({ "linked": true }))
+                    })
+                }));
+            }
             install_linked(app, game_id, format!("Installing {name}"), stay_version(token, stay)?, profile_plan(token, id, confirmed)?).await
         }
         Target::Server { id } => {
             let said = of(token, |o| o.servers.get(&id).cloned())?;
+            if matches!(said.row, install::Row::Same { from: Some(_), .. }) {
+                let dirs = blocking(dirs).await?;
+                return Ok(spawn_task(&app, "mod_install_link", format!("Linking {name}"), move |_| {
+                    let connections = Connections::new(false);
+                    let site = site_of(&connections, &dirs)?;
+                    with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
+                        server::take_over_as_shown(ctx, &site, &found, &instance::get(&id)?, &said, confirmed)?;
+                        if stay == Some(true) {
+                            stay_for(&dirs, &found);
+                        }
+                        Ok(serde_json::json!({ "linked": true }))
+                    })
+                }));
+            }
             // (an older copy there, or a server on another computer: the update's own way, its task and its questions)
             if said.update {
                 return install_linked(app, game_id, format!("Installing {name}"), None, move |ctx| {
@@ -244,6 +274,13 @@ pub async fn mod_install_start(app: AppHandle, token: u64, target: Target, confi
                 server_download(&dirs, game_id.as_deref(), token, id, confirmed, p)
             }))
         }
+    }
+}
+
+fn stay_for(dirs: &DataDirs, found: &Found) {
+    if let Some((kind, id)) = found.mods().into_iter().next() {
+        let _ = choice::set_mods(dirs, &chosen_with(dirs, kind, &id), Choice::Stay)
+            .inspect_err(|e| launcher_log("updates", &format!("{id}: \"stay on this version\" was not kept: {}", e.message)));
     }
 }
 

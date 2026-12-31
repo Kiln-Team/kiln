@@ -293,8 +293,13 @@ pub enum Row {
     New,
     /// In the Library, not in this profile: nothing to download.
     InLibrary,
-    /// `key`: the mod in the profile (`<kind>/<id>`).
-    Same { key: String },
+    /// `key`: the mod in the profile (`<kind>/<id>`). `from`: when set, the copy has the same bytes from another place;
+    /// taking it over switches its updates to kiln.nexus without a download.
+    Same {
+        key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<From>,
+    },
     Older { have: String },
     Newer { have: String },
     /// `newer`: the player's copy has the higher version.
@@ -417,7 +422,7 @@ pub struct View {
 impl View {
     /// Only the player's yes lets it in.
     fn asks(&self) -> bool {
-        self.new_owner || self.withdrawn || matches!(self.row, Row::Newer { .. } | Row::Elsewhere { .. })
+        self.new_owner || self.withdrawn || matches!(self.row, Row::Newer { .. } | Row::Elsewhere { .. } | Row::Same { from: Some(_), .. })
     }
 }
 
@@ -451,14 +456,30 @@ impl Copies<'_> {
         self.receipts.receipt(r).and_then(|x| x.artifact_sha256.as_deref()) == Some(self.record.files[n].sha256.as_str())
     }
 
-    /// Exactly the version asked about.
-    pub fn is_this(&self, r: &LibraryRef) -> bool {
+    /// Exactly the version asked about, already this project's.
+    pub fn is_this(&self, site: &Site, r: &LibraryRef) -> bool {
+        (self.ledger.of(r).is_some_and(|c| c.project == self.project && c.is(&self.record.id))
+            || self.ledger.of(r).is_none() && self.ledger.linked(r).is_some_and(|a| a.project == self.project) && self.same_file(r))
+            && !site.elsewhere(r, self.project)
+    }
+
+    /// Same file as this version, from another place (not mapped by hand and not another project of the site): can
+    /// become this project's without a download or change of files.
+    pub fn take_over(&self, site: &Site, r: &LibraryRef) -> bool {
+        self.same_file(r)
+            && self.elsewhere(site, r)
+            && self.receipts.manual(r.kind, &r.id).is_none()
+            && self.ledger.of(r).is_none()
+    }
+
+    /// Exactly the version asked about, or the same bytes from another place.
+    pub fn is_version(&self, r: &LibraryRef) -> bool {
         self.ledger.of(r).is_some_and(|c| c.project == self.project && c.is(&self.record.id)) || self.same_file(r)
     }
 
     /// This project's: it came from there, or it is one of this version's files.
     pub fn is_own(&self, r: &LibraryRef) -> bool {
-        self.ledger.of(r).is_some_and(|c| c.project == self.project) || self.is_this(r)
+        self.ledger.of(r).is_some_and(|c| c.project == self.project) || self.is_version(r)
     }
 
     /// Not this project's, as far as Kiln knows: only the player's yes puts this version in its place. (A mod the player
@@ -565,7 +586,7 @@ pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(M
         let Some(of) = of_record(record, *kind, id) else { continue };
         let name = found.name(*kind, id);
         match present.iter().find(|h| h.kind == *kind && h.r.id.eq_ignore_ascii_case(id)) {
-            Some(h) if copies.is_this(&h.r) => {}
+            Some(h) if copies.is_this(site, &h.r) || copies.take_over(site, &h.r) || of.file > 0 && copies.is_version(&h.r) => {}
             // (one the player put in the place of an optional file's stays; only a tick of theirs changes it)
             Some(h) if picks.have.contains(&of.file) && copies.elsewhere(site, &h.r) => {}
             Some(h) => {
@@ -661,7 +682,10 @@ pub fn view_with(ctx: &Ctx, site: &Site, found: &Found, profile: &str, ticks: Op
     let of_main = |h: &&Have| if ledger.is_optional(&h.r) { lists(&own, h.kind, &h.r.id) } else { !is_beside(record, h) };
     let is_main = |h: &&Have| h.kind == main_kind && h.r.id.eq_ignore_ascii_case(&main_id);
     let main_first = |list: Vec<&'_ Have>| -> Option<Have> { list.iter().copied().find(is_main).or(list.first().copied()).cloned() };
-    let changing: Vec<&Have> = present.iter().filter(|h| !copies.is_this(&h.r)).chain(&dropped).collect();
+    // (an optional file's copy with the same bytes stays, wherever it came from)
+    let need_change = |h: &Have| !copies.is_this(site, &h.r) && (!copies.take_over(site, &h.r) || pins.by(h.kind, &h.r.id).is_some())
+        && !(is_beside(record, h) && copies.is_version(&h.r));
+    let changing: Vec<&Have> = present.iter().filter(|h| need_change(h)).chain(&dropped).collect();
     let own_changing: Vec<&Have> = changing.iter().copied().filter(of_main).collect();
     let pack = changing.iter().find_map(|h| pins.by(h.kind, &h.r.id));
     let other = own_changing.iter().find(|h| copies.elsewhere(site, &h.r));
@@ -675,7 +699,8 @@ pub fn view_with(ctx: &Ctx, site: &Site, found: &Found, profile: &str, ticks: Op
         let have = copies.version(&old.r);
         if copies.is_older(&old.r, found.newest.as_deref()) { Row::Newer { have } } else { Row::Older { have } }
     } else if let Some(first) = main_first(present.iter().filter(of_main).collect()) {
-        Row::Same { key: key(first.kind, &first.r.id) }
+        let from = main_first(present.iter().filter(of_main).filter(|h| copies.take_over(site, &h.r)).collect()).map(|h| copies.came_from(&h.r));
+        Row::Same { key: key(first.kind, &first.r.id), from }
     } else if held {
         Row::InLibrary
     } else {
@@ -714,7 +739,7 @@ pub fn view_with(ctx: &Ctx, site: &Site, found: &Found, profile: &str, ticks: Op
 
     let running = crate::modpack::pack::running_game(dirs, &profile.id, &mut |g| (ctx.running)(g))?;
     let parts = found.parts(|kind, id| {
-        present.iter().find(|h| h.kind == kind && h.r.id.eq_ignore_ascii_case(id) && !copies.is_this(&h.r)).map(|h| copies.version(&h.r))
+        present.iter().find(|h| h.kind == kind && h.r.id.eq_ignore_ascii_case(id) && need_change(h)).map(|h| copies.version(&h.r))
     });
     let goes_in = |kind: ModKind, id: &str| group.mods.iter().any(|m| m.kind == kind && m.id.eq_ignore_ascii_case(id))
         || group.brings.iter().any(|a| a.kind == kind && a.id.eq_ignore_ascii_case(id));
@@ -776,7 +801,7 @@ fn unknown(copies: &Copies, h: &Have) -> bool {
 
 /// Nobody knows what became of the copy in this version. (One of this very version stays as it is.)
 pub(super) fn waits(copies: &Copies, h: &Have) -> bool {
-    unknown(copies, h) && !copies.is_this(&h.r)
+    unknown(copies, h) && !copies.is_version(&h.r)
 }
 
 /// What the ticks themselves stop: a file for another Kiln, or (`waits`) files nobody can say anything of just now.
@@ -888,4 +913,63 @@ pub fn as_shown(ctx: &Ctx, site: &Site, found: &Found, profile: &str, said: &Vie
 pub fn install(ctx: &Ctx, plan: &Plan, yes: bool, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
     let plan = if yes { confirmed(plan) } else { plan.clone() };
     apply::update(ctx, &plan, None, progress)
+}
+
+/// Other mods of the version in the Library that came out of the exact same files, its optional ones too.
+pub(super) fn add_archive_siblings(dirs: &DataDirs, site: &Site, found: &Found, copies: &Copies, refs: &mut Vec<LibraryRef>) {
+    for receipt in &copies.receipts.receipts {
+        let r = &receipt.library_ref;
+        if !refs.contains(r)
+            && of_record(&found.record, r.kind, &r.id).is_some()
+            && copies.take_over(site, r)
+            && apply::in_library(dirs, r)
+        {
+            refs.push(r.clone());
+        }
+    }
+}
+
+fn take_over_now(dirs: &DataDirs, site: &Site, found: &Found, profile: &str) -> Result<usize> {
+    let profile = crate::profile::get(dirs, profile)?;
+    let pins = Pins::of(dirs, &profile.id)?;
+    let ledger = site.ledger();
+    let receipts = site.receipts()?;
+    let copies = Copies { ledger: &ledger, receipts: &receipts, project: &found.project.id, record: &found.record };
+    let present: Vec<Have> = found.mods().iter().filter_map(|(k, id)| have(&profile, *k, id)).collect();
+    if present.iter().any(|h| pins.by(h.kind, &h.r.id).is_some() && !copies.is_this(site, &h.r)) {
+        return Ok(0);
+    }
+    let mut refs: Vec<LibraryRef> = present.iter().filter(|h| copies.take_over(site, &h.r)).map(|h| h.r.clone()).collect();
+    if refs.is_empty() {
+        return Ok(0);
+    }
+    add_archive_siblings(dirs, site, found, &copies, &mut refs);
+    super::updates::record_take_over(dirs, &refs, &found.record, found.owner())?;
+    site.read_again();
+    Ok(refs.len())
+}
+
+/// Links the profile's copies that are byte for byte `found`'s file to this project (`How::Hash`), without downloading
+/// or changing any file. Returns how many copies were linked (0 if nothing could be taken over now).
+pub fn take_over(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<usize> {
+    let (view, _) = view(ctx, site, found, profile)?;
+    if !matches!(view.row, Row::Same { from: Some(_), .. }) {
+        return Ok(0);
+    }
+    take_over_now(ctx.dirs, site, found, profile)
+}
+
+/// Right after the install window's button for a same-file copy from elsewhere: links it if the profile still matches
+/// what the window `said`. Err with reason `changed` if anything changed meanwhile.
+pub fn take_over_as_shown(ctx: &Ctx, site: &Site, found: &Found, profile: &str, said: &View, yes: bool) -> Result<usize> {
+    let (now, _) = view(ctx, site, found, profile)?;
+    let same = View { running: said.running, download_bytes: said.download_bytes, ..now.clone() } == *said;
+    if !same || !matches!(now.row, Row::Same { from: Some(_), .. }) || !yes {
+        return Err(changed());
+    }
+    let n = take_over_now(ctx.dirs, site, found, profile)?;
+    if n == 0 {
+        return Err(changed());
+    }
+    Ok(n)
 }

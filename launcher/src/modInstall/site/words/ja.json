@@ -173,6 +173,7 @@
     "serverStaged": "サーバーは動いたままです。次の再起動で反映されます。",
     "working": "インストール中…",
     "done": "{name} をインストールしました",
+    "linked": "{name}: 以後の更新は kiln.nexus から届きます",
     "failed": "何もインストールされませんでした",
     "optional": {
       "title": "オプションファイル",

@@ -21,7 +21,7 @@ mod steps;
 pub use ledger::{How, Installed, Question};
 pub use notes::{Asked, Pulled, SiteNote, Together, WithFiles};
 pub use steps::record_install;
-pub(in crate::crucible::catalog) use steps::{Needed, Place, Stopped, entry, file_title, fits, lists, mods_in, mods_of, of_record};
+pub(in crate::crucible::catalog) use steps::{Needed, Place, Stopped, entry, file_title, fits, lists, mods_in, mods_of, of_record, record_take_over};
 
 use super::{Client, Failure, Feed};
 use crate::Result;
@@ -113,7 +113,7 @@ impl<'a> Site<'a> {
     }
 
     /// After a download or a check wrote to them.
-    fn read_again(&self) {
+    pub(in crate::crucible::catalog) fn read_again(&self) {
         self.ledger.replace(None);
         self.receipts.replace(None);
     }

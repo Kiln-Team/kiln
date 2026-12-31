@@ -304,6 +304,8 @@ pub async fn mod_browse_pages(target: Target) -> Result<BTreeMap<String, ModPage
 pub enum Going {
     Going { task: TaskId },
     Ask { link: String, why: Ask },
+    /// The target already had this exact file from elsewhere, and its updates now come from kiln.nexus.
+    Linked,
     Have,
     Failed { trouble: Trouble },
 }
@@ -417,8 +419,37 @@ fn changed_target() -> Error {
     Error::new(ErrorCode::Conflict, "The destination changed. Nothing was installed.")
 }
 
+fn press_log_line(project: &str, kind: &str, result: &Result<Going, Error>) -> String {
+    let id: String = project.chars().filter(|c| !c.is_control()).take(64).collect();
+    let answer = match result {
+        Ok(Going::Going { .. }) => "going".to_string(),
+        Ok(Going::Ask { why, .. }) => {
+            let word = serde_json::to_value(why).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+            format!("ask ({word})")
+        }
+        Ok(Going::Linked) => "linked".to_string(),
+        Ok(Going::Have) => "have".to_string(),
+        Ok(Going::Failed { trouble }) => format!("failed ({})", trouble.why),
+        Err(e) => format!("error ({})", e.code.as_str()),
+    };
+    format!("{id} ({kind}): {answer}")
+}
+
 pub(crate) fn press(sink: &Sink, dirs: &DataDirs, project: &str, version: Option<String>, stay: bool, target: Target, game_id: Option<String>)
-    -> Result<Going, Error> {
+    -> Result<Going, Error>
+{
+    let kind = match &target {
+        Target::Profile { .. } => "profile",
+        Target::Server { .. } => "server",
+    };
+    let result = press_inner(sink, dirs, project, version, stay, target, game_id);
+    launcher_log("browse", &press_log_line(project, kind, &result));
+    result
+}
+
+fn press_inner(sink: &Sink, dirs: &DataDirs, project: &str, version: Option<String>, stay: bool, target: Target, game_id: Option<String>)
+    -> Result<Going, Error>
+{
     let key = (target.key(), project.to_string());
     if let Some(task) = task_of(&key) {
         return Ok(Going::Going { task });
@@ -443,18 +474,32 @@ pub(crate) fn press(sink: &Sink, dirs: &DataDirs, project: &str, version: Option
     if before != destination(dirs, &target)? {
         return Err(changed_target());
     }
-    let (press, total) = with_ctx(dirs, game_id.as_deref(), &for_preview, |ctx| Ok(match &target {
+    let (press, total, linked) = with_ctx(dirs, game_id.as_deref(), &for_preview, |ctx| match &target {
         Target::Profile { id } => {
             let (view, plan) = install::view(ctx, &site, &found, id)?;
-            (at_once::press(&found, &view, &plan), view.download_bytes)
+            let press = at_once::press(&found, &view, &plan);
+            let linked = if press == Press::TakeOver { install::take_over(ctx, &site, &found, id)? } else { 0 };
+            Ok((press, view.download_bytes, linked))
         }
         Target::Server { id } => {
-            let (view, plan) = server::view(ctx, &site, &found, &instance::get(id)?)?;
-            (at_once::press_server(&found, &view, &plan), view.download_bytes)
+            let host = Live::new(instance::get(id)?);
+            let (view, plan) = server::view_on(ctx, &site, &found, &host)?;
+            let press = at_once::press_server(&found, &view, &plan);
+            let linked = if press == Press::TakeOver { server::take_over_on(ctx, &site, &found, &host)? } else { 0 };
+            Ok((press, view.download_bytes, linked))
         }
-    }))?;
+    })?;
     match press {
         Press::Have => return Ok(Going::Have),
+        Press::TakeOver => {
+            if linked > 0 {
+                if stay {
+                    let _ = stays(dirs, &found);
+                }
+                return Ok(Going::Linked);
+            }
+            return Ok(Going::Have);
+        }
         Press::Ask(why) => return Ok(Going::Ask { link: link.url(), why }),
         Press::Go => {}
     }
@@ -606,8 +651,13 @@ mod tests {
     fn what_the_page_gets_has_the_names_it_reads() {
         assert_eq!(serde_json::to_value(Going::Going { task: "t".into() }).unwrap(), json!({ "state": "going", "task": "t" }));
         assert_eq!(serde_json::to_value(Going::Ask { link: "l".into(), why: Ask::NoWayBack }).unwrap(), json!({ "state": "ask", "link": "l", "why": "no-way-back" }));
+        assert_eq!(serde_json::to_value(Going::Linked).unwrap(), json!({ "state": "linked" }));
         assert_eq!(serde_json::to_value(Going::Have).unwrap(), json!({ "state": "have" }));
         assert_eq!(serde_json::to_value(Going::Failed { trouble: closed() }).unwrap(),
             json!({ "state": "failed", "trouble": { "why": "closed", "retryAfter": null, "min": null } }));
+        assert_eq!(press_log_line("prj_abc", "profile", &Ok(Going::Linked)), "prj_abc (profile): linked");
+        assert_eq!(press_log_line("prj_abc", "server", &Ok(Going::Ask { link: "l".into(), why: Ask::Elsewhere })), "prj_abc (server): ask (elsewhere)");
+        assert_eq!(press_log_line("prj_abc", "profile", &Ok(Going::Have)), "prj_abc (profile): have");
+        assert_eq!(press_log_line("prj_abc", "profile", &Ok(Going::Failed { trouble: closed() })), "prj_abc (profile): failed (closed)");
     }
 }

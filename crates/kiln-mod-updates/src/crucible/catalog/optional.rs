@@ -84,7 +84,7 @@ impl Picks {
             Some(ids) => offered.iter().copied().filter(|n| ids.contains(&record.files[*n].sha256)).collect(),
         };
         // one that stays as it is asks for nothing: what it needs was there, or was taken out on purpose
-        let stays = |n: usize| have.contains(&n) && copies_of(n).filter(|h| copies.is_own(&h.r)).all(|h| copies.is_this(&h.r));
+        let stays = |n: usize| have.contains(&n) && copies_of(n).filter(|h| copies.is_own(&h.r)).all(|h| copies.is_version(&h.r));
         let mut queue: Vec<usize> = picked.iter().copied().filter(|n| !stays(*n)).collect();
         while let Some(n) = queue.pop() {
             for other in needs(copies, there, n).filter(|other| offered.contains(other)) {

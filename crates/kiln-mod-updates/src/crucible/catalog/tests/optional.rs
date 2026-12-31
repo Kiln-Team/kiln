@@ -418,6 +418,60 @@ fn the_very_file_added_by_hand_counts_as_chosen_and_is_not_added_twice() {
     }
 }
 
+/// "lamps" 1.0.0, its main file and Night, both added from elsewhere and byte for byte what the site has.
+fn from_elsewhere(tag: &str) -> World {
+    let mut w = world(tag);
+    let zip = zip_with_updates(&["lamp"], "1.0.0", "elsewhere", &[], &[], "both", false, Some("ember/lamp"));
+    w.put_beside(&[CHIMES, NIGHT]);
+    w.publish_bytes(new("lamps", "1.0.0", &["lamp"]), zip.clone());
+    w.import_bytes("lamp-elsewhere", &zip);
+    by_hand(&w, &NIGHT);
+    w
+}
+
+/// The profile's mods, in the order of their names.
+fn refs(w: &World) -> Vec<library::LibraryRef> {
+    let mut mods = crate::profile::get(&w.b.dirs, &w.pid).unwrap().mods.kiln;
+    mods.sort_by(|a, b| a.id.cmp(&b.id));
+    mods.into_iter().map(|m| library::LibraryRef { kind: ModKind::Kiln, id: m.id, version: m.version, hash: m.hash }).collect()
+}
+
+#[test]
+fn replace_links_the_main_file_and_the_optional_ones_that_are_the_same() {
+    let mut w = from_elsewhere("optional-take-over");
+    let (view, _) = w.view("lamps", None);
+    assert!(matches!(view.row, Row::Same { from: Some(_), .. }) && view.nothing, "{view:?}");
+    assert_eq!(list(&view.optional), ["Chimes", "+Night*"]);
+    assert_eq!(w.card("lamps", None), Press::TakeOver);
+    let found = w.found("lamps", None);
+    assert_eq!(w.with_ctx(false, |ctx, site| install::take_over(ctx, site, &found, &w.pid).unwrap()), 3);
+    assert_eq!((w.downloads(), w.mods()), (0, names(&["lamp 1.0.0", "night 2.0.0", "stars 1.0.0"])));
+    let ledger = Ledger::read(&w.b.dirs);
+    let optional: Vec<(String, bool)> = refs(&w).into_iter().map(|r| (r.id.clone(), ledger.is_optional(&r))).collect();
+    assert_eq!(optional, [("lamp".to_string(), false), ("night".to_string(), true), ("stars".to_string(), true)]);
+
+    // from now on they are the project's: the window has nothing to replace, and an update takes all of them along
+    let (view, _) = w.view("lamps", None);
+    assert_eq!((view.row, list(&view.optional)), (Row::Same { key: "kiln/lamp".into(), from: None }, names(&["Chimes", "+Night*"])));
+    w.publish_with(new("lamps", "1.1.0", &["lamp"]), &[beside("Night", &[("night", "2.1.0"), ("stars", "1.0.0")])]);
+    updated(&w.update(&w.plan(&["lamp"])));
+    assert_eq!(w.mods(), ["lamp 1.1.0", "night 2.1.0", "stars 1.0.0"]);
+}
+
+#[test]
+fn replace_on_a_server_links_the_same_optional_files_too() {
+    let w = from_elsewhere("optional-take-over-server");
+    let to = with_kiln(&w);
+    crate::server::add::add_with(&w.b.dirs, &to, &refs(&w), AddOptions::default(), &mut NoProgress).unwrap();
+    let host = Live::new(to);
+    let (found, view, _) = w.said(&host, "lamps");
+    assert!(matches!(view.row, Row::Same { from: Some(_), .. }) && view.nothing && !view.update, "{view:?}");
+    assert_eq!(list(&view.optional), ["Chimes", "+Night*"]);
+    assert_eq!(w.with_ctx(false, |ctx, site| server::take_over_as_shown_on(ctx, site, &found, &host, &view, true).unwrap()), 3);
+    let (_, view, _) = w.said(&host, "lamps");
+    assert_eq!((view.row, list(&view.optional), w.downloads()), (Row::Same { key: "kiln/lamp".into(), from: None }, names(&["Chimes", "+Night*"]), 0));
+}
+
 #[test]
 fn the_mod_list_knows_which_mods_have_optional_files_and_where_their_window_is() {
     let mut w = lamps("optional-entry");

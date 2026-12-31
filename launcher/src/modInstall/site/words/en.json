@@ -177,6 +177,7 @@
     "serverStaged": "The server keeps running. It goes live at its next restart.",
     "working": "Installing…",
     "done": "{name} installed",
+    "linked": "{name}: updates now come from kiln.nexus",
     "failed": "Nothing was installed",
     "optional": {
       "title": "Optional files",

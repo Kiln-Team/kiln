@@ -12,6 +12,7 @@ import { useT } from "../../i18n";
 import { safeExternalUrl } from "../../pages/mods/details";
 import { useServers } from "../../pages/servers/serverApi";
 import { addToServer } from "../../pages/servers/serverModsFlows";
+import { checkModUpdates } from "../../shell/modUpdates";
 import { Badge, Button, Spinner, Toggle, errorText, fmtBytes, runTask, toast } from "../../ui";
 import { serverProfile, type Failed, type UpdateResult } from "../api";
 import { askPage, manage, refresh, sayResult, sayUpdated, sayWaiting } from "../flows";
@@ -248,6 +249,15 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     useInstallStore.getState().setBusy(true);
     try {
       if (fixed) await verifyDestination(fixed);
+      if (view.row === "same" && view.from) {
+        await runTask(() => api.start(token, target, confirmed, gameId, !!older && stay), { quiet: true });
+        const profile = target.kind === "server" ? serverProfile(target.id) : target.id;
+        await refresh(qc, profile).catch(() => {});
+        void checkModUpdates(qc, { offline: true }).catch(() => {});
+        toast.ok(s("install.linked", { name: about.title }));
+        leave();
+        return;
+      }
       // a server's older copy, and a server on another computer, take it the update's way, as a profile does
       if (target.kind === "profile" || view.update) {
         const server = target.kind === "server" ? target.id : null;
@@ -398,7 +408,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   /** The version is there and other optional files are ticked than it has. */
   const edits = view?.row === "same" && view.nothing === false;
   /** Without a Kiln they run with there is nothing to pick. */
-  const files = !view || view.gameOnly || ["no-kiln", "needs-kiln", "older-kiln"].includes(view.row) ? [] : view.optional ?? [];
+  const files = !view || view.gameOnly || (view.row === "same" && view.from) || ["no-kiln", "needs-kiln", "older-kiln"].includes(view.row) ? [] : view.optional ?? [];
 
   /** The buttons of the row, beside Close. */
   const actions = (): ReactNode[] => {
@@ -417,8 +427,10 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     const asks = view.newOwner;
     const go = (label: string, confirmed: boolean) => button("go", label, () => void install(confirmed), { primary: true, held: confirmed });
     switch (view.row) {
-      // (opened for its optional files: they are what is asked for again)
-      case "same": if (view.unknownFiles) return [retry()];
+      // (from another place, byte for byte the same: the press links it, and its optional files are for after that)
+      case "same": if (view.from) return [go(s("install.replace"), true)];
+        // (opened for its optional files: they are what is asked for again)
+        if (view.unknownFiles) return [retry()];
         return [edits ? go(t("common.save"), asks) : button("show", s("install.show"), showIt, { primary: true })];
       case "pack": return [button("manage", t("modInstall.manageMyself"), () => void manageMyself()),
         button("show", s("install.openPack"), showIt, { primary: true })];
@@ -440,12 +452,14 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   };
 
   /** Nothing stands in the way: a press on the row's button installs this version. */
-  const goes = !!view && !view.stopped && !view.gameOnly && !["same", "pack", "no-kiln", "needs-kiln", "older-kiln"].includes(view.row);
+  const goes = !!view && !view.stopped && !view.gameOnly && (!["same", "pack", "no-kiln", "needs-kiln", "older-kiln"].includes(view.row) || (view.row === "same" && !!view.from));
 
   /** What the row says. */
   const says = (v: View): string | null => {
     switch (v.row) {
-      case "same": return s("install.row.same");
+      case "same": return v.from
+        ? s(v.from === "github" ? "install.row.github" : v.from === "nexus" ? "install.row.nexus" : "install.row.file")
+        : s("install.row.same");
       case "in-library": return s("install.row.inLibrary");
       case "older": return v.have === about!.version ? t("modInstall.newUploadOf", { version: about!.version }) : `${v.have ?? ""} → ${about!.version}`;
       case "newer": return s("install.row.newer", { have: v.have ?? "" });

@@ -30,6 +30,10 @@ export interface BrowseSeed {
   marks?: Record<string, Partial<Mark>>;
   /** A press on Install opens the window for these, and why. */
   ask?: Record<string, AskWhy>;
+  /** A press on Install answers "have" (already there, nothing to take over). */
+  have?: string[];
+  /** A press on Install takes over an existing same-file copy from elsewhere without downloading. */
+  linked?: string[];
   /** The install of these ends in an error. */
   breaks?: string[];
   /** The game runs: the install of these waits for its end. */
@@ -312,6 +316,12 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
       if (now) return { state: "going", task: now.task };
       const line = a.version ? linesOf(m).find((l) => l.id === a.version) : null;
       const k = markOf(m, target);
+      if (seed.have?.includes(m.slug)) return { state: "have" };
+      if (seed.linked?.includes(m.slug)) {
+        const v = line?.version ?? m.version;
+        put.set(`${key(target)} ${m.slug}`, { have: "installed", version: v, versionId: mv(m.slug, v), from: null, on: k.on, update: v !== m.version && !a.stay, stays: !!a.stay, waiting: false, pack: null });
+        return { state: "linked" };
+      }
       const why: AskWhy | null = seed.ask?.[m.slug] ?? (line && k.have === "installed" && above(k.version!, line.version) ? "newer" : m.adult ? "adult" : k.kiln && !line ? "kiln" : k.have === "elsewhere" ? "elsewhere" : k.pack ? "pack" : m.needs?.length ? "also" : !line && m.files && k.have !== "installed" ? "files" : null);
       if (why) return { state: "ask", link: `kiln://crucible/mod/${m.slug}${line ? `/${line.id}` : ""}`, why };
       return { state: "going", task: install(m, target, line?.version ?? m.version, !!a.stay) };
