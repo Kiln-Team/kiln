@@ -1,5 +1,5 @@
 {
-  "description": "A material: KL211 without clients mod, KL322 on a map in both forms of the field. A good one says nothing.",
+  "description": "A material: KL211 without clients mod, KL322 on a map in both forms of the field. KL337 on a shader that cuts holes in a material the game draws whole. A good one says nothing.",
   "diagnostics": [
     {
       "code": "KL322",
@@ -88,6 +88,30 @@
       "line": 13,
       "message": "tex/tiny.png: 2x2 is outside 4..16384 (Kiln refuses this block)",
       "severity": "error"
+    },
+    {
+      "code": "KL322",
+      "col": 56,
+      "file": "blocks/m.json",
+      "line": 15,
+      "message": "tex/odd.png: 6x8 is not a power of two on both sides (Kiln refuses this block)",
+      "severity": "error"
+    },
+    {
+      "code": "KL322",
+      "col": 80,
+      "file": "blocks/m.json",
+      "line": 15,
+      "message": "tex/tiny.png: 2x2 is outside 4..16384 (Kiln refuses this block)",
+      "severity": "error"
+    },
+    {
+      "code": "KL337",
+      "col": 43,
+      "file": "blocks/m.json",
+      "line": 17,
+      "message": "tex/cut.spv cuts holes (KILN_CUT), and the game draws this material whole: give it \"alphaTest\": true, or the kind cutout, foliage or dithered, and cook its model again",
+      "severity": "warning"
     },
     {
       "code": "KL211",

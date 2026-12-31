@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 names=("$@")
-[ ${#names[@]} -gt 0 ] || names=(kiln_emitter kiln_sprite kiln_light kiln_model kiln_sprite_local kiln_model_local kiln_decal kiln_decal_grass kiln_sprite_hooked kiln_surface_linkable kiln_solid_linkable)
+[ ${#names[@]} -gt 0 ] || names=(kiln_emitter kiln_sprite kiln_light kiln_model kiln_sprite_local kiln_model_local kiln_decal kiln_decal_grass kiln_sprite_hooked kiln_surface_linkable kiln_solid_linkable kiln_cut_linkable)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # A module with link points for mods' hook modules (cook/spvlink.cpp). glslangValidator -Od keeps the link points apart (glslc's HLSL
@@ -30,7 +30,8 @@ for name in "${names[@]}"; do
         kiln_sprite_local|kiln_model_local) compile "${name%_local}" "$to" -DKILN_LOCAL_SPACE ;;
         kiln_sprite_hooked) linkable "$name" "$to" ;;
         kiln_surface_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_surface_hook kiln_surface_case kiln_surface_call kiln_surface_dispatch ;;
-        kiln_solid_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_solid_hook kiln_solid_case kiln_solid_call kiln_solid_dispatch ;;
+        kiln_solid_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_solid_hook kiln_solid_case kiln_solid_call kiln_solid_dispatch kiln_picture kiln_picture ;;
+        kiln_cut_linkable) to=build/surface/$name.spv; linkable "$name" "$to" kiln_solid_cut kiln_cut_case kiln_cut_call kiln_cut_dispatch kiln_picture kiln_picture ;;
         kiln_decal_grass) compile kiln_decal "$to" -DKILN_DECAL_GRASS ;;   # kiln_decal.hlsl, with the grass list
         *) compile "$name" "$to" ;;
     esac

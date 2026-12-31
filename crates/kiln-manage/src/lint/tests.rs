@@ -336,16 +336,19 @@ fn a_materials_png_may_lie_in_any_folder_and_a_wrong_name_says_which_was_meant()
     std::fs::write(dir.join("art/steel_n.png"), PNG_1X1).unwrap();
     std::fs::write(dir.join("blocks/m.json"), r#"{"format":1,"materials":{"steel":{"albedo":"textures/steel.png","normal":"art/steel_n.png","tintMask":"art/steel_n.png",
       "secondLayer":{"blend":"textures/steel.png","albedo":"art/steel_n.png"},"detail":{"normal":"art/steel_n.png","occlusion":"textures/steel.png","uvScale":8}},
+      "shown":{"shader":"s.spv","pictures":["art/steel_n.png",{"map":"textures/steel.png","color":false}]},
+      "blind":{"shader":"s.spv","pictures":["art/steel_m.png",{"map":"textures/stele.png","color":false}]},
       "typo":{"albedo":"textures/stele.png","normal":{"map":"textures/steel_n.png"},"tintMask":"art/steel_m.png",
       "secondLayer":{"blend":"textures/stele.png","albedo":"art/steel_m.png"},"detail":{"normal":"art/steel_m.png","occlusion":"textures/stele.png"}}}}"#).unwrap();
     let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
     let missing: Vec<(String, String)> = r.diagnostics.iter().filter(|d| d.code == "KL501").map(|d| (d.pointer.clone().unwrap_or_default(), d.message.clone())).collect();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(missing.len(), 7, "{missing:?}");
+    assert_eq!(missing.len(), 9 + 2, "{missing:?}");  // and the shader of the two last
     let ptrs: Vec<&str> = missing.iter().map(|(p, _)| p.as_str()).collect();
     for want in ["/materials/typo/albedo", "/materials/typo/normal/map", "/materials/typo/tintMask",
                  "/materials/typo/secondLayer/blend", "/materials/typo/secondLayer/albedo",
-                 "/materials/typo/detail/normal", "/materials/typo/detail/occlusion"] {
+                 "/materials/typo/detail/normal", "/materials/typo/detail/occlusion",
+                 "/materials/blind/pictures/0", "/materials/blind/pictures/1/map"] {
         assert!(ptrs.contains(&want), "missing {want} in {missing:?}");
     }
     let alb = &missing.iter().find(|(p, _)| p == "/materials/typo/albedo").unwrap().1;

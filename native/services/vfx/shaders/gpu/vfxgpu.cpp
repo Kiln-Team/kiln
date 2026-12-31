@@ -139,6 +139,7 @@ extern "C" {
 
 int vg_lost(void) { return g_lost; }
 int vg_buffer(uint64_t size);
+int vg_buffer_readback(uint64_t size);
 int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPixel, int kind, const void* pixels);
 
 // Labels later validation messages with what the caller is doing.
@@ -336,7 +337,7 @@ int vg_init(const char* name, int validate, char* info, int cap)
     CHECK(vkAllocateCommandBuffers(g_dev, &ai, &g_cmd), "cmd");
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     CHECK(vkCreateFence(g_dev, &fi, nullptr, &g_fence), "fence");
-    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 70000},
+    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 280000},
                                     {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 512}, {VK_DESCRIPTOR_TYPE_SAMPLER, 2048}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 128;
@@ -379,7 +380,7 @@ int vg_init(const char* name, int validate, char* info, int cap)
 }
 
 // ---- buffers ----------------------------------------------------------------------------------------------------------
-int vg_buffer(uint64_t size)
+static int makeBuffer(uint64_t size, VkMemoryPropertyFlags liked)
 {
     ALIVE();
     Buffer b;
@@ -393,7 +394,7 @@ int vg_buffer(uint64_t size)
     vkGetBufferMemoryRequirements(g_dev, b.buf, &mr);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = mr.size;
-    ai.memoryTypeIndex = memType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+    ai.memoryTypeIndex = memType(mr.memoryTypeBits, liked | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (ai.memoryTypeIndex == UINT32_MAX) return -4;
     CHECK(vkAllocateMemory(g_dev, &ai, nullptr, &b.mem), "buffer memory");
@@ -403,6 +404,9 @@ int vg_buffer(uint64_t size)
     g_buffers.push_back(b);
     return (int)g_buffers.size() - 1;
 }
+int vg_buffer(uint64_t size) { return makeBuffer(size, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); }
+// One the CPU reads a picture from. Out of the card's own memory a read goes over the bus piece by piece: a picture of 1 MB can take 50 ms.
+int vg_buffer_readback(uint64_t size) { return makeBuffer(size, VK_MEMORY_PROPERTY_HOST_CACHED_BIT); }
 void* vg_buffer_map(int id) { return g_buffers[id].map; }
 
 // Frees a buffer once nothing in flight uses it (all submits here wait on their fence).
@@ -829,7 +833,7 @@ int vg_read_image(int id, void* out)
 {
     ALIVE();
     Image& im = g_images[id];
-    int stagingId = vg_buffer(uint64_t(im.w) * im.h * im.bytes);
+    int stagingId = vg_buffer_readback(uint64_t(im.w) * im.h * im.bytes);
     if (stagingId < 0) return stagingId;
     struct Ctx { Image im; VkBuffer b; } ctx{im, g_buffers[stagingId].buf};
     int r = oneShot([](VkCommandBuffer c, void* u) {
@@ -988,7 +992,8 @@ void vg_cmd_pass_begin(int nColors, const int* colors, int depth, int keep, cons
         da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         da.clearValue.depthStencil = {0.0f, 0};
     }
-    uint32_t w = g_images[colors[0]].w, h = g_images[colors[0]].h;
+    const int sized = nColors ? colors[0] : depth;  // a pass may have a depth alone, as the game's shadow pass does
+    uint32_t w = g_images[sized].w, h = g_images[sized].h;
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {w, h}};
     ri.layerCount = 1;
@@ -1015,12 +1020,16 @@ void vg_cmd_draw(int pipeline, int layout, uint32_t vertices, uint32_t instances
 }
 
 // 32-bit indices.
-void vg_cmd_draw_indexed(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances)
+void vg_cmd_draw_indexed_from(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances, uint32_t firstInstance)
 {
     vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelines[pipeline]);
     bindSets(layout, VK_PIPELINE_BIND_POINT_GRAPHICS);
     vkCmdBindIndexBuffer(g_cmd, g_buffers[indexBuf].buf, 0, VK_INDEX_TYPE_UINT32);
-    vkCmdDrawIndexed(g_cmd, indices, instances, 0, 0, 0);
+    vkCmdDrawIndexed(g_cmd, indices, instances, 0, 0, firstInstance);
+}
+void vg_cmd_draw_indexed(int pipeline, int layout, int indexBuf, uint32_t indices, uint32_t instances)
+{
+    vg_cmd_draw_indexed_from(pipeline, layout, indexBuf, indices, instances, 0);
 }
 
 // Copies a colour target into a buffer as part of this command buffer: read the buffer's mapping after vg_submit_wait.

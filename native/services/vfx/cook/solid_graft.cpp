@@ -13,6 +13,8 @@
 //     earlier uses), inserts `if ((material.flags & kSolidTagMask) != 0)` with OpSelectionMerge DontFlatten, computes the context inputs
 //     and derivatives inside the branch, calls kiln_solid_dispatch (with DontInline stripped from all grafted functions so GPU drivers
 //     avoid call-stack spills on non-mod pixels; docs/re/shaders.md 8.3), and merges the 7 outputs via OpPhi.
+//   - Where a hook reads the material's own pictures (kiln_picture), hands over the record's picture words in the same branch and writes the
+//     reads' bodies (spv_graft.h). A game shader that doesn't read its pictures as expected still gets the hooks; their reads give 0.
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -22,16 +24,10 @@
 #include <vector>
 
 #include "../../ui/spirv_uses.h"
-#include "vfxcook.h"
+#include "spv_graft.h"
 
 namespace kvb {
 namespace {
-
-using Words = std::vector<uint32_t>;
-
-constexpr uint32_t kMagic = 0x07230203u;
-constexpr uint32_t kMinVersion = 0x00010400u, kMaxVersion = 0x00010600u;
-constexpr size_t kMaxGameWords = size_t{1} << 22;
 
 // kiln-game-value: kept: structural SPIR-V shape of keen::PbrRfxRenderMaterial (244 B, flags at +0xf0, albedoMaps[0] at +0x14),
 // keen::RenderInstanceData (128 B, member 3 at +40), and keen::RenderGBufferConstants (time +0xbc, exposure +0x240/+20, camPos +0x330/+0).
@@ -40,389 +36,9 @@ constexpr uint32_t kPbrStride = 244, kPbrOffFlags = 0xf0, kPbrOffAlbedo = 0x14;
 constexpr uint32_t kInstStride = 128, kInstOffM3 = 40;
 constexpr uint32_t kConstOffTime = 0xbc, kConstOffExpStruct = 0x240, kConstOffExpField = 20, kConstOffCamPos = 0x330;
 
-// SPIR-V opcodes
-enum : uint32_t {
-    OpNop = 0, OpUndef = 1, OpSourceContinued = 2, OpSource = 3, OpSourceExtension = 4, OpName = 5, OpMemberName = 6, OpString = 7, OpLine = 8,
-    OpExtension = 10, OpExtInstImport = 11, OpExtInst = 12, OpMemoryModel = 14, OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17,
-    OpTypeVoid = 19, OpTypeBool = 20, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypeMatrix = 24, OpTypeImage = 25,
-    OpTypeSampler = 26, OpTypeSampledImage = 27, OpTypeArray = 28, OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32,
-    OpTypeFunction = 33, OpTypeForwardPointer = 39, OpConstantTrue = 41, OpConstantFalse = 42, OpConstant = 43, OpConstantComposite = 44,
-    OpConstantNull = 46, OpFunction = 54, OpFunctionParameter = 55, OpFunctionEnd = 56, OpFunctionCall = 57, OpVariable = 59, OpLoad = 61,
-    OpStore = 62, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72, OpDecorationGroup = 73,
-    OpGroupDecorate = 74, OpGroupMemberDecorate = 75, OpVectorExtractDynamic = 77, OpVectorInsertDynamic = 78, OpVectorShuffle = 79,
-    OpCompositeConstruct = 80, OpCompositeExtract = 81, OpCompositeInsert = 82, OpCopyObject = 83, OpSampledImage = 86,
-    OpImageSampleImplicitLod = 87, OpConvertSToF = 111, OpBitcast = 124, OpFNegate = 127, OpFAdd = 129, OpFMul = 133,
-    OpVectorTimesScalar = 142, OpDot = 148, OpSelect = 169, OpINotEqual = 171, OpShiftRightLogical = 194, OpBitwiseAnd = 199,
-    OpFwidth = 209, OpPhi = 245, OpLoopMerge = 246, OpSelectionMerge = 247, OpLabel = 248, OpBranch = 249, OpBranchConditional = 250,
-    OpSwitch = 251, OpKill = 252, OpReturn = 253, OpReturnValue = 254, OpUnreachable = 255, OpNoLine = 317, OpModuleProcessed = 330,
-    OpExecutionModeId = 331, OpDecorateId = 332, OpCopyLogical = 400, OpTerminateInvocation = 4416, OpDecorateString = 5632,
-    OpMemberDecorateString = 5633,
-};
-// Storage classes & decorations & GLSL.std.450 opcodes
-constexpr uint32_t kScInput = 1, kScUniform = 2, kScOutput = 3, kScPrivate = 6, kScFunction = 7, kScStorageBuffer = 12;
-constexpr uint32_t kFragment = 4;
-constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecBuiltIn = 11, kDecFlat = 14, kDecLocation = 30, kDecOffset = 35, kDecNoContraction = 42;
-constexpr uint32_t kBuiltInFrontFacing = 17;
-constexpr uint32_t kGlslFMix = 46, kGlslLength = 66, kGlslCross = 68, kGlslNormalize = 69;
-
-std::string text_of(const uint32_t* w, size_t words) {
-    const char* s = reinterpret_cast<const char*>(w);
-    return std::string(s, strnlen(s, words * 4));
-}
-
-size_t string_words(const uint32_t* w, size_t max) {
-    for (size_t i = 0; i < max; ++i)
-        for (int b = 0; b < 4; ++b)
-            if (((w[i] >> (8 * b)) & 0xff) == 0) return i + 1;
-    return 0;
-}
-
-bool is_head_op(uint32_t op) {
-    return op == OpCapability || op == OpExtension || op == OpExtInstImport || op == OpMemoryModel || op == OpExecutionMode ||
-           op == OpExecutionModeId || op == OpString || op == OpSource || op == OpSourceContinued || op == OpSourceExtension ||
-           op == OpName || op == OpMemberName || op == OpModuleProcessed || op == OpDecorate || op == OpMemberDecorate ||
-           op == OpDecorateId || op == OpDecorateString || op == OpMemberDecorateString || op == OpDecorationGroup ||
-           op == OpGroupDecorate || op == OpGroupMemberDecorate;
-}
-
-// Lightweight raw SPIR-V reader for general modules (including Model_GBuffer's full instruction set) and linked solid modules.
-struct RawInst {
-    uint32_t off = 0, op = 0, wc = 0;
-};
-
-struct RawBlock {
-    uint32_t label = 0;
-    size_t label_inst = 0;
-    size_t body_begin = 0, body_end = 0;  // instruction indices inside module.insts (after OpLabel, up to next OpLabel/OpFunctionEnd)
-};
-
-struct RawFunc {
-    uint32_t id = 0, ret = 0, type = 0;
-    size_t def_inst = 0, end_inst = 0;
-    std::vector<size_t> params;
-    std::vector<RawBlock> blocks;
-};
-
-struct RawModule {
-    const uint32_t* w = nullptr;
-    size_t n = 0;
-    uint32_t version = 0, bound = 0;
-    std::vector<RawInst> insts;
-    std::vector<size_t> caps, entries, annotations, globals;
-    std::vector<RawFunc> funcs;
-    std::unordered_map<uint32_t, size_t> func_by_id;
-    std::unordered_map<uint32_t, size_t> def_inst;        // result id -> index in insts
-    std::unordered_map<uint32_t, std::string> names;
-    std::map<uint32_t, std::map<uint32_t, uint32_t>> dec;
-    std::map<std::pair<uint32_t, uint32_t>, std::map<uint32_t, uint32_t>> mdec;
-    uint32_t glsl = 0;
-
-    const uint32_t* at(size_t idx) const { return w + insts[idx].off; }
-
-    const RawInst* def(uint32_t id) const {
-        const auto it = def_inst.find(id);
-        return it == def_inst.end() ? nullptr : &insts[it->second];
-    }
-    const uint32_t* def_words(uint32_t id) const {
-        const auto it = def_inst.find(id);
-        return it == def_inst.end() ? nullptr : w + insts[it->second].off;
-    }
-
-    uint32_t decoration(uint32_t id, uint32_t d) const {
-        const auto it = dec.find(id);
-        if (it == dec.end()) return UINT32_MAX;
-        const auto jt = it->second.find(d);
-        return jt == it->second.end() ? UINT32_MAX : jt->second;
-    }
-    uint32_t member_decoration(uint32_t id, uint32_t member, uint32_t d) const {
-        const auto it = mdec.find({id, member});
-        if (it == mdec.end()) return UINT32_MAX;
-        const auto jt = it->second.find(d);
-        return jt == it->second.end() ? UINT32_MAX : jt->second;
-    }
-
-    bool is_f32(uint32_t id) const {
-        const RawInst* d = def(id);
-        return d && d->op == OpTypeFloat && d->wc == 3 && w[d->off + 2] == 32;
-    }
-    bool is_u32(uint32_t id) const {
-        const RawInst* d = def(id);
-        return d && d->op == OpTypeInt && d->wc == 4 && w[d->off + 2] == 32 && w[d->off + 3] == 0;
-    }
-    bool is_i32(uint32_t id) const {
-        const RawInst* d = def(id);
-        return d && d->op == OpTypeInt && d->wc == 4 && w[d->off + 2] == 32 && w[d->off + 3] == 1;
-    }
-    bool is_bool(uint32_t id) const {
-        const RawInst* d = def(id);
-        return d && d->op == OpTypeBool && d->wc == 2;
-    }
-    bool is_void(uint32_t id) const {
-        const RawInst* d = def(id);
-        return d && d->op == OpTypeVoid && d->wc == 2;
-    }
-    bool is_vec(uint32_t id, uint32_t n_comp, bool (RawModule::*comp)(uint32_t) const) const {
-        const RawInst* d = def(id);
-        return d && d->op == OpTypeVector && d->wc == 4 && w[d->off + 3] == n_comp && (this->*comp)(w[d->off + 2]);
-    }
-    uint32_t pointee(uint32_t ptr_id, uint32_t sc) const {
-        const RawInst* d = def(ptr_id);
-        return d && d->op == OpTypePointer && d->wc == 4 && w[d->off + 2] == sc ? w[d->off + 3] : 0;
-    }
-    bool const_u32(uint32_t id, uint32_t* out) const {
-        const RawInst* d = def(id);
-        if (!d || d->op != OpConstant || d->wc != 4 || !is_u32(w[d->off + 1])) return false;
-        *out = w[d->off + 3];
-        return true;
-    }
-    bool const_i32(uint32_t id, int32_t* out) const {
-        const RawInst* d = def(id);
-        if (!d || d->op != OpConstant || d->wc != 4 || !is_i32(w[d->off + 1])) return false;
-        std::memcpy(out, &w[d->off + 3], 4);
-        return true;
-    }
-    bool const_f32(uint32_t id, float* out) const {
-        const RawInst* d = def(id);
-        if (!d || d->op != OpConstant || d->wc != 4 || !is_f32(w[d->off + 1])) return false;
-        std::memcpy(out, &w[d->off + 3], 4);
-        return true;
-    }
-
-    static uint32_t result_word(uint32_t op, uint32_t wc) {
-        if (op == OpExtInstImport || op == OpLabel || (op >= OpTypeVoid && op < OpTypeForwardPointer)) return wc >= 2 ? 1 : 0;
-        switch (op) {
-            case OpNop: case OpSourceContinued: case OpSource: case OpSourceExtension: case OpName: case OpMemberName: case OpLine:
-            case OpExtension: case OpMemoryModel: case OpEntryPoint: case OpExecutionMode: case OpCapability: case OpFunctionEnd:
-            case OpStore: case OpDecorate: case OpMemberDecorate: case OpGroupDecorate: case OpGroupMemberDecorate:
-            case OpLoopMerge: case OpSelectionMerge: case OpBranch: case OpBranchConditional: case OpSwitch: case OpKill:
-            case OpReturn: case OpReturnValue: case OpUnreachable: case OpNoLine: case OpModuleProcessed: case OpExecutionModeId:
-            case OpDecorateId: case OpTerminateInvocation: case OpDecorateString: case OpMemberDecorateString:
-            case OpTypeForwardPointer:
-                return 0;
-            case OpString: case OpDecorationGroup:
-                return wc >= 2 ? 1 : 0;
-            default:
-                // Most value-producing opcodes have result type at 1, result id at 2.
-                return wc >= 3 ? 2 : 0;
-        }
-    }
-
-    std::string parse(const uint32_t* words, size_t count) {
-        if (!words || count < 5 || count > kMaxGameWords) return "not SPIR-V";
-        if (words[0] != kMagic) return "not SPIR-V";
-        if (words[1] < 0x00010000u || words[1] > kMaxVersion) return "unsupported SPIR-V version";
-        if (words[3] == 0 || words[3] > kMaxSurfaceIdBound || words[4] != 0) return "invalid SPIR-V header";
-        w = words;
-        n = count;
-        version = words[1];
-        bound = words[3];
-        bool in_fn = false;
-        size_t cur_fn = 0;
-        for (size_t off = 5; off < n;) {
-            const uint32_t op = w[off] & 0xffffu, wc = w[off] >> 16;
-            if (wc == 0 || off + wc > n) return "truncated SPIR-V instruction";
-            const size_t idx = insts.size();
-            insts.push_back({static_cast<uint32_t>(off), op, wc});
-            const uint32_t rw = result_word(op, wc);
-            if (rw) {
-                const uint32_t rid = w[off + rw];
-                if (rid == 0 || rid >= bound) return "id out of bound";
-                def_inst.emplace(rid, idx);
-            }
-            if (op == OpCapability && wc == 2) {
-                caps.push_back(idx);
-            } else if (op == OpExtInstImport && wc >= 3) {
-                if (text_of(w + off + 2, wc - 2) == "GLSL.std.450") glsl = w[off + 1];
-            } else if (op == OpEntryPoint && wc >= 4) {
-                entries.push_back(idx);
-            } else if (op == OpName && wc >= 3) {
-                names[w[off + 1]] = text_of(w + off + 2, wc - 2);
-            } else if (op == OpDecorate && wc >= 3) {
-                annotations.push_back(idx);
-                dec[w[off + 1]].emplace(w[off + 2], wc >= 4 ? w[off + 3] : 1u);
-            } else if (op == OpMemberDecorate && wc >= 4) {
-                annotations.push_back(idx);
-                mdec[{w[off + 1], w[off + 2]}].emplace(w[off + 3], wc >= 5 ? w[off + 4] : 1u);
-            } else if (op == OpFunction) {
-                if (in_fn || wc != 5) return "malformed OpFunction";
-                in_fn = true;
-                cur_fn = funcs.size();
-                RawFunc f;
-                f.ret = w[off + 1];
-                f.id = w[off + 2];
-                f.type = w[off + 4];
-                f.def_inst = idx;
-                func_by_id[f.id] = cur_fn;
-                funcs.push_back(std::move(f));
-            } else if (op == OpFunctionParameter) {
-                if (!in_fn || wc != 3) return "malformed OpFunctionParameter";
-                funcs[cur_fn].params.push_back(idx);
-            } else if (op == OpLabel) {
-                if (!in_fn || wc != 2) return "malformed OpLabel";
-                RawFunc& fn = funcs[cur_fn];
-                if (!fn.blocks.empty()) fn.blocks.back().body_end = idx;
-                fn.blocks.push_back({w[off + 1], idx, idx + 1, idx + 1});
-            } else if (op == OpFunctionEnd) {
-                if (!in_fn || wc != 1) return "malformed OpFunctionEnd";
-                RawFunc& fn = funcs[cur_fn];
-                if (!fn.blocks.empty()) fn.blocks.back().body_end = idx;
-                fn.end_inst = idx;
-                in_fn = false;
-            } else if (!in_fn && !is_head_op(op)) {
-                globals.push_back(idx);
-            }
-            off += wc;
-        }
-        if (in_fn) return "unterminated OpFunction";
-        return "";
-    }
-};
-
-// Remap operand IDs for function-body instructions copied from Kiln's linked solid module (hook allowlist subset only).
-bool remap_solid_body_inst(uint32_t op, Words& ins, const std::function<uint32_t(uint32_t)>& map_id) {
-    const uint32_t wc = static_cast<uint32_t>(ins.size());
-    switch (op) {
-        case OpNop: case OpNoLine: case OpReturn: case OpUnreachable:
-            return true;
-        case OpLine:
-            return false;  // caller drops debug lines
-        case OpLabel: case OpBranch: case OpReturnValue:
-            if (wc != 2) return false;
-            ins[1] = map_id(ins[1]);
-            return true;
-        case OpSelectionMerge:
-            if (wc != 3) return false;
-            ins[1] = map_id(ins[1]);
-            return true;
-        case OpLoopMerge:
-            if (wc != 4) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            return true;
-        case OpBranchConditional:
-            if (wc != 4 && wc != 6) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            ins[3] = map_id(ins[3]);
-            return true;
-        case OpSwitch:
-            if (wc < 3 || (wc - 3) % 2 != 0) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            for (uint32_t k = 4; k < wc; k += 2) ins[k] = map_id(ins[k]);
-            return true;
-        case OpPhi:
-            if (wc < 5 || (wc - 3) % 2 != 0) return false;
-            for (uint32_t k = 1; k < wc; ++k) ins[k] = map_id(ins[k]);
-            return true;
-        case OpVariable:
-            if (wc != 4 && wc != 5) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            if (wc == 5) ins[4] = map_id(ins[4]);
-            return true;
-        case OpLoad:
-            if (wc < 4) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            ins[3] = map_id(ins[3]);
-            return true;
-        case OpStore:
-            if (wc < 3) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            return true;
-        case OpExtInst:
-            if (wc < 5) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            ins[3] = map_id(ins[3]);
-            for (uint32_t k = 5; k < wc; ++k) ins[k] = map_id(ins[k]);
-            return true;
-        case OpVectorShuffle: case OpCompositeInsert:
-            if (wc < 5) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            ins[3] = map_id(ins[3]);
-            ins[4] = map_id(ins[4]);
-            return true;
-        case OpCompositeExtract:
-            if (wc < 5) return false;
-            ins[1] = map_id(ins[1]);
-            ins[2] = map_id(ins[2]);
-            ins[3] = map_id(ins[3]);
-            return true;
-        default:
-            // OpFunctionCall, OpAccessChain, OpCompositeConstruct, OpUndef, arithmetic/logic/compare/conversion/bitcast:
-            // w[1]=type, w[2]=result, w[3..]=value/function IDs (all IDs!).
-            if (wc < 3) return false;
-            for (uint32_t k = 1; k < wc; ++k) ins[k] = map_id(ins[k]);
-            return true;
-    }
-}
-
-// Collect IDs referenced by a solid-module function-body instruction (type/value/callee/extset IDs, excluding labels & its own result).
-void collect_solid_body_refs(uint32_t op, const uint32_t* w, uint32_t wc, std::set<uint32_t>& needed, std::set<uint32_t>& locals) {
-    switch (op) {
-        case OpNop: case OpNoLine: case OpLine: case OpReturn: case OpUnreachable: case OpBranch: case OpSelectionMerge: case OpLoopMerge:
-            return;
-        case OpLabel:
-            locals.insert(w[1]);
-            return;
-        case OpReturnValue:
-            needed.insert(w[1]);
-            return;
-        case OpBranchConditional: case OpSwitch:
-            needed.insert(w[1]);
-            return;
-        case OpStore:
-            needed.insert(w[1]);
-            needed.insert(w[2]);
-            return;
-        case OpVariable:
-            needed.insert(w[1]);
-            locals.insert(w[2]);
-            if (wc == 5) needed.insert(w[4]);
-            return;
-        case OpLoad: case OpCompositeExtract:
-            needed.insert(w[1]);
-            locals.insert(w[2]);
-            needed.insert(w[3]);
-            return;
-        case OpVectorShuffle: case OpCompositeInsert:
-            needed.insert(w[1]);
-            locals.insert(w[2]);
-            needed.insert(w[3]);
-            needed.insert(w[4]);
-            return;
-        case OpExtInst:
-            needed.insert(w[1]);
-            locals.insert(w[2]);
-            for (uint32_t k = 5; k < wc; ++k) needed.insert(w[k]);
-            return;
-        case OpPhi:
-            needed.insert(w[1]);
-            locals.insert(w[2]);
-            for (uint32_t k = 3; k < wc; k += 2) needed.insert(w[k]);
-            return;
-        case OpFunctionCall:
-            needed.insert(w[1]);
-            locals.insert(w[2]);
-            for (uint32_t k = 4; k < wc; ++k) needed.insert(w[k]);
-            return;
-        default:
-            if (wc >= 3) {
-                needed.insert(w[1]);
-                locals.insert(w[2]);
-                for (uint32_t k = 3; k < wc; ++k) needed.insert(w[k]);
-            }
-            return;
-    }
-}
-
-class SolidGrafter {
+class SolidGrafter : ModuleGrafter {
 public:
-    SolidGrafter(const RawModule& fs, const RawModule& sm) : f_(fs), s_(sm) {}
+    SolidGrafter(const RawModule& fs, const RawModule& sm) : ModuleGrafter(fs, sm, "solid surface module", "kiln_solid_dispatch") {}
 
     SolidGraftInfo run(Words* out) {
         SolidGraftInfo info;
@@ -439,17 +55,15 @@ public:
         info.functions = static_cast<uint32_t>(std::count(reach_.begin(), reach_.end(), 1));
         info.privates = static_cast<uint32_t>(privates_.size());
         info.bound = next_;
+        info.pictures = pictures_.why.empty() ? static_cast<uint32_t>(reads_.size()) : 0;
+        if (!reads_.empty()) info.no_pictures = pictures_.why;
         return info;
     }
 
 private:
-    const RawModule& f_;
-    const RawModule& s_;
-
     // Game shader matched handles
     uint32_t entry_id_ = 0;
     const RawFunc* fn_ = nullptr;
-    uint32_t f32_ = 0, i32_ = 0, u32_ = 0, bool_t_ = 0, v2_ = 0, v3_ = 0, v4_ = 0, uv3_ = 0, uv4_ = 0;
     uint32_t mat_var_ = 0, mat_struct_ = 0, mat_flags_member_ = UINT32_MAX, mat_albedo_member_ = UINT32_MAX;
     uint32_t inst_var_ = 0, inst_struct_ = 0, inst_m3_member_ = UINT32_MAX;
     uint32_t const_var_ = 0, const_struct_ = 0;
@@ -466,53 +80,6 @@ private:
     // Solid surface module matched handles
     uint32_t dispatch_id_ = 0;
     std::vector<uint32_t> dispatch_params_;
-    std::vector<uint8_t> reach_;
-
-    // Emission state
-    uint32_t next_ = 0;
-    std::unordered_map<uint32_t, uint32_t> smap_;
-    std::map<std::string, uint32_t> type_table_;
-    std::map<std::pair<uint32_t, uint32_t>, uint32_t> const_table_;
-    std::vector<uint32_t> privates_;
-    Words new_globals_;
-
-    uint32_t fresh() { return next_++; }
-    uint32_t mapped(uint32_t sid) {
-        const auto it = smap_.find(sid);
-        if (it != smap_.end()) return it->second;
-        const uint32_t id = fresh();
-        smap_[sid] = id;
-        return id;
-    }
-    static std::string tkey(uint32_t op, const uint32_t* args, size_t n) {
-        std::string k = std::to_string(op);
-        for (size_t i = 0; i < n; ++i) k += "," + std::to_string(args[i]);
-        return k;
-    }
-    uint32_t ensure_type(uint32_t op, std::vector<uint32_t> ops) {
-        const std::string k = tkey(op, ops.data(), ops.size());
-        const auto it = type_table_.find(k);
-        if (it != type_table_.end()) return it->second;
-        const uint32_t id = fresh();
-        new_globals_.push_back(static_cast<uint32_t>(2 + ops.size()) << 16 | op);
-        new_globals_.push_back(id);
-        new_globals_.insert(new_globals_.end(), ops.begin(), ops.end());
-        type_table_[k] = id;
-        return id;
-    }
-    uint32_t ensure_const(uint32_t ty, uint32_t bits) {
-        const auto it = const_table_.find({ty, bits});
-        if (it != const_table_.end()) return it->second;
-        const uint32_t id = fresh();
-        new_globals_.insert(new_globals_.end(), {4u << 16 | OpConstant, ty, id, bits});
-        const_table_[{ty, bits}] = id;
-        return id;
-    }
-    uint32_t ensure_fconst(float v) {
-        uint32_t bits = 0;
-        std::memcpy(&bits, &v, 4);
-        return ensure_const(f32_, bits);
-    }
 
     // ---- 1. Is this one of the 4 Model_GBuffer_*GpuCulling2* fragment shaders?
     std::string match_interface() {
@@ -527,22 +94,7 @@ private:
         fn_ = &f_.funcs[0];
         if (fn_->id != entry_id_ || !fn_->params.empty() || !f_.is_void(fn_->ret)) return "entry function mismatch";
 
-        // Identify scalar/vector types used by the game shader
-        for (size_t gi : f_.globals) {
-            const RawInst& in = f_.insts[gi];
-            const uint32_t* x = f_.at(gi);
-            if (in.op == OpTypeFloat && in.wc == 3 && x[2] == 32 && !f32_) f32_ = x[1];
-            else if (in.op == OpTypeInt && in.wc == 4 && x[2] == 32 && x[3] == 1 && !i32_) i32_ = x[1];
-            else if (in.op == OpTypeInt && in.wc == 4 && x[2] == 32 && x[3] == 0 && !u32_) u32_ = x[1];
-            else if (in.op == OpTypeBool && in.wc == 2 && !bool_t_) bool_t_ = x[1];
-            else if (in.op == OpTypeVector && in.wc == 4) {
-                if (x[3] == 2 && f_.is_f32(x[2]) && !v2_) v2_ = x[1];
-                else if (x[3] == 3 && f_.is_f32(x[2]) && !v3_) v3_ = x[1];
-                else if (x[3] == 4 && f_.is_f32(x[2]) && !v4_) v4_ = x[1];
-                else if (x[3] == 3 && f_.is_u32(x[2]) && !uv3_) uv3_ = x[1];
-                else if (x[3] == 4 && f_.is_u32(x[2]) && !uv4_) uv4_ = x[1];
-            }
-        }
+        find_types();
         if (!f32_ || !i32_ || !u32_ || !bool_t_ || !v2_ || !v3_ || !v4_ || !uv3_ || !uv4_) return "missing core types";
 
         // Scan global variables for g_rfxMaterials (stride 244), g_instanceData (stride 128), g_constants, and fragment inputs/outputs
@@ -754,8 +306,10 @@ private:
                     if (si && si->op == OpSampledImage && si->wc == 5) {
                         const RawInst* ld = f_.def(f_.w[si->off + 3]);
                         const RawInst* ac = ld && ld->op == OpLoad ? f_.def(f_.w[ld->off + 3]) : nullptr;
-                        if (ac && (ac->op == OpAccessChain || ac->op == OpInBoundsAccessChain) && ac->wc == 5 && f_.w[ac->off + 4] == albedo0_handle)
+                        if (ac && (ac->op == OpAccessChain || ac->op == OpInBoundsAccessChain) && ac->wc == 5 && f_.w[ac->off + 4] == albedo0_handle) {
                             v_albedo0_ = x[2];
+                            match_pictures(mat_loaded, mat_struct_, x[3], true);
+                        }
                     }
                 }
             }
@@ -983,53 +537,11 @@ private:
         return "";
     }
 
-    // Whether every way from the start of fs_main to the insertion site passes the instruction that makes `id`.
-    bool reaches_site(uint32_t id) const {
-        const auto it = f_.def_inst.find(id);
-        if (it == f_.def_inst.end() || it->second < fn_->blocks[0].body_begin || it->second >= insert_inst_idx_) return false;
-        size_t from = 0;
-        while (from < fn_->blocks.size() && it->second >= fn_->blocks[from].body_end) ++from;
-        if (from == 0 || from == site_block_idx_) return true;
-        std::unordered_map<uint32_t, size_t> by_label;
-        for (size_t bi = 0; bi < fn_->blocks.size(); ++bi) by_label[fn_->blocks[bi].label] = bi;
-        std::vector<uint8_t> seen(fn_->blocks.size(), 0);
-        std::vector<size_t> todo{0};
-        seen[0] = seen[from] = 1;  // around `from`
-        while (!todo.empty()) {
-            const RawBlock& b = fn_->blocks[todo.back()];
-            todo.pop_back();
-            if (b.body_end == b.body_begin) return false;
-            const RawInst& t = f_.insts[b.body_end - 1];
-            const uint32_t* x = f_.at(b.body_end - 1);
-            const auto go = [&](uint32_t label) {
-                const auto to = by_label.find(label);
-                if (to != by_label.end() && !seen[to->second]) seen[to->second] = 1, todo.push_back(to->second);
-            };
-            if (t.op == OpBranch) go(x[1]);
-            else if (t.op == OpBranchConditional) go(x[2]), go(x[3]);
-            else if (t.op == OpSwitch)
-                for (uint32_t k = 2; k < t.wc; k += 2) go(x[k]);  // the default, then every label after its 32-bit literal
-        }
-        return !seen[site_block_idx_];
-    }
+    bool reaches_site(uint32_t id) const { return on_every_way(*fn_, id, site_block_idx_, insert_inst_idx_); }
 
     // ---- 3. Verify linked solid surface module & find reachable functions from kiln_solid_dispatch
     std::string match_dispatch() {
-        if (s_.version > f_.version) return "solid surface module is a newer SPIR-V than the game shader";
-        for (size_t ci : s_.caps) {
-            const uint32_t cap = s_.at(ci)[1];
-            bool have = false;
-            for (size_t fci : f_.caps) have |= (f_.at(fci)[1] == cap);
-            if (!have) return "solid surface module needs capability " + std::to_string(cap) + ", which the game shader lacks";
-        }
-        for (const RawFunc& fn : s_.funcs) {
-            const auto it = s_.names.find(fn.id);
-            if (it != s_.names.end() && it->second.rfind("kiln_solid_dispatch(", 0) == 0) {
-                if (dispatch_id_) return "two kiln_solid_dispatch in solid surface module (Kiln's bug)";
-                dispatch_id_ = fn.id;
-            }
-        }
-        if (!dispatch_id_) return "no kiln_solid_dispatch in solid surface module (Kiln's bug)";
+        if (std::string why = find_dispatch(&dispatch_id_); !why.empty()) return why;
         const RawFunc& d = s_.funcs[s_.func_by_id.at(dispatch_id_)];
         const RawInst* ft = s_.def(d.type);
         if (!ft || ft->op != OpTypeFunction || ft->wc != 16 || !s_.is_void(s_.w[ft->off + 2]))
@@ -1041,165 +553,15 @@ private:
         if (!sig_ok) return "kiln_solid_dispatch parameter types do not match (Kiln's bug)";
         dispatch_params_.assign(fp, fp + 13);
 
-        reach_.assign(s_.funcs.size(), 0);
-        std::vector<size_t> todo{s_.func_by_id.at(dispatch_id_)};
-        while (!todo.empty()) {
-            const size_t fi = todo.back();
-            todo.pop_back();
-            if (reach_[fi]) continue;
-            reach_[fi] = 1;
-            for (const RawBlock& b : s_.funcs[fi].blocks)
-                for (size_t i = b.body_begin; i < b.body_end; ++i)
-                    if (s_.insts[i].op == OpFunctionCall && s_.insts[i].wc >= 4) {
-                        const auto it = s_.func_by_id.find(s_.at(i)[3]);
-                        if (it == s_.func_by_id.end()) return "call to missing function in solid surface module";
-                        todo.push_back(it->second);
-                    }
-        }
-        return "";
+        if (std::string why = reach_from(dispatch_id_); !why.empty()) return why;
+        return find_reads();
     }
 
     // ---- 4. Emit the grafted SPIR-V module
     std::string emit(Words* out) {
         next_ = f_.bound;
-        // Index the game shader's undecorated types & scalar constants for deduplication
-        for (size_t gi : f_.globals) {
-            const RawInst& in = f_.insts[gi];
-            const uint32_t* x = f_.at(gi);
-            if (in.op >= OpTypeVoid && in.op <= OpTypeFunction) {
-                if (f_.dec.count(x[1]) && (in.op == OpTypeStruct || in.op == OpTypeArray || in.op == OpTypeRuntimeArray)) continue;
-                type_table_.emplace(tkey(in.op, x + 2, in.wc - 2), x[1]);
-            } else if (in.op == OpConstant && in.wc == 4) {
-                const_table_.emplace(std::make_pair(x[1], x[3]), x[2]);
-            }
-        }
-        if (s_.glsl) smap_[s_.glsl] = f_.glsl;
-
-        // 1. Collect all globals needed by reached solid functions
-        std::set<uint32_t> needed, locals;
-        for (size_t fi = 0; fi < s_.funcs.size(); ++fi) {
-            if (!reach_[fi]) continue;
-            const RawFunc& fn = s_.funcs[fi];
-            needed.insert(fn.ret);
-            needed.insert(fn.type);
-            for (size_t pi : fn.params) {
-                const uint32_t* p = s_.at(pi);
-                needed.insert(p[1]);
-                locals.insert(p[2]);
-            }
-            for (const RawBlock& b : fn.blocks) {
-                locals.insert(b.label);
-                for (size_t i = b.body_begin; i < b.body_end; ++i)
-                    collect_solid_body_refs(s_.insts[i].op, s_.at(i), s_.insts[i].wc, needed, locals);
-            }
-        }
-        // Transitive closure over solid module globals
-        std::unordered_map<uint32_t, size_t> sg_by_id;
-        for (size_t gi : s_.globals) {
-            const uint32_t rw = RawModule::result_word(s_.insts[gi].op, s_.insts[gi].wc);
-            if (rw) sg_by_id[s_.at(gi)[rw]] = gi;
-        }
-        for (bool more = true; more;) {
-            more = false;
-            for (const auto& [id, gi] : sg_by_id) {
-                if (!needed.count(id)) continue;
-                const RawInst& in = s_.insts[gi];
-                const uint32_t* x = s_.at(gi);
-                auto add = [&](uint32_t ref) {
-                    if (needed.insert(ref).second) more = true;
-                };
-                if (in.op == OpTypeVector || in.op == OpTypeMatrix) add(x[2]);
-                else if (in.op == OpTypeArray) { add(x[2]); add(x[3]); }
-                else if (in.op == OpTypeRuntimeArray) add(x[2]);
-                else if (in.op == OpTypeStruct || in.op == OpTypeFunction) {
-                    for (uint32_t k = 2; k < in.wc; ++k) add(x[k]);
-                } else if (in.op == OpTypePointer) add(x[3]);
-                else if (in.op == OpConstantTrue || in.op == OpConstantFalse || in.op == OpConstant || in.op == OpConstantNull || in.op == OpUndef) add(x[1]);
-                else if (in.op == OpConstantComposite) {
-                    for (uint32_t k = 1; k < in.wc; ++k)
-                        if (k != 2) add(x[k]);
-                } else if (in.op == OpVariable) {
-                    add(x[1]);
-                    if (in.wc == 5) add(x[4]);
-                }
-            }
-        }
-        for (uint32_t id : needed)
-            if (!locals.count(id) && !sg_by_id.count(id))
-                return "kiln_solid_dispatch references unsupported global id " + std::to_string(id);
-
-        // Emit remapped solid module globals (deduplicating non-aggregate/non-decorated types)
-        for (size_t gi : s_.globals) {
-            const RawInst& in = s_.insts[gi];
-            const uint32_t* x = s_.at(gi);
-            const uint32_t rw = RawModule::result_word(in.op, in.wc);
-            if (!rw) continue;
-            const uint32_t rid = x[rw];
-            if (!needed.count(rid)) continue;
-            Words ins(x, x + in.wc);
-            if (in.op >= OpTypeVoid && in.op <= OpTypeFunction) {
-                if (in.op == OpTypeVector || in.op == OpTypeMatrix || in.op == OpTypeRuntimeArray) ins[2] = mapped(ins[2]);
-                else if (in.op == OpTypeArray) { ins[2] = mapped(ins[2]); ins[3] = mapped(ins[3]); }
-                else if (in.op == OpTypeStruct || in.op == OpTypeFunction) {
-                    for (uint32_t k = 2; k < in.wc; ++k) ins[k] = mapped(ins[k]);
-                } else if (in.op == OpTypePointer) ins[3] = mapped(ins[3]);
-                const bool dedup = (in.op != OpTypeStruct && in.op != OpTypeArray && in.op != OpTypeRuntimeArray);
-                const std::string kk = tkey(in.op, ins.data() + 2, in.wc - 2);
-                if (dedup) {
-                    const auto found = type_table_.find(kk);
-                    if (found != type_table_.end() && !smap_.count(rid)) {
-                        smap_[rid] = found->second;
-                        continue;
-                    }
-                }
-                ins[1] = mapped(rid);
-                if (dedup) type_table_.emplace(kk, ins[1]);
-                new_globals_.insert(new_globals_.end(), ins.begin(), ins.end());
-            } else if (in.op == OpConstantTrue || in.op == OpConstantFalse || in.op == OpConstant || in.op == OpConstantNull || in.op == OpUndef) {
-                ins[1] = mapped(ins[1]);
-                ins[2] = mapped(rid);
-                new_globals_.insert(new_globals_.end(), ins.begin(), ins.end());
-            } else if (in.op == OpConstantComposite) {
-                ins[1] = mapped(ins[1]);
-                ins[2] = mapped(rid);
-                for (uint32_t k = 3; k < in.wc; ++k) ins[k] = mapped(ins[k]);
-                new_globals_.insert(new_globals_.end(), ins.begin(), ins.end());
-            } else if (in.op == OpVariable) {
-                if (x[3] != kScPrivate) return "kiln_solid_dispatch reaches a non-Private global variable";
-                ins[1] = mapped(ins[1]);
-                ins[2] = mapped(rid);
-                if (in.wc == 5) ins[4] = mapped(ins[4]);
-                privates_.push_back(ins[2]);
-                new_globals_.insert(new_globals_.end(), ins.begin(), ins.end());
-            } else {
-                return "unexpected global opcode " + std::to_string(in.op) + " in solid surface module";
-            }
-        }
-
-        // 2. Emit reached solid module functions with FunctionControl = 0 (strip DontInline to eliminate GPU call-stack spills!)
         Words fns;
-        const auto map_id = [&](uint32_t sid) { return mapped(sid); };
-        for (size_t fi = 0; fi < s_.funcs.size(); ++fi) {
-            if (!reach_[fi]) continue;
-            const RawFunc& fn = s_.funcs[fi];
-            fns.insert(fns.end(), {5u << 16 | OpFunction, mapped(fn.ret), mapped(fn.id), 0u /* None: allow inlining */, mapped(fn.type)});
-            for (size_t pi : fn.params) {
-                const uint32_t* p = s_.at(pi);
-                fns.insert(fns.end(), {3u << 16 | OpFunctionParameter, mapped(p[1]), mapped(p[2])});
-            }
-            for (const RawBlock& b : fn.blocks) {
-                fns.insert(fns.end(), {2u << 16 | OpLabel, mapped(b.label)});
-                for (size_t i = b.body_begin; i < b.body_end; ++i) {
-                    const uint32_t op = s_.insts[i].op;
-                    if (op == OpLine || op == OpNoLine) continue;
-                    Words ins(s_.at(i), s_.at(i) + s_.insts[i].wc);
-                    if (!remap_solid_body_inst(op, ins, map_id))
-                        return "unsupported instruction opcode " + std::to_string(op) + " in solid surface module";
-                    fns.insert(fns.end(), ins.begin(), ins.end());
-                }
-            }
-            fns.push_back(1u << 16 | OpFunctionEnd);
-        }
+        if (std::string why = copy_module(&fns); !why.empty()) return why;
 
         // 3. New types & constants needed by the graft site in fs_main
         const uint32_t iv3 = ensure_type(OpTypeVector, {i32_, 3});
@@ -1238,6 +600,8 @@ private:
 
         const uint32_t tag_val = fresh();
         graft.insert(graft.end(), {5u << 16 | OpShiftRightLogical, u32_, tag_val, tag_bits, c_tag_shift});
+
+        hand_over_pictures(&graft);
 
         // time & worldPosition
         const uint32_t p_time = fresh(), v_time = fresh();
@@ -1331,34 +695,8 @@ private:
         std::unordered_map<uint32_t, uint32_t> repl;
         for (int k = 0; k < 7; ++k) repl[orig_vals_[k]] = phi_ids[k];
 
-        Words o(f_.w, f_.w + 5);
-        size_t first_global = f_.insts.size();
-        for (size_t i = 0; i < f_.insts.size(); ++i) {
-            const RawInst& in = f_.insts[i];
-            if (in.op == OpEntryPoint) {
-                Words ep(f_.at(i), f_.at(i) + in.wc);
-                ep.insert(ep.end(), privates_.begin(), privates_.end());
-                ep[0] = static_cast<uint32_t>(ep.size()) << 16 | OpEntryPoint;
-                o.insert(o.end(), ep.begin(), ep.end());
-            } else if (is_head_op(in.op)) {
-                o.insert(o.end(), f_.at(i), f_.at(i) + in.wc);
-            } else {
-                first_global = i;
-                break;
-            }
-        }
-        // Carry over NoContraction decorations for remapped solid module IDs
-        for (size_t ai : s_.annotations) {
-            const RawInst& an = s_.insts[ai];
-            const uint32_t* x = s_.at(ai);
-            if (an.op == OpDecorate && an.wc == 3 && x[2] == kDecNoContraction && smap_.count(x[1]))
-                o.insert(o.end(), {3u << 16 | OpDecorate, smap_.at(x[1]), kDecNoContraction});
-        }
-        // Game globals, then new globals
         const size_t fn_start = fn_->def_inst;
-        for (size_t i = first_global; i < fn_start; ++i)
-            o.insert(o.end(), f_.at(i), f_.at(i) + f_.insts[i].wc);
-        o.insert(o.end(), new_globals_.begin(), new_globals_.end());
+        Words o = head_and_globals(fn_start);
 
         // fs_main with entry vars, graft block, and rewritten post-site uses
         for (size_t i = fn_start; i <= fn_->end_inst; ++i) {

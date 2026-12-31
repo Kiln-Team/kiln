@@ -264,6 +264,8 @@ struct HookLinkInfo {
     uint32_t loops = 0;              // loop headers in linked code, each capped
     uint32_t loop_cap = 0;           // loop header passes allowed per hook call (0: no loops)
     uint32_t clamped = 0;            // dynamic indices clamped
+    uint32_t pictures = 0;           // places where linked code reads one of the material's pictures (kiln_picture; solid surfaces, since 1.1.1)
+    std::vector<std::string> guessed_pictures;  // the functions where one is read inside an if or a loop without a footprint: its size step is a guess
     size_t linked_size = 0;
 };
 using ModModuleInfo = HookLinkInfo;
@@ -674,6 +676,12 @@ struct MaterialDetailDef {
 };
 
 // One block of the "materials" section. Everything a kind sets is in `kind_defaults`, so a field written in the block always wins.
+// A picture for the material's own surface hook to read (kiln_picture, kiln_solid.hlsl; since 1.1.1).
+struct MaterialPictureDef {
+    std::string map;    // PNG
+    bool color = true;  // sRGB, as a colour picture is; false: its numbers as they are
+};
+constexpr uint32_t kMaxPictures = 4;  // the second layer's map places a read can take: albedo, normal, emissive, params
 struct MaterialDef {
     std::string name, id_name, where, kind = "opaque";
     std::string albedo;                     // PNG, sRGB; alpha is what alphaTest cuts by
@@ -713,6 +721,7 @@ struct MaterialDef {
     std::optional<SubsurfaceDef> scattering;
     std::optional<MaterialLayerDef> second_layer;
     std::optional<MaterialDetailDef> detail;
+    std::vector<MaterialPictureDef> pictures;  // kMaxPictures at most, in the places of the second layer's maps: never with one
     bool edits = false;  // the GUID in replaces keeps its own material, with just this edit
     std::optional<Guid> replaces;           // a game material this one draws in place of: built under its GUID, served as an override
 };
@@ -772,7 +781,7 @@ using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, st
 // One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
 // same map (kiln-vfx's build makes it once).
 struct MapRecipe {
-    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface };  // a new one goes last: key() writes the number
+    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface, picture };  // a new one goes last: key() writes the number
     Kind kind = Kind::albedo;
     uint32_t slot = 0;  // kPbr*Map
     const char* what = "";
@@ -901,10 +910,17 @@ const ModuleInfo& linkable_solid();
 std::string check_solid_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
 std::string link_solid_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
 bool stamp_solid_module(Bytes* spv, std::string* why);
+// The same file's cut function (KILN_CUT, since 1.1.1; shaders/kiln_cut_linkable.hlsl): whether it has one, its check, and the start's module
+// of the materials that cut, for the game's depth and shadow shaders. The cases are SolidCases with the tags of the solid surface module.
+bool solid_hook_cuts(const uint8_t* data, size_t size);
+const ModuleInfo& linkable_cut();
+std::string check_solid_cut(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
+std::string link_cut_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
 // Returns "solid", "surface", or "" by inspecting the module's Kiln stamp or hook function name (for CLI auto-detection).
 std::string surface_hook_kind(const uint8_t* data, size_t size);
 // True when a linked surface module contains kiln_solid_dispatch (for CLI surface graft auto-detection).
 bool is_solid_surface_module(const uint8_t* data, size_t size);
+bool is_cut_module(const uint8_t* data, size_t size);  // the same for kiln_cut_dispatch
 
 enum class SolidGraft : uint8_t { grafted, not_gbuffer, refused };
 struct SolidGraftInfo {
@@ -913,8 +929,31 @@ struct SolidGraftInfo {
     uint32_t functions = 0;
     uint32_t privates = 0;
     uint32_t bound = 0;
+    uint32_t pictures = 0;    // kiln_picture functions the hooks call that got their bodies
+    std::string no_pictures{};  // the hooks call one, but the game's shader doesn't read its pictures as expected: they read 0
 };
 SolidGraftInfo graft_solid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* solid, size_t solid_size, std::vector<uint32_t>* out);
+
+// ---- what a solid material's shader cuts, in the game's depth and shadow passes (since 1.1.1; cook/cut_graft.cpp, docs/re/shader-cut-and-pictures.md)
+enum class CutPass : uint8_t {
+    none,             // another shader
+    depth,            // the fragment shader of a depth pass that discards
+    shadow,           // that of the shadow pass
+    shadow_geometry,  // the shadow pass's vertex or mesh shader for it: hands on the bind position, as the depth pass does
+};
+struct CutGraftInfo {
+    CutPass pass = CutPass::none;
+    bool grafted = false;     // false with a pass: refused, and `why`
+    std::string why;
+    uint32_t functions = 0;
+    uint32_t privates = 0;
+    uint32_t bound = 0;
+    uint32_t pictures = 0;    // as SolidGraftInfo's
+    std::string no_pictures;
+};
+// Goes up when the graft makes another shader of the same two inputs: a driver's refusal is remembered by it and the cut module.
+constexpr uint32_t kCutGraftVersion = 1;
+CutGraftInfo graft_cut(const uint32_t* code, size_t words, const uint8_t* cut, size_t cut_size, std::vector<uint32_t>* out);
 
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
@@ -1035,6 +1074,7 @@ struct BuiltMaterialBlock {
     std::vector<float> constants; // and the numbers it reads
     std::array<uint32_t, kGridWords> record{};  // a transparent surface's keen::GridRfxRenderMaterial words, as served
     bool hook = false;            // a transparent surface whose hook is linked into CookResult.surface_module (else it draws the stock grid in its tint)
+    bool cuts = false;            // a solid material whose hook also has a case in CookResult.solid_cut_module
     ContentHash hook_hash{};      // with hook: the hash of the hook module's bytes (a definition from code compares it with the boot build's)
     bool subsurface = false;
     bool edits = false;
@@ -1223,6 +1263,10 @@ struct CookResult {
     // grafted into the game's Model_GBuffer fragment shaders by kiln.ui.
     Bytes solid_surface_module;
     SurfaceLinkInfo solid_surface;
+    // Kiln's cut module with those of them whose shader cuts and whose material can have holes (link_cut_module); empty: none. Not served either.
+    Bytes solid_cut_module;
+    SurfaceLinkInfo solid_cut;
+    std::string solid_cut_why;  // a material's shader cuts and there is no module: why
     uint64_t used_curve_bytes = 0;
     uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.

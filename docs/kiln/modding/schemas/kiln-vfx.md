@@ -92,7 +92,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `albedo` | [materialPng](#materialpng) |  | Colour, sRGB. Its alpha is what a cutout cuts by. |
-| `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. |
+| `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. A shader that cuts holes (KILN_CUT, since 1.1.1) needs it, or the kind cutout, foliage or dithered. |
 | `anisotropy` | [unit](#unit) or [materialPng](#materialpng) or object |  | The shine along the strands, as on the game's hair: a strength (strands along the texture's V), a direction map, or both. A surface that has it can't glow. Default none. Since 0.2.0-dev.33.42. |
 | `contactShadows` | boolean |  | Default true. |
 | `detail` | [materialDetail](#materialdetail) |  | Fine repeating detail normal and/or ambient occlusion layered over the surface. Pbr kinds only. Since 1.1.0. |
@@ -110,6 +110,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `normal` | [materialPng](#materialpng) or object |  | A tangent-space normal map, green up as in glTF and Blender. |
 | `occlusion` | [materialPng](#materialpng) |  | Linear, in R. |
 | `params` | [materialPng](#materialpng) |  | The game's own layout, linear: R metallic, G roughness, B occlusion, A reflectance if reflectance says "params". |
+| `pictures` | array of [materialPng](#materialpng) or object |  | Up to 4 PNGs of the mod's that the shader reads itself, in order, with kiln_picture(slot, uv) (requires shader on the same material). Solid kinds only, and not with secondLayer. Default none. Since 1.1.1. max items 4 |
 | `reflectance` | number or `"params"` |  | Non-metal specular, a number (warns above 1). "params" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use. |
 | `replaces` | string |  | The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws. |
 | `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0.7 for opaque. |

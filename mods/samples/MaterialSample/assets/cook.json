@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "MaterialSample's cook recipe (tools/modelcook recipe). Frost Steel Sword maps its glTF materials to blocks in blocks/materials.json, and Frosted Sword maps the same glTF to the two blocks with a second layer and fine detail. Ember Sword makes blocks of its glTF's own materials: blocks/ember_sword.materials.json and PNGs under cooked/materials. Only the visual template comes from the player's game.",
+  "comment": "MaterialSample's cook recipe (tools/modelcook recipe). Frost Steel Sword maps its glTF materials to blocks in blocks/materials.json, Frosted Sword maps the same glTF to the two blocks with a second layer and fine detail, and Burning Sword to the block whose shader cuts holes. Ember Sword makes blocks of its glTF's own materials: blocks/ember_sword.materials.json and PNGs under cooked/materials. Only the visual template comes from the player's game.",
   "tool": "modelcook",
   "out": "cooked",
   "game": { "side": "client", "madeOn": "1287369" },
@@ -20,6 +20,10 @@
     { "op": "model", "gltf": "src/frost_sword.gltf", "guid": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b5", "mode": "new", "name": "kiln_frosted_sword", "stem": "frosted_sword",
       "materialMap": { "blade": "frost_weathered", "grip": "frost_grip_woven" } },
     { "op": "visual", "base": "bronze_visual", "model": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b5", "guid": "b6e0a9c4-71d3-4f28-8a55-0c94de21f7a4",
-      "name": "Visuals_Kiln_FrostedSword", "stem": "frosted_sword_visual" }
+      "name": "Visuals_Kiln_FrostedSword", "stem": "frosted_sword_visual" },
+    { "op": "model", "gltf": "src/frost_sword.gltf", "guid": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b6", "mode": "new", "name": "kiln_burning_sword", "stem": "burning_sword",
+      "materialMap": { "blade": "burning_blade", "grip": "frost_grip" } },
+    { "op": "visual", "base": "bronze_visual", "model": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b6", "guid": "b6e0a9c4-71d3-4f28-8a55-0c94de21f7a5",
+      "name": "Visuals_Kiln_BurningSword", "stem": "burning_sword_visual" }
   ]
 }

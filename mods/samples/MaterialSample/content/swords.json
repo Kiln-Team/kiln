@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "Three new swords on models this mod serves through kiln.assets (assets/assets.json). The GUIDs are the models and visual templates of assets/cook.json. Each costs one twig in the hand menu, to be easy to try.",
+  "comment": "Four new swords on models this mod serves through kiln.assets (assets/assets.json). The GUIDs are the models and visual templates of assets/cook.json. Each costs one twig in the hand menu, to be easy to try.",
   "items": {
     "add": [
       {
@@ -38,6 +38,18 @@
           "equipment.equipmentEntityModelSetup.model": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b5",
           "iconModel": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b5"
         }
+      },
+      {
+        "guid": "a1f4d2b6-3c52-4e7a-9b6d-2f0c8e15d704",
+        "name": "Kiln_Sample_BurningSword",
+        "base": "Weapon_T1_1H_SwordEpic_01",
+        "displayName": "Burning Sword",
+        "description": "Its blade burns away from the tip and grows back. A shader cuts it, and its shadow with it.",
+        "refs": {
+          "equipment.visualEntity": "b6e0a9c4-71d3-4f28-8a55-0c94de21f7a5",
+          "equipment.equipmentEntityModelSetup.model": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b6",
+          "iconModel": "c7f1b8d5-82e4-4039-9b66-1da5ef32a8b6"
+        }
       }
     ]
   },
@@ -63,6 +75,13 @@
         "station": "hand",
         "inputs": [ { "item": "Material_T1_Twigs", "count": 1 } ],
         "outputs": [ { "item": "Kiln_Sample_FrostedSword", "count": 1 } ]
+      },
+      {
+        "guid": "d3a29e17-6b08-4c5d-a1f3-7e42b9c06d14",
+        "name": "Kiln_Sample_BurningSword_Recipe",
+        "station": "hand",
+        "inputs": [ { "item": "Material_T1_Twigs", "count": 1 } ],
+        "outputs": [ { "item": "Kiln_Sample_BurningSword", "count": 1 } ]
       }
     ]
   }

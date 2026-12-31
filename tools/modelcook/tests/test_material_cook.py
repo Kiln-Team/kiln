@@ -1175,6 +1175,10 @@ class AgainstTheBuilder(Base):
         self.assertFalse(MB._material_candidate(bad_det))
         self.assertFalse(MB._material_candidate({"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": 0}}}))
         self.assertFalse(MB._material_candidate({"kind": "transparent", "shader": "a.spv", "detail": "tex/n.png"}))
+        pics = {"shader": "a.spv", "pictures": ["tex/n.png", {"map": "tex/b.png", "color": False}]}
+        self.assertTrue(MB._material_candidate(pics))
+        for bad in ({"shader": None}, {"secondLayer": {"blend": "r"}}, {"kind": "transparent"}, {"pictures": ["a.png"] * 5}, {"pictures": [{"color": True}]}, {"pictures": ["a.jpg"]}):
+            self.assertFalse(MB._material_candidate({k: v for k, v in (pics | bad).items() if v is not None}), bad)
         # A valid layered Pbr material wins over a later transparent Grid definition of the same name
         p = self.mod("layers-grid", [dict(ByName.STEP, material="steel")])
         root = p.parent.parent

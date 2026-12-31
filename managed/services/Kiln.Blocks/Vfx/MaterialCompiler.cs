@@ -250,12 +250,23 @@ internal static partial class Compiler
         }
         CheckMaterialLayers(ctx, m, Fail, Unit, WarnRange, Colour, Png);
         CheckShaderFields(ctx, m, required: false, Fail);
+        if (m.Pictures is { } pictures)
+        {
+            if (pictures.Count > MaxPictures) Fail("pictures", $"{pictures.Count} pictures: a surface shader reads {MaxPictures} at most");
+            if (m.Shader == null) Fail("pictures", "goes with a surface shader, which reads them: set shader on the same material");
+            if (m.SecondLayer != null) Fail("pictures", "can't go with \"secondLayer\": the pictures lie where the second layer's maps would. Take \"pictures\" or \"secondLayer\" out");
+            for (var i = 0; i < pictures.Count; i++)
+                if (pictures[i]?.Map is { } picture) Png($"pictures[{i}]", picture);
+                else Fail($"pictures[{i}]", "expected a path to a PNG in your mod");
+        }
         if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) Fail("replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
         if (m.Replaces != null && m.Was != null) Fail("replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
     }
 
     /// <summary>The most numbers a material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
     internal const int SurfaceMaxConstants = 16;
+    /// <summary>The most pictures of its own a solid material's shader reads (the builder's kMaxPictures).</summary>
+    internal const int MaxPictures = 4;
 
     private static void WarnConstant(BlockContext ctx, int at, float value) =>
         SoftLimits.WarnOnce($"Blocks.Materials.ShaderConstants.{ctx.Block}",
@@ -296,7 +307,7 @@ internal static partial class Compiler
                      ("emissive", m.Emissive != null), ("alphaTest", m.AlphaTest != null), ("doubleSided", m.DoubleSided != null), ("shadows", m.Shadows != null),
                      ("contactShadows", m.ContactShadows != null), ("frost", m.Frost != null), ("snow", m.Snow != null), ("wetness", m.Wetness != null),
                      ("vertexColor", m.VertexColor != null), ("translucent", m.Translucent != null), ("dissolve", m.Dissolve != null), ("uvScale", m.UvScale != null),
-                     ("secondLayer", m.SecondLayer != null), ("detail", m.Detail != null),
+                     ("secondLayer", m.SecondLayer != null), ("detail", m.Detail != null), ("pictures", m.Pictures != null),
                  })
             if (set) fail(field, Other);
         if (m.Replaces != null)

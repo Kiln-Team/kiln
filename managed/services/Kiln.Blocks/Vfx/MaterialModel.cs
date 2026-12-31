@@ -69,7 +69,8 @@ public sealed record MaterialBlock : IBlock
     public MaterialReflectance? Reflectance { get; init; }
     /// <summary>What glows: a PNG, <c>#rrggbb</c>, or an <see cref="EmissiveBlock"/>.</summary>
     public EmissiveBlock? Emissive { get; init; }
-    /// <summary>Cut where the albedo's alpha is under this: true is 0.5.</summary>
+    /// <summary>Cut where the albedo's alpha is under this: true is 0.5. A <see cref="Shader"/> that cuts holes (<c>KILN_CUT</c>, since 1.1.1) needs it,
+    /// or the kind <see cref="MaterialKind.Cutout"/>, <see cref="MaterialKind.Foliage"/> or <see cref="MaterialKind.Dithered"/>.</summary>
     public MaterialAlphaTest? AlphaTest { get; init; }
     /// <summary>Draw both faces, with the normal turned on the back.</summary>
     public bool? DoubleSided { get; init; }
@@ -103,6 +104,10 @@ public sealed record MaterialBlock : IBlock
     /// <summary>Up to 16 finite numbers <see cref="Shader"/> reads, in order (requires <see cref="Shader"/> on the same material). Null: none.
     /// Since 1.0 for <see cref="MaterialKind.Transparent"/>; since 1.1.0 for solid kinds.</summary>
     public IReadOnlyList<float>? ShaderConstants { get; init; }
+    /// <summary>Up to 4 pictures of the mod's that <see cref="Shader"/> reads itself, in order: <c>kiln_picture(0, uv)</c> is the first (kiln_solid.hlsl).
+    /// Requires <see cref="Shader"/> on the same material; solid kinds only, and not with <see cref="SecondLayer"/>, whose maps lie in the same places.
+    /// Null: none. Since 1.1.1.</summary>
+    public IReadOnlyList<MaterialPicture>? Pictures { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name.</summary>
     public string? Was { get; init; }
     /// <summary>The GUID of one of the game's materials: this block draws in its place on every model that uses it, items, props and creatures alike.
@@ -159,6 +164,16 @@ public sealed record NormalMap(string Map, float? Strength = null, bool? YDown =
 {
     /// <summary>A normal map from a PNG: the same as <c>new NormalMap(map)</c>.</summary>
     public static implicit operator NormalMap(string map) => new(map);
+}
+
+/// <summary>A picture a material's own shader reads (<see cref="MaterialBlock.Pictures"/>): a PNG (<c>"noise.png"</c>), or with <see cref="Color"/>. Since 1.1.1.</summary>
+/// <param name="Map">The PNG in the mod's folder, a power of two on both sides, 4 to 16384. The shader gets all four channels.</param>
+/// <param name="Color">True: a picture of colours (sRGB), read in linear light. False: numbers, such as a mask or noise, read as they are. Null: true.</param>
+[JsonConverter(typeof(MaterialPictureConverter))]
+public sealed record MaterialPicture(string Map, bool? Color = null)
+{
+    /// <summary>A picture of colours from a PNG: the same as <c>new MaterialPicture(map)</c>. Since 1.1.1.</summary>
+    public static implicit operator MaterialPicture(string map) => new(map);
 }
 
 /// <summary>What glows. <c>"runes.png"</c> and <c>"#7fd4ff"</c> are the short forms.</summary>
@@ -273,6 +288,36 @@ public sealed class MaterialBlockHandle : BlockHandle<MaterialBlock>
 }
 
 // ------------------------------------------------------------------------------------------------- the JSON shapes -----
+
+internal sealed class MaterialPictureConverter : JsonConverter<MaterialPicture>
+{
+    public override MaterialPicture Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        if (r.TokenType == JsonTokenType.String) return r.GetString()!;
+        if (r.TokenType != JsonTokenType.StartObject) throw new JsonException("pictures takes PNGs, each a path or an object with map, color");
+        using var doc = JsonDocument.ParseValue(ref r);
+        foreach (var p in doc.RootElement.EnumerateObject())
+            if (p.Name is not ("map" or "color" or "comment")) throw new JsonException($"\"{p.Name}\" is not a field of a picture; there are map, color");
+        if (!doc.RootElement.TryGetProperty("map", out var map) || map.ValueKind != JsonValueKind.String)
+            throw new JsonException("a picture's map takes a path to a PNG in your mod");
+        if (!doc.RootElement.TryGetProperty("color", out var color)) return new MaterialPicture(map.GetString()!);
+        if (color.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new JsonException("a picture's color takes true or false");
+        return new MaterialPicture(map.GetString()!, color.GetBoolean());
+    }
+
+    public override void Write(Utf8JsonWriter w, MaterialPicture v, JsonSerializerOptions o)
+    {
+        if (v.Color == null)
+        {
+            w.WriteStringValue(v.Map);
+            return;
+        }
+        w.WriteStartObject();
+        w.WriteString("map", v.Map);
+        w.WriteBoolean("color", v.Color.Value);
+        w.WriteEndObject();
+    }
+}
 
 internal sealed class NormalMapConverter : JsonConverter<NormalMap>
 {

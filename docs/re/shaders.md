@@ -410,16 +410,18 @@ start, `Model_GBuffer` is not grafted at all. Compiling takes 175 to 221 ms per 
 written by `Model_Visibility_*`. Discarding inside G-buffer alone disables early-Z for every solid model on screen, leaves stale depth
 holes that occlude geometry behind them, and leaves solid shadows.
 
-Shader-driven dynamic cutting would require grafting **5 additional fragment modules** —
-`Model_Visibility_Discard_GpuCulling2_{Instanced,Meshlet}` (7,228 B ×2),
-`Model_Visibility_HashedAlpha_GpuCulling2_{Instanced,Meshlet}` (11,512 B ×2), and
-`Model_Shadow_Discard_GpuCulling2_*` (5,580 B ×1, shared by 13 shadow pipelines) — plus routing non-cutout hooked materials onto
-`_Discard`/`_HashedAlpha` in `modelcook` via `RenderMaterialFlag`. Those passes also lack the G-buffer's inputs:
-- `Model_Visibility_Discard_*`: only `culledIdx`, `vertexColor`, `uv`, `bindPos` (no world position, normal, tangent, or `g_constants`/`time`).
-- `Model_Visibility_HashedAlpha_*`: same 4 inputs plus `RenderDepthConstants` (still no world position, normal, or tangent).
-- `Model_Shadow_Discard_*`: only `matIdx`, `uv`, `instIdx`, `bindPos` (no `vertexColor`, world position, normal, tangent, or `g_constants`/`time`).
-- Non-discard `Model_Shadow_*` has no fragment shader at all (`fs = []`), and non-discard `Model_Visibility_*` does not read `g_rfxMaterials`.
+So a hole has to be cut in the depth and in the shadow pass. Kiln does that since 1.1.1 (`KILN_CUT`,
+[materials.md](../kiln/modding/materials.md#cutting-holes)): it grafts the mod's function into eight of the game's shaders, and into no others:
+- `Model_Visibility_Discard_GpuCulling2_{Instanced,Meshlet}` (fragment, 7,228 B ×2);
+- `Model_Visibility_HashedAlpha_GpuCulling2_{Instanced,Meshlet}` (fragment, 11,512 B ×2);
+- `Model_Shadow_{Discard,HashedAlpha}_GpuCulling2_*` (fragment, 5,580 B ×1, shared by 13 shadow pipelines);
+- the three shaders in front of that one (vertex, mesh and the mesh stage's emulation), because its position input is the vertex **after** blend shapes and
+  bones, not the bind position. One choice on Kiln's tag puts the bind position there for a cutting material.
 
-Dynamic hole-cutting is therefore a separate multi-pass job and is **left out of 1.1**. Static cutouts (`cutout`, `foliage`, `dithered` via
-albedo alpha) and the game's `dissolve` already cut depth and shadows, and a solid surface shader shades their surviving pixels (with
-read-only `coverage`).
+What those passes know: the material record, `uv`, the position and, in both, `g_constants` with the time at `+0x4c` (the descriptor sets have it bound for the
+fragment stage). There is no vertex colour in the shadow, and no world position, normal or tangent in either. Non-discard `Model_Shadow_*` has no fragment
+shader at all (`fs = []`), and non-discard `Model_Visibility_*` does not read `g_rfxMaterials`: a material the game doesn't cut can't get a hole there.
+What was read and measured: [shader-cut-and-pictures.md](shader-cut-and-pictures.md).
+
+Static cutouts (`cutout`, `foliage`, `dithered` via albedo alpha) and the game's `dissolve` cut the same two passes, and a solid surface shader shades the
+pixels that are left (with read-only `coverage`).

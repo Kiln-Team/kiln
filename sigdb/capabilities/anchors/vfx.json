@@ -24,6 +24,9 @@
     "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SubsurfaceRow": [
       "public const string SubsurfaceRow"
     ],
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SurfaceCutRow": [
+      "public const string SurfaceCutRow"
+    ],
     "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SurfaceRow": [
       "public const string SurfaceRow"
     ],
@@ -66,6 +69,9 @@
     "native/services/vfx/cook/build.cpp#build_vfx": [
       "// models: VfxModelPatchPoint",
       "w.array(0x44, at, static_cast"
+    ],
+    "native/services/vfx/cook/cut_graft.cpp#graft_cut": [
+      "CutGraftInfo graft_cut"
     ],
     "native/services/vfx/cook/define.cpp#parse_model": [
       "if ((it = find(v, \"spinAxis"
@@ -186,6 +192,9 @@
     ],
     "native/services/vfx/shaders/kiln_model.hlsl#kAppendModel": [
       "void kAppendModel(KilnParticle"
+    ],
+    "native/services/vfx/solid_surface.cpp#kCutRow": [
+      "constexpr char kCutRow"
     ],
     "native/services/vfx/solid_surface.cpp#kRow": [
       "constexpr char kRow[]"

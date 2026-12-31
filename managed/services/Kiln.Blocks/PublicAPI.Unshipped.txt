@@ -13,6 +13,8 @@ Kiln.MaterialBlendBlock.VertexChannel.get -> Kiln.VertexChannel?
 Kiln.MaterialBlendBlock.VertexChannel.init -> void
 Kiln.MaterialBlock.Detail.get -> Kiln.MaterialDetailBlock?
 Kiln.MaterialBlock.Detail.init -> void
+Kiln.MaterialBlock.Pictures.get -> System.Collections.Generic.IReadOnlyList<Kiln.MaterialPicture!>?
+Kiln.MaterialBlock.Pictures.init -> void
 Kiln.MaterialBlock.SecondLayer.get -> Kiln.MaterialLayerBlock?
 Kiln.MaterialBlock.SecondLayer.init -> void
 Kiln.MaterialDetailBlock
@@ -62,6 +64,15 @@ Kiln.MaterialLayerBlock.TintMask.get -> string?
 Kiln.MaterialLayerBlock.TintMask.init -> void
 Kiln.MaterialLayerBlock.UvScale.get -> Kiln.MaterialUvScale?
 Kiln.MaterialLayerBlock.UvScale.init -> void
+Kiln.MaterialPicture
+Kiln.MaterialPicture.<Clone>$() -> Kiln.MaterialPicture!
+Kiln.MaterialPicture.Color.get -> bool?
+Kiln.MaterialPicture.Color.init -> void
+Kiln.MaterialPicture.Deconstruct(out string! Map, out bool? Color) -> void
+Kiln.MaterialPicture.Equals(Kiln.MaterialPicture? other) -> bool
+Kiln.MaterialPicture.Map.get -> string!
+Kiln.MaterialPicture.Map.init -> void
+Kiln.MaterialPicture.MaterialPicture(string! Map, bool? Color = null) -> void
 Kiln.VertexChannel
 Kiln.VertexChannel.A = 3 -> Kiln.VertexChannel
 Kiln.VertexChannel.B = 2 -> Kiln.VertexChannel
@@ -82,6 +93,9 @@ override Kiln.MaterialDetailBlock.ToString() -> string!
 override Kiln.MaterialLayerBlock.Equals(object? obj) -> bool
 override Kiln.MaterialLayerBlock.GetHashCode() -> int
 override Kiln.MaterialLayerBlock.ToString() -> string!
+override Kiln.MaterialPicture.Equals(object? obj) -> bool
+override Kiln.MaterialPicture.GetHashCode() -> int
+override Kiln.MaterialPicture.ToString() -> string!
 static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(Kiln.VertexChannel vertexChannel) -> Kiln.MaterialBlendBlock!
 static Kiln.MaterialBlendBlock.implicit operator Kiln.MaterialBlendBlock!(string! mapOrChannel) -> Kiln.MaterialBlendBlock!
 static Kiln.MaterialBlendBlock.operator !=(Kiln.MaterialBlendBlock? left, Kiln.MaterialBlendBlock? right) -> bool
@@ -91,3 +105,6 @@ static Kiln.MaterialDetailBlock.operator !=(Kiln.MaterialDetailBlock? left, Kiln
 static Kiln.MaterialDetailBlock.operator ==(Kiln.MaterialDetailBlock? left, Kiln.MaterialDetailBlock? right) -> bool
 static Kiln.MaterialLayerBlock.operator !=(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool
 static Kiln.MaterialLayerBlock.operator ==(Kiln.MaterialLayerBlock? left, Kiln.MaterialLayerBlock? right) -> bool
+static Kiln.MaterialPicture.implicit operator Kiln.MaterialPicture!(string! map) -> Kiln.MaterialPicture!
+static Kiln.MaterialPicture.operator !=(Kiln.MaterialPicture? left, Kiln.MaterialPicture? right) -> bool
+static Kiln.MaterialPicture.operator ==(Kiln.MaterialPicture? left, Kiln.MaterialPicture? right) -> bool

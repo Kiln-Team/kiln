@@ -91,6 +91,7 @@ rules! {
     MATERIAL_COUNT = "KL331", "material-count", Warning, "a mod with many building materials, which every mod shares room for";
     MATERIAL_REF = "KL332", "material-reference", Warning, "a game material the catalog does not have";
     MATERIAL_POOL = "KL334", "material-pool", Error, "a building material pool, or a blueprint's materialPool, that kiln.worldtables refuses";
+    MATERIAL_CUT = "KL337", "material-cut", Warning, "a material whose shader cuts holes, and which the game draws whole";
     SURFACE_TEXTURE = "KL333", "surface-texture", Error, "a building surface's PNG that kiln.surfaces refuses, or reads otherwise than it looks";
     SCREEN_KILN = "KL335", "screen-kiln", Warning, "a screen effect with a place or a distance in a mod that still loads on a Kiln older than 1.1.1, which refuses the effect";
     RUN_BINDING = "KL340", "run-binding", Error, "an effect's run native with a parameter Blocks cannot bind, or a required one with nothing to bind in that effect";

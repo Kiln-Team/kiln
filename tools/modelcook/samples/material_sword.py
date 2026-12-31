@@ -8,6 +8,7 @@
     MOD_FOLDER/textures/steel_n.png       normal: scratches along the blade, green up
     MOD_FOLDER/textures/steel_mr.png      metallicRoughness, glTF's channels: G roughness, B metallic
     MOD_FOLDER/textures/runes.png         emissive: a line of angular runes
+    MOD_FOLDER/textures/burn_noise.png    noise that repeats without a seam, for the ragged edge of the burning blade
     MOD_FOLDER/assets/src/frost_sword.gltf  materials "blade" and "grip": the recipe maps them to blocks by name
     MOD_FOLDER/assets/src/ember_sword.gltf  full glTF PBR materials with embedded PNGs: the recipe makes blocks of them
 
@@ -100,6 +101,18 @@ def runes(u, v):
     return (255 * g, 255 * g, 255 * g, 255)
 
 
+def burn_noise(u, v):
+    """Soft noise in two sizes. Its grid wraps, so the picture repeats without a seam."""
+    def one(cells, seed):
+        x, y = u * cells, v * cells
+        i, j = math.floor(x), math.floor(y)
+        fx, fy = (t * t * (3 - 2 * t) for t in (x - i, y - j))
+        at = lambda a, b: noise(a % cells + (b % cells) * 57 + seed)  # noqa: E731
+        return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy
+    b = int(round(255 * (0.65 * one(8, 1) + 0.35 * one(24, 9))))
+    return (b, b, b, 255)
+
+
 def ember(u, v):
     s = scratch(u, v)
     return (60 + 30 * s, 40 + 15 * s, 35 + 10 * s, 255)
@@ -182,6 +195,7 @@ def write(mod):
     (mod / "textures" / "weave_n.png").write_bytes(png(weave_normal, 64))
     (mod / "textures" / "weave_ao.png").write_bytes(png(weave_ao, 64))
     (mod / "textures" / "runes.png").write_bytes(png(runes))
+    (mod / "textures" / "burn_noise.png").write_bytes(png(burn_noise, 128))
     (mod / "assets" / "src" / "frost_sword.gltf").write_text(gltf([{"name": "blade"}, {"name": "grip"}]))
     images = [("ember_albedo", png(ember, 64)), ("ember_glow", png(ember_glow, 64))]
     (mod / "assets" / "src" / "ember_sword.gltf").write_text(gltf([

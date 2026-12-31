@@ -201,7 +201,7 @@ first). `mods/samples/build.sh` builds the loader samples (`SampleLib`, `SampleC
 | `ScreenEffects` | screen-effect blocks: a cold tint while frozen, a white flash, a red pulse on each Bleeding tick |
 | `VfxSample` | VFX blocks: an original particle effect, a light and a game VFX by name, each on a key, and a spell that uses them |
 | `ShaderSample` | particle shaders (advanced): curl-noise particles moved by `shaders/swirl.hlsl`, the same block on Kiln's sprite, and a hook that fails its checks on purpose |
-| `MaterialSample` | `MaterialBlock`: three swords on materials written from nothing, by hand (one with a second layer and fine detail) and from a glTF's materials, and a particle that takes a material's look |
+| `MaterialSample` | `MaterialBlock`: four swords on materials written from nothing, by hand (one with a second layer and fine detail, one whose blade a shader burns away) and from a glTF's materials, and a particle that takes a material's look |
 | `ModelSample` | tools/modelcook + kiln.assets: a game sword's model replaced, a new sword with its own model and visual template, icons rendered from the glTF |
 | `ModelPhysics` | cloth and bone chains in the model cook ([models.md](models.md#physics)): a banner with cloth from `assets/physics.json`, a three-link pendant whose chain a body block declares (on since 0.2.0-dev.31, not yet confirmed in a game) |
 | `PlayerStates` | states of a mod's own in the player's animation graph (`assets/player-states.json`): a sword whose first light attack, heavy attack and block play them (the game's clips with the sample's sword arm, from a glTF of its own rig), and a staff cast for the guided checks; cook its clips first |

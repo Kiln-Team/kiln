@@ -179,6 +179,7 @@ pub(crate) fn run(l: &mut Linter) {
         material_kiln(&mut out, m);
         vfx_kiln(&mut out, m);
         screen_kiln(&mut out, m);
+        material_cuts(&mut out, m);
         surfaces(&mut out, m);
         quests_native(&mut out, m);
         mod_values(&mut out, &m.files.iter().filter(|f| f.kind == "mod-values").collect::<Vec<_>>(), Some(&m.root));
@@ -4644,6 +4645,46 @@ fn material_kiln(out: &mut Out, m: &LMod) {
         Some(format!("material \"{name}\" in {file} has \"{field}\", {}new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material.",
             if field == "shader" { "on a solid material " } else { "" }))
     });
+    wants_kiln(out, m, codes::MATERIAL_KILN, "1.1.1", || {
+        let (file, name) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            f.root.as_ref()?.get("materials")?.as_object()?.iter().find(|b| b.value.get("pictures").is_some()).map(|b| (in_mod(m, &f.path), &b.key))
+        })?;
+        Some(format!("material \"{name}\" in {file} has \"pictures\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that material."))
+    });
+    wants_kiln(out, m, codes::MATERIAL_KILN, "1.1.1", || {
+        let (file, name) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            // one with pictures is the line above
+            f.root.as_ref()?.get("materials")?.as_object()?.iter().find(|b| b.value.get("pictures").is_none() && shader_cuts(m, &b.value)).map(|b| (in_mod(m, &f.path), &b.key))
+        })?;
+        Some(format!("material \"{name}\" in {file} has a shader that cuts holes (KILN_CUT), new in Kiln 1.1.1: an older Kiln loads this mod and draws that material without them."))
+    });
+}
+
+/// Whether a solid material's compiled shader has a KILN_CUT function: the kit names it kiln_solid_cut, and Kiln finds it by that name.
+fn shader_cuts(m: &LMod, material: &Node) -> bool {
+    const CUT: &[u8] = b"kiln_solid_cut(";
+    let Some(name) = material.get("shader").and_then(Node::as_str) else { return false };
+    let file = normalize(&m.root.join(name.replace('\\', "/")));
+    material.get("kind").and_then(Node::as_str) != Some("transparent")
+        && std::fs::metadata(&file).is_ok_and(|d| d.is_file() && d.len() <= 1 << 20)
+        && std::fs::read(&file).is_ok_and(|code| code.windows(CUT.len()).any(|w| w == CUT))
+}
+
+/// KL337: a shader that cuts holes on a material the game draws with a pipeline that has none (cook/pack.cpp says it in kiln.log).
+fn material_cuts(out: &mut Out, m: &LMod) {
+    for f in m.files.iter().filter(|f| f.kind == "blocks") {
+        for b in f.root.as_ref().and_then(|r| r.get("materials")).and_then(Node::as_object).into_iter().flatten() {
+            let kind = b.value.get("kind").and_then(Node::as_str).unwrap_or("opaque");
+            let holes = kind == "dithered" || b.value.get("alphaTest").map_or(matches!(kind, "cutout" | "foliage"), |v| v.as_bool() != Some(false));
+            if holes || !shader_cuts(m, &b.value) {
+                continue;
+            }
+            let Some(shader) = b.value.get("shader") else { continue };
+            out.push(Diagnostic::new(&f.display, codes::MATERIAL_CUT, shader.span, &format!(
+                "{} cuts holes (KILN_CUT), and the game draws this material whole: give it \"alphaTest\": true, or the kind cutout, foliage or dithered, and cook its model again",
+                shader.as_str().unwrap_or(""))).pointer(&format!("/materials/{}/shader", ptr_seg(&b.key))));
+        }
+    }
 }
 
 /// KL329: an effect with a field Kiln 1.1.1 brought. An older Kiln refuses the block.
@@ -4769,6 +4810,12 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                             entries.push(("detail/occlusion".to_string(), name, occ.span));
                         }
                     }
+                }
+            }
+            for (i, p) in b.value.get("pictures").and_then(Node::as_array).into_iter().flatten().enumerate() {
+                let (file, key) = p.get("map").map_or_else(|| (p, format!("pictures/{i}")), |f| (f, format!("pictures/{i}/map")));
+                if let Some(name) = file.as_str() {
+                    entries.push((key, name, file.span));
                 }
             }
             for (key, name, span) in entries {

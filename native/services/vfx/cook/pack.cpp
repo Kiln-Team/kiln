@@ -240,6 +240,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     std::vector<SolidCase> solid_cases;      // served solid materials whose hooks passed, linked into one module at the end
     std::vector<size_t> solid_case_of;       // each solid case's index in out.materials
     std::vector<size_t> solid_res_of;        // each solid case's index in out.resources (SIZE_MAX if reused)
+    std::vector<SolidCase> cut_cases;        // those of them that cut, under the same tags, linked into a module of their own
+    std::vector<size_t> cut_case_of;         // each one's index in out.materials
     std::set<Guid> counted_meshes;
     bool said_no_grass = false;
 
@@ -859,6 +861,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 else if (!read_mod_module(mod.dir + "/" + b.def.shader, &code, &why)) hook_why = "can't read it (" + why + ")";
                 else if (!spirv(code)) hook_why = "not SPIR-V (a compiled solid surface hook)";
                 else hook_why = check_solid_hook(code.data(), code.size(), &hook_info);
+                // Its cut function is held to the same rules, and a file is taken whole or not at all.
+                HookLinkInfo cut_info;
+                const bool cuts = hook_why.empty() && solid_hook_cuts(code.data(), code.size());
+                if (cuts) hook_why = check_solid_cut(code.data(), code.size(), &cut_info);
                 if (!hook_why.empty()) {
                     diag.warnings.push_back(at + hook_why + ": the material draws with the game's own shaders instead");
                 } else {
@@ -871,6 +877,16 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         if (!known) ++next_solid_tag;
                         diag.notes.push_back(mod.id + ": " + b.def.shader + ": solid surface hook verified (" + std::to_string(hook_info.cost) +
                                              " instructions" + (hook_info.loop_cap ? ", loops capped at " + std::to_string(hook_info.loop_cap) + " passes" : "") + ")");
+                        const uint32_t reads = hook_info.pictures + cut_info.pictures;
+                        if (reads && b.def.pictures.empty())
+                            diag.warnings.push_back(at + "reads the material's pictures (kiln_picture), and it gives none: they read as 0. Set \"pictures\"");
+                        if (!reads && !b.def.pictures.empty())
+                            diag.warnings.push_back(b.def.where + ".pictures: its shader never reads one (kiln_picture): they only take memory");
+                        // Only these pipelines have a fragment shader in the depth and shadow passes: nothing else can have a hole.
+                        m.info.cuts = cuts && (m.built.render_flags & (kMatAlphaTested | kMatHashedAlpha));
+                        if (cuts && !m.info.cuts)
+                            diag.warnings.push_back(at + "it cuts holes (KILN_CUT), and the game draws this material whole: it needs \"alphaTest\": true, or the "
+                                                         "kind cutout, foliage or dithered");
                         SolidCase c;
                         c.tag = tag;
                         std::copy(b.def.tint, b.def.tint + 3, c.tint);
@@ -970,6 +986,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 surface_case_of.push_back(out.materials.size());
             }
             if (m.solid) {
+                if (m.info.cuts) {
+                    cut_cases.push_back(*m.solid);
+                    cut_case_of.push_back(out.materials.size());
+                }
                 solid_cases.push_back(std::move(*m.solid));
                 solid_case_of.push_back(out.materials.size());
                 solid_res_of.push_back(served_res_idx);
@@ -1059,8 +1079,17 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             out.warnings.push_back("solid materials' hooks: " + why + ": every solid material draws with the game's own shaders instead");
             out.solid_surface_module.clear();
             out.solid_surface = SurfaceLinkInfo{};
+            if (!cut_cases.empty()) out.solid_cut_why = why;
             for (size_t idx : solid_case_of) out.materials[idx].tag = 0;
+            for (size_t idx : cut_case_of) out.materials[idx].cuts = false;
         } else {
+            if (std::string cut_why = link_cut_module(cut_cases, &out.solid_cut_module, &out.solid_cut); !cut_why.empty()) {
+                out.warnings.push_back("solid materials' cuts: " + cut_why + ": no solid material's shader cuts anything");
+                out.solid_cut_module.clear();
+                out.solid_cut = SurfaceLinkInfo{};
+                out.solid_cut_why = cut_why;
+                for (size_t idx : cut_case_of) out.materials[idx].cuts = false;
+            }
             for (size_t k = 0; k < solid_case_of.size(); ++k) {
                 BuiltMaterialBlock& m = out.materials[solid_case_of[k]];
                 const uint32_t tag = solid_cases[k].tag;
@@ -1136,6 +1165,7 @@ ojson report_json(const CookResult& r) {
             o["shader"] = m.shader;
             o["shaderConstants"] = m.constants;
             o["hook"] = m.hook;  // linked into solidSurfaceModule; false: ordinary Pbr drawing
+            if (m.cuts) o["cuts"] = true;  // and its cut function into solidCutModule
         }
         if (m.subsurface) o["subsurface"] = true;
         if (m.edits) o["edits"] = true;
@@ -1159,6 +1189,15 @@ ojson report_json(const CookResult& r) {
                                    {"hash", content_hash_text(content_hash(r.solid_surface_module.data(), r.solid_surface_module.size()))},
                                    {"cases", r.solid_surface.cases},
                                    {"hooks", std::move(hooks)}};
+    }
+    if (!r.solid_cut_module.empty()) {
+        ojson hooks = ojson::array();
+        for (const HookLinkInfo& h : r.solid_cut.per_hook)
+            hooks.push_back({{"abi", h.abi}, {"instructions", h.instructions}, {"cost", h.cost}, {"loops", h.loops}, {"loopCap", h.loop_cap}, {"clampedIndices", h.clamped}});
+        j["solidCutModule"] = {{"bytes", r.solid_cut_module.size()},
+                               {"hash", content_hash_text(content_hash(r.solid_cut_module.data(), r.solid_cut_module.size()))},
+                               {"cases", r.solid_cut.cases},
+                               {"hooks", std::move(hooks)}};
     }
     j["errors"] = r.errors;
     j["warnings"] = r.warnings;

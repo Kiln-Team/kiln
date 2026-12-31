@@ -31,6 +31,7 @@
 //   kiln-vfxcook surface graft GRID_FS.spv SURFACE.spv --out OUT.spv
 //        The game's Grid fragment shader with a cooked surface module (cooked/surface.spv) grafted in, as kiln.ui hands it to the driver;
 //        spirv-val on the result when it is installed (JSON: verdict grafted, not_grid or refused, and why). 0 = grafted and valid.
+//        The same for a Model_GBuffer shader and cooked/solid_surface.spv, and for one of the depth or the shadow pass and cooked/solid_cut.spv.
 //   kiln-vfxcook material-roundtrip FILE
 //        FILE holds {u32 size, bytes} records of RenderMaterialResources: reads and rewrites each with the builder's own code. JSON; 0 = all byte-identical.
 #include <algorithm>
@@ -403,6 +404,10 @@ int cmd_cook(const Args& a, bool write) {
         if (!r.solid_surface_module.empty()) {  // not served: the module the game's Model_GBuffer shaders take their dispatch from (for the harnesses)
             spit(out / "cooked/solid_surface.spv", r.solid_surface_module.data(), r.solid_surface_module.size());
             report["solidSurfaceModule"]["file"] = "cooked/solid_surface.spv";
+        }
+        if (!r.solid_cut_module.empty()) {  // not served either: the game's depth and shadow shaders are to take their dispatch from it
+            spit(out / "cooked/solid_cut.spv", r.solid_cut_module.data(), r.solid_cut_module.size());
+            report["solidCutModule"]["file"] = "cooked/solid_cut.spv";
         }
         ojson manifest = ojson::object();
         manifest["format"] = 1;
@@ -891,12 +896,18 @@ ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
     HookLinkInfo info;
     Bytes linked;
     const std::string kind = surface_hook_kind(code.data(), code.size());
-    const std::string bad = kind == "solid" ? check_solid_hook(code.data(), code.size(), &info, &linked)
-                                            : check_surface_hook(code.data(), code.size(), &info, &linked);
+    std::string bad = kind == "solid" ? check_solid_hook(code.data(), code.size(), &info, &linked)
+                                      : check_surface_hook(code.data(), code.size(), &info, &linked);
+    // A solid material's file may also say where there is nothing (KILN_CUT): held to the same rules, linked into a module of its own.
+    HookLinkInfo cut;
+    Bytes cut_linked;
+    const bool cuts = kind == "solid" && solid_hook_cuts(code.data(), code.size());
+    if (cuts && bad.empty()) bad = check_solid_cut(code.data(), code.size(), &cut, &cut_linked);
     ojson o = ojson::object();
     o["ok"] = bad.empty();
     if (!bad.empty()) o["problem"] = bad;
     if (!kind.empty()) o["kind"] = kind;
+    if (kind == "solid") o["cuts"] = cuts;
     o["bytes"] = code.size();
     o["abi"] = info.abi;
     o["instructions"] = info.instructions;
@@ -905,6 +916,17 @@ ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
     o["loops"] = info.loops;
     o["loopCap"] = info.loop_cap;
     o["clampedIndices"] = info.clamped;
+    if (kind == "solid") o["pictures"] = info.pictures;  // with the cut function's: the look runs it for their sizes (kiln_solid_asks)
+    std::vector<std::string> guessed = info.guessed_pictures;
+    for (const std::string& f : cut.guessed_pictures)
+        if (std::find(guessed.begin(), guessed.end(), f) == guessed.end()) guessed.push_back(f);
+    if (!guessed.empty()) {
+        std::string in;
+        for (const std::string& f : guessed) in += (in.empty() ? "" : ", ") + f;
+        o["note"] = "in " + in + ": kiln_picture(slot, uv) inside an if or a loop guesses the picture's size step, as the neighbouring pixels may not run that code: "
+                    "read it before the if, or give it a footprint: kiln_picture(slot, uv, c.uvFootprint)";
+    }
+    if (cuts) o["cut"] = {{"cost", cut.cost}, {"loops", cut.loops}, {"loopCap", cut.loop_cap}, {"clampedIndices", cut.clamped}, {"linkedBytes", cut_linked.size()}};
     if (bad.empty()) o["linkedBytes"] = linked.size();
     if (linked_out) *linked_out = std::move(linked);
     return o;
@@ -914,8 +936,9 @@ int cmd_surface(const Args& a) {
     const std::string sub = a.rest.empty() ? "" : a.rest[0];
     if (sub == "check") return check_files(a, &check_surface_one);
     if (sub == "graft") {
-        // The game's Grid or Model_GBuffer fragment shader with this start's surface module grafted in, as kiln.ui hands it to the driver:
-        // for the harnesses (test_surface.py, grid_gpu.py, solid_gpu.py). surface graft FS.spv SURFACE.spv --out OUT.spv
+        // The game's Grid or Model_GBuffer fragment shader with this start's surface module grafted in, as kiln.ui hands it to the driver, or a
+        // shader of its depth or shadow pass with the cut module: for the harnesses (test_surface.py, grid_gpu.py, solid_gpu.py, cut_gpu.py).
+        // surface graft FS.spv SURFACE.spv --out OUT.spv
         if (a.rest.size() != 3 || a.out.empty()) {
             std::fprintf(stderr, "usage: kiln-vfxcook surface graft GAME_FS.spv SURFACE.spv --out OUT.spv\n");
             return 2;
@@ -925,9 +948,10 @@ int cmd_surface(const Args& a) {
         ojson o = ojson::object();
         o["fs"] = a.rest[1];
         o["surface"] = a.rest[2];
-        o["kind"] = solid ? "solid" : "transparent";
+        const bool cut = is_cut_module(reinterpret_cast<const uint8_t*>(surface.data()), surface.size());
+        o["kind"] = cut ? "cut" : solid ? "solid" : "transparent";
         if (fs_text.size() % 4) {
-            o["verdict"] = solid ? "not_gbuffer" : "not_grid";
+            o["verdict"] = cut ? "another" : solid ? "not_gbuffer" : "not_grid";
             o["why"] = "not whole SPIR-V words";
             std::cout << o.dump(1) << "\n";
             return 1;
@@ -935,13 +959,26 @@ int cmd_surface(const Args& a) {
         std::vector<uint32_t> fs_words(fs_text.size() / 4), grafted;
         std::memcpy(fs_words.data(), fs_text.data(), fs_text.size());
         bool ok = false;
-        if (solid) {
+        if (cut) {
+            const CutGraftInfo g = graft_cut(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);
+            o["verdict"] = g.grafted ? "grafted" : g.pass == CutPass::none ? "another" : "refused";
+            o["pass"] = g.pass == CutPass::none ? "" : g.pass == CutPass::depth ? "depth" : g.pass == CutPass::shadow ? "shadow" : "shadow geometry";
+            o["why"] = g.why;
+            o["functions"] = g.functions;
+            o["privates"] = g.privates;
+            o["bound"] = g.bound;
+            o["pictures"] = g.pictures;
+            if (!g.no_pictures.empty()) o["noPictures"] = g.no_pictures;
+            ok = g.grafted;
+        } else if (solid) {
             const SolidGraftInfo g = graft_solid_surface(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);
             o["verdict"] = g.verdict == SolidGraft::grafted ? "grafted" : g.verdict == SolidGraft::not_gbuffer ? "not_gbuffer" : "refused";
             o["why"] = g.why;
             o["functions"] = g.functions;
             o["privates"] = g.privates;
             o["bound"] = g.bound;
+            o["pictures"] = g.pictures;
+            if (!g.no_pictures.empty()) o["noPictures"] = g.no_pictures;
             ok = g.verdict == SolidGraft::grafted;
         } else {
             const GridGraftInfo g = graft_grid_surface(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);
@@ -955,7 +992,7 @@ int cmd_surface(const Args& a) {
         if (ok) {
             Bytes bytes(grafted.size() * 4);
             std::memcpy(bytes.data(), grafted.data(), bytes.size());
-            ok = validate(bytes, fs::path(a.out).replace_extension(".val.tmp"), o, solid ? "vulkan1.3" : "vulkan1.2");
+            ok = validate(bytes, fs::path(a.out).replace_extension(".val.tmp"), o, solid || cut ? "vulkan1.3" : "vulkan1.2");
             if (ok) {
                 spit(a.out, bytes.data(), bytes.size());
                 o["file"] = a.out;

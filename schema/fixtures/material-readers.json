@@ -535,6 +535,91 @@
         "KL104",
         "KL305"
       ]
+    },
+    {
+      "say": "pictures need a shader that reads them",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"metal\",\"pictures\":[]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL104",
+        "KL305"
+      ]
+    },
+    {
+      "say": "pictures don't go with a second layer",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"shader\":\"shaders/pane.spv\",\"pictures\":[],\"secondLayer\":{\"blend\":\"r\"}}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL109",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a transparent material takes no pictures",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL105",
+        "KL305"
+      ]
+    },
+    {
+      "say": "a picture that is null is refused",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"shader\":\"shaders/pane.spv\",\"pictures\":[null]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL101",
+        "KL305"
+      ]
+    },
+    {
+      "say": "so is a field no picture has",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"lava\":{\"shader\":\"shaders/pane.spv\",\"pictures\":[{\"map\":\"a.png\",\"colour\":true}]}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"lava\":{\"kind\":\"opaque\",\"shader\":\"shaders/pane.spv\",\"pictures\":[]}}}"
+      },
+      "serves": {
+        "lava": {
+          "id": "lava",
+          "effect": "Pbr"
+        }
+      },
+      "lint": [
+        "KL102",
+        "KL305"
+      ]
     }
   ]
 }

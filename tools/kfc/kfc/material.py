@@ -24,6 +24,7 @@ PBR_FEEDBACKS = {0x08, 0x64, 0x68, 0xcc}
 BLEND = 0x04
 ALBEDO, NORMAL, EMISSIVE, PARAMS, HEIGHT, ANISOTROPY = 0x14, 0x1c, 0x24, 0x2c, 0x34, 0x4c
 ALBEDO1, NORMAL1, EMISSIVE1, PARAMS1, HEIGHT1, ANISOTROPY1 = 0x18, 0x20, 0x28, 0x30, 0x38, 0x50
+PICTURES = (ALBEDO1, NORMAL1, EMISSIVE1, PARAMS1)  # with kiln-vfxcook, on a material of one layer: its shader's own pictures, in order
 ANISOTROPY_STRENGTH, ANISOTROPY_STRENGTH1 = 0x54, 0x58
 TINT_BITS, TINT_MASKS = 0x6c, (0x70, 0x74, 0x78)  # layer 0: bit i goes with mask i
 TINT_BITS1, TINT_MASKS1 = 0x7c, (0x80, 0x84, 0x88)  # layer 1: bit i goes with mask i
@@ -189,7 +190,11 @@ def _check_kiln(v, data):
     formats = {i["dataOffset"]: i["texture"]["format"] for i in v["images"]}
     has_overlay = OVERLAY_NORMAL in formats
     expected_fbs = [(FB_LAYER0, [i for i, x in enumerate(v["images"]) if x["dataOffset"] in LAYER0_SLOTS][:MAX_FEEDBACK_IMAGES])]
-    if two_layers:
+    # the shader's own pictures (since 1.1.1) lie in four of the second layer's places, the first in the first
+    pictures = [] if two_layers else [o for o in PICTURES if o in formats]
+    if pictures != list(PICTURES[:len(pictures)]):
+        bad.append(f"pictures in {[hex(o) for o in pictures]}: one before the last is missing")
+    if two_layers or pictures:
         expected_fbs.append((FB_LAYER1, [i for i, x in enumerate(v["images"]) if x["dataOffset"] in LAYER1_SLOTS][:MAX_FEEDBACK_IMAGES]))
     if blend_map:
         expected_fbs.append((FB_BLEND, [i for i, x in enumerate(v["images"]) if x["dataOffset"] == BLEND]))
@@ -218,13 +223,16 @@ def _check_kiln(v, data):
             bad.append(f"heightBlendingRange[1] {hr}: must be finite and above 0")
     else:
         for o in LAYER1_SLOTS | {BLEND}:
-            if o in formats:
+            if o in formats and o not in pictures:
                 bad.append(f"single-layer material carries slot +{o:#x}")
+        for o in pictures:
+            if formats[o] not in ("BC7_srgb_block", "BC7_unorm_block"):
+                bad.append(f"the picture at +{o:#x} is {formats[o]}")
     if blend_map and formats.get(BLEND) != "BC4_unorm_block":
         bad.append(f"blend map is {formats.get(BLEND)}")
     if not blend_map and BLEND in formats:
         bad.append("blend map present without blend-map mode")
-    if EMISSIVE1 in formats and formats[EMISSIVE1] != "BC7_srgb_block":
+    if two_layers and EMISSIVE1 in formats and formats[EMISSIVE1] != "BC7_srgb_block":
         bad.append(f"layer 1 emissive is {formats[EMISSIVE1]}")
     for o in (*TINT_MASKS, *TINT_MASKS1):
         if formats.get(o, "BC4_unorm_block") != "BC4_unorm_block":

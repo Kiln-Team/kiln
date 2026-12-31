@@ -35,6 +35,17 @@
         "roughness": 0.85,
         "metallic": 0
       }
+    },
+    "burning_blade": {
+      "kind": "metal",
+      "albedo": "textures/steel.png",
+      "normal": "textures/steel_n.png",
+      "metallicRoughness": "textures/steel_mr.png",
+      "tint": "#9fdcff",
+      "alphaTest": true,
+      "shader": "surfaces/build/burning_blade.spv",
+      "shaderConstants": [1.05, 0.8, 4, 12],
+      "pictures": ["textures/runes.png", { "map": "textures/burn_noise.png", "color": false }]
     }
   },
   "vfx": {

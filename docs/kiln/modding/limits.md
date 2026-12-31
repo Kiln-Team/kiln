@@ -244,6 +244,7 @@ the known-good range behave unchanged.
 | Decal `maxSlope` | 5–180° | Warns once below 5° (fades out on nearly every surface); 0–180° accepted | [VFX](vfx.md#decals-an-image-on-the-ground) |
 | Decal `size`, `length`, `depth`, `rotation`, `offset` | Up to 1,000,000 (within ±1,000,000) | Warns once outside ±1,000,000; finite `float32` accepted (GPU decal shader clamps half-extents at 16,000 m) | [VFX cook](../services/vfx-cook.md) |
 | Material `shaderConstants` (transparent and solid) | Within ±1e30 (at most 16 numbers) | Warns once outside ±1e30; finite `float32` accepted (count > 16 stays refused) | [Materials](materials.md#solid-surface-shaders) |
+| Material `pictures` (solid, since 1.1.1) | At most 4, 4 to 4,096 px | Warns above 4,096 px up to 16,384; a fifth picture and a `secondLayer` beside them stay refused (the game's record of a material has four free places) | [Materials](materials.md#pictures-of-its-own) |
 | VFX play parameter `age` | 0–1,000,000 s | Warns once above 1,000,000 s and passes through on CPU/relay without clamping (long ages lose `float32` precision; starter GPU modules clamp at 1,000,000 s) | [VFX](../services/vfx.md#parameters) |
 | Client live VFX handles (`kiln.vfx`) | Up to 16,384 concurrent handles | Warns once per owner above 16,384 and admits; the game's own VFX and sound pools may fill if handles are never stopped | [VFX](../services/vfx.md) |
 | Character overlay `FadeTime` | 0–86,400 s | Warns once above 86,400 s; accepted up to 4,294,967 s (`uint32` ms wire width) | [Character overlays](character-overlay.md) |

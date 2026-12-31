@@ -73,7 +73,7 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `roughness`, `metallic` | 0 to 1. The value without a map, a factor with one | by kind |
 | `reflectance` | Non-metal specular (warns above 1); or `"params"`, read from the alpha of `params` | 0.503 |
 | `emissive` | PNG, `#rrggbb`, or `{"map", "color", "strength", "exposure"}`. `exposure` (warns outside 0 to 1) is how much it follows the camera | none; 0.75 |
-| `alphaTest` | `true` or the alpha to cut under. The game's shaders cut at 0.5, so another value rescales the albedo's alpha | by kind |
+| `alphaTest` | `true` or the alpha to cut under. The game's shaders cut at 0.5, so another value rescales the albedo's alpha. A `shader` that [cuts holes](#cutting-holes) needs it too | by kind |
 | `doubleSided` | Draw both faces, turning the normal on the back | by kind |
 | `flipBackNormals` | With `doubleSided`: `false` leaves the normal on the back as it is, so both faces are lit alike. Since 0.2.0-dev.33.42 | true |
 | `shadows`, `contactShadows` | Default true | true |
@@ -87,6 +87,7 @@ A kind says what the surface is, and where the other fields start from. A field 
 | [`detail`](#fine-detail-and-two-blended-layers) | Fine repeating detail normal map and optional ambient occlusion (scratches, weave, pores). Since 1.1.0 | none |
 | `shader` | Compiled surface hook, a `.spv` relative to your mod's folder. Required for `transparent` (since 1.0); optional on solid kinds (since 1.1.0, see [Solid surface shaders](#solid-surface-shaders)). Not allowed with `edits` | |
 | `shaderConstants` | Up to 16 finite numbers `shader` reads, in order (requires `shader` on the same material). Since 1.0 for `transparent`; since 1.1.0 for solid kinds | none |
+| [`pictures`](#pictures-of-its-own) | Up to 4 PNGs `shader` reads itself, each a path or `{"map", "color"}` (requires `shader` on the same material). Solid kinds, without `secondLayer`. Since 1.1.1 | none |
 | `was` | The old name after a rename: the id stays | |
 | [`subsurface`](#light-under-the-skin) | `true` for skin, `false` or an object | off |
 | [`edits`](#change-one-of-the-games-own-materials) | GUID of a game material to give `subsurface` | |
@@ -559,13 +560,13 @@ Your function has the signature `void fn(inout KilnSolid s, KilnSolidContext c)`
 | `viewDirection` | `float3` | Unit vector from the surface towards the camera (world space) |
 | `vertexNormal`, `tangent`, `bitangent` | `float3` | Unit vectors in world space: the model's own normal without the normal map (flipped on back faces when `flipBackNormals` is true), and the directions of `+U` and `+V` |
 | `vertexColor` | `float4` | Model vertex colour (`RGBA`) |
-| `coverage` | `float` | Layer-0 albedo alpha (read-only; cutouts and dithered materials cut in the depth pass) |
+| `coverage` | `float` | Layer-0 albedo alpha (read-only: holes are cut earlier, in the depth pass, by this alpha and by [`KILN_CUT`](#cutting-holes)) |
 | `time`, `exposure` | `float`, `float` | Game time in seconds and camera exposure factor (`lerp(1.0, c.exposure, 0.75)` matches the game's own emissive scaling) |
 | `frontFacing` | `float` | `+1` on front faces, `-1` on back faces |
 | `tint` | `float3` | The material's `tint` in linear RGB |
 | `c0`, `c1`, `c2`, `c3` | `float4` | `shaderConstants[0..15]`, padded with `0` past the end of the list |
 
-Helpers in `kiln_solid.hlsl`: `kiln_constant(c, i)`, `kiln_line(x, spacing, width, footprint)`, `kiln_fade(size, footprint)` (takes `modelFootprint`, `worldFootprint` or `uvFootprint`), `kiln_hash2`, `kiln_noise2`, `kiln_hash3`, `kiln_noise3`, `kiln_fresnel(normal, viewDir, power)`, `kiln_tangent_normal(c, tn)` and `kiln_srgb(rgb)`.
+Helpers in `kiln_solid.hlsl`: `kiln_constant(c, i)`, `kiln_line(x, spacing, width, footprint)`, `kiln_fade(size, footprint)` (takes `modelFootprint`, `worldFootprint` or `uvFootprint`), `kiln_hash2`, `kiln_noise2`, `kiln_hash3`, `kiln_noise3`, `kiln_fresnel(normal, viewDir, power)`, `kiln_tangent_normal(c, tn)` and `kiln_srgb(rgb)`. Since 1.1.1 also `kiln_picture(slot, uv)`, `kiln_picture(slot, uv, footprint)` and `kiln_flipbook(uv, columns, rows, frame)`: [Pictures of its own](#pictures-of-its-own), and `kiln_cut_context(c)`: [Cutting holes](#cutting-holes).
 
 ### Ready-to-copy solid shaders
 
@@ -631,24 +632,210 @@ void moving_bands(inout KilnSolid s, KilnSolidContext c)
 #include "kiln_solid_main.hlsl"
 ```
 
+### Pictures of its own
+Since 1.1.1. A material can bring up to four more PNGs that only its shader reads, at any place, size and speed your code works out: rust or frost that you painted, noise that drifts, a strip of flame frames.
+
+```jsonc
+{ "format": 1,
+  "materials": {
+    "rusty_plate": {
+      "kind": "metal",
+      "albedo": "textures/plate.png",
+      "shader": "surfaces/build/painted_rust.spv",
+      "shaderConstants": [2, 0.5],
+      "pictures": ["textures/rust.png", { "map": "textures/noise.png", "color": false }]
+    } } }
+```
+```csharp
+var plate = Blocks.Define("rusty_plate", new MaterialBlock
+{
+    Kind = MaterialKind.Metal,
+    Albedo = "textures/plate.png",
+    Shader = "surfaces/build/painted_rust.spv",
+    ShaderConstants = [2f, 0.5f],
+    Pictures = ["textures/rust.png", new MaterialPicture("textures/noise.png", Color: false)],
+});
+```
+
+The first picture in the list is slot 0. This shader reads both (`shaderConstants`: `[repeats, amount]`):
+```hlsl
+#include "kiln_solid.hlsl"
+void painted_rust(inout KilnSolid s, KilnSolidContext c)
+{
+    float4 rust = kiln_picture(0, c.uv * c.c0.x);                                   // slot 0: your painted rust, repeated
+    float noise = kiln_picture(1, c.uv * 3.0f + float2(c.time * 0.02f, 0.0f)).r;    // slot 1: noise that drifts slowly
+    float amount = smoothstep(0.45f, 0.55f, noise + c.c0.y - 0.5f) * rust.a;
+    s.color = lerp(s.color, rust.rgb, amount);
+    s.metallic *= 1.0f - amount;
+    s.roughness = lerp(s.roughness, 0.9f, amount);
+}
+#define KILN_SOLID painted_rust
+#include "kiln_solid_main.hlsl"
+```
+
+And this one plays a picture of 4 by 4 flames as a loop that glows (`shaderConstants`: `[frames a second, strength]`, for example `[12, 6]`):
+```hlsl
+#include "kiln_solid.hlsl"
+void flame_loop(inout KilnSolid s, KilnSolidContext c)
+{
+    float2 uv = kiln_flipbook(c.uv, 4, 4, c.time * c.c0.x);
+    float4 flame = kiln_picture(0, uv, c.uvFootprint / 4.0f);     // a frame is a quarter of the picture in each direction
+    s.emissive += flame.rgb * (flame.a * c.c0.y * lerp(1.0f, c.exposure, 0.75f));
+}
+#define KILN_SOLID flame_loop
+#include "kiln_solid_main.hlsl"
+```
+
+| Function | What it gives |
+|---|---|
+| `kiln_picture(slot, uv)` | All four channels of the picture at `uv`, filtered. Use it **outside** of an `if` and a loop |
+| `kiln_picture(slot, uv, footprint)` | The same, with how much of the picture one pixel covers in u and in v: `c.uvFootprint`, times what you scaled `c.uv` by. Works anywhere |
+| `kiln_flipbook(uv, columns, rows, frame)` | The place of one frame in a picture of many, counted from the top left along the rows. Past the last it starts again. Takes a `frame` with a fraction |
+
+- **`"color": true` (the default) is for pictures of colours:** your shader gets linear RGB, as in `s.color`. Give `"color": false` to a picture whose numbers mean something, such as a mask, noise or a height: they arrive as they stand in the PNG, 0 to 1. Alpha is the same in both.
+- **Pictures always repeat.** `uv` may be below 0 or above 1. `c.uv` is the model's own UV: the material's `uvScale` doesn't change it.
+- **Which of the two to call.** A picture that is far away has to be read from a smaller copy, or it flickers. The short form works out how small from the neighbouring pixels. Inside an `if` or a loop it can only guess, and where `uv` jumps (`frac`, a flipbook) it draws a line. `kiln-vfxcook surface build` prints a note that names the function when it finds such a guess.
+- **A slot the material leaves out reads 0** in all four channels. A slot above 3 reads the last. Slots can be worked out by your code, also a different one in every pixel.
+- **Give the frames of a flipbook a small empty edge.** Filtering mixes in a little of the next frame there.
+- **The same rules as for every PNG of a material:** a power of two on both sides, 4 to 16384, packed by the build from any folder. Each picture is one streamed texture ([limits](#limits)). Seen from close up it takes about 1.3 bytes of graphics memory a pixel. Two materials that name the same PNG in the same way share it.
+- **Not with `secondLayer`:** the pictures lie where the second layer's maps would. The game start, C# and `kiln lint` refuse a material with both. `detail` and `subsurface` go with pictures. A `transparent` material takes none for now: a mod's own pictures work on solid surfaces only.
+- **What a read costs**, measured on an RTX 3080 Ti for a whole 2560×1440 screen: one or two are next to nothing (under 30 µs), four about 50 µs, eight about 120 µs. A material without a shader pays up to 16 µs more while a mod with pictures is installed. For Kiln's limit on the length of a shader one read counts as 64 instructions.
+- **Your manifest needs `"kiln": ">=1.1.1"`** under `dependencies`. An older Kiln refuses the material.
+- In C# `handle.Block.Pictures` gives the list back.
+
+**Status:** tested in the game's own shaders on an NVIDIA card and two AMD chips, offscreen (`tools/vfxcook/tests/picture_gpu.py`): every picture is where the shader puts it, in the right size and in every slot, and materials without a shader stay bit for bit as they were. Not yet seen in the game.
+
+### Cutting holes
+Since 1.1.1. A shader can also say where there is nothing: a blade that burns away, a cloak full of holes, a creature that crumbles. You see through the hole, and the thing's shadow has the same hole.
+
+You write one more function. It gets a point of the surface and gives back a number: **below 0 there is nothing at this point**, 0 and above the surface stays. This one cuts round holes (`shaderConstants`: `[holes in a row, size]`, where a size of 0.5 is as wide as they get before they touch):
+```hlsl
+#include "kiln_solid.hlsl"
+float round_holes(KilnCutContext c)
+{
+    float2 p = frac(c.uv * c.c0.x) - 0.5f;      // where in its square this point is, seen from the middle
+    return length(p) - c.c0.y;                  // how far outside the circle it is: below 0 inside
+}
+#define KILN_CUT round_holes
+#include "kiln_solid_main.hlsl"
+```
+```json
+{ "materials": { "sieve": { "kind": "metal", "tint": "#8c9096", "alphaTest": true, "shader": "surfaces/build/round_holes.spv", "shaderConstants": [6, 0.3] } } }
+```
+
+**The material needs `"alphaTest": true`** (or the kind `cutout`, `foliage` or `dithered`). It tells the game that this thing can have holes at all. Without it the game draws the thing whole, and `kiln.log` and `kiln lint` ([KL337](lint.md#kl337-material-cut)) say so. The model carries that mark too: after you add it, run the model's cook once more ([On a model](#on-a-model)).
+
+#### A burning blade
+A hole looks burnt when its edge glows. So the function that colours asks the one that cuts how far away the edge is. This is the blade of the sample's Burning Sword, step by step:
+
+1. Save this as `surfaces/burning_blade.hlsl` in your mod's folder (`shaderConstants`: `[length of the blade in metres, speed, strength of the runes, strength of the edge]`):
+```hlsl
+#include "kiln_solid.hlsl"
+
+// How much of the blade is left at this point, in metres. Below 0 there is nothing here.
+float blade_left(KilnCutContext c)
+{
+    float burnt = 0.55f - 0.65f * cos(c.time * c.c0.y);                 // from -0.1 (whole) to 1.2 (all of it and a bit more), and back
+    float ragged = kiln_picture(1, c.uv * float2(1.0f, 3.0f)).r;        // picture 1 is noise: it makes the edge ragged
+    return c.c0.x * (1.0f - burnt) - c.modelPosition.y + 0.15f * ragged;
+}
+
+// What the rest of it looks like.
+void burning_blade(inout KilnSolid s, KilnSolidContext c)
+{
+    float left = blade_left(kiln_cut_context(c));                       // the same number again: 0 at the edge of the hole
+    float rim = 1.0f - smoothstep(0.0f, 0.06f, left);                   // 1 at the edge, 0 from 6 cm away on
+    float rune = kiln_picture(0, c.uv + float2(0.0f, c.time * 0.1f)).r; // picture 0: runes, moving along the blade
+    float3 glow = c.tint * (rune * c.c0.z) + float3(1.0f, 0.35f, 0.05f) * (rim * c.c0.w);
+    s.emissive += glow * lerp(1.0f, c.exposure, 0.75f);
+    s.color *= smoothstep(0.0f, 0.1f, left);                            // black where it is about to burn
+}
+
+#define KILN_SOLID burning_blade
+#define KILN_CUT blade_left
+#include "kiln_solid_main.hlsl"
+```
+2. Take the pictures from the sample `mods/samples/MaterialSample/textures`: `steel.png`, `steel_n.png`, `steel_mr.png`, `runes.png` and `burn_noise.png`. Put them in your mod's `textures/`.
+3. Run `kiln-vfxcook surface build --mod <your mod>`. It writes `surfaces/build/burning_blade.spv`.
+4. Put this in `blocks/materials.json`, with `"kiln": ">=1.1.1"` under `dependencies` in your manifest:
+```json
+{ "format": 1,
+  "materials": {
+    "burning_blade": {
+      "kind": "metal",
+      "albedo": "textures/steel.png",
+      "normal": "textures/steel_n.png",
+      "metallicRoughness": "textures/steel_mr.png",
+      "tint": "#9fdcff",
+      "alphaTest": true,
+      "shader": "surfaces/build/burning_blade.spv",
+      "shaderConstants": [1.05, 0.8, 4, 12],
+      "pictures": ["textures/runes.png", { "map": "textures/burn_noise.png", "color": false }]
+    } } }
+```
+5. Give the material to a blade that points along +Y with its grip at 0, as [models.md](models.md) says ([On a model](#on-a-model)), run the model's cook and start the game. `kiln.log` says why if the shader isn't used.
+
+In C#:
+```csharp
+Blocks.Define("burning_blade", new MaterialBlock
+{
+    Kind = MaterialKind.Metal,
+    Albedo = "textures/steel.png",
+    Normal = "textures/steel_n.png",
+    MetallicRoughness = "textures/steel_mr.png",
+    Tint = "#9fdcff",
+    AlphaTest = true,
+    Shader = "surfaces/build/burning_blade.spv",
+    ShaderConstants = [1.05f, 0.8f, 4f, 12f],
+    Pictures = ["textures/runes.png", new MaterialPicture("textures/burn_noise.png", Color: false)],
+});
+```
+
+#### What the function gets
+`#define KILN_CUT <your function>` names it, before `#include "kiln_solid_main.hlsl"`. A shader may have `KILN_CUT`, `KILN_SOLID` or both.
+
+| `KilnCutContext` | Type | What it is |
+|---|---|---|
+| `uv` | `float2` | The model's own UV |
+| `modelPosition` | `float3` | The place on the model in metres, before anything bends it: a hole stays where it is on a creature that moves |
+| `time` | `float` | Game time in seconds |
+| `tint`, `c0` to `c3` | `float3`, `float4` | The material's `tint` and `shaderConstants`, as in `KilnSolidContext` |
+
+`kiln_cut_context(c)` makes one from a `KilnSolidContext`, as the burning blade does. `kiln_picture`, `kiln_flipbook`, `kiln_constant` and the noise functions work here too.
+
+- **Why it gets so little.** The function runs once for the screen and once for each shadow, and only what is the same in all of them makes the same hole. So there is no vertex colour, no camera and no place in the world.
+- **The hole follows time, place, pictures and numbers.** All things that wear the material burn at the same moment. Something that happens to one sword only, such as burning when it hits, can't be said here.
+- **The albedo's alpha still cuts.** A point is gone when the picture or your function says so.
+- **Read pictures outside of an `if`**, with `kiln_picture(slot, uv)`: there is no footprint here to hand over. A shadow reads the picture at another size than the screen does, so the edge of a hole made from a picture can be slightly different there.
+- **A number that isn't one** (0 divided by 0) leaves the surface where it is.
+- **With `replaces`** only a material that the game itself cuts can get holes: the game's models carry the mark, not your material.
+- **Shadows.** A shadow far away can be up to three frames behind, like that of anything that moves. Lamps that trace their light through the world don't see holes, neither yours nor those in the game's own leaves.
+- **A `transparent` material** can't cut. Give it an opacity of 0 there instead ([Its shader](#its-shader)).
+- **An older Kiln** draws the thing whole: 1.1.0 knows the shader, but not `KILN_CUT`.
+- **What it costs**, measured on an RTX 3080 Ti for a whole 2560×1440 screen full of such a thing: about 10 µs for the depth and one shadow together, about 25 µs when the function reads a picture. Nothing else gets slower, and without a cutting material the game's depth and shadow shaders stay untouched.
+
+**If it can't be used,** the thing is drawn whole, with its own pictures and the rest of its shader, and `kiln.log` says why once. A hole needs up to eight of the game's shaders changed, for the screen and for shadows. If one of them can't take the change, or the graphics driver refuses it, Kiln leaves all eight alone: at once for those the game has yet to make, and all of them from the next start on, so that no shadow has a hole its thing doesn't have. Only until that restart can a hole and its shadow differ. `Capabilities.Get("vfx.surface_cut")` tells your code ([below](#rules-limits-and-fallbacks)).
+
+**Status:** tested offscreen with the game's own depth and shadow shaders on an NVIDIA card and two AMD chips, one of them a Radeon RX 6900 XT with AMD's driver for Windows (`tools/vfxcook/tests/cut_gpu.py`): the hole is where the function says, the same pixels in the depth and in the shadow, and every material that isn't a mod's stays bit for bit as it was. How Kiln hands these shaders to the graphics driver is tested without a graphics card so far. Not yet seen in the game.
+
 ### Rules, limits and fallbacks
-- **Arithmetic only.** Like transparent hooks, a solid hook may not bind extra textures or buffers, use derivatives (`ddx`/`fwidth` — use the footprints in `KilnSolidContext`) or call `discard`. It works with what the material's own PNG maps supply in `KilnSolid`. Every loop is capped and every array index is clamped at boot. The game's own [room for materials](#limits) is the limit on how many can carry a shader.
-- **No dynamic hole-cutting yet.** Cutout, foliage and dithered materials cut holes in the game's separate depth/visibility and shadow passes before the G-buffer pass runs (`EarlyFragmentTests`), and those passes do not bind world position, normals or time. Dynamic shader-driven cutting is left out of 1.1; `c.coverage` is read-only.
+- **Arithmetic and your own pictures.** Like transparent hooks, a solid hook may not bind textures or buffers itself, use derivatives (`ddx`/`fwidth` — use the footprints in `KilnSolidContext`) or call `discard`. It works with what the material's own PNG maps supply in `KilnSolid` and, since 1.1.1, with its [`pictures`](#pictures-of-its-own). Every loop is capped and every array index is clamped at boot. The game's own [room for materials](#limits) is the limit on how many can carry a shader.
+- **Holes have a function of their own.** The game cuts in its depth and shadow passes, before the pass your `KILN_SOLID` function runs in (`EarlyFragmentTests`). So that function can't cut, and `c.coverage` is read-only. Since 1.1.1 [`KILN_CUT`](#cutting-holes) does.
 - **Always falls back to stock PBR.** A missing, unreadable, invalid or disabled solid shader leaves the material served with its own textures on the game's own shaders, logging one warning that names the mod, file and reason. Mods' shaders can be turned off in `kiln/config/vfx.json` (`"shaders": false`, or `"skipShaderMods"`).
-- **4-layer Vulkan safety and composition.** At boot kiln.vfx links every valid solid hook into one module and tags each hooked material's `PbrRfxRenderMaterial.flags` bits 18..30 (which stock shaders never read). When the game creates a `Model_GBuffer_*GpuCulling2*` fragment shader, kiln.ui composes the graft on top of held-weapon glow, light under the skin and character overlays with its own independent crash guard (`kiln/state/solid-surface-patch.trying`) and refusal list (`kiln/state/solid-surface-patch.off`, keyed by original shader + grafted module hash so a changed hook set retries automatically). A solid-shader refusal falls back to the inner layers (or stock) in the same Vulkan call without turning off glow, overlays or subsurface lighting. Players can disable the solid patch alone with `"ui": {"solidSurfacePatch": false}` in `kiln.json` or `KILN_SOLID_SURFACE_PATCH=0` (`1` overrides `kiln.json`).
+- **4-layer Vulkan safety and composition.** At boot kiln.vfx links every valid solid hook into one module and tags each hooked material's `PbrRfxRenderMaterial.flags` bits 18..30 (which stock shaders never read). When the game creates a `Model_GBuffer_*GpuCulling2*` fragment shader, kiln.ui composes the graft on top of held-weapon glow, light under the skin and character overlays with its own independent crash guard (`kiln/state/solid-surface-patch.trying`) and refusal list (`kiln/state/solid-surface-patch.off`, keyed by original shader + grafted module hash so a changed hook set retries automatically). Since 1.1.1 the functions that cut are a second module, which goes into the game's depth and shadow shaders under the same switch, guard and list. The two never turn each other off: if the game ends while the driver has shaders of both, Kiln leaves out the holes first, and the rest only if it happens again without them. A solid-shader refusal falls back to the inner layers (or stock) in the same Vulkan call without turning off glow, overlays or subsurface lighting. Players can disable the solid patch alone with `"ui": {"solidSurfacePatch": false}` in `kiln.json` or `KILN_SOLID_SURFACE_PATCH=0` (`1` overrides `kiln.json`).
 - **Cost.** When no material has a solid shader, the game's shaders are untouched and nothing is slower. With at least one, every material without a shader draws bit for bit as before. Measured on an RTX 3080 Ti, with one shader installed, for a whole 2560×1440 screen:
   - ordinary materials: at most 7 µs more;
   - materials with a second layer (22 of the game's 3,471): from 165 µs less to 30 µs more, and up to 200 µs more with many shaders. The driver gives the game's shader another number of registers then, as it can for held-weapon glow and light under the skin;
   - a material with a shader: about 40 to 60 µs, plus what your function does. The sample's blade costs 70 to 80 µs in all.
 
-Capability `vfx.surface_solid` describes the client's Model_GBuffer solid-hook pass:
+Capability `vfx.surface_solid` describes the client's Model_GBuffer solid-hook pass, and since 1.1.1 `vfx.surface_cut` the depth and shadow passes that cut. The reasons are the same:
 
 | Unavailable reason | When it applies |
 |---|---|
 | `policy` | The solid patch is off (`ui.solidSurfacePatch` / `KILN_SOLID_SURFACE_PATCH=0`), shaders are off (`vfx.json "shaders": false`), or `skipShaderMods` covers every solid material with a shader. |
 | `service-missing` | Kiln lacks `kiln.ui` or `kiln.vfx`. Dedicated servers check the definitions without a renderer and report the row off. |
 | `service-older` | An older `kiln-vfx.dll` lacks solid surface shader support. |
-| `faulted` | No enabled solid hook passed and linked, the build or graft failed, the driver refused a G-buffer variant, or a crash marker matched the same hooks. |
+| `faulted` | No enabled solid hook passed and linked, the build or graft failed, the driver refused one of the pass's shaders, or a crash marker matched the same hooks. |
 
 Defining a solid material with a `shader` from code reports `"shader": "linked"`, `"stock"`, or `"pending"` (with a warning if the hook changed after boot and will update at the next start).
 
@@ -716,7 +903,8 @@ For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 
 ## Not yet
-- Transparent and solid material hooks seen in a game client: both grafts run on the game's own shaders on a headless GPU, not yet in a running game. Dynamic hole-cutting in depth/shadow passes and extra custom textures inside a solid hook are not in 1.1.
+- Transparent and solid material hooks seen in a game client: both grafts run on the game's own shaders on a headless GPU, not yet in a running game. The same goes for [holes](#cutting-holes) and [a mod's own pictures](#pictures-of-its-own).
+- Pictures of its own on a see-through (`transparent`) material.
 - A particle that draws a model with a material needs a particle module of its own.
 
 The sample is `mods/samples/MaterialSample`. Format research: `docs/re/vfx.md` section 5.

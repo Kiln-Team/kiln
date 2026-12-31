@@ -32,12 +32,14 @@ sys.path.insert(0, str(REPO / "native" / "services" / "vfx" / "shaders" / "test"
 import hosts  # noqa: E402
 from spvsim import Buffer, Sim, f2u, u2f  # noqa: E402
 from test_material import MatMod, block_fields, decoded  # noqa: E402
-from test_vfxcook import Mod, cook, run  # noqa: E402
+from test_vfxcook import Mod, cook, png, run  # noqa: E402
 
 HAVE_GLSLANG = shutil.which("glslangValidator") is not None
 HAVE_SPIRV_VAL = shutil.which("spirv-val") is not None
+SAMPLE = REPO / "mods" / "samples" / "MaterialSample"
 ABI = 1  # KILN_SOLID_ABI
 PROBE = 256  # bytes per probe of kiln_solid_linkable.hlsl::cs_main
+CUT_PROBE = 32  # and of kiln_cut_linkable.hlsl::cs_main
 TAG_SHIFT = 18
 TAG_MASK = 0x1FFF << TAG_SHIFT
 
@@ -128,6 +130,62 @@ void hostile(inout KilnSolid s, KilnSolidContext c)
 }
 #define KILN_SOLID hostile
 """ + MAIN
+
+# A blade that ends where its left distance falls below 0, with a rim that glows by the same number (KILN_SOLID and KILN_CUT in one file).
+CUT_BLADE = KIT + """
+float blade_left(KilnCutContext c)
+{
+    return c.c0.x - c.modelPosition.y + c.uv.x * kiln_constant(c, 13u) - c.time * c.tint.r;
+}
+void blade_glow(inout KilnSolid s, KilnSolidContext c)
+{
+    s.emissive = c.tint * saturate(1.0f - blade_left(kiln_cut_context(c)));
+}
+#define KILN_SOLID blade_glow
+#define KILN_CUT blade_left
+""" + MAIN
+
+# Only a cut: nothing about the look changes.
+CUT_ONLY = KIT + """
+float half_of_it(KilnCutContext c) { return c.uv.y - 0.5f; }
+#define KILN_CUT half_of_it
+""" + MAIN
+
+# A cut by the material's third picture, which its look doesn't read.
+CUT_PICTURE = KIT + """
+float worn(KilnCutContext c) { return kiln_picture(2u, c.uv * 2.0f).r - c.c0.x; }
+#define KILN_CUT worn
+""" + MAIN
+
+# What c0.x picks: 1 an endless loop that counts up, 100 + n the bits BITS[n], else an index far out of its array.
+CUT_BITS = (0x7FC00000, 0xFFC00000, 0xFF800001, 0xFF800000, 0x7F800000, 0x80000000, 0x00000000, 0x80000001, 0xBF800000, 0x3F800000)
+CUT_HOSTILE = KIT + """
+float hostile_cut(KilnCutContext c)
+{
+    if (c.c0.x == 1.0f) {
+        float x = 0.0f;
+        [loop] while (x > -1.0f) { x += 1.0f; }
+        return -x;
+    }
+    uint bits[%d] = {%s};
+    if (c.c0.x >= 100.0f) return asfloat(bits[(uint)(c.c0.x - 100.0f)]);
+    float a[4] = {1.0f, 1.0f, 1.0f, -1.0f};
+    return a[(int)c.c0.y];
+}
+#define KILN_CUT hostile_cut
+""" % (len(CUT_BITS), ", ".join(f"{b}u" for b in CUT_BITS)) + MAIN
+
+# A solid shader as 1.1.0-beta.1's kit made it: its structs written out, so a change to the kit's can't hide here.
+FROZEN_110 = """
+struct KilnSolid { float3 color; float3 normal; float roughness; float metallic; float3 emissive; float ao; float reflectance; };
+struct KilnSolidContext {
+    float2 uv; float2 uvFootprint; float3 worldPosition; float worldFootprint; float3 modelPosition; float modelFootprint; float3 viewDirection;
+    float3 vertexNormal; float3 tangent; float3 bitangent; float4 vertexColor; float coverage; float time; float exposure; float frontFacing;
+    float3 tint; float4 c0; float4 c1; float4 c2; float4 c3;
+};
+void kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) { s.roughness = c.c3.w; s.color = c.tint; }
+[numthreads(32, 1, 1)] void cs_main() { KilnSolid s = (KilnSolid)0; KilnSolidContext c = (KilnSolidContext)0; kiln_solid_hook(s, c); }
+"""
 
 
 def build(sources):
@@ -223,6 +281,29 @@ def game_shaders():
     return _GAME_GBUFFER, _GAME_OTHERS
 
 
+_GAME_MODELS = None
+
+
+def game_model_shaders():
+    """{"pipeline.stage": bytes}: every distinct shader of the pipelines that draw models and building chunks, from KILN_GAME."""
+    global _GAME_MODELS
+    if _GAME_MODELS is None:
+        import gpu
+        g = gpu.GpcLayouts()
+        blob, seen = g.code_blob("renderer/renderer.gpc"), {}
+        for pipe in g.gpc["renderer/renderer.gpc"]["rasterPipelines"]:
+            if not pipe["name"].startswith(("Model_", "PbrModelChunk_")):
+                continue
+            for stage, code in pipe.items():
+                for var in code["variants"] if stage.endswith("ShaderCode") and code else ():
+                    at = var["strippedCode"]["range"]
+                    seen.setdefault(bytes(blob[at["start"]:at["start"] + at["count"]]), f"{pipe['name']}.{stage[:2]}")
+        _GAME_MODELS = {}
+        for code, name in seen.items():
+            _GAME_MODELS[name if name not in _GAME_MODELS else f"{name}.{len(_GAME_MODELS)}"] = code
+    return _GAME_MODELS
+
+
 class SolidProbe:
     """Evaluates cooked/solid_surface.spv at cs_main through spvsim (256-byte probe buffer)."""
 
@@ -274,6 +355,21 @@ class SolidProbe:
         }
 
 
+class CutProbe:
+    """Evaluates cooked/solid_cut.spv at cs_main through spvsim: whether the pixel is left out."""
+
+    def __init__(self, code):
+        self.sim = Sim(code)
+
+    def __call__(self, tag, uv=(0.25, 0.75), position=(0.0, 0.0, 0.0), time=0.0):
+        buf = Buffer("kiln_cut_probes", CUT_PROBE)
+        buf.put_u32(0, tag)
+        for i, val in enumerate((*uv, *position, time)):
+            buf.put_f32(4 + 4 * i, val)
+        self.sim.run({(0, 0): buf}, Buffer("pc", 16), 0)
+        return {0: False, 1: True}[buf.u32(28)]
+
+
 def material_tag(c, mod, name):
     entry = next(m for m in c.report["materials"] if m["mod"] == mod and m["name"] == name)
     v = c.decoded(entry["guid"], "keen::RenderMaterialResource")
@@ -311,19 +407,25 @@ class Kit(unittest.TestCase):
         blocks = re.findall(r"```hlsl\n(.*?)```", doc, flags=re.S)
         # First block is transparent's veil; blocks 1..3 are the three ready-to-copy solid examples.
         self.assertGreaterEqual(len(blocks), 4)
-        sample_src = (REPO / "mods" / "samples" / "MaterialSample" / "surfaces" / "blade_runes.hlsl").read_text()
+        sample = {f"sample_{n}": (SAMPLE / "surfaces" / f"{n}.hlsl").read_text() for n in ("blade_runes", "burning_blade")}
         built = build({
             "doc_lava": blocks[1],
             "doc_frost": blocks[2],
             "doc_blade": blocks[3],
-            "sample_blade": sample_src,
-        })
+            "doc_rust": blocks[4],
+            "doc_flames": blocks[5],
+            "doc_holes": blocks[6],
+            "doc_burning": blocks[7],
+        } | sample)
         for name, (code, r) in built.items():
             self.assertTrue(r["ok"], (name, r))
             self.assertEqual(r.get("kind"), "solid", (name, r))
             self.assertIn(b"kiln-vfx-solid-%d" % ABI, code)
             if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
                 self.assertEqual(r.get("validated"), "spirv-val passed", (name, r))
+            self.assertEqual(r["pictures"], {"doc_rust": 2, "doc_flames": 1, "doc_burning": 2, "sample_burning_blade": 2}.get(name, 0), name)
+            self.assertEqual(r["cuts"], name in ("doc_holes", "doc_burning", "sample_burning_blade"), name)
+            self.assertNotIn("note", r, name)   # the page shows no read that guesses
 
     def test_the_pages_first_shader_works_as_written(self):
         """docs/kiln/modding/materials.md, "Solid surface shaders": its steps 1 to 3, with nothing added."""
@@ -342,6 +444,52 @@ class Kit(unittest.TestCase):
             self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
             got, = c.report["materials"]
             self.assertEqual((got["name"], got["shader"], got["shaderConstants"], got["hook"]), (name, material["shader"], material["shaderConstants"], True))
+
+    def test_the_pages_shaders_that_cut_work_as_written(self):
+        """docs/kiln/modding/materials.md, "Cutting holes": the round holes and the steps of the burning blade, with the sample's pictures."""
+        page = (REPO / "docs" / "kiln" / "modding" / "materials.md").read_text(encoding="utf-8").split("\n### Cutting holes\n")[1].split("\n### ")[0]
+        sources = re.findall(r"```hlsl\n(.*?)```", page, flags=re.S)
+        blocks = [json.loads(j)["materials"] for j in re.findall(r"```json\n(.*?)```", page, flags=re.S)]
+        self.assertEqual((len(sources), len(blocks)), (2, 2))
+        for source, block in zip(sources, blocks):
+            (name, material), = block.items()
+            with self.subTest(name), tempfile.TemporaryDirectory() as t:
+                m = Mod(t, "beginner", None, raw_doc=json.dumps({"format": 1, "materials": block}),
+                        files={f"surfaces/{Path(material['shader']).stem}.hlsl": source.encode()})
+                shutil.copytree(SAMPLE / "textures", m.dir / "textures")
+                built, = json.loads(run("surface", "build", "--mod", str(m.dir), ok=(0,)).stdout)
+                self.assertTrue(built["cuts"] and (m.dir / material["shader"]).is_file(), built)
+                c = cook(m, tmp=t)
+                self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
+                got, = c.report["materials"]
+                self.assertEqual((got["name"], got["shader"], got["hook"], got["cuts"]), (name, material["shader"], True, True))
+                self.assertEqual(got["shaderConstants"], [struct.unpack("f", struct.pack("f", k))[0] for k in material["shaderConstants"]])
+        # and the blade is the sample's own, word for word
+        self.assertEqual(blocks[1]["burning_blade"], json.loads((SAMPLE / "blocks" / "materials.json").read_text())["materials"]["burning_blade"])
+        kept = (SAMPLE / "surfaces" / "burning_blade.hlsl").read_text(encoding="utf-8")
+        self.assertEqual(sources[1], kept[kept.index("#include"):])
+
+    def test_the_samples_blade_burns_away_and_comes_back(self):
+        """mods/samples/MaterialSample as it is packed: its blocks, its pictures and its built shaders. On the CPU a picture reads 0."""
+        with tempfile.TemporaryDirectory() as t:
+            m = Mod(t, "sample", None, raw_doc=(SAMPLE / "blocks" / "materials.json").read_text())
+            shutil.copytree(SAMPLE / "textures", m.dir / "textures")
+            shutil.copytree(SAMPLE / "surfaces" / "build", m.dir / "surfaces" / "build")
+            c = cook(m, tmp=t)
+            self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
+            self.assertTrue(all(x["hook"] for x in c.report["materials"] if x.get("shader")))
+            self.assertEqual([x["name"] for x in c.report["materials"] if x.get("cuts")], ["burning_blade"])
+            cut, tag = CutProbe((c.out / "cooked" / "solid_cut.spv").read_bytes()), material_tag(c, "sample", "burning_blade")
+            blade = [0.05 + 0.1 * n for n in range(11)]   # the sword's blade: 5 cm to 1.05 m above its grip
+            half = math.pi / 0.8                          # shaderConstants[1]: 0.8
+
+            def gone(time, noise=0.0):                    # what the noise would add to the length, taken off the place
+                return [cut(tag, (0.5, 0.5), (0.0, y - 0.15 * noise, 0.0), time) for y in blade]
+            self.assertEqual([gone(0.0), gone(2 * half)], [[False] * 11] * 2)        # whole
+            self.assertEqual([gone(half), gone(half, 1.0)], [[True] * 11] * 2)       # nothing left, however bright the noise
+            now = gone(half / 2)
+            self.assertEqual(now, sorted(now))                                       # between the two it burns from the tip
+            self.assertTrue(any(now) and not all(now), now)
 
     def test_refused(self):
         bad = build({
@@ -727,6 +875,405 @@ class Cooked(unittest.TestCase):
                         v = subprocess.run(["spirv-val", "--target-env", "vulkan1.3", "--scalar-block-layout", str(out_p)],
                                            capture_output=True, text=True)
                         self.assertEqual(v.returncode, 0, f"{name} spirv-val: {v.stdout}{v.stderr}")
+
+
+@unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
+class Cuts(unittest.TestCase):
+    """KILN_CUT (since 1.1.1): a second function in the same file, linked into a module of its own, cooked/solid_cut.spv."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kiln-cut-"))
+        cls.built = build({"blade": CUT_BLADE, "only": CUT_ONLY, "hostile": CUT_HOSTILE, "plain": TINT_GLOW, "frozen": FROZEN_110})
+        hooks = {k: v[0] for k, v in cls.built.items()}
+        files = {f"s/{k}.spv": v for k, v in hooks.items()}
+        blade = {"shader": "s/blade.spv", "shaderConstants": [0.5] + [0.0] * 12 + [2.0]}
+        numbers = {f"b{n}": [100.0 + n] for n in range(len(CUT_BITS))} | {"endless": [1.0], "far": [0.0, 1e9], "under": [0.0, -5.0], "inside": [0.0, 2.0]}
+        cls.c = cook(
+            MatMod(cls.tmp, "a", {
+                "short": {"kind": "cutout", "tint": "#ff0000", **blade},
+                "long": {"kind": "foliage", "tint": "#000000", "shader": "s/blade.spv", "shaderConstants": [1.5]},
+                "dither": {"kind": "dithered", "shader": "s/only.spv"},
+                "number": {"kind": "opaque", "alphaTest": 0.25, "shader": "s/only.spv"},
+                "whole": {"kind": "opaque", "tint": "#ff0000", **blade},
+                "metal": {"kind": "metal", "shader": "s/only.spv"},
+                "plain": {"kind": "cutout", "shader": "s/plain.spv", "shaderConstants": [0.5]},
+                "frozen": {"kind": "cutout", "tint": "#ffffff", "shader": "s/frozen.spv", "shaderConstants": [0.0] * 15 + [0.75]},
+            }, files=files),
+            MatMod(cls.tmp, "d", {name: {"kind": "cutout", "shader": "s/hostile.spv", "shaderConstants": k} for name, k in numbers.items()}, files=files),
+            tmp=cls.tmp)
+        cls.mats = {(m["mod"], m["name"]): m for m in cls.c.report["materials"]}
+        cls.path = cls.c.out / "cooked" / "solid_cut.spv"
+        cls.cut = CutProbe(cls.path.read_bytes())
+        cls.look = SolidProbe((cls.c.out / "cooked" / "solid_surface.spv").read_bytes())
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_report_says_whether_a_file_cuts(self):
+        for name, cuts in (("blade", True), ("only", True), ("hostile", True), ("plain", False), ("frozen", False)):
+            code, r = self.built[name]
+            self.assertTrue(r["ok"], (name, r))
+            self.assertEqual((r["kind"], r["abi"], r["cuts"], "cut" in r), ("solid", str(ABI), cuts, cuts), (name, r))
+            self.assertIn(b"kiln-vfx-solid-%d" % ABI, code)
+        cut = self.built["hostile"][1]["cut"]
+        self.assertEqual((cut["loops"], cut["clampedIndices"]), (1, 2), cut)
+        self.assertLessEqual(cut["cost"] * cut["loopCap"], self.built["hostile"][1]["budget"])
+        self.assertEqual(self.built["hostile"][1]["loops"], 0)   # its look is empty
+
+    def test_only_materials_that_can_have_holes_are_in_the_cut_module(self):
+        warnings = self.c.report["warnings"]
+        self.assertEqual((self.c.report["errors"], len(warnings)), ([], 2), warnings)   # the two the game draws whole, each with what to add
+        for name in ("whole", "metal"):
+            self.assertTrue(any(f"{name}.shader: " in w and 'it cuts holes (KILN_CUT), and the game draws this material whole: it needs "alphaTest": true' in w
+                                for w in warnings), warnings)
+        s = self.c.report["solidCutModule"]
+        self.assertEqual((s["file"], s["bytes"]), ("cooked/solid_cut.spv", self.path.stat().st_size))
+        cutting = {k for k, m in self.mats.items() if m.get("cuts")}
+        self.assertEqual({k for k in cutting if k[0] == "a"}, {("a", "short"), ("a", "long"), ("a", "dither"), ("a", "number")})
+        self.assertEqual((s["cases"], len(s["hooks"])), (len(cutting), 3))
+        self.assertEqual(self.c.report["solidSurfaceModule"]["cases"], len(self.mats))   # all of them keep their look
+        self.assertTrue(all(m["hook"] for m in self.mats.values()))
+        self.assertNotIn("solid_cut", json.dumps(self.c.manifest))
+
+    def test_the_cut_reads_the_materials_own_numbers(self):
+        short, long, whole = (material_tag(self.c, "a", n) for n in ("short", "long", "whole"))
+        at = lambda y: (0.3, y, -0.2)  # noqa: E731
+        # short: 0.5 - y + 2 * uv.x - time (its red tint)
+        self.assertEqual([self.cut(short, (0.0, 0.0), at(y)) for y in (0.4, 0.6)], [False, True])
+        self.assertEqual([self.cut(short, (0.25, 0.0), at(y)) for y in (0.9, 1.1)], [False, True])
+        self.assertEqual([self.cut(short, (0.0, 0.0), at(0.0), time) for time in (0.4, 0.6)], [False, True])
+        # long: 1.5 - y, with no use for the time (its tint is black)
+        self.assertEqual([self.cut(long, (0.5, 0.0), at(y), 9.0) for y in (1.4, 1.6)], [False, True])
+        for tag in (0, whole, 8191, 0xFFFFFFFE):   # nobody's, one that can't have holes, unknown ones
+            self.assertFalse(self.cut(tag, (0.0, 0.0), at(50.0), 50.0), tag)
+        for name in ("dither", "number"):
+            self.assertEqual([self.cut(material_tag(self.c, "a", name), (0.0, v)) for v in (0.4, 0.6)], [True, False])
+
+    def test_the_look_can_ask_for_the_same_number(self):
+        r = self.look(material_tag(self.c, "a", "short"), uv=(0.0, 0.0), model=(0.0, 0.25, 0.0), time=0.0)
+        self.assertAlmostEqual(r["emissive"][0], 0.75, places=5)   # 1 - (0.5 - 0.25)
+        # a file with a cut alone changes nothing about the look
+        kept = dict(color=(0.1, 0.2, 0.3), ao=0.5, normal=(0.0, 0.0, 1.0), roughness=0.25, emissive=(1.0, 2.0, 3.0), metallic=0.75, reflectance=0.5)
+        got = self.look(material_tag(self.c, "a", "dither"), **kept)
+        for k, want in kept.items():
+            for g, w in zip(got[k] if isinstance(want, tuple) else [got[k]], want if isinstance(want, tuple) else [want]):
+                self.assertAlmostEqual(g, w, places=6, msg=k)
+
+    def test_a_shader_of_1_1_0_beta_1_still_links(self):
+        r = self.look(material_tag(self.c, "a", "frozen"))
+        self.assertAlmostEqual(r["roughness"], 0.75, places=6)
+        self.assertEqual(r["color"], [1.0, 1.0, 1.0])
+
+    def test_only_a_number_below_0_cuts(self):
+        for n, bits in enumerate(CUT_BITS):
+            v = u2f(bits)
+            self.assertEqual(self.cut(material_tag(self.c, "d", f"b{n}")), v < 0.0, f"{bits:#x}: {v}")   # a NaN, 0 and -0 keep the surface
+
+    def test_hostile_cuts_end_and_stay_inside_their_arrays(self):
+        hostile = next(h for h in self.c.report["solidCutModule"]["hooks"] if h["loops"])
+        self.cut.sim.steps = 0
+        self.assertTrue(self.cut(material_tag(self.c, "d", "endless")))
+        self.assertLess(self.cut.sim.steps, 20 * hostile["cost"] * hostile["loopCap"] + 15000)
+        self.assertEqual([self.cut(material_tag(self.c, "d", n)) for n in ("far", "under", "inside")], [True, True, False])
+
+    @unittest.skipUnless(HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1", "needs spirv-val")
+    def test_the_linked_cut_module_passes_spirv_val(self):
+        p = subprocess.run(["spirv-val", "--target-env", "vulkan1.2", "--scalar-block-layout", str(self.path)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_the_graft_goes_into_the_eight_shaders_that_need_it_and_no_other(self):
+        code, got = self.path.read_bytes(), {}
+        look = (self.c.out / "cooked" / "solid_surface.spv").read_bytes()
+        for name, shader in game_model_shaders().items():
+            r, out = graft(shader, code)
+            self.assertEqual(r["kind"], "cut", (name, r))
+            if r["verdict"] == "another":   # the other passes, and those of the ground's plants and the building chunks
+                self.assertEqual((r["rc"], out), (1, None), name)
+                continue
+            self.assertEqual((r["verdict"], r["rc"], r["why"]), ("grafted", 0, ""), (name, r))
+            if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
+                self.assertEqual(r.get("validated"), "spirv-val passed", (name, r))
+            got[name] = r["pass"]
+            r, none = graft(shader, look)   # kiln.vfx asks for the look first: these shaders are none of its own
+            self.assertEqual((r["verdict"], none), ("not_gbuffer", None), (name, r))
+            was, now = instructions(shader), instructions(out)
+            count = lambda code, op: sum(o == op for o, _ in code)  # noqa: E731
+            fragment = got[name] != "shadow geometry"
+            self.assertEqual(count(now, 252) - count(was, 252), fragment, name)                      # one OpKill more, before the one return
+            self.assertEqual({w for o, w in now if o == 17}, {w for o, w in was if o == 17}, name)   # no capability a card might not have
+            self.assertEqual(count(now, 54) > 1, fragment, name)                                     # only those get the cut's functions
+            self.assertFalse(any(w[2] & 2 for o, w in now if o == 54), name)                         # DontInline
+            if not fragment:
+                self.assertEqual(count(now, 169) - count(was, 169), 1, name)
+                self.assertLess(len(now) - len(was), 10, name)                                       # one choice between two positions, nothing else
+        self.assertEqual(sorted(got.values()), ["depth"] * 4 + ["shadow"] + ["shadow geometry"] * 3, got)
+        self.assertTrue(all(("Shadow" in k) == v.startswith("shadow") and ("Discard_GpuCulling2" in k or "HashedAlpha_GpuCulling2" in k) for k, v in got.items()), got)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_a_shader_of_another_shape_keeps_the_games_own_and_says_why(self):
+        code = self.path.read_bytes()
+        shaders = game_model_shaders()
+        depth, hashed = (shaders[f"Model_Visibility_{k}_GpuCulling2_Instanced.fs"] for k in ("Discard", "HashedAlpha"))
+        shadow = next(v for k, v in shaders.items() if k.startswith("Model_Shadow_Discard_GpuCulling2") and ".fs" in k)
+        posed = next(v for k, v in shaders.items() if k.startswith("Model_Shadow_Discard_GpuCulling2_Instanced.vs"))
+
+        def edited(shader, change):
+            w = list(struct.unpack(f"<{len(shader) // 4}I", shader))
+            out, i, done = w[:5], 5, 0
+            while i < len(w):
+                n = w[i] >> 16
+                new = change(w[i] & 0xFFFF, w[i + 1 : i + n])
+                done += new is not None
+                for op, words in new if new is not None else [(w[i] & 0xFFFF, w[i + 1 : i + n])]:
+                    out += [(len(words) + 1) << 16 | op, *words]
+                i += n
+            self.assertGreater(done, 0)
+            return struct.pack(f"<{len(out)}I", *out)
+
+        moved = lambda op, x: [(op, [x[0], 30, 7])] if op == 71 and x[1:] == [30, 2] else None  # noqa: E731  Location 2 -> 7
+        offset = lambda a, b: lambda op, x: [(op, [*x[:3], b])] if op == 72 and x[2:] == [35, a] else None  # noqa: E731
+        early = lambda op, x: [(op, x), (op, [x[0], 9])] if op == 16 and x[1] == 7 else None  # noqa: E731  EarlyFragmentTests beside OriginUpperLeft
+        for what, shader, change, why in (
+            ("an input elsewhere", depth, moved, "its inputs aren't the ones it had"),
+            ("an input elsewhere, shadow", shadow, moved, "its inputs aren't the ones it had"),
+            ("early depth", depth, early, "it writes its depth before it runs"),
+            ("no time", hashed, offset(0x4C, 0x48), "the pass's constants have no time where it was"),
+            ("no time, shadow", posed, offset(0x4C, 0x48), "the pass's constants have no time where it was"),
+            ("another record", depth, offset(0x3C, 0x38), "the material's record has another layout"),
+            ("another record, shadow", posed, offset(0xF0, 0xEC), "the material's record has another layout"),
+            ("another mesh", posed, offset(0x10, 0x14), "the position from the mesh isn't made as it was"),
+        ):
+            with self.subTest(what):
+                r, out = graft(edited(shader, change), code)
+                self.assertEqual((r["verdict"], r["why"], out, r["rc"]), ("refused", why, None, 1), r)
+        old = struct.pack("<I", 0x00010000)
+        r, out = graft(depth[:4] + old + depth[8:], code)
+        self.assertEqual((r["verdict"], out), ("another", None), r)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_a_picture_only_the_cut_reads_is_asked_for_by_the_look(self):
+        """The game loads a picture as fine as its G-buffer pass asks for, so the look runs a cut that reads one, and no other cut."""
+        made = build({"worn": CUT_PICTURE})["worn"]
+        self.assertTrue(made[1]["ok"], made[1])
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "pic", {"worn": {"kind": "cutout", "shader": "s.spv", "pictures": ["p.png"] * 3}}, files={"s.spv": made[0], "p.png": png(64, 64)}), tmp=t)
+            self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
+            look, cut = ((c.out / "cooked" / n).read_bytes() for n in ("solid_surface.spv", "solid_cut.spv"))
+        shaders = game_model_shaders()
+        gbuffer = next(iter(game_shaders()[0].values()))
+        r, out = graft(gbuffer, look)
+        self.assertEqual((r["verdict"], r["pictures"]), ("grafted", 1), r)
+        r, out = graft(gbuffer, (self.c.out / "cooked" / "solid_surface.spv").read_bytes())
+        self.assertEqual((r["verdict"], r["pictures"]), ("grafted", 0), r)
+        for name in ("Model_Visibility_Discard_GpuCulling2_Instanced.fs", "Model_Visibility_HashedAlpha_GpuCulling2_Meshlet.fs"):
+            r, out = graft(shaders[name], cut)
+            self.assertEqual((r["verdict"], r["pictures"], r.get("noPictures")), ("grafted", 1, None), r)
+
+    def test_no_cut_no_module(self):
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "none", {"x": {"kind": "cutout", "shader": "s.spv"}}, files={"s.spv": self.built["plain"][0]}), tmp=t)
+            self.assertIn("solidSurfaceModule", c.report)
+            self.assertNotIn("solidCutModule", c.report)
+            self.assertFalse((c.out / "cooked" / "solid_cut.spv").exists())
+            self.assertNotIn("cuts", c.report["materials"][0])
+
+    def test_refused(self):
+        bad = build({
+            "deriv": KIT + "float f(KilnCutContext c) { return ddx(c.uv.x); }\n#define KILN_CUT f\n" + MAIN,
+            "discard": KIT + "float f(KilnCutContext c) { if (c.uv.x < 0.5f) discard; return 1.0f; }\n#define KILN_CUT f\n" + MAIN,
+            "long": KIT + "float g(float3 p) { float n = 0.0f; " + "".join(f"n += kiln_noise3(p * {k + 1}.0f); " for k in range(16)) + "return n; }\n"
+                    "float f(KilnCutContext c) { return " + " + ".join(f"g(c.modelPosition + {k}.0f)" for k in range(16)) + "; }\n#define KILN_CUT f\n" + MAIN,
+            "signature": KIT + "void look(inout KilnSolid s, KilnSolidContext c) {}\nvoid kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) { look(s, c); }\n"
+                         "float kiln_solid_cut(float2 uv) { return uv.x; }\n[numthreads(32, 1, 1)] void cs_main() { KilnSolid s = (KilnSolid)0; "
+                         "KilnSolidContext c = (KilnSolidContext)0; kiln_solid_hook(s, c); s.ao = kiln_solid_cut(float2(0.0f, 0.0f)); }\n",
+            "neither": KIT + MAIN,
+        })
+        for name, (_, r) in bad.items():
+            self.assertFalse(r["ok"], (name, r))
+        self.assertIn("instructions long", bad["long"][1]["problem"])
+        self.assertIn("kiln_solid_cut() has another signature than Kiln's", bad["signature"][1]["problem"])
+
+    def test_a_refused_cut_refuses_the_file(self):
+        """A file is taken whole or not at all: no rim that glows along an edge nobody cut."""
+        code = self.built["blade"][0]
+        w = list(struct.unpack(f"<{len(code) // 4}I", code))
+        names, i = {}, 5
+        while i < len(w):
+            if w[i] & 0xFFFF == 5:
+                names[struct.pack(f"<{(w[i] >> 16) - 2}I", *w[i + 2:i + (w[i] >> 16)]).split(b"\0")[0].decode()] = i
+            i += w[i] >> 16
+        # the cut's name moves to the look's function: a cut of another signature
+        cut, look = (next(at for n, at in names.items() if n.startswith(prefix)) for prefix in ("kiln_solid_cut(", "blade_glow("))
+        w[cut + 1] = w[look + 1]
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "whole", {"x": {"kind": "cutout", "shader": "s.spv"}}, files={"s.spv": struct.pack(f"<{len(w)}I", *w)}), tmp=t)
+        self.assertEqual((c.report["materials"][0]["hook"], c.report["materials"][0]["tag"]), (False, 0))
+        self.assertTrue(any("kiln_solid_cut() has another signature" in x and "the game's own shaders" in x for x in c.report["warnings"]), c.report["warnings"])
+        self.assertNotIn("solidSurfaceModule", c.report)
+
+
+# Reads of the material's own pictures (kiln_picture, since 1.1.1): plain ones where every pixel runs them, and ones with a footprint anywhere.
+PICTURES = KIT + """
+void pictured(inout KilnSolid s, KilnSolidContext c)
+{
+    float4 rust = kiln_picture(0u, c.uv * c.c0.x);
+    if (rust.a > 0.5f) s.color = kiln_picture(1u, c.uv, c.uvFootprint).rgb;
+    s.emissive += kiln_picture(uint(c.c0.y), kiln_flipbook(c.uv, 4, 2, c.time * 12.0f), c.uvFootprint / float2(4.0f, 2.0f)).rgb;
+    s.roughness = rust.r;
+}
+#define KILN_SOLID pictured
+""" + MAIN
+
+# Plain reads whose size step is a guess: in an if, after an early way out, in a loop, and in a function called from an if. `fine` has none.
+GUESSED = KIT + """
+float4 steady(KilnSolidContext c) { return kiln_picture(0u, c.uv); }
+float4 branchy(KilnSolidContext c) { if (c.uv.x > 0.5f) return kiln_picture(0u, c.uv); return float4(0.0f, 0.0f, 0.0f, 1.0f); }
+float4 late(KilnSolidContext c) { if (c.uv.x > 0.5f) return float4(1.0f, 1.0f, 1.0f, 1.0f); return kiln_picture(1u, c.uv); }
+float4 looped(KilnSolidContext c)
+{
+    float4 sum = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    [loop] for (int k = 0; k < 4; ++k) sum += kiln_picture(2u, c.uv * float(k));
+    return sum;
+}
+float4 called(KilnSolidContext c) { return kiln_picture(3u, c.uv); }
+void guessed(inout KilnSolid s, KilnSolidContext c)
+{
+    s.color = steady(c).rgb;
+    s.ao = c.uv.y > 0.5f ? 1.0f : 0.5f;
+    [branch] if (c.uv.y > 0.5f) s.metallic = 0.5f;
+    s.color += kiln_picture(1u, c.uv + s.metallic).rgb;
+    s.emissive = BODY;
+}
+#define KILN_SOLID guessed
+""" + MAIN
+
+FLIPBOOK = KIT + """
+void flip(inout KilnSolid s, KilnSolidContext c) { s.emissive.xy = kiln_flipbook(c.uv, uint(c.c0.x), uint(c.c0.y), c.time) + 1.0f; }
+#define KILN_SOLID flip
+""" + MAIN
+
+
+def instructions(code):
+    """[(opcode, operand words)] of a SPIR-V module."""
+    w, i, out = struct.unpack(f"<{len(code) // 4}I", code), 5, []
+    while i < len(w):
+        out.append((w[i] & 0xFFFF, w[i + 1:i + (w[i] >> 16)]))
+        i += w[i] >> 16
+    return out
+
+
+@unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
+class Pictures(unittest.TestCase):
+    """kiln_picture in a hook: checked, linked to Kiln's own functions, and given their bodies by the graft. picture_gpu.py draws them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kiln-pictures-"))
+        guessed = {f"g_{n}": GUESSED.replace("BODY", f"{n}(c).rgb") for n in ("branchy", "late", "looped")}
+        guessed["g_called"] = GUESSED.replace("s.emissive = BODY;", "if (c.uv.y > 0.5f) s.emissive = called(c).rgb;")
+        guessed["g_fine"] = GUESSED.replace("BODY", "called(c).rgb")
+        cls.built = build({"pictured": PICTURES, "flip": FLIPBOOK, "plain": TINT_GLOW, **guessed})
+        png_ = png(8, 8, (255, 128, 0, 255))
+        files = {f"s/{k}.spv": v[0] for k, v in cls.built.items()} | {f"t/{k}.png": png_ for k in "abcd"}
+        cls.c = cook(MatMod(cls.tmp, "a", {
+            "pictured": {"shader": "s/pictured.spv", "shaderConstants": [2.0, 3.0], "pictures": ["t/a.png", {"map": "t/b.png", "color": False}, "t/c.png", "t/d.png"]},
+            "none": {"shader": "s/pictured.spv"},
+            "unread": {"shader": "s/plain.spv", "pictures": ["t/a.png"]},
+            "flip": {"shader": "s/flip.spv", "shaderConstants": [4.0, 2.0]},
+            "layered": {"shader": "s/pictured.spv", "secondLayer": {"blend": "r"}},
+        }, files=files), tmp=cls.tmp)
+        cls.code = (cls.c.out / "cooked" / "solid_surface.spv").read_bytes()
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_report_counts_reads_and_says_which_guess_their_size_step(self):
+        for name, (_, r) in self.built.items():
+            self.assertTrue(r["ok"], (name, r))
+        self.assertEqual({k: self.built[k][1]["pictures"] for k in ("pictured", "flip", "plain", "g_fine", "g_branchy")},
+                         {"pictured": 3, "flip": 0, "plain": 0, "g_fine": 3, "g_branchy": 3})
+        for name in ("pictured", "flip", "plain", "g_fine"):
+            self.assertNotIn("note", self.built[name][1], name)
+        for name in ("branchy", "late", "looped", "called"):
+            self.assertIn(f"in {name}: kiln_picture(slot, uv) inside an if or a loop", self.built[f"g_{name}"][1]["note"])
+
+    def test_a_read_counts_as_much_as_it_costs(self):
+        self.assertGreater(self.built["pictured"][1]["cost"], 3 * 64)
+        looped = self.built["g_looped"][1]
+        self.assertLessEqual(looped["cost"] * looped["loopCap"], looped["budget"])
+        many = "void f(inout KilnSolid s, KilnSolidContext c) { " + " ".join("s.color += kiln_picture(0u, c.uv).rgb;" for _ in range(260)) + " }\n#define KILN_SOLID f\n"
+        r = build({"many": KIT + many + MAIN})["many"][1]
+        self.assertFalse(r["ok"])
+        self.assertIn("instructions long", r["problem"])
+
+    def test_the_cook_says_when_pictures_and_reads_dont_meet(self):
+        said = self.c.report["warnings"]
+        self.assertEqual(self.c.report["errors"], [])
+        self.assertEqual(len(said), 3, said)
+        for name in ("none", "layered"):
+            self.assertTrue(any(f"materials.{name}.shader: s/pictured.spv: reads the material's pictures (kiln_picture), and it gives none" in w for w in said), said)
+        self.assertTrue(any("materials.unread.pictures: its shader never reads one" in w for w in said), said)
+
+    def test_an_authors_own_function_of_that_name_stays_theirs(self):
+        own = KIT + """
+float4 kiln_picture(uint slot, float3 p) { return float4(p, float(slot)); }
+void f(inout KilnSolid s, KilnSolidContext c) { s.emissive = kiln_picture(3u, c.modelPosition).xyz; s.ao = kiln_picture(1u, c.modelPosition).w; }
+#define KILN_SOLID f
+""" + MAIN
+        code, r = build({"own": own})["own"]
+        self.assertEqual((r["ok"], r["pictures"]), (True, 0), r)
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "own", {"x": {"shader": "s.spv"}}, files={"s.spv": code}), tmp=t)
+            got = SolidProbe((c.out / "cooked" / "solid_surface.spv").read_bytes())(material_tag(c, "own", "x"), model=(0.25, 0.5, 0.75))
+        self.assertEqual(([round(x, 5) for x in got["emissive"]], got["ao"]), ([0.25, 0.5, 0.75], 1.0))
+
+    def test_flipbook_counts_from_the_top_left_and_starts_again(self):
+        probe, tag = SolidProbe(self.code), material_tag(self.c, "a", "flip")
+        for frame, (col, row) in ((0.0, (0, 0)), (3.9, (3, 0)), (4.0, (0, 1)), (7.0, (3, 1)), (8.0, (0, 0)), (17.0, (1, 0)), (-1.0, (3, 1)), (-8.0, (0, 0))):
+            for uv in ((0.25, 0.5), (1.25, -0.5)):   # a repeat shows the same picture
+                x, y, _ = probe(tag, uv=uv, time=frame)["emissive"]
+                self.assertAlmostEqual(x - 1.0, (col + 0.25) / 4, places=5, msg=(frame, uv))
+                self.assertAlmostEqual(y - 1.0, (row + 0.5) / 2, places=5, msg=(frame, uv))
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_the_graft_writes_the_reads_into_all_four_game_shaders(self):
+        gb, _ = game_shaders()
+        plain = (cook(MatMod(self.tmp, "b", {"x": {"shader": "p.spv"}}, files={"p.spv": self.built["plain"][0]}), tmp=self.tmp / "plain").out / "cooked" / "solid_surface.spv").read_bytes()
+        for name, fs in gb.items():
+            with self.subTest(name):
+                r, out = graft(fs, self.code)
+                self.assertEqual((r["verdict"], r["pictures"], "noPictures" in r), ("grafted", 2, False), r)
+                if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
+                    self.assertEqual(r.get("validated"), "spirv-val passed", r)
+                before, after = instructions(fs), instructions(out)
+                count = lambda code, op, *tail: sum(o == op and (not tail or x[-len(tail):] == tail) for o, x in code)  # noqa: E731
+                self.assertEqual(count(after, 88) - count(before, 88), 2)          # the two reads, with gradients
+                self.assertEqual(count(after, 71, 5300) - count(before, 71, 5300), 8)   # everything that depends on the slot is NonUniform
+                self.assertEqual([x for o, x in after if o == 17], [x for o, x in before if o == 17])   # no capability the game's shader lacks
+                r, out = graft(fs, plain)   # a start without pictures: nothing of them comes along
+                self.assertEqual((r["verdict"], r["pictures"], "noPictures" in r), ("grafted", 0, False), r)
+                self.assertEqual((count(instructions(out), 88), count(instructions(out), 71, 5300)), (count(before, 88), count(before, 71, 5300)))
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_a_game_shader_that_reads_its_pictures_another_way_still_gets_the_hooks(self):
+        gb, _ = game_shaders()
+        fs = next(iter(gb.values()))
+        w = list(struct.unpack(f"<{len(fs) // 4}I", fs))
+        floats = {x[0] for o, x in instructions(fs) if o == 22}
+        i, fifteen = 5, None
+        while i < len(w):   # the size steps end at 14 instead of 15
+            if w[i] & 0xFFFF == 43 and w[i + 1] in floats and w[i + 3] == f2u(15.0):
+                fifteen = i + 3
+            i += w[i] >> 16
+        w[fifteen] = f2u(14.0)
+        r, out = graft(struct.pack(f"<{len(w)}I", *w), self.code)
+        self.assertEqual((r["verdict"], r["pictures"]), ("grafted", 0), r)
+        self.assertIn("isn't asked for as it was", r["noPictures"])
+        self.assertIsNotNone(out)
 
 
 @unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
