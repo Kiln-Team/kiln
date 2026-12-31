@@ -16,6 +16,7 @@ pub const KILN_CAMERA_CAP_LOCAL_POSE: u64 = 2;
 pub const KILN_CAMERA_CAP_LOCAL_PROFILE: u64 = 8;
 pub const KILN_CAMERA_CAP_LOCAL_SHAKE: u64 = 16;
 pub const KILN_CAMERA_CAP_LOCAL_TILT: u64 = 4096;
+pub const KILN_CAMERA_CAP_LOCAL_TURN: u64 = 32768;
 pub const KILN_CAMERA_CAP_REMOTE: u64 = 64;
 pub const KILN_CAMERA_CAP_RENDERED_SNAPSHOT: u64 = 32;
 pub const KILN_CAMERA_CAP_RESOURCE_PROFILE: u64 = 128;
@@ -104,6 +105,10 @@ pub const KILN_CAMERA_STOCK_MODE: i32 = 1;
 pub const KILN_CAMERA_TRANSITION_BLINK: i32 = 1;
 pub const KILN_CAMERA_TRANSITION_LERP: i32 = 2;
 pub const KILN_CAMERA_TRANSITION_NONE: i32 = 0;
+pub const KILN_CAMERA_TURN_LEAST_RATE: f32 = 5.0;
+pub const KILN_CAMERA_TURN_MOST_PITCH: f32 = 85.0;
+pub const KILN_CAMERA_TURN_MOST_RATE: f32 = 90.0;
+pub const KILN_CAMERA_TURN_MOST_REST_MS: u32 = 5000;
 pub const KILN_CAMERA_UPDATED: i32 = 2;
 pub const KILN_CAMERA_VERSION: u32 = 1;
 pub const KILN_CAMERA_VISUAL_ONLY: i32 = 0;
@@ -189,6 +194,15 @@ pub struct KilnCameraTilt {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCameraTurn {
+    pub yaw_degrees: f32,
+    pub pitch_degrees: f32,
+    pub degrees_per_second: f32,
+    pub rests_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCameraKick {
     pub size: u32,
     pub metres: [f32; 3],
@@ -220,6 +234,8 @@ pub struct KilnCameraRequest {
     pub closer: KilnCameraCloser,
     pub motion: KilnCameraMotion,
     pub tilt: KilnCameraTilt,
+    pub reserved_v1_0: [u8; 64],
+    pub turn: KilnCameraTurn,
 }
 
 #[repr(C)]
@@ -277,6 +293,8 @@ pub struct KilnCameraVisual {
     pub tilt_degrees: f32,
     pub kick_metres: [f32; 3],
     pub reserved2: u32,
+    pub turn_yaw_degrees: f32,
+    pub turn_pitch_degrees: f32,
 }
 
 #[repr(C)]
