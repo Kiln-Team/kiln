@@ -420,8 +420,10 @@ pub fn redact(text: &str, r: &Redactor) -> String {
     if !r.paths.is_empty() {
         chars = redact_paths(&chars, &r.paths);
     }
+    // the letters in lower case once for all words: a long session names many players, and each has a pass of its own
+    let mut low: Vec<char> = chars.iter().copied().map(lower).collect();
     for w in &r.words {
-        redact_word_in_place(&mut chars, w);
+        redact_word_in_place(&mut chars, &mut low, w);
     }
     chars = redact_steam_ids(&chars);
     chars = redact_ips(&chars);
@@ -857,38 +859,49 @@ fn match_path(low: &[char], i: usize, n: &PathNeedle) -> Option<usize> {
     (p == low.len() || !is_word(low[p])).then_some(p)
 }
 
-fn word_matches_at(text: &[char], i: usize, w: &Word, token_word: bool) -> bool {
+/// `low` is `text` through [`lower`], letter by letter.
+fn word_matches_at(text: &[char], low: &[char], i: usize, w: &Word, token_word: bool) -> bool {
     let n = w.text.len();
     i + n <= text.len()
-        && text[i..i + n].iter().zip(&w.text).all(|(&a, &b)| lower(a) == b)
+        && low[i..i + n] == w.text[..]
         && (!w.whole || ((i == 0 || !text[i - 1].is_alphanumeric()) && (i + n == text.len() || !text[i + n].is_alphanumeric())))
         && !(token_word && i > 0 && text[i - 1] == '<' && text.get(i + n) == Some(&'>'))
 }
 
-fn redact_word_in_place(text: &mut Vec<char>, w: &Word) {
+/// Replaces `w` in `text` and keeps `low` (`text` through [`lower`]) in step. A word that is not there costs one look
+/// for its first letter and no copy.
+fn redact_word_in_place(text: &mut Vec<char>, low: &mut Vec<char>, w: &Word) {
     let n = w.text.len();
     if n == 0 || text.len() < n {
         return;
     }
     let token_word = ["home", "user", "host", "steam-name", "steamid", "player", "ip", "mac", "email", "redacted"]
         .iter().any(|t| w.text.iter().copied().eq(t.chars()));
-    let Some(first) = (0..=text.len() - n).find(|&i| word_matches_at(text, i, w, token_word)) else {
-        return;
-    };
-    let mut out = Vec::with_capacity(text.len());
-    out.extend_from_slice(&text[..first]);
-    let mut i = first;
-    while i < text.len() {
-        // Explicit player names may be common words, but must not rewrite an existing redaction token.
-        if word_matches_at(text, i, w, token_word) {
-            out.extend(w.token.chars());
-            i += n;
-        } else {
-            out.push(text[i]);
-            i += 1;
+    // Explicit player names may be common words, but must not rewrite an existing redaction token.
+    let next = |mut from: usize| -> Option<usize> {
+        loop {
+            let at = from + low[from..].iter().position(|&c| c == w.text[0])?;
+            if word_matches_at(text, low, at, w, token_word) {
+                return Some(at);
+            }
+            from = at + 1;
         }
+    };
+    let Some(first) = next(0) else { return };
+    let (mut out, mut out_low) = (Vec::with_capacity(text.len()), Vec::with_capacity(text.len()));
+    let (mut done, mut hit) = (0, Some(first));
+    while let Some(at) = hit {
+        out.extend_from_slice(&text[done..at]);
+        out_low.extend_from_slice(&low[done..at]);
+        out.extend(w.token.chars());
+        out_low.extend(w.token.chars().map(lower));
+        done = at + n;
+        hit = next(done);
     }
+    out.extend_from_slice(&text[done..]);
+    out_low.extend_from_slice(&low[done..]);
     *text = out;
+    *low = out_low;
 }
 
 fn ends_with_ci(out: &[char], s: &str) -> bool {
