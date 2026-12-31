@@ -303,3 +303,6 @@ static Kiln.CameraTilt.operator ==(Kiln.CameraTilt? left, Kiln.CameraTilt? right
 static Kiln.CameraTurn.operator !=(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool
 *REMOVED*[KILNX038]static Kiln.CameraTurn.operator ==(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool
 static Kiln.CameraTurn.operator ==(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool
+Kiln.CameraCapability.LocalTurnWhileLooking = 65536 -> Kiln.CameraCapability
+Kiln.CameraTurn.WhileLooking.get -> float
+Kiln.CameraTurn.WhileLooking.init -> void

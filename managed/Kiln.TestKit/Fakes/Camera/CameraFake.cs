@@ -12,7 +12,7 @@ internal static unsafe class CameraAbi
 {
     public const string Service = "kiln.camera";
     public const uint Version = 1;
-    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496, ClipRequestBytes = 448, ClipInfoBytes = 504, LevelRequestBytes = 504, LevelInfoBytes = 560;
+    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496, ClipRequestBytes = 448, ClipInfoBytes = 504, LevelRequestBytes = 504, LevelInfoBytes = 560, TurnInfoBytes = 576;
     public const uint ServerMode = 1, Local = 2, Remote = 3;
     public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
     public const uint PartCut = 64, PartDetail = 128, PartRadius = 256, PartSlope = 512;
@@ -22,8 +22,8 @@ internal static unsafe class CameraAbi
     public const uint Busy = 1, AlreadyOwned = 2, UnknownLease = 3, ForeignOwner = 4, WrongEndpoint = 5, InputPolicy = 6, LeaseKind = 23;
     public const uint RequiresKilnClient = 7, PeerUnavailable = 8, ClientCapability = 25;
     public const ulong CapRemote = 1ul << 6, CapLocalAim = 1ul << 8, LocalCloser = 1ul << 9, LocalMotion = 1ul << 10, LocalKick = 1ul << 11, LocalTilt = 1ul << 12;
-    public const ulong LocalCut = 1ul << 13, LocalDetail = 1ul << 14, LocalTurn = 1ul << 15;
-    public const ulong LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | CapLocalAim | LocalCloser | LocalMotion | LocalKick | LocalTilt | LocalTurn;
+    public const ulong LocalCut = 1ul << 13, LocalDetail = 1ul << 14, LocalTurn = 1ul << 15, LocalTurnWhileLooking = 1ul << 16;
+    public const ulong LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | CapLocalAim | LocalCloser | LocalMotion | LocalKick | LocalTilt | LocalTurn | LocalTurnWhileLooking;
     public const uint AimToo = 2;
     public const uint FlagAlreadyEnded = 2;
     public const int Revoked = 6;
@@ -109,6 +109,8 @@ internal static unsafe class CameraAbi
         // KilnCameraTurn (since 0.2.0-dev.33.46): the fake keeps it as it came
         public float TurnYawDegrees, TurnPitchDegrees, TurnDegreesPerSecond;
         public uint TurnRestsMs;
+        public float TurnWhileLooking;   // since 1.0.4
+        public uint Reserved2;
     }
 
     /// <summary>KilnCameraLeaseInfo (since 1.0).</summary>
@@ -226,7 +228,7 @@ internal sealed unsafe class CameraFake : IKitFake
     // AimToo's row: not a part (RowsOf adds it for an AimToo request); offline there is no input to carry a pose to
     public const string AimRow = "camera.local_aim";
     // never needed by a request: without them a profile has no collision, does not go by its target's movement, does not lean or tremble, does not turn further
-    public const string CloserRow = "camera.local_closer", MotionRow = "camera.local_motion", TiltRow = "camera.local_tilt", TurnRow = "camera.local_turn";
+    public const string CloserRow = "camera.local_closer", MotionRow = "camera.local_motion", TiltRow = "camera.local_tilt", TurnRow = "camera.local_turn", LookingRow = "camera.local_turn_while_looking";
     public const string CutRow = "camera.local_cut", DetailRow = "camera.local_detail";
     public const string KickRow = "camera.local_kick";
     public static readonly string[] OfflineRows = ["camera.rendered_snapshot", "camera.resource_profile"];
@@ -261,7 +263,7 @@ internal sealed unsafe class CameraFake : IKitFake
             _table = t;
         }
         KitBackend.Instance.RegisterTable(CameraAbi.Service, (nint)_table);
-        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, TurnRow, KickRow, CutRow, DetailRow]);
+        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, TurnRow, LookingRow, KickRow, CutRow, DetailRow]);
         foreach (var row in OfflineRows) FakeTables.Offline(row, "not modelled by the test kit's fake of kiln.camera");
     }
 
@@ -300,7 +302,7 @@ internal sealed unsafe class CameraFake : IKitFake
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, TurnRow, KickRow, CutRow, DetailRow],
+        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, TurnRow, LookingRow, KickRow, CutRow, DetailRow],
             "Kiln.Camera's own code on the kit's kiln.camera. The fake records level and sloping cuts, terrain centres and radii without drawing or loading terrain. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
             "Busy unless another mod's priority is higher (the old lease holds until the new one is applied, then ends superseded just before it), update and end with their refusals, " +
             "answers and Camera.Changed one step after the call; calls outside mod code (owner 0) are refused, and a mod that unloads has its applied leases end " +
@@ -478,10 +480,11 @@ internal sealed unsafe class CameraFake : IKitFake
                 if (On(CutRow)) *mask |= CameraAbi.LocalCut;
                 if (On(DetailRow)) *mask |= CameraAbi.LocalDetail;
                 if (On(AimRow)) *mask |= CameraAbi.CapLocalAim;
-                if (On(CloserRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalCloser;   // these four belong to a profile
+                if (On(CloserRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalCloser;   // these five belong to a profile
                 if (On(MotionRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalMotion;
                 if (On(TiltRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalTilt;
                 if (On(TurnRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalTurn;
+                if (On(LookingRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalTurnWhileLooking;
                 if (On(KickRow) && On(LocalRows[0])) *mask |= CameraAbi.LocalKick;
             }
             return FakeTables.Ok;
@@ -761,7 +764,7 @@ internal sealed unsafe class CameraFake : IKitFake
     {
         try
         {
-            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size != CameraAbi.ClipInfoBytes && info->Size != CameraAbi.LevelInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
+            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size != CameraAbi.ClipInfoBytes && info->Size != CameraAbi.LevelInfoBytes && info->Size != CameraAbi.TurnInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
                 (keys == null && capacity != 0)) return FakeTables.InvalidArgument;
             if (KitBackend.Instance.Harness is not { } harness) return FakeTables.NotFound;
             var state = KitFakes.State<CameraFakeState>(harness);

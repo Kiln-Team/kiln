@@ -40,7 +40,7 @@ const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
                                 KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
                                 KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_CUT | KILN_CAMERA_CAP_LOCAL_DETAIL |
-                                KILN_CAMERA_CAP_LOCAL_TURN;
+                                KILN_CAMERA_CAP_LOCAL_TURN | KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING;
 constexpr uint32_t kGraveyardMax = 64;
 
 // carry() for a view and for what of it the player aims by.
@@ -82,7 +82,7 @@ uint64_t LocalBackend::caps() const {
     if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
     // staying clear of rock, going by the target's movement and the extra turn are parts of the follow profile
     if (closer_faulted()) bits &= ~KILN_CAMERA_CAP_LOCAL_CLOSER;
-    if (!(bits & KILN_CAMERA_CAP_LOCAL_PROFILE)) bits &= ~(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_TURN);
+    if (!(bits & KILN_CAMERA_CAP_LOCAL_PROFILE)) bits &= ~(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_TURN | KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING);
     return bits;
 }
 

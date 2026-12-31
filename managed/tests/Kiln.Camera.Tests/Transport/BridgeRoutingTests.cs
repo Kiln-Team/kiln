@@ -79,6 +79,7 @@ public sealed class BridgeRoutingTests
     [InlineData(CameraWireAbi.PartMotion, 0ul)]
     [InlineData(CameraWireAbi.PartTilt, 0ul)]
     [InlineData(CameraWireAbi.PartTurn, 0ul)]
+    [InlineData(CameraWireAbi.PartTurn | CameraWireAbi.PartTurnWhileLooking, 0ul)]
     [InlineData(CameraWireAbi.PartMotion | CameraWireAbi.PartTilt, 0ul)]
     [InlineData(CameraWireAbi.PartProfile | CameraWireAbi.PartTurn, CameraWireAbi.CapLocalProfile)]
     [InlineData(CameraWireAbi.PartProfile | CameraWireAbi.PartMotion | CameraWireAbi.PartTilt, CameraWireAbi.CapLocalProfile)]

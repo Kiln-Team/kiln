@@ -163,6 +163,24 @@ public sealed class JsonTests
         Assert.Null(Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":null}}""").Profile!.Turn);
     }
     [Fact]
+    public void A_turn_that_goes_on_while_the_player_looks_around_round_trips()
+    {
+        // 1.0.4
+        var plain = new CameraProfile(new EntityId(12), 8, new Vector3(0, 2, 0));
+        string Text(CameraTurn turn) => Write(new CameraOverride(Profile: plain with { Turn = turn }));
+        Assert.DoesNotContain("whileLooking", Text(new CameraTurn { PitchDegrees = -40 }));   // it waits, as before: the text an older Kiln reads too
+        Assert.Contains("\"whileLooking\":0.4", Text(new CameraTurn { WhileLooking = 0.4f }));
+        foreach (var share in new[] { 0f, 0.001f, 0.4f, 1f })
+        {
+            var turn = new CameraTurn { PitchDegrees = -40, WhileLooking = share };
+            Assert.Equal(plain with { Turn = turn }, Read(Text(turn)).Profile);
+        }
+        Assert.Equal(0f, Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-40}}}""").Profile!.Turn!.WhileLooking);
+        Assert.Equal(1f, Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"whileLooking":1}}}""").Profile!.Turn!.WhileLooking);
+        foreach (var pitch in new[] { -170f, -150f, 120f })
+            Assert.Equal(plain with { Turn = new CameraTurn { PitchDegrees = pitch } }, Read(Text(new CameraTurn { PitchDegrees = pitch })).Profile);
+    }
+    [Fact]
     public void A_top_down_base_view_from_300_m_reads_from_json()
     {
         // 0.2.0-dev.31.25: no distance or size caps beyond the world bound
@@ -225,8 +243,11 @@ public sealed class JsonTests
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"tilt":[1,2]}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"trembleHz":-1}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"yaw":4}}}""")]
-    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"pitchDegrees":86}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"pitchDegrees":171}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"restsFor":0.5}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"whileLooking":1.1}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"whileLooking":-0.1}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"whileLooking":true}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"rotationMode":"FollowHeading","turn":{}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"trembleHz":null}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"bySpeed":[{"metresPerSecond":2,"trembleMetres":-0.1}]}}""")]

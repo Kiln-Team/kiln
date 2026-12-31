@@ -434,15 +434,23 @@ await Camera.Update(lease, new CameraOverride(Profile: air, Duration: TimeSpan.F
 | | Range | Unless set |
 |---|---|---|
 | `YawDegrees`, about the world's up, to the right | -180 to 180 | 0 |
-| `PitchDegrees`, about the view's right, up | -85 to 85 | 0 |
+| `PitchDegrees`, about the view's right, up | -170 to 170, shown within 85 (before 1.0.4: -85 to 85) | 0 |
 | `DegreesPerSecond`, the fastest it turns, both angles together | 5 to 90 | 25 |
 | `RestsFor`, how long the player has to leave the view alone first | 0 to 5 s, whole milliseconds | 600 ms |
+| `WhileLooking`, the share of `DegreesPerSecond` until then (since 1.0.4) | 0 to 1 | 0 |
 
 - **What is on the screen:** the game's own orbit, turned. The horizon stays level. The player's own pitch and the turn's
   together stay within 85° up or down: where the player looks steeply down already, less of the turn is left.
+  Ask for more than 85 where the player may look up against it: 60° up and -145 is 85° down.
 - **When it moves:** only after the player's own view has been still for `RestsFor`. While the player turns the view, the turn
   keeps its value and the mouse works as without it. "Still" is less than 0.1° in all; less than 0.1 s of `RestsFor`
   counts as 0.1 s, which is what Kiln needs to see it. A camera that has just begun waits too.
+- **`WhileLooking`** above 0: the turn does not wait. It goes on at that share of its speed while the player turns the view and
+  until `RestsFor` is over, then at the full one; the mouse counts in full and both add up.
+- **An older Kiln** lacks the row `camera.local_turn_while_looking` (`CameraCapability.LocalTurnWhileLooking`, since 1.0.4). A
+  player with one sees the turn as with a `WhileLooking` of 0 and a pitch of at most 85, and the request is `Ok`. Where the mod
+  itself runs on one, more than 85 is refused: ask `Capabilities.Is("camera.local_turn_while_looking")` on a client, or
+  `Camera.GetCapabilities(CameraEndpoint.Remote, player)` on a server, and stay within 85 without it.
 - **How it moves:** it starts and ends softly and never goes faster than `DegreesPerSecond`. The path is the same at every
   frame rate.
 - **A new value** needs no blend. The turn goes on from where it is and as fast as it goes, and bends toward the new value,

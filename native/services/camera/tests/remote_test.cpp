@@ -216,7 +216,7 @@ void no_bridge_is_unavailable() {
           mask == (KILN_CAMERA_CAP_REMOTE | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
                   KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION |
                   KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT |
-                  KILN_CAMERA_CAP_LOCAL_TURN));
+                  KILN_CAMERA_CAP_LOCAL_TURN | KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING));
     g_offered = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE;
     // the owner-retiring observer is still required for any write
     rig.core.set_writes(false);

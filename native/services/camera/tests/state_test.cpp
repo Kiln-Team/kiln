@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Host tests of kiln.camera's lease model (state.h) on a fake backend (run.sh). Each test says in its name what it
 // proves; a CHECK that fails prints its line and ends the run with 1.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
@@ -457,6 +459,52 @@ void test_validation() {
         CHECK(validate(&r, &kept));
         CHECK(kept.req.profile.distance == 0 && kept.req.profile.rotation[3] == 1 && kept.req.shake.amplitude_metres == 0 && kept.req.camera_id == 0);
     }
+    {   // the turn's share of its rate while the player looks around (since 1.0.4)
+        auto r = profile_request();
+        r.turn = KilnCameraTurn{30, -20, 25, 600};
+        for (float good : {0.0f, 0.001f, 0.4f, 1.0f}) {
+            r.turn_while_looking = good;
+            Stored kept;
+            CHECK(validate(&r, &kept) && kept.req.turn_while_looking == good && kept.req.size == sizeof r);
+        }
+        for (float bad : {-0.001f, 1.001f, 25.0f, NAN, INFINITY, -INFINITY}) {
+            r.turn_while_looking = bad;
+            CHECK(!valid(r));
+        }
+        r.turn_while_looking = 0.4f, r.reserved2 = 1;
+        CHECK(!valid(r));
+        r.reserved2 = 0;
+        CHECK(valid(r));
+        // twice what is shown may be asked for, and no more
+        for (float good : {85.0f, -85.0f, 120.0f, -150.0f, 170.0f, -170.0f}) {
+            r.turn.pitch_degrees = good;
+            Stored kept;
+            CHECK(validate(&r, &kept) && kept.req.turn.pitch_degrees == good);
+        }
+        for (float bad : {170.1f, -170.1f, 171.0f, -171.0f, NAN, INFINITY}) {
+            r.turn.pitch_degrees = bad;
+            CHECK(!valid(r));
+        }
+        r.turn = KilnCameraTurn{};  // a share of no turn
+        CHECK(!valid(r));
+        r.turn_while_looking = 0;
+        CHECK(valid(r));
+        // callers built with an older header: whatever lies behind their request is not read, and there is no share
+        for (uint32_t size : {128u, 440u, 504u, 520u}) {
+            auto old = profile_request();
+            if (size == 520) old.turn = KilnCameraTurn{30, -20, 25, 600};
+            std::memset(reinterpret_cast<uint8_t*>(&old) + size, 0xa5, sizeof old - size);
+            old.size = size;
+            Stored kept;
+            CHECK(validate(&old, &kept) && kept.req.turn_while_looking == 0 && kept.req.reserved2 == 0);
+            CHECK(kept.req.turn.degrees_per_second == (size == 520 ? 25 : 0) && kept.req.turn.rests_ms == (size == 520 ? 600u : 0u) && kept.req.profile.distance == 8);
+        }
+        // no profile: not looked at, and zero in the stored copy
+        r = lens_request();
+        r.turn_while_looking = NAN, r.reserved2 = 9;
+        Stored kept;
+        CHECK(validate(&r, &kept) && kept.req.turn_while_looking == 0 && kept.req.reserved2 == 0);
+    }
     {   // shake
         auto r = lens_request();
         r.parts |= KILN_CAMERA_SHAKE;
@@ -509,6 +557,10 @@ void test_validation() {
         local.turn.degrees_per_second = NAN;
         CHECK(valid(local));
         local.turn = KilnCameraTurn{};
+        local.turn_while_looking = NAN, local.reserved2 = 7;  // and one built with the turn, before it could go on while the player looks around
+        local.size = offsetof(KilnCameraRequest, turn_while_looking);
+        CHECK(local.size == 520 && valid(local));
+        local.turn_while_looking = 0, local.reserved2 = 0;
         local.size = sizeof(local);
         local.parts &= ~KILN_CAMERA_CUT_ABOVE;
         CHECK(!valid(local));
@@ -1354,6 +1406,39 @@ std::vector<KilnCameraLease> camera_leases(Rig& rig, uint32_t endpoint, uint32_t
 using Ids = std::vector<KilnCameraLease>;
 constexpr uint64_t kMs = 1000000;
 
+void test_read_every_released_size() {
+    Rig rig;
+    // every size it was released with, up to 1.0.3's and 0.2.0-dev.33.46's 576: filled as far as that and not a byte further
+    const KilnCameraLease turning = [&] {
+        KilnCameraRequest q = profile_request();
+        q.near_plane = 0.25f, q.turn = KilnCameraTurn{30, -20, 25, 600}, q.turn_while_looking = 0.4f;
+        KilnCameraLease id = 0;
+        CHECK(rig.apply(kOwnerA, q, &id, kA) == KILN_OK && id);
+        return id;
+    }();
+    const auto whole = read_back(rig, turning);
+    CHECK(whole.request.size == sizeof(KilnCameraRequest) && whole.request.turn.yaw_degrees == 30 && whole.request.turn_while_looking == 0.4f);
+    for (uint32_t size : {496u, 504u, 560u, 576u, static_cast<uint32_t>(sizeof(KilnCameraLeaseInfo)), static_cast<uint32_t>(sizeof(KilnCameraLeaseInfo)) + 16}) {
+        alignas(KilnCameraLeaseInfo) uint8_t room[sizeof(KilnCameraLeaseInfo) + 64];
+        std::memset(room, 0xa5, sizeof room);
+        auto* info = reinterpret_cast<KilnCameraLeaseInfo*>(room);
+        info->size = size;
+        CHECK(rig.core.lease_info(turning, info, nullptr, 0) == KILN_OK && info->lease == turning);
+        const uint32_t filled = std::min<uint32_t>(size, sizeof(KilnCameraLeaseInfo));
+        CHECK(info->request.size == filled - offsetof(KilnCameraLeaseInfo, request));
+        // the request behind its own size and before the end is the whole one's, byte for byte
+        constexpr size_t from = offsetof(KilnCameraLeaseInfo, request) + sizeof whole.request.size;
+        CHECK(!std::memcmp(room + from, reinterpret_cast<const uint8_t*>(&whole) + from, filled - from));
+        for (size_t k = filled; k < sizeof room; ++k) CHECK(room[k] == 0xa5);
+    }
+    for (uint32_t size : {0u, 495u, 500u, 512u, 559u, 568u, 575u, 580u, 583u}) {
+        KilnCameraLeaseInfo none{};
+        none.size = size;
+        CHECK(rig.core.lease_info(turning, &none, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT && none.lease == 0);
+    }
+    std::printf("  read: each released size of the record is filled as far as it goes, the rest stays the caller's\n");
+}
+
 void test_read_pending_active_update_end() {
     Rig rig;
     // pending: the request as asked, no revision, no clock yet
@@ -1570,6 +1655,7 @@ int main() {
     test_callback_fault_retires_the_owner();
     test_unsubscribe();
     test_world_stop_is_terminal_and_epochs_are_separate();
+    test_read_every_released_size();
     test_read_pending_active_update_end();
     test_read_keys_and_arguments();
     test_read_supersede_and_what_is_never_live();

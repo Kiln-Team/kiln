@@ -188,6 +188,32 @@ public sealed class CameraWireTests
         Assert.Equal((CameraReasons.None, true, 30f, 700u), (CameraWire.Validate(alone), alone.Has(CameraWireAbi.PartTurn), alone.TurnRate, alone.TurnRestMs));
     }
 
+    // And its share while the player looks around: four bytes behind the turn, and none for a turn that waits.
+    [Fact]
+    public void A_client_without_the_looking_bit_gets_the_bytes_of_the_turn_as_it_was()
+    {
+        byte[] Bytes(CameraWireRequest r) => CameraWire.Mutation(CameraMessage.Apply, H, 0, r, CameraWireAbi.MaxBody)!;
+        var looking = Requests.Looking();
+        Assert.Same(looking, CameraWire.For(looking, CameraWireAbi.RemoteParts));
+        Assert.Equal(Bytes(Requests.Turn()), Bytes(CameraWire.For(looking, CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurnWhileLooking)));
+        Assert.Equal(Bytes(Requests.Orbit()), Bytes(CameraWire.For(looking, CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurn)));
+        Assert.Equal(CameraWireAbi.TurnWhileLookingBytes, Bytes(looking).Length - Bytes(Requests.Turn()).Length);
+        Assert.Equal(Bytes(Requests.Turn()).AsSpan(CameraWireAbi.CommonHeaderBytes + 4), Bytes(looking).AsSpan(CameraWireAbi.CommonHeaderBytes + 4)[..^CameraWireAbi.TurnWhileLookingBytes]);   // but for its part bit nothing moved
+        Assert.True(CameraWire.TryMutation(CameraMessage.Apply, Bytes(looking), CameraWireAbi.MaxBody, 256, out var back));
+        Assert.True(looking.SameAs(back!.Request) && back.Request!.TurnWhileLooking == 0.4f);
+        for (var cut = 1; cut <= CameraWireAbi.TurnWhileLookingBytes; cut++) Assert.False(CameraWire.TryMutation(CameraMessage.Apply, Bytes(looking)[..^cut], CameraWireAbi.MaxBody, 256, out _));
+        // the same bit: a pitch of more than 85 goes to nobody else, and one within it is not touched
+        foreach (var (asked, older) in new[] { (170f, 85f), (-120f, -85f), (85f, 85f), (-40f, -40f) })
+        {
+            var turn = Requests.Turn() with { TurnPitch = asked };
+            Assert.Equal(CameraReasons.None, CameraWire.Validate(turn));
+            Assert.Same(turn, CameraWire.For(turn, CameraWireAbi.RemoteParts));
+            Assert.Equal(Bytes(turn with { TurnPitch = older }), Bytes(CameraWire.For(turn, CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurnWhileLooking)));
+            Assert.Equal(Bytes(Requests.Orbit()), Bytes(CameraWire.For(turn, CameraWireAbi.RemoteParts & ~(CameraWireAbi.CapLocalTurn | CameraWireAbi.CapLocalTurnWhileLooking))));
+        }
+        foreach (var share in new[] { 0.001f, 1f }) Assert.Equal(CameraReasons.None, CameraWire.Validate(looking with { TurnWhileLooking = share }));
+    }
+
     [Fact]
     public void A_push_past_its_limits_or_without_a_lease_decodes_to_nothing()
     {
@@ -213,11 +239,12 @@ public sealed class CameraWireTests
     {
         foreach (var r in new[] { Requests.Lens(), Requests.Path(3, 2000), Requests.Profile(), Requests.Closer(), Requests.Motion(), Requests.Motion() with { SpeedRows = [], SpeedEaseMs = 0 }, Requests.Tilt(),
                      Requests.Profile() with { Parts = Requests.Profile().Parts | CameraWireAbi.PartTilt, TiltPerRate = -0.1f, TiltMost = 3 }, Requests.Tilt() with { TiltPerRate = 0, TiltMost = 0, TiltEaseMs = 0 },
-                     Requests.Turn(), Requests.Turn() with { TurnYaw = 0, TurnPitch = 0, TurnRestMs = 0 } })
+                     Requests.Turn(), Requests.Turn() with { TurnYaw = 0, TurnPitch = 0, TurnRestMs = 0 }, Requests.Looking() })
         {
             var keys = new CameraNative.Key[Math.Max(1, r.Keys.Length)];
             var q = CameraNativeWire.ToNative(r, keys);
-            Assert.Equal(0u, q.Parts & (CameraWireAbi.PartMotion | CameraWireAbi.PartTilt | CameraWireAbi.PartTurn));   // native has no such parts
+            Assert.Equal(0u, q.Parts & (CameraWireAbi.PartMotion | CameraWireAbi.PartTilt | CameraWireAbi.PartTurn | CameraWireAbi.PartTurnWhileLooking));   // native has no such parts
+            Assert.Equal(r.TurnWhileLooking, q.TurnWhileLooking);
             fixed (CameraNative.Key* k = keys)
             {
                 q.Keys = r.Keys.Length == 0 ? null : k;
@@ -253,7 +280,7 @@ public sealed class CameraWireTests
         Assert.Equal(CameraReasons.Bounds, CameraWire.Validate(Requests.Path(257, 120000)));
     }
 
-    public static TheoryData<string> Corruptions() => ["parts 256", "turn without profile", "turn of a heading camera", "turn NaN", "turn yaw 181", "turn pitch -86", "turn rate 0", "turn rate 91", "turn rest 5001", "tilt without profile", "tilt NaN", "tilt most -1", "tremble NaN", "tremble -1", "tremble hz -1", "tremble hz NaN", "tremble without its part", "motion without profile", "speed NaN", "speed -1", "speeds not rising", "row infinite", "lead NaN", "most -1", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
+    public static TheoryData<string> Corruptions() => ["parts 512", "looking without turn", "looking NaN", "looking 0", "looking -0.1", "looking 1.1", "turn without profile", "turn of a heading camera", "turn NaN", "turn yaw 181", "turn pitch -171", "turn pitch 170.1", "turn rate 0", "turn rate 91", "turn rest 5001", "tilt without profile", "tilt NaN", "tilt most -1", "tremble NaN", "tremble -1", "tremble hz -1", "tremble hz NaN", "tremble without its part", "motion without profile", "speed NaN", "speed -1", "speeds not rising", "row infinite", "lead NaN", "most -1", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
         "camera id 46", "transition 3", "timing 2", "path and profile", "mode and lens", "keyed fov without keys", "first key not at 0",
         "keys out of order", "key after duration", "infinite position", "quaternion not unit", "duration 0", "duration 120001",
         "blends past duration", "priority 1001", "distance -0.2", "shake amplitude -0.1", "shake frequency -1", "falloff past duration",
@@ -265,12 +292,18 @@ public sealed class CameraWireTests
     {
         CameraWireRequest r = what switch
         {
-            "parts 256" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 256 },
+            "parts 512" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 512 },
+            "looking without turn" => Requests.Orbit() with { Parts = Requests.Orbit().Parts | CameraWireAbi.PartTurnWhileLooking, TurnWhileLooking = 0.4f },
+            "looking NaN" => Requests.Looking() with { TurnWhileLooking = float.NaN },
+            "looking 0" => Requests.Looking() with { TurnWhileLooking = 0 },
+            "looking -0.1" => Requests.Looking() with { TurnWhileLooking = -0.1f },
+            "looking 1.1" => Requests.Looking() with { TurnWhileLooking = 1.1f },
             "turn without profile" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | CameraWireAbi.PartTurn, TurnRate = 25 },
             "turn of a heading camera" => Requests.Turn() with { RotationMode = CameraWireAbi.FollowHeading },
             "turn NaN" => Requests.Turn() with { TurnPitch = float.NaN },
             "turn yaw 181" => Requests.Turn() with { TurnYaw = 181 },
-            "turn pitch -86" => Requests.Turn() with { TurnPitch = -86 },
+            "turn pitch -171" => Requests.Turn() with { TurnPitch = -171 },
+            "turn pitch 170.1" => Requests.Turn() with { TurnPitch = 170.1f },
             "turn rate 0" => Requests.Turn() with { TurnRate = 0 },
             "turn rate 91" => Requests.Turn() with { TurnRate = 91 },
             "turn rest 5001" => Requests.Turn() with { TurnRestMs = 5001 },

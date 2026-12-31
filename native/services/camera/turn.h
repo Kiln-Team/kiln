@@ -11,7 +11,9 @@
 // frame rate.
 //
 // The player's own view counts as moved when it is kStillDegrees away from where it last stood; a slow drag adds up to that,
-// a hand that rests on the mouse does not. While it moves the turn stands where it is.
+// a hand that rests on the mouse does not. While it moves, and until it has rested long enough, the turn stands where it is;
+// or, with a share of the rate asked for that time (turn_while_looking), the point runs on at that share. Between the two
+// rates the point only changes its pace, so the turn keeps its speed there and bends.
 #ifndef KILN_CAMERA_TURN_H
 #define KILN_CAMERA_TURN_H
 
@@ -39,6 +41,7 @@ struct TurnState {
     double yaw_speed = 0, pitch_speed = 0;
     double to_yaw = 0, to_pitch = 0;      // the point that runs ahead of it
     double rate = 0, rest = 0;            // degrees a second and seconds, of the last request that had a turn
+    double looking = 0;                   //   and its share of the rate while the view has not rested long enough (0: it stands)
     double was_yaw = 0, was_pitch = 0;    // the turn of the frame before
     double own = 0;                       // the player's own pitch
     Quat seen;                            // the player's own view when it last moved, and
@@ -59,13 +62,13 @@ inline void pitch_room(double own, bool asked, double* down, double* up) {
     if (!asked) *down = std::min(*down, 0.0), *up = std::max(*up, 0.0);
 }
 
-// `dt` seconds of the way to (yaw, pitch).
-inline void run_turn(TurnState* s, double yaw, double pitch, double dt) {
+// `dt` seconds of the way to (yaw, pitch), at `rate` degrees a second.
+inline void run_turn(TurnState* s, double yaw, double pitch, double rate, double dt) {
     while (dt > 0) {  // until the point is there, and what is left of the time after that
-        const double way = std::hypot(yaw - s->to_yaw, pitch - s->to_pitch), needs = way / s->rate;
+        const double way = std::hypot(yaw - s->to_yaw, pitch - s->to_pitch), needs = way / rate;
         const bool arrives = needs <= dt;
         const double step = way > 0 ? std::min(dt, needs) : dt;
-        const double yaw_rate = way > 0 ? (yaw - s->to_yaw) / way * s->rate : 0, pitch_rate = way > 0 ? (pitch - s->to_pitch) / way * s->rate : 0;
+        const double yaw_rate = way > 0 ? (yaw - s->to_yaw) / way * rate : 0, pitch_rate = way > 0 ? (pitch - s->to_pitch) / way * rate : 0;
         trail(&s->yaw, &s->yaw_speed, s->to_yaw, yaw_rate, step, kTurnSeconds);
         trail(&s->pitch, &s->pitch_speed, s->to_pitch, pitch_rate, step, kTurnSeconds);
         s->to_yaw = arrives ? yaw : s->to_yaw + yaw_rate * step;
@@ -74,10 +77,10 @@ inline void run_turn(TurnState* s, double yaw, double pitch, double dt) {
     }
 }
 
-// One frame, `dt` seconds after the last one, with the player's own view at `stock`.
-inline void follow_turn(TurnState* s, const KilnCameraTurn& t, const Quat& stock, double dt, int64_t now) {
+// One frame, `dt` seconds after the last one, with the player's own view at `stock`. `looking`: turn_while_looking.
+inline void follow_turn(TurnState* s, const KilnCameraTurn& t, double looking, const Quat& stock, double dt, int64_t now) {
     const bool asked = t.degrees_per_second > 0;
-    if (asked) s->rate = t.degrees_per_second, s->rest = t.rests_ms / 1000.0;
+    if (asked) s->rate = t.degrees_per_second, s->rest = t.rests_ms / 1000.0, s->looking = looking;
     const double own = pitch_of(stock), off = apart(s->seen, stock);
     if (off > kCutDegrees && off > kCutSpeed * dt) {  // another camera of the game's
         s->yaw = s->pitch = s->to_yaw = s->to_pitch = 0, s->yaw_speed = s->pitch_speed = 0, s->own = own;
@@ -96,9 +99,12 @@ inline void follow_turn(TurnState* s, const KilnCameraTurn& t, const Quat& stock
     const double yaw = s->to_yaw + std::remainder((asked ? t.yaw_degrees : 0.0) - s->to_yaw, 360.0);  // the short way round
     const double pitch = std::clamp(asked ? static_cast<double>(t.pitch_degrees) : 0.0, down, up);
     const double rested = static_cast<double>(now - s->moved_ns) / 1e9 - std::max(s->rest, kLeastRest);
-    if (s->rate > 0 && !moved && (s->runs || rested > 0)) {
-        run_turn(s, yaw, pitch, s->runs ? dt : std::min(dt, rested));
-        s->runs = true;
+    const bool rests = !moved && (s->runs || rested > 0);
+    if (s->rate > 0 && (rests || s->looking > 0)) {
+        const double full = !rests ? 0 : s->runs ? dt : std::min(dt, rested);  // of this frame: rested long enough
+        if (s->looking > 0) run_turn(s, yaw, pitch, s->rate * s->looking, dt - full);
+        run_turn(s, yaw, pitch, s->rate, full);
+        s->runs = rests;
     } else {
         s->to_yaw = s->yaw, s->to_pitch = s->pitch, s->yaw_speed = s->pitch_speed = 0;
     }
@@ -150,7 +156,7 @@ public:
         if (!kept) s.lease = lease, s.entity = entity, s.seen = stock, s.moved_ns = now, s.own = pitch_of(stock);
         const double dt = kept ? static_cast<double>(now - s.ns) / 1e9 : 0;
         s.ns = now;
-        follow_turn(&s, q.turn, stock, dt, now);
+        follow_turn(&s, q.turn, q.turn_while_looking, stock, dt, now);
         return s;
     }
     // The lease ends: the view it leaves keeps its turn, and the blend takes it away.

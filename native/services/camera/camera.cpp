@@ -10,7 +10,8 @@
 // camera.local_pose, camera.local_fov, camera.local_profile, camera.local_shake, camera.local_closer (a follow profile that
 // stays clear of rock; without it the profile works as before), camera.local_motion (one that goes by its target's
 // movement; the same), camera.local_tilt (one that leans into its turns and trembles; the same), camera.local_turn (one that
-// turns its view further than the player's own; the same), camera.local_kick,
+// turns its view further than the player's own; the same), camera.local_turn_while_looking (and goes on with it while the
+// player looks round; without it that turn waits), camera.local_kick,
 // camera.rendered_snapshot, camera.remote, camera.resource_profile (reserved), camera.local_aim (AimToo: the shown pose to the
 // input camera). Every write row needs kiln.hooks' owner-retiring observer
 // (hooks.owner_cleanup): without it a lease could call into a mod that is gone, so nothing is admitted. camera.remote
@@ -390,6 +391,7 @@ void report_rows() {
     else write_row("camera.local_cut", local, KILN_CAMERA_CAP_LOCAL_CUT, true);
     write_row("camera.local_detail", local, KILN_CAMERA_CAP_LOCAL_DETAIL, true);
     write_row("camera.local_turn", local, KILN_CAMERA_CAP_LOCAL_TURN, true);
+    write_row("camera.local_turn_while_looking", local, KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING, true);
     write_row("camera.local_kick", local, KILN_CAMERA_CAP_LOCAL_KICK, true);
     if (!(remote & KILN_CAMERA_CAP_REMOTE) && writes) row("camera.remote", false, KILN_CAP_REASON_SERVICE_MISSING, kNoBridge);
     else write_row("camera.remote", remote, KILN_CAMERA_CAP_REMOTE, false);

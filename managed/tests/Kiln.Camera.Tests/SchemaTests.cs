@@ -100,9 +100,14 @@ public sealed class SchemaTests
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{}}}""", true);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yawDegrees":-180,"pitchDegrees":85,"degreesPerSecond":5,"restsFor":5000}}}""", true);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yawDegrees":181}}}""", false);
-        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-86}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-171}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-170}}}""", true);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"degreesPerSecond":4}}}""", false);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"restsFor":0.5}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"whileLooking":0}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-40,"whileLooking":0.4}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"whileLooking":1.1}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"whileLooking":-0.1}}}""", false);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yaw":1}}}""", false);
     }
     [Fact]
