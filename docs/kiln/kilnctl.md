@@ -469,7 +469,8 @@ Restore a backup with the server stopped: `tar -xzf <backup> -C <dir>` (replaces
 A restore from the launcher that was cut short (`<dir>/.kiln-restore.json` is still there) is taken back by the next `run`,
 `backup` or `update`, which say so (0.2.0-dev.33.31). When the world's save files changed since (the server ran without
 kilnctl, or files were changed by hand), or Kiln cannot tell, the world stays as it is, and the line says which
-`<backup_dir>/before-restore-<stamp>` holds the one from before the restore.
+`<backup_dir>/before-restore-<stamp>` holds the one from before the restore. One that was cut off while it still unpacked
+changed nothing; the copy of the backup it left (`<dir>/.kiln-restore-<uuid>/`) is deleted by the next `run`.
 
 ## Verified
 - `cargo test -p kilnctl`: the same 34 tests by name; `--help` of the root and all 16 earlier subcommands
