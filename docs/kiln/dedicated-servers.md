@@ -373,51 +373,51 @@ Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the star
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
-**Mods with a cook recipe (since 1.0).** Copy the mod folder or `.kiln` file into `kiln/mods/` and start
-the server. Kiln includes Python and prepares the files the server needs before it opens the world. This
-works offline, including under Wine. You can follow the first cook in `kiln/logs/kiln.log`.
+**Mods with their own models, animations or sounds (since 1.0).** Copy the mod folder or `.kiln` file into `kiln/mods/` and start
+the server. Kiln includes Python and prepares these mods before it opens the world: it makes their files fit
+the server's game version (mod authors call this cooking). This works offline, including under Wine. You can follow it in `kiln/logs/kiln.log`.
 
 On a local start, the launcher or `kilnctl` prepares enabled mods first. It uses the server's profile
 and allowed drop-ins. It skips client-only mods. The server checks the results and reuses current files.
-**Preparing mods** on Overview shows the mod, its number and elapsed time. A long cook pauses the wait
+**Preparing mods** on Overview shows the mod, its number and elapsed time. A long preparation pauses the wait
 for the world. On a 33.x server, use the updated launcher or `kilnctl` with Python 3.10 or later and
-zstd support, or cook by hand before starting the executable directly.
+zstd support, or run `kiln cook` by hand before starting the executable directly.
 
-Leave space for a working copy of each mod being cooked and its new files. Kiln checks the results before
+Leave space for a working copy of each mod being prepared and its new files. Kiln checks the results before
 replacing the old files. After an interrupted start, Kiln keeps finished mods and retries unfinished work.
-Up-to-date mods need no cook process.
+Up-to-date mods are not prepared again.
 
-If one animation or body block of a mod is broken, Kiln leaves that one out and cooks the rest, as it does on a
+If one animation or body block of a mod is broken, Kiln leaves that one out and prepares the rest, as it does on a
 player's computer. `kiln/logs/kiln.log` names it and says why.
 
-**If a cook fails, the server starts with the files it has.** The mod and its dependents stay enabled.
+**If a mod cannot be prepared, the server starts with the files it has.** The mod and its dependents stay enabled.
 Missing animations can prevent joins. A missing block can affect
 [placed things and their contents](#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
 Check Overview, the console, `kiln/logs/kiln.log` or the mod's `reason` in `kiln/state/mods.json` for the problem and what to do.
 After fixing it, save the mod or `kiln/config/cook.json` again and restart.
-See [cook settings and manual cooking](modding/cooking.md#who-cooks-and-when) for details.
+See [its settings and how to run it by hand](modding/cooking.md#who-cooks-and-when) for details.
 
 **If your host blocks other programs**, ask them to allow Kiln to start Python. With the default receipt
-settings you can also cook a folder mod on a PC running the same game update and copy the whole mod,
+settings you can also prepare a folder mod with `kiln cook` on a PC running the same game update and copy the whole mod,
 including `assets/cooked`, to the stopped server. Repeat after a game or mod update.
 
-**What the server's own cook made, and what it did not.** The cook records what it wrote in the server's
-`kiln/state/cook-receipts`, and Kiln compares every cooked file it loads with those receipts
-([modding/cooking.md](modding/cooking.md)). A cooked file no receipt lists (copied from your PC, from a download, or
-cooked by Kiln 0.2.0-dev.26 or older) is loaded with a warning by default (`… cooked files loaded that were not cooked
+**What the server prepared itself, and what it did not.** Kiln records what it wrote in the server's
+`kiln/state/cook-receipts`, and compares every prepared file it loads with those receipts
+([modding/cooking.md](modding/cooking.md)). A file no receipt lists (copied from your PC, from a download, or
+made by Kiln 0.2.0-dev.26 or older) is loaded with a warning by default (`… cooked files loaded that were not cooked
 on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded.
-On 1.0, Kiln tries to cook a due recipe. If it cannot, it still uses the copied files unless you chose `"cooked": "local"`.
-A successful automatic or manual cook writes the receipts. `"cooked": "any"` loads every cooked file without a
+On 1.0, Kiln tries to prepare a mod that needs it. If it cannot, it still uses the copied files unless you chose `"cooked": "local"`.
+A successful run, automatic or with `kiln cook`, writes the receipts. `"cooked": "any"` loads every such file without a
 word (development servers).
 
-**A cooked mod is the same mod on the server and in a player's game.** Everything the cook makes from the game goes into
+**A prepared mod is the same mod on the server and in a player's game.** Everything that is made from the game goes into
 the mod's `assets/cooked` folder, and that folder does not count as the mod: the hash the server advertises for the mod,
 the hash a modpack names and the one a player's game compares all leave it out (the mod's identity,
 [launcher/contracts.md](launcher/contracts.md) 5.11). Ship the manifest the author’s cook writes. The server keeps a matching
 `assets/assets.json` and skips a model’s entries by what they are, with one line in `kiln/logs/kiln.log`:
 `assets: …/kiln/mods/<mod>: icons 0 (4 entries for clients only, skipped on this server), …`. So the launcher no longer
-lists a cooked mod as missing or changed after a join, and a modpack built from the server's folder (which leaves
-`assets/cooked` out) is the mod your players have, cooked or not.
+lists a prepared mod as missing or changed after a join, and a modpack built from the server's folder (which leaves
+`assets/cooked` out) is the mod your players have, prepared or not.
 
 Cooked with 0.2.0-dev.26? That version's cook wrote `"side": "client"` on the models' entries of the server's
 `assets/assets.json`, which made the server's copy another file than the players'. The server notes it at its start

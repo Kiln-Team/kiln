@@ -51,7 +51,7 @@ until translated).
 | native mod | mod nativo |
 | load order / phase | ordem de carregamento / fase |
 | step aside (another loader wins) | dar passagem ("deu passagem") |
-| cook (make a mod's assets) | processar (processado, "Processar de novo") |
+| cook (make a mod's assets) | preparar (preparado, "Preparar de novo") |
 | safe idle | modo seguro ocioso |
 | vanilla | original ("Iniciando o jogo original") |
 | crash | travamento |
@@ -123,7 +123,7 @@ until translated).
   "Backups", "modpack", "template", "cheats", "single-player", "co-op", "host" too. Say if a Portuguese word reads better.
 - "chave" for the on/off switch control: could be "interruptor" or just "botão".
 - "deu passagem" for "stepped aside" (another loader takes over): alternative "ficou de lado".
-- "processar" for "cook" (Kiln makes a mod's models, animations and sounds from the game).
+- "preparar" for "cook", until 1.1.1 "processar" (Kiln makes a mod's models, animations and sounds from the game).
 - "modo seguro ocioso" for "safe idle".
 - "painel de desempenho" for the graphics readout (it shows frame times and the upscaler in use).
 - Compass letters on the admin map are Brazilian: N, S, L (east), O (west), NE, NO, SE, SO.

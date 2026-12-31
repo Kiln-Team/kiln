@@ -6926,17 +6926,17 @@
       "cookedDetail": "Leurs modèles, animations et sons sont faits pour ce jeu.",
       "oneNotCooked": "{name} : pas préparé",
       "manyNotCooked": "{count} mods n'ont pas été préparés",
-      "failedRestOthers.one": "{count} autre mod a été préparé. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
-      "failedRestOthers.other": "{count} autres mods ont été préparés. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
-      "failedRest": "Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de sa dernière préparation, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » dans le menu du mod réessaie.",
+      "failedRestOthers.one": "{count} autre mod a été préparé. Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
+      "failedRestOthers.other": "{count} autres mods ont été préparés. Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
+      "failedRest": "Préparer un mod, c'est adapter ses fichiers à cette version du jeu. Le jeu se lance quand même, et un mod qui n'a pas pu être préparé tourne avec les fichiers qu'il a : ceux de la dernière fois, ou aucun s'il n'a jamais été préparé ici. « Préparer de nouveau » est aussi dans le menu du mod.",
       "cookingOne": "Préparation de {name}",
       "cookingMany": "Préparation de {count} mods",
       "cookingDetail": "Création de leurs modèles, animations et sons à partir de votre jeu, puis le jeu se lance.",
       "bootData": "Données du jeu pour les mods OnBoot",
       "notCookedTitle": "Des mods n'ont pas été préparés",
       "startsAnyway": "{error} Le jeu se lance quand même.",
-      "currentTitle": "{name} : déjà préparé",
-      "currentDetail": "Ses fichiers ont été faits pour ce jeu et cette version du mod : il n'y a rien à préparer.",
+      "currentTitle": "{name} : déjà préparé",
+      "currentDetail": "Ses fichiers ont été faits pour ce jeu et cette version du mod : il n'y a rien à préparer.",
       "cookAnyway": "Préparer quand même",
       "bootDataNotMade": "Les données du jeu pour les mods OnBoot n'ont pas été créées",
       "taskMulti": "Préparation de {active} mods ({done} sur {total} terminés)",
@@ -10713,7 +10713,7 @@
       },
       "mod-cook": {
         "title": "Kiln n’a pas pu préparer les ressources des mods",
-        "text": "Des modèles, des animations ou des sons peuvent manquer ou être obsolètes pour {mods}. Dans Mods, ouvrez le menu du mod et choisissez « Préparer de nouveau ». Kiln réessaie aussi au lancement du jeu."
+        "text": "Des modèles, des animations ou des sons peuvent manquer ou être obsolètes pour {mods}. Choisissez « Préparer de nouveau » ici ou dans le menu du mod, dans Mods. Kiln réessaie aussi au lancement du jeu."
       },
       "game-data": {
         "title": "Le jeu a peut-être besoin d'une copie propre de ses données",

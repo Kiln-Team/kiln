@@ -1,4 +1,4 @@
-//! The background cook (kiln_manage::cook_ahead; docs/kiln/launcher/app.md "Cooking mods"): a mod is cooked when it is
+//! The background cook (kiln_manage::cook_ahead; docs/kiln/launcher/app.md "Preparing mods"): a mod is cooked when it is
 //! installed, not when the game starts. One worker thread for each game, woken by [`cook_ahead`]: by the watcher when
 //! the game's profile, its Kiln or its exe changed, when the game ended and at the launcher's start, and by the window
 //! coming to the front. It shows a task (kind `cook_ahead`) only while it has something to cook; the task's stage is
@@ -241,7 +241,7 @@ impl Game {
             }
             // a panic (a bug) ends the round, not the worker: a task left open would say "running" for ever
             let wait = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.round(&sink))).unwrap_or_else(|_| {
-                self.fail(Error::new(ErrorCode::Internal, "the background cook panicked (a bug; see launcher.log)"));
+                self.fail(Error::new(ErrorCode::Internal, "preparing mods in the background stopped unexpectedly (a bug; see launcher.log)"));
                 None
             });
             again = wait.map(|wait| (sink, wait));
@@ -309,7 +309,7 @@ impl Game {
             let mut open = open.borrow_mut();
             let open: &mut Option<Open> = &mut open;
             if open.is_none() {
-                let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
+                let Some(task) = open_task(sink, TASK_KIND, "Preparing mods in the background") else { return };
                 let flag = task.cancel_flag();
                 *cancel.lock().unwrap_or_else(|e| e.into_inner()) = flag.clone();
                 *open = Some(Open {
@@ -336,13 +336,13 @@ impl Game {
             o.max_progress = pct;
             let said = if running.len() > 1 {
                 if failed > 0 {
-                    format!("Cooking {} mods ({done} of {total} done, {failed} failed)", running.len())
+                    format!("Preparing {} mods ({done} of {total} done, {failed} failed)", running.len())
                 } else {
-                    format!("Cooking {} mods ({done} of {total} done)", running.len())
+                    format!("Preparing {} mods ({done} of {total} done)", running.len())
                 }
             } else {
                 match line {
-                    None => format!("Cooking {} ({} of {total})", job.name, (done + 1).min(total)),
+                    None => format!("Preparing {} ({} of {total})", job.name, (done + 1).min(total)),
                     Some(l) => format!("{}: {l}", job.name),
                 }
             };
@@ -359,7 +359,7 @@ impl Game {
             let mut open = open.borrow_mut();
             let open: &mut Option<Open> = &mut open;
             if open.is_none() {
-                let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
+                let Some(task) = open_task(sink, TASK_KIND, "Preparing mods in the background") else { return };
                 let flag = task.cancel_flag();
                 *cancel.lock().unwrap_or_else(|e| e.into_inner()) = flag.clone();
                 *open = Some(Open {
@@ -463,7 +463,7 @@ impl Game {
             Stop::NoTools(why) => {
                 self.no_tools = true;
                 if !SAID_NO_TOOLS.swap(true, Ordering::SeqCst)
-                    && let Some(mut task) = open_task(sink, TASK_KIND, "Cook mods in the background")
+                    && let Some(mut task) = open_task(sink, TASK_KIND, "Preparing mods in the background")
                 {
                     task.report(Some(1.0), &why);
                     close_task(task, to_value(Said { game_id: &self.id, mods: &round.run.mods, joined: round.joined }));
@@ -504,7 +504,7 @@ impl Game {
         if out.is_ok() {
             let bad = o.cooked.iter().filter(|m| !m.ok).count();
             let said = if bad > 0 {
-                format!("{} cooked, {bad} failed ({})", o.cooked.len() - bad, failed.join(", "))
+                format!("{} prepared, {bad} failed ({})", o.cooked.len() - bad, failed.join(", "))
             } else if o.cooked.is_empty() {
                 if finished_clean && o.prepass_failed {
                     o.task.report(Some(1.0), "ShroudForge's startup pass failed");
@@ -514,7 +514,7 @@ impl Game {
                 // paused before the first mod was done, or it went away meanwhile: the reason said last stays
                 return close_task(o.task, to_value(Said { game_id: &self.id, mods: &o.cooked, joined: o.joined }));
             } else {
-                format!("{} cooked", o.cooked.len())
+                format!("{} prepared", o.cooked.len())
             };
             // end_task sets 100% on Done. A single mod still has no percentage while Running.
             o.task.report((o.cooked.len() > 1).then_some(1.0), &said);
@@ -609,7 +609,7 @@ mod tests {
         let result = ended.result.unwrap();
         assert_eq!((&result["gameId"], &result["joined"], &result["mods"][0]["id"]),
             (&"cook-ahead-test".into(), &false.into(), &"horse".into()), "{result}");
-        assert!(crate::commands::app::begin_alone(|running| !running.iter().any(|t| t.starts_with("Cook mods"))));
+        assert!(crate::commands::app::begin_alone(|running| !running.iter().any(|t| t.starts_with("Preparing mods"))));
 
         let heard_before = tasks.lock().unwrap().len();
         cook_ahead(&sink, &install.id);
@@ -828,7 +828,7 @@ print('ok: 1 file(s)')
         let adding = kiln_manage::quick::hold(&w.dirs).unwrap(); // what an add, a save and a switch hold
         assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
         assert_eq!(w.blob("horse"), "old");
-        // it says that it waits, and names no mod: no row shows "Cooking" meanwhile
+        // it says that it waits, and names no mod: no row shows "Preparing" meanwhile
         eventually("the task waits", || w.task().is_some_and(|t| t.stage.as_deref() == Some("cook-asked/")
             && t.message.as_deref() == Some("Waiting for the launcher's other work") && t.state == TaskState::Running));
         w.release("horse");
@@ -925,7 +925,7 @@ print('ok: 1 file(s)')
                 t.kind == TASK_KIND
                     && t.state == TaskState::Running
                     && t.stage.as_deref() == Some("cook-multi/horse,cow")
-                    && t.message.as_deref() == Some("Cooking 2 mods (0 of 2 done)")
+                    && t.message.as_deref() == Some("Preparing 2 mods (0 of 2 done)")
             })
         });
         w.release("cow");
@@ -966,13 +966,13 @@ print('ok: 1 file(s)')
                     && t.stage.as_deref() == Some("cook-steady/alpha,beta,gamma")
             })
         });
-        // While multiple mods cook at once, message must use the steady summary ("Cooking 3 mods (0 of 3 done)"),
+        // While multiple mods cook at once, message must use the steady summary ("Preparing 3 mods (0 of 3 done)"),
         // NOT flicker with per-mod tool lines.
         let multi_msgs: Vec<String> = w.tasks.lock().unwrap().iter()
             .filter(|t| t.state == TaskState::Running && t.stage.as_deref() == Some("cook-steady/alpha,beta,gamma"))
             .filter_map(|t| t.message.clone())
             .collect();
-        assert!(multi_msgs.iter().any(|m| m.starts_with("Cooking 3 mods (0 of 3 done)")), "expected steady multi-mod summary, got: {multi_msgs:?}");
+        assert!(multi_msgs.iter().any(|m| m.starts_with("Preparing 3 mods (0 of 3 done)")), "expected steady multi-mod summary, got: {multi_msgs:?}");
         assert!(multi_msgs.iter().all(|m| !m.contains(" · ")), "multi-mod message must not flicker per-mod tool lines: {multi_msgs:?}");
 
         // Finish alpha so progress moves to 33%, then add 3 new mods mid-round and verify progress NEVER goes backwards!
@@ -1163,7 +1163,7 @@ print('ok: 1 file(s)')
         w.release("horse");
         let shown = again.shown.clone();
         assert_eq!(mods_of(&again.answer().unwrap()), [("horse".to_string(), true)]);
-        assert!(shown.percentages.lock().unwrap().is_empty(), "Cooking one mod has no percentage before the task ends");
+        assert!(shown.percentages.lock().unwrap().is_empty(), "Preparing one mod has no percentage before the task ends");
         assert_eq!(mods_of(&play.answer().unwrap()), [("cow".to_string(), true), ("horse".to_string(), true)]);
         assert_eq!(w.runs(), ["horse", "cow"]);
     }
@@ -1270,7 +1270,7 @@ print('ok: 1 file(s)')
 
     fn with_open_task(sink: &Sink) -> Game {
         let mut g = Game::new("cook-decide", Arc::default());
-        let task = open_task(sink, TASK_KIND, "Cook mods in the background").unwrap();
+        let task = open_task(sink, TASK_KIND, "Preparing mods in the background").unwrap();
         g.open = Some(Open {
             cancel: task.cancel_flag(),
             task,
@@ -1396,7 +1396,7 @@ print('ok: 1 file(s)')
         let mut cooked_and_failed = round(Stop::Done, 2);
         cooked_and_failed.prepass_failed = true;
         assert_eq!(g.after(&sink, cooked_and_failed, false), None);
-        assert_eq!(last(), (TaskState::Done, "2 cooked".into()));
+        assert_eq!(last(), (TaskState::Done, "2 prepared".into()));
 
         let mut g = with_open_task(&sink);
         g.open.as_mut().unwrap().prepass_ran = true;
@@ -1420,7 +1420,7 @@ print('ok: 1 file(s)')
         let (sink, tasks) = listener();
         let folder = crate::folder::current();
         folder.set_hold(crate::folder::Hold::Moving);
-        let opened = open_task(&sink, TASK_KIND, "Cook mods in the background").is_some();
+        let opened = open_task(&sink, TASK_KIND, "Preparing mods in the background").is_some();
         folder.set_hold(crate::folder::Hold::Free);
         assert!(!opened);
         assert!(tasks.lock().unwrap().is_empty());

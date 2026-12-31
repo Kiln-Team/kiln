@@ -305,13 +305,13 @@ fn package_cook_failures_are_visible_only_for_the_current_enabled_copy() {
     }, &mut |_, _, _, _| {}, &|| false).unwrap();
     assert_eq!(run.failed().count(), 1);
     assert_eq!(cook::plan(&inst).unwrap()[0].reason, Some(CookReason::LastFailed));
-    // A server copy can still have the client's profile and cook record. There is no Play or Cook again there.
+    // A server copy can still have the client's profile and cook record. There is no Play or Prepare again there.
     let server = install(&g, GameKind::Server, "enshrouded_server.exe");
     assert!(scan(&server).is_none(), "server was asked to retry the client cook");
     let warning = scan(&inst).expect("failed cook must not be silent in Doctor");
     assert_eq!(warning.level, report::Level::Warning);
     assert_eq!(warning.args["mods"], "ledger");
-    assert!(warning.text.contains("Cook again"));
+    assert!(warning.text.contains("Prepare again"));
     assert!(!warning.text.contains("PrivateCookExample"));
     let r = report();
     let finding = r.findings.iter().find(|f| f.id == "mod-cook").expect("support report warning");
@@ -379,7 +379,7 @@ fn both_server_starts_cook_only_due_mods_and_cancel_before_spawn() {
             let err = String::from_utf8_lossy(&output.stderr);
             assert!(output.status.success(), "{mode}: {err}");
             if mode == "foreground" {
-                assert!(err.contains("cooking mod 1 of 2") && err.contains("warning: could not cook lamp name"), "{err}");
+                assert!(err.contains("preparing mod 1 of 2") && err.contains("warning: could not prepare lamp name"), "{err}");
             }
         }
         return;
@@ -557,7 +557,7 @@ if action == "hold":
     assert_eq!(autocook::status(&game).unwrap().warnings, [warning]);
     if !foreground {
         let log = std::fs::read_to_string(instance::load("srv").unwrap().run_log()).unwrap();
-        assert!(log.contains("cooking mod 1 of 2") && log.contains("warning: could not cook lamp name") && log.contains("--force"), "{log}");
+        assert!(log.contains("preparing mod 1 of 2") && log.contains("warning: could not prepare lamp name") && log.contains("--force"), "{log}");
     }
 
     std::fs::write(folder.join("assets/cook.json"), recipe("hold")).unwrap();

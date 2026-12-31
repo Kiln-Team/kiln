@@ -22,9 +22,9 @@ launcher downloads, checks and installs it into a profile. Formats: [contracts.m
    bytewise, one fixed time (the newest file's), mode 0644, deflate level 6. The same mods give the same bytes and
    sha256. Dot entries are skipped and symlinks refused (kdh1's rules). A Kiln mod's cook outputs (`assets/cooked/`)
    are left out (dev.27): they are made from the server's game files and never shipped, and the mod's hash does not
-   count them, so the pack's entry is the mod the server advertises and the one a player has after cooking it. A player
-   who gets a mod with a cook recipe from a pack has to cook it (`kiln cook`) for its models and animations: the
-   launcher does not cook yet. The manifest has the server's id and name (the
+   count them, so the pack's entry is the mod the server advertises and the one a player has after it was prepared. A player
+   who gets a mod with a cook recipe from a pack has nothing to do: the launcher
+   [prepares it](app.md#preparing-mods). The manifest has the server's id and name (the
    id file is created in Kiln.Network's format if the server never ran), `kiln: ">=<the server's Kiln>"`, and each mod's
    kind, id, version, name, path, kdh1, clients, side. Another engine's mod is packed as the server runs it
    (0.2.0-dev.29.18): Kiln's copy with the files it placed and the owner's switch and settings in them (a ShroudForge

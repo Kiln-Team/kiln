@@ -215,7 +215,7 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 The game's own long names: "Przedmioty jednorazowego użytku" (Consumables), "Surowe warunki pogodowe" (Harsh weather occurrences),
 "Częstotliwość ataków wrogów" (Enemy attack frequency), "Utrata łupów przy śmierci" (Loot loss on death).
 Most are common Polish phrases with no shorter natural form: "Uruchom ponownie" (Restart), "Kopie zapasowe" (Backups),
-"Konfiguracje" (Configs), "Przywoływanie" (Spawn), "Punkt trasy" (Waypoint), "Przygotuj ponownie" (Cook again),
+"Konfiguracje" (Configs), "Przywoływanie" (Spawn), "Punkt trasy" (Waypoint), "Przygotuj ponownie" (Prepare again),
 "Najczęściej polecane" (Most endorsed), "Aktualizuj" (Update), "Testy z przewodnikiem" (Guided checks), "Tryb kreatywny"
 (Creative; the in-game HUD line uses "Kreatywny"), "Usuń przypisanie" (Unbind), "Statystyki ticków" (Tick stats),
 "O programie" (About), "Aktualizuj i restartuj" (Update & Restart, on a live notice). Worth a look on the Deck and in the in-game Mods page if any of these get cut.

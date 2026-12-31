@@ -28,11 +28,11 @@ const ROWS: { name: string; step: number; end?: "failed" | "canceled" }[] = [
 const PIPS: PipState[] = ["pending", "active", "done", "failed", "canceled"];
 const TASKS: Task[] = [
   task("t1", "Install Kiln", "running", 0.15, "downloading kiln-runtime-0.2.0-dev.zip"),
-  task("t2", "Cook mods", "running", 0.55, "Cooking New Items (1 of 1)"),
+  task("t2", "Prepare mods", "running", 0.55, "Preparing New Items (1 of 1)"),
   task("t3", "Check the game files", "running", null, "checking files"),
   task("t4", "Install Kiln", "done", 1, null),
   task("t5", "Install Kiln", "failed", 0.55, "The folder is read-only"),
-  task("t6", "Cook mods", "canceled", 0.3, null),
+  task("t6", "Prepare mods", "canceled", 0.3, null),
 ];
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
@@ -86,7 +86,7 @@ function Gallery() {
           <div className="k-sact-cell k-srow-live" data-flow="start"><span className="k-srow-live-top"><Badge tone="ember">Starting</Badge>
             <StepTrack step={0} count={5} small label="Check the files" /><span className="k-mono k-muted k-srow-time">3 s</span></span>
             <span className="k-srow-live-step">1 of 5: Check the files</span></div>
-          <div className="k-tray" style={{ alignSelf: "flex-start" }}><button type="button" className="k-tray-btn"><span className="k-sc">Cook mods and 1 more</span><StepTrack step={1} small /></button></div>
+          <div className="k-tray" style={{ alignSelf: "flex-start" }}><button type="button" className="k-tray-btn"><span className="k-sc">Preparing mods and 1 more</span><StepTrack step={1} small /></button></div>
           <div className="k-sact" style={{ margin: 0 }}><div className="k-sact-head"><StepTrack step={2} small /><span className="k-sact-title">Starting Lab server</span><span className="k-sact-time">41 s</span></div></div>
         </div>
       </Section>

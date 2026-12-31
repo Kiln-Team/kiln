@@ -260,7 +260,7 @@ test("Overview follows a mod cooking inside a server started outside the launche
     active: [{ number: 2, name: "Forest creatures", sinceMs }] } });
   const current = page.locator(".k-strack li.now");
   await expect(current).toHaveAttribute("data-stage", "cooking");
-  await expect(page.locator(".k-scooks")).toHaveText(/Cooking 2 of 3 · 10:\d\d elapsed · Forest creatures/);
+  await expect(page.locator(".k-scooks")).toHaveText(/Preparing mod 2 of 3 · 10:\d\d elapsed · Forest creatures/);
   await expect(page.locator(".k-sov-start")).not.toContainText("Longer than last time");
   await mock(page, "setServer", { running: true });
   await expect(page.locator(".k-scooks")).toHaveCount(0);

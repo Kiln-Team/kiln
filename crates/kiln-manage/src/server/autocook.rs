@@ -193,7 +193,7 @@ impl Monitor<'_> {
         let name = crate::sfi_launch::console_safe(name);
         let reason = crate::sfi_launch::console_safe(&reason.lines().map(str::trim).collect::<Vec<_>>().join(" "));
         let reason: String = reason.chars().rev().take(2048).collect::<Vec<_>>().into_iter().rev().collect();
-        self.say(format!("warning: could not cook {name} ({reason}). Starting with the files available. Fix the problem, then update the mod or run kiln cook <mod> --game <server> --force while stopped."));
+        self.say(format!("warning: could not prepare {name} ({reason}). Starting with the files available. Fix the problem, then update the mod or run kiln cook <mod> --game <server> --force while stopped."));
         self.snapshot.warnings.push(Warning { name, reason });
     }
 
@@ -204,10 +204,10 @@ impl Monitor<'_> {
         self.publish();
         let now = crate::start_progress::unix_ms(std::time::SystemTime::now());
         if self.snapshot.active.is_empty() && let Some(start) = self.snapshot.since_ms {
-            self.say(format!("preparing to cook {} mods ({} s elapsed)", self.snapshot.total, now.saturating_sub(start).max(0) / 1000));
+            self.say(format!("preparing {} mods ({} s elapsed)", self.snapshot.total, now.saturating_sub(start).max(0) / 1000));
         }
         for active in self.snapshot.active.clone() {
-            self.say(format!("cooking mod {} of {}: {} ({} s elapsed)", active.number, self.snapshot.total,
+            self.say(format!("preparing mod {} of {}: {} ({} s elapsed)", active.number, self.snapshot.total,
                 active.name, (now - active.since_ms).max(0) / 1000));
         }
     }
@@ -321,7 +321,7 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
             // For a launcher failure it appends its own key on the first check of the same inputs.
             if !key.starts_with("launcher:") && has_host_cook(&install.path) { continue; }
             if key.strip_prefix(&retry_key(install)).is_some_and(|tail| tail.is_empty() || tail.starts_with(':')) {
-                monitor.warn(&job.name, last.error.as_deref().unwrap_or("the previous cook failed"));
+                monitor.warn(&job.name, last.error.as_deref().unwrap_or("preparing it failed last time"));
                 continue;
             }
         }
@@ -368,7 +368,7 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
                 let since_ms = crate::start_progress::unix_ms(std::time::SystemTime::now());
                 m.snapshot.active.push(Active { name: name.clone(), number, since_ms });
                 m.publish();
-                m.say(format!("cooking mod {number} of {total}: {name}"));
+                m.say(format!("preparing mod {number} of {total}: {name}"));
             }
             CookProgress::End { index, .. } => {
                 m.snapshot.active.retain(|a| a.number != index + 1);
@@ -378,7 +378,7 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
         }
     }, &poll)?;
     for failure in run.failed() {
-        report.borrow_mut().warn(&failure.name, failure.error.as_deref().unwrap_or("the cook failed"));
+        report.borrow_mut().warn(&failure.name, failure.error.as_deref().unwrap_or("preparing it failed"));
     }
     Ok(())
 }
@@ -420,7 +420,7 @@ pub(super) fn prepare(dirs: Option<&DataDirs>, instance: &super::instance::Serve
         if folders.iter().any(|(_, path)| if path.is_file() { crate::mod_package::may_cook(path) } else {
             path.join("blocks").is_dir() || std::fs::read_dir(path).into_iter().flatten().flatten().any(|e| e.path().join("cook.json").is_file())
         }) {
-            m.warn("server mods", "this build has no cook tools. Install the full launcher or kilnctl");
+            m.warn("server mods", "this build has no tools to prepare mods. Install the full launcher or kilnctl");
         }
         Ok(())
     })();
@@ -460,7 +460,7 @@ fn silent_tools_report_elapsed_time_without_spamming_the_console() {
     monitor.heartbeat();
     assert_eq!(status(dir.path()).unwrap(), monitor.snapshot);
     assert_eq!(lines.0.len(), 1);
-    assert!(lines.0[0].starts_with("cooking mod 2 of 3: Clips (24") && lines.0[0].ends_with(" s elapsed)"));
+    assert!(lines.0[0].starts_with("preparing mod 2 of 3: Clips (24") && lines.0[0].ends_with(" s elapsed)"));
 }
 
 #[test]

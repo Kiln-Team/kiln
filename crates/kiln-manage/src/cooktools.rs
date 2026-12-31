@@ -174,7 +174,7 @@ fn unpack_until(cache: &Path, stop: &dyn Fn() -> bool) -> Result<PathBuf> {
     std::fs::create_dir_all(cache).map_err(|e| io("creating", cache, e))?;
     let lock_path = cache.join(format!("{}.lock", copy_id()));
     let lock = crate::state::lock_file(&lock_path, std::time::Duration::from_secs(120), stop,
-        "another process is still unpacking the cook tools")?;
+        "another process is still unpacking the tools that prepare mods")?;
     if whole(&dir) {
         return Ok(dir);  // another thread or process wrote it while this one waited
     }
@@ -221,7 +221,7 @@ fn unpack_until(cache: &Path, stop: &dyn Fn() -> bool) -> Result<PathBuf> {
     }
     if let Err(e) = std::fs::rename(&tmp, &dir) {
         let _ = std::fs::remove_dir_all(&tmp);
-        return Err(io("moving the cook tools into", &dir, e));
+        return Err(io("moving the tools that prepare mods into", &dir, e));
     }
     drop(lock);
     Ok(dir)
@@ -284,7 +284,7 @@ fn on_path(path: Option<&OsString>, names: &[&str]) -> Vec<PathBuf> {
 fn unusable(program: &Path, version: (u32, u32), zstd: &Option<String>) -> Option<String> {
     if version < MIN_PYTHON {
         return Some(format!(
-            "{} is Python {}.{}: the cook tools need Python {}.{} or newer",
+            "{} is Python {}.{}: preparing mods needs Python {}.{} or newer",
             program.display(), version.0, version.1, MIN_PYTHON.0, MIN_PYTHON.1
         ));
     }
@@ -375,14 +375,14 @@ fn none_usable(why: Option<String>, windows: bool, launcher: bool, beside: Optio
     if !windows {
         return why.unwrap_or_else(|| {
             format!(
-                "the cook tools need Python {}.{} or newer and no python3 was found: install it with your system's package manager",
+                "preparing mods needs Python {}.{} or newer and no python3 was found: install it with your system's package manager",
                 MIN_PYTHON.0, MIN_PYTHON.1
             )
         });
     }
-    let why = why.unwrap_or_else(|| format!("the cook tools need Python {}.{} or newer and none was found", MIN_PYTHON.0, MIN_PYTHON.1));
+    let why = why.unwrap_or_else(|| format!("preparing mods needs Python {}.{} or newer and none was found", MIN_PYTHON.0, MIN_PYTHON.1));
     if launcher {
-        return format!("{why}. The launcher's own Python is missing or damaged: run the Kiln Launcher setup again, then cook again");
+        return format!("{why}. The launcher's own Python is missing or damaged: run the Kiln Launcher setup again, then prepare the mod again");
     }
     let place = match beside {
         Some(dir) => format!("its python.exe is {}", dir.join("python").join("python.exe").display()),
@@ -711,7 +711,7 @@ mod tests {
         assert_eq!(parse_probe("Python was not found; run without arguments to install from the Microsoft Store"), None);
         assert_eq!(parse_probe(""), None);
         let p = Path::new("/usr/bin/python3");
-        assert!(unusable(p, (3, 9), &Some("libzstd".into())).unwrap().contains("need Python 3.10"));
+        assert!(unusable(p, (3, 9), &Some("libzstd".into())).unwrap().contains("needs Python 3.10"));
         assert!(unusable(p, (3, 11), &None).unwrap().contains("libzstd"));
         assert_eq!(unusable(p, (3, 10), &Some("libzstd".into())), None);
         assert_eq!(unusable(p, (3, 14), &Some("stdlib".into())), None);
@@ -827,7 +827,7 @@ mod tests {
         let beside = Path::new("C:\\Kiln");
         let place = beside.join("python").join("python.exe").display().to_string();
         let none = none_usable(None, true, false, Some(beside));
-        assert!(none.starts_with("the cook tools need Python 3.10 or newer and none was found. "), "{none}");
+        assert!(none.starts_with("preparing mods needs Python 3.10 or newer and none was found. "), "{none}");
         for t in [&none, &none_usable(Some("Python 3.13 at C:\\x\\python.exe has no zstd decoder".into()), true, false, Some(beside))] {
             assert!(t.contains("embeddable Python 3.14") && t.contains(&place) && t.contains("KILN_PYTHON"), "{t}");
         }
@@ -838,8 +838,8 @@ mod tests {
         assert!(none_usable(None, false, false, None).contains("no python3 was found: install it with your system's package manager"));
         // the launcher's setup brings a Python: nobody has to unpack one beside it
         let launcher = none_usable(None, true, true, Some(beside));
-        assert_eq!(launcher, "the cook tools need Python 3.10 or newer and none was found. The launcher's own Python is missing or damaged: \
-                              run the Kiln Launcher setup again, then cook again");
+        assert_eq!(launcher, "preparing mods needs Python 3.10 or newer and none was found. The launcher's own Python is missing or damaged: \
+                              run the Kiln Launcher setup again, then prepare the mod again");
         assert!(none_usable(None, false, true, None).contains("no python3 was found: install it with your system's package manager"));
     }
 

@@ -1,6 +1,6 @@
 // Deck Mods: every mod of every kind (the desktop's main list, shell/mods.ts), one row each: A switches it on or off
 // (one the profile lacks goes in, on), X removes it (out of the list, its files out of the Library), Y cooks a Kiln mod
-// that has something to cook again ("Cook again", shell/cook.ts), and a mod found in the game folder says its state, A
+// that has something to cook again ("Prepare again", shell/cook.ts), and a mod found in the game folder says its state, A
 // doing its one fix. Chips above the list (All, Server, Both, Client, Unknown: where each mod runs, from its manifest's
 // `side`, as the desktop list's side filter) keep one side; the pad reaches them with Up from the first row. The count covers every kind. Saves right away; the game's profile.json follows (applies at the
 // next start while the game runs). Profiles are in the desktop UI's Settings.

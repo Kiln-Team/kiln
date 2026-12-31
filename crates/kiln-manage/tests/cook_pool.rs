@@ -725,7 +725,7 @@ fn review_hardening_panic_is_failed_readonly_play_and_memory_estimates() {
     );
     ls.cook_parallel_event(1000, 1, 0, 2, 0, "a@1", "Mod A", None, false);
     ls.cook_parallel_event(1050, 2, 0, 2, 0, "b@2", "Mod B", None, false);
-    assert_eq!(ls.steps[0].label, "Cooking 2 mods (0 of 2 done)");
+    assert_eq!(ls.steps[0].label, "Preparing 2 mods (0 of 2 done)");
     assert_eq!(ls.steps[0].detail, None);
     ls.cook_parallel_event(1550, 1, 1, 2, 0, "b@2", "Mod B", None, true);
     ls.cook_parallel_event(2000, 0, 2, 2, 0, "a@1", "Mod A", None, true);
