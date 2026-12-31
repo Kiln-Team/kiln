@@ -11548,6 +11548,7 @@
   },
   "errors": {
     "diskSpace": "Za mało wolnego miejsca na dysku: potrzeba {needed}, wolne {free}. Zwolnij miejsce i spróbuj ponownie.",
+    "needsNewerKiln": "{name} {version} wymaga Kiln {needed} lub nowszego, a ta gra ma Kiln {has}. {name} {kept} pozostaje zainstalowany. Najpierw zaktualizuj Kiln, a potem mod.",
     "importLimit": {
       "dll": "Pojedynczy plik DLL lub ASI jest za duży (limit: 512 MiB).",
       "modSize": "Mod jest za duży (limit: 64 GiB na plik, 128 GiB łącznie).",

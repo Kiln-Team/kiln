@@ -75,6 +75,9 @@ export function errorText(e: unknown): string {
     if (typeof d.neededBytes === "number" && typeof d.freeBytes === "number") {
       return t("errors.diskSpace", { needed: fmtBytes(d.neededBytes), free: fmtBytes(d.freeBytes) });
     }
+    if (typeof d.needsKiln === "string" && typeof d.hasKiln === "string" && typeof d.kept === "string") {
+      return t("errors.needsNewerKiln", { name: String(d.name), version: String(d.version), needed: d.needsKiln, has: d.hasKiln, kept: d.kept });
+    }
     if (typeof d.importLimit === "string") {
       switch (d.importLimit) {
         case "dll": return t("errors.importLimit.dll");

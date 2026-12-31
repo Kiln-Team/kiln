@@ -50,7 +50,7 @@ internal static class FurnitureParts
     internal const string Chest = "item:Prop_Storage_24_T1_Box", Seat = "item:Prop_Decoration_Comfort1_T1_Chair", Bed = "item:Prop_Decoration_Comfort2_T1_Bed";
 
     // What shows a thing and what a player runs into. Not what fixes it to a wall or lets it break: a thing that breaks takes its contents along.
-    private static readonly string[] Look =
+    internal static readonly string[] Look =
     [
         "ModelResource", "ModelRenderHint", "ColliderResourceComponent", "CollisionFeedbackMaterialComponent", "AudioComponent", "AudioResourceComponent",
         "SubEntities", "ComfortProvider", "Comfort", "ScaleComponent", "AmbientHelper", "RequiredCraftingProp", "UiOffsets",

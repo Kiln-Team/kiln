@@ -1017,6 +1017,37 @@ fn a_presets_parts_are_no_armor_look() {
     assert!(refs[0].contains("\"fox-head\" is a body part block; this field takes a look"), "{refs:?}");
 }
 
+/// A look's `like` that leads back to its own block is an error (Kiln.Blocks refuses each block of the circle), once per
+/// circle and in every way a block of the mod is named; a chain that ends in a game item is none. Everything a player
+/// places is an item too, so a chest may take a door's look.
+#[test]
+fn a_look_that_goes_round_in_a_circle_is_an_error() {
+    let d = tmp("look-circle");
+    std::fs::create_dir_all(d.join("blocks")).unwrap();
+    std::fs::write(d.join("kiln.mod.json"), r#"{"id":"stables","version":"1.0.0","apiVersion":"0.2.82","side":"both"}"#).unwrap();
+    std::fs::write(d.join("blocks/a.json"), r#"{ "format": 1,
+  "looks": { "worn": { "like": "stables:self" } },
+  "containers": {
+    "trough": { "name": "Trough", "visual": { "like": "trough-look" } },
+    "chest": { "name": "Chest", "visual": { "like": "gate" } },
+    "round": { "name": "Round", "visual": { "like": "stables.round-look" } }
+  },
+  "doors": { "gate": { "name": "Gate", "visual": { "like": "stables.trough" } } } }"#).unwrap();
+    std::fs::write(d.join("blocks/b.json"), r#"{ "format": 1,
+  "props": {
+    "trough-look": { "name": "Trough", "visual": { "like": "Prop_Decoration_T2_Vase_Clay_01" } },
+    "round-look": { "name": "Round", "visual": { "like": "round" } },
+    "self": { "name": "Self", "visual": "worn" }
+  } }"#).unwrap();
+    let r = run(&[d], &opts());
+    let mut refs: Vec<(Severity, &str)> = r.diagnostics.iter().filter(|d| d.code == "KL314").map(|d| (d.severity, d.message.as_str())).collect();
+    refs.sort_by_key(|x| x.1);
+    assert_eq!(refs.len(), 2, "{refs:?}");
+    assert!(refs.iter().all(|x| x.0 == Severity::Error), "{refs:?}");
+    assert!(refs[0].1.starts_with("block \"round\": its visual.like leads back to itself (round -> round-look -> round)"), "{refs:?}");
+    assert!(refs[1].1.starts_with("block \"self\": its visual.like leads back to itself (self -> self)"), "{refs:?}");
+}
+
 // ----------------------------------------------------------------------------------------------- contract ----
 
 fn normalize_report(v: &mut Value, root: &str) {

@@ -186,6 +186,9 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
 - The card says "Update 1.1.0", a banner lists the updates, and the details offer "Update to 1.1.0" (premium) or
   "Update on Nexus Mods" (free).
 - Updating is that click, never automatic.
+- Nexus Mods does not say which Kiln a file needs. Since 0.2.0-dev.33.45 the launcher reads the `kiln` range after the
+  download: an update that needs a newer Kiln than the game has is refused, the version that runs stays, and the message
+  names the Kiln it needs. The update is still offered.
 
 ## Update notices (every mod, since 0.2.0-dev.28)
 One check covers every mod in the Library, whatever it was made for: `updates_check` (also `kiln updates check`,

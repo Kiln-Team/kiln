@@ -246,6 +246,14 @@ fn refused_blocks(dir: &Path) -> Vec<Diagnostic> {
     left
 }
 
+/// What `kiln cook` says of the mod's blocks beside its recipes: a name nothing answers to and a look that leads back to itself (KL314 of
+/// `kiln lint`). The game goes on without such a block. The game's items are looked up where `kiln catalog` has made their list.
+fn block_names(dir: &Path, opts: &LintOptions) -> Vec<Diagnostic> {
+    let mut said = kiln_manage::lint::lint_paths(&[dir.to_path_buf()], opts).diagnostics;
+    said.retain(|d| d.code == "KL314");
+    said
+}
+
 /// The animation and body blocks a player's cook would leave out (KL327), from the folder the package is made of: what only the
 /// build makes is there by now. Said with the project's own file where it has it. A mod that ships its cooked files is not cooked.
 fn uncookable_blocks(stage: &Path, project: &Path) -> Vec<Diagnostic> {
@@ -493,6 +501,11 @@ pub fn cook(a: CookArgs, json: bool) -> Result<i32> {
         _ => None,
     };
     let p = cook_target(folder.as_deref().or(a.project.as_deref()))?;
+    if package.is_none() {
+        for d in block_names(&p.dir, &LintOptions::default()) {
+            eprintln!("{}:{}:{}: {} {}: {}", d.file, d.line, d.col, d.severity.as_str(), d.code, d.message);
+        }
+    }
     let mut r = cook_project(&p, a.check, a.force, a.no_cache, game.as_deref(), json, false)?;
     if let Some(why) = package.and_then(|pkg| kiln_manage::cook::package_changed(pkg, &p.dir)) {
         out::say(json, why);
@@ -698,6 +711,25 @@ mod tests {
         // An invalid block must fail an explicit cook instead of silently cooking the old recipe.
         std::fs::write(dir.join("blocks/sounds.json"), r#"{"sounds":{"ping":{"clips":[]}}}"#).unwrap();
         assert!(write_sound_blocks(&p, false, false, false).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// `kiln cook` says the names nothing answers to and the looks that go round in a circle, with nothing else of the mod's lint.
+    #[test]
+    fn cook_says_a_look_that_names_nothing_or_goes_round_in_a_circle() {
+        let dir = std::env::temp_dir().join(format!("kiln-cook-block-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("blocks")).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"stables","version":"1.0.0"}"#).unwrap();
+        std::fs::write(dir.join("blocks/stables.json"), r#"{ "format": 1,
+  "containers": { "trough": { "name": "Trough", "visual": { "like": "trough-lok" } }, "one": { "name": "One", "visual": { "like": "two" } } },
+  "props": { "two": { "name": "Two", "visual": { "like": "one" } } } }"#).unwrap();
+        let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/fixtures/lint/catalog/client.json");
+        let said = block_names(&dir, &LintOptions { catalog: Some(game), ..Default::default() });
+        let text: Vec<&str> = said.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(text.len(), 2, "{text:?}");
+        assert!(text.iter().any(|t| t.starts_with("no item \"trough-lok\"")), "{text:?}");
+        assert!(text.iter().any(|t| t.contains("its visual.like leads back to itself (two -> one -> two)")), "{text:?}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
