@@ -631,7 +631,7 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
             except P.PcmError as e:
                 raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
             j["skipped"] = "only a game client plays audio"
-            j["stats"] = {"frames": frames_48k, "channels": ch, "source": src_info}
+            j["stats"] = {"frames": frames_48k, "channels": {"mono": 1, "stereo": 2}.get(o["channels"], ch), "source": src_info}
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}

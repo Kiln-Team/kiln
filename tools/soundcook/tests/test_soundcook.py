@@ -771,6 +771,7 @@ class OverrideTests(unittest.TestCase):
         (mod / "kiln.mod.json").write_text(json.dumps({"id": "srv-audio", "name": "SrvAudio", "version": "1.0.0"}))
         # 44.1 kHz WAV (0.5 s = 22050 frames), minimal FLAC header (48 kHz mono, 24000 frames = 0.5 s), dummy MP3
         S.write_wav(mod / "audio" / "wav44.wav", 44100, [[0] * 22050])
+        S.write_wav(mod / "audio" / "stereo44.wav", 44100, [[0] * 22050] * 2)
         streaminfo = bytearray(34)
         packed = (48000 << 44) | (0 << 41) | (15 << 36) | 24000
         streaminfo[10:18] = packed.to_bytes(8, "big")
@@ -782,6 +783,7 @@ class OverrideTests(unittest.TestCase):
                 {"op": "sound", "name": "w44", "src": "../audio/wav44.wav", "cue": {"loop": True, "pitch": 0.9}},
                 {"op": "sound", "name": "fl", "src": "../audio/clip.flac", "cue": True},
                 {"op": "sound", "name": "m3", "src": "../audio/music.mp3", "cue": {"scene": "Music"}},
+                {"op": "sound", "name": "st", "src": "../audio/stereo44.wav", "channels": "mono", "cue": {"positional": {"min": 1, "max": 9}}},
                 {"op": "voiceover", "name": "narr", "narration": True, "languages": {"en": ["../audio/clip.flac"]}, "fallback": "en"},
                 {"op": "voiceover", "name": "talk", "narration": False, "languages": {"en": ["../audio/music.mp3"]}, "fallback": "en"},
             ],
@@ -802,6 +804,8 @@ class OverrideTests(unittest.TestCase):
         self.assertFalse((mod / "assets/cooked/sound/w44.cue.bin").exists())
         self.assertTrue((mod / "assets/cooked/sound/narr.vo.bin").is_file())
         self.assertTrue((mod / "assets/cooked/sound/talk.vo.bin").is_file())
+        out = {o["kind"] + ":" + o["name"]: o for x in r["steps"] for o in x["outputs"]}
+        self.assertEqual(out["cue:st"]["warnings"], [])  # cooked to mono: no warning about a stereo take
         idx = json.loads((mod / "assets/cooked/audio.json").read_text())
         self.assertEqual(idx["cues"]["w44"]["loop"], True)
         self.assertAlmostEqual(idx["cues"]["w44"]["pitch"], 0.9, places=4)
