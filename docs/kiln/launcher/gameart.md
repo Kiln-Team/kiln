@@ -31,13 +31,16 @@ The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves the three 
   - the mods' content changed (`editor.modded.current: false`): active profile, library, `<game>/kiln/mods/`, block
     reports, or `<game>/kiln/state/content-definitions.json` (excluding its `"written"` stamp; the overlay of mod items
     and looks is rebuilt without re-extracting the game's own art).
-- While a background cook (`cook_ahead`), cook, mod/pack/runtime install, or profile activation is writing files,
-  `<GameArtAuto/>` waits until it finishes and files stay quiet for 2.5 s (coalescing rapid changes into a single run).
+- While a background cook (`cook_ahead`), cook, mod/pack/runtime install, or profile activation is writing files, the
+  mods' overlay waits until it finishes and files stay quiet for 2.5 s (coalescing rapid changes into a single run). The
+  old overlay is drawn meanwhile, and the save editor says "Preparing game art…". The game's own art (missing, or after
+  a game update) needs none of those files and does not wait.
 - While it runs: the task shows in the header's task tray (its name and a small step track), except that a mod-only
   refresh (`stage: "modded"`) that finishes within 3 s shows nothing in the tray; longer runs, extractions of the game's
   own art, and errors always show. Errors: a toast once per state (same game build and mod input fingerprint: no retry
-  for 10 minutes; a new build or mod content change retries at once; `steam_updating` retries at the next check) and a
-  line in `<data>/logs/launcher.log`.
+  for 10 minutes; a new build or mod content change retries at once; `steam_updating` and a canceled run start again at
+  the next check) and a line in `<data>/logs/launcher.log`. An overlay that is still out of date after its run though
+  nothing changed is not made again for 10 minutes either.
 - Settings → Game art shows status only: source, game build, counts, size, last run, mod items and their mods.
 - The editor shows placeholders and one line, "Preparing game art…", while the art is missing or being made; it
   remounts when the art or the mod overlay changes. The admin map shows "Preparing map art…" and probes again when the
@@ -306,7 +309,7 @@ map-data point.
   "Dornenfeste"), search finds "Dornenfeste"; without `game/` the map shows the local set's 57 categories and no language
   choice; with both, the game's markers and the local finder.
 
-## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 6)
+## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 7)
 The save editor names and draws items of Kiln mods, in saves that hold them and in its catalog. The launcher writes an
 overlay next to the art, `<data>/editor-assets/modded/{items.json, icons/*.webp, source.json}`, and the editor merges it
 into its item tables before it reads a save (`gamedata.js mergeModded`; launcher/src/editor/UPSTREAM.md).
@@ -352,8 +355,7 @@ What is read is bounded, so a rebuild stays small in memory whatever a mod holds
 128 MB for a model's file and 256 MB for a model with every file it names (what the preview takes), 256 MB for a
 material's PNG, which may be up to 16384 px wide and high (it is made smaller while it is read; an interlaced one up to
 256 MB of pixels), and 10 GB of copies per mod. Nothing is copied when the disk is nearly full. A mod that goes over one
-of the sizes is marked `tooLarge`, and the Appearance editor says so. A status check of an unchanged set reads only each
-package's directory and manifest and the file times.
+of the sizes is marked `tooLarge`, and the Appearance editor says so.
 
 Per item: `id` = FNV-1a-32 of the GUID's 16 bytes in memory order (kiln.content's `NewContent.IdOf`, checked against
 the lab export), `debug` = its name, `base` = its base item, names per language (`texts.<lang>.name`, else
@@ -365,11 +367,22 @@ PNG (`iconFile` in exports, a `Z:\…` path under Proton translated; relative to
 `item:<name>` or GUID alias (the editor extraction writes `.icon-index.json`: GUID → icon name); the base item's
 extracted icon. Model and other kitbash references never change the icon (icons are baked per item GUID). PNGs are
 fitted into 96x96 lossless WebP. `assets.json` `texture` entries that retexture a vanilla item icon become icon
-overrides of that vanilla item. Status: `modded.current` compares a content-based fingerprint of every input (cached SHA-256 content hashes of packs,
-`assets.json`, PNGs, block reports and cooked sidecars — re-hashed only when size, mtime or inode changes; runtime
-exports hashed with their `"written"` stamp removed; `.kiln` packages identified by byte size and central-directory hash
-without hashing the whole archive or relying on mtime; plus the editor art's build) with the one recorded in
-`modded/source.json`. A status check of an unchanged set reads only file stats and each package's directory and manifest.
+overrides of that vanilla item.
+
+Status: `modded.current` compares two things with what `modded/source.json` recorded, both by content, since the game and
+a cook write files again that say the same (`modded_fp.rs`):
+- a fingerprint of the inputs that can be listed: which mods, their packs, `assets.json`, PNGs, blocks files, cook recipe,
+  block reports and cooked sidecars, the runtime exports without their `"written"` stamp, and the editor art's build. A
+  `.kiln` package counts by its size, time and directory (never hashed whole; a damaged one that is installed again
+  differs only in its time);
+- `read`: every file outside packages the build read, with its SHA-256 then, also those a mod only names (a look's model
+  and its textures, preview pictures, icons in folders of their own). One that was missing or could not be read then is
+  read once it can be; one over its size limit is followed by its size.
+
+A file is hashed again only when its size, time, file ID or change time is another (`filecache.rs`, kept across launcher
+starts), so a status check of an unchanged set reads file stats, each package's directory and manifest, and the mods'
+`kiln.mod.json`. On a drive that gives no file IDs (exFAT and some network drives on Windows) size and time decide, and
+each launcher start hashes once.
 
 Saves: the editor finds a character's lists by known item ids, so the overlay is merged before a save is read. A
 stack no table knows (an item of a newer game version or DLC than Kiln's lists, or of a mod that is not installed)
