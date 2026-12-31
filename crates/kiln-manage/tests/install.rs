@@ -3289,3 +3289,24 @@ fn uninstall_says_when_shroudforge_may_not_start_any_more() {
     assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"[Chain]\r\nshroudforge-loader.dll\r\n");
     assert!(report.warnings.iter().any(|w| w.contains("ShroudForge may not start")), "{report:?}");
 }
+
+/// A Kiln proxy at `dinput8.dll` that is not the receipt's (an update that stopped halfway, a build put there by hand) goes
+/// to the backups at the uninstall, also where nothing was there before Kiln: with it the game would still start Kiln.
+#[test]
+fn uninstall_leaves_no_other_kiln_proxy_that_starts_kiln() {
+    let t = tmp("newer-proxy-uninstall");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("Enshrouded");
+    put(&game, "enshrouded.exe", b"MZ");
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let inst = client(&game);
+    install::install(&dirs, &inst, &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let newer = kiln_proxy("0.2.0-dev+newer");
+    put(&game, "dinput8.dll", &newer);
+    let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+    assert!(!game.join("dinput8.dll").exists(), "{report:?}");
+    assert!(!report.kept.contains(&"dinput8.dll".to_string()), "{report:?}");
+    assert!(in_backups(&game, "dinput8.dll").contains(&newer), "the file is not lost");
+    assert!(report.warnings.iter().any(|w| w.contains("so the game doesn't start Kiln any more")), "{report:?}");
+    assert!(install::read_receipt(&game).unwrap().is_none());
+}
