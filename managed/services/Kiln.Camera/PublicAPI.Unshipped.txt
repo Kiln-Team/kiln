@@ -1,6 +1,7 @@
 #nullable enable
 Kiln.CameraCapability.LocalCut = 8192 -> Kiln.CameraCapability
 Kiln.CameraCapability.LocalDetail = 16384 -> Kiln.CameraCapability
+*REMOVED*[KILNX038]Kiln.CameraCapability.LocalTurn = 32768 -> Kiln.CameraCapability
 Kiln.CameraCapability.LocalTurn = 32768 -> Kiln.CameraCapability
 Kiln.CameraOverride.CutAbove.get -> float?
 Kiln.CameraOverride.CutAbove.init -> void
@@ -20,29 +21,50 @@ Kiln.CameraCutSlope.RiseX.get -> float
 Kiln.CameraCutSlope.RiseX.init -> void
 Kiln.CameraCutSlope.RiseZ.get -> float
 Kiln.CameraCutSlope.RiseZ.init -> void
+*REMOVED*[KILNX038]Kiln.CameraProfile.Turn.get -> Kiln.CameraTurn?
 Kiln.CameraProfile.Turn.get -> Kiln.CameraTurn?
+*REMOVED*[KILNX038]Kiln.CameraProfile.Turn.init -> void
 Kiln.CameraProfile.Turn.init -> void
+*REMOVED*[KILNX038]Kiln.CameraTurn
 Kiln.CameraTurn
+*REMOVED*[KILNX038]Kiln.CameraTurn.<Clone>$() -> Kiln.CameraTurn!
 Kiln.CameraTurn.<Clone>$() -> Kiln.CameraTurn!
+*REMOVED*[KILNX038]Kiln.CameraTurn.CameraTurn() -> void
 Kiln.CameraTurn.CameraTurn() -> void
+*REMOVED*[KILNX038]Kiln.CameraTurn.DegreesPerSecond.get -> float
 Kiln.CameraTurn.DegreesPerSecond.get -> float
+*REMOVED*[KILNX038]Kiln.CameraTurn.DegreesPerSecond.init -> void
 Kiln.CameraTurn.DegreesPerSecond.init -> void
+*REMOVED*[KILNX038]Kiln.CameraTurn.Equals(Kiln.CameraTurn? other) -> bool
 Kiln.CameraTurn.Equals(Kiln.CameraTurn? other) -> bool
+*REMOVED*[KILNX038]Kiln.CameraTurn.PitchDegrees.get -> float
 Kiln.CameraTurn.PitchDegrees.get -> float
+*REMOVED*[KILNX038]Kiln.CameraTurn.PitchDegrees.init -> void
 Kiln.CameraTurn.PitchDegrees.init -> void
+*REMOVED*[KILNX038]Kiln.CameraTurn.RestsFor.get -> System.TimeSpan
 Kiln.CameraTurn.RestsFor.get -> System.TimeSpan
+*REMOVED*[KILNX038]Kiln.CameraTurn.RestsFor.init -> void
 Kiln.CameraTurn.RestsFor.init -> void
+*REMOVED*[KILNX038]Kiln.CameraTurn.YawDegrees.get -> float
 Kiln.CameraTurn.YawDegrees.get -> float
+*REMOVED*[KILNX038]Kiln.CameraTurn.YawDegrees.init -> void
 Kiln.CameraTurn.YawDegrees.init -> void
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TurnPitchDegrees.get -> float
 Kiln.CameraVisualSnapshot.TurnPitchDegrees.get -> float
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TurnPitchDegrees.init -> void
 Kiln.CameraVisualSnapshot.TurnPitchDegrees.init -> void
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TurnYawDegrees.get -> float
 Kiln.CameraVisualSnapshot.TurnYawDegrees.get -> float
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TurnYawDegrees.init -> void
 Kiln.CameraVisualSnapshot.TurnYawDegrees.init -> void
 ~override Kiln.CameraCutSlope.Equals(object obj) -> bool
 override Kiln.CameraCutSlope.GetHashCode() -> int
 ~override Kiln.CameraCutSlope.ToString() -> string
+*REMOVED*[KILNX038]override Kiln.CameraTurn.Equals(object? obj) -> bool
 override Kiln.CameraTurn.Equals(object? obj) -> bool
+*REMOVED*[KILNX038]override Kiln.CameraTurn.GetHashCode() -> int
 override Kiln.CameraTurn.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.CameraTurn.ToString() -> string!
 override Kiln.CameraTurn.ToString() -> string!
 static Kiln.CameraCutSlope.operator !=(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
 static Kiln.CameraCutSlope.operator ==(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
@@ -277,5 +299,7 @@ static Kiln.CameraSpeedRow.operator ==(Kiln.CameraSpeedRow? left, Kiln.CameraSpe
 static Kiln.CameraTilt.operator !=(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
 *REMOVED*[KILNX038]static Kiln.CameraTilt.operator ==(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
 static Kiln.CameraTilt.operator ==(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraTurn.operator !=(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool
 static Kiln.CameraTurn.operator !=(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraTurn.operator ==(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool
 static Kiln.CameraTurn.operator ==(Kiln.CameraTurn? left, Kiln.CameraTurn? right) -> bool

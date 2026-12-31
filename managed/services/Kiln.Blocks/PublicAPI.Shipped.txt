@@ -7254,18 +7254,34 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]Kiln.BoneClipBlock.Weight.init -> void
 [KILNX037]Kiln.BoneClipBlock.While.get -> Kiln.PlayerStateRef?
 [KILNX037]Kiln.BoneClipBlock.While.init -> void
+[KILNX037]Kiln.BoneRules
+[KILNX037]Kiln.BoneRules.<Clone>$() -> Kiln.BoneRules!
+[KILNX037]Kiln.BoneRules.Adjustable.get -> bool?
+[KILNX037]Kiln.BoneRules.Adjustable.init -> void
+[KILNX037]Kiln.BoneRules.BoneRules() -> void
+[KILNX037]Kiln.BoneRules.Equals(Kiln.BoneRules? other) -> bool
+[KILNX037]Kiln.BoneRules.FollowProportions.get -> bool?
+[KILNX037]Kiln.BoneRules.FollowProportions.init -> void
 [KILNX037]Kiln.BoneSetBlock
 [KILNX037]Kiln.BoneSetBlock.<Clone>$() -> Kiln.BoneSetBlock!
+[KILNX037]Kiln.BoneSetBlock.Adjustable.get -> bool
+[KILNX037]Kiln.BoneSetBlock.Adjustable.init -> void
 [KILNX037]Kiln.BoneSetBlock.BoneSetBlock() -> void
+[KILNX037]Kiln.BoneSetBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneRules!>!
+[KILNX037]Kiln.BoneSetBlock.Bones.init -> void
 [KILNX037]Kiln.BoneSetBlock.Equals(Kiln.BoneSetBlock? other) -> bool
 [KILNX037]Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?
 [KILNX037]Kiln.BoneSetBlock.Female.init -> void
+[KILNX037]Kiln.BoneSetBlock.FollowProportions.get -> bool
+[KILNX037]Kiln.BoneSetBlock.FollowProportions.init -> void
 [KILNX037]Kiln.BoneSetBlock.Model.get -> string!
 [KILNX037]Kiln.BoneSetBlock.Model.init -> void
 [KILNX037]Kiln.BoneSetBlock.Name.get -> string?
 [KILNX037]Kiln.BoneSetBlock.Name.init -> void
 [KILNX037]Kiln.BoneSetBlock.Rest.get -> string?
 [KILNX037]Kiln.BoneSetBlock.Rest.init -> void
+[KILNX037]Kiln.BoneSetBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>!
+[KILNX037]Kiln.BoneSetBlock.Springs.init -> void
 [KILNX037]Kiln.BoneSetBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>!
 [KILNX037]Kiln.BoneSetBlock.Strands.init -> void
 [KILNX037]Kiln.BoneSetBlock.Swing.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModelChainBlock!>!
@@ -7278,6 +7294,8 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]Kiln.BoneSetFemaleBlock.Equals(Kiln.BoneSetFemaleBlock? other) -> bool
 [KILNX037]Kiln.BoneSetFemaleBlock.Rest.get -> string?
 [KILNX037]Kiln.BoneSetFemaleBlock.Rest.init -> void
+[KILNX037]Kiln.BoneSetFemaleBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>?
+[KILNX037]Kiln.BoneSetFemaleBlock.Springs.init -> void
 [KILNX037]Kiln.BoneSetFemaleBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>?
 [KILNX037]Kiln.BoneSetFemaleBlock.Strands.init -> void
 [KILNX037]Kiln.CharacterColorBlock
@@ -7375,6 +7393,38 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]Kiln.RegionVolume.Radii.get -> System.Collections.Generic.IReadOnlyList<double>!
 [KILNX037]Kiln.RegionVolume.Radii.init -> void
 [KILNX037]Kiln.RegionVolume.RegionVolume() -> void
+[KILNX037]Kiln.SpringBlock
+[KILNX037]Kiln.SpringBlock.<Clone>$() -> Kiln.SpringBlock!
+[KILNX037]Kiln.SpringBlock.Bone.get -> string!
+[KILNX037]Kiln.SpringBlock.Bone.init -> void
+[KILNX037]Kiln.SpringBlock.Damping.get -> double
+[KILNX037]Kiln.SpringBlock.Damping.init -> void
+[KILNX037]Kiln.SpringBlock.Drag.get -> double
+[KILNX037]Kiln.SpringBlock.Drag.init -> void
+[KILNX037]Kiln.SpringBlock.Equals(Kiln.SpringBlock? other) -> bool
+[KILNX037]Kiln.SpringBlock.GravityScale.get -> double
+[KILNX037]Kiln.SpringBlock.GravityScale.init -> void
+[KILNX037]Kiln.SpringBlock.Inertia.get -> Kiln.SpringInertia
+[KILNX037]Kiln.SpringBlock.Inertia.init -> void
+[KILNX037]Kiln.SpringBlock.MaxOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringBlock.MaxOffset.init -> void
+[KILNX037]Kiln.SpringBlock.MaxSquash.get -> double
+[KILNX037]Kiln.SpringBlock.MaxSquash.init -> void
+[KILNX037]Kiln.SpringBlock.MaxTilt.get -> double
+[KILNX037]Kiln.SpringBlock.MaxTilt.init -> void
+[KILNX037]Kiln.SpringBlock.MinOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringBlock.MinOffset.init -> void
+[KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.get -> bool
+[KILNX037]Kiln.SpringBlock.ScaleWithBoneSize.init -> void
+[KILNX037]Kiln.SpringBlock.SpringBlock() -> void
+[KILNX037]Kiln.SpringBlock.Squash.get -> double
+[KILNX037]Kiln.SpringBlock.Squash.init -> void
+[KILNX037]Kiln.SpringBlock.Stiffness.get -> double
+[KILNX037]Kiln.SpringBlock.Stiffness.init -> void
+[KILNX037]Kiln.SpringBlock.Tilt.get -> double
+[KILNX037]Kiln.SpringBlock.Tilt.init -> void
+[KILNX037]Kiln.SpringBlock.Wind.get -> double
+[KILNX037]Kiln.SpringBlock.Wind.init -> void
 [KILNX037]Kiln.StrandBlock
 [KILNX037]Kiln.StrandBlock.<Clone>$() -> Kiln.StrandBlock!
 [KILNX037]Kiln.StrandBlock.BendStiffness.get -> Kiln.StrandCurve?
@@ -7436,6 +7486,9 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]override Kiln.BoneClipBlock.Equals(object? obj) -> bool
 [KILNX037]override Kiln.BoneClipBlock.GetHashCode() -> int
 [KILNX037]override Kiln.BoneClipBlock.ToString() -> string!
+[KILNX037]override Kiln.BoneRules.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BoneRules.GetHashCode() -> int
+[KILNX037]override Kiln.BoneRules.ToString() -> string!
 [KILNX037]override Kiln.BoneSetBlock.Equals(object? obj) -> bool
 [KILNX037]override Kiln.BoneSetBlock.GetHashCode() -> int
 [KILNX037]override Kiln.BoneSetBlock.ToString() -> string!
@@ -7453,6 +7506,9 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]override Kiln.RegionVolume.Equals(object? obj) -> bool
 [KILNX037]override Kiln.RegionVolume.GetHashCode() -> int
 [KILNX037]override Kiln.RegionVolume.ToString() -> string!
+[KILNX037]override Kiln.SpringBlock.Equals(object? obj) -> bool
+[KILNX037]override Kiln.SpringBlock.GetHashCode() -> int
+[KILNX037]override Kiln.SpringBlock.ToString() -> string!
 [KILNX037]override Kiln.StrandBlock.Equals(object? obj) -> bool
 [KILNX037]override Kiln.StrandBlock.GetHashCode() -> int
 [KILNX037]override Kiln.StrandBlock.ToString() -> string!
@@ -7471,6 +7527,8 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]static Kiln.BodyRegionBlock.operator ==(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
 [KILNX037]static Kiln.BoneClipBlock.operator !=(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
 [KILNX037]static Kiln.BoneClipBlock.operator ==(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+[KILNX037]static Kiln.BoneRules.operator !=(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
+[KILNX037]static Kiln.BoneRules.operator ==(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
 [KILNX037]static Kiln.BoneSetBlock.operator !=(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
 [KILNX037]static Kiln.BoneSetBlock.operator ==(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
 [KILNX037]static Kiln.BoneSetFemaleBlock.operator !=(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
@@ -7485,6 +7543,8 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]static Kiln.LookRef.operator ==(Kiln.LookRef left, Kiln.LookRef right) -> bool
 [KILNX037]static Kiln.RegionVolume.operator !=(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
 [KILNX037]static Kiln.RegionVolume.operator ==(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
+[KILNX037]static Kiln.SpringBlock.operator !=(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
+[KILNX037]static Kiln.SpringBlock.operator ==(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
 [KILNX037]static Kiln.StrandBlock.operator !=(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
 [KILNX037]static Kiln.StrandBlock.operator ==(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
 [KILNX037]static Kiln.StrandColliders.Body.get -> Kiln.StrandColliders!

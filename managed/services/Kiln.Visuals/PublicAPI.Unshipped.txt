@@ -96,6 +96,8 @@
 *REMOVED*[KILNX037]Kiln.BodyShape.IsNormal.get -> bool
 *REMOVED*[KILNX037]Kiln.BodyShape.Labels.get -> float?
 *REMOVED*[KILNX037]Kiln.BodyShape.Labels.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.OwnBones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneAdjustment!>!
+*REMOVED*[KILNX037]Kiln.BodyShape.OwnBones.init -> void
 *REMOVED*[KILNX037]Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
 *REMOVED*[KILNX037]Kiln.BodyShape.Proportions.init -> void
 *REMOVED*[KILNX037]Kiln.BodyShape.Step.get -> float?
@@ -105,6 +107,18 @@
 *REMOVED*[KILNX037]Kiln.BodyType
 *REMOVED*[KILNX037]Kiln.BodyType.Female = 0 -> Kiln.BodyType
 *REMOVED*[KILNX037]Kiln.BodyType.Male = 1 -> Kiln.BodyType
+*REMOVED*[KILNX037]Kiln.BoneAdjustment
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.<Clone>$() -> Kiln.BoneAdjustment!
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.BoneAdjustment() -> void
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.IsNormal.get -> bool
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Offset.init -> void
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Rotation.init -> void
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Scale.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Scale.init -> void
 *REMOVED*[KILNX037]Kiln.BoneClipEndedEvent
 *REMOVED*[KILNX037]Kiln.BoneClipEndedEvent.Character.get -> Kiln.EntityId
 *REMOVED*[KILNX037]Kiln.BoneClipEndedEvent.Clip.get -> string!
@@ -136,11 +150,15 @@
 *REMOVED*[KILNX037]Kiln.BonePlayOptions.Weight.get -> float?
 *REMOVED*[KILNX037]Kiln.BonePlayOptions.Weight.init -> void
 *REMOVED*[KILNX037]Kiln.BoneSetInfo
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Mod.get -> string!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
 *REMOVED*[KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
 *REMOVED*[KILNX037]Kiln.BoneSize
 *REMOVED*[KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
@@ -625,6 +643,35 @@
 *REMOVED*[KILNX037]Kiln.PlayingBoneClip.StartedMs.init -> void
 *REMOVED*[KILNX037]Kiln.PlayingBoneClip.Weight.get -> float
 *REMOVED*[KILNX037]Kiln.PlayingBoneClip.Weight.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia
+*REMOVED*[KILNX037]Kiln.SpringInertia.Angular.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInertia.Angular.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.Deconstruct(out double Linear, out double Vertical, out double Angular) -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.Equals(Kiln.SpringInertia other) -> bool
+*REMOVED*[KILNX037]Kiln.SpringInertia.Linear.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInertia.Linear.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.SpringInertia() -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1) -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.SpringInertia(double all) -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.Vertical.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInertia.Vertical.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInfo
+*REMOVED*[KILNX037]Kiln.SpringInfo.<Clone>$() -> Kiln.SpringInfo!
+*REMOVED*[KILNX037]Kiln.SpringInfo.Bone.get -> string!
+*REMOVED*[KILNX037]Kiln.SpringInfo.Damping.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Drag.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
+*REMOVED*[KILNX037]Kiln.SpringInfo.GravityScale.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
+*REMOVED*[KILNX037]Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.SpringInfo.MaxSquash.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.MaxTilt.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
+*REMOVED*[KILNX037]Kiln.SpringInfo.Squash.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Stiffness.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Tilt.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Wind.get -> double
 *REMOVED*[KILNX037]Kiln.StrandInfo
 *REMOVED*[KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
 *REMOVED*[KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
@@ -704,6 +751,9 @@
 *REMOVED*[KILNX037]override Kiln.BodyShape.Equals(object? obj) -> bool
 *REMOVED*[KILNX037]override Kiln.BodyShape.GetHashCode() -> int
 *REMOVED*[KILNX037]override Kiln.BodyShape.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneAdjustment.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BoneAdjustment.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BoneAdjustment.ToString() -> string!
 *REMOVED*[KILNX037]override Kiln.BoneClipInfo.ToString() -> string!
 *REMOVED*[KILNX037]override Kiln.BonePlayOptions.Equals(object? obj) -> bool
 *REMOVED*[KILNX037]override Kiln.BonePlayOptions.GetHashCode() -> int
@@ -788,6 +838,10 @@
 *REMOVED*[KILNX037]override Kiln.PlayingBoneClip.Equals(object? obj) -> bool
 *REMOVED*[KILNX037]override Kiln.PlayingBoneClip.GetHashCode() -> int
 *REMOVED*[KILNX037]override Kiln.PlayingBoneClip.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.SpringInertia.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.SpringInfo.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.SpringInfo.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.SpringInfo.ToString() -> string!
 *REMOVED*[KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
 *REMOVED*[KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
 *REMOVED*[KILNX037]override Kiln.StrandInfo.ToString() -> string!
@@ -833,6 +887,9 @@
 *REMOVED*[KILNX037]static Kiln.BodyShape.Uniform(float factor) -> Kiln.BodyShape!
 *REMOVED*[KILNX037]static Kiln.BodyShape.operator !=(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
 *REMOVED*[KILNX037]static Kiln.BodyShape.operator ==(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneAdjustment.Euler(float x, float y, float z) -> Kiln.BoneAdjustment!
+*REMOVED*[KILNX037]static Kiln.BoneAdjustment.operator !=(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneAdjustment.operator ==(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
 *REMOVED*[KILNX037]static Kiln.BonePlayOptions.operator !=(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
 *REMOVED*[KILNX037]static Kiln.BonePlayOptions.operator ==(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
 *REMOVED*[KILNX037]static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
@@ -848,11 +905,15 @@
 *REMOVED*[KILNX037]static Kiln.CharacterBones.ClearAll(Kiln.EntityId character) -> void
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Clips.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneClipInfo!>!
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.DrawnBone?
+*REMOVED*[KILNX037]static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.get -> float
+*REMOVED*[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.set -> void
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Playing(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayingBoneClip!>!
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool
 *REMOVED*[KILNX037]static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!
 *REMOVED*[KILNX037]static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
 *REMOVED*[KILNX037]static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
@@ -980,6 +1041,11 @@
 *REMOVED*[KILNX037]static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
 *REMOVED*[KILNX037]static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
 *REMOVED*[KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInertia.implicit operator Kiln.SpringInertia(double all) -> Kiln.SpringInertia
+*REMOVED*[KILNX037]static Kiln.SpringInertia.operator !=(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
 *REMOVED*[KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 *REMOVED*[KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 *REMOVED*[KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
@@ -1004,6 +1070,8 @@
 *REMOVED*~[KILNX037]override Kiln.HiddenRegion.Equals(object obj) -> bool
 *REMOVED*~[KILNX037]override Kiln.HiddenRegion.ToString() -> string
 *REMOVED*~[KILNX037]override Kiln.LookItemRef.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.SpringInertia.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.SpringInertia.ToString() -> string
 *REMOVED*~[KILNX037]override Kiln.VoicePackRef.Equals(object obj) -> bool
 Kiln.Appearance
 Kiln.BodyPartInfo
@@ -1858,9 +1926,9 @@ Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
 Kiln.SpringInfo.MaxSquash.get -> double
 Kiln.SpringInfo.MaxTilt.get -> double
 Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
-Kiln.SpringInfo.Stiffness.get -> double
 Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
 Kiln.SpringInfo.Squash.get -> double
+Kiln.SpringInfo.Stiffness.get -> double
 Kiln.SpringInfo.Tilt.get -> double
 Kiln.SpringInfo.Wind.get -> double
 Kiln.StrandInfo

@@ -317,3 +317,5 @@ static Kiln.Mods.SkippedStarts.get -> System.Collections.Generic.IReadOnlyList<K
 static Kiln.Mods.TryAgain(string! kind, string! id) -> bool
 Kiln.EcsProgramContext.ClientIncarnation.get -> uint
 static Kiln.EcsPrograms.ClientIncarnation(Kiln.EntityId entity) -> uint
+*REMOVED*const Kiln.Mods.ApiVersion = "0.2.86" -> string!
+const Kiln.Mods.ApiVersion = "1.0.0" -> string!

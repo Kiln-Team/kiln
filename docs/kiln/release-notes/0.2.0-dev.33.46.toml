@@ -5,6 +5,7 @@ channels = ["dev"]
 headline = "Parts that mods add to your body should now follow your proportions, get sliders of their own and swing softly."
 summary  = "Kiln, the framework for Enshrouded mods, a patch: parts that mods add to your body should follow your proportions, get sliders of their own and swing softly, and Kiln should cost less time while you play."
 hold     = ""
+unchecked = "The full check ran on the commit that was built, and 966 of its 973 steps are green. The other seven were each looked at by hand. Two tests of the model cook are red in the check because their list of files lacks what they read; with the whole source tree all 35 pass. The test of compiled looks needs a finished kiln, and is green with this release's own. One managed test and one Rust test failed once and were green when repeated. One timing test needs about the 1.5 milliseconds it is allowed on a rented machine, and was green in five of six repeats. One test was lost when its machine left the check, and is green by itself."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.46, a patch: parts that mods add to your body should follow your proportions, get sliders of their own and swing softly, and Kiln should cost less time while you play."
