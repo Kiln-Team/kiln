@@ -31,7 +31,7 @@
 // has it) gets the parts drawn as the game's instead (debug.stats().reports) after each look.
 import * as THREE from 'three';
 import { drawnHeight } from '../look-parts.js';
-import { drawOfSpike, gamePartFor, jointCountOf, materialDesc, normaliseArt, normaliseDraw, parseGeometry, parseGroup, parseIndex, partsToDraw, poseOf, textureSource } from './format.js';
+import { drawOfSpike, gamePartFor, jointCountOf, materialDesc, materialFlags, normaliseArt, normaliseDraw, parseGeometry, parseGroup, parseIndex, partsToDraw, poseOf, textureSource } from './format.js';
 import { clampZoom, creatorCamera, mixCamera, skinMatrices, tintBytes, VIEW_NAMES } from './maths.js';
 import { createMaterial, DEBUG_MODES, disposeMaterial, passesOf, sharedUniforms } from './material.js';
 import { buildStage, LOOK } from './stage.js';
@@ -411,11 +411,30 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
         const artFound = !modFound && ref ? findArtMaterial(ref) : null;
         const found = modFound ?? artFound;
         if (found) {
-          // the material is lit by vertex normals: a file without them gets its own worked out, as the cook does
-          if (!pc.geometry.getAttribute('normal')) pc.geometry.computeVertexNormals();
           const smFlags = artFound ? submeshFlagsFor(artFound.id) : null;
           const baseDesc = materialDesc(found.mat, smFlags);
           const desc = item && !tints ? untinted(baseDesc) : baseDesc;
+          // the material is lit by vertex normals and (for normal maps / anisotropic specular) vertex tangents: a file
+          // without them gets its own worked out, as the cook does (tools/modelcook cook/rendermodel.py)
+          if (!pc.geometry.getAttribute('normal')) pc.geometry.computeVertexNormals();
+          if (!pc.geometry.getAttribute('tangent') && pc.geometry.getAttribute('uv') && pc.geometry.index
+              && (desc.maps?.normal || materialFlags(desc).has('EnableAnisotropicSpecular'))) {
+            pc.geometry.computeTangents();
+            const ta = pc.geometry.getAttribute('tangent'), na = pc.geometry.getAttribute('normal');
+            if (ta && na) {
+              for (let i = 0; i < ta.count; i++) {
+                const tx = ta.getX(i), ty = ta.getY(i), tz = ta.getZ(i);
+                if (tx * tx + ty * ty + tz * tz < 1e-12) {
+                  const nx = na.getX(i), ny = na.getY(i), nz = na.getZ(i);
+                  const ax = Math.abs(nz) < 0.9 ? 0 : 1, az = Math.abs(nz) < 0.9 ? 1 : 0;
+                  const x = ny * az, y = nz * ax - nx * az, z = -ny * ax;
+                  const len = Math.hypot(x, y, z) || 1;
+                  ta.setXYZW(i, x / len, y / len, z / len, 1);
+                }
+              }
+              ta.needsUpdate = true;
+            }
+          }
           const hasColor = !!pc.geometry.getAttribute('color');
           const flags = [...(desc.renderFlags ?? [])].sort().join(',');
           const modSig = modFound ? JSON.stringify(found.mat) : '';

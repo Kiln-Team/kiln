@@ -782,6 +782,7 @@ test("mod body part with materials mapping draws with the game's skin shader and
 test("mod body part mapped to a mod MaterialBlock draws its preview textures, tints live, supports dithered passes, and frees cleanly", async ({ page }) => {
   const cm = makeCubeman();
   cm.files.set("modded/looks/sleeves/_mat/albedo.png", cm.files.get("tex/skin-albedo.png")!);
+  cm.files.set("modded/looks/sleeves/_mat/normal.png", cm.files.get("tex/flat-normal.png")!);
   cm.files.set("modded/looks/sleeves/_mat/tint0.png", cm.files.get("tex/body-tint0.png")!);
   cm.files.set("modded/looks/sleeves/_mat/params.png", cm.files.get("tex/params.png")!);
   await serve(page, cm);
@@ -798,11 +799,30 @@ test("mod body part mapped to a mod MaterialBlock draws its preview textures, ti
     guid: "11111111-2222-5333-8444-555555555555",
     pbrFlags: ["SampleAo"], renderFlags: [], tintBits: 1, texCoordScaling: [1, 1],
     constantReflectance: 0.5, albedoVertexColorSwizzle: 255, anisotropyStrength: 0,
-    maps: { albedo: "modded/looks/sleeves/_mat/albedo.png", params: "modded/looks/sleeves/_mat/params.png", tint0: "modded/looks/sleeves/_mat/tint0.png" },
+    maps: { albedo: "modded/looks/sleeves/_mat/albedo.png", normal: "modded/looks/sleeves/_mat/normal.png", params: "modded/looks/sleeves/_mat/params.png", tint0: "modded/looks/sleeves/_mat/tint0.png" },
   };
   const st0 = await mount(page, drawWithModMat(skinMat));
   expect(st0.parts.find((p: { slot: string }) => p.slot === "upperArms")).toMatchObject({ kind: "gltf", meshes: ["upperArms:mod:sleeve:skin-block:opaque"] });
   expect(st0.reports).toEqual([]);
+  // a normal-mapped mod glTF without a TANGENT attribute gets unit vertex tangents (as the cook computes)
+  const tanCheck = await page.evaluate(() => {
+    let found = false, minLen = Infinity, maxLen = 0;
+    (window as unknown as Win).__cv.view.debug.scene.traverse((o: any) => {
+      if (o.isMesh && o.name === "upperArms:mod:sleeve:skin-block:opaque") {
+        const ta = o.geometry.getAttribute("tangent");
+        if (!ta) return;
+        found = true;
+        for (let i = 0; i < ta.count; i++) {
+          const l = Math.hypot(ta.getX(i), ta.getY(i), ta.getZ(i));
+          minLen = Math.min(minLen, l); maxLen = Math.max(maxLen, l);
+        }
+      }
+    });
+    return { found, minLen, maxLen };
+  });
+  expect(tanCheck.found).toBe(true);
+  expect(tanCheck.minLen).toBeGreaterThan(0.99);
+  expect(tanCheck.maxLen).toBeLessThan(1.01);
   await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("albedo"));
   const skinAlbedo = srgbRow([242, 232, 224]);
   const skin = M.tintBytes(COLOURS.skin), brows = M.tintBytes(COLOURS.eyebrows), eyes = M.tintBytes(COLOURS.eyes);
