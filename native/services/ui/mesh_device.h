@@ -4,6 +4,7 @@
 // gate: binder localRender (the caller supplies a matched primary pass and GPU frame clock)
 #pragma once
 #include <windows.h>
+#include "mesh_camera.h"
 #include "mesh_space.h"
 #include "frame_stages.h"
 #include "game_functions/render.g.h"
@@ -32,7 +33,7 @@ struct EarlyFields {
 struct Fields {
     UploadFields upload;
     uint32_t device{}, backend{}, heap{}, view{}, projection{}, writer{}, chunk{}, width{}, height{},
-             type{}, samples{}, layers{}, mips{}, format{}, usage{}, backing{}, vertex_stride{};
+             type{}, samples{}, layers{}, mips{}, format{}, usage{}, backing{}, vertex_stride{}, input_camera{};
     bool resolve() {
         auto feature = [](const char* k) { return g_api->feature({k,std::strlen(k)}); };
         auto field = [](const char* k, uint32_t& out) {
@@ -42,6 +43,8 @@ struct Fields {
             return true;
         };
         uint32_t wp{}, end{}, count{};
+        // Where a client has no such field, models are drawn with the matrices of the frame before.
+        if (g_api && g_api->constant && !field("second/input.camera", input_camera)) input_camera = 0;
         return g_api && g_api->feature && g_api->constant && feature("render.mesh_device") &&
             feature("render.mesh_space") && feature("render.frame_output") &&
             upload.load(field) && field("preview/owner.device", device) &&
@@ -116,6 +119,8 @@ struct Graphics {
             !texture(target.colour,97,8,target_image,target.width,target.height) ||
             !fetch(f.state,l.view,target.camera.view) || !fetch(f.state,l.projection,target.camera.projection) ||
             !target.camera.view.valid() || !target.camera.projection.valid()) return false;
+        // The state's are the frame before's until the draw is over.
+        if (kphoto::View now{}; l.input_camera && fetch(Word(f.input),l.input_camera,now)) this_frame(now,target.camera);
         auto& p = target.camera.projection.v;
         // After AA only. Remove just the temporal sampling offsets of a symmetric view.
         if (s.bit == KILN_RENDER_AFTER_SCENE && p[11] == 1 && !p[15] && std::abs(p[8]) < .01f &&
@@ -132,6 +137,9 @@ struct Graphics {
              size.x!=w || size.y!=h))) return Reason::viewport;
         if (p[0]<=0 || p[5]==0 || p[10]>0 || p[11]!=1 || p[14]<=0 || p[15]!=0 ||
             std::abs(p[8])*w>2.01f || std::abs(p[9])*h>2.01f) return Reason::projection;
+        // The temporal offset is the frame before's too, and up to a pixel away from this frame's. None is nearer, and it is
+        // the same at every stage: a later pass of a model needs the very camera of its colour.
+        p[8] = p[9] = 0;
         target.exposure = previous;
         if (s.bit==KILN_RENDER_BEFORE_AA &&
             !fetch(Word(s.description),e.exposure,target.exposure)) return Reason::exposure;

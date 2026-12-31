@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Production mesh recorder over a strict substitute for the game graphics device.
+#include "../mesh_camera.h"
 #include "../mesh_space.h"
 #include <cassert>
 #include <cstdio>
@@ -254,6 +255,64 @@ void upright() {
     }
     std::puts("mesh: models stand upright, move with the world and keep still in the motion picture");
 }
+// kiln#528: the state's matrices are the frame before's while the game draws, so a picture trailed as the camera turned. With
+// the draw's own input a point lands where Kiln's world labels (render_math.h, seen in the game) put it, on every frame.
+void this_frames_camera() {
+    constexpr float width = 1280, height = 720, near = .1f, far = 1000;
+    const auto turned = [](double yaw, double pitch) {  // y up, left-handed: right and up are positive
+        const double a = std::sin(yaw / 2), b = std::cos(yaw / 2), c = std::sin(-pitch / 2), d = std::cos(-pitch / 2);
+        return std::array<float,4>{float(b * c), float(a * d), float(-a * c), float(b * d)};
+    };
+    const auto camera = [&](double x, double y, double z, double yaw, double pitch, float fov) {
+        kphoto::View v{};
+        const double at[3] = {x, y, z};
+        for (int i = 0; i < 3; ++i) v.position[i] = int64_t(std::llround(at[i] * 4294967296.0)), v.scale[i] = 1;
+        const auto q = turned(yaw, pitch);
+        std::copy(q.begin(), q.end(), v.rotation);
+        v.near_plane = near; v.far_plane = far; v.fov = fov;
+        return v;
+    };
+    Projection state{};  // what the last frame left, at a lens of 60 degrees
+    auto& p = state.projection.v;
+    p[5] = 1 / std::tan(.5235988f); p[0] = p[5] * height / width; p[10] = -near / (far - near); p[11] = 1;
+    p[14] = near * far / (far - near); p[15] = 0;
+    const double eye[3] = {1204.25, 87.5, -3310.75};
+    assert(this_frame(camera(eye[0], eye[1], eye[2], 0, 0, 1.0471976f), state));
+    double worst = 0, behind = 0;
+    for (double yaw : {-2.8, -.6, 0., .03, .6, 1.5}) for (double pitch : {-.5, -.1, 0., .3}) for (float fov : {1.0471976f, .7f}) {
+        const auto in = camera(eye[0] + yaw, eye[1] + pitch, eye[2], yaw, pitch, fov);
+        krender::Camera label{{eye[0] + yaw, eye[1] + pitch, eye[2]}, {}, fov, near};
+        std::copy(std::begin(in.rotation), std::end(in.rotation), label.rot);
+        // 5 m ahead, a little to the right and above
+        double ahead[3], local[3] = {.8, .6, 5};
+        krender::quat_rotate(label.rot, local, ahead);
+        const double world[3] = {label.pos[0] + ahead[0], label.pos[1] + ahead[1], label.pos[2] + ahead[2]};
+        float want[3];
+        assert(krender::project(label, world, width, height, want));
+        const auto off = [&](const Projection& c) {
+            Vertex v{{float(world[0]), float(world[1]), float(world[2]), 1}, {}, {}}, out{};
+            assert(c.project(Matrix::identity(), v, out));
+            const double x = (out.clip[0] / out.clip[3] * .5 + .5) * width, y = (.5 - out.clip[1] / out.clip[3] * .5) * height;
+            return std::hypot(x - want[0], y - want[1]);
+        };
+        auto now = state;
+        assert(this_frame(in, now));
+        worst = std::max(worst, off(now));
+        if (yaw == .03 && !pitch && fov > 1) behind = off(state);
+        assert(now.projection.v[10] == p[10] && now.projection.v[14] == p[14]);
+    }
+    std::printf("mesh: this frame's camera within %.3f pixels of the labels, the frame before's %.0f pixels away at 1.7 degrees a frame\n",
+                worst, behind);
+    assert(worst < .5 && behind > 10);
+    // no camera: nothing changes
+    auto kept = state;
+    kphoto::View none{};
+    assert(!this_frame(none, kept) && !std::memcmp(&kept, &state, sizeof kept));
+    // a picture of the map keeps its projection
+    auto map = camera(0, 0, 0, 0, 0, .7f);
+    map.kind = 1;
+    assert(this_frame(map, kept) && !std::memcmp(&kept.projection, &state.projection, sizeof kept.projection));
+}
 void replacement() {
     Fake g;
     Recorder r;
@@ -300,6 +359,6 @@ void replacement() {
 }
 }
 int main() {
-    idle(); check_inputs(); upright(); faults(); replacement(); final_frame();
+    idle(); check_inputs(); upright(); this_frames_camera(); faults(); replacement(); final_frame();
     std::puts("mesh: 128 byte draw, 18 failure sites, concurrent replacement, ordered owners and completion passed");
 }

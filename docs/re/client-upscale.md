@@ -175,6 +175,13 @@ What `native/services/ui/faces_depth.cpp` and `scene_picture.cpp` rely on (sigdb
   description: 1 copy from, 2 copy to, 4 sampled, 8 colour attachment, `0x10` and `0x20` depth, `0x40` storage.
 - PassRecord returns early for state 0 (no upscaler), after Kiln's own link has run: a second view needs no upscaler.
 - The scene draw (`0x12dd40`) writes the view state's matrices as its last act. Read before that they are the frame before's.
+  At `0x13f7ea` it copies the camera of its input (4th argument, `+0x38`) to `+0xfc0`, then the view to `+0x1000`, the view
+  without its place to `+0x1040`, the projection to `+0x1080`, the one with the temporal offset to `+0x10c0` and that offset
+  to `+0x1100`. Near its start (`0x12f19e`) it reads them as the last frame's. So a stage inside the draw has to make this
+  frame's view from the input, as the game does (`0xf8d880`: the rotation turned round, one over the scale, minus the 32.32
+  place): `native/services/ui/mesh_camera.h`. This frame's offset lies on the draw's stack until PassRecord's third argument
+  carries it in pixels at `+0` (2x/width, -2y/height in the matrix); its index is
+  `+0xf68`, 0 to 63 (`0x11cad0`; the first of the three upscalers makes its own).
 - The game's own scene depth is described at `0x14b8b0` to `0x14b958`: format 126 (D32), usage bits 4 and 2, and the word
   `0x0104` at description `+0x2d` (sigdb `client.d/view-target.json`).
 

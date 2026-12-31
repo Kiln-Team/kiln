@@ -63,7 +63,7 @@ KilnResult field(KilnStr key,int64_t* out) {
         {"preview/texture.layers",14},{"preview/texture.mips",16},{"preview/texture.samples",17},{"preview/texture.usage",18},
         {"preview/texture.image",24},{"mesh/vertices.stride",34},
         {"mesh/state.depth_index",160},{"mesh/state.viewport",168},{"mesh/state.half",184},
-        {"upscale/client.in.render",112},{"mesh/input.exposure",160},{"mesh/input.motion",48}
+        {"upscale/client.in.render",112},{"mesh/input.exposure",160},{"mesh/input.motion",48},{"second/input.camera",56}
     };
     for (const auto& [name,v] : table) if (n == name) { *out=v; return KILN_OK; }
     return KILN_ERR_NOT_FOUND;
@@ -511,6 +511,24 @@ void run() {
     step(); proj.v[10]=.1f; camera.put(80,proj); aa(); assert(passes.empty());
     proj.v[10]=0; camera.put(80,proj);
     step(); aa(); assert(passes=="CZ");
+    // kiln#528: while the game draws, the state holds the frame before's matrices. The draw's own input says where the camera is.
+    {
+        Mem draw_input;
+        kphoto::View now{};
+        now.rotation[3]=1; now.position[0]=int64_t(3)<<32; now.near_plane=.1f; now.far_plane=1000; now.fov=1.5707963f;
+        for (float& v : now.scale) v=1;
+        Vertex drawn[3];
+        const auto first=[&]{ std::memcpy(drawn,memory.data,sizeof drawn); return drawn[0].clip[0]; };
+        step(); aa(); const float before=first();
+        draw_input.put(56,now); f.input=draw_input.data;
+        step(); aa(); assert(passes=="CZ" || passes=="CZM");
+        const float moved=first();
+        assert(std::abs(moved-(before-3))<1e-4f);  // 3 m to the right, at a lens of 90 degrees and no temporal offset
+        now.scale[1]=0; draw_input.put(56,now);
+        step(); aa(); assert(std::abs(first()-before)<1e-4f);  // no camera: as before, and still drawn
+        f.input=nullptr;
+        step(); aa();
+    }
     d.stage=0; assert(submit(11,a,&d,&next)==KILN_OK);
     step(); stage(KILN_RENDER_BEFORE_WATER,Place::water); assert(passes=="CZ");
     f.water_returned=true;

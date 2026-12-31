@@ -371,8 +371,11 @@ has three position, two UV and four tint floats. Indices are unsigned 32-bit
 triangle lists. The caller retains its input buffers.
 
 Kiln borrows a graph image each frame. The CPU projects indexed vertices through
-the current view, removes symmetric temporal jitter for completed colour and
-checks the mapped range before copying. The pass loads single-sample RGBA16F and
+the view of the frame that is being drawn and checks the mapped range before
+copying. It makes that view from the camera in the draw's own input: the matrices
+in the game's view state are the frame before's until the draw is over (before
+1.0.2-beta.1 those were used, and a model trailed by one frame while the camera
+moved). No temporal offset is added at any stage. The pass loads single-sample RGBA16F and
 blends premultiplied source over it. It never writes history. The recorder leaves
 the game at least 128 handles and 8 MiB beyond another 64 KiB upload. A pressure
 failure skips that frame. The game's camera has y up and each pass starts with a
@@ -398,7 +401,8 @@ Auto takes the first compatible early stage, ending with AA. Choose
 completed colour explicitly and turn depth off for that stage. A colour draw consumes
 the frame even if a later contribution fails.
 
-Before AA the scene still uses its jittered projection and pre-exposure.
+Before AA the scene still uses its jittered projection and pre-exposure; a model
+is drawn without the offset, up to half a pixel from the scene.
 Only a matched primary view, viewport and single-sample image qualify.
 Reverse-Z rejects fragments below the sampled value. Opaque writes use a
 separate depth attachment pass with greater-or-equal testing. Half depth
