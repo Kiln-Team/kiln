@@ -396,9 +396,9 @@ internal static unsafe class ScreenRelay
     private static void OnPlay(uint token, ScreenNative.PlacedEffect n)
     {
         Interlocked.Increment(ref _received);
+        if (!ScreenEffects.LocalTakes(n.Place)) return;
         var t = ScreenNative.T;
-        if (t == null || !ScreenEffects.LocalAvailable) return;
-        var h = ScreenEffects.PlayNative(t, 0, n);
+        var h = new ScreenHandle(t->Play(0, &n.V1));
         lock (Lock)
         {
             if (Received.Count > 256)

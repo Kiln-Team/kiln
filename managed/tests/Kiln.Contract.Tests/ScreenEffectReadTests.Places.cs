@@ -26,7 +26,7 @@ public sealed unsafe partial class ScreenEffectReadTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeWorldStatus(ScreenNative.Status* s)
     {
-        s->Enabled = 1;
+        s->Enabled = (byte)(_screenOff ? 0 : 1);
         if (s->Size < sizeof(ScreenNative.WorldStatus)) return 0;
         var w = (ScreenNative.WorldStatus*)s;
         w->Available = (byte)(_worldWhy.Length == 0 ? 1 : 0);
@@ -40,11 +40,13 @@ public sealed unsafe partial class ScreenEffectReadTests
     }
 
     private static string _worldWhy = "";
+    private static bool _screenOff;  // the pass over everything failed
 
     /// <summary>kiln.screen since 1.1.1, as a fake whose header is <paramref name="size"/> bytes (88: with effect_of).</summary>
     private void PlacesScreen(uint size = 88)
     {
         _worldWhy = "";
+        _screenOff = false;
         var t = Alloc<ScreenNative.PlacesTable>();
         t->V1.V1.Header = new ServiceHeader { Size = size, Version = 1 };
         t->V1.V1.GetStatus = &FakeWorldStatus;
@@ -110,7 +112,7 @@ public sealed unsafe partial class ScreenEffectReadTests
         Assert.Equal(full, Read("""{ "place": "world", "distance": { "from": 10, "full": 60, "sky": 0.5, "around": "camera" } }"""));
         Assert.Equal(full, Read(JsonSerializer.Serialize(full, o)));
         Assert.Contains("\"place\":\"world\"", JsonSerializer.Serialize(full, o));
-        foreach (var wrong in new[] { """{ "place": "hud" }""", """{ "place": 1 }""", """{ "distance": "far" }""", """{ "distance": { "form": 3 } }""", """{ "distance": { "around": "sun" } }""", """{ "distance": { "around": 1 } }""" })
+        foreach (var wrong in new[] { """{ "place": "hud" }""", """{ "place": 1 }""", """{ "distance": "far" }""", """{ "distance": { "form": 3 } }""", """{ "distance": { "from": "10" } }""", """{ "distance": { "around": "sun" } }""", """{ "distance": { "around": 1 } }""" })
             Assert.Throws<JsonException>(() => Read(wrong));
     }
 
@@ -162,6 +164,32 @@ public sealed unsafe partial class ScreenEffectReadTests
         Assert.Null(ScreenEffects.EffectOf(h));
         Assert.False(ScreenEffects.Status().World.Available);
         Assert.NotEqual("", ScreenEffects.Status().World.Reason);
+    }
+
+    [Fact]
+    public void The_two_places_fail_on_their_own()
+    {
+        ClientIn(ClientState.Remote);
+        PlacesScreen();
+        _screenOff = true;
+        Assert.False(ScreenEffects.Available);
+        Assert.True(ScreenEffects.WorldAvailable);
+        Assert.True(ScreenEffects.Status() is { Available: false, Enabled: false, World.Available: true });
+        Assert.True(ScreenEffects.Play(new ScreenEffect { Exposure = 1 }).IsNone);
+        Assert.Equal(0, _plays);
+        Assert.False(ScreenEffects.Play(new ScreenEffect { Distance = 20 }).IsNone);
+        Assert.Equal((1, 1u), (_plays, _played.Place));
+        // and what a server sends
+        var ch = ScreenRelay.Register(new NetChannel("kiln:test-screen", "1", false, null, 65536));
+        var ctx = new NetContext(ch, new NetPeer(5), NetDirection.ToClient);
+        var fields = ScreenRelay.Fields(ScreenNative.From(new ScreenEffect { Exposure = 2 }));
+        ch.ById[1].Handler!(new ScreenRelay.PlayMsg(7, fields), ctx);
+        Assert.Equal(1, _plays);
+        ch.ById[4].Handler!(new ScreenRelay.PlayPlacedMsg(8, fields, 1, 0, -1, 1, 0), ctx);
+        Assert.Equal((2, 2f), (_plays, _played.V1.Exposure));
+        _screenOff = false;
+        ch.ById[4].Handler!(new ScreenRelay.PlayPlacedMsg(9, fields, 2, 0, -1, 1, 0), ctx);
+        Assert.Equal(2, _plays);  // a place of a later Kiln's: kiln.screen would draw it over everything
     }
 
     [Fact]

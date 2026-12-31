@@ -97,9 +97,7 @@ public static unsafe class ScreenEffects
         {
             if (VfxCore.ServerSide) return ScreenRelay.Open;
             var t = ScreenNative.T;
-            if (t == null || ScreenNative.EffectOfFn == null) return false;
-            var s = ScreenNative.ReadStatus(t);
-            return s.V1.Enabled != 0 && s.Available != 0;
+            return t != null && ScreenNative.ReadStatus(t).Available != 0;
         }
     }
 
@@ -247,7 +245,7 @@ public static unsafe class ScreenEffects
         ref var s = ref all.V1;
         var reason = Text(all.V1.Reason, 128);
         var world = ScreenNative.EffectOfFn == null ? new ScreenWorldStatus(false, 0, 0, 0, 0, 0, "this kiln.screen draws over everything only")
-            : new ScreenWorldStatus(s.Enabled != 0 && all.Available != 0, (int)all.Playing, (long)all.Frames, (int)all.Width, (int)all.Height, all.GpuMs, Text(all.WorldReason, 160));
+            : new ScreenWorldStatus(all.Available != 0, (int)all.Playing, (long)all.Frames, (int)all.Width, (int)all.Height, all.GpuMs, Text(all.WorldReason, 160));
         return new ScreenStatus(Available, true, s.Enabled != 0, s.Ready != 0, (int)s.Playing, s.Transfer switch { 0 => "linear", 1 => "sRGB", _ => "PQ" },
             (int)s.Width, (int)s.Height, s.Format, (long)s.Plays, (long)s.Refused, (long)s.Frames, (long)s.Skipped, s.PipelineMs, reason, ScreenRelay.Open,
             ScreenRelay.Sent, ScreenRelay.ReceivedCount) { World = world };
@@ -270,23 +268,25 @@ public static unsafe class ScreenEffects
 
     internal static ScreenHandle PlayLocal(ScreenEffect effect, ulong owner)
     {
-        var t = ScreenNative.T;
-        if (t == null || !LocalAvailable)
+        var n = ScreenNative.Placed(effect);
+        if (!LocalTakes(n.Place))
         {
             if (Interlocked.Exchange(ref _warnedOff, 1) == 0)
-                ScreenLog.Warn(t == null ? "kiln.screen is not here (a dedicated server, kiln-screen.dll missing, or off by kiln/config/screen.json): nothing shows"
+                ScreenLog.Warn(ScreenNative.T == null ? "kiln.screen is not here (a dedicated server, kiln-screen.dll missing, or off by kiln/config/screen.json): nothing shows"
                                          : "kiln.screen is off: nothing shows (its log line says why)");
             return ScreenHandle.None;
         }
-        return PlayNative(t, owner, ScreenNative.Placed(effect));
+        return new ScreenHandle(ScreenNative.T->Play(owner, &n.V1));
     }
 
-    // An older kiln.screen would read an effect on the world as one over everything: there it isn't played.
-    internal static ScreenHandle PlayNative(ScreenNative.Table* t, ulong owner, ScreenNative.PlacedEffect n)
+    /// <summary>Whether to hand kiln.screen an effect for this place. The two places fail on their own. What the world lacks kiln.screen says itself as it
+    /// refuses; one from before 1.1.1 would draw it over everything, and so would this one with a place it doesn't know.</summary>
+    internal static bool LocalTakes(uint place) => place switch
     {
-        if (n.Place != (uint)ScreenPlace.Screen && ScreenNative.EffectOfFn == null) return ScreenHandle.None;
-        return new ScreenHandle(t->Play(owner, &n.V1));
-    }
+        (uint)ScreenPlace.Screen => LocalAvailable,
+        (uint)ScreenPlace.World => ScreenNative.EffectOfFn != null,
+        _ => false,
+    };
 
     /// <summary>The calling mod, watched so that its effects stop when it unloads (here and, for the relay, on the clients); null:
     /// Kiln's own play. False for a late call (code of a mod that already unloaded: its thread, a timer, an await; logged once):

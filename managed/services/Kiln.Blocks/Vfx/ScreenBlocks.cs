@@ -101,8 +101,7 @@ internal static class ScreenBlocks
         if (s.Distance is { } d)
             o["distance"] = new JsonObject
             {
-                ["from"] = d.From ?? 0, ["full"] = d.Full ?? Math.Min(2 * (d.From ?? 0), 10000), ["sky"] = d.Sky ?? (d.Full < (d.From ?? 0) ? 0 : 1),
-                ["around"] = d.Around == ScreenAround.Camera ? "camera" : "player",
+                ["from"] = d.FromOrDefault, ["full"] = d.FullOrDefault, ["sky"] = d.SkyOrDefault, ["around"] = d.Around == ScreenAround.Camera ? "camera" : "player",
             };
         return o;
         static JsonObject Colour(string c, float a) => new() { ["color"] = c.ToLowerInvariant(), ["amount"] = a };
