@@ -8,6 +8,7 @@ one mesh for looks that differ in materials, the companion's drawing bounds, and
 import json
 import math
 import random
+import re
 import struct
 import sys
 import tempfile
@@ -104,6 +105,29 @@ class Fields(unittest.TestCase):
         self.assertEqual(self.parse(springs=[{"bone": "ear", "inertia": 2}]).springs[0].get("inertia"), (2, 2, 2))
         self.assertEqual(self.parse(springs=[{"bone": "ear", "inertia": {"angular": 0.5}}]).springs[0].get("inertia"), (1, 1, 0.5))
 
+    def test_the_table_is_the_same_everywhere(self):
+        """The cook's names, order, ranges and defaults are the blocks' (C#), the native reader's (its own names, no defaults), both schemas' and the guide's."""
+        repo = TOOLS.parent
+        table = [(name, n, lo, hi, default) for name, n, lo, hi, default in RI.SETTINGS]
+        rows = re.findall(r'^\s+new\("(\w+)", (\d), (\S+), (\S+), (\S+)\),$', (repo / "managed/services/Kiln.Blocks/Items/BoneRig.cs").read_text(encoding="utf-8"), re.M)
+        self.assertEqual([(name, int(n), *map(float, numbers)) for name, n, *numbers in rows], table)
+        fields = re.search(r"#define KST_SPRING_FIELDS.*?(?=\n\n)", (repo / "native/services/visuals/strand_file_core.h").read_text(encoding="utf-8"), re.S)[0]
+        rows = re.findall(r"(SCALAR|VEC3)\((\w+), (\S+)f, (\S+)f\)", fields)
+        native = {"omega": "stiffness", "gravity": "gravityScale"}
+        self.assertEqual([(native.get(name) or re.sub(r"_(.)", lambda m: m[1].upper(), name), 3 if kind == "VEC3" else 1, float(lo), float(hi)) for kind, name, lo, hi in rows],
+                         [row[:4] for row in table])
+        for schema in ("kiln-blocks", "cook"):
+            properties = json.loads((repo / f"schema/{schema}.schema.json").read_text(encoding="utf-8"))["$defs"]["spring"]["properties"]
+            self.assertEqual(list(properties), list(RI.SPRING_FIELDS), schema)
+            for name, n, lo, hi, default in table:
+                p = properties[name]
+                of = [p["anyOf"][0], *p["anyOf"][1]["properties"].values()] if "anyOf" in p else [p["items"] if n == 3 else p]
+                self.assertEqual({(o["minimum"], o["maximum"]) for o in of}, {(lo, hi)}, f"{schema}: {name}")
+                self.assertEqual(p["default"], [default] * 3 if n == 3 and "anyOf" not in p else default, f"{schema}: {name}")
+        guide = (repo / "docs/kiln/modding/springs.md").read_text(encoding="utf-8")
+        for name, _, lo, hi, default in table:
+            self.assertRegex(guide, rf"\n\| `{name}` \| (each )?{lo:g} to {hi:g}\b[^|]*\| {default:g} \|")
+
     def test_every_number_stops_at_its_range(self):
         for name, n, lo, hi, _ in RI.SETTINGS:
             for value, ok in ((lo, True), (hi, True), (lo - 0.01, False), (hi + 0.01, False), (float("nan"), False), (True, False), ("1", False)):
@@ -181,6 +205,13 @@ class Fixtures(unittest.TestCase):
                                                    -0.015625, -0.03125, 0, 0.0625, 0.0078125, 0.25])  # x mirrored: the lowest and the highest change places
         self.assertTrue(ear["scales"] and not male[1]["scales"])
         self.assertEqual(ear["frame"], tuple(map(f32, MAKE.quat_of_head())))
+
+    def test_slots(self):
+        k = decode_krg1((MAKE.FOLDER / "slots.kbones").read_bytes())
+        self.assertEqual((k["flags"], len(k["bind"]), len(k["female_rest"])), ([3] * 6, 6, 6))
+        self.assertEqual([[s["joint"] for s in body] for body in k["bodies"]], [[102, 103, 104, 105, 106]] * 2)  # hers are the set's
+        sources = [derive(MAKE.MOD, "model", name) for name in MAKE.SLOT_FILES]
+        self.assertEqual(sorted(k["routes"]), sorted((s, ST.companion_guid(MAKE.MOD, s, "slots")) for s in sources))
 
     def test_tail(self):
         data = (MAKE.FOLDER / "tail.kbones").read_bytes()
