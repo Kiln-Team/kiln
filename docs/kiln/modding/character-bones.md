@@ -258,9 +258,10 @@ var half = CharacterBones.GetSpringStrength("elf");                     // 0.5: 
 Log.Info($"{half} of the mod's, {CharacterBones.PlayerSpringStrength} of the player's");
 ```
 
-It isn't saved: keep the number in your mod's settings and set it again when it loads. `SetSpringStrength` returns false for a set
-that isn't your mod's. Leave `PlayerSpringStrength` to the player: set it only from a control they moved. It has nothing to do with
-`swing` and `strands`.
+It isn't saved: keep the number in your mod's settings and set it again in `OnLoad`. `SetSpringStrength` returns false for a set
+that isn't your mod's, and in `OnLoad` also for one from your `blocks/*.json` or `cook.json`, which are read a moment later: the
+number is kept and counts once the set is there. On a dedicated server it throws, so ask `Client.IsClient` first. Leave
+`PlayerSpringStrength` to the player: set it only from a control they moved. It has nothing to do with `swing` and `strands`.
 
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and
 `DisplayName`. A joined client also gets a start for clips that already played when it learned of them. **Ended is raised when a

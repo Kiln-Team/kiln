@@ -160,4 +160,16 @@ internal sealed class LookBoneValue
             }
         return bones;
     }
+
+    /// <summary><paramref name="saved"/> with <paramref name="changes"/> laid over it: a value replaces the bone's, one that changes
+    /// nothing takes it off, and every other name stays. Where that is more than a character can have, the saved ones stay.</summary>
+    internal static Dictionary<string, LookBoneValue>? Changed(Dictionary<string, LookBoneValue>? saved, IReadOnlyDictionary<string, BoneAdjustment> changes)
+    {
+        var bones = From(ToBones(saved)) ?? new(StringComparer.Ordinal);
+        foreach (var (name, a) in changes)
+            if (a.IsNormal) bones.Remove(name);
+        foreach (var (name, a) in changes)
+            if (!a.IsNormal && (bones.Count < OwnBoneNames.MaxBones || bones.ContainsKey(name))) bones[name] = From(a);
+        return bones.Count == 0 ? null : bones;
+    }
 }

@@ -276,10 +276,11 @@ public static class CharacterBones
     }
 
     /// <summary>How strongly one of the calling mod's own sets springs on this PC, 0 (not at all) to 4, 1 as made, until the mod
-    /// unloads. For a mod's own setting: it is not saved. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    /// unloads. For a mod's own setting: it is not saved, so set it in <c>OnLoad</c>. Client. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
     /// <param name="set">The set's name in the calling mod, or its full name <c>mod:set</c>.</param>
     /// <param name="strength">0 to 4.</param>
-    /// <returns>False when the calling mod has no such set.</returns>
+    /// <returns>False when the calling mod has no such set, or not yet: <c>blocks/*.json</c> and <c>cook.json</c> are read a moment after
+    /// <c>OnLoad</c>. The number is kept and counts once the set is there.</returns>
     /// <exception cref="ArgumentOutOfRangeException">Not a number from 0 to 4.</exception>
     /// <exception cref="InvalidOperationException">On a dedicated server, or outside mod code.</exception>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -287,10 +288,12 @@ public static class CharacterBones
     {
         RequireClient("CharacterBones.SetSpringStrength");
         Strength(strength, nameof(strength));
-        if (Caller("CharacterBones.SetSpringStrength", Assembly.GetCallingAssembly()) is not { } mod) return false;
-        if (string.IsNullOrEmpty(set) || BoneCatalog.FindSet(set.Contains(':') ? set : $"{mod}:{set}") is not { } own || own.Mod != mod) return false;
-        SpringStrengths.Set(own, strength);
-        return true;
+        if (Caller("CharacterBones.SetSpringStrength", Assembly.GetCallingAssembly()) is not { } mod || string.IsNullOrEmpty(set)) return false;
+        var full = set.Contains(':') ? set : $"{mod}:{set}";
+        var own = BoneCatalog.FindSet(full);
+        if (own is null ? !full.StartsWith(mod + ":", StringComparison.Ordinal) : own.Mod != mod) return false;
+        SpringStrengths.Set(mod, own?.Full ?? full, strength);
+        return own is not null;
     }
 
     /// <summary>What <see cref="SetSpringStrength"/> last said for a set on this PC: 1 when nobody said anything. The player's own
