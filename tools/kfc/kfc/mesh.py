@@ -473,7 +473,7 @@ def write_obj(tri, path):
 def write_gltf(tri, path, name="model", skeleton=None, joint_names=None):
     """glTF 2.0 with an embedded buffer (data URI; a .glb path gets the binary container): positions, normals, tangents, uv0, colour, u32 indices, morph targets;
     one primitive per submesh. `tri` must already be right-handed (to_rh). With `skeleton` (skeleton_rh()), the joints become nodes "j<index>" (or joint_names[index]) and a skin; submeshes
-    with joints get JOINTS_0 / WEIGHTS_0."""
+    with joints get JOINTS_0 / WEIGHTS_0. A `tri` without a submesh makes no mesh and no node for one: the file is the skeleton alone."""
     import base64
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -530,8 +530,8 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None):
                                                 [min(v[i] for v in deltas) for i in range(3)], [max(v[i] for v in deltas) for i in range(3)])})
             prim["targets"] = targets
         prims.append(prim)
-    nodes = [{"mesh": 0, "name": name}]
-    roots = [0]
+    nodes = [{"mesh": 0, "name": name}] if prims else []
+    roots = list(range(len(nodes)))
     skins = []
     if skeleton:
         first = len(nodes)
@@ -548,11 +548,12 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None):
         skins.append({"joints": list(range(first, first + len(skeleton))),
                       "inverseBindMatrices": add(ibm, None, 5126, "MAT4", len(skeleton))})
         views[-1].pop("target", None)
-        nodes[0]["skin"] = 0
+        if prims:
+            nodes[0]["skin"] = 0
     doc = {
         "asset": {"version": "2.0", "generator": "kiln tools/kfc"},
         "scene": 0, "scenes": [{"nodes": roots}], "nodes": nodes,
-        "meshes": [{"name": name, "primitives": prims, **({"extras": {"targetNames": morph_names}} if morph_names else {})}], "materials": materials,
+        **({"meshes": [{"name": name, "primitives": prims, **({"extras": {"targetNames": morph_names}} if morph_names else {})}], "materials": materials} if prims else {}),
         "buffers": [{"byteLength": len(blob),
                      "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(blob)).decode()}],
         "bufferViews": views, "accessors": accessors,

@@ -219,7 +219,7 @@ would go with nothing to hold it, worked out with `damping` 0.85:
 | `stiffness` | 0.5 to 200 (rad/s) | 16 | Stiffer: smaller, quicker swings, about `stiffness / 6.28` of them a second |
 | `damping` | 0.05 to 4 | 0.85 | It settles sooner. At 0.3 it swings a few times, at 0.6 it goes past its place once, from 0.85 on hardly or not at all |
 | `inertia` | 0 to 10 | 1 | The body's movement throws it further. One number, or an object with `linear` (walking and stopping), `vertical` (jumps and steps) and `angular` (turns); what you leave out is 1 |
-| `gravityScale` | -10 to 10 | 0 | It sinks towards the ground when the body leans or lies down. 0: not at all, below 0: the other way. Standing upright it never changes anything |
+| `gravityScale` | -10 to 10 | 0 | It sinks towards the ground when the body leans or lies down. 0: not at all, below 0: the other way. Standing as in the bind pose it changes nothing. A pose that turns the bone it hangs on, also the game's own way of standing, makes it sink a little |
 | `drag` | 0 to 50 (1/s) | 0 | The air holds it back: it stays behind while the character runs. At 0 it comes back to its place at a steady run |
 | `wind` | 0 to 10 | 0 | The wind moves it more. It takes hold through `drag`, so it needs a `drag` above 0 |
 | `tilt` | 0 to 90 (degrees for each **centimetre**) | 0 | It leans further the way it is off its place. With `tilt` 2 a bone 1 cm (0.01 m) off leans 2 degrees. 0: it moves without leaning |
@@ -228,7 +228,7 @@ would go with nothing to hold it, worked out with `damping` 0.85:
 | `maxSquash` | 0 to 0.5 (share) | 0.05 | It may stretch and flatten further |
 | `minOffset` | each -1 to 0 (metres) | -0.02 | Further from 0: it may go further to the character's **right**, **down** and **back** |
 | `maxOffset` | each 0 to 1 (metres) | 0.02 | It may go further to the character's **left**, **up** and **forward** |
-| `scaleWithBoneSize` | true or false | false | With true its way and its limits grow with the size a slider gives the bone |
+| `scaleWithBoneSize` | true or false | false | With true its way and its limits grow with the size a slider gives the bone. Turn it on for a part that has sliders, so that a longer ear also swings further |
 
 All lengths are in metres; only `tilt` and `squash` count in centimetres. The three numbers of `minOffset` and `maxOffset` are x, y
 and z as in the glTF file: x to the character's left, y up, z the way the face looks. They turn with the bone it hangs on, so
@@ -268,6 +268,8 @@ _ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 sw
   your bones may also move in it, not only turn.
 - `female.rest` is her resting pose, `female.springs` her own list of springs. Leave one out and she uses the set's. An empty
   list, `"springs": []`, gives her none.
+- When a look has a `female` model of its own, your bones stand in that file where the set's `model` has them. Where they stand on
+  her goes into `female.rest`.
 
 ```jsonc
 "female": { "rest": "models/elf_ears_female_rest.glb", "springs": [ { "bone": "ear_L", "stiffness": 30 }, { "bone": "ear_R", "stiffness": 30 } ] }
@@ -325,6 +327,7 @@ foreach (var set in CharacterBones.Sets)
 | A slider makes the end of the part slanted | Three different sizes on a bone that carries others | Put them on the last bone |
 | A gap opens between the part and the skin on a larger head | The bone doesn't follow | `followProportions`, and share the first row of vertices with the player's bone |
 | The part disappears near the edge of the screen | It is adjusted far past what the cook leaves room for | Make the slider's range smaller. A `model` step can give a larger box with [`bounds`](models.md#bounds) |
+| Cook: `... a model is cooked on a bone set of its own mod, and '...' is another one: ...` | The look's `bones` names a set of another mod | Define the set in your mod too, from a glTF file with the same bones, and name that one |
 | Cook: `'x' is no bone of your own in ...` | A name is wrong. Capitals count | Copy the name from Blender |
 | Cook: `'j17_Head' is a bone of the player's: only bones of your own take this` | A spring or a rule on a player's bone | Hang a bone of your own on it |
 | Cook: `... has a spring already (...): a bone takes one` | Two springs name one bone | Keep one |

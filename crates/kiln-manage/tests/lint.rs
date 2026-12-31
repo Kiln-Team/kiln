@@ -2375,6 +2375,59 @@ fn springs_guide_examples_pass() {
     }
 }
 
+/// A look or a model step on another mod's bone set is an error wherever one can be written, also where this mod has a set of that name;
+/// the mod's own id in front is fine, and a file whose mod nobody knows is not judged.
+#[test]
+fn a_look_on_another_mods_bone_set_is_an_error() {
+    let dir = tmp("foreign-bone-set");
+    let blocks = |set: &str| {
+        let look = format!(r#"{{ "model": "models/a.glb", "bones": "{set}" }}"#);
+        format!(
+            r#"{{ "format": 1, "boneSets": {{ "ears": {{ "model": "models/a.glb", "adjustable": true }} }},
+            "wornLooks": {{ "w": {look} }},
+            "cosmetics": {{ "c": {{ "name": "C", "slot": "head", "look": {look} }} }},
+            "armor": {{ "a": {{ "name": "A", "slot": "head", "look": {look} }} }},
+            "hair": {{ "h": {{ "name": "H", "look": {look} }} }},
+            "beards": {{ "b": {{ "name": "B", "look": {look} }} }},
+            "bodyParts": {{ "p": {{ "name": "P", "part": "chest", "look": {look} }}, "named": {{ "name": "N", "part": "chest", "look": "other-mod:w" }} }},
+            "armorSets": {{ "s": {{ "head": {look} }} }} }}"#
+        )
+    };
+    let cook = |set: &str| {
+        format!(
+            r#"{{ "format": 1, "tool": "modelcook", "steps": [
+            {{ "op": "worn", "model": "models/a.glb", "bones": "{set}" }},
+            {{ "op": "model", "gltf": "../models/a.glb", "name": "a", "material": "gltf", "bones": "{set}" }}] }}"#
+        )
+    };
+    let found = |name: &str, set: &str, manifest: bool| -> Vec<String> {
+        let root = dir.join(name);
+        for (file, text) in [("blocks/a.json", blocks(set)), ("assets/cook.json", cook(set)), ("models/a.glb", String::new())] {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), text).unwrap();
+        }
+        if manifest {
+            std::fs::write(root.join("kiln.mod.json"), r#"{"id":"own-mod","name":"Own","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+        }
+        let r = run(&[root], &opts());
+        let mut at: Vec<String> = codes_of(&r, "KL109").into_iter().map(|(severity, pointer, message)| {
+            assert_eq!(severity, Severity::Error);
+            assert!(message.starts_with("\"other-mod:ears\": a model is cooked on a bone set of its own mod") && message.contains("define the set under \"boneSets\" in this mod")
+                && message.ends_with("say \"bones\": \"ears\""), "{message}");
+            pointer
+        }).collect();
+        at.sort();
+        at
+    };
+    assert_eq!(found("other", "other-mod:ears", true), [
+        "/armor/a/look/bones", "/armorSets/s/head/bones", "/beards/b/look/bones", "/bodyParts/p/look/bones", "/cosmetics/c/look/bones", "/hair/h/look/bones",
+        "/steps/0/bones", "/steps/1/bones", "/wornLooks/w/bones",
+    ]);
+    assert_eq!(found("own", "own-mod:ears", true), Vec::<String>::new());
+    assert_eq!(found("short", "ears", true), Vec::<String>::new());
+    assert_eq!(found("nobodys", "other-mod:ears", false), Vec::<String>::new());
+}
+
 #[test]
 fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
     let dir = tmp("bone-set-strands");

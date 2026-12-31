@@ -246,8 +246,9 @@ def encode(flags, bodies, rests=None, routes=()):
 
 # ------------------------------------------------------------------------------------------------ drawing bounds ----
 #
-# A companion's box, spheres and radius come from its vertices in the bind pose (rendermodel.build). Nobody has read yet which of them the
-# game leaves a skinned model out by (docs/re/models.md 5), so all of them are widened to hold what a set's springs can do, and one slider.
+# A companion's box, spheres and radius come from its vertices in the bind pose (rendermodel.build). The graphics card leaves a model out by its
+# sphere and reads no pose (docs/re/bone-layer.md); what the box and a mesh's sphere are for wasn't read. So all of them are widened to hold what
+# a set's springs can do, and one slider.
 
 # kiln-game-value: not a game value: what is left free for one adjusted bone of a branch: twice its size, or a turn of 60 degrees, and 0.1 m of its place
 SLIDER_SHARE, SLIDER_OFFSET = 1.0, 0.1

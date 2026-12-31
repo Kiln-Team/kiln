@@ -2206,6 +2206,9 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
         if tool == "modelcook" && op == "boneSet" {
             check_bone_set(out, &f.display, s, &format!("/steps/{i}"));
         }
+        if tool == "modelcook" && matches!(op, "model" | "worn") {
+            check_look_set(out, &f.display, s, r.str_of("mod").or(m.id.as_deref()), &format!("/steps/{i}"));
+        }
         if tool == "soundcook" {
             if let Some(nm) = s.get("name")
                 && let Some(name) = nm.as_str()
@@ -2909,6 +2912,11 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     known.insert(b.key.clone(), (kind, f.display.clone(), b.key_span));
                 }
             }
+        }
+    }
+    for f in &files {
+        for (at, look) in f.root.as_ref().map(written_looks).unwrap_or_default() {
+            check_look_set(out, &f.display, look, m.id.as_deref(), &at);
         }
     }
     // the spells with an eternal twin: "<mod>.<spell>-eternal" is an item only for them
@@ -3651,6 +3659,30 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
             _ => key,
         };
         block_relations(out, file, &member.value, child_kind, &format!("{ptr}/{}", ptr_seg(key)));
+    }
+}
+
+/// The looks a mod's blocks write out, where the cook finds them (tools/modelcook, cook/worn.py), with their place in the file.
+fn written_looks(root: &Node) -> Vec<(String, &Node)> {
+    let entries = |section: &'static str| root.get(section).and_then(Node::as_object).into_iter().flatten().map(move |b| (format!("/{section}/{}", ptr_seg(&b.key)), &b.value));
+    let mut looks: Vec<(String, &Node)> = entries("wornLooks").collect();
+    for section in ["cosmetics", "armor", "hair", "beards", "bodyParts"] {
+        looks.extend(entries(section).filter_map(|(at, b)| Some((format!("{at}/look"), b.get("look")?))));
+    }
+    for (at, set) in entries("armorSets") {
+        looks.extend(set.as_object().into_iter().flatten().map(|slot| (format!("{at}/{}", ptr_seg(&slot.key)), &slot.value)));
+    }
+    looks
+}
+
+/// A model is cooked on a bone set of its own mod: the cook and Kiln.Blocks refuse a look or a step on another mod's ("other-mod:name").
+fn check_look_set(out: &mut Out, file: &str, look: &Node, owner: Option<&str>, ptr: &str) {
+    let (Some(bones), Some(owner)) = (look.get("bones"), owner) else { return };
+    let Some((other, name)) = bones.as_str().and_then(|b| b.rsplit_once(':')) else { return };
+    if other != owner {
+        out.push(Diagnostic::new(file, codes::SCHEMA_RULE, bones.span, &format!(
+            "\"{other}:{name}\": a model is cooked on a bone set of its own mod, and \"{other}\" is another one: define the set under \"boneSets\" in this mod (from a glTF file with the same bones) and say \"bones\": \"{name}\""
+        )).pointer(&format!("{ptr}/bones")));
     }
 }
 
