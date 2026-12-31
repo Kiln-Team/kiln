@@ -13,7 +13,7 @@ files  = []
 
 [build]
 nexus = "off"
-after = "0.2.0-dev.33.44"
+after = "0.2.0-dev.33.45"
 
 [[sign_off]]
 name     = "the server labs and the one full check ran on this commit"
@@ -37,3 +37,21 @@ check = "check-commit-words"
 file = "notes.md"
 finding = "line 46 matches entry 6 of words.banned"
 reason = "the notes credit the contributor of pull request 518 by their public GitHub name"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 0f722fd212e1 of kiln"
+finding = "line 1 matches entry 6 of words.banned"
+reason = "a commit of 33.45, as accepted there: the message names the contributor of pull request 518 by their public GitHub name"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit e7cb0439a263 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "a commit of 33.45, as accepted there: I read the message, it means the behaviour of the game's own creatures and credits nobody"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit e7cb0439a263 of kiln"
+finding = "line 3 matches entry 5 of words.attribution"
+reason = "a commit of 33.45, as accepted there: I read the message, it means the behaviour of the game's own creatures and credits nobody"
