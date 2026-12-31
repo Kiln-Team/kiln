@@ -113,8 +113,9 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   mod; neither is written into the world. Kiln's edits never pass the game's building programs, so
   `Gameplay.Protect` zones do not stop them unless the edit says `BuildFlags.RespectZones` (then the actor is checked
   like a player building there; player edits with the build hammer stay governed by the zones as before). To protect
-  player bases, an edit touching a base's build zone (the game's own BuildZoneSystem list) is refused unless
-  `BuildFlags.InBases`, and props that would found a base (flame altars) need `BuildFlags.AllowAltars`.
+  player bases, an edit with a part inside a base's build zone (the game's own BuildZoneSystem list) is refused unless
+  `BuildFlags.InBases` (since 0.2.0-dev.33.45 the cells right outside the zone, which only share a face with it, are
+  not; before, they were refused too), and props that would found a base (flame altars) need `BuildFlags.AllowAltars`.
   Since 0.2.0-dev.30.6, requested protection fails closed: without `InBases`, missing/unreadable base mappings refuse
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
