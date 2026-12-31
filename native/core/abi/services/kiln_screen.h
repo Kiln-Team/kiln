@@ -59,7 +59,8 @@ typedef struct KilnScreenEffect {
     uint32_t place;         /* KILN_SCREEN_PLACE_*. SCREEN */
     /* With KILN_SCREEN_PLACE_WORLD the effect can follow the distance: none of it at distance_from, all of it at distance_full and on, softly
      * in between. full above from: on what is far; full below from: on what is near. Water counts where its surface is; smoke, flames and
-     * glass count as what is behind them. A frame whose depth Kiln can't read leaves such an effect out. */
+     * glass count as what is behind them. A frame whose depth Kiln can't read leaves such an effect out, and one
+     * that hasn't been drawn yet begins its time with the first frame that measured it, after 2 seconds at the latest. */
     float distance_from;    /* metres, 0..10000. 0 */
     float distance_full;    /* metres, 0..10000; less than 0: no distance, the effect is everywhere. -1 */
     float distance_sky;     /* how much of it the sky gets, 0..1. 1 */

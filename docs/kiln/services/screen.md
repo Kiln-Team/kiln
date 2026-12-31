@@ -13,7 +13,7 @@ windows, blurred and dimmed like behind the game's own menus ([The backdrop](#th
 | Hook | kiln.ui's pre-overlay callback (`kiln_ui.h`: `subscribe_pre_overlay`, `set_pre_overlay_demand`, `add_swapchain_usage`). For effects on the world kiln.ui's internal service `kiln.internal.ui.finished` (`native/services/ui/finished_frame.h`), which links itself behind the game's last picture pass only while one plays |
 | Managed | `managed/services/Kiln.Vfx/` (`ScreenEffects`, `ScreenEffect`, `ScreenColor`, `ScreenVignette`, `ScreenDistance`, `ScreenHandle`); the block is `ScreenEffectBlock` in Kiln.Blocks |
 | Network | Kiln channel `kiln:screen` v1, `required: false` |
-| Tests | `native/services/screen/tests/run.sh` (the effect list and its read back, the backdrop's requests, what the DLL asks of kiln.ui and when), `tests/test_gpu.py` (the pass and the backdrop on a GPU), `tests/frame_gpu.py` (effects on the world on a GPU), `mods/tests/screen-test` (blocks, programs, relay), `managed/tests/Kiln.Contract.Tests/ScreenEffectReadTests.cs` (the reads, client, server and host) |
+| Tests | `native/services/screen/tests/run.sh` (the effect list and its read back, the backdrop's requests, what the DLL asks of kiln.ui and when, too little graphics memory for the distances), `tests/test_gpu.py` (the pass and the backdrop on a GPU), `tests/frame_gpu.py` (effects on the world on a GPU), `mods/tests/screen-test` (blocks, programs, relay), `managed/tests/Kiln.Contract.Tests/ScreenEffectReadTests.cs` (the reads, client, server and host) |
 
 ## C#
 ```csharp
@@ -94,7 +94,10 @@ one with a distance does, and unlinks 3 s after the last one ended; its images g
 - A game version without the place, a graphics card that can't write the picture, or the service off: `Play` refuses (`ScreenHandle.None`,
   `KILN_SCREEN_PLACE_WORLD` in C the same), and `screen: no effect can play between the world and the HUD, so it isn't drawn at all: <why>` is in kiln.log
   once. `WorldAvailable`, `Status().World.Reason` (`world_available`, `world_reason`) say it too. It is never drawn over the HUD instead.
-- A frame whose depth Kiln can't read: the effects with a distance are left out of that frame, the others are drawn.
+- A frame whose depth Kiln can't read: the effects with a distance are left out of that frame, the others are drawn. A timed effect doesn't hang on
+  that: its time begins once a frame has measured its distance, after 2 s at the latest.
+- Too little graphics memory for that many different distances: `screen: the graphics memory has room for …` is in kiln.log, and for the rest of the session at most
+  4, 2, 1 or none are drawn at once. One more isn't drawn while the others play, and ends in its time all the same. Effects in the world without a distance go on.
 - Something fails while it runs: `screen: effects between the world and the HUD are off, the game carries on: <what>`. The effects over everything go on.
 - A new picture size, SDR to HDR, another render size: the images are made again on a thread of their own; until then those frames are the game's.
 
@@ -294,7 +297,7 @@ native/services/screen/tests/run.sh                        # the effect list, th
 native/services/screen/tests/build.sh
 python3 native/services/screen/tests/test_gpu.py --device NVIDIA --validate
 python3 native/services/screen/tests/test_gpu.py --device RADV --validate
-python3 native/services/screen/tests/frame_gpu.py --device NVIDIA --part picture   # effects on the world: picture, far, distance; --validate, --cost
+python3 native/services/screen/tests/frame_gpu.py --device NVIDIA --part picture   # effects on the world: picture, far, distance (--ratio 1.5: one render size), short; --validate, --cost
 ```
 `test_gpu.py` runs the same `pass.cpp`, `core.cpp`, `chain.cpp`, `backdrop.cpp` and `exposure.cpp` as the DLL, headless, under the Khronos validation layer with
 synchronization validation: every effect and combination against a reference written in Python on five swapchain formats, the fades reaching the pixels, a
@@ -315,8 +318,9 @@ the menu was away, a flash moving it only a little, switched off and on, the dim
 written over the kept eighth and a change blended into the levelled one. `--bench` times effect, blur and
 dim back to back. `frame_gpu.py` runs `world_pass.cpp` with a finished picture and a depth of its own making, SDR and HDR, each format the game uses:
 what an effect changes against the reference, that a pixel no effect changes comes back exactly, that the HUD drawn after it is untouched, metres
-near and far, several distances at once and a frame without a depth, what a jittered depth of a smaller size leaves at an edge from frame to frame, and a GPU
-that is frames behind. `test_service.cpp`
+near and far, several distances at once and a frame without a depth, what a jittered depth of a smaller size leaves at an edge from frame to frame, a GPU
+that is frames behind, and a card with room for fewer distances than play. `test_world_pass.cpp` (in `run.sh`) runs the same file over a Vulkan made for it: the memory for
+4, 2, 1 or no distances, before and after a bigger window, and that all of it is given back. `test_service.cpp`
 (in `run.sh`) runs the DLL's own code against a kiln.ui made for it: nothing asked while nothing plays, what is asked when, refused and why.
 `mods/tests/screen-test` on a dedicated server checks the blocks and the relay; with
 `fixtures/screen_client.py` connected, `/screentest relay` checks every byte the relay sends.

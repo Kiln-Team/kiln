@@ -75,7 +75,8 @@ ScreenEffects.Play(new ScreenEffect { Tint = "#ffb060", Distance = new ScreenDis
   "screenEffects": {
     "grey-world": { "saturation": 0, "place": "world" },
     "haze": { "fill": { "color": "#a8bccb", "amount": 0.7 }, "distance": 20, "fadeIn": 2, "fadeOut": 2 },
-    "torchlight": { "exposure": -3, "distance": { "from": 6, "full": 25, "sky": 0.5 } } } }
+    "torchlight": { "exposure": -3, "distance": { "from": 6, "full": 25, "sky": 0.5 } } },
+  "statuses": { "lost-in-fog": { "name": "Lost in fog", "seconds": 30, "screen": "haze" } } }
 ```
 
 | In `distance` | Means | Left out |
@@ -86,9 +87,11 @@ ScreenEffects.Play(new ScreenEffect { Tint = "#ffb060", Distance = new ScreenDis
 | `around` | `"player"`: from each client's own player, wherever their camera stands (the camera while the game shows no player). `"camera"`: from the camera | `"player"` |
 
 - **What counts how far:** solid things where they are, and water where its surface is. Smoke, flames and glass count as what is behind them, so
-  a near fire in front of a far hill gets the hill's share.
+  a near fire in front of a far hill gets the hill's share. What mods draw into the world with `DrawSurface` or on world panels is drawn later and
+  keeps its colours, like the HUD.
 - Effects on the world run before the ones over everything, each group by `order`.
-- **It needs Kiln 1.1.1.** Put `"kiln": ">=1.1.1"` under `dependencies` in your manifest: an older Kiln refuses a block with one of these fields
+- **It needs Kiln 1.1.1.** Put `"kiln": ">=1.1.1"` under `dependencies` in your manifest, or in a C# project
+  `<KilnDependency Include="kiln" Version=">=1.1.1" />` in the `.csproj`: an older Kiln refuses a block with one of these fields
   ([KL335](lint.md#kl335-screen-kiln) says so). A server sends such an effect on; a client whose Kiln is older shows nothing.
 - **Where it can't be drawn it isn't drawn at all,** never over the HUD instead: on a game version Kiln doesn't know the place in, or a graphics card that
   can't do it. `ScreenEffects.WorldAvailable` says whether it can, `ScreenEffects.Status().World.Reason` why not, and `kiln.log` says it once.

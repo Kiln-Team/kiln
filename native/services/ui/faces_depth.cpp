@@ -90,7 +90,7 @@ std::atomic<bool> g_on{false};         // the links are in and the tap runs
 std::atomic<bool> g_installed{false};  // want() finished setting depth_subs()
 std::atomic<bool> g_tried{false};      // want() tried to install once
 std::atomic<bool> g_wanted{false};     // a drawable batch wants depth now (faces.cpp): without one the links pass through
-std::atomic<bool> g_effects{false};   // effects on the finished picture want the depth now (finished_frame.cpp)
+std::atomic<bool> g_effects{false};    // effects on the finished picture want the depth now (finished_frame.cpp)
 std::atomic<bool> g_surfaces{false};  // scene surfaces (scene_surface.cpp) test against the depth now
 std::atomic<bool> g_depth_ok{false};  // the depth part may run (ui.world_faces.depth, its layout)
 std::atomic<bool> g_world_ok{false};  // the colour part may run (render.capture_world, its layout)
@@ -357,8 +357,8 @@ public:
     }
 };
 
-// `depth`: a batch or a scene surface wants the depth; `effects`: the finished picture of this pass does; `world`: a world capture is due; `view`: the checked second view
-// this pass belongs to (then no depth for faces, and `world` means this view feeds a texture).
+// `copy`: a batch or a scene surface wants its copy of the depth. `effects`: an effect on this pass's finished picture wants the depth.
+// `world`: a world capture is due. `view`: the checked second view this pass belongs to (then no depth for faces, and `world` means this view feeds a texture).
 void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool copy, bool effects, bool world, uint64_t view) {
     bool depth = copy || effects;
     auto* f = kui::stages::current;
