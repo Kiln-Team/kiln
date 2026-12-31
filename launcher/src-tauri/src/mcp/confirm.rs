@@ -158,6 +158,7 @@ pub const EN: &[(&str, &str)] = &[
     ("line.gone", "It can't be undone."),
     ("line.profileMods", "Its list of mods goes; the mods stay in the Library."),
     ("line.usedBy", "Used by: {users}"),
+    ("line.neededBy", "Needed by: {mods}"),
     ("line.settings", "Its settings go too (a copy is kept in the launcher's backups)."),
     ("line.packProfile", "The pack's profile and its own files go; mods other profiles use stay in the Library."),
     ("line.serverMods", "Removed: {names}"),

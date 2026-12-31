@@ -3,7 +3,7 @@
 //! imported, switched and undone as an update is, one group with one save. Nothing is written before [`install`].
 
 use super::updates::ledger::Ledger;
-use super::updates::{Site, entry, lists, mods_of, of_record};
+use super::updates::{Place, Site, entry, lists, mods_of, of_record};
 use super::answers::Fact;
 use super::{Check, Failure, ModLink, ModVersion, Project, Record, RevokedWhy, Want};
 use crate::library::LibraryRef;
@@ -21,6 +21,7 @@ use crate::updates::receipt::{ReceiptFile, ReceiptProvider};
 use crate::updates::status::{Compatibility, Provider};
 use crate::{Error, ErrorCode, Result};
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 /// Why a version is offered no longer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -309,13 +310,37 @@ pub enum Row {
     NoKiln,
 }
 
-/// A mod that comes along.
+/// A mod that comes along, or changes along.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Also {
     pub name: String,
     pub version: String,
     pub needed_by: String,
+    /// The version that is there, which `needed_by` does not work with. None: the mod is not there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub have: Option<String>,
+    /// Nothing needs it: it is in the same download as `needed_by`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub part: bool,
+}
+
+impl Also {
+    /// What `group` changes and brings beside its first `mods` and `brings`, which are the link's own.
+    fn of(group: &Group, mods: usize, brings: usize) -> Vec<Also> {
+        let version = |s: &Source| if let Source::Catalog { version_id, .. } = s { Some(version_id.clone()) } else { None };
+        // the needed mod whose download a part is in
+        let main = |source: &Source| group.mods.iter().find(|m| m.needed_by.is_some() && version(&m.source).is_some() && version(&m.source) == version(source))
+            .map(|m| m.name.clone()).unwrap_or_default();
+        let changes = group.mods.iter().skip(mods).map(|m| Also {
+            name: m.name.clone(), version: m.version.clone(), have: Some(shown(&m.from.version)), part: m.needed_by.is_none(),
+            needed_by: m.needed_by.clone().unwrap_or_else(|| main(&m.source)),
+        });
+        changes.chain(group.brings.iter().skip(brings).map(|a| Also {
+            name: a.name.clone(), version: a.version.clone(), have: None, part: a.needed_by.is_none(),
+            needed_by: a.needed_by.clone().unwrap_or_else(|| main(&a.source)),
+        })).collect()
+    }
 }
 
 /// One mod of a file that holds several.
@@ -452,6 +477,11 @@ pub(super) fn key(kind: ModKind, id: &str) -> String {
     format!("{}/{id}", kind.as_str())
 }
 
+/// Whether a download will be on where these copies of it are: new mods are, and a copy that is off stays off.
+pub(super) fn stays_on(present: &[Have]) -> bool {
+    present.is_empty() || present.iter().any(|h| h.enabled)
+}
+
 /// What a download changes among the mods of a profile, or of a server read as one.
 pub(super) struct Changes {
     pub group: Group,
@@ -524,6 +554,7 @@ pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(M
                     data_too_big: crate::updates::before::data_too_big(dirs, profile, &paths, &h.r.id),
                     confirmed: false,
                     page_url: Some(found.project.page()),
+                    needed_by: None,
                 });
             }
             None if lists(&before, *kind, id) => {}
@@ -538,12 +569,16 @@ pub(super) fn changes(ctx: &Ctx, site: &Site, found: &Found, at: &At, mods: &[(M
         group.leaves.push(LeavingMod { kind: h.kind, id: h.r.id.clone(), name: name_of(dirs, &h.r), from: h.r.clone(), enabled: h.enabled });
     }
     let planned: Vec<(ModKind, String)> = all.iter().cloned().chain(dropped.iter().map(|h| (h.kind, h.r.id.clone()))).collect();
-    match site.needed(profile, record, &found.title(), &planned) {
-        Ok(needed) => {
-            also = needed.iter().map(|a| Also { name: a.name.clone(), version: a.version.clone(), needed_by: a.needed_by.clone().unwrap_or_default() })
-                .collect();
-            group.brings.extend(needed);
-        }
+    let (own_mods, own_brings) = (group.mods.len(), group.brings.len());
+    let place = Place { ctx, profile, games, others: &[] };
+    let needs = site.needed(&place, record, &found.title(), stays_on(present), &planned).and_then(|needed| {
+        group.brings.extend(needed.brings);
+        group.mods.extend(needed.mods);
+        // (the link's own version is put together above)
+        site.arrange(&place, &mut group, BTreeSet::from([(project.to_string(), record.id.clone())]))
+    });
+    match needs {
+        Ok(_) => also = Also::of(&group, own_mods, own_brings),
         Err(why) => stopped = Some(Stopped::of(why)),
     }
     Ok(Changes { group, also, stopped, new_owner })
@@ -617,7 +652,7 @@ pub fn view(ctx: &Ctx, site: &Site, found: &Found, profile: &str) -> Result<(Vie
         .chain(group.brings.iter().filter_map(|a| downloads(&a.source))).collect();
     files.sort();
     files.dedup();
-    files.retain(|(version, _)| !held || *version != record.id);
+    files.retain(|(version, _)| !site.holds(version));
     let download_bytes = files.iter().map(|(_, size)| size).sum();
 
     let running = crate::modpack::pack::running_game(dirs, &profile.id, &mut |g| (ctx.running)(g))?;

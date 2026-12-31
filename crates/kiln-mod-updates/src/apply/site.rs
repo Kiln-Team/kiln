@@ -2,6 +2,7 @@
 //! [`super::fetch`] and the switch call it for the statuses of that provider; everything else of an update is the same
 //! as from any other source.
 
+use super::env::Runtime;
 use super::{Ctx, Plan, Ready, SiteVersion, Source, Wanted, Why};
 use crate::library::LibraryRef;
 use crate::profile::Profile;
@@ -48,9 +49,9 @@ pub trait SiteSteps {
     fn marked_for(&self, s: &ModUpdateStatus, builds: &[&str]) -> bool;
     /// `from`: the copy the profile has.
     fn release(&self, s: &ModUpdateStatus, from: &LibraryRef) -> std::result::Result<SiteRelease, Refused>;
-    /// What else comes or goes with the plan's mods (new parts of a download, parts that are gone, needed mods). A
-    /// group with a mod that cannot go is blocked as a whole.
-    fn complete(&self, profile: &Profile, plan: &mut Plan);
+    /// What else comes, changes or goes with the plan's mods (new parts of a download, parts that are gone, needed mods
+    /// that are missing or too old). A group with a mod that cannot go is blocked as a whole. `games`: those of `profile`.
+    fn complete(&self, ctx: &Ctx, profile: &Profile, games: &[Runtime], plan: &mut Plan);
     /// The download of `source`, checked and in the Library. -> the entries it brought.
     fn fetch(&self, ctx: &Ctx, name: &str, source: &Source, progress: &mut dyn Progress) -> Result<Vec<LibraryRef>>;
     /// Asked right before a group goes in: an error keeps it out (a version pulled since it was downloaded).

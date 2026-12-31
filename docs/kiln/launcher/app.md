@@ -260,7 +260,10 @@ text is about Kiln's own kind it says "Kiln mods".
     knows, nothing a mod names. The server page's Library pane has the same two entries ([servers.md](servers.md)).
 - **Remove** (`shell/removeMod.ts`): the mod leaves the loaded profile, then its versions leave the Library
   (`library_remove` past exactly the users `library_users` named; another profile that lists it is named in the
-  confirmation and shows it as missing). One click with a plain confirmation; Settings "Type a mod's name to remove it"
+  confirmation and shows it as missing). The confirmation also names every mod of the loaded profile that needs the one that
+  goes, as the manifests of the copies it uses say (Kiln's `dependencies`, a plain DLL's `requires`, EMF's `depends`; not an
+  optional one, and not a mod removed with it): "More Hotbars needs New Items and won't work without it." It forbids
+  nothing. One click with a plain confirmation; Settings "Type a mod's name to remove it"
   (off unless turned on) adds the typed name. Uninstalling Kiln, deleting a profile, a server or saves keep their own
   typed confirmations. Refused while the game runs. The same from the command line, as its two steps:
   `kilnctl profile remove P kind:id`, then `kilnctl library remove kind:id` (`--force` goes past every user at

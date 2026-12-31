@@ -73,6 +73,7 @@
     "beta": "Es una beta: el proyecto aún no tiene versión final.",
     "brings": "También añade {name} {version}.",
     "needs": "También añade {name} {version}, que {by} necesita.",
+    "newer": "{by} necesita esta versión.",
     "leaves": "Quita {name}: la nueva versión ya no lo trae."
   },
   "undo": {
@@ -151,8 +152,10 @@
       "client": "solo el juego",
       "server": "solo el servidor"
     },
+    "updates": "También actualiza:",
     "also": "También instala:",
     "neededBy": "lo necesita {by}",
+    "partOf": "viene con {by}",
     "leaves": "Ya no forma parte, así que sale del perfil: {names}",
     "leavesServer": "Ya no forma parte, así que se quita del servidor: {names}",
     "players": "Quienes se unan quizá los necesiten también: {names}",
@@ -503,6 +506,7 @@
       "tabs": "Partes de esta página",
       "tab": {
         "about": "Descripción",
+        "addons": "Complementos",
         "pictures": "Imágenes",
         "versions": "Versiones",
         "changes": "Cambios"
@@ -525,6 +529,10 @@
       "open": "Abrir en kiln.nexus",
       "report": "Denunciar",
       "reportHint": "Abre su página en tu navegador, donde puedes denunciarlo"
+    },
+    "addons": {
+      "lead": "Extras para {title}. Cada uno es un mod aparte y solo funciona con él.",
+      "for": "Complemento de {title}"
     },
     "version": {
       "here": "La tienes",

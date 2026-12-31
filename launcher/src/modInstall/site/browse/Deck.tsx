@@ -20,7 +20,7 @@ import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { Markdown } from "./Markdown";
 import { ReportBug } from "./ReportBug";
 import { DeckMine } from "./Mine";
-import { copyDetails, hasCopy, useCurrentCopy } from "./detail";
+import { copyDetails, hasCopy, useAddons, useCurrentCopy } from "./detail";
 import { openPack, usePackInside } from "./Pack";
 import { byName, doWords, many, PlaceMark, short } from "./parts";
 import { GalleryMedia, MediaMark } from "./GalleryMedia";
@@ -334,7 +334,7 @@ function PackFilterDialog({ tags, onClose }: { tags: string[]; onClose: () => vo
 
 // ---------------------------------------------------------------- a mod
 
-type Part = "about" | "pictures" | "versions" | "changes";
+type Part = "about" | "addons" | "pictures" | "versions" | "changes";
 
 export function DeckMod() {
   const { slug = "" } = useParams();
@@ -367,7 +367,8 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
   const { current, mine } = useCurrentCopy(mod.id, places, mark);
   const latest = mod.latestRelease ?? mod.latestBeta;
   const version = useVersion(latest?.id ?? null).data?.data;
-  const parts: Part[] = ["about", ...(mod.images.length ? ["pictures" as const] : []), "versions", "changes"];
+  const addons = useAddons(mod, places);
+  const parts: Part[] = ["about", ...(addons.list.length ? ["addons" as const] : []), ...(mod.images.length ? ["pictures" as const] : []), "versions", "changes"];
   return (
     <div className="deck-scroll deck-bw-page">
       <Old of={said} />
@@ -383,6 +384,8 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
             {places.now && latest ? <Do mod={mod} mark={mark} known={marks.ready} place={places.now} gameId={places.gameId} /> : <p className="deck-note">{latest ? st("browse.place.none") : st("browse.mod.noVersion")}</p>}
             {places.now && <DeckButton id="bw-place" onClick={() => setAsk("place")} aria-label={st("browse.place.aria", { name: places.now.name })}><PlaceMark place={places.now} /><span className="deck-bw-clip">{places.now.name}</span></DeckButton>}
             <DeckMine mark={mark} places={places} />
+            {mod.addonOf && <DeckButton id="bw-main" onClick={() => nav(`/deck/browse/mod/${encodeURIComponent(mod.addonOf!.slug)}`)}>
+              <ModIcon id={mod.addonOf.id} src={mod.addonOf.icon} title={mod.addonOf.title} /><span className="deck-bw-clip wide" dir="auto">{st("browse.addons.for", { title: mod.addonOf.title })}</span></DeckButton>}
           </div>
         </div>
       </div>
@@ -395,6 +398,17 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
           <div className="deck-bw-text">{mod.body.trim() ? <Markdown text={mod.body} pictures={mod.images} deck /> : <p className="deck-note">{st("browse.mod.noText")}</p>}</div>
           {!!version?.deps.length && <><h3 className="deck-bw-h">{st("browse.mod.needs")}</h3><div className="deck-list">{version.deps.map((d) => needRow(st, d, nav))}</div></>}
           {version && <><h3 className="deck-bw-h">{st("install.checks.title")}</h3><ul className="k-bw-found">{findings(st, version).map((f) => <li key={f.id}><span dir="auto">{f.text}</span></li>)}</ul></>}
+        </>
+      )}
+      {part === "addons" && (
+        <>
+          <p className="deck-note" dir="auto">{st("browse.addons.lead", { title: mod.title })}</p>
+          <div className="deck-list" data-testid="deck-addons">{addons.list.map((a) => (
+            <Row key={a.id} id={`bw-addon-${a.slug}`} icon={<ModIcon id={a.id} src={a.icon} title={a.title} />} title={a.title} a={st("browse.deck.open")}
+              sub={<>{a.summary && <span className="deck-bw-addon-sum" dir="auto">{a.summary}</span>}<span>{[...(a.adult ? [st("browse.adult.chip")] : []), a.version.version, ...(a.version.channel === "beta" || a.version.channel === "alpha" ? [st(`browse.channel.${a.version.channel}`)] : []),
+                ...(a.version.size === null ? [] : [fmtBytes(a.version.size)]), ...(byName(a) ? [st("browse.by", { name: byName(a) })] : [])].join(" · ")}</span></>}
+              end={<State mod={a} mark={addons.marks.of(a.id)} place={places.now} />} onClick={() => nav(`/deck/browse/mod/${encodeURIComponent(a.slug)}`)} />
+          ))}</div>
         </>
       )}
       {part === "pictures" && <div className="deck-bw-shots">{mod.images.map((p, i) => <button key={p.id} type="button" className="deck-bw-shot" data-deck-id={`bw-pic-${i}`} data-deck-a={st("browse.deck.open")} aria-label={p.caption ?? st("browse.pictures.nth", { n: i + 1 })} onClick={() => setViewing(i)}><Img src={p.thumb} /><MediaMark item={p} /></button>)}</div>}

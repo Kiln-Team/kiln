@@ -15,7 +15,7 @@ use crate::updates::apply::server::{Host, Live};
 use serde_json::json;
 
 impl World {
-    fn card(&self, slug: &str, mv: Option<&str>) -> Press {
+    pub(super) fn card(&self, slug: &str, mv: Option<&str>) -> Press {
         let found = self.found(slug, mv);
         let (view, plan) = self.view(slug, mv);
         at_once::press(&found, &view, &plan)

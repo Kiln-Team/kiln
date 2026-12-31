@@ -2,7 +2,7 @@
 // asks what the site says of the link and what that means for where it goes, and writes only at its main button.
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import * as commands from "../../api/commands";
 import { qk, useActiveProfile, useGame, useGameStatus, useProfiles } from "../../api/hooks";
@@ -546,10 +546,16 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                   )}
                   {view.also.length > 0 && (
                     <section data-testid="mi-also">
-                      <p>{s("install.also")}</p>
-                      <ul className="k-mi-facts">
-                        {view.also.map((a, i) => <li key={i}><span dir="auto">{a.name}</span> {a.version} · {s("install.neededBy", { by: a.neededBy })}</li>)}
-                      </ul>
+                      {([["install.updates", view.also.filter((a) => a.have)], ["install.also", view.also.filter((a) => !a.have)]] as const).map(([head, list]) => list.length > 0 && (
+                        <Fragment key={head}>
+                          <p>{s(head)}</p>
+                          <ul className="k-mi-facts">
+                            {list.map((a, i) => (
+                              <li key={i}><span dir="auto">{a.name}</span> {a.have && <>{a.have} → </>}{a.version} · {s(a.part ? "install.partOf" : "install.neededBy", { by: a.neededBy })}</li>
+                            ))}
+                          </ul>
+                        </Fragment>
+                      ))}
                       {view.downloadBytes > 0 && <p className="k-hint">{t("modInstall.window.size", { size: fmtBytes(view.downloadBytes) })}</p>}
                     </section>
                   )}

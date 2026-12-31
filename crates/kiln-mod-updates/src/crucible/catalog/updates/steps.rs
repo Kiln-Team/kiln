@@ -2,10 +2,10 @@
 //! with a download, the download itself, and one more look right before it goes into a profile.
 
 use super::Site;
-use super::check::page;
+use super::check::{page, source_info};
 use super::ledger::{How, Installed, Ledger};
 use super::notes::Pulled;
-use crate::crucible::catalog::{Check, Failure, Record, RecordDep, RevokedWhy, Want, mod_kind, project_of_source};
+use crate::crucible::catalog::{Check, Failure, Feed, Record, RecordDep, RevokedWhy, Want, mod_kind, project_of_source};
 use crate::library::{ImportHints, LibraryRef};
 use crate::manifest::{ModKind, Side};
 use crate::paths::DataDirs;
@@ -14,13 +14,13 @@ use crate::semver::VersionRange;
 use crate::task::Progress;
 use crate::updates::apply::server::server_of;
 use crate::updates::apply::{
-    Addition, Blocked, Ctx, Group, LeavingMod, Plan, PlanMod, Ready, Refused, SiteRelease, SiteSteps, SiteVersion, Source, Wanted, Why, change_notes,
-    in_library, name_of, newer, shown, version_of,
+    Addition, Blocked, Ctx, Group, LeavingMod, Plan, PlanMod, Ready, Refused, Runtime, SiteRelease, SiteSteps, SiteVersion, Source, Wanted, Why,
+    change_notes, fixed, in_library, name_of, needed_newer, newer, shown, version_of,
 };
 use crate::updates::choice::{self, Choice};
 use crate::updates::github_select::Declared;
 use crate::updates::receipt::SourceReceipt;
-use crate::updates::{ModUpdateStatus, Provider, UpdateState};
+use crate::updates::{CandidateIdentity, ModUpdateStatus, Provider, UpdateState};
 use crate::{Error, ErrorCode, Result};
 use std::collections::BTreeSet;
 
@@ -121,6 +121,14 @@ fn fits(range: &str, version: &str) -> bool {
     }
 }
 
+/// A range as a player reads it.
+fn versions_in(range: &str) -> String {
+    match range.trim().strip_prefix(">=").map(str::trim).filter(|v| version_of(v).is_some()) {
+        Some(v) => format!("{v} or newer"),
+        None => shown(range),
+    }
+}
+
 /// The player's answer to a failure to get a version.
 fn refused(name: &str, f: &Failure) -> Refused {
     match f {
@@ -136,6 +144,43 @@ fn unchecked(name: &str) -> Refused {
 
 /// Why a group cannot go, with the page of the mod it is about when that is another one.
 pub(in crate::crucible::catalog) type Stopped = (Why, String, Option<String>);
+
+/// Where a group goes.
+#[derive(Clone, Copy)]
+pub(in crate::crucible::catalog) struct Place<'a> {
+    pub ctx: &'a Ctx<'a>,
+    /// A profile, or a server's mods read as one.
+    pub profile: &'a Profile,
+    pub games: &'a [Runtime],
+    /// The mods the other groups of the same plan change or bring.
+    pub others: &'a [(ModKind, String)],
+}
+
+/// The mods a version needs that are not there as it needs them.
+#[derive(Default)]
+pub(in crate::crucible::catalog) struct Needed {
+    /// The ones that are missing.
+    pub brings: Vec<Addition>,
+    /// The ones there in a version it does not work with, and what goes with their new version.
+    pub mods: Vec<PlanMod>,
+    /// One of either that another group of the plan changes or brings: the two go together.
+    pub with: Option<(ModKind, String)>,
+}
+
+impl Needed {
+    fn has(&self, kind: ModKind, id: &str) -> bool {
+        self.brings.iter().any(|a| a.kind == kind && a.id.eq_ignore_ascii_case(id)) || self.mods.iter().any(|m| m.kind == kind && m.id.eq_ignore_ascii_case(id))
+    }
+}
+
+/// A need the copy that is there does not meet.
+struct Unmet<'a> {
+    dep: &'a RecordDep,
+    name: &'a str,
+    /// Who needs it.
+    by: &'a str,
+    have: LibraryRef,
+}
 
 impl Site<'_> {
     /// The record of a version, against a feed that passed a check within the last minute.
@@ -215,17 +260,18 @@ impl Site<'_> {
         out
     }
 
-    /// The mods `record` needs that neither the profile nor the plan has: the Library's when it has one that fits, else
-    /// the ones their projects offer. Err: one that cannot be had here, or one that cannot stay beside it.
-    pub(in crate::crucible::catalog) fn needed(&self, profile: &Profile, record: &Record, by: &str, planned: &[(ModKind, String)]) -> std::result::Result<Vec<Addition>, Stopped> {
+    /// The mods `record` needs that are neither in the plan nor there in a version it works with: the Library's when it
+    /// has one that fits, else the ones their projects offer. `on`: it will be on, so what it needs has to fit. Err: one
+    /// that cannot be had here, or one that cannot stay beside it.
+    pub(in crate::crucible::catalog) fn needed(&self, at: &Place, record: &Record, by: &str, on: bool, planned: &[(ModKind, String)])
+                                               -> std::result::Result<Needed, Stopped> {
         let feed = self.checked().map_err(|f| { let (why, message) = refused(by, &f); (why, message, None) })?;
-        let library = crate::library::list(self.client.dirs, None).unwrap_or_default();
-        let mut out: Vec<Addition> = Vec::new();
-        let mut queue: Vec<(RecordDep, String)> = record.deps.iter().map(|d| (d.clone(), by.to_string())).collect();
-        while let Some((dep, needed_by)) = queue.pop() {
+        let mut out = Needed::default();
+        let mut queue: Vec<(RecordDep, String, bool)> = record.deps.iter().map(|d| (d.clone(), by.to_string(), on)).collect();
+        while let Some((dep, needed_by, on)) = queue.pop() {
             let name = shown(dep.name.as_deref().unwrap_or(&dep.mod_id));
             let kind = mod_kind(&dep.kind);
-            let have = kind.and_then(|k| entry(profile, k, &dep.mod_id));
+            let have = kind.and_then(|k| entry(at.profile, k, &dep.mod_id));
             if dep.kind_of == "incompatible" {
                 // (a mod that changes with this update is judged when its new version is here)
                 if let Some(have) = have.filter(|m| m.enabled && fits(&dep.range, &m.version) && !kind.is_some_and(|k| lists(planned, k, &m.id))) {
@@ -233,7 +279,7 @@ impl Site<'_> {
                 }
                 continue;
             }
-            if dep.kind_of != "required" || have.is_some() || dep.nothing_to_get() {
+            if dep.kind_of != "required" || dep.nothing_to_get() || have.is_some_and(|m| !on || fits(&dep.range, &m.version)) {
                 continue;
             }
             let manual = || {
@@ -241,22 +287,41 @@ impl Site<'_> {
                 (Why::Unavailable, format!("{needed_by} needs {name}, which Kiln can't get from kiln.nexus. {how}"), dep.url.clone())
             };
             let Some(kind) = kind else { return Err(manual()) };
-            if lists(planned, kind, &dep.mod_id) || out.iter().any(|a| a.kind == kind && a.id.eq_ignore_ascii_case(&dep.mod_id)) {
+            if lists(planned, kind, &dep.mod_id) || out.has(kind, &dep.mod_id) {
                 continue;
             }
-            if out.len() >= MAX_NEEDED {
+            if lists(at.others, kind, &dep.mod_id) {
+                out.with = Some((kind, dep.mod_id));
+                return Ok(out);
+            }
+            if out.brings.len() + out.mods.len() >= MAX_NEEDED {
                 return Err(manual());
             }
-            let held = library.iter().filter(|e| e.kind == kind && e.id.eq_ignore_ascii_case(&dep.mod_id)).flat_map(|e| e.versions.iter().map(move |v| (e, v)))
-                .filter(|(_, v)| fits(&dep.range, &v.version))
-                .map(|(e, v)| LibraryRef { kind, id: e.id.clone(), version: v.version.clone(), hash: v.hash.clone() })
-                .filter(|r| in_library(self.client.dirs, r) && !self.taken_back(r))
-                .max_by(|a, b| crate::bundle::compare_versions(&a.version, &b.version));
-            if let Some(r) = held {
-                // (what it needs itself may not be there any more)
-                let known = self.ledger().of(&r).and_then(|c| self.client.kept_record(&c.version_id).or_else(|| self.record_of(&c.project, &c.version_id).ok()));
-                queue.extend(known.iter().flat_map(|found| &found.deps).map(|d| (d.clone(), name.clone())));
-                out.push(Addition { kind, id: r.id, name, version: r.version, source: Source::Library { hash: r.hash }, needed_by: Some(needed_by) });
+            if let Some(have) = have {
+                let have = LibraryRef { kind, id: have.id.clone(), version: have.version.clone(), hash: have.hash.clone() };
+                // (as the player's list calls it)
+                let name = Some(name_of(self.client.dirs, &have)).filter(|n| *n != have.id).unwrap_or(name);
+                let newer = self.newer_needed(at, &feed, &Unmet { dep: &dep, name: &name, by: &needed_by, have })?;
+                for m in newer.into_iter().filter(|m| !lists(planned, m.kind, &m.id)) {
+                    if lists(at.others, m.kind, &m.id) {
+                        out.with = Some((m.kind, m.id));
+                        return Ok(out);
+                    }
+                    if out.has(m.kind, &m.id) {
+                        continue;
+                    }
+                    // (what a version of the site's needs is looked at with what comes and goes with it)
+                    if let Source::Library { hash } = &m.source {
+                        let new = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: hash.clone() };
+                        queue.extend(self.needs_of_copy(&new).into_iter().map(|d| (d, m.name.clone(), true)));
+                    }
+                    out.mods.push(m);
+                }
+                continue;
+            }
+            if let Some(r) = self.in_library_for(kind, &dep, None) {
+                queue.extend(self.needs_of_copy(&r).into_iter().map(|d| (d, name.clone(), true)));
+                out.brings.push(Addition { kind, id: r.id, name, version: r.version, source: Source::Library { hash: r.hash }, needed_by: Some(needed_by) });
                 continue;
             }
             let project = dep.project.as_deref().ok_or_else(manual)?;
@@ -267,8 +332,8 @@ impl Site<'_> {
             let (Some(listed), Some(newest)) = (feed.project(project).map_err(failed)?, feed.newest(project).map_err(failed)?) else { return Err(manual()) };
             let found = self.record_of(project, &newest.mv).map_err(failed)?;
             let of = of_record(&found, kind, &dep.mod_id).filter(|of| fits(&dep.range, &of.version)).ok_or_else(manual)?;
-            queue.extend(found.deps.iter().map(|d| (d.clone(), name.clone())));
-            out.push(Addition {
+            queue.extend(found.deps.iter().map(|d| (d.clone(), name.clone(), true)));
+            out.brings.push(Addition {
                 kind,
                 id: dep.mod_id.clone(),
                 name,
@@ -287,6 +352,121 @@ impl Site<'_> {
                 },
                 needed_by: Some(needed_by),
             });
+        }
+        Ok(out)
+    }
+
+    /// The Library's newest copy that `dep` works with; `have`: never an older one than this.
+    fn in_library_for(&self, kind: ModKind, dep: &RecordDep, have: Option<&LibraryRef>) -> Option<LibraryRef> {
+        let library = crate::library::list(self.client.dirs, None).unwrap_or_default();
+        library.iter().filter(|e| e.kind == kind && e.id.eq_ignore_ascii_case(&dep.mod_id)).flat_map(|e| e.versions.iter().map(move |v| (e, v)))
+            .filter(|(_, v)| fits(&dep.range, &v.version) && have.is_none_or(|h| !newer(&h.version, &v.version)))
+            .map(|(e, v)| LibraryRef { kind, id: e.id.clone(), version: v.version.clone(), hash: v.hash.clone() })
+            .filter(|r| in_library(self.client.dirs, r) && !self.taken_back(r))
+            .max_by(|a, b| crate::bundle::compare_versions(&a.version, &b.version))
+    }
+
+    /// What a copy in the Library needs, when it is a version of the site's. (What it needs may not be there any more.)
+    fn needs_of_copy(&self, r: &LibraryRef) -> Vec<RecordDep> {
+        let ledger = self.ledger();
+        let Some(copy) = ledger.of(r) else { return Vec::new() };
+        self.client.kept_record(&copy.version_id).or_else(|| self.record_of(&copy.project, &copy.version_id).ok()).map(|found| found.deps).unwrap_or_default()
+    }
+
+    /// The version that meets a need the copy in the profile does not: the Library's, else what the mod's project offers,
+    /// with the other mods of that download the profile has. Err: why it stays, in one sentence.
+    fn newer_needed(&self, at: &Place, feed: &Feed, unmet: &Unmet) -> std::result::Result<Vec<PlanMod>, Stopped> {
+        let Unmet { dep, name, by, have } = unmet;
+        let kind = have.kind;
+        let needs = format!("{by} needs {name} {}", versions_in(&dep.range));
+        let stop = |rest: &str, page: Option<String>| (Why::Unavailable, format!("{needs}{rest}"), page);
+        let stays = |r: &LibraryRef, name: &str| match fixed(self.client.dirs, at.profile, r.kind, &r.id) {
+            Ok(None) => Ok(()),
+            Ok(Some(why)) => Err(stop(&format!(", but {name} stays on {}: {why}. Change that in its menu first.", r.version), None)),
+            Err(e) => Err(stop(&format!(", and Kiln can't change it: {}", e.message), None)),
+        };
+        stays(have, name)?;
+        let ledger = self.ledger();
+        let project = dep.project.clone().or_else(|| ledger.of(have).map(|c| c.project.clone()));
+        // (a copy nothing is known of is the player's own: another file is not put in its place unasked)
+        let own = project.as_deref().filter(|p| {
+            (ledger.of(have).is_some() || ledger.linked(have).is_some_and(|a| a.project == **p)) && !self.elsewhere(have, p)
+        });
+        let owner = |project: &str| feed.project(project).ok().flatten().and_then(|p| p.o.clone());
+        let plan = |r: &LibraryRef, s: &ModUpdateStatus, in_library: bool| {
+            let Some(entry) = entry(at.profile, r.kind, &r.id) else { return Err(stop(".", None)) };
+            needed_newer(at.ctx, at.profile, at.games, s, entry, in_library).map_err(|b| match b.why {
+                Why::NotChecked => (b.why, b.message, b.page_url),
+                // (its own sentence: the reasons' words are about the mod that is asked for)
+                _ => (Why::Unavailable, b.message, b.page_url),
+            })
+        };
+
+        let mut version = None;
+        if let Some(pick) = self.in_library_for(kind, dep, Some(have)) {
+            // one that is this project's too goes in as its download: with the parts that come and go
+            let known = ledger.of(&pick).filter(|c| c.how != How::Pack && own == Some(c.project.as_str()) && c.owner == owner(&c.project));
+            match known.and_then(|c| Some((c.version_id.clone(), self.record_of(&c.project, &c.version_id).ok()?))) {
+                Some(found) => version = Some(found),
+                None => {
+                    let mut s = ModUpdateStatus::new(pick, name, None);
+                    s.candidate_version = Some(s.library_ref.version.clone());
+                    return Ok(vec![PlanMod { needed_by: Some(by.to_string()), ..plan(have, &s, true)? }]);
+                }
+            }
+        }
+        let in_library = version.is_some();
+        let Some(project) = own else {
+            // (its page there is the other way to get it)
+            let there = project.as_deref().and_then(|p| Some(page(&self.record_of(p, &feed.newest(p).ok()??.mv).ok()?.slug)));
+            let rest = format!(", and the {} you have isn't from kiln.nexus. Update it where you got it, then try again.", have.version);
+            return Err(stop(&rest, there.or_else(|| dep.url.clone())));
+        };
+        let (mv, found) = match version {
+            Some(found) => found,
+            None => {
+                let none = || stop(&format!(", and kiln.nexus offers no version that fits. You have {}.", have.version), ledger.of(have).and_then(page_of));
+                let failed = |f: Failure| match f {
+                    Failure::NotFound | Failure::Gone | Failure::Untrusted(Check::Revoked) => none(),
+                    f => { let (why, message) = refused(name, &f); (why, message, None) }
+                };
+                let newest = feed.newest(project).map_err(failed)?.ok_or_else(none)?;
+                (newest.mv.clone(), self.record_of(project, &newest.mv).map_err(failed)?)
+            }
+        };
+        let there = Some(page(&found.slug));
+        if ledger.owner_of(have, project).zip(owner(project).as_deref()).is_some_and(|(had, now)| had != now) && !in_library {
+            let rest = format!(", and {name} comes from someone else now. Update {name} by itself first, if you trust them.");
+            return Err(stop(&rest, there));
+        }
+        match of_record(&found, kind, &have.id) {
+            Some(of) if fits(&dep.range, &of.version) && !newer(&have.version, &of.version) => {}
+            Some(of) => {
+                let rest = format!(". You have {}, and the newest on kiln.nexus is {}.", have.version, of.version);
+                return Err(stop(&rest, there));
+            }
+            None => return Err(stop(&format!(", but the newest version on kiln.nexus no longer holds it. You have {}.", have.version), there)),
+        }
+        let mut out = Vec::new();
+        for r in std::iter::once(have.clone()).chain(self.others(at.profile, have, project, &mv)) {
+            let part = r != *have;
+            let its = if part { name_of(self.client.dirs, &r) } else { name.to_string() };
+            if part {
+                stays(&r, &its)?;
+            }
+            let mut s = ModUpdateStatus::new(r.clone(), &its, Some(source_info(project))).with_state(UpdateState::Available);
+            s.candidate_version = Some(found.version.clone());
+            s.candidate_identity = Some(CandidateIdentity { release_id: Some(mv.clone()), ..Default::default() });
+            s.page_url = there.clone();
+            let mut m = plan(&r, &s, false)?;
+            if let Source::Catalog { owner_changed, .. } = &mut m.source
+                && in_library
+            {
+                // (its copy in the Library is of the one it belongs to now: the player took it from them before)
+                *owner_changed = owner_changed.map(|_| false);
+            }
+            m.needed_by = (!part).then(|| by.to_string());
+            out.push(m);
         }
         Ok(out)
     }
@@ -315,9 +495,14 @@ impl Site<'_> {
         of.into_iter().flat_map(|c| c.mods.iter().cloned()).collect()
     }
 
-    /// What comes and goes with one group. Err: why the group cannot go.
-    fn arrange(&self, profile: &Profile, group: &mut Group) -> std::result::Result<(), Stopped> {
-        for (project, mv) in versions_of(group) {
+    /// What comes, changes and goes with one group, for each of its versions but the ones in `done`, and for the ones those
+    /// need. -> a mod of another group of the plan that it needs newer: the two have to go together. Err: why the group
+    /// cannot go.
+    pub(in crate::crucible::catalog) fn arrange(&self, at: &Place, group: &mut Group, mut done: BTreeSet<(String, String)>)
+                                                -> std::result::Result<Option<(ModKind, String)>, Stopped> {
+        let profile = at.profile;
+        while let Some((project, mv)) = versions_of(group).into_iter().find(|v| !done.contains(v)) {
+            done.insert((project.clone(), mv.clone()));
             let of_this = |m: &&PlanMod| from(&m.source).is_some_and(|(_, v)| v == mv);
             let Some(first) = group.mods.iter().find(of_this).cloned() else { continue };
             let name = first.name;
@@ -356,11 +541,22 @@ impl Site<'_> {
                 .chain(group.brings.iter().map(|a| (a.kind, a.id.clone())))
                 .chain(group.leaves.iter().map(|l| (l.kind, l.id.clone())))
                 .collect();
-            let needed = self.needed(profile, &record, &name, &planned)?;
-            group.brings.extend(needed);
+            // (one that stays off loads nothing: what it needs may stay as it is)
+            let on = group.mods.iter().filter(of_this).any(|m| m.needed_by.is_some() || entry(profile, m.kind, &m.id).is_some_and(|x| x.enabled));
+            let needed = self.needed(at, &record, &name, on, &planned)?;
+            if needed.with.is_some() {
+                return Ok(needed.with);
+            }
+            group.brings.extend(needed.brings);
+            group.mods.extend(needed.mods);
         }
-        Ok(())
+        Ok(None)
     }
+}
+
+/// The mods a group changes or brings.
+fn touched(group: &Group) -> Vec<(ModKind, String)> {
+    group.mods.iter().map(|m| (m.kind, m.id.clone())).chain(group.brings.iter().map(|a| (a.kind, a.id.clone()))).collect()
 }
 
 /// The mods of one download are one group, whatever their kinds.
@@ -502,17 +698,45 @@ impl SiteSteps for Site<'_> {
         })
     }
 
-    fn complete(&self, profile: &Profile, plan: &mut Plan) {
+    fn complete(&self, ctx: &Ctx, profile: &Profile, games: &[Runtime], plan: &mut Plan) {
         one_group_each(&mut plan.groups);
-        for mut group in std::mem::take(&mut plan.groups) {
-            let asked = group.mods.clone();
+        let mut asked = std::mem::take(&mut plan.groups);
+        let mut done: Vec<std::result::Result<Group, Stopped>> = Vec::new();
+        while let Some(group) = asked.get(done.len()) {
+            let mut group = group.clone();
+            // (a group that is put together already has what it needs too: two that need the same mod go together)
+            let theirs: Vec<Vec<(ModKind, String)>> = asked.iter().enumerate().map(|(i, asked)| match done.get(i) {
+                _ if i == done.len() => Vec::new(),
+                Some(Ok(whole)) => touched(whole),
+                _ => touched(asked),
+            }).collect();
+            let others = theirs.concat();
             let arranged = match self.held_back(profile, &group, &plan.blocked) {
                 Some(why) => Err(why),
-                None => self.arrange(profile, &mut group),
+                None => self.arrange(&Place { ctx, profile, games, others: &others }, &mut group, BTreeSet::new()),
             };
+            let with = match arranged {
+                Ok(with) => with,
+                Err(why) => {
+                    done.push(Err(why));
+                    continue;
+                }
+            };
+            let Some(other) = with.and_then(|(kind, id)| theirs.iter().position(|mods| lists(mods, kind, &id))) else {
+                done.push(Ok(group));
+                continue;
+            };
+            // the two are one group, which is put together anew
+            let mods = asked.remove(other).mods;
+            if other < done.len() {
+                drop(done.remove(other));
+            }
+            asked[done.len()].mods.extend(mods);
+        }
+        for (asked, arranged) in asked.into_iter().zip(done) {
             match arranged {
-                Ok(()) => plan.groups.push(group),
-                Err((why, message, page_url)) => plan.blocked.extend(asked.into_iter().map(|m| Blocked {
+                Ok(group) => plan.groups.push(group),
+                Err((why, message, page_url)) => plan.blocked.extend(asked.mods.into_iter().map(|m| Blocked {
                     kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why, message: message.clone(), api: None, needs_kiln: None,
                     page_url: page_url.clone().or(m.page_url),
                 })),
@@ -592,6 +816,11 @@ impl Site<'_> {
             .map(|c| c.library_ref.clone())
             .collect();
         record.mods().iter().all(|(k, m)| held.iter().any(|r| mod_kind(k) == Some(r.kind) && r.id.eq_ignore_ascii_case(m))).then_some(held)
+    }
+
+    /// Whether the Library holds all of this version, so nothing of it is downloaded.
+    pub(in crate::crucible::catalog) fn holds(&self, version_id: &str) -> bool {
+        self.client.kept_record(version_id).is_some_and(|record| self.held(&record).is_some())
     }
 
     /// The download of `record`, checked and imported. -> its mods.
