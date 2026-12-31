@@ -160,7 +160,7 @@
       "server": "tylko serwer"
     },
     "also": "Instaluje też:",
-    "neededBy": "wymaga: {by}",
+    "neededBy": "wymagany przez: {by}",
     "leaves": "Nie jest już częścią, więc zniknie z profilu: {names}",
     "leavesServer": "Nie jest już częścią, więc zniknie z serwera: {names}",
     "players": "Dołączający gracze też mogą ich potrzebować: {names}",
