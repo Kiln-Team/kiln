@@ -16,7 +16,7 @@ NEWS, DRAFT, OWN_SIZE = 3, 4, 5
 OPENED, STAGED = 1, 2
 SETUP = []  # the game's half of the player's look in the first start
 CROWD = [f"crowd-settings-{i}" for i in range(1, 9)]
-SLOTS = re.compile(r"program slots: (\d+) of (\d+) taken, (\d+) by Kiln's services and loaders, (\d+) by mods' declarations")
+SLOTS = re.compile(r"program slots: (\d+) of (\d+) taken(?: \(grows up to (\d+)\))?, (\d+) by Kiln's services and loaders, (\d+) by mods' declarations")
 
 
 # ---- steps ----
@@ -81,7 +81,8 @@ def places(record, start):
     if not m:
         j.fact("the log has no line about program slots", None)
         return j
-    taken, most, kiln, mods = map(int, m.groups())
+    taken, now, limit, kiln, mods = (int(x or 0) for x in m.groups())
+    most = limit or now  # a table that grows says how far; an older release's has the places it starts with
     j.fact(f"{taken} of {most} places taken: {kiln} by Kiln, {mods} by mods; {most - taken} left", taken <= most - 8)  # Kiln keeps the last eight for itself
     j.same("mods' programs", mods, len(CROWD))
     j.fact("the program of blocks and parries is there", "program kiln_combat_blocks registered" in record.log(start))
