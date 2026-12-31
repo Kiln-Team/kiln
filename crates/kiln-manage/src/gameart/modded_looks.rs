@@ -25,11 +25,11 @@
 //! No report (the game has not loaded the mod yet, or there is no game): the mod has no looks here. A look (or one of its
 //! `visualModels`) whose model is not found has `model: null`; the preview then draws the game's own look there
 //! (look-parts.js falls back, never blank, and says so).
-use super::image::{self, Rgba};
+use super::image::{self, Alpha, Rgba};
 use super::mod_tree::{inside, is_package, read_capped, ModTree, Trees};
-use super::modded::{decode_png_bytes, item_id, ModSource};
+use super::modded::{decode_png_fit, item_id, ModSource};
 use super::work::write_file;
-use crate::Result;
+use crate::{Error, ErrorCode, Result};
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -41,20 +41,28 @@ pub const FILE: &str = "looks.json";
 pub const DIR: &str = "looks";
 /// Kiln.Blocks' BlockIds namespace (6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77), big-endian.
 const NS: [u8; 16] = [0x6f, 0x6d, 0x2a, 0x44, 0x53, 0xc1, 0x5c, 0x52, 0x9d, 0x51, 0x0a, 0x3c, 0x6e, 0x1f, 0x2b, 0x77];
-/// The largest single file read (a model, a buffer, or a material PNG).
-const MAX_FILE: u64 = 256 << 20;
-/// The most one mod copies in all (preview glTFs and shrunk WebP textures), and the most files one model names.
+/// The largest file of a model, the most one model has with every file it names (all in memory at once), and the most
+/// files it names: what the view takes (launcher/src/editor/kiln/char3d/modfiles.js MOD_LIMITS), so nothing it would
+/// refuse is copied.
+const MAX_FILE: u64 = 128 << 20;
+const MAX_MODEL: u64 = 256 << 20;
+const MAX_DEPS: usize = 512;
+/// The largest PNG of a material read.
+const MAX_MATERIAL_PNG: u64 = 256 << 20;
+/// The most one mod copies in all (preview glTFs and shrunk WebP textures).
 const MAX_MOD_BYTES: u64 = 10 << 30;
-const MAX_DEPS: usize = 1024;
-/// The largest block report and cooked sidecar read (both JSON Kiln writes; a bigger one is not Kiln's).
-const MAX_REPORT: u64 = 256 << 20;
+/// The largest block report and cooked sidecar read (both JSON Kiln writes; a bigger one is not Kiln's). JSON takes
+/// many times its size in memory.
+const MAX_REPORT: u64 = 32 << 20;
 const MAX_SIDECAR: u64 = 8 << 20;
 /// How many folder entries the search for a mod's glTF files looks at, and how deep.
 const MAX_WALK: usize = 65_536;
 const MAX_DEPTH: usize = 16;
-/// Preview textures are shrunk to the character art's cap before writing, a few at a time.
+/// Preview textures are shrunk to the character art's cap before writing, a few at a time: at most BAKE_BATCH, and no
+/// more once their PNGs come to BAKE_BYTES.
 const TEX_CAP: u32 = super::character::TEX_CAP;
 const BAKE_BATCH: usize = 4;
+const BAKE_BYTES: usize = 128 << 20;
 
 /// A canonical lowercase UUID string (with hyphens, without braces), or None.
 fn norm_guid(s: &str) -> Option<String> {
@@ -612,8 +620,8 @@ impl Models {
 
     /// The file at `rel` (already free of `..` and absolute forms, [`inside`]), read only when it really is in the mod
     /// ([`ModTree::read_inside`]).
-    fn read(&mut self, rel: &str, problems: &mut Vec<String>) -> Option<Vec<u8>> {
-        match self.tree.read_inside(rel, MAX_FILE) {
+    fn read(&mut self, rel: &str, max: u64, problems: &mut Vec<String>) -> Option<Vec<u8>> {
+        match self.tree.read_inside(rel, max) {
             Ok(b) => Some(b),
             Err(e) => {
                 let why = e.unwrap_or_else(|| "not a file in the mod's folder".into());
@@ -652,7 +660,7 @@ impl Models {
     /// Copies a model (a .glb or .gltf with the files it names) and returns its url and morph target names.
     fn copy(&mut self, file: &str, problems: &mut Vec<String>) -> Option<(String, Vec<String>)> {
         let rel = inside(file)?;
-        let bytes = self.read(&rel, problems)?;
+        let bytes = self.read(&rel, MAX_FILE, problems)?;
         let doc = if rel.to_ascii_lowercase().ends_with(".glb") {
             glb_json(&bytes)
         } else {
@@ -691,21 +699,30 @@ impl Models {
                 }
             }
             // each read once (a file another model already copied is not read again), all before any is written, and
-            // never more in memory than the mod may still copy
+            // never more in memory than one model may have
             let mut got = Vec::new();
             let mut sum = bytes.len() as u64;
             for d in deps {
                 if self.copied.contains(&d) {
                     continue;
                 }
-                let b = self.read(&d, problems)?;
+                let b = self.read(&d, MAX_FILE, problems)?;
                 sum += b.len() as u64;
+                if sum > MAX_MODEL {
+                    self.too_large = true;
+                    problems.push(format!("{}: {rel}: larger than {} MB with the files it names", self.mod_id, MAX_MODEL >> 20));
+                    return None;
+                }
                 if self.bytes + sum > MAX_MOD_BYTES {
                     self.too_large = true;
                     problems.push(format!("{}: {rel}: the mod's looks are over {} MB; not copied", self.mod_id, MAX_MOD_BYTES >> 20));
                     return None;
                 }
                 got.push((b, d));
+            }
+            if crate::fetch::room(&self.dest, sum, got.len() as u64 + 1).is_err() {
+                problems.push(format!("{}: {rel}: not copied: the disk is nearly full", self.mod_id));
+                return None;
             }
             for (b, d) in got {
                 if !self.put(&d, &b, problems) {
@@ -728,11 +745,11 @@ fn names(v: Option<&Value>) -> Option<Value> {
 const TABLE: &str = include_str!("../../../../managed/services/Kiln.Visuals/Data/character-looks.tsv");
 /// The largest `blocks/*.json` and `kiln.mod.json` read, the largest `assets/cook.json` recipe read,
 /// and the largest entry DLL looked into.
-const MAX_BLOCKS: u64 = 64 << 20;
-const MAX_RECIPE: u64 = 256 << 20;
-const MAX_DLL: u64 = 256 << 20;
+const MAX_BLOCKS: u64 = 16 << 20;
+const MAX_RECIPE: u64 = 32 << 20;
+const MAX_DLL: u64 = 64 << 20;
 /// The largest preview picture copied.
-const MAX_PICTURE: u64 = 64 << 20;
+const MAX_PICTURE: u64 = 8 << 20;
 /// The block sections of `blocks/*.json` that make looks (FurnitureModel's hair, beards, bodyParts and bodyPlaces;
 /// CharacterLookBlocks).
 const LOOK_SECTIONS: [&str; 6] = ["characterColors", "characterPresets", "hair", "beards", "bodyParts", "bodyPlaces"];
@@ -1115,9 +1132,9 @@ struct MatDef {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum BakeKind {
-    Albedo { path: Option<String>, tint: [u32; 3], cutoff: u32 },
+    Albedo { path: Option<String>, tint: [u32; 3], cutoff: u32, cut: bool },
     Normal { path: String, strength: u32, y_down: bool },
-    ParamsDirect { path: String, metal: u32, rough: u32 },
+    ParamsDirect { path: String, metal: u32, rough: u32, reflectance: bool },
     ParamsPacked { mr: Option<String>, ao: Option<String>, metal: u32, rough: u32 },
     ParamsSolid { metal: u8, rough: u8 },
     TintMask { path: String },
@@ -1128,14 +1145,14 @@ impl BakeKind {
     fn hash_stem(&self) -> String {
         let mut s = String::new();
         match self {
-            BakeKind::Albedo { path, tint, cutoff } => {
-                s.push_str(&format!("albedo|{}|{:08x},{:08x},{:08x}|{:08x}", path.as_deref().unwrap_or(""), tint[0], tint[1], tint[2], cutoff));
+            BakeKind::Albedo { path, tint, cutoff, cut } => {
+                s.push_str(&format!("albedo|{}|{:08x},{:08x},{:08x}|{:08x}|{cut}", path.as_deref().unwrap_or(""), tint[0], tint[1], tint[2], cutoff));
             }
             BakeKind::Normal { path, strength, y_down } => {
                 s.push_str(&format!("normal|{path}|{:08x}|{}", strength, u8::from(*y_down)));
             }
-            BakeKind::ParamsDirect { path, metal, rough } => {
-                s.push_str(&format!("params|{path}|{:08x}|{:08x}", metal, rough));
+            BakeKind::ParamsDirect { path, metal, rough, reflectance } => {
+                s.push_str(&format!("params|{path}|{:08x}|{:08x}|{reflectance}", metal, rough));
             }
             BakeKind::ParamsPacked { mr, ao, metal, rough } => {
                 s.push_str(&format!("packed|{}|{}|{:08x}|{:08x}", mr.as_deref().unwrap_or(""), ao.as_deref().unwrap_or(""), metal, rough));
@@ -1171,16 +1188,16 @@ fn multiply_srgb_rgb(img: &mut Rgba, tint: [f32; 3]) {
 }
 
 fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::result::Result<BakeOutput, String> {
-    let decode_fit = |bytes: &[u8]| -> std::result::Result<Rgba, String> {
-        let img = decode_png_bytes(bytes).map_err(|e| e.message)?;
-        Ok(image::downscale_fit(&img, TEX_CAP))
-    };
+    // what alpha is in these maps: how much of the surface is there where it is cut and in a tint mask, reflectance in a
+    // `params` map that has it, nothing in the rest (a skin picture may well have an empty alpha: the game draws its colours)
+    let decode = |bytes: &[u8], alpha: Alpha| decode_png_fit(bytes, TEX_CAP, alpha).map_err(|e| e.message);
+    let decode_fit = |bytes: &[u8]| decode(bytes, Alpha::Ignored);
     match kind {
-        BakeKind::Albedo { tint, cutoff, .. } => {
+        BakeKind::Albedo { tint, cutoff, cut: is_cut, .. } => {
             let t = [f32::from_bits(tint[0]), f32::from_bits(tint[1]), f32::from_bits(tint[2])];
             let cut = f32::from_bits(*cutoff);
             let mut img = match raw0 {
-                Some(b) => decode_fit(b)?,
+                Some(b) => decode(b, if *is_cut { Alpha::Coverage } else { Alpha::Ignored })?,
                 None => solid_rgba(linear_to_srgb_byte(t[0]), linear_to_srgb_byte(t[1]), linear_to_srgb_byte(t[2]), 255),
             };
             if raw0.is_some() {
@@ -1210,9 +1227,12 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
             }
             image::encode_webp(&img).map(BakeOutput::One).map_err(|e| e.message)
         }
-        BakeKind::ParamsDirect { metal, rough, .. } => {
+        BakeKind::ParamsDirect { metal, rough, reflectance, .. } => {
             let (ms, rs) = (f32::from_bits(*metal), f32::from_bits(*rough));
-            let mut img = decode_fit(raw0.ok_or("missing params")?)?;
+            let mut img = decode(raw0.ok_or("missing params")?, if *reflectance { Alpha::Value } else { Alpha::Ignored })?;
+            for p in img.px.chunks_exact_mut(4) {
+                p[3] = p[3].max(1); // a WebP keeps no colour under an alpha of 0
+            }
             if (ms - 1.0).abs() > 1e-6 || (rs - 1.0).abs() > 1e-6 {
                 for p in img.px.chunks_exact_mut(4) {
                     p[0] = unit_byte((p[0] as f32 / 255.0) * ms);
@@ -1265,7 +1285,7 @@ fn bake_job(kind: &BakeKind, raw0: Option<&[u8]>, raw1: Option<&[u8]>) -> std::r
             image::encode_webp(&solid_rgba(*metal, *rough, 255, 255)).map(BakeOutput::One).map_err(|e| e.message)
         }
         BakeKind::TintMask { .. } => {
-            let img = decode_fit(raw0.ok_or("missing tintMask")?)?;
+            let img = decode(raw0.ok_or("missing tintMask")?, Alpha::Coverage)?;
             let grey = img.px.chunks_exact(4).all(|p| p[3] == 0 || (p[0] == p[1] && p[0] == p[2]));
             let mut out: [Option<Vec<u8>>; 3] = [None, None, None];
             for (c, slot) in out.iter_mut().enumerate() {
@@ -1326,7 +1346,10 @@ fn collect_block_materials(
                 if is_size_limit(&e) {
                     too_large.insert(mod_id.to_ascii_lowercase());
                 }
-                problems.push(format!("{mod_id}: {f}: {e}"));
+                let said = format!("{mod_id}: {f}: {e}");
+                if !problems.contains(&said) {
+                    problems.push(said); // ModFiles::read may have
+                }
                 continue;
             }
         };
@@ -1485,7 +1508,7 @@ fn collect_overrides(
 /// (`enabled`: not only in the library), whether its looks are known (`report`), when not whether it has looks Kiln has
 /// not read yet (`pending`: start the game once with it on), and `tooLarge` when it hit a preview size limit.
 pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
-    build_with(mods, None, game, None, None, out, &mut Trees::default(), &[])
+    build_with(mods, None, game, None, None, out, &mut Trees::default(), &[], &|| false)
 }
 
 /// [`build`] with explicit enabled-mod load order (`active`) and the game's character model GUIDs (`char_models`,
@@ -1498,11 +1521,12 @@ pub fn build_with_character(
     char_models: Option<&HashSet<String>>,
     out: &Path,
 ) -> Value {
-    build_with(mods, active, game, data, char_models, out, &mut Trees::default(), &[])
+    build_with(mods, active, game, data, char_models, out, &mut Trees::default(), &[], &|| false)
 }
 
 /// [`build`] with the folder the game's mods keep their data in, the mods the overlay has opened already, and the
-/// problems it found before them.
+/// problems it found before them. `stop` is asked between mods, models and pictures: once it says so, what is there is
+/// returned.
 #[allow(clippy::too_many_arguments)]
 fn build_with(
     mods: &[ModSource],
@@ -1513,6 +1537,7 @@ fn build_with(
     out: &Path,
     trees: &mut Trees,
     found: &[String],
+    stop: &dyn Fn() -> bool,
 ) -> Value {
     let mut items = Vec::new();
     let mut placed = Vec::new();
@@ -1533,6 +1558,9 @@ fn build_with(
     let active_ids: Option<HashSet<String>> = active.map(|list| list.iter().map(|m| m.id.trim().to_ascii_lowercase()).collect());
 
     for m in mods {
+        if stop() {
+            break;
+        }
         // the first of an id wins, any case (as the launcher's mod list: unique_mod_ids)
         let mid = m.id.trim();
         if mid.is_empty() || seen.contains(&mid.to_lowercase()) {
@@ -1590,6 +1618,9 @@ fn build_with(
             let mid_lower = mid.to_ascii_lowercase();
             let named = |name: &str| files.names.get(name).map(|n| json!(n)).unwrap_or(Value::Null);
             for (name, b) in blocks {
+                if stop() {
+                    break;
+                }
                 if let (Some(guid), Some(def)) = (
                     b.get("material").and_then(Value::as_str).and_then(norm_guid),
                     b.get("definition").filter(|v| v.is_object()),
@@ -1721,10 +1752,12 @@ fn build_with(
     if let Some(char_guids) = char_models.filter(|s| !s.is_empty()) {
         let winners = collect_overrides(active_list, char_guids, trees, &mut problems, &mut too_large);
         for (target_guid, ov) in winners {
+            if stop() {
+                break;
+            }
             let mid_lower = ov.mod_id.to_ascii_lowercase();
             // Ensure an override-only mod (not in `mods` or without a report) still has its blocks/*.json materials collected.
-            if !seen.contains(&mid_lower) {
-                seen.insert(mid_lower.clone());
+            if seen.insert(ov.mod_id.to_lowercase()) {
                 listed.push(json!({ "id": ov.mod_id, "name": mod_name(&ov.tree, &ov.mod_id), "enabled": true, "report": false, "pending": false }));
                 collect_block_materials(&ov.mod_id, &ov.folder, &ov.tree, true, &HashSet::new(), &mut mat_defs, &mut problems, &mut too_large);
             }
@@ -1859,7 +1892,8 @@ fn build_with(
                 0.5
             };
             let albedo_job = if p.albedo.is_some() || !white_tint {
-                Some(add_job(md, BakeKind::Albedo { path: p.albedo.clone(), tint: tint_bits_arr, cutoff: cutoff.to_bits() }))
+                let cut = p.alpha_test || p.hashed;
+                Some(add_job(md, BakeKind::Albedo { path: p.albedo.clone(), tint: tint_bits_arr, cutoff: cutoff.to_bits(), cut }))
             } else {
                 None
             };
@@ -1869,7 +1903,8 @@ fn build_with(
             let params_job = if let Some(path) = &p.params {
                 let metal = if p.has_metallic { p.metallic } else { 1.0 };
                 let rough = if p.has_roughness { p.roughness } else { 1.0 };
-                add_job(md, BakeKind::ParamsDirect { path: path.clone(), metal: metal.to_bits(), rough: rough.to_bits() })
+                let reflectance = p.reflectance_from_params;
+                add_job(md, BakeKind::ParamsDirect { path: path.clone(), metal: metal.to_bits(), rough: rough.to_bits(), reflectance })
             } else if p.metallic_roughness.is_some() || p.occlusion.is_some() {
                 let metal = if p.metallic_roughness.is_none() || p.has_metallic { p.metallic } else { 1.0 };
                 let rough = if p.metallic_roughness.is_none() || p.has_roughness { p.roughness } else { 1.0 };
@@ -1901,11 +1936,15 @@ fn build_with(
             Tints([Option<String>; 3]),
         }
         let mut results: Vec<BakedUrls> = (0..jobs.len()).map(|_| BakedUrls::None).collect();
-        // Process in bounded batches so at most BAKE_BATCH decoded images live in RAM at once.
-        for chunk_start in (0..jobs.len()).step_by(BAKE_BATCH) {
-            let chunk_end = (chunk_start + BAKE_BATCH).min(jobs.len());
-            let mut inputs: Vec<Option<(Option<Vec<u8>>, Option<Vec<u8>>)>> = Vec::with_capacity(chunk_end - chunk_start);
-            for j in &jobs[chunk_start..chunk_end] {
+        // in bounded batches: the PNGs of one are in memory at once
+        let mut chunk_start = 0;
+        while chunk_start < jobs.len() && !stop() {
+            let mut inputs: Vec<Option<(Option<Vec<u8>>, Option<Vec<u8>>)>> = Vec::with_capacity(BAKE_BATCH);
+            let mut held = 0usize;
+            for j in &jobs[chunk_start..] {
+                if inputs.len() == BAKE_BATCH || held >= BAKE_BYTES {
+                    break;
+                }
                 let ms = mod_models
                     .entry(j.mod_lower.clone())
                     .or_insert_with(|| Models::new(j.tree.clone(), &j.mod_id, &j.folder, out, data));
@@ -1915,7 +1954,7 @@ fn build_with(
                         problems.push(format!("{}: {rel}: outside the mod's folder", ms.mod_id));
                         return Err(());
                     };
-                    ms.read(&clean, &mut problems).map(Some).ok_or(())
+                    ms.read(&clean, MAX_MATERIAL_PNG, &mut problems).map(Some).ok_or(())
                 };
                 let loaded = match &j.kind {
                     BakeKind::Albedo { path, .. } | BakeKind::Emissive { path, .. } => read_opt(path.as_deref()).map(|a| (a, None)),
@@ -1931,8 +1970,11 @@ fn build_with(
                     }
                     BakeKind::ParamsSolid { .. } => Ok((None, None)),
                 };
-                inputs.push(loaded.ok());
+                let loaded = loaded.ok();
+                held += loaded.iter().flat_map(|(a, b)| [a, b]).flatten().map(Vec::len).sum::<usize>();
+                inputs.push(loaded);
             }
+            let chunk_end = chunk_start + inputs.len();
             let baked: Vec<Option<std::result::Result<BakeOutput, String>>> = std::thread::scope(|s| {
                 let handles: Vec<_> = (chunk_start..chunk_end)
                     .zip(inputs.iter())
@@ -1976,6 +2018,7 @@ fn build_with(
                     None => {}
                 }
             }
+            chunk_start = chunk_end;
         }
 
         for plan in plans {
@@ -2080,8 +2123,12 @@ pub(super) fn write(
     out: &Path,
     trees: &mut Trees,
     found: &[String],
+    stop: &dyn Fn() -> bool,
 ) -> Result<Value> {
-    let v = build_with(mods, active, game, data, char_models, out, trees, found);
+    let v = build_with(mods, active, game, data, char_models, out, trees, found, stop);
+    if stop() {
+        return Err(Error::new(ErrorCode::Canceled, "Canceled."));
+    }
     crate::util::write_json_atomic(&out.join(FILE), &v)?;
     Ok(v)
 }
@@ -2555,7 +2602,7 @@ mod tests {
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let out = root.join("out/modded");
         let mods = [ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }];
-        let v = write(&mods, None, Some(&game), None, None, &out, &mut Trees::default(), &[]).unwrap();
+        let v = write(&mods, None, Some(&game), None, None, &out, &mut Trees::default(), &[], &|| false).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(out.join(FILE)).unwrap()).unwrap(), v);
         let item = |k: &str| v["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{id}:{k}")).cloned().unwrap();
         let braids_v = item("braids");
@@ -3138,5 +3185,21 @@ mod tests {
         for bad in ["\u{e9}1", "\u{e9}\u{e9}\u{e9}", "1\u{20ac}ab", "+12+34", "glow", ""] {
             assert_eq!(parse_hex_color(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_full_disk_or_a_stop_copies_nothing() {
+        let root = tmp("full-disk");
+        let dir = root.join("mods/m");
+        put(&dir.join("models/a.glb"), &glb(&json!({ "asset": { "version": "2.0" } })));
+        let doc = json!({ "asset": { "version": "2.0" } });
+        let v = crate::fetch::with_free_space_for_tests(Some(1 << 20), || one_gltf(&root, "m", &dir, &doc));
+        assert_eq!(v["items"][0]["model"], Value::Null, "{v}");
+        assert!(v["problems"][0].as_str().unwrap().contains("nearly full") && v["mods"][0].get("tooLarge").is_none(), "{v}");
+        let mods = [ModSource { id: "m".into(), dir, origin: "profile".into() }];
+        let err = write(&mods, None, Some(&root.join("game")), None, None, &root.join("stopped"), &mut Trees::default(), &[], &|| true).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Canceled);
+        assert!(!root.join("stopped").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

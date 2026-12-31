@@ -43,9 +43,11 @@ pub const DIR: &str = "modded";
 pub const ICON_INDEX: &str = ".icon-index.json";
 
 /// The largest data file (`content/*.json`, `assets/assets.json`) and PNG icon read.
-const MAX_DATA: u64 = 256 << 20;
-/// The largest picture decoded (16384 x 16384 pixels of 4 bytes): a PNG of a few KB can claim many GB.
-const MAX_PIXELS: usize = 1 << 30;
+const MAX_DATA: u64 = 64 << 20;
+/// The largest picture decoded (8192 x 8192 pixels of 4 bytes): a PNG of a few KB can claim many GB.
+const MAX_PIXELS: usize = 256 << 20;
+/// The longest side of a picture read row by row ([`decode_png_fit`]).
+const MAX_SIDE: u32 = 16384;
 
 /// A mod to read data packs and `assets/assets.json` from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1240,7 +1242,7 @@ pub fn decode_png(path: &Path) -> Result<Rgba> {
     decode_png_bytes(&bytes).map_err(|e| Error::new(e.code, format!("{}: {}", path.display(), e.message)))
 }
 
-pub(super) fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
+fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().map_err(|e| Error::new(ErrorCode::Parse, e.to_string()))?;
@@ -1258,8 +1260,58 @@ pub(super) fn decode_png_bytes(bytes: &[u8]) -> Result<Rgba> {
     Ok(Rgba { w, h, px })
 }
 
+/// Decodes a PNG made to fit `side` x `side`, row by row ([`image::Shrink`]): however large the picture is, only the small
+/// one is in memory. An interlaced PNG has no rows until all of it is read: one of those at a time, at most
+/// [`MAX_PIXELS`] bytes.
+pub(super) fn decode_png_fit(bytes: &[u8], side: u32, alpha: image::Alpha) -> Result<Rgba> {
+    static WHOLE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let bad = |e: png::DecodingError| Error::new(ErrorCode::Parse, e.to_string());
+    let too_large = || Error::new(ErrorCode::Parse, "png: too large");
+    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
+    d.set_transformations(png::Transformations::normalize_to_color8());
+    let mut r = d.read_info().map_err(bad)?;
+    let (w, h, interlaced) = (r.info().width, r.info().height, r.info().interlaced);
+    if w > MAX_SIDE || h > MAX_SIDE {
+        return Err(too_large());
+    }
+    let channels = r.output_color_type().0.samples();
+    let mut small = image::Shrink::new(w, h, side, alpha);
+    if interlaced {
+        let _one = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
+        let size = r.output_buffer_size().filter(|n| *n <= MAX_PIXELS).ok_or_else(too_large)?;
+        let mut whole = vec![0; size];
+        r.next_frame(&mut whole).map_err(bad)?;
+        for row in whole.chunks_exact(w as usize * channels) {
+            small.row(row, channels);
+        }
+    } else {
+        while let Some(row) = r.next_row().map_err(bad)? {
+            small.row(row.data(), channels);
+        }
+    }
+    Ok(small.finish())
+}
+
 fn safe_file(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+}
+
+/// Removes the folders of builds that never ended (the launcher closed or crashed meanwhile): with mods' models in them
+/// each may hold several hundred MB. One younger than an hour may be another process's, still at work.
+fn clear_unfinished(editor_dest: &Path) {
+    let old = |started: i64| crate::util::now_unix().saturating_sub(started) > 3600;
+    for e in std::fs::read_dir(editor_dest).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let left = if let Some(rest) = name.strip_prefix(&format!(".{DIR}-")) {
+            rest.split_once('-').and_then(|(_, t)| i64::from_str_radix(t, 16).ok()).is_some_and(old)
+        } else {
+            // the overlay before it, moved aside for the moment the new one is put in its place
+            name.starts_with(&format!(".old-{DIR}-")) && editor_dest.join(DIR).is_dir()
+        };
+        if left {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// Builds `<editor_dest>/modded/` (replaced as a whole). `editor_dest` must hold the extracted art (base icons).
@@ -1319,6 +1371,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
             }
         }
     }
+    clear_unfinished(editor_dest);
     let tmp = editor_dest.join(format!(".{DIR}-{}-{:x}", std::process::id(), crate::util::now_unix()));
     let result = (|| {
         let icons_dir = tmp.join("icons");
@@ -1427,6 +1480,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
             &tmp,
             &mut trees,
             &inp.problems,
+            &|| p.canceled(),
         )?;
         // a mod whose looks could not be read or copied is skipped there; say why with the rest
         let mut problems = problems;
@@ -1495,6 +1549,52 @@ mod tests {
             e.write_header().unwrap().write_image_data(&(0..w * h).flat_map(|_| rgba).collect::<Vec<u8>>()).unwrap();
         }
         std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn a_large_picture_is_read_row_by_row() {
+        let encode = |w: u32, h: u32, kind: png::ColorType, px: &[u8]| {
+            let mut out = Vec::new();
+            let mut e = png::Encoder::new(&mut out, w, h);
+            e.set_color(kind);
+            e.set_depth(png::BitDepth::Eight);
+            e.write_header().unwrap().write_image_data(px).unwrap();
+            out
+        };
+        let fit = |b: &[u8]| decode_png_fit(b, 64, image::Alpha::Ignored);
+        for (kind, one, want) in [(png::ColorType::Grayscale, &[90u8][..], [90, 90, 90, 255]), (png::ColorType::Rgb, &[9, 8, 7][..], [9, 8, 7, 255]),
+            (png::ColorType::GrayscaleAlpha, &[90, 3][..], [90, 90, 90, 255]), (png::ColorType::Rgba, &[9, 8, 7, 0][..], [9, 8, 7, 255])] {
+            let img = fit(&encode(300, 200, kind, &one.repeat(300 * 200))).unwrap();
+            assert_eq!((img.w, img.h, &img.px[..4]), (64, 43, &want[..]), "{kind:?}");
+        }
+        // longer than any picture of a mod, and cut short: refused
+        assert!(fit(&encode(MAX_SIDE + 1, 1, png::ColorType::Grayscale, &vec![0; MAX_SIDE as usize + 1])).unwrap_err().message.contains("too large"));
+        let whole = encode(64, 64, png::ColorType::Rgba, &(0..64 * 64 * 4).map(|i| (i * 7 % 251) as u8).collect::<Vec<u8>>());
+        assert!(fit(&whole[..whole.len() / 2]).is_err());
+        // an interlaced one (a single pixel is the same bytes either way: only the header says it)
+        let mut one = encode(1, 1, png::ColorType::Rgb, &[5, 6, 7]);
+        one[28] = 1;
+        let crc = !one[12..29].iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 == 1 { (c >> 1) ^ 0xedb8_8320 } else { c >> 1 }));
+        one[29..33].copy_from_slice(&crc.to_be_bytes());
+        assert_eq!(fit(&one).unwrap().px, [5, 6, 7, 255]);
+    }
+
+    #[test]
+    fn what_a_build_that_never_ended_left_is_removed() {
+        let root = tmp("leftovers");
+        let made = |name: &str| std::fs::create_dir_all(root.join(name).join("looks")).unwrap();
+        let now = crate::util::now_unix();
+        let (young, old) = (format!(".modded-7-{:x}", now - 60), format!(".modded-7-{:x}", now - 7200));
+        for d in [&young, &old, ".old-modded-7", ".old-icons-7", "modded", "icons"] {
+            made(d);
+        }
+        clear_unfinished(&root);
+        let mut left: Vec<String> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        let mut want = vec![young, ".old-icons-7".into(), "icons".into(), "modded".into()];
+        want.sort();
+        assert_eq!(left, want);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

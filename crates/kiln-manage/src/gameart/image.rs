@@ -28,53 +28,102 @@ pub fn fit_within(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     (((w as f64 * s).round() as u32).clamp(1, max_w), ((h as f64 * s).round() as u32).clamp(1, max_h))
 }
 
-/// Shrinks `src` to fit within `max_side` x `max_side` keeping the aspect ratio, never upscaling. Halves with a 2x2 box
-/// filter (premultiplied when non-opaque) while dimensions stay even and at least twice the target, then finishes with
-/// [`resize`]: keeps 4K mod textures fast and memory-light before WebP encoding.
-pub fn downscale_fit(src: &Rgba, max_side: u32) -> Rgba {
-    let (tw, th) = fit_within(src.w, src.h, max_side, max_side);
-    if src.w == tw && src.h == th {
-        return src.clone();
-    }
-    let mut cur = src.clone();
-    let opaque = cur.opaque();
-    while cur.w >= tw.saturating_mul(2) && cur.h >= th.saturating_mul(2) && cur.w % 2 == 0 && cur.h % 2 == 0 {
-        let (nw, nh) = (cur.w / 2, cur.h / 2);
-        let sw = cur.w as usize;
-        let mut next = Rgba::new(nw, nh);
-        for y in 0..nh as usize {
-            let r0 = (2 * y) * sw * 4;
-            let r1 = (2 * y + 1) * sw * 4;
-            for x in 0..nw as usize {
-                let i00 = r0 + (2 * x) * 4;
-                let i01 = i00 + 4;
-                let i10 = r1 + (2 * x) * 4;
-                let i11 = i10 + 4;
-                let o = (y * nw as usize + x) * 4;
-                if opaque {
-                    for c in 0..3 {
-                        let s = cur.px[i00 + c] as u32 + cur.px[i01 + c] as u32 + cur.px[i10 + c] as u32 + cur.px[i11 + c] as u32;
-                        next.px[o + c] = ((s + 2) / 4) as u8;
-                    }
-                    next.px[o + 3] = 255;
-                } else {
-                    let idxs = [i00, i01, i10, i11];
-                    let a_sum: u32 = idxs.iter().map(|&i| cur.px[i + 3] as u32).sum();
-                    if a_sum == 0 {
-                        next.px[o..o + 4].fill(0);
-                    } else {
-                        for c in 0..3 {
-                            let weighted: u32 = idxs.iter().map(|&i| cur.px[i + c] as u32 * cur.px[i + 3] as u32).sum();
-                            next.px[o + c] = ((weighted + a_sum / 2) / a_sum).min(255) as u8;
-                        }
-                        next.px[o + 3] = ((a_sum + 2) / 4) as u8;
-                    }
-                }
-            }
+/// How a picture's alpha takes part when it is made smaller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alpha {
+    /// It is how much of a pixel is there: colours are weighted by it.
+    Coverage,
+    /// Nothing reads it: the colours count as they are, and the result is opaque.
+    Ignored,
+    /// A fourth value of its own, beside the other three.
+    Value,
+}
+
+/// Makes a picture fit `side` x `side` while its rows come in (never larger, the aspect ratio kept): each block of
+/// `step` x `step` pixels becomes their mean, then [`resize`] does the rest. Only the small picture is kept, so memory
+/// does not follow the size a mod's picture has.
+pub struct Shrink {
+    to: (u32, u32),
+    from_w: usize,
+    step: usize,
+    alpha: Alpha,
+    /// The sums of the row of blocks being read: the four channels, then the weight of the colours and the pixels.
+    acc: Vec<[u32; 6]>,
+    rows: usize,
+    out: Rgba,
+    filled: usize,
+}
+
+impl Shrink {
+    pub fn new(w: u32, h: u32, side: u32, alpha: Alpha) -> Shrink {
+        let to = fit_within(w, h, side, side);
+        let mut step = 1u32;
+        while w / (step * 2) >= to.0 && h / (step * 2) >= to.1 && step < 128 {
+            step *= 2;
         }
-        cur = next;
+        let out = Rgba::new(w.div_ceil(step), h.div_ceil(step));
+        Shrink { to, from_w: w as usize, step: step as usize, alpha, acc: vec![[0; 6]; out.w as usize], rows: 0, out, filled: 0 }
     }
-    if cur.w != tw || cur.h != th { resize(&cur, tw, th) } else { cur }
+
+    /// The next row, `channels` bytes a pixel: grey, grey and alpha, RGB or RGBA.
+    pub fn row(&mut self, row: &[u8], channels: usize) {
+        for (x, p) in row.chunks_exact(channels).take(self.from_w).enumerate() {
+            let (rgb, a) = match channels {
+                1 => ([p[0]; 3], 255),
+                2 => ([p[0]; 3], p[1]),
+                3 => ([p[0], p[1], p[2]], 255),
+                _ => ([p[0], p[1], p[2]], p[3]),
+            };
+            let weight = if self.alpha == Alpha::Coverage { a as u32 } else { 1 };
+            let s = &mut self.acc[x / self.step];
+            for c in 0..3 {
+                s[c] += rgb[c] as u32 * weight;
+            }
+            s[3] += if self.alpha == Alpha::Ignored { 255 } else { a as u32 };
+            s[4] += weight;
+            s[5] += 1;
+        }
+        self.rows += 1;
+        if self.rows == self.step {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        self.rows = 0;
+        let w = self.out.w as usize * 4;
+        if let Some(line) = self.out.px.get_mut(self.filled * w..(self.filled + 1) * w) {
+            for (o, s) in line.chunks_exact_mut(4).zip(&self.acc) {
+                for c in 0..3 {
+                    o[c] = (s[c] + s[4] / 2).checked_div(s[4]).unwrap_or(0) as u8;
+                }
+                o[3] = (s[3] + s[5] / 2).checked_div(s[5]).unwrap_or(0) as u8;
+            }
+            self.filled += 1;
+        }
+        self.acc.fill([0; 6]);
+    }
+
+    pub fn finish(mut self) -> Rgba {
+        if self.rows > 0 {
+            self.flush();
+        }
+        let (w, h) = self.to;
+        if self.alpha != Alpha::Value || (self.out.w, self.out.h) == (w, h) {
+            return resize(&self.out, w, h);
+        }
+        // `resize` weights colours by alpha: the fourth value goes through it as a grey picture of its own
+        let mut fourth = Rgba::new(self.out.w, self.out.h);
+        for (f, o) in fourth.px.chunks_exact_mut(4).zip(self.out.px.chunks_exact_mut(4)) {
+            f.copy_from_slice(&[o[3], o[3], o[3], 255]);
+            o[3] = 255;
+        }
+        let (mut out, fourth) = (resize(&self.out, w, h), resize(&fourth, w, h));
+        for (o, f) in out.px.chunks_exact_mut(4).zip(fourth.px.chunks_exact(4)) {
+            o[3] = f[0];
+        }
+        out
+    }
 }
 
 fn cubic(x: f32) -> f32 {
@@ -208,4 +257,45 @@ pub fn decode_webp(data: &[u8]) -> Result<Rgba> {
     d.read_image(&mut buf).map_err(|e| Error::new(ErrorCode::Parse, format!("webp: {e}")))?;
     let px = if alpha { buf } else { buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() };
     Ok(Rgba { w, h, px })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shrink(w: u32, h: u32, side: u32, alpha: Alpha, px: impl Fn(u32, u32) -> [u8; 4]) -> Rgba {
+        let mut s = Shrink::new(w, h, side, alpha);
+        for y in 0..h {
+            s.row(&(0..w).flat_map(|x| px(x, y)).collect::<Vec<u8>>(), 4);
+        }
+        s.finish()
+    }
+
+    #[test]
+    fn a_picture_is_made_smaller_while_its_rows_come_in() {
+        // a picture that fits stays as it is, also where it is see-through
+        let small = shrink(3, 2, 4, Alpha::Coverage, |x, y| [x as u8, y as u8, 9, 40]);
+        assert_eq!((small.w, small.h, &small.px[..4]), (3, 2, &[0u8, 0, 9, 40][..]));
+        // the size [`fit_within`] says, for sides that are no multiple of anything too
+        for (w, h) in [(4096, 4096), (4096, 64), (1500, 700), (2049, 3), (5000, 1), (1, 5000)] {
+            let s = shrink(w, h, 256, Alpha::Ignored, |_, _| [10, 200, 30, 0]);
+            assert_eq!((s.w, s.h), fit_within(w, h, 256, 256), "{w} x {h}");
+            assert!(s.px.chunks_exact(4).all(|p| p == [10, 200, 30, 255]), "{w} x {h}");
+        }
+        // only the small picture is in memory
+        let s = Shrink::new(16384, 16384, 1024, Alpha::Coverage);
+        assert_eq!((s.step, s.out.w, s.out.h), (16, 1024, 1024));
+    }
+
+    #[test]
+    fn what_alpha_means_decides_how_colours_mix() {
+        // red that is there beside green that is not
+        let px = |x: u32, _: u32| if x % 2 == 0 { [200, 0, 0, 255] } else { [0, 100, 0, 0] };
+        assert_eq!(shrink(8, 8, 4, Alpha::Coverage, px).px[..4], [200, 0, 0, 128]);
+        assert_eq!(shrink(8, 8, 4, Alpha::Ignored, px).px[..4], [100, 50, 0, 255]);
+        assert_eq!(shrink(8, 8, 4, Alpha::Value, px).px[..4], [100, 50, 0, 128]);
+        // the same through the last step, which is no power of two
+        let s = shrink(12, 12, 8, Alpha::Value, |_, _| [90, 60, 30, 0]);
+        assert_eq!((s.w, s.h, &s.px[..4]), (8, 8, &[90u8, 60, 30, 0][..]));
+    }
 }
