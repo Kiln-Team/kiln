@@ -1364,6 +1364,14 @@ void test_read_pending_active_update_end() {
     old.request.near_plane = 123.f;
     CHECK(rig.core.lease_info(lease, &old, nullptr, 0) == KILN_OK && old.request.size == 440 &&
           old.request.camera_id == 34 && old.request.near_plane == 123.f);
+    // a plugin built with 1.0 before the turn: 560 bytes, the turn's place stays the caller's
+    KilnCameraLeaseInfo before{};
+    before.size = offsetof(KilnCameraLeaseInfo, request) + offsetof(KilnCameraRequest, turn);
+    before.request.turn.yaw_degrees = 123.f;
+    CHECK(before.size == 560 && rig.core.lease_info(lease, &before, nullptr, 0) == KILN_OK && before.request.size == 504 &&
+          before.request.camera_id == 34 && before.request.turn.yaw_degrees == 123.f);
+    before.size = 568;
+    CHECK(rig.core.lease_info(lease, &before, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(i.request.transition_override == KILN_CAMERA_TRANSITION_BLINK && i.request.duration_ms == 120000 && i.request.key_count == 0 && !i.request.keys);
     CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5) == Ids{lease});
     // applied: the request stays with the lease (it used to go with the op); the clock runs from the commit

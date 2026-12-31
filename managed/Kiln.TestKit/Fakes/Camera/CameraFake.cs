@@ -12,7 +12,7 @@ internal static unsafe class CameraAbi
 {
     public const string Service = "kiln.camera";
     public const uint Version = 1;
-    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496, ClipRequestBytes = 448, ClipInfoBytes = 504;
+    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496, ClipRequestBytes = 448, ClipInfoBytes = 504, LevelRequestBytes = 504, LevelInfoBytes = 560;
     public const uint ServerMode = 1, Local = 2, Remote = 3;
     public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
     public const uint PartCut = 64, PartDetail = 128, PartRadius = 256, PartSlope = 512;
@@ -432,7 +432,7 @@ internal sealed unsafe class CameraFake : IKitFake
              req->NearPlane <= 0 || req->NearPlane >= req->FarPlane)) return FakeTables.InvalidArgument;
         static bool Invalid(double value) => !double.IsFinite(value) || Math.Abs(value) > 1_000_000;
         if ((req->Parts & (CameraAbi.PartCut | CameraAbi.PartSlope | CameraAbi.PartDetail | CameraAbi.PartRadius)) != 0 &&
-            (req->Size < sizeof(CameraAbi.Request) || req->Endpoint != CameraAbi.Local ||
+            (req->Size < CameraAbi.LevelRequestBytes || req->Endpoint != CameraAbi.Local ||
              ((req->Parts & CameraAbi.PartCut) != 0 && !float.IsFinite(req->CutAbove)) ||
              ((req->Parts & CameraAbi.PartSlope) != 0 &&
               ((req->Parts & CameraAbi.PartCut) == 0 || !double.IsFinite(req->CutPointX) || !double.IsFinite(req->CutPointZ) ||
@@ -761,7 +761,7 @@ internal sealed unsafe class CameraFake : IKitFake
     {
         try
         {
-            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size != CameraAbi.ClipInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
+            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size != CameraAbi.ClipInfoBytes && info->Size != CameraAbi.LevelInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
                 (keys == null && capacity != 0)) return FakeTables.InvalidArgument;
             if (KitBackend.Instance.Harness is not { } harness) return FakeTables.NotFound;
             var state = KitFakes.State<CameraFakeState>(harness);

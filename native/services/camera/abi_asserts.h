@@ -82,7 +82,7 @@ static_assert(KILN_CAMERA_LEASE_PENDING == 1 && KILN_CAMERA_LEASE_ACTIVE == 2 &&
               "lease states and flags");
 static_assert(offsetof(KilnCameraLeaseInfo, flags) == 20 && offsetof(KilnCameraLeaseInfo, owner) == 24 && offsetof(KilnCameraLeaseInfo, lease) == 32 &&
                   offsetof(KilnCameraLeaseInfo, revision) == 40 && offsetof(KilnCameraLeaseInfo, elapsed_ms) == 48 && offsetof(KilnCameraLeaseInfo, request) == 56 &&
-                  sizeof(KilnCameraLeaseInfo) == 560 && sizeof(KilnCameraLeaseInfo) == 56 + sizeof(KilnCameraRequest),
+                  sizeof(KilnCameraLeaseInfo) == 576 && sizeof(KilnCameraLeaseInfo) == 56 + sizeof(KilnCameraRequest),
               "lease info");
 static_assert(sizeof(KilnCameraApi) == 112 && offsetof(KilnCameraApi, capabilities) == 8 && offsetof(KilnCameraApi, get_visual) == 56 &&
                   offsetof(KilnCameraApi, transport_ended) == 80 && offsetof(KilnCameraApi, lease_info) == 88 && offsetof(KilnCameraApi, leases_of) == 96 &&

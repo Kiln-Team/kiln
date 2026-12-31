@@ -183,7 +183,7 @@ internal static unsafe class CameraNative
     public const uint LeasePending = 1, LeaseActive = 2, LeaseEnding = 3;
     public const uint LeaseUpdatePending = 1;
 
-    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0) has 560 bytes with the request at 56.</summary>
+    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0) has 576 bytes with the request at 56.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LeaseInfo
     {

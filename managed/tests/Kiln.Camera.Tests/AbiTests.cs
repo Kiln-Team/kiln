@@ -77,7 +77,7 @@ public sealed unsafe class AbiTests
     public void The_lease_read_is_appended_as_the_header_says()
     {
         // KilnCameraLeaseInfo (abi_asserts.h) and the table's two slots after transport_ended (88 and 96, version 1; checked above)
-        Assert.Equal(560, sizeof(CameraNative.LeaseInfo));
+        Assert.Equal(576, sizeof(CameraNative.LeaseInfo));
         CameraNative.LeaseInfo info = default;
         var start = (byte*)&info;
         Assert.Equal(20, (int)((byte*)&info.Flags - start));

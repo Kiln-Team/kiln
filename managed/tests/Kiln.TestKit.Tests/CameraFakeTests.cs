@@ -49,7 +49,7 @@ public sealed unsafe class CameraFakeTests
         Assert.Equal(520, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
-        Assert.Equal(560, sizeof(CameraAbi.LeaseInfo));
+        Assert.Equal(576, sizeof(CameraAbi.LeaseInfo));
         Assert.Equal((112, 24), (sizeof(CameraAbi.Table), sizeof(CameraAbi.Push)));
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(CameraAbi.Table), ((uint*)T)[0]);  // header: size, version
@@ -67,7 +67,7 @@ public sealed unsafe class CameraFakeTests
         try
         {
             var req = (CameraAbi.Request*)mem;
-            var lease = (ulong*)(mem + 512);
+            var lease = (ulong*)(mem + 640);
             var info = (CameraAbi.LeaseInfo*)(mem + 1024);
             *req = new CameraAbi.Request
             {
@@ -101,6 +101,10 @@ public sealed unsafe class CameraFakeTests
             info->Request.CutAbove = -42;
             Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
             Assert.Equal((448u, 500f, -42f), (info->Request.Size, info->Request.FarPlane, info->Request.CutAbove));
+            info->Size = 560;   // 1.0 before the turn
+            info->Request.TurnYawDegrees = 77;
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
+            Assert.Equal((504u, 77f), (info->Request.Size, info->Request.TurnYawDegrees));
             info->Size = (uint)sizeof(CameraAbi.LeaseInfo);
             Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
             Assert.Equal((0.02f, 500f), (info->Request.NearPlane, info->Request.FarPlane));
@@ -117,7 +121,7 @@ public sealed unsafe class CameraFakeTests
         kiln.Step(2);
         var mem = (byte*)NativeMemory.AllocZeroed(8192);
         var req = (CameraAbi.Request*)mem;
-        var lease = (ulong*)(mem + 512);
+        var lease = (ulong*)(mem + 640);
         var ids = (ulong*)(mem + 544);
         var count = (uint*)(mem + 576);
         var info = (CameraAbi.LeaseInfo*)(mem + 1024);

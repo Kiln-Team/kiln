@@ -357,7 +357,10 @@ KilnResult Core::info_of(const Lease& lease, KilnCameraLeaseInfo* out, KilnCamer
 }
 
 KilnResult Core::lease_info(KilnCameraLease id, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const {
-    if (!out || (out->size != KILN_CAMERA_LEASE_INFO_V1_BYTES && out->size != KILN_CAMERA_LEASE_INFO_CLIP_BYTES && out->size < sizeof(KilnCameraLeaseInfo)) || (!keys && key_capacity)) return KILN_ERR_INVALID_ARGUMENT;
+    // the sizes it was released with: as it began, with the lens' planes, with the cut and the detail (before 0.2.0-dev.33.46's turn)
+    constexpr size_t before_turn = offsetof(KilnCameraLeaseInfo, request) + offsetof(KilnCameraRequest, turn);
+    const auto known = [&](size_t n) { return n == KILN_CAMERA_LEASE_INFO_V1_BYTES || n == KILN_CAMERA_LEASE_INFO_CLIP_BYTES || n == before_turn || n >= sizeof(KilnCameraLeaseInfo); };
+    if (!out || !known(out->size) || (!keys && key_capacity)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(m_);
     const auto it = leases_.find(id);
     // a retiring owner's lease is gone for the read at once, though its world's next Pre ends it
