@@ -219,6 +219,8 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightBody.From.init -> void
 [KILNX038]Kiln.FlightBody.Radius.get -> float
 [KILNX038]Kiln.FlightBody.Radius.init -> void
+[KILNX038]Kiln.FlightBody.StepHeight.get -> float?
+[KILNX038]Kiln.FlightBody.StepHeight.init -> void
 [KILNX038]Kiln.FlightBody.To.get -> System.Numerics.Vector3
 [KILNX038]Kiln.FlightBody.To.init -> void
 [KILNX038]Kiln.FlightContact

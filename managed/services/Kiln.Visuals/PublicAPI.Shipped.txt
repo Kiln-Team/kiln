@@ -234,6 +234,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.BodyShape.IsNormal.get -> bool
 [KILNX037]Kiln.BodyShape.Labels.get -> float?
 [KILNX037]Kiln.BodyShape.Labels.init -> void
+[KILNX037]Kiln.BodyShape.OwnBones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneAdjustment!>!
+[KILNX037]Kiln.BodyShape.OwnBones.init -> void
 [KILNX037]Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
 [KILNX037]Kiln.BodyShape.Proportions.init -> void
 [KILNX037]Kiln.BodyShape.Step.get -> float?
@@ -243,6 +245,18 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.BodyType
 [KILNX037]Kiln.BodyType.Female = 0 -> Kiln.BodyType
 [KILNX037]Kiln.BodyType.Male = 1 -> Kiln.BodyType
+[KILNX037]Kiln.BoneAdjustment
+[KILNX037]Kiln.BoneAdjustment.<Clone>$() -> Kiln.BoneAdjustment!
+[KILNX037]Kiln.BoneAdjustment.BoneAdjustment() -> void
+[KILNX037]Kiln.BoneAdjustment.DisplayName.get -> string!
+[KILNX037]Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
+[KILNX037]Kiln.BoneAdjustment.IsNormal.get -> bool
+[KILNX037]Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.BoneAdjustment.Offset.init -> void
+[KILNX037]Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion
+[KILNX037]Kiln.BoneAdjustment.Rotation.init -> void
+[KILNX037]Kiln.BoneAdjustment.Scale.get -> System.Numerics.Vector3
+[KILNX037]Kiln.BoneAdjustment.Scale.init -> void
 [KILNX037]Kiln.BoneClipEndedEvent
 [KILNX037]Kiln.BoneClipEndedEvent.Character.get -> Kiln.EntityId
 [KILNX037]Kiln.BoneClipEndedEvent.Clip.get -> string!
@@ -274,11 +288,15 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.BonePlayOptions.Weight.get -> float?
 [KILNX037]Kiln.BonePlayOptions.Weight.init -> void
 [KILNX037]Kiln.BoneSetInfo
+[KILNX037]Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 [KILNX037]Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 [KILNX037]Kiln.BoneSetInfo.DisplayName.get -> string!
+[KILNX037]Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+[KILNX037]Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 [KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 [KILNX037]Kiln.BoneSetInfo.Mod.get -> string!
 [KILNX037]Kiln.BoneSetInfo.Name.get -> string!
+[KILNX037]Kiln.BoneSetInfo.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
 [KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
 [KILNX037]Kiln.BoneSize
 [KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
@@ -338,6 +356,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.CharacterColorRef.IsNone.get -> bool
 [KILNX037]Kiln.CharacterColorRef.Value.get -> uint
 [KILNX037]Kiln.CharacterColorRef.Value.init -> void
+[KILNX037]Kiln.CharacterDisplayPlace
+[KILNX037]Kiln.CharacterDisplayPlace.CharacterList = 0 -> Kiln.CharacterDisplayPlace
 [KILNX037]Kiln.CharacterEditor
 [KILNX037]Kiln.CharacterEditorCamera
 [KILNX037]Kiln.CharacterEditorCamera.Default = 0 -> Kiln.CharacterEditorCamera
@@ -442,6 +462,13 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.CharacterLookChangingEvent.Look.set -> void
 [KILNX037]Kiln.CharacterLookChangingEvent.Old.get -> Kiln.CharacterLook?
 [KILNX037]Kiln.CharacterLookChangingEvent.Source.get -> Kiln.LookChangeSource
+[KILNX037]Kiln.CharacterLookDisplayingEvent
+[KILNX037]Kiln.CharacterLookDisplayingEvent.CharacterId.get -> System.Guid
+[KILNX037]Kiln.CharacterLookDisplayingEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.set -> void
+[KILNX037]Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace
+[KILNX037]Kiln.CharacterLookDisplayingEvent.TryGetCarried<T>(string! key, out T? value) -> bool
 [KILNX037]Kiln.CharacterPresetInfo
 [KILNX037]Kiln.CharacterPresetInfo.Base.get -> Kiln.CharacterPresetRef
 [KILNX037]Kiln.CharacterPresetInfo.Beard.get -> Kiln.LookItemRef
@@ -603,6 +630,13 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.EditorTab.Rows.init -> void
 [KILNX037]Kiln.EditorTab.Title.get -> string!
 [KILNX037]Kiln.EditorTab.Title.init -> void
+[KILNX037]Kiln.EditorTabHideResult
+[KILNX037]Kiln.EditorTabHideResult.DisplayName.get -> string!
+[KILNX037]Kiln.EditorTabHideResult.Dispose() -> void
+[KILNX037]Kiln.EditorTabHideResult.Modes.get -> Kiln.CharacterEditorShow
+[KILNX037]Kiln.EditorTabHideResult.Ok.get -> bool
+[KILNX037]Kiln.EditorTabHideResult.Reason.get -> string?
+[KILNX037]Kiln.EditorTabHideResult.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
 [KILNX037]Kiln.EditorTabPlace
 [KILNX037]Kiln.EditorTabPlace.DisplayName.get -> string!
 [KILNX037]Kiln.EditorTabPlace.Equals(Kiln.EditorTabPlace? other) -> bool
@@ -747,6 +781,35 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.PlayingBoneClip.StartedMs.init -> void
 [KILNX037]Kiln.PlayingBoneClip.Weight.get -> float
 [KILNX037]Kiln.PlayingBoneClip.Weight.init -> void
+[KILNX037]Kiln.SpringInertia
+[KILNX037]Kiln.SpringInertia.Angular.get -> double
+[KILNX037]Kiln.SpringInertia.Angular.init -> void
+[KILNX037]Kiln.SpringInertia.Deconstruct(out double Linear, out double Vertical, out double Angular) -> void
+[KILNX037]Kiln.SpringInertia.Equals(Kiln.SpringInertia other) -> bool
+[KILNX037]Kiln.SpringInertia.Linear.get -> double
+[KILNX037]Kiln.SpringInertia.Linear.init -> void
+[KILNX037]Kiln.SpringInertia.SpringInertia() -> void
+[KILNX037]Kiln.SpringInertia.SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1) -> void
+[KILNX037]Kiln.SpringInertia.SpringInertia(double all) -> void
+[KILNX037]Kiln.SpringInertia.Vertical.get -> double
+[KILNX037]Kiln.SpringInertia.Vertical.init -> void
+[KILNX037]Kiln.SpringInfo
+[KILNX037]Kiln.SpringInfo.<Clone>$() -> Kiln.SpringInfo!
+[KILNX037]Kiln.SpringInfo.Bone.get -> string!
+[KILNX037]Kiln.SpringInfo.Damping.get -> double
+[KILNX037]Kiln.SpringInfo.Drag.get -> double
+[KILNX037]Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
+[KILNX037]Kiln.SpringInfo.GravityScale.get -> double
+[KILNX037]Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
+[KILNX037]Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringInfo.MaxSquash.get -> double
+[KILNX037]Kiln.SpringInfo.MaxTilt.get -> double
+[KILNX037]Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
+[KILNX037]Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
+[KILNX037]Kiln.SpringInfo.Squash.get -> double
+[KILNX037]Kiln.SpringInfo.Stiffness.get -> double
+[KILNX037]Kiln.SpringInfo.Tilt.get -> double
+[KILNX037]Kiln.SpringInfo.Wind.get -> double
 [KILNX037]Kiln.StrandInfo
 [KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
 [KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
@@ -826,6 +889,9 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]override Kiln.BodyShape.Equals(object? obj) -> bool
 [KILNX037]override Kiln.BodyShape.GetHashCode() -> int
 [KILNX037]override Kiln.BodyShape.ToString() -> string!
+[KILNX037]override Kiln.BoneAdjustment.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BoneAdjustment.GetHashCode() -> int
+[KILNX037]override Kiln.BoneAdjustment.ToString() -> string!
 [KILNX037]override Kiln.BoneClipInfo.ToString() -> string!
 [KILNX037]override Kiln.BonePlayOptions.Equals(object? obj) -> bool
 [KILNX037]override Kiln.BonePlayOptions.GetHashCode() -> int
@@ -877,6 +943,7 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]override Kiln.EditorTab.Equals(object? obj) -> bool
 [KILNX037]override Kiln.EditorTab.GetHashCode() -> int
 [KILNX037]override Kiln.EditorTab.ToString() -> string!
+[KILNX037]override Kiln.EditorTabHideResult.ToString() -> string!
 [KILNX037]override Kiln.EditorTabPlace.Equals(object? obj) -> bool
 [KILNX037]override Kiln.EditorTabPlace.GetHashCode() -> int
 [KILNX037]override Kiln.EditorTabPlace.ToString() -> string!
@@ -909,6 +976,10 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]override Kiln.PlayingBoneClip.Equals(object? obj) -> bool
 [KILNX037]override Kiln.PlayingBoneClip.GetHashCode() -> int
 [KILNX037]override Kiln.PlayingBoneClip.ToString() -> string!
+[KILNX037]override Kiln.SpringInertia.GetHashCode() -> int
+[KILNX037]override Kiln.SpringInfo.Equals(object? obj) -> bool
+[KILNX037]override Kiln.SpringInfo.GetHashCode() -> int
+[KILNX037]override Kiln.SpringInfo.ToString() -> string!
 [KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
 [KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
 [KILNX037]override Kiln.StrandInfo.ToString() -> string!
@@ -954,6 +1025,9 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.BodyShape.Uniform(float factor) -> Kiln.BodyShape!
 [KILNX037]static Kiln.BodyShape.operator !=(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
 [KILNX037]static Kiln.BodyShape.operator ==(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
+[KILNX037]static Kiln.BoneAdjustment.Euler(float x, float y, float z) -> Kiln.BoneAdjustment!
+[KILNX037]static Kiln.BoneAdjustment.operator !=(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+[KILNX037]static Kiln.BoneAdjustment.operator ==(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
 [KILNX037]static Kiln.BonePlayOptions.operator !=(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
 [KILNX037]static Kiln.BonePlayOptions.operator ==(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
 [KILNX037]static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
@@ -969,11 +1043,15 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.CharacterBones.ClearAll(Kiln.EntityId character) -> void
 [KILNX037]static Kiln.CharacterBones.Clips.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneClipInfo!>!
 [KILNX037]static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.DrawnBone?
+[KILNX037]static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
 [KILNX037]static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!
 [KILNX037]static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool
+[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.get -> float
+[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.set -> void
 [KILNX037]static Kiln.CharacterBones.Playing(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayingBoneClip!>!
 [KILNX037]static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool
 [KILNX037]static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool
+[KILNX037]static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
 [KILNX037]static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!
 [KILNX037]static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
 [KILNX037]static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
@@ -1005,6 +1083,7 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.CharacterColorRef.operator !=(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool
 [KILNX037]static Kiln.CharacterColorRef.operator ==(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool
 [KILNX037]static Kiln.CharacterEditor.Available.get -> bool
+[KILNX037]static Kiln.CharacterEditor.ClearHiddenTabs() -> void
 [KILNX037]static Kiln.CharacterEditor.ClearPreview() -> void
 [KILNX037]static Kiln.CharacterEditor.ClearTabOrder() -> void
 [KILNX037]static Kiln.CharacterEditor.ClearTabs() -> void
@@ -1012,6 +1091,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.CharacterEditor.CurrentLook.get -> Kiln.CharacterLook?
 [KILNX037]static Kiln.CharacterEditor.CurrentMode.get -> Kiln.CharacterEditorMode
 [KILNX037]static Kiln.CharacterEditor.CurrentName.get -> string!
+[KILNX037]static Kiln.CharacterEditor.HiddenTabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+[KILNX037]static Kiln.CharacterEditor.HideTabs(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! tabs, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> Kiln.EditorTabHideResult!
 [KILNX037]static Kiln.CharacterEditor.IsOpen.get -> bool
 [KILNX037]static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
 [KILNX037]static Kiln.CharacterEditor.NativeTabsAvailable.get -> bool
@@ -1098,6 +1179,11 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
 [KILNX037]static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
 [KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+[KILNX037]static Kiln.SpringInertia.implicit operator Kiln.SpringInertia(double all) -> Kiln.SpringInertia
+[KILNX037]static Kiln.SpringInertia.operator !=(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+[KILNX037]static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+[KILNX037]static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+[KILNX037]static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
 [KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 [KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 [KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
@@ -1202,6 +1288,8 @@ static Kiln.WeaponGlow.operator ==(Kiln.WeaponGlow left, Kiln.WeaponGlow right) 
 ~[KILNX037]override Kiln.HiddenRegion.Equals(object obj) -> bool
 ~[KILNX037]override Kiln.HiddenRegion.ToString() -> string
 ~[KILNX037]override Kiln.LookItemRef.Equals(object obj) -> bool
+~[KILNX037]override Kiln.SpringInertia.Equals(object obj) -> bool
+~[KILNX037]override Kiln.SpringInertia.ToString() -> string
 ~[KILNX037]override Kiln.VoicePackRef.Equals(object obj) -> bool
 ~override Kiln.ModelPulse.Equals(object obj) -> bool
 ~override Kiln.ModelPulse.ToString() -> string

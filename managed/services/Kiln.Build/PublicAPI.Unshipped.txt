@@ -1,4 +1,1 @@
 #nullable enable
-Kiln.PropRemoveRefusal.Zone = 5 -> Kiln.PropRemoveRefusal
-Kiln.PropRemoveResult.Zone.get -> uint
-Kiln.PropRemoveResult.Zone.init -> void
