@@ -298,6 +298,7 @@ native/services/screen/tests/build.sh
 python3 native/services/screen/tests/test_gpu.py --device NVIDIA --validate
 python3 native/services/screen/tests/test_gpu.py --device RADV --validate
 python3 native/services/screen/tests/frame_gpu.py --device NVIDIA --part picture   # effects on the world: picture, far, distance (--ratio 1.5: one render size), short; --validate, --cost
+python native/services/vfx/shaders/gpu/windows.py -- native/services/screen/tests/frame_gpu.py --device "RX 6900" --part picture   # either of them on Windows
 ```
 `test_gpu.py` runs the same `pass.cpp`, `core.cpp`, `chain.cpp`, `backdrop.cpp` and `exposure.cpp` as the DLL, headless, under the Khronos validation layer with
 synchronization validation: every effect and combination against a reference written in Python on five swapchain formats, the fades reaching the pixels, a

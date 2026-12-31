@@ -99,6 +99,6 @@ ScreenEffects.Play(new ScreenEffect { Tint = "#ffb060", Distance = new ScreenDis
 - Effects over everything cost what they always did. One on the world costs about the same, and each different distance a little more
   ([the numbers](../services/screen.md#on-the-world-alone-since-111)). Two effects with the same distance share it.
 
-Not yet seen in a running game: checked on two graphics cards with pictures made for it.
+Not yet seen in a running game: checked on three graphics cards, NVIDIA and AMD, with pictures made for it.
 
 The service: [services/screen.md](../services/screen.md).

@@ -100,7 +100,7 @@ same function, and that only calls before the UI's lead to the world.
 ### Distance on the bigger picture **[gpu]**
 `native/services/screen/tests/frame_gpu.py` puts today's screen effect (its code unchanged) on a picture at output size, by distance, from a depth at render
 size. With `KILN_GAME` the game's own `PostUpscale` runs before it and, in HDR, its `CompositeFrame` after it. RTX 3080 Ti and the Radeon in a Ryzen 7
-7800X3D (RADV), 38 checks each, all held on 2026-12-31:
+7800X3D (RADV), 38 checks each, all held on 2026-12-31. The same day an RX 6900 XT with AMD's own driver on Windows: all held, the table below to the digit:
 
 - Nearer than `from`, the picture stays the game's to the bit; from `full` on and in the sky the effect is whole; an opaque pixel of the UI is the same to
   the bit with and without the effect. SDR and HDR.
