@@ -184,7 +184,18 @@ pub(crate) fn names_of(mods: &[ReadyMod], leaving: &[LeavingMod]) -> Vec<String>
     if mods.is_empty() { leaving.iter().map(|l| l.name.clone()).collect() } else { mods.iter().map(|m| m.name.clone()).collect() }
 }
 
+/// The keys of the same mods.
+pub(crate) fn keys_of(mods: &[ReadyMod], leaving: &[LeavingMod]) -> Vec<String> {
+    if mods.is_empty() { leaving.iter().map(|l| super::choice::key(l.kind, &l.id)).collect() } else { mods.iter().map(|m| super::choice::key(m.kind, &m.id)).collect() }
+}
+
 impl Group {
+    /// It did not get as far as a download.
+    pub(crate) fn failed(&self, error: Error) -> Failed {
+        let mods = if self.mods.is_empty() { self.leaves.iter().map(|l| (l.kind, &l.id)).collect::<Vec<_>>() } else { self.mods.iter().map(|m| (m.kind, &m.id)).collect() };
+        Failed { group: self.id.clone(), names: self.names(), mods: mods.into_iter().map(|(kind, id)| super::choice::key(kind, id)).collect(), error, api: None }
+    }
+
     /// The names of the mods it changes, or, when it only takes mods out, those.
     pub(crate) fn names(&self) -> Vec<String> {
         if self.mods.is_empty() { self.leaves.iter().map(|l| l.name.clone()).collect() } else { self.mods.iter().map(|m| m.name.clone()).collect() }
@@ -455,7 +466,7 @@ impl Failed {
         Failed {
             group: ready.group.clone(),
             names: names_of(&ready.mods, &ready.leaving),
-            mods: ready.mods.iter().map(|m| super::choice::key(m.kind, &m.id)).collect(),
+            mods: keys_of(&ready.mods, &ready.leaving),
             error,
             api,
         }
@@ -484,6 +495,9 @@ pub struct Switched {
     pub profile: String,
     pub group: String,
     pub mods: Vec<ReadyMod>,
+    /// What it took out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaving: Vec<LeavingMod>,
     pub notes: Vec<String>,
     /// The games the profile was written into.
     pub activated: Vec<crate::profile::Activation>,

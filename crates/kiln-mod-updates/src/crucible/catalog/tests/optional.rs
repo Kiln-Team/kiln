@@ -722,3 +722,29 @@ fn a_server_gets_what_its_own_files_need_and_nothing_of_the_games() {
     crate::server::add::add_with(&w.b.dirs, &to, &refs, AddOptions::default(), &mut NoProgress).unwrap();
     assert_eq!(on(&to.dir.clone().unwrap()), ["night 2.0.0", "stars 1.0.0", "wax 1.0.0"]);
 }
+
+#[test]
+fn an_update_that_only_takes_a_file_out_goes_on_the_players_word_and_says_what_went() {
+    let mut w = lamps("optional-only-out");
+    w.choose("lamps", &["Chimes"]);
+    // (an older launcher updates the main file alone, and leaves the other as an ordinary mod)
+    let mv = w.publish_with(new("lamps", "1.1.0", &["lamp"]), &[NIGHT]);
+    w.install(&mv);
+    w.from_file_that_needs(&["bells"], "1.0.0", "x", &["chimes"]);
+    let plan = w.plan(&["chimes"]);
+    assert_eq!((plan.groups[0].mods.len(), plan.groups[0].leaves.len()), (0, 1), "{plan:?}");
+    // a mod that needs it keeps it, and the failure is about it
+    let done = w.update(&plan);
+    let [Outcome::Failed(f)] = done.as_slice() else { panic!("{done:?}") };
+    assert_eq!((f.names.clone(), f.mods.clone()), (names(&["CHIMES"]), names(&["kiln/chimes"])));
+    assert!(f.error.message.contains("BELLS"), "{:?}", f.error);
+    assert_eq!(w.mods(), ["bells 1.0.0", "chimes 1.0.0", "lamp 1.1.0"]);
+
+    w.take_out("bells");
+    let done = w.update(&plan);
+    let [Outcome::Updated(s)] = done.as_slice() else { panic!("{done:?}") };
+    assert_eq!((s.mods.len(), s.leaving.iter().map(|l| l.name.as_str()).collect::<Vec<_>>()), (0, vec!["CHIMES"]));
+    assert_eq!(w.mods(), ["lamp 1.1.0"]);
+    w.undo(s.history);
+    assert_eq!(w.mods(), ["chimes 1.0.0", "lamp 1.1.0"]);
+}

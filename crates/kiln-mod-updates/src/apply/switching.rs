@@ -270,6 +270,7 @@ fn attempt(ctx: &Ctx, ready: &Ready, queue: bool) -> Result<Done> {
         profile: ready.profile.clone(),
         group: ready.group.clone(),
         mods: ready.mods.clone(),
+        leaving: ready.leaving.clone(),
         notes: ready.notes.clone(),
         activated: Vec::new(),
         not_activated: Vec::new(),
