@@ -8955,7 +8955,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.68",
+      "version": "0.1.69",
       "since": "0.1.0",
       "history": [
         {
@@ -9164,6 +9164,9 @@
         },
         {
           "version": "0.1.68"
+        },
+        {
+          "version": "0.1.69"
         }
       ],
       "fields": {
@@ -22992,7 +22995,8 @@
           "symbol": "rules/AltarRemovalLayout",
           "modes": [],
           "taps": [
-            "altarRemovalInhibitor"
+            "altarRemovalInhibitor",
+            "altarRemovalBuildArea"
           ],
           "thread": "jobWorker",
           "params": [],
@@ -23010,6 +23014,19 @@
                 "candidateTarget:constOpaquePtr@rsi"
               ],
               "writes": []
+            },
+            {
+              "name": "altarRemovalBuildArea",
+              "mode": "modify",
+              "checked": false,
+              "reads": [
+                "inBuildArea:u8@al",
+                "cursorCtx:opaquePtr@rdi",
+                "candidateTarget:constOpaquePtr@rsi"
+              ],
+              "writes": [
+                "inBuildArea:u8@al"
+              ]
             }
           ]
         },

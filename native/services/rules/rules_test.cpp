@@ -268,6 +268,21 @@ int main() {
               "replacing placement with removal keeps a single active snapshot, and none for placement");
         store(g_local, nullptr);
         check(g_altar_slots.load() == 0, "clearing the final grant returns both scoped callbacks to idle");
+        for (const uint32_t flag : {KILN_RULES_BUILD_OUTSIDE_BASES, KILN_RULES_IGNORE_NO_BUILD_ZONES}) {
+            auto removal = kDefault;
+            removal.flags = flag;
+            store(g_local, &removal);
+            check(g_altar_slots.load() == 1 && g_altar_placement_slots.load() == 0,
+                  "building-area and no-build-zone removal rules activate the removal callbacks without placement");
+            store(g_local, nullptr);
+            check(g_altar_slots.load() == 0, "clearing that removal rule returns the removal callbacks to idle");
+        }
+        auto perm_only = kDefault;
+        perm_only.flags = KILN_RULES_IGNORE_BASE_PERMISSIONS;
+        store(g_local, &perm_only);
+        check(g_altar_slots.load() == 0 && g_altar_placement_slots.load() == 0,
+              "unrelated cursor rules leave the removal callbacks idle");
+        store(g_local, nullptr);
     }
     input = kDefault;
     input.flags = KILN_RULES_GLIDE_BOOST;
