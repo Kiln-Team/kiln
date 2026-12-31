@@ -202,7 +202,8 @@ from 1 to 16,383 read as a float is a number near 0, so four indices in `color1`
 this effect as for the others; nothing in 5.1 depends on the effect]**.
 
 - Its pipeline layout has the bindless pictures (`useBindlessDescriptors`), and its set 1 has the same sampler array (binding 9). But `descriptorBindingUsageMasks` of the pipeline is 8, 2048, 15: neither the sampler
-  nor the feedback buffer is in it. Whether the game binds them all the same isn't known.
+  nor the feedback buffer is in it. Lane `bend` read that the game writes a set from the full list it is given, without that mask (`see-through-bent.md` section 2 on `dev33/v1-1-bend`) **[dis]**, so the sampler is
+  very likely bound at that draw **[hyp]**.
 - Without the feedback buffer a picture has to be loaded whole from the start. A texture without mip ranges is that (vfx.md 5.2), and the game has such ones.
 
 ## 10. What isn't known
@@ -210,5 +211,6 @@ this effect as for the others; nothing in 5.1 depends on the effect]**.
 - Everything the pipelines need but a headless test makes itself: the game's own descriptor sets, streaming in a running game, how it looks.
 - What picks the number of shadow cascades.
 - Whether the late occlusion test reads the depth of the same frame.
+- Whether the sampler is really bound in the see-through pass (section 9).
 - Why cut pixels are restless on the AMD chip (section 5), and whether they are in the game.
 - Intel cards, and AMD with the Windows driver.
