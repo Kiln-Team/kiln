@@ -14,10 +14,10 @@
 //   close site ends exactly what the open site of the same builder call began (Pair). An open site that finds a begin
 //   still open (the close site did not run: something this analysis missed) says "unbalanced", and the experiment
 //   stops for the process.
-// - A menu that fits is drawn as it always was: since dev.29 Kiln wraps the column only while the menu's rows are
-//   taller than the column (read from the game's layout: "wrap by height" below), the case where Quit leaves the
-//   screen. Until a height is read (the first frames; a build where it never reads) the count rule decides: more mods'
-//   rows than menu_rows.h's kFew in the modes that draw them all.
+// - A menu that fits is drawn as the game draws it: Kiln wraps the column only while the menu's rows are taller than the
+//   space they have ("wrap by height" below), the case where Quit leaves the screen. Until that is read (the first
+//   frames; a build where it never reads) the count rule decides: more mods' rows than menu_rows.h's kFew in the modes
+//   that draw them all.
 // - A crash guard: while Kiln's calls in the game's menu (the height probes, the scroll view) run and have not passed
 //   their trial of kTrialFrames builder calls in this process, a "trying" marker is on the disk (a wrong nesting is
 //   fatal within the first frames; no wall-clock time). It goes when the trials pass, when the menu has been closed
@@ -75,70 +75,72 @@ constexpr bool wants(uint32_t mode, size_t mods_rows) {
     return (mode == menu_rows::show_always || mode == menu_rows::show_auto) && mods_rows > menu_rows::kFew;
 }
 
-// ---- dev.29: wrap by height ----
+// ---- wrap by height (dev.29; by the rows' count and the canvas since 1.0.4) ----
 // The count rule missed the owner's menu (2026-11-15, 1280x720): the game's 13 entries, Kiln's Creative and Mods and
 // SET's tools entry are 16 rows, and Quit to Desktop left the screen with only 2 mods' rows counted. The game's 13
 // entries alone nearly fill the column, so what decides is the rows' height, not the mods' count.
 //
-// What is measured (UI units, the layout of the previous frames: a node's rectangle is the one the game laid out last):
-//  - the space: the column's height. The column is as tall as its parent (size {0, 1}) whether Kiln wraps it or not.
-//  - the rows: from the top of the first row to the bottom of the last one (Quit). Kiln opens and closes an empty
-//    stack of no size (a probe) right before the menu's first entry and another right after its last, as two more
-//    children where the entries are (the column, or Kiln's stack in the scroll view): rows = end.y - top.y. Two
-//    siblings: the same number whether the game's rectangles are absolute or relative to their parent, with any
-//    scroll offset, wrapped or not.
-// So both states read the same height for the same rows (the rows do not change with the wrap: AUTO draws every row
-// while the menu can scroll). The game's own spacer and build number below Quit do not count.
+// dev.29 to 1.0.3 compared a probe's position after the last entry with the column's height. Players' kiln.log lines
+// (46 logs of 33.8 to 33.44 and 1.0.0) show that neither says what it was taken for while the menu is not wrapped:
+//  - the free space of the column lies between the first probe and the last: 14 entries read 1000 of 1020, 15 read 1008,
+//    in menus that fit. "Within one row of the space" was true for every menu, so every menu scrolled after a few frames;
+//  - wrapped, the game's gaps between its groups of entries stay behind in the column (docs/re/game-ui.md "Height"), so
+//    the same 14 entries read 860. That fits, the menu was unwrapped, came back, and stayed a scroll view for the rest
+//    of the process: the gaps were gone and the entries stood at the column's top (a player's pictures, 2026-12-31);
+//  - the column grows with what is in it once that is taller than its parent (15 entries: 1040, 16: 1048).
 //
-// The owner's dev build (2026-11-15, 1920x1080, hosted, 17 rows) read 978 of 1020 and did not scroll, with Quit below
-// the screen: the probe after Quit (which starts below the column) read the top of Return to Main Menu. The entry hook
-// sees every entry (Return to Main Menu and Quit are the builder's last two calls of the renderer, 0x140cd69b2 and
-// 0x140cd6a0d on 26430625), so the probe was after Quit: what lies below the column is not laid out where it is drawn,
-// or not at all. So the bottom probe is believed only where it can be checked:
-//  - a third probe right after the first entry gives one row's height (the pitch), near the top where the layout is
-//    whole; the rows are at least (entries drawn) x pitch (the game's renderer calls plus Kiln's rows; the gaps between
-//    the groups only add);
-//  - the bottom probe's reading counts when it is at least that (minus half a row): "proven". Else the rows are the
-//    count times the pitch, and the count rule may still wrap (wants: either one).
-// And the decision leans to scrolling (a menu that fits but scrolls costs nothing; a cut one loses Quit): wrap when the
-// rows are taller than the space minus one row; unwrap only kRoom below that; in between: as it is (hysteresis). A
-// bottom probe that reads the top of the first row ending below the column (the owner's case) reads more than the space
-// minus one row: it wraps too.
-inline constexpr float kOver = 0.0f;    // rows taller than (space - one row) by more than this: wrap
-inline constexpr float kTiny = 1.0f;    // a height below this is no reading
-inline constexpr float kRoom = 12.0f;   // rows shorter than (space - one row) by more than this: unwrap
-inline constexpr float kRowFallback = 60.0f;  // a row (UI units, the owner's 1080p screenshot) when no pitch reads
+// So the rows are counted, and their space is the column's when the menu is short: numbers that are the same wrapped or
+// not (UI units: one canvas at any resolution; the player's UI scale makes the canvas larger, a row stays a row).
+//  - The rows: entries x one row, and the game's gaps between the groups. A row is read from the game's layout once
+//    (two probes: an empty stack of no size before the first entry and one after it), 60 in all 46 logs. The gaps are
+//    80 + 40 units in one of the menu's two looks and 50 + 25 in the other: two rows are never too little.
+//  - The space: wrapped, the column's height. Not wrapped, the canvas less the column's margin above and below.
+//  - Taller entries (a label of two lines) are more than the count says: wrapped, the bottom probe's reading counts when
+//    it is more; not wrapped, the column has grown by them.
+// 15 entries are the most a canvas of 1080 units shows whole: Quit's bottom is the column's, 30 units above the screen's.
+//
+// While the menu is not wrapped, no probe is placed once a row's height is known: the game draws its own menu, with
+// Kiln's rows in it and nothing else.
+inline constexpr float kGapRows = 2.0f;      // the game's gaps between the groups, in rows (at most 80 + 40 of 60)
+inline constexpr float kOver = 0.25f;        // rows: taller than the space by more than this: wrap (the margin is half a row)
+inline constexpr float kBand = 1.0f / 12;    // rows: unwrap only when this much below that limit
+inline constexpr float kUnderQuit = 1.0f / 6;  // rows: the least the column holds below Quit (12.5 units, or 20)
+inline constexpr float kTiny = 1.0f;         // a height below this is no reading
+inline constexpr float kRowFallback = 60.0f;  // a row (UI units) when no pitch reads
 inline constexpr uint32_t kSettle = 2;  // builder calls in a row before a reading counts: the third reads a laid-out tree
-inline constexpr uint64_t kFlipWindow = 120;  // UI frames: a decision that flips back sooner is an oscillation
+inline constexpr uint64_t kFlipWindow = 120;  // UI frames: a decision about the same rows that flips sooner than this...
+inline constexpr uint32_t kFlipBacks = 2;     // ...so many times in a row is an oscillation
 
 struct Fit {
     bool known = false;   // a reading decided (else the count rule)
     bool wrap = false;    // the decision once known
-    bool proven = false;  // the last reading's bottom was checked against the rows' count (else the count rule may wrap)
-    bool locked = false;  // it flipped back within kFlipWindow frames: wrapped for the rest of the process
+    bool proven = false;  // a row's height was read (else the count rule may wrap besides)
+    bool locked = false;  // the readings disagree (kFlipBacks): wrapped for the rest of the process
     uint32_t flips = 0;
+    uint32_t backs = 0;       // changes about the same rows within kFlipWindow frames of the one before, in a row
+    uint32_t entries = 0;     // the rows of the last change
     uint64_t flipped_at = 0;  // the UI frame of the last change
 };
 
 // Wrap the pause menu's column in this builder call?
-// By height once a reading decided (with the count rule's yes besides while the bottom is not proven); the count rule
+// By height once a reading decided (with the count rule's yes besides while no row's height is read); the count rule
 // until then (the first frames of a process, or a build where the probes read nothing plausible).
 constexpr bool wants(const Fit& f, uint32_t mode, size_t mods_rows) {
     if (!f.known) return wants(mode, mods_rows);
     return f.wrap || (!f.proven && wants(mode, mods_rows));
 }
 
-// Consecutive builder calls with the probe in the same state (wrapped or not), on consecutive UI frames: a reading is
+// Consecutive builder calls in the same state (wrapped or not) that can be read, on consecutive UI frames: a reading is
 // trusted from the (kSettle + 1)-th on. A node made in this frame for the first time has no layout yet, and a state
 // change moves the nodes: their first rectangles are not this tree's.
 struct Track {
-    int8_t state = -1;  // 0 not wrapped, 1 wrapped, -1 no probe
+    int8_t state = -1;  // 0 not wrapped, 1 wrapped, -1 nothing to read
     uint64_t frame = 0;
     uint32_t run = 0;
 };
 
-constexpr bool fresh(Track& t, bool wrapped, bool probed, uint64_t frame) {
-    const int8_t s = probed ? (wrapped ? 1 : 0) : -1;
+constexpr bool fresh(Track& t, bool wrapped, bool readable, uint64_t frame) {
+    const int8_t s = readable ? (wrapped ? 1 : 0) : -1;
     if (s >= 0 && s == t.state && frame == t.frame + 1) ++t.run;
     else t.run = s >= 0 ? 1 : 0;
     t.state = s;
@@ -146,64 +148,74 @@ constexpr bool fresh(Track& t, bool wrapped, bool probed, uint64_t frame) {
     return t.run > kSettle;
 }
 
-// One reading from the rectangles (x, y, w, h): the column's and the three probes' (before the first entry, after it,
-// after the last), and `entries`: the rows the builder call drew (the renderer's calls and Kiln's rows).
-struct Heights {
-    bool ok = false;      // the column and the first row read: a decision can be made
-    bool proven = false;  // the bottom probe's reading is at least the rows' count times the pitch
-    float rows = 0;       // the height decided with: the bottom probe's when proven, else entries x pitch
-    float space = 0;      // the column's height
-    float pitch = 0;      // one row (the first entry's), or kRowFallback
-    float measured = 0;   // the bottom probe's reading (0: none)
-};
-
 inline bool finite4(const float r[4]) {
     for (int i = 0; i < 4; ++i)
         if (!std::isfinite(r[i]) || std::fabs(r[i]) > 100000.0f) return false;
     return true;
 }
 
-inline Heights heights(const float col[4], const float top[4], const float first[4], const float end[4],
-                       uint32_t entries) {
+// One row, from the probes before and after the first entry; 0 for a reading that is no row's (never laid out, absurd).
+inline float row_of(const float col[4], const float top[4], const float first[4]) {
+    if (!finite4(col) || !finite4(top) || !finite4(first)) return 0.0f;
+    const float pitch = first[1] - top[1];
+    return pitch > kTiny && pitch < col[3] / 2 ? pitch : 0.0f;
+}
+
+// One reading: the column's rectangle (x, y, w, h), a row's height (0: not read), the bottom probe's distance from the
+// top one (0: none), the rows the builder call drew (the renderer's calls and Kiln's rows), and the canvas' height
+// (0: not known).
+struct Heights {
+    bool ok = false;     // the column read: a decision can be made
+    float rows = 0;      // the rows with the gaps between their groups
+    float space = 0;     // what they may take
+    float pitch = 0;     // one row, or kRowFallback
+    float measured = 0;  // the bottom probe's reading (0: none)
+    bool canvas = false;  // not wrapped: the space is the canvas' (else the column's less a row, on the safe side)
+};
+
+inline Heights heights(const float col[4], float pitch, float measured, uint32_t entries, bool wrapped, float canvas_h) {
     Heights h;
-    if (!finite4(col) || col[3] <= 0.0f || !finite4(top) || entries == 0) return h;
-    h.space = col[3];
-    // one row: the first entry's height; a reading that is no row's (never laid out, absurd) leaves the fallback
-    const float pitch = finite4(first) ? first[1] - top[1] : 0.0f;
-    const bool pitch_ok = pitch > kTiny && pitch < h.space / 2;
-    h.pitch = pitch_ok ? pitch : kRowFallback;
-    const float least = static_cast<float>(entries) * h.pitch;  // the rows are at least this tall
-    if (finite4(end)) {
-        const float m = end[1] - top[1];
-        if (m > kTiny && m < 100000.0f) h.measured = m;
+    if (!finite4(col) || col[3] <= 0.0f || entries == 0) return h;
+    h.pitch = pitch > 0.0f ? pitch : kRowFallback;
+    h.measured = measured;
+    const float gaps = kGapRows * h.pitch;
+    h.rows = static_cast<float>(entries) * h.pitch + gaps;
+    if (wrapped) {
+        h.space = col[3];
+        if (pitch > 0.0f && measured + gaps > h.rows) h.rows = measured + gaps;
+    } else {
+        // the column is at least as tall as its parent: a canvas that says more is not the menu's
+        const float s = canvas_h - 2 * col[1];
+        h.canvas = std::isfinite(s) && canvas_h > 0.0f && col[1] >= kTiny && s > h.pitch && s <= col[3] + h.pitch / 30;
+        h.space = h.canvas ? s : col[3] - h.pitch;
+        const float grown = col[3] - kUnderQuit * h.pitch;
+        if (h.canvas && grown > h.rows) h.rows = grown;
     }
-    h.proven = pitch_ok && h.measured > 0.0f && h.measured + h.pitch / 2 >= least;
-    h.rows = h.proven ? h.measured : least > h.measured ? least : h.measured;
     h.ok = true;
     return h;
 }
 
 enum class Change { none, wrap, unwrap, lock };
 
-// A trusted reading in UI frame `frame` of a builder call that was `wrapped`: the decision for the next calls (`pitch`:
-// one row; the limit is the space minus one row). A change that comes back within kFlipWindow frames of the one
-// before means two readings disagree (the layout is not as analysed): wrapped for the rest of the process, the safe
-// side (Quit reachable either way).
-constexpr Change fit_step(Fit& f, bool wrapped, float rows, float space, float pitch, uint64_t frame) {
-    const float limit = space - pitch;
+// A trusted reading in UI frame `frame` of a builder call that was `wrapped` and drew `entries` rows: the decision for
+// the next calls. Changes that keep coming back within kFlipWindow frames for the same rows mean the readings disagree
+// (the layout is not as analysed): wrapped for the rest of the process, the safe side (Quit reachable either way).
+constexpr Change fit_step(Fit& f, bool wrapped, const Heights& h, uint32_t entries, uint64_t frame) {
+    const float limit = h.space + kOver * h.pitch;
     bool want = wrapped;  // in the band: as it is
-    if (f.locked || rows > limit + kOver) want = true;
-    else if (rows + kRoom < limit) want = false;
+    if (f.locked || h.rows > limit) want = true;
+    else if (h.rows + kBand * h.pitch < limit) want = false;
     f.known = true;
     f.wrap = want;
     if (want == wrapped) return Change::none;
-    if (f.flips > 0 && frame - f.flipped_at < kFlipWindow) {
-        f.locked = true;
-        f.wrap = true;
-        return wrapped ? Change::none : Change::lock;
-    }
+    f.backs = f.flips > 0 && f.entries == entries && frame - f.flipped_at < kFlipWindow ? f.backs + 1 : 0;
     ++f.flips;
     f.flipped_at = frame;
+    f.entries = entries;
+    if (f.backs >= kFlipBacks) {
+        f.locked = f.wrap = true;
+        return Change::lock;
+    }
     return want ? Change::wrap : Change::unwrap;
 }
 
@@ -211,7 +223,11 @@ constexpr Change fit_step(Fit& f, bool wrapped, float rows, float space, float p
 struct Decider {
     Fit fit;
     Track track;
+    float pitch = 0;  // a row's height, the largest read in this process (0: none yet)
 };
+
+// Does a builder call place the probes? Wrapped: every one. Not wrapped: until a row's height is known.
+constexpr bool probes(const Decider& d, bool wrapped) { return wrapped || d.pitch <= 0.0f; }
 
 struct Measured {
     bool trusted = false;  // a reading of a settled tree
@@ -219,16 +235,24 @@ struct Measured {
     Change change = Change::none;
 };
 
-// `probed`: the probes were placed in this call, the last after its last entry; `entries`: the rows it drew.
+// `probed`: the probes were placed in this call, the last after its last entry; `entries`: the rows it drew;
+// `canvas_h`: the height of the game's UI canvas (0: not known).
 inline Measured measure(Decider& d, bool wrapped, bool probed, uint64_t frame, const float col[4], const float top[4],
-                        const float first[4], const float end[4], uint32_t entries) {
+                        const float first[4], const float end[4], uint32_t entries, float canvas_h) {
     Measured m;
-    if (!fresh(d.track, wrapped, probed, frame)) return m;
+    if (!fresh(d.track, wrapped, probed || d.pitch > 0.0f, frame)) return m;
     m.trusted = true;
-    m.h = heights(col, top, first, end, entries);
+    float bottom = 0.0f;
+    if (probed) {
+        const float row = row_of(col, top, first);
+        if (row > d.pitch) d.pitch = row;
+        if (finite4(top) && finite4(end) && end[1] - top[1] > kTiny) bottom = end[1] - top[1];
+        if (d.pitch <= 0.0f && !finite4(top)) return m;
+    }
+    m.h = heights(col, d.pitch, bottom, entries, wrapped, canvas_h);
     if (!m.h.ok) return m;
-    d.fit.proven = m.h.proven;
-    m.change = fit_step(d.fit, wrapped, m.h.rows, m.h.space, m.h.pitch, frame);
+    d.fit.proven = d.pitch > 0.0f;
+    m.change = fit_step(d.fit, wrapped, m.h, entries, frame);
     return m;
 }
 

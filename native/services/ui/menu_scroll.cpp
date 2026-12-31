@@ -8,7 +8,7 @@
 //
 // Two mid-function hooks in the pause menu's builder, both on the UI thread inside one builder call:
 //  - ui/SystemMenuColumnOpened: the column frame (a vertical stack, the builder's local at rbp+sysmenu.column) is set
-//    up and has no child yet. When the menu runs off its space (menu_scroll::wants: by height since dev.29), Kiln
+//    up and has no child yet. When the menu runs off its space (menu_scroll::wants), Kiln
 //    begins the game's scrolling layout there exactly as the credits do (parameters from ScrollParamsInit, a 4-byte
 //    state block on the column's node, ScrollLayoutBegin(layout, 1, state, 0, params), the scroll speed) and opens a
 //    vertical stack in it for the menu's own children (aligned and sized as the column's children are).
@@ -19,7 +19,8 @@
 // 26430625), so every begin meets its end; menu_scroll::Pair enforces it besides.
 // Between the two, game.cpp's entry-renderer hook calls scroll_entry_next before and scroll_entry_drawn after each
 // entry: before the first entry and after the one that was the last in the previous builder call (Quit) Kiln opens and
-// closes an empty stack of no size where the entries are (the height probes, menu_scroll.h "wrap by height").
+// closes an empty stack of no size where the entries are (the height probes, menu_scroll.h "wrap by height"). A menu that
+// is not wrapped gets them only until a row's height is known.
 #include <windows.h>
 
 #include <atomic>
@@ -33,6 +34,7 @@
 #include "game_functions/ui.g.h"
 #include "menu_scroll.h"
 #include "services/kiln_caps.h"
+#include "theme.h"
 #include "ui.h"
 
 namespace kui {
@@ -421,6 +423,12 @@ bool place_probe(uint8_t* b) {
     return true;
 }
 
+// The height of the canvas the game lays its UI out on, in UI units; 0 while the game's own numbers are not read.
+float canvas_height() {
+    const KilnUiScale s = scale_now(0.0f, 0.0f, 1.0f);
+    return s.source == KILN_UI_SCALE_GAME ? s.canvas_height : 0.0f;
+}
+
 // The trusted readings of the heights: the decision for the next builder calls, said in kiln.log.
 void decide(uint8_t* column, bool wrapped, bool probed, uint32_t entries) {
     float col[4], top[4] = {NAN, NAN, NAN, NAN}, first[4] = {NAN, NAN, NAN, NAN}, end[4] = {NAN, NAN, NAN, NAN};
@@ -430,8 +438,8 @@ void decide(uint8_t* column, bool wrapped, bool probed, uint32_t entries) {
         rect_of(node_of(g_probe_first), first);
         rect_of(node_of(g_probe_end), end);
     }
-    const menu_scroll::Measured m =
-        menu_scroll::measure(g_decider, wrapped, probed, g_frames_done + 1, col, top, first, end, entries);
+    const menu_scroll::Measured m = menu_scroll::measure(g_decider, wrapped, probed, g_frames_done + 1, col, top, first,
+                                                         end, entries, canvas_height());
     if (!m.trusted) return;
     if (!m.h.ok) {
         if (++g_unreadable == 3)
@@ -445,10 +453,11 @@ void decide(uint8_t* column, bool wrapped, bool probed, uint32_t entries) {
     if ((m.change == menu_scroll::Change::none && g_fit_lines > 0) || g_fit_lines >= 12) return;
     ++g_fit_lines;
     const float rows = m.h.rows, space = m.h.space;
-    logf(KILN_LOG_INFO, "ui: the pause menu's height: %u entries, a row %.0f, bottom probe %.0f (%s), column %.0f; "
-                        "it scrolls past %.0f UI units", entries, m.h.pitch, m.h.measured,
-         m.h.proven ? "after the last entry" : "not after the last entry: the entries' count decides, or the count rule",
-         space, space - m.h.pitch);
+    logf(KILN_LOG_INFO, "ui: the pause menu's height: %u entries, a row %.0f%s, column %.0f at %.0f, bottom probe %.0f, %s",
+         entries, m.h.pitch, g_decider.pitch > 0.0f ? "" : " (not read)", col[3], col[1], m.h.measured,
+         wrapped          ? "it scrolls now"
+         : m.h.canvas     ? "drawn as the game draws it now"
+                          : "drawn as the game draws it now, the canvas is not known: one row less");
     switch (m.change) {
     case menu_scroll::Change::wrap:
         logf(KILN_LOG_INFO, "ui: the pause menu's entries are taller than its space (%.0f of %.0f UI units): it scrolls",
@@ -692,6 +701,7 @@ void scroll_entry_next() {
     // not the pause menu's column (or scrolling is off), not its first entry, or no last entry known yet
     if (!g_in_call || g_entries_now != 0 || g_entries_last == 0 || g_top_placed) return;
     if (g_broken || !g_on.load(std::memory_order_relaxed)) return;
+    if (!menu_scroll::probes(g_decider, g_pair.open)) return;  // a menu that fits is the game's own: nothing of Kiln's in it
     g_top_placed = place_probe(g_probe_top);
 }
 
@@ -718,8 +728,8 @@ void scroll_after_frame(uint64_t frame) {
     if (g_trying.empty() || !g_guard_active.load(std::memory_order_acquire)) return;  // not installed or guard idle
     std::lock_guard lk(g_guard_mu);
     if (menu_scroll::guard_frame(g_guard))
-        clear_marker("the pause menu closed, Quit was chosen, or an orderly world stop finished its UI frame; the trial "
-                     "goes on at the next opening");
+        clear_marker("Kiln's calls in it ended (nothing left to read, the menu closed, Quit was chosen, or a world stopped "
+                     "in order); the trial goes on with the next ones");
     else if (g_clear_marker && (g_clear_retry == 0 || --g_clear_retry == 0))
         clear_marker("the completed trial or orderly menu frame no longer needs its marker");
     if (!g_guard.busy && !g_guard.was_busy && !g_guard.on_disk && !g_guard.leaving && !g_guard.world_stopped &&
