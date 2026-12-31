@@ -189,7 +189,7 @@
     "optional": {
       "title": "Pliki opcjonalne",
       "needs": "Wymaga: {names}",
-      "github": "Zastąpi {name} {version} z GitHub.",
+      "github": "Zastąpi {name} {version} z GitHuba.",
       "nexus": "Zastąpi {name} {version} z Nexus Mods.",
       "file": "Zastąpi {name} {version} z pliku.",
       "newerKiln": "Wymaga nowszego Kiln.",
