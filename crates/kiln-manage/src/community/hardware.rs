@@ -215,20 +215,52 @@ pub fn mesa_version(dirs: &[std::path::PathBuf]) -> Option<String> {
     None
 }
 
-/// The graphics devices under `sys.drm`.
-pub fn gpus(sys: &Sys) -> Vec<Gpu> {
-    let ids = sys.pci_ids.iter().find_map(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    let mesa = mesa_version(&sys.lib_dirs);
-    let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(&sys.drm) else { return out };
-    let mut cards: Vec<_> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned())
+/// The cards' folders under `sys.drm` ("card0"), in order; connectors ("card0-DP-1") left out.
+pub(crate) fn cards(sys: &Sys) -> Vec<String> {
+    let mut cards: Vec<String> = std::fs::read_dir(&sys.drm).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.strip_prefix("card").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))).collect();
     cards.sort();
-    for c in cards {
+    cards
+}
+
+fn driver_name(dev: &std::path::Path) -> String {
+    std::fs::read_link(dev.join("driver")).ok().and_then(|l| l.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default()
+}
+
+fn device_name(ids: &str, vendor: u16, device: u16) -> String {
+    pci_name(ids, vendor, device).unwrap_or_else(|| format!("{} {device:04x}", vendor_word(vendor)).trim().to_string())
+}
+
+fn read_pci_ids(sys: &Sys) -> String {
+    sys.pci_ids.iter().find_map(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
+}
+
+/// Whether the card whose device folder this is comes from NVIDIA, with their driver or the open one.
+#[cfg(target_os = "linux")]
+pub(crate) fn is_nvidia(dev: &std::path::Path) -> bool {
+    read_hex(&dev.join("vendor")) == Some(NVIDIA) || driver_name(dev) == "nvidia"
+}
+
+/// The name of one of [`cards`]; its folder's name when the system tells nothing about it.
+#[cfg(target_os = "linux")]
+pub(crate) fn card_name(sys: &Sys, card: &str) -> String {
+    let dev = sys.drm.join(card).join("device");
+    match (read_hex(&dev.join("vendor")), read_hex(&dev.join("device"))) {
+        (Some(vendor), Some(device)) => device_name(&read_pci_ids(sys), vendor, device),
+        _ => card.to_string(),
+    }
+}
+
+/// The graphics devices under `sys.drm`.
+pub fn gpus(sys: &Sys) -> Vec<Gpu> {
+    let ids = read_pci_ids(sys);
+    let mesa = mesa_version(&sys.lib_dirs);
+    let mut out = Vec::new();
+    for c in cards(sys) {
         let dev = sys.drm.join(&c).join("device");
         let (Some(vendor), Some(device)) = (read_hex(&dev.join("vendor")), read_hex(&dev.join("device"))) else { continue };
-        let driver = std::fs::read_link(dev.join("driver")).ok().and_then(|l| l.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
-        let name = pci_name(&ids, vendor, device).unwrap_or_else(|| format!("{} {device:04x}", vendor_word(vendor)).trim().to_string());
+        let driver = driver_name(&dev);
+        let name = device_name(&ids, vendor, device);
         let driver_words = if driver == "nvidia" {
             std::fs::read_to_string(&sys.nvidia_version).ok().and_then(|t| {
                 t.lines().next()?.split_whitespace().find(|w| w.chars().filter(|c| *c == '.').count() >= 1 && w.chars().all(|c| c.is_ascii_digit() || c == '.')).map(|v| format!("NVIDIA {v}"))

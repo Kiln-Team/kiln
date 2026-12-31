@@ -28,6 +28,9 @@ use std::path::{Path, PathBuf};
 pub const SHORT_THRESHOLD_BYTES: u64 = 1 << 30;
 /// How much a shortage must grow before a previously shown notice speaks again (1 GiB).
 pub const GAP_GROWTH_BYTES: u64 = 1 << 30;
+/// A graphics chip with no more memory of its own than this (2 GiB) is one in the processor. Games use the PC's normal memory on
+/// it, so its few hundred megabytes say nothing about what is available.
+pub const SHARED_CHIP_MAX_BYTES: u64 = 2 << 30;
 /// Headroom added to the Windows commit limit need (0.5 GiB).
 pub const COMMIT_HEADROOM_BYTES: u64 = 512 << 20;
 
@@ -239,6 +242,8 @@ pub struct MachineMemory {
     pub video_total: Option<u64>,
     /// Graphics memory currently held by other programs (bytes).
     pub video_held_by_others: Option<u64>,
+    /// The graphics card these three numbers belong to, for launcher.log.
+    pub video_card: Option<String>,
     /// True on Steam Deck (RAM and video memory share one pool).
     pub steam_deck: bool,
     /// True when the game runs under Proton/Wine (no Windows commit limit; compare RAM + swap).
@@ -282,20 +287,17 @@ fn read_machine_linux(_proton_or_wine: bool) -> MachineMemory {
     let sys = crate::community::hardware::Sys::default();
     let steam_deck = std::env::var_os("SteamDeck").is_some_and(|v| v == "1")
         || crate::community::hardware::deck_model(&sys.dmi).is_some();
-    let (video_total, video_held_by_others, video_free) = if steam_deck {
-        (None, None, None)
-    } else {
-        read_linux_vram(&sys)
-    };
+    let card = if steam_deck { None } else { read_linux_vram(&sys, || if sys.nvidia_smi { read_nvidia_vram() } else { None }) };
     MachineMemory {
         ram_free,
         ram_total,
         swap_free,
         commit_free: None,
         commit_total: None,
-        video_free,
-        video_total,
-        video_held_by_others,
+        video_free: card.as_ref().map(|c| c.total.saturating_sub(c.used)),
+        video_total: card.as_ref().map(|c| c.total),
+        video_held_by_others: card.as_ref().map(|c| c.used),
+        video_card: card.map(|c| c.name),
         steam_deck,
         proton_or_wine: true, // Linux host always runs Enshrouded via Proton or Wine
         windows_11: false,
@@ -335,57 +337,47 @@ fn linux_cgroup_memory() -> (Option<u64>, Option<u64>) {
     (None, None)
 }
 
+/// One graphics card's own memory (bytes).
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CardMemory {
+    pub name: String,
+    pub total: u64,
+    pub used: u64,
+}
+
+/// The graphics card with the most memory of its own. AMD's driver tells its cards' memory in sysfs, NVIDIA's does not, so
+/// `nvidia` asks for theirs. When a PC has an NVIDIA card and `nvidia` has no answer, the answer is `None`: the chip in the
+/// processor beside it, with its few hundred megabytes, is not what the game runs on.
 #[cfg(target_os = "linux")]
-fn read_linux_vram(sys: &crate::community::hardware::Sys) -> (Option<u64>, Option<u64>, Option<u64>) {
-    // Check sysfs `mem_info_vram_total` and `mem_info_vram_used` for AMD/Intel cards, picking the largest discrete card.
-    if let Ok(rd) = std::fs::read_dir(&sys.drm) {
-        let mut cards: Vec<String> = rd
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.strip_prefix("card").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit())))
-            .collect();
-        cards.sort();
-        let mut best: Option<(u64, u64)> = None;
-        let mut has_nvidia = false;
-        for c in cards {
-            let dev = sys.drm.join(&c).join("device");
-            let driver = std::fs::read_link(dev.join("driver"))
-                .ok()
-                .and_then(|l| l.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .unwrap_or_default();
-            if driver == "nvidia" {
-                has_nvidia = true;
-            }
-            let total = std::fs::read_to_string(dev.join("mem_info_vram_total"))
-                .ok()
-                .and_then(|t| t.trim().parse::<u64>().ok())
-                .filter(|&n| n > 0);
-            let used = std::fs::read_to_string(dev.join("mem_info_vram_used"))
-                .ok()
-                .and_then(|t| t.trim().parse::<u64>().ok());
-            if let (Some(t), Some(u)) = (total, used) {
-                if best.is_none_or(|(bt, _)| t > bt) {
-                    best = Some((t, u));
-                }
-            }
-        }
-        if let Some((total, used)) = best {
-            return (Some(total), Some(used), Some(total.saturating_sub(used)));
-        }
-        if has_nvidia && sys.nvidia_smi {
-            if let Some((total, used)) = read_nvidia_vram() {
-                return (Some(total), Some(used), Some(total.saturating_sub(used)));
+fn read_linux_vram(sys: &crate::community::hardware::Sys, nvidia: impl FnOnce() -> Option<CardMemory>) -> Option<CardMemory> {
+    use crate::community::hardware;
+    let number = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|t| t.trim().parse::<u64>().ok());
+    let mut best: Option<(String, u64, u64)> = None;
+    let mut has_nvidia = false;
+    for card in hardware::cards(sys) {
+        let dev = sys.drm.join(&card).join("device");
+        has_nvidia |= hardware::is_nvidia(&dev);
+        let total = number(dev.join("mem_info_vram_total")).filter(|&n| n > 0);
+        if let (Some(total), Some(used)) = (total, number(dev.join("mem_info_vram_used"))) {
+            if best.as_ref().is_none_or(|(_, most, _)| total > *most) {
+                best = Some((card, total, used));
             }
         }
     }
-    (None, None, None)
+    let nvidia = if has_nvidia { Some(nvidia()?) } else { None };
+    match (best, nvidia) {
+        (Some((_, total, _)), Some(n)) if n.total >= total => Some(n),
+        (Some((card, total, used)), _) => Some(CardMemory { name: hardware::card_name(sys, &card), total, used }),
+        (None, n) => n,
+    }
 }
 
 #[cfg(target_os = "linux")]
-fn read_nvidia_vram() -> Option<(u64, u64)> {
+fn read_nvidia_vram() -> Option<CardMemory> {
     let exe = crate::util::which("nvidia-smi")?;
     let mut child = crate::hostenv::command(&exe)
-        .args(["--query-gpu=memory.total,memory.used", "--format=csv,noheader,nounits"])
+        .args(["--query-gpu=memory.total,memory.used,name", "--format=csv,noheader,nounits"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -408,17 +400,18 @@ fn read_nvidia_vram() -> Option<(u64, u64)> {
     parse_nvidia_smi_vram(&out)
 }
 
-/// Parses `nvidia-smi --query-gpu=memory.total,memory.used --format=csv,noheader,nounits` (MiB -> bytes),
+/// Parses `nvidia-smi --query-gpu=memory.total,memory.used,name --format=csv,noheader,nounits` (MiB -> bytes),
 /// picking the GPU with the largest total VRAM.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn parse_nvidia_smi_vram(text: &str) -> Option<(u64, u64)> {
-    let mut best: Option<(u64, u64)> = None;
+pub(crate) fn parse_nvidia_smi_vram(text: &str) -> Option<CardMemory> {
+    let mut best: Option<CardMemory> = None;
     for line in text.lines() {
-        let mut parts = line.split(',').map(str::trim);
+        let mut parts = line.splitn(3, ',').map(str::trim);
         let total = parts.next()?.parse::<u64>().ok().filter(|&n| n > 0)?.saturating_mul(1024 * 1024);
         let used = parts.next()?.parse::<u64>().ok()?.saturating_mul(1024 * 1024);
-        if best.is_none_or(|(bt, _)| total > bt) {
-            best = Some((total, used));
+        let name = parts.next().filter(|n| !n.is_empty()).unwrap_or("NVIDIA").to_string();
+        if best.as_ref().is_none_or(|b| total > b.total) {
+            best = Some(CardMemory { name, total, used });
         }
     }
     best
@@ -428,16 +421,18 @@ pub(crate) fn parse_nvidia_smi_vram(text: &str) -> Option<(u64, u64)> {
 fn read_machine_windows(proton_or_wine: bool) -> MachineMemory {
     let (ram_free, ram_total, commit_free, commit_total) = win_memory_status(proton_or_wine);
     let windows_11 = !proton_or_wine && is_windows_11();
-    let (video_total, video_held_by_others, video_free) = win_dxgi_vram();
+    let card = win_dxgi_vram();
     MachineMemory {
         ram_free,
         ram_total,
         swap_free: None,
         commit_free,
         commit_total,
-        video_free,
-        video_total,
-        video_held_by_others,
+        video_free: card.as_ref().map(|c| c.2),
+        video_total: card.as_ref().map(|c| c.1),
+        // The budget belongs to this process. DXGI does not tell us what other programs hold.
+        video_held_by_others: None,
+        video_card: card.map(|c| c.0),
         steam_deck: false,
         proton_or_wine,
         windows_11,
@@ -493,9 +488,10 @@ fn is_windows_11() -> bool {
 }
 
 /// Queries local dedicated GPU memory via `dxgi.dll`'s `CreateDXGIFactory1` + `IDXGIAdapter3::QueryVideoMemoryInfo`.
-/// Loaded dynamically so the binary links without `dxgi.lib` and returns `(None, None, None)` cleanly if unavailable.
+/// Loaded dynamically so the binary links without `dxgi.lib` and returns `None` cleanly if unavailable.
+/// The card with the most memory of its own: its name, all of it and what is available (bytes).
 #[cfg(windows)]
-fn win_dxgi_vram() -> (Option<u64>, Option<u64>, Option<u64>) {
+fn win_dxgi_vram() -> Option<(String, u64, u64)> {
     use std::ffi::c_void;
 
     #[repr(C)]
@@ -562,23 +558,23 @@ fn win_dxgi_vram() -> (Option<u64>, Option<u64>, Option<u64>) {
     let dll_name: Vec<u16> = "dxgi.dll\0".encode_utf16().collect();
     let module = unsafe { LoadLibraryW(dll_name.as_ptr()) };
     if module.is_null() {
-        return (None, None, None);
+        return None;
     }
-    let result = (|| -> (Option<u64>, Option<u64>, Option<u64>) {
+    let result = (|| -> Option<(String, u64, u64)> {
         let proc = unsafe { GetProcAddress(module, b"CreateDXGIFactory1\0".as_ptr()) };
         if proc.is_null() {
-            return (None, None, None);
+            return None;
         }
         let create_factory: unsafe extern "system" fn(*const Guid, *mut *mut c_void) -> i32 = unsafe { std::mem::transmute(proc) };
         let mut factory: *mut c_void = std::ptr::null_mut();
         if unsafe { create_factory(&IID_IDXGIFACTORY1, &mut factory) } < 0 || factory.is_null() {
-            return (None, None, None);
+            return None;
         }
         // IDXGIFactory1::EnumAdapters1 is vtable slot 12 (IUnknown 0..2, IDXGIObject 3..6, IDXGIFactory 7..11, IDXGIFactory1 12)
         let enum_adapters1: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
             unsafe { std::mem::transmute(vtable_fn(factory, 12)) };
 
-        let mut best: Option<(u64, u64)> = None; // (dedicated_total, available budget)
+        let mut best: Option<(String, u64, u64)> = None; // (name, dedicated total, available budget)
         for i in 0..16u32 {
             let mut adapter: *mut c_void = std::ptr::null_mut();
             if unsafe { enum_adapters1(factory, i, &mut adapter) } < 0 || adapter.is_null() {
@@ -604,9 +600,9 @@ fn win_dxgi_vram() -> (Option<u64>, Option<u64>, Option<u64>) {
                     if unsafe { query_mem(adapter3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) } >= 0 && info.budget > 0 {
                         let total = desc.dedicated_video_memory as u64;
                         let free = info.budget.saturating_sub(info.current_usage);
-                        // The budget belongs to this process. DXGI does not tell us what other programs hold.
-                        if best.is_none_or(|(bt, _)| total > bt) {
-                            best = Some((total, free));
+                        if best.as_ref().is_none_or(|b| total > b.1) {
+                            let end = desc.description.iter().position(|&c| c == 0).unwrap_or(desc.description.len());
+                            best = Some((String::from_utf16_lossy(&desc.description[..end]).trim().to_string(), total, free));
                         }
                     }
                     unsafe { release(adapter3) };
@@ -615,10 +611,7 @@ fn win_dxgi_vram() -> (Option<u64>, Option<u64>, Option<u64>) {
             unsafe { release(adapter) };
         }
         unsafe { release(factory) };
-        match best {
-            Some((total, free)) => (Some(total), None, Some(free)),
-            None => (None, None, None),
-        }
+        best
     })();
     unsafe { FreeLibrary(module) };
     result
@@ -1610,8 +1603,9 @@ pub fn evaluate(
             }
         }
 
-        // 3. Video memory (non-Deck desktop client only)
-        if side == GameKind::Client && !unified_pool {
+        // 3. Video memory (non-Deck desktop client only; a chip in the processor uses normal memory, so there is nothing to compare)
+        let own_memory = machine.video_total.is_none_or(|total| total > SHARED_CHIP_MAX_BYTES);
+        if side == GameKind::Client && !unified_pool && own_memory {
             if let (Some(need), Some(video_free)) = (video_need, machine.video_free) {
                 let short = need.saturating_sub(video_free);
                 video = Some(PoolCheck {
@@ -1682,10 +1676,41 @@ pub fn evaluate(
     }
 }
 
-/// End-to-end launcher helper: reads profile, machine memory, previous session peaks, health, and ack state.
+/// What launcher.log says about a note beside Play: which card or memory was measured, and against what. `None` while nothing is
+/// shown. The first text is the same for the same note, whose numbers move a little each minute: write each one once.
+pub fn note_log_line(game_id: &str, notice: &MemoryNotice, machine: &MachineMemory) -> Option<(String, String)> {
+    if !notice.show_note {
+        return None;
+    }
+    let size = |b: u64| if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{} MB", b >> 20) };
+    let ram = if notice.unified_pool {
+        "RAM, swap and graphics memory together"
+    } else if notice.ram_includes_swap {
+        "RAM and swap"
+    } else {
+        "RAM"
+    };
+    let card = format!("graphics memory of {}", machine.video_card.as_deref().unwrap_or("an unnamed card"));
+    let mut key = format!("{game_id} {}", notice.profile.mod_set_hash);
+    let mut parts = Vec::new();
+    for (what, total, pool) in [
+        ("Windows commit limit", machine.commit_total, &notice.commit),
+        (ram, machine.ram_total.filter(|_| !notice.ram_includes_swap), &notice.ram),
+        (card.as_str(), machine.video_total, &notice.video),
+    ] {
+        let Some(p) = pool.as_ref().filter(|p| p.is_short) else { continue };
+        let total = total.map_or(String::new(), |t| format!("{} in all, ", size(t)));
+        parts.push(format!("{what}: {total}{} free, about {} needed", size(p.free_bytes), size(p.need_bytes)));
+        key.push_str(&format!("|{what} {}", p.short_bytes / GAP_GROWTH_BYTES));
+    }
+    Some((key, format!("less free than {game_id} with its mods may need. {}", parts.join("; "))))
+}
+
+/// End-to-end launcher helper: reads profile, previous session peaks, health, and ack state, and compares with `machine`.
 pub fn compute_for_game(
     dirs: &DataDirs,
     install: &GameInstall,
+    machine: &MachineMemory,
     profile_id: Option<&str>,
     notices_enabled: bool,
 ) -> Result<MemoryNotice> {
@@ -1694,14 +1719,13 @@ pub fn compute_for_game(
         _ => crate::profile::active(dirs, install)?.map(|a| a.profile_id),
     };
     let profile = resolved_id.as_deref().map(|id| crate::profile::get(dirs, id)).transpose()?;
-    let machine = MachineMemory::read(install.platform);
     let disk_container = disk_container_expected(install, machine.windows_11);
     let policy = HoldPolicy::for_kiln_v1(install.kind, disk_container);
     let estimate = estimate_profile(dirs, profile.as_ref(), Some(&install.path), policy, machine.video_total);
     let previous = read_session_memory(&install.path, install.kind);
     let health = read_last_session_health(&install.path, profile.as_ref(), previous.as_ref());
     let ack = read_ack(dirs, &install.id);
-    Ok(evaluate(install.kind, estimate, &machine, previous.as_ref(), &health, ack.as_ref(), notices_enabled))
+    Ok(evaluate(install.kind, estimate, machine, previous.as_ref(), &health, ack.as_ref(), notices_enabled))
 }
 
 #[cfg(test)]
@@ -1977,6 +2001,83 @@ mod tests {
         assert_eq!(n.ram.as_ref().unwrap().need_bytes, 17 * GIB + 512 * MIB);
     }
 
+    /// A recorded /sys/class/drm: (card, vendor, device, driver, memory of its own and what is used of it).
+    #[cfg(target_os = "linux")]
+    fn drm(cards: &[(&str, &str, &str, &str, Option<(u64, u64)>)]) -> (crate::library::TempDir, crate::community::hardware::Sys) {
+        let t = crate::library::TempDir::new(&std::env::temp_dir(), "mem-drm").unwrap();
+        let root = t.path().to_path_buf();
+        for (card, vendor, device, driver, memory) in cards {
+            let dev = root.join("drm").join(card).join("device");
+            std::fs::create_dir_all(&dev).unwrap();
+            std::fs::write(dev.join("vendor"), format!("{vendor}\n")).unwrap();
+            std::fs::write(dev.join("device"), format!("{device}\n")).unwrap();
+            if let Some((total, used)) = memory {
+                std::fs::write(dev.join("mem_info_vram_total"), format!("{total}\n")).unwrap();
+                std::fs::write(dev.join("mem_info_vram_used"), format!("{used}\n")).unwrap();
+            }
+            let drv = root.join("drivers").join(driver);
+            std::fs::create_dir_all(&drv).unwrap();
+            std::os::unix::fs::symlink(&drv, dev.join("driver")).unwrap();
+        }
+        std::fs::create_dir_all(root.join("drm/card0-DP-1")).unwrap(); // a connector is not a card
+        std::fs::write(root.join("pci.ids"), "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t747e  Navi 32 [Radeon RX 7700 XT / 7800 XT]\n").unwrap();
+        let sys = crate::community::hardware::Sys { drm: root.join("drm"), pci_ids: vec![root.join("pci.ids")], nvidia_smi: false, ..Default::default() };
+        (t, sys)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_largest_graphics_card_is_measured_and_a_silent_nvidia_card_is_not_known() {
+        let chip = ("card1", "0x1002", "0x164e", "amdgpu", Some((512 * MIB, 16 * MIB)));
+        let nvidia = ("card0", "0x10de", "0x2208", "nvidia", None);
+        let rtx = CardMemory { name: "NVIDIA GeForce RTX 3080 Ti".into(), total: 12 * GIB, used: 3 * GIB };
+
+        // the chip in the processor beside an NVIDIA card: the NVIDIA card's numbers
+        let (_t, sys) = drm(&[nvidia, chip]);
+        assert_eq!(read_linux_vram(&sys, || Some(rtx.clone())), Some(rtx.clone()));
+        // nvidia-smi missing, failing or too slow: not known, never the chip
+        assert_eq!(read_linux_vram(&sys, || None), None);
+        // the same with the open driver, which nvidia-smi knows nothing about
+        let (_t, sys) = drm(&[("card0", "0x10de", "0x2208", "nouveau", None), chip]);
+        assert_eq!(read_linux_vram(&sys, || None), None);
+
+        // two AMD cards: the larger, and nobody asks for NVIDIA's
+        let radeon = ("card0", "0x1002", "0x747e", "amdgpu", Some((16 * GIB, 2 * GIB)));
+        let (_t, sys) = drm(&[radeon, chip]);
+        let got = read_linux_vram(&sys, || panic!("no NVIDIA card here")).unwrap();
+        assert_eq!((got.total, got.used), (16 * GIB, 2 * GIB));
+        assert!(got.name.contains("RX 7700 XT / 7800 XT"), "{}", got.name);
+        // a larger AMD card beside an NVIDIA one stays the larger
+        let (_t, sys) = drm(&[radeon, ("card1", "0x10de", "0x2208", "nvidia", None)]);
+        assert_eq!(read_linux_vram(&sys, || Some(rtx)).unwrap().total, 16 * GIB);
+        // an NVIDIA card alone, and no card at all
+        let (_t, sys) = drm(&[]);
+        assert_eq!(read_linux_vram(&sys, || panic!("no NVIDIA card here")), None);
+    }
+
+    #[test]
+    fn a_chip_in_the_processor_is_not_compared_and_the_log_names_the_card() {
+        let look = |machine: &MachineMemory| {
+            evaluate(GameKind::Client, sample_profile_estimate(574 * MIB), machine, Some(&sample_session()), &LastSessionHealth::default(), None, true)
+        };
+        let plenty = MachineMemory { ram_free: Some(40 * GIB), ram_total: Some(64 * GIB), swap_free: Some(8 * GIB), proton_or_wine: true, ..Default::default() };
+        let chip = MachineMemory { video_total: Some(512 * MIB), video_free: Some(496 * MIB), video_card: Some("AMD Raphael".into()), ..plenty.clone() };
+        let n = look(&chip);
+        assert!(n.video.is_none() && !n.show_note);
+        assert_eq!(note_log_line("game", &n, &chip), None);
+
+        let card = MachineMemory { video_total: Some(8 * GIB), video_free: Some(2 * GIB), video_card: Some("NVIDIA GeForce RTX 3070".into()), ..plenty };
+        let n = look(&card);
+        assert!(n.show_note);
+        let (key, line) = note_log_line("game", &n, &card).unwrap();
+        assert_eq!(line, "less free than game with its mods may need. graphics memory of NVIDIA GeForce RTX 3070: 8.0 GB in all, 2.0 GB free, about 7.5 GB needed");
+        // a few megabytes more or less a minute later is still the same note
+        let later = MachineMemory { video_free: Some(2 * GIB + 40 * MIB), ..card.clone() };
+        assert_eq!(note_log_line("game", &look(&later), &later).unwrap().0, key);
+        let worse = MachineMemory { video_free: Some(GIB / 4), ..card };
+        assert_ne!(note_log_line("game", &look(&worse), &worse).unwrap().0, key);
+    }
+
     #[test]
     fn shown_once_until_mod_list_changes_or_gap_grows_by_1_gb_and_switch_mutes() {
         let machine = MachineMemory {
@@ -2226,7 +2327,11 @@ mod tests {
     fn parsers_handle_meminfo_nvidia_smi_memory_json_and_kiln_log() {
         let mem = "MemTotal:       32768000 kB\nMemFree:         4000000 kB\nMemAvailable:   12000000 kB\nSwapFree:        4000000 kB\n";
         assert_eq!(parse_proc_meminfo(mem), (Some(12_000_000 * 1024), Some(32_768_000 * 1024), Some(4_000_000 * 1024)));
-        assert_eq!(parse_nvidia_smi_vram("12288, 3072\n"), Some((12288 * MIB, 3072 * MIB)));
+        let card = |name: &str, total: u64, used: u64| Some(CardMemory { name: name.into(), total: total * MIB, used: used * MIB });
+        assert_eq!(parse_nvidia_smi_vram("12288, 3072\n"), card("NVIDIA", 12288, 3072));
+        let two = "8192, 100, NVIDIA GeForce RTX 3070\n12288, 3072, NVIDIA GeForce RTX 3080 Ti\n";
+        assert_eq!(parse_nvidia_smi_vram(two), card("NVIDIA GeForce RTX 3080 Ti", 12288, 3072));
+        assert_eq!(parse_nvidia_smi_vram("NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver."), None);
         assert_eq!(parse_nvidia_smi_vram("not a number"), None);
 
         let json = r#"{"format":1,"side":"client","peaks":{"process":1000,"commit":1200,"kiln":200,"video":500},"ramTotal":2000}"#;

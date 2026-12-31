@@ -5,6 +5,11 @@ use crate::state::{blocking, dirs, game, read_settings};
 use kiln_manage::Error;
 use kiln_manage::game::GameKind;
 use kiln_manage::memory_notice::{self, HoldPolicy, LastSessionHealth, MachineMemory, MemoryNotice};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+/// The memory notes this launcher has already written to launcher.log.
+static LOGGED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Computes the profile's mod memory breakdown and, when a game and previous session peak exist,
 /// compares RAM, Windows commit limit, and free video memory against what the PC has free.
@@ -18,7 +23,15 @@ pub async fn memory_notice_get(
         let notices_enabled = read_settings()?.memory_notice;
         if let Some(gid) = game_id.as_deref().filter(|s| !s.is_empty()) {
             let install = game(gid)?;
-            return memory_notice::compute_for_game(&d, &install, profile_id.as_deref(), notices_enabled);
+            let machine = MachineMemory::read(install.platform);
+            let notice = memory_notice::compute_for_game(&d, &install, &machine, profile_id.as_deref(), notices_enabled)?;
+            if let Some((note, line)) = memory_notice::note_log_line(&install.id, &notice, &machine) {
+                // the page asks every minute: each note once per launcher start
+                if LOGGED.lock().unwrap_or_else(|e| e.into_inner()).insert(note) {
+                    crate::commands::app::launcher_log("memory", &line);
+                }
+            }
+            return Ok(notice);
         }
         let prof = profile_id.as_deref().filter(|s| !s.is_empty()).map(|id| kiln_manage::profile::get(&d, id)).transpose()?;
         let policy = HoldPolicy::for_kiln_v1(GameKind::Client, false);
