@@ -11018,7 +11018,7 @@
       },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
-        "text": "Das Spiel hält die Texturen aller Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
+        "text": "Es waren mehr Effekte gleichzeitig zu sehen, als in deinen Grafikspeicher passen. Manche, vom Spiel oder von einem Mod, blieben in dem Moment unsichtbar.",
         "texture": "Als erste fehlte: {texture}.",
         "mods": "Mods mit den meisten Effekttexturen: {mods}."
       },
@@ -11115,7 +11115,7 @@
       "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, aktualisiere Kiln und deine Mods und starte neu. Bleibt es so, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "model-room": "Beende das Spiel und starte es neu: Der Block ist dann wieder leer.\nEs kann helfen, weniger verschiedene Reittiere, Kreaturen und Bauteile gleichzeitig um dich zu haben.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Modelle.\nFehlen weiter Modelle, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "program-room": "Steht in kiln/config/content.json \"expandedRoom\": false, ändere es auf true.\nAktualisiere Kiln und deine Mods und starte das Spiel neu.\nWirken Zauber oder Buffs dann immer noch nicht, sende einen Supportbericht aus Kiln, damit wir den Grund sehen.",
-      "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
+      "effect-textures": "Du musst nichts tun: Ein Effekt, der gefehlt hat, kann beim nächsten Abspielen wieder erscheinen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, starte das Spiel neu. Hilft das nicht, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {
         "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",

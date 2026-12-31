@@ -1176,6 +1176,18 @@ static void test_data_store(const uint8_t built[16]) {
     check(sim_preloads() == before + 311 && logged("effect data: 313 effects stay loaded for the session (1219 KiB), 11 load when they first play") == 1,
           "data store: a game effect that is held counts too");
 
+    // one whose textures take turns with others (texture_pool_hook.h holds)
+    sim_set_not_held(0xe0);
+    for (uint32_t i = 0; i < 3; ++i) {
+        const auto g = nth_guid(i ? 0xe0 : 0xe1, i);
+        sim_add_known(g.data());
+        core_preload(g.data());
+    }
+    ticks(1);
+    check(sim_preloads() == before + 311 && logged("effect data: 313 effects stay loaded for the session (1219 KiB), 14 load when they first play") == 1,
+          "data store: one that is not to stay is counted, not held");
+    sim_set_not_held(-1);
+
     // the queue: as many as the larger VFX table has places (Kiln.Blocks preloads every registered effect in one update, up to 2,485 of
     // them). The full queue of test_preload_queue was the one warning.
     const int unknown = logged("vfx: preload: unknown VFX"), full = logged("VFX are waiting already");
@@ -1244,6 +1256,122 @@ static void test_data_store(const uint8_t built[16]) {
     sim_set_data_missing(0);
     sim_set_data_bytes(-1);
     sim_set_hold_limit(UINT32_MAX);
+}
+
+// ---- Vfx.Prepare, Vfx.LoadInfo and the texture pool's numbers ----
+static KilnVfxLoadInfo load_info(KilnOwner owner, const uint8_t* g) {
+    KilnVfxLoadInfo i{};
+    i.size = sizeof i;
+    if (core_load_info(owner, g, &i) != KILN_OK) i.state = 99;
+    return i;
+}
+static uint32_t playing() {
+    PoolUse u;
+    sim_game()->usage(nullptr, &u, false);
+    return u.effects;
+}
+static void test_prepare(const uint8_t* held, const uint8_t* unknown) {
+    const auto one = nth_guid(0xf0, 0), two = nth_guid(0xf1, 0);
+    const uint8_t *a = one.data(), *b = two.data();
+    const uint8_t zero[16] = {};
+    sim_add_known(a), sim_add_known(b);
+    ticks(1);
+    const uint32_t before = playing();
+    const KilnVfxStatus was = status();
+    KilnVfxLoadInfo i{};
+    check(core_load_info(1, a, &i) == KILN_ERR_INVALID_ARGUMENT && core_load_info(1, a, nullptr) == KILN_ERR_INVALID_ARGUMENT, "load info: a caller without a size");
+    i.size = sizeof i;
+    check(core_load_info(1, unknown, &i) == KILN_ERR_NOT_FOUND && core_load_info(1, zero, &i) == KILN_ERR_INVALID_ARGUMENT, "load info: no such VFX");
+    check(core_prepare(1, unknown, 5) == KILN_ERR_NOT_FOUND && core_prepare(0, a, 5) == KILN_ERR_INVALID_ARGUMENT && core_prepare(1, zero, 5) == KILN_ERR_INVALID_ARGUMENT &&
+              core_prepare(1, a, -1) == KILN_ERR_INVALID_ARGUMENT && core_prepare(1, a, 600.5f) == KILN_ERR_INVALID_ARGUMENT && core_prepare(1, a, NAN) == KILN_ERR_INVALID_ARGUMENT,
+          "prepare: refuses what it cannot take");
+    i = load_info(1, a);
+    check(i.state == KILN_VFX_UNLOADED && !i.flags && !i.prepared_ms && !i.pictures && !i.picture_bytes, "load info: not loaded, nothing known of its textures");
+
+    check(core_prepare(1, a, 30) == KILN_OK, "prepare: taken");
+    i = load_info(1, a);
+    check(i.state == KILN_VFX_UNLOADED && i.prepared_ms > 29'000 && i.prepared_ms <= 30'000 && !load_info(2, a).prepared_ms, "prepare: read back at once, by its owner only");
+    ticks(1);
+    check(playing() == before + 1 && load_info(1, a).state == KILN_VFX_LOADED, "prepare: one play loads it");
+    check(sim_last_start_transform().pos[1] == m_to_fixed(1e6) && !sim_last_start_timing().has && !sim_last_start_params().has,
+          "prepare: far out of sight, without an end the game would throw it away for");
+    check(status().live == was.live && status().played == was.played && core_stop_owner(1, 1) == 0, "prepare: none of the mod's own effects");
+    ticks(1);
+    check(playing() == before + 1, "prepare: stopping the mod's effects leaves it");
+    check(core_prepare(2, a, 60) == KILN_OK && core_prepare(1, a, 0) == KILN_OK && core_prepare(1, b, 0) == KILN_OK, "prepare: 0 takes it back, also where there is none");
+    ticks(1);
+    check(playing() == before + 1 && !load_info(1, a).prepared_ms && load_info(2, a).prepared_ms > 59'000, "prepare: another mod's keeps it, still one play");
+    g_ms_ahead += 40'000;
+    core_prepare(2, a, 60);
+    g_ms_ahead += 40'000;
+    ticks(1);
+    check(playing() == before + 1, "prepare: again starts the time again");
+    g_ms_ahead += 21'000;
+    ticks(1);
+    check(playing() == before && load_info(2, a).state == KILN_VFX_UNLOADED && !load_info(2, a).prepared_ms, "prepare: ends when the time is over");
+
+    core_prepare(1, a, 60);
+    ticks(1);
+    sim_end_last();
+    ticks(3);
+    check(playing() == before, "prepare: one that ended by itself is not started every frame");
+    g_ms_ahead += 1'000;
+    ticks(1);
+    check(playing() == before + 1, "prepare: but again after a second");
+    sim_lose_last();
+    ticks(2);
+    check(playing() == before + 1 && load_info(1, a).state == KILN_VFX_UNLOADED, "prepare: one whose instance ended is left for a second");
+    g_ms_ahead += 1'000;
+    ticks(1);
+    check(playing() == before + 1 && load_info(1, a).state == KILN_VFX_LOADED, "prepare: and then played again, once");
+
+    check(core_prepare(1, held, 60) == KILN_OK, "prepare: a held one is taken");
+    ticks(1);
+    i = load_info(1, held);
+    check(playing() == before + 1 && i.flags == KILN_VFX_LOAD_HELD && i.state == KILN_VFX_LOADED && i.prepared_ms, "prepare: what is held needs no play");
+
+    core_world_ended();
+    check(!load_info(1, a).prepared_ms && !load_info(1, held).prepared_ms, "prepare: ends with the world");
+    sim_end_last();  // the world took it along
+    ticks(1);
+    check(playing() == before, "prepare: and does not come back");
+
+    core_prepare(4, a, 60), core_prepare(1, b, 60);
+    ticks(1);
+    core_prepare_retire(4);
+    ticks(1);
+    check(playing() == before + 1 && core_prepare(4, a, 60) == KILN_ERR_REVOKED, "prepare: ends with its mod, and no late call brings it back");
+    core_prepare(1, b, 0);
+    ticks(1);
+
+    for (uint32_t n = 0; n < 1025; ++n) sim_add_known(nth_guid(0xf2, n).data());
+    int taken = 0;
+    for (uint32_t n = 0; n < 1025; ++n) taken += core_prepare(5, nth_guid(0xf2, n).data(), 600) == KILN_OK;
+    check(taken == 1024 && core_prepare(5, nth_guid(0xf2, 1024).data(), 600) == KILN_ERR_BUFFER_TOO_SMALL && logged("VFX are prepared already") == 1,
+          "prepare: 1,024 at once, and the next is answered so and said once");
+    ticks(1);
+    check(playing() == before + 64, "prepare: a frame starts no more than the queue does");
+    ticks(15);
+    check(playing() == before + 1024, "prepare: all of them");
+    g_ms_ahead += 1'000;
+    ticks(1);
+    const uint64_t asked = sim_load_states();
+    ticks(20);
+    check(sim_load_states() == asked && playing() == before + 1024, "prepare: and they are looked after once a second, not in every frame");
+    core_prepare_retire(5);
+    ticks(1);
+    check(playing() == before, "prepare: and all end with their mod");
+
+    KilnVfxPictureUse use{};
+    check(core_picture_use(&use) == KILN_ERR_INVALID_ARGUMENT, "picture use: a caller without a size");
+    use.size = sizeof use;
+    check(core_picture_use(&use) == KILN_ERR_UNAVAILABLE, "picture use: no textures of mods");
+    sim_set_with_pictures(0xf0);
+    i = load_info(1, a);
+    check(i.flags == KILN_VFX_LOAD_PICTURES && i.pictures == 2 && i.picture_bytes == 196'608 && !load_info(1, b).flags, "load info: the textures of an effect Kiln built");
+    check(core_picture_use(&use) == KILN_OK && use.size == sizeof use && use.takes_turns == 1 && use.pool_bytes == 300ull << 20 && use.held_bytes == 40ull << 20 && use.slots_used == 200,
+          "picture use: the pool's numbers");
+    sim_set_with_pictures(-1);
 }
 
 static void test_draw_distance(const uint8_t* id, const uint8_t* unknown) {
@@ -1830,6 +1958,7 @@ int main(int argc, char** argv) {
 
     test_decal_effects(known, known2, built);
     test_data_store(built);
+    test_prepare(built, unknown);
 
     // kiln: a client world replaced without a STOPPING (the core's "the previous one stopped without a destroy event")
     // ends the old world's handles at the next STARTED, as its STOPPING would have

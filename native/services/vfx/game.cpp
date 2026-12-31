@@ -131,6 +131,19 @@ bool seh_guid_of(const MapView* v, uint32_t index, uint8_t* out) {
         return false;
     }
 }
+}  // namespace
+
+bool texpool::guarded_read(uintptr_t at, void* out, size_t n) { return seh_read(at, out, n); }
+bool texpool::guarded_evict(EvictFn evict, uintptr_t sys, uint32_t index) {
+    __try {
+        evict(reinterpret_cast<void*>(sys), index);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+namespace {
 bool read_table(uintptr_t sys, ResourceTable* out);
 // VfxResolve's walk from a map slot to the VfxResource: values[slot] -> table[value * 0xc0] -> +slot.resource.
 bool seh_lengths(uintptr_t sys, const MapView* v, const uint8_t* guid, VfxLengths* out) {
@@ -323,7 +336,10 @@ void on_fx_update_before(gf::vfx::fxUpdate::BeforeEvent& ev) {
 // The renderer owns the current scene. Never keep a resource pointer across a table lookup.
 // Only the actual renderer callback (or the final world teardown) can write the pair.
 const KilnHooksApi* g_distance_hooks = nullptr;
-void KILN_CALL retire_distances(KilnOwner owner, void*) { core_culling_retire(owner); }
+void KILN_CALL retire_distances(KilnOwner owner, void*) {
+    core_culling_retire(owner);
+    core_prepare_retire(owner);
+}
 void before_instance_stage(gf::render::instanceStage::BeforeEvent& ev) {
     if (ev.scene) core_culling_frame(ev.scene);
 }
@@ -534,6 +550,26 @@ public:
     }
 
     bool may_hold() const override { return texpool::hold_textures(); }
+    bool holds(const uint8_t guid[16]) const override { return texpool::holds(guid); }
+    int load_state(const uint8_t guid[16]) override {
+        const uintptr_t sys = g_sys.load(std::memory_order_relaxed);
+        MapView v;
+        uint32_t index = 0;
+        return sys && read_view(sys, &v) && seh_index_of(&v, guid, &index) ? texpool::load_state(sys, index) : -1;
+    }
+    bool pictures_of(const uint8_t guid[16], uint32_t* count, uint64_t* bytes) const override { return texpool::pictures_of(guid, count, bytes); }
+    bool picture_use(KilnVfxPictureUse* out) const override { return texpool::picture_use(out); }
+
+    void make_room(void* fxc) override {
+        if (!texpool::makes_room() || !g_guard_on.load(std::memory_order_relaxed)) return;
+        const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
+        MapView v;
+        if (!sys || L.map_vals < 0 || !read_view(sys, &v) || !v.count) return;
+        texpool::make_room(sys, static_cast<uint32_t>(v.count), [&v](const uint8_t guid[16]) {
+            uint32_t index = 0;
+            return seh_index_of(&v, guid, &index) ? int64_t{index} : -1;
+        });
+    }
 
     int64_t data_bytes(void* fxc, const uint8_t guid[16]) override {
         uint8_t head[datastore::kResourceHead];
@@ -590,6 +626,8 @@ public:
         const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(f.fxc)));
         if (sys && !gf::vfx::resolve::call(g_owner, static_cast<uint64_t>(sys), const_cast<uint8_t*>(guid)).ok())
             fault("VfxResolve");
+        else if (sys)
+            texpool::note_held(guid);
     }
 
     // The map's count and slots as the guard reads them, the count limit beside the count, the system's state byte: plain reads

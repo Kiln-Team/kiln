@@ -1,6 +1,7 @@
 //! Effects turned invisible because the game had no room for a texture (since `0.2.0-dev.33.28`). The game keeps the textures of
 //! all effects in one block of graphics memory with a fixed number of texture slots; kiln.vfx makes that block larger at boot for what
-//! the mods bring (native/services/vfx/texture_pool.h), and warns once when a texture still finds no room.
+//! the mods bring (native/services/vfx/texture_pool.h), and warns once when a texture still finds no room. Since 1.1.1 effects take
+//! turns where not all fit (texture_turns.h), so the warning means: too much at the same moment.
 //!
 //! This check reads that warning of the latest boot in `kiln/logs/kiln.log`:
 //! - `effect textures: no room in the game's pool for 'vfx_ribbon_soft': effects that use it are invisible. Most used by More
@@ -65,7 +66,7 @@ pub fn parse(text: &str) -> Option<Full> {
 
 pub fn findings_from(full: &Full) -> DoctorFinding {
     let mut text = String::from(
-        "The game keeps the textures of all effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.");
+        "More effects were shown at once than your graphics memory has room for. Some, the game's own or a mod's, stayed invisible for that moment.");
     let mut args = BTreeMap::new();
     if !full.texture.is_empty() {
         text.push_str(&format!(" The first one left out: {}.", full.texture));
@@ -76,9 +77,9 @@ pub fn findings_from(full: &Full) -> DoctorFinding {
         args.insert("mods".to_string(), full.mods.clone());
     }
     let steps = [
-        "Close the game and start it again. What found no room is loaded anew.",
+        "You don't have to do anything: an effect that was left out can show the next time it plays.",
         "Update your mods: a newer version may use smaller textures.",
-        "If effects stay invisible, send a support report from Kiln so we can see what takes the room.",
+        "If effects stay invisible, start the game again. If that doesn't help, send a support report from Kiln so we can see what takes the room.",
     ];
     DoctorFinding {
         id: "effect-textures-full".into(),

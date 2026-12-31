@@ -177,6 +177,7 @@ pub(crate) fn run(l: &mut Linter) {
         skipped_refs += vfx(&mut out, m, cat);
         hook_modules(&mut out, m);
         material_kiln(&mut out, m);
+        vfx_kiln(&mut out, m);
         surfaces(&mut out, m);
         quests_native(&mut out, m);
         mod_values(&mut out, &m.files.iter().filter(|f| f.kind == "mod-values").collect::<Vec<_>>(), Some(&m.root));
@@ -4641,6 +4642,19 @@ fn material_kiln(out: &mut Out, m: &LMod) {
         })?;
         Some(format!("material \"{name}\" in {file} has \"{field}\", {}new in Kiln 1.1.0: an older Kiln loads this mod and refuses that material.",
             if field == "shader" { "on a solid material " } else { "" }))
+    });
+}
+
+/// KL329: an effect with a field Kiln 1.1.1 brought. An older Kiln refuses the block.
+fn vfx_kiln(out: &mut Out, m: &LMod) {
+    wants_kiln(out, m, codes::VFX_KILN, "1.1.1", || {
+        let (file, name, field) = m.files.iter().filter(|f| f.kind == "blocks").find_map(|f| {
+            f.root.as_ref()?.get("vfx")?.as_object()?.iter().find_map(|b| {
+                let field = ["load"].into_iter().find(|k| b.value.get(k).is_some())?;
+                Some((in_mod(m, &f.path), &b.key, field))
+            })
+        })?;
+        Some(format!("effect \"{name}\" in {file} has \"{field}\", new in Kiln 1.1.1: an older Kiln loads this mod and refuses that effect."))
     });
 }
 

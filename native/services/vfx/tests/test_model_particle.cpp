@@ -570,6 +570,10 @@ void cook_tests() {
             const auto report = kvb::report_json(first.r);
             CHECK(report["budget"]["effectTextures"]["textures"] == 1 &&
                   report["budget"]["effectTextures"]["mods"] == kvx::texpool::texture_bytes(t, 0));
+            // and which effect names it: once, though two of its particles do
+            CHECK(first.r.effect_pictures.size() == 1 && first.r.effect_pictures[0].mod == "m" &&
+                  !std::memcmp(first.r.effect_pictures[0].guid.data(), first.r.blocks[0].guid.b, 16) &&
+                  first.r.effect_pictures[0].pictures == std::vector<std::string>{t.id});
         }
         // what the game's effect data store has to hold (data_store.h): each served VFX with the count its resource names
         CHECK(first.r.effect_data.size() == 1);
@@ -585,6 +589,7 @@ void cook_tests() {
         const Cooked second = cook(block, next);
         CHECK(second.r.errors.empty() && second.r.warnings.empty() && second.r.blocks.size() == 1);
         CHECK(second.models.second == 3 && second.meshes.second == 0 && array(second.vfx, 0x4c).second == 0);
+        CHECK(second.r.effect_pictures.size() == 1 && second.r.effect_pictures[0].pictures.empty());
         CHECK(first.r.blocks[0].guid == second.r.blocks[0].guid && first.r.blocks[0].definition == second.r.blocks[0].definition);
         const Cooked lost = cook(R"({"particles":[{"burst":1,"model":"prop:Unseen","fallbackTexture":"missing.png"}]})", known);
         CHECK(lost.r.errors.empty() && lost.r.blocks.size() == 1 && has(lost.r.warnings, "particles[0].fallbackTexture"));
@@ -646,7 +651,19 @@ void cook_tests() {
         for (const auto& s : shared.r.resources)
             if (s.type == kvb::kTypeTexture) ++shared_tex;
         CHECK(shared_tex == 1);
-        CHECK(shared.r.effect_textures.size() == 1);
+        CHECK(shared.r.effect_textures.size() == 1 && shared.r.effect_pictures.size() == 1 && shared.r.effect_pictures[0].pictures.size() == 1);
+
+        // when an effect loads, as its author says: for the texture pool's plan, and nothing else of the effect changes
+        using kvx::texpool::Load;
+        for (const auto& [word, load] : {std::pair{"", Load::automatic}, {R"("load":"auto",)", Load::automatic}, {R"("load":"start",)", Load::start}, {R"("load":"play",)", Load::play}}) {
+            const Cooked said = cook(std::string("{") + word + R"("particles":[{"burst":1,"texture":"vfx/spark.png"}]})", known);
+            CHECK(said.r.errors.empty() && said.r.effect_pictures.size() == 1 && said.r.effect_pictures[0].load == load);
+            CHECK(said.vfx == cook(R"({"particles":[{"burst":1,"texture":"vfx/spark.png"}]})", known).vfx);
+        }
+        for (const char* wrong : {R"({"load":"later","particles":[{"burst":1}]})", R"({"load":true,"particles":[{"burst":1}]})"}) {
+            const Cooked refused = cook(wrong, known);
+            CHECK(refused.r.blocks.empty() && has(refused.r.errors, "load: expected \"auto\", \"start\" or \"play\""));
+        }
 
         // Unseen model particle with spinAxis, orbit, spin, roll and omitted size draws as a 1 m camera-facing sprite keeping spin/roll.
         const Cooked motion_fb = cook(R"({"particles":[{"burst":2,"lifetime":3,"model":"prop:Unseen","spinAxis":[0,0,1],"spin":90,"roll":45,
