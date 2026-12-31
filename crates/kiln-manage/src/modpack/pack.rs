@@ -496,26 +496,16 @@ pub fn link_key(kind: ModKind, id: &str) -> String {
     format!("{}/{id}", kind.as_str())
 }
 
-/// The Kiln version a pack with a linked mod asks for, as a player reads it: [`LINKS_KILN`], or the first release of this
-/// tree's line (X.Y.0) when that is newer.
-pub fn links_floor() -> String {
-    links_floor_of(env!("CARGO_PKG_VERSION"))
+/// The Kiln version a pack with a linked mod asks for because of it, as a player reads it: [`LINKS_KILN`]; with a layer, the
+/// first release of this tree's line (X.Y.0) when that is newer.
+pub fn links_floor(layer: bool) -> String {
+    links_floor_of(env!("CARGO_PKG_VERSION"), layer)
 }
 
-fn links_floor_of(tree: &str) -> String {
-    let from = kiln_from(tree, true);
-    from.strip_suffix("-beta").unwrap_or(&from).to_string()
-}
-
-/// The Kiln a pack made in this tree asks for at least ([`kiln_floor`]); with a linked mod, at least the first one that
-/// installs such a pack.
-fn kiln_from(tree: &str, linked: bool) -> String {
-    let (own, first) = (kiln_floor(tree), format!("{LINKS_KILN}-beta"));
-    let older = match (crate::semver::SemVersion::try_parse(&own), crate::semver::SemVersion::try_parse(&first)) {
-        (Some(own), Some(first)) => own.compare(&first) == std::cmp::Ordering::Less,
-        _ => false,
-    };
-    if linked && older { first } else { own }
+fn links_floor_of(tree: &str, layer: bool) -> String {
+    let own = kiln_floor(tree);
+    let own = own.strip_suffix("-beta").filter(|_| layer);
+    own.unwrap_or(LINKS_KILN).to_string()
 }
 
 /// The format an index with these mods is written as: [`FORMAT_POINTED`] when one points to kiln.nexus, else
@@ -1592,9 +1582,9 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         crate::library::list(dirs, None)?.into_iter().map(|e| ((e.kind, e.id.clone()), e)).collect();
     let mut entries: Vec<(String, Src)> = Vec::new();
     let mut mods = Vec::new();
-    // the 0.x mod API that every mod so far runs on (None: one needs this Kiln's line). A layer made here is written for this Kiln
-    let last_zero = crate::semver::last_zero_api().filter(|_| req.layer.is_none());
-    let mut zero_api = last_zero.as_ref().map(|_| SemVersion::new(0, 2, 0));
+    let own = Asks::own();
+    // the newest that a mod so far asks for. A layer made here is written for this Kiln
+    let mut asks = if req.layer.is_some() { own.clone() } else { Asks::least() };
     let mut sizes = PackSizes::default();
     let mut newest = 315_532_800i64;
     let total: usize = ModKind::ALL.iter().map(|k| profile.mods.list(*k).len()).sum::<usize>().max(1);
@@ -1617,10 +1607,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
             let r = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
             let at = crate::library::path_of(dirs, &r)?;
             let (files, hash) = library_files(dirs, &r, &at, progress)?;
-            zero_api = zero_api.zip(last_zero.as_ref()).and_then(|(so_far, last)| {
-                let asks = zero_api_of(kind, &m.id, &at, last)?;
-                Some(if asks.compare(&so_far) == std::cmp::Ordering::Greater { asks } else { so_far })
-            });
+            asks = asks.with(asks_of(kind, &m.id, &at, &own));
             let path = if kind == ModKind::Plugin {
                 let file = at.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::invalid(format!("plugin {}: no file name", m.id)))?;
                 format!("{MODS_DIR}/plugin/{file}")
@@ -1683,12 +1670,11 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         }
     }
     let kiln_ids: Vec<String> = mods.iter().filter(|m| m.kind == ModKind::Kiln).map(|m| m.id.clone()).collect();
-    // (a linked mod is new with this line too: an older Kiln reads no pack that has one)
-    let linked = mods.iter().any(|m| m.source.is_some());
-    let (kiln, api) = match zero_api.filter(|_| !linked) {
-        Some(api) => (SMALL_PACK_KILN.to_string(), api.to_string()),
-        None => (kiln_from(env!("CARGO_PKG_VERSION"), linked), crate::profile::KILN_API.to_string()),
-    };
+    // (an older Kiln than LINKS_KILN reads no pack that has a linked mod)
+    if mods.iter().any(|m| m.source.is_some()) {
+        asks = asks.with(Asks::first());
+    }
+    let (kiln, api) = (asks.kiln(), asks.api.to_string());
     let mut index = PackIndex {
         format: format_of(&mods),
         kind: KIND.into(),
@@ -2246,10 +2232,10 @@ pub(crate) fn needs_this_kiln(ix: &PackIndex) -> Result<()> {
         .with_detail(serde_json::json!({ "kiln": fit })))
 }
 
-/// The Kiln a pack made in this tree asks for at least, from the tree's version (0.2.0-dev), not this build's: the pack keeps
-/// loading on an earlier patch of the same release line. From 1.0 on that line is X.Y (a pack of 1.0.1 loads on 1.0.0; what it
-/// needs of the API is in `api`), and it starts at the betas of X.Y.0: 1.0.0-beta.1 sorts below 1.0.0-dev and would refuse the
-/// pack it made itself. A pack whose mods all run on 0.2 too asks for that ([`zero_api_of`]).
+/// The first Kiln of this tree's line, from the tree's version (0.2.0-dev), not this build's: a pack that needs the line keeps
+/// loading on an earlier patch of it. From 1.0 on that line is X.Y (a pack of 1.0.1 loads on 1.0.0; what it needs of the API is
+/// in `api`), and it starts at the betas of X.Y.0: 1.0.0-beta.1 sorts below 1.0.0-dev and would refuse the pack it made itself.
+/// A pack asks for this line only when something in it needs it ([`Asks`]).
 fn kiln_floor(tree: &str) -> String {
     match tree.strip_suffix("-dev") {
         Some(release) if !release.starts_with("0.") => {
@@ -2260,28 +2246,87 @@ fn kiln_floor(tree: &str) -> String {
     }
 }
 
-/// The 0.x mod API this mod of a pack asks for at least, when a Kiln of the 0.2 line (its last mod API: `last`) runs it too: a
-/// player who is still there can open the pack then. None when it needs a 1.x Kiln (its `apiVersion`, its `kiln` range, a
-/// native mod's `hosts`, which 0.2 doesn't know), or when its manifest can't be read. Mods of other engines ask for no Kiln.
+/// What a pack asks for at least: the oldest Kiln and mod API that everything in it runs on, so that a player who has not
+/// updated yet can open it too.
 #[cfg(feature = "zip")]
-fn zero_api_of(kind: ModKind, id: &str, at: &Path, last: &SemVersion) -> Option<SemVersion> {
-    let any = SemVersion::new(0, 2, 0);
-    let on_zero = |range: Option<&str>| {
-        range.is_none_or(|r| VersionRange::try_parse(r).is_ok_and(|r| r.admits_kiln_before(&SemVersion::new(1, 0, 0).lowest())))
-    };
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Asks {
+    /// The line 1.N of Kiln; None: the 0.2 line runs it too.
+    line: Option<u64>,
+    api: SemVersion,
+}
+
+#[cfg(feature = "zip")]
+impl Asks {
+    fn least() -> Asks {
+        Asks { line: None, api: SemVersion::new(0, 2, 0) }
+    }
+
+    /// Kiln 1.0.
+    fn first() -> Asks {
+        Asks { line: Some(0), api: SemVersion::new(1, 0, 0) }
+    }
+
+    /// This Kiln: its line and its mod API.
+    fn own() -> Asks {
+        let line = SemVersion::try_parse(env!("CARGO_PKG_VERSION")).map_or(0, |v| v.minor);
+        Asks { line: Some(line), api: SemVersion::try_parse(crate::profile::KILN_API).unwrap_or_else(|| SemVersion::new(1, 0, 0)) }
+    }
+
+    /// Both: the newer of each.
+    fn with(self, o: Asks) -> Asks {
+        let newer = o.api.compare(&self.api) == std::cmp::Ordering::Greater;
+        Asks { line: self.line.max(o.line), api: if newer { o.api } else { self.api } }
+    }
+
+    fn kiln(&self) -> String {
+        self.line.map_or_else(|| SMALL_PACK_KILN.to_string(), |n| format!("1.{n}.0-beta"))
+    }
+}
+
+/// What this mod of a pack asks for at least: by its `apiVersion`, its `kiln` range, and a native mod's `hosts`, which 0.2
+/// doesn't know. A manifest that can't be read, or one that names nothing this Kiln has, asks for this Kiln (`own`). Mods of
+/// other engines ask for no Kiln.
+#[cfg(feature = "zip")]
+fn asks_of(kind: ModKind, id: &str, at: &Path, own: &Asks) -> Asks {
     match kind {
         ModKind::Kiln => {
-            let m = crate::manifest::read_kiln(at)
-                .or_else(|_| crate::mod_package::manifest(&at.join(crate::mod_package::filename(id)))).ok()?;
-            let api = crate::semver::ApiRequirement::try_parse(&m.api_version).ok()?;
-            (api.admits(last, None) && on_zero(m.kiln_range())).then(|| api.floor.map_or(any, |f| f.release()))
+            let m = crate::manifest::read_kiln(at).or_else(|_| crate::mod_package::manifest(&at.join(crate::mod_package::filename(id))));
+            m.map_or_else(|_| own.clone(), |m| asks_by(Some(&m.api_version), m.kiln_range(), own))
         }
-        ModKind::Native => {
-            let m = crate::manifest::read_native(at).ok()?;
-            (m.hosts.is_empty() && on_zero(m.kiln.as_deref())).then_some(any)
-        }
-        _ => Some(any),
+        ModKind::Native => crate::manifest::read_native(at).map_or_else(|_| own.clone(), |m| {
+            let asks = asks_by(None, m.kiln.as_deref(), own);
+            if m.hosts.is_empty() { asks } else { asks.with(Asks::first()) }
+        }),
+        _ => Asks::least(),
     }
+}
+
+/// [`asks_of`] by the two texts of a manifest. A mod that names a line of Kiln 1 asks for its first mod API at least.
+#[cfg(feature = "zip")]
+fn asks_by(api_version: Option<&str>, kiln: Option<&str>, own: &Asks) -> Asks {
+    let one = SemVersion::new(1, 0, 0);
+    let by_api = api_version.map_or_else(Asks::least, |text| {
+        let Ok(asks) = crate::semver::ApiRequirement::try_parse(text) else { return own.clone() };
+        if crate::semver::last_zero_api().is_some_and(|last| asks.admits(&last, None)) {
+            return Asks { line: None, api: asks.floor.map_or_else(|| SemVersion::new(0, 2, 0), |f| f.release()) };
+        }
+        let api = if asks.admits_here(&one) { Some(one.clone()) } else { asks.floor.map(|f| f.release()).or_else(|| asks.range.first_kiln_after(&one)) };
+        match api.filter(|a| a.major == 1 && a.compare(&own.api) != std::cmp::Ordering::Greater) {
+            Some(api) => Asks { line: Some(api.minor), api },
+            None => own.clone(),
+        }
+    });
+    let by_kiln = kiln.map_or_else(Asks::least, |text| {
+        let Ok(range) = VersionRange::try_parse(text) else { return own.clone() };
+        if range.admits_kiln_before(&one.lowest()) {
+            return Asks::least();
+        }
+        let last = own.line.unwrap_or(0);
+        let line = (0..last).find(|n| range.admits_kiln_before(&SemVersion::new(1, n + 1, 0).lowest())).unwrap_or(last);
+        Asks { line: Some(line), api: one.clone() }
+    });
+    by_api.with(by_kiln)
 }
 
 /// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
@@ -4842,18 +4887,45 @@ mod tests {
     #[test]
     fn a_pack_with_a_linked_mod_asks_for_1_0_0_and_its_betas_count() {
         assert_eq!(LINKS_KILN, "1.0.0");
-        for (tree, plain, linked, said) in [
-            ("0.2.0-dev", "0.2.0-dev", "1.0.0-beta", "1.0.0"),
-            ("1.0.0-dev", "1.0.0-beta", "1.0.0-beta", "1.0.0"),
-            ("1.0.1-dev", "1.0.0-beta", "1.0.0-beta", "1.0.0"),
-            ("1.1.2-dev", "1.1.0-beta", "1.1.0-beta", "1.1.0"),
-        ] {
-            assert_eq!((kiln_from(tree, false).as_str(), kiln_from(tree, true).as_str(), links_floor_of(tree).as_str()), (plain, linked, said));
+        assert_eq!(Asks::first().kiln(), format!("{LINKS_KILN}-beta"));
+        for (tree, plain, with_layer) in [("1.0.0-dev", "1.0.0", "1.0.0"), ("1.0.1-dev", "1.0.0", "1.0.0"), ("1.1.2-dev", "1.0.0", "1.1.0")] {
+            assert_eq!((links_floor_of(tree, false).as_str(), links_floor_of(tree, true).as_str()), (plain, with_layer), "{tree}");
         }
         for v in ["1.0.0-beta", "1.0.0-beta.7", "1.0.0", "2.0.0"] {
             assert!(kiln_takes(">=1.0.0-beta", v), "{v}");
         }
         assert!(!kiln_takes(">=1.0.0-beta", "0.2.0-dev.33.26"), "a Kiln before the betas");
+    }
+
+    #[test]
+    fn a_mod_asks_for_the_oldest_kiln_that_runs_it() {
+        // held against a Kiln 1.3 with mod API 1.2.1
+        let own = Asks { line: Some(3), api: SemVersion::new(1, 2, 1) };
+        for (api, kiln, want_kiln, want_api) in [
+            (Some("0.2"), None, "0.2.0-dev", "0.2.0"),
+            (Some("0.2.71"), Some(">=0.2.0-dev.33.28"), "0.2.0-dev", "0.2.71"),
+            (Some(">=0.2.40 <2"), None, "0.2.0-dev", "0.2.0"),
+            (None, None, "0.2.0-dev", "0.2.0"),
+            (Some("1.0"), None, "1.0.0-beta", "1.0.0"),
+            (Some("1.0.0"), Some(">=1.0.2"), "1.0.0-beta", "1.0.0"),
+            (Some(">=1.0 <2"), None, "1.0.0-beta", "1.0.0"),
+            (Some("1.1"), None, "1.1.0-beta", "1.1.0"),
+            (Some(">=1.1.2"), None, "1.1.0-beta", "1.1.2"),
+            (Some("1.0"), Some(">=1.2"), "1.2.0-beta", "1.0.0"),
+            (Some("0.2"), Some(">=1.0.0-beta.1"), "1.0.0-beta", "1.0.0"),
+            (Some("0.2"), Some(">=1.3.0-beta.1"), "1.3.0-beta", "1.0.0"),
+            // newer than this Kiln, or not to be read: this Kiln
+            (Some("1.4"), None, "1.3.0-beta", "1.2.1"),
+            (Some("2.0"), None, "1.3.0-beta", "1.2.1"),
+            (Some("0.2"), Some(">=9.0"), "1.3.0-beta", "1.0.0"),
+            (Some("what"), None, "1.3.0-beta", "1.2.1"),
+        ] {
+            let got = asks_by(api, kiln, &own);
+            assert_eq!((got.kiln().as_str(), got.api.to_string().as_str()), (want_kiln, want_api), "{api:?} {kiln:?}");
+        }
+        // a pack takes the newer of each
+        let both = asks_by(Some("1.1"), None, &own).with(asks_by(Some("0.2"), Some(">=1.2"), &own));
+        assert_eq!((both.kiln().as_str(), both.api.to_string().as_str()), ("1.2.0-beta", "1.1.0"));
     }
 
     #[test]
