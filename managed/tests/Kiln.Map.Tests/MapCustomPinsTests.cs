@@ -77,7 +77,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         }));
 
         Assert.True(MapCustomPins.Available);
-        Assert.Equal(_charKey, MapCustomPins.ActiveCharacter);
+        Assert.Equal(_charKey, MapCustomPins.StorageKey);
         var kind = MapCustomPins.FindKind("herbalist", "herb");
         Assert.NotNull(kind);
         Assert.Equal(("herbalist:herb", "Herb Spot", Chest, Color.FromRgba(0x99d999ff), true, false, true),
@@ -361,18 +361,18 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         MapCustomPinStore.ContextOverride = () => current;
 
         current = new(true, true, true, 1, new EntityId(10), worldA, char1, null, Guid.Empty, null, null, "Aldric");
-        Assert.Equal("w-11111111111111111111111111111111__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
+        Assert.Equal("w-11111111111111111111111111111111__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.StorageKey);
         var pA1 = MapCustomPins.Place(kind, Spot, "World A Char 1")!;
 
         // Different world, same character -> isolated
         current = current with { WorldSession = 2, HostedWorldId = worldB };
-        Assert.Equal("w-22222222222222222222222222222222__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
+        Assert.Equal("w-22222222222222222222222222222222__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.StorageKey);
         Assert.Empty(MapCustomPins.Pins);
         var pB1 = MapCustomPins.Place(kind, Spot, "World B Char 1")!;
 
         // Same world A, different character -> isolated
         current = current with { WorldSession = 3, HostedWorldId = worldA, HostedCharacterId = char2 };
-        Assert.Equal("w-11111111111111111111111111111111__c-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", MapCustomPins.ActiveCharacter);
+        Assert.Equal("w-11111111111111111111111111111111__c-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", MapCustomPins.StorageKey);
         Assert.Empty(MapCustomPins.Pins);
         var pA2 = MapCustomPins.Place(kind, Spot, "World A Char 2")!;
 
@@ -384,12 +384,12 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
 
         // Brand-new world before first save (WorldId null) -> provisional hosted__c-... upgraded in same session
         current = new(true, true, true, 7, new EntityId(10), null, char1, null, Guid.Empty, null, null, "Aldric");
-        Assert.Equal("hosted__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
+        Assert.Equal("hosted__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.StorageKey);
         Assert.Empty(MapCustomPins.Pins);
         var pNew = MapCustomPins.Place(kind, Spot, "Before first save")!;
 
         current = current with { HostedWorldId = worldC };
-        Assert.Equal("w-33333333333333333333333333333333__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
+        Assert.Equal("w-33333333333333333333333333333333__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.StorageKey);
         Assert.Equal(pNew.Id, Assert.Single(MapCustomPins.Pins).Id);
 
         // Next brand-new world must NOT inherit the old provisional pin
@@ -409,19 +409,19 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
 
         // Connecting: wait so vanilla pins never flash during Kiln handshake
         current = new(true, true, false, 1, new EntityId(10), null, Guid.Empty, NetPeerState.Connecting, Guid.Empty, null, null, "Aldric");
-        Assert.Null(MapCustomPins.ActiveCharacter);
+        Assert.Null(MapCustomPins.StorageKey);
 
         // Kiln server Ready with world + character from CharHello
         current = new(true, true, false, 1, new EntityId(10), null, Guid.Empty, NetPeerState.Ready, charId, worldId, "srv-alpha", "Aldric");
-        Assert.Equal("w-44444444444444444444444444444444__c-cccccccccccccccccccccccccccccccc", MapCustomPins.ActiveCharacter);
+        Assert.Equal("w-44444444444444444444444444444444__c-cccccccccccccccccccccccccccccccc", MapCustomPins.StorageKey);
 
         // Kiln server Ready before world id is known -> falls back to server id + character id
         current = current with { RemoteWorldId = null };
-        Assert.Equal("s-srv-alpha__c-cccccccccccccccccccccccccccccccc", MapCustomPins.ActiveCharacter);
+        Assert.Equal("s-srv-alpha__c-cccccccccccccccccccccccccccccccc", MapCustomPins.StorageKey);
 
         // Vanilla server with a stale ServerAdvert.ServerId from a previous Kiln server must NOT use s-srv-alpha
         current = new(true, true, false, 2, new EntityId(10), null, Guid.Empty, NetPeerState.Vanilla, Guid.Empty, null, "srv-alpha", "Aldric");
-        Assert.StartsWith("vanilla__n-aldric-", MapCustomPins.ActiveCharacter);
+        Assert.StartsWith("vanilla__n-aldric-", MapCustomPins.StorageKey);
     }
 
     [Fact]
@@ -436,12 +436,12 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         MapCustomPinStore.ContextOverride = () => current;
 
         current = new(true, true, false, 1, new EntityId(10), null, Guid.Empty, NetPeerState.Vanilla, Guid.Empty, null, null, "Aldric");
-        var aldricKey = MapCustomPins.ActiveCharacter!;
+        var aldricKey = MapCustomPins.StorageKey!;
         Assert.StartsWith("vanilla__n-aldric-", aldricKey);
         var pAldric = MapCustomPins.Place(kind, Spot, "Aldric's camp")!;
 
         current = current with { WorldSession = 2, LocalCharacterName = "Mira" };
-        var miraKey = MapCustomPins.ActiveCharacter!;
+        var miraKey = MapCustomPins.StorageKey!;
         Assert.StartsWith("vanilla__n-mira-", miraKey);
         Assert.NotEqual(aldricKey, miraKey);
         Assert.Empty(MapCustomPins.Pins);
