@@ -10,7 +10,7 @@
 - `static Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — The stack in `slot` stays where it is while it lies in the source inventory of a transfer (a locked slot), and in...
 - `static KeepAmount(ItemId item, int amount, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` `1.0.0` — Since 1.0.0.
 - `static KeepItem(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` — Stacks of `item` stay in the source inventory of a transfer, and in their slots when the game sorts that inventory...
-- `static KeptAmount(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> uint` `1.0.0` — Since 1.0.0.
+- `static KeptAmount(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> int` `1.0.0` — Since 1.0.0.
 - `static ParseAction(ReadOnlySpan<byte> payload) -> ClientTransfer?` — Reads the payload of a client's `inventoryTransferAction` (32 bytes: the 4-byte version, source and target entity...
 - `static SortKeepsAvailable { get; } -> bool` `0.2.34` — True when the game's sort (Sort Inventory) leaves the stacks of `Transfers.Keep` and `Transfers.KeepItem` rules in...
 - `static Status() -> ItemsV3Status?` — The hooks' and rules' state, counters included.
@@ -163,10 +163,10 @@ enum: Any, Only, Never
 - `Value { get; init; } -> uint` — The value the game would set.
 
 ## LootLeft `1.0.0` — Something a filter left for a player.
-- `LootLeft(ItemId Item, LootSources Source, LootLeftReason Reason, string? ModId, LootRule? Rule, long Millis)`
+- `LootLeft(ItemId Item, LootSources Source, LootLeftReason Reason, string? ModId, LootRule? Rule, long LeftAtMs)`
 - `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
 - `Item { get; init; } -> ItemId` — The item left.
-- `Millis { get; init; } -> long` — When it was last left, in milliseconds since the computer started (`Environment.TickCount64`).
+- `LeftAtMs { get; init; } -> long` — When it was last left, in milliseconds since the computer started (`Environment.TickCount64`).
 - `ModId { get; init; } -> string?` — The mod whose filter left it; null when that filter is gone by now.
 - `Reason { get; init; } -> LootLeftReason` — Why.
 - `Rule { get; init; } -> LootRule?` — The rule that left it; null when its filter is gone by now.

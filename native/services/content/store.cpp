@@ -27,6 +27,9 @@ std::map<uintptr_t, Slot> g_slots;
 // Secondary index (P2-4): owner -> slots holding at least one layer of that owner, avoiding full O(|g_slots|) scans.
 std::unordered_map<KilnOwner, std::unordered_set<uintptr_t>> g_owner_slots;
 uint32_t g_changed_count = 0;    // slots whose current bytes differ from original (store_changed in O(1))
+// The same by entry (kind << 32 | id): how many of its slots differ (store_entry_changed in O(1)). A slot keeps its entry for as long
+// as it lives, so the two counts change in the same places (count_change). A slot with a field edit can come or go while it differs.
+std::unordered_map<uint64_t, uint32_t> g_changed_entries;
 std::vector<uintptr_t> g_dirty;  // the slots a flush writes, so that it costs what changed and not what the store holds
 uint64_t g_gen = 0;              // +1 per change of any slot (store_generation)
 uint64_t g_below_gen = 0;        // +1 per change of what a registry layer is computed over (store_below_generation)
@@ -76,11 +79,20 @@ bool slot_has_owner(const Slot& s, KilnOwner owner) {
         if (l.owner == owner) return true;
     return false;
 }
+void count_change(const Slot& s, bool differs) {
+    g_changed_count += differs ? 1u : static_cast<uint32_t>(-1);
+#if KC_GAMEDATA
+    if (s.kind >= GD_KIND_BASE && s.sub == kGdSubOrder) return;
+#endif
+    const uint64_t entry = uint64_t{s.kind} << 32 | s.id;
+    if (differs) ++g_changed_entries[entry];
+    else if (const auto it = g_changed_entries.find(entry); it != g_changed_entries.end() && --it->second == 0) g_changed_entries.erase(it);
+}
 void set_slot_current(Slot& s, const uint8_t* now) {
     const bool was = std::memcmp(s.current, s.original, s.n) != 0;
     const bool is = std::memcmp(now, s.original, s.n) != 0;
     std::memcpy(s.current, now, s.n);
-    if (was != is) g_changed_count += is ? 1u : static_cast<uint32_t>(-1);
+    if (was != is) count_change(s, is);
 }
 
 // The slot at addr or the first after it, from `from` (a slot at or before addr): a few steps forward when addresses come in
@@ -187,7 +199,7 @@ bool read_slot(uintptr_t addr, Slot& s) {
     std::memcpy(s.original, s.current, s.n);
     under_pins(addr, s.n, s.original);
     slot_pins(addr, s);
-    if (std::memcmp(s.current, s.original, s.n) != 0) ++g_changed_count;
+    if (std::memcmp(s.current, s.original, s.n) != 0) count_change(s, true);
     return true;
 }
 // No layer is left and memory holds what no layer gives: the slot can go.
@@ -198,7 +210,7 @@ bool at_rest(const Slot& s) {
     return s.layers.empty() && std::memcmp(s.current, rest, s.n) == 0;
 }
 void erase_slot(std::map<uintptr_t, Slot>::iterator it) {
-    if (std::memcmp(it->second.current, it->second.original, it->second.n) != 0) --g_changed_count;
+    if (std::memcmp(it->second.current, it->second.original, it->second.n) != 0) count_change(it->second, false);
     pristine_erase(it->first);
     g_slots.erase(it);
 }
@@ -1071,6 +1083,7 @@ uint32_t store_reset(bool revert, std::string* error) {
     if (revert) store_flush(error);
     g_slots.clear();
     g_changed_count = 0;
+    g_changed_entries.clear();
     {
         std::lock_guard leaf(g_pristine_mu);
         g_pristine.clear();
@@ -1359,7 +1372,7 @@ void set_original(uintptr_t addr, Slot& s, const uint8_t* bytes) {
     const bool was = std::memcmp(s.current, s.original, s.n) != 0;
     std::memcpy(s.original, bytes, s.n);
     const bool is = std::memcmp(s.current, s.original, s.n) != 0;
-    if (was != is) g_changed_count += is ? 1u : static_cast<uint32_t>(-1);
+    if (was != is) count_change(s, is);
     ++g_below_gen;
     pristine_put(addr, s);
     for (auto& [id, t] : g_txns)  // a rollback that makes the slot again makes it over this value
@@ -1576,6 +1589,11 @@ uint32_t store_changed() {
     return g_changed_count;
 }
 
+bool store_entry_changed(uint32_t kind, uint32_t id) {
+    std::lock_guard lock(g_mu);
+    return g_changed_entries.count(uint64_t{kind} << 32 | id) != 0;
+}
+
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn) {
     PhaseTimer pt(PH_STORE_SCAN);
     std::lock_guard lock(g_mu);
@@ -1684,7 +1702,7 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
             }
             // what memory holds there now is what the store holds: a change if it is not the original (store_value_revision)
             if (std::memcmp(s.current, s.original, ts.n) != 0) {
-                ++g_changed_count;
+                count_change(s, true);
                 g_value_revision.fetch_add(1, std::memory_order_acq_rel);
                 BuffMoved moved;
                 moved.note(s.kind), moved.add();

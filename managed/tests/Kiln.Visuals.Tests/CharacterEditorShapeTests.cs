@@ -102,6 +102,64 @@ public sealed class CharacterEditorShapeTests : IDisposable
         Assert.Equal(Small, Shown);
     }
 
+    // The ear slider of docs/kiln/modding/player-body.md: the figure shows it at once, and the character is saved with it.
+    [Theory]
+    [InlineData(CharacterEditorNative.ModeCreator)]
+    [InlineData(CharacterEditorNative.ModeBarber)]
+    public void An_ear_slider_shows_at_once_and_is_saved(uint mode)
+    {
+        BoneCatalog.Reset();
+        try
+        {
+            var elf = BoneEntries.Set("elf", "head", ["ear_L", "ear_R"]);
+            Open(mode);
+            foreach (var y in new[] { 1.2f, 1.4f, 1.4f, 1.6f })
+            {
+                var ears = new Dictionary<string, BoneAdjustment>(Now.Shape.OwnBones) { ["elf:head/ear_L"] = new() { Scale = new(1, y, 1) } };
+                CharacterEditor.SetDraft(Now with { Shape = Now.Shape with { OwnBones = ears } });
+            }
+            Assert.Equal(3, _host.PreviewShapes.Count);
+            var row = Assert.Single(_host.PreviewShapes[^1].Own);
+            Assert.Equal((elf.Number, (ushort)102, 1.6f), (row.Set, row.Joint, row.Scale.Y));
+            Assert.Equal((1f, 0), (_host.PreviewShapes[^1].Height, _host.PreviewShapes[^1].Bones.Length));
+
+            BoneCatalog.Forget("elf");                       // the mod is reloaded while the screen is open
+            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+            Assert.True(_host.PreviewShapes[^1].IsGame);
+            BoneEntries.Set("elf", "head", ["horn", "ear_L", "ear_R"]);
+            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+            Assert.Equal(103, Assert.Single(_host.PreviewShapes[^1].Own).Joint);
+
+            Close(applied: true, mode);
+            Assert.True(_host.PreviewShapes[^1].IsGame);
+            if (mode == CharacterEditorNative.ModeCreator)
+                Assert.Equal(1.6f, Assert.Single(_host.SavedOverlays).Overlay.ShapeOf().OwnBones["elf:head/ear_L"].Scale.Y);
+        }
+        finally
+        {
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Fact]
+    public void A_mods_preview_shape_shows_own_bones()
+    {
+        BoneCatalog.Reset();
+        try
+        {
+            BoneEntries.Set("elf", "head", ["ear_L", "ear_R"]);
+            Open();
+            CharacterEditor.SetPreviewShape(new BodyShape { OwnBones = new Dictionary<string, BoneAdjustment> { ["elf:head/ear_R"] = BoneAdjustment.Euler(0, 0, 20) } });
+            Assert.Equal(103, Assert.Single(_host.PreviewShapes[^1].Own).Joint);
+            CharacterEditor.SetPreviewShape(null);
+            Assert.True(_host.PreviewShapes[^1].IsGame);
+        }
+        finally
+        {
+            BoneCatalog.Reset();
+        }
+    }
+
     [Fact]
     public void A_new_character_starts_with_the_games_size()
     {

@@ -600,18 +600,34 @@ Kiln.BoneClipBlock.Weight.get -> float
 Kiln.BoneClipBlock.Weight.init -> void
 Kiln.BoneClipBlock.While.get -> Kiln.PlayerStateRef?
 Kiln.BoneClipBlock.While.init -> void
+Kiln.BoneRules
+Kiln.BoneRules.<Clone>$() -> Kiln.BoneRules!
+Kiln.BoneRules.Adjustable.get -> bool?
+Kiln.BoneRules.Adjustable.init -> void
+Kiln.BoneRules.BoneRules() -> void
+Kiln.BoneRules.Equals(Kiln.BoneRules? other) -> bool
+Kiln.BoneRules.FollowProportions.get -> bool?
+Kiln.BoneRules.FollowProportions.init -> void
 Kiln.BoneSetBlock
 Kiln.BoneSetBlock.<Clone>$() -> Kiln.BoneSetBlock!
+Kiln.BoneSetBlock.Adjustable.get -> bool
+Kiln.BoneSetBlock.Adjustable.init -> void
 Kiln.BoneSetBlock.BoneSetBlock() -> void
+Kiln.BoneSetBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneRules!>!
+Kiln.BoneSetBlock.Bones.init -> void
 Kiln.BoneSetBlock.Equals(Kiln.BoneSetBlock? other) -> bool
 Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?
 Kiln.BoneSetBlock.Female.init -> void
+Kiln.BoneSetBlock.FollowProportions.get -> bool
+Kiln.BoneSetBlock.FollowProportions.init -> void
 Kiln.BoneSetBlock.Model.get -> string!
 Kiln.BoneSetBlock.Model.init -> void
 Kiln.BoneSetBlock.Name.get -> string?
 Kiln.BoneSetBlock.Name.init -> void
 Kiln.BoneSetBlock.Rest.get -> string?
 Kiln.BoneSetBlock.Rest.init -> void
+Kiln.BoneSetBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>!
+Kiln.BoneSetBlock.Springs.init -> void
 Kiln.BoneSetBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>!
 Kiln.BoneSetBlock.Strands.init -> void
 Kiln.BoneSetBlock.Swing.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModelChainBlock!>!
@@ -624,6 +640,8 @@ Kiln.BoneSetFemaleBlock.BoneSetFemaleBlock() -> void
 Kiln.BoneSetFemaleBlock.Equals(Kiln.BoneSetFemaleBlock? other) -> bool
 Kiln.BoneSetFemaleBlock.Rest.get -> string?
 Kiln.BoneSetFemaleBlock.Rest.init -> void
+Kiln.BoneSetFemaleBlock.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringBlock!>?
+Kiln.BoneSetFemaleBlock.Springs.init -> void
 Kiln.BoneSetFemaleBlock.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandBlock!>?
 Kiln.BoneSetFemaleBlock.Strands.init -> void
 Kiln.ChannelBlock.ShroudFatigue.get -> bool?
@@ -735,10 +753,10 @@ Kiln.ContainerBlock.Upgrade.get -> Kiln.ContainerUpgrade?
 Kiln.ContainerBlock.Upgrade.init -> void
 Kiln.ContainerChange
 Kiln.ContainerChange.<Clone>$() -> Kiln.ContainerChange!
-Kiln.ContainerChange.ContainerChange(bool Done, bool Kept, string! Message) -> void
-Kiln.ContainerChange.Deconstruct(out bool Done, out bool Kept, out string! Message) -> void
-Kiln.ContainerChange.Done.get -> bool
-Kiln.ContainerChange.Done.init -> void
+Kiln.ContainerChange.ContainerChange(bool Ok, bool Kept, string! Message) -> void
+Kiln.ContainerChange.Deconstruct(out bool Ok, out bool Kept, out string! Message) -> void
+Kiln.ContainerChange.Ok.get -> bool
+Kiln.ContainerChange.Ok.init -> void
 Kiln.ContainerChange.Equals(Kiln.ContainerChange? other) -> bool
 Kiln.ContainerChange.Kept.get -> bool
 Kiln.ContainerChange.Kept.init -> void
@@ -933,12 +951,12 @@ Kiln.GameFurnitureInfo
 Kiln.GameFurnitureInfo.<Clone>$() -> Kiln.GameFurnitureInfo!
 Kiln.GameFurnitureInfo.Block.get -> string!
 Kiln.GameFurnitureInfo.Block.init -> void
-Kiln.GameFurnitureInfo.Deconstruct(out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item, out Kiln.GameFurnitureBlock! Settings, out Kiln.InteractBlock? Interaction, out Kiln.GameFurnitureStatus Status, out string? Why) -> void
+Kiln.GameFurnitureInfo.Deconstruct(out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item, out Kiln.GameFurnitureBlock! Settings, out Kiln.InteractBlock? Interaction, out Kiln.GameFurnitureStatus Status, out string? Reason) -> void
 Kiln.GameFurnitureInfo.DisplayName.get -> string!
 Kiln.GameFurnitureInfo.Entity.get -> Kiln.EntityId
 Kiln.GameFurnitureInfo.Entity.init -> void
 Kiln.GameFurnitureInfo.Equals(Kiln.GameFurnitureInfo? other) -> bool
-Kiln.GameFurnitureInfo.GameFurnitureInfo(Kiln.EntityId Entity, string! Block, Kiln.ItemId Item, Kiln.GameFurnitureBlock! Settings, Kiln.InteractBlock? Interaction, Kiln.GameFurnitureStatus Status, string? Why) -> void
+Kiln.GameFurnitureInfo.GameFurnitureInfo(Kiln.EntityId Entity, string! Block, Kiln.ItemId Item, Kiln.GameFurnitureBlock! Settings, Kiln.InteractBlock? Interaction, Kiln.GameFurnitureStatus Status, string? Reason) -> void
 Kiln.GameFurnitureInfo.Interaction.get -> Kiln.InteractBlock?
 Kiln.GameFurnitureInfo.Interaction.init -> void
 Kiln.GameFurnitureInfo.Item.get -> Kiln.ItemId
@@ -947,8 +965,8 @@ Kiln.GameFurnitureInfo.Settings.get -> Kiln.GameFurnitureBlock!
 Kiln.GameFurnitureInfo.Settings.init -> void
 Kiln.GameFurnitureInfo.Status.get -> Kiln.GameFurnitureStatus
 Kiln.GameFurnitureInfo.Status.init -> void
-Kiln.GameFurnitureInfo.Why.get -> string?
-Kiln.GameFurnitureInfo.Why.init -> void
+Kiln.GameFurnitureInfo.Reason.get -> string?
+Kiln.GameFurnitureInfo.Reason.init -> void
 Kiln.GameFurnitureStatus
 Kiln.GameFurnitureStatus.Ready = 1 -> Kiln.GameFurnitureStatus
 Kiln.GameFurnitureStatus.Refused = 2 -> Kiln.GameFurnitureStatus
@@ -1388,6 +1406,38 @@ Kiln.RoutineStock.Item.init -> void
 Kiln.RoutineStock.RoutineStock() -> void
 Kiln.RoutineStock.RoutineStock(Kiln.EntityId Inventory, Kiln.ItemId Item, int Count) -> void
 Kiln.RoutineTaskState.Working = 6 -> Kiln.RoutineTaskState
+Kiln.SpringBlock
+Kiln.SpringBlock.<Clone>$() -> Kiln.SpringBlock!
+Kiln.SpringBlock.Bone.get -> string!
+Kiln.SpringBlock.Bone.init -> void
+Kiln.SpringBlock.Damping.get -> double
+Kiln.SpringBlock.Damping.init -> void
+Kiln.SpringBlock.Drag.get -> double
+Kiln.SpringBlock.Drag.init -> void
+Kiln.SpringBlock.Equals(Kiln.SpringBlock? other) -> bool
+Kiln.SpringBlock.GravityScale.get -> double
+Kiln.SpringBlock.GravityScale.init -> void
+Kiln.SpringBlock.Inertia.get -> Kiln.SpringInertia
+Kiln.SpringBlock.Inertia.init -> void
+Kiln.SpringBlock.MaxOffset.get -> System.Numerics.Vector3
+Kiln.SpringBlock.MaxOffset.init -> void
+Kiln.SpringBlock.MaxSquash.get -> double
+Kiln.SpringBlock.MaxSquash.init -> void
+Kiln.SpringBlock.MaxTilt.get -> double
+Kiln.SpringBlock.MaxTilt.init -> void
+Kiln.SpringBlock.MinOffset.get -> System.Numerics.Vector3
+Kiln.SpringBlock.MinOffset.init -> void
+Kiln.SpringBlock.Stiffness.get -> double
+Kiln.SpringBlock.Stiffness.init -> void
+Kiln.SpringBlock.ScaleWithBoneSize.get -> bool
+Kiln.SpringBlock.ScaleWithBoneSize.init -> void
+Kiln.SpringBlock.SpringBlock() -> void
+Kiln.SpringBlock.Squash.get -> double
+Kiln.SpringBlock.Squash.init -> void
+Kiln.SpringBlock.Tilt.get -> double
+Kiln.SpringBlock.Tilt.init -> void
+Kiln.SpringBlock.Wind.get -> double
+Kiln.SpringBlock.Wind.init -> void
 Kiln.StationMenuLayer
 Kiln.StationMenuLayer.Definition.get -> Kiln.StationMenuDefinition!
 Kiln.StationMenuLayer.DefinitionId.get -> System.Guid
@@ -1555,6 +1605,9 @@ override Kiln.BodyRegionBlock.ToString() -> string!
 override Kiln.BoneClipBlock.Equals(object? obj) -> bool
 override Kiln.BoneClipBlock.GetHashCode() -> int
 override Kiln.BoneClipBlock.ToString() -> string!
+override Kiln.BoneRules.Equals(object? obj) -> bool
+override Kiln.BoneRules.GetHashCode() -> int
+override Kiln.BoneRules.ToString() -> string!
 override Kiln.BoneSetBlock.Equals(object? obj) -> bool
 override Kiln.BoneSetBlock.GetHashCode() -> int
 override Kiln.BoneSetBlock.ToString() -> string!
@@ -1655,6 +1708,9 @@ override Kiln.RoutineStation.Equals(object? obj) -> bool
 override Kiln.RoutineStation.GetHashCode() -> int
 override Kiln.RoutineStation.ToString() -> string!
 override Kiln.RoutineStock.GetHashCode() -> int
+override Kiln.SpringBlock.Equals(object? obj) -> bool
+override Kiln.SpringBlock.GetHashCode() -> int
+override Kiln.SpringBlock.ToString() -> string!
 override Kiln.StrandBlock.Equals(object? obj) -> bool
 override Kiln.StrandBlock.GetHashCode() -> int
 override Kiln.StrandBlock.ToString() -> string!
@@ -1695,6 +1751,8 @@ static Kiln.BodyRegionBlock.operator !=(Kiln.BodyRegionBlock? left, Kiln.BodyReg
 static Kiln.BodyRegionBlock.operator ==(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
 static Kiln.BoneClipBlock.operator !=(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
 static Kiln.BoneClipBlock.operator ==(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+static Kiln.BoneRules.operator !=(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
+static Kiln.BoneRules.operator ==(Kiln.BoneRules? left, Kiln.BoneRules? right) -> bool
 static Kiln.BoneSetBlock.operator !=(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
 static Kiln.BoneSetBlock.operator ==(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
 static Kiln.BoneSetFemaleBlock.operator !=(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
@@ -1831,6 +1889,8 @@ static Kiln.Routines.SetPlace(Kiln.Villager! npc, string! name, Kiln.WorldPositi
 static Kiln.Routines.SettleJob(Kiln.Villager! npc, ulong invocation, Kiln.RoutineJobOutcome outcome) -> bool
 static Kiln.Routines.Station(string! name) -> Kiln.RoutineStation?
 static Kiln.Routines.Stations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutineStation!>!
+static Kiln.SpringBlock.operator !=(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
+static Kiln.SpringBlock.operator ==(Kiln.SpringBlock? left, Kiln.SpringBlock? right) -> bool
 static Kiln.StationMenus.DefineForNpc(Kiln.BlockHandle<Kiln.NpcBlock!>! npc, Kiln.StationMenuDefinition! definition) -> Kiln.MenuDefinitionResult!
 static Kiln.StationMenus.Find(string! key) -> Kiln.StationMenuLayer?
 static Kiln.StationMenus.Layers(Kiln.BlockHandle<Kiln.StationBlock!>! station) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!

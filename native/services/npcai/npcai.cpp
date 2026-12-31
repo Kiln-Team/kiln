@@ -45,6 +45,7 @@
 #include "game_functions/npcai.g.h"
 #include "game_functions/spawn.g.h"
 #include "../decisions/world_gate.h"
+#include "../world/entity_list.h"
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_combat_shelter.h"
@@ -518,6 +519,8 @@ uint32_t g_npc_hash = 0, g_health_hash = 0;
 bool g_vb_checked = false, g_vb_armed = false;
 uint64_t g_vb_pre = 0;
 constexpr uint64_t kVbScanEvery = 25;  // Pre runs between scans for new villagers (about a second on a server)
+const KilnWorldChangesInternalApi* g_world_changes = nullptr;  // which entities came and went; null: not on this build
+kw::EntityList g_villagers{640};  // every villager: the world is walked only when one may have come or gone
 std::unordered_map<KilnEntity, std::shared_ptr<Life>> g_bodies;  // villagers with a combat body seen by the scans
 std::unordered_set<KilnEntity> g_shielded;                        // of those, the ones no one fights now
 
@@ -553,13 +556,11 @@ void villager_shields() {
     }
     if (!g_vb_armed || !entity_support()) return;  // entity_support: this world's storage for the lifetime observer
     if (g_vb_pre++ % kVbScanEvery == 0) {
-        static std::vector<KilnEntity> buf(8192);
-        uint32_t n = 0;
-        if (g_world->find(g_npc_hash, buf.data(), static_cast<uint32_t>(buf.size()), &n) == KILN_OK)
-            for (uint32_t i = 0; i < n && i < buf.size(); ++i) {
-                uint32_t size = 0;
-                if (!g_bodies.count(buf[i]) && g_world->component(buf[i], g_health_hash, &size)) g_bodies[buf[i]] = life_of(buf[i]);
-            }
+        kw::WorldPorts ports{g_world, g_world_changes, g_npc_hash};
+        for (KilnEntity e : g_villagers.update(g_vb_pre, ports)) {
+            uint32_t size = 0;
+            if (!g_bodies.count(e) && g_world->component(e, g_health_hash, &size)) g_bodies[e] = life_of(e);
+        }
     }
     g_shielded.clear();
     for (auto it = g_bodies.begin(); it != g_bodies.end();) {
@@ -936,6 +937,7 @@ void clear_entities() {
     g_pairs.clear();
     g_overs.clear();
     g_bodies.clear();
+    g_villagers.reset();
     g_shielded.clear();
     g_sheltered.clear();
     sight_clear();
@@ -969,6 +971,12 @@ void KILN_CALL on_ready(void*) {
         g_npc_hash = g_world->component_hash(KilnStr{"DynamicActiveNpcState", 21});
         g_health_hash = g_world->component_hash(KilnStr{"Health", 6});
     }
+    const auto* changes = g_api->service ? static_cast<const KilnWorldChangesInternalApi*>(g_api->service(
+                                               KilnStr{KILN_WORLD_CHANGES_INTERNAL_SERVICE, sizeof(KILN_WORLD_CHANGES_INTERNAL_SERVICE) - 1},
+                                               KILN_WORLD_CHANGES_INTERNAL_VERSION))
+                                         : nullptr;
+    if (changes && changes->header.version == KILN_WORLD_CHANGES_INTERNAL_VERSION && changes->header.size >= sizeof *changes && changes->read)
+        g_world_changes = changes;
     g_guard = g_api->service ? static_cast<const KilnVillagerGuardApi*>(g_api->service(
                                    KilnStr{KILN_VILLAGER_GUARD_SERVICE, sizeof(KILN_VILLAGER_GUARD_SERVICE) - 1}, KILN_VILLAGER_GUARD_VERSION))
                              : nullptr;

@@ -78,7 +78,7 @@ public enum GameFurnitureStatus
     Waiting = 0,
     /// <summary>Players can use it.</summary>
     Ready = 1,
-    /// <summary>It stays as the game made it; <see cref="GameFurnitureInfo.Why"/> says why.</summary>
+    /// <summary>It stays as the game made it; <see cref="GameFurnitureInfo.Reason"/> says why.</summary>
     Refused = 2,
 }
 
@@ -89,9 +89,9 @@ public enum GameFurnitureStatus
 /// <param name="Settings">The block as it was defined.</param>
 /// <param name="Interaction">Its interaction, also when the block names one of another block. Null: it has none of its own.</param>
 /// <param name="Status">Where the piece stands.</param>
-/// <param name="Why">Why it is refused, in words; null otherwise.</param>
+/// <param name="Reason">Why it is refused, in words; null otherwise.</param>
 public sealed record GameFurnitureInfo(EntityId Entity, string Block, ItemId Item, GameFurnitureBlock Settings, InteractBlock? Interaction,
-    GameFurnitureStatus Status, string? Why)
+    GameFurnitureStatus Status, string? Reason)
 {
     /// <summary>The piece's name as players see it, never null or empty.</summary>
     public string DisplayName => DisplayNames.Item(Item.Value, null).Name;

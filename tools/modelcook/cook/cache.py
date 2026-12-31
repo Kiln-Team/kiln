@@ -363,6 +363,8 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
             ]
         if target.strand_companion:
             target_info["strand_companion"] = True
+        if target.room is not None:
+            target_info["room"] = repr(target.room)
         if global_scale is None:
             if base_desc.get("hierarchy") == target.guid:
                 scale_info = ["base"]

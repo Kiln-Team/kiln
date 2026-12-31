@@ -13,9 +13,11 @@ else a mod can do to the body: [player-body.md](player-body.md).
 |---|---|
 | Bones of your own that swing and hang by themselves | a [bone set](#bone-sets) with `swing` |
 | Hair, beards, tails and ribbons with long lines of bones | a [bone set](#bone-sets) with `strands` ([strands.md](strands.md)) |
+| Bones of your own that stay on a bigger head or a longer leg, that a slider sizes, or that give a little on a spring | a [bone set](#bone-sets) with `followProportions`, `adjustable` or `springs` ([springs.md](springs.md)) |
 | Bones of your own that you animate | a bone set and [clips](#clips) |
 | The player's own bones posed or animated over what the game plays | a clip without a set |
 | A bone turned, moved or sized from code | [`CharacterBones`](#code) |
+| Bones of your own shaped for each character and saved with it (longer ears, bigger horns) | [`BodyShape.OwnBones`](#the-characters-shape) |
 
 ## Making the file
 
@@ -103,13 +105,14 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 | `model` | The `.glb` or `.gltf` with the player's bones and yours. Required |
 | `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, since 0.2.0-dev.33.42 [`wind`](models.md#wind-on-a-chain), and since 0.2.0-dev.33.43 `bendStiffnessTipScale`, `angleLimits`, `inertiaVertical`, `angularInertia`, `centrifugalInertia`, `friction`, `restCurvatureScale`, `stretchLimit`, `compressionLimit`) |
 | `strands`, `rest`, `female` | For lines of bones that Kiln's own hair solver moves: [Hair, beards, tails and ribbons that move](strands.md) |
+| `followProportions`, `adjustable`, `bones`, `springs` | Since 0.2.0-dev.33.46: bones that follow the body, take a slider's numbers or swing on a spring, also with `rest` and `female`: [Bones that follow the body, sliders and springs](springs.md). Not together with `swing` |
 | `was` | The block's former name, after a rename |
 
 **Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
 `"look": { "model": "models/braid.glb", "bones": "braid" }`. The set is one of the same mod: another mod's models can't be
 cooked on it. A set whose bones **all swing** works wherever the player's own models
 do: armour, cosmetics, hair, beards and body parts. A set with **`strands`** should work in those same game slots too (since
-0.2.0-dev.33.43, not yet seen in a real game). Any other set with bones that don't swing is worn as a body part with a place of its
+0.2.0-dev.33.43, not yet seen in a real game), and one with `followProportions`, `adjustable` or `springs` (since 0.2.0-dev.33.46, the same). Any other set with bones that don't swing is worn as a body part with a place of its
 own ([cosmetics.md](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334)); the game's own slots refuse it with an
 error. A glTF file is used with one set, or with none, everywhere it appears.
 
@@ -118,6 +121,12 @@ error. A glTF file is used with one set, or with none, everywhere it appears.
 Since 0.2.0-dev.33.43 a set can take `strands` instead of `swing`: Kiln's own solver then moves lines of 2 to 153 bones, for
 hair, beards, tails and ribbons. It has presets, a resting pose and colliders of its own. Everything about it is on its own page:
 [Hair, beards, tails and ribbons that move](strands.md).
+
+### Following, sliders and springs
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86), not yet seen in a real game. A set can say that its bones follow the character's
+proportions, that a character's look may adjust them, and that single bones swing on a spring. Everything about it, with a first
+pair of ears: [Bones that follow the body, sliders and springs](springs.md).
 
 ## Clips
 
@@ -239,6 +248,21 @@ away keeps the turns. If the game unloads a distant character and later creates 
 see the same entity id. A respawn with a new id also ends the old character's turns. See
 [Try-ons and turns](player-body.md) for local respawns and gaps in the client's entity events.
 
+**Springs** (client, since 0.2.0-dev.33.46, mod API 0.2.86, not yet seen in a real game). How strongly the springs of mods' sets move is a
+number from 0 (not at all) to 4, 1 as made. The player has one for all mods, `CharacterBones.PlayerSpringStrength`, kept in
+`kiln/kiln.json` as `graphics.springStrength`. Your mod can have one for each of its own sets. The two are multiplied, up to 4.
+
+```csharp
+CharacterBones.SetSpringStrength("elf", 0.5f);                          // your own set, until your mod unloads
+var half = CharacterBones.GetSpringStrength("elf");                     // 0.5: without the player's own setting
+Log.Info($"{half} of the mod's, {CharacterBones.PlayerSpringStrength} of the player's");
+```
+
+It isn't saved: keep the number in your mod's settings and set it again in `OnLoad`. `SetSpringStrength` returns false for a set
+that isn't your mod's, and in `OnLoad` also for one from your `blocks/*.json` or `cook.json`, which are read a moment later: the
+number is kept and counts once the set is there. On a dedicated server it throws, so ask `Client.IsClient` first. Leave
+`PlayerSpringStrength` to the player: set it only from a control they moved. It has nothing to do with `swing` and `strands`.
+
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and
 `DisplayName`. A joined client also gets a start for clips that already played when it learned of them. **Ended is raised when a
 clip begins to fade out**, so it is still drawn for its `fade`; it also comes when the character is gone or the clip's mod
@@ -254,9 +278,21 @@ private void Opened(BoneClipStartedEvent e)
 
 **Lists.** `CharacterBones.Sets` and `CharacterBones.Clips` are every loaded mod's, with their display names, so another mod can
 offer or play them. A set's `Lines` (since 0.2.0-dev.33.42, mod API 0.2.82) are its swinging lines, each with its first and last bone and its `Wind`;
-since 0.2.0-dev.33.43 its `Strands` should list its strands (`RootBone`, `TipBone`, `Preset`), not yet seen in a real game.
+since 0.2.0-dev.33.43 its `Strands` should list its strands (`RootBone`, `TipBone`, `Preset`), and since 0.2.0-dev.33.46 its `FollowingBones`, `AdjustableBones`,
+`Springs` and `FemaleSprings` what [springs.md](springs.md) is about, not yet seen in a real game.
 Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
 `Capabilities.Is(CharacterBones.LayerCapability)` (the player's).
+
+## The character's shape
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86), not yet seen in a real game. A turn by code is this PC's own and is gone with the world. What belongs to
+one character for good, such as the length of its ears, is part of its look: `BodyShape.OwnBones` maps a bone's full name to a
+`BoneAdjustment` with an `Offset`, a `Rotation` and a `Scale`. The server sets it, it is saved with the character, and every
+player with Kiln should see it. The bone's set must say `"adjustable": true`, and only models cooked with the set have the bone.
+
+- [An ear slider and a horn slider](player-body.md#an-ear-slider-and-a-horn-slider-since-020-dev3346) in the character creator: the
+  example to start from.
+- [All the rules](../services/appearance.md#bones-of-mods-sets-since-020-dev3346): limits, missing mods, what is saved.
 
 ## The order of motion
 
@@ -264,8 +300,11 @@ Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCa
 2. Clips of mods, by `order`, then mod id, each blended by its weight.
 3. Code turns, in the order of the mod ids.
 4. [Proportions](../services/appearance.md#proportions-since-020-dev3334), then held items and slots, then the body.
-5. Your own bones: rest, clips, code.
-6. Swinging bones and strands, which hang from the last moved one.
+5. Your own bones: rest, clips, the character's shape, code turns, then the body's proportions where the set follows them.
+6. Springs, on top of all of that.
+7. Swinging bones and strands, which hang from the last moved one.
+
+The shape lies over the clips, so a longer ear stays longer while a clip moves it.
 
 **Two mods on one bone:** clips blend; for code turns the later one wins. `Of` shows both and Kiln logs it once.
 
@@ -274,7 +313,8 @@ Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCa
 Nothing of the bones. It holds which clips play and tells the clients. Hits, reach and collision are the game's pose: a clip
 that raises an arm does not move where a blow lands.
 
-Clips and turns are never saved. Removing the mod leaves nothing behind in a save.
+Clips and turns are never saved. The [character's shape](#the-characters-shape) is: a few numbers per bone under its full name, in the
+look. Without the mod they stay there, do nothing, and work again when it is back.
 
 ## Limits
 
@@ -287,12 +327,13 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 | Simulated models the game swings at once | 1,024 per frame |
 | Sets of characters with a pose of their own | 1,024 at once (the game's scene holds 4,096 poses) |
 | One clip file | 32 MiB, 36 minutes |
+| Own bones one character's shape changes | 256, of all mods together |
 
 **Costs** are estimates, not measurements: about 5 KB copied and one more chain of bones per character and set every frame. For
 16 players with two sets each, about 0.2 to 0.3 ms of CPU time per frame, spread over the game's threads. A mod that uses none of this
 costs nothing.
 
-**Not covered:** a whole skeleton of your own with the game's animations; springs you program yourself; changes to a swinging
+**Not covered:** a whole skeleton of your own with the game's animations; springs you program yourself (there are [springs you set](springs.md)); changes to a swinging
 line while running; clips, turns and `swing` in the game's
 character previews (inventory, creator, barber), and all of them in the launcher's 3D preview. [`strands`](strands.md) should
 move in the game's previews. See [limits.md](limits.md).

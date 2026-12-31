@@ -26,6 +26,38 @@ public sealed class WornBonesTests
         Assert.Equal("bones", Assert.Throws<BlockError>(() => Lower(new WornLook { Like = "Stone", Bones = "tufts" })).Field);
     }
 
+    /// <summary>The cook makes a model on a set of its own mod, so the game says so on a server too, where nothing is cooked. A look another mod wrote keeps that mod's sets.</summary>
+    [Fact]
+    public void A_look_on_another_mods_set_is_refused()
+    {
+        WornLook On(string set) => new() { Model = "models/plume.glb", Bones = set };
+        Lower(On("own-mod:tufts"));
+        Action[] all =
+        [
+            () => Lower(On("other-mod:tufts")),
+            () => Compiler.Lower(New(), "plume", new CosmeticBlock { Name = "Plume", Slot = CosmeticSlot.Head, Look = On("other-mod:tufts") }),
+            () => Compiler.Lower(New(), "plume", new HairBlock { Name = "Plume", Look = On("other-mod:tufts") }),
+            () => Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Part = BodyPartSlot.Chest, Look = On("other-mod:tufts") }),
+            () => Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Place = "other-mod:back", Look = On("other-mod:tufts") }),
+        ];
+        foreach (var lower in all)
+        {
+            var e = Assert.Throws<BlockError>(lower);
+            Assert.Equal("bones", e.Field);
+            Assert.Contains("a bone set of its own mod, and \"other-mod\" is another one: define the set under boneSets in own-mod", e.Problem);
+            Assert.Contains("say \"tufts\"", e.Problem);
+        }
+        // a look of that mod, taken by its name: the set is its own
+        var other = new ModBlocks("other-mod", 1) { ManifestClients = "mod" };
+        other.Handles["hood"] = Compiler.Lower(other, "hood", On("other-mod:tufts")).Handle;
+        var mods = (System.Collections.Concurrent.ConcurrentDictionary<string, ModBlocks>)typeof(Compiler).Assembly.GetType("Kiln.Blocks")!.GetField("Mods_",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        Assert.True(mods.TryAdd("other-mod", other));
+        try { Compiler.Lower(New(), "plume", new BodyPartBlock { Name = "Plume", Part = BodyPartSlot.Chest, Look = "other-mod:hood" }); }
+        finally { mods.TryRemove("other-mod", out _); }
+        static ModBlocks New() => new(Mod, 1) { ManifestClients = "mod" };
+    }
+
     [Fact]
     public void The_set_a_look_names_is_the_set_its_file_was_cooked_for()
     {
@@ -63,6 +95,14 @@ public sealed class WornBonesTests
         const string strands = """{"name":"own-mod:mane","number":9,"hash":"00","swingsOnly":false,"hasStrands":true,"companion":"11111111-2222-3333-4444-555555555555"}""";
         Check("mane", strands, gameSlot: true);
         Check("own-mod:mane", strands, gameSlot: false);
+    }
+
+    [Fact]
+    public void One_of_the_games_slots_takes_a_set_whose_bones_follow_can_be_adjusted_or_spring()
+    {
+        const string rig = """{"name":"own-mod:ears","number":9,"hash":"00","swingsOnly":false,"hasRig":true,"companion":"11111111-2222-3333-4444-555555555555"}""";
+        Check("ears", rig, gameSlot: true);
+        Check("own-mod:ears", rig, gameSlot: false);
     }
 
     [Fact]

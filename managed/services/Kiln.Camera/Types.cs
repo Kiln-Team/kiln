@@ -59,6 +59,9 @@ public enum CameraCapability : ulong
     LocalCut = 1 << 13,
     /// <summary>The local view can move both terrain detail centres and raise the radii (<c>camera.local_detail</c>). Since 1.0.</summary>
     LocalDetail = 1 << 14,
+    /// <summary>A follow profile turns its view softly further than the player's own (<see cref="CameraProfile.Turn"/>). Without
+    /// it a client shows the same profile without the turn. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    LocalTurn = 1 << 15,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -341,6 +344,26 @@ public sealed record CameraTilt
     public TimeSpan Ease { get; init; } = TimeSpan.FromMilliseconds(350);
 }
 
+/// <summary>A soft extra turn of a <see cref="CameraRotationMode.FreeOrbit"/> follow camera (<see cref="CameraProfile.Turn"/>):
+/// the view is the player's own, turned this much further. The horizon stays level and only the picture turns: aim, input and
+/// everything the game takes from the player's view stay where they are. It moves only while the player leaves the view alone,
+/// and an update goes on from where the turn is and how fast it goes. Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+public sealed record CameraTurn
+{
+    /// <summary>To the right, about the world's up, in degrees: -180 to 180. Negative: to the left. It goes the short way
+    /// round.</summary>
+    public float YawDegrees { get; init; }
+    /// <summary>Up, about the view's right, in degrees: -85 to 85. Negative: down. The player's own pitch and this one together
+    /// stay within 85 degrees up or down.</summary>
+    public float PitchDegrees { get; init; }
+    /// <summary>The fastest it turns, both angles together, in degrees a second: 5 to 90. It starts and ends softly. 25 unless
+    /// set.</summary>
+    public float DegreesPerSecond { get; init; } = 25f;
+    /// <summary>How long the player has to leave the view alone before it turns, in whole milliseconds: 0 to 5 s. Less than
+    /// 0.1 s counts as 0.1 s. 600 ms unless set.</summary>
+    public TimeSpan RestsFor { get; init; } = TimeSpan.FromMilliseconds(600);
+}
+
 /// <summary>A camera that follows an entity at a fixed distance.</summary>
 /// <param name="Follow">The entity to follow; <see cref="EntityId.None"/>: the local player.</param>
 /// <param name="Distance">Metres from the pivot to the camera, 0 or more. Not added to the game's own distance, and
@@ -383,6 +406,11 @@ public sealed record CameraProfile(EntityId Follow, float Distance, Vector3 Offs
     /// <summary>How many times a second the camera trembles where a row of <see cref="BySpeed"/> says so
     /// (<see cref="CameraSpeedRow.TrembleMetres"/>): 0 or more. 9 unless set. Since 0.2.0-dev.33.28.</summary>
     public float TrembleHz { get; init; } = 9f;
+
+    /// <summary>The view turns softly this much further than the player's own, while the player leaves the mouse alone; null:
+    /// it does not, and one that was turned goes back the same way. Only with <see cref="CameraRotationMode.FreeOrbit"/>.
+    /// Since 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    public CameraTurn? Turn { get; init; }
 }
 
 /// <summary>A shake that moves the camera without turning it. Equal seeds give equal shakes.</summary>
@@ -446,8 +474,8 @@ public sealed partial record CameraOverride(CameraModeRequest? Mode = null, Came
     public CameraCutSlope? CutSlope { get; init; }
     /// <summary>Build fine terrain around this world point for the local view. Ground near the player may get coarser.
     /// Since 1.0.</summary>
-    public WorldPosition? DetailCentre { get; init; }
-    /// <summary>Minimum full-detail radius in metres around <see cref="DetailCentre"/>. Must be positive.
+    public WorldPosition? DetailCenter { get; init; }
+    /// <summary>Minimum full-detail radius in metres around <see cref="DetailCenter"/>. Must be positive.
     /// Large radii cost frames. Omit to use the local or distant default. Since 1.0.</summary>
     public float? DetailRadius { get; init; }
 }
@@ -514,6 +542,16 @@ public sealed partial record CameraVisualSnapshot(CameraPose Pose, float FieldOf
     /// <summary>What <see cref="Camera.Kick"/> adds to the camera's place in this frame, in metres in the camera's own axes
     /// (+X, +Y up, +Z forward). It is part of <see cref="Pose"/> already. Since 0.2.0-dev.33.28.</summary>
     public Vector3 KickMetres { get; init; }
+
+    /// <summary>How far <see cref="CameraProfile.Turn"/> has turned the view to the right in this frame, in degrees (-180 to 180;
+    /// negative: to the left); 0: not at all. It is part of <see cref="Pose"/> already. Since 0.2.0-dev.33.46 (mod API
+    /// 0.2.86).</summary>
+    public float TurnYawDegrees { get; init; }
+
+    /// <summary>How far <see cref="CameraProfile.Turn"/> has turned the view up in this frame, in degrees (negative: down); 0: not
+    /// at all. Where the player looks steeply up or down it is less than asked. It is part of <see cref="Pose"/> already. Since
+    /// 0.2.0-dev.33.46 (mod API 0.2.86).</summary>
+    public float TurnPitchDegrees { get; init; }
 }
 
 /// <summary>A world point on the screen.</summary>

@@ -2,13 +2,13 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
-namespace DocSnippets.docs_services_camera_6
+namespace DocSnippets.docs_services_camera_7
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 644 "docs/kiln/services/camera.md"
+#line 719 "docs/kiln/services/camera.md"
 var key = GateKey.World;
 var near = Gate.Read(LocalCamera.Near, key);
 var far = Gate.Read(LocalCamera.Far, key);
@@ -22,13 +22,13 @@ if (near < 2 && far > 2)
     }
 }
 
-namespace DocSnippets.docs_services_camera_7
+namespace DocSnippets.docs_services_camera_8
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 666 "docs/kiln/services/camera.md"
+#line 741 "docs/kiln/services/camera.md"
 var centre = new WorldPosition(100, 10, 170);
 var eye = new WorldPosition(centre.X, centre.Y + 40, centre.Z);
 var pose = CameraPose.LookAt(eye, centre, System.Numerics.Vector3.UnitZ);
@@ -37,7 +37,7 @@ var request = new CameraOverride(Path: path, Lens: new CameraLens(55))
 {
     CutAbove = (float)centre.Y + 2.6f,
     CutSlope = new CameraCutSlope(centre.X, centre.Z, .15f, 0),
-    DetailCentre = centre
+    DetailCenter = centre
 };
 if (Capabilities.Is("camera.local") && Capabilities.Is("camera.local_pose") && Capabilities.Is("camera.local_fov") &&
     Capabilities.Is("camera.local_cut") && Capabilities.Is("camera.local_detail"))

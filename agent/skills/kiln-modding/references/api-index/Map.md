@@ -195,10 +195,10 @@ enum: None, Unavailable, NotOpen, StaleScreen, StaleSession, Busy, InputHeld, No
 - `ShowOnCompass { get; init; } -> bool` — Whether this pin shows on Kiln's compass strip.
 
 ## MapCustomPinChangedEvent `1.0.0` — Notification raised by `MapCustomPins.Changed`.
-- `MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, string CharacterKey, MapCustomPin? Pin)`
-- `CharacterKey { get; init; } -> string` — The active character storage key.
+- `MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, string StorageKey, MapCustomPin? Pin)`
 - `Kind { get; init; } -> MapCustomPinChangeKind` — What changed.
 - `Pin { get; init; } -> MapCustomPin?` — The affected pin, or null for `MapCustomPinChangeKind.Loaded`.
+- `StorageKey { get; init; } -> string` — Whose pins these are: `MapCustomPins.StorageKey` at the change.
 
 ## MapCustomPinChangeKind `1.0.0` — What changed in `MapCustomPinChangedEvent`.
 enum: Added, Updated, Removed, Loaded
@@ -227,7 +227,6 @@ enum: Added, Updated, Removed, Loaded
 - `ShowOnCompass { get; init; } -> bool` — Whether new pins of this kind show on Kiln's compass strip by default.
 
 ## MapCustomPins `1.0.0` — Mod-defined custom map pin kinds that players can place, edit (with notes) and remove on the world map, kept by Kiln in `kiln/data/custom-pins/`.
-- `static ActiveCharacter { get; } -> string?` — The active pin storage key (world + character on hosted games and Kiln servers; character key on a server without...
 - `static Available { get; } -> bool` — True on a game client (false on a dedicated server).
 - `static Changed -> Action<MapCustomPinChangedEvent>?` — Raised when a custom pin is added, updated, removed, or loaded for a character.
 - `static FindKind(string modId, string kindId) -> MapCustomPinKind?` — Looks up a registered kind by mod id and kind id, or null if not currently registered.
@@ -240,6 +239,7 @@ enum: Added, Updated, Removed, Loaded
 - `static Place(MapCustomPinKind kind, WorldPosition position, string note = "", Color? color = null, bool? showOnCompass = null, bool? showInWorld = null) -> MapCustomPin?` — Places a new custom pin of `kind` for the active character, saves it atomically, and draws it on the map/markers.
 - `static RegisterKind(MapCustomPinKindSpec spec) -> IDisposable` — Registers a custom pin kind for the calling mod.
 - `static Remove(string pinId) -> bool` — Removes a custom pin of the active character (including pins whose defining mod is absent).
+- `static StorageKey { get; } -> string?` — The key the pins now in use are kept under (world + character on hosted games and Kiln servers; the character alone...
 - `static Update(string pinId, string? note = null, Color? color = null, WorldPosition? position = null, bool? showOnCompass = null, bool? showInWorld = null) -> MapCustomPin?` — Updates an existing custom pin of the active character (including pins whose defining mod is absent).
 
 ## MapEntryState `0.2.33` — Whether an entry shows, and whether it can be chosen.

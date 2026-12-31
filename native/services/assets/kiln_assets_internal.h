@@ -84,6 +84,17 @@
  * (appended in 0.2.0-dev.33.46; check header.size): coordinate effective keen::VfxCurveResource and keen::VfxResource
  * sound layers in loader order and publish verified live curve/sound limits so resourcesByType filters oversized mod
  * curves and sounds before VfxInitResources or CurveUpload can abort.
+ *
+ * resource_generation() (appended after vfx_after_ready; check header.size): generation that moves only when a non-icon
+ * resource layer is registered, removed, bound, served, refused or owner names change; never for a reference, a blob or
+ * an icon alone. Any thread, lock-free.
+ *
+ * resource_owner(bypass_owner, key, out_kind, mod_out, mod_cap, out_len) (appended after resource_generation; check
+ * header.size): who owns resource `key` from that key's own registrations, without walking unrelated assets/references
+ * or building JSON. When `bypass_owner` is non-zero and its served plain resource layer (empty mod, via "resource") sits
+ * on top (e.g. kiln.visuals body-regions composition), looks beneath it to the underlying owner (or GAME when the entry
+ * is a game asset). Writes KILN_ASSETS_OWNER_* to *out_kind; for MOD writes the mod id using registry_entry's buffer
+ * protocol. Any thread; takes the store's lock; never throws.
  */
 #pragma once
 #include <stddef.h>
@@ -106,6 +117,10 @@
 
 #define KILN_ASSETS_AGAIN_NEXT_START 0u
 #define KILN_ASSETS_AGAIN_NEXT_WORLD 1u
+
+#define KILN_ASSETS_OWNER_UNKNOWN 0u
+#define KILN_ASSETS_OWNER_GAME 1u
+#define KILN_ASSETS_OWNER_MOD 2u
 
 #ifdef __cplusplus
 extern "C" {
@@ -199,6 +214,10 @@ typedef struct KilnAssetsInternalApi {
     /* Once after all resource-ready registrations, before the renderer constructs its tables.
      * A late subscriber gets no replay because construction may already have started. */
     KilnResult(KILN_CALL* vfx_after_ready)(void(KILN_CALL* fn)(void*), void* user);
+    /* Resource-only layer generation and direct resource owner lookup (check header.size). */
+    uint64_t(KILN_CALL* resource_generation)(void);
+    KilnResult(KILN_CALL* resource_owner)(KilnOwner bypass_owner, const KilnAssetKey* key, uint32_t* out_kind,
+                                          char* mod_out, size_t mod_cap, size_t* out_len);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

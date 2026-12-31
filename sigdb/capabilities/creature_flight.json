@@ -223,6 +223,38 @@
       "confidence": "checked",
       "note": "Server world only, in the step of a creature on one of Kiln's flights with a body. Hooked with the first such flight, or the first one that is read. The frame is compared with the descriptor before each write; a difference turns creature_control.flight.body off for the session. Host tests; not seen in a running game."
     },
+    "creature_flight.ground_ray": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.creature_control",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["creature_flight.body_sweep"]
+      },
+      "hooks": [
+        {
+          "symbol": "creature-flight/GroundRay",
+          "mode": "steer",
+          "at": "native/services/creature_control/flight_contact.cpp#arm_ray"
+        }
+      ],
+      "writes": [
+        {
+          "what": "In the ground ray of that step, how far above the feet it begins, in a register; and the step height in the step's copy of the config, which holds a creature that stands on the ground. The template is never written",
+          "via": ["creature-flight/GroundRay"],
+          "layouts": ["keen::ecs::MovementColliderConfig.maxStepHeightVoxels"],
+          "at": "native/services/creature_control/flight_contact.cpp#ray_begins"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/creature-flight-body.json",
+        "native/services/creature_control/tests/flight_contact_sigdb_test.py",
+        "native/services/creature_control/tests/flight_contact_test.cpp",
+        "docs/re/flight-body.md#the-ground-ray"
+      ],
+      "confidence": "checked",
+      "note": "Server world only, in the step of a creature on one of Kiln's flights whose body has a step height. Hooked with the first such flight. Host tests; not seen in a running game."
+    },
     "creature_flight.contact_hits": {
       "kind": "sigdb-feature",
       "sides": ["server", "client"],
@@ -285,6 +317,25 @@
       "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp", "native/services/creature_control/flight_contact.cpp#valid_flight_body"],
       "confidence": "checked",
       "note": "Off, a creature flies with the shape it has on foot, and FlightReading.Body is null."
+    },
+    "creature_control.flight.step_height": {
+      "kind": "service-row",
+      "sides": ["server", "client"],
+      "producer": "kiln.creature_control",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["creature_control.flight.body", "creature_flight.ground_ray"]
+      },
+      "writes": [
+        {
+          "what": "Chooses whether a body's step height is used; the writes are creature_flight.ground_ray's",
+          "at": "native/services/creature_control/flight_contact.cpp#contact_init"
+        }
+      ],
+      "api": ["FlightBody.StepHeight"],
+      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp", "native/services/creature_control/flight_contact.cpp#valid_flight_body"],
+      "confidence": "checked",
+      "note": "Off, the ground ray of a flight begins as high above the feet as the creature's template says, and FlightReading.Body has no StepHeight."
     }
   }
 }

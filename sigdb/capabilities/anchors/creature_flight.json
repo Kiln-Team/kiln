@@ -6,6 +6,9 @@
     "docs/re/current-build-riding.md#riding-qualification-for-server-27054986-and-client-27063612": [
       "# Riding qualification"
     ],
+    "docs/re/flight-body.md#the-ground-ray": [
+      "### The ground ray"
+    ],
     "docs/re/flight-body.md#what-a-flying-creature-collides-with": [
       "# What a flying creature"
     ],
@@ -53,6 +56,9 @@
     "native/services/creature_control/flight_contact.cpp#arm_hits": [
       "hits_sub = HitsTap::"
     ],
+    "native/services/creature_control/flight_contact.cpp#arm_ray": [
+      "void arm_ray() {"
+    ],
     "native/services/creature_control/flight_contact.cpp#arm_step": [
       "step_sub = gf::rules",
       "if (step_sub && end_sub"
@@ -74,6 +80,9 @@
     ],
     "native/services/creature_control/flight_contact.cpp#kFlying": [
       "constexpr uint64_t kFlying"
+    ],
+    "native/services/creature_control/flight_contact.cpp#ray_begins": [
+      "void ray_begins(RayTap"
     ],
     "native/services/creature_control/flight_contact.cpp#valid_flight_body": [
       "bool valid_flight_body"

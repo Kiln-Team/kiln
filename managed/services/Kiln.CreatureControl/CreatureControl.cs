@@ -38,6 +38,8 @@ public static unsafe partial class CreatureControl
         public const string Ridden = "creature_control.flight.ridden";
         /// <summary>A flight can give the creature a collision body of its own (<see cref="FlightTakeOff.Body"/>).</summary>
         public const string FlightBody = "creature_control.flight.body";
+        /// <summary>A flight's body can have a step height of its own (<see cref="Kiln.FlightBody.StepHeight"/>).</summary>
+        public const string FlightStepHeight = "creature_control.flight.step_height";
         /// <summary>Flight can start without an explicit profile, from the creature's own run speed and declared limits.</summary>
         public const string FlightProfiles = "creature_control.flight.profiles";
 
@@ -56,6 +58,7 @@ public static unsafe partial class CreatureControl
             ReportMissing(Landing, "kiln.creature_control with controlled landing is not available");
             ReportMissing(Ridden, "kiln.creature_control with flight for a rider is not available");
             ReportMissing(FlightBody, "kiln.creature_control with a flight's own collision body is not available");
+            ReportMissing(FlightStepHeight, "kiln.creature_control with a flight's own step height is not available");
             ReportMissing(FlightProfiles, "kiln.creature_control with default flight profiles is not available");
         }
 

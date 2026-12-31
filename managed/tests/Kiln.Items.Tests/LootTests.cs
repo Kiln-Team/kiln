@@ -282,7 +282,7 @@ public sealed class LootTests : IDisposable
         _table.Left.Add(new ItemLootNative.Left { Item = 5, Source = (uint)LootSources.Ground, Why = 1, Rule = 0, Filter = 12345, Step = 100 });
 
         var left = Loot.LeftOf(new EntityId(7));
-        Assert.Equal((new ItemId(6), LootSources.Chests, LootLeftReason.Limit, 99L), (left[0].Item, left[0].Source, left[0].Reason, left[0].Millis));
+        Assert.Equal((new ItemId(6), LootSources.Chests, LootLeftReason.Limit, 99L), (left[0].Item, left[0].Source, left[0].Reason, left[0].LeftAtMs));
         Assert.Equal(4, left[0].Rule!.TakeUpTo);
         Assert.NotNull(left[0].ModId);
         Assert.False(string.IsNullOrEmpty(left[0].DisplayName));

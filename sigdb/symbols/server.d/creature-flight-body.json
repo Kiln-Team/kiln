@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "The collider sweep of a creature's movement step, for a flight with a collision body of its own and for what a flying creature hit (docs/re/flight-body.md). The same bytes on both sides.",
+  "comment": "The collider sweep of a creature's movement step, for a flight with a collision body of its own and for what a flying creature hit, and the ray under its feet (docs/re/flight-body.md). The same bytes on both sides.",
   "symbols": {
     "creature-flight/BodySweep": {
       "comment": "since 0.2.0-dev.33.28: the collider sweep (queries/ColliderVolume's inner function) before its shape search, once per cast. The upright shape from the step's descriptor (r15: centre, width, height, masks) stands ready on the sweep's frame, a capsule or a flat cylinder, and so do the end and the start pose, the end first. The tap is where the two ways of choosing the start pose meet, before the masks are read. The search turns the shape's offset and axis by the end pose's rotation, and the sweep's own hit filter reads the centre from r15 again. For a creature on a flight with a body, kiln.creature_control writes its capsule and rotation there and hands the sweep a copy of the descriptor with the turned centre (server 0x647c44, client 0x9aee44 on 27410843 / 27410447; not on 26430253 / 26430625, which keep these values in other registers).",
@@ -24,6 +24,15 @@
       "find": [
         {
           "pattern": "42 80 7C 3B {creature-flight/hit.voxel_set:d8} 00 75 06 42 C6 44 3B {creature-flight/hit.voxel_set:d8} 01 42 88 44 3B {creature-flight/hit.voxel:d8}"
+        }
+      ]
+    },
+    "creature-flight/GroundRay": {
+      "comment": "since 0.2.0-dev.33.46: the ground ray of the movement step, called twice in it and from nowhere else. In front of the place it has read maxStepHeightVoxels (+8) from the creature's own config into xmm9, and into xmm4 how far below the feet it looks; the two ways of working that out meet here. From here on xmm9 is only how far above the feet the ray begins. For a flight with a StepHeight, kiln.creature_control puts that one there (server 0x710a6, client 0x25f9b6 on 27410843 / 27410447; the same bytes on every measured build).",
+      "find": [
+        {
+          "pattern": "F3 44 0F 10 4E 08 F6 D8 41 0F 28 E1 45 ?? FF 41 80 E7 10 80 7E 1C 00 74 11 F3 0F 10 46 04 F3 0F 58 05 ?? ?? ?? ?? F3 0F 5F E0 F3 0F 10 B4 24 ?? ?? 00 00 4C 8D 44 24 ?? F3 0F 58 31",
+          "offset": 42
         }
       ]
     }
@@ -70,6 +79,10 @@
         "creature-flight/hit.normal", "creature-flight/hit.position", "creature-flight/hit.voxel",
         "creature-flight/hit.voxel_set"
       ]
+    },
+    "creature_flight.ground_ray": {
+      "comment": "since 0.2.0-dev.33.46: a flight with a body of its own can say how far above the feet the ground ray begins (FlightBody.StepHeight). Nothing is hooked before the first flight that says it.",
+      "symbols": ["creature-flight/GroundRay"]
     }
   }
 }

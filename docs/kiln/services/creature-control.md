@@ -493,6 +493,39 @@ For a rider, half a metre thick all around and from 1 to 3 m up, that is
 - `FlightReading.Body` says which body counts. It is null when the take-off named none, or when this game version can't take one
   (`creature_control.flight.body`); then the creature flies with its usual shape.
 
+##### The ground under the feet: StepHeight
+
+Since 0.2.0-dev.33.46 (mod API 0.2.86). Besides the sweep of the body the game looks for ground right below the feet, in the
+air too, and holds the creature up on it. It begins to look above the feet, as high as the creature's template says a step may
+be (`MovementColliderConfig.maxStepHeightVoxels`). Just under the edge of a plateau that finds the plateau, above the feet, and
+takes back what the step went down: the creature hangs there although its body is free.
+
+`FlightBody.StepHeight` is that height in metres for one flight, 0 to 8:
+
+```csharp
+using System.Numerics;
+
+// A slim body from 1 to 3 m up. A ledge more than 0.3 m above the feet doesn't hold it.
+private static FlightTakeOff PastTheLedge() => new()
+{
+    Body = new FlightBody(new Vector3(0, 1.5f, 0), new Vector3(0, 2.5f, 0), 0.5f) { StepHeight = 0.3f },
+};
+```
+
+- **null**, or no body: as high as the template says, as before.
+- **0**: the game looks from the feet down and lifts nothing. Only the capsule stops the creature then. One that begins 1 m above
+  the feet lets the legs go 1 m into a meadow, so end the way down yourself (`Land`, or your own orders).
+- **Between the two** ground up to that height above the feet still holds it. If the ground should go on holding the feet, take at
+  least what the creature sinks in one server step, which is 0.05 s at most: 0.3 m is enough down to 6 m/s.
+- How far below the feet the game looks doesn't change, and neither does the body. On the ground the template's step height counts.
+- It holds for the whole flight, for this creature alone. Kiln's landing checks and `OnGround` orders go on measuring with
+  the size and the step height the creature has on foot, because that is what it stands with.
+- `FlightReading.Body` has the value while it counts. It is null there without one, and when this game version can't take one
+  (`creature_control.flight.step_height`); the body counts all the same.
+
+It works where the server world runs: on a dedicated server and in a world a player hosts, by the same code. A creature should
+come down past a ledge with it; nobody has seen that in a running game yet.
+
 `FlightReading.Contact` is the last thing the creature hit since the take-off: the step, the kind (`Terrain`, `Building`,
 `Prop`, `Creature`, `Player` or `Unknown`), which way the surface faces, the velocity before and after, and `ImpactSpeed`, how
 fast it went into the surface. The ground under the feet counts too, so a dive into a meadow is a contact. Kiln only tells: no
@@ -816,6 +849,7 @@ Native callers check the table size before `land_flight` (offset 144) and the en
 | `creature_control.flight.landing` | controlled landing (`LandFlight`, `Land`, `CheckLanding`): requires `creature_control.flight`, `queries.placement_exclusions`, `queries.collider_volume` and `queries.collider_residency`. Since 0.2.0-dev.33.28 an unproven collider registration no longer turns it off: a shape the game hasn't registered yet isn't seen |
 | `creature_control.flight.ridden` | since 0.2.0-dev.33.28, players can fly on a creature: requires `creature_control.flight`, `attachments.player` and `"riding": { "playerFlight": true }` in `kiln.json` (the default) |
 | `creature_control.flight.body` | since 0.2.0-dev.33.28, a flight can have a collision body of its own (`FlightTakeOff.Body`): requires `creature_control.flight` and `creature_flight.body_sweep`. Without it creatures fly with the shape they have on foot |
+| `creature_control.flight.step_height` | since 0.2.0-dev.33.46, a flight's body can have a step height of its own (`FlightBody.StepHeight`): requires `creature_control.flight.body` and `creature_flight.ground_ray`. Without it the ground under the feet is looked for from as high as the creature's template says |
 | `creature_flight.contact_hits` | since 0.2.0-dev.33.28, static sigdb resolution of the hit list in the movement step's sweep. Without it `FlightReading.Contact` still comes, with the kind `Unknown` at walls and roofs |
 | `creature_control` | the broker takes new leases: kiln.types matched every field path it reads or writes (below), kiln.world registered its world program and has `write_other`, kiln.creatures has the AI switch, kiln.spawn can retire bodies and kiln.hooks reports owner retirement; lowered (`faulted`) when the program does not run in a server world |
 

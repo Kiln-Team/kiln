@@ -837,7 +837,7 @@ mods are still absent.
   while it runs, with a cut in the picture. `Read().Features` says what is in use, `TimesMade` counts the scenes.
 - **The picture always fills the texture**, also when Kiln draws it smaller. `Read().UsedWidth` and `UsedHeight` say how many
   pixels were drawn.
-- **A picture is a little old.** It is copied after the drawing and shown from the next frame on. `Read().Age` counts the frames
+- **A picture is a little old.** It is copied after the drawing and shown from the next frame on. `Read().AgeFrames` counts the frames
   since, and `Position`, `Rotation`, `FieldOfViewDegrees` and `LensShift` belong to that drawing, not to the last `Move`.
 - **Its terrain needs time.** The first picture comes once the terrain around the eye is fine, or after twenty seconds with what
   is there. A hidden view gives its scene back when the player's own terrain has to wait for it, and is made again when shown.

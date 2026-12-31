@@ -13,6 +13,7 @@
     <InternalsVisibleTo Include="Kiln.Visuals" />
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <InternalsVisibleTo Include="Kiln.Ui.Preview" />
+    <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
     <InternalsVisibleTo Include="Kiln.Admin" />
     <!-- the features a failed hook takes down, on a fake kiln.ui table -->
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />

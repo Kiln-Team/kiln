@@ -24,10 +24,10 @@ public sealed class SchemaTests
         Check("""{"cutAbove":0}""", true);
         Check("""{"cutAbove":0,"cutSlope":{"pointX":4.5,"pointZ":7,"riseX":-0.1,"riseZ":2}}""", true);
         Check("""{"cutAbove":0,"cutSlope":{"pointX":4.5,"pointZ":7,"riseX":-0.1}}""", false);
-        Check("""{"detailCentre":[0,1,2],"cutSlope":{"pointX":1,"pointZ":2,"riseX":0,"riseZ":0}}""", false);
-        Check("""{"detailCentre":[0,-20,7],"detailRadius":120}""", true);
+        Check("""{"detailCenter":[0,1,2],"cutSlope":{"pointX":1,"pointZ":2,"riseX":0,"riseZ":0}}""", false);
+        Check("""{"detailCenter":[0,-20,7],"detailRadius":120}""", true);
         Check("""{"cutAbove":20,"detailRadius":1}""", false);
-        Check("""{"detailCentre":[1,2,3],"detailRadius":-1}""", false);
+        Check("""{"detailCenter":[1,2,3],"detailRadius":-1}""", false);
         Check("""{"lens":{"fieldOfViewDegrees":40}}""", true);
         Check("""{"lens":{"fieldOfViewDegrees":160},"duration":120000,"priority":-1000,"blend":{"in":0,"out":100}}""", true);
         Check("""{"lens":{"fieldOfViewDegrees":40},"duration":0}""", true);
@@ -92,6 +92,18 @@ public sealed class SchemaTests
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"lead":{"mostMetres":-1}}}""", false);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"lead":{"most":1}}}""", false);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":["""+string.Join(',', Enumerable.Range(0, 17).Select(i => $$"""{"metresPerSecond":{{i}}}"""))+"""]}}""", false);
+    }
+    [Fact]
+    public void A_profile_that_turns_further_is_a_valid_shape()
+    {
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":null}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yawDegrees":-180,"pitchDegrees":85,"degreesPerSecond":5,"restsFor":5000}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yawDegrees":181}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-86}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"degreesPerSecond":4}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"restsFor":0.5}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"yaw":1}}}""", false);
     }
     [Fact]
     public void A_profile_that_leans_and_trembles_is_a_valid_shape()

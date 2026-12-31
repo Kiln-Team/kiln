@@ -46,9 +46,9 @@ internal static class CameraRequests
             r.NearPlane = near;
             r.FarPlane = far;
         }
-        if (request.CutAbove.HasValue || request.CutSlope.HasValue || request.DetailCentre.HasValue || request.DetailRadius.HasValue)
+        if (request.CutAbove.HasValue || request.CutSlope.HasValue || request.DetailCenter.HasValue || request.DetailRadius.HasValue)
         {
-            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, CutSlope, DetailCentre and DetailRadius belong to the local camera only");
+            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, CutSlope, DetailCenter and DetailRadius belong to the local camera only");
             if (request.CutAbove is { } cut)
             {
                 if (!float.IsFinite(cut)) throw Bad("CutAbove needs a finite world height");
@@ -63,16 +63,16 @@ internal static class CameraRequests
                 r.Parts |= CameraNative.PartSlope;
                 (r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) = slope;
             }
-            if (request.DetailCentre is { } centre)
+            if (request.DetailCenter is { } centre)
             {
-                CheckPosition(centre, "DetailCentre", api);
+                CheckPosition(centre, "DetailCenter", api);
                 r.Parts |= CameraNative.PartDetail;
                 (r.DetailX, r.DetailY, r.DetailZ) = (centre.X, centre.Y, centre.Z);
             }
             if (request.DetailRadius is { } radius)
             {
-                if (!request.DetailCentre.HasValue || !float.IsFinite(radius) || radius <= 0)
-                    throw Bad("DetailRadius needs a DetailCentre and a positive finite distance");
+                if (!request.DetailCenter.HasValue || !float.IsFinite(radius) || radius <= 0)
+                    throw Bad("DetailRadius needs a DetailCenter and a positive finite distance");
                 r.Parts |= CameraNative.PartRadius;
                 r.DetailRadius = radius;
             }
@@ -147,6 +147,7 @@ internal static class CameraRequests
             else if (profile.Closer is not null) throw Bad("Profile.Closer needs Profile.Collision Closer");
             r.Motion = Motion(profile, api);
             r.Tilt = Tilt(profile, api);
+            r.Turn = Turn(profile, api);
             if (!float.IsFinite(profile.Distance) || profile.Distance < 0f) throw Bad($"Profile.Distance {profile.Distance} is not a finite distance of 0 metres or more");
             var o = profile.OffsetLocal;
             if (!float.IsFinite(o.X) || !float.IsFinite(o.Y) || !float.IsFinite(o.Z)) throw Bad("Profile.OffsetLocal is not a finite vector");
@@ -211,6 +212,11 @@ internal static class CameraRequests
                 {
                     DegreesPerTurnRate = r.Tilt.DegreesPerTurnRate, MostDegrees = r.Tilt.MostDegrees, Ease = TimeSpan.FromMilliseconds(r.Tilt.EaseMs),
                 },
+                Turn = r.Turn.DegreesPerSecond == 0f ? null : new CameraTurn
+                {
+                    YawDegrees = r.Turn.YawDegrees, PitchDegrees = r.Turn.PitchDegrees, DegreesPerSecond = r.Turn.DegreesPerSecond,
+                    RestsFor = TimeSpan.FromMilliseconds(r.Turn.RestsMs),
+                },
             };
             profile = Moving(profile, r.Motion);
         }
@@ -223,7 +229,7 @@ internal static class CameraRequests
         {
             CutAbove = (r.Parts & CameraNative.PartCut) != 0 ? r.CutAbove : null,
             CutSlope = (r.Parts & CameraNative.PartSlope) != 0 ? new CameraCutSlope(r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) : null,
-            DetailCentre = (r.Parts & CameraNative.PartDetail) != 0 ? new WorldPosition(r.DetailX, r.DetailY, r.DetailZ) : null,
+            DetailCenter = (r.Parts & CameraNative.PartDetail) != 0 ? new WorldPosition(r.DetailX, r.DetailY, r.DetailZ) : null,
             DetailRadius = (r.Parts & CameraNative.PartRadius) != 0 ? r.DetailRadius : null,
             NearPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.NearPlane : null,
             FarPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.FarPlane : null,
@@ -310,6 +316,20 @@ internal static class CameraRequests
         var ease = Millis(tilt.Ease, "Profile.Tilt.Ease", api);
         return tilt.DegreesPerTurnRate == 0f || tilt.MostDegrees == 0f ? default
             : new CameraNative.Tilt { DegreesPerTurnRate = tilt.DegreesPerTurnRate, MostDegrees = tilt.MostDegrees, EaseMs = ease };
+    }
+
+    private static CameraNative.Turn Turn(CameraProfile profile, string api)
+    {
+        if (profile.Turn is not { } turn) return default;
+        ArgumentException Bad(string what) => new($"{api}: {what}", "request");
+        if (profile.RotationMode != CameraRotationMode.FreeOrbit)
+            throw Bad($"Profile.Turn needs RotationMode.FreeOrbit, not {profile.RotationMode}: it turns the player's own view further");
+        if (!(turn.YawDegrees is >= -180f and <= 180f)) throw Bad($"Profile.Turn.YawDegrees {turn.YawDegrees} is not -180 to 180 degrees");
+        if (!(turn.PitchDegrees is >= -85f and <= 85f)) throw Bad($"Profile.Turn.PitchDegrees {turn.PitchDegrees} is not -85 to 85 degrees");
+        if (!(turn.DegreesPerSecond is >= 5f and <= 90f)) throw Bad($"Profile.Turn.DegreesPerSecond {turn.DegreesPerSecond} is not 5 to 90 degrees a second");
+        var rests = Millis(turn.RestsFor, "Profile.Turn.RestsFor", api);
+        if (rests > 5000) throw Bad($"Profile.Turn.RestsFor {turn.RestsFor} is not 0 to 5 s");
+        return new CameraNative.Turn { YawDegrees = turn.YawDegrees, PitchDegrees = turn.PitchDegrees, DegreesPerSecond = turn.DegreesPerSecond, RestsMs = rests };
     }
 
     /// <summary>A checked push of the view (native/services/camera/kick.h, valid_kick).</summary>

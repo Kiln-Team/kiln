@@ -39,7 +39,7 @@ public sealed class BaseStockListsTests : IDisposable
         // the game's GUID bytes go through as they are (the native lists are raw 16-byte GUIDs)
         var raw = Chest.ToByteArray();
         Assert.Equal(raw, BaseStockNet.Bytes([Chest]));
-        Assert.Equal([Chest], BaseStockNet.Guids(raw, 1));
+        Assert.Equal([Chest], MemoryMarshal.Cast<byte, Guid>(raw).ToArray());
         void Bad(Action<NetWriter> write)
         {
             var w = new NetWriter();
@@ -461,6 +461,79 @@ public sealed class BaseStockListsTests : IDisposable
         }
     }
 
+    private static Guid[] _nativeAdd = [], _nativeRemove = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int NativeLists(byte* add, uint addCap, uint* adds, byte* remove, uint removeCap, uint* removes)
+    {
+        (*adds, *removes) = ((uint)_nativeAdd.Length, (uint)_nativeRemove.Length);
+        MemoryMarshal.AsBytes(_nativeAdd.AsSpan()).CopyTo(new Span<byte>(add, (int)(16 * addCap)));
+        MemoryMarshal.AsBytes(_nativeRemove.AsSpan()).CopyTo(new Span<byte>(remove, (int)(16 * removeCap)));
+        return StationsNative.Ok;
+    }
+
+    [Fact]
+    public unsafe void A_look_at_unchanged_lists_takes_nothing_over_and_allocates_nothing()
+    {
+        using var h = new KilnHarness();
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var station = (StationsNative.Table*)Pointer.Unbox(typeof(CraftingCore).GetProperty("Table", flags)!.GetValue(null)!);
+        var oldLists = station->BaseStockLists;
+        var oldSet = station->SetBaseStockLists;
+        var oldSize = station->Header.Size;
+        try
+        {
+            station->Header.Size = (uint)sizeof(StationsNative.Table);
+            station->BaseStockLists = &NativeLists;
+            station->SetBaseStockLists = &SetLists;
+            _nativeAdd = [.. Enumerable.Range(1, 400).Select(i => new Guid(i, 0, 0, new byte[8]))];
+            _nativeRemove = [Magic];
+            IReadOnlyList<EntityId> peers = [new EntityId(5)];
+            BaseStockNet.PeersHook = () => peers;
+            var sent = new List<BaseStockLists>();
+            BaseStockNet.SendHook = (_, m) => { sent.Add(m); return true; };
+            var step = 100ul;
+            var built = BaseStockNet.KeysBuilt;
+            void Looks(int n)
+            {
+                for (var i = 0; i < n; i++) BaseStockNet.Pump(step += BaseStockNet.RefreshSteps);
+            }
+            Looks(100);
+            Assert.Equal(_nativeAdd, Assert.Single(sent).Add);
+            Assert.Equal([Magic], sent[0].Remove);
+            Assert.Equal(built + 1, BaseStockNet.KeysBuilt);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Looks(100);
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(bytes < 100 * 256, $"{bytes} bytes in 100 looks at unchanged lists");  // before 33.46 about 100 KB in each
+            Assert.Equal(built + 1, BaseStockNet.KeysBuilt);
+            // the same number of templates, one of them another: seen, and sent
+            _nativeAdd = [.. _nativeAdd[..^1], Plant];
+            Looks(2);
+            Assert.Equal(2, sent.Count);
+            Assert.Equal(_nativeAdd, sent[1].Add);
+            Assert.Equal(built + 2, BaseStockNet.KeysBuilt);
+            // the order counts as it did
+            (_nativeAdd[0], _nativeAdd[1]) = (_nativeAdd[1], _nativeAdd[0]);
+            Looks(2);
+            Assert.Equal(3, sent.Count);
+            // a template less, and one taken out no more
+            (_nativeAdd, _nativeRemove) = (_nativeAdd[..10], []);
+            Looks(2);
+            Assert.Equal(4, sent.Count);
+            Assert.Equal(_nativeAdd, sent[3].Add);
+            Assert.Empty(sent[3].Remove);
+        }
+        finally
+        {
+            BaseStockNet.ResetForTests();
+            station->BaseStockLists = oldLists;
+            station->SetBaseStockLists = oldSet;
+            station->Header.Size = oldSize;
+            (_nativeAdd, _nativeRemove) = ([], []);
+        }
+    }
+
     [Fact]
     public void The_lists_members_reach_kiln_stations()
     {
@@ -471,6 +544,6 @@ public sealed class BaseStockListsTests : IDisposable
         Assert.Equal(StationsNative.MaxBaseStock, BaseStockNet.MaxGuids);
         // the kit's kiln.stations has no such members: the server sends nothing, the client applies nothing
         using var h = new KilnHarness();
-        Assert.Equal(StationsNative.Unavailable, h.Run(() => CraftingCore.BaseStockLists()).Rc);
+        Assert.Equal(StationsNative.Unavailable, h.Run(() => CraftingCore.BaseStockLists(new Guid[1], new Guid[1], out _, out _)));
     }
 }

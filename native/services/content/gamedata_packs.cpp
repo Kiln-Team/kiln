@@ -44,7 +44,7 @@ namespace gd {
 namespace {
 
 constexpr int32_t kSubAdd = kGdSubAdd;  // Slot.sub: a Configurations array header (config adds; content.h, the registry adds too)
-constexpr int32_t kSubOrder = 201;  // Slot.sub: a sub-sequence's events header (sorted copy)
+constexpr int32_t kSubOrder = kGdSubOrder;  // Slot.sub: a sub-sequence's events header (sorted copy; content.h, store_entry_changed skips it)
 constexpr int32_t kSubUi = kGdSubUi;  // Slot.sub: the header of a list of rows (tooltip rows, a buff's VFX entries), a whole new list
 
 std::vector<std::string> g_paths;
@@ -124,7 +124,6 @@ std::map<uintptr_t, uint32_t> g_touched;
 std::map<uintptr_t, std::vector<uintptr_t>> g_order_failed;
 KilnOwner g_internal = 0;
 uint64_t g_seq = 0;
-bool g_modified_stale = true;  // entry_modified's cache
 
 int32_t path_index(const std::string& p) {
     auto it = g_path_index.find(p);
@@ -893,7 +892,6 @@ std::string slot_path(int32_t field) {
 void after_changes() {
     PhaseTimer pt(PH_GD_AFTER);
     std::lock_guard lock(store_mutex());
-    g_modified_stale = true;
     std::string err;
     store_flush(&err);
     if (!g_touched.empty()) {
@@ -1118,25 +1116,7 @@ bool reset_path(KilnOwner owner, uint32_t section, const GEntry& e, const std::s
     return any;
 }
 
-namespace {
-// (section, id) of entries with a changed value, rebuilt when it is older than 250 ms or after changes made here
-std::unordered_set<uint64_t> g_modified;
-std::chrono::steady_clock::time_point g_modified_at{};
-}  // namespace
-
-bool entry_modified(uint32_t section, uint32_t id) {
-    const auto now = std::chrono::steady_clock::now();
-    if (g_modified_stale || now - g_modified_at > std::chrono::milliseconds(250)) {
-        g_modified.clear();
-        store_for_each([&](uintptr_t, const Slot& s) {
-            if (s.kind >= GD_KIND_BASE && s.sub != kSubOrder && std::memcmp(s.current, s.original, s.n) != 0)
-                g_modified.insert((uint64_t(s.kind - GD_KIND_BASE) << 32) | s.id);
-        });
-        g_modified_at = now;
-        g_modified_stale = false;
-    }
-    return g_modified.count((uint64_t(section) << 32) | id) != 0;
-}
+bool entry_modified(uint32_t section, uint32_t id) { return store_entry_changed(GD_KIND_BASE + section, id); }
 
 uint32_t changed_entries(uint32_t section, std::vector<uint32_t>* ids) {
     std::set<uint32_t> s;
@@ -2237,7 +2217,6 @@ bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list,
 
 void gd_section_written() {
     std::lock_guard lock(store_mutex());
-    g_modified_stale = true;
     if (!g_touched.empty()) {  // the events lists a registry edit moved: sorted again, as kiln.gamedata keeps its own
         reorder_all();
         std::string err;

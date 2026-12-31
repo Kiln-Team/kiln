@@ -590,6 +590,7 @@ void KILN_CALL on_ready(void*) {
         flight_profiles_report(reason, text);
         ridden_report(reason, text);
         flight_body_report(reason, text);
+        flight_step_height_report(reason, text);
     };
     const bool flight_allowed = kFlightUnderLedger || flight_lab_present();
     if (!g_lifetime || !flight_allowed) {
@@ -716,6 +717,14 @@ void ridden_report(uint32_t reason, const std::string& why) {
 
 void flight_body_report(uint32_t reason, const std::string& why) {
     constexpr char row[] = "creature_control.flight.body";
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+}
+
+void flight_step_height_report(uint32_t reason, const std::string& why) {
+    constexpr char row[] = "creature_control.flight.step_height";
     if (g_caps && g_caps->report)
         g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
                        reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,

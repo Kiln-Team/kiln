@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -22631,7 +22631,7 @@
       "stability": "service",
       "modes": [],
       "capability": "rules.active_altar_removal",
-      "doc": "Scope anchor for Shared altar removal inhibitor check mid-function tap(s).",
+      "doc": "Scope anchor for shared removal build-area and inhibitor check mid-function tap(s).",
       "params": [],
       "returns": "void",
       "taps": [
@@ -22657,8 +22657,39 @@
               "type": "constOpaquePtr"
             }
           ],
-          "notes": "No register is modified, but clears inhibitor result byte in stack memory at *reinterpret_cast<uint8_t*>(rsp + removal_result) = 0 when a prop/voxel removal lies inside an active altar.",
+          "notes": "No register is modified, but clears inhibitor result byte in stack memory at *reinterpret_cast<uint8_t*>(rsp + removal_result) = 0 for an eligible prop/voxel removal target when player rules carry IgnoreNoBuildZones, or IgnoreActiveAltarRemovalInhibitors inside an active altar.",
           "mutatesMemory": true
+        },
+        {
+          "name": "altarRemovalBuildArea",
+          "symbol": "rules/AltarRemovalBuildArea",
+          "mode": "modify",
+          "checked": false,
+          "reads": [
+            {
+              "name": "inBuildArea",
+              "reg": "al",
+              "type": "u8"
+            },
+            {
+              "name": "cursorCtx",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "candidateTarget",
+              "reg": "rsi",
+              "type": "constOpaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "inBuildArea",
+              "reg": "al",
+              "type": "u8"
+            }
+          ],
+          "notes": "Sets al = 1 after BuildAreaIntersects returns 0 for an eligible prop/voxel removal target when player rules carry BuildOutsideBases."
         }
       ]
     },
@@ -26953,6 +26984,44 @@
             }
           ],
           "notes": "In the collider sweep, once per cast: the upright shape and both poses are on the frame ([rbp + creature-flight/sweep.capsule], [rbp + creature-flight/sweep.poses]), the step's descriptor of that shape is in r15 and is read again by the hit filter, 16-byte aligned. For a creature on a flight with a body Kiln writes the capsule and its rotation on the frame and puts its own copy of the descriptor, with the turned centre, in r15."
+        }
+      ]
+    },
+    {
+      "id": "creatureFlight.groundRay",
+      "displayName": "Creature Flight: Ground Ray",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "creature-flight/GroundRay",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "creature_flight.ground_ray",
+      "doc": "Scope anchor for the mid-function tap that gives a creature on a flight its own step height: the ground ray of its movement step, before its two ends are worked out.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "reach",
+          "symbol": "creature-flight/GroundRay",
+          "mode": "modify",
+          "checked": false,
+          "capability": "creature_flight.ground_ray",
+          "reads": [
+            {
+              "name": "above",
+              "reg": "xmm9",
+              "type": "f32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "above",
+              "reg": "xmm9",
+              "type": "f32"
+            }
+          ],
+          "notes": "Twice at most in a creature's movement step: how far above the feet the ray begins, in metres, the template's maxStepHeightVoxels. How far below them it looks is worked out already and stays the template's. For a creature on a flight whose body has a step height Kiln writes that one."
         }
       ]
     },

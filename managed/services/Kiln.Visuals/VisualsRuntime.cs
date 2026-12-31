@@ -461,6 +461,7 @@ internal static unsafe partial class VisualsRuntime
                 PropModelLayers.EnsureStarted();    // what mods chose, kept beside the save
                 BoneSync.EnsureStarted();           // kiln:bones (33.34), the same
                 ProportionSync.EnsureStarted();     // kiln:body-proportions (33.34), the same
+                OwnBoneShapeSync.EnsureStarted();   // kiln:own-bone-shapes (33.46), the same
                 OwnBonesNative.EnsureStarted();     // mods' own bones (own_pose.cpp): the sink native takes them by
                 PlayerBonesNative.EnsureStarted();  // the player's bones and proportions (bone_layer.cpp): their sinks
                 _peerLeftSub?.Dispose();

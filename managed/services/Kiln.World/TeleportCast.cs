@@ -94,7 +94,7 @@ public sealed record TeleportCastOptions
 public sealed class TeleportCast
 {
     private readonly record struct Snapshot(TeleportCastState State, TeleportCastEnd End, TravelRefusals Refused,
-        WorldPosition? Target, WorldPosition From);
+        WorldPosition? Target, WorldPosition? From);
 
     private readonly object _lock = new();
     private readonly TaskCompletionSource<TeleportCast> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -109,7 +109,7 @@ public sealed class TeleportCast
         Player = player;
         FromGame = fromGame;
         Reason = reason;
-        _now = new Snapshot(state, end, TravelRefusals.None, target, default);
+        _now = new Snapshot(state, end, TravelRefusals.None, target, null);
         if (Over(state)) _done.TrySetResult(this);
     }
 
@@ -142,8 +142,9 @@ public sealed class TeleportCast
     /// <see cref="TeleportCastState.Landing"/>).</summary>
     public WorldPosition? Target => Read().Target;
 
-    /// <summary>Where the player stood when it started (0 while <see cref="TeleportCastState.Waiting"/>).</summary>
-    public WorldPosition From => Read().From;
+    /// <summary>Where the player stood when it started. Null until then (<see cref="TeleportCastState.Waiting"/>), and for a
+    /// cast that never started.</summary>
+    public WorldPosition? From => Read().From;
 
     /// <summary>True until the player arrived or it was canceled.</summary>
     public bool Running => !Over(Read().State);
@@ -206,7 +207,7 @@ public sealed class TeleportCast
                 ? new WorldPosition(r.Target.X, r.Target.Y, r.Target.Z)
                 : _now.Target;
             _now = new Snapshot(state, (TeleportCastEnd)r.End, (TravelRefusals)r.Refusal, target,
-                new WorldPosition(r.From.X, r.From.Y, r.From.Z));
+                r.From is { X: 0, Y: 0, Z: 0 } ? null : new WorldPosition(r.From.X, r.From.Y, r.From.Z));
             if (Over(state)) _done.TrySetResult(this);
         }
     }

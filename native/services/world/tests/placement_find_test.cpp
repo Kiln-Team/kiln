@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <random>
+#include <vector>
 
 namespace kw {
 const KilnApi* g_api;
@@ -75,6 +77,59 @@ void init_gf() {
             return KILN_OK;
         },
         nullptr, &fake);
+}
+
+// find against the plain walk it stands for: every slot in turn, the record's layout word, the component's bit. The
+// same entities in the same order for maps of every filling, with words that are empty, full, and wider than the map,
+// rows without a record or an id, and a buffer that is too small.
+void find_answers_as_the_plain_walk() {
+    std::mt19937 random(33);
+    const uint32_t hash = 1;
+    const uint64_t one_key = 2;
+    const uint32_t component_keys[] = {0, hash};
+    const uint16_t component_types[] = {0, 67};  // the second layout word
+    Registry registry{{64, &one_key, component_keys, component_types, 1}};
+    kw::g_find_mode.store(1);
+    for (const uint64_t slots : {16u, 64u, 128u, 1024u}) {
+        for (const uint32_t filled : {0u, 5u, 50u, 100u}) {
+            // exactly as many elements as slots: a read past the map ends the test (AddressSanitizer)
+            std::vector<uint64_t> occupied((slots + 63) / 64);
+            std::vector<uint32_t> ids(slots);
+            std::vector<const Row*> records(slots);
+            std::vector<uint64_t> layouts(2 * 9);
+            for (size_t i = 0; i < layouts.size(); i += 2) layouts[i + 1] = i % 6 ? 0 : 1ull << 3;
+            std::vector<std::unique_ptr<Row>> rows;
+            uint32_t count = 0;
+            for (uint64_t slot = 0; slot < slots; ++slot) {
+                if ((slot >> 6) % 3 == 1 || random() % 100 >= filled) continue;
+                occupied[slot >> 6] |= 1ull << (slot & 63);
+                ++count;
+                ids[slot] = random() % 20 ? 1000 + random() : 0;
+                if (random() % 20 == 0) continue;
+                rows.push_back(std::make_unique<Row>(Row{random() % 20 ? &layouts[2 * (random() % 9)] : nullptr, ids[slot]}));
+                records[slot] = rows.back().get();
+            }
+            if (slots < 64) occupied[0] |= ~0ull << slots;  // bits beyond the map
+            World world{{&registry, {slots, occupied.data(), ids.data(), records.data(), count}}};
+            kw::g_world.store(reinterpret_cast<uintptr_t>(&world));
+            std::vector<KilnEntity> wanted;
+            for (uint64_t slot = 0; slot < slots; ++slot)
+                if ((occupied[slot >> 6] >> (slot & 63) & 1) && ids[slot] && records[slot] && records[slot]->layout &&
+                    (records[slot]->layout[1] >> 3 & 1))
+                    wanted.push_back(ids[slot]);
+            std::vector<KilnEntity> found(slots, 7);
+            uint32_t n = 9;
+            check(kw::find(hash, found.data(), static_cast<uint32_t>(slots), &n) == KILN_OK && n == wanted.size(),
+                  "find counts what the plain walk counts");
+            check(std::equal(wanted.begin(), wanted.end(), found.begin()), "find keeps the plain walk's order");
+            if (wanted.size() < 2) continue;
+            const uint32_t half = static_cast<uint32_t>(wanted.size() / 2);
+            std::fill(found.begin(), found.end(), 7);
+            check(kw::find(hash, found.data(), half, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == wanted.size() &&
+                      std::equal(wanted.begin(), wanted.begin() + half, found.begin()) && found[half] == 7,
+                  "a short buffer gets the first ones and the full count");
+        }
+    }
 }
 }
 
@@ -160,5 +215,6 @@ int main() {
               kw::find(1, out, 2, &count) == KILN_OK && count == 1 && kw::g_find_mode.load() == 2 &&
               !kw::find_layout_matches(live, 1, 0),
           "unchecked and rejected bitsets must not be used for combat");
+    find_answers_as_the_plain_walk();
     std::puts("bounded placement find: passed");
 }

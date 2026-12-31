@@ -27,7 +27,9 @@ bool throws = false;
 int lookups = 0;
 const uint8_t* removal_item = nullptr;
 bool kiln_rules_bridge::any_altar_rules() {
-    return rule.active_altar_placement || (rule.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
+    return rule.active_altar_placement ||
+           (rule.flags & (KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | KILN_RULES_BUILD_OUTSIDE_BASES |
+                          KILN_RULES_IGNORE_NO_BUILD_ZONES));
 }
 bool kiln_rules_bridge::any_altar_placement() { return rule.active_altar_placement != 0; }
 bool kiln_rules_bridge::cursor_rules(void* cctx, KilnRulesPlayer* out) {
@@ -163,6 +165,7 @@ void rebuild_gf() {
     kiln_rules_cursor::g_subs.reported.reset();
     kiln_rules_cursor::g_subs.altar_capture.reset();
     kiln_rules_cursor::g_subs.altar_final.reset();
+    kiln_rules_cursor::g_subs.altar_removal_build_area.reset();
     kiln_rules_cursor::g_subs.altar_removal.reset();
     g_gf.rebuild();
     g_fake_find_item = kiln::gate::functions::content::itemRegistryFind::set_fake(
@@ -640,6 +643,7 @@ int main() {
     // ActiveAltarPlacement's two hooks go in when a rule set first asks for the rule: other mods patch the bytes at
     // rules/AltarPlacementFinal too. Here the real install_altar, rule snapshots and place_altar_hooks.
     static const uintptr_t capture_at = reinterpret_cast<uintptr_t>(image + 0xb00), final_at = fn_at() + 0x27f,
+                           build_area_at = reinterpret_cast<uintptr_t>(image + 0xbf0),
                            removal_at = reinterpret_cast<uintptr_t>(image + 0xc00);
     struct Field { const char* name; uint32_t offset; const void* type; };
     struct Type { uint8_t kind; uint32_t size; std::vector<Field> fields; };
@@ -683,6 +687,7 @@ int main() {
         const std::string_view n(name.ptr, name.len);
         if (n == "rules/AltarPlacementCapture") *out = capture_at;
         else if (n == "rules/AltarPlacementFinal") *out = final_at;
+        else if (n == "rules/AltarRemovalBuildArea") *out = build_area_at;
         else if (n == "rules/AltarRemovalInhibitor") *out = removal_at;
         else if (n == "rules/AltarCursorMainReturn") *out = 0x12345;
         else return symbol(name, out);
@@ -736,14 +741,15 @@ int main() {
 
     start();
     offer();
-    check(g_hooks == (kPlacement | KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL) && installed == std::vector<uintptr_t>{removal_at},
-          "at the start both altar rules are available, and only the removal rule's hook is in");
+    const std::vector<uintptr_t> removal_pair{removal_at, build_area_at};
+    check(g_hooks == (kPlacement | KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL) && installed == removal_pair,
+          "at the start both altar rules are available, and only the removal hooks are in");
     auto other = kDefault;
     other.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | KILN_RULES_BUILD_OUTSIDE_BASES;  // Kiln Creative
     other.active_altar_placement = 1u << 31;                                              // no flag Kiln knows
     store(g_players[7], &other);
     store(g_local, &other);
-    check(installed.size() == 1 && tapped(safe | relax) == (safe | relax), "rule sets without the placement rule hook nothing more");
+    check(installed.size() == 2 && tapped(safe | relax) == (safe | relax), "rule sets without the placement rule hook nothing more");
 
     installed.clear();
     store(g_players[7], &wish);
@@ -795,6 +801,182 @@ int main() {
         store(g_players[7], &wish);
         check(g_gf.attempts.load() == attempts && logs.size() == 1 && rows.size() == 1, std::string(name) + " refused: not tried again");
         g_gf.fail_target = 0;
+    }
+    start();
+    // Shared removal check (client 0x291270 / server 0x9c3a0):
+    //   1. CanEditBase permission gate (bit 2) runs before either zone hook.
+    //   2. BuildAreaIntersects -> rules/AltarRemovalBuildArea (modify al) -> je return_0.
+    //   3. NoBuildZonePointQuery -> rules/AltarRemovalInhibitor (observe, clears stack byte) -> jne return_0.
+    {
+        using BuildAreaTap = gf::rules::altarRemovalCheck::tap_altarRemovalBuildArea;
+        const std::array<int64_t, 3> pt_inside{2, 2, 2}, pt_outside{20, 2, 2};
+        auto set_voxel_item = [&] { item.fill(0); item[24] = 1; };
+        auto set_prop_item = [&] { item.fill(0); item[8] = 1; };
+        auto simulate_removal = [&](bool can_edit_base, bool vanilla_in_build_area, bool vanilla_inhibited,
+                                    std::array<int64_t, 3> point, uint8_t kind) -> bool {
+            if (!can_edit_base) return false;
+            put(removal_target.data() + 0x10, uint64_t{9});
+            put(removal_target.data() + 0x60, uint32_t{42});
+            put(removal_target.data() + 0x20, point);
+            removal_target[0x18] = kind;
+            KilnRegisters ba{};
+            ba.rax = vanilla_in_build_area ? 1u : 0u;
+            ba.rdi = reinterpret_cast<uintptr_t>(access.data());
+            ba.rsi = reinterpret_cast<uintptr_t>(removal_target.data());
+            BuildAreaTap::trigger_for_test(ba);
+            if ((ba.rax & 0xffu) == 0) return false;
+            inhibited = vanilla_inhibited ? 1 : 0;
+            RemovalTap::trigger_for_test(removal_regs);
+            return inhibited == 0;
+        };
+
+        // Outside altars, plain country (not a no-build zone).
+        set_voxel_item();
+        rule = kDefault;
+        int seen_before = lookups;
+        check(!simulate_removal(true, false, false, pt_outside, 1) && lookups == seen_before,
+              "outside altars in plain country without rules: refused and removal hooks stay idle");
+        rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES;
+        check(simulate_removal(true, false, false, pt_outside, 1),
+              "outside altars in plain country with BuildOutsideBases: voxel block/blueprint wall removal allowed");
+        set_prop_item();
+        check(simulate_removal(true, false, false, pt_outside, 0),
+              "outside altars in plain country with BuildOutsideBases: prop dismantle allowed");
+        set_voxel_item();
+        rule.flags = KILN_RULES_IGNORE_NO_BUILD_ZONES;
+        check(!simulate_removal(true, false, false, pt_outside, 1),
+              "outside altars in plain country with IgnoreNoBuildZones alone: refused without BuildOutsideBases");
+        rule.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
+        check(!simulate_removal(true, false, false, pt_outside, 1),
+              "outside altars in plain country with IgnoreActiveAltarRemovalInhibitors alone: refused");
+
+        // Outside altars, no-build zone.
+        rule = kDefault;
+        seen_before = lookups;
+        check(!simulate_removal(true, false, true, pt_outside, 1) && lookups == seen_before,
+              "outside altars in a no-build zone without rules: refused and removal hooks stay idle");
+        rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES;
+        check(!simulate_removal(true, false, true, pt_outside, 1),
+              "outside altars in a no-build zone with BuildOutsideBases alone: refused without IgnoreNoBuildZones");
+        rule.flags = KILN_RULES_IGNORE_NO_BUILD_ZONES;
+        check(!simulate_removal(true, false, true, pt_outside, 1),
+              "outside altars in a no-build zone with IgnoreNoBuildZones alone: refused without BuildOutsideBases");
+        rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES | KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
+        check(!simulate_removal(true, false, true, pt_outside, 1),
+              "outside altars in a no-build zone with IgnoreActiveAltarRemovalInhibitors: still refused outside altars");
+        rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES | KILN_RULES_IGNORE_NO_BUILD_ZONES;
+        check(simulate_removal(true, false, true, pt_outside, 1),
+              "outside altars in a no-build zone with BuildOutsideBases + IgnoreNoBuildZones: voxel removal allowed");
+        set_prop_item();
+        check(simulate_removal(true, false, true, pt_outside, 0),
+              "outside altars in a no-build zone with BuildOutsideBases + IgnoreNoBuildZones: prop dismantle allowed");
+        set_voxel_item();
+        entity = 9;
+        check(!simulate_removal(true, false, true, pt_outside, 1),
+              "outside altars in a no-build zone: another player without rules sees no change");
+        entity = 7;
+
+        // Inside an active altar as today, plus IgnoreNoBuildZones.
+        rule = kDefault;
+        seen_before = lookups;
+        check(simulate_removal(true, true, false, pt_inside, 1) && lookups == seen_before,
+              "inside an active altar on plain ground without rules: vanilla allows and hooks stay idle");
+        check(!simulate_removal(true, true, true, pt_inside, 1) && lookups == seen_before,
+              "inside an active altar in a no-build zone without rules: refused and hooks stay idle");
+        rule.flags = KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;
+        check(simulate_removal(true, true, true, pt_inside, 1),
+              "inside an active altar in a no-build zone with IgnoreActiveAltarRemovalInhibitors: allowed as today");
+        rule.flags = KILN_RULES_IGNORE_NO_BUILD_ZONES;
+        check(simulate_removal(true, true, true, pt_inside, 1),
+              "inside an active altar in a no-build zone with IgnoreNoBuildZones: voxel removal allowed");
+        set_prop_item();
+        check(simulate_removal(true, true, true, pt_inside, 0),
+              "inside an active altar in a no-build zone with IgnoreNoBuildZones: prop dismantle allowed");
+        set_voxel_item();
+        rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES;
+        check(!simulate_removal(true, true, true, pt_inside, 1),
+              "inside an active altar in a no-build zone with BuildOutsideBases alone: refused");
+        rule = kDefault;
+        rule.active_altar_placement = KILN_RULES_ALTAR_PLACEMENT_MASK;
+        check(!simulate_removal(true, true, true, pt_inside, 1),
+              "inside an active altar in a no-build zone with ActiveAltarPlacement alone: refused");
+
+        // Permission missing (CanEditBase = 0) stays refused even with every building/permission rule.
+        rule = kDefault;
+        rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES | KILN_RULES_IGNORE_NO_BUILD_ZONES |
+                     KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | KILN_RULES_IGNORE_BASE_PERMISSIONS;
+        seen_before = lookups;
+        check(!simulate_removal(false, false, false, pt_outside, 1) &&
+                  !simulate_removal(false, false, true, pt_outside, 1) &&
+                  !simulate_removal(false, true, true, pt_inside, 1) && lookups == seen_before,
+              "permission missing: CanEditBase refuses before either removal hook runs");
+        rule = kDefault;
+        rule.flags = KILN_RULES_IGNORE_BASE_PERMISSIONS;
+        seen_before = lookups;
+        check(!simulate_removal(true, false, false, pt_outside, 1) &&
+                  !simulate_removal(true, true, true, pt_inside, 1) && lookups == seen_before,
+              "IgnoreBasePermissions alone waives neither build-area nor inhibitor removal checks");
+
+        // Item test (:251-252) stays intact on both removal hooks.
+        rule = kDefault;
+        rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES | KILN_RULES_IGNORE_NO_BUILD_ZONES;
+        set_voxel_item();
+        check(!simulate_removal(true, false, false, pt_outside, 0) &&
+                  !simulate_removal(true, false, true, pt_outside, 0),
+              "outside altars: mismatched voxel item on prop target stays refused");
+        set_prop_item();
+        check(!simulate_removal(true, false, false, pt_outside, 1) &&
+                  !simulate_removal(true, false, true, pt_outside, 1),
+              "outside altars: mismatched prop item on voxel target stays refused");
+        item[0] = 1;  // requiresAltarSlot
+        check(!simulate_removal(true, false, false, pt_outside, 0) &&
+                  !simulate_removal(true, false, true, pt_outside, 0),
+              "outside altars: altar-slot item stays refused");
+        set_voxel_item();
+        {
+            KilnRegisters ba{};
+            ba.rax = 0;
+            ba.rdi = reinterpret_cast<uintptr_t>(access.data());
+            ba.rsi = reinterpret_cast<uintptr_t>(removal_target.data());
+            put(removal_target.data() + 0x10, uint64_t{0});
+            BuildAreaTap::trigger_for_test(ba);
+            check((ba.rax & 0xffu) == 0, "build-area removal waiver ignores empty target handle");
+            put(removal_target.data() + 0x10, uint64_t{9});
+            put(removal_target.data() + 0x60, uint32_t{42});
+            removal_target[0x18] = 1;
+            find_item_faults = true;
+            const uint64_t f0 = g_faults.load();
+            BuildAreaTap::trigger_for_test(ba);
+            find_item_faults = false;
+            check((ba.rax & 0xffu) == 0 && g_faults.load() == f0 + 1,
+                  "itemRegistryFind fault at build-area hook increments faults and keeps refusal");
+            throws = true;
+            const uint64_t f1 = g_faults.load();
+            BuildAreaTap::trigger_for_test(ba);
+            throws = false;
+            check((ba.rax & 0xffu) == 0 && g_faults.load() == f1 + 1,
+                  "memory fault at build-area hook increments faults and keeps refusal");
+        }
+
+        // Atomic pair rollback when either removal hook fails to install.
+        for (const auto& [bad_target, bad_name] : {
+                 std::pair{removal_at, "rules/AltarRemovalInhibitor"},
+                 std::pair{build_area_at, "rules/AltarRemovalBuildArea"}}) {
+            g_gf.fail_target = bad_target;
+            start();
+            check(!(g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL),
+                  std::string(bad_name) + " refused: active altar removal stays off");
+            check(!logs.empty() && logs.back().find(bad_name) != std::string::npos,
+                  std::string(bad_name) + " refused: error logged naming the site");
+            rule = kDefault;
+            rule.flags = KILN_RULES_BUILD_OUTSIDE_BASES | KILN_RULES_IGNORE_NO_BUILD_ZONES;
+            set_voxel_item();
+            check(!simulate_removal(true, false, false, pt_outside, 1) &&
+                      !simulate_removal(true, true, true, pt_inside, 1),
+                  std::string(bad_name) + " refused: neither removal hook stays active");
+            g_gf.fail_target = 0;
+        }
+        rule = kDefault;
     }
     start();
     fake_types::use(fake_types::kOld);

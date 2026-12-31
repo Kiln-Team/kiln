@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (taps: rules.resolveActorCollider before/after; creatureFlight.bodySweep shape; world.riderContact sweepHits)
+// gate: binder creatureState (taps: rules.resolveActorCollider before/after; creatureFlight.bodySweep shape; creatureFlight.groundRay reach; world.riderContact sweepHits)
 #include "flight_contact.h"
 
 #include <algorithm>
@@ -24,6 +24,7 @@ namespace gf = kiln::gate::functions;
 using Step = gf::rules::resolveActorCollider::BeforeEvent;
 using StepEnd = gf::rules::resolveActorCollider::AfterEvent;
 using ShapeTap = gf::creatureFlight::bodySweep::tap_shape;
+using RayTap = gf::creatureFlight::groundRay::tap_reach;
 using HitsTap = gf::world::riderContact::tap_sweepHits;
 
 constexpr uint64_t kFlying = uint64_t{1} << 39;  // StateFlag.Flying (types_guard.h)
@@ -86,6 +87,8 @@ struct Hit {
 struct Followed {
     KilnEntity entity = 0;
     bool shaped = false, read = false;
+    bool stepped = false;  // only with `shaped`: `step` is its step height, not the template's
+    float step = 0;
     // The body for the game's sweep: the pose's rotation takes +Y to the capsule's axis, `foot` is the axis' lower end
     // in that rotation's own space, `middle` the capsule's middle from the creature's origin in the world's axes.
     Quat pose{};
@@ -132,9 +135,10 @@ std::atomic<uint32_t> following{0};
 std::atomic<uintptr_t> server_storage{0};
 bool body_known = false, hits_known = false;  // this build has the places
 bool step_tried = false, hits_tried = false;
-uint32_t body_reason = KILN_CAP_REASON_SESSION;
-std::string body_why;
-std::atomic<bool> body_faulted{false}, hook_lost{false};
+uint32_t body_reason = KILN_CAP_REASON_SESSION, ray_reason = KILN_CAP_REASON_SESSION;
+std::string body_why, ray_why;
+bool ray_tried = false;
+std::atomic<bool> body_faulted{false}, hook_lost{false}, ray_lost{false};
 // Casts whose frame isn't what their descriptor says stay the game's. The first is kept for the log; that many of them
 // in a row, with not one as Kiln knows it in between, are another game's sweep.
 constexpr uint32_t kMostOdd = 128;
@@ -146,7 +150,7 @@ enum class OddLog { None, Taken, Ready, Told };
 Odd first_odd;  // written by the one cast that took it, read once it is Ready
 std::atomic<OddLog> odd_log{OddLog::None};
 std::atomic<uint32_t> odd_in_a_row{0};
-gf::Subscription step_sub, end_sub, shape_sub, hits_sub;
+gf::Subscription step_sub, end_sub, shape_sub, ray_sub, hits_sub;
 
 KilnStr str(const char* text) { return {text, std::strlen(text)}; }
 
@@ -196,7 +200,7 @@ bool flying(const void* slots) {
 }
 
 // Hands the step a config whose upright shape is as large as the body. The template's own stays what it is, and the
-// step's ground ray goes on reading that one.
+// step's ground ray goes on reading that one (ray_begins).
 bool hand_config(Step& event) {
     const auto config = event.arg5 ? at<uintptr_t>(event.arg5, sizeof(void*)) : 0;  // {Locomotion*, the config*}
     if (!config) return false;
@@ -305,6 +309,15 @@ void cast_begins(ShapeTap::ModifyEvent& event) {
     event.shape = t_handed.shape;
 }
 
+// Before the ray under the feet, twice at most in a step and after its casts: how far above the feet it begins. How far below
+// them it looks stays the template's, so the ray has a length with 0 too. For a creature that stands on the ground the step then
+// reads the step height once more, from the config it was handed.
+void ray_begins(RayTap::ModifyEvent& event) {
+    if (!t_now.body || !t_now.shaped || !t_now.body->stepped) return;
+    event.above = t_now.body->step;
+    set(t_handed.config, g_layout.step_voxels, t_now.body->step);
+}
+
 // The hits of one cast, before the game walks them. The terrain and the props are cast one after the other in each slide
 // pass, with the same two poses.
 void cast_hits(const HitsTap::Event& event) {
@@ -364,6 +377,14 @@ void arm_step() {
                         "step can't be hooked on this game build");
 }
 
+void arm_ray() {
+    if (ray_tried || !shape_sub) return;
+    ray_tried = true;
+    const auto gone = [](KilnHandle) { ray_lost.store(true, std::memory_order_release); };
+    ray_sub = RayTap::modify(g_owner, &ray_begins, 0, 0, "creature-flight/ground-ray", gone);
+    if (!ray_sub) gone(0);
+}
+
 void arm_hits() {
     if (hits_tried || !step_sub) return;
     hits_tried = true;
@@ -389,14 +410,16 @@ Surface surface_of(KilnEntity entity, int voxel) {
 
 }  // namespace
 
-bool valid_flight_body(const KilnFlightBody& body) {
+bool valid_flight_body(const KilnFlightBody& body, bool stepped) {
+    constexpr float highest_step = 8;
     for (const auto& end : {vec(body.from), vec(body.to)})
         for (const float n : {end.x, end.y, end.z})
             if (!std::isfinite(n)) return false;
-    return std::isfinite(body.radius) && body.radius > 0.0f && !body.reserved;
+    if (!(stepped ? body.step_height >= 0 && body.step_height <= highest_step : body.step_height == 0)) return false;
+    return std::isfinite(body.radius) && body.radius > 0.0f;
 }
 
-void contact_init(const KilnWorldApi* w, bool body_layout, bool contact_layout, bool body_held) {
+void contact_init(const KilnWorldApi* w, bool body_layout, bool contact_layout, bool body_held, bool step_height_held) {
     world = w;
     collider_hash = w->component_hash(str("MovementCollider"));
     velocity_hash = w->component_hash(str("Velocity"));
@@ -412,6 +435,12 @@ void contact_init(const KilnWorldApi* w, bool body_layout, bool contact_layout, 
                : body_held ? std::string("a flight's own body is held by capability policy")
                            : std::string("this game build doesn't have the places a flight's own body needs: creatures fly "
                                          "with the shape they have on foot");
+    const bool ray_known = g_api->feature(str("creature_flight.ground_ray"));
+    ray_reason = step_height_held ? KILN_CAP_REASON_POLICY : ray_known ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING;
+    ray_why = step_height_held ? std::string("a flight's own step height is held by capability policy")
+              : ray_known      ? std::string()
+                               : std::string("this game build doesn't have the place of the ray under the feet: it begins as "
+                                             "high above them as the creature's template says");
 }
 
 void contact_pre(uint64_t next_epoch, uint64_t next_step) {
@@ -435,6 +464,11 @@ void contact_pre(uint64_t next_epoch, uint64_t next_step) {
                        ? "Kiln's hook in the movement step is gone: creatures fly with the shape they have on foot"
                        : "the game's sweep isn't as Kiln knows it: creatures fly with the shape they have on foot";
         logf(KILN_LOG_WARN, "a flight's own body is off: %s", body_why.c_str());
+    }
+    if (ray_lost.load(std::memory_order_acquire) && ray_reason == KILN_CAP_REASON_NONE) {
+        ray_reason = KILN_CAP_REASON_FAULTED;
+        ray_why = "the ray under the feet can't be hooked: it begins as high above them as the creature's template says";
+        logf(KILN_LOG_WARN, "a flight's own step height is off: %s", ray_why.c_str());
     }
 }
 
@@ -523,6 +557,8 @@ void contact_follow(const InTheAir& creature) {
         f.width = 2 * f.radius;
         f.height = f.axis + f.width;
         f.bottom = std::max(middle.y - f.height / 2, kLowest);
+        f.stepped = creature.stepped && ray_reason == KILN_CAP_REASON_NONE;
+        f.step = f.stepped ? creature.body->step_height : 0;
     }
     if (f.shaped || f.read) now.push_back(f);
 }
@@ -530,8 +566,10 @@ void contact_follow(const InTheAir& creature) {
 void contact_commit(uintptr_t storage) {
     if (now.empty() || !storage) return;
     const bool shaped = std::any_of(now.begin(), now.end(), [](const Followed& f) { return f.shaped; });
+    const bool stepped = std::any_of(now.begin(), now.end(), [](const Followed& f) { return f.stepped; });
     const bool read = hits_known && std::any_of(now.begin(), now.end(), [](const Followed& f) { return f.read; });
     if (shaped || read) arm_step();
+    if (stepped) arm_ray();
     if (read) arm_hits();
     server_storage.store(storage, std::memory_order_release);
     following.store(static_cast<uint32_t>(now.size()), std::memory_order_release);
@@ -546,22 +584,31 @@ uint32_t flight_body_state(std::string* why) {
     return body_reason;
 }
 
+uint32_t flight_step_height_state(std::string* why) {
+    if (body_reason != KILN_CAP_REASON_NONE) return flight_body_state(why);
+    if (why) *why = ray_why;
+    return ray_reason;
+}
+
 void contact_reset_for_test() {
     following.store(0);
     hits_sub.reset();
+    ray_sub.reset();
     shape_sub.reset();
     end_sub.reset();
     step_sub.reset();
     world = nullptr;
     collider_hash = velocity_hash = actor_hash = 0;
-    results_known = body_known = hits_known = step_tried = hits_tried = false;
+    results_known = body_known = hits_known = step_tried = hits_tried = ray_tried = false;
     of = {};
     epoch = step = last_step = 0;
     now.clear();
     last.clear();
     server_storage.store(0);
-    body_reason = KILN_CAP_REASON_SESSION;
+    body_reason = ray_reason = KILN_CAP_REASON_SESSION;
     body_why.clear();
+    ray_why.clear();
+    ray_lost.store(false);
     body_faulted.store(false);
     hook_lost.store(false);
     odd_log.store(OddLog::None);

@@ -10,7 +10,7 @@ namespace Kiln;
 public sealed class LocalTimeState
 {
     internal LocalTimeState(double shown, double truth, double? wanted, bool own, bool catchingUp)
-        => (ShownHours, TrueHours, WantedHours, IsMine, CatchingUp) = (shown, truth, wanted, own, catchingUp);
+        => (ShownHours, TrueHours, WantedHours, Mine, CatchingUp) = (shown, truth, wanted, own, catchingUp);
 
     /// <summary>The time the game shows here.</summary>
     public double ShownHours { get; }
@@ -19,7 +19,7 @@ public sealed class LocalTimeState
     /// <summary>The newest request, or null during catch-up and when no mod has a hold.</summary>
     public double? WantedHours { get; }
     /// <summary>Whether the calling mod holds the newest request.</summary>
-    public bool IsMine { get; }
+    public bool Mine { get; }
     /// <summary>The display is advancing to the true time after the last hold ended.</summary>
     public bool CatchingUp { get; }
 }

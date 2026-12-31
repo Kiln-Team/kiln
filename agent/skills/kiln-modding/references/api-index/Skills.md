@@ -185,11 +185,6 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `static implicit operator GameNodeRef(uint id) -> GameNodeRef` — A game node by its 32-bit id.
 - `Value { get; init; } -> string` — The reference as kiln.skills reads it.
 
-## GameNodeRefusedMessage `1.0.0` — Server to client on `kiln:skills` v1: a game-tree unlock was refused (pre-unlock event or insufficient named pool points).
-- `GameNodeRefusedMessage(uint Node, string Reason)`
-- `Node { get; init; } -> uint` — The game-tree node id that was refused.
-- `Reason { get; init; } -> string` — The player-facing refusal message.
-
 ## GameNodesRefundedEvent — A player joined with a skill tree the game would have reset whole, and Kiln took out only what the game's own check would refuse: nodes the tree does not know (a mod...
 - `Nodes { get; } -> IReadOnlyList<(uint Id, int Level)>` — The node ids, each with the levels taken back: all of them when the node left the tree, 1 or more of them when it is...
 - `Player { get; } -> EntityId` — The player (None when Kiln could not tell which player it was).
@@ -211,14 +206,6 @@ enum: Integer, Percent
 - `Pool { get; } -> string?` — The named point pool paying for this node, or null when it uses the game's skill points.
 - `Reason { get; set; } -> string` — Reason shown to the player when canceled.
 
-## GamePoolClientEntry `1.0.0` — One pool entry sent from server to Kiln 1.0 clients on `kiln:skills` v1.
-- `GamePoolClientEntry(string PoolId, string DisplayName, int Total, int Spent, string? ColorHex)`
-- `ColorHex { get; init; } -> string?` — The pool's colour as text (`#RRGGBB` or `#RRGGBBAA`), or null: the pool has none.
-- `DisplayName { get; init; } -> string` — The player-facing pool name (never null; falls back to `GamePoolClientEntry.PoolId`).
-- `PoolId { get; init; } -> string` — The pool's identifier (never null).
-- `Spent { get; init; } -> int` — The points of this pool the player has spent.
-- `Total { get; init; } -> int` — The points the player has in this pool, spent ones included.
-
 ## GamePoolPoints `1.0.0` — A player's budget and spent points in one named game-tree point pool.
 - `GamePoolPoints()`
 - `GamePoolPoints(string PoolId, string DisplayName, int Total, int Spent, Color? Color)`
@@ -229,12 +216,6 @@ enum: Integer, Percent
 - `PoolId { get; init; } -> string` — The pool's identifier (never null).
 - `Spent { get; init; } -> int` — Points currently spent on unlocked levels paid from this pool.
 - `Total { get; init; } -> int` — Total points granted to this player in this pool.
-
-## GamePoolsStateMessage `1.0.0` — Server to client on `kiln:skills` v1: active named point pools, their per-player budgets/spent counts, node-to-pool assignments, and the total game-point discount of...
-- `GamePoolsStateMessage(List<GamePoolClientEntry> Pools, Dictionary<string, string> NodePools, int TotalDiscount)`
-- `NodePools { get; init; } -> Dictionary<string, string>` — Which pool pays for a skill node: the node's key to the pool's identifier.
-- `Pools { get; init; } -> List<GamePoolClientEntry>` — Every active pool with this player's points.
-- `TotalDiscount { get; init; } -> int` — How many of the game's points this player saves because pools paid for levels.
 
 ## GameShadowMessage — Server to client: the local player's shadow levels.
 - `GameShadowMessage(Dictionary<string, int> Levels, long Revision)`

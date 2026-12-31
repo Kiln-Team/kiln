@@ -2202,8 +2202,8 @@ Kiln.NativeUiTextFieldOptions.Flags.get -> Kiln.NativeUiTextFieldFlags
 Kiln.NativeUiTextFieldOptions.Flags.init -> void
 Kiln.NativeUiTextFieldOptions.Height.get -> float
 Kiln.NativeUiTextFieldOptions.Height.init -> void
-Kiln.NativeUiTextFieldOptions.MaxChars.get -> int
-Kiln.NativeUiTextFieldOptions.MaxChars.init -> void
+Kiln.NativeUiTextFieldOptions.MaxBytes.get -> int
+Kiln.NativeUiTextFieldOptions.MaxBytes.init -> void
 Kiln.NativeUiTextFieldOptions.NativeUiTextFieldOptions() -> void
 Kiln.NativeUiTextFieldOptions.Title.get -> string!
 Kiln.NativeUiTextFieldOptions.Title.init -> void
@@ -3017,8 +3017,8 @@ Kiln.RenderViewQuality.Water.get -> Kiln.RenderViewLevel
 Kiln.RenderViewQuality.Water.init -> void
 Kiln.RenderViewReading
 Kiln.RenderViewReading.<Clone>$() -> Kiln.RenderViewReading!
-Kiln.RenderViewReading.Age.get -> long?
-Kiln.RenderViewReading.Age.init -> void
+Kiln.RenderViewReading.AgeFrames.get -> long?
+Kiln.RenderViewReading.AgeFrames.init -> void
 Kiln.RenderViewReading.AspectRatio.get -> float
 Kiln.RenderViewReading.AspectRatio.init -> void
 Kiln.RenderViewReading.AverageTime.get -> System.TimeSpan?

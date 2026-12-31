@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Kiln's own hair and strand solver blocks, preset table loader (embedded tools/modelcook/cook/strand_presets.json),
 // validation, canonical request bytes (SpecBytes, byte-for-byte identical to tools/modelcook/cook/strands.py), and
-// internal KBN1+KST1 binary encoding helper for cross-language roundtrip tests.
+// internal KBN1+KST1 binary encoding helper for cross-language roundtrip tests (KRG1: BoneRig.cs).
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -576,26 +576,25 @@ internal static class BoneStrands
         if (s.Rest is not null)
         {
             if (s.Swing.Count > 0)
-                throw new BlockError(ctx.Block, "rest", "rest cannot be used with swing: rest is only for bone sets with strands");
-            if (s.Strands.Count == 0)
-                throw new BlockError(ctx.Block, "rest", "rest is only for bone sets with strands: add \"strands\" or remove \"rest\"");
+                throw new BlockError(ctx.Block, "rest", $"rest cannot be used with swing: rest is only for bone sets with {BoneRig.Asks}");
+            if (s.Strands.Count == 0 && !BoneRig.Used(s))
+                throw new BlockError(ctx.Block, "rest", $"rest is only for bone sets with {BoneRig.Asks}: add one of them or remove \"rest\"");
         }
         if (s.Female is not null)
         {
             if (s.Swing.Count > 0)
-                throw new BlockError(ctx.Block, "female", "female cannot be used with swing: female is only for bone sets with strands");
-            if (s.Strands.Count == 0)
-                throw new BlockError(ctx.Block, "female", "female is only for bone sets with strands: add \"strands\" or remove \"female\"");
+                throw new BlockError(ctx.Block, "female", $"female cannot be used with swing: female is only for bone sets with {BoneRig.Asks}");
+            if (s.Strands.Count == 0 && !BoneRig.Used(s))
+                throw new BlockError(ctx.Block, "female", $"female is only for bone sets with {BoneRig.Asks}: add one of them or remove \"female\"");
+            if (s.Female.Strands is { Count: 0 })
+                throw new BlockError(ctx.Block, "female.strands", "list at least one strand, or leave \"strands\" out to use the set's own");
+            if (s.Female.Strands is not null && s.Strands.Count == 0)
+                throw new BlockError(ctx.Block, "female.strands", "the set has no strands of its own: give it \"strands\" too, for the other body");
         }
         if (s.Strands.Count == 0) return;
 
         CheckList(ctx, s.Model, s.Strands, gltf, "strands");
-        if (s.Female?.Strands is { } femStrands)
-        {
-            if (femStrands.Count == 0)
-                throw new BlockError(ctx.Block, "female.strands", "list at least one strand, or leave \"strands\" out to use the set's own");
-            CheckList(ctx, s.Model, femStrands, gltf, "female.strands");
-        }
+        if (s.Female?.Strands is { } femStrands) CheckList(ctx, s.Model, femStrands, gltf, "female.strands");
     }
 
     internal static void CheckList(BlockContext ctx, string modelFile, IReadOnlyList<StrandBlock> list, BoneGltf? gltf, string listPath)
@@ -850,28 +849,9 @@ internal static class BoneStrands
         if (bodies.Count < Table.MinBodies || bodies.Count > Table.MaxBodies)
             throw new InvalidOperationException($"KST1 body count {bodies.Count} must be 1 or 2");
 
-        var orderedRoutes = routes
-            .Select(r => (Src: r.Source.ToByteArray(), Comp: r.Companion.ToByteArray()))
-            .OrderBy(r => r.Src, ByteArrayComparer.Instance)
-            .ToArray();
-
-        static void WritePose(Stream dst, IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> pose)
-        {
-            foreach (var (pos, rot) in pose)
-            {
-                WriteF32(dst, (float)Canon(rot.X));
-                WriteF32(dst, (float)Canon(rot.Y));
-                WriteF32(dst, (float)Canon(rot.Z));
-                WriteF32(dst, (float)Canon(rot.W));
-                WriteF32(dst, (float)Canon(pos.X));
-                WriteF32(dst, (float)Canon(pos.Y));
-                WriteF32(dst, (float)Canon(pos.Z));
-            }
-        }
-
         using var payload = new MemoryStream();
         WriteU16(payload, (ushort)bodies.Count);
-        WriteU16(payload, (ushort)orderedRoutes.Length);
+        WriteU16(payload, (ushort)routes.Count);
         WriteU32(payload, 0);
         WriteU32(payload, 0);
         WritePose(payload, bindPose);
@@ -921,11 +901,7 @@ internal static class BoneStrands
                 WriteF32(payload, col.Radius);
             }
         }
-        foreach (var (src, comp) in orderedRoutes)
-        {
-            payload.Write(src);
-            payload.Write(comp);
-        }
+        WriteRoutes(payload, routes);
 
         var bodyBytes = payload.ToArray();
         using var block = new MemoryStream(12 + bodyBytes.Length);
@@ -947,7 +923,8 @@ internal static class BoneStrands
         IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)>? bindPose = null,
         (IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> RestPose,
             IReadOnlyList<StrandBlock> Strands,
-            IReadOnlyList<(byte Kind, byte Index)>? Supports)? female = null)
+            IReadOnlyList<(byte Kind, byte Index)>? Supports)? female = null,
+        BoneRig.Krg1Input? rig = null)
     {
         var names = bones.Select(b => Encoding.UTF8.GetBytes(b.Name + "\0")).ToArray();
         // kiln-game-value: not a game value: KBN1 header and bone row byte sizes
@@ -1047,12 +1024,38 @@ internal static class BoneStrands
             if (female is { } fem) bodies.Add(BuildBody(fem.RestPose, fem.Strands, fem.Supports));
             ms.Write(EncodeKst1(bind, bodies, routes));
         }
+        if (rig is not null)
+            ms.Write(strands.Count > 0 ? BoneRig.EncodeKrg1(rig, null, []) : BoneRig.EncodeKrg1(rig, bindPose ?? [.. bones.Select(b => (b.Pos, b.Rot))], routes));
         return ms.ToArray();
     }
 
-    private static void WriteU16(Stream s, ushort v) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteUInt16LittleEndian(b, v); s.Write(b); }
-    private static void WriteU32(Stream s, uint v) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, v); s.Write(b); }
-    private static void WriteF32(Stream s, float v) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteSingleLittleEndian(b, v); s.Write(b); }
+    internal static void WritePose(Stream dst, IReadOnlyList<((double X, double Y, double Z) Pos, (double X, double Y, double Z, double W) Rot)> pose)
+    {
+        foreach (var (pos, rot) in pose)
+        {
+            WriteF32(dst, (float)Canon(rot.X));
+            WriteF32(dst, (float)Canon(rot.Y));
+            WriteF32(dst, (float)Canon(rot.Z));
+            WriteF32(dst, (float)Canon(rot.W));
+            WriteF32(dst, (float)Canon(pos.X));
+            WriteF32(dst, (float)Canon(pos.Y));
+            WriteF32(dst, (float)Canon(pos.Z));
+        }
+    }
+
+    /// <summary>The routes of a KST1 or a KRG1, by the bytes of the source.</summary>
+    internal static void WriteRoutes(Stream dst, IReadOnlyList<(Guid Source, Guid Companion)> routes)
+    {
+        foreach (var (src, comp) in routes.Select(r => (Src: r.Source.ToByteArray(), Comp: r.Companion.ToByteArray())).OrderBy(r => r.Src, ByteArrayComparer.Instance))
+        {
+            dst.Write(src);
+            dst.Write(comp);
+        }
+    }
+
+    internal static void WriteU16(Stream s, ushort v) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteUInt16LittleEndian(b, v); s.Write(b); }
+    internal static void WriteU32(Stream s, uint v) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, v); s.Write(b); }
+    internal static void WriteF32(Stream s, float v) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteSingleLittleEndian(b, v); s.Write(b); }
 
     private sealed class ByteArrayComparer : IComparer<byte[]>
     {

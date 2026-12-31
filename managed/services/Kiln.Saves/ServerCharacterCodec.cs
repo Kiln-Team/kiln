@@ -51,7 +51,8 @@ internal interface IServerCharacterLooks
     Action CommitShape(CharacterKey key, ShapeFactors shape) =>
         throw new NotSupportedException("Kiln.Visuals is unavailable for a server character's body shape.");
 
-    // Throws InvalidDataException for a shape's proportions that name no bone or group of the body.
+    // Throws InvalidDataException for a shape's proportions that name no bone or group of the body, and for own bones whose
+    // name or numbers are none.
     void ValidateShape(ShapeFactors shape) { }
 
     // The character's carried body shape for a captured profile (null: the game's size, or none known).
@@ -61,13 +62,17 @@ internal interface IServerCharacterLooks
 // A typed body shape (char-1b-body, Kiln's BodyShape): "appearance": {"set": {"shape": {"height": 1.2, "width": 1.1}}}.
 // Every factor finite and above 0; a factor left out follows the height. Since 0.2.0-dev.33.34 also the proportions:
 // "shape": {"height": 0.8, "proportions": {"legs": {"length": 0.75, "thickness": 1.3}, "bones": {"j40": {"length": 1.2}}}}.
+// Since 0.2.0-dev.33.46 also bones of mods' own by their full name: "shape": {"ownBones": {"my-mod:elf/ear_L": {"scale": [1, 1.3, 1]}}}.
 internal sealed record ShapeFactors(float Height = 1f, float? Width = null, float? Labels = null, float? Colliders = null,
-    float? Step = null, float? Camera = null, ProportionFactors? Proportions = null)
+    float? Step = null, float? Camera = null, ProportionFactors? Proportions = null, Dictionary<string, BoneFactors>? OwnBones = null)
 {
     internal IEnumerable<float> All() => new float?[] { Height, Width, Labels, Colliders, Step, Camera }.OfType<float>()
         .Concat(Proportions?.All() ?? []);
-    internal bool IsNormal => All().All(f => f == 1f);
+    internal bool IsNormal => OwnBones is not { Count: > 0 } && All().All(f => f == 1f);
 }
+
+// What a shape changes about one own bone (Kiln's BoneAdjustment): metres, a turn as x, y, z, w, and a size per axis.
+internal sealed record BoneFactors(float[]? Offset = null, float[]? Rotation = null, float[]? Scale = null);
 
 // One part's or bone's factors of the game's length and thickness (Kiln's BoneSize).
 internal sealed record SizeFactors(float Length = 1f, float Thickness = 1f);
@@ -246,7 +251,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                 if (look.Shape is { } shape)
                 {
                     CheckShape(shape);
-                    if (shape.Proportions is not null) LookCatalog.ValidateShape(shape);
+                    if (shape.Proportions is not null || shape.OwnBones is not null) LookCatalog.ValidateShape(shape);
                 }
                 if (look.Names() is { } named)
                 {

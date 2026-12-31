@@ -354,6 +354,14 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
 - **Preview layering**: body-slot `Visuals.SetLocalPreview` overrides (`Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`)
   also render on the creator and barber 3D preview model (layer 0). `CharacterEditor.SetPreview` (layer 1) wins over
   `Visuals.SetLocalPreview`.
+- **Body parts, slot by slot** (`BodyHead` to `BodyFeet`, since 0.2.0-dev.33.46): the figure wears the first of these there is.
+  1. `SetPreview(VisualOverride)`, of the mod that called last
+  2. the part a look shown with `SetPreview(look)` has in that slot
+  3. in the creator, `Visuals.SetLocalPreview` (only while no mod shows a whole look)
+  4. the draft's part
+  5. at the barber, what the character wears in the world, with `Visuals.Set` and `Visuals.SetLocalPreview`
+
+  See [An add-on's body parts beside another mod's sliders](#an-add-ons-body-parts-beside-another-mods-sliders-since-020-dev3346).
 - **Creator layer 0 starts empty**: the creator's model never shows previews set before it opened, and layer-0
   previews set while it is open end when it closes, so a new character never picks up an in-world preview. The barber's
   model shows the in-world `Visuals.SetLocalPreview` entries of the current world (not ones from an earlier world).
@@ -394,7 +402,8 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
 
 [Tests only; not yet seen in the game]
 
-The figure takes the staged draft's [`CharacterLook.Shape`](appearance.md#body-shape) at once: height, width and proportions.
+The figure takes the staged draft's [`CharacterLook.Shape`](appearance.md#body-shape) at once: height, width and proportions, and
+since 0.2.0-dev.33.46 the [bones of mods' sets](appearance.md#bones-of-mods-sets-since-020-dev3346) (`BodyShape.OwnBones`).
 So a slider needs no more than `SetDraft`:
 
 ```csharp
@@ -406,6 +415,9 @@ void SetLegs(float length)
 }
 ```
 
+- **Ears, horns, a tail:** sliders for bones of your own work the same way. The whole example, tab and all, is
+  [An ear slider and a horn slider](../modding/player-body.md#an-ear-slider-and-a-horn-slider-since-020-dev3346). Copy
+  `look.Shape.OwnBones` and change your bones in the copy, so that another mod's stay.
 - **Which call does what:** `SetDraft` stages a shape and shows it. `SetPreviewShape(shape)` only shows one, on the inventory and
   character pages too, and stages nothing. `SetPreview(look)` shows a whole look with the shape that look was given.
 - **Who wins:** `SetPreviewShape`, then `SetPreview`, then the draft, then the character's own shape. Of two mods, the one that
@@ -441,8 +453,10 @@ void Hover(LookItemRef? chest)
 }
 ```
 
-- The figure shows `SetPreview(look)` or the draft over what the character wears now. A staged preset or another body
-  picked in the game's list replaces the character's own parts. After Apply, the inventory shows the accepted look.
+- The figure shows `SetPreview(look)` or the draft over what the character wears now. A part shown
+  [slot by slot](#an-add-ons-body-parts-beside-another-mods-sliders-since-020-dev3346) lies over both. A staged
+  preset or another body picked in the game's list replaces the character's own parts. After Apply, the inventory shows the
+  accepted look.
 - At the barber, `CurrentLook` can omit parts the character already wears. Use `WithPart` or `WithPlace` on that draft
   to change just one slot or place. If you keep the opening body and stage no preset, the figure keeps the other worn parts.
 - **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages, the
@@ -454,10 +468,52 @@ void Hover(LookItemRef? chest)
 - Reloading a mod clears its temporary preview and keeps the player's draft. Closing the screen ends the preview.
 - **It is a picture on this player's screen.** Nothing is sent, and Kiln has no rule about what may be shown. The server
   decides on Apply, as before.
-- **Not covered:** parts bound to bones of a mod's own, the journal's NPC directory figure, and `Ui.CreateEntityPreview`. A
+- **Bones of your own:** parts on a [bone set](../modding/character-bones.md#bone-sets) with [`strands`](../modding/strands.md)
+  should show and move here (since 0.2.0-dev.33.43), and so should those on a set with
+  [`followProportions`, `adjustable` or `springs`](../modding/springs.md) (since 0.2.0-dev.33.46): they follow the body, take the
+  shape and spring.
+- **Not covered:** parts on a bone set with none of these four fields, whose bones only `swing`, clips or code move; clips
+  and `CharacterBones.Set` turns on any set; the journal's NPC directory figure, and `Ui.CreateEntityPreview`. A
   free hair colour shows the game's nearest hair colour gradient (the preview uses its `Base` or nearest game gradient since
   0.2.0-dev.33.45; exact colours need Kiln-made gradient textures). On client 26430625 `PreviewPartsAvailable` is `false`.
 - On an older Kiln the figure keeps the game's body; the parts show in the world once applied.
+
+### An add-on's body parts beside another mod's sliders (since 0.2.0-dev.33.46)
+
+[Tests only; not yet seen in the game]
+
+Your mod puts its own chest on players with `Visuals.Set(player, VisualOverride.Show(VisualSlot.BodyChest, ...))`. In the creator
+there is no player yet. Show the same part on the figure with `CharacterEditor.SetPreview(VisualOverride)`:
+
+```csharp
+[Subscribe]
+void ShowOurChest(CharacterEditorOpenedEvent e)
+{
+    if (!CharacterEditor.PreviewAvailable || !CharacterEditor.PreviewPartsAvailable) return;  // the figure keeps the game's body here
+    CharacterEditor.SetPreview(VisualOverride.Show(VisualSlot.BodyChest, new ItemId(OurChest)));
+}
+```
+
+- **The draft stays in charge of everything else.** When another mod's slider calls
+  `SetDraft(look with { Shape = ... })`, your chest takes the new height, proportions and
+  [own bones](appearance.md#bones-of-mods-sets-since-020-dev3346) at once. `SetPreview(look)` can't do that: it covers
+  the whole draft, with the shape that look was given.
+- **Only a picture.** Nothing is staged, saved or sent. The new character has your chest once your mod sets it in the world.
+- **Taking it back:** `SetPreview(VisualOverride.Clear(VisualSlot.BodyChest))` for one slot, `ClearPreview()` for all you show. It
+  also goes when the editor closes or your mod unloads. The figure then shows what is under it.
+- **Two mods, one slot:** the one that called last shows. When it takes its part back, the other's shows again. `Priority`
+  changes nothing here.
+- `VisualOverride.Hide` shows nothing in that slot. A part also shows where the body has none, such as `BodyEyeBrow`, with or
+  without `ApplyWhenEmpty`.
+- **No colours or dyes:** a body part takes the character's skin, eyebrow and eye colours, as in the world. `Colors`,
+  `GradientColor`, `Dye`, `ClearDye` and `PreserveAnimationSets` throw `ArgumentException`. To show a skin colour, preview
+  `VisualOverride.Recolor(VisualSlot.Skin, ...)` beside it.
+- The part hides its own [regions](../modding/cosmetics.md), and those of the part it covers show again. Until its model is
+  loaded, the game's part shows.
+- Where `PreviewPartsAvailable` is false the call throws `KilnUnavailableException` for a body part. On an older Kiln it throws
+  `ArgumentException`, so ask for `"kiln": ">=0.2.0-dev.33.46"`.
+- `Visuals.SetLocalPreview` for these slots shows on the creator's figure too, until the creator closes. At the barber it was
+  already there, as part of what the character wears.
 
 ### A draft on a server the player joined
 
@@ -483,6 +539,9 @@ if (!CharacterEditor.KeepsWholeDraft)
   those), and hidden body regions.
 - The server accepts one draft of up to 32 KiB per announced visit, at most once a second, for the sender's own living character.
   The game gives the server no way to confirm that the player is standing at a barber.
+- **Bones of mods' sets** (since 0.2.0-dev.33.46): the server is told what the draft changes about `BodyShape.OwnBones`. Every other
+  bone stays as it was, also one of a mod this player's game doesn't have. A draft that changes more of them than 32 KiB hold
+  (about 200, each moved, turned and sized) should still save the rest, and the client logs that these are missing.
 - A zero, negative or non-finite size factor leaves the previous shape in place. The server logs it and keeps the other choices.
 - **Timing:** the game's half can come first. The server then waits up to three seconds for the rest, so there is one change.
   If the connection is lost before the draft arrives, the character keeps the look it had, or gets the game's half alone.

@@ -349,8 +349,11 @@ internal static class BlockRuntime
             checks = mod.ReadyChecks.ToList();
             mod.ReadyChecks.Clear();
         }
-        foreach (var check in checks) check(Problem);
-        MoveApplications.Ready(mod, Problem);
+        MoveRuntime.InOnePass(() =>
+        {
+            foreach (var check in checks) check(Problem);
+            MoveApplications.Ready(mod, Problem);
+        });
         var doc = new JsonObject { ["format"] = 1 };
         GearRuntime.Ready(mod, doc, Problem);
         lock (Gate)

@@ -32,6 +32,7 @@ internal sealed record GraphicsSettings(int FpsCap, string DlssPreset, DlssScale
     public const float DlssQuality = 0.667f, DlssBalanced = 0.58f, DlssPerformance = 0.5f, DlssUltraPerformance = 0.333f;
     public const float MinScale = 0.33f, MaxScale = 1f;
     public const int MinFps = 20, MaxFps = 500;
+    public const float MaxSpringStrength = 4f;
 
     public static readonly GraphicsSettings Default = new(0, "default", DlssScaleMode.Game, 0.67f, DlssQuality, DlssBalanced, DlssPerformance,
         DlssUltraPerformance, false);
@@ -62,8 +63,13 @@ internal sealed record GraphicsSettings(int FpsCap, string DlssPreset, DlssScale
     /// <summary>Which AMD FSR (<c>graphics.amdUpscaler</c>): auto (FSR 3.1 for now), FSR 3.1, or FSR 4 (experimental).</summary>
     public AmdUpscalerMode AmdUpscaler { get; init; }
 
+    /// <summary>How strongly the bones of mods' sets spring (<c>graphics.springStrength</c>, 0 to 4, 0: not at all;
+    /// CharacterBones.PlayerSpringStrength): kiln.visuals gets it, not kiln.ui.</summary>
+    public float SpringStrength { get; init; } = 1f;
+
     public GraphicsSettings Clamped() => this with
     {
+        SpringStrength = float.IsFinite(SpringStrength) ? Math.Clamp(SpringStrength, 0f, MaxSpringStrength) : 1f,
         Upscaler = Enum.IsDefined(Upscaler) ? Upscaler : UpscalerChoice.Game,
         AmdUpscaler = Enum.IsDefined(AmdUpscaler) ? AmdUpscaler : AmdUpscalerMode.Auto,
         FpsCap = ClampFps(FpsCap),
@@ -99,6 +105,9 @@ internal static unsafe class GraphicsTools
     /// <summary>The setting in use.</summary>
     internal static GraphicsSettings Current => _current;
 
+    /// <summary>Hears of the player's spring strength each time the settings are applied (kiln.visuals). Called under StateLock.</summary>
+    internal static Action<float>? SpringStrengthApplied;
+
     /// <summary>Tests: kiln.json somewhere else.</summary>
     internal static string? PathOverride;
 
@@ -123,6 +132,16 @@ internal static unsafe class GraphicsTools
         WriteState();
         _watch = new Timer(_ => Poll(), null, 2000, 2000);
     }
+
+    /// <summary>The settings, read from kiln.json when nothing has read them yet: also with a kiln.ui without the graphics tail,
+    /// where <see cref="Start"/> does nothing. A change then writes the player's own values back, not the defaults.</summary>
+    internal static GraphicsSettings CurrentRead()
+    {
+        if (!_read) Reload(quiet: true);
+        return _current;
+    }
+
+    private static volatile bool _read;
 
     private static void Poll()
     {
@@ -173,6 +192,7 @@ internal static unsafe class GraphicsTools
         }
         lock (StateLock)
         {
+            _read = true;
             // a change on the Graphics page since: it is saved soon, and the file read here is older than it
             if (_savePending || s == _current) return;
             _current = s;
@@ -199,6 +219,7 @@ internal static unsafe class GraphicsTools
                 _ => "AMD FSR (auto) behind the game's FSR 3",
             });
         else if (s.Upscaler == UpscalerChoice.Xess) parts.Add("Intel XeSS behind the game's FSR 3");
+        if (s.SpringStrength != 1f) parts.Add(string.Create(CultureInfo.InvariantCulture, $"springing bones at {s.SpringStrength:0.##}"));
         return parts.Count == 0 ? "all off" : string.Join(", ", parts);
     }
 
@@ -266,7 +287,10 @@ internal static unsafe class GraphicsTools
             }
             return new GraphicsSettings(fps, preset, mode, Num("dlssRenderScale", d.RenderScale), Num("dlssQualityScale", d.QualityScale),
                 Num("dlssBalancedScale", d.BalancedScale), Num("dlssPerformanceScale", d.PerformanceScale),
-                Num("dlssUltraPerformanceScale", d.UltraPerformanceScale), readout) { Upscaler = upscaler, AmdUpscaler = amd }.Clamped();
+                Num("dlssUltraPerformanceScale", d.UltraPerformanceScale), readout)
+            {
+                Upscaler = upscaler, AmdUpscaler = amd, SpringStrength = Num("springStrength", d.SpringStrength),
+            }.Clamped();
         }
         catch (JsonException e)
         {
@@ -302,6 +326,7 @@ internal static unsafe class GraphicsTools
 
     private static void ApplyLocked()
     {
+        SpringStrengthApplied?.Invoke(_current.SpringStrength);
         var t = UiNative.GraphicsTable;
         if (t == null || t->GraphicsSet == null) return;
         var g = ToNative(_current);
@@ -419,6 +444,9 @@ internal static unsafe class GraphicsTools
             ("readout", s.Readout ? "true" : "false"),
             ("upscaler", ShroudForgePackages.Quote(UpscalerCodes.Choice(s.Upscaler))), ("amdUpscaler", ShroudForgePackages.Quote(UpscalerCodes.Amd(s.AmdUpscaler))),
         };
+        // written once it is not 1, or the file has it: a file that never said it keeps its lines as they were
+        if (s.SpringStrength != GraphicsSettings.Default.SpringStrength || HasKey(text, "springStrength"))
+            values = [.. values, ("springStrength", Num(s.SpringStrength))];
         if (text.Trim().Length == 0)
         {
             const string nl = "\n";
@@ -448,6 +476,18 @@ internal static unsafe class GraphicsTools
         return text;
     }
 
+    private static bool HasKey(string text, string key)
+    {
+        try
+        {
+            return text.Trim().Length != 0 && JsonSpans.Parse(text) is { Kind: '{' } root && root.Get("graphics") is { Kind: '{' } g && g.Get(key) is not null;
+        }
+        catch (SfEditException)
+        {
+            return false;
+        }
+    }
+
     // 0.5 and 0.50 are the same value: the player's spelling stays
     private static bool SameValue(string a, string b) =>
         a == b || (double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) &&
@@ -457,6 +497,8 @@ internal static unsafe class GraphicsTools
     {
         _current = GraphicsSettings.Default;
         _started = 0;
+        _read = false;
+        SpringStrengthApplied = null;
         _watch?.Dispose();
         _watch = null;
         _save?.Dispose();

@@ -83,6 +83,8 @@ constexpr char kRiddenRow[] = "creature_control.flight.ridden";
 constexpr char kRiddenAvailable[] = R"(players can fly on creatures; off with "riding": {"playerFlight": false})";
 constexpr char kBodyRow[] = "creature_control.flight.body";
 constexpr char kBodyAvailable[] = "a flight can give the creature a collision body of its own, which turns with it in the air";
+constexpr char kStepHeightRow[] = "creature_control.flight.step_height";
+constexpr char kStepHeightAvailable[] = "a flight's body can say how far above the feet the game looks for ground to hold it";
 constexpr char kLandingAvailable[] = "controlled landing with registered-collider clearance: known shapes, terrain and "
                                      "buildings are checked; a shape the game hasn't registered yet isn't seen";
 
@@ -141,6 +143,7 @@ struct Flight {
     FlightVector before{};
     FlightTurn ran{};      // what the step before this Pre was given, all zero when Kiln gave it nothing
     bool shaped = false;  // `body` is what it collides with in the air (flight_contact.h)
+    bool stepped = false;  // and its step_height counts, not the template's
     KilnFlightBody body{};
     bool read = false;            // somebody reads this flight, so what it hits is kept
     KilnFlightContact contact{};  // the last one, step 0: none
@@ -215,7 +218,7 @@ std::unordered_map<KilnEntity, uint32_t> noted_in_air;  // tick thread: body -> 
 bool ridden_held = false;
 uint32_t ridden_reported = KILN_CAP_REASON_SESSION;
 std::string ridden_said;
-uint32_t body_reported = KILN_CAP_REASON_SESSION;
+uint32_t body_reported = KILN_CAP_REASON_SESSION, step_height_reported = KILN_CAP_REASON_SESSION;
 std::atomic<uintptr_t> server_storage{0};
 std::atomic<bool> frame_ready{false};
 // The lines a flying body doesn't cross: kEdgeMargin inside the sides of the playable area. Unknown: none. Tick thread.
@@ -1351,12 +1354,17 @@ void ridden_status(uint32_t flight_reason, const std::string& flight_why) {
     report_ridden(KILN_CAP_REASON_NONE, kRiddenAvailable);
 }
 
-// The row of a flight's own body: the flight itself and the places in the game's sweep.
-void body_status(uint32_t reason, std::string why) {
-    if (reason == KILN_CAP_REASON_NONE) reason = flight_body_state(&why);
-    if (reason == body_reported) return;
-    body_reported = reason;
-    flight_body_report(reason, reason == KILN_CAP_REASON_NONE ? std::string(kBodyAvailable) : why);
+// The rows of a flight's own body and of its step height: the flight itself and the places in the game's movement step.
+void body_status(const uint32_t flight, const std::string& flight_why) {
+    const bool flies = flight == KILN_CAP_REASON_NONE;
+    std::string why = flight_why;
+    const uint32_t body = flies ? flight_body_state(&why) : flight;
+    if (body != body_reported) flight_body_report(body, body == KILN_CAP_REASON_NONE ? std::string(kBodyAvailable) : why);
+    body_reported = body;
+    const uint32_t height = flies ? flight_step_height_state(&why) : flight;
+    if (height != step_height_reported)
+        flight_step_height_report(height, height == KILN_CAP_REASON_NONE ? std::string(kStepHeightAvailable) : why);
+    step_height_reported = height;
 }
 
 void status(uint32_t reason, const std::string& why) {
@@ -1542,7 +1550,7 @@ struct Request {
     MomentumTuning momentum{};
     bool take_off = false;  // the 0.2.0-dev.33.28 call: with a style, and it takes a flying body over at its speed
     uint32_t style = KILN_TAKE_OFF_LIFT;
-    bool shaped = false;
+    bool shaped = false, stepped = false;
     KilnFlightBody body{};
 };
 
@@ -1635,6 +1643,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     f.running = running;
     f.answers = q.take_off;
     f.shaped = q.shaped;
+    f.stepped = q.stepped;
     f.body = q.body;
     f.coasting = running;  // the speed of the run is kept, the mode takes over from it
     if ((flags & kFlying) && !action) {
@@ -1678,6 +1687,7 @@ void follow_in_the_air() {
             InTheAir creature;
             creature.entity = entity;
             creature.body = shaped ? &f.body : nullptr;
+            creature.stepped = shaped && f.stepped;
             creature.read = read;
             if (shaped) attitude_next(entity, creature.rotation);
             velocity_of(entity, creature.velocity);
@@ -1840,8 +1850,10 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         return false;
     }
     attitude_init(world, attitude_layout);
-    contact_init(world, body_layout, contact_layout, kiln_caps_held(caps, str(kBodyRow)));
+    contact_init(world, body_layout, contact_layout, kiln_caps_held(caps, str(kBodyRow)),
+                 kiln_caps_held(caps, str(kStepHeightRow)));
     flight_body_report(KILN_CAP_REASON_SESSION, "awaiting the ordered flight program in the server world");
+    flight_step_height_report(KILN_CAP_REASON_SESSION, "awaiting the ordered flight program in the server world");
     // After both succeed the core retires them with the service owner. No DLL teardown callback.
     active_tap = active_sub.detach();
     neutral_tap = neutral_sub.detach();
@@ -2278,10 +2290,12 @@ KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority* a, const 
                            KilnFlightState* out) {
     no_answer(out);
     if (!a || !t || !out || out->size < sizeof *out || a->body.reserved || t->size < offsetof(KilnFlightTakeOff, body) ||
-        t->style > KILN_TAKE_OFF_RUNNING || (t->flags & ~uint32_t{KILN_TAKE_OFF_PROFILE | KILN_TAKE_OFF_BODY}) || t->reserved)
+        t->style > KILN_TAKE_OFF_RUNNING || t->reserved ||
+        (t->flags & ~uint32_t{KILN_TAKE_OFF_PROFILE | KILN_TAKE_OFF_BODY | KILN_TAKE_OFF_STEP_HEIGHT}))
         return KILN_ERR_INVALID_ARGUMENT;
-    const bool shaped = t->flags & KILN_TAKE_OFF_BODY;
-    if (shaped && (t->size < sizeof *t || !valid_flight_body(t->body))) return KILN_ERR_INVALID_ARGUMENT;
+    const bool shaped = t->flags & KILN_TAKE_OFF_BODY, stepped = t->flags & KILN_TAKE_OFF_STEP_HEIGHT;
+    if (stepped && !shaped) return KILN_ERR_INVALID_ARGUMENT;
+    if (shaped && (t->size < sizeof *t || !valid_flight_body(t->body, stepped))) return KILN_ERR_INVALID_ARGUMENT;
     if (shaped) {
         bool far_end = false;
         for (const float n : {t->body.from[0], t->body.from[1], t->body.from[2], t->body.to[0], t->body.to[1], t->body.to[2]})
@@ -2298,6 +2312,7 @@ KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority* a, const 
     q.take_off = true;
     q.style = t->style;
     q.shaped = shaped;
+    q.stepped = stepped;
     if (shaped) q.body = t->body;
     q.defaults = !(t->flags & KILN_TAKE_OFF_PROFILE);
     if (!q.defaults) {
@@ -2561,6 +2576,10 @@ KilnResult read_whole(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightR
         if (f->shaped && flight_body_state(nullptr) == KILN_CAP_REASON_NONE) {
             out->body = f->body;
             out->flags |= KILN_FLIGHT_READING_BODY;
+            if (f->stepped && flight_step_height_state(nullptr) == KILN_CAP_REASON_NONE)
+                out->flags |= KILN_FLIGHT_READING_STEP_HEIGHT;
+            else
+                out->body.step_height = 0;
         }
         if (f->velocity_order && f->pivoted) {
             std::memcpy(out->pivot, f->pivot, sizeof out->pivot);
@@ -2807,7 +2826,7 @@ void flight_reset_for_test() {
     ridden_held = false;
     ridden_reported = KILN_CAP_REASON_SESSION;
     ridden_said.clear();
-    body_reported = KILN_CAP_REASON_SESSION;
+    body_reported = step_height_reported = KILN_CAP_REASON_SESSION;
     world = nullptr;
     queries = nullptr;
     caps = nullptr;

@@ -358,8 +358,10 @@ if (Visuals.Available && Visuals.BodyAvailable)
   inventory/character/tinting pages', main-menu character list's, and `Ui.CreateCharacterPreview`'s figures (tinting,
   character list and `Ui.CreateCharacterPreview` since 0.2.0-dev.33.45;
   [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local `SetLocalPreview` rides
-  `ResolveEquipmentVisuals` on the player's own pages. The journal's NPC directory and `Ui.CreateEntityPreview` are left
-  untouched. Not yet seen in a live client.
+  `ResolveEquipmentVisuals` on the player's own pages, and since 0.2.0-dev.33.46 a body-part one also shows on the creator's
+  figure. `Visuals.Set` needs a character in a world: to show a body part in the creator, use
+  [`CharacterEditor.SetPreview`](character-editor.md#an-add-ons-body-parts-beside-another-mods-sliders-since-020-dev3346).
+  The journal's NPC directory and `Ui.CreateEntityPreview` are left untouched. Not yet seen in a live client.
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`
@@ -386,7 +388,8 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   attachments follow, because the animation's slot matrices read that transform (RE: character-editor-body.md R4).
   This draws the height on all three axes. Since 0.2.0-dev.33.34 `Width` and the
   [proportions](appearance.md#proportions-since-020-dev3334) are drawn as bone sizes (`visuals.body_proportions`), sent
-  on `kiln:body-proportions`; not yet seen in a real game. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
+  on `kiln:body-proportions`; not yet seen in a real game. Since 0.2.0-dev.33.46 a shape's
+  [bones of mods' sets](appearance.md#bones-of-mods-sets-since-020-dev3346) are sent on `kiln:own-bone-shapes`; not yet seen in a real game. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
   scale while the hand followed all three ([draw path](../../re/character-editor-body.md), section 3.1).
 - **Feet on the ground** (`visuals.body_feet`, client, since 0.2.0-dev.33.42): the game's foot solver expects the ground's
   normal to be one long, and on a body drawn at another size it isn't. Before, a shaped player stood up to a few

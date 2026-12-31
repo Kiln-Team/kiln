@@ -3,7 +3,8 @@
 // Reads the game's active main-menu character-selection save slots from native kiln.character_editor (get_slots),
 // resolves each slot's look from sidecar + DrawnLookCache, raises CharacterLookDisplayingEvent once per change
 // (display-only, never saved or sent), and pushes per-slot body shape, parts, placed parts, regions, body tints,
-// and hair/beard gradient into native preview_slot + selection_figure. Clears immediately on entering a world.
+// and hair/beard gradient into native preview_slot + selection_figure (the shape's own bones: own_bones
+// set_preview_shapes). Clears immediately on entering a world.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -96,7 +97,7 @@ internal static class CharacterSelectionLooks
         if (mode == CharacterEditorMode.Creation && host.ReadState(out var st) == 0 && st.Mode == CharacterEditorNative.ModeCreator)
             creatorSlot = st.Slot;
 
-        var catalogVersion = ModLooks.Version + BodyPlaceCatalog.Version + StandInItems.Version;
+        var catalogVersion = ModLooks.Version + BodyPlaceCatalog.Version + StandInItems.Version + BoneCatalog.Version;
         var sidecarVersion = Volatile.Read(ref _sidecarVersion);
         var hasEventSubs = Events.HasSubscribers<CharacterLookDisplayingEvent>();
 

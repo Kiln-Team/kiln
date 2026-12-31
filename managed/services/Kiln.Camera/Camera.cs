@@ -271,7 +271,7 @@ public static unsafe class Camera
             new CameraVisualSnapshot(pose, v.FovRadians * (180f / MathF.PI), v.Aspect, v.Near, v.Far, v.Frame, v.TargetSampleStep, v.Generation, age)
             {
                 HeldCloserMetres = v.HeldCloserMetres, TargetSpeed = v.TargetSpeed, TargetTurnRate = v.TargetTurnRate, TiltDegrees = v.TiltDegrees,
-                KickMetres = new Vector3(v.KickX, v.KickY, v.KickZ),
+                KickMetres = new Vector3(v.KickX, v.KickY, v.KickZ), TurnYawDegrees = v.TurnYawDegrees, TurnPitchDegrees = v.TurnPitchDegrees,
             });
     }
 
@@ -420,7 +420,7 @@ public static unsafe class Camera
         if ((r.Parts & CameraNative.PartClip) != 0) parts.Add("clip");
         if ((r.Parts & CameraNative.PartCut) != 0) parts.Add("cutAbove");
         if ((r.Parts & CameraNative.PartSlope) != 0) parts.Add("cutSlope");
-        if ((r.Parts & CameraNative.PartDetail) != 0) parts.Add("detailCentre");
+        if ((r.Parts & CameraNative.PartDetail) != 0) parts.Add("detailCenter");
         if ((r.Parts & CameraNative.PartRadius) != 0) parts.Add("detailRadius");
         if ((r.Parts & CameraNative.PartShake) != 0) parts.Add("shake");
         return parts.Count == 0 ? "camera" : string.Join(", ", parts);

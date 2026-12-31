@@ -96,12 +96,20 @@ def run(side, exe, scan):
           f"{side} both authority calls provide the observed Access and the matching output words")
     handle = constant("rules/altar.removal_handle")
     kind = constant("rules/altar.removal_kind")
+    removal_zones = constant("rules/altar.removal_zones")
     removal_layout = symbol("rules/AltarRemovalLayout")
-    check(removal_layout < removal < removal_layout + 256, f"{side} removal target layout belongs to the matched path")
+    build_area = symbol("rules/AltarRemovalBuildArea")
+    check(removal_layout < build_area < removal < removal_layout + 256,
+          f"{side} removal build-area and inhibitor sites belong to the matched path")
     validate = instructions(removal_layout, 33)
     check(validate[0] == f"mov rbx, qword ptr [rsi + {handle:#x}]" and
           f"cmp byte ptr [rsi + {kind:#x}], r15b" in validate,
           f"{side} removal reads the same target handle and kind as the game's validation")
+    build_area_seq = instructions(build_area - 16, 24)
+    check(build_area_seq[:2] == [f"mov rcx, qword ptr [rdi + {removal_zones:#x}]", "lea rdx, [rsi + 0x40]"] and
+          build_area_seq[2].startswith("call ") and build_area_seq[3] == "test al, al" and
+          build_area_seq[4].startswith("je ") and instructions(build_area, 8)[0] == "test al, al",
+          f"{side} removal build-area waiver sits on BuildAreaIntersects' al test before the inhibitor query")
     result = constant("rules/altar.removal_result")
     remove_args = instructions(removal - 19, 33)
     check(f"lea rcx, [rsp + {result:#x}]" in remove_args and f"cmp byte ptr [rsp + {result:#x}], 0" in remove_args,

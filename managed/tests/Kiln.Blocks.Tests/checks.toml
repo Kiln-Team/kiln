@@ -21,4 +21,5 @@ reads = [
     "sigdb/builds/server/*.json",
     "sigdb/typealias/server/*.json",
     "sigdb/types/server/*.json",
+    "tools/modelcook/tests/fixtures/bone-rig/*",
 ]

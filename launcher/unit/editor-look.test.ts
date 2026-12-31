@@ -214,12 +214,42 @@ test("the body size tab writes the layer's height and width and keeps the factor
   expect(L.sameLayer(wider, L.readLayer(L.layerJson(wider)))).toBe(true);
   expect(L.shapeOf(wider.shape)).toEqual({ height: 1.25, width: 1.15, labels: 1.25, colliders: 1.25, step: 0.8, camera: 1.25 });
   // the game's normal size takes the size out; a size that draws as the game's is none; an empty layer is none
-  expect(L.withShape(wider, null)).toEqual({ ...wider, shape: null });
+  const plain = L.readLayer({ Skin: 9, Shape: { Height: 1.2, Step: 0.8 } });
+  expect(L.withShape(plain, null)).toEqual({ ...plain, shape: null });
   expect(L.withShape(blank, null)).toBeNull();
   expect(L.withShape(null, { height: 1 })).toBeNull();
   expect(L.withShape(null, { height: 1, width: 1 })).toBeNull();
   expect(L.clearLayer(wider, ["shape"])).toEqual({ ...wider, shape: null });
   expect(L.clearLayer(blank, ["shape"])).toBeNull();
+});
+
+test("proportions and the bones of mods' sets stay when the body size is changed or taken off", () => {
+  const Proportions = { Legs: { Length: 0.75, Thickness: 1.3 } };
+  const OwnBones = { "elf:head/ear_L": { s: [1, 1.3, 1] }, "gone:set/tail": { o: [0, 0.1, 0], r: [0, 0.6, 0, 0.8] } };
+  const kept = L.readLayer({ Shape: { Height: 1.2, Width: null, Labels: null, Colliders: null, Step: null, Camera: null, Proportions, OwnBones } });
+  // read and written again as it was
+  expect(L.layerJson(kept).Shape).toEqual({ Height: 1.2, Width: null, Labels: null, Colliders: null, Step: null, Camera: null, Proportions, OwnBones });
+  expect(L.withShape(kept, { height: 1.1 }).shape).toMatchObject({ Height: 1.1, Proportions, OwnBones });
+  const off = L.withShape(kept, null);
+  expect(off.shape).toEqual({ Height: 1, Width: null, Labels: null, Colliders: null, Step: null, Camera: null, Proportions, OwnBones });
+  expect(L.shapeOf(off.shape)).toBeNull();
+  expect(L.withShape(kept, { height: 1, width: 1 }).shape).toMatchObject({ Height: 1, Proportions, OwnBones });
+  // a server profile's shape, in its own words
+  expect(L.shapeExtras({ height: 1.1, proportions: { legs: { length: 1.2 } }, ownBones: {} })).toEqual({ proportions: { legs: { length: 1.2 } }, ownBones: {} });
+  expect(L.shapeExtras({ height: 1.1 })).toBeNull();
+  expect(L.shapeExtras(undefined)).toBeNull();
+  // a height picked after the size was taken off, or in a profile that only has these two: they stay, as on the way off
+  const proportions = { legs: { length: 1.2 } }, ownBones = { "elf:head/ear_L": { scale: [1, 1.3, 1] } };
+  expect(L.profileSize({ height: 1.1, step: 0.9, proportions, ownBones })).toEqual({ height: 1.1, step: 0.9 });
+  expect(L.profileSize({ proportions, ownBones })).toBeNull();
+  expect(L.profileSize(undefined)).toBeNull();
+  expect(L.withProfileSize({ height: 1.1, proportions, ownBones }, null)).toEqual({ proportions, ownBones });
+  expect(L.withProfileSize({ proportions, ownBones }, { height: 1.25 })).toEqual({ height: 1.25, proportions, ownBones });
+  expect(L.withProfileSize({ height: 1.1, step: 0.9, ownBones }, { height: 1.25 })).toEqual({ height: 1.25, ownBones });
+  expect(L.withProfileSize({ height: 1.1 }, null)).toBeNull();
+  expect(L.withProfileSize(undefined, { height: 1.1 })).toEqual({ height: 1.1 });
+  // a layer with nothing but adjusted bones is one
+  expect(L.readLayer({ Shape: { Height: 1, OwnBones } })).not.toBeNull();
 });
 
 test("the body parts tab sets, hides and gives back one slot at a time", () => {

@@ -82,15 +82,15 @@ Kiln.MapCustomPinChangeKind.Removed = 2 -> Kiln.MapCustomPinChangeKind
 Kiln.MapCustomPinChangeKind.Updated = 1 -> Kiln.MapCustomPinChangeKind
 Kiln.MapCustomPinChangedEvent
 Kiln.MapCustomPinChangedEvent.<Clone>$() -> Kiln.MapCustomPinChangedEvent!
-Kiln.MapCustomPinChangedEvent.CharacterKey.get -> string!
-Kiln.MapCustomPinChangedEvent.CharacterKey.init -> void
-Kiln.MapCustomPinChangedEvent.Deconstruct(out Kiln.MapCustomPinChangeKind Kind, out string! CharacterKey, out Kiln.MapCustomPin? Pin) -> void
+Kiln.MapCustomPinChangedEvent.Deconstruct(out Kiln.MapCustomPinChangeKind Kind, out string! StorageKey, out Kiln.MapCustomPin? Pin) -> void
 Kiln.MapCustomPinChangedEvent.Equals(Kiln.MapCustomPinChangedEvent? other) -> bool
 Kiln.MapCustomPinChangedEvent.Kind.get -> Kiln.MapCustomPinChangeKind
 Kiln.MapCustomPinChangedEvent.Kind.init -> void
-Kiln.MapCustomPinChangedEvent.MapCustomPinChangedEvent(Kiln.MapCustomPinChangeKind Kind, string! CharacterKey, Kiln.MapCustomPin? Pin) -> void
+Kiln.MapCustomPinChangedEvent.MapCustomPinChangedEvent(Kiln.MapCustomPinChangeKind Kind, string! StorageKey, Kiln.MapCustomPin? Pin) -> void
 Kiln.MapCustomPinChangedEvent.Pin.get -> Kiln.MapCustomPin?
 Kiln.MapCustomPinChangedEvent.Pin.init -> void
+Kiln.MapCustomPinChangedEvent.StorageKey.get -> string!
+Kiln.MapCustomPinChangedEvent.StorageKey.init -> void
 Kiln.MapCustomPinKind
 Kiln.MapCustomPinKind.<Clone>$() -> Kiln.MapCustomPinKind!
 Kiln.MapCustomPinKind.Deconstruct(out string! ModId, out string! Id, out string! DisplayName, out Kiln.MarkerIcon FallbackIcon, out Kiln.Color DefaultColor, out bool ShowOnCompass, out bool ShowInWorld, out bool HasCustomIcon) -> void
@@ -157,7 +157,6 @@ static Kiln.MapCustomPinKind.operator !=(Kiln.MapCustomPinKind? left, Kiln.MapCu
 static Kiln.MapCustomPinKind.operator ==(Kiln.MapCustomPinKind? left, Kiln.MapCustomPinKind? right) -> bool
 static Kiln.MapCustomPinKindSpec.operator !=(Kiln.MapCustomPinKindSpec? left, Kiln.MapCustomPinKindSpec? right) -> bool
 static Kiln.MapCustomPinKindSpec.operator ==(Kiln.MapCustomPinKindSpec? left, Kiln.MapCustomPinKindSpec? right) -> bool
-static Kiln.MapCustomPins.ActiveCharacter.get -> string?
 static Kiln.MapCustomPins.Available.get -> bool
 static Kiln.MapCustomPins.Changed -> System.Action<Kiln.MapCustomPinChangedEvent!>?
 static Kiln.MapCustomPins.FindKind(string! modId, string! kindId) -> Kiln.MapCustomPinKind?
@@ -169,6 +168,7 @@ static Kiln.MapCustomPins.Pins.get -> System.Collections.Generic.IReadOnlyList<K
 static Kiln.MapCustomPins.Place(Kiln.MapCustomPinKind! kind, Kiln.WorldPosition position, string! note = "", Kiln.Color? color = null, bool? showOnCompass = null, bool? showInWorld = null) -> Kiln.MapCustomPin?
 static Kiln.MapCustomPins.RegisterKind(Kiln.MapCustomPinKindSpec! spec) -> System.IDisposable!
 static Kiln.MapCustomPins.Remove(string! pinId) -> bool
+static Kiln.MapCustomPins.StorageKey.get -> string?
 static Kiln.MapCustomPins.Update(string! pinId, string? note = null, Kiln.Color? color = null, Kiln.WorldPosition? position = null, bool? showOnCompass = null, bool? showInWorld = null) -> Kiln.MapCustomPin?
 static Kiln.MapPinSize.Available.get -> bool
 static Kiln.MapPinSize.Scale.get -> double

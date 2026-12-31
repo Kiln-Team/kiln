@@ -211,6 +211,24 @@ public static unsafe partial class Items
         return sel == null ? ItemInstanceRef.None : ItemInstances.At(player, PlayerSlots.Equipment(sel, slot));
     }
 
+    /// <summary>What <see cref="Held"/> and then <see cref="Equipped"/> for each of <paramref name="slots"/> give, in that
+    /// order, with one read of the player's slot selection and one of their inventories for all of them (the calls one by one
+    /// read every item the player carries each time). At most 63 slots. Tick thread.</summary>
+    internal static ItemInstanceRef[] HeldAndEquipped(EntityId player, ReadOnlySpan<EquipmentSlot> slots)
+    {
+        Services.RequireTickThread("Items.Equipped");
+        if (player.IsNone) throw new ArgumentException("no player", nameof(player));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(slots.Length, 63, nameof(slots));
+        ItemInstances.Require();
+        var items = new ItemInstanceRef[1 + slots.Length];
+        if (PlayerSlots.Selection(player) is not { } sel) return items;
+        Span<SlotId> cells = stackalloc SlotId[items.Length];
+        cells[0] = PlayerSlots.Held(sel);
+        for (var i = 0; i < slots.Length; i++) cells[i + 1] = PlayerSlots.Equipment(sel, slots[i]);
+        ItemInstances.At(player, cells, items);
+        return items;
+    }
+
     /// <summary>The inventory slot an equipment slot of <paramref name="player"/> selects now: the page and index of what
     /// the game uses for it, for a plain stack (arrows, a spell, bait) too, and for a slot of one of the player's own
     /// storages that <see cref="Equip"/> selected in place with <see cref="EquipOptions.InPlace"/>. Since 0.2.0-dev.32.37
@@ -418,37 +436,61 @@ internal static unsafe class ItemInstances
     /// no inventory or the inventory is not initialized yet. Tick thread.</summary>
     internal static IReadOnlyList<ItemInstanceInfo> ReadHolder(EntityId holder, out bool initialized)
     {
+        var buf = RawHolder(holder, out var n, out initialized);
+        if (n == 0)
+        {
+            KeepBuffer(buf);
+            return [];
+        }
+        var list = new List<ItemInstanceInfo>(n);
+        var followed = ItemTracker.Count > 0;
+        for (var i = 0; i < n; i++)
+        {
+            if ((buf[i].Flags & ItemsNative.InstFound) == 0) continue;
+            var info = InfoOf(in buf[i]);
+            if (followed) ItemTracker.Observe(info.Item, info.Location);
+            list.Add(info);
+        }
+        KeepBuffer(buf);
+        return list;
+    }
+
+    // The buffer of the last holder read, kept for the next one. A read takes it and gives it back when it is done, so a read
+    // made inside another one (a followed item's move handler) works with a buffer of its own.
+    private static ItemsNative.Instance[]? _holderBuffer;
+    private const int MaxKeptBuffer = 1024;
+
+    private static void KeepBuffer(ItemsNative.Instance[] buf)
+    {
+        if (buf.Length is > 0 and <= MaxKeptBuffer) Volatile.Write(ref _holderBuffer, buf);
+    }
+
+    // The native read behind ReadHolder and At: the first `count` entries of the array it returns (KeepBuffer takes it back).
+    private static ItemsNative.Instance[] RawHolder(EntityId holder, out int count, out bool initialized)
+    {
         Services.RequireTickThread("ItemInstances.ReadHolder");
         Require();
+        count = 0;
         initialized = false;
         if (holder.IsNone) return [];
-        var cap = 64u;
+        var buf = Interlocked.Exchange(ref _holderBuffer, null) is { Length: > 0 } kept ? kept : new ItemsNative.Instance[64];
         while (true)
         {
-            var buf = new ItemsNative.Instance[cap];
             uint n = 0;
             byte init = 0;
             int rc;
             fixed (ItemsNative.Instance* p = buf)
-                rc = Items.V4->ReadHolder(holder.Value, p, cap, (uint)sizeof(ItemsNative.Instance), &n, &init);
-            if (rc == ItemsNative.NotFound) return [];
-            if (rc == ItemsNative.BufferTooSmall && cap < 65536)
+                rc = Items.V4->ReadHolder(holder.Value, p, (uint)buf.Length, (uint)sizeof(ItemsNative.Instance), &n, &init);
+            if (rc == ItemsNative.NotFound) return buf;
+            if (rc == ItemsNative.BufferTooSmall && buf.Length < 65536)
             {
-                cap = Math.Max(cap * 2, n + 16);
+                buf = new ItemsNative.Instance[Math.Max(buf.Length * 2, (int)Math.Min(n, 1u << 20) + 16)];
                 continue;
             }
             Check(rc == ItemsNative.BufferTooSmall ? ItemsNative.Ok : rc, "ItemInstances.ReadHolder");
             initialized = init != 0;
-            var list = new List<ItemInstanceInfo>((int)Math.Min(n, cap));
-            var followed = ItemTracker.Count > 0;
-            for (var i = 0; i < n && i < cap; i++)
-            {
-                if ((buf[i].Flags & ItemsNative.InstFound) == 0) continue;
-                var info = InfoOf(in buf[i]);
-                if (followed) ItemTracker.Observe(info.Item, info.Location);
-                list.Add(info);
-            }
-            return list;
+            count = (int)Math.Min(n, (uint)buf.Length);
+            return buf;
         }
     }
 
@@ -530,9 +572,35 @@ internal static unsafe class ItemInstances
     internal static ItemInstanceRef At(EntityId holder, SlotId slot)
     {
         if (slot.IsNone) return ItemInstanceRef.None;
-        foreach (var info in ReadHolder(holder, out _))
-            if (info.Location.Slot == slot) return info.Item;
-        return ItemInstanceRef.None;
+        Span<ItemInstanceRef> one = [ItemInstanceRef.None];
+        At(holder, [slot], one);
+        return one[0];
+    }
+
+    /// <summary>The item entity in each of <paramref name="slots"/>, as <see cref="At(EntityId, SlotId)"/> gives it, with one
+    /// read of the holder's inventories for all of them (none when every slot is none).</summary>
+    internal static void At(EntityId holder, ReadOnlySpan<SlotId> slots, Span<ItemInstanceRef> items)
+    {
+        items[..slots.Length].Clear();
+        if (!slots.ContainsAnyExcept(default(SlotId))) return;
+        var buf = RawHolder(holder, out var n, out _);
+        var followed = ItemTracker.Count > 0;
+        ulong matched = 0;  // the first item entity in a slot is the one (64 slots a call at most)
+        for (var i = 0; i < n; i++)
+        {
+            ref readonly var x = ref buf[i];
+            if ((x.Flags & ItemsNative.InstFound) == 0) continue;
+            var location = LocationOf(in x);
+            var item = RefOf(in x);
+            if (followed) ItemTracker.Observe(item, location);
+            for (var k = 0; k < slots.Length; k++)
+            {
+                if ((matched >> k & 1) != 0 || slots[k].IsNone || slots[k] != location.Slot) continue;
+                matched |= 1ul << k;
+                items[k] = item;
+            }
+        }
+        KeepBuffer(buf);
     }
 }
 
@@ -855,16 +923,22 @@ internal static unsafe class ItemTracker
     }
 
     // ---- the per-step read ----
+    // The step's own, kept from step to step (only Step uses them, on the tick thread).
+    private static readonly List<Followed> Batch = new();
+    private static ItemsNative.Instance[] _read = [];
+
     private static void Step(ulong step)
     {
-        List<Followed> batch;
+        var batch = Batch;
         lock (Gate)
         {
             if (ByRef.Count == 0) return;
-            batch = Pick();
+            Pick(batch);
         }
         if (batch.Count == 0 || !ItemInstances.On) return;
-        var buf = new ItemsNative.Instance[batch.Count];
+        if (_read.Length < batch.Count) _read = new ItemsNative.Instance[batch.Capacity];
+        var buf = _read.AsSpan(0, batch.Count);
+        buf.Clear();
         for (var i = 0; i < batch.Count; i++) buf[i].Entity = batch[i].Item.Entity.Id.Value;
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try
@@ -908,9 +982,9 @@ internal static unsafe class ItemTracker
 
     // Gate held. This step's reads: the rechecks first (oldest first, at most RechecksPerStep), then the next items of the
     // rotation (Budget of them; 0 = all), never one twice.
-    private static List<Followed> Pick()
+    private static void Pick(List<Followed> batch)
     {
-        var batch = new List<Followed>();
+        batch.Clear();
         for (var i = 0; i < Rechecks.Count && batch.Count < RechecksPerStep; i++) batch.Add(Rechecks[i]);
         var want = Budget <= 0 ? ByRef.Count : Math.Min(Budget, ByRef.Count);
         var taken = 0;
@@ -927,7 +1001,6 @@ internal static unsafe class ItemTracker
             taken++;
             if (!f.Rechecking || batch.IndexOf(f) < 0) batch.Add(f);  // a recheck already in the batch is not read twice
         }
-        return batch;
     }
 
     /// <summary>A fresh read through <see cref="ItemInstances"/> (the store's reads at a save) saw a followed item: its

@@ -6,7 +6,7 @@ This page lists the built-in game functions a mod may call or hook, and the poin
 
 From mod API 0.2.64, both C# views and the native registry also list [community game functions](../community-libraries.md#share-a-game-function) while their providers are loaded. Look them up by provider and member ID, such as `orchard:api.harvest`. Use the provider's typed contract with `Context.Libraries` to call or hook the function. Compatible [numeric hooks](../../services/hooks.md#share-a-hook-with-another-mod) share the same subscription order and override winner. The table below covers built-in entries.
 
-- Version: 1.0.0, stable
+- Version: 1.0.2, stable
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
@@ -337,7 +337,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `combat.regenProgram` | Combat: Regen Program | both | jobWorker | service | taps only | `combat.regen` | regenAdd |
 | `rules.cursorFlags` | Rules: Cursor Flags | both | jobWorker | service | taps only | `-` | cursorFlagsStored, cursorFlagsOccupied, altarPlacementFinal |
 | `rules.altarCursorMain` | Rules: Altar Cursor Main | both | jobWorker | service | taps only | `rules.active_altar_placement` | altarPlacementCapture |
-| `rules.altarRemovalCheck` | Rules: Altar Removal Check | both | jobWorker | service | taps only | `rules.active_altar_removal` | altarRemovalInhibitor |
+| `rules.altarRemovalCheck` | Rules: Altar Removal Check | both | jobWorker | service | taps only | `rules.active_altar_removal` | altarRemovalInhibitor, altarRemovalBuildArea |
 | `rules.actorRotation` | Rules: Actor Rotation | both | jobWorker | service | taps only | `rules.glide_steer` | glideSteer |
 | `rules.fillUiHealthbar` | Rules: Fill Ui Healthbar | client | clientMain | service | taps only | `rules.healthbar_guard` | healthbarRay |
 | `rules.hudCompass` | Rules: Hud Compass | client | clientMain | service | taps only | `-` | playerCompassDistance |
@@ -3980,7 +3980,7 @@ Scope anchor for CursorFlags (build cursor refusal flag computation) mid-functio
 
 ### `rules.altarRemovalCheck`
 
-Scope anchor for Shared altar removal inhibitor check mid-function tap(s).
+Scope anchor for shared removal build-area and inhibitor check mid-function tap(s).
 
 - Stable id: `0x0036020b`
 - Side and thread: both, jobWorker
@@ -3992,6 +3992,7 @@ Scope anchor for Shared altar removal inhibitor check mid-function tap(s).
 | Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
 |---|---|---|---|---|---|---|
 | `altarRemovalInhibitor` | observe (mutates memory) | no | `rules.active_altar_removal` | stackPtr, cursorCtx, candidateTarget | - | `0x0` |
+| `altarRemovalBuildArea` | modify | no | `rules.active_altar_removal` | inBuildArea, cursorCtx, candidateTarget | inBuildArea | `0x10000` |
 
 ### `rules.actorRotation`
 

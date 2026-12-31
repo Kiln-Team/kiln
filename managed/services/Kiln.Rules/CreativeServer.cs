@@ -252,13 +252,35 @@ public static class CreativeTools
     {
         if (!ItemsReady()) return Array.Empty<ItemInfo>();
         var all = Items.All;
-        if (!ReferenceEquals(all, _catalogFrom))
-        {
-            _catalog = all.Where(i => CreativeCatalog.Listed(i.Id, i.Name, i.Flags)).OrderBy(i => i.Category).ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            _catalogFrom = all;
-        }
-        return _catalog;
+        if (Volatile.Read(ref _catalog) is { } made && ReferenceEquals(all, made.From)) return made.Items;
+        return MakeCatalog(all).Items;
+    }
+
+    // The catalogue of one item list, published whole: a worker makes the menu's first one (PrepareCatalog).
+    private sealed record Listing(IReadOnlyList<ItemInfo> From, IReadOnlyList<ItemInfo> Items);
+    private static Listing? _catalog;
+    private static Task? _preparing;  // tick thread
+
+    private static Listing MakeCatalog(IReadOnlyList<ItemInfo> all)
+    {
+        var made = new Listing(all, all.Where(i => CreativeCatalog.Listed(i.Id, i.Name, i.Flags)).OrderBy(i => i.Category)
+            .ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase).ToArray());
+        Volatile.Write(ref _catalog, made);
+        return made;
+    }
+
+    /// <summary>Makes <see cref="Catalog"/>'s list on a worker, for the menu. An item's first name reads the item's data, and
+    /// the list needs the name of every item: about 80 ms for the game's 4,400, which one step waited for when the menu first
+    /// opened. The item list and the names are for any thread. Null when there is nothing to wait for: the list is made, or
+    /// the items are not here yet.</summary>
+    [TickThreadOnly]
+    internal static Task? PrepareCatalog()
+    {
+        if (_preparing is { IsCompleted: false } running) return running;
+        _preparing = null;
+        if (!ItemsReady()) return null;
+        if (Volatile.Read(ref _catalog) is { } made && ReferenceEquals(Items.All, made.From)) return null;
+        return _preparing = Task.Run(static () => { MakeCatalog(Items.All); });
     }
 
     /// <summary>The catalogue items <paramref name="player"/> has found: the game's item knowledge (keyed by the item
@@ -288,9 +310,6 @@ public static class CreativeTools
         var found = Knowledge.List(player).Where(k => k.Value != 0).Select(k => k.Id).ToHashSet();
         return catalog.Where(i => found.Contains(i.Id.Value)).Select(i => i.Id).ToArray();
     }
-
-    private static IReadOnlyList<ItemInfo> _catalog = Array.Empty<ItemInfo>();
-    private static IReadOnlyList<ItemInfo>? _catalogFrom;
 
     internal static bool HasPermission(EntityId player)
     {
@@ -387,7 +406,7 @@ internal static class CreativeServer
                     : new CreativeResult(false, Creative.IsOn(player), "You may not use /creative.")), local, queuedMs);
                 return;
             case CreativeAsk.Catalog:
-                SendPage(player, req.Count, local);
+                WithCatalog(player, local, () => SendPage(player, req.Count, local));
                 return;
             case CreativeAsk.Backpack:
                 CreativeNet.SendBackpack(player, new CreativeBackpackMsg(Creative.IsOn(player) ? CreativeTools.BackpackSlots(player) : []), local);
@@ -412,10 +431,34 @@ internal static class CreativeServer
                 if (CreativeNet.ValidMapReport(req)) Creative.NoteMap(player, (int)req.Item, MapAllowed(player) ? req.Count : 0);
                 return;
             case CreativeAsk.Found:
-                var found = CreativeTools.Found(player);
-                CreativeNet.SendFound(player, new CreativeFoundMsg(found is not null, found?.Select(i => i.Value).ToArray() ?? []), local);
+                WithCatalog(player, local, () =>
+                {
+                    var found = CreativeTools.Found(player);
+                    CreativeNet.SendFound(player, new CreativeFoundMsg(found is not null, found?.Select(i => i.Value).ToArray() ?? []), local);
+                });
                 return;
         }
+    }
+
+    // Answers what needs the catalogue: now when it is made, else at the step after a worker made it. A world that closed or
+    // a player who left meanwhile (another may have the id) gets no answer.
+    private static void WithCatalog(EntityId player, bool local, Action answer)
+    {
+        if (CreativeTools.PrepareCatalog() is not { } making)
+        {
+            answer();
+            return;
+        }
+        var session = CreativeNet.Session;
+        var peer = local ? null : Network.PeerOf(player);
+        making.ContinueWith(done =>
+        {
+            _ = done.Exception;  // a failed one: the answer makes the list itself, and says what is wrong
+            CreativeNet.Post(() =>
+            {
+                if (local ? CreativeNet.Hosting(out var self) && self == player : ReferenceEquals(Network.PeerOf(player), peer)) answer();
+            }, session);
+        }, TaskScheduler.Default);
     }
 
     private static async Task GiveAsync(EntityId player, CreativeRequest req, bool local, long queuedMs)

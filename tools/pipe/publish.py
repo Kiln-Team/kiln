@@ -65,6 +65,19 @@ def state_of(version):
 working = release.working
 
 
+@contextlib.contextmanager
+def _working_all(state, who, wait=0.0):
+    """Hold both the command lock (run.lock) and the folder lock (work.lock), always in that order."""
+    deadline = time.monotonic() + wait
+    with working(state, who, wait=wait, lock="run.lock") as got_run:
+        if not got_run:
+            yield False
+            return
+        left = max(1e-6, deadline - time.monotonic()) if wait else 0.0
+        with working(state, who, wait=left) as got_work:
+            yield got_work
+
+
 def machine_of(a):
     """`pc` is the machine that publishes: the one with the private file (release.private() was read before this)."""
     os.environ.setdefault("PIPE_SCOPE_NAME", SCOPES)
@@ -451,57 +464,63 @@ def run(pipe, a):
         raise PipeError(f"pipe run release:{version} always does all of it, on the machine with the private file: it takes --input, --cores, --ram-gb and --has; "
                         "for one check: pipe run STEP")
     state, machine = state_of(version), machine_of(a)
-    with working(state, "pipe run"):
-        if state.now()["public"]:
-            raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, "
-                            f"pipe undo {version} takes it back")
+    with working(state, "pipe run", lock="run.lock"):
         if not a.input:
+            with working(state, "pipe run"):
+                if state.now()["public"]:
+                    raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, "
+                                    f"pipe undo {version} takes it back")
+            # Leave work.lock free while build.start runs so its deliver step can place the folder; run.lock still refuses a second run or go.
             code, a.input = build(pipe, version)
             if code:
                 return code
-        given = runs_.folders_of(a.input)
-        lacks = [k for k in INPUTS if k not in given]
-        if lacks:
-            raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
-        with pipe.Loaded(a.input) as l:
-            newest = release.newest(l.tree.files)
-            if release.data_path(version) not in l.tree.files:
-                raise PipeError(f"{release.data_path(version)} does not exist: a release has one data file (tools/release/release.example.toml shows it)")
-            if newest != version:
-                raise PipeError(f"this commit has a data file for {newest} already, and its places are checked for that one: release {version} from a branch without it")
-            built = built_from(l, version)
-            data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
-            if data["test_keys"]:
-                raise PipeError(f"{release.data_path(version)}: {MADE_FOR_A_TEST}")
-            with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
-                checked = known.find(l, built, pipe.Store(pipe.places()[0]), run_folders(pipe), scratch)
-            pipe.say(f"these very files passed every check in {' and '.join(sorted({r['run'] for r in checked}))}")
-            if not any(known.made_it(r["steps"]) for r in checked):
-                pipe.say("NOTE     no run of pipe is known that made this folder: what is signed in it is as good as the machine that built it")
-            before = full_check(pipe, l, built, data)
-            mine = {}
-            if data["build"]:
-                release.set_values(release.build_values(data), over=True)
-            secrets(state)
-            for target in (HERE, CHECKS):
-                code, done = pipe.start(l, machine, target, excuse=excuse(data["accept"], earlier(pipe, target, checked)))
-                if code:
-                    return code
-                mine[target] = done
-            rid = write_receipt(pipe, l, checked, before, mine, state, version, data, built)
-        folder = state.folder(rid)
-        formats.write_atomic(f"{folder}/inputs.json", json.dumps({k: os.path.realpath(v) for k, v in given.items()}).encode())
-        state.note("prepare", receipt=rid)
-        with pipe.Loaded([*a.input, f"receipt={folder}/in"]) as l:
-            same_files(l, release.load_receipt(f"{folder}/in/receipt.json")[0])
-            code, _ = pipe.start(l, machine, READY, excuse=excuse(data["accept"], earlier(pipe, READY)),
-                                 before=lambda step: state.hold(l.tree.repo) if step.name in SENDS else "")
-        if code:
-            held = state.hold(l.tree.repo)
-            if held:
-                print(f"\n{held}\nno further step sends anything out. Once the hold is lifted, the same command again goes on")
-            return code
-        state.note("ready", receipt=rid)
+        with working(state, "pipe run"):
+            if state.now()["public"]:
+                raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, "
+                                f"pipe undo {version} takes it back")
+            given = runs_.folders_of(a.input)
+            lacks = [k for k in INPUTS if k not in given]
+            if lacks:
+                raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
+            with pipe.Loaded(a.input) as l:
+                newest = release.newest(l.tree.files)
+                if release.data_path(version) not in l.tree.files:
+                    raise PipeError(f"{release.data_path(version)} does not exist: a release has one data file (tools/release/release.example.toml shows it)")
+                if newest != version:
+                    raise PipeError(f"this commit has a data file for {newest} already, and its places are checked for that one: release {version} from a branch without it")
+                built = built_from(l, version)
+                data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
+                if data["test_keys"]:
+                    raise PipeError(f"{release.data_path(version)}: {MADE_FOR_A_TEST}")
+                with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
+                    checked = known.find(l, built, pipe.Store(pipe.places()[0]), run_folders(pipe), scratch)
+                pipe.say(f"these very files passed every check in {' and '.join(sorted({r['run'] for r in checked}))}")
+                if not any(known.made_it(r["steps"]) for r in checked):
+                    pipe.say("NOTE     no run of pipe is known that made this folder: what is signed in it is as good as the machine that built it")
+                before = full_check(pipe, l, built, data)
+                mine = {}
+                if data["build"]:
+                    release.set_values(release.build_values(data), over=True)
+                secrets(state)
+                for target in (HERE, CHECKS):
+                    code, done = pipe.start(l, machine, target, excuse=excuse(data["accept"], earlier(pipe, target, checked)))
+                    if code:
+                        return code
+                    mine[target] = done
+                rid = write_receipt(pipe, l, checked, before, mine, state, version, data, built)
+            folder = state.folder(rid)
+            formats.write_atomic(f"{folder}/inputs.json", json.dumps({k: os.path.realpath(v) for k, v in given.items()}).encode())
+            state.note("prepare", receipt=rid)
+            with pipe.Loaded([*a.input, f"receipt={folder}/in"]) as l:
+                same_files(l, release.load_receipt(f"{folder}/in/receipt.json")[0])
+                code, _ = pipe.start(l, machine, READY, excuse=excuse(data["accept"], earlier(pipe, READY)),
+                                     before=lambda step: state.hold(l.tree.repo) if step.name in SENDS else "")
+            if code:
+                held = state.hold(l.tree.repo)
+                if held:
+                    print(f"\n{held}\nno further step sends anything out. Once the hold is lifted, the same command again goes on")
+                return code
+            state.note("ready", receipt=rid)
     print(f"\nready: Kiln {version}. No launcher is offered it, and no page names it; its branch on GitHub shows the commits and the notes.\n"
           f"{state.hold(l.tree.repo) or 'nothing holds it'}\nwho may say go: {who_may(version, release.private().get('standing_go'))}")
     say_signs(state.signs(data["sign_off"], built))
@@ -864,7 +883,7 @@ def go(pipe, a):
     version = _version(a.version)
     p = release.private()
     state, machine = release.State(p["state"], version), machine_of(a)
-    with working(state, "pipe go"):
+    with _working_all(state, "pipe go"):
         n = state.now()
         rid = named(version, n, a.receipt, p.get("standing_go"))
         r, there = release.load_receipt(f"{state.folder(rid)}/in/receipt.json")
@@ -989,7 +1008,7 @@ def undo(pipe, a):
     state.note("undo", receipt=rid, by=a.by or runs_._person())   # from now on a go that runs starts no step
     alone, code = False, 0
     for wait in (5, 600):  # a second time only when a go was still at it: what its last step did while the first undo looked goes back too
-        with working(state, "pipe undo", wait=wait) as alone:
+        with _working_all(state, "pipe undo", wait=wait) as alone:
             if not alone:
                 pipe.say("pipe go still ends its last step: the manifests go back meanwhile" if wait == 5 else "pipe go does not end")
                 if wait != 5:

@@ -70,7 +70,7 @@ internal static partial class Compiler
 
     private static void CheckWorn(BlockContext ctx, WornLook l, bool named)
     {
-        CheckWornModel(ctx, l, named);
+        CheckWornModel(ctx, l, ctx.Mod.Id, named);
         if (l.Vfx is { } vfx)
         {
             VfxData.Lower(ctx, vfx, "vfx");
@@ -78,14 +78,15 @@ internal static partial class Compiler
         }
     }
 
-    private static void CheckPartLook(BlockContext ctx, WornLook look)
+    private static void CheckPartLook(BlockContext ctx, WornLook look, string owner)
     {
-        CheckWornModel(ctx, look);
+        CheckWornModel(ctx, look, owner);
         if (look.Vfx != null) ctx.Warn("look.vfx", "an effect on a worn look shows only on armor or vanity pieces");
     }
 
+    /// <param name="owner">The mod that wrote the look (<see cref="WornOwner"/>): its files and its bone sets are the look's.</param>
     /// <param name="named">A look by itself (wornLooks): a wing alone is one, for a cosmetic glider. On the body it is none.</param>
-    private static void CheckWornModel(BlockContext ctx, WornLook l, bool named = false)
+    private static void CheckWornModel(BlockContext ctx, WornLook l, string owner, bool named = false)
     {
         if (l.Like == null && l.Model == null && !(named && l.Animated != null))
             throw new BlockError(ctx.Block, "model", "a look says what it is: a model, or an item it looks like" + (l.Animated == null ? "" : " (animated is only for a cosmetic glider)"));
@@ -95,6 +96,8 @@ internal static partial class Compiler
             throw new BlockError(ctx.Block, "attach", $"\"{a}\" is not a slot; there are {string.Join(", ", Attachable.Order())}, or say j<index>");
         if (l.Attach != null && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "attach", "attach says where a glTF of yours sits: it needs a model file");
         if (l.Bones != null && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "bones", "bones says which bone set a glTF of yours is weighted to: it needs a model file");
+        if (l.Bones is { } set && set.LastIndexOf(':') is >= 0 and var colon && set[..colon].Trim() != owner)
+            throw new BlockError(ctx.Block, "bones", $"\"{set}\": a model is cooked on a bone set of its own mod, and \"{set[..colon]}\" is another one: define the set under boneSets in {owner} (from a glTF file with the same bones) and say \"{set[(colon + 1)..]}\"");
         if (l.Lods is { Count: > 0 } && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "lods", "levels of detail are files of a glTF of yours: it needs a model file");
         if (l.PixelSizes is { } ps)
         {
@@ -155,7 +158,7 @@ internal static partial class Compiler
     private const string PlayerSkeleton = "87b29df6-6518-43ef-9298-e3f85a6204b9";
 
     /// <summary>The bone set a file is cooked for (its side file's "boneSet") against the set the look names. One of the game's slots draws it on the player's normal pose, which has
-    /// only the player's bones: it takes a set whose own bones all swing by themselves, or a set driven by Kiln's strand solver.</summary>
+    /// only the player's bones: it takes a set whose own bones all swing by themselves, or a set Kiln poses (strands, springs, bones that follow the body or can be adjusted).</summary>
     internal static void CheckWornBones(BlockContext ctx, string path, string file, string? bones, string owner, JsonElement? cooked, bool gameSlot)
     {
         var said = bones == null ? null : bones.Contains(':') ? bones : $"{owner}:{bones}";
@@ -165,11 +168,16 @@ internal static partial class Compiler
                 "run kiln cook (a look in code says \"bones\" in its assets/cook.json step too)");
         if (cooked is not { } set || !gameSlot
             || (set.TryGetProperty("swingsOnly", out var only) && only.ValueKind == JsonValueKind.True)
-            || (set.TryGetProperty("hasStrands", out var hasStrands) && hasStrands.ValueKind == JsonValueKind.True)) return;
+            || KilnPoses(set)) return;
         var still = set.TryGetProperty("notSwinging", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0].GetString() : null;
         throw new BlockError(ctx.Block, path, $"{file} is on the bone set {name}, {(still == null ? "which has bones that do not swing" : $"whose bone {still} does not swing by itself")}: " +
-            "the game's own slots (armor, cosmetics, hair) take a set whose bones all swing or use strands. Give the bone a line under the set's \"swing\" or \"strands\", or wear the model as a part in a place of your own (bodyParts with \"place\")");
+            "the game's own slots (armor, cosmetics, hair) take a set whose bones all swing or that Kiln poses. Give the bone a line under the set's \"swing\" or \"strands\" or a spring under \"springs\", let the set follow the body (\"followProportions\"), or wear the model as a part in a place of your own (bodyParts with \"place\")");
     }
+
+    /// <summary>Whether a side file's <c>boneSet</c> is one Kiln poses: its resting model goes into the game's own slots.</summary>
+    internal static bool KilnPoses(JsonElement set) =>
+        (set.TryGetProperty("hasStrands", out var strands) && strands.ValueKind == JsonValueKind.True) ||
+        (set.TryGetProperty("hasRig", out var rig) && rig.ValueKind == JsonValueKind.True);
 
     private static void WarnWorn(BlockContext ctx, Lowered low, string text)
     {
@@ -233,7 +241,7 @@ internal static partial class Compiler
     private static void ApplyWorn(Draft d, WornLook look, string owner, CosmeticSlot slot, string path)
     {
         var ctx = d.Ctx;
-        CheckWornModel(ctx, look);
+        CheckWornModel(ctx, look, owner);
         WarnGradient(ctx, look, owner, path, false, "The game gives it to hair and beards only; a part in a place gets it with \"gradient\"");
         var worn = new JsonObject();
         if (look.Vfx is { } effect)

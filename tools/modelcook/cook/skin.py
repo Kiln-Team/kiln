@@ -94,11 +94,12 @@ class Target:
         # with; and what <stem>.model.json says of the set
         self.game_joints = self.game_guid = self.bone_set = None
         self.hierarchy = None  # the decoded resource, which a set's skeleton is a longer copy of (steps.player_target)
-        # strand sets: REST model folds own bone weights onto nearest player ancestor while checking each bone's real bind
+        # strand and rig sets: REST model folds own bone weights onto nearest player ancestor while checking each bone's real bind
         # (and when rest_bake is set, first moves vertices/normals/tangents/morphs from bind to resting pose using real weights);
         # COMPANION model keeps all 102+N joints.
         self.fold_to = self.fold_bind = self.fold_real = self.rest_bake = None
         self.strand_companion = False
+        self.room = None  # COMPANION model: what takes its vertices past the bind pose (cook/rig.py), which its bounds leave room for
 
     def with_own(self, names, bind, parents, guid, joint_count, source):
         """This skeleton, whose parents are known, with a mod's own joints after its own (cook/boneset.py)."""
@@ -108,6 +109,12 @@ class Target:
 
     def __len__(self):
         return len(self.names)
+
+    @property
+    def kiln_poses(self):
+        """Whether it is a bone set's whose bones Kiln poses in the game (strands, or cook/rig.py's fields)."""
+        said = self.bone_set or {}
+        return bool(said.get("hasStrands") or said.get("hasRig"))
 
     def joint_of(self, doc, node):
         """The skeleton joint a glTF node stands for: by name, or by the joint index tools/kfc's export keeps in the node's extras."""

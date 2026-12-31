@@ -51,7 +51,24 @@ namespace DocSnippets.docs_services_creature_control_6
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 563 "docs/kiln/services/creature-control.md"
+#line 506 "docs/kiln/services/creature-control.md"
+
+
+// A slim body from 1 to 3 m up. A ledge more than 0.3 m above the feet doesn't hold it.
+private static FlightTakeOff PastTheLedge() => new()
+{
+    Body = new FlightBody(new Vector3(0, 1.5f, 0), new Vector3(0, 2.5f, 0), 0.5f) { StepHeight = 0.3f },
+};
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_creature_control_7
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 596 "docs/kiln/services/creature-control.md"
 
 
 private const float Above = 8, Fastest = 14;   // metres over the place, m/s

@@ -73,14 +73,16 @@ public sealed class BridgeRoutingTests
         Assert.Equal(CameraBridgeRoute.Remote, lens.Route);
     }
 
-    // Motion and tilt are parts of the wire alone (since 33.28). A request with one is a visual request like any other, and no
+    // Motion, tilt and turn are parts of the wire alone (since 33.28 and 33.46). A request with one is a visual request like any other, and no
     // client is refused over them: one without them gets the profile without them (CameraWire.For).
     [Theory]
     [InlineData(CameraWireAbi.PartMotion, 0ul)]
     [InlineData(CameraWireAbi.PartTilt, 0ul)]
+    [InlineData(CameraWireAbi.PartTurn, 0ul)]
     [InlineData(CameraWireAbi.PartMotion | CameraWireAbi.PartTilt, 0ul)]
+    [InlineData(CameraWireAbi.PartProfile | CameraWireAbi.PartTurn, CameraWireAbi.CapLocalProfile)]
     [InlineData(CameraWireAbi.PartProfile | CameraWireAbi.PartMotion | CameraWireAbi.PartTilt, CameraWireAbi.CapLocalProfile)]
-    public void Motion_and_tilt_are_routed_and_need_no_capability_of_their_own(uint parts, ulong required)
+    public void Motion_tilt_and_turn_are_routed_and_need_no_capability_of_their_own(uint parts, ulong required)
     {
         var guest = CameraBridge.DecideRoute(parts, true, false, CameraBridgePeer.Ready, required);
         Assert.Equal((CameraBridgeRoute.Remote, CameraReasons.None, required), (guest.Route, guest.Reason, guest.RequiredParts));

@@ -20,7 +20,7 @@
 - `Out { get; init; } -> TimeSpan` — The fade back to the game's own view over the duration's last part (and after `Camera.End`).
 
 ## CameraCapability `0.2.17` — What the camera service can do here; one bit per capability row `camera.*`.
-enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`, LocalCloser `1.0.0`, LocalMotion `1.0.0`, LocalKick `1.0.0`, LocalTilt `1.0.0`, LocalCut `1.0.0`, LocalDetail `1.0.0`
+enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`, LocalCloser `1.0.0`, LocalMotion `1.0.0`, LocalKick `1.0.0`, LocalTilt `1.0.0`, LocalCut `1.0.0`, LocalDetail `1.0.0`, LocalTurn `1.0.0`
 
 ## CameraChange `0.2.17` — A lease was applied, updated or ended (`Camera.Changed`).
 - `CameraChange(CameraLease Lease, ulong Revision, CameraChangeKind Kind, CameraEndReason EndReason, CameraReason ReasonCode, string? Reason, ulong Frame)`
@@ -116,8 +116,8 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 - `Blend { get; init; } -> CameraBlend?` — Fade in and out; null: none.
 - `CutAbove { get; init; } -> float?` `1.0.0` — Hide the scene above this world Y in metres in the local view.
 - `CutSlope { get; init; } -> CameraCutSlope?` `1.0.0` — Lean the cut through the given point.
-- `DetailCentre { get; init; } -> WorldPosition?` `1.0.0` — Build fine terrain around this world point for the local view.
-- `DetailRadius { get; init; } -> float?` `1.0.0` — Minimum full-detail radius in metres around `CameraOverride.DetailCentre`.
+- `DetailCenter { get; init; } -> WorldPosition?` `1.0.0` — Build fine terrain around this world point for the local view.
+- `DetailRadius { get; init; } -> float?` `1.0.0` — Minimum full-detail radius in metres around `CameraOverride.DetailCenter`.
 - `Duration { get; init; } -> TimeSpan` — How long the lease lasts, 1 ms to 120 s in whole milliseconds; zero means 10 s.
 - `FarPlane { get; init; } -> float?` `1.0.0` — Local far clip distance in metres.
 - `static FromJson(Json.JsonElement json) -> CameraOverride` — Reads one request object in a larger authoring document, with the rules of `CameraOverride.FromJson`.
@@ -168,6 +168,7 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 - `SpeedEase { get; init; } -> TimeSpan` `1.0.0` — How long the camera takes to follow a change of speed in `CameraProfile.BySpeed`, in whole milliseconds: after about...
 - `Tilt { get; init; } -> CameraTilt?` `1.0.0` — The picture leans into the target's turns; null: it stays upright.
 - `TrembleHz { get; init; } -> float` `1.0.0` — How many times a second the camera trembles where a row of `CameraProfile.BySpeed` says so...
+- `Turn { get; init; } -> CameraTurn?` `1.0.0` — The view turns softly this much further than the player's own, while the player leaves the mouse alone; null: it...
 
 ## CameraProjection `0.2.17` — A world point on the screen.
 - `CameraProjection(bool WithinDepth, bool OnScreen, Vector2? Pixel, float DepthMetres, ulong Frame)`
@@ -216,6 +217,12 @@ enum: FreeOrbit, FollowHeading, FixedWorld
 ## CameraTransitionOverride `0.2.17` — How the game moves into a locked stock mode.
 enum: None, BlinkLerpSpeed, CameraTransitionLerpSpeed
 
+## CameraTurn `1.0.0` — A soft extra turn of a `CameraRotationMode.FreeOrbit` follow camera (`CameraProfile.Turn`): the view is the player's own, turned this much further.
+- `DegreesPerSecond { get; init; } -> float` — The fastest it turns, both angles together, in degrees a second: 5 to 90.
+- `PitchDegrees { get; init; } -> float` — Up, about the view's right, in degrees: -85 to 85.
+- `RestsFor { get; init; } -> TimeSpan` — How long the player has to leave the view alone before it turns, in whole milliseconds: 0 to 5 s.
+- `YawDegrees { get; init; } -> float` — To the right, about the world's up, in degrees: -180 to 180.
+
 ## CameraUpdateTiming `0.2.17` — What `Camera.Update` does with the lease's clock.
 enum: Preserve, Restart
 
@@ -244,3 +251,5 @@ enum: Preserve, Restart
 - `TargetSpeed { get; init; } -> float` `1.0.0` — How fast the target of its follow profile moves in this frame, as the camera sees it: metres a second, all three...
 - `TargetTurnRate { get; init; } -> float` `1.0.0` — How fast the heading of that target turns in this frame, as the camera sees it: degrees a second, smoothed over...
 - `TiltDegrees { get; init; } -> float` `1.0.0` — How far `CameraProfile.Tilt` leans the picture in this frame, in degrees, with the sign of...
+- `TurnPitchDegrees { get; init; } -> float` `1.0.0` — How far `CameraProfile.Turn` has turned the view up in this frame, in degrees (negative: down); 0: not at all.
+- `TurnYawDegrees { get; init; } -> float` `1.0.0` — How far `CameraProfile.Turn` has turned the view to the right in this frame, in degrees (-180 to 180; negative: to...

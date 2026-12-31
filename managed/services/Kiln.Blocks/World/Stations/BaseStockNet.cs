@@ -153,11 +153,15 @@ internal static class BaseStockNet
     private static BaseStockLists _current = None;
     private static readonly string NoneKey = Key(None);
     private static string _key = NoneKey;
-    private static long _peerLookups;
+    private static long _peerLookups, _keysBuilt;
+    private static readonly Guid[] AddBuffer = new Guid[MaxGuids], RemoveBuffer = new Guid[MaxGuids];
 
     /// <summary>Tests: how many players were looked up for a Kiln client with the channel (only players whose client may
     /// still need the lists are).</summary>
     internal static long PeerLookups => Interlocked.Read(ref _peerLookups);
+
+    /// <summary>Tests: how many times the lists were taken over anew (only when they changed).</summary>
+    internal static long KeysBuilt { get { lock (Gate) return _keysBuilt; } }
 
     /// <summary>Test hooks: the server's lists (instead of kiln.stations base_stock_lists), the players whose Kiln client has
     /// the channel, a delivery, the client's native call, whether the server is a Kiln one, whether this game hosts.
@@ -296,10 +300,7 @@ internal static class BaseStockNet
             BaseStockLists now;
             try
             {
-                var (rc, add, remove) = ListsHook?.Invoke() ?? Read();
-                now = rc == StationsNative.Ok ? new BaseStockLists(add.Take(MaxGuids).ToArray(), remove.Take(MaxGuids).ToArray()) : None;
-                if ((PlacedHook?.Invoke() ?? ContainerRules.Lists()) is { Empty: false } placed) now = now with { Placed = placed };
-                if ((UpgradesHook?.Invoke() ?? ContainerUpgrades.Offered()) is { Empty: false } upgrades) now = now with { Upgrades = upgrades };
+                now = Look();
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
             {
@@ -307,8 +308,12 @@ internal static class BaseStockNet
             }
             lock (Gate)
             {
-                _current = now;
-                _key = Key(now);
+                if (!ReferenceEquals(now, _current))
+                {
+                    _current = now;
+                    _key = Key(now);
+                    _keysBuilt++;
+                }
             }
         }
         BaseStockLists m;
@@ -335,10 +340,34 @@ internal static class BaseStockNet
         }
     }
 
-    private static (int Rc, Guid[] Add, Guid[] Remove) Read()
+    // The lists as they are now: the ones held (the same object) while kiln-items answers the same templates in the same order
+    // and the placed containers and the upgrades are the same too.
+    // A look comes every 30 steps for as long as the world runs and the lists hardly ever change: an unchanged look allocates
+    // nothing. The step's thread only, as the two buffers.
+    private static BaseStockLists Look()
     {
-        var (rc, add, remove) = CraftingCore.BaseStockLists();
-        return (rc, Guids(add, add.Length / 16), Guids(remove, remove.Length / 16));
+        int rc;
+        ReadOnlySpan<Guid> add, remove;
+        if (ListsHook is { } hook)
+        {
+            (rc, var a, var r) = hook();
+            add = a.AsSpan(0, Math.Min(a.Length, MaxGuids));
+            remove = r.AsSpan(0, Math.Min(r.Length, MaxGuids));
+        }
+        else
+        {
+            rc = CraftingCore.BaseStockLists(AddBuffer, RemoveBuffer, out var na, out var nr);
+            add = AddBuffer.AsSpan(0, na);
+            remove = RemoveBuffer.AsSpan(0, nr);
+        }
+        if (rc != StationsNative.Ok) add = remove = default;
+        var placed = PlacedHook?.Invoke() ?? ContainerRules.Lists();
+        var upgrades = UpgradesHook?.Invoke() ?? ContainerUpgrades.Offered();
+        var held = _current;
+        return add.SequenceEqual(held.Add) && remove.SequenceEqual(held.Remove) && placed.Add.AsSpan().SequenceEqual(held.Placed.Add) &&
+               placed.Remove.AsSpan().SequenceEqual(held.Placed.Remove) && upgrades.Rows.AsSpan().SequenceEqual(held.Upgrades.Rows)
+            ? held
+            : new(add.ToArray(), remove.ToArray()) { Placed = placed, Upgrades = upgrades };
     }
 
     // Nothing to send to this player now: their client has these lists (a client never sent anything holds the game's own
@@ -389,19 +418,12 @@ internal static class BaseStockNet
         return true;
     }
 
-    /// <summary>The 16-byte template GUIDs kiln-items takes and gives (the game's byte order) from and to Guids.</summary>
+    /// <summary>The 16-byte template GUIDs kiln-items takes (the game's byte order).</summary>
     internal static byte[] Bytes(Guid[] list)
     {
         var b = new byte[16 * list.Length];
         for (var i = 0; i < list.Length; i++) list[i].TryWriteBytes(b.AsSpan(16 * i, 16));
         return b;
-    }
-
-    internal static Guid[] Guids(byte[] bytes, int n)
-    {
-        var list = new Guid[n];
-        for (var i = 0; i < n; i++) list[i] = new Guid(bytes.AsSpan(16 * i, 16));
-        return list;
     }
 
     // ================================================================ client ====

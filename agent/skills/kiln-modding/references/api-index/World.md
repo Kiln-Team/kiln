@@ -446,7 +446,7 @@ enum: Ok, Absent, Stale, Unreadable, Unavailable, Busy, Unsupported, Changed, To
 - `Cancel() -> bool` — Stops the travel: the player is not moved.
 - `Completion { get; } -> Task<TeleportCast>` — Completes with this cast when the player arrived or it was canceled.
 - `End { get; } -> TeleportCastEnd` — Why it ended without a move.
-- `From { get; } -> WorldPosition` — Where the player stood when it started (0 while `TeleportCastState.Waiting`).
+- `From { get; } -> WorldPosition?` — Where the player stood when it started.
 - `FromGame { get; } -> bool` — True for the game's own travel (the map, an altar), false for one asked for with `Teleport.Cast`.
 - `Player { get; } -> EntityId` — The player who travels.
 - `Reason { get; } -> string` — For a cast that never started: why, in words.

@@ -1008,7 +1008,7 @@ public sealed unsafe class NativePanelTests : IDisposable
     {
         var value = "éééééé";
         using var pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
-            ui.TextField(new NativeUiTextFieldOptions { MaxChars = 5 }, ref value));
+            ui.TextField(new NativeUiTextFieldOptions { MaxBytes = 5 }, ref value));
         Dispatch(NativeUiPart.Play, NativeUiPhase.After);
         Assert.Equal("coppe", value);
     }

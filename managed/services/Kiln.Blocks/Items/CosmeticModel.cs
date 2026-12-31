@@ -213,7 +213,7 @@ public sealed record WornLook : IBlock
     /// <summary>A rigid model: a mesh with no skin, on this slot (<see cref="WornAttach"/>) or <c>j&lt;index&gt;</c>. Its origin is the joint, so it needs no armature.</summary>
     public string? Attach { get; init; }
 
-    /// <summary>The bone set of a mod this model is weighted to, by its block name (<c>boneSets</c>). Null: the player's bones only. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
+    /// <summary>The bone set this model is weighted to, by its block name (<c>boneSets</c>). It is one of the mod that wrote the look: another mod's is refused. Null: the player's bones only. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
     public string? Bones { get; init; }
 
     /// <summary>Regions of the game's own body (<see cref="BodyRegionBlock"/>) not drawn while this is worn on a body part,

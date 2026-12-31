@@ -31,6 +31,7 @@ namespace kcam {
 
 constexpr double kVelocitySeconds = 0.1;              // the time a change of the target's speed needs to show (63 % of it)
 constexpr double kLeapMetres = 2, kLeapSpeed = 250;   // m/s: five times a full dive
+constexpr double kPlacedMetres = 30;                  // that far off its flight it was put there, by no lag of the network
 constexpr double kSteep = 0.1, kLevel = 0.4;          // the forward's level part: below the first a heading says nothing, above
                                                       // the second (66 degrees up or down) everything
 constexpr double kTurnedAway = 90, kTurnSpeed = 1000; // degrees in one step, degrees a second
@@ -44,6 +45,7 @@ struct MotionState {
     Quat rotation;
     Vec3 velocity;        // m/s, smoothed
     bool leapt = false;   // the last place was one too far
+    bool placed = false;  //   and so far that it was put there
     double yaw = 0;       // the heading, radians, and
     double level = 0;     //   how long the forward is seen from above (0: straight up or down)
     double turn = 0;      // degrees a second, smoothed
@@ -67,7 +69,7 @@ inline void look(const Quat& target, double* yaw, double* level) {
 // The target's next place, and how it stands there. What counts is how `local` moves, the point of the target its profile
 // turns around (offset_local): a body that rolls about its middle swings its feet round, and flies straight all the same.
 inline void watch(MotionState* s, const Vec3& at, const Quat& rotation, int64_t at_ns, const Vec3& local = {}) {
-    s->swung = false;
+    s->swung = s->placed = false;
     if (at_ns == s->at_ns) return;  // the same copy again
     const double dt = static_cast<double>(at_ns - s->at_ns) / 1e9;
     const Vec3 moved = at + rotate(rotation, local) - (s->at + rotate(s->rotation, local));
@@ -77,8 +79,10 @@ inline void watch(MotionState* s, const Vec3& at, const Quat& rotation, int64_t 
     if (!(dt > 0)) return;
     const double turned = std::remainder(s->yaw - yaw, 2 * kPi) * (180 / kPi);
     s->swung = std::fabs(turned) > kTurnedAway || std::fabs(turned) > kTurnSpeed * dt;
-    if (length(moved - s->velocity * dt) > kLeapMetres && (length(moved) > kLeapSpeed * dt || !s->leapt)) {
+    const double off = length(moved - s->velocity * dt);
+    if (off > kLeapMetres && (length(moved) > kLeapSpeed * dt || !s->leapt)) {
         s->leapt = true;
+        s->placed = off > kPlacedMetres && length(moved) > kLeapSpeed * dt;
         return;
     }
     s->leapt = false;

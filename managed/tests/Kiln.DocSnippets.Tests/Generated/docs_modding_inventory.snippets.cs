@@ -139,7 +139,7 @@ namespace DocSnippets.docs_modding_inventory_10
 private void MakeFoodChest(EntityId chest)
 {
     var change = Containers.SetAccepts(chest, ItemSelector.Where("category", "food"));
-    if (!change.Done) Log.Warn(change.Message);          // no container, or this game version has no filters
+    if (!change.Ok) Log.Warn(change.Message);            // no container, or this game version has no filters
     Containers.SetCraftingStock(chest, true);            // stations of its base use what is in it
     Containers.SetAreaDeposit(chest, true);              // and the quick stack station fills it
     Log.Info($"{Containers.Of(chest)}");                 // what counts now

@@ -75,7 +75,7 @@ enum: Calm, Breezy, Strong, Storm
 
 ## LocalTimeState `1.0.0` — The last client step's clock and the active local request, in hours from midnight.
 - `CatchingUp { get; } -> bool` — The display is advancing to the true time after the last hold ended.
-- `IsMine { get; } -> bool` — Whether the calling mod holds the newest request.
+- `Mine { get; } -> bool` — Whether the calling mod holds the newest request.
 - `ShownHours { get; } -> double` — The time the game shows here.
 - `TrueHours { get; } -> double` — The time the client's clock would show from the server's latest sync without a hold.
 - `WantedHours { get; } -> double?` — The newest request, or null during catch-up and when no mod has a hold.

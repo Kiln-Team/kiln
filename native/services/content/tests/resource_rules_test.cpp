@@ -300,7 +300,20 @@ View view(const uint8_t* p) {
     else v.name.assign(reinterpret_cast<const char*>(name), len);
     return v;
 }
+// The store counts the slots that differ from the game's as they come, change and go, by entry too: the same as a walk over them,
+// also where a field edit holds bytes over the layers or lies under them.
+void counts(const std::string& when) {
+    uint32_t changed = 0;
+    std::map<std::pair<uint32_t, uint32_t>, bool> entries;
+    store_for_each([&](uintptr_t, const Slot& s) {
+        const bool differs = std::memcmp(s.current, s.original, s.n) != 0;
+        changed += differs, entries[{s.kind, s.id}] |= differs;
+    });
+    check(store_changed() == changed, when + ": as many changed slots as a walk finds");
+    for (const auto& [entry, differs] : entries) check(store_entry_changed(entry.first, entry.second) == differs, when + ": an entry is changed when one of its slots is");
+}
 void sees(const View& v, float damage, size_t configs, int32_t hp, const std::string& when) {
+    counts(when);
     check(v.bad.empty(), when + ": the game reads memory that is not there through " + v.bad);
     eq(v.damage, damage, when + ": damage");
     eq(static_cast<double>(v.configs.size()), static_cast<double>(configs), when + ": configs entries");
@@ -361,6 +374,7 @@ void world_start(const std::function<void()>& packs = {}) {
     flush();
 }
 void world_stop(bool revert = true) {  // revert false: world_reset's "was replaced" (the slots' bytes are not put back)
+    counts("the world ends");
     std::lock_guard lock(store_mutex());
     rr::world_end(revert);
     std::string e;

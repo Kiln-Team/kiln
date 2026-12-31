@@ -70,7 +70,7 @@ Kiln.TeleportCast.State.get -> Kiln.TeleportCastState
 Kiln.TeleportCast.End.get -> Kiln.TeleportCastEnd
 Kiln.TeleportCast.Refused.get -> Kiln.TravelRefusals
 Kiln.TeleportCast.Target.get -> Kiln.WorldPosition?
-Kiln.TeleportCast.From.get -> Kiln.WorldPosition
+Kiln.TeleportCast.From.get -> Kiln.WorldPosition?
 Kiln.TeleportCast.Running.get -> bool
 Kiln.TeleportCast.Completion.get -> System.Threading.Tasks.Task<Kiln.TeleportCast!>!
 Kiln.TeleportCast.SetTarget(Kiln.WorldPosition target) -> bool

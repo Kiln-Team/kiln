@@ -180,6 +180,22 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `Mirror { get; init; } -> bool` — Also the same volume on the other side of the body (x mirrored).
 - `Radii { get; init; } -> IReadOnlyList<double>` — The half widths along x, y and z, in metres, each above 0.
 
+## SpringBlock `1.0.0` — A spring on one bone of a set (`BoneSetBlock.Springs`): the bone stays behind when the body moves, swings back and settles.
+- `Bone { get; init; } -> string` — The bone it moves, as the glTF file names it.
+- `Damping { get; init; } -> double` — How soon it settles, 0.05 to 4: below 1 it swings past its place, at 1 and above it does not.
+- `Drag { get; init; } -> double` — How much the air holds it back, per second, 0 to 50.
+- `GravityScale { get; init; } -> double` — How much of the game's gravity pulls at it when the body leans, -10 to 10: 0 none, below 0 it lifts.
+- `Inertia { get; init; } -> SpringInertia` — How much of the body's movement it takes up, each 0 to 10.
+- `MaxOffset { get; init; } -> Vector3` — How far it may go to the character's left (x), up (y) and forward (z), in metres, each 0 to 1.
+- `MaxSquash { get; init; } -> double` — The most it stretches or squashes the bone, as a share of its size, 0 to 0.5.
+- `MaxTilt { get; init; } -> double` — The most it turns the bone, in degrees, 0 to 90.
+- `MinOffset { get; init; } -> Vector3` — How far it may go to the character's right (x), down (y) and back (z), in metres, each -1 to 0.
+- `ScaleWithBoneSize { get; init; } -> bool` — Whether its way and its limits grow with the size the character's look gives the bone.
+- `Squash { get; init; } -> double` — Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its...
+- `Stiffness { get; init; } -> double` — How stiff it is, in radians a second, 0.5 to 200: a bone that is let go swings about `Stiffness / 6.28` times a second.
+- `Tilt { get; init; } -> double` — Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place, 0 to 90: 2...
+- `Wind { get; init; } -> double` — How much of the wind moves it, 0 to 10.
+
 ## StationRef — Where a recipe is crafted: `"hand"`, `"gem-forge"`, a workshop's `"0x..."` id, a station block, or a villager block by handle or name.
 - `StationRef()`
 - `StationRef(string Value)`
@@ -430,7 +446,7 @@ enum: Primary, Heavy, HeavyAir, DodgeAttack, JumpAttack, PlungeAttack, Block, Pa
 ## WornLook — What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.
 - `Animated { get; init; } -> AnimatedModel?` `1.0.0` — Only for `CosmeticSlot.Glider`: the wing, a skinned model of the mod's own and the graph that moves it, as...
 - `Attach { get; init; } -> string?` — A rigid model: a mesh with no skin, on this slot (`WornAttach`) or `j<index>`.
-- `Bones { get; init; } -> string?` `1.0.0` — The bone set of a mod this model is weighted to, by its block name (`boneSets`).
+- `Bones { get; init; } -> string?` `1.0.0` — The bone set this model is weighted to, by its block name (`boneSets`).
 - `Female { get; init; } -> string?` — A second file for a female body, instead of a morph target.
 - `Fits { get; init; } -> Fit?` — What it makes the rest of the character do: `Fit.Hood` gives hair its hood cut.
 - `Hides { get; init; } -> IReadOnlyList<BodyPart>?` — What is not drawn while this is worn.

@@ -571,7 +571,7 @@ Settings > Kiln or in the launcher's Settings.
 | `ui.imguiErrors` | `"log"` | `log`, `show`, `break` (for mod authors) |
 | `ui.ammoTrace` | `false` | a log of which ammunition the game picked |
 
-**Graphics** (`"graphics"`): `fpsCap`, DLSS settings, `readout`, `upscaler` and `amdUpscaler`, with their defaults, are
+**Graphics** (`"graphics"`): `fpsCap`, DLSS settings, `readout`, `springStrength`, `upscaler` and `amdUpscaler`, with their defaults, are
 listed in [Kiln's graphics tools](graphics.md).
 
 Kiln's services keep their settings in other files, mostly in `kiln/config/`: see [Files](files.md) and, on a server,

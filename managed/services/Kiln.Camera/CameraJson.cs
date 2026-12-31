@@ -55,7 +55,7 @@ internal static class CameraJson
 
     internal static CameraOverride Read(JsonElement root)
     {
-        Fields(root, "request", "mode", "profile", "path", "lens", "nearPlane", "farPlane", "cutAbove", "cutSlope", "detailCentre", "detailRadius", "shake", "duration", "priority", "blend", "inputPolicy");
+        Fields(root, "request", "mode", "profile", "path", "lens", "nearPlane", "farPlane", "cutAbove", "cutSlope", "detailCenter", "detailRadius", "shake", "duration", "priority", "blend", "inputPolicy");
         return new CameraOverride(
             Mode: Maybe(root, "mode", ReadMode),
             Profile: Maybe(root, "profile", ReadProfile),
@@ -77,7 +77,7 @@ internal static class CameraJson
         {
             CutAbove = MaybeValue(root, "cutAbove", Float),
             CutSlope = MaybeValue(root, "cutSlope", Slope),
-            DetailCentre = MaybeValue(root, "detailCentre", Position),
+            DetailCenter = MaybeValue(root, "detailCenter", Position),
             DetailRadius = MaybeValue(root, "detailRadius", Float),
             NearPlane = MaybeValue(root, "nearPlane", Float),
             FarPlane = MaybeValue(root, "farPlane", Float),
@@ -92,7 +92,7 @@ internal static class CameraJson
 
     private static CameraProfile ReadProfile(JsonElement p)
     {
-        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer", "bySpeed", "speedEase", "lead", "tilt", "trembleHz");
+        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer", "bySpeed", "speedEase", "lead", "tilt", "trembleHz", "turn");
         return new CameraProfile(Entity(Required(p, "follow")), Float(Required(p, "distance")), Vector(Required(p, "offsetLocal")),
             Optional(p, "offsetWorldY", Float, 0f), Optional(p, "rotationMode", Name<CameraRotationMode>, CameraRotationMode.FreeOrbit),
             MaybeValue(p, "rotation", Rotation), Optional(p, "collision", Name<CameraCollisionPolicy>, CameraCollisionPolicy.None))
@@ -103,6 +103,7 @@ internal static class CameraJson
             Lead = Maybe(p, "lead", ReadLead),
             Tilt = Maybe(p, "tilt", ReadTilt),
             TrembleHz = Optional(p, "trembleHz", Float, Absent.TrembleHz),
+            Turn = Maybe(p, "turn", ReadTurn),
         };
     }
 
@@ -129,6 +130,17 @@ internal static class CameraJson
         {
             Seconds = Optional(l, "seconds", Float, absent.Seconds), MostMetres = Optional(l, "mostMetres", Float, absent.MostMetres),
             Ease = Optional(l, "ease", Time, absent.Ease),
+        };
+    }
+
+    private static CameraTurn ReadTurn(JsonElement t)
+    {
+        Fields(t, "turn", "yawDegrees", "pitchDegrees", "degreesPerSecond", "restsFor");
+        var absent = new CameraTurn();
+        return new CameraTurn
+        {
+            YawDegrees = Optional(t, "yawDegrees", Float, absent.YawDegrees), PitchDegrees = Optional(t, "pitchDegrees", Float, absent.PitchDegrees),
+            DegreesPerSecond = Optional(t, "degreesPerSecond", Float, absent.DegreesPerSecond), RestsFor = Optional(t, "restsFor", Time, absent.RestsFor),
         };
     }
 
@@ -305,6 +317,15 @@ internal static class CameraJson
                     w.WriteEndObject();
                 }
                 if (p.TrembleHz != Absent.TrembleHz) w.WriteNumber("trembleHz", p.TrembleHz);
+                if (p.Turn is { } turn)
+                {
+                    w.WriteStartObject("turn");
+                    w.WriteNumber("yawDegrees", turn.YawDegrees);
+                    w.WriteNumber("pitchDegrees", turn.PitchDegrees);
+                    w.WriteNumber("degreesPerSecond", turn.DegreesPerSecond);
+                    w.WriteNumber("restsFor", Ms(turn.RestsFor));
+                    w.WriteEndObject();
+                }
                 w.WriteEndObject();
             }
             if (r.Path is { } path)
@@ -339,9 +360,9 @@ internal static class CameraJson
                 w.WriteNumber("riseZ", slope.RiseZ);
                 w.WriteEndObject();
             }
-            if (r.DetailCentre is { } centre)
+            if (r.DetailCenter is { } centre)
             {
-                w.WriteStartArray("detailCentre");
+                w.WriteStartArray("detailCenter");
                 w.WriteNumberValue(centre.X);
                 w.WriteNumberValue(centre.Y);
                 w.WriteNumberValue(centre.Z);

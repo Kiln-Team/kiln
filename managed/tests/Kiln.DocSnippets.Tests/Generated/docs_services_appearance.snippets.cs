@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_appearance_1
     {
         public async Task Run()
         {
-#line 27 "docs/kiln/services/appearance.md"
+#line 28 "docs/kiln/services/appearance.md"
 var look = Appearance.Of(player.Entity);            // null until the character is set up
 if (look is not null)
     Log.Info(look.DisplayName);                     // "Preset 07 (Female), Skin 03, Hair: Pony Bun, Hair Colour 12"
@@ -33,7 +33,7 @@ namespace DocSnippets.docs_services_appearance_2
     {
         public async Task Run()
         {
-#line 51 "docs/kiln/services/appearance.md"
+#line 52 "docs/kiln/services/appearance.md"
 var hero = CharacterCatalog.FindPreset("Preset 07")!;
 Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(hero.Id));
 #line default
@@ -45,7 +45,7 @@ namespace DocSnippets.docs_services_appearance_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 108 "docs/kiln/services/appearance.md"
+#line 109 "docs/kiln/services/appearance.md"
 [Subscribe]
 void OnLook(CharacterLookChangingEvent e)
 {
@@ -59,7 +59,7 @@ namespace DocSnippets.docs_services_appearance_4
 {
     public sealed partial class Snippet : Mod
     {
-#line 141 "docs/kiln/services/appearance.md"
+#line 142 "docs/kiln/services/appearance.md"
 [Subscribe]
 void OnDisplaying(CharacterLookDisplayingEvent e)
 {
@@ -81,7 +81,7 @@ namespace DocSnippets.docs_services_appearance_5
     {
         public async Task Run()
         {
-#line 155 "docs/kiln/services/appearance.md"
+#line 156 "docs/kiln/services/appearance.md"
 CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
 var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
 CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
@@ -102,7 +102,7 @@ namespace DocSnippets.docs_services_appearance_6
     {
         public async Task Run()
         {
-#line 219 "docs/kiln/services/appearance.md"
+#line 220 "docs/kiln/services/appearance.md"
 // a dwarf
 CharacterBody.Set(player.Entity, BodyShape.Uniform(0.8f) with { Proportions = new()
 {
@@ -132,13 +132,18 @@ namespace DocSnippets.docs_services_appearance_7
     {
         public async Task Run()
         {
-#line 289 "docs/kiln/services/appearance.md"
-var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
-var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
+#line 271 "docs/kiln/services/appearance.md"
+var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;
+var bones = new Dictionary<string, BoneAdjustment>(shape.OwnBones)           // what is set already stays
 {
-    Name = "Tiefling", Group = "Race", Base = "Preset 08", Skin = ember, Data = new { darkvision = 18 },
-});
-Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new CharacterPresetRef(tiefling.Id)));
+    ["my-mod:elf/ear_L"] = new() { Scale = new(1, 1.4f, 1) },                // longer
+    ["my-mod:elf/horn_L"] = BoneAdjustment.Euler(0, 0, 12),                  // turned, in degrees
+    ["my-mod:elf/tail_1"] = new() { Offset = new(0, -0.02f, 0), Scale = new(1.2f, 1.2f, 1.2f) },
+};
+CharacterBody.Set(player.Entity, shape with { OwnBones = bones });
+
+foreach (var (bone, change) in CharacterBody.Of(player.Entity)?.OwnBones ?? BodyShape.Normal.OwnBones)
+    Log.Info($"{bone}: {change.DisplayName}");                              // "my-mod:elf/ear_L: size 1 1.4 1"
 #line default
         }
     }
@@ -155,7 +160,30 @@ namespace DocSnippets.docs_services_appearance_8
     {
         public async Task Run()
         {
-#line 375 "docs/kiln/services/appearance.md"
+#line 334 "docs/kiln/services/appearance.md"
+var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
+var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
+{
+    Name = "Tiefling", Group = "Race", Base = "Preset 08", Skin = ember, Data = new { darkvision = 18 },
+});
+Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new CharacterPresetRef(tiefling.Id)));
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_appearance_9
+{
+    using static DocSnippets.docs_services_appearance_9.Stubs;
+    internal static class Stubs
+    {
+        public static Player player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 420 "docs/kiln/services/appearance.md"
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
 var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent
@@ -177,13 +205,13 @@ var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who 
     }
 }
 
-namespace DocSnippets.docs_services_appearance_9
+namespace DocSnippets.docs_services_appearance_10
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 423 "docs/kiln/services/appearance.md"
+#line 468 "docs/kiln/services/appearance.md"
 if (!Capabilities.Is(Client.RangedWeaponCapability) || !Capabilities.Is(BodyPlaces.Capability)) return;
 if (BodyPlaces.FindPart("my-mod:bow") is not { } bow) return;
 void UpdateBow(EntityId who, RangedWeapon hand)

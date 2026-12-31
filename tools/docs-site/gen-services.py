@@ -41,7 +41,7 @@ GUIDES = {
         "docs/kiln/modding/npc-blocks.md", "docs/kiln/modding/spells.md", "docs/kiln/modding/affixes.md",
         "docs/kiln/modding/ui-blocks.md", "docs/kiln/services/stations.md", "docs/kiln/services/loot-chests.md",
         "docs/kiln/services/places.md", "docs/kiln/services/routines.md", "docs/kiln/services/notices.md",
-        "docs/kiln/services/server-ui.md", "docs/kiln/modding/strands.md"],
+        "docs/kiln/services/server-ui.md", "docs/kiln/modding/strands.md", "docs/kiln/modding/springs.md"],
     "Kiln.Client": ["docs/kiln/modding/client-hooks.md", "docs/kiln/services/client-building-input.md",
         "docs/kiln/services/build-materials.md",
         "docs/kiln/services/client-crosshair.md", "docs/kiln/services/client-game-input.md",
@@ -82,7 +82,7 @@ GUIDES = {
     "Kiln.Vfx": ["docs/kiln/services/nightlight.md", "docs/kiln/services/screen.md"],
     "Kiln.Visuals": ["docs/kiln/services/appearance.md", "docs/kiln/services/character-editor.md",
         "docs/kiln/modding/cosmetics.md", "docs/kiln/modding/player-body.md", "docs/kiln/modding/character-bones.md",
-        "docs/kiln/modding/strands.md"],
+        "docs/kiln/modding/strands.md", "docs/kiln/modding/springs.md"],
     "Kiln.World": ["docs/kiln/services/attachments.md"],
 }
 ATTRIBUTE = re.compile(r"\bRequiresCapability\s*\(\s*([^()]*?)\s*\)")

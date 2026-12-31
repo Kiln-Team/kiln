@@ -48,6 +48,17 @@ pub struct KilnOwnBonesTurn {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnOwnBonesShape {
+    pub set: u32,
+    pub joint: u16,
+    pub reserved: u16,
+    pub turn: [f32; 4],
+    pub offset: [f32; 3],
+    pub scale: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnOwnBonesDrawn {
     pub size: u32,
     pub reserved: u32,
@@ -91,4 +102,7 @@ pub struct KilnOwnBonesApi {
     pub clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnOwnBonesStatus) -> KilnResult>,
     pub set_player_rest: Option<unsafe extern "C" fn(KilnOwner, *const KilnOwnBonesRestJoint, u32, u32) -> KilnResult>,
+    pub set_shapes: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnOwnBonesShape, u32, u32) -> KilnResult>,
+    pub set_preview_shapes: Option<unsafe extern "C" fn(KilnOwner, i32, *const KilnOwnBonesShape, u32, u32) -> KilnResult>,
+    pub set_spring_strength: Option<unsafe extern "C" fn(KilnOwner, u32, f32) -> KilnResult>,
 }

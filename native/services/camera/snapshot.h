@@ -111,6 +111,7 @@ struct Snapshot {
     float rotation[4] = {0, 0, 0, 1};
     float fov = 0, aspect = 0, near_plane = 0, far_plane = 0;  // radians for fov
     float held = 0, target_speed = 0, target_turn = 0, tilt = 0, kick[3] = {0, 0, 0}, pad = 0;  // KilnCameraVisual's, in its order
+    float turn_yaw = 0, turn_pitch = 0;
 };
 static_assert(sizeof(Snapshot) % 8 == 0, "copied as whole words");
 
@@ -173,7 +174,7 @@ public:
         float fov = 0;       // radians, as handed to the game's store
         int64_t position[3] = {0, 0, 0};
         float rotation[4] = {0, 0, 0, 0};
-        float held = 0, target_speed = 0, target_turn = 0, tilt = 0, kick[3] = {0, 0, 0};  // for the snapshot
+        float held = 0, target_speed = 0, target_turn = 0, tilt = 0, kick[3] = {0, 0, 0}, turn_yaw = 0, turn_pitch = 0;  // for the snapshot
         // AimToo: the picture sways (it leans or trembles, or a kick pushes it): the pose without that, for the input
         uint32_t sways = 0;
         int64_t aim_position[3] = {0, 0, 0};

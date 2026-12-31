@@ -460,7 +460,7 @@ enum: None, Disabled, Missing, Invalid, Full, Budget, Cloth, Parts, Pose, Local,
 - `Water { get; init; } -> RenderViewLevel` — The water's step.
 
 ## RenderViewReading `1.0.0` — A second view of the world as it is now, and its last drawing (`RenderView.Read`).
-- `Age { get; init; } -> long?` — The game's frames since the last drawing, or null before the first one.
+- `AgeFrames { get; init; } -> long?` — The game's frames since the last drawing, or null before the first one.
 - `AspectRatio { get; init; } -> float` — Width over height of the last drawing.
 - `AverageTime { get; init; } -> TimeSpan?` — The same spread over all of the game's frames; null when it is not known.
 - `Detail { get; init; } -> string` — The same in words.

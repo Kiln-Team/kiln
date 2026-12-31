@@ -93,6 +93,7 @@ enum: None, PetFollow, PetCombat, Ridden, Quarantine, Vehicle, PetStay, EngineGu
 - `FlightBody(Vector3 From, Vector3 To, float Radius)`
 - `From { get; init; } -> Vector3` — One end of the line, in metres from the creature's feet, at world size: X to its right, Y up, Z ahead.
 - `Radius { get; init; } -> float` — The thickness around the line, in metres.
+- `StepHeight { get; init; } -> float?` — How far above the feet the game begins to look for ground that holds the creature in the air, in metres, or null: as...
 - `To { get; init; } -> Vector3` — The other end.
 
 ## FlightContact `1.0.0` — A step in which something stopped a flying creature or turned its way.

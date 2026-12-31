@@ -41,15 +41,15 @@
 - `Sits { get; init; } -> SpotBlock?` — The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face.
 
 ## GameFurnitureInfo `1.0.0` — A placed piece of furniture and what a `GameFurnitureBlock` makes of it.
-- `GameFurnitureInfo(EntityId Entity, string Block, ItemId Item, GameFurnitureBlock Settings, InteractBlock? Interaction, GameFurnitureStatus Status, string? Why)`
+- `GameFurnitureInfo(EntityId Entity, string Block, ItemId Item, GameFurnitureBlock Settings, InteractBlock? Interaction, GameFurnitureStatus Status, string? Reason)`
 - `Block { get; init; } -> string` — The block that counts for it: `"mod:name"`.
 - `DisplayName { get; } -> string` — The piece's name as players see it, never null or empty.
 - `Entity { get; init; } -> EntityId` — The piece.
 - `Interaction { get; init; } -> InteractBlock?` — Its interaction, also when the block names one of another block.
 - `Item { get; init; } -> ItemId` — The item that placed it, which taking it down gives back.
+- `Reason { get; init; } -> string?` — Why it is refused, in words; null otherwise.
 - `Settings { get; init; } -> GameFurnitureBlock` — The block as it was defined.
 - `Status { get; init; } -> GameFurnitureStatus` — Where the piece stands.
-- `Why { get; init; } -> string?` — Why it is refused, in words; null otherwise.
 
 ## GameFurnitureStatus `1.0.0` — Where a placed piece stands with its `GameFurnitureBlock`.
 enum: Waiting, Ready, Refused

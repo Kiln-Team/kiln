@@ -359,14 +359,19 @@ fn find_python(l: &Locate, root: &Path, require_zstd: bool, stop: &dyn Fn() -> b
     if let Some(python) = fallback {
         return Ok(python);
     }
-    Err(Error::new(ErrorCode::NotFound, none_usable(why, cfg!(windows), beside.as_deref())))
+    Err(Error::new(ErrorCode::NotFound, none_usable(why, cfg!(windows), in_launcher(), beside.as_deref())))
+}
+
+/// Whether this program is the Kiln Launcher (`mainBinaryName`), whose Windows setup puts a Python beside it.
+fn in_launcher() -> bool {
+    std::env::current_exe().ok().and_then(|e| e.file_stem().map(|s| s.eq_ignore_ascii_case("kiln-launcher"))).unwrap_or(false)
 }
 
 /// The error when no Python can run the tools: why the first candidate that failed could not (or that there was none).
 /// On Windows it ends with the easiest way out for somebody without Python, where libzstd is rarely there either:
 /// python.org's embeddable 3.14 or newer (zstd in its standard library) unpacked where [`find_python`] looks beside
-/// this program (`beside`), or `KILN_PYTHON`.
-fn none_usable(why: Option<String>, windows: bool, beside: Option<&Path>) -> String {
+/// this program (`beside`), or `KILN_PYTHON`. The launcher's setup brings that Python, so there its setup is the way out.
+fn none_usable(why: Option<String>, windows: bool, launcher: bool, beside: Option<&Path>) -> String {
     if !windows {
         return why.unwrap_or_else(|| {
             format!(
@@ -376,6 +381,9 @@ fn none_usable(why: Option<String>, windows: bool, beside: Option<&Path>) -> Str
         });
     }
     let why = why.unwrap_or_else(|| format!("the cook tools need Python {}.{} or newer and none was found", MIN_PYTHON.0, MIN_PYTHON.1));
+    if launcher {
+        return format!("{why}. The launcher's own Python is missing or damaged: run the Kiln Launcher setup again, then cook again");
+    }
     let place = match beside {
         Some(dir) => format!("its python.exe is {}", dir.join("python").join("python.exe").display()),
         None => "its python.exe is in a folder python beside kiln.exe".into(),
@@ -818,16 +826,21 @@ mod tests {
     fn on_windows_the_message_names_the_embeddable_python_beside_kiln() {
         let beside = Path::new("C:\\Kiln");
         let place = beside.join("python").join("python.exe").display().to_string();
-        let none = none_usable(None, true, Some(beside));
+        let none = none_usable(None, true, false, Some(beside));
         assert!(none.starts_with("the cook tools need Python 3.10 or newer and none was found. "), "{none}");
-        for t in [&none, &none_usable(Some("Python 3.13 at C:\\x\\python.exe has no zstd decoder".into()), true, Some(beside))] {
+        for t in [&none, &none_usable(Some("Python 3.13 at C:\\x\\python.exe has no zstd decoder".into()), true, false, Some(beside))] {
             assert!(t.contains("embeddable Python 3.14") && t.contains(&place) && t.contains("KILN_PYTHON"), "{t}");
         }
-        assert!(none_usable(None, true, None).contains("a folder python beside kiln.exe"));
-        let missing = none_usable(Some("the Python at C:\\nowhere\\python.exe is not there".into()), true, Some(beside));
+        assert!(none_usable(None, true, false, None).contains("a folder python beside kiln.exe"));
+        let missing = none_usable(Some("the Python at C:\\nowhere\\python.exe is not there".into()), true, false, Some(beside));
         assert!(missing.starts_with("the Python at C:\\nowhere\\python.exe is not there. "), "{missing}");
-        assert_eq!(none_usable(Some("Python 3.8 is too old".into()), false, Some(beside)), "Python 3.8 is too old");
-        assert!(none_usable(None, false, None).contains("no python3 was found: install it with your system's package manager"));
+        assert_eq!(none_usable(Some("Python 3.8 is too old".into()), false, false, Some(beside)), "Python 3.8 is too old");
+        assert!(none_usable(None, false, false, None).contains("no python3 was found: install it with your system's package manager"));
+        // the launcher's setup brings a Python: nobody has to unpack one beside it
+        let launcher = none_usable(None, true, true, Some(beside));
+        assert_eq!(launcher, "the cook tools need Python 3.10 or newer and none was found. The launcher's own Python is missing or damaged: \
+                              run the Kiln Launcher setup again, then cook again");
+        assert!(none_usable(None, false, true, None).contains("no python3 was found: install it with your system's package manager"));
     }
 
     /// A candidate that hangs (and what it started) is stopped at the probe's limit, and is no Python: it never holds

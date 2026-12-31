@@ -206,12 +206,50 @@ void emit_logs(const std::vector<LogMessage>& logs) {
 
 // ---- Route resolution against kiln.internal.assets and kmr::skeleton ----
 
+uint64_t assets_resource_generation() {
+    if (!g_assets_internal) return 0;
+    if (g_assets_internal->header.size >=
+            offsetof(KilnAssetsInternalApi, resource_generation) + sizeof g_assets_internal->resource_generation &&
+        g_assets_internal->resource_generation) {
+        return g_assets_internal->resource_generation();
+    }
+    return g_assets_internal->registry_generation ? g_assets_internal->registry_generation() : 0;
+}
+
+bool has_resource_owner_api() {
+    return g_assets_internal &&
+           g_assets_internal->header.size >=
+               offsetof(KilnAssetsInternalApi, resource_owner) + sizeof g_assets_internal->resource_owner &&
+           g_assets_internal->resource_owner != nullptr;
+}
+
 SourceOwner query_source_owner(const kpl::Guid& src) {
-    if (!g_assets_internal || !g_assets_internal->registry_entry) return {SourceOwnerKind::Unknown, ""};
+    if (!g_assets_internal) return {SourceOwnerKind::Unknown, ""};
     KilnAssetKey key{};
     src.put(key.guid);
     key.type = kRenderModelType;
     key.part = 0;
+    if (has_resource_owner_api()) {
+        uint32_t kind = KILN_ASSETS_OWNER_UNKNOWN;
+        char stack_buf[128];
+        size_t len = 0;
+        KilnResult rc = g_assets_internal->resource_owner(g_owner, &key, &kind, stack_buf, sizeof stack_buf, &len);
+        if (rc == KILN_OK) {
+            if (kind == KILN_ASSETS_OWNER_GAME) return {SourceOwnerKind::Game, ""};
+            if (kind == KILN_ASSETS_OWNER_MOD && len > 0) return {SourceOwnerKind::Mod, std::string(stack_buf, len)};
+            return {SourceOwnerKind::Unknown, ""};
+        }
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL && len > 0 && len < kMaxRegistryEntryBytes) {
+            std::string mod(len + 1, '\0');
+            rc = g_assets_internal->resource_owner(g_owner, &key, &kind, mod.data(), mod.size(), &len);
+            if (rc == KILN_OK && kind == KILN_ASSETS_OWNER_MOD && len > 0 && len <= mod.size()) {
+                mod.resize(len);
+                return {SourceOwnerKind::Mod, std::move(mod)};
+            }
+        }
+        return {SourceOwnerKind::Unknown, ""};
+    }
+    if (!g_assets_internal->registry_entry) return {SourceOwnerKind::Unknown, ""};
     std::string buf(2048, '\0');
     size_t len = 0;
     KilnResult rc = g_assets_internal->registry_entry(&key, buf.data(), buf.size(), &len);
@@ -303,8 +341,13 @@ void attach_assets() {
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(ks(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
     const auto* inside =
         static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
-    if (inside && inside->header.size >= offsetof(KilnAssetsInternalApi, registry_entry) + sizeof inside->registry_entry &&
-        inside->registry_generation && inside->registry_entry) {
+    const bool has_entry =
+        inside && inside->header.size >= offsetof(KilnAssetsInternalApi, registry_entry) + sizeof inside->registry_entry &&
+        inside->registry_generation && inside->registry_entry;
+    const bool has_direct =
+        inside && inside->header.size >= offsetof(KilnAssetsInternalApi, resource_owner) + sizeof inside->resource_owner &&
+        inside->resource_generation && inside->resource_owner;
+    if (has_entry || has_direct) {
         g_assets_internal = inside;
     }
 }
@@ -317,8 +360,8 @@ void rebuild_routes_now() {
         if (g_rebuilding.test_and_set(std::memory_order_acquire)) return;
         struct Done { ~Done() { g_rebuilding.clear(std::memory_order_release); } } done;
         if (g_unloaded.load(std::memory_order_acquire)) return;
-        if (g_assets_internal && g_assets_internal->registry_generation)
-            g_assets_gen_seen.store(g_assets_internal->registry_generation(), std::memory_order_release);
+        if (g_assets_internal)
+            g_assets_gen_seen.store(assets_resource_generation(), std::memory_order_release);
         waiting = g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
     }
     // Already ready: the assets service calls us back inline, including another rebuild.
@@ -408,6 +451,8 @@ struct LivePoseGame {
                         int64_t now_ms, std::vector<kop::Joint>& out) {
         kop::build_for_entity(entity, set, game_102, own_rest, now_ms, out);
     }
+    bool entity_sizes(uint32_t entity, kbl::Sizes* out) { return kbl::entity_sizes(entity, out); }
+    bool player_parents(uint16_t out[kop::kGameJoints]) { return kop::copy_player_parents(out); }
 };
 
 struct LiveEquipGame {
@@ -462,11 +507,11 @@ struct LiveEquipGame {
     }
 
     void publish_pose_thickness(uint32_t entity, uint32_t pose, uint32_t total_joints, const uint16_t* own_parents,
-                                std::shared_ptr<const void> set_file, uint64_t step) {
+                                const uint8_t* own_flags, std::shared_ptr<const void> set_file, uint64_t step) {
         kbl::PoseRecord rec{};
         if (!find_pose_record(pose, &rec) || rec.joints != total_joints || !rec.locals) return;
         kbl::publish_pose_thickness(entity, reinterpret_cast<uintptr_t>(rec.locals), total_joints, own_parents,
-                                    std::move(set_file), step);
+                                    own_flags, std::move(set_file), step);
     }
 
     void withdraw_pose_thickness(uint32_t entity, const void* file) {
@@ -479,6 +524,10 @@ struct LiveEquipGame {
     }
 
     bool entity_thickness(uint32_t entity, float out[kop::kGameJoints]) { return kbl::entity_thickness(entity, out); }
+    bool entity_sizes(uint32_t entity, kbl::Sizes* out) { return kbl::entity_sizes(entity, out); }
+    bool player_parents(uint16_t out[kop::kGameJoints]) { return kop::copy_player_parents(out); }
+    std::vector<kop::ShapeRow> shapes(uint32_t entity, uint32_t set) { return kop::shapes_of(entity, set); }
+    float spring_strength(uint32_t set) { return kop::spring_strength(set); }
 
     const void* acquire_model(const kpl::Guid& g) {
         if (!models) return nullptr;
@@ -708,10 +757,10 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         }
     }
 
-    // Refresh routes when kiln.assets registry changed or companion models were not ready yet.
+    // Refresh routes when kiln.assets resource layers changed or companion models were not ready yet.
     bool want_rebuild = g_routes.dirty();
-    if (!want_rebuild && g_routes.has_any_sets() && g_assets_internal && g_assets_internal->registry_generation) {
-        const uint64_t gen = g_assets_internal->registry_generation();
+    if (!want_rebuild && g_routes.has_any_sets() && g_assets_internal) {
+        const uint64_t gen = assets_resource_generation();
         if (gen != g_assets_gen_seen.load(std::memory_order_acquire)) want_rebuild = true;
     }
     if (want_rebuild) rebuild_routes_now();
@@ -800,7 +849,7 @@ void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>>
     std::vector<StrandSetRecord> records;
     records.reserve(files.size());
     for (auto& f : files) {
-        if (!f || !f->has_strands) continue;
+        if (!f || !f->is_ours()) continue;
         records.push_back({f->set.number, 0, f->set.name, mod_of_set_name(f->set.name), std::move(f)});
     }
     // RouteTable owns the sole revision sequence. The resource reads happen on the client,
@@ -1263,8 +1312,8 @@ void refresh_routes_if_dirty() {
     if (g_unloaded.load(std::memory_order_acquire)) return;
     if (!g_routes.has_any_sets()) return;
     bool want = g_routes.dirty();
-    if (!want && g_assets_internal && g_assets_internal->registry_generation) {
-        const uint64_t gen = g_assets_internal->registry_generation();
+    if (!want && g_assets_internal) {
+        const uint64_t gen = assets_resource_generation();
         if (gen != g_assets_gen_seen.load(std::memory_order_acquire)) want = true;
     }
     if (want) rebuild_routes_now();

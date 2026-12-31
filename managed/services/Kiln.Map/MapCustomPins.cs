@@ -104,9 +104,9 @@ public enum MapCustomPinChangeKind
 
 /// <summary>Notification raised by <see cref="MapCustomPins.Changed"/>. Since 1.0.</summary>
 /// <param name="Kind">What changed.</param>
-/// <param name="CharacterKey">The active character storage key.</param>
+/// <param name="StorageKey">Whose pins these are: <see cref="MapCustomPins.StorageKey"/> at the change.</param>
 /// <param name="Pin">The affected pin, or null for <see cref="MapCustomPinChangeKind.Loaded"/>.</param>
-public sealed record MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, string CharacterKey, MapCustomPin? Pin);
+public sealed record MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, string StorageKey, MapCustomPin? Pin);
 
 /// <summary>Mod-defined custom map pin kinds that players can place, edit (with notes) and remove on the world map,
 /// kept by Kiln in <c>kiln/data/custom-pins/</c>. Works client-side whether or not the server has the mod, and never
@@ -136,10 +136,11 @@ public static class MapCustomPins
     [AnyThread]
     public static bool Available => MapCustomPinStore.IsClient();
 
-    /// <summary>The active pin storage key (world + character on hosted games and Kiln servers; character key on a
-    /// server without Kiln), or null when not in a client world, while handshaking, or on a dedicated server.</summary>
+    /// <summary>The key the pins now in use are kept under (world + character on hosted games and Kiln servers; the
+    /// character alone on a server without Kiln), or null when not in a client world, while handshaking, or on a
+    /// dedicated server. Compare it; it isn't a character's id.</summary>
     [AnyThread]
-    public static string? ActiveCharacter => MapCustomPinStore.EnsureActiveCharacter();
+    public static string? StorageKey => MapCustomPinStore.EnsureActiveCharacter();
 
     /// <summary>All currently registered custom pin kinds across loaded mods.</summary>
     [AnyThread]
@@ -185,7 +186,7 @@ public static class MapCustomPins
 
     /// <summary>Places a new custom pin of <paramref name="kind"/> for the active character, saves it atomically, and
     /// draws it on the map/markers. Returns the pin, or null when no client character is active (the main menu, a dedicated
-    /// server; <see cref="ActiveCharacter"/>) or the character changed meanwhile: nothing was placed then.</summary>
+    /// server; <see cref="StorageKey"/>) or the character changed meanwhile: nothing was placed then.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="kind"/> is null.</exception>
     /// <exception cref="ArgumentException">Position out of range or note over <see cref="MaxNoteBytes"/> UTF-8 bytes.</exception>
     [AnyThread]

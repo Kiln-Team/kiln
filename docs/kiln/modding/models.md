@@ -344,7 +344,7 @@ box the model needs, and the cook stores the larger of the two:
 - With `shapedInPose` the box is that of the stored model, in the rest pose, and `bounds` is a box around that one. It isn't the shape you see in your editor. If a wing disappears at some angles, give it a box that holds both.
 - `<stem>.model.json` keeps the exact box, so a creature's `size` and what the server aims by don't change.
 - A step of `cook.json` takes it. A look or a body that only `blocks/*.json` names has no step: write one for its file, and it wins over the block.
-- Whether this cures a model that disappears at some angles hasn't been seen in a game: how the renderer culls an animated mesh wasn't read.
+- The graphics card leaves a model out by its bounding sphere and doesn't look at the pose. So a larger box should cure a model that disappears near the edge of the screen. Nobody has seen that in a game yet.
 
 ### Authoring
 
@@ -525,7 +525,7 @@ model; only the behaviour is a copy of the Vukah's.
 **If the first check fails and you want the second:** quit, `build-assets.py --no-override`, build and deploy again. The Vukah then keeps its own model.
 
 **What to note even when it passes:**
-- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models (a step's [`bounds`](#bounds) widens it), and how the renderer culls a mesh animated outside it wasn't read;
+- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models (a step's [`bounds`](#bounds) widens it), and the graphics card goes by the model's sphere without looking at the pose: a part that swings far outside can disappear near the edge of the screen;
 - whether the far LOD (back away about 50 m) is the coarser body, with no jump in pose;
 - whether the shadow follows the pose.
 
@@ -783,7 +783,7 @@ tails and ribbons: [strands.md](strands.md).
    153 of them. Keep scale 1 (Ctrl+A, All Transforms).
 3. Keep all 102 of the player's bones, each on its parent. Where one is more than 2 mm from where the game has it, the cook warns: your bones are
    placed against the game's.
-4. Export as glTF. A mesh in this file isn't read, but it ships with the file: leave `reference_body` out of the export.
+4. Export as glTF. A mesh in this file isn't read, but it ships with the file: if you took a body, leave `reference_body` out of the export.
 
 Name the file in a blocks file, or declare the set in code and give it a step in `assets/cook.json`
 (`{ "op": "boneSet", "name": "tufts", "model": "models/tufts_bones.gltf", "swing": [ … ] }`):
@@ -808,12 +808,12 @@ copy of the file. A set is of the mod that declares it: another mod's models can
 | The set | Where |
 |---|---|
 | Every bone of yours swings | Anywhere a look goes, the game's own slots too (armor, cosmetics, hair and beards, body parts) |
-| The set has [`strands`](strands.md) | The same: anywhere a look goes |
+| The set has [`strands`](strands.md), or since 0.2.0-dev.33.46 [`followProportions`, `adjustable` or `springs`](springs.md) | The same: anywhere a look goes |
 | Some bone doesn't swing (for a clip or code to move) | A part in a place of your own (`bodyParts` with `"place"`). In the game's own slots the game poses the model itself, so Kiln refuses the look there and names the bone |
 
 ### What the cook writes
-`assets/cooked/<set>.kbones` (your bones, their rest and what swings; for a set with [`strands`](strands.md) also their numbers, and
-every model of the set is cooked twice, at rest and moving), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
+`assets/cooked/<set>.kbones` (your bones, their rest and what swings; for a set with [`strands`](strands.md), `followProportions`, `adjustable` or [`springs`](springs.md)
+also their numbers, and every model of the set is cooked twice, at rest and moving; the moving one's box has room for the springs' limits and for a slider), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
 player's skeleton with your bones after it, under a GUID that follows from the mod's id and the set's name (`"was"` keeps it through a rename), with
 its entry in `assets.json`. That file is a copy of the game's skeleton, made on each machine from its own game: it is in `assets/cooked/`, which never
 ships (`kiln pack` stops at one, KILN047). A server's cook writes the same files.

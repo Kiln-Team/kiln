@@ -75,7 +75,7 @@ public sealed class GameNodeUnlockingEvent : CancelableEvent
 /// as a warning toast. Since 1.0 (kiln#393).</summary>
 /// <param name="Node">The game-tree node id that was refused.</param>
 /// <param name="Reason">The player-facing refusal message.</param>
-public sealed record GameNodeRefusedMessage(uint Node, string Reason);
+internal sealed record GameNodeRefusedMessage(uint Node, string Reason);
 
 internal static unsafe class GameNodeUnlockingHost
 {

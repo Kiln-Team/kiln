@@ -273,10 +273,10 @@ enum: Hearth, Bed, Chair, Table, Bench, Throne, Bathtub, Sink, Toilet, Shower, C
 - `WindowTitle { get; init; } -> string?` `0.2.54` — A title for the chest's screen (in place of the game's "Storage Chest"), given as the container's name: opt-in.
 
 ## ContainerChange `1.0.0` — What became of a change to a placed container.
-- `ContainerChange(bool Done, bool Kept, string Message)`
-- `Done { get; init; } -> bool` — The change holds now (a filter within a moment: its items are looked up first).
+- `ContainerChange(bool Ok, bool Kept, string Message)`
 - `Kept { get; init; } -> bool` — It is kept with the world and there again after a restart, while the mod that set it is loaded.
 - `Message { get; init; } -> string` — What happened, or why nothing did.
+- `Ok { get; init; } -> bool` — The change holds now (a filter within a moment: its items are looked up first).
 
 ## ContainerLook `1.0.0` — One look of a container by its contents (`ContainerBlock.Looks`): a model, and when it shows.
 - `FullAtLeast { get; init; } -> double?` — At least this share of its slots holds something: 0.5 is half of them, 1 all.

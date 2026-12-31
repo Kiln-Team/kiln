@@ -3,9 +3,10 @@ version  = "1.0.3-beta.1"
 api      = "1.0.0"
 channels = ["beta"]
 sdk_site = true
-headline = "Repairs for what you reported from 1.0.2. Back up your worlds before testing."
-summary  = "A beta update with repairs for Kiln 1.0.2. Mod API 1.0.0."
+headline = "A mod's ears, horns and tails follow the body, keep a shape for each character and move softly, and a short freeze is gone. Back up your worlds before testing."
+summary  = "A beta update: bones of a mod's own that follow the body, keep a shape and spring, and repairs for Kiln 1.0.2. Mod API 1.0.0."
 hold     = ""
+unchecked = "The full check ran on the commit that was built, and 1,054 of its 1,059 steps are green. The other five were each looked at by hand. The test of compiled poses needs a finished kiln, and is green with this release's own. One test of a guide's examples is red in the check because its list of files lacks a page that it reads; with the whole source tree it is green. The other three measure a few thousandths of a second, and the rented machines are near those limits. Two of them were green when they ran again on a quiet machine. The last needs 17 to 20 milliseconds for changing every loot table at once, where 16 are allowed, and 1.0.2-beta.1's code needs about as long on the same machine."
 
 [nexus]
 banner = ""
@@ -13,7 +14,7 @@ files  = []
 
 [build]
 nexus = "off"
-after = "0.2.0-dev.33.45"
+after = "0.2.0-dev.33.46"
 
 [[sign_off]]
 name     = "the server labs and the one full check ran on this commit"
