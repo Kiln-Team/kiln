@@ -498,7 +498,7 @@ enum: None, Password, Inline, ReleaseFocus
 - `ConfirmLabel { get; init; } -> string?` — Optional label for the confirm button in dialog mode.
 - `Flags { get; init; } -> NativeUiTextFieldFlags` — Text field mode and keyboard release flags.
 - `Height { get; init; } -> float` — Height in UI units (inline mode).
-- `MaxChars { get; init; } -> int` — Maximum UTF-8 byte length accepted (1..1023, default 255).
+- `MaxBytes { get; init; } -> int` — Maximum UTF-8 byte length accepted (1..1023, default 255).
 - `Title { get; init; } -> string` — Dialog title or inline field label.
 - `Width { get; init; } -> float` — Width in UI units (dialog width when positive; box width in inline mode).
 - `X { get; init; } -> float` — X coordinate in UI units (inline mode).

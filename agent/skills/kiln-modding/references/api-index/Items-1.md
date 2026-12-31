@@ -178,7 +178,7 @@ enum: Refused, Committed, Uncertain
 
 ## DepositEntry `1.0.0` — One item at one destination, or an amount left in the bags with its reason.
 - `Chest { get; } -> EntityId` — None means this amount stayed with the player.
-- `Count { get; } -> ulong` — How many of the item moved or stayed.
+- `Count { get; } -> int` — How many of the item moved or stayed.
 - `DisplayName { get; } -> string` — The item's name for players.
 - `Item { get; } -> ItemId` — The item.
 - `Reason { get; } -> DepositReason` — Why this amount moved or stayed.

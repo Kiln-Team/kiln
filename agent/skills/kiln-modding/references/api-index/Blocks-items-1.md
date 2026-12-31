@@ -153,17 +153,26 @@ enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms,
 - `Weight { get; init; } -> float` — How much of the pose it takes, 0 to 1.
 - `While { get; init; } -> PlayerStateRef?` — When Kiln plays it by itself: `"always"`, or a player state or action as `PlayerStateRef` reads it...
 
+## BoneRules `1.0.0` — What one bone of a set does differently from the rest of it (`BoneSetBlock.Bones`).
+- `Adjustable { get; init; } -> bool?` — Whether a character's look may adjust the bone.
+- `FollowProportions { get; init; } -> bool?` — Whether the bone follows the body's proportions.
+
 ## BoneSetBlock `1.0.0` — Bones of a mod's own on the player's skeleton, read from one glTF file made from `kiln skeleton player`: all 102 of the player's bones, and the mod's own hanging...
-- `Female { get; init; } -> BoneSetFemaleBlock?` — Optional per-body overrides for the female body on a set with `BoneSetBlock.Strands`: a female resting pose file, a...
+- `Adjustable { get; init; } -> bool` — Whether a character's look may move, turn and size its bones, each character's by itself: what a slider needs.
+- `Bones { get; init; } -> IReadOnlyDictionary<string, BoneRules>` — What single bones do differently from `BoneSetBlock.FollowProportions` and `BoneSetBlock.Adjustable`, by the bone's...
+- `Female { get; init; } -> BoneSetFemaleBlock?` — Optional overrides for the female body, on the sets `BoneSetBlock.Rest` is for: a resting pose file, springs or...
+- `FollowProportions { get; init; } -> bool` — Whether its bones follow the body's proportions: a longer or thicker bone of the player's moves and thickens the own...
 - `Model { get; init; } -> string` — The glTF or GLB file in the mod's folder whose armature has the player's bones and the mod's.
 - `Name { get; init; } -> string?` — The set's name as players read it.
 - `Rest { get; init; } -> string?` — Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed; only...
+- `Springs { get; init; } -> IReadOnlyList<SpringBlock>` — Springs on its bones, one a bone.
 - `Strands { get; init; } -> IReadOnlyList<StrandBlock>` — Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8).
 - `Swing { get; init; } -> IReadOnlyList<ModelChainBlock>` — Lines of own bones the game swings by itself (tail, cloth tassel, braid).
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
-## BoneSetFemaleBlock `1.0.0` — Per-body overrides for the female body on a `BoneSetBlock` with `BoneSetBlock.Strands`.
+## BoneSetFemaleBlock `1.0.0` — What the female body has of its own on a `BoneSetBlock` with strands, springs, or bones that follow the body or can be adjusted.
 - `Rest { get; init; } -> string?` — Optional glTF or GLB file in the mod's folder holding the female resting pose (no mesh needed).
+- `Springs { get; init; } -> IReadOnlyList<SpringBlock>?` — Optional springs for the female body; an empty list gives it none.
 - `Strands { get; init; } -> IReadOnlyList<StrandBlock>?` — Optional strand list for the female body (1 to 76 strands over the same own bones).
 
 ## CarryStyle `0.2.74` — How a thing is carried: the game's weapon families (`keen::PrimaryAnimationSet`), by which a player's poses are picked.
