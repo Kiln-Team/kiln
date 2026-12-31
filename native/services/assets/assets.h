@@ -523,6 +523,8 @@ std::string store_registry_json();
 std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
 std::string store_registry_entry(const KilnAssetKey& key);         // the same for a resource's key (kiln_assets_internal.h)
 uint64_t store_registry_generation();                             // moves with every change of a layer
+uint64_t store_resource_generation();                             // moves only on non-icon resource layer changes
+KilnResult store_resource_owner(KilnOwner bypass_owner, const KilnAssetKey& key, uint32_t* out_kind, std::string* out_mod);
 namespace reg { struct Snapshot; }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)
 // The entries that hold one asset id's (the kept build when current, else that entry alone: what a Gate read needs)

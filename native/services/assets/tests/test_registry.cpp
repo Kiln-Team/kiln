@@ -919,6 +919,124 @@ int main() {
         clear();
     }
 
+    std::puts("-- 15: resource_generation, resource_owner and cold vs warm registry_entry byte parity");
+    {
+        const uint32_t model_type = type_hash("keen::RenderModel", &ok);
+        const Key m_game = key("f0000001-0000-4000-8000-000000000001", model_type);
+        const Key m_other = key("f0000001-0000-4000-8000-000000000002", model_type);
+        const Key m_comp = key("f0000001-0000-4000-8000-000000000003", model_type);
+        const Key m_gate_dst = key("f0000001-0000-4000-8000-000000000004", model_type);
+        g_game[m_game] = {5001, "GM1"};
+        g_game[m_other] = {5002, "GM2"};
+        g_game[m_comp] = {5003, "GM3"};
+        g_game[m_gate_dst] = {5004, "GM4"};
+
+        const KilnOwner visuals = 115, ref_only_owner = 116;
+        g_names[visuals] = {"", "kiln.visuals", 0, true, true, {}};
+        g_names[ref_only_owner] = {"refonly", "refonly", 1, true, false, {}};
+
+        const uint64_t reg0 = store_registry_generation();
+        const uint64_t res0 = store_resource_generation();
+
+        // Ref declare/remove, blob add/override/remove, icon register/remove and blob/ref-only revert move registry_generation
+        // but NOT resource_generation.
+        const std::string m_game_id = reg::resource_id("game", model_type, m_game.g, 0, false);
+        const std::string ref_doc = R"({"id":"refonly:vfx/fx1","kind":"vfx","asset":")" + m_game_id + R"(","mod":"refonly","state":"registered"})";
+        check(op_ref_declare(ref_only_owner, KilnStr{ref_doc.data(), ref_doc.size()}) == KILN_OK, "declare reference");
+        check(store_registry_generation() > reg0 && store_resource_generation() == res0,
+              "reference declaration moves registry_generation without moving resource_generation");
+
+        KilnContentHash bh{};
+        const uint8_t blob_bytes[8] = {10, 20, 30, 40, 50, 60, 70, 80};
+        check(op_blob_add(ref_only_owner, blob_bytes, sizeof blob_bytes, &bh) == KILN_OK, "blob add");
+        check(op_blob_override(ref_only_owner, &bh, "BLOBOVER", 8) == KILN_OK, "blob override");
+        check(store_resource_generation() == res0, "blob add/override does not move resource_generation");
+
+        g_client = true;
+        g_fake_ui = true;
+        const Key ic_key = key("f0000001-0000-4000-8000-000000000099", KILN_ASSET_TYPE_UI_TEXTURE);
+        const Rgba ic_img{1, 1, {255, 255, 255, 255}};
+        check(op_icon_register(ref_only_owner, ic_key.g, ic_img) == KILN_OK, "icon register");
+        check(store_resource_generation() == res0, "icon register does not move resource_generation");
+        check(op_icon_remove(ref_only_owner, ic_key.g) == KILN_OK, "icon remove");
+        check(store_resource_generation() == res0, "icon remove does not move resource_generation");
+        g_fake_ui = false;
+        g_client = false;
+
+        // Byte-for-byte parity between cold store_registry_entry (registrations_of_locked) and warm snapshot (store_registry_json):
+        // cover resources, retexture for_asset blobs, Gate usedBy, and ref usedBy.
+        {
+            RegScope sc({"resource", "manifest", "file:m.rm", "retex-a", "", ""});
+            check(put(mod_a, m_other, "M-A", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "mod_a model override");
+        }
+        check(store_resource_generation() > res0, "resource put moves resource_generation");
+        {
+            // Gate override of m_gate_dst pointing to m_other's bytes -> m_other gets usedBy [m_gate_dst]
+            const std::string src_id = reg::resource_id("game", model_type, m_other.g, 0, false);
+            RegScope sc({"gate", "gate", src_id, "retex-b", "", ""});
+            check(put(mod_b, m_gate_dst, "M-A", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "gate override using m_other");
+        }
+        {
+            // Retexture blob with for_asset on tex_id
+            RegScope sc({"texture", "manifest", "file:rt.png", "retex-a", "", tex_id});
+            KilnContentHash rh{};
+            const uint8_t rb[8] = {1, 3, 5, 7, 9, 11, 13, 15};
+            check(op_blob_add(mod_a, rb, sizeof rb, &rh) == KILN_OK, "retexture for_asset blob");
+        }
+        // Cold reads first (no warm snapshot matches current g_reg_gen):
+        const std::string other_id = reg::resource_id("game", model_type, m_other.g, 0, false);
+        const std::string blob_str_id = reg::blob_id("game", bh.size, bh.hash0, bh.hash1, bh.hash2);
+        const std::string cold_game = store_registry_entry(m_game_id);
+        const std::string cold_other = store_registry_entry(other_id);
+        const std::string cold_tex = store_registry_entry(tex_id);
+        const std::string cold_blob = store_registry_entry(blob_str_id);
+        const std::string cold_ref = store_registry_entry("refonly:vfx/fx1");
+        // Warm snapshot built via store_registry_json(), then read again (from g_snap):
+        (void)store_registry_json();
+        check(cold_game == store_registry_entry(m_game_id), "cold vs warm registry_entry byte-identical for ref-used vanilla resource");
+        check(cold_other == store_registry_entry(other_id), "cold vs warm registry_entry byte-identical for gate-used resource");
+        check(cold_tex == store_registry_entry(tex_id), "cold vs warm registry_entry byte-identical for retexture for_asset");
+        check(cold_blob == store_registry_entry(blob_str_id), "cold vs warm registry_entry byte-identical for blob");
+        check(cold_ref == store_registry_entry("refonly:vfx/fx1"), "cold vs warm registry_entry byte-identical for ref");
+        check(json::parse(cold_other)["usedBy"] == json::array({reg::resource_id("game", model_type, m_gate_dst.g, 0, false)}),
+              "gate usedBy preserved by indexed registrations_of_locked");
+        check(json::parse(cold_game)["usedBy"] == json::array({"refonly:vfx/fx1"}),
+              "ref usedBy preserved by indexed registrations_of_locked");
+
+        // Direct store_resource_owner checks.
+        uint32_t okind = 99;
+        std::string omod;
+        check(store_resource_owner(visuals, ak(m_game), &okind, &omod) == KILN_OK && okind == KILN_ASSETS_OWNER_GAME && omod.empty(),
+              "store_resource_owner: vanilla game model (even with ref usedBy) -> GAME");
+        check(store_resource_owner(visuals, ak(m_other), &okind, &omod) == KILN_OK && okind == KILN_ASSETS_OWNER_MOD && omod == "retex-a",
+              "store_resource_owner: mod override -> MOD(retex-a)");
+        {
+            char buf[32];
+            size_t n = 0;
+            const KilnAssetKey k_comp = ak(m_comp);
+            (void)op_resource_read(&k_comp, buf, sizeof buf, &n);
+            store_composed_by(&k_comp, KilnStr{"retex-a", 7}, KILN_ASSETS_AGAIN_NEXT_START);
+            check(op_resource_put(visuals, &k_comp, "GM3+C", 5, kComposed) == KILN_OK, "kiln.visuals composition over game model");
+        }
+        check(store_resource_owner(visuals, ak(m_comp), &okind, &omod) == KILN_OK && okind == KILN_ASSETS_OWNER_GAME,
+              "store_resource_owner: kiln.visuals composition over game model -> GAME");
+        check(store_resource_owner(mod_b, ak(m_comp), &okind, &omod) == KILN_OK && okind == KILN_ASSETS_OWNER_UNKNOWN,
+              "store_resource_owner: non-matching bypass_owner cannot look through composition -> UNKNOWN");
+
+        // Reverting a blob+ref-only owner does NOT move resource_generation; removing a resource DOES.
+        const uint64_t res1 = store_resource_generation();
+        op_revert_owner(ref_only_owner);
+        check(store_resource_generation() == res1, "reverting ref/blob-only owner does not move resource_generation");
+        const KilnAssetKey k_other = ak(m_other);
+        check(op_resource_remove(mod_a, &k_other) == KILN_OK && store_resource_generation() > res1,
+              "op_resource_remove moves resource_generation");
+
+        op_revert_owner(visuals);
+        op_revert_owner(mod_a);
+        op_revert_owner(mod_b);
+        clear();
+    }
+
     if (g_fail)
         for (const std::string& l : g_log)
             if (l.find("whole") != std::string::npos || l.find("without the changes") != std::string::npos) std::printf("kiln.log: %s\n", l.c_str());
