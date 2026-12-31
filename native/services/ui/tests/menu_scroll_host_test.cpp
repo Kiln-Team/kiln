@@ -19,6 +19,13 @@ KilnOwner g_owner = 7;
 void logf(int, const char*, ...) {}
 uint32_t game_menu_mode() { return menu_rows::show_auto; }
 size_t game_pause_mods_rows() { return 0; }
+static float g_canvas = 0;  // the height of the game's canvas (0: not read)
+KilnUiScale scale_now(float, float, float) {
+    KilnUiScale s{};
+    s.source = g_canvas > 0 ? KILN_UI_SCALE_GAME : KILN_UI_SCALE_DISPLAY;
+    s.canvas_height = g_canvas > 0 ? g_canvas : 1080;
+    return s;
+}
 }
 
 using namespace kui;
@@ -83,8 +90,10 @@ static std::vector<void*> frames;
 struct Node { float rect[4] = {0, 0, 0, 0}; };
 static Node column_node, inner_node, view_node, top_node, end_node;
 static bool fail_size = false, stop_in_size = false;
+static int probes_placed = 0;
 static void* vstack(void* builder, float) {
     frames.push_back(builder);
+    if (builder != g_inner) ++probes_placed;
     Node* node = builder == g_inner ? &inner_node : builder == g_probe_top ? &top_node : &end_node;
     std::memcpy(static_cast<uint8_t*>(builder) + F.frame.node, &node, sizeof node);  // the captured node offset
     return node;
@@ -316,6 +325,48 @@ int main() {
     CHECK(marker());
     end_frame();
     CHECK(!marker() && frames.size() == 1);
+
+    // The menu over frames, as a player's log of 33.46 has it: 15 entries fit a canvas of 1080 (the column grows to 1040)
+    // and stay the game's own menu, with Kiln's probes in it for three builder calls; 16 become a scroll view, which goes
+    // back once an entry is gone. Every call closes what it opened.
+    const auto menu = [](uint32_t entries) {
+        on_open_rbp(registers.rbp);
+        const bool wrapped = g_nest.layout;
+        const float top = wrapped ? 32.0f : 30.0f, rows = static_cast<float>(entries) * 60;
+        column_node.rect[1] = 30, column_node.rect[3] = wrapped ? 1020 : std::fmax(1020.0f, rows + 140);
+        top_node.rect[1] = top;
+        for (uint32_t i = 0; i < entries; ++i) {
+            scroll_entry_next();
+            scroll_entry_drawn(false);
+        }
+        end_node.rect[1] = top + 60;  // the first probe's; the last one shares the node here
+        on_close_rbp(registers.rbp);
+        CHECK(frames.size() == 1 && frames.back() == column);
+        end_frame();
+        return wrapped;
+    };
+    setup_game(false);
+    g_decider = {};
+    g_canvas = 1080;
+    probes_placed = 0;
+    g_entries_last = 15;
+    for (int i = 0; i < 400; ++i) CHECK(!menu(15));
+    CHECK(probes_placed == 3 * 3 && g_decider.pitch == 60 && !marker() && scroll_on());
+    CHECK(!menu(16) && menu(16));
+    for (int i = 0; i < 400; ++i) CHECK(menu(16));
+    CHECK(g_decider.fit.flips == 1 && !marker() && scroll_on());
+    int scrolled = 0;
+    for (int i = 0; i < 400; ++i) scrolled += menu(15);
+    CHECK(scrolled <= 3 && g_decider.fit.flips == 2 && !g_decider.fit.locked && scroll_on());
+    // without the game's canvas the column less a row is the space: 15 entries scroll, 14 do not
+    setup_game(false);
+    g_decider = {};
+    g_canvas = 0;
+    g_entries_last = 14;
+    for (int i = 0; i < 400; ++i) CHECK(!menu(14));
+    for (int i = 0; i < 10; ++i) menu(15);
+    for (int i = 0; i < 400; ++i) CHECK(menu(15));
+    CHECK(scroll_on());
 
     // 1B review test 6: after the first bind no *_gf_api() helper looked kiln.gate.functions up again (scroll_gf_api)
     CHECK(kiln_test::gf_lookups_while_bound() == 0);
