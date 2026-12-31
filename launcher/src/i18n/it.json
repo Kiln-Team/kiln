@@ -457,7 +457,7 @@
       "xpOf": ", {xp:N0} di {needed:N0} PE",
       "xpPending": " (+{pending:N0})",
       "pointsUnspent": ". {points} di {total} punti abilità non spesi.",
-      "overBudget": " Oltre il budget: il gioco azzera l'albero al prossimo accesso.",
+      "overBudget": " Oltre il budget: al prossimo accesso vengono restituiti i livelli per cui mancano punti.",
       "noProgression": "Nessun dato di progressione.",
       "reading": "Lettura…",
       "setLevel": "Imposta livello",

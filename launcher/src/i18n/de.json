@@ -609,7 +609,7 @@
       "xpOf": ", {xp:N0} von {needed:N0} XP",
       "xpPending": " (+{pending:N0})",
       "pointsUnspent": ". {points} von {total} Fähigkeitspunkten nicht ausgegeben.",
-      "overBudget": " Über dem Budget: Das Spiel setzt den Baum beim nächsten Login zurück.",
+      "overBudget": " Über dem Budget: Beim nächsten Login werden die Stufen zurückgegeben, für die die Punkte fehlen.",
       "noProgression": "Keine Fortschrittsdaten.",
       "reading": "Wird gelesen…",
       "setLevel": "Stufe setzen",
