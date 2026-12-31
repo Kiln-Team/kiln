@@ -875,6 +875,9 @@ fn unlock_of(v: Option<&Value>) -> Value {
 
 fn parse_hex_color(s: &str) -> Option<[f32; 3]> {
     let t = s.trim().strip_prefix('#').unwrap_or(s.trim());
+    if !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None; // the slices below are of bytes
+    }
     let (r, g, b) = match t.len() {
         3 => {
             let d = |i| u8::from_str_radix(&t[i..i + 1], 16).ok().map(|v| v * 17);
@@ -3125,5 +3128,15 @@ mod tests {
         assert_eq!(v["items"][0]["model"], Value::Null, "{v}");
         assert_eq!(v["mods"][0]["tooLarge"], json!(true), "{v}");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_colour_that_is_no_colour_is_none() {
+        assert_eq!(parse_hex_color("#ffffff"), Some([1.0; 3]));
+        assert_eq!(parse_hex_color("fff"), Some([1.0; 3]));
+        // as many bytes as a colour has, and no colour: a picture's name comes here too
+        for bad in ["\u{e9}1", "\u{e9}\u{e9}\u{e9}", "1\u{20ac}ab", "+12+34", "glow", ""] {
+            assert_eq!(parse_hex_color(bad), None, "{bad:?}");
+        }
     }
 }
