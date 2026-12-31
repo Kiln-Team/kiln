@@ -47,7 +47,8 @@ public sealed record BuildHistoryDepth
 {
     /// <summary>Maximum entries (default 64).</summary>
     public int Entries { get; init; } = 64;
-    /// <summary>Maximum recorded cells (default 24 Mi cells).</summary>
+    /// <summary>Maximum recorded cells (default 24 Mi cells). Since 0.2.0-dev.33.45 recorded water counts by the memory its
+    /// record takes, one cell for every 4 bytes, which is what a cell of an edit's blocks takes.</summary>
     public long Cells { get; init; } = 24L << 20;
     /// <summary>Never-null human-readable name.</summary>
     public string DisplayName => $"{Entries} edits, {Cells} cells";
@@ -116,7 +117,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public readonly Dictionary<EntityId, PlacedProp> PlacedState = new();
     public readonly List<PlacedProp> Removed = new();
     public IReadOnlyList<EntityId> RemovedIds => Removed.Select(r => r.Entity).ToList();
-    public readonly List<WaterPatch> Water = new();
+    public readonly WaterLog Water = new();
     public long WaterUnknownUnits;
     // Since 0.2.0-dev.32.18 (JournalItems.cs): the items each removed container held, by the id it had; and for a container
     // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
@@ -127,8 +128,22 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public readonly Dictionary<EntityId, RestoredCopy> RestoredFromBaked = new();
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
-    public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
-        + (WaterUnknownUnits + Kiln.Water.UnitsPerCell - 1) / Kiln.Water.UnitsPerCell;
+    public long CellCount => BlockCells + Water.Cells + UnknownCells;
+    // What the history's bounds count: the cells, with water by the memory its record takes (a block cell takes 4 bytes).
+    public long Weight => BlockCells + (Water.Bytes + 3) / 4 + UnknownCells;
+    private long BlockCells => Cells.Sum(c => (long)c.Before.Length);
+    private long UnknownCells => (WaterUnknownUnits + Kiln.Water.UnitsPerCell - 1) / Kiln.Water.UnitsPerCell;
+
+    // The entry is whole and goes into history: what only its making needed is let go of (the patches by column and by
+    // bucket), and its water is packed. Before 0.2.0-dev.33.45 all of it stayed: about 58 MB for each pour or drain of a
+    // 200 m lake, until the player left.
+    internal void Settle()
+    {
+        _waterColumns = null; _waterIndexed = -1;
+        ReleaseIndex();
+        try { Water.Pack(); }
+        catch (OutOfMemoryException) { }  // it stays as it is, and counts as that
+    }
 
     // Patches by column: a big fill's undo or a large grouped fill adds thousands of patches, and a scan of every
     // patch per addition would be quadratic. Rebuilt when Water was changed directly (Add/RemoveAll on an edit's entry).
@@ -137,6 +152,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
 
     public void AddWater(WaterPatch patch)
     {
+        Water.Unpack();
         if (_waterColumns is null || _waterIndexed != Water.Count)
         {
             _waterColumns = new();
@@ -301,6 +317,7 @@ internal static class Journal
     {
         e.Id = _next++; e.Label = label;
         if (e.Session != Lifecycle.ServerSession) return e.Id;  // begun in the last world: its journal is gone
+        e.Settle();
         Edited(e.Owner);
         Entries.Add(e); Trim(e.Owner);
         return e.Id;
@@ -315,7 +332,7 @@ internal static class Journal
         var available = Build.JobSettings.HistoryCells;
         foreach (var group in Entries.Concat(Redos).Where(e => e.Owner != owner).GroupBy(e => e.Owner))
         {
-            available -= group.MaxBy(e => e.Id)!.CellCount;
+            available -= group.MaxBy(e => e.Id)!.Weight;
             if (available < cells) return false;
         }
         return available >= cells;
@@ -332,26 +349,26 @@ internal static class Journal
     {
         var cap = Build.JobSettings.HistoryCells;
         var all = Entries.Concat(Redos).OrderBy(e => e.Id).ToList();
-        var total = all.Sum(e => e.CellCount);
+        var total = all.Sum(e => e.Weight);
         if (total <= cap) return;
         var newest = all.GroupBy(e => e.Owner).Select(g => g.Last()).ToHashSet();
         foreach (var e in all)
         {
             if (total <= cap) break;
             if (newest.Contains(e)) continue;
-            Entries.Remove(e); Redos.Remove(e); total -= e.CellCount;
+            Entries.Remove(e); Redos.Remove(e); total -= e.Weight;
         }
     }
     private static void Trim(string owner)
     {
         var d = Depth(owner);
         var all = Entries.Concat(Redos).Where(e => e.Owner == owner).OrderBy(e => e.Id).ToList();
-        long cells = all.Sum(e => e.CellCount);
+        long cells = all.Sum(e => e.Weight);
         // As before 0.2.0-dev.32.16, the cell bound never evicts an owner's newest entry (one big paste stays undoable);
         // only an explicit Entries = 0 retains nothing.
         while (all.Count > d.Entries || (all.Count > 1 && cells > d.Cells))
         {
-            var e = all[0]; all.RemoveAt(0); cells -= e.CellCount;
+            var e = all[0]; all.RemoveAt(0); cells -= e.Weight;
             Entries.Remove(e); Redos.Remove(e);
         }
         TrimServer();
@@ -373,6 +390,7 @@ internal static class Journal
         if (inverse.HasContent && (redo || Revision(e.Owner) == revision))
         {
             inverse.Id = e.Id; inverse.Label = e.Label; inverse.At = e.At;
+            inverse.Settle();
             (redo ? Entries : Redos).Add(inverse);
             Trim(e.Owner);
         }
@@ -385,10 +403,12 @@ internal static class Journal
 internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 {
     private int _waterPatch = entry.Water.Count - 1, _waterStep;
+    private WaterPatch? _water;  // the patch the current step reads; its credits are the entry's to change (WaterLog.SetCredit)
+    private WaterPatch Current => _water ??= entry.Water[_waterPatch];
     private int[]? _waterOrder;
     private long _waterRestored, _waterMissing = entry.WaterUnknownUnits;
     // The water this reversal is to restore, in units: every patch's credit and the volume the edit could not sample.
-    private readonly long _waterRecorded = entry.WaterUnknownUnits + entry.Water.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c)));
+    private readonly long _waterRecorded = entry.WaterUnknownUnits + entry.Water.Volume;
     private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
     internal bool WaitingForWater { get; private set; }
     internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner) { Literal = true };  // JournalEntry.Literal
@@ -599,9 +619,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private int StepWater()
     {
         // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
-        while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[WaterCell] == 0) NextWaterCell();
+        while (_waterPatch >= 0 && Current.Credits[WaterCell] == 0) NextWaterCell();
         if (_waterPatch < 0) return 1;
-        var patch = entry.Water[_waterPatch];
+        var patch = Current;
         var cell = WaterCell;
         var box = patch.Box with { Y = patch.Box.Y + cell, SizeY = 1 };
         var before = patch.Before[cell];
@@ -636,6 +656,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                     // Consume the reversed volume now. A reversal that stops later (a timeout, an unload, a job's
                     // partial rollback kept as history) must never reverse this volume a second time.
                     patch.Credits[cell] = credit > 0 ? credit - changed : credit + changed;
+                    entry.Water.SetCredit(_waterPatch, cell, patch.Credits[cell]);
                     var next = (ushort)(credit > 0 ? now - changed : now + changed);
                     var inverse = _waterInverse ??= new(patch.Box, new ushort[patch.Before.Length], new ushort[patch.Before.Length])
                         { Rules = patch.Rules };
@@ -651,7 +672,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     // The cell the current step reverses. The game's Remove lowers a column's surface and its Add stacks on it, whatever
     // cell they aim at (kw-lab, server 27054986): removals go top-down and additions bottom-up, so each step's sample is
     // the cell the game changes. Walked bottom-up, a filled column's undo took half of it (the upper cells read dry first).
-    private int WaterCell => (_waterOrder ??= WaterOrder(entry.Water[_waterPatch]))[_waterStep];
+    private int WaterCell => (_waterOrder ??= WaterOrder(Current))[_waterStep];
     private static int[] WaterOrder(WaterPatch patch)
     {
         var cells = Enumerable.Range(0, patch.Credits.Length);
@@ -660,9 +681,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 
     private void NextWaterCell()
     {
-        if (++_waterStep < entry.Water[_waterPatch].Before.Length) return;
+        if (++_waterStep < Current.Before.Length) return;
         if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
-        _waterPatch--; _waterStep = 0; _waterOrder = null;
+        _waterPatch--; _waterStep = 0; _waterOrder = null; _water = null;
     }
 
     private static string Refusal(WaterPatch patch, CellBox cell)
