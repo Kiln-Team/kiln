@@ -470,6 +470,7 @@ class Task:
         self.promised = False    # another machine will take it, only not yet
         self.unasked = False     # a cold run leaves it out on purpose
         self.lost = 0            # how often it went away and nothing came back
+        self.returned = False    # a helper that took its leave gave it back once, which does not count as lost (far.py)
         self.note = ""           # why it cannot run elsewhere
         self.given = None        # {dep: result} as the run sent them with this one step (work.py). Another step may have got other files of the same dep
 
