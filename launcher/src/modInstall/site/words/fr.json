@@ -175,7 +175,43 @@
     "serverStaged": "Le serveur continue de tourner. Ce sera actif à son prochain redémarrage.",
     "working": "Installation…",
     "done": "{name} installé",
-    "failed": "Rien n'a été installé"
+    "failed": "Rien n'a été installé",
+    "pickOne": "Choisissez au moins une destination.",
+    "multi": {
+      "installIn": {
+        "one": "Installer dans {count} endroit",
+        "other": "Installer dans {count} endroits"
+      },
+      "anywayIn": {
+        "one": "Installer quand même dans {count} endroit",
+        "other": "Installer quand même dans {count} endroits"
+      },
+      "new": "Nouveau",
+      "inLibrary": "Déjà dans la bibliothèque",
+      "already": "Déjà présent",
+      "done": {
+        "one": "Installé dans {count} endroit",
+        "other": "Installé dans {count} endroits"
+      },
+      "failedHead": {
+        "one": "Échec dans {count} endroit",
+        "other": "Échec dans {count} endroits"
+      },
+      "alreadyHead": "Déjà présent",
+      "asksHead": "Pose une question avant",
+      "skippedHead": "Non installé",
+      "changed": "Quelque chose a changé ici, donc rien n’a été installé.",
+      "lookAgain": "Regarder encore",
+      "serverAsks": "Téléchargé. Ce serveur pose une question avant.",
+      "installed": "Installé",
+      "undone": "Annulé",
+      "working": "Installation dans {place}…",
+      "doneToast": {
+        "one": "{name} installé dans {count} endroit",
+        "other": "{name} installé dans {count} endroits"
+      },
+      "partialToast": "{name} : installé dans {done}, échec dans {failed}"
+    }
   },
   "pack": {
     "linked.one": "{count} mod vient de sa propre page sur kiln.nexus.",

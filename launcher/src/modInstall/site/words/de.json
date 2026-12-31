@@ -175,7 +175,43 @@
     "serverStaged": "Der Server läuft weiter. Aktiv wird es beim nächsten Neustart.",
     "working": "Wird installiert …",
     "done": "{name} installiert",
-    "failed": "Es wurde nichts installiert"
+    "failed": "Es wurde nichts installiert",
+    "pickOne": "Wähle mindestens ein Ziel.",
+    "multi": {
+      "installIn": {
+        "one": "In {count} Ziel installieren",
+        "other": "In {count} Zielen installieren"
+      },
+      "anywayIn": {
+        "one": "Trotzdem in {count} Ziel installieren",
+        "other": "Trotzdem in {count} Zielen installieren"
+      },
+      "new": "Neu",
+      "inLibrary": "Schon in der Bibliothek",
+      "already": "Schon vorhanden",
+      "done": {
+        "one": "In {count} Ziel installiert",
+        "other": "In {count} Zielen installiert"
+      },
+      "failedHead": {
+        "one": "Fehlgeschlagen bei {count} Ziel",
+        "other": "Fehlgeschlagen bei {count} Zielen"
+      },
+      "alreadyHead": "Schon vorhanden",
+      "asksHead": "Hat zuerst eine Frage",
+      "skippedHead": "Nicht installiert",
+      "changed": "Hier hat sich etwas geändert, deshalb wurde nichts installiert.",
+      "lookAgain": "Nochmal ansehen",
+      "serverAsks": "Heruntergeladen. Dieser Server hat vorher noch eine Frage.",
+      "installed": "Installiert",
+      "undone": "Rückgängig gemacht",
+      "working": "Wird in {place} installiert …",
+      "doneToast": {
+        "one": "{name} in {count} Ziel installiert",
+        "other": "{name} in {count} Zielen installiert"
+      },
+      "partialToast": "{name}: in {done} installiert, bei {failed} fehlgeschlagen"
+    }
   },
   "pack": {
     "linked.one": "{count} Mod kommt von ihrer eigenen Seite auf kiln.nexus.",

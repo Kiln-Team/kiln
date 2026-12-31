@@ -177,7 +177,7 @@ test("the install window keeps an older version on the chosen server only after 
   await page.getByTestId("browse-place-list").getByText("Lab server").click();
   await expect(page.getByTestId("browse-version").first()).toHaveAttribute("data-here", "");
   await page.getByTestId("browse-version").nth(1).getByTestId("browse-version-do").click();
-  await expect(page.getByTestId("mi-into-server-lab")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("mi-into-server-lab")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("mi-row")).toHaveAttribute("data-row", "newer");
   await page.getByTestId("mi-stay").getByText("Stay on this version").click();
   await page.getByTestId("mi-use").click();

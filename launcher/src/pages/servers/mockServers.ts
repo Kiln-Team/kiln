@@ -41,11 +41,28 @@ const schema = {
     { key: "canExtendBase", field: "canExtendBase", label: "Extend bases" },
   ],
 };
-const mods: Record<string, unknown>[] = [
+const defaultMods: Record<string, unknown>[] = [
   { id: "kiln-admin", version: "0.2.0", folder: "kiln-admin", enabled: true, source: null, clients: "none", state: "loaded", kind: "kiln" },
   { id: "isle-icons", version: "1.1.0", folder: "isle-icons", enabled: true, source: { kind: "kiln", id: "isle-icons", version: "1.1.0", hash: hash("a") }, clients: "mod", state: "loaded", kind: "kiln", steamMessages: true },
   { id: "fps-unlock", version: "2.0.0", folder: "fps-unlock", enabled: false, source: { kind: "native", id: "fps-unlock", version: "2.0.0", hash: hash("b") }, clients: "mod", state: null, kind: "native" },
 ];
+const mods: Record<string, unknown>[] = defaultMods.map((m) => ({ ...m }));
+const modsByServer = new Map<string, Record<string, unknown>[]>();
+const modsFor = (serverId?: string): Record<string, unknown>[] => {
+  if (!serverId) return mods;
+  let list = modsByServer.get(serverId);
+  if (!list) {
+    list = mods.map((m) => ({ ...m }));
+    modsByServer.set(serverId, list);
+  }
+  return list;
+};
+const putInto = (list: Record<string, unknown>[], rows: Record<string, unknown>[]) => {
+  for (const r of rows) {
+    const i = list.findIndex((m) => m.folder === r.folder && (m.kind ?? "kiln") === (r.kind ?? "kiln"));
+    if (i >= 0) list[i] = r; else list.push(r);
+  }
+};
 /** (0.2.0-dev.32.25) What a mod does to players' characters (kiln_manage::server::effects), by id: the known list
  *  (Kindred Flame), and the mock's mod that makes a skill free (as free-airborne-architect's content/skills.json). */
 export const MOCK_EFFECTS: Record<string, { skillCosts?: string[]; changesCharacters?: string }> = {
@@ -60,32 +77,35 @@ let listFails = false;
 /** (0.2.0-dev.31.31) A drop on the server's Mods page put these in (server_mods_add): a row replaces the one of its
  *  folder and kind, or joins the list. (dev.32.25) Removals go into the backups; undo puts them back. */
 export const serverModsMockHooks = {
-  list: () => [...mods, ...(webAdmin ? [webadminMod] : []), ...panelMods.map(panelModRow)].map(withEffects),
+  list: (serverId?: string) => [...modsFor(serverId), ...(webAdmin ? [webadminMod] : []), ...panelMods.map(panelModRow)].map(withEffects),
   /** (0.2.0-dev.33.2, tests) While on, server_mods fails as a mods folder that can't be read does. */
   failList: (on: boolean) => { listFails = on; },
-  put: (rows: Record<string, unknown>[]) => {
-    for (const r of rows) {
-      const i = mods.findIndex((m) => m.folder === r.folder && (m.kind ?? "kiln") === (r.kind ?? "kiln"));
-      if (i >= 0) mods[i] = r; else mods.push(r);
+  put: (rows: Record<string, unknown>[], serverId?: string) => {
+    if (serverId) {
+      putInto(modsFor(serverId), rows);
+      return;
     }
+    putInto(mods, rows);
+    for (const list of modsByServer.values()) putInto(list, rows);
   },
   /** Takes rows off (kind and folder) into a backup; its name. */
-  remove: (targets: { kind?: string | null; folder: string }[], what = "remove"): string => {
-    const gone = targets.map((t) => mods.findIndex((m) => m.folder === t.folder && (m.kind ?? "kiln") === (t.kind ?? "kiln"))).filter((i) => i >= 0);
-    const rows = gone.map((i) => mods[i]);
-    for (const i of gone.sort((a, b) => b - a)) mods.splice(i, 1);
-    const name = `lab-${String(modBackups.length + 1).padStart(3, "0")}-20261206T180000Z`;
+  remove: (targets: { kind?: string | null; folder: string }[], what = "remove", serverId?: string): string => {
+    const targetList = modsFor(serverId);
+    const gone = targets.map((t) => targetList.findIndex((m) => m.folder === t.folder && (m.kind ?? "kiln") === (t.kind ?? "kiln"))).filter((i) => i >= 0);
+    const rows = gone.map((i) => targetList[i]);
+    for (const i of gone.sort((a, b) => b - a)) targetList.splice(i, 1);
+    const name = `${serverId ?? "lab"}-${String(modBackups.length + 1).padStart(3, "0")}-20261206T180000Z`;
     modBackups.unshift({ name, created: "2026-12-06T18:00:00Z", what, rows, mods: rows.map((r) => ({
       path: `kiln/mods/${r.folder}`, kind: r.kind ?? "kiln", folder: r.folder, id: r.id, name: r.name ?? null, version: r.version, enabled: r.enabled, byHand: !r.source,
     })) });
     return name;
   },
   /** Puts a backup's rows back; what it put back. */
-  undo: (name: string) => {
+  undo: (name: string, serverId?: string) => {
     const i = modBackups.findIndex((b) => b.name === name);
     if (i < 0) return null;
     const [b] = modBackups.splice(i, 1);
-    serverModsMockHooks.put(b.rows);
+    serverModsMockHooks.put(b.rows, serverId);
     return b;
   },
   backups: () => modBackups.map(({ rows: _rows, ...b }) => ({ ...b, dir: `/home/player/.local/share/kiln/backups/server-mods/${b.name}` })),
@@ -225,16 +245,17 @@ export const serverMockHandlers: Record<string, (args: Args) => unknown> = {
     const values = { ...settings, ...v, gameSettings: { ...settings.gameSettings, ...(v.gameSettings as object | undefined) }, userGroups };
     return { path: "/home/player/srv/enshrouded/lab/enshrouded_server.json", values, schema, running: false };
   },
-  server_mods: () => {
+  server_mods: (a) => {
     if (listFails) throw { code: "io", message: "Couldn't read /home/player/srv/enshrouded/lab/kiln/mods: permission denied." };
-    return serverModsMockHooks.list();
+    return serverModsMockHooks.list(typeof a.serverId === "string" ? a.serverId : undefined);
   },
   // (dev.32.25) as kiln_manage::server::manage::switch: the mod's files (MOCK_EFFECTS by id) ask first, whatever the list
   // said: off for a mod that changes skill costs, on for one that changes characters
   server_mod_enable: (a) => {
-    const i = mods.findIndex((m) => m.folder === a.folder);
+    const list = modsFor(typeof a.serverId === "string" ? a.serverId : undefined);
+    const i = list.findIndex((m) => m.folder === a.folder);
     if (i < 0) return null;
-    const row = mods[i];
+    const row = list[i];
     const on = !!a.enabled;
     const yes = (a.options ?? {}) as { skillCosts?: boolean; changesCharacters?: boolean };
     const fx = MOCK_EFFECTS[String(row.id)];
@@ -245,7 +266,7 @@ export const serverMockHandlers: Record<string, (args: Args) => unknown> = {
     if (row.enabled !== on && on && fx?.changesCharacters && !yes.changesCharacters) {
       throw { code: "consent_required", message: `Confirm first. ${name} changes characters when players join.`, detail: { byHand: [], skillCosts: [], changesCharacters: [{ id: row.id, name, what: fx.changesCharacters }] } };
     }
-    mods[i] = { ...row, enabled: on };
+    list[i] = { ...row, enabled: on };
     return null;
   },
   server_backups: () => backups,

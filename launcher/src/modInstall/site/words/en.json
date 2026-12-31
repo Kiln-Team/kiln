@@ -175,7 +175,43 @@
     "serverStaged": "The server keeps running. It goes live at its next restart.",
     "working": "Installing…",
     "done": "{name} installed",
-    "failed": "Nothing was installed"
+    "failed": "Nothing was installed",
+    "pickOne": "Pick at least one place.",
+    "multi": {
+      "installIn": {
+        "one": "Install in {count} place",
+        "other": "Install in {count} places"
+      },
+      "anywayIn": {
+        "one": "Install anyway in {count} place",
+        "other": "Install anyway in {count} places"
+      },
+      "new": "New",
+      "inLibrary": "In the Library already",
+      "already": "Already there",
+      "done": {
+        "one": "Installed in {count} place",
+        "other": "Installed in {count} places"
+      },
+      "failedHead": {
+        "one": "Failed in {count} place",
+        "other": "Failed in {count} places"
+      },
+      "alreadyHead": "Already there",
+      "asksHead": "Has a question first",
+      "skippedHead": "Not installed",
+      "changed": "Something changed here, so nothing was installed.",
+      "lookAgain": "Look again",
+      "serverAsks": "Downloaded. This server has a question first.",
+      "installed": "Installed",
+      "undone": "Undone",
+      "working": "Installing in {place}…",
+      "doneToast": {
+        "one": "{name} installed in {count} place",
+        "other": "{name} installed in {count} places"
+      },
+      "partialToast": "{name}: installed in {done}, failed in {failed}"
+    }
   },
   "pack": {
     "linked.one": "{count} mod comes from its own page on kiln.nexus.",

@@ -30,6 +30,11 @@ async function open(page: Page, { start = [A], cases = {}, look = "new", deck = 
 
 const frame = (page: Page) => page.getByRole("dialog").filter({ has: page.getByTestId("install-window") });
 const inside = (page: Page, testid: string) => frame(page).getByTestId(testid);
+/** Switches from the default active profile to one other place (chips are switches). */
+const pickOnly = async (page: Page, testid: string, off = "mi-into-profile-ember-run") => {
+  await inside(page, testid).click();
+  if ((await inside(page, off).getAttribute("aria-pressed")) === "true") await inside(page, off).click();
+};
 const row = (page: Page) => inside(page, "mi-row");
 const toast = (page: Page, text: string) => page.locator(".k-toast").filter({ hasText: text });
 /** The window's own buttons (not the places it can go into), by test id without "mi-". */
@@ -112,7 +117,7 @@ for (const look of ["new", "classic"] as const) {
     // it opens at once, with nothing to press but Close
     await expect(frame(page)).toContainText("Looking up this mod…");
     await expect.poll(() => buttons(page)).toEqual(["close"]);
-    await expect(inside(page, "mi-into-profile-ember-run")).toHaveAttribute("aria-checked", "true");
+    await expect(inside(page, "mi-into-profile-ember-run")).toHaveAttribute("aria-pressed", "true");
     await expect(frame(page).locator("img.k-mi-picture")).toBeVisible();
     await inside(page, "mi-go").dblclick();
     await expect(frame(page)).toHaveCount(0);
@@ -302,8 +307,8 @@ test("over another dialog, Escape closes the window of the link and leaves the o
 test("during the first setup only a server on this PC can take it, and the setup goes on", async ({ page }) => {
   await open(page, { query: "&mock=fresh" });
   await expect(row(page)).toBeAttached();
-  await expect(frame(page).getByRole("radio")).toHaveCount(1);
-  await expect(inside(page, "mi-into-server-lab")).toHaveAttribute("aria-checked", "true");
+  await expect(frame(page).getByRole("group", { name: "Goes into" }).getByRole("button")).toHaveCount(1);
+  await expect(inside(page, "mi-into-server-lab")).toHaveAttribute("aria-pressed", "true");
   const under = page.url();
   await page.waitForTimeout(500);
   await page.keyboard.press("Escape");
@@ -403,7 +408,7 @@ test("a file that asks for a Kiln that is not out says so, on a server too", asy
   await inside(page, "mi-go").click();
   await expect(frame(page)).toContainText("It needs a newer Kiln. No Kiln that runs it is out yet.");
   await expect.poll(() => buttons(page)).toEqual(["close", "retry"]);
-  await inside(page, "mi-into-server-lab").click();
+  await pickOnly(page, "mi-into-server-lab");
   await inside(page, "mi-go").click();
   await expect(frame(page)).toContainText("It needs a newer Kiln.");
   await expect.poll(() => buttons(page)).toEqual(["close", "retry"]);
@@ -442,7 +447,7 @@ test("a profile that is deleted meanwhile is not where it goes", async ({ page }
     const api = (await import("/src/api/commands.ts")) as unknown as { profileList: () => Promise<{ id: string }[]> };
     return (await api.profileList()).find((p) => p.id !== "ember-run")!.id;
   });
-  await inside(page, `mi-into-profile-${id}`).click();
+  await pickOnly(page, `mi-into-profile-${id}`);
   await expect(inside(page, "mi-go")).toBeEnabled();
   await page.evaluate(async (p) => {
     const api = (await import("/src/api/commands.ts")) as unknown as { profileDelete: (p: string) => Promise<unknown> };
@@ -454,7 +459,7 @@ test("a profile that is deleted meanwhile is not where it goes", async ({ page }
     window.dispatchEvent(new Event("focus"));
   }, id);
   await expect(inside(page, `mi-into-profile-${id}`)).toHaveCount(0);
-  await expect(inside(page, "mi-into-profile-ember-run")).toHaveAttribute("aria-checked", "true");
+  await expect(inside(page, "mi-into-profile-ember-run")).toHaveAttribute("aria-pressed", "true");
   await expect(inside(page, "mi-changed")).toBeVisible();
   await inside(page, "mi-go").click();
   await expect(frame(page)).toHaveCount(0);
@@ -488,7 +493,7 @@ test("a Kiln that comes with a launcher update: the link is handed back before t
 test("into a server through the server's own add, naming who needs it", async ({ page }) => {
   await open(page, { cases: { [A]: { views: { "server/lab": { players: ["Night Lamp"] } } } } });
   await expect(row(page)).toBeAttached();
-  await inside(page, "mi-into-server-lab").click();
+  await pickOnly(page, "mi-into-server-lab");
   await expect(inside(page, "mi-players")).toHaveText("Players who join may need these too: Night Lamp");
   await inside(page, "mi-go").click();
   const stop = page.getByRole("button", { name: "Stop, install, start again" });
@@ -503,7 +508,7 @@ test("what the server's own add asks is asked on its page, wherever the link cam
   // (a mod for another loader: the server has to stop for it)
   await open(page, { cases: { [A]: { mod: { kind: "shroudforge", id: "night-lamp", version: "1.0.0" } } } });
   // (the window's view says the server is stopped: it was started since)
-  await inside(page, "mi-into-server-lab").click();
+  await pickOnly(page, "mi-into-server-lab");
   await inside(page, "mi-go").click();
   await expect(frame(page)).toHaveCount(0);
   await expect(page).toHaveURL(/#\/servers\/lab\/mods/);
@@ -515,7 +520,7 @@ test("what the server's own add asks is asked on its page, wherever the link cam
 test("a window closed while it downloads for a server asks nothing and offers it after", async ({ page }) => {
   await open(page, { cases: { [A]: { installMs: 1500 } } });
   const before = page.url();
-  await inside(page, "mi-into-server-lab").click();
+  await pickOnly(page, "mi-into-server-lab");
   await inside(page, "mi-go").click();
   await expect(inside(page, "mi-close")).toHaveText("Keep going in the background");
   await inside(page, "mi-close").click();
@@ -533,7 +538,7 @@ test("a copy put on the server by hand is asked about once", async ({ page }) =>
   await page.evaluate(() => (window as unknown as W).__kilnMock.serverMods.put([
     { id: "night-lamp", version: "0.9.0", folder: "night-lamp", enabled: true, source: null, clients: null, state: null, kind: "kiln" }]));
   await arrive(page, A);
-  await inside(page, "mi-into-server-lab").click();
+  await pickOnly(page, "mi-into-server-lab");
   await expect(row(page)).toContainText("Replaces your copy from a file.");
   await inside(page, "mi-go").click();
   // (no other question: nothing here answers one)
@@ -552,7 +557,7 @@ test("an older copy on a running server is updated the update's way: live at the
   await open(page, { start: [], cases: { [A]: { look: { changes: "Fixed the lamp." }, views: { "server/lab": { row: "older", have: "0.9.0", update: true, running: true } } } } });
   await putOnServer(page, "0.9.0");
   await arrive(page, A);
-  await inside(page, "mi-into-server-lab").click();
+  await pickOnly(page, "mi-into-server-lab");
   await expect(row(page)).toHaveAttribute("data-row", "older");
   await expect(row(page)).toContainText("The server keeps running. It goes live at its next restart.");
   await expect(inside(page, "mi-go")).toHaveText("Update");
@@ -571,7 +576,7 @@ test("a server on another computer is a place too, and a new mod goes there the 
   // no server only gets its mods on its own page
   await expect(inside(page, "mi-into-server-ember-isles")).toBeVisible();
   await expect(inside(page, "mi-away")).toHaveCount(0);
-  await inside(page, "mi-into-server-frostwood").click();
+  await pickOnly(page, "mi-into-server-frostwood");
   await inside(page, "mi-go").click();
   await expect(frame(page)).toHaveCount(0);
   await expect(toast(page, "Ready. Live at the next restart.")).toBeVisible();
@@ -590,18 +595,18 @@ for (const [what, trouble, says] of [
   test(`a server ${what} is said to be that, and the window goes on`, async ({ page }) => {
     const stopped = { message: trouble.message, pageUrl: null, again: ["silent", "unread"].includes(trouble.kind) };
     await open(page, { query: "&servers=3", cases: { [A]: { views: { "server/frostwood": { update: true, stopped, trouble } } } } });
-    await inside(page, "mi-into-server-frostwood").click();
+    await pickOnly(page, "mi-into-server-frostwood");
     await expect(row(page)).toContainText(says);
     await expect.poll(() => buttons(page)).toEqual(stopped.again ? ["close", "retry"] : ["close"]);
     // the other places are still there
-    await inside(page, "mi-into-profile-ember-run").click();
+    await pickOnly(page, "mi-into-profile-ember-run", "mi-into-server-frostwood");
     await expect(inside(page, "mi-go")).toHaveText("Install");
   });
 }
 
 test("a server is asked about its own Kiln: what nobody can tell is said of the server, not of the game", async ({ page }) => {
   await open(page, { query: "&servers=3", cases: { [A]: { views: { "server/frostwood": { update: true, unknownFit: true } } } } });
-  await inside(page, "mi-into-server-frostwood").click();
+  await pickOnly(page, "mi-into-server-frostwood");
   await expect(row(page)).toContainText("Kiln can't tell whether Night Lamp 1.0.0 fits this server.");
 });
 
@@ -696,7 +701,7 @@ test.describe("Deck", () => {
     expect(await page.evaluate(() => (window as unknown as { __strayWindow: boolean }).__strayWindow)).toBe(false);
     // the look is done: the focus goes on, and a press for Close is none for what is there now
     await expect(row(page)).toBeAttached({ timeout: 10_000 });
-    await expect.poll(() => at(page, "[role='radio'][aria-checked='true']")).toBe(true);
+    await expect.poll(() => at(page, "button[aria-pressed='true']")).toBe(true);
     await seek(page, "[data-testid='mi-go']");
     await pad(page, "a");
     await expect(frame(page)).toHaveCount(0);

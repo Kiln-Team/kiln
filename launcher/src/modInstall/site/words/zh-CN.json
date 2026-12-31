@@ -171,7 +171,38 @@
     "serverStaged": "服务器会继续运行，下次重启后生效。",
     "working": "正在安装…",
     "done": "已安装 {name}",
-    "failed": "没有安装任何内容"
+    "failed": "没有安装任何内容",
+    "pickOne": "请至少选择一个位置。",
+    "multi": {
+      "installIn": {
+        "other": "安装到 {count} 个位置"
+      },
+      "anywayIn": {
+        "other": "仍安装到 {count} 个位置"
+      },
+      "new": "全新安装",
+      "inLibrary": "已在库中",
+      "already": "已存在",
+      "done": {
+        "other": "已安装到 {count} 个位置"
+      },
+      "failedHead": {
+        "other": "{count} 个位置安装失败"
+      },
+      "alreadyHead": "已存在",
+      "asksHead": "需要先确认",
+      "skippedHead": "未安装",
+      "changed": "这里发生了变化，因此没有安装任何内容。",
+      "lookAgain": "重新查看",
+      "serverAsks": "已下载。此服务器需要先确认一项内容。",
+      "installed": "已安装",
+      "undone": "已撤销",
+      "working": "正在安装到 {place}…",
+      "doneToast": {
+        "other": "已将 {name} 安装到 {count} 个位置"
+      },
+      "partialToast": "{name}：已安装 {done} 个，失败 {failed} 个"
+    }
   },
   "pack": {
     "linked.one": "{count} 个模组来自它在 kiln.nexus 上的页面。",

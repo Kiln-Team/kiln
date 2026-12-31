@@ -279,6 +279,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       note: (s: string) => notes.push(s),
       slow: (ms: number) => { stepMs = ms; },
       calls: () => clone(calls),
+      downloads: link.downloads,
       server: server.controls,
     };
   }
