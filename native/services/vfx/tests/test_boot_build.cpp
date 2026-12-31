@@ -38,6 +38,11 @@ namespace kvx::surface {  // surface.cpp's row: here only that a failed build sa
 void forget() { ++surface_forgets; }
 void publish(const std::vector<uint8_t>& m, uint32_t, uint32_t, uint32_t off_reason, const std::string&) { surface_offs += m.empty() && off_reason != 0; }
 }
+static unsigned solid_surface_forgets = 0, solid_surface_offs = 0;
+namespace kvx::solid_surface {
+void forget() { ++solid_surface_forgets; }
+void publish(const std::vector<uint8_t>& m, uint32_t, uint32_t, uint32_t off_reason, const std::string&) { solid_surface_offs += m.empty() && off_reason != 0; }
+}
 // boot.cpp tells the effect texture pool what it served (texture_pool_hook.h): a taken-back build must clear it
 static unsigned pool_clears = 0;
 namespace texpool { struct None {}; static void set_mods(const std::vector<None>& textures) { pool_clears += textures.empty(); } }
