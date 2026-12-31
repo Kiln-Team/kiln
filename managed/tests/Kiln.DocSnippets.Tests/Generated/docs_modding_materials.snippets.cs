@@ -45,7 +45,7 @@ namespace DocSnippets.docs_modding_materials_5
     {
         public async Task Run()
         {
-#line 364 "docs/kiln/modding/materials.md"
+#line 363 "docs/kiln/modding/materials.md"
 Blocks.Define("woven_cloth", new MaterialBlock
 {
     Kind = MaterialKind.Cloth,
@@ -67,7 +67,6 @@ Blocks.Define("frosted_steel", new MaterialBlock
         Roughness = 0.85f,
         Metallic = 0f,
     },
-    Detail = new MaterialDetailBlock { Normal = "textures/micro_n.png", UvScale = 12 },
 });
 #line default
         }
