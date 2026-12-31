@@ -408,6 +408,8 @@ struct LivePoseGame {
                         int64_t now_ms, std::vector<kop::Joint>& out) {
         kop::build_for_entity(entity, set, game_102, own_rest, now_ms, out);
     }
+    bool entity_sizes(uint32_t entity, kbl::Sizes* out) { return kbl::entity_sizes(entity, out); }
+    bool player_parents(uint16_t out[kop::kGameJoints]) { return kop::copy_player_parents(out); }
 };
 
 struct LiveEquipGame {
@@ -462,11 +464,11 @@ struct LiveEquipGame {
     }
 
     void publish_pose_thickness(uint32_t entity, uint32_t pose, uint32_t total_joints, const uint16_t* own_parents,
-                                std::shared_ptr<const void> set_file, uint64_t step) {
+                                const uint8_t* own_flags, std::shared_ptr<const void> set_file, uint64_t step) {
         kbl::PoseRecord rec{};
         if (!find_pose_record(pose, &rec) || rec.joints != total_joints || !rec.locals) return;
         kbl::publish_pose_thickness(entity, reinterpret_cast<uintptr_t>(rec.locals), total_joints, own_parents,
-                                    std::move(set_file), step);
+                                    own_flags, std::move(set_file), step);
     }
 
     void withdraw_pose_thickness(uint32_t entity, const void* file) {
@@ -479,6 +481,8 @@ struct LiveEquipGame {
     }
 
     bool entity_thickness(uint32_t entity, float out[kop::kGameJoints]) { return kbl::entity_thickness(entity, out); }
+    bool entity_sizes(uint32_t entity, kbl::Sizes* out) { return kbl::entity_sizes(entity, out); }
+    bool player_parents(uint16_t out[kop::kGameJoints]) { return kop::copy_player_parents(out); }
 
     const void* acquire_model(const kpl::Guid& g) {
         if (!models) return nullptr;
@@ -800,7 +804,7 @@ void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>>
     std::vector<StrandSetRecord> records;
     records.reserve(files.size());
     for (auto& f : files) {
-        if (!f || !f->has_strands) continue;
+        if (!f || !f->is_ours()) continue;
         records.push_back({f->set.number, 0, f->set.name, mod_of_set_name(f->set.name), std::move(f)});
     }
     // RouteTable owns the sole revision sequence. The resource reads happen on the client,

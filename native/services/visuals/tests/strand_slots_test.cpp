@@ -96,6 +96,21 @@ ksm::PlayerRest make_player_rest() {
     return r;
 }
 
+// The runtime's whole life again with sets that have a rig block (KRG1) and no strands: main() turns this on for a second run.
+bool g_rig = false;
+
+// The same set as a file with a KRG1 and no KST1 gives it.
+void make_rig(kst::File& f, uint8_t flags) {
+    f.has_strands = false;
+    f.has_rig = true;
+    f.ext_version = f.solver_version = 0;
+    f.rig_version = kst::kRigVersion;
+    f.spring_solver_version = kst::kSpringSolverVersion;
+    f.set.bone_flags.assign(f.own(), flags);
+    f.set.has_companions = true;
+    for (kst::Body& b : f.bodies) b.strands.clear(), b.colliders.clear();
+}
+
 // Builds a valid KST1 kst::File with 1 or 2 bodies (distinct female resting bend) and the requested routes.
 std::shared_ptr<const kst::File> make_strand_file(uint32_t set_number, const std::string& name, uint64_t skel_id,
                                                   const std::vector<std::pair<kpl::Guid, kpl::Guid>>& routes,
@@ -194,8 +209,12 @@ std::shared_ptr<const kst::File> make_strand_file(uint32_t set_number, const std
         comp.put(r.companion.data());
         f->routes.push_back(r);
     }
+    if (g_rig) make_rig(*f, 0);
     return f;
 }
+
+// Solved visits: with strands the solver's, without them each visit's submitted pose.
+uint64_t solves(const kss::Runtime& rt) { return g_rig ? rt.stats().pose_submits : rt.stats().solver_steps; }
 
 // ---- Strict fake game (LOOK.md contract) ----
 
@@ -573,6 +592,9 @@ struct FakeGame {
     std::map<uint32_t, std::array<float, kop::kGameJoints>> entity_thick;
     std::map<uint32_t, uint32_t> skeleton_own_counts;  // skel_lo -> own
     std::vector<std::pair<uint32_t, uint32_t>> published_thickness;  // (entity, pose)
+    const uint8_t* published_flags = nullptr;                        // of the last one
+    std::map<uint32_t, kbl::Sizes> sizes;                            // bodies of other proportions
+    std::vector<uint16_t> parents;                                   // the player skeleton's; empty: unknown
     kop::Table* kop_table = nullptr;  // optional clips/turns source
 
     std::string fault_on;
@@ -617,8 +639,9 @@ struct FakeGame {
         if (hit("read_pose_locals")) return false;
         return scene->read_pose_locals(pose, out, expected_count);
     }
-    void publish_pose_thickness(uint32_t entity, uint32_t pose, uint32_t total_joints, const uint16_t*,
+    void publish_pose_thickness(uint32_t entity, uint32_t pose, uint32_t total_joints, const uint16_t*, const uint8_t* own_flags,
                                 std::shared_ptr<const void>, uint64_t) {
+        published_flags = own_flags;
         const FakePose* fp = scene ? scene->live_pose(pose) : nullptr;
         CHECK(fp != nullptr && total_joints == fp->joint_count && total_joints > kop::kGameJoints);
         published_thickness.emplace_back(entity, pose);
@@ -634,6 +657,17 @@ struct FakeGame {
             static const std::vector<kop::TurnRow> kNoTurnRows;
             kop::build(game_102, set, kNoClips, kNoClipRows, kNoTurnRows, now_ms, out, own_rest);
         }
+    }
+    bool entity_sizes(uint32_t entity, kbl::Sizes* out) {
+        const auto it = sizes.find(entity);
+        if (it == sizes.end() || !it->second.any()) return false;
+        *out = it->second;
+        return true;
+    }
+    bool player_parents(uint16_t out[kop::kGameJoints]) {
+        if (parents.size() != kop::kGameJoints) return false;
+        std::memcpy(out, parents.data(), kop::kGameJoints * sizeof(uint16_t));
+        return true;
     }
     bool entity_thickness(uint32_t entity, float out[kop::kGameJoints]) {
         const auto it = entity_thick.find(entity);
@@ -1182,8 +1216,12 @@ void test_slow_failed_refused_and_late_pose() {
     logs.clear();
     for (uint64_t s = 1; s <= 4; ++s)
         tick_frame(scene6, mgr6, game, rt6, bad_routes.snapshot(), chars6, s, 16'666'667, true, 6, nullptr, true, &logs);
-    CHECK(rt6.companion_handle(6, {kss::SlotKind::GameSlot, 1}) == 0);
-    CHECK(logs.size() == 1 && logs[0].text.find("10 m") != std::string::npos);
+    if (g_rig) {  // no solver to refuse it
+        CHECK(rt6.slot_state(6, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched && logs.empty());
+    } else {
+        CHECK(rt6.companion_handle(6, {kss::SlotKind::GameSlot, 1}) == 0);
+        CHECK(logs.size() == 1 && logs[0].text.find("10 m") != std::string::npos);
+    }
 
     // Clean teardown check on scene 1 (unequip -> release all refs & poses).
     ch.wanted_models[1] = {};
@@ -1257,16 +1295,16 @@ void test_appearance_hat_hood_hidden_first_person_and_variants() {
 
     // First person ON -> both hidden, solver skipped!
     ch.first_person = true;
-    const uint64_t steps_before_fp = rt.stats().solver_steps;
+    const uint64_t steps_before_fp = solves(rt);
     tick_frame(scene, mgr, game, rt, snap, chars, 5);
     tick_frame(scene, mgr, game, rt, snap, chars, 6);
-    CHECK(rt.stats().solver_steps == steps_before_fp);
+    CHECK(solves(rt) == steps_before_fp);
     CHECK(scene.live_inst(comp_h)->views == 0u && scene.live_inst(ch.eq.handles[1])->views == 0u);
 
     // First person OFF -> resumes smoothly!
     ch.first_person = false;
     tick_frame(scene, mgr, game, rt, snap, chars, 7);
-    CHECK(rt.stats().solver_steps == steps_before_fp + 1);
+    CHECK(solves(rt) == steps_before_fp + 1);
     CHECK(scene.live_inst(comp_h)->views == kss::kAllViews && scene.live_inst(ch.eq.handles[1])->views == 0u);
 
     // Slot hidden by hideMask (helmet hides hair slot) -> both hidden!
@@ -1741,7 +1779,7 @@ void test_reload_despawn_world_change_and_pre_recovery() {
                    [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 3);
     CHECK(scene.live_pose(old_pose) == nullptr);  // released AFTER companions detached!
-    CHECK(rt.stats().cached_styles == 1);
+    CHECK(rt.stats().cached_styles == (g_rig ? 0u : 1u));
     CHECK(scene.release_with_links_errors == 0);
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 4);
     CHECK(rt.slot_state(30, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched);
@@ -1776,10 +1814,10 @@ void test_reload_despawn_world_change_and_pre_recovery() {
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 12);
     CHECK(rt.stats().live_companions == 2);
     // Stage 1 skipped on step 12b (run_stage1 = false): Stage 2 rebuilds directly from base_102 and keeps stepping!
-    const uint64_t steps_before_skip1 = rt.stats().solver_steps;
+    const uint64_t steps_before_skip1 = solves(rt);
     ch.transform = make_transform(11.0, 2.0, 5.0);
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 120, 16'666'667, true, 0, nullptr, false);
-    CHECK(rt.stats().solver_steps == steps_before_skip1 + 1);
+    CHECK(solves(rt) == steps_before_skip1 + 1);
     CHECK(rt.slot_state(30, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched);
 
     // Sibling character stays in slices while ch (30) is missed for 1 pass -> ch kept and resumes cleanly!
@@ -1935,7 +1973,7 @@ void test_many_slices_and_skipped_teleport() {
             tick_frame(scene, mgr, game, rt, snap, slice, step, 16'666'667, true, 0, local);
         }
     }
-    CHECK(rt.stats().solver_skips_distant == people.size());
+    CHECK(rt.stats().solver_skips_distant == (g_rig ? 0 : people.size()));  // nobody waits where nothing is solved
 
     // The entire equipment program missed two frames. Compare stepDelta on the resumed
     // frame with the steady time between the two submissions.
@@ -2179,6 +2217,136 @@ void test_zero_cost_and_legacy_regression() {
 }
 
 // =========================================================================
+// Test 9b: a set with a KRG1 and no strands: no solver, no budget, no resting player skeleton; the character's bone shapes and
+//          proportions; two slots on one pose; another body
+// =========================================================================
+void test_sets_without_strands() {
+    const kpl::Guid ears = make_guid(2101), ears_worn = make_guid(2201), horns = make_guid(2102), horns_worn = make_guid(2202);
+    auto file = std::const_pointer_cast<kst::File>(make_strand_file(90, "m:ears", 90, {{ears, ears_worn}, {horns, horns_worn}}));
+    make_rig(*file, kop::kFollows | kop::kAdjustable);
+    file->set.bone_flags[3] = 0;
+    kss::RouteTable routes;
+    routes.set_sets(1, {{90, 0, "m:ears", "m", file}});
+    routes.rebuild([](const kpl::Guid&) { return kss::SourceOwner{kss::SourceOwnerKind::Game, ""}; },
+                   [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
+    const auto snap = routes.snapshot();
+    CHECK(routes.is_strand_set(90) && snap && snap->routes.size() == 2);
+
+    kop::Table table;
+    FakeModelManager mgr;
+    FakeScene scene(1);
+    FakeGame game;
+    game.scene = &scene;
+    game.models = &mgr;
+    game.skeleton_own_counts[90] = 4;
+    game.kop_table = &table;
+    game.have_player_rest = false;  // strands wait for it, these don't
+    FakeCharacter ch(60, game.rest);
+    ch.wanted_models[1] = ears;
+    ch.wanted_models[3] = horns;
+    ch.transform = make_transform(80, 1, 2);
+    std::vector<FakeCharacter*> chars{&ch};
+    const double far_away[3] = {};
+    kss::Runtime rt(0);  // no time for any solver
+    uint64_t step = 0;
+    const auto frame = [&](bool stage1 = true) {
+        tick_frame(scene, mgr, game, rt, snap, chars, ++step, 16'666'667, true, 1, far_away, stage1);
+        std::array<kop::Joint, 106> out{};
+        if (const uint32_t pose = rt.pose_handle(60, 90)) CHECK(scene.read_pose_locals(pose, out.data(), 106));
+        return out;
+    };
+    const auto same = [](const kop::Joint& a, const kop::Joint& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+    const kss::SlotKey ear_slot{kss::SlotKind::GameSlot, 1}, horn_slot{kss::SlotKind::GameSlot, 3};
+    for (int i = 0; i < 3; ++i) (void)frame();
+    CHECK(rt.slot_state(60, ear_slot) == kss::SlotState::Switched && rt.slot_state(60, horn_slot) == kss::SlotState::Switched);
+    const uint32_t pose = rt.pose_handle(60, 90);
+    CHECK(pose != 0 && rt.pose_dep_count(pose) == 2);  // two slots, one pose
+    auto now = frame();
+    for (uint32_t i = 0; i < 4; ++i) CHECK(same(now[102 + i], file->bodies[0].rest[i]));  // nothing set: the rest, bit for bit
+    uint64_t submits = rt.stats().pose_submits;
+    for (int i = 0; i < 5; ++i) (void)frame();
+    CHECK(rt.stats().pose_submits == submits + 5 && rt.stats().solver_steps == 0 && rt.stats().solver_skips_budget == 0 &&
+          rt.stats().solver_skips_distant == 0 && rt.stats().cached_styles == 0);  // once a visit, near or far
+    CHECK(game.published_flags == file->set.bone_flags.data());                    // for the matrices
+    kop::OwnPoseRef ref{};
+    uint32_t count = 0;
+    CHECK(rt.own_poses(60, &ref, 1, &count) && count == 1 && ref.flags == file->set.bone_flags.data());
+
+    // The character's own shape: on bones that may be adjusted, of two rows for one bone the later. Whether stage 1 ran or not.
+    kop::ShapeRow row{90, 102, 0, {0, 0, 0, 1}, {0, 0.02f, 0}, {1.5f, 1.5f, 1.5f}}, first = row, fixed = row, other = row;
+    first.offset[1] = 9;
+    fixed.joint = 105;
+    other.set = 91;
+    CHECK(table.shapes(7, 60, {first, row, fixed, other}));
+    const auto shaped = frame(), again = frame(false);
+    CHECK(std::fabs(shaped[102].place[1] - (file->set.rest[0].place[1] + 0.02f)) < 1e-6f && shaped[102].size[0] == 1.5f);
+    CHECK(same(shaped[103], file->set.rest[1]) && same(shaped[105], file->set.rest[3]));
+    CHECK(std::memcmp(&shaped[102], &again[102], 4 * sizeof(kop::Joint)) == 0);
+    KilnOwnBonesDrawn drawn{};
+    drawn.size = sizeof drawn;
+    CHECK(rt.drawn(60, 90, 103, game.rest.parents, &drawn));  // under the head, 1.5 times as far from its parent as at rest
+    KilnOwnBonesDrawn base = drawn;
+    CHECK(rt.drawn(60, 90, 102, game.rest.parents, &base));
+    CHECK(std::fabs(drawn.position[1] - base.position[1] + 0.09 * 1.5) < 1e-4 && drawn.local_scale[0] == 1.f && base.local_scale[0] == 1.5f);
+
+    // A slot hidden by armour while the other shows, and back: the same pose all the time, and no jump in it.
+    ch.wanted_hide = 1u << 1;
+    for (int i = 0; i < 3; ++i) CHECK(same(frame()[102], shaped[102]));
+    CHECK(rt.pose_handle(60, 90) == pose && rt.pose_dep_count(pose) == 2);
+    CHECK(scene.live_inst(rt.companion_handle(60, ear_slot))->views == 0 && scene.live_inst(rt.companion_handle(60, horn_slot))->views != 0);
+    ch.wanted_hide = 0;
+    CHECK(same(frame()[102], shaped[102]) && rt.pose_handle(60, 90) == pose);
+    CHECK(rt.slot_state(60, ear_slot) == kss::SlotState::Switched);
+    submits = rt.stats().pose_submits;
+    ch.wanted_hide = (1u << 1) | (1u << 3);
+    (void)frame();
+    CHECK(rt.stats().pose_submits == submits);  // both hidden: nothing is made
+    ch.wanted_hide = 0;
+
+    // Another body: the female rest under the same shape, in the same pose.
+    ch.wanted_blend = kpl::kFemale;
+    (void)frame();
+    now = frame();
+    CHECK(rt.slot_state(60, ear_slot) == kss::SlotState::Switched);
+    CHECK(std::fabs(now[102].turn[0] - file->bodies[1].rest[0].turn[0]) < 1e-6f && now[102].turn[0] != shaped[102].turn[0] &&
+          now[102].size[0] == 1.5f);
+    ch.wanted_blend = 0;
+    CHECK(table.shapes(7, 60, {}));
+
+    // Proportions: the places of the bones that follow, under the head all three ways alike. Whether stage 1 ran or not.
+    game.sizes[60].set(17, 1.25f, 1.25f);
+    (void)frame();
+    const auto wide = frame(), wide_again = frame(false);
+    for (uint32_t i = 0; i < 4; ++i)
+        for (int k = 0; k < 3; ++k)
+            CHECK(std::fabs(wide[102 + i].place[k] - file->set.rest[i].place[k] * (i == 3 ? 1.f : 1.25f)) < 1e-6f);
+    CHECK(std::memcmp(&wide[102], &wide_again[102], 4 * sizeof(kop::Joint)) == 0);
+    game.sizes.clear();
+    CHECK(same(frame()[102], file->set.rest[0]));
+
+    // What no solver reads may be as large or as small as the game draws; what isn't a number shows the resting model.
+    kop::ShapeRow large = row;
+    large.scale[0] = 300.f;
+    CHECK(table.shapes(7, 60, {large}) && frame()[102].size[0] == 300.f && rt.slot_state(60, ear_slot) == kss::SlotState::Switched);
+    CHECK(table.shapes(7, 60, {}));
+    file->bodies[0].rest[1].place[0] = std::nanf("");
+    (void)frame();
+    CHECK(rt.companion_handle(60, ear_slot) == 0 && scene.live_inst(ch.eq.handles[1])->views == kss::kAllViews);
+    file->bodies[0].rest[1] = file->set.rest[1];
+    (void)frame();
+    (void)frame();
+    CHECK(rt.slot_state(60, ear_slot) == kss::SlotState::Switched);
+
+    // The set goes: resting models, no pose left.
+    routes.retire(1);
+    routes.rebuild([](const kpl::Guid&) { return kss::SourceOwner{}; },
+                   [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, ++step);
+    CHECK(rt.stats().live_poses == 0 && rt.stats().live_companions == 0 && scene.release_with_links_errors == 0);
+    CHECK(scene.live_inst(ch.eq.handles[1])->views == kss::kAllViews);
+}
+
+// =========================================================================
 // Test 10: Concurrency (TSan): RouteTable + Runtime::own_poses / drawn / needs_pose_prepare racing Stage 1 & Stage 2
 // =========================================================================
 void test_threads() {
@@ -2262,6 +2430,17 @@ int main(int argc, char** argv) {
         test_stale_stage_and_handles();
         test_many_slices_and_skipped_teleport();
         test_zero_cost_and_legacy_regression();
+        test_threads();
+        test_sets_without_strands();
+        g_rig = true;
+        test_slow_failed_refused_and_late_pose();
+        test_appearance_hat_hood_hidden_first_person_and_variants();
+        test_same_guid_new_pose_barber_female_size_teleport_and_drawn();
+        test_placed_parts_with_strands();
+        test_reload_despawn_world_change_and_pre_recovery();
+        test_fault_in_every_call();
+        test_stale_stage_and_handles();
+        test_many_slices_and_skipped_teleport();
         test_threads();
     }
     if (g_fail) {

@@ -25,7 +25,8 @@ struct OwnPoseRef {
     uint32_t pose;
     uint32_t own_joints;      // joints after the player's 102
     const uint16_t* parents;  // one per own joint, numbers in the set's skeleton
-    std::shared_ptr<const void> set_file;  // `parents` is valid while this is held
+    std::shared_ptr<const void> set_file;  // `parents` and `flags` are valid while this is held
+    const uint8_t* flags;     // one per own joint (kFollows, kAdjustable), or null: the set has no rig block
 };
 // The poses the entity has now. count: how many there are, also when capacity is smaller.
 bool own_poses(uint32_t entity, OwnPoseRef* out, uint32_t capacity, uint32_t* count);
@@ -47,8 +48,11 @@ void set_strand_hooks(const StrandHooks* hooks);
 void wake_stage();
 bool stage_healthy();
 bool available();
+// Whether the set's file has strands or a rig block: its pose is the strands' runtime's and its models have companions.
 bool is_strand_set(uint32_t set);
 void build_for_entity(uint32_t entity, const Set& set, const Joint* game_102, const Joint* own_rest, int64_t now_ms,
                       std::vector<Joint>& out);
+// `save_slot`: a character of the main menu's list, or -1: the figure of the editor, barber, inventory and dye window.
+void build_for_preview(int32_t save_slot, const Set& set, const Joint* game_102, const Joint* own_rest, std::vector<Joint>& out);
 bool copy_player_parents(uint16_t out[102]);
 }  // namespace kop
