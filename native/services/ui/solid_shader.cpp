@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
 // hooks or reads: the client-owned kind localRender, schema/registry/localRender.json; DESIGN 8.1 G15)
-// kiln.ui: solid materials' hooks in the game's Model_GBuffer_*GpuCulling2* passes (Kiln 1.1; docs/kiln/modding/materials.md,
-// docs/re/shaders.md 8).
+// kiln.ui: solid materials' hooks in the game's Model_GBuffer_*GpuCulling2* passes, and what they cut in its depth and shadow passes
+// (Kiln 1.1; docs/kiln/modding/materials.md, docs/re/shaders.md 8, docs/re/shader-cut-and-pictures.md).
 //
 // Owns the switch, state files, crash marker and kiln.internal.vfx.solid reporting for solid surface shaders. The Vulkan
 // module/pipeline swap itself composes as the outermost layer in mesh_glow_shader.cpp over mesh glow, subsurface mark and
@@ -14,6 +14,12 @@
 //     shader and moves those records to solid-surface-patch.off at the next start.
 //  4) kiln.json "ui": {"solidSurfacePatch": false} or KILN_SOLID_SURFACE_PATCH=0 turns it off completely.
 // Because the record includes the grafted hash, a different set of mod solid hooks is tried again automatically.
+//
+// The cut (Part::cut, since 1.1.1) goes the same way with eight more shaders: five fragment shaders of the depth and shadow passes and the
+// shadow pass's vertex, emulation and mesh shader. Only while a material cuts: without one, no vertex or mesh shader is looked at. Those
+// shaders have no inner layer. They stand and fall together, because a hole in one pass alone looks broken: a refusal of one turns all of
+// them off for the session (what is made after it is the game's own), and its record names the cut module instead of the shader, so that
+// the next start leaves all of them alone from the beginning. The look goes on without the cut, and the other way round.
 #include <windows.h>
 
 #include <algorithm>
@@ -47,13 +53,18 @@ enum class Gate { off, waiting, on };
 std::atomic<Gate> g_gate{Gate::off};
 std::atomic<bool> g_incomplete{false};
 std::atomic<const KilnVfxSolidInternalApi*> g_service{nullptr};
-std::atomic<uint32_t> g_presents{0}, g_grafted_count{0}, g_runs_count{0};
-std::atomic<bool> g_told_runs{false};
+std::atomic<uint32_t> g_presents{0}, g_grafted_count[2]{}, g_runs_count[2]{};
+std::atomic<bool> g_told_runs[2]{};
+std::atomic<bool> g_cuts{false};  // a material cuts, and no shader for it was refused
+
+static_assert(static_cast<uint32_t>(Part::look) == KILN_VFX_SOLID_LOOK && static_cast<uint32_t>(Part::cut) == KILN_VFX_SOLID_CUT);
+constexpr size_t at(Part part) { return static_cast<size_t>(part); }
+constexpr const char* what(Part part) { return part == Part::cut ? "depth or shadow shader" : "G-buffer shader"; }
 
 std::mutex g_decision_mu;
 std::string g_disabled;  // empty when enabled by switches and overlay mode
 bool g_early = false;
-bool g_told_off = false;
+bool g_told_off[2]{};
 bool g_said_table = false;
 bool g_said_marker = false;
 
@@ -131,13 +142,13 @@ bool load_files() {
         if (crashed) {
             if (!shader_swap::write_text(off_path, append_lines, true)) {
                 logf(KILN_LOG_WARN,
-                     "ui: solid surface patch: the game ended while a grafted G-buffer pipeline was compiling last time, "
+                     "ui: solid surface patch: the game ended while a grafted pipeline was compiling last time, "
                      "and kiln/state/%s could not be written (record stays in kiln/state/%s)",
                      kOffFile, kTryingFile);
                 return false;
             }
             logf(KILN_LOG_WARN,
-                 "ui: solid surface patch: the game ended while a pipeline with the grafted G-buffer shader was being "
+                 "ui: solid surface patch: the game ended while a pipeline with a grafted shader was being "
                  "compiled last time: the game's shader stays for those hooks (delete kiln/state/%s to try again)",
                  kOffFile);
         }
@@ -165,18 +176,25 @@ bool load_files() {
     return true;
 }
 
-void tell_vfx(uint32_t state, uint32_t reason, const std::string& why) {
-    watch.store(false, std::memory_order_relaxed);
+void tell_vfx(Part part, uint32_t state, uint32_t reason, const std::string& why) {
+    if (part == Part::look) watch.store(false, std::memory_order_relaxed);
     if (state == KILN_VFX_SOLID_OFF) {
+        if (part == Part::cut) g_cuts.store(false, std::memory_order_release);
         std::lock_guard<std::mutex> lk(g_decision_mu);
-        if (g_told_off) return;
-        g_told_off = true;
+        if (g_told_off[at(part)]) return;
+        g_told_off[at(part)] = true;
     }
     try {
         if (const auto* api = g_service.load(std::memory_order_acquire))
-            api->report(state, reason, why.c_str());
+            api->report(static_cast<uint32_t>(part), state, reason, why.c_str());
     } catch (...) {
     }
+}
+
+// What both parts go by failed or is switched off.
+void tell_off(uint32_t reason, const std::string& why) {
+    tell_vfx(Part::look, KILN_VFX_SOLID_OFF, reason, why);
+    tell_vfx(Part::cut, KILN_VFX_SOLID_OFF, reason, why);
 }
 
 }  // namespace
@@ -193,7 +211,7 @@ void start() {
         std::lock_guard<std::mutex> lk(g_decision_mu);
         g_disabled = why;
         g_early = false;
-        g_told_off = false;
+        g_told_off[0] = g_told_off[1] = false;
         g_said_table = false;
         g_said_marker = false;
     }
@@ -242,9 +260,9 @@ void ready() {
         watch.store(disabled.empty() && !missed, std::memory_order_relaxed);
     }
     if (!disabled.empty())
-        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_POLICY, "kiln.ui's solid surface patch is " + disabled);
+        tell_off(KILN_CAP_REASON_POLICY, "kiln.ui's solid surface patch is " + disabled);
     else if (missed)
-        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "shader creation began before Kiln's solid surface shaders were ready");
+        tell_off(KILN_CAP_REASON_FAULTED, "shader creation began before Kiln's solid surface shaders were ready");
 }
 
 bool wanted() {
@@ -277,106 +295,134 @@ bool wanted() {
     if (!files_ok) {
         g_gate.store(Gate::off, std::memory_order_release);
         lk.unlock();
-        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln/state/solid-surface-patch files could not be read or updated");
+        tell_off(KILN_CAP_REASON_FAULTED, "kiln/state/solid-surface-patch files could not be read or updated");
         return false;
     }
+    bool failed_before = false;
+    if (st.cut_bytes) {
+        {
+            std::lock_guard<std::mutex> files(g_files_mu);
+            failed_before = std::any_of(g_off_list.begin(), g_off_list.end(), [&](const Shader& s) { return s.grafted_hash == st.cut_hash; });
+        }
+        g_cuts.store(!failed_before, std::memory_order_release);
+    }
     g_gate.store(Gate::on, std::memory_order_release);
+    if (failed_before) {
+        lk.unlock();
+        logf(KILN_LOG_WARN, "ui: solid surface patch: the game's depth and shadow shaders were left without what solid materials cut: they are on kiln/state/%s "
+             "(delete the file to try again)", kOffFile);
+        tell_vfx(Part::cut, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED,
+                 "a depth or shadow shader with these cuts failed in the driver before (kiln/state/solid-surface-patch.off)");
+    }
     return true;
 }
 
-bool candidate(const uint32_t* w, size_t count) {
+bool cuts() { return g_cuts.load(std::memory_order_acquire); }
+
+bool candidate(const uint32_t* w, size_t count, bool geometry) {
     if (count < 5 || w[0] != 0x07230203u) return false;
-    bool fragment = false, stride244 = false, stride128 = false;
+    bool stage = false, stride244 = false, stride128 = false;
     for (size_t i = 5; i < count;) {
         const uint32_t op = w[i] & 0xffffu, wc = w[i] >> 16;
         if (wc == 0 || i + wc > count) return false;
         if (op == 54) break;                                                             // OpFunction
-        if (op == 15 && wc >= 3 && w[i + 1] == 4) fragment = true;                       // OpEntryPoint Fragment
+        if (op == 15 && wc >= 3) {                                                       // OpEntryPoint
+            if (w[i + 1] == 4) stage = true;                                             // Fragment
+            else if (geometry && (w[i + 1] == 0 || w[i + 1] == 5365)) stage = true;      // Vertex, MeshEXT
+        }
         if (op == 71 && wc == 4 && w[i + 2] == 6) {                                      // OpDecorate ArrayStride
             if (w[i + 3] == 244) stride244 = true;                                       // PbrRfxRenderMaterial
             else if (w[i + 3] == 128) stride128 = true;                                  // RenderInstanceData
         }
         i += wc;
     }
-    return fragment && stride244 && stride128;
+    return stage && stride244 && stride128;
 }
 
 GraftResult graft(uint64_t orig_size, uint64_t orig_hash, const uint32_t* base_words, size_t base_count,
-                  std::vector<uint32_t>* out_words, uint64_t* out_grafted_hash, std::string* why) {
+                  std::vector<uint32_t>* out_words, Shader* shader, std::string* why) {
+    *shader = Shader{orig_size, orig_hash, 0};
     const auto* api = g_service.load(std::memory_order_acquire);
     if (!api) return GraftResult::skipped;
     KilnVfxSolidStatus st{};
     st.size = sizeof st;
     if (api->status(&st) != KILN_OK || st.bytes == 0) return GraftResult::skipped;
-    std::vector<uint32_t> out(base_count + static_cast<size_t>(st.bytes / 4) + 1024);
+    std::vector<uint32_t> out(base_count + static_cast<size_t>(std::max(st.bytes, st.cut_bytes) / 4) + 1024);
     char buf[512]{};
     size_t got = 0;
-    KilnResult rc = api->graft(base_words, base_count, out.data(), out.size(), &got, buf, sizeof buf);
+    uint32_t part = KILN_VFX_SOLID_LOOK;
+    KilnResult rc = api->graft(base_words, base_count, out.data(), out.size(), &got, &part, buf, sizeof buf);
     if (rc == KILN_ERR_BUFFER_TOO_SMALL && got > out.size()) {
         out.resize(got);
-        rc = api->graft(base_words, base_count, out.data(), out.size(), &got, buf, sizeof buf);
+        rc = api->graft(base_words, base_count, out.data(), out.size(), &got, &part, buf, sizeof buf);
     }
+    shader->part = part == KILN_VFX_SOLID_CUT ? Part::cut : Part::look;
     if (rc == KILN_ERR_NOT_FOUND) return GraftResult::not_gbuffer;
-    if (rc == KILN_ERR_UNAVAILABLE) return GraftResult::skipped;
+    if (rc == KILN_ERR_UNAVAILABLE || (shader->part == Part::cut && !cuts())) return GraftResult::skipped;
     if (rc != KILN_OK || got == 0 || got > out.size()) {
         if (why) *why = buf[0] ? std::string(buf) : "kiln.vfx could not graft it (" + std::to_string(static_cast<int>(rc)) + ")";
         return GraftResult::refused;
     }
     out.resize(got);
-    const uint64_t grafted_hash = shader_swap::fnv64(out.data(), out.size() * 4);
+    shader->grafted_hash = shader->part == Part::cut ? st.cut_hash : shader_swap::fnv64(out.data(), out.size() * 4);
     bool listed = false;
     {
         std::lock_guard<std::mutex> lk(g_files_mu);
-        listed = is_off_locked(Shader{orig_size, orig_hash, grafted_hash});
+        listed = is_off_locked(*shader);
     }
     if (listed) return GraftResult::off_listed;
     if (out_words) *out_words = std::move(out);
-    if (out_grafted_hash) *out_grafted_hash = grafted_hash;
     return GraftResult::grafted;
 }
 
-void report_graft(GraftResult result, uint64_t orig_size, const std::string& why) {
-    if (result == GraftResult::refused) {
+void report_graft(GraftResult result, const Shader& shader, const std::string& why) {
+    const uint64_t orig_size = shader.orig_size;
+    if (shader.part == Part::cut) {  // off-listed is wanted()'s to say
+        if (result != GraftResult::refused) return;
+        logf(KILN_LOG_WARN, "ui: solid surface patch: a depth or shadow shader of the game (%llu B) can't take what solid materials cut: %s; solid materials are drawn whole",
+             static_cast<unsigned long long>(orig_size), why.c_str());
+        tell_vfx(Part::cut, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln.vfx refused a depth or shadow shader of the game: " + why);
+    } else if (result == GraftResult::refused) {
         logf(KILN_LOG_WARN,
              "ui: solid surface patch: the game's G-buffer shader (%llu B) stays without solid hooks: %s; solid materials draw with the game's own shaders",
              static_cast<unsigned long long>(orig_size), why.c_str());
-        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln.vfx refused the game's G-buffer shader: " + why);
+        tell_vfx(Part::look, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln.vfx refused the game's G-buffer shader: " + why);
     } else if (result == GraftResult::off_listed) {
         logf(KILN_LOG_WARN,
              "ui: solid surface patch: a G-buffer shader (%llu B) was left without solid hooks: it is on kiln/state/%s (delete the file to try again)",
              static_cast<unsigned long long>(orig_size), kOffFile);
-        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED,
+        tell_vfx(Part::look, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED,
                  "the game's G-buffer shader with these solid hooks failed in the driver before (kiln/state/solid-surface-patch.off)");
     }
 }
 
 void incomplete_hooks() { g_incomplete.store(true, std::memory_order_release); }
 
-bool can_retry(VkDevice device, PFN_vkGetDeviceProcAddr gdpa, bool pipeline) {
+bool can_retry(VkDevice device, PFN_vkGetDeviceProcAddr gdpa, bool pipeline, Part part) {
     if (!g_incomplete.load(std::memory_order_acquire) && pipeline && gdpa &&
         gdpa(device, "vkDestroyShaderModule") && gdpa(device, "vkDestroyPipeline"))
         return true;
     logf(KILN_LOG_WARN, "ui: solid surface patch: the Vulkan functions needed to retry with the game's shader are unavailable");
-    tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "the Vulkan functions needed to retry with the game's shader are unavailable");
+    tell_vfx(part, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "the Vulkan functions needed to retry with the game's shader are unavailable");
     return false;
 }
 
-void grafted(uint64_t, size_t) {
-    if (g_grafted_count.fetch_add(1, std::memory_order_acq_rel) == 0 &&
-        g_runs_count.load(std::memory_order_acquire) == 0)
-        tell_vfx(KILN_VFX_SOLID_GRAFTED, KILN_CAP_REASON_NONE, "");
+void grafted(const Shader& shader) {
+    const size_t k = at(shader.part);
+    if (g_grafted_count[k].fetch_add(1, std::memory_order_acq_rel) == 0 && g_runs_count[k].load(std::memory_order_acquire) == 0)
+        tell_vfx(shader.part, KILN_VFX_SOLID_GRAFTED, KILN_CAP_REASON_NONE, "");
 }
 
-void runs(uint64_t orig_size, size_t grafted_bytes) {
-    g_runs_count.fetch_add(1, std::memory_order_release);
-    if (!g_told_runs.exchange(true, std::memory_order_acq_rel)) {
-        logf(KILN_LOG_INFO, "ui: solid surface patch: the game's G-buffer shader (%llu B) runs the solid materials' hooks (%zu B grafted)",
-             static_cast<unsigned long long>(orig_size), grafted_bytes);
-        tell_vfx(KILN_VFX_SOLID_RUNS, KILN_CAP_REASON_NONE, "");
+void runs(const Shader& shader, size_t grafted_bytes) {
+    g_runs_count[at(shader.part)].fetch_add(1, std::memory_order_release);
+    if (!g_told_runs[at(shader.part)].exchange(true, std::memory_order_acq_rel)) {
+        logf(KILN_LOG_INFO, "ui: solid surface patch: the game's %s (%llu B) runs %s (%zu B grafted)", what(shader.part),
+             static_cast<unsigned long long>(shader.orig_size), shader.part == Part::cut ? "what solid materials cut" : "the solid materials' hooks", grafted_bytes);
+        tell_vfx(shader.part, KILN_VFX_SOLID_RUNS, KILN_CAP_REASON_NONE, "");
     }
 }
 
-void driver_refused(Shader shader, VkResult result) {
+void driver_refused(const Shader& shader, VkResult result) {
     bool saved = false;
     {
         std::lock_guard<std::mutex> lk(g_files_mu);
@@ -388,21 +434,22 @@ void driver_refused(Shader shader, VkResult result) {
         }
     }
     logf(KILN_LOG_WARN,
-         "ui: solid surface patch: the driver refused the grafted G-buffer shader (%d): the previous shader is used, and stays so for these hooks%s",
-         static_cast<int>(result), saved ? " (delete kiln/state/solid-surface-patch.off to try again)" : " (kiln/state/solid-surface-patch.off could not be written)");
-    tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED,
-             "the driver refused the grafted G-buffer shader (VkResult " + std::to_string(static_cast<int>(result)) + ")");
+         "ui: solid surface patch: the driver refused the grafted %s (%d): the previous shader is used, and stays so for these hooks%s",
+         what(shader.part), static_cast<int>(result), saved ? " (delete kiln/state/solid-surface-patch.off to try again)" : " (kiln/state/solid-surface-patch.off could not be written)");
+    tell_vfx(shader.part, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED,
+             std::string("the driver refused the grafted ") + what(shader.part) + " (VkResult " + std::to_string(static_cast<int>(result)) + ")");
 }
 
-Attempt::Attempt(Shader shader) : shader_(shader), active_(false) {
+Attempt::Attempt(std::vector<Shader> shaders) : shaders_(std::move(shaders)), active_(false) {
     try {
         std::lock_guard<std::mutex> lk(g_files_mu);
-        g_trying_list.push_back(shader_);
+        const size_t before = g_trying_list.size();
+        g_trying_list.insert(g_trying_list.end(), shaders_.begin(), shaders_.end());
         if (write_trying_locked()) {
             active_ = true;
             return;
         }
-        g_trying_list.pop_back();
+        g_trying_list.resize(before);
         if (g_trying_list.empty()) shader_swap::remove_file(g_trying_path);
     } catch (...) {
     }
@@ -414,7 +461,7 @@ Attempt::Attempt(Shader shader) : shader_(shader), active_(false) {
     }
     if (first) {
         logf(KILN_LOG_WARN, "ui: solid surface patch: kiln/state/%s cannot be written: solid hooks are left out for this start", kTryingFile);
-        tell_vfx(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln/state/solid-surface-patch.trying cannot be written");
+        tell_off(KILN_CAP_REASON_FAULTED, "kiln/state/solid-surface-patch.trying cannot be written");
     }
 }
 
@@ -422,8 +469,10 @@ Attempt::~Attempt() {
     if (!active_) return;
     try {
         std::lock_guard<std::mutex> lk(g_files_mu);
-        const auto it = std::find(g_trying_list.begin(), g_trying_list.end(), shader_);
-        if (it != g_trying_list.end()) g_trying_list.erase(it);
+        for (const Shader& shader : shaders_) {
+            const auto it = std::find(g_trying_list.begin(), g_trying_list.end(), shader);
+            if (it != g_trying_list.end()) g_trying_list.erase(it);
+        }
         write_trying_locked();
     } catch (...) {
     }
@@ -432,7 +481,7 @@ Attempt::~Attempt() {
 void present() {
     if (g_presents.fetch_add(1, std::memory_order_relaxed) + 1 < kPresentsWatched) return;
     if (!watch.exchange(false, std::memory_order_relaxed)) return;
-    if (g_grafted_count.load(std::memory_order_relaxed) == 0) {
+    if (g_grafted_count[at(Part::look)].load(std::memory_order_relaxed) == 0) {
         const auto* api = g_service.load(std::memory_order_acquire);
         KilnVfxSolidStatus st{};
         st.size = sizeof st;

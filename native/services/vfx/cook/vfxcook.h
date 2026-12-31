@@ -950,6 +950,8 @@ struct CutGraftInfo {
     uint32_t pictures = 0;    // as SolidGraftInfo's
     std::string no_pictures;
 };
+// Goes up when the graft makes another shader of the same two inputs: a driver's refusal is remembered by it and the cut module.
+constexpr uint32_t kCutGraftVersion = 1;
 CutGraftInfo graft_cut(const uint32_t* code, size_t words, const uint8_t* cut, size_t cut_size, std::vector<uint32_t>* out);
 
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
@@ -1263,6 +1265,7 @@ struct CookResult {
     // Kiln's cut module with those of them whose shader cuts and whose material can have holes (link_cut_module); empty: none. Not served either.
     Bytes solid_cut_module;
     SurfaceLinkInfo solid_cut;
+    std::string solid_cut_why;  // a material's shader cuts and there is no module: why
     uint64_t used_curve_bytes = 0;
     uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.

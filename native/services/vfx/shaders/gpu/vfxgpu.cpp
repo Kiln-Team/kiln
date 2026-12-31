@@ -981,7 +981,8 @@ void vg_cmd_pass_begin(int nColors, const int* colors, int depth, int keep, cons
         da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         da.clearValue.depthStencil = {0.0f, 0};
     }
-    uint32_t w = g_images[colors[0]].w, h = g_images[colors[0]].h;
+    const int sized = nColors ? colors[0] : depth;  // a pass may have a depth alone, as the game's shadow pass does
+    uint32_t w = g_images[sized].w, h = g_images[sized].h;
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {w, h}};
     ri.layerCount = 1;

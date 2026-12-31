@@ -877,6 +877,9 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                             diag.warnings.push_back(b.def.where + ".pictures: its shader never reads one (kiln_picture): they only take memory");
                         // Only these pipelines have a fragment shader in the depth and shadow passes: nothing else can have a hole.
                         m.info.cuts = cuts && (m.built.render_flags & (kMatAlphaTested | kMatHashedAlpha));
+                        if (cuts && !m.info.cuts)
+                            diag.warnings.push_back(at + "it cuts holes (KILN_CUT), and the game draws this material whole: it needs \"alphaTest\": true, or the "
+                                                         "kind cutout, foliage or dithered");
                         SolidCase c;
                         c.tag = tag;
                         std::copy(b.def.tint, b.def.tint + 3, c.tint);
@@ -1066,6 +1069,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             out.warnings.push_back("solid materials' hooks: " + why + ": every solid material draws with the game's own shaders instead");
             out.solid_surface_module.clear();
             out.solid_surface = SurfaceLinkInfo{};
+            if (!cut_cases.empty()) out.solid_cut_why = why;
             for (size_t idx : solid_case_of) out.materials[idx].tag = 0;
             for (size_t idx : cut_case_of) out.materials[idx].cuts = false;
         } else {
@@ -1073,6 +1077,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 out.warnings.push_back("solid materials' cuts: " + cut_why + ": no solid material's shader cuts anything");
                 out.solid_cut_module.clear();
                 out.solid_cut = SurfaceLinkInfo{};
+                out.solid_cut_why = cut_why;
                 for (size_t idx : cut_case_of) out.materials[idx].cuts = false;
             }
             for (size_t k = 0; k < solid_case_of.size(); ++k) {

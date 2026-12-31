@@ -1662,7 +1662,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         lb.served = true;
         kvx::surface::publish_build(r, opt);        // kiln.ui grafts it into the game's Grid shader
-        kvx::solid_surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Model_GBuffer shaders
+        kvx::solid_surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Model_GBuffer, depth and shadow shaders
         if (real_client_mesh) mesh_room::note_committed_mods(g_game.mesh_bytes, r.used_mesh_bytes, mesh_archive_known);
         texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
         datastore::set_mods(r.effect_data);    // and its effect data store after that
@@ -1690,6 +1690,9 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 KV_I("vfx: verified and linked shaders for %u solid material(s) (%u distinct, %llu bytes). "
                      "See vfx.surface_solid for G-buffer pipeline availability",
                      r.solid_surface.cases, r.solid_surface.hooks, static_cast<unsigned long long>(r.solid_surface_module.size()));
+            if (!r.solid_cut_module.empty())
+                KV_I("vfx: %u of the solid material(s) cut holes (KILN_CUT; %u distinct, %llu bytes). See vfx.surface_cut for the depth and shadow passes",
+                     r.solid_cut.cases, r.solid_cut.hooks, static_cast<unsigned long long>(r.solid_cut_module.size()));
         }
         if (r.blocks.empty()) return;
         kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start

@@ -286,7 +286,9 @@ def camera(kind, matrix, time):
 
 
 def pipeline(kind, vs, fs, depth_compare=4, write=1):
-    formats = [f for f, _ in GBUFFER] if kind == "gbuffer" else [R32]
+    # The shadow pass has no colour target, in the game's own data too. With one that its shader never writes, AMD's chip in the test PC draws
+    # a few pixels at a cut wrong in one picture of a hundred, with the game's unchanged shader as well.
+    formats = {"gbuffer": [f for f, _ in GBUFFER], "shadow": []}.get(kind, [R32])
     ms = D()
     lid = show_layout if kind == "show" else layouts[kind][0]
     entry = (b"main", b"main") if kind == "show" else (b"vs_main", b"fs_main")
@@ -314,7 +316,7 @@ def draw(kind, pipe, instances, after=None):
     if after:
         lib.vg_cmd_pass_begin(len(targets), one(*targets), -1, 0, ZERO)
         lib.vg_cmd_pass_end()
-    lib.vg_cmd_pass_begin(1, one(mask), depth, 0, ZERO)
+    lib.vg_cmd_pass_begin(0 if kind == "shadow" else 1, one(mask), depth, 0, ZERO)
     for n in range(instances):
         lib.vg_cmd_draw_indexed_from(pipe, layouts[kind][0], index_id, len(index) // 4, 1, n)
     lib.vg_cmd_pass_end()
@@ -589,7 +591,7 @@ if args.cost:
 
     def time_of(kind, pipe):
         dev.begin()
-        lib.vg_cmd_pass_begin(1, one(big_mask), big_depth, 0, ZERO)
+        lib.vg_cmd_pass_begin(0 if kind == "shadow" else 1, one(big_mask), big_depth, 0, ZERO)
         for _ in range(draws):
             lib.vg_cmd_draw_indexed(pipe, layouts[kind][0], index_id, len(index) // 4, layers)
         lib.vg_cmd_pass_end()

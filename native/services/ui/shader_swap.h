@@ -390,7 +390,10 @@ public:
                     attempt.submitted = true;
                     return *result;
                 }
-                std::erase_if(matched, [top](const Match& m) { return m.entry->layer != top; });
+                // What was turned down, when that is known: the batch's other variants keep their layer and are tried again.
+                const auto turned_down = [&](const Match& m) { return m.entry->layer == top && !extra.allowed(*m.entry); };
+                const bool known = std::any_of(matched.begin(), matched.end(), turned_down);
+                std::erase_if(matched, [&](const Match& m) { return known ? !turned_down(m) : m.entry->layer != top; });
                 return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, result.has_value(),
                                                 matched, attempt.submitted, &extra);
             }
