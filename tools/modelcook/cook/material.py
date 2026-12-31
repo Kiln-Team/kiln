@@ -211,6 +211,12 @@ def _material_candidate(b):
         return (fields(x, {"normal": strict_normal, "occlusion": png_path, "uvScale": uv_scale, "vertexChannel": vertex_channel})
                 and ("normal" in x or "occlusion" in x))
 
+    def shader_path(x):
+        return path(x) and len(x) > 4 and x.lower().endswith(".spv")
+
+    def shader_constants(x):
+        return "shader" in b and isinstance(x, list) and len(x) <= 16 and all(map(constant, x))
+
     return fields({k: v for k, v in b.items() if k not in common}, {
         "albedo": path, "tintMask": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
         "roughness": number, "metallic": number, "reflectance": lambda x: nonneg(x) or x == "params" and "params" in b,
@@ -218,6 +224,7 @@ def _material_candidate(b):
         "doubleSided": flag, "shadows": flag, "contactShadows": flag, "frost": flag, "snow": flag, "wetness": flag,
         "vertexColor": flag, "vertexAlpha": flag, "flipBackNormals": flag, "gradient": flag, "anisotropy": anisotropy, "height": path, "translucent": nonneg, "dissolve": dissolve,
         "uvScale": uv_scale, "secondLayer": second_layer, "detail": detail,
+        "shader": shader_path, "shaderConstants": shader_constants,
         "replaces": lambda x: "was" not in b and isinstance(x, str) and GUID.fullmatch(x),
     })
 

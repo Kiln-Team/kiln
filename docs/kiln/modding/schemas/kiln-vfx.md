@@ -113,8 +113,8 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `replaces` | string |  | The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws. |
 | `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0.7 for opaque. |
 | `secondLayer` | [materialLayer](#materiallayer) |  | A second surface layer blended over the first by a mask or vertex colour channel, with optional height blending. Pbr kinds only. Since 1.1.0. |
-| `shader` | string |  | Kind transparent only, and required there: the compiled surface hook (SPIR-V) relative to your mod's folder. Every other kind draws with the game's own shaders and refuses it. Pattern `\.[sS][pP][vV]$`. A file that must exist. |
-| `shaderConstants` | array of number |  | Kind transparent only: numbers the surface hook reads, in order. Default none. max items 16 |
+| `shader` | string |  | Compiled surface hook (SPIR-V) relative to your mod's folder. Required for kind transparent (since 1.0); optional on solid kinds (since 1.1.0). Not allowed with edits. Pattern `\.[sS][pP][vV]$`. A file that must exist. |
+| `shaderConstants` | array of number |  | Up to 16 numbers the surface hook reads, in order (requires shader on the same material). Default none. Since 1.0 for transparent; since 1.1.0 for solid kinds. max items 16 |
 | `shadows` | boolean |  | Casts a shadow. Default true. |
 | `snow` | boolean |  | Takes snow. Default true. |
 | `subsurface` | [subsurface](#subsurface) |  |  |

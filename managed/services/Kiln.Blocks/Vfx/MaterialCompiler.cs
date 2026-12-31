@@ -249,19 +249,40 @@ internal static partial class Compiler
             if (uv.U > VfxHuge || uv.V > VfxHuge) ctx.Warn("uvScale", $"[{uv.U}, {uv.V}] is outside 0..{VfxHuge}{Untried}");
         }
         CheckMaterialLayers(ctx, m, Fail, Unit, WarnRange, Colour, Png);
-        if (m.Shader != null) Fail("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
-        if (m.ShaderConstants != null) Fail("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+        CheckShaderFields(ctx, m, required: false, Fail);
         if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) Fail("replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
         if (m.Replaces != null && m.Was != null) Fail("replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
     }
 
-    /// <summary>The most numbers a transparent material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
+    /// <summary>The most numbers a material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
     internal const int SurfaceMaxConstants = 16;
 
     private static void WarnConstant(BlockContext ctx, int at, float value) =>
         SoftLimits.WarnOnce($"Blocks.Materials.ShaderConstants.{ctx.Block}",
             () => $"blocks: {ctx.Mod.Id}: {ctx.Block}: shaderConstants[{at}] = {value:G} is outside the tested -1e30..1e30; used as it is",
             scope: ctx.Mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
+
+    private static void CheckShaderFields(BlockContext ctx, MaterialBlock m, bool required, Action<string, string> fail)
+    {
+        if (m.Shader == null)
+        {
+            if (required) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
+            if (m.ShaderConstants != null) fail("shaderConstants", "goes with a surface shader: set shader on the same material");
+            return;
+        }
+        if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase))
+            fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");
+        // The client cook checks containment before reading and warns with fallback on rejection.
+        // A server only needs the same material identity, and never opens a shader file.
+        if (m.ShaderConstants is { } k)
+        {
+            if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
+            for (var i = 0; i < k.Count; i++)
+                if (!float.IsFinite(k[i])) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite float32 number");
+                else if (MathF.Abs(k[i]) > 1e30f)
+                    WarnConstant(ctx, i, k[i]);
+        }
+    }
 
     // A transparent surface: what it takes is tint, shader and shaderConstants, as the builder's kSurfaceFields. A field of the game's shaders on one is an error, never ignored.
     private static void CheckSurface(BlockContext ctx, MaterialBlock m, Action<string, string> fail, Action<string, string?> colour)
@@ -282,17 +303,6 @@ internal static partial class Compiler
             fail("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
         if (m.Was == "") fail("was", "expected the block's old name");
         colour("tint", m.Tint);
-        if (m.Shader == null) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
-        else if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");
-        // The client cook checks containment before reading and warns with a tinted grid on rejection.
-        // A server only needs the same material identity, and never opens a shader file.
-        if (m.ShaderConstants is { } k)
-        {
-            if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
-            for (var i = 0; i < k.Count; i++)
-                if (!float.IsFinite(k[i])) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite float32 number");
-                else if (MathF.Abs(k[i]) > 1e30f)
-                    WarnConstant(ctx, i, k[i]);
-        }
+        CheckShaderFields(ctx, m, required: true, fail);
     }
 }

@@ -1036,8 +1036,9 @@ class Mistakes(Base):
             ({"dissolve": "yes"}, "materials.x.dissolve: expected true"),
             ({"uvScale": "big"}, "materials.x.uvScale: expected a number"),
             ({"emissive": 3}, "materials.x.emissive: expected a PNG"),
-            ({"shader": "my_shader.spv"}, "materials.x.shader: a surface shader draws a material of kind \"transparent\""),
+            ({"shader": "my_shader.png"}, "materials.x.shader: expected the path of a compiled .spv"),
             ({"shaderConstants": [1]}, "materials.x.shaderConstants: goes with a surface shader"),
+            ({"shader": "my_shader.spv", "shaderConstants": [0] * 17}, "materials.x.shaderConstants: 17 numbers"),
             ({"was": ""}, "materials.x.was: expected the block's old name"),
         ):
             with self.subTest(want):
@@ -1237,9 +1238,16 @@ class Schema(Base):
         for block in ({"kind": "transparent"}, {"kind": "transparent", "shader": "s.png"}, {"kind": "transparent", "shader": "s.spv", "albedo": "a.png"},
                       {"kind": "transparent", "shader": "s.spv", "replaces": "00000000-0000-0000-0000-000000000000"},
                       {"kind": "transparent", "shader": "s.spv", "shaderConstants": [0] * 17}, {"kind": "transparent", "shader": "s.spv", "shaderConstants": ["a"]},
-                      {"shader": "s.spv"}, {"kind": "opaque", "shaderConstants": [1]}):
+                      {"shader": "s.png"}, {"kind": "opaque", "shaderConstants": [1]},
+                      {"edits": "00000000-0000-0000-0000-000000000000", "subsurface": True, "shader": "s.spv"}):
             with self.subTest(block):
                 self.assertTrue(self.check(block))
+
+    def test_a_solid_shader_block_the_schema_takes_the_builder_takes(self):
+        block = {"kind": "metal", "albedo": "t.png", "shader": "fx/runes.spv", "shaderConstants": [0.5, -2, 1e3], "comment": "x"}
+        self.assertEqual(self.check(block), [])
+        c = cook(MatMod(self.tmp, "m", {"x": block}, files={"t.png": png(8, 8), "fx/runes.spv": SPV}), tmp=self.tmp)
+        self.assertEqual(list(blocks_in(c)), ["x"])
 
     def test_what_the_schema_takes_the_builder_takes(self):
         block = {"kind": "metal", "albedo": "t.png", "tint": "#fff", "normal": {"map": "t.png", "strength": 2, "yDown": True, "comment": "x"}, "metallicRoughness": "t.png", "occlusion": "t.png", "tintMask": "t.png",

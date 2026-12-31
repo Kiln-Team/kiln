@@ -8,7 +8,9 @@
       "normal": "textures/steel_n.png",
       "metallicRoughness": "textures/steel_mr.png",
       "tint": "#dff2ff",
-      "emissive": { "map": "textures/runes.png", "color": "#7fd4ff", "strength": 8 }
+      "emissive": { "map": "textures/runes.png", "color": "#7fd4ff", "strength": 8 },
+      "shader": "surfaces/build/blade_runes.spv",
+      "shaderConstants": [1.5, 4.0, 0.35]
     },
     "frost_grip": { "kind": "cloth", "tint": "#2a2f3a" },
     "frost_grip_woven": {

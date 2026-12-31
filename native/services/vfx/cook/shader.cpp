@@ -74,7 +74,8 @@ bool stamp_with(Bytes* spv, std::string* why, const std::string& marker) {
         const bool stamp = op == kOpSourceExtension &&
                            (literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-hooks-", 0) == 0 ||
                             literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-abi-", 0) == 0 ||
-                            literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-surface-", 0) == 0);
+                            literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-surface-", 0) == 0 ||
+                            literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-solid-", 0) == 0);
         if (head && !(op == kOpCapability || op == kOpExtension || op == kOpExtInstImport || op == kOpMemoryModel || op == kOpEntryPoint ||
                       op == kOpExecutionMode || op == kOpExecutionModeId)) {
             head = false;
@@ -102,5 +103,7 @@ bool stamp_with(Bytes* spv, std::string* why, const std::string& marker) {
 bool stamp_module(Bytes* spv, std::string* why, bool abi1) { return stamp_with(spv, why, abi1 ? "kiln-vfx-hooks-1" : hook_abi_marker()); }
 
 bool stamp_surface_module(Bytes* spv, std::string* why) { return stamp_with(spv, why, surface_abi_marker()); }
+
+bool stamp_solid_module(Bytes* spv, std::string* why) { return stamp_with(spv, why, solid_abi_marker()); }
 
 }  // namespace kvb

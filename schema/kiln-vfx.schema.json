@@ -437,8 +437,8 @@
         },
         "secondLayer": { "$ref": "#/$defs/materialLayer", "description": "A second surface layer blended over the first by a mask or vertex colour channel, with optional height blending. Pbr kinds only. Since 1.1.0." },
         "detail": { "$ref": "#/$defs/materialDetail", "description": "Fine repeating detail normal and/or ambient occlusion layered over the surface. Pbr kinds only. Since 1.1.0." },
-        "shader": { "type": "string", "pattern": "\\.[sS][pP][vV]$", "x-kiln-file": "mod", "description": "Kind transparent only, and required there: the compiled surface hook (SPIR-V) relative to your mod's folder. Every other kind draws with the game's own shaders and refuses it." },
-        "shaderConstants": { "type": "array", "items": { "type": "number" }, "maxItems": 16, "description": "Kind transparent only: numbers the surface hook reads, in order. Default none." },
+        "shader": { "type": "string", "pattern": "\\.[sS][pP][vV]$", "x-kiln-file": "mod", "description": "Compiled surface hook (SPIR-V) relative to your mod's folder. Required for kind transparent (since 1.0); optional on solid kinds (since 1.1.0). Not allowed with edits." },
+        "shaderConstants": { "type": "array", "items": { "type": "number" }, "maxItems": 16, "description": "Up to 16 numbers the surface hook reads, in order (requires shader on the same material). Default none. Since 1.0 for transparent; since 1.1.0 for solid kinds." },
         "was": { "type": "string", "minLength": 1, "description": "The block's old name: the id stays the old one, so a model that names it doesn't notice the rename." },
         "subsurface": { "$ref": "#/$defs/subsurface" },
         "edits": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "Add subsurface lighting to a game material by GUID. Keeps its textures and settings. Only subsurface and comment go with edits." },
@@ -450,11 +450,11 @@
       "allOf": [
         { "if": { "required": ["edits"] }, "then": { "required": ["subsurface"], "propertyNames": { "enum": ["edits", "subsurface", "comment"] } } },
         { "not": { "required": ["replaces", "was"] }, "x-kiln-message": "a material that replaces one of the game's has that one's id: \"was\" has no meaning here" },
-        { "if": { "properties": { "reflectance": { "const": "params" } }, "required": ["reflectance"] }, "then": { "required": ["params"] } }
+        { "if": { "properties": { "reflectance": { "const": "params" } }, "required": ["reflectance"] }, "then": { "required": ["params"] } },
+        { "if": { "required": ["shaderConstants"] }, "then": { "required": ["shader"] } }
       ],
       "if": { "properties": { "kind": { "const": "transparent" } }, "required": ["kind"] },
-      "then": { "required": ["shader"], "propertyNames": { "enum": ["kind", "tint", "shader", "shaderConstants", "was", "comment"] } },
-      "else": { "not": { "anyOf": [ { "required": ["shader"] }, { "required": ["shaderConstants"] } ] } }
+      "then": { "required": ["shader"], "propertyNames": { "enum": ["kind", "tint", "shader", "shaderConstants", "was", "comment"] } }
     },
     "light": {
       "type": "object",

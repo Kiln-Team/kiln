@@ -1325,28 +1325,23 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         }
     }
     if ((it = value.find("uvScale")) != value.end()) parse_uv_scale(p, *it, "uvScale", def.uv_scale);
-    // A surface shader: the hook a transparent surface draws with. Another kind draws with the game's own shaders, so naming one there is an error rather than
-    // a material that silently draws without the shader it asks for (opaque surface shaders are not built).
-    if (is_surface(def)) {
-        for (auto f = value.begin(); f != value.end(); ++f)
-            if (f.key() == "replaces")
-                p.err("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
-            else if (!kSurfaceFields.count(f.key()))
-                p.err(f.key(), "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)");
+    auto parse_shader_fields = [&](bool required) {
+        const auto ends_spv = [](std::string t) {
+            if (t.size() < 5) return false;
+            for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return t.compare(t.size() - 4, 4, ".spv") == 0;
+        };
         if ((it = value.find("shader")) == value.end()) {
-            p.err("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
-        } else if (const auto ends_spv = [](std::string t) {
-                       if (t.size() < 5) return false;
-                       for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                       return t.compare(t.size() - 4, 4, ".spv") == 0;
-                   };
-                   !it->is_string() || !ends_spv(it->get<std::string>())) {
+            if (required) p.err("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
+        } else if (!it->is_string() || !ends_spv(it->get<std::string>())) {
             p.err("shader", "expected the path of a compiled .spv in your mod, got " + it->dump());
         } else {
             def.shader = it->get<std::string>();
         }
         if ((it = value.find("shaderConstants")) != value.end()) {
-            if (!it->is_array()) {
+            if (!required && value.find("shader") == value.end()) {
+                p.err("shaderConstants", "goes with a surface shader: set \"shader\" too");
+            } else if (!it->is_array()) {
                 p.err("shaderConstants", "expected an array of numbers, got " + it->dump());
             } else if (it->size() > kSurfaceMaxConstants) {
                 p.err("shaderConstants", std::to_string(it->size()) + " numbers: a surface hook reads " + std::to_string(kSurfaceMaxConstants) + " at most");
@@ -1373,10 +1368,16 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
                 }
             }
         }
+    };
+    if (is_surface(def)) {
+        for (auto f = value.begin(); f != value.end(); ++f)
+            if (f.key() == "replaces")
+                p.err("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
+            else if (!kSurfaceFields.count(f.key()))
+                p.err(f.key(), "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)");
+        parse_shader_fields(true);
     } else {
-        if ((it = value.find("shader")) != value.end())
-            p.err("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
-        if ((it = value.find("shaderConstants")) != value.end()) p.err("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+        parse_shader_fields(false);
     }
     if ((it = value.find("subsurface")) != value.end()) parse_subsurface(p, *it, def, value.contains("translucent"));
     if ((def.anisotropy > 0 || (def.second_layer && def.second_layer->anisotropy > 0)) && def.scattering)  // subsurface.h, kPixelKeepsGameLight

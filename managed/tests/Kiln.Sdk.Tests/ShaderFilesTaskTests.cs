@@ -87,6 +87,17 @@ public sealed class ShaderFilesTaskTests : IDisposable
     }
 
     [Fact]
+    public void A_solid_materials_missing_shader_names_the_surface_command_and_solid_fallback()
+    {
+        Write(ModFolder, "blocks/materials.json", """{ "materials": { "lava": { "kind": "opaque", "shader": "surfaces/build/lava.spv" } } }""");
+        var output = Build();
+        Assert.Contains("warning KILN045: blocks/materials.json names the shader \"surfaces/build/lava.spv\", which is not in the mod folder", output);
+        Assert.Contains("the material draws with the game's own shaders instead", output);
+        Assert.Contains("kiln-vfxcook surface build --mod", output);
+        Assert.Contains("docs/kiln/modding/materials.md", output);
+    }
+
+    [Fact]
     public void A_transparent_materials_shader_the_build_did_not_copy_names_the_line_to_add()
     {
         Write(ModFolder, "blocks/materials.json", Veil);

@@ -236,6 +236,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     uint32_t next_surface_tag = std::max<uint32_t>(1, opt.first_surface_tag);
     std::vector<SurfaceCase> surface_cases;  // served transparent materials whose hooks passed, linked into one module at the end
     std::vector<size_t> surface_case_of;     // each case's index in out.materials
+    uint32_t next_solid_tag = std::max<uint32_t>(1, opt.first_solid_tag);
+    std::vector<SolidCase> solid_cases;      // served solid materials whose hooks passed, linked into one module at the end
+    std::vector<size_t> solid_case_of;       // each solid case's index in out.materials
+    std::vector<size_t> solid_res_of;        // each solid case's index in out.resources (SIZE_MAX if reused)
     std::set<Guid> counted_meshes;
     bool said_no_grass = false;
 
@@ -716,6 +720,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             std::vector<ContentHash> reused_chains;  // taken from a MaterialRecord: no maps, these hashes
             bool reused = false;
             std::optional<SurfaceCase> surface;      // a transparent surface whose hook passed: linked once the mod is served
+            std::optional<SolidCase> solid;          // a solid surface whose hook passed: linked once the mod is served
         };
         std::vector<MaterialBuilt> built_materials;
         std::set<std::string> large;  // textures already warned about
@@ -829,6 +834,47 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             m.info.replaces = b.def.replaces.has_value();
             m.info.subsurface = b.def.scattering.has_value();
             m.info.edits = b.def.edits;
+            if (!b.def.shader.empty()) {
+                m.info.shader = b.def.shader;
+                m.info.constants = b.def.shader_constants;
+                const std::string at = b.def.where + ".shader: " + b.def.shader + ": ";
+                Bytes code;
+                std::string why, hook_why;
+                HookLinkInfo hook_info;
+                const auto spirv = [](const Bytes& c) {
+                    uint32_t magic = 0;
+                    if (c.size() >= 4) std::memcpy(&magic, c.data(), 4);
+                    return c.size() >= 20 && c.size() % 4 == 0 && magic == 0x07230203u;
+                };
+                if (opt.skip_shaders) hook_why = "mods' own shaders are off (kiln/config/vfx.json \"shaders\": false)";
+                else if (opt.skip_shader_mods.count(mod.id)) hook_why = "this mod's shaders are off (kiln/config/vfx.json \"skipShaderMods\")";
+                else if (!safe_rel(b.def.shader)) hook_why = "must be relative, inside the mod's folder (not read)";
+                else if (!read_mod_module(mod.dir + "/" + b.def.shader, &code, &why)) hook_why = "can't read it (" + why + ")";
+                else if (!spirv(code)) hook_why = "not SPIR-V (a compiled solid surface hook)";
+                else hook_why = check_solid_hook(code.data(), code.size(), &hook_info);
+                if (!hook_why.empty()) {
+                    diag.warnings.push_back(at + hook_why + ": the material draws with the game's own shaders instead");
+                } else {
+                    const uint32_t known = opt.known_solid_tag ? opt.known_solid_tag(mod.id, b.def.name, b.definition) : 0;
+                    const uint32_t tag = known ? known : next_solid_tag;
+                    if (tag == 0 || tag > kSolidMaxTag) {
+                        diag.warnings.push_back(at + "more solid surface shaders than one start can tell apart (" + std::to_string(kSolidMaxTag) +
+                                                "): the material draws with the game's own shaders instead");
+                    } else {
+                        if (!known) ++next_solid_tag;
+                        diag.notes.push_back(mod.id + ": " + b.def.shader + ": solid surface hook verified (" + std::to_string(hook_info.cost) +
+                                             " instructions" + (hook_info.loop_cap ? ", loops capped at " + std::to_string(hook_info.loop_cap) + " passes" : "") + ")");
+                        SolidCase c;
+                        c.tag = tag;
+                        std::copy(b.def.tint, b.def.tint + 3, c.tint);
+                        std::copy_n(b.def.shader_constants.begin(), std::min<size_t>(b.def.shader_constants.size(), kSurfaceMaxConstants), c.constants);
+                        c.hook = std::move(code);
+                        c.owner = mod.id + ": material " + b.def.name;
+                        m.info.tag = tag;
+                        m.solid = std::move(c);
+                    }
+                }
+            }
             built_materials.push_back(std::move(m));
         }
         if (built_vfx.empty() && built_materials.empty()) {
@@ -902,14 +948,24 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             if (m.info.replaces && shared.resources.count(m.built.guid))
                 diag.warnings.push_back(mod.id + ": material " + m.info.name + ": another mod earlier in the load order replaces " + guid_text(m.built.guid) +
                                         " already: that one draws (this one stands by, and draws if that mod unloads)");
+            size_t served_res_idx = SIZE_MAX;
             if (m.reused) shared.resources.insert(m.built.guid);  // nothing to serve: the build it was taken from served it
             else {
+                const size_t before = out.resources.size();
                 add_resource(out, shared, m.built.guid, kTypeMaterial, std::move(m.built.resource), mod.id + " material " + m.info.name, m.info.replaces, mod.id);
-                if (m.built.edit) out.resources.back().edit = std::move(m.built.edit);
+                if (out.resources.size() > before) {
+                    served_res_idx = out.resources.size() - 1;
+                    if (m.built.edit) out.resources.back().edit = std::move(m.built.edit);
+                }
             }
             if (m.surface) {
                 surface_cases.push_back(std::move(*m.surface));
                 surface_case_of.push_back(out.materials.size());
+            }
+            if (m.solid) {
+                solid_cases.push_back(std::move(*m.solid));
+                solid_case_of.push_back(out.materials.size());
+                solid_res_of.push_back(served_res_idx);
             }
             out.materials.push_back(std::move(m.info));
         }
@@ -988,6 +1044,24 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
         }
     }
+    if (!solid_cases.empty()) {
+        if (std::string why = link_solid_module(solid_cases, &out.solid_surface_module, &out.solid_surface); !why.empty()) {
+            out.warnings.push_back("solid materials' hooks: " + why + ": every solid material draws with the game's own shaders instead");
+            out.solid_surface_module.clear();
+            out.solid_surface = SurfaceLinkInfo{};
+            for (size_t idx : solid_case_of) out.materials[idx].tag = 0;
+        } else {
+            for (size_t k = 0; k < solid_case_of.size(); ++k) {
+                BuiltMaterialBlock& m = out.materials[solid_case_of[k]];
+                const uint32_t tag = solid_cases[k].tag;
+                if (solid_res_of[k] != SIZE_MAX) set_solid_material_tag(&out.resources[solid_res_of[k]].data, tag);
+                m.block_flags = (m.block_flags & ~kSolidTagMask) | ((tag & kSolidMaxTag) << kSolidTagShift);
+                m.tag = tag;
+                m.hook = true;
+                m.hook_hash = content_hash(solid_cases[k].hook.data(), solid_cases[k].hook.size());
+            }
+        }
+    }
     out.used_vfx = budget.used_vfx();
     out.used_meshes = budget.used_meshes();
     out.used_sounds = budget.used_sounds();
@@ -1047,6 +1121,11 @@ ojson report_json(const CookResult& r) {
             for (uint32_t w : m.record) words.push_back(w);
             o["record"] = std::move(words);
             o["hook"] = m.hook;  // linked into surfaceModule; false: the stock grid in its tint
+        } else if (!m.shader.empty()) {
+            o["tag"] = m.tag;
+            o["shader"] = m.shader;
+            o["shaderConstants"] = m.constants;
+            o["hook"] = m.hook;  // linked into solidSurfaceModule; false: ordinary Pbr drawing
         }
         if (m.subsurface) o["subsurface"] = true;
         if (m.edits) o["edits"] = true;
@@ -1061,6 +1140,15 @@ ojson report_json(const CookResult& r) {
                               {"hash", content_hash_text(content_hash(r.surface_module.data(), r.surface_module.size()))},
                               {"cases", r.surface.cases},
                               {"hooks", std::move(hooks)}};
+    }
+    if (!r.solid_surface_module.empty()) {
+        ojson hooks = ojson::array();
+        for (const HookLinkInfo& h : r.solid_surface.per_hook)
+            hooks.push_back({{"abi", h.abi}, {"instructions", h.instructions}, {"cost", h.cost}, {"loops", h.loops}, {"loopCap", h.loop_cap}, {"clampedIndices", h.clamped}});
+        j["solidSurfaceModule"] = {{"bytes", r.solid_surface_module.size()},
+                                   {"hash", content_hash_text(content_hash(r.solid_surface_module.data(), r.solid_surface_module.size()))},
+                                   {"cases", r.solid_surface.cases},
+                                   {"hooks", std::move(hooks)}};
     }
     j["errors"] = r.errors;
     j["warnings"] = r.warnings;

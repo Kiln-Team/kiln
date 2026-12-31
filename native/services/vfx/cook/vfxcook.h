@@ -489,6 +489,11 @@ constexpr uint32_t kPbrBlockSize = 244;
 // keen::RenderMaterialFlag. AlphaTested, DoubleSided, DisableShadows and HashedAlpha reach RenderMeshDrawData2.pipelineBits, which picks the pipeline.
 constexpr uint8_t kMatAlphaTested = 1u << 1, kMatDoubleSided = 1u << 2, kMatDisableShadows = 1u << 3, kMatCanDissolve = 1u << 4, kMatTranslucent = 1u << 5,
                   kMatFoliage = 1u << 6, kMatHashedAlpha = 1u << 7;
+// Solid surface shader tag in PbrRfxRenderMaterial.flags bits 18..30 (bit 31 is subsurface; bits 0..14 are game flags; docs/re/shaders.md 8.1).
+constexpr uint32_t kSolidTagShift = 18;
+constexpr uint32_t kSolidTagBits = 13;
+constexpr uint32_t kSolidMaxTag = (1u << kSolidTagBits) - 1;        // 8191
+constexpr uint32_t kSolidTagMask = kSolidMaxTag << kSolidTagShift;  // 0x7ffc0000u
 // keen::PbrRfxRenderMaterialFlag
 constexpr uint32_t kPbrDissolve = 1u << 0, kPbrHashedAlpha = 1u << 1, kPbrGradientMap = 1u << 2, kPbrSampleAo = 1u << 3, kPbrSampleOpacity = 1u << 4, kPbrContactShadows = 1u << 5,
                    kPbrAnisotropic = 1u << 6, kPbrFlipBackfaceNormals = 1u << 7, kPbrVertexAlpha = 1u << 8, kPbrDisableFrost = 1u << 9, kPbrDisableSnow = 1u << 10, kPbrDisableWetness = 1u << 11, kPbrFoliageTranslucency = 1u << 14;
@@ -702,8 +707,8 @@ struct MaterialDef {
     float dissolve_color[3] = {1, 1, 1};
     float dissolve_width = 0.05f, dissolve_tiling = 0.5f, dissolve_fade = 0.3f;
     float uv_scale[2] = {1, 1};
-    std::string shader;                     // kind "transparent": the mod-relative path of its compiled surface hook (.spv). Any other kind: refused
-    std::vector<float> shader_constants;    // kind "transparent": finite numbers its hook reads, in order (kSurfaceMaxConstants at most)
+    std::string shader;                     // mod-relative path of its compiled surface hook (.spv): required on transparent, optional on solid kinds (since 1.1.0)
+    std::vector<float> shader_constants;    // finite numbers its hook reads, in order (kSurfaceMaxConstants at most)
     std::optional<SubsurfaceDef> scattering;
     std::optional<MaterialLayerDef> second_layer;
     std::optional<MaterialDetailDef> detail;
@@ -834,6 +839,8 @@ Bytes grid_block(const MaterialDef& d, uint32_t tag);
 uint32_t grid_tag(const uint8_t* block, size_t n);
 // A transparent surface's RenderMaterialResource: effect Grid, no flags, keen::GridRfxRenderMaterial data, no textures.
 bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32_t tag, BuiltMaterial* out, std::string* why);
+// Writes a per-start solid surface shader tag (1..kSolidMaxTag, or 0 to clear) into PbrRfxRenderMaterial.flags bits 18..30.
+bool set_solid_material_tag(Bytes* resource, uint32_t tag);
 
 // ---- a transparent material's own hook (cook/spvlink.cpp "transparent surfaces", shaders/kiln_surface*.hlsl, docs/kiln/modding/materials.md)
 // A mod ships a *surface hook module*: SPIR-V of one function, kiln_surface_hook (kiln_surface.hlsl + kiln_surface_main.hlsl), stamped
@@ -879,6 +886,34 @@ struct GridGraftInfo {
     uint32_t bound = 0;      // the result's id bound
 };
 GridGraftInfo graft_grid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* surface, size_t surface_size, std::vector<uint32_t>* out);
+
+// ---- a solid material's own hook (since 1.1.0; cook/spvlink.cpp, cook/solid_graft.cpp, shaders/kiln_solid*.hlsl, docs/re/shaders.md 8)
+struct SolidCase {
+    uint32_t tag = 0;                            // 1..kSolidMaxTag, stored in PbrRfxRenderMaterial.flags bits 18..30
+    float tint[3] = {1, 1, 1};                   // linear
+    float constants[kSurfaceMaxConstants] = {};  // shaderConstants, 0 past the list
+    Bytes hook;                                  // the stamped solid surface hook module
+    std::string owner;                           // "<mod>: material <name>", for messages
+};
+std::string solid_abi_marker();
+const ModuleInfo& linkable_solid();
+std::string check_solid_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
+std::string link_solid_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
+bool stamp_solid_module(Bytes* spv, std::string* why);
+// Returns "solid", "surface", or "" by inspecting the module's Kiln stamp or hook function name (for CLI auto-detection).
+std::string surface_hook_kind(const uint8_t* data, size_t size);
+// True when a linked surface module contains kiln_solid_dispatch (for CLI surface graft auto-detection).
+bool is_solid_surface_module(const uint8_t* data, size_t size);
+
+enum class SolidGraft : uint8_t { grafted, not_gbuffer, refused };
+struct SolidGraftInfo {
+    SolidGraft verdict = SolidGraft::not_gbuffer;
+    std::string why;
+    uint32_t functions = 0;
+    uint32_t privates = 0;
+    uint32_t bound = 0;
+};
+SolidGraftInfo graft_solid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* solid, size_t solid_size, std::vector<uint32_t>* out);
 
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
@@ -1108,6 +1143,9 @@ struct CookOptions {
     // served), else the next from first_surface_tag. Empty: every tag is new. Tags are this start's: a record's tag says which hook draws it.
     std::function<uint32_t(const std::string& mod, const std::string& name, uint64_t definition)> known_surface_tag;
     uint32_t first_surface_tag = 1;
+    // The same for solid materials with a surface shader (tags 1..kSolidMaxTag in PbrRfxRenderMaterial.flags bits 18..30).
+    std::function<uint32_t(const std::string& mod, const std::string& name, uint64_t definition)> known_solid_tag;
+    uint32_t first_solid_tag = 1;
     bool skip_shaders = false;                              // kiln/config/vfx.json "shaders": false: mods' own modules fall back to Kiln's sprite
     // The modules for the game's binding layout (boot: the running build's, ModuleSet). Null: the committed modules. Not owned.
     const ModuleSet* modules = nullptr;
@@ -1180,6 +1218,10 @@ struct CookResult {
     // game's Grid shader is to take its dispatch.
     Bytes surface_module;
     SurfaceLinkInfo surface;
+    // Kiln's solid surface module with every solid material whose hook passed (link_solid_module); empty: none. Not served as a blob:
+    // grafted into the game's Model_GBuffer fragment shaders by kiln.ui.
+    Bytes solid_surface_module;
+    SurfaceLinkInfo solid_surface;
     uint64_t used_curve_bytes = 0;
     uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.

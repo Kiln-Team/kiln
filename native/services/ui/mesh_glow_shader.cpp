@@ -40,6 +40,7 @@
 #include "mesh_glow_shader.h"
 #include "overlay_patch.h"
 #include "shader_swap.h"
+#include "solid_shader.h"
 #include "subsurface_shader.h"
 #include "subsurface_mark.h"
 #include "shaders/model_overlay_spv.h"
@@ -102,6 +103,14 @@ __declspec(noinline) bool seh_candidate(const uint32_t* words, size_t count) {
 __declspec(noinline) bool seh_mark(const uint32_t* words, size_t count) {
     __try {
         return subsurface::mark_candidate(words, count);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+__declspec(noinline) bool seh_solid(const uint32_t* words, size_t count) {
+    __try {
+        return solid::candidate(words, count);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -184,16 +193,21 @@ shader_swap::Verdict patch_glow(Entry& e) {
     return shader_swap::Verdict::leave;
 }
 
-// Keep both copies. The overlay must see the marked word, while the retry must have no trace of the mark.
-shader_swap::Verdict patch_entry(Entry& e, bool glow, bool mark, subsurface::Info& found, bool& refused) {
+// Keep each optional layer as a separate Entry in the chain (base -> subsurface mark -> solid surface graft).
+// Each layer carries its own crash guard and off-list so a refusal at an outer layer falls back to its parent.
+shader_swap::Verdict patch_entry(Entry& e, bool glow, bool mark, bool want_solid, subsurface::Info& found, bool& refused,
+                                 solid::GraftResult& solid_res, std::string& solid_why) {
     using V = shader_swap::Verdict;
-    auto result = glow ? patch_glow(e) : V::leave;
+    const bool base_off = g_swap.off_locked(e.key);
+    auto result = glow && !base_off ? patch_glow(e) : V::leave;
     const auto& base = result == V::patched ? e.patched : e.original;
-    if (mark) {
+    // On the off list the shader stays the game's own: only the solid layer, which has its own list, may still go on it.
+    if (mark && !base_off) {
         try {
             auto m = std::make_unique<Entry>();
             m->key = e.key;
             m->base = &e;
+            m->layer = 1;
             const auto verdict = subsurface::patch_mark(base.data(), base.size(), &m->patched, &found);
             if (verdict == subsurface::Verdict::patched && !m->patched.empty()) {
                 m->usable = true;
@@ -205,25 +219,49 @@ shader_swap::Verdict patch_entry(Entry& e, bool glow, bool mark, subsurface::Inf
             refused = true;
         }
     }
-    if (e.facts[0] != UINT32_MAX && link_wanted()) {
+    if (!base_off && e.facts[0] != UINT32_MAX && link_wanted()) {
         if (link_overlay(e, base)) {
             result = V::patched;
             if (e.extra && !link_overlay(*e.extra, e.extra->patched)) e.extra.reset();
+        }
+    }
+    if (want_solid) {
+        try {
+            Entry* parent = e.extra ? e.extra.get() : &e;
+            const auto& parent_spv = parent->patched.empty() ? e.original : parent->patched;
+            auto s = std::make_unique<Entry>();
+            uint64_t grafted_hash = 0;
+            solid_res = solid::graft(e.key.size, e.key.hash, parent_spv.data(), parent_spv.size(), &s->patched, &grafted_hash, &solid_why);
+            if (solid_res == solid::GraftResult::grafted && !s->patched.empty()) {
+                s->key = {e.key.size, e.key.hash, grafted_hash};
+                s->base = parent;
+                s->layer = 2;
+                s->usable = true;
+                parent->extra = std::move(s);
+            }
+        } catch (...) {
+            solid_res = solid::GraftResult::refused;
+            solid_why = "could not prepare solid graft copy";
         }
     }
     return result;
 }
 
 Entry* entry_for(const VkShaderModuleCreateInfo* info) noexcept {
-    bool glow = false, mark = false, refused = false;
+    bool glow = false, mark = false, want_solid = false, refused = false;
     subsurface::Info found;
+    solid::GraftResult solid_res = solid::GraftResult::not_gbuffer;
+    std::string solid_why;
     const auto got = g_swap.entry_for(info, [&](const uint32_t* w, size_t n) {
         mark = subsurface::wanted() && seh_mark(w, n);
+        want_solid = solid::wanted() && seh_solid(w, n);
         glow = g_on.load(std::memory_order_acquire) && seh_candidate(w, n);
-        return mark || glow;
-    }, [&](Entry& e) { return patch_entry(e, glow, mark, found, refused); });
+        return mark || want_solid || glow;
+    }, [&](Entry& e) { return patch_entry(e, glow, mark, want_solid, found, refused, solid_res, solid_why); });
     // Capability subscribers can query the glow or start another shader build immediately.
     if (refused) subsurface::refused(subsurface::Part::mark, found.why);
+    if (solid_res == solid::GraftResult::refused || solid_res == solid::GraftResult::off_listed)
+        solid::report_graft(solid_res, info ? info->codeSize : 0, solid_why);
     // an off list from before overlays: the shader stays the game's own
     if (got.fresh && got.off_listed)
         overlay_left_out("the graphics driver refused the glow in one of the shaders before (delete kiln/state/mesh-glow-patch.off "
@@ -265,12 +303,22 @@ void told_refused(const Entry& e, VkResult why) {
 shader_swap::Real swap_real(const MeshGlowReal& real) { return {real.create_shader_module, real.create_graphics_pipelines, real.gdpa}; }
 
 subsurface::Shader mark_shader(const Entry& e) { return {subsurface::Part::mark, static_cast<size_t>(e.key.size), e.key.hash}; }
+solid::Shader solid_shader(const Entry& e) { return {e.key.size, e.key.hash, e.key.result}; }
+
+Entry* root_of(Entry* e) {
+    while (e && e->base) e = e->base;
+    return e;
+}
 
 void mark_refused(Entry& e, VkResult why) {
     if (e.usable.exchange(false)) subsurface::driver_refused(mark_shader(e), why);
 }
 
-struct MarkBatch {
+void solid_refused(Entry& e, VkResult why) {
+    if (e.usable.exchange(false)) solid::driver_refused(solid_shader(e), why);
+}
+
+struct ExtraBatch {
     const MeshGlowReal& real;
     VkDevice device;
     VkPipelineCache cache;
@@ -279,33 +327,61 @@ struct MarkBatch {
     const VkAllocationCallbacks* allocator;
     VkPipeline* pipelines;
 
-    std::optional<VkResult> try_batch(const std::vector<shader_swap::Swap::Match>& matched) const {
-        Entry* mark = nullptr;
+    std::optional<VkResult> try_batch(const std::vector<shader_swap::Swap::Match>& matched, uint8_t top) const {
+        Entry* active = nullptr;
         for (const auto& m : matched) {
             if (!m.entry->allowed()) return {};
-            if (m.entry->base) mark = m.entry;
+            if (m.entry->layer == top) active = m.entry;
         }
+        if (!active) return {};
         VkResult r;
-        {
-            subsurface::Attempt guard(mark_shader(*mark));
+        if (top == 2) {
+            solid::Attempt guard(solid_shader(*active));
+            if (!guard) return {};
+            r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
+        } else {
+            subsurface::Attempt guard(mark_shader(*active));
             if (!guard) return {};
             r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
         }
         const uint32_t attempted = r < VK_SUCCESS ? shader_swap::Swap::attempted_count(count, infos, pipelines) : count;
         for (const auto& m : matched) {
             if (m.pipeline >= attempted) continue;
-            Entry* base = m.entry->base;
+            Entry* root = root_of(m.entry);
             if (pipelines[m.pipeline] && r >= VK_SUCCESS) {
-                if (!base || base->usable.load()) told_patched(base ? *base : *m.entry);
-            } else if (base && r < VK_SUCCESS && r != VK_ERROR_DEVICE_LOST && !pipelines[m.pipeline]) {
-                mark_refused(*m.entry, r);
+                if (m.entry->layer == 2) solid::runs(m.entry->key.size, m.entry->patched.size() * 4);
+                if (root && root->usable.load()) told_patched(*root);
+            } else if (m.entry->layer == top && r < VK_SUCCESS && r != VK_ERROR_DEVICE_LOST && !pipelines[m.pipeline]) {
+                if (top == 2) solid_refused(*m.entry, r);
+                else mark_refused(*m.entry, r);
             }
         }
         return r;
     }
 
     VkResult make_base(Entry* base, const VkShaderModuleCreateInfo* info, VkShaderModule* module) const {
-        VkResult r;
+        VkResult r = VK_SUCCESS;
+        if (base && base->layer == 1) {
+            if (base->allowed() &&
+                subsurface::can_retry(subsurface::Part::mark, device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
+                bool tried = false;
+                {
+                    subsurface::Attempt guard(mark_shader(*base));
+                    if (guard) tried = g_swap.create_tracked(device, info, module, base, &r, [&](const auto* copy) {
+                        return real.create_shader_module(device, copy, allocator, module);
+                    });
+                }
+                if (tried) {
+                    if (r == VK_SUCCESS) {
+                        subsurface::patched();
+                        return r;
+                    }
+                    if (r == VK_ERROR_DEVICE_LOST) return r;
+                    mark_refused(*base, r);
+                }
+            }
+            base = base->base;  // without the mark: the glow copy, or the game's own
+        }
         if (g_swap.create_shader_module(swap_real(real), device, info, allocator, module, &r, base, &told_refused)) return r;
         return real.create_shader_module(device, info, allocator, module);
     }
@@ -471,13 +547,37 @@ bool mesh_glow_create_shader_module(const MeshGlowReal& real, VkDevice device, c
                                     const VkAllocationCallbacks* allocator, VkShaderModule* module, VkResult* out_result) {
     Entry* entry = entry_for(info);
     if (!entry || !module) return false;
-    if (entry->extra && entry->extra->allowed() &&
-        subsurface::can_retry(subsurface::Part::mark, device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
-        Entry& m = *entry->extra;
+    Entry* mark_e = nullptr;
+    Entry* solid_e = nullptr;
+    for (Entry* p = entry->extra.get(); p; p = p->extra.get()) {
+        if (p->layer == 1) mark_e = p;
+        else if (p->layer == 2) solid_e = p;
+    }
+    if (solid_e && solid_e->allowed() &&
+        solid::can_retry(device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
         bool tried = false;
         {
-            subsurface::Attempt guard(mark_shader(m));
-            if (guard) tried = g_swap.create_tracked(device, info, module, &m, out_result, [&](const auto* copy) {
+            solid::Attempt guard(solid_shader(*solid_e));
+            if (guard) tried = g_swap.create_tracked(device, info, module, solid_e, out_result, [&](const auto* copy) {
+                return real.create_shader_module(device, copy, allocator, module);
+            });
+        }
+        if (tried) {
+            if (*out_result == VK_SUCCESS) {
+                solid::grafted(solid_e->key.size, solid_e->patched.size() * 4);
+                if (mark_e && solid_e->base == mark_e) subsurface::patched();
+                return true;
+            }
+            if (*out_result == VK_ERROR_DEVICE_LOST) return true;
+            solid_refused(*solid_e, *out_result);
+        }
+    }
+    if (mark_e && mark_e->allowed() &&
+        subsurface::can_retry(subsurface::Part::mark, device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
+        bool tried = false;
+        {
+            subsurface::Attempt guard(mark_shader(*mark_e));
+            if (guard) tried = g_swap.create_tracked(device, info, module, mark_e, out_result, [&](const auto* copy) {
                 return real.create_shader_module(device, copy, allocator, module);
             });
         }
@@ -487,7 +587,7 @@ bool mesh_glow_create_shader_module(const MeshGlowReal& real, VkDevice device, c
                 return true;
             }
             if (*out_result == VK_ERROR_DEVICE_LOST) return true;
-            mark_refused(m, *out_result);
+            mark_refused(*mark_e, *out_result);
         }
     }
     return g_swap.create_shader_module(swap_real(real), device, info, allocator, module, out_result, entry, &told_refused);
@@ -502,7 +602,7 @@ VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice 
                                            VkPipeline* pipelines) {
     return g_swap.create_graphics_pipelines(swap_real(real), device, cache, count, infos, allocator, pipelines, &told_patched, &told_refused,
                                             [] { overlay_left_out("kiln/state/mesh-glow-patch.trying can't be written"); },
-                                            MarkBatch{real, device, cache, count, infos, allocator, pipelines});
+                                            ExtraBatch{real, device, cache, count, infos, allocator, pipelines});
 }
 
 }  // namespace kui

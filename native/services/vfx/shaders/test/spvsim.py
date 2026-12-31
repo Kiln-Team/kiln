@@ -598,6 +598,8 @@ class Sim:
             return map1(fsafe(math.exp))
         if n == 31:
             return map1(fsafe(math.sqrt))
+        if n == 32:     # InverseSqrt
+            return map1(fsafe(lambda p: 1.0 / math.sqrt(p)))
         if n in (37, 79):
             return map2(nmin)
         if n in (40, 80):

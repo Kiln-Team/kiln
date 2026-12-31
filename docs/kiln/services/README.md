@@ -349,6 +349,11 @@ functions. Without them it leaves the game's shader unchanged.
 - `report` tells kiln.vfx whether the driver took the shader, built its pipeline or fell back to the stock shader.
   Kiln.vfx publishes the result as `vfx.surface_transparent`.
 
+Kiln 1.1 adds `kiln.internal.vfx.solid` (`native/services/vfx/kiln_vfx_solid_internal.h`) with the same three-function
+shape for [solid surface shaders](../modding/materials.md#solid-surface-shaders): `graft` links `kiln_solid_dispatch`
+into the game's `Model_GBuffer_*GpuCulling2*` fragment shaders (including copies pre-patched by held-weapon glow,
+subsurface mark and character overlays) and `report` drives `vfx.surface_solid`.
+
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,
 which can read memory anyway.

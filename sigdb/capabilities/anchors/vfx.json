@@ -15,6 +15,9 @@
     "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.ScreenRelayRow": [
       "public const string ScreenRelayRow"
     ],
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SolidSurfaceRow": [
+      "public const string SolidSurfaceRow"
+    ],
     "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SubsurfaceRow": [
       "public const string SubsurfaceRow"
     ],
@@ -32,6 +35,9 @@
     ],
     "native/services/ui/mesh_glow_shader.cpp#mesh_glow_create_shader_module": [
       "bool mesh_glow_create_shader_module"
+    ],
+    "native/services/ui/solid_shader.cpp#graft": [
+      "GraftResult graft(uint64_t"
     ],
     "native/services/ui/subsurface_shader.cpp#create_compute": [
       "bool create_compute("
@@ -64,6 +70,9 @@
     "native/services/vfx/cook/pack.cpp#cook_mods": [
       "// A model particle'",
       "d.built = build_decal"
+    ],
+    "native/services/vfx/cook/solid_graft.cpp#graft_solid_surface": [
+      "SolidGraftInfo graft_solid_surface"
     ],
     "native/services/vfx/cook/spvlink.cpp#graft_grid_surface": [
       "GridGraftInfo graft_grid_surface"
@@ -139,6 +148,9 @@
       "auto start_sub = gf::",
       "auto update_sub = gf"
     ],
+    "native/services/vfx/kiln_vfx_solid_internal.h#KILN_VFX_SOLID_INTERNAL_SERVICE": [
+      "#define KILN_VFX_SOLID_INTERNAL_SERVICE"
+    ],
     "native/services/vfx/kiln_vfx_subsurface_internal.h#KILN_VFX_SUBSURFACE_INTERNAL_SERVICE": [
       "#define KILN_VFX_SUBSURFACE_INTERNAL_SERVICE"
     ],
@@ -171,6 +183,18 @@
     ],
     "native/services/vfx/shaders/kiln_model.hlsl#kAppendModel": [
       "void kAppendModel(KilnParticle"
+    ],
+    "native/services/vfx/solid_surface.cpp#kRow": [
+      "constexpr char kRow[]"
+    ],
+    "native/services/vfx/solid_surface.cpp#publish_build": [
+      "void publish_build(const"
+    ],
+    "native/services/vfx/solid_surface.cpp#t_graft": [
+      "KilnResult KILN_CALL t_graft"
+    ],
+    "native/services/vfx/solid_surface.cpp#t_report": [
+      "void KILN_CALL t_report"
     ],
     "native/services/vfx/surface.cpp#kRow": [
       "constexpr char kRow[]"
