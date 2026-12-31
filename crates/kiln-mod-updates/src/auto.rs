@@ -523,10 +523,15 @@ pub(crate) fn asked(dirs: &DataDirs, statuses: &[ModUpdateStatus], chosen: impl 
         .collect()
 }
 
-/// `s` needs one of `chosen`, or one of them needs it.
+/// `s` needs one of `chosen`, or one of them needs it. A version of the site's that needs a chosen mod newer would keep that
+/// one from updating itself, as one group with it: it counts only when the copy that is here does not work with the new one.
 fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
-    let needs = |a: &LibraryRef, b: &LibraryRef| a.kind == b.kind && apply::needs(dirs, a).iter().any(|(id, _)| *id == b.id);
-    chosen.any(|c| needs(&c.library_ref, &s.library_ref) || needs(&s.library_ref, &c.library_ref))
+    let needs = |a: &LibraryRef, b: &LibraryRef| {
+        apply::needs(dirs, a).into_iter().find(|(id, _)| a.kind == b.kind && *id == b.id).map(|(_, range)| range)
+    };
+    let of_site = s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog);
+    chosen.any(|c| needs(&c.library_ref, &s.library_ref).is_some() || needs(&s.library_ref, &c.library_ref)
+        .is_some_and(|range| !of_site || !c.candidate_version.as_deref().is_some_and(|new| apply::satisfies(new, &range))))
 }
 
 fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus], pass: &Pass, progress: &mut dyn Progress,
