@@ -95,6 +95,9 @@ void park(uint32_t wait_ms) {
 namespace tick {
 void shutdown() { std::printf("step: tick shutdown\n"); }
 }  // namespace tick
+namespace limits {  // kiln.limits (services/limits.cpp) stops counting after the plugins' handlers
+void shutdown() { std::printf("step: limits shutdown\n"); }
+}  // namespace limits
 
 struct LoadedModule {
     std::string name;
