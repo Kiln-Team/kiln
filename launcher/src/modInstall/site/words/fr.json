@@ -202,9 +202,9 @@
       "alreadyHead": "Déjà présent",
       "asksHead": "Pose une question avant",
       "skippedHead": "Non installé",
-      "changed": "Quelque chose a changé ici, donc rien n’a été installé.",
+      "changed": "Quelque chose a changé ici, donc rien n'a été installé.",
       "lookAgain": "Regarder encore",
-      "serverAsks": "Téléchargé. Ce serveur pose une question avant.",
+      "serverAsks": "Téléchargé. Il y a d'abord une question.",
       "installed": "Installé",
       "undone": "Annulé",
       "working": "Installation dans {place}…",
@@ -228,7 +228,8 @@
       "etaSec": "environ {n} s restantes",
       "etaMin": "environ {n} min restantes",
       "etaHour": "environ {h} h {m} min restantes",
-      "stalled": "Aucune donnée de kiln.nexus depuis {seconds} secondes, nouvel essai en cours"
+      "stalled": "Aucune donnée de kiln.nexus depuis {seconds} secondes, Kiln continue d'essayer",
+      "stalledAny": "Aucune donnée depuis {seconds} secondes, Kiln continue d'essayer"
     }
   },
   "pack": {

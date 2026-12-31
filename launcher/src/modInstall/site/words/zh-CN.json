@@ -196,7 +196,7 @@
       "skippedHead": "未安装",
       "changed": "这里发生了变化，因此没有安装任何内容。",
       "lookAgain": "重新查看",
-      "serverAsks": "已下载。此服务器需要先确认一项内容。",
+      "serverAsks": "已下载。需要先确认一项内容。",
       "installed": "已安装",
       "undone": "已撤销",
       "working": "正在安装到 {place}…",
@@ -219,7 +219,8 @@
       "etaSec": "约剩余 {n} 秒",
       "etaMin": "约剩余 {n} 分钟",
       "etaHour": "约剩余 {h} 小时 {m} 分钟",
-      "stalled": "已有 {seconds} 秒未收到 kiln.nexus 的数据，仍在尝试"
+      "stalled": "已有 {seconds} 秒未收到 kiln.nexus 的数据，仍在尝试",
+      "stalledAny": "已有 {seconds} 秒未收到数据，仍在尝试"
     }
   },
   "pack": {

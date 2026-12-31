@@ -204,7 +204,7 @@
       "skippedHead": "No instalado",
       "changed": "Algo cambió aquí, así que no se instaló nada.",
       "lookAgain": "Volver a mirar",
-      "serverAsks": "Descargado. Este servidor tiene una pregunta primero.",
+      "serverAsks": "Descargado. Antes hay una pregunta.",
       "installed": "Instalado",
       "undone": "Deshecho",
       "working": "Instalando en {place}…",
@@ -219,8 +219,8 @@
       "downloading": "Descargando",
       "checking": "Comprobando la descarga",
       "unpacking": "Descomprimiendo",
-      "placing": "Poniendo en {place}",
-      "placingAny": "Poniendo",
+      "placing": "Colocándolo en {place}",
+      "placingAny": "Colocándolo en su sitio",
       "linking": "Vinculando con kiln.nexus",
       "of": "{done} de {total}",
       "resumed": "Continúa desde {at}",
@@ -228,7 +228,8 @@
       "etaSec": "quedan unos {n} s",
       "etaMin": "quedan unos {n} min",
       "etaHour": "quedan unas {h} h {m} min",
-      "stalled": "Sin datos de kiln.nexus desde hace {seconds} segundos, seguimos intentando"
+      "stalled": "Sin datos de kiln.nexus desde hace {seconds} segundos, Kiln sigue intentándolo",
+      "stalledAny": "Sin datos desde hace {seconds} segundos, Kiln sigue intentándolo"
     }
   },
   "pack": {

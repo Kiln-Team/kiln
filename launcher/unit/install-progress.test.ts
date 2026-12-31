@@ -82,6 +82,26 @@ test("resume: excludes resumed bytes from speed calculation and labels 'Continue
   expect(described.rateText).toContain("8.0 MB/s");
 });
 
+test("a file that starts over, or the next one, no longer says where an earlier one continued", () => {
+  const total = 157 * MB;
+  let track = applyBytesEvent(undefined, ev({ done: 40 * MB, total, resumed: 40 * MB, stage: "download" }), 0);
+  track = applyBytesEvent(track, ev({ done: 44 * MB, total, resumed: 40 * MB, stage: "download" }), 500);
+  // what was there was not the file: it is thrown away and all of it comes again (`resumed` is left out at 0)
+  track = applyBytesEvent(track, ev({ done: 0, total, stage: "download" }), 1_000);
+  track = applyBytesEvent(track, ev({ done: 8 * MB, total, stage: "download" }), 2_000);
+  const snap = snapshotTransfer(track, 2_000)!;
+  expect(snap.resumed).toBe(0);
+  expect(snap.speedBps).toBeCloseTo(8 * MB, -4);
+  expect(describeInstallProgress(snap, undefined, st).resumedText).toBeNull();
+});
+
+test("without a task yet, and for the step after the download on a server, it still says what it does", () => {
+  expect(describeInstallProgress(null, undefined, st, "Ember run")).toMatchObject({ stepText: "Installing in Ember run…", percent: null });
+  expect(describeInstallProgress(null, undefined, st).stepText).toBe("Installing…");
+  const adding = { kind: "server_mods_add", stage: null };
+  expect(describeInstallProgress(null, adding, st, "Hollow Lab").stepText).toBe("Putting it into Hollow Lab");
+});
+
 test("pause and 10 s silence: replaces frozen speed with stall message and recovers cleanly on resume", () => {
   let track: TransferTrack | undefined;
   const total = 100 * MB;
@@ -100,6 +120,8 @@ test("pause and 10 s silence: replaces frozen speed with stall message and recov
   const stalledDesc = describeInstallProgress(stalled, undefined, st, "Ember run");
   expect(stalledDesc.stalled).toBe(true);
   expect(stalledDesc.rateText).toBe("No data from kiln.nexus for 12 seconds, still trying");
+  // (an update may come from GitHub or Nexus Mods)
+  expect(describeInstallProgress(stalled, { kind: "mod_updates_update", stage: "download" }, st).rateText).toBe("No data for 12 seconds, still trying");
 
   // Recovery after pause (> PAUSE_RESET_MS): stall clears, old pre-pause window discarded, no distorted speed.
   expect(13_500 - 1_000).toBeGreaterThan(PAUSE_RESET_MS);
@@ -142,9 +164,9 @@ test("end and stage transitions: never frozen at 100%, Library copy has no downl
     stepText: "Unpacking",
     percent: null,
   });
-  // When engine reports a real fraction (0 < f < 1) during unpack, bar shows it; 1.0 stays indeterminate while running.
-  expect(describeInstallProgress(snapshotTransfer(track, 2_400), { kind: "mod_install", stage: "import", progress: 0.42 }, st, "Ember run").percent).toBe(42);
-  expect(describeInstallProgress(snapshotTransfer(track, 2_400), { kind: "mod_install", stage: "import", progress: 1 }, st, "Ember run").percent).toBeNull();
+  // The task still holds the download's last share (0.99): the bar of the unpacking does not stand there.
+  const unpacking = { kind: "mod_install", stage: "import", progress: 0.99 };
+  expect(describeInstallProgress(snapshotTransfer(track, 2_400), unpacking, st, "Ember run").percent).toBeNull();
 
   // Library-only install: straight to "switch", no download step or byte counts.
   const libTrack = applyBytesEvent(undefined, ev({ done: 0, total: 0, stage: "switch" }), 3_000);

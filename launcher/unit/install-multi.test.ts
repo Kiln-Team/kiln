@@ -68,6 +68,8 @@ describe("classifyView and orderInstallTargets", () => {
     for (const row of ["newer", "pack", "no-kiln", "needs-kiln", "older-kiln"] as const) {
       expect(classifyView(baseView({ row }))).toBe("skip");
     }
+    // the player's own copy from elsewhere that is newer: no older one goes over it without a look at it alone
+    expect(classifyView(baseView({ row: "elsewhere", from: "file", have: "2.0.0", newer: true }))).toBe("skip");
     expect(classifyView(baseView({ row: "new", gameOnly: true }))).toBe("skip");
     expect(classifyView(baseView({ row: "new", stopped: { message: "err", pageUrl: null } }))).toBe("skip");
   });

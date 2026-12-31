@@ -220,7 +220,7 @@
       "skippedHead": "Nie zainstalowano",
       "changed": "Coś się tutaj zmieniło, więc nic nie zainstalowano.",
       "lookAgain": "Sprawdź ponownie",
-      "serverAsks": "Pobrano. Ten serwer ma najpierw pytanie.",
+      "serverAsks": "Pobrano. Najpierw jest pytanie.",
       "installed": "Zainstalowano",
       "undone": "Cofnięto",
       "working": "Instalowanie w {place}…",
@@ -246,7 +246,8 @@
       "etaSec": "zostało ok. {n} s",
       "etaMin": "zostało ok. {n} min",
       "etaHour": "zostało ok. {h} godz. {m} min",
-      "stalled": "Brak danych z kiln.nexus od {seconds} s, nadal próbuję"
+      "stalled": "Brak danych z kiln.nexus od {seconds} s, nadal próbuję",
+      "stalledAny": "Brak danych od {seconds} s, nadal próbuję"
     }
   },
   "pack": {

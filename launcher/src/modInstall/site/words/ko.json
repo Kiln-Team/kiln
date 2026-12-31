@@ -196,7 +196,7 @@
       "skippedHead": "설치되지 않음",
       "changed": "여기에 변경 사항이 있어 아무것도 설치하지 않았습니다.",
       "lookAgain": "다시 보기",
-      "serverAsks": "다운로드했습니다. 이 서버는 먼저 확인할 내용이 있습니다.",
+      "serverAsks": "다운로드했습니다. 먼저 확인할 내용이 있습니다.",
       "installed": "설치됨",
       "undone": "되돌림",
       "working": "{place}에 설치하는 중…",
@@ -219,7 +219,8 @@
       "etaSec": "약 {n}초 남음",
       "etaMin": "약 {n}분 남음",
       "etaHour": "약 {h}시간 {m}분 남음",
-      "stalled": "kiln.nexus에서 {seconds}초 동안 데이터가 오지 않았습니다. 계속 시도 중입니다"
+      "stalled": "kiln.nexus에서 {seconds}초 동안 데이터가 오지 않았습니다. 계속 시도 중입니다",
+      "stalledAny": "{seconds}초 동안 데이터가 오지 않았습니다. 계속 시도 중입니다"
     }
   },
   "pack": {

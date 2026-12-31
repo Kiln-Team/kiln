@@ -279,6 +279,43 @@ test("closing the window during a multi-place install finishes in the background
   expect(await profileMods(page, "vanilla-plus")).toContain("night-lamp@1.0.0");
 });
 
+test("canceling the running place stops the rest; Try again shows its progress and says how it ended when closed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, { start: [], cases: { [A]: { transfer: { chunks: 6, chunkMs: 400, placeMs: 400 } } } });
+  const thirdId = await createProfile(page, "Third");
+  await arrive(page, A);
+  await inside(page, "mi-into-profile-vanilla-plus").click();
+  await inside(page, `mi-into-profile-${thirdId}`).click();
+  await inside(page, "mi-go").click();
+  await expect(inside(page, "mi-act-step")).toHaveText("Downloading");
+  await expect(inside(page, "mi-activity")).toBeInViewport({ ratio: 1 });
+  await page.evaluate(async () => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { taskList: () => Promise<{ id: string; kind: string; state: string }[]>; taskCancel: (id: string) => Promise<void> };
+    const running = (await api.taskList()).find((x) => x.kind === "mod_install" && x.state === "running")!;
+    await api.taskCancel(running.id);
+  });
+
+  await expect(inside(page, "mi-summary-skipped")).toBeVisible({ timeout: 15_000 });
+  await expect(inside(page, "mi-summary-skipped").getByText("Canceled. Nothing was changed.")).toHaveCount(3);
+  await expect(inside(page, "mi-summary-failed")).toHaveCount(0);
+  expect((await calls(page, "mod_install_start")).length).toBe(1);
+
+  await inside(page, "mi-retry-profile-vanilla-plus").click();
+  await expect(inside(page, "mi-result-profile-vanilla-plus").getByTestId("mi-act-step")).toHaveText("Downloading");
+  await expect(inside(page, "mi-close")).toHaveText("Keep going in the background");
+  await expect(inside(page, "mi-more")).not.toHaveClass(/\bon\b/);
+  if (process.env.SHOTS !== "0") {
+    await expect(inside(page, "mi-act-rate")).toContainText(/\/s/);
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: join(SHOTS, "multi-again.png") });
+  }
+  await inside(page, "mi-close").click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(toast(page, "Night Lamp installed in 1 place")).toBeVisible({ timeout: 15_000 });
+  expect(await profileMods(page, "vanilla-plus")).toContain("night-lamp@1.0.0");
+  expect(await profileMods(page, "ember-run")).not.toContain("night-lamp@1.0.0");
+});
+
 test("a late view answer for a place that was turned off is thrown away", async ({ page }) => {
   await open(page, { cases: { [A]: { viewMs: { "profile/vanilla-plus": 800 }, views: { "profile/vanilla-plus": { row: "newer", have: "9.9.9" } } } } });
   await expect(inside(page, "mi-row")).toHaveAttribute("data-row", "new");

@@ -196,7 +196,7 @@
       "skippedHead": "インストールしていません",
       "changed": "ここで状態が変わったため、何もインストールしませんでした。",
       "lookAgain": "もう一度見る",
-      "serverAsks": "ダウンロードしました。このサーバーでは先に確認が必要です。",
+      "serverAsks": "ダウンロードしました。先に確認が必要です。",
       "installed": "インストール済み",
       "undone": "元に戻しました",
       "working": "{place} にインストール中…",
@@ -219,7 +219,8 @@
       "etaSec": "残り約 {n} 秒",
       "etaMin": "残り約 {n} 分",
       "etaHour": "残り約 {h} 時間 {m} 分",
-      "stalled": "kiln.nexus から {seconds} 秒間データが届いていません。再試行しています"
+      "stalled": "kiln.nexus から {seconds} 秒間データが届いていません。引き続き試しています",
+      "stalledAny": "{seconds} 秒間データが届いていません。引き続き試しています"
     }
   },
   "pack": {

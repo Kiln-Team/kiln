@@ -204,7 +204,7 @@
       "skippedHead": "Not installed",
       "changed": "Something changed here, so nothing was installed.",
       "lookAgain": "Look again",
-      "serverAsks": "Downloaded. This server has a question first.",
+      "serverAsks": "Downloaded. There is a question first.",
       "installed": "Installed",
       "undone": "Undone",
       "working": "Installing in {place}…",
@@ -228,7 +228,8 @@
       "etaSec": "about {n} s left",
       "etaMin": "about {n} min left",
       "etaHour": "about {h} h {m} min left",
-      "stalled": "No data from kiln.nexus for {seconds} seconds, still trying"
+      "stalled": "No data from kiln.nexus for {seconds} seconds, still trying",
+      "stalledAny": "No data for {seconds} seconds, still trying"
     }
   },
   "pack": {

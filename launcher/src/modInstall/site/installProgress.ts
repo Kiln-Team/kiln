@@ -91,7 +91,8 @@ export function applyBytesEvent(prev: TransferTrack | undefined, ev: Bytes, now:
   const itemName = ev.itemName ?? cur.itemName;
   const total = ev.total > 0 ? ev.total : cur.total;
   const done = ev.done;
-  const resumed = ev.resumed ?? (ev.item !== undefined && ev.item !== cur.item ? 0 : cur.resumed);
+  // (left out when this file starts at 0: also when the engine threw away what an earlier try left)
+  const resumed = ev.resumed ?? 0;
 
   const stageChanged = stage !== cur.stage;
   const itemChanged = item !== cur.item && item !== null;
