@@ -686,3 +686,19 @@ fn a_file_that_needs_another_one_works_with_the_players_own_copy() {
     assert_eq!(list(&view.optional), ["+Chimes", "+Night"]);
     assert_eq!((view.optional[1].needs.clone(), view.optional[0].instead.len()), (ids(&view.optional, &["Chimes"]), 1));
 }
+
+#[test]
+fn an_unchanged_file_is_not_downloaded_again_with_an_update() {
+    let mut w = lamps("optional-unchanged");
+    w.choose("lamps", &["Night"]);
+    w.publish_with(new("lamps", "1.1.0", &["lamp"]), &[CHIMES, NIGHT]);
+    let had = w.downloads();
+    let plan = w.plan(&["lamp"]);
+    let main = w.record_of(&id_of("mv_", "lamps 1.1.0")).primary().size;
+    assert_eq!((plan.download_bytes, w.view("lamps", None).0.download_bytes), (main, main), "the main file alone");
+    let id = updated(&w.update(&plan));
+    assert_eq!((w.mods(), w.downloads()), (names(&["lamp 1.1.0", "night 2.0.0", "stars 1.0.0"]), had + 1));
+    assert_eq!(list(&w.view("lamps", None).0.optional), ["Chimes", "+Night*"]);
+    w.undo(id);
+    assert_eq!(w.mods(), ["lamp 1.0.0", "night 2.0.0", "stars 1.0.0"]);
+}

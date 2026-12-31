@@ -897,11 +897,13 @@ impl SiteSteps for Site<'_> {
 }
 
 impl Site<'_> {
-    /// What the Library holds of the file `n` of exactly this version: all its mods, or None.
+    /// What the Library holds of the file `n` of this version: all its mods, or None. (A version may bring the very file
+    /// an earlier one had.)
     pub(in crate::crucible::catalog) fn held(&self, record: &Record, n: usize) -> Option<Vec<LibraryRef>> {
-        let mods = record.mods_in(n);
+        let (mods, sha256) = (record.mods_in(n), &record.files[n].sha256);
         let held: Vec<LibraryRef> = self.ledger().all()
-            .filter(|c| c.how != How::Pack && c.project == record.project && c.is(&record.id) && in_library(self.client.dirs, &c.library_ref))
+            .filter(|c| c.how != How::Pack && c.project == record.project && (c.is(&record.id) || c.sha256 == *sha256))
+            .filter(|c| in_library(self.client.dirs, &c.library_ref))
             .map(|c| c.library_ref.clone())
             .filter(|r| mods.iter().any(|(k, m)| mod_kind(k) == Some(r.kind) && r.id.eq_ignore_ascii_case(m)))
             .collect();
