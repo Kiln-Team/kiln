@@ -53,7 +53,8 @@ function OldRuntimesDialog({ list, onClose }: { list: OldRuntime[]; onClose: () 
   const busy = remove.isPending;
   const close = () => { if (!busy) onClose(); };
   // nothing in it can be pressed then, so Tab stays put (it would reach the page behind). If it is still open after, the
-  // focus goes to Close: the pressed button was disabled, which left the focus on the page
+  // focus goes to Close: the pressed button was disabled. The browser takes the focus from it only when it draws next, so
+  // after a quick removal the button still seems to have it
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!busy) return;
@@ -62,7 +63,7 @@ function OldRuntimesDialog({ list, onClose }: { list: OldRuntime[]; onClose: () 
     return () => {
       window.removeEventListener("keydown", tab, true);
       const b = closeButton.current;
-      if (b?.isConnected && !b.closest("[role=dialog]")?.contains(document.activeElement)) b.focus();
+      if (b?.isConnected) b.focus();
     };
   }, [busy]);
   return (
