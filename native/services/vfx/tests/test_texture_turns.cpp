@@ -450,6 +450,36 @@ void quiet() {
     for (int i = 0; i < 10; ++i) full->frame();
     check(full->reads <= 110, "nothing idle: it looks again after a while, not every frame (" + std::to_string(full->reads) + " reads in 10 frames)");
 }
+void others_come_and_go() {
+    // two in use fill the pool but for some pages, which others take and give back in every frame
+    auto g = three(0, false, 12);
+    g->play(0), g->play(1);
+    g->frame(), g->frame();
+    g->play(2);
+    for (int i = 0; i < 100; ++i) {
+        for (uint32_t p = 0; p < 12; ++p) g->used_pages[g->used_pages.size() - 1 - p] = p < static_cast<uint32_t>(i % 3) * 4;
+        g->count();
+        g->frame();
+    }
+    check(g->refused > 1 && g->refused <= 16, "what is free changes in every frame: the picture is made in vain a few times in 100 frames, not each time (" + std::to_string(g->refused) + ")");
+    g->stop(0);
+    check(g->frames_until_shown(2) > 0, "and it is there once it has room");
+}
+void a_busy_place() {
+    // the working room can't be kept: everything of the mods' is in use. The idle list changes in every frame, as effects of the game's end
+    Game g(1);
+    const uint32_t p = g.picture(1024);
+    for (int i = 0; i < 200; ++i) g.effect({p});
+    const uint32_t theirs = g.effect({}, false);
+    g.used_pages.assign(g.pictures[p].pages, false);
+    g.count();
+    g.begin(bytes(g, p), true);
+    g.play(0);
+    g.frame(), g.frame();
+    g.reads = 0;
+    for (int i = 0; i < 30; ++i) i % 2 ? g.stop(theirs) : g.play(theirs), g.frame();
+    check(g.reads <= 30 * 14 + 10 * 205, "nothing can go, and the idle list changes: all effects are looked at a few times in 30 frames (" + std::to_string(g.reads) + " reads)");
+}
 void another_loader() {
     auto g = three(0, false);
     tp::Turns::Attempt a;
@@ -525,7 +555,7 @@ int main() {
     const std::pair<const char*, void (*)()> cases[] = {{"a full pool", a_full_pool}, {"without Kiln", without_kiln}, {"a large one", a_large_one},
         {"room ahead", room_ahead}, {"in pieces", in_pieces}, {"the game's own", the_games_own}, {"only the game's", only_the_games}, {"in use", in_use},
         {"shared", shared}, {"shared with one in use", shared_with_one_in_use}, {"let go", let_go}, {"let go after a refusal", let_go_after_a_refusal},
-        {"slots", slots}, {"quiet", quiet}, {"another loader", another_loader}, {"on two threads", on_two_threads}, {"it faults", it_faults},
+        {"slots", slots}, {"quiet", quiet}, {"others come and go", others_come_and_go}, {"a busy place", a_busy_place}, {"another loader", another_loader}, {"on two threads", on_two_threads}, {"it faults", it_faults},
         {"another list", another_list}, {"a place again", a_place_again}, {"where it is", where_it_is}};
     for (const auto& [name, run] : cases) std::printf("-- %s\n", name), run();
     std::printf("texture-turns-test: %s\n", g_failed ? "FAILED" : "all passed");

@@ -76,8 +76,9 @@ pictures' room comes back too. A picture that was refused before stays refused.
 Two small parts, both tried on the game's own code in the test:
 
 1. **In front of `TextureTryCreate`, for the effects' loader:** if the original answers true with 0x26 or 0x27, put 0 there and answer false.
-   That is the game's own "again next frame". While the free pages are the same as at that picture's last refusal, answer false without
-   calling: the image is not made again and the game's log line comes once.
+   That is the game's own "again next frame". Unless more pages are free than at that picture's last refusal, answer false without
+   calling: the image is not made again and the game's log line comes once. With fewer free a call every 250 ms is enough: they may lie
+   in one piece now, but in a full pool their number changes in every frame.
 2. **Once a frame, from the effects' update:** while the ring is empty and less than a working room is free, `Evict` idle effects *of mods*,
    the longest idle first, until it is. If a picture was refused although that much is free, the room lies in pieces: as much again.
 

@@ -71,7 +71,7 @@ bool Turns::again(uintptr_t loader, uint32_t index, uint64_t now_ms, Attempt* a)
         if (const auto it = full_.find(index); it != full_.end()) {
             if (it->second.generation != a->generation) {
                 full_.erase(it);  // another picture has this place now
-            } else if (it->second.free_pages == a->free_pages) {
+            } else if (a->free_pages == it->second.free_pages || (a->free_pages < it->second.free_pages && now_ms - it->second.tried < kAskMs)) {
                 it->second.asked = now_ms;
                 want_ = true;
                 return true;
@@ -101,7 +101,7 @@ bool Turns::answer(uintptr_t loader, uint32_t index, uint64_t now_ms, const Atte
     const auto [it, fresh] = full_.try_emplace(index);
     Full& f = it->second;
     if (fresh || f.generation != a.generation) f.since = now_ms;
-    f.generation = a.generation, f.free_pages = a.free_pages, f.asked = now_ms;
+    f.generation = a.generation, f.free_pages = a.free_pages, f.asked = f.tried = now_ms;
     want_ = true;
     return false;
 }
@@ -173,7 +173,7 @@ Turns::Frame Turns::frame(uintptr_t sys, uint64_t now_ms, uint32_t registered, c
     std::array<uint32_t, 2> list{};  // the longest idle effect (its place + 1, 0: none), and how many there are
     uintptr_t table = 0;
     if (!off_ && get(sys + at_.idle_oldest, &list[0]) && get(sys + at_.idle_count, &list[1]) && get(sys + at_.table, &table) && table &&
-        !(looked_ms_ && list == looked_ && now_ms - looked_ms_ < kLookMs)) {
+        !(looked_ms_ && now_ms - looked_ms_ < (list == looked_ ? kLookMs : kLookSoonMs))) {
         if (sys != sys_ || registered != registered_) {
             sys_ = sys, registered_ = registered;
             by_index_.clear();
