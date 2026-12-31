@@ -340,7 +340,7 @@ internal static unsafe class CombatNative
         1 => "invalid argument",
         2 => "no such entity (or it has no health)",
         3 => "unavailable on this build or the world is not running",
-        4 => "not on the tick thread",
+        4 => ServerWorldLinks.WrongThread,
         _ => $"error {rc}",
     };
 }
