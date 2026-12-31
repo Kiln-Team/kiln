@@ -55,8 +55,9 @@ pub const COOP_STOP_WAIT: Duration = Duration::from_millis(1200);
 const KILL_WAIT: Duration = Duration::from_millis(1500);
 /// Minimum extra free disk headroom required alongside the game archives before running a pre-start pass.
 const FREE_SPACE_HEADROOM: u64 = 256 * 1024 * 1024;
-/// Maximum wall-clock duration for a single background pre-start pass (heavy mod sets can take several minutes).
-pub const MAX_DURATION: Duration = Duration::from_secs(600);
+/// Maximum time without a new progress event before a background pre-start pass is stopped as stuck.
+/// There is no limit on the pass's total duration while progress keeps advancing.
+pub const STALL_LIMIT: Duration = Duration::from_secs(600);
 /// Poll interval while waiting on `kiln-prepass.exe` (keeps `give_way` responsive within tens of milliseconds).
 const POLL_STEP: Duration = Duration::from_millis(50);
 
@@ -136,6 +137,16 @@ pub struct ProgressEvent {
     pub current: u32,
     #[serde(default)]
     pub total: u32,
+}
+
+/// Whether `ev` reports a step that differs from `last` in stage, mod id, current or total.
+fn progress_changed(last: Option<&ProgressEvent>, ev: &ProgressEvent) -> bool {
+    last.is_none_or(|prev| {
+        prev.stage != ev.stage
+            || prev.mod_id != ev.mod_id
+            || prev.current != ev.current
+            || prev.total != ev.total
+    })
 }
 
 /// Parses one stdout line from `kiln-prepass.exe` when it is a progress update.
@@ -839,17 +850,18 @@ pub fn run(
         Ok(cmd) => cmd,
         Err(why) => return Outcome::Skipped(why),
     };
-    run_command(install, &due, &cmd, low_priority, MAX_DURATION, on_progress, should_stop)
+    run_command(install, &due, &cmd, low_priority, STALL_LIMIT, on_progress, should_stop)
 }
 
 /// Executes a prepared [`PrepassCmd`] with [`RuntimeHold`], low priority, streaming progress, cooperative stop,
-/// forced process-tree cleanup, and interrupted-stage recovery.
+/// forced process-tree cleanup, and interrupted-stage recovery. Stops the helper as failed if it reports no new
+/// progress for `stall_limit`, with no total wall-clock cap while progress keeps advancing.
 pub fn run_command(
     install: &GameInstall,
     due: &Due,
     spec: &PrepassCmd,
     low_priority: bool,
-    limit: Duration,
+    stall_limit: Duration,
     on_progress: &mut dyn FnMut(&ProgressEvent),
     should_stop: &dyn Fn() -> bool,
 ) -> Outcome {
@@ -910,17 +922,24 @@ pub fn run_command(
     let stdout_rx = guard.child.stdout.take().map(spawn_line_reader);
     let stderr_rx = guard.child.stderr.take().map(spawn_text_reader);
 
-    let start = Instant::now();
+    let mut last_progress: Option<ProgressEvent> = None;
+    let mut last_progress_at = Instant::now();
     let mut result_line: Option<HelperResult> = None;
     let mut stopping_since: Option<Instant> = None;
-    let mut timed_out = false;
+    let mut stalled = false;
 
     let drain_stdout = |rx: &Option<Receiver<String>>,
                         on_progress: &mut dyn FnMut(&ProgressEvent),
-                        result_line: &mut Option<HelperResult>| {
+                        result_line: &mut Option<HelperResult>,
+                        last_progress: &mut Option<ProgressEvent>,
+                        last_progress_at: &mut Instant| {
         if let Some(rx) = rx {
             while let Ok(line) = rx.try_recv() {
                 if let Some(ev) = parse_progress_line(&line) {
+                    if progress_changed(last_progress.as_ref(), &ev) {
+                        *last_progress = Some(ev.clone());
+                        *last_progress_at = Instant::now();
+                    }
                     on_progress(&ev);
                 } else if let Some(res) = parse_result_line(&line) {
                     *result_line = Some(res);
@@ -930,7 +949,7 @@ pub fn run_command(
     };
 
     let exit_status = loop {
-        drain_stdout(&stdout_rx, on_progress, &mut result_line);
+        drain_stdout(&stdout_rx, on_progress, &mut result_line, &mut last_progress, &mut last_progress_at);
         match guard.child.try_wait() {
             Ok(Some(st)) => break Some(st),
             Ok(None) => {}
@@ -943,8 +962,8 @@ pub fn run_command(
             if should_stop() {
                 request_stop(&install.path);
                 stopping_since = Some(Instant::now());
-            } else if start.elapsed() >= limit {
-                timed_out = true;
+            } else if last_progress_at.elapsed() >= stall_limit {
+                stalled = true;
                 request_stop(&install.path);
                 stopping_since = Some(Instant::now());
             }
@@ -982,7 +1001,7 @@ pub fn run_command(
         let _ = recover_stage(&install.path, due.stem);
         // If we stopped it and it exited cleanly as done before observing stop, treat as done; otherwise Canceled/Failed.
         if let Some(ref res) = result_line
-            && !timed_out
+            && !stalled
             && res.status == "done"
         {
             return Outcome::Applied {
@@ -990,8 +1009,8 @@ pub fn run_command(
                 mods: (res.mods >= 0).then_some(res.mods as usize),
             };
         }
-        return if timed_out {
-            Outcome::Failed(format!("pre-start ShroudForge pass exceeded {} s limit", limit.as_secs()))
+        return if stalled {
+            Outcome::Failed(format!("pre-start ShroudForge pass made no progress for {} s", stall_limit.as_secs()))
         } else {
             Outcome::Canceled
         };
@@ -1049,6 +1068,20 @@ pub enum AfterCooks {
     Asked,
     /// Canceled by user/launcher shutdown.
     Canceled,
+}
+
+fn single_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn log_prepass_failure(dirs: &DataDirs, install: &GameInstall, reason: &str) {
+    let why = single_line(reason);
+    let why = if why.is_empty() { "unknown error" } else { &why };
+    crate::logs::launcher_event(
+        dirs,
+        "cook",
+        &format!("pre-start ShroudForge pass of {} failed: {why}", single_line(&install.id)),
+    );
 }
 
 fn any_game_running_in_folder(install: &GameInstall) -> bool {
@@ -1118,7 +1151,10 @@ pub fn run_after_cooks(
                 AfterCooks::Asked
             }
         }
-        Outcome::Failed(_) => AfterCooks::Failed(due.sf_fingerprint),
+        Outcome::Failed(reason) => {
+            log_prepass_failure(dirs, install, &reason);
+            AfterCooks::Failed(due.sf_fingerprint)
+        }
     }
 }
 
@@ -1358,4 +1394,64 @@ mod win_job {
 #[test]
 fn process_table_unknown_defers_background_work() {
     crate::proc::without_table(|g| assert!(any_game_running_in_folder(g)));
+}
+
+#[cfg(test)]
+#[test]
+fn progress_changed_checks_stage_mod_id_current_and_total() {
+    let ev = |stage: &str, mod_id: &str, mod_name: &str, current: u32, total: u32| ProgressEvent {
+        stage: stage.into(),
+        mod_id: mod_id.into(),
+        mod_name: mod_name.into(),
+        current,
+        total,
+    };
+    let base = ev("mod", "alpha", "Alpha", 1, 3);
+    assert!(progress_changed(None, &base), "first progress event counts as new");
+    assert!(!progress_changed(Some(&base), &base), "identical repeat does not reset stall clock");
+    assert!(
+        !progress_changed(Some(&base), &ev("mod", "alpha", "Alpha Renamed", 1, 3)),
+        "changing only mod_name does not reset stall clock"
+    );
+    assert!(progress_changed(Some(&base), &ev("commit", "alpha", "Alpha", 1, 3)), "stage change resets stall clock");
+    assert!(progress_changed(Some(&base), &ev("mod", "beta", "Alpha", 1, 3)), "mod_id change resets stall clock");
+    assert!(progress_changed(Some(&base), &ev("mod", "alpha", "Alpha", 2, 3)), "current change resets stall clock");
+    assert!(progress_changed(Some(&base), &ev("mod", "alpha", "Alpha", 1, 4)), "total change resets stall clock");
+    assert_eq!(STALL_LIMIT, Duration::from_secs(600));
+}
+
+#[cfg(test)]
+#[test]
+fn log_prepass_failure_writes_one_sanitized_line_to_launcher_log() {
+    let _log = crate::logs::test_launcher_log();
+    let root = std::env::temp_dir().join(format!(
+        "km-prepass-log-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let dirs = DataDirs::at(root.join("data"));
+    let install = GameInstall {
+        id: "g-unit-log".into(),
+        kind: GameKind::Client,
+        path: root.join("game"),
+        exe: "enshrouded.exe".into(),
+        app_id: crate::CLIENT_APP_ID,
+        library: None,
+        platform: Platform::Proton,
+        prefix: None,
+        build_id: None,
+        exe_sha256: None,
+        steam_flavor: None,
+        path_mode: crate::game::PathMode::Copy,
+        source: "manual".into(),
+    };
+    log_prepass_failure(&dirs, &install, "line one\nline two\r\n");
+    let text = std::fs::read_to_string(dirs.logs().join("launcher.log")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 1, "expected exactly one line in launcher.log: {text:?}");
+    assert!(lines[0].contains("cook: pre-start ShroudForge pass of g-unit-log failed: line one line two"), "{lines:?}");
+    let _ = std::fs::remove_dir_all(&root);
 }
