@@ -30,6 +30,25 @@ test("everything a player looks for is on the page: makers, numbers, what it nee
   expect(left).toEqual([]);
 });
 
+test("a mod's optional files stand on its page, and Install opens the window to pick them", async ({ page }) => {
+  await open(page, { path: "/browse/mod/cozy-camp" });
+  const files = page.getByTestId("browse-files");
+  await expect(files.getByRole("heading")).toHaveText("Optional files");
+  await expect(files.getByRole("listitem")).toHaveCount(6);
+  await expect(files.getByRole("listitem").first()).toContainText(/More cats.*Three more, and none of them listens\..*8\.0 MB/);
+  await expect(files.getByRole("listitem").first()).not.toContainText("Get it by hand");
+  await expect(files.getByRole("listitem").last()).toContainText(/Rug patterns.*Get it by hand/);
+  await doOf(page.getByTestId("browse-mod")).click();
+  const picker = page.getByTestId("install-window");
+  await expect(picker.getByTestId("mi-file")).toHaveCount(5);
+  await expect(picker.getByTestId("mi-by-hand")).toBeVisible();
+  await picker.getByTestId("mi-file").filter({ hasText: "Cat baskets" }).click();
+  await page.getByTestId("mi-go").click();
+  await expect(picker).toHaveCount(0);
+  expect(await inProfile(page, "cozy-camp-baskets")).toBeTruthy();
+  expect(await inProfile(page, "cozy-camp-cats")).toBeTruthy();
+});
+
 test("a mod's add-ons are on its page: what each is, whose, and its own Install; each leads back to its main mod", async ({ page }) => {
   await open(page, { path: "/browse/mod/weather-plus", seed: { addonOf: { "velvet-wardrobe": "weather-plus" } } });
   await page.getByRole("tab", { name: /^Add-ons/ }).click();

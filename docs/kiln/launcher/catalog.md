@@ -277,6 +277,8 @@ Deck UI has the same buttons in Mods and on each mod's page. The details:
   mods have to change together, a mod's data is too big to copy, or there will be no way back because Settings keeps no
   earlier version. A mod the download turns out to need is asked about before anything changes. **What's new** opens the
   same window at any time, with what the author wrote about the version, as plain text.
+- A mod of kiln.nexus with [optional files](mod-actions.md#optional-files) updates together with the ones you chose. When
+  the new version no longer has one of them, the window opens first and names it.
 - **Update all** lists what would change, with a switch per mod, then one button. It says how many of the mods Kiln
   can't judge, and **Leave them out** switches those off. While it works, **Cancel** stops what is not in yet, and
   **Keep going in the background** closes only the window. The result names what went in and what did not, with **Try
