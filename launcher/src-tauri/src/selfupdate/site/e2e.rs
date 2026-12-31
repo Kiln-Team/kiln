@@ -1567,3 +1567,58 @@ fn s19_optional_files_are_ticked_kept_through_updates_and_put_on_a_server() {
     assert_eq!(on_server(&to), ["dawn-lamps 1.2.0", "lamp-set 1.2.0"]);
     assert_eq!(h.mods(), both, "the profile stays as it was");
 }
+
+// ---- 20 -----------------------------------------------------------------------------------------------------------------
+
+/// What this PC keeps of its shares: the record, and the owner key of a link shared without an account.
+fn kept_shares(h: &Home) -> Vec<(PathBuf, Vec<u8>)> {
+    let at = h.d.root.join("crucible");
+    let keys = std::fs::read_dir(at.join("owners")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file());
+    std::iter::once(at.join("shared.json")).chain(keys).map(|p| { let bytes = std::fs::read(&p).unwrap(); (p, bytes) }).collect()
+}
+
+#[test]
+#[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
+fn s20_a_shared_pack_is_deleted_by_who_shared_it_and_shared_as_a_new_one() {
+    use kiln_manage::crucible::{self, delete::delete_shared, Crucible, ShareRequest};
+    use kiln_manage::modpack::studio::Visibility;
+    let h = home();
+    publish("oil-lamps", "1.0.0");
+    h.install("oil-lamps");
+    let (ep, t) = kiln_launcher_lib::commands::crucible::service().unwrap();
+    let share = |c: &Crucible| kiln_launcher_lib::commands::pack::with_sources(&h.d, false, || crucible::share(&h.d, c,
+        &ShareRequest { profile: h.pid.clone(), ..Default::default() }, Some(&h.game), &mut NoProgress))
+        .unwrap_or_else(|e| panic!("share: {e:?}"));
+    let why = |e: &kiln_manage::Error| e.detail.as_ref().and_then(|d| d["delete"].as_str()).unwrap_or("-").to_string();
+    // without an account (this PC's key), then signed in
+    for session in [None, Some(pack_links::session())] {
+        let c = Crucible::new(&ep, t.as_ref(), "1.0.0").with_session(session.clone());
+        let first = share(&c);
+        assert_eq!(first.pack.owner.as_ref().is_some_and(|o| o.id.is_empty()), session.is_none(), "whose it is: {:?}", first.pack.owner);
+        pack_links::friend_tries(&h, &first.pack.code).unwrap_or_else(|e| panic!("the code opens: {e:?}"));
+        if session.is_some() {
+            // asked about as a public pack, but it is link only: nothing is deleted, and the record says how it is
+            let e = delete_shared(&h.d, &c, &h.pid, Visibility::Public).expect_err("another visibility than it has");
+            assert_eq!((why(&e).as_str(), e.detail.as_ref().and_then(|d| d["visibility"].as_str())), ("changed", Some("link")), "{e:?}");
+            // another account is told nothing of it
+            let other = ctl("session", json!({ "name": "Stranger" }))["session"].as_str().unwrap().to_string();
+            let e = delete_shared(&h.d, &Crucible::new(&ep, t.as_ref(), "1.0.0").with_session(Some(other)), &h.pid, Visibility::Link).expect_err("another account");
+            assert_eq!(why(&e), "notFound", "{e:?}");
+            assert!(crucible::shared(&h.d, &h.pid).unwrap().is_some(), "still shared");
+        }
+        let kept = kept_shares(&h);
+        delete_shared(&h.d, &c, &h.pid, Visibility::Link).unwrap_or_else(|e| panic!("delete: {e:?}"));
+        assert!(crucible::shared(&h.d, &h.pid).unwrap().is_none(), "the share is forgotten");
+        let e = pack_links::friend_tries(&h, &first.pack.code).expect_err("the code of a deleted pack");
+        note(format!("the code afterwards: {:?} {}", e.code, e.message));
+        // the first answer got lost: this PC still knows the share, and the site says it is gone
+        for (path, bytes) in kept { std::fs::write(path, bytes).unwrap(); }
+        delete_shared(&h.d, &c, &h.pid, Visibility::Link).unwrap_or_else(|e| panic!("deleted already: {e:?}"));
+        assert!(crucible::shared(&h.d, &h.pid).unwrap().is_none());
+
+        let next = share(&c);
+        assert_ne!((&next.pack.id, &next.pack.code), (&first.pack.id, &first.pack.code), "a new link");
+        pack_links::friend_tries(&h, &next.pack.code).unwrap_or_else(|e| panic!("the new code opens: {e:?}"));
+        delete_shared(&h.d, &c, &h.pid, Visibility::Link).unwrap_or_else(|e| panic!("delete again: {e:?}"));
+    }
+}
