@@ -374,3 +374,250 @@ public sealed class BodyPartBlockTests
         }
     }
 }
+
+[Collection("block kinds")]
+public sealed class BodyPartWornModelTests : IDisposable
+{
+    private readonly IReadyHost _priorHost = BlockRuntime.Host;
+    private readonly IKilnBackend _priorBackend = Backend.Current;
+    private readonly Lowered.ILoweredSink? _priorSink = Lowered._sinkOverride;
+    private readonly Action<IReadOnlyList<PlacedPartDef>> _priorPublish = BodyPlaceCatalog.Publish;
+    private readonly LogCapture _log = new();
+    private readonly List<ModBlocks> _mods = [];
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"kiln-bp-worn-{Guid.NewGuid():N}");
+
+    private sealed class LogCapture : IKilnBackend
+    {
+        public readonly List<(LogLevel Level, string Text)> Lines = [];
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) => Lines.Add((level, text));
+        public nint Service(string name, uint version) => 0;
+    }
+
+    private sealed class WornHost : IReadyHost
+    {
+        public readonly Dictionary<string, WornModelState> Items = new(StringComparer.OrdinalIgnoreCase);
+        public bool Deferred;
+        private readonly List<Func<bool>> _passes = [];
+
+        public void OnReady(Func<bool> run, Func<bool> again)
+        {
+            if (Deferred) _passes.Add(run);
+            else run();
+        }
+        public void RunReady()
+        {
+            var todo = _passes.ToList();
+            _passes.Clear();
+            foreach (var p in todo) p();
+        }
+        public void After(int steps, Action run) { }
+        public bool ModLoaded(string mod) => true;
+        public IReadOnlyList<GameDataDefinition> GameDataDefinitions() => [];
+        public IReadOnlyList<ContentDefinition> ContentDefinitions() => [];
+        public IReadOnlyList<ContentDefinition> Placeholders() => [];
+        public Guid? ResolveLate(LateRef r) => null;
+        public void RegisterProgram(ulong owner, Guid guid, byte[] blob) { }
+        public void ProgramsChanged() { }
+        public IReadOnlyList<string> ApplyRules(ulong owner, string json, string source) => [];
+        public void CheckBalancing() { }
+        public WornModelState WornModelStatus(string item) =>
+            Items.TryGetValue(item, out var state) ? state : WornModelState.Unknown;
+    }
+
+    public BodyPartWornModelTests()
+    {
+        Lowered._sinkOverride = new NullSink();
+        Backend.Current = _log;
+        BodyPlaceCatalog.ResetForTests();
+        CharacterCatalog.ResetForTests();
+        BodyPlaceCatalog.Publish = _ => { };
+    }
+
+    public void Dispose()
+    {
+        foreach (var m in _mods) m.Reset();
+        BlockRuntime.Host = _priorHost;
+        Backend.Current = _priorBackend;
+        Lowered._sinkOverride = _priorSink;
+        BodyPlaceCatalog.Publish = _priorPublish;
+        BodyPlaceCatalog.ResetForTests();
+        CharacterCatalog.ResetForTests();
+        try { Directory.Delete(_dir, recursive: true); }
+        catch (DirectoryNotFoundException) { }
+        catch (IOException) { }
+    }
+
+    private ModBlocks NewMod(string id, string clients = "kiln")
+    {
+        var m = new ModBlocks(id, 9) { ManifestClients = clients, BootDirectory = _dir };
+        Directory.CreateDirectory(_dir);
+        _mods.Add(m);
+        return m;
+    }
+
+    [Fact]
+    public void ClassifyWornModel_uses_equipment_visualModel_and_visualModels()
+    {
+        var mesh = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var entity = Guid.Parse("66666666-7777-8888-9999-aaaaaaaaaaaa");
+
+        Assert.Equal(WornModelState.HasWorn, BlockRuntime.ClassifyWornModel(mesh, null, false, Guid.Empty, "Armour_Head"));
+        Assert.Equal(WornModelState.HasWorn, BlockRuntime.ClassifyWornModel(
+            Guid.Empty, new JsonArray(new JsonObject { ["model"] = mesh.ToString() }), false, Guid.Empty, "BodyPart_Chest"));
+        Assert.Equal(WornModelState.HeldOnly, BlockRuntime.ClassifyWornModel(
+            Guid.Empty, new JsonArray(), true, entity, "MeleeWeapon"));
+        Assert.Equal(WornModelState.HeldOnly, BlockRuntime.ClassifyWornModel(
+            Guid.Empty, new JsonArray(new JsonObject { ["model"] = "none" }), false, entity, "MeleeWeapon"));
+        Assert.Equal(WornModelState.NoWorn, BlockRuntime.ClassifyWornModel(
+            Guid.Empty, new JsonArray(), false, Guid.Empty, "Invalid"));
+        Assert.Equal(WornModelState.Unknown, BlockRuntime.ClassifyWornModel(
+            Guid.Empty, null, true, entity, "MeleeWeapon"));
+    }
+
+    [Fact]
+    public void BodyPart_like_tool_warns_at_load_while_armor_and_unknown_stay_silent()
+    {
+        var host = new WornHost
+        {
+            Items =
+            {
+                ["Vanity_TX_Hunter_Helmet"] = WornModelState.HasWorn,
+                ["Tool_T0_Axe_Stone_Grassland"] = WornModelState.HeldOnly,
+                ["Material_T1_Wood_Logs"] = WornModelState.NoWorn,
+            },
+        };
+        BlockRuntime.Host = host;
+        Directory.CreateDirectory(Path.Combine(_dir, "blocks"));
+        File.WriteAllText(Path.Combine(_dir, "blocks", "parts.json"), """
+            {
+              "format": 1,
+              "bodyPlaces": {
+                "back-axe": { "name": "Back Axe" }
+              },
+              "bodyParts": {
+                "hood-like": {
+                  "name": "Hood Like",
+                  "place": "back-axe",
+                  "look": { "like": "Vanity_TX_Hunter_Helmet" }
+                },
+                "axe-like": {
+                  "name": "Axe Like",
+                  "place": "back-axe",
+                  "look": { "like": "Tool_T0_Axe_Stone_Grassland" }
+                },
+                "slot-axe": {
+                  "name": "Slot Axe",
+                  "part": "chest",
+                  "look": { "model": "item:Tool_T0_Axe_Stone_Grassland" }
+                },
+                "log-like": {
+                  "name": "Log Like",
+                  "place": "back-axe",
+                  "look": { "like": "Material_T1_Wood_Logs" }
+                },
+                "unknown-like": {
+                  "name": "Unknown Like",
+                  "place": "back-axe",
+                  "look": { "like": "Some_Future_Item" }
+                }
+              }
+            }
+            """);
+
+        var mod = NewMod("pack-mod", "kiln");
+        var loaded = BlockJson.LoadMod(mod, _dir);
+
+        // The rest of the mod loads on without errors.
+        Assert.Empty(mod.Errors);
+        Assert.Equal(6, loaded);
+        Assert.NotNull(BodyPlaceCatalog.FindPart("pack-mod:hood-like"));
+        Assert.NotNull(BodyPlaceCatalog.FindPart("pack-mod:axe-like"));
+        Assert.NotNull(CharacterCatalog.FindPart(BodyPartSlot.Chest, "pack-mod:slot-axe"));
+
+        // Armor/vanity and unknown items stay silent.
+        Assert.DoesNotContain(mod.Warnings, w => w.Contains("hood-like", StringComparison.Ordinal));
+        Assert.DoesNotContain(mod.Warnings, w => w.Contains("unknown-like", StringComparison.Ordinal));
+
+        // Tool item warns with entry, item, held-in-hand cause and way out, and logs with mod id at Warn.
+        var axeWarn = Assert.Single(mod.Warnings, w => w.Contains("axe-like", StringComparison.Ordinal));
+        Assert.Contains("Tool_T0_Axe_Stone_Grassland", axeWarn);
+        Assert.Contains("held in the hand", axeWarn);
+        Assert.Contains("armor or vanity", axeWarn);
+        Assert.Contains("model file", axeWarn);
+        Assert.Contains(_log.Lines, l => l.Level == LogLevel.Warn
+            && l.Text.Contains("pack-mod", StringComparison.Ordinal)
+            && l.Text.Contains("axe-like", StringComparison.Ordinal)
+            && l.Text.Contains("Tool_T0_Axe_Stone_Grassland", StringComparison.Ordinal));
+
+        // model: "item:<tool>" on a BodyPartSlot warns too.
+        Assert.Single(mod.Warnings, w => w.Contains("slot-axe", StringComparison.Ordinal) && w.Contains("look.model", StringComparison.Ordinal));
+
+        // Non-held item without worn models warns without claiming it is held in the hand.
+        var logWarn = Assert.Single(mod.Warnings, w => w.Contains("log-like", StringComparison.Ordinal));
+        Assert.Contains("Material_T1_Wood_Logs", logWarn);
+        Assert.DoesNotContain("held in the hand", logWarn);
+    }
+
+    [Fact]
+    public void BodyPart_like_tool_checked_once_content_becomes_ready_and_silent_when_not_known()
+    {
+        var host = new WornHost { Deferred = true };
+        BlockRuntime.Host = host;
+        var mod = NewMod("deferred-mod", "kiln");
+        Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
+        Compiler.Define(mod, "axe-like", new BodyPartBlock
+        {
+            Name = "Axe Like",
+            Place = "back",
+            Look = new WornLook { Like = "Tool_T0_Axe_Stone_Grassland" },
+        });
+        Compiler.Define(mod, "hood-like", new BodyPartBlock
+        {
+            Name = "Hood Like",
+            Place = "back",
+            Look = new WornLook { Like = "Vanity_TX_Hunter_Helmet" },
+        });
+        Compiler.Define(mod, "mystery-like", new BodyPartBlock
+        {
+            Name = "Mystery Like",
+            Place = "back",
+            Look = new WornLook { Like = "Unknown_Item" },
+        });
+
+        // Before content is ready, nothing is known so nothing warns.
+        Assert.Empty(mod.Warnings);
+
+        // Once content is ready, game data answers for the tool and vanity item, while the unknown item stays silent.
+        host.Items["Tool_T0_Axe_Stone_Grassland"] = WornModelState.HeldOnly;
+        host.Items["Vanity_TX_Hunter_Helmet"] = WornModelState.HasWorn;
+        host.RunReady();
+
+        Assert.Empty(mod.Errors);
+        var w = Assert.Single(mod.Warnings);
+        Assert.Contains("axe-like", w);
+        Assert.Contains("Tool_T0_Axe_Stone_Grassland", w);
+        Assert.Contains("armor or vanity", w);
+        Assert.Contains(_log.Lines, l => l.Level == LogLevel.Warn
+            && l.Text.Contains("deferred-mod", StringComparison.Ordinal)
+            && l.Text.Contains("axe-like", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BodyPart_like_with_own_gltf_model_stays_silent()
+    {
+        var host = new WornHost { Items = { ["Tool_T0_Axe_Stone_Grassland"] = WornModelState.HeldOnly } };
+        BlockRuntime.Host = host;
+        var mod = NewMod("own-mesh-mod", "mod");
+        Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
+        Compiler.Define(mod, "custom-axe", new BodyPartBlock
+        {
+            Name = "Custom Axe",
+            Place = "back",
+            Look = new WornLook { Like = "Tool_T0_Axe_Stone_Grassland", Model = "models/axe.glb" },
+        });
+        Assert.Empty(mod.Warnings);
+    }
+}

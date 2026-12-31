@@ -3176,6 +3176,11 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         .flat_map(|f| f.root.as_ref().and_then(|r| r.get("looks")).and_then(Node::as_object).into_iter().flatten())
         .map(|b| (b.key.as_str(), &b.value))
         .collect();
+    let worn_looks: HashMap<&str, &Node> = files
+        .iter()
+        .flat_map(|f| f.root.as_ref().and_then(|r| r.get("wornLooks")).and_then(Node::as_object).into_iter().flatten())
+        .map(|b| (b.key.as_str(), &b.value))
+        .collect();
     look_circles(out, m, &files, SECTIONS, &known, &looks);
     for f in &files {
         let mut names = vec![];
@@ -3404,6 +3409,27 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     &format!("block \"{}\" asks for {asked} {unit} and gets {gets} because {why}", b.key)));
             }
         }
+        // KL318: a bodyParts look whose model comes from a game item with no model worn on the body
+        // (equipment.visualModel / equipment.visualModels[]). Unknown items or catalogs without wornModel stay silent.
+        if let Some(g) = game {
+            for b in f.root.as_ref().and_then(|r| r.get("bodyParts")).and_then(Node::as_object).into_iter().flatten() {
+                let Some((item, span)) = body_part_worn_look_item(&b.value, m.id.as_deref(), &worn_looks) else { continue };
+                if item.contains(':') || known.contains_key(item) || own_item(item).is_some() {
+                    continue;
+                }
+                let canon = if g.worn_model.contains_key(item) {
+                    Some(item)
+                } else {
+                    g.lower.get(&item.to_ascii_lowercase()).map(String::as_str)
+                };
+                if let Some(canon) = canon
+                    && g.worn_model.get(canon) == Some(&false)
+                {
+                    let held = g.held_model.contains(canon);
+                    out.push(body_part_worn_model_diagnostic(&f.display, m.id.as_deref(), &b.key, item, held, span));
+                }
+            }
+        }
         // KL406: a rolled item's recipe tooltip shows what a craft does not make (Kiln.Blocks refuses it at load)
         for section in ["weapons", "wands", "armor", "items", "stations"] {
             for b in f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).into_iter().flatten() {
@@ -3416,6 +3442,102 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         }
     }
     rarity_rolls_crafted(out, m, &files);
+}
+
+/// If a `bodyParts` block's look takes its worn models from another item (`like` without a non-`item:` `model`,
+/// or `model: "item:<name>"`), returns `(item_name, span_in_current_file)`.
+fn body_part_worn_look_item<'a>(b: &'a Node, mod_id: Option<&str>, worn_looks: &HashMap<&str, &'a Node>) -> Option<(&'a str, Span)> {
+    let look_node = b.get("look")?;
+    let look = match look_node.as_str() {
+        Some(name) => {
+            let own = mod_id.and_then(|id| name.strip_prefix(id)?.strip_prefix(':')).unwrap_or(name);
+            *worn_looks.get(own)?
+        }
+        None => look_node,
+    };
+    let (item, inner_span) = if let Some(model) = look.get("model") {
+        let m = model.as_str()?;
+        let item = m.strip_prefix("item:")?;
+        (item, model.span)
+    } else if let Some(like) = look.get("like") {
+        (like.as_str()?, like.span)
+    } else {
+        return None;
+    };
+    if item.is_empty() {
+        return None;
+    }
+    let span = if look_node.as_str().is_some() { look_node.span } else { inner_span };
+    Some((item, span))
+}
+
+fn body_part_worn_model_diagnostic(file: &str, mod_id: Option<&str>, entry: &str, item: &str, held: bool, span: Span) -> Diagnostic {
+    let prefix = match mod_id {
+        Some(id) => format!("mod \"{id}\", bodyParts \"{entry}\""),
+        None => format!("bodyParts \"{entry}\""),
+    };
+    let why = if held {
+        "is held in the hand and has no model worn on the body, so nothing would show. Use an armor or vanity item, or a model file of your own."
+    } else {
+        "has no model worn on the body, so nothing would show. Use an armor or vanity item, or a model file of your own."
+    };
+    Diagnostic::new(file, codes::BODY_PART_NO_WORN_MODEL, span, &format!("{prefix}: {item} {why}"))
+}
+
+/// Checks `bodyParts` looks in `mods` directly against a game folder when no prebuilt catalog was loaded (`kiln cook`).
+#[cfg(feature = "gameart")]
+pub(super) fn body_part_worn_models_with_game(mods: &[LMod], game: &Path) -> Vec<Diagnostic> {
+    let mut checks: Vec<(String, Option<String>, String, String, Span)> = Vec::new();
+    for m in mods.iter().filter(|m| m.report) {
+        let files: Vec<&LFile> = m.files.iter().filter(|f| f.kind == "blocks").collect();
+        if files.is_empty() {
+            continue;
+        }
+        let mut local_blocks: HashSet<&str> = HashSet::new();
+        for f in &files {
+            if let Some(root) = f.root.as_ref().and_then(Node::as_object) {
+                for sec in root {
+                    if let Some(entries) = sec.value.as_object() {
+                        for b in entries {
+                            local_blocks.insert(b.key.as_str());
+                        }
+                    }
+                }
+            }
+        }
+        let worn_looks: HashMap<&str, &Node> = files
+            .iter()
+            .flat_map(|f| f.root.as_ref().and_then(|r| r.get("wornLooks")).and_then(Node::as_object).into_iter().flatten())
+            .map(|b| (b.key.as_str(), &b.value))
+            .collect();
+        let own_prefix = m.id.as_deref().map(|id| format!("{id}."));
+        for f in &files {
+            for b in f.root.as_ref().and_then(|r| r.get("bodyParts")).and_then(Node::as_object).into_iter().flatten() {
+                let Some((item, span)) = body_part_worn_look_item(&b.value, m.id.as_deref(), &worn_looks) else { continue };
+                if item.contains(':')
+                    || local_blocks.contains(item)
+                    || own_prefix.as_deref().is_some_and(|p| item.starts_with(p))
+                {
+                    continue;
+                }
+                checks.push((f.display.clone(), m.id.clone(), b.key.clone(), item.to_string(), span));
+            }
+        }
+    }
+    if checks.is_empty() {
+        return Vec::new();
+    }
+    let names: HashSet<String> = checks.iter().map(|(_, _, _, item, _)| item.to_ascii_lowercase()).collect();
+    let Some(map) = crate::catalog::item_worn_models_from_game(game, &names) else {
+        return Vec::new();
+    };
+    checks
+        .into_iter()
+        .filter_map(|(file, mod_id, entry, item, span)| {
+            let &(has_worn, held) = map.get(&item.to_ascii_lowercase())?;
+            (!has_worn).then(|| body_part_worn_model_diagnostic(&file, mod_id.as_deref(), &entry, &item, held, span))
+        })
+        .collect()
 }
 
 /// Numeric relationships cannot be expressed by draft-2020-12's scalar bounds. Keep these aligned with the

@@ -249,6 +249,41 @@ internal static partial class Compiler
             ctx.Warn("gradient", $"no material of this part takes the colour: give the material block \"{look.Materials["*"]}\" \"gradient\": true");
     }
 
+    // A bodyParts look whose model comes from another item (like, or model: "item:<name>") only draws when that item has
+    // worn body models (equipment.visualModel or equipment.visualModels[], as SelectEquipmentModel reads). When game data
+    // is not ready yet, re-check once content is ready; stay silent whenever the answer is unknown.
+    internal static string? WornLikeWarning(string item, WornModelState state) => state switch
+    {
+        WornModelState.HeldOnly => $"{item} is held in the hand and has no model worn on the body, so nothing would show. Use an armor or vanity item, or a model file of your own.",
+        WornModelState.NoWorn => $"{item} has no model worn on the body, so nothing would show. Use an armor or vanity item, or a model file of your own.",
+        _ => null,
+    };
+
+    private static void CheckBodyPartWornModels(BlockContext ctx, Lowered low, string field, string item)
+    {
+        var state = BlockRuntime.Host.WornModelStatus(item);
+        if (state == WornModelState.HasWorn) return;
+        if (WornLikeWarning(item, state) is { } note)
+        {
+            ctx.Warn(field, note);
+            return;
+        }
+        var (mod, label) = (ctx.Mod, ctx.Block);
+        low.AfterCommit(() => BlockRuntime.AddReady(mod, _ =>
+        {
+            var ready = BlockRuntime.Host.WornModelStatus(item);
+            if (WornLikeWarning(item, ready) is not { } late) return;
+            var text = $"{label}, {field}: {late}";
+            lock (mod.Warnings)
+            {
+                if (mod.Warnings.Contains(text)) return;
+                mod.Warnings.Add(text);
+            }
+            mod.ReportDirty = true;
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
+        }));
+    }
+
     private static BlockHandle DefineBodyPart(BlockContext ctx, Lowered low, string name, BodyPartBlock bp)
     {
         RequireName(ctx, bp.Name, "a body part");
@@ -280,12 +315,15 @@ internal static partial class Compiler
         var regions = RegionsOf(ctx, look, owner, "look");
 
         var worn = new JsonObject();
+        string? wornLikeItem = null, wornLikeField = null;
         if (look.Like is { } like)
         {
             var n = ctx.ItemName(like, "look.like");
             d.Model = "item:" + n;
             d.Icon = "item:" + n;
             worn["like"] = n;
+            wornLikeItem = n;
+            wornLikeField = "look.like";
         }
         if (look.Model is { } model)
         {
@@ -295,6 +333,8 @@ internal static partial class Compiler
             {
                 d.Model = m;
                 d.Icon ??= m;
+                wornLikeItem = m[5..];
+                wornLikeField = "look.model";
             }
             else
             {
@@ -302,8 +342,11 @@ internal static partial class Compiler
                 d.Refs["iconModel"] = m;
                 d.Refs["equipment.visualEntity"] = "none";
                 d.VisualModels = [];
+                wornLikeItem = null;
+                wornLikeField = null;
             }
         }
+        if (wornLikeItem != null) CheckBodyPartWornModels(ctx, low, wornLikeField!, wornLikeItem);
         for (var i = 0; i < (look.Lods?.Count ?? 0); i++)
         {
             if (!IsGltf(look.Lods![i]))
@@ -433,12 +476,15 @@ internal static partial class Compiler
 
         var worn = new JsonObject();
         var plain = Guid.Empty;   // empty: the models of the item the look is like
+        string? wornLikeItem = null, wornLikeField = null;
         if (look.Like is { } like)
         {
             var n = ctx.ItemName(like, "look.like");
             d.Model = "item:" + n;
             d.Icon = "item:" + n;
             worn["like"] = n;
+            wornLikeItem = n;
+            wornLikeField = "look.like";
         }
         if (look.Model is { } model)
         {
@@ -448,6 +494,8 @@ internal static partial class Compiler
             {
                 d.Model = m;
                 d.Icon ??= m;
+                wornLikeItem = m[5..];
+                wornLikeField = "look.model";
             }
             else
             {
@@ -456,8 +504,11 @@ internal static partial class Compiler
                 d.Refs["iconModel"] = m;
                 d.Refs["equipment.visualEntity"] = "none";
                 d.VisualModels = [];
+                wornLikeItem = null;
+                wornLikeField = null;
             }
         }
+        if (wornLikeItem != null) CheckBodyPartWornModels(ctx, low, wornLikeField!, wornLikeItem);
         for (var i = 0; i < (look.Lods?.Count ?? 0); i++)
         {
             if (!IsGltf(look.Lods![i]))

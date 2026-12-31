@@ -1021,6 +1021,133 @@ mod build {
         assert_eq!(ours, committed);
     }
 
+    /// Extraction of `wornModel` / `heldModel` from `keen::ItemInfo.equipment` and direct game-folder checking
+    /// (`lint::body_part_worn_models_in_game`, used by `kiln cook` without a prebuilt catalog).
+    #[test]
+    fn worn_model_flags_extract_from_equipment_and_feed_game_check() {
+        use super::super::decode::*;
+        use serde_json::json;
+        let game = Tmp::new("worn-game");
+        let out = Tmp::new("worn-cat");
+        let mut t = vec![
+            rec("keen::uint8", 1, K_U8),
+            rec("keen::uint16", 2, K_U16),
+            rec("keen::uint32", 4, K_U32),
+            rec("keen::bool", 1, K_BOOL),
+            rec("keen::Guid", 16, K_GUID),
+            rec("keen::string", 8, K_BLOB_STRING),
+            rec("keen::ObjectReference<keen::RenderModelResource>", 16, K_OBJECT_REF),
+            rec("keen::ObjectReference<keen::ecs::Template>", 16, K_OBJECT_REF),
+        ];
+        let mut hk = rec("keen::HashKey32", 4, K_STRUCT);
+        hk.fields = vec![("value", "keen::uint32", 0)];
+        t.push(hk);
+        let mut slot_en = rec("keen::EquipmentSlotType", 1, K_ENUM);
+        slot_en.inner = Some("keen::uint8");
+        slot_en.values = vec![("Invalid", 0), ("MeleeWeapon", 1), ("Armour_Head", 13), ("BodyPart_Chest", 20)];
+        t.push(slot_en);
+        let mut eq_model = rec("keen::EquipmentModel", 20, K_STRUCT);
+        eq_model.fields = vec![("mask", "keen::uint32", 0), ("model", "keen::ObjectReference<keen::RenderModelResource>", 4)];
+        t.push(eq_model);
+        let mut eq_models = rec("keen::BlobArray<keen::EquipmentModel>", 8, K_BLOB_ARRAY);
+        eq_models.inner = Some("keen::EquipmentModel");
+        t.push(eq_models);
+        let mut setup = rec("keen::EquipmentEntityModelSetup", 20, K_STRUCT);
+        setup.fields = vec![("model", "keen::ObjectReference<keen::RenderModelResource>", 0), ("isSet", "keen::bool", 16)];
+        t.push(setup);
+        let mut equip = rec("keen::ItemEquipmentInfo", 0x48, K_STRUCT);
+        equip.fields = vec![
+            ("slot", "keen::EquipmentSlotType", 0),
+            ("visualModel", "keen::ObjectReference<keen::RenderModelResource>", 4),
+            ("visualModels", "keen::BlobArray<keen::EquipmentModel>", 0x14),
+            ("visualEntity", "keen::ObjectReference<keen::ecs::Template>", 0x1c),
+            ("equipmentEntityModelSetup", "keen::EquipmentEntityModelSetup", 0x2c),
+        ];
+        t.push(equip);
+        let mut item = rec("keen::ItemInfo", 0x80, K_STRUCT);
+        item.layout = 0x0700_9d38;
+        item.fields = vec![
+            ("itemId", "keen::HashKey32", 0),
+            ("objectId", "keen::Guid", 4),
+            ("debugName", "keen::string", 0x14),
+            ("equipment", "keen::ItemEquipmentInfo", 0x20),
+        ];
+        t.push(item);
+        std::fs::write(game.0.join("enshrouded.exe"), build_pe(&t)).unwrap();
+
+        let make_item = |n: u8, id: u32, dbg: &str, slot: u8, vm: Option<[u8; 16]>, vms: &[([u8; 16], u32)], ve: Option<[u8; 16]>, held_set: bool| {
+            let mut b = Blob::new(0x80);
+            b.u32(0, id).guid(4, guid(n)).string(0x14, dbg);
+            b.u8(0x20, slot);
+            if let Some(g) = vm {
+                b.guid(0x24, g);
+            }
+            if !vms.is_empty() {
+                let mut raw = vec![0u8; 20 * vms.len()];
+                for (i, (g, mask)) in vms.iter().enumerate() {
+                    raw[20 * i..20 * i + 4].copy_from_slice(&mask.to_le_bytes());
+                    raw[20 * i + 4..20 * i + 20].copy_from_slice(g);
+                }
+                b.array(0x34, &raw, vms.len() as u32);
+            }
+            if let Some(g) = ve {
+                b.guid(0x3c, g);
+            }
+            if held_set {
+                b.guid(0x4c, guid(0x90)).u8(0x5c, 1);
+            }
+            b.0
+        };
+        let th = fnv1a32(b"keen::ItemInfo");
+        let res = vec![
+            Res { guid: guid(1), type_hash: th, part: 0, data: make_item(1, 0x101, "Vanity_Test_Hood", 13, Some(guid(0x81)), &[], None, false) },
+            Res { guid: guid(2), type_hash: th, part: 0, data: make_item(2, 0x102, "VC_Body_Variant_Only", 20, None, &[(guid(0x82), 1)], None, false) },
+            Res { guid: guid(3), type_hash: th, part: 0, data: make_item(3, 0x103, "Tool_T0_Axe_Stone_Grassland", 1, None, &[], Some(guid(0x83)), true) },
+            Res { guid: guid(4), type_hash: th, part: 0, data: make_item(4, 0x104, "Material_T1_Wood_Logs", 0, None, &[], None, false) },
+        ];
+        build_kfc(&game.0, "enshrouded", "4242|^/test|2026-11-04T00:00:00Z", &res, &[], &[(th, 0x0700_9d38)]);
+
+        let info = build(&game.0, &out.0, &BuildOptions { force: true, sections: Some(vec!["items".into()]), ..Default::default() }, &mut crate::task::NoProgress).unwrap();
+        let cat = Catalog::load(&info.path).unwrap();
+        let by = |name: &str| cat.lookup("items", name).unwrap_or_else(|| panic!("missing {name}"));
+        assert_eq!(by("Vanity_Test_Hood").get("wornModel"), Some(&json!(true)));
+        assert_eq!(by("VC_Body_Variant_Only").get("wornModel"), Some(&json!(true)));
+        assert_eq!(by("Tool_T0_Axe_Stone_Grassland").get("wornModel"), Some(&json!(false)));
+        assert_eq!(by("Tool_T0_Axe_Stone_Grassland").get("heldModel"), Some(&json!(true)));
+        assert_eq!(by("Material_T1_Wood_Logs").get("wornModel"), Some(&json!(false)));
+        assert_eq!(by("Material_T1_Wood_Logs").get("heldModel"), None);
+
+        // Direct game-folder check (kiln cook without a catalog):
+        let mod_dir = Tmp::new("worn-mod");
+        std::fs::create_dir_all(mod_dir.0.join("blocks")).unwrap();
+        std::fs::write(mod_dir.0.join("kiln.mod.json"), r#"{"id":"pack-mod","version":"1.0.0","clients":"kiln"}"#).unwrap();
+        std::fs::write(mod_dir.0.join("blocks/parts.json"), r#"{
+  "format": 1,
+  "bodyPlaces": { "back": { "name": "Back" } },
+  "bodyParts": {
+    "hood": { "name": "Hood", "place": "back", "look": { "like": "Vanity_Test_Hood" } },
+    "variant": { "name": "Variant", "place": "back", "look": { "like": "VC_Body_Variant_Only" } },
+    "axe-like": { "name": "Axe Like", "place": "back", "look": { "like": "Tool_T0_Axe_Stone_Grassland" } },
+    "log-like": { "name": "Log Like", "place": "back", "look": { "like": "Material_T1_Wood_Logs" } },
+    "future-like": { "name": "Future Like", "place": "back", "look": { "like": "Unknown_Future_Item" } }
+  }
+}"#).unwrap();
+
+        let diags = crate::lint::body_part_worn_models_in_game(&mod_dir.0, &game.0);
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        let axe = diags.iter().find(|d| d.message.contains("axe-like")).expect("axe-like warning");
+        assert_eq!((axe.code.as_str(), axe.severity), ("KL318", crate::lint::Severity::Warning));
+        assert!(axe.message.contains("pack-mod") && axe.message.contains("Tool_T0_Axe_Stone_Grassland") && axe.message.contains("held in the hand") && axe.message.contains("armor or vanity"), "{}", axe.message);
+        let log = diags.iter().find(|d| d.message.contains("log-like")).expect("log-like warning");
+        assert!(log.message.contains("Material_T1_Wood_Logs") && !log.message.contains("held in the hand"), "{}", log.message);
+
+        // Missing or reflection-lacking game folder stays silent.
+        assert!(crate::lint::body_part_worn_models_in_game(&mod_dir.0, &game.0.join("missing")).is_empty());
+        let plain_game = Tmp::new("worn-plain-game");
+        fake_game(&plain_game.0);
+        assert!(crate::lint::body_part_worn_models_in_game(&mod_dir.0, &plain_game.0).is_empty());
+    }
+
     /// KILN_CATALOG_GAME=<client or server folder> KILN_CATALOG_OUT=<scratch dir>
     #[test]
     #[ignore]

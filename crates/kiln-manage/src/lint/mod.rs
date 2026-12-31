@@ -383,6 +383,39 @@ pub fn lint_paths(paths: &[PathBuf], opts: &LintOptions) -> LintReport {
     l.finish(only.as_deref())
 }
 
+/// Checks `bodyParts` looks in `dir` directly against an installed game folder (`enshrouded.kfc` /
+/// `enshrouded_server.kfc`) when no prebuilt catalog is available. Returns empty when no `bodyParts` entry
+/// references an item or the game folder cannot answer.
+#[cfg(feature = "gameart")]
+pub fn body_part_worn_models_in_game(dir: &Path, game: &Path) -> Vec<Diagnostic> {
+    let opts = LintOptions { no_catalog: true, ..Default::default() };
+    let mut l = Linter::new(&opts, HashMap::new());
+    let abs = absolute(dir);
+    if abs.is_dir() {
+        l.add_dir(&abs);
+    } else if abs.is_file() {
+        l.add_file(&abs);
+    } else {
+        return Vec::new();
+    }
+    let mut diags = rules::body_part_worn_models_with_game(&l.mods, game);
+    for d in &mut diags {
+        if let Some(t) = l.texts.get(&d.file) {
+            let (line, col) = line_col(t, d.span.start);
+            let (end_line, end_col) = line_col(t, d.span.end);
+            (d.line, d.col, d.end_line, d.end_col) = (line, col, end_line, end_col);
+        } else {
+            (d.line, d.col, d.end_line, d.end_col) = (1, 1, 1, 1);
+        }
+        if d.docs.is_none() {
+            d.docs = Some(format!("docs/kiln/modding/lint.md#{}-{}", d.code.to_lowercase(), d.rule));
+        }
+    }
+    diags.sort_by(|a, b| (a.file.as_str(), a.span.start, a.code.as_str(), a.message.as_str()).cmp(&(b.file.as_str(), b.span.start, b.code.as_str(), b.message.as_str())));
+    diags.dedup_by(|a, b| a.file == b.file && a.span == b.span && a.code == b.code && a.message == b.message);
+    diags
+}
+
 /// Lints one file whose current text is `text` (an unsaved editor buffer), with the rest of its mod as on disk.
 /// Only the findings of this file are reported.
 pub fn lint_text(path: &Path, text: &str, opts: &LintOptions) -> LintReport {

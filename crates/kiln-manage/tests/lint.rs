@@ -2374,3 +2374,77 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         assert_eq!(row["ok"].as_bool(), Some(*expected), "Python modelcook.load disagreed on {}: {row}", p.display());
     }
 }
+
+/// kiln#529: a `bodyParts` entry whose look takes its model from an item without worn body models (a tool or weapon)
+/// gets a KL318 warning naming the mod, entry, item and way out; worn items, own glTF models, and unknown data stay silent.
+#[test]
+fn body_part_like_without_worn_models_warns_and_unknown_stays_silent() {
+    let dir = tmp("body-part-worn-like");
+    let mod_dir = dir.join("pack-mod");
+    std::fs::create_dir_all(mod_dir.join("blocks")).unwrap();
+    std::fs::create_dir_all(mod_dir.join("models")).unwrap();
+    std::fs::write(mod_dir.join("models/axe.glb"), b"glTF").unwrap();
+    // Even if mod C# code mentions the game tool name, KL318 still reports it.
+    std::fs::write(mod_dir.join("PackMod.cs"), r#"const string Axe = "Tool_T0_Axe_Stone_Grassland";"#).unwrap();
+    std::fs::write(
+        mod_dir.join("kiln.mod.json"),
+        r#"{"id":"pack-mod","name":"Pack Mod","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        mod_dir.join("blocks/parts.json"),
+        r#"{
+  "format": 1,
+  "bodyPlaces": { "back-axe": { "name": "Back Axe" } },
+  "wornLooks": {
+    "named-axe": { "like": "Tool_T0_Axe_Stone_Grassland" }
+  },
+  "bodyParts": {
+    "hood-like": { "name": "Hood", "place": "back-axe", "look": { "like": "Vanity_T1_Test_Hood" } },
+    "axe-like": { "name": "Axe Like", "place": "back-axe", "look": { "like": "Tool_T0_Axe_Stone_Grassland" } },
+    "slot-axe": { "name": "Slot Axe", "part": "chest", "look": { "model": "item:Tool_T0_Axe_Stone_Grassland" } },
+    "named-ref": { "name": "Named Ref", "place": "back-axe", "look": "named-axe" },
+    "own-mesh": { "name": "Own Mesh", "place": "back-axe", "look": { "like": "Tool_T0_Axe_Stone_Grassland", "model": "models/axe.glb" } },
+    "legacy-like": { "name": "Legacy", "place": "back-axe", "look": { "like": "Legacy_No_Worn_Flag" } }
+  }
+}"#,
+    )
+    .unwrap();
+
+    let cat_path = dir.join("client.json");
+    std::fs::write(
+        &cat_path,
+        r#"{
+  "format": 1,
+  "kind": "kiln.catalog",
+  "game": { "side": "client" },
+  "sections": {
+    "items": [
+      { "name": "Vanity_T1_Test_Hood", "id": "0x0a000010", "guid": "0000a010-0000-4000-8000-000000000010", "wornModel": true },
+      { "name": "Tool_T0_Axe_Stone_Grassland", "id": "0x0a000011", "guid": "0000a011-0000-4000-8000-000000000011", "wornModel": false, "heldModel": true },
+      { "name": "Legacy_No_Worn_Flag", "id": "0x0a000012", "guid": "0000a012-0000-4000-8000-000000000012" }
+    ]
+  }
+}"#,
+    )
+    .unwrap();
+
+    // With catalog: tool entries warn (KL318, Warning), worn item, own glTF and legacy-unknown item stay silent.
+    let r = run(&[mod_dir.clone()], &LintOptions { catalog: Some(cat_path), ..Default::default() });
+    assert!(r.ok, "KL318 is a warning, not an error:\n{}", r.to_text());
+    let hits: Vec<_> = r.diagnostics.iter().filter(|d| d.code == "KL318").collect();
+    assert_eq!(hits.len(), 3, "{}", r.to_text());
+    for entry in ["axe-like", "slot-axe", "named-ref"] {
+        let d = hits.iter().find(|d| d.message.contains(entry)).unwrap_or_else(|| panic!("missing {entry}:\n{}", r.to_text()));
+        assert_eq!(d.severity, Severity::Warning);
+        assert!(d.message.contains("pack-mod"), "{}", d.message);
+        assert!(d.message.contains("Tool_T0_Axe_Stone_Grassland"), "{}", d.message);
+        assert!(d.message.contains("held in the hand"), "{}", d.message);
+        assert!(d.message.contains("armor or vanity") && d.message.contains("model file"), "{}", d.message);
+    }
+    assert!(!hits.iter().any(|d| d.message.contains("hood-like") || d.message.contains("own-mesh") || d.message.contains("legacy-like")), "{}", r.to_text());
+
+    // Without a catalog (unknown case): KL318 stays completely silent.
+    let no_cat = run(&[mod_dir], &opts());
+    assert!(codes_of(&no_cat, "KL318").is_empty(), "{}", no_cat.to_text());
+}

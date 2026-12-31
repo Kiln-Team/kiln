@@ -33,6 +33,8 @@ mod tests;
 
 #[cfg(feature = "gameart")]
 pub use extract::{BuildInfo, BuildOptions, build, build_default, game_dirs};
+#[cfg(feature = "gameart")]
+pub(crate) use extract::item_worn_models_from_game;
 
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -48,7 +50,8 @@ pub const KIND: &str = "kiln.catalog";
 /// and `build_default` remakes them.
 /// 2: graphs. 3: template fields, configs, field kinds. 4: vfx. 5: materials. 6: world things.
 /// 7: first graph state in `nodeDefinitions`, stable VFX names and type lookups.
-pub const RECIPE: u32 = 7;
+/// 8: item wornModel / heldModel from keen::ItemInfo.equipment (for bodyParts like checks).
+pub const RECIPE: u32 = 8;
 /// The sides, in lookup order for `side: None`.
 pub const SIDES: [&str; 2] = ["client", "server"];
 /// Every section name the format defines (all optional in a file).

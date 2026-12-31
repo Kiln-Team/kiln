@@ -134,6 +134,14 @@
                 "type": "boolean",
                 "description": "present (true) on gear that keeps generateRarity: loot weapons; made without a requested rarity it is the lowest allowed one"
               },
+              "wornModel": {
+                "type": "boolean",
+                "description": "whether the item has a model worn on the body (equipment.visualModel or an entry in equipment.visualModels); absent when unknown"
+              },
+              "heldModel": {
+                "type": "boolean",
+                "description": "present (true) when an item without worn body models is held in the hand (equipment.equipmentEntityModelSetup or equipment.visualEntity on a non-body/armor slot)"
+              },
               "tier": {
                 "type": "integer",
                 "description": "the T<n> token of the name (a naming convention)"
