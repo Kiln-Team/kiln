@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent.parent / "kfc"), str(HERE.parent.parent / "animcook")]
 
+from anicook.graphgen import derive  # noqa: E402
 from cook import bodybones as B, boneset as BS, skin as SK, steps, strands as ST  # noqa: E402
 
 FOLDER = HERE / "fixtures" / "bone-rig"
@@ -66,6 +67,13 @@ EARS_FEMALE = [(n, p, (t[0], t[1] - 0.03125, t[2]) if p == "j17_Head" else t, q)
 TAIL = [("tail_0", "j1_Pelvis", (0.0, 0.0, -0.125), (0.6, 0.0, 0.0, 0.8)), ("tail_1", "tail_0", (0.0, 0.0, -0.25), STRAIGHT), ("tail_2", "tail_1", (0.0, 0.0, -0.25), STRAIGHT),
         ("pouch", "j1_Pelvis", (0.125, 0.0, 0.0), STRAIGHT)]
 
+# one set for four slots of the body: pads on the chest, pouches and a tail on the pelvis, all lower and closer on a female body
+SLOTS = [("pad_L", "j15_Chest", (0.125, 0.0625, 0.125), (0.0, 0.6, 0.0, 0.8)), ("pad_R", "j15_Chest", (-0.125, 0.0625, 0.125), (0.0, -0.6, 0.0, 0.8)),
+         ("pouch_L", "j1_Pelvis", (0.125, 0.0, 0.0), STRAIGHT), ("pouch_R", "j1_Pelvis", (-0.125, 0.0, 0.0), STRAIGHT),
+         ("tail", "j1_Pelvis", (0.0, 0.0, -0.125), (0.6, 0.0, 0.0, 0.8)), ("tail_tip", "tail", (0.0, 0.0, -0.25), STRAIGHT)]
+SLOTS_FEMALE = [(n, p, t if p == "tail" else (t[0] * 0.875, t[1] - 0.03125, t[2]), q) for n, p, t, q in SLOTS]
+SLOT_FILES = [f"models/{slot}{body}" for slot in ("chest", "waist", "crotch", "legs") for body in ("", "_f")]
+
 EAR = {"bone": "ear_L", "stiffness": 18, "damping": 0.75, "inertia": {"linear": 1, "vertical": 0.5, "angular": 0.25}, "gravityScale": -0.5, "wind": 0.125, "drag": 1.5, "tilt": 2,
        "maxTilt": 12, "squash": 0.25, "maxSquash": 0.125, "minOffset": [-0.0625, -0.03125, 0], "maxOffset": [0.015625, 0.0078125, 0.25], "scaleWithBoneSize": True}
 
@@ -81,6 +89,7 @@ def sets():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         ears, female, tail = gltf(tmp / "ears.gltf", EARS), gltf(tmp / "ears_f.gltf", EARS_FEMALE), gltf(tmp / "tail.gltf", TAIL)
+        slots, hers = gltf(tmp / "slots.gltf", SLOTS), gltf(tmp / "slots_f.gltf", SLOTS_FEMALE)
         out = {
             # what follows and what a character may adjust, no spring and no strand, and another rest for a female body
             "shapes.kbones": BS.read(ears, p, MOD, "shapes", where="shapes", female={"rest": female},
@@ -91,9 +100,16 @@ def sets():
             # a strand and beside it a pouch on a spring, in one set
             "tail.kbones": BS.read(tail, p, MOD, "tail", where="tail", strands=[{"rootJoint": "tail_0", "tipJoint": "tail_2", "preset": "tail"}],
                                    rig={"springs": [{"bone": "pouch", "stiffness": 12, "gravityScale": 1}], "bones": {"tail_0": {"followProportions": True}}}),
+            # worn by eight models at once: four slots, a file for each body
+            "slots.kbones": BS.read(slots, p, MOD, "slots", where="slots", female={"rest": hers},
+                                    rig={"springs": [{"bone": b, "minOffset": [-0.0078125, -0.015625, 0], "maxOffset": [0.0078125, 0.0078125, 0.015625]}
+                                                     for b in ("tail", "pad_L", "pad_R", "pouch_L", "pouch_R")], "followProportions": True, "adjustable": True}),
         }
     for name, n in (("shapes.kbones", 6), ("ears.kbones", 1), ("tail.kbones", 2)):
         _routes(out[name], n)
+    for name in SLOT_FILES:
+        source = derive(MOD, "model", name)
+        out["slots.kbones"].add_route(source, ST.companion_guid(MOD, source, "slots"))
     return out
 
 
