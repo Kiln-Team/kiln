@@ -2504,6 +2504,23 @@ fn springs_guide_examples_pass() {
         assert_eq!(refuses(&lint_as(&dir, &format!("f{i}/{name}"), &text), &[]), Vec::<String>::new(), "fence {i}: {fence}");
     }
     assert_eq!((files, springs), (1, 1), "the examples this test looks for");
+    // the first example as the whole mod it tells the reader to make: only then two blocks of one name show (KL305)
+    let fence = |key: &str| doc.split("```json\n").skip(1).map(|s| s.split("```").next().unwrap()).find(|f| f.contains(key)).unwrap_or_else(|| panic!("no example with {key}"));
+    let errors = |name: &str, blocks: &str| -> Vec<String> {
+        let root = dir.join(name);
+        for (file, text) in [("kiln.mod.json", fence("\"apiVersion\"")), ("blocks/ears.json", blocks), ("models/elf_ears.glb", "")] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let r = run(&[root], &opts());
+        assert_eq!(r.checked.len(), 2, "{:?}", r.checked);
+        r.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect()
+    };
+    let blocks = fence("\"boneSets\"");
+    assert_eq!(errors("elf-ears", blocks), Vec::<String>::new());
+    let clash = errors("one-name", &blocks.replace("ear-bones", "ears"));
+    assert!(clash.len() == 1 && clash[0].starts_with("KL305 "), "a set and a place of one name: {clash:?}");
     // the table of a spring's fields has every one of them, with the schema's range
     let schema: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("schema/kiln-blocks.schema.json")).unwrap()).unwrap();
     for (field, p) in schema["$defs"]["spring"]["properties"].as_object().unwrap() {

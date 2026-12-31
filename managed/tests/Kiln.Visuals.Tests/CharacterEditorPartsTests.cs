@@ -491,4 +491,194 @@ public sealed class CharacterEditorPartsTests : IDisposable
         Frame(HudScreen.ItemTinting);
         Assert.Equal(_host.LocalPlayer, Assert.Single(_host.PreviewParts).Own);
     }
+
+    // ---- SetPreview(VisualOverride) with a body part's slot (since 0.2.0-dev.33.46) ----
+
+    private static VisualOverride ShowChest(uint item = Chest) =>
+        VisualOverride.Show(VisualSlot.BodyChest, new ItemId(item), flags: VisualOverrideFlags.ApplyWhenEmpty);
+
+    private void OpenCreator()
+    {
+        (_host.ClientWorldSession, _host.LocalPlayer, _host.Slot) = (0, EntityId.None, 3);  // the main menu: no world, no player
+        Open(CharacterEditorNative.ModeCreator);
+    }
+
+    [Fact]
+    public void A_body_part_shows_in_the_creator_while_the_draft_goes_on_shaping_the_figure()
+    {
+        BoneCatalog.Reset();
+        try
+        {
+            BoneEntries.Set("elf", "head", ["ear_L", "ear_R"]);
+            OpenCreator();
+            CharacterEditor.SetPreview(ShowChest());
+            Assert.Equal(Rows((ChestSlot, Chest)), Shown.Items);
+            Assert.Equal((ushort)3, Shown.SaveSlot);
+
+            _owner = 102;   // another mod's slider
+            foreach (var y in new[] { 1.2f, 1.4f })
+            {
+                var ears = new Dictionary<string, BoneAdjustment> { ["elf:head/ear_L"] = new() { Scale = new(1, y, 1) } };
+                CharacterEditor.SetDraft(Now with { Shape = new() { Height = y, Proportions = new() { Legs = new(y, 1f) }, OwnBones = ears } });
+                var shape = _host.PreviewShapes[^1];
+                Assert.Equal((y, y), (shape.Height, Assert.Single(shape.Own).Scale.Y));
+                Assert.NotEmpty(shape.Bones);
+            }
+            Assert.Single(_host.PreviewParts);   // the same part all the time: said once
+            Assert.Empty(Now.Parts);             // nothing staged
+            Assert.Empty(_host.Previews);        // and nothing in the previews' own table, which has no row for it
+
+            Close(applied: true, CharacterEditorNative.ModeCreator);
+            Assert.True(Shown.IsGame);
+            Assert.Null(Assert.Single(_host.SavedOverlays).Overlay.Parts);
+        }
+        finally
+        {
+            BoneCatalog.Reset();
+        }
+    }
+
+    [Fact]
+    public void A_body_part_lies_over_the_drafts_and_a_previewed_looks_and_goes_when_cleared()
+    {
+        OpenCreator();
+        CharacterEditor.SetDraft(Now.WithPart(BodyPartSlot.Head, new(Head)).WithPart(BodyPartSlot.Chest, new(OtherChest)));
+        CharacterEditor.SetPreview(ShowChest());
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, Chest)), Shown.Items);
+        CharacterEditor.SetPreview(VisualOverride.Hide(VisualSlot.BodyChest));
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, 0)), Shown.Items);
+        CharacterEditor.SetPreview(VisualOverride.Clear(VisualSlot.BodyChest));
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, OtherChest)), Shown.Items);
+
+        CharacterEditor.SetPreview(ShowChest());
+        _owner = 102;
+        CharacterEditor.SetPreview(Game.WithPart(BodyPartSlot.Chest, new(OtherChest)).WithPart(BodyPartSlot.Hands, LookItemRef.None));
+        Assert.Equal(Rows((ChestSlot, Chest), ((uint)VisualSlot.BodyHands, 0)), Shown.Items);   // also over a look set later
+        CharacterEditor.ClearPreview();
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, Chest)), Shown.Items);
+        _owner = 101;
+        CharacterEditor.SetPreview(VisualOverride.Hide(VisualSlot.BodyFeet));
+        CharacterEditor.ClearPreview();
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, OtherChest)), Shown.Items);
+        Assert.Equal(2, Now.Parts.Count);
+        Assert.Single(_host.DraftWrites);
+    }
+
+    [Fact]
+    public void Of_two_mods_that_show_the_same_slot_the_last_one_wins_and_leaves_the_others()
+    {
+        OpenCreator();
+        CharacterEditor.SetPreview(ShowChest());
+        _owner = 102;
+        CharacterEditor.SetPreview(ShowChest(OtherChest) with { Priority = -5 });
+        CharacterEditor.SetPreview(VisualOverride.Show(VisualSlot.BodyHead, new ItemId(Head)));
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, OtherChest)), Shown.Items);
+        _owner = 101;
+        CharacterEditor.SetPreview(ShowChest());   // called last again
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, Chest)), Shown.Items);
+        CharacterEditor.SetPreview(VisualOverride.Clear(VisualSlot.BodyChest));
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, OtherChest)), Shown.Items);
+        CharacterEditor.SetPreview(ShowChest());
+        CharacterEditorRuntime.OnOwnerUnloaded(101);
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, OtherChest)), Shown.Items);
+        CharacterEditorRuntime.OnOwnerUnloaded(102);
+        Assert.True(Shown.IsGame);
+    }
+
+    [Theory]
+    [InlineData(CharacterEditorNative.ModeCreator)]
+    [InlineData(CharacterEditorNative.ModeBarber)]
+    public void A_body_part_belongs_to_one_opening_of_the_editor(uint mode)
+    {
+        CharacterEditor.SetPreview(ShowChest());   // no editor is open
+        Assert.Empty(_host.PreviewParts);
+        Open(mode);
+        Assert.Empty(_host.PreviewParts);
+        CharacterEditor.SetPreview(ShowChest());
+        Assert.Equal(Rows((ChestSlot, Chest)), Shown.Items);
+        Close(applied: false, mode);
+        Assert.True(Shown.IsGame);
+        Open(mode);
+        Frame();
+        Assert.True(Shown.IsGame);
+    }
+
+    [Fact]
+    public void At_the_barber_a_body_part_lies_over_what_the_character_wears()
+    {
+        Wear(null, (HeadSlot, Head), (ChestSlot, OtherChest));   // as Visuals.Set puts it on
+        Open();
+        CharacterEditor.SetPreview(ShowChest());
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, Chest)), Shown.Items);
+        Assert.Null(Shown.SaveSlot);
+        Pick(Game with { Preset = Preset(1).Id });   // another body takes the worn parts off, not the one a mod shows
+        Assert.Equal(Rows((ChestSlot, Chest)), Shown.Items);
+        Pick(Game);
+        CharacterEditor.SetPreview(VisualOverride.Clear(VisualSlot.BodyChest));
+        Assert.Equal(Rows((HeadSlot, Head), (ChestSlot, OtherChest)), Shown.Items);
+    }
+
+    [Fact]
+    public void A_body_parts_regions_come_and_go_with_it()
+    {
+        Wear(new PlacedDraw([], [Ears, Coded]), (HeadSlot, Head));
+        Open();
+        CharacterEditor.SetDraft(Now.WithPart(BodyPartSlot.Chest, new(OtherChest)));
+        Assert.Equal(new HashSet<Guid> { Ears, Coded, Belly }, [.. Shown.Draw!.Regions]);
+        CharacterEditor.SetPreview(ShowChest());   // hides nothing itself
+        Assert.Equal(new HashSet<Guid> { Ears, Coded }, [.. Shown.Draw!.Regions]);
+        CharacterEditor.SetPreview(VisualOverride.Hide(VisualSlot.BodyHead));
+        Assert.Equal([Coded], Shown.Draw!.Regions);   // what code hides stays
+        CharacterEditor.SetPreview(ShowChest(OtherChest));
+        Assert.Equal(new HashSet<Guid> { Coded, Belly }, [.. Shown.Draw!.Regions]);
+        CharacterEditor.ClearPreview();
+        Assert.Equal(new HashSet<Guid> { Ears, Coded, Belly }, [.. Shown.Draw!.Regions]);
+    }
+
+    [Fact]
+    public void A_body_part_waits_for_its_item()
+    {
+        OpenCreator();
+        StandInItems.Add(Head);
+        CharacterEditor.SetPreview(VisualOverride.Show(VisualSlot.BodyHead, new ItemId(Head)));
+        Assert.True(Shown.IsGame);   // the game's part until then
+        StandInItems.Set([]);
+        Frame();
+        Assert.Equal(Rows((HeadSlot, Head)), Shown.Items);
+        Assert.Equal([Ears], Shown.Draw!.Regions);
+        StandInItems.Add(Head);
+        Frame();
+        Assert.True(Shown.IsGame);
+    }
+
+    [Fact]
+    public void Without_the_capability_a_body_part_is_refused_and_the_other_slots_are_not()
+    {
+        _host.PreviewPartsAvailable = false;
+        OpenCreator();
+        var e = Assert.Throws<KilnUnavailableException>(() => CharacterEditor.SetPreview(ShowChest()));
+        Assert.Equal(CharacterEditor.PreviewPartsCapability, e.Capability);
+        CharacterEditor.SetPreview(VisualOverride.Clear(VisualSlot.BodyChest));
+        CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
+        Assert.Single(_host.Previews);
+        _host.PreviewPartsAvailable = true;
+        Frame();
+        Assert.Empty(_host.PreviewParts);
+    }
+
+    [Fact]
+    public void What_a_body_part_cannot_have_is_refused()
+    {
+        OpenCreator();
+        var chest = ShowChest();
+        VisualOverride[] colours = [chest with { Colors = VisualColors.All(Color.Cyan) }, VisualOverride.Recolor(VisualSlot.BodyChest, default),
+            chest with { GradientColor = CharacterCatalog.HairColors[0].Id }];
+        foreach (var entry in colours)
+            Assert.Contains("use VisualOverride.Recolor with Skin", Assert.Throws<ArgumentException>(() => CharacterEditor.SetPreview(entry)).Message);
+        VisualOverride[] others = [chest with { Dye = new ItemId(1) }, chest with { Flags = VisualOverrideFlags.ClearDye },
+            chest with { Flags = VisualOverrideFlags.PreserveAnimationSets }, chest with { Hidden = true }, chest with { Item = ItemId.None },
+            chest with { Slot = VisualSlot.UpperBody }];
+        foreach (var entry in others) Assert.Throws<ArgumentException>(() => CharacterEditor.SetPreview(entry));
+        Assert.Empty(_host.PreviewParts);
+    }
 }
