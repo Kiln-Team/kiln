@@ -126,7 +126,8 @@ public sealed unsafe partial class SceneMesh : IDisposable
     }
 
     /// <summary>Replaces this model and its picture and resets the material to stock.
-    /// Invalid input leaves the current generation unchanged.</summary>
+    /// Invalid input leaves the current generation unchanged. A PNG is unpacked after the call and the model stays as it
+    /// was until then. Read says when it is drawn.</summary>
     /// <param name="vertices">Local positions, UVs and colours.</param>
     /// <param name="indices">One zero-based index per triangle corner.</param>
     /// <param name="transform">Local to world matrix, in metres.</param>
