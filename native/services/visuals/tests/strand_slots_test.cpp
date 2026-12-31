@@ -2671,7 +2671,7 @@ void test_springs() {
         Walker r(wrong);
         for (int i = 0; i < 20; ++i) (void)r.walk(i < 10 ? 0 : 3);
         CHECK(r.shown() && r.rt.stats().spring_steps == 0 && same(r.pose[102], wrong->bodies[0].rest[0]));
-        CHECK(r.logs.size() == 1 && r.logs[0].text.find("springs: bone set m:ears") == 0);
+        CHECK(r.logs.size() == 1 && r.logs[0].text.find("springs: bone set m:ears") == 0 && r.logs[0].text.find("stiffness") != std::string::npos);
     }
     for (bool far : {false, true}) {
         // A set with both: a strand (103 to 106) hangs on a spring's bone. The spring steps on every visit, also on those the
