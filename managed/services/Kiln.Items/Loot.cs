@@ -127,8 +127,8 @@ public sealed record LootFilterInfo(EntityId Player, string ModId, IReadOnlyList
 /// <param name="Reason">Why.</param>
 /// <param name="ModId">The mod whose filter left it; null when that filter is gone by now.</param>
 /// <param name="Rule">The rule that left it; null when its filter is gone by now.</param>
-/// <param name="Millis">When it was last left, in milliseconds since the computer started (<see cref="Environment.TickCount64"/>).</param>
-public sealed record LootLeft(ItemId Item, LootSources Source, LootLeftReason Reason, string? ModId, LootRule? Rule, long Millis)
+/// <param name="LeftAtMs">When it was last left, in milliseconds since the computer started (<see cref="Environment.TickCount64"/>).</param>
+public sealed record LootLeft(ItemId Item, LootSources Source, LootLeftReason Reason, string? ModId, LootRule? Rule, long LeftAtMs)
 {
     /// <summary>The item's name for players, as <see cref="ItemInfo.DisplayName"/> gives it. Never null or empty.</summary>
     public string DisplayName => ItemNames.Of(Item).Name;

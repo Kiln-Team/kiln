@@ -40,16 +40,16 @@ public sealed class JsonTests
     [Fact]
     public void LevelViewRoundTripsLocally()
     {
-        var request = Read("""{"cutAbove":12.6,"detailCentre":[-1.25,10,170],"detailRadius":120}""");
+        var request = Read("""{"cutAbove":12.6,"detailCenter":[-1.25,10,170],"detailRadius":120}""");
         using var doc = JsonDocument.Parse(Write(request));
         Assert.Equal(12.6f, doc.RootElement.GetProperty("cutAbove").GetSingle());
-        Assert.Equal(-1.25, doc.RootElement.GetProperty("detailCentre")[0].GetDouble());
+        Assert.Equal(-1.25, doc.RootElement.GetProperty("detailCenter")[0].GetDouble());
         Assert.Equal(120f, doc.RootElement.GetProperty("detailRadius").GetSingle());
         Assert.Equal(request, Read(Write(request)));
         Assert.Throws<ArgumentException>(() => CameraRequests.Build(request, CameraEndpoint.Remote, new EntityId(1), "test"));
         Assert.Throws<ArgumentException>(() => Read("""{"detailRadius":10}"""));
-        Assert.Throws<ArgumentException>(() => Read("""{"detailCentre":[0,0,0],"detailRadius":0}"""));
-        Assert.Throws<ArgumentException>(() => Read("""{"detailCentre":[1e20,0,0]}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"detailCenter":[0,0,0],"detailRadius":0}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"detailCenter":[1e20,0,0]}"""));
     }
 
     [Fact]

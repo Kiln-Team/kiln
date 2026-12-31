@@ -225,10 +225,10 @@ public sealed unsafe class TransferRulesTests : IDisposable
             Assert.True(ev.Involves(player) && ev.Involves(Chest) && ev.Involves(station));
             Assert.False(ev.Involves(default));
             Assert.Equal(DepositOutcome.Done, result.Outcome);
-            Assert.Equal(7UL, result.Entries[0].Count);
+            Assert.Equal(7, result.Entries[0].Count);
             Assert.Equal(Chest, result.Entries[0].Chest);
             Assert.Equal(DepositReason.Kept, result.Entries[1].Reason);
-            Assert.Equal(4UL, result.Entries[1].Count);
+            Assert.Equal(4, result.Entries[1].Count);
             var mod = HostAccess.CreateContext(new ModInfo("deposit", "deposit", "1.0.0", "."), 953, ".");
             var previous = HostAccess.Current;
             Task<AreaDepositResult> pending;
@@ -288,7 +288,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
     public void Amounts_need_the_new_tail_and_the_read_names_the_same_item_owner_and_kind()
     {
         ItemId item = new(17);
-        Assert.Equal(0u, Items.Transfers.KeptAmount(item, Chest));
+        Assert.Equal(0, Items.Transfers.KeptAmount(item, Chest));
         Assert.Throws<KilnUnavailableException>(() => Items.Transfers.KeepAmount(item, 9, Chest));
         Assert.Empty(Rules);
         Assert.Equal(536, sizeof(ItemsNative.WithKeptAmount));
@@ -299,7 +299,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
         using var keep = Items.Transfers.KeepAmount(item, 9, Chest, TransferKinds.QuickStack);
         var rule = Assert.Single(Rules);
         Assert.Equal((4u, 17u, Chest.Value, 9u, 1u), (rule.Type, rule.Item, rule.Entity, rule.Reserved, rule.Kinds));
-        Assert.Equal(9u, Items.Transfers.KeptAmount(item, Chest, TransferKinds.QuickStack));
+        Assert.Equal(9, Items.Transfers.KeptAmount(item, Chest, TransferKinds.QuickStack));
     }
 
     [Fact]

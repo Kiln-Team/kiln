@@ -1584,11 +1584,11 @@ Handlers run synchronously on the game's skill-tree thread or the server tick th
 (avoid disk/network I/O or locks held by the tick thread; read cached `GameTree.PoolPoints` instead of calling
 tick-thread-only APIs). Throwing handlers are isolated and logged by the event bus without crashing the unlock thread.
 Set `ev.Reason` and call `ev.Cancel()` to refuse an unlock:
-- Kiln 1.0 clients (and the hosting player) receive `GameNodeRefusedMessage` on `kiln:skills` v1 and display `ev.Reason`
+- Kiln 1.0 clients (and the hosting player) are told on `kiln:skills` v1 and display `ev.Reason`
   as a warning `Hud.Toast`.
 - Vanilla clients and Kiln 33.x clients receive `ev.Reason` via `Chat.Tell`.
 - Remote clients are immediately resynced with the server's authoritative shadow levels (`GameShadowMessage`, covering
-  both 1.0 and 33.x clients) and pool state (`GamePoolsStateMessage` on 1.0 clients) so a locally predicted shadow unlock
+  both 1.0 and 33.x clients) and pool state (1.0 clients) so a locally predicted shadow unlock
   never stays stuck on screen.
 - `Progression.Unlock(..., force: false)` surfaces `ev.Reason` in `ProgressionResult.Reason`.
 
@@ -1602,7 +1602,7 @@ Mods can define independent point pools for game-tree and shadow nodes:
 - Built on the cost-ledger machinery (`cost_ledger.h` `PoolLedger`, `shadow.cpp`): each unlocked level records its
   game-point discount, pool id, and pool cost. Unlock, `Progression.Unlock`, unlearn, `Progression.Lock`, Flame Altar
   respec, and `Progression.Respec` each count and refund the exact pool independently from vanilla skill points. Worlds
-  that do not use pools arm no hooks, track no tooltip hovers, and send no `GamePoolsStateMessage` packets.
+  that do not use pools arm no hooks, track no tooltip hovers, and send no pool packets.
 - **SKILLS page UI:** on Kiln 1.0 clients, the open SKILLS page displays a Point Pools summary panel (`Spent / Total` and
   available points per pool, flagging over-budget pools) and a pool-cost callout badge when hovering a node paid from a
   named pool (hovered node observed by `look.cpp` `hk_tooltip`).
@@ -1622,8 +1622,8 @@ Mods can define independent point pools for game-tree and shadow nodes:
   tree.
 - **Vanilla and Kiln 33.x clients on a 1.0 server:** `"pool"` does not change `SkillTreeResource` node indices, so
   vanilla and 33.x clients can join normally (unless other edits move indices). They see only vanilla skill points on the
-  SKILLS page (no pool panel or hover badge; 33.x clients silently ignore `GamePoolsStateMessage` and
-  `GameNodeRefusedMessage` on `kiln:skills` v1). The server's check is authoritative for every unlock and refuses
+  SKILLS page (no pool panel or hover badge; 33.x clients silently ignore both
+  messages on `kiln:skills` v1). The server's check is authoritative for every unlock and refuses
   short-of-points unlocks with a `Chat.Tell` message; a vanilla/33.x client with 0 vanilla skill points cannot predict
   clicking a pool node locally unless it has spare vanilla points (hosting or Kiln 1.0 clients predict pool discounts
   normally, including for code-assigned `GameTree.SetNodePool` nodes).

@@ -55,7 +55,7 @@ internal static class CameraJson
 
     internal static CameraOverride Read(JsonElement root)
     {
-        Fields(root, "request", "mode", "profile", "path", "lens", "nearPlane", "farPlane", "cutAbove", "cutSlope", "detailCentre", "detailRadius", "shake", "duration", "priority", "blend", "inputPolicy");
+        Fields(root, "request", "mode", "profile", "path", "lens", "nearPlane", "farPlane", "cutAbove", "cutSlope", "detailCenter", "detailRadius", "shake", "duration", "priority", "blend", "inputPolicy");
         return new CameraOverride(
             Mode: Maybe(root, "mode", ReadMode),
             Profile: Maybe(root, "profile", ReadProfile),
@@ -77,7 +77,7 @@ internal static class CameraJson
         {
             CutAbove = MaybeValue(root, "cutAbove", Float),
             CutSlope = MaybeValue(root, "cutSlope", Slope),
-            DetailCentre = MaybeValue(root, "detailCentre", Position),
+            DetailCenter = MaybeValue(root, "detailCenter", Position),
             DetailRadius = MaybeValue(root, "detailRadius", Float),
             NearPlane = MaybeValue(root, "nearPlane", Float),
             FarPlane = MaybeValue(root, "farPlane", Float),
@@ -339,9 +339,9 @@ internal static class CameraJson
                 w.WriteNumber("riseZ", slope.RiseZ);
                 w.WriteEndObject();
             }
-            if (r.DetailCentre is { } centre)
+            if (r.DetailCenter is { } centre)
             {
-                w.WriteStartArray("detailCentre");
+                w.WriteStartArray("detailCenter");
                 w.WriteNumberValue(centre.X);
                 w.WriteNumberValue(centre.Y);
                 w.WriteNumberValue(centre.Z);

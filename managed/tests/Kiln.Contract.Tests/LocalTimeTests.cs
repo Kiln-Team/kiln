@@ -57,7 +57,7 @@ public sealed unsafe class LocalTimeTests : FakeTableTest
         Assert.NotNull(lease);
         var clock = Time.Local;
         Assert.NotNull(clock);
-        Assert.True(clock.IsMine);
+        Assert.True(clock.Mine);
         Assert.Equal(12.5, clock.ShownHours);
         Assert.Equal(12.5, clock.WantedHours);
         Assert.Equal(22.25, clock.TrueHours);

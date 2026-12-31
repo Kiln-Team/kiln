@@ -7,7 +7,8 @@ using System.Runtime.CompilerServices;
 namespace Kiln;
 
 /// <summary>What the game draws in a second view of the world (<see cref="RenderViewQuality.Features"/>). The terrain, the
-/// buildings on it and the sky are always there. Creatures, players, particle effects and flames are not. Since 1.0.</summary>
+/// buildings on it and the sky are always there. Placed objects, plants, players and creatures are chosen in
+/// <see cref="RenderViewOptions.Content"/>. Particle effects and flames are never there. Since 1.0.</summary>
 [Flags]
 public enum RenderViewFeatures
 {
@@ -184,7 +185,7 @@ public sealed record RenderViewReading
     /// <summary>Times it was its turn and it could not be drawn.</summary>
     public long Skipped { get; init; }
     /// <summary>The game's frames since the last drawing, or null before the first one.</summary>
-    public long? Age { get; init; }
+    public long? AgeFrames { get; init; }
     /// <summary>Pixels across of the last drawing. The picture is always stretched over the whole texture.</summary>
     public int UsedWidth { get; init; }
     /// <summary>Pixels down of the last drawing.</summary>
@@ -353,7 +354,7 @@ public sealed unsafe class RenderView : IDisposable
         return new()
         {
             State = (RenderViewState)s.State, Reason = (ViewRoomReason)s.Reason, Detail = RenderNative.Text(s.Detail, 200),
-            Drawings = (long)s.Drawn, Skipped = (long)s.Skipped, Age = s.Age == ulong.MaxValue ? null : (long)s.Age,
+            Drawings = (long)s.Drawn, Skipped = (long)s.Skipped, AgeFrames = s.Age == ulong.MaxValue ? null : (long)s.Age,
             UsedWidth = (int)s.UsedWidth, UsedHeight = (int)s.UsedHeight, Every = (int)s.Every, Scale = s.Scale,
             Position = new(s.Position[0], s.Position[1], s.Position[2]),
             Rotation = s.Drawn == 0 ? Quaternion.Identity : new(s.Rotation[0], s.Rotation[1], s.Rotation[2], s.Rotation[3]),

@@ -753,10 +753,10 @@ Kiln.ContainerBlock.Upgrade.get -> Kiln.ContainerUpgrade?
 Kiln.ContainerBlock.Upgrade.init -> void
 Kiln.ContainerChange
 Kiln.ContainerChange.<Clone>$() -> Kiln.ContainerChange!
-Kiln.ContainerChange.ContainerChange(bool Done, bool Kept, string! Message) -> void
-Kiln.ContainerChange.Deconstruct(out bool Done, out bool Kept, out string! Message) -> void
-Kiln.ContainerChange.Done.get -> bool
-Kiln.ContainerChange.Done.init -> void
+Kiln.ContainerChange.ContainerChange(bool Ok, bool Kept, string! Message) -> void
+Kiln.ContainerChange.Deconstruct(out bool Ok, out bool Kept, out string! Message) -> void
+Kiln.ContainerChange.Ok.get -> bool
+Kiln.ContainerChange.Ok.init -> void
 Kiln.ContainerChange.Equals(Kiln.ContainerChange? other) -> bool
 Kiln.ContainerChange.Kept.get -> bool
 Kiln.ContainerChange.Kept.init -> void
@@ -951,12 +951,12 @@ Kiln.GameFurnitureInfo
 Kiln.GameFurnitureInfo.<Clone>$() -> Kiln.GameFurnitureInfo!
 Kiln.GameFurnitureInfo.Block.get -> string!
 Kiln.GameFurnitureInfo.Block.init -> void
-Kiln.GameFurnitureInfo.Deconstruct(out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item, out Kiln.GameFurnitureBlock! Settings, out Kiln.InteractBlock? Interaction, out Kiln.GameFurnitureStatus Status, out string? Why) -> void
+Kiln.GameFurnitureInfo.Deconstruct(out Kiln.EntityId Entity, out string! Block, out Kiln.ItemId Item, out Kiln.GameFurnitureBlock! Settings, out Kiln.InteractBlock? Interaction, out Kiln.GameFurnitureStatus Status, out string? Reason) -> void
 Kiln.GameFurnitureInfo.DisplayName.get -> string!
 Kiln.GameFurnitureInfo.Entity.get -> Kiln.EntityId
 Kiln.GameFurnitureInfo.Entity.init -> void
 Kiln.GameFurnitureInfo.Equals(Kiln.GameFurnitureInfo? other) -> bool
-Kiln.GameFurnitureInfo.GameFurnitureInfo(Kiln.EntityId Entity, string! Block, Kiln.ItemId Item, Kiln.GameFurnitureBlock! Settings, Kiln.InteractBlock? Interaction, Kiln.GameFurnitureStatus Status, string? Why) -> void
+Kiln.GameFurnitureInfo.GameFurnitureInfo(Kiln.EntityId Entity, string! Block, Kiln.ItemId Item, Kiln.GameFurnitureBlock! Settings, Kiln.InteractBlock? Interaction, Kiln.GameFurnitureStatus Status, string? Reason) -> void
 Kiln.GameFurnitureInfo.Interaction.get -> Kiln.InteractBlock?
 Kiln.GameFurnitureInfo.Interaction.init -> void
 Kiln.GameFurnitureInfo.Item.get -> Kiln.ItemId
@@ -965,8 +965,8 @@ Kiln.GameFurnitureInfo.Settings.get -> Kiln.GameFurnitureBlock!
 Kiln.GameFurnitureInfo.Settings.init -> void
 Kiln.GameFurnitureInfo.Status.get -> Kiln.GameFurnitureStatus
 Kiln.GameFurnitureInfo.Status.init -> void
-Kiln.GameFurnitureInfo.Why.get -> string?
-Kiln.GameFurnitureInfo.Why.init -> void
+Kiln.GameFurnitureInfo.Reason.get -> string?
+Kiln.GameFurnitureInfo.Reason.init -> void
 Kiln.GameFurnitureStatus
 Kiln.GameFurnitureStatus.Ready = 1 -> Kiln.GameFurnitureStatus
 Kiln.GameFurnitureStatus.Refused = 2 -> Kiln.GameFurnitureStatus

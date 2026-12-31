@@ -24,8 +24,8 @@ override Kiln.CameraCutSlope.GetHashCode() -> int
 ~override Kiln.CameraCutSlope.ToString() -> string
 static Kiln.CameraCutSlope.operator !=(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
 static Kiln.CameraCutSlope.operator ==(Kiln.CameraCutSlope left, Kiln.CameraCutSlope right) -> bool
-Kiln.CameraOverride.DetailCentre.get -> Kiln.WorldPosition?
-Kiln.CameraOverride.DetailCentre.init -> void
+Kiln.CameraOverride.DetailCenter.get -> Kiln.WorldPosition?
+Kiln.CameraOverride.DetailCenter.init -> void
 Kiln.CameraOverride.DetailRadius.get -> float?
 Kiln.CameraOverride.DetailRadius.init -> void
 Kiln.CameraCapability.LocalAim = 256 -> Kiln.CameraCapability

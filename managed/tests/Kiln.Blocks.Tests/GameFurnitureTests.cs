@@ -340,7 +340,7 @@ public sealed class GameFurnitureTests : IDisposable
         var i = Info(2000);
         Assert.Equal(("furn-test:mirrors", new ItemId(Mirror), "Look closer"), (i.Block, i.Item, i.Interaction!.Prompt));
         Assert.Equal(Look, i.Settings);
-        Assert.Null(i.Why);
+        Assert.Null(i.Reason);
         Assert.False(string.IsNullOrWhiteSpace(i.DisplayName));
     }
 
@@ -407,7 +407,7 @@ public sealed class GameFurnitureTests : IDisposable
         var before = _room.Entities[2000][Offers.InteractionOfferRuntime];
         Define("chairs", Bath with { Pieces = ["*Chair*"] });
         Run(200);
-        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.OwnPrompt), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.OwnPrompt), (Info(2000).Status, Info(2000).Reason));
         Assert.Same(before, Assert.Single(_room.Entities[2000]).Value);
     }
 
@@ -433,7 +433,7 @@ public sealed class GameFurnitureTests : IDisposable
         _room.Put(2001, Tub);
         Define("baths", Bath);
         Run(100);
-        Assert.Equal((GameFurnitureStatus.Refused, "no layout"), (Info(2001).Status, Info(2001).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, "no layout"), (Info(2001).Status, Info(2001).Reason));
         Assert.Empty(_room.Entities[2001]);
     }
 
@@ -780,7 +780,7 @@ public sealed class GameFurnitureTests : IDisposable
         _room.Put(2000, Cabinet);
         Define("cabinets", Pantry);
         Run(50);
-        Assert.Equal((GameFurnitureStatus.Refused, "no such save here"), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, "no such save here"), (Info(2000).Status, Info(2000).Reason));
         Assert.Empty(_room.Entities[2000]);
     }
 
@@ -795,7 +795,7 @@ public sealed class GameFurnitureTests : IDisposable
         _room.Put(2001, Cabinet);
         EntitySeen.Tell(true, new EntityId(2001), Room.TemplateGuid(Cabinet), EntityCategories.Prop);
         Run(20);
-        Assert.Equal((GameFurnitureStatus.Refused, "it failed"), (Info(2001).Status, Info(2001).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, "it failed"), (Info(2001).Status, Info(2001).Reason));
         Assert.Empty(_room.Entities[2001]);
         Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);  // what is there stays open
     }
@@ -807,7 +807,7 @@ public sealed class GameFurnitureTests : IDisposable
         _room.Put(2000, Cabinet);
         Define("cabinets", Pantry);
         Run(50);
-        Assert.Equal((GameFurnitureStatus.Refused, "no layout"), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, "no layout"), (Info(2000).Status, Info(2000).Reason));
         Assert.Empty(_room.Entities[2000]);
     }
 
@@ -819,7 +819,7 @@ public sealed class GameFurnitureTests : IDisposable
         _room.Put(2001, Cabinet);
         Define("all", new() { Pieces = ["*Chair*", "*Cabinet*"], Holds = new() });
         Run(50);
-        Assert.Equal((GameFurnitureStatus.Refused, "it has an inventory of its own from the game"), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, "it has an inventory of its own from the game"), (Info(2000).Status, Info(2000).Reason));
         Assert.Empty(_room.Entities[2000]);
         Assert.Equal(GameFurnitureStatus.Ready, Info(2001).Status);
         Assert.Equal(Cabinet, Assert.Single(Assert.Single(_room.Told)).Item);
@@ -833,7 +833,7 @@ public sealed class GameFurnitureTests : IDisposable
         var before = _room.Entities[2000].ToDictionary();
         Define("cabinets", Pantry);
         Run(100);
-        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.ABox), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.ABox), (Info(2000).Status, Info(2000).Reason));
         Assert.Equal(before, _room.Entities[2000]);
     }
 
@@ -888,12 +888,12 @@ public sealed class GameFurnitureTests : IDisposable
         _room.Full.Add(2000);
         Define("seats", Bath with { Pieces = Pantry.Pieces });
         Run(400);
-        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.StillFull), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal((GameFurnitureStatus.Refused, GameFurnitureRuntime.StillFull), (Info(2000).Status, Info(2000).Reason));
         Assert.False(_room.Has(2000, GameFurnitureParts.Place));
         Assert.True(Pressed(Ann, 2000));
         _room.Full.Clear();
         Run(700);
-        Assert.Equal((GameFurnitureStatus.Ready, (string?)null), (Info(2000).Status, Info(2000).Why));
+        Assert.Equal((GameFurnitureStatus.Ready, (string?)null), (Info(2000).Status, Info(2000).Reason));
         Assert.True(_room.Has(2000, GameFurnitureParts.Place));
     }
 

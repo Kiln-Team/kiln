@@ -110,7 +110,7 @@ namespace DocSnippets.docs_services_items_27
 if (!Capabilities.Is("items.transfer")) return;
 if (!Capabilities.Is("items.move")) return;
 using var keep = Items.Transfers.KeepAmount(wood, 10, player);
-uint minimum = Items.Transfers.KeptAmount(wood, player);
+int minimum = Items.Transfers.KeptAmount(wood, player);
 var moved = await Items.QuickStack(player, chest);
 Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
 #line default

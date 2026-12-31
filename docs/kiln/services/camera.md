@@ -671,7 +671,7 @@ var request = new CameraOverride(Path: path, Lens: new CameraLens(55))
 {
     CutAbove = (float)centre.Y + 2.6f,
     CutSlope = new CameraCutSlope(centre.X, centre.Z, .15f, 0),
-    DetailCentre = centre
+    DetailCenter = centre
 };
 if (Capabilities.Is("camera.local") && Capabilities.Is("camera.local_pose") && Capabilities.Is("camera.local_fov") &&
     Capabilities.Is("camera.local_cut") && Capabilities.Is("camera.local_detail"))
@@ -693,10 +693,10 @@ if (Capabilities.Is("camera.local") && Capabilities.Is("camera.local_pose") && C
   `y > CutAbove + RiseX * (x - PointX) + RiseZ * (z - PointZ)`. The mod fits the slope to the floor.
   All values must be finite. Above a combined rise of 0.5 m per metre
   (`sqrt(RiseX² + RiseZ²)`) Kiln warns once per lease and still accepts the request.
-- **DetailCentre** moves both terrain detail calls to one point. The ground around the character
+- **DetailCenter** moves both terrain detail calls to one point. The ground around the character
   may get coarser. The game still decides what is loaded and may need several frames to fill a room.
   Kiln warns once per lease beyond 400 m because the room may be outside loaded terrain.
-- **DetailRadius** is an optional positive minimum in metres around `DetailCentre`. The two outer
+- **DetailRadius** is an optional positive minimum in metres around `DetailCenter`. The two outer
   radii grow to at least 2.6 and 3.2 times that minimum. Kiln never shrinks the game's radii.
   If you omit it, Kiln keeps the game's values nearby and raises them to at least 80, 208 and 256 m
   beyond 80 m from the player (or the usual terrain focus if the player position is unavailable).
@@ -717,7 +717,7 @@ and the first cut logs a warning. Walls, floors and lava may have flat colours. 
 client, including upscalers and photos of a sloping room, still needs checking.
 
 For JSON use `cutAbove`, an optional `"cutSlope": {"pointX":100,"pointZ":170,"riseX":0.15,"riseZ":0}`,
-`detailCentre` (an array of X, Y, Z) and `detailRadius`. Gate and EMF use
+`detailCenter` (an array of X, Y, Z) and `detailRadius`. Gate and EMF use
 `localCamera.level` (`LocalCamera.Level`) with `cutAbove`, `detailX`, `detailY`, `detailZ` and
 `detailRadius`. To lean the plane supply `cutPointX`, `cutPointZ`, `cutRiseX` and `cutRiseZ` together with
 `cutAbove`. The same request can include `near`, `far` and `fov`.

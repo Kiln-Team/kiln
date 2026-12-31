@@ -41,7 +41,7 @@ Kiln.LocalTimeLease
 Kiln.LocalTimeLease.Dispose() -> void
 Kiln.LocalTimeState
 Kiln.LocalTimeState.CatchingUp.get -> bool
-Kiln.LocalTimeState.IsMine.get -> bool
+Kiln.LocalTimeState.Mine.get -> bool
 Kiln.LocalTimeState.ShownHours.get -> double
 Kiln.LocalTimeState.TrueHours.get -> double
 Kiln.LocalTimeState.WantedHours.get -> double?
