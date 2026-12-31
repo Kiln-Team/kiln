@@ -255,6 +255,7 @@ uint64_t g_ui_epoch = 0;          // the client world epoch g_ui belongs to
 uintptr_t g_ui = 0;               // that world's G38UiPlayData
 Appended g_appended;
 MapKeep g_keep;                   // the rows the last client Post wrote, written again after each client SimStep
+MapIcons g_icons;                 // their icons as the last client SimStep left them, for the map's marker layer
 // The player's deletes (issue 163): which record each kept row is, and which the list's Kiln rows are now (the last
 // append's or rewrite's, in the list's order). Only with markers.map_delete on; the client world's thread.
 struct RowRef {
@@ -470,6 +471,7 @@ uint8_t* ui_data(uint64_t epoch) {
         g_ui_epoch = epoch;
         g_ui = ui;
         g_appended = Appended{};
+        g_icons = MapIcons{};
         reset_game_rows();
     }
     return reinterpret_cast<uint8_t*>(g_ui);
@@ -644,6 +646,7 @@ bool guarded_rewrite(RewriteCall* c) {
 
 bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot);
 void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot);
+void icons_step(uint32_t written);
 
 // After a SimStep returned. Only the client world's, on its own thread, touches the kept rows (the server world of a
 // hosted game steps on its GameServer thread; the prediction world's kind is 1). A ticked step without our Post drops them
@@ -655,7 +658,7 @@ void step_end(uintptr_t storage, bool ticked) {
     std::shared_ptr<const RuleSet> rules;
     bool snapshot = false;
     const bool game = game_wanted(&rules, &snapshot);
-    if (!keep && !game) return;
+    if (!keep && !game && g_icons.types.empty() && !g_icons.due) return;
     const uintptr_t w = g.api->world(KILN_WORLD_CLIENT);
     if (!w || storage != w + static_cast<uintptr_t>(g_world_storage)) return;
     uint64_t epoch = 0;
@@ -664,11 +667,12 @@ void step_end(uintptr_t storage, bool ticked) {
     uint8_t* ui = ui_data(epoch);
     if (!ui) return;
     if (game) game_step(ui, *rules, snapshot);
-    if (!keep || epoch != g_keep.epoch || g_map_latched) return;
+    if (!keep || epoch != g_keep.epoch || g_map_latched) return icons_step(0);
     RewriteCall c{ui, epoch, 0, ListState::Ok};
     if (!guarded_rewrite(&c)) return latch_map("writing the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
     g_list_refs = g_keep_refs;  // issue 163: the list ends with the kept rows again (a player's delete left out)
+    icons_step(c.written);
 }
 
 // SimStep(Storage*, bool ticked): an AFTER on core.simStep. The core's Pre and Post are not subscribers: they live in
@@ -949,6 +953,14 @@ bool guarded_game(GameCall* c) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// An open map keeps a slot's icon until it rebuilds its marker layer (map_list.h MapIcons). Until the map's hook is in,
+// which takes a first UI frame, the request is made again at every step. On a build without it the icon waits for the
+// game's own rebuild.
+void icons_step(uint32_t written) {
+    if (!g_icons.step(g_appended.base, g_keep.rows.data(), written)) return;
+    if (!g_map_cache || !g_map_refresh_feature || g_map_cache->invalidate_markers(1) == KILN_OK) g_icons.due = false;
 }
 
 void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {

@@ -8,6 +8,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "check.h"
@@ -676,6 +677,72 @@ void kept_rows_end_with_the_post() {
     kmk_test::end("issue 159: a ticked step without Kiln's Post (its subscriber faulted and was removed) drops the kept rows");
 }
 
+// ---- a changed icon on an open map ------------------------------------------------------------------------------------------
+// The map's marker layer (client 27410447 0xdbe540, called in every frame of an open map): it takes the rows' icons again
+// only when the row count is another one or its dirty byte is set, and draws each slot with the icon it took.
+struct MapLayer {
+    uint64_t count = ~0ull;
+    bool dirty = false;
+    unsigned rebuilds = 0;
+    std::vector<uint32_t> icons;
+    void frame(FakeUi& f) {
+        if (std::exchange(count, f.count()) != f.count()) dirty = true;
+        if (!std::exchange(dirty, false)) return;
+        ++rebuilds;
+        icons.resize(count);
+        for (uint64_t i = 0; i < count; ++i) std::memcpy(&icons[i], f.entry(i) + f.l.type, 4);
+    }
+    // whether every slot is drawn with the icon of the row that is in it now
+    bool right(FakeUi& f) const {
+        for (uint64_t i = 0; i < f.count(); ++i)
+            if (i >= icons.size() || std::memcmp(&icons[i], f.entry(i) + f.l.type, 4) != 0) return false;
+        return icons.size() == f.count();
+    }
+};
+
+void a_changed_icon_shows_on_an_open_map() {
+    kmk_test::begin();
+    Frames w;
+    MapLayer map;
+    MapIcons icons;
+    const auto frame = [&](bool ticked) {  // surfaces.cpp step_end, then the UI frame
+        const uint32_t n = w.step(ticked);
+        if (icons.step(w.last.base, w.keep.rows.data(), n)) map.dirty = true, icons.due = false;
+        map.frame(w.f);
+        return map.right(w.f);
+    };
+    CHECK(frame(true));
+    // another icon on the same marker, at the same number of rows
+    w.post_rows[1].type = 0x55667788u;
+    CHECK(frame(true));
+    CHECK(frame(false));
+    // one marker replaced by another in the same step
+    w.post_rows[0] = {3600.0, 800.0, 1400.0, 0x99aabbccu};
+    CHECK(frame(true));
+    // one of Kiln's markers goes in the step the game adds a row: the same number of rows, Kiln's one slot further
+    w.post_rows.erase(w.post_rows.begin());
+    w.game = 834;
+    CHECK(frame(true));
+    // the last one goes, and the game's row takes its slot
+    w.post_rows.clear();
+    w.game = 835;
+    CHECK(frame(true));
+    // nothing changed, or only a position: the map is not made to look again
+    w.post_rows = w.rows;
+    CHECK(frame(true));
+    const unsigned before = map.rebuilds;
+    w.post_rows[0].x += 25;
+    for (int i = 0; i < 100; ++i) CHECK(frame(i % 3 == 0));
+    CHECK_EQ(map.rebuilds, before);
+    // not taken yet (the map's hook goes in with the first UI frame): asked again until it is
+    w.post_rows[0].type = 0x01020304u;
+    w.step(true);
+    CHECK(icons.step(w.last.base, w.keep.rows.data(), w.last.n) && icons.step(w.last.base, w.keep.rows.data(), w.last.n));
+    icons.due = false;
+    CHECK(!icons.step(w.last.base, w.keep.rows.data(), w.last.n));
+    kmk_test::end("a changed icon shows on an open map at the same number of rows, and nothing else makes the map look again");
+}
+
 // ---- issue 160: the tooltip text ----------------------------------------------------------------------------------------
 // MapLabel.NativeTooltip writes the record's text into the text view of Kiln's own entries (+0x50 pointer, +0x58 length,
 // +0x60 hash), which the game's name resolver (client 0xd3d350) takes before anything else; the game's append (0x302970)
@@ -1163,6 +1230,7 @@ int main() {
     kept_rows_follow_the_post();
     kept_rows_stay_in_their_world();
     kept_rows_end_with_the_post();
+    a_changed_icon_shows_on_an_open_map();
     text_hash_is_the_games();
     tooltip_text_in_the_entry();
     kiln_rows_and_game_rows_keep_their_own_names();
