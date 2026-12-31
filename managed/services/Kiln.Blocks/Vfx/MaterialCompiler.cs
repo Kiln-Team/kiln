@@ -248,6 +248,7 @@ internal static partial class Compiler
             if (!float.IsFinite(uv.U) || !float.IsFinite(uv.V) || uv.U < 0 || uv.V < 0) Fail("uvScale", "must be 0 or more");
             if (uv.U > VfxHuge || uv.V > VfxHuge) ctx.Warn("uvScale", $"[{uv.U}, {uv.V}] is outside 0..{VfxHuge}{Untried}");
         }
+        CheckMaterialLayers(ctx, m, Fail, Unit, WarnRange, Colour, Png);
         CheckShaderFields(ctx, m, required: false, Fail);
         if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) Fail("replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
         if (m.Replaces != null && m.Was != null) Fail("replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
@@ -295,6 +296,7 @@ internal static partial class Compiler
                      ("emissive", m.Emissive != null), ("alphaTest", m.AlphaTest != null), ("doubleSided", m.DoubleSided != null), ("shadows", m.Shadows != null),
                      ("contactShadows", m.ContactShadows != null), ("frost", m.Frost != null), ("snow", m.Snow != null), ("wetness", m.Wetness != null),
                      ("vertexColor", m.VertexColor != null), ("translucent", m.Translucent != null), ("dissolve", m.Dissolve != null), ("uvScale", m.UvScale != null),
+                     ("secondLayer", m.SecondLayer != null), ("detail", m.Detail != null),
                  })
             if (set) fail(field, Other);
         if (m.Replaces != null)

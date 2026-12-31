@@ -52,28 +52,30 @@ Captures list_captures() {
     }};
 }
 
-// ---- a model of the game's pause menu layout, for the decision by height (dev.29) ----
-// Numbers, in UI units, from two measurements (nothing here is read from the game's files):
+// ---- a model of the game's pause menu layout, for the decision by height ----
+// Numbers, in UI units, from measurements (nothing here is read from the game's files):
 //  - the owner's screenshot at 1280x720 (dev29/reports/2026-11-15-owner-pausemenu): entry frames every 40 px, the
 //    first at 20 px, gaps of 53 px and 27 px between the menu's three groups, Quit's frame at 700..740 px (cut);
-//  - kiln.log of the first try at 3440x1440 (docs/re/game-ui.md): column 1020, view 311 = (1020 - 87) / 3.
-// Both agree with a UI 1080 units high at any resolution (1.5 units a pixel at 720p): column at y 30, 1020 tall, a row
-// 60, the two gaps 80 + 40. Below Quit the column holds the game's fixed spacer and the build number (87 + 22 in the
-// model: only the screenshot's cut Quit and the first try's view constrain them; the decision does not use them).
+//  - the kiln.log lines "the pause menu's height" and "the pause menu scrolls" of 46 players' logs (33.8 to 33.44 and
+//    1.0.0): the menu has two looks, one with gaps of 80 + 40 and one with 50 + 25 (`gap2` is the look's unit); below
+//    Quit the column holds half a unit; not wrapped, the free space lies between the probes and the column grows with
+//    its content; wrapped, the gaps stay in the column beside Kiln's view (142 or 89 units with the spacers' share), and
+//    the build number (22) goes into Kiln's stack.
+// A UI 1080 units high at any resolution (1.5 units a pixel at 720p): column at y 30, 1020 tall, a row 60.
 struct Look {
     float col_y = 30, space = 1020;
     float pitch = 60, gap1 = 80, gap2 = 40;  // a row; the gaps before the second group (6 rows) and the last (2 rows)
-    float trailing = 109;   // below Quit, in the column (not wrapped)
-    float view_fixed = 87;  // the column's fixed children beside Kiln's view (wrapped)
     float build = 22;       // the build number, inside Kiln's stack when wrapped
-    Look scaled(float s) const {  // every length times s (pixels of another resolution, or another UI scale)
+    float below() const { return gap2 / 2; }           // under Quit, in the column
+    float beside() const { return gap1 + gap2 + below(); }  // the column's fixed children beside Kiln's view (wrapped)
+    float canvas() const { return space + 2 * col_y; }
+    Look scaled(float s) const {  // every length times s (pixels of another resolution)
         Look k = *this;
-        k.col_y *= s, k.space *= s, k.pitch *= s, k.gap1 *= s, k.gap2 *= s, k.trailing *= s, k.view_fixed *= s,
-            k.build *= s;
+        k.col_y *= s, k.space *= s, k.pitch *= s, k.gap1 *= s, k.gap2 *= s, k.build *= s;
         return k;
     }
 };
-// The owner's dev build at 1920x1080 (2026-11-15 screenshot, 1 unit a pixel): rows every 60 from 30, gaps 50 + 25.
+// The menu's other look (the owner's dev build at 1920x1080, 2026-11-15; a player's vanilla picture, 2026-12-31).
 Look look_1080() {
     Look k;
     k.gap1 = 50, k.gap2 = 25;
@@ -104,25 +106,22 @@ float row_top(const Look& k, int rows, int i) {
 Laid lay_out(const Look& k, const Tree& t, float offset, bool relative = false, bool cull = false) {
     Laid l;
     const float rows_h = rows_height(k, t.rows);
-    const float col[4] = {40, k.col_y, 420, k.space};
+    const float col[4] = {40, k.col_y, 420, t.wrapped ? k.space : std::fmax(k.space, rows_h + k.below())};
     std::memcpy(l.col, col, sizeof col);
-    float parent_y = 0;  // the probes' parent's top (the column, or Kiln's stack in the view)
-    if (!t.wrapped) {
-        // the flexible spacers (one above, one below the rows) share what is left; none once the column overflows
-        const float flex = std::fmax(0.0f, k.space - rows_h - k.trailing);
-        parent_y = k.col_y;
-        l.top[1] = k.col_y + flex / 2;
-    } else {
-        // the view (relative height 1000) and the two flexible spacers (1 each) share the free height
-        const float free = k.space - k.view_fixed;
+    float parent_y = k.col_y;  // the probes' parent's top (the column, or Kiln's stack in the view)
+    float bottom = std::fmax(rows_h, k.space - k.below());  // not wrapped: the free space is between the probes
+    if (t.wrapped) {
+        // the view (relative height 1000) and the two flexible spacers (1 each) share the free height; the gaps between
+        // the groups are not in it
+        const float free = k.space - k.beside();
         const float view_y = k.col_y + free / 1002.0f, view_h = free * 1000.0f / 1002.0f;
-        const float content = rows_h + k.build;
-        const float off = std::fmin(std::fmax(offset, 0.0f), std::fmax(0.0f, content - view_h));
+        bottom = static_cast<float>(t.rows) * k.pitch;
+        const float off = std::fmin(std::fmax(offset, 0.0f), std::fmax(0.0f, bottom + k.build - view_h));
         parent_y = view_y - off;
-        l.top[1] = parent_y;
     }
+    l.top[1] = parent_y;
     l.first[1] = l.top[1] + k.pitch;
-    l.end[1] = l.top[1] + rows_h;
+    l.end[1] = l.top[1] + bottom;
     if (cull && !t.wrapped)
         for (int i = 0; i < t.rows; ++i)
             if (l.top[1] + row_top(k, t.rows, i) + k.pitch > k.col_y + k.space) {
@@ -156,6 +155,8 @@ struct Sim {
     bool relative = false;       // the game's rectangles relative to their parent
     bool cull = false;           // rows below the column not laid out (the owner's dev build)
     float wrapped_probe_scale = 1;  // a layout that disagrees with the model when wrapped (oscillation test)
+    bool canvas = true;          // the game's canvas is read
+    int probed_calls = 0;        // not wrapped builder calls with Kiln's probes in them
     uint64_t frame_no = 0;
 
     int rows_drawn() const {
@@ -168,7 +169,8 @@ struct Sim {
         if (started && w != wrapped) ++flips;
         wrapped = w, started = true;
         const uint32_t entries = static_cast<uint32_t>(game_rows);  // the renderer's calls (Kiln's rows: inside Settings')
-        const bool probed = last_entries == entries;
+        const bool probed = last_entries == entries && probes(d, w);
+        if (probed && !w) ++probed_calls;
         last_entries = entries;
         const Tree t{w, probed, rows_drawn()};
         Laid r;  // what the close site reads
@@ -178,7 +180,7 @@ struct Sim {
             std::memcpy(r.first, prev_laid.first, sizeof r.first);
             std::memcpy(r.end, prev_laid.end, sizeof r.end);
         }
-        measure(d, w, probed, frame_no, r.col, r.top, r.first, r.end, static_cast<uint32_t>(t.rows));
+        measure(d, w, probed, frame_no, r.col, r.top, r.first, r.end, static_cast<uint32_t>(t.rows), canvas ? look.canvas() : 0);
         prev = t;
         prev_laid = lay_out(look, t, offset, relative, cull);
         if (t.wrapped && wrapped_probe_scale != 1) {
@@ -197,10 +199,9 @@ struct Sim {
     }
 };
 
-// Where Quit must end up: wrapped when the rows are taller than the column, drawn as the game draws it when they fit.
+// Where Quit must end up: in the scroll view, or whole on the screen (the column starts one margin below its top).
 bool quit_reachable(const Sim& s) {
-    const float rows_h = rows_height(s.look, s.rows_drawn());
-    return s.wrapped || rows_h <= s.look.space;
+    return s.wrapped || s.look.col_y + rows_height(s.look, s.rows_drawn()) <= s.look.canvas();
 }
 
 std::string label(const char* res, int extra, size_t mods, uint32_t mode, const char* what) {
@@ -266,9 +267,9 @@ int main() {
         Decider d;
         const float col[4] = {40, 30, 420, 1020}, top[4] = {40, 30, 0, 0}, first[4] = {40, 90, 0, 0};
         const float end[4] = {40, 1008, 0, 0};
-        for (uint64_t f = 1; f <= 10; ++f) measure(d, false, true, f, col, top, first, end, 17);
+        for (uint64_t f = 1; f <= 10; ++f) measure(d, false, true, f, col, top, first, end, 17, 1080);
         check(wants(d.fit, rows::show_auto, 2), "owner 1080p dev build: 17 rows, Quit below the screen: wrapped");
-        check(d.fit.known && !d.fit.proven, "978 is less than 17 rows of 60: the bottom probe is not after Quit");
+        check(d.fit.known && d.fit.proven, "a row reads, and 17 of them decide, whatever the bottom probe says");
         // the same menu over frames, rows below the column not laid out as in his build, and with them laid out
         for (const bool cull : {true, false}) {
             Sim s;
@@ -328,17 +329,19 @@ int main() {
             size_t mods;
             bool wrap;  // expected
         };
-        // extra 1: Kiln's Mods only (rows 960 of 1020: one row of room, at the limit: drawn as the game draws it); 2: and
-        // Creative (rows 1020 of 1020: Quit's bottom on the column's: within one row of it, wrapped); 3: the owner's
-        // (1080); 4+: past the column (and past kFew from 5 on). Each also with the rows below the column not laid out.
-        const Case cases[] = {{1, 0, false}, {2, 1, true}, {3, 2, true}, {4, 3, true}, {8, 7, true}, {20, 19, true}};
+        // extra 1: Kiln's Mods only (rows 960 of 1020); 2: and Creative (rows 1020 of 1020: Quit's bottom on the column's,
+        // whole on the screen): both drawn as the game draws them; 3: the owner's (1080: Quit cut); 4+: past the column
+        // (and past kFew from 5 on). Each also with the rows below the column not laid out.
+        const Case cases[] = {{1, 0, false}, {2, 1, false}, {3, 2, true}, {4, 3, true}, {8, 7, true}, {20, 19, true}};
         for (const Res& r : all)
             for (const Case& c : cases)
                 for (const uint32_t mode : {rows::show_auto, rows::show_always})
                     for (const bool pixels : {false, true})
-                    for (const bool cull : {false, true}) {
+                    for (const bool cull : {false, true})
+                    for (const bool other : {false, true}) {
                         Sim s;
-                        s.look = pixels ? Look{}.scaled(r.height / 1080.0f) : Look{};
+                        s.look = other ? look_1080() : Look{};
+                        if (pixels) s.look = s.look.scaled(r.height / 1080.0f);
                         s.cull = cull;
                         s.mode = mode;
                         s.mods = c.mods;
@@ -361,8 +364,8 @@ int main() {
         // a menu that fits is drawn as the game draws it, also in AUTO past kFew (the count rule wrapped it first)
         {
             Sim s;
-            s.look = Look{}.scaled(1.0f);
-            s.look.pitch = 36;  // a smaller UI scale: 13 + 1 + 5 rows = 804 of 1020
+            s.look = Look{}.scaled(0.6f);
+            s.look.col_y = 30, s.look.space = 1020;  // a larger canvas in its own units: 13 + 1 + 5 rows = 756 of 1020
             s.mods = 5;
             s.frame();
             check(s.wrapped, "AUTO, 5 mods' rows, nothing read yet: the count rule wraps");
@@ -370,22 +373,72 @@ int main() {
             check(!s.wrapped && s.flips == 1, "the rows fit: unwrapped once read, every row still drawn");
         }
     }
-    // UI scales: whatever a row's height, the rows' height against the column's decides
+    // UI scales: whatever a row's height, the rows' height against the space decides
     for (const float scale : {0.8f, 0.9f, 1.1f, 1.25f, 1.4f})
         for (const size_t mods : {size_t{0}, size_t{1}, size_t{2}, size_t{4}, size_t{10}}) {
             Sim s;
-            s.look.pitch *= scale, s.look.gap1 *= scale, s.look.gap2 *= scale, s.look.trailing *= scale,
-                s.look.build *= scale;
+            s.look = Look{}.scaled(scale);
+            s.look.col_y = 30, s.look.space = 1020;
             s.mods = mods;
             s.run(300);
-            const float rows_h = rows_height(s.look, s.rows_drawn()), limit = s.look.space - s.look.pitch;
-            const bool start = wants(rows::show_auto, mods);  // the count rule decided the first frames
-            const bool expect = rows_h > limit + kOver ? true : rows_h + kRoom < limit ? false : start;
+            const float rows_h = rows_height(s.look, s.rows_drawn());
+            const bool expect = rows_h > s.look.space + kOver * s.look.pitch;
             char b[128];
             std::snprintf(b, sizeof b, "UI scale %.2f, %zu mods' rows (rows %.0f of %.0f): decided by height", scale, mods,
                           rows_h, s.look.space);
-            check(s.wrapped == expect && s.flips <= 1, b);
+            check(s.wrapped == expect && s.flips <= 1 && quit_reachable(s), b);
         }
+    // ---- 2026-12-31: a player's pause menu lost the game's gaps (33.46, one mod's row, Kiln's own hidden: 14 rows), and
+    // what 46 players' logs say: each line is one of their readings (not wrapped, in the settled menu) with its decision ----
+    {
+        struct Read {
+            uint32_t entries;
+            float bottom, column, canvas;
+            bool wrap;
+        };
+        const Read reads[] = {{14, 1000, 1020, 1080, false}, {15, 1008, 1020, 1080, false}, {15, 1020, 1040, 1080, false},
+                              {16, 1035, 1048, 1080, true},  {17, 1040, 1060, 1080, true},  {13, 1000, 1020, 1080, false},
+                              {17, 1140, 1160, 1200, false}, {18, 1200, 1220, 1200, true}};
+        for (const Read& x : reads) {
+            Decider d;
+            const float col[4] = {30, 30, 300, x.column}, top[4] = {30, 30, 0, 0}, first[4] = {30, 90, 0, 0};
+            const float end[4] = {30, 30 + x.bottom, 0, 0};
+            for (uint64_t f = 1; f <= 10 && !d.fit.wrap; ++f)  // (a menu that wraps has other rectangles from then on)
+                measure(d, false, true, f, col, top, first, end, x.entries, x.canvas);
+            char b[96];
+            std::snprintf(b, sizeof b, "a player's %u entries, bottom probe %.0f, column %.0f of a canvas of %.0f", x.entries,
+                          x.bottom, x.column, x.canvas);
+            check(d.fit.known && d.fit.wrap == x.wrap && !d.fit.locked, b);
+        }
+        for (const bool other : {false, true})
+            for (const int rows_n : {13, 14, 15, 16, 17}) {
+                Sim s;
+                s.look = other ? look_1080() : Look{};
+                s.game_rows = rows_n - 1;
+                s.run(2000);
+                char b[96];
+                std::snprintf(b, sizeof b, "%d rows, gaps %.0f + %.0f: the game's own menu up to 15 rows", rows_n, s.look.gap1, s.look.gap2);
+                check(s.wrapped == (rows_n > 15) && s.flips == (rows_n > 15 ? 1 : 0) && !s.d.fit.locked && quit_reachable(s), b);
+                check(rows_n > 15 || s.probed_calls == 3, "a menu that fits holds Kiln's probes until a row is read, then never again");
+                const int probed = s.probed_calls;
+                s.closed(300);
+                s.run(300);
+                check(s.probed_calls == probed && s.wrapped == (rows_n > 15), "nor when it opens again");
+            }
+        // a menu that began as a scroll view (the count rule, before anything is read) and fits goes back once and stays
+        Sim s;
+        s.look.space = 1500;  // a tall canvas: 18 rows fit
+        s.mods = 4;
+        s.frame();
+        check(s.wrapped, "4 mods' rows, nothing read yet: the count rule wraps");
+        s.run(2000);
+        check(!s.wrapped && s.flips == 1 && !s.d.fit.locked, "and the same rows fit when wrapped and when not");
+        // an entry of two lines (33 units more), not wrapped: the column has grown past the canvas
+        const float col[4] = {30, 30, 300, 1073};
+        const Heights two = heights(col, 60, 0, 15, false, 1080), one = heights(col, 60, 0, 15, false, 0);
+        check(two.canvas && two.space == 1020 && two.rows == 1063, "15 entries, one of two lines: the column's height counts");
+        check(!one.canvas && one.space == 1013 && one.rows == 1020, "no canvas read: the column less a row");
+    }
     // no oscillation: the wheel moves the view, the menu closes and opens, frames go on
     {
         Sim s;
@@ -402,72 +455,91 @@ int main() {
         check(s.wrapped && s.flips == flips, "the menu opened again: wrapped from its first frame (the decision is kept)");
         s.run(500);
         check(s.flips == flips, "and stays so");
-        // a row less (Creative hidden): 15 rows, Quit's bottom on the column's: still past the limit, stays wrapped
+        // a row less (Creative hidden): 15 rows, Quit's bottom on the column's: unwrapped once, then stays
         s.mods = 1;
         s.run(300);
-        check(s.wrapped && s.flips == flips, "15 rows, past the space minus a row: stays wrapped");
-        // two rows less: 14 rows, at the limit: in the band, stays wrapped
+        check(!s.wrapped && s.flips == flips + 1, "15 rows fit: unwrapped once");
         s.mods = 0;
         s.run(300);
-        check(s.wrapped && s.flips == flips, "14 rows, in the hysteresis band: stays wrapped");
-        // a game entry less too: 13 rows fit with room: unwrapped once, then stays
-        s.game_rows = 12;
-        s.run(300);
-        check(!s.wrapped && s.flips == flips + 1, "13 rows: unwrapped once");
-        s.game_rows = 13, s.mods = 2;
-        s.run(300);
-        check(s.wrapped && s.flips == flips + 2, "16 rows again: wrapped once more (a change of the rows, not an oscillation)");
+        check(!s.wrapped && s.flips == flips + 1, "14 rows: stays");
+        // rows that come and go every few frames: each change follows them, none is an oscillation
+        for (int i = 0; i < 40; ++i) {
+            s.mods = i % 2 ? 0 : 2;
+            s.run(5);
+            check(s.wrapped == (i % 2 == 0), "16 rows wrap, 14 do not, within five frames");
+        }
+        check(!s.d.fit.locked, "a change of the rows is no oscillation");
     }
     {
-        // a layout that disagrees with itself (wrapped, the rows read half as tall: they fit; unwrapped, they do not):
-        // at most two changes, then wrapped for the rest of the process
+        // a layout that disagrees with itself (wrapped, the rows read half as tall): a row is the largest one read
         Sim s;
         s.mods = 2;
         s.wrapped_probe_scale = 0.5f;
         s.run(2000);
-        check(s.wrapped && s.d.fit.locked, "two readings that disagree: locked wrapped");
-        check(s.flips <= 2, "at most two changes before the lock");
+        check(s.wrapped && s.flips == 1 && !s.d.fit.locked && s.d.pitch == 60, "a row read smaller when wrapped changes nothing");
+        // the canvas is not read: 15 rows are too many for the column less a row and fit the scroll view's column
+        Sim t;
+        t.mods = 1;
+        t.canvas = false;
+        t.run(2000);
+        check(t.wrapped && t.d.fit.locked && t.flips <= 3, "two readings that disagree: wrapped for good, after at most three changes");
+        for (const size_t mods : {size_t{0}, size_t{2}, size_t{4}, size_t{19}}) {
+            Sim u;
+            u.mods = mods;
+            u.canvas = false;
+            u.run(2000);
+            check(u.wrapped == (mods > 0) && u.flips <= 1 && quit_reachable(u), "no canvas read: 14 rows fit, 16 and more scroll");
+        }
     }
     {
-        // the limit is the space minus one row; in the band between kRoom below it and kOver above it nothing changes
+        // the limit is the space and a quarter row; in the band below it nothing changes
+        const auto at = [](float rows) {
+            Heights h;
+            h.ok = true, h.rows = rows, h.space = 1020, h.pitch = 60;
+            return h;
+        };
         Fit f;
-        check(fit_step(f, false, 960.0f, 1020, 60, 10) == Change::none && f.known && !f.wrap, "not wrapped, at the limit: stays");
+        check(fit_step(f, false, at(1035), 16, 10) == Change::none && f.known && !f.wrap, "not wrapped, at the limit: stays");
         Fit g;
-        check(fit_step(g, true, 950.0f, 1020, 60, 10) == Change::none && g.known && g.wrap, "wrapped, in the band: stays");
+        check(fit_step(g, true, at(1031), 16, 10) == Change::none && g.known && g.wrap, "wrapped, in the band: stays");
         Fit h;
-        check(fit_step(h, false, 961, 1020, 60, 10) == Change::wrap && h.wrap, "past the space minus a row: wrap");
-        check(fit_step(h, true, 900, 1020, 60, 300) == Change::unwrap && !h.wrap, "fits with room later: unwrap");
-        check(fit_step(h, false, 1080, 1020, 60, 330) == Change::lock && h.wrap && h.locked, "back within kFlipWindow: lock");
-        check(fit_step(h, true, 500, 1020, 60, 9000) == Change::none && h.wrap, "locked: wrapped whatever it reads");
+        check(fit_step(h, false, at(1036), 16, 10) == Change::wrap && h.wrap, "past the limit: wrap");
+        check(fit_step(h, true, at(1020), 15, 20) == Change::unwrap && !h.wrap && h.backs == 0, "a row less: unwrap");
+        check(fit_step(h, false, at(1036), 15, 30) == Change::wrap && h.backs == 1, "the same rows back within kFlipWindow");
+        check(fit_step(h, true, at(1020), 15, 40) == Change::lock && h.wrap && h.locked, "and again: lock, wrapped");
+        check(fit_step(h, true, at(500), 8, 9000) == Change::none && h.wrap, "locked: wrapped whatever it reads");
+        Fit k;
+        for (uint64_t i = 0; i < 20; ++i) fit_step(k, i % 2 == 1, at(i % 2 == 1 ? 1020.0f : 1080.0f), 16, 1000 + i * 200);
+        check(!k.locked && k.flips == 20, "changes further apart than kFlipWindow never lock");
     }
     // ---- the fallback: no reading ----
     {
         Decider d;
         const float col[4] = {40, 30, 420, 1020}, none[4] = {}, nan[4] = {0, std::numeric_limits<float>::quiet_NaN(), 0, 0};
         const float flat[4] = {40, 30, 420, 0};
-        for (uint64_t f = 1; f <= 10; ++f) measure(d, false, true, f, col, nan, nan, nan, 16);
+        for (uint64_t f = 1; f <= 10; ++f) measure(d, false, true, f, col, nan, nan, nan, 16, 1080);
         check(!d.fit.known, "a top probe that reads NaN is no height");
-        for (uint64_t f = 11; f <= 20; ++f) measure(d, false, false, f, col, none, none, none, 16);
+        for (uint64_t f = 11; f <= 20; ++f) measure(d, false, false, f, col, none, none, none, 16, 1080);
         check(!d.fit.known, "nor a call without the probes");
-        for (uint64_t f = 21; f <= 30; ++f) measure(d, false, true, f, flat, none, none, none, 16);
+        for (uint64_t f = 21; f <= 30; ++f) measure(d, false, true, f, flat, none, none, none, 16, 1080);
         check(!d.fit.known, "nor a column of no height");
         check(!wants(d.fit, rows::show_auto, 3) && wants(d.fit, rows::show_auto, 4) && wants(d.fit, rows::show_always, 4) &&
                   !wants(d.fit, rows::show_few, 12),
               "nothing read: the count rule (more than kFew mods' rows in ALWAYS and AUTO)");
         // probes that read zero (never laid out): the rows' count times a 60-unit row, and the count rule's yes besides
         Decider e;
-        for (uint64_t f = 1; f <= 10; ++f) measure(e, false, true, f, col, none, none, none, 13);
-        check(e.fit.known && !e.fit.wrap && !e.fit.proven, "probes reading zero, 13 rows: 780 of 1020, not wrapped");
+        for (uint64_t f = 1; f <= 10; ++f) measure(e, false, true, f, col, none, none, none, 13, 1080);
+        check(e.fit.known && !e.fit.wrap && !e.fit.proven, "probes reading zero, 13 rows: 900 of 1020, not wrapped");
         check(!wants(e.fit, rows::show_auto, 3) && wants(e.fit, rows::show_auto, 4), "not proven: the count rule may still wrap");
         Decider g;
-        for (uint64_t f = 1; f <= 10; ++f) measure(g, false, true, f, col, none, none, none, 17);
-        check(g.fit.wrap && wants(g.fit, rows::show_auto, 0), "probes reading zero, 17 rows: 1020 of 1020, wrapped");
+        for (uint64_t f = 1; f <= 10; ++f) measure(g, false, true, f, col, none, none, none, 17, 1080);
+        check(g.fit.wrap && wants(g.fit, rows::show_auto, 0), "probes reading zero, 17 rows: 1140 of 1020, wrapped");
         // a build where the probes never read: the rows' count decides with the count rule
         Sim s;
         s.broken_probe = true;
         s.mods = 2;
         s.run(300);
-        check(!s.wrapped && s.d.fit.known && !s.d.fit.proven, "probes unreadable, 16 rows: 960, at the limit: not wrapped");
+        check(s.wrapped && s.d.fit.known && !s.d.fit.proven && s.flips == 1, "probes unreadable, 16 rows of 60: wrapped");
         Sim t;
         t.broken_probe = true;
         t.mods = 4;
@@ -484,24 +556,26 @@ int main() {
         check(!fresh(t, true, false, 9) && !fresh(t, true, true, 10), "a call without the probe starts again");
     }
     {
-        // heights from rectangles: a row from the top probe to the one after the first entry, the rows to the bottom
-        // probe when that is at least the rows' count of rows, the space the column's height
+        // heights from rectangles: a row from the top probe to the one after the first entry; the rows by their count, or
+        // by the bottom probe where that is more in the scroll view; the space the column's (wrapped) or the canvas'
         const float col[4] = {40, 30, 420, 1020}, top[4] = {40, 30, 0, 0}, first[4] = {40, 90, 0, 0};
-        const float end[4] = {40, 1110, 0, 0};
-        const float top_w[4] = {40, -200, 0, 0}, first_w[4] = {40, -140, 0, 0}, end_w[4] = {40, 880, 0, 0};  // scrolled
-        const Heights a = heights(col, top, first, end, 17), b = heights(col, top_w, first_w, end_w, 17);
-        check(a.ok && a.proven && a.rows == 1080 && a.space == 1020 && a.pitch == 60, "not wrapped: end.y - top.y");
-        check(b.ok && b.proven && b.rows == 1080 && b.space == 1020, "wrapped and scrolled: the same");
-        const float flat[4] = {40, 30, 420, 0}, zero[4] = {}, owner[4] = {40, 1008, 0, 0};
-        check(!heights(flat, top, first, end, 17).ok, "a column of no height is no reading");
-        check(!heights(col, top, first, end, 0).ok, "no entries: no reading");
-        const Heights z = heights(col, zero, zero, zero, 17);
-        check(z.ok && !z.proven && z.pitch == kRowFallback && z.rows == 1020, "probes never laid out: 17 rows of 60");
-        const Heights o = heights(col, top, first, owner, 17);
-        check(o.ok && !o.proven && o.measured == 978 && o.rows == 1020, "the owner's 978: not proven, 17 rows of 60 decide");
-        const Heights up = heights(col, end, first, top, 17);
-        check(up.ok && !up.proven && up.measured == 0 && up.rows == 1020,
-              "the end above the top is no reading of the rows: 17 rows of 60 decide");
+        const float top_w[4] = {40, -200, 0, 0}, first_w[4] = {40, -140, 0, 0};  // scrolled
+        const float flat[4] = {40, 30, 420, 0}, zero[4] = {}, tall[4] = {40, 30, 420, 1160};
+        check(row_of(col, top, first) == 60 && row_of(col, top_w, first_w) == 60, "a row, scrolled or not");
+        check(row_of(col, zero, zero) == 0 && row_of(col, first, top) == 0 && row_of(flat, top, first) == 0, "no row's height");
+        const Heights a = heights(col, 60, 1020, 17, true, 1080), b = heights(tall, 60, 1140, 17, false, 1080);
+        check(a.ok && a.rows == 1140 && a.space == 1020 && b.ok && b.rows == 1150 && b.space == 1020 && b.canvas,
+              "17 entries, wrapped and not: past the same space");
+        const Heights two = heights(col, 60, 933, 15, true, 1080);
+        check(two.rows == 1053, "wrapped, an entry of two lines: the bottom probe's reading and the gaps");
+        check(!heights(flat, 60, 0, 17, false, 1080).ok, "a column of no height is no reading");
+        check(!heights(col, 60, 0, 0, false, 1080).ok, "no entries: no reading");
+        const Heights z = heights(col, 0, 0, 17, false, 1080);
+        check(z.ok && z.pitch == kRowFallback && z.rows == 1140, "no row read: 17 rows of 60 and the gaps");
+        for (const float bad : {0.0f, 900.0f * 2, 60.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+            const Heights n = heights(col, 60, 0, 14, false, bad);
+            check(n.ok && !n.canvas && n.space == 960, "a canvas that is not the menu's: the column less a row");
+        }
     }
     // the game's rectangles relative to their parents instead of absolute: the same decisions
     for (const size_t mods : {size_t{0}, size_t{1}, size_t{2}, size_t{4}, size_t{19}}) {

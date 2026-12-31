@@ -94,6 +94,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. |
 | `anisotropy` | [unit](#unit) or [materialPng](#materialpng) or object |  | The shine along the strands, as on the game's hair: a strength (strands along the texture's V), a direction map, or both. A surface that has it can't glow. Default none. Since 0.2.0-dev.33.42. |
 | `contactShadows` | boolean |  | Default true. |
+| `detail` | [materialDetail](#materialdetail) |  | Fine repeating detail normal and/or ambient occlusion layered over the surface. Pbr kinds only. Since 1.1.0. |
 | `dissolve` | boolean or object |  | The game can fade it in and out with an edge glow, as it does to creatures and placed objects. |
 | `doubleSided` | boolean |  | Draw both faces, with the normal turned on the back. |
 | `edits` | string |  | Add subsurface lighting to a game material by GUID. Keeps its textures and settings. Only subsurface and comment go with edits. |
@@ -111,6 +112,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `reflectance` | number or `"params"` |  | Non-metal specular, a number (warns above 1). "params" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use. |
 | `replaces` | string |  | The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws. |
 | `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0.7 for opaque. |
+| `secondLayer` | [materialLayer](#materiallayer) |  | A second surface layer blended over the first by a mask or vertex colour channel, with optional height blending. Pbr kinds only. Since 1.1.0. |
 | `shader` | string |  | Compiled surface hook (SPIR-V) relative to your mod's folder. Required for kind transparent (since 1.0); optional on solid kinds (since 1.1.0). Not allowed with edits. Pattern `\.[sS][pP][vV]$`. A file that must exist. |
 | `shaderConstants` | array of number |  | Up to 16 numbers the surface hook reads, in order (requires shader on the same material). Default none. Since 1.0 for transparent; since 1.1.0 for solid kinds. max items 16 |
 | `shadows` | boolean |  | Casts a shadow. Default true. |
@@ -124,6 +126,40 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `vertexColor` | boolean |  | Multiply the albedo by the model's vertex colour. |
 | `was` | string |  | The block's old name: the id stays the old one, so a model that names it doesn't notice the rename. min length 1 |
 | `wetness` | boolean |  | Darkens in the rain. Default true. |
+
+## materialBlend
+
+How the second layer blends over the first: a PNG mask (linear, in R: 0 first layer, 1 second), a vertex colour channel ("r", "g", "b" or "a"), or an object with heightRange and uvScale. Since 1.1.0.
+
+Type: [vertexChannel](#vertexchannel) or [materialPng](#materialpng) or object
+
+## materialDetail
+
+Fine repeating detail layered over the surface (scratches, weave, pores): a normal-map PNG, or an object with normal, occlusion, uvScale and vertexChannel. Since 1.1.0.
+
+Type: [materialPng](#materialpng) or object
+
+## materialLayer
+
+A second surface layer blended over the first layer. Starts from plain solid defaults (roughness 0.7, metallic 0, reflectance 0.503, uvScale 1) regardless of kind; plain values work without pictures. Cutout and dithered alpha still come from the first layer's albedo. Since 1.1.0.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `albedo` | [materialPng](#materialpng) |  | Colour, sRGB. |
+| `anisotropy` | [unit](#unit) or [materialPng](#materialpng) or object |  | The shine along the strands on the second layer: a strength, a direction map, or both. |
+| `blend` | [materialBlend](#materialblend) | yes | How this layer blends over the first: a PNG mask, a vertex colour channel (r, g, b, a), or an object with heightRange and uvScale. |
+| `emissive` | [materialPng](#materialpng) or [colour](#colour) or object |  | What glows on the second layer: a PNG, a colour, or both with a strength. |
+| `height` | [materialPng](#materialpng) |  | Linear, in R: used with blend.heightRange below 1 and blended for rain wetness. Without one, height counts as 1. |
+| `metallic` | [unit](#unit) |  | The value without a map, a factor with one. Default 0. |
+| `metallicRoughness` | [materialPng](#materialpng) |  | glTF's layout, linear: G roughness, B metallic. |
+| `normal` | [materialPng](#materialpng) or object |  | A tangent-space normal map, green up as in glTF and Blender. |
+| `occlusion` | [materialPng](#materialpng) |  | Linear, in R. |
+| `params` | [materialPng](#materialpng) |  | The game's own layout, linear: R metallic, G roughness, B occlusion, A reflectance if reflectance says "params". |
+| `reflectance` | number or `"params"` |  | Non-metal specular, a number (warns above 1), or "params". Default 0.503. |
+| `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default 0.7. |
+| `tint` | [colour](#colour) |  | sRGB. Multiplies the albedo; without one it is the colour. |
+| `tintMask` | [materialPng](#materialpng) |  | Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the second layer's albedo. |
+| `uvScale` | number or array of number |  | Repeats of the second layer's maps: a number, or [u, v]. Default 1. |
 
 ## materialPng
 
@@ -239,4 +275,10 @@ Type: number or array of number
 min items 3 max items 3
 
 Type: array of number
+
+## vertexChannel
+
+A channel of the model's vertex colour: r, g, b or a. Since 1.1.0.
+
+Type: `"r"` \| `"g"` \| `"b"` \| `"a"`
 

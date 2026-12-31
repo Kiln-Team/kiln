@@ -115,6 +115,12 @@ public sealed record MaterialBlock : IBlock
     /// <summary>The GUID of a game material to keep, adding only <see cref="Subsurface"/>. Leave every other setting out.
     /// Like <see cref="Replaces"/>, it applies to every use of that material. The first mod in load order wins.</summary>
     public string? Edits { get; init; }
+    /// <summary>A second surface layer blended over the first by a mask PNG or a vertex colour channel, with optional height blending.
+    /// Works on every Pbr kind and with <see cref="Replaces"/>; plain values work without pictures. Null: single layer. Since 1.1.0.</summary>
+    public MaterialLayerBlock? SecondLayer { get; init; }
+    /// <summary>Fine repeating detail (normal map and optional ambient occlusion) layered over the surface for close-up scratches, weave or pores.
+    /// Works on every Pbr kind and with <see cref="Replaces"/>. Null: none. Since 1.1.0.</summary>
+    public MaterialDetailBlock? Detail { get; init; }
 
     /// <inheritdoc cref="VfxBlock.Comment"/>
     [EditorBrowsable(EditorBrowsableState.Never)]

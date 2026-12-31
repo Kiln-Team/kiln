@@ -8,6 +8,8 @@
     "torn": { "tintMask": "tex/odd.png" },
     "strand": { "gradient": true, "anisotropy": { "map": "tex/ok.png", "strength": 0.3 }, "height": "tex/ok.png" },
     "knot": { "anisotropy": "tex/odd.png", "height": "tex/tiny.png" },
-    "skinLight": { "subsurface": { "mask": "tex/odd.png", "thickness": "tex/tiny.png" } }
+    "skinLight": { "subsurface": { "mask": "tex/odd.png", "thickness": "tex/tiny.png" } },
+    "layeredOk": { "albedo": "tex/ok.png", "secondLayer": { "blend": "tex/ok.png", "albedo": "tex/ok.png" }, "detail": { "normal": "tex/ok.png", "occlusion": "tex/ok.png", "uvScale": 4 } },
+    "layeredBad": { "secondLayer": { "blend": "tex/odd.png", "albedo": "tex/tiny.png" }, "detail": { "normal": "tex/odd.png", "occlusion": "tex/tiny.png" } }
   }
 }

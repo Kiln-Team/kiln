@@ -20,7 +20,7 @@
 - `Out { get; init; } -> TimeSpan` — The fade back to the game's own view over the duration's last part (and after `Camera.End`).
 
 ## CameraCapability `0.2.17` — What the camera service can do here; one bit per capability row `camera.*`.
-enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`, LocalCloser `1.0.0`, LocalMotion `1.0.0`, LocalKick `1.0.0`, LocalTilt `1.0.0`, LocalCut `1.0.0`, LocalDetail `1.0.0`, LocalTurn `1.0.0`
+enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`, LocalCloser `1.0.0`, LocalMotion `1.0.0`, LocalKick `1.0.0`, LocalTilt `1.0.0`, LocalCut `1.0.0`, LocalDetail `1.0.0`, LocalTurn `1.0.0`, LocalTurnWhileLooking `1.0.0`
 
 ## CameraChange `0.2.17` — A lease was applied, updated or ended (`Camera.Changed`).
 - `CameraChange(CameraLease Lease, ulong Revision, CameraChangeKind Kind, CameraEndReason EndReason, CameraReason ReasonCode, string? Reason, ulong Frame)`
@@ -219,8 +219,9 @@ enum: None, BlinkLerpSpeed, CameraTransitionLerpSpeed
 
 ## CameraTurn `1.0.0` — A soft extra turn of a `CameraRotationMode.FreeOrbit` follow camera (`CameraProfile.Turn`): the view is the player's own, turned this much further.
 - `DegreesPerSecond { get; init; } -> float` — The fastest it turns, both angles together, in degrees a second: 5 to 90.
-- `PitchDegrees { get; init; } -> float` — Up, about the view's right, in degrees: -85 to 85.
+- `PitchDegrees { get; init; } -> float` — Up, about the view's right, in degrees: -170 to 170 (before 1.0.4: -85 to 85).
 - `RestsFor { get; init; } -> TimeSpan` — How long the player has to leave the view alone before it turns, in whole milliseconds: 0 to 5 s.
+- `WhileLooking { get; init; } -> float` — The share of `CameraTurn.DegreesPerSecond` at which it goes on while the player turns the view and until...
 - `YawDegrees { get; init; } -> float` — To the right, about the world's up, in degrees: -180 to 180.
 
 ## CameraUpdateTiming `0.2.17` — What `Camera.Update` does with the lease's clock.

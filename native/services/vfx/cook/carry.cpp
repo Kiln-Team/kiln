@@ -25,7 +25,7 @@ using json = nlohmann::json;  // std::map objects: insertion is logarithmic, nev
 constexpr size_t kMaxDepth = 5;            // index > materials > record > files > [path, hash]
 constexpr size_t kMaxMembers = 16;         // members of any object
 constexpr size_t kMaxDefinition = 1u << 16, kMaxName = 256, kMaxPath = 1024, kMaxKey = 128;
-constexpr size_t kMaxFiles = 16, kMaxMaps = 10;
+constexpr size_t kMaxFiles = 32, kMaxMaps = 24;
 constexpr uint32_t kMaxSlot = kPbrBlockSize - 4;  // where in the material's block a map's handle can stand
 constexpr size_t kWriteMargin = 64u << 10;  // the writer stops this far below kCarryIndexMaxBytes
 
@@ -87,7 +87,9 @@ bool key_ok(const std::string& key, uint32_t w, uint32_t h, uint8_t format, uint
 }
 
 bool what_ok(const std::string& w) {
-    return w == "emissive" || w == "albedo" || w == "normal" || w == "material" || w == "height" || w == "tint0" || w == "tint1" || w == "tint2" || w == "anisotropy";
+    return w == "emissive" || w == "albedo" || w == "normal" || w == "material" || w == "height" || w == "tint0" || w == "tint1" || w == "tint2" || w == "anisotropy" ||
+           w == "emissive1" || w == "albedo1" || w == "normal1" || w == "material1" || w == "height1" || w == "tint0_1" || w == "tint1_1" || w == "tint2_1" ||
+           w == "anisotropy1" || w == "blend" || w == "overlay_normal" || w == "overlay_ao";
 }
 
 bool format_ok(uint8_t f) {

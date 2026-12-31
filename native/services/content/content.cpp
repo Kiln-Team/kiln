@@ -815,7 +815,7 @@ KilnResult KILN_CALL t_status(KilnContentStatus* out) {
         out->recipes = static_cast<uint32_t>(reg(2).entries.size());
         out->loot = static_cast<uint32_t>(reg(3).entries.size());
         out->drops = static_cast<uint32_t>(reg(4).entries.size());
-        // both walk the whole store: counted again only after it changed (mods ask often)
+        // counted again only after a change (store_changed is O(1); store_conflicts walks only multi-layer slots)
         static uint64_t gen = ~0ull;
         static uint32_t changed = 0, conflicts = 0;
         if (store_generation() != gen) {

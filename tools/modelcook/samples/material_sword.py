@@ -71,6 +71,30 @@ def steel_mr(u, v):
     return (0, 60 + 70 * scratch(u, v), 255, 255)
 
 
+def steel_height(u, v):
+    h = int(round(80 + 160 * scratch(u, v)))
+    return (h, h, h, 255)
+
+
+def frost_mask(u, v):
+    m = max(0.0, min(1.0, (v - 0.25) * 1.4 + (scratch(u, v) - 0.5) * 0.35))
+    b = int(round(255 * m))
+    return (b, b, b, 255)
+
+
+def weave_normal(u, v):
+    # Fine repeating cloth weave: alternating horizontal/vertical ridges, green up.
+    gx = math.sin(u * 2 * math.pi * 4) * math.cos(v * 2 * math.pi * 4)
+    gy = math.cos(u * 2 * math.pi * 4) * math.sin(v * 2 * math.pi * 4)
+    return (128 + 48 * gx, 128 + 48 * gy, 255, 255)
+
+
+def weave_ao(u, v):
+    c = 0.65 + 0.35 * (0.5 + 0.5 * math.cos(u * 2 * math.pi * 4) * math.cos(v * 2 * math.pi * 4))
+    b = int(round(255 * c))
+    return (b, b, b, 255)
+
+
 def runes(u, v):
     g = rune(u, v)
     return (255 * g, 255 * g, 255 * g, 255)
@@ -153,6 +177,10 @@ def write(mod):
     (mod / "textures" / "steel.png").write_bytes(png(steel))
     (mod / "textures" / "steel_n.png").write_bytes(png(steel_normal))
     (mod / "textures" / "steel_mr.png").write_bytes(png(steel_mr))
+    (mod / "textures" / "steel_h.png").write_bytes(png(steel_height, 64))
+    (mod / "textures" / "frost_mask.png").write_bytes(png(frost_mask, 64))
+    (mod / "textures" / "weave_n.png").write_bytes(png(weave_normal, 64))
+    (mod / "textures" / "weave_ao.png").write_bytes(png(weave_ao, 64))
     (mod / "textures" / "runes.png").write_bytes(png(runes))
     (mod / "assets" / "src" / "frost_sword.gltf").write_text(gltf([{"name": "blade"}, {"name": "grip"}]))
     images = [("ember_albedo", png(ember, 64)), ("ember_glow", png(ember_glow, 64))]

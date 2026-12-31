@@ -992,49 +992,201 @@ const std::set<std::string> kMaterialKinds = {"opaque", "metal", "cutout", "foli
 // What a transparent surface takes: the rest describes the game's Pbr shaders, which it doesn't draw with. Any of them on one is an error, never ignored.
 const std::set<std::string> kSurfaceFields = {"kind", "tint", "shader", "shaderConstants", "was", "comment"};
 
-void parse_emissive(P& p, const ojson& v, const std::string& path, MaterialDef* d) {
+void parse_uv_scale(P& p, const ojson& v, const std::string& path, float out[2]) {
+    if (v.is_number()) {
+        float x = 1;
+        if (p.warn_number(v, path, 0.f, 0.f, kHuge, &x)) out[0] = out[1] = x;
+    } else if (v.is_array() && v.size() == 2) {
+        p.warn_number(v[0], path + "[0]", 0.f, 0.f, kHuge, &out[0]);
+        p.warn_number(v[1], path + "[1]", 0.f, 0.f, kHuge, &out[1]);
+    } else {
+        p.err(path, "expected a number or [u, v], got " + v.dump());
+    }
+}
+
+void parse_vertex_channel(P& p, const ojson& v, const std::string& path, uint32_t* out) {
+    if (v.is_string()) {
+        const std::string s = v.get<std::string>();
+        if (s == "r") { *out = 0; return; }
+        if (s == "g") { *out = 1; return; }
+        if (s == "b") { *out = 2; return; }
+        if (s == "a") { *out = 3; return; }
+    }
+    p.err(path, "expected \"r\", \"g\", \"b\" or \"a\", got " + v.dump());
+}
+
+void parse_normal_map(P& p, const ojson& v, const std::string& path, std::string* file, float* strength, bool* y_down) {
+    if (v.is_string()) {
+        material_png(p, v, path, *file);
+    } else if (v.is_object()) {
+        p.unknown(v, path, {"map", "strength", "yDown", "comment"});
+        const auto m = v.find("map");
+        if (m != v.end()) material_png(p, *m, path + ".map", *file);
+        else p.err(path + ".map", "expected a path to a PNG in your mod");
+        if (v.contains("strength")) p.warn_number(v["strength"], path + ".strength", 0.f, 0.f, 16.f, strength);
+        if (v.contains("yDown")) p.boolean(v["yDown"], path + ".yDown", y_down);
+    } else {
+        p.err(path, "expected a path to a PNG in your mod or {\"map\", \"strength\", \"yDown\"}, got " + v.dump());
+    }
+}
+
+void parse_emissive_into(P& p, const ojson& v, const std::string& path, bool strict_png, bool* has, std::string* map, float color[3],
+                         float* strength, float* exposure) {
     auto read_colour = [&](const std::string& text, const std::string& where) {
         ojson c = text;
-        p.colour(c, where, d->emissive_color);
+        p.colour(c, where, color);
     };
     if (v.is_string()) {
         const std::string text = v.get<std::string>();
         if (!text.empty() && text[0] == '#') read_colour(text, path);
-        else d->emissive_map = text;
+        else if (strict_png) material_png(p, v, path, *map);
+        else *map = text;
     } else if (v.is_object()) {
         p.unknown(v, path, {"map", "color", "strength", "exposure", "comment"});
         auto it = v.find("map");
         if (it != v.end()) {
-            if (it->is_string() && !it->get<std::string>().empty()) d->emissive_map = it->get<std::string>();
+            if (strict_png) material_png(p, *it, path + ".map", *map);
+            else if (it->is_string() && !it->get<std::string>().empty()) *map = it->get<std::string>();
             else p.err(path + ".map", "expected a path to a PNG in your mod, got " + it->dump());
         }
-        if ((it = v.find("color")) != v.end()) p.colour(*it, path + ".color", d->emissive_color);
-        if ((it = v.find("strength")) != v.end()) p.warn_number(*it, path + ".strength", 0.f, 0.f, kHuge, &d->emissive_strength);
-        if ((it = v.find("exposure")) != v.end()) p.warn_number(*it, path + ".exposure", -std::numeric_limits<float>::infinity(), 0.f, 1.f, &d->emissive_exposure);
+        if ((it = v.find("color")) != v.end()) p.colour(*it, path + ".color", color);
+        if ((it = v.find("strength")) != v.end()) p.warn_number(*it, path + ".strength", 0.f, 0.f, kHuge, strength);
+        if ((it = v.find("exposure")) != v.end()) p.warn_number(*it, path + ".exposure", -std::numeric_limits<float>::infinity(), 0.f, 1.f, exposure);
     } else {
         p.err(path, "expected a PNG, \"#rrggbb\" or {\"map\", \"color\", \"strength\"}, got " + v.dump());
     }
-    d->has_emissive = true;
+    *has = true;
+}
+
+void parse_emissive(P& p, const ojson& v, const std::string& path, MaterialDef* d) {
+    parse_emissive_into(p, v, path, false, &d->has_emissive, &d->emissive_map, d->emissive_color, &d->emissive_strength, &d->emissive_exposure);
 }
 
 // The shine along the strands: a strength, a map, or both with a rotation. The G-buffer holds the strength in 8 bits, 0 to 1.
-void parse_anisotropy(P& p, const ojson& v, MaterialDef* d) {
+void parse_anisotropy_into(P& p, const ojson& v, const std::string& path, float* strength, std::string* map, float* rotation) {
     if (v.is_number()) {
-        p.number(v, "anisotropy", 0.f, 1.f, &d->anisotropy);
+        p.number(v, path, 0.f, 1.f, strength);
         return;
     }
-    d->anisotropy = 1;
+    *strength = 1;
     if (v.is_string()) {
-        material_png(p, v, "anisotropy", d->anisotropy_map);
+        material_png(p, v, path, *map);
     } else if (v.is_object()) {
-        p.unknown(v, "anisotropy", {"map", "strength", "rotation", "comment"});
+        p.unknown(v, path, {"map", "strength", "rotation", "comment"});
         auto it = v.find("map");
-        if (it != v.end()) material_png(p, *it, "anisotropy.map", d->anisotropy_map);
-        if ((it = v.find("strength")) != v.end()) p.number(*it, "anisotropy.strength", 0.f, 1.f, &d->anisotropy);
-        if ((it = v.find("rotation")) != v.end()) p.number(*it, "anisotropy.rotation", -kHuge, kHuge, &d->anisotropy_rotation);
+        if (it != v.end()) material_png(p, *it, path + ".map", *map);
+        if ((it = v.find("strength")) != v.end()) p.number(*it, path + ".strength", 0.f, 1.f, strength);
+        if ((it = v.find("rotation")) != v.end()) p.number(*it, path + ".rotation", -kHuge, kHuge, rotation);
     } else {
-        p.err("anisotropy", "expected a strength from 0 to 1, a PNG or {\"map\", \"strength\", \"rotation\"}, got " + v.dump());
+        p.err(path, "expected a strength from 0 to 1, a PNG or {\"map\", \"strength\", \"rotation\"}, got " + v.dump());
     }
+}
+
+void parse_anisotropy(P& p, const ojson& v, MaterialDef* d) {
+    parse_anisotropy_into(p, v, "anisotropy", &d->anisotropy, &d->anisotropy_map, &d->anisotropy_rotation);
+}
+
+void parse_blend(P& p, const ojson& v, const std::string& path, MaterialBlendDef* out) {
+    if (v.is_string()) {
+        const std::string s = v.get<std::string>();
+        if (s == "r" || s == "g" || s == "b" || s == "a") {
+            out->use_map = false;
+            parse_vertex_channel(p, v, path, &out->vertex_channel);
+        } else if (s.find('.') == std::string::npos) {  // "R", "red": meant as a channel
+            p.err(path, "expected a path to a PNG in your mod, or \"r\", \"g\", \"b\" or \"a\" for a vertex colour channel, got " + v.dump());
+        } else {
+            out->use_map = true;
+            material_png(p, v, path, out->map);
+        }
+        return;
+    }
+    if (!v.is_object()) {
+        p.err(path, "expected a PNG, a vertex colour channel (\"r\", \"g\", \"b\" or \"a\") or {\"map\", \"vertexChannel\", \"uvScale\", \"heightRange\"}, got " + v.dump());
+        return;
+    }
+    p.unknown(v, path, {"map", "uvScale", "vertexChannel", "heightRange", "comment"});
+    const bool has_map = v.contains("map"), has_vc = v.contains("vertexChannel");
+    if (has_map && has_vc) p.err(path, "say either \"map\" or \"vertexChannel\", not both");
+    else if (!has_map && !has_vc) p.err(path, "blend needs \"map\" (a PNG) or \"vertexChannel\" (\"r\", \"g\", \"b\" or \"a\")");
+    if (has_map) {
+        out->use_map = true;
+        material_png(p, v["map"], path + ".map", out->map);
+    }
+    if (has_vc) {
+        out->use_map = false;
+        parse_vertex_channel(p, v["vertexChannel"], path + ".vertexChannel", &out->vertex_channel);
+    }
+    if (auto it = v.find("uvScale"); it != v.end()) {
+        if (!has_map) p.err(path + ".uvScale", "scales a blend map and has no effect with vertexChannel");
+        else parse_uv_scale(p, *it, path + ".uvScale", out->uv_scale);
+    }
+    if (auto it = v.find("heightRange"); it != v.end()) {
+        float hr = 1.0f;
+        if (p.number(*it, path + ".heightRange", 0.f, std::numeric_limits<float>::max(), &hr)) {
+            if (hr <= 0.f) p.err(path + ".heightRange", "must be above 0 (0 is undefined in the game's shader)");
+            else {
+                if (hr > 1.0f) p.warn(path + ".heightRange", it->dump() + " is above 1: height blending only runs below 1, so height maps are not used in the blend");
+                out->height_range = hr;
+            }
+        }
+    }
+}
+
+void parse_second_layer(P& p, const ojson& v, MaterialDef* def) {
+    if (!v.is_object()) return p.err("secondLayer", "expected an object, got " + v.dump());
+    p.unknown(v, "secondLayer", {"blend", "albedo", "tint", "tintMask", "normal", "params", "metallicRoughness", "occlusion", "roughness",
+                                 "metallic", "reflectance", "emissive", "height", "anisotropy", "uvScale", "comment"});
+    MaterialLayerDef l;
+    auto at = [](const char* k) { return std::string("secondLayer.") + k; };
+    auto png = [&](const char* k, std::string* into) {
+        if (auto f = v.find(k); f != v.end()) material_png(p, *f, at(k), *into);
+    };
+    if (auto it = v.find("blend"); it != v.end()) parse_blend(p, *it, at("blend"), &l.blend);
+    else p.err(at("blend"), "required: say how to blend the second layer (a PNG mask, \"r\"/\"g\"/\"b\"/\"a\", or an object)");
+    png("albedo", &l.albedo);
+    if (auto it = v.find("tint"); it != v.end()) p.colour(*it, at("tint"), l.tint);
+    png("tintMask", &l.tint_mask);
+    if (auto it = v.find("normal"); it != v.end()) parse_normal_map(p, *it, at("normal"), &l.normal, &l.normal_strength, &l.normal_y_down);
+    png("params", &l.params);
+    png("metallicRoughness", &l.metallic_roughness);
+    png("occlusion", &l.occlusion);
+    if (!l.params.empty() && (!l.metallic_roughness.empty() || !l.occlusion.empty()))
+        p.err(at("params"), "holds metallic, roughness and occlusion already: give params, or metallicRoughness and occlusion");
+    if (auto it = v.find("roughness"); it != v.end() && p.number(*it, at("roughness"), 0.f, 1.f, &l.roughness)) l.has_roughness = true;
+    if (auto it = v.find("metallic"); it != v.end() && p.number(*it, at("metallic"), 0.f, 1.f, &l.metallic)) l.has_metallic = true;
+    if (auto it = v.find("reflectance"); it != v.end()) {
+        if (it->is_string() && *it == "params") {
+            l.reflectance_from_params = true;
+            if (l.params.empty()) p.err(at("reflectance"), "\"params\" reads the alpha of a params map, and this layer has none");
+        } else {
+            p.warn_number(*it, at("reflectance"), 0.f, 0.f, 1.f, &l.reflectance);
+        }
+    }
+    if (auto it = v.find("emissive"); it != v.end())
+        parse_emissive_into(p, *it, at("emissive"), true, &l.has_emissive, &l.emissive_map, l.emissive_color, &l.emissive_strength, &l.emissive_exposure);
+    png("height", &l.height);
+    if (auto it = v.find("anisotropy"); it != v.end())
+        parse_anisotropy_into(p, *it, at("anisotropy"), &l.anisotropy, &l.anisotropy_map, &l.anisotropy_rotation);
+    if (auto it = v.find("uvScale"); it != v.end()) parse_uv_scale(p, *it, at("uvScale"), l.uv_scale);
+    def->second_layer = std::move(l);
+}
+
+void parse_detail(P& p, const ojson& v, MaterialDef* def) {
+    MaterialDetailDef det;
+    if (v.is_string()) {
+        material_png(p, v, "detail", det.normal);
+        def->detail = std::move(det);
+        return;
+    }
+    if (!v.is_object()) return p.err("detail", "expected a normal-map PNG or {\"normal\", \"occlusion\", \"uvScale\", \"vertexChannel\"}, got " + v.dump());
+    p.unknown(v, "detail", {"normal", "occlusion", "uvScale", "vertexChannel", "comment"});
+    const bool has_normal = v.contains("normal"), has_occ = v.contains("occlusion");
+    if (has_normal) parse_normal_map(p, v["normal"], "detail.normal", &det.normal, &det.normal_strength, &det.normal_y_down);
+    if (has_occ) material_png(p, v["occlusion"], "detail.occlusion", det.occlusion);
+    if (!has_normal && !has_occ) p.err("detail", "needs \"normal\" or \"occlusion\"");
+    if (auto it = v.find("uvScale"); it != v.end()) parse_uv_scale(p, *it, "detail.uvScale", det.uv_scale);
+    if (auto it = v.find("vertexChannel"); it != v.end()) parse_vertex_channel(p, *it, "detail.vertexChannel", &det.vertex_channel);
+    def->detail = std::move(det);
 }
 
 }  // namespace
@@ -1052,7 +1204,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         return false;
     }
     p.unknown(value, "", {"kind", "albedo", "tint", "tintMask", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "vertexAlpha", "flipBackNormals", "gradient", "anisotropy", "height", "translucent", "dissolve", "uvScale", "shader", "shaderConstants", "was", "replaces", "comment", "subsurface", "edits"});
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "vertexAlpha", "flipBackNormals", "gradient", "anisotropy", "height", "translucent", "dissolve", "uvScale", "secondLayer", "detail", "shader", "shaderConstants", "was", "replaces", "comment", "subsurface", "edits"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -1136,11 +1288,18 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     flag("gradient", &def.gradient);
     if ((it = value.find("height")) != value.end()) material_png(p, *it, "height", def.height);
     if ((it = value.find("anisotropy")) != value.end()) parse_anisotropy(p, *it, &def);
+    if (!is_surface(def) && !value.contains("edits")) {
+        if ((it = value.find("secondLayer")) != value.end()) parse_second_layer(p, *it, &def);
+        if ((it = value.find("detail")) != value.end()) parse_detail(p, *it, &def);
+    }
     // What the game's shaders do with two fields together, and nobody could see from the block.
     if (!is_surface(def)) {
-        if (def.anisotropy > 0 && def.has_emissive)
-            p.warn("anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
-        if (def.gradient && !def.tint_mask.empty())
+        const bool any_aniso = def.anisotropy > 0 || (def.second_layer && def.second_layer->anisotropy > 0);
+        const bool any_emissive = def.has_emissive || (def.second_layer && def.second_layer->has_emissive);
+        const bool any_tint_mask = !def.tint_mask.empty() || (def.second_layer && !def.second_layer->tint_mask.empty());
+        if (any_aniso && any_emissive)
+            p.warn(def.anisotropy > 0 ? "anisotropy" : "secondLayer.anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
+        if (def.gradient && any_tint_mask)
             p.warn("gradient", "with a tintMask the wearer's colours multiply the albedo first, and only the red of the outcome picks the colour from the gradient. "
                                "Take \"tintMask\" out, unless that is meant");
         if (def.vertex_alpha && !def.alpha_test && !def.hashed)
@@ -1165,17 +1324,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             p.err("dissolve", "expected true, false or {\"color\", \"width\", \"noiseTiling\", \"noiseBlend\"}, got " + it->dump());
         }
     }
-    if ((it = value.find("uvScale")) != value.end()) {
-        if (it->is_number()) {
-            float x = 1;
-            if (p.warn_number(*it, "uvScale", 0.f, 0.f, kHuge, &x)) def.uv_scale[0] = def.uv_scale[1] = x;
-        } else if (it->is_array() && it->size() == 2) {
-            p.warn_number((*it)[0], "uvScale[0]", 0.f, 0.f, kHuge, &def.uv_scale[0]);
-            p.warn_number((*it)[1], "uvScale[1]", 0.f, 0.f, kHuge, &def.uv_scale[1]);
-        } else {
-            p.err("uvScale", "expected a number or [u, v], got " + it->dump());
-        }
-    }
+    if ((it = value.find("uvScale")) != value.end()) parse_uv_scale(p, *it, "uvScale", def.uv_scale);
     auto parse_shader_fields = [&](bool required) {
         const auto ends_spv = [](std::string t) {
             if (t.size() < 5) return false;
@@ -1231,7 +1380,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         parse_shader_fields(false);
     }
     if ((it = value.find("subsurface")) != value.end()) parse_subsurface(p, *it, def, value.contains("translucent"));
-    if (def.anisotropy > 0 && def.scattering)  // subsurface.h, kPixelKeepsGameLight
+    if ((def.anisotropy > 0 || (def.second_layer && def.second_layer->anisotropy > 0)) && def.scattering)  // subsurface.h, kPixelKeepsGameLight
         p.warn("subsurface", "the game lights a surface with \"anisotropy\" by a rule of its own: this material keeps the game's light. Take \"anisotropy\" or \"subsurface\" out");
     if ((it = value.find("edits")) != value.end()) {
         Guid g;

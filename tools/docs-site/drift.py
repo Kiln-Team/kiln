@@ -14,7 +14,8 @@ Five checks, run together by default (tools/check.sh, stage `drift`; no build ne
             and the other types whose members the build generates are left out.
   versions  a "since 0.2.0-dev.N", "dev.N+" or "mod API 0.2.N" mark before a backticked name claims the name exists from
             that build on: the claim is wrong when managed/api-history.tsv says its first release is later (a name still in
-            PublicAPI.Unshipped.txt is later than every release the ledger knows). `<=` ledger rows (first tag with a record)
+            PublicAPI.Unshipped.txt is later than every release the ledger knows). From 1.0 on a plain "since 1.0.0" may
+            also be the name's mod API. `<=` ledger rows (first tag with a record)
             prove nothing and are left out.
   facts     SKILL.md, references/setup.md and references/api*.md must not pin a build or mod API older than the current one
             (Kiln.Mods.ApiVersion): `Kiln.Sdk/<version>`, a version on a "this release" or "current" line, "(0.2.N on dev.X)".
@@ -551,6 +552,10 @@ def check_versions(root, model, files):
                         for _, (kind, claim) in before + after:
                             if kind == "build":
                                 bad = claim <= ledger.last_release if upcoming else claim < first_release
+                                # from 1.0 on "since 1.0.0" is as often the mod API: a name of mod API 1.0.0 may first be
+                                # in the ledger with the first full release that has it (1.0.4)
+                                if claim[0] >= 1 and claim[3] and not upcoming:
+                                    bad = bad and claim[:3] < first_api
                                 label = short(fmt(claim))
                             else:
                                 bad = claim < first_api

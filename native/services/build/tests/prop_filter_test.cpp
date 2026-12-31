@@ -871,6 +871,15 @@ int main() {
     assert_eq_set("hotpath box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {7003});
     assert(g_comp_reads[7001] == 0 && g_tpl_comp_reads[7001] == 0);
     assert(g_comp_reads[7002] == 1 && g_tpl_comp_reads[7002] == 0);  // only UsedItem check, no full classify!
+    // props_overlapping also skips far root 7001 (at x=50) before ECS classification and measurement.
+    for (uint32_t ext : {uint32_t{KILN_BUILD_EXTENT_MODEL}, uint32_t{KILN_BUILD_EXTENT_COLLIDER}}) {
+        g_comp_reads.clear();
+        g_tpl_comp_reads.clear();
+        kb::g_measure_calls = 0;
+        assert_eq_set("hotpath overlap(STATIC)", overlap_ids(0, &res, ext), {7002, 7003});
+        assert(res.complete && res.scanned == 2 && kb::g_measure_calls == 2);
+        assert(g_comp_reads[7001] == 0 && g_tpl_comp_reads[7001] == 0);
+    }
 
     // ---- 6. Post-spawn prop_place undo guard (reject_spawned_non_prop) & helper-link/cycle parent checks ----
     clear_world();
@@ -1041,13 +1050,16 @@ int main() {
                            uint32_t{KILN_BUILD_PROPS_ALL}}) {
             assert_eq_set(phase, box_ids(f), want_fresh_in_box);
         }
-        // props_overlapping agrees in both model & collider modes, complete=true, scanned=5 (including 9002 at x=50)
+        // props_overlapping agrees in both model & collider modes, complete=true, scanned=4 (9002 at x=50 is ruled out
+        // before classification and measurement)
         for (uint32_t extent : {uint32_t{KILN_BUILD_EXTENT_MODEL}, uint32_t{KILN_BUILD_EXTENT_COLLIDER}}) {
             for (uint32_t f : {uint32_t{KILN_BUILD_PROPS_PLACED}, uint32_t{KILN_BUILD_PROPS_SAVED}, 0u,
                                uint32_t{KILN_BUILD_PROPS_ALL}}) {
+                kb::g_measure_calls = 0;
                 KilnBuildOverlapResult r{};
                 assert_eq_set(phase, overlap_ids(f, &r, extent), want_fresh_in_box);
-                assert(r.complete && r.undecided == 0 && r.scanned == 5);
+                assert(r.complete && r.undecided == 0 && r.scanned == 4);
+                assert(kb::g_measure_calls == 4);
             }
         }
         // prop_geometry measures each fresh placed prop as its own root (no player 1 or sibling prop 9002 pulled in!)

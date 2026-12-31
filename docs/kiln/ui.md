@@ -83,19 +83,19 @@ e.Visible = false;       // hide for now; e.Text = "…" relabels; e.Dispose() r
   menu while it can scroll, below, wrapped or not; otherwise as `Few`), `Few` (a menu draws them while it has at most
   3 visible ones, else none of them), `Always` (every one, as before 0.2.0-dev.27) or `Never`.
 - **The pause menu scrolls (an experiment, feature `ui.menu_scroll`).** When its entries (the game's, Kiln's and the
-  mods', from the first to Quit) are taller than the menu's column at this resolution and UI scale, kiln.ui wraps the
-  column in the game's own scroll view (the one the credits use: mouse wheel, clipping, following the keyboard and
-  gamepad focus); when they fit it draws the menu exactly as the game does. This holds in every `modEntries` mode:
-  with SET and Kiln, the game's 13 entries plus Kiln's Mods, Creative and SET tools already put Quit below a 1280x720
-  or 1920x1080 screen. The height comes from the game's own layout: Kiln opens and closes empty frames of no size
-  before the menu's first entry, right after it (one row's height) and after its last, and decides for the next
-  frames (the layout read is two frames old). A bottom frame below the column is not laid out where it is drawn (the
-  owner's 1920x1080 dev build read 978 of 1020 with Quit below the screen), so it counts only when it is at least the
-  entries' count times a row; else the entries' count times a row decides, and the old count rule may wrap too. The
-  menu leans to scrolling: it wraps when the entries are taller than the column minus one row, and unwraps only 12 UI
-  units below that (a row is about 60), so it never flips back and forth; two readings that disagree keep it a scroll
-  view for the rest of the game. The game's own spacer and build number below Quit do not count. Until a height has
-  been read (the first frames of a game, or a game build where it never reads) it scrolls once it has more than 3
+  mods', from the first to Quit) are taller than the space the screen has for them, kiln.ui wraps the column in the
+  game's own scroll view (the one the credits use: mouse wheel, clipping, following the keyboard and gamepad focus);
+  when they fit it draws the menu exactly as the game does. This holds in every `modEntries` mode. At the game's
+  default UI scale up to 15 entries fit: the game's own 13 in a world you host and Kiln's Mods leave room for one more.
+  The rows are counted: the entries times one row, and two rows for the gaps the game leaves between its groups
+  of entries, against the height of the game's canvas less the menu's margins. A row's height comes from the game's own
+  layout: Kiln opens and closes empty frames of no size before the menu's first entry, right after it and after its
+  last, for the first few frames of a game; after that a menu that fits holds nothing of Kiln's but its entries. An
+  entry of two lines counts too, by what the column or the scroll view reads. The numbers are the same whether the menu
+  scrolls or not, so it does not flip back and forth; readings that disagree all the same keep it a scroll view for the
+  rest of the game. In the scroll view the game's gaps between the groups are not drawn. 0.2.0-dev.29 to 1.0.3 measured
+  the menu's free space as rows, so every menu became a scroll view after a few frames and lost its gaps. Until a height
+  has been read (the first frames of a game, or a game build where it never reads) it scrolls once it has more than 3
   mods' entries, as dev.27 and dev.28 did. Begin and end sit at the column's own
   open and close in the game's builder (`native/services/ui/menu_scroll.h`). The blocks Kiln fills for the scroll
   view (its parameters, its scrollbar, the frame builders) are laid out as the game's own list scroll view lays them

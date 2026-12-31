@@ -32,6 +32,7 @@ from pathlib import Path
 from anicook.gltfdoc import mat_to_quat
 from anicook.graphgen import derive
 from kfc import modjson as J
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.animgraph import joint_name_hash
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder

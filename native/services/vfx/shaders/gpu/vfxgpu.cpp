@@ -36,6 +36,7 @@ VkCommandBuffer g_cmd = VK_NULL_HANDLE;
 VkFence g_fence = VK_NULL_HANDLE;
 VkDescriptorPool g_descPool = VK_NULL_HANDLE;
 VkSampler g_sampler = VK_NULL_HANDLE;
+VkSampler g_sampler_repeat = VK_NULL_HANDLE;
 VkQueryPool g_query = VK_NULL_HANDLE;
 double g_tickNs = 1.0;
 VkPhysicalDeviceMemoryProperties g_memProps{};
@@ -348,6 +349,8 @@ int vg_init(const char* name, int validate, char* info, int cap)
     sa.addressModeU = sa.addressModeV = sa.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sa.maxLod = VK_LOD_CLAMP_NONE;
     CHECK(vkCreateSampler(g_dev, &sa, nullptr, &g_sampler), "sampler");
+    sa.addressModeU = sa.addressModeV = sa.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    CHECK(vkCreateSampler(g_dev, &sa, nullptr, &g_sampler_repeat), "sampler repeat");
     VkQueryPoolCreateInfo qp{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     qp.queryType = VK_QUERY_TYPE_TIMESTAMP;
     qp.queryCount = 2;
@@ -538,6 +541,23 @@ int vg_bind_sampler(int layout, int set, int binding, int element)
     Layout& L = g_layouts[layout];
     VkDescriptorImageInfo ii{};
     ii.sampler = g_sampler;
+    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w.dstSet = L.sets[set];
+    w.dstBinding = binding;
+    w.dstArrayElement = element;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(g_dev, 1, &w, 0, nullptr);
+    return 0;
+}
+
+int vg_bind_sampler_repeat(int layout, int set, int binding, int element)
+{
+    ALIVE();
+    Layout& L = g_layouts[layout];
+    VkDescriptorImageInfo ii{};
+    ii.sampler = g_sampler_repeat;
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = L.sets[set];
     w.dstBinding = binding;
@@ -1054,6 +1074,7 @@ void vg_shutdown(void)
         for (size_t i = 0; i < g_buffers.size(); i++) vg_buffer_free((int)i);
         vkDestroyQueryPool(g_dev, g_query, nullptr);
         vkDestroySampler(g_dev, g_sampler, nullptr);
+        vkDestroySampler(g_dev, g_sampler_repeat, nullptr);
         vkDestroyDescriptorPool(g_dev, g_descPool, nullptr);
         vkDestroyFence(g_dev, g_fence, nullptr);
         vkDestroyCommandPool(g_dev, g_pool, nullptr);

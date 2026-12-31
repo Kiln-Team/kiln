@@ -92,6 +92,22 @@ ram_gb = 0.25
         self.assertEqual({"one"}, set(self.where().values()))
         self.assertEqual([], self.made()["slow1"]["tries"] + self.made()["slow2"]["tries"], "a lost helper is not a red try")
 
+    def test_a_helper_that_takes_its_leave(self):
+        """Its machine is wanted elsewhere: another helper gets the step, once. The next one that leaves with it was the last."""
+        self.slow(8)
+        p = self.home_run(wait=False)
+        for n, name in enumerate(("two", "three"), 1):
+            h = self.helper(name)
+            self.until(lambda: self.ran(1) + self.ran(2) == 1 + n, f"a slow step on {name}")
+            h.send_signal(signal.SIGTERM)
+            self.ended(h, name, want=None)
+            self.until(lambda: f"{name} no longer helps (stopped): slow" in self.said("one"), f"the word that {name} left")
+        self.helper("four")
+        self.ended(p, "one")
+        self.assertEqual(["two", "three"], [e["to"] for e in self.lines() if e["ev"] == "send"])
+        self.assertEqual({"one"}, set(self.where().values()))
+        self.assertEqual([], self.made()["slow1"]["tries"] + self.made()["slow2"]["tries"], "a helper that leaves is not a red try")
+
     def test_a_step_that_is_lost_on_the_way(self):
         self.slow(3)
         self.door.lose = 1

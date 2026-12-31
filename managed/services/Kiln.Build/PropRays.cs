@@ -24,7 +24,8 @@ public sealed record PropRayResult(IReadOnlyList<PropRayHit> Hits, bool Complete
     /// <summary>The nearest hit, or null when the line meets no known prop.</summary>
     public PropRayHit? First => Hits is { Count: > 0 } ? Hits[0] : null;
 
-    /// <summary>Candidates examined (top-level props of the filter that are loaded).</summary>
+    /// <summary>Candidates measured: loaded top-level props of the filter. Since 1.0.4 a prop that is certain to be out of
+    /// reach of the box around the line is not counted.</summary>
     public int Scanned { get; init; }
 
     /// <summary>Candidates whose box could neither be met nor ruled out.</summary>

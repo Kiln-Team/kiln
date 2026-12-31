@@ -1406,5 +1406,155 @@ class WithTheGame(Base):
                 self.assertIn(p, names, kind)
 
 
+class LayersAndDetail(Base):
+    """Two blended layers (secondLayer) and repeating detail overlay (detail) on Pbr materials."""
+
+    FILES = {
+        "tex/a.png": checker(16, 16),
+        "tex/b.png": painted(16, 16, lambda x, y: (40, 180, 90, 255)),
+        "tex/n.png": painted(16, 16, lambda x, y: (200, 128, 255, 255)),
+        "tex/mr.png": painted(16, 16, lambda x, y: (0, 120, 200, 255)),
+        "tex/p.png": painted(16, 16, lambda x, y: (100, 140, 200, 180)),
+        "tex/ao.png": painted(16, 16, lambda x, y: (160, 0, 0, 255)),
+        "tex/h.png": painted(16, 16, lambda x, y: (96, 96, 96, 255)),
+        "tex/mask.png": painted(16, 16, lambda x, y: (255, 0, 128, 255)),
+        "tex/mask_all.png": painted(16, 16, lambda x, y: (255, 192, 128, 255)),
+        "tex/empty.png": painted(16, 16, lambda x, y: (0, 0, 0, 255)),
+        "tex/blend.png": painted(16, 16, lambda x, y: (128, 128, 128, 255)),
+        "tex/ov_n.png": painted(16, 16, lambda x, y: (180, 128, 255, 255)),
+        "tex/ov_ao.png": painted(16, 16, lambda x, y: (192, 0, 0, 255)),
+        "tex/dir.png": painted(16, 16, lambda x, y: (255, 128, 200, 255)),
+        "tex/sub.png": painted(16, 16, lambda x, y: (255, 0, 0, 255)),
+    }
+
+    def test_plain_values_and_blend_modes(self):
+        mats = {
+            "vtx_r": {"tint": "#808080", "secondLayer": {"blend": "r", "tint": "#336622", "roughness": 0.9}},
+            "vtx_g": {"secondLayer": {"blend": "g", "metallic": 1.0, "roughness": 0.2}},
+            "vtx_b": {"secondLayer": {"blend": {"vertexChannel": "b", "heightRange": 0.25}}},
+            "vtx_a": {"secondLayer": {"blend": "a", "uvScale": [2, 3], "reflectance": 0.7}},
+            "bmap": {"kind": "metal", "secondLayer": {"blend": {"map": "tex/blend.png", "uvScale": [3, 4], "heightRange": 0.35}, "tint": "#663311"}},
+            "det_short": {"detail": "tex/ov_n.png"},
+            "det_ao": {"detail": {"occlusion": "tex/ov_ao.png", "uvScale": [6, 8], "vertexChannel": "a"}},
+            "both": {
+                "kind": "cutout", "albedo": "tex/a.png", "height": "tex/h.png",
+                "secondLayer": {
+                    "blend": {"map": "tex/blend.png", "heightRange": 0.3},
+                    "albedo": "tex/b.png", "normal": "tex/n.png", "params": "tex/p.png", "reflectance": "params",
+                    "height": "tex/h.png", "tintMask": "tex/mask.png", "emissive": {"color": "#80ff40", "strength": 5, "exposure": 0.5},
+                    "uvScale": 4,
+                },
+                "detail": {"normal": {"map": "tex/ov_n.png", "strength": 0.5, "yDown": True}, "occlusion": "tex/ov_ao.png", "uvScale": 12, "vertexChannel": "g"},
+            },
+        }
+        c = cook(MatMod(self.tmp, "m", mats, files=self.FILES), tmp=self.tmp)
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(c.report["warnings"], [])
+        for name in mats:
+            v = decoded(c, "m", name)
+            self.assertEqual(checks.check_material(guid_of("m", name), v, strict=True), [], name)
+        # vertex channels map to layerParameters 0x1, 0x5, 0x9, 0xd
+        for name, want_lp in (("vtx_r", 0x1), ("vtx_g", 0x5), ("vtx_b", 0x9), ("vtx_a", 0xd), ("bmap", 0x3)):
+            _, f, u = block_fields(decoded(c, "m", name))
+            self.assertEqual(u(0x00), want_lp, name)
+        # bmap: blend UV scale, layer 2 defaults stay non-metallic even when kind is metal
+        _, f, u = block_fields(decoded(c, "m", "bmap"))
+        self.assertEqual((f(0x0c), f(0x10)), (3.0, 4.0))
+        self.assertAlmostEqual(f(0x90), 0.35, places=5)
+        self.assertEqual(f(0x8c), 1.0)
+        # det_ao: flat overlayNormalMap auto-emitted at 0xb8 so overlayAoMap at 0xbc executes
+        v_ao = decoded(c, "m", "det_ao")
+        _, f, u = block_fields(v_ao)
+        self.assertIn(0xb8, [im["dataOffset"] for im in v_ao["images"]])
+        self.assertIn(0xbc, [im["dataOffset"] for im in v_ao["images"]])
+        self.assertEqual((u(0xc0), f(0xc4), f(0xc8)), (3, 6.0, 8.0))
+        # det_short: full strength swizzle 255 and uvScale (1, 1)
+        _, f, u = block_fields(decoded(c, "m", "det_short"))
+        self.assertEqual((u(0xc0), f(0xc4), f(0xc8)), (255, 1.0, 1.0))
+        # both: all 4 feedback lists, layer 1 tint bits 5 (R+B), SampleAo flag set, reflectance from params (-1.0)
+        v_both = decoded(c, "m", "both")
+        _, f, u = block_fields(v_both)
+        self.assertEqual([fb["dataOffset"] for fb in v_both["textureFeedbacks"]], [0x64, 0x68, 0x08, 0xcc])
+        self.assertEqual((u(0x7c), f(0x60), f(0x44), f(0x48)), (5, -1.0, 4.0, 4.0))
+        self.assertTrue(u(0xf0) & checks.FLAG["SampleAo"])
+        self.assertEqual(blocks_in(c)["both"]["tintChannels"], [0, 2])
+
+    def test_all_pbr_kinds_replaces_and_subsurface_together(self):
+        guid = "39745562-5d58-4749-bc64-582e5630324a"
+        mats = {k: {"kind": k, "secondLayer": {"blend": "r", "tint": "#445566"}, "detail": "tex/ov_n.png"}
+                for k in ("opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered")}
+        mats["rep"] = {"replaces": guid, "secondLayer": {"blend": "tex/blend.png", "tint": "#223344"}, "detail": {"occlusion": "tex/ov_ao.png", "uvScale": 4}}
+        mats["sss"] = {"subsurface": {"mask": "tex/sub.png"}, "height": "tex/h.png",
+                       "secondLayer": {"blend": {"map": "tex/blend.png", "heightRange": 0.25}, "height": "tex/h.png"}, "detail": "tex/ov_n.png"}
+        c = cook(MatMod(self.tmp, "m", mats, files=self.FILES), tmp=self.tmp)
+        self.assertEqual(c.report["errors"], [])
+        for name in mats:
+            g = guid if name == "rep" else guid_of("m", name)
+            self.assertEqual(checks.check_material(g, c.decoded(g, MATERIAL), strict=True), [], name)
+        # subsurface word at +0x8c and heightBlendingRange[1] at +0x90 coexist without colliding
+        _, f, u = block_fields(decoded(c, "m", "sss"))
+        self.assertTrue(u(0xf0) & (1 << 31))
+        self.assertNotEqual(u(0x8c), struct.unpack("<I", struct.pack("<f", 1.0))[0])
+        self.assertAlmostEqual(f(0x90), 0.25, places=5)
+
+    def test_maximum_maps_stay_within_feedback_limits(self):
+        full = {
+            "albedo": "tex/a.png", "normal": "tex/n.png", "metallicRoughness": "tex/mr.png", "occlusion": "tex/ao.png",
+            "height": "tex/h.png", "tintMask": "tex/mask_all.png", "emissive": "tex/a.png", "anisotropy": "tex/dir.png",
+            "subsurface": {"mask": "tex/sub.png"},
+            "secondLayer": {
+                "blend": "tex/blend.png", "albedo": "tex/b.png", "normal": "tex/n.png", "metallicRoughness": "tex/mr.png",
+                "occlusion": "tex/ao.png", "height": "tex/h.png", "tintMask": "tex/mask_all.png", "emissive": "tex/b.png",
+                "anisotropy": "tex/dir.png",
+            },
+            "detail": {"normal": "tex/ov_n.png", "occlusion": "tex/ov_ao.png", "uvScale": 8},
+        }
+        c = cook(MatMod(self.tmp, "m", {"max": full}, files=self.FILES), tmp=self.tmp)
+        self.assertEqual(c.report["errors"], [])
+        v = decoded(c, "m", "max")
+        self.assertEqual(checks.check_material(guid_of("m", "max"), v, strict=True), [])
+        self.assertEqual(len(v["images"]), 22)
+        self.assertEqual([len(fb["renderMaterialImageIndices"]) for fb in v["textureFeedbacks"]], [8, 8, 1, 2])
+        # warns for anisotropy + emissive and anisotropy + subsurface
+        self.assertTrue(any("anisotropy" in w for w in c.report["warnings"]))
+
+    def test_mistakes_and_warnings(self):
+        bad = {
+            "no_blend": {"secondLayer": {"tint": "#ffffff"}},
+            "both_blend": {"secondLayer": {"blend": {"map": "tex/blend.png", "vertexChannel": "r"}}},
+            "empty_blend": {"secondLayer": {"blend": {}}},
+            "vc_uv": {"secondLayer": {"blend": {"vertexChannel": "r", "uvScale": 2}}},
+            "hr_zero": {"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": 0}}},
+            "hr_neg": {"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": -0.5}}},
+            "bad_vc": {"secondLayer": {"blend": {"vertexChannel": "x"}}},
+            "big_vc": {"secondLayer": {"blend": "R"}},
+            "empty_det": {"detail": {}},
+            "det_bad_vc": {"detail": {"normal": "tex/ov_n.png", "vertexChannel": "z"}},
+            "l2_params_mr": {"secondLayer": {"blend": "r", "params": "tex/p.png", "metallicRoughness": "tex/mr.png"}},
+            "l2_refl_nop": {"secondLayer": {"blend": "r", "reflectance": "params"}},
+            "trans_l2": {"kind": "transparent", "shader": "g.spv", "secondLayer": {"blend": "r"}},
+            "trans_det": {"kind": "transparent", "shader": "g.spv", "detail": "tex/ov_n.png"},
+            "edit_l2": {"edits": "39745562-5d58-4749-bc64-582e5630324a", "subsurface": True, "secondLayer": {"blend": "r"}},
+            "edit_det": {"edits": "39745562-5d58-4749-bc64-582e5630324a", "subsurface": True, "detail": "tex/ov_n.png"},
+        }
+        c = cook(MatMod(self.tmp, "m", bad, files=self.FILES | {"g.spv": SPV}), tmp=self.tmp, ok=(1,))
+        self.assertEqual(c.report["materials"], [])
+        for name in bad:
+            self.assertTrue(any(f"materials.{name}" in e for e in c.report["errors"]), (name, c.report["errors"]))
+        self.assertTrue(any("materials.big_vc.secondLayer.blend: " in e and '"r", "g", "b" or "a"' in e for e in c.report["errors"]), c.report["errors"])
+        # warnings: heightRange > 1, empty layer-2 tintMask, cross-layer anisotropy + emissive
+        warn_mats = {
+            "hr_hi": {"secondLayer": {"blend": {"vertexChannel": "r", "heightRange": 1.5}}},
+            "empty_tm": {"secondLayer": {"blend": "r", "tintMask": "tex/empty.png"}},
+            "aniso_em": {"emissive": "#ffffff", "secondLayer": {"blend": "r", "anisotropy": 0.5}},
+        }
+        cw = cook(MatMod(self.tmp, "mw", warn_mats, files=self.FILES), tmp=self.tmp)
+        self.assertEqual(cw.report["errors"], [])
+        self.assertEqual(len(cw.report["materials"]), 3)
+        self.assertTrue(any("heightRange" in w for w in cw.report["warnings"]))
+        self.assertTrue(any("secondLayer.tintMask" in w for w in cw.report["warnings"]))
+        self.assertTrue(any("materials.aniso_em.secondLayer.anisotropy: " in w for w in cw.report["warnings"]), cw.report["warnings"])
+
+
 if __name__ == "__main__":
     unittest.main()

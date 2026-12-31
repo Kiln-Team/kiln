@@ -952,10 +952,14 @@ public static partial class Build
         }
     }
 
-    /// <summary>The voxel material a building-material item places ("Stone Block" ...), 0 when none.</summary>
+    /// <summary>The voxel material a building-material item places ("Stone Block" ...), 0 when none. Reads the game's
+    /// live item registry; call on the server tick thread only.</summary>
+    [TickThreadOnly]
     public static unsafe byte MaterialOf(uint itemId) => T == null ? (byte)0 : (byte)T->ItemMaterial(itemId);
 
-    /// <summary>The template a prop item places, or null.</summary>
+    /// <summary>The template a prop item places, or null. Reads the game's live item registry; call on the server tick
+    /// thread only.</summary>
+    [TickThreadOnly]
     public static unsafe Guid? TemplateOf(uint itemId)
     {
         var t = T;

@@ -149,19 +149,67 @@ def _material_candidate(b):
     def flag(x):
         return isinstance(x, bool)
 
+    def png_path(x):
+        if not isinstance(x, str) or len(x) < 4 or "\0" in x or not x.lower().endswith(".png"):
+            return False
+        return x[0] not in "/\\" and ":" not in x and ".." not in re.split(r"[/\\]", x)
+
+    def uv_scale(x):
+        return nonneg(x) or isinstance(x, list) and len(x) == 2 and all(map(nonneg, x))
+
+    def vertex_channel(x):
+        return x in ("r", "g", "b", "a")
+
     def normal(x):
         return path(x) or fields(x, {"map": path, "strength": nonneg, "yDown": flag}) and "map" in x
+
+    def strict_normal(x):
+        return png_path(x) or fields(x, {"map": png_path, "strength": nonneg, "yDown": flag}) and "map" in x
 
     def emissive(x):
         if isinstance(x, str):
             return not x.startswith("#") or color(x)
         return fields(x, {"map": path, "color": color, "strength": nonneg, "exposure": constant})
 
+    def strict_emissive(x):
+        if isinstance(x, str):
+            return color(x) if x.startswith("#") else png_path(x)
+        return fields(x, {"map": png_path, "color": color, "strength": nonneg, "exposure": constant})
+
     def anisotropy(x):
         return number(x) or path(x) or fields(x, {"map": path, "strength": number, "rotation": lambda r: number(r, -1e6, 1e6)})
 
+    def strict_anisotropy(x):
+        return number(x) or png_path(x) or fields(x, {"map": png_path, "strength": number, "rotation": lambda r: number(r, -1e6, 1e6)})
+
     def dissolve(x):
         return flag(x) or fields(x, {"color": color, "width": positive_inv, "noiseTiling": nonneg, "noiseBlend": nonneg})
+
+    def positive_f32(x):
+        f = finite_f32(x)
+        return f is not None and f > 0
+
+    def blend(x):
+        if vertex_channel(x) or png_path(x):
+            return True
+        return (fields(x, {"map": png_path, "uvScale": uv_scale, "vertexChannel": vertex_channel, "heightRange": positive_f32})
+                and ("map" in x) != ("vertexChannel" in x) and not ("uvScale" in x and "vertexChannel" in x))
+
+    def second_layer(x):
+        if not isinstance(x, dict) or "blend" not in x or ("params" in x and ("metallicRoughness" in x or "occlusion" in x)):
+            return False
+        return fields(x, {
+            "blend": blend, "albedo": png_path, "tint": color, "tintMask": png_path, "normal": strict_normal,
+            "params": png_path, "metallicRoughness": png_path, "occlusion": png_path,
+            "roughness": number, "metallic": number, "reflectance": lambda r: nonneg(r) or r == "params" and "params" in x,
+            "emissive": strict_emissive, "height": png_path, "anisotropy": strict_anisotropy, "uvScale": uv_scale,
+        })
+
+    def detail(x):
+        if png_path(x):
+            return True
+        return (fields(x, {"normal": strict_normal, "occlusion": png_path, "uvScale": uv_scale, "vertexChannel": vertex_channel})
+                and ("normal" in x or "occlusion" in x))
 
     def shader_path(x):
         return path(x) and len(x) > 4 and x.lower().endswith(".spv")
@@ -175,7 +223,7 @@ def _material_candidate(b):
         "emissive": emissive, "alphaTest": lambda x: flag(x) or number(x, positive=True),
         "doubleSided": flag, "shadows": flag, "contactShadows": flag, "frost": flag, "snow": flag, "wetness": flag,
         "vertexColor": flag, "vertexAlpha": flag, "flipBackNormals": flag, "gradient": flag, "anisotropy": anisotropy, "height": path, "translucent": nonneg, "dissolve": dissolve,
-        "uvScale": lambda x: nonneg(x) or isinstance(x, list) and len(x) == 2 and all(map(nonneg, x)),
+        "uvScale": uv_scale, "secondLayer": second_layer, "detail": detail,
         "shader": shader_path, "shaderConstants": shader_constants,
         "replaces": lambda x: "was" not in b and isinstance(x, str) and GUID.fullmatch(x),
     })

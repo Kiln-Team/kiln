@@ -224,7 +224,7 @@ class Far:
                 return  # given up long ago
             h.heard = time.monotonic()
             if "bye" in m:
-                self._lose(h, m["bye"] or "it left")
+                self._lose(h, m["bye"] or "it left", said=True)
                 return
             task = h.tasks.pop((m.get("ended") or m.get("refused") or {}).get("n"), None)
             if task is None:
@@ -278,12 +278,17 @@ class Far:
                         self.engine.ended.put((t, self.engine._no_try(t, "declared", t.step.ram_gb * t.next[1], "stopped", "STOPPED")))
                     h.tasks.clear()
 
-    def _lose(self, h, why):
+    def _lose(self, h, why, said=False):
+        """said: it took its leave itself, because its machine is wanted elsewhere. The first time that says nothing about its steps, so another
+        helper may have them. Else a step that runs only alone here would wait until all others have ended."""
         self.helpers.pop(h.name, None)
         self._note(h, "gone", why)
         self.say(f"{h.name} no longer helps ({why})" + (f": {', '.join(x[0].step.name for x in h.tasks.values())} not finished there" if h.tasks else ""))
         for t, *_ in h.tasks.values():
-            t.lost += 1
+            if said and t.step.kind != "effect" and not t.returned:
+                t.returned = True
+            else:
+                t.lost += 1
             self.engine.ended.put((t, None))
         h.tasks.clear()
 

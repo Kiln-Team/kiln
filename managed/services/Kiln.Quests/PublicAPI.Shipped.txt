@@ -298,6 +298,131 @@ Kiln.FlameStatus.SystemLevel.get -> int?
 Kiln.FlameStatus.SystemLevel.init -> void
 Kiln.FlameStatus.WaterSources.get -> int
 Kiln.FlameStatus.WaterSources.init -> void
+Kiln.GuideCategoryDefinition
+Kiln.GuideCategoryDefinition.Art.get -> string?
+Kiln.GuideCategoryDefinition.Art.set -> void
+Kiln.GuideCategoryDefinition.GuideCategoryDefinition() -> void
+Kiln.GuideCategoryDefinition.Id.get -> string?
+Kiln.GuideCategoryDefinition.Id.init -> void
+Kiln.GuideCategoryDefinition.IsCustom.get -> bool
+Kiln.GuideCategoryDefinition.Pivot.get -> (float X, float Y)?
+Kiln.GuideCategoryDefinition.Pivot.set -> void
+Kiln.GuideCategoryDefinition.Scale.get -> float?
+Kiln.GuideCategoryDefinition.Scale.set -> void
+Kiln.GuideCategoryDefinition.Title.get -> Kiln.UiText?
+Kiln.GuideCategoryDefinition.Title.set -> void
+Kiln.GuideDefinition
+Kiln.GuideDefinition.Category.get -> Kiln.GuideCategoryDefinition?
+Kiln.GuideDefinition.Category.set -> void
+Kiln.GuideDefinition.DisplayName.get -> string!
+Kiln.GuideDefinition.EntryId.get -> uint
+Kiln.GuideDefinition.FullId.get -> string!
+Kiln.GuideDefinition.GuideDefinition() -> void
+Kiln.GuideDefinition.Id.get -> string!
+Kiln.GuideDefinition.Id.init -> void
+Kiln.GuideDefinition.Kind.get -> Kiln.GuideKind
+Kiln.GuideDefinition.Kind.set -> void
+Kiln.GuideDefinition.Knowledge.get -> string?
+Kiln.GuideDefinition.Knowledge.set -> void
+Kiln.GuideDefinition.ModId.get -> string!
+Kiln.GuideDefinition.Page(string! id) -> Kiln.GuidePageDefinition?
+Kiln.GuideDefinition.Pages.get -> System.Collections.Generic.List<Kiln.GuidePageDefinition!>!
+Kiln.GuideDefinition.Pages.set -> void
+Kiln.GuideDefinition.Priority.get -> int
+Kiln.GuideDefinition.Priority.set -> void
+Kiln.GuideDefinition.Scope.get -> Kiln.GuideScope
+Kiln.GuideDefinition.Scope.set -> void
+Kiln.GuideDefinition.Title.get -> Kiln.UiText!
+Kiln.GuideDefinition.Title.set -> void
+Kiln.GuideDefinition.Unlock.get -> Kiln.GuideUnlock
+Kiln.GuideDefinition.Unlock.set -> void
+Kiln.GuideKind
+Kiln.GuideKind.Lore = 1 -> Kiln.GuideKind
+Kiln.GuideKind.Tutorial = 0 -> Kiln.GuideKind
+Kiln.GuidePageDefinition
+Kiln.GuidePageDefinition.DisplayName.get -> string!
+Kiln.GuidePageDefinition.GuidePageDefinition() -> void
+Kiln.GuidePageDefinition.Id.get -> string!
+Kiln.GuidePageDefinition.Id.init -> void
+Kiln.GuidePageDefinition.ItemIcon.get -> string?
+Kiln.GuidePageDefinition.ItemIcon.set -> void
+Kiln.GuidePageDefinition.Knowledge.get -> string?
+Kiln.GuidePageDefinition.Knowledge.set -> void
+Kiln.GuidePageDefinition.Text.get -> Kiln.UiText!
+Kiln.GuidePageDefinition.Text.set -> void
+Kiln.GuidePageDefinition.Title.get -> Kiln.UiText?
+Kiln.GuidePageDefinition.Title.set -> void
+Kiln.GuidePageDefinition.Unlock.get -> Kiln.GuidePageUnlock
+Kiln.GuidePageDefinition.Unlock.set -> void
+Kiln.GuidePageDefinition.Voice.get -> string?
+Kiln.GuidePageDefinition.Voice.set -> void
+Kiln.GuidePageState
+Kiln.GuidePageState.<Clone>$() -> Kiln.GuidePageState!
+Kiln.GuidePageState.Deconstruct(out string! Id, out string! DisplayName, out uint EntryId, out Kiln.GuidePageUnlock Unlock, out bool Unlocked, out bool NativeBuilt) -> void
+Kiln.GuidePageState.DisplayName.get -> string!
+Kiln.GuidePageState.DisplayName.init -> void
+Kiln.GuidePageState.EntryId.get -> uint
+Kiln.GuidePageState.EntryId.init -> void
+Kiln.GuidePageState.Equals(Kiln.GuidePageState? other) -> bool
+Kiln.GuidePageState.GuidePageState(string! Id, string! DisplayName, uint EntryId, Kiln.GuidePageUnlock Unlock, bool Unlocked, bool NativeBuilt) -> void
+Kiln.GuidePageState.Id.get -> string!
+Kiln.GuidePageState.Id.init -> void
+Kiln.GuidePageState.NativeBuilt.get -> bool
+Kiln.GuidePageState.NativeBuilt.init -> void
+Kiln.GuidePageState.Unlock.get -> Kiln.GuidePageUnlock
+Kiln.GuidePageState.Unlock.init -> void
+Kiln.GuidePageState.Unlocked.get -> bool
+Kiln.GuidePageState.Unlocked.init -> void
+Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Code = 2 -> Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Inherit = 0 -> Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Knowledge = 3 -> Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Start = 1 -> Kiln.GuidePageUnlock
+Kiln.GuideResult
+Kiln.GuideResult.<Clone>$() -> Kiln.GuideResult!
+Kiln.GuideResult.Changed.get -> bool
+Kiln.GuideResult.Changed.init -> void
+Kiln.GuideResult.Deconstruct(out bool Ok, out string! Reason, out bool Changed) -> void
+Kiln.GuideResult.Equals(Kiln.GuideResult? other) -> bool
+Kiln.GuideResult.GuideResult(bool Ok, string! Reason, bool Changed = false) -> void
+Kiln.GuideResult.Ok.get -> bool
+Kiln.GuideResult.Ok.init -> void
+Kiln.GuideResult.Reason.get -> string!
+Kiln.GuideResult.Reason.init -> void
+Kiln.GuideScope
+Kiln.GuideScope.Player = 0 -> Kiln.GuideScope
+Kiln.GuideScope.World = 1 -> Kiln.GuideScope
+Kiln.GuideState
+Kiln.GuideState.<Clone>$() -> Kiln.GuideState!
+Kiln.GuideState.CategoryId.get -> uint
+Kiln.GuideState.CategoryId.init -> void
+Kiln.GuideState.Deconstruct(out string! FullId, out string! DisplayName, out Kiln.GuideKind Kind, out Kiln.GuideScope Scope, out uint EntryId, out uint CategoryId, out Kiln.GuideUnlock Unlock, out bool Unlocked, out bool NativeBuilt, out System.Collections.Generic.IReadOnlyList<Kiln.GuidePageState!>! Pages) -> void
+Kiln.GuideState.DisplayName.get -> string!
+Kiln.GuideState.DisplayName.init -> void
+Kiln.GuideState.EntryId.get -> uint
+Kiln.GuideState.EntryId.init -> void
+Kiln.GuideState.Equals(Kiln.GuideState? other) -> bool
+Kiln.GuideState.FullId.get -> string!
+Kiln.GuideState.FullId.init -> void
+Kiln.GuideState.GuideState(string! FullId, string! DisplayName, Kiln.GuideKind Kind, Kiln.GuideScope Scope, uint EntryId, uint CategoryId, Kiln.GuideUnlock Unlock, bool Unlocked, bool NativeBuilt, System.Collections.Generic.IReadOnlyList<Kiln.GuidePageState!>! Pages) -> void
+Kiln.GuideState.Kind.get -> Kiln.GuideKind
+Kiln.GuideState.Kind.init -> void
+Kiln.GuideState.NativeBuilt.get -> bool
+Kiln.GuideState.NativeBuilt.init -> void
+Kiln.GuideState.Page(string! id) -> Kiln.GuidePageState?
+Kiln.GuideState.Pages.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuidePageState!>!
+Kiln.GuideState.Pages.init -> void
+Kiln.GuideState.Scope.get -> Kiln.GuideScope
+Kiln.GuideState.Scope.init -> void
+Kiln.GuideState.Unlock.get -> Kiln.GuideUnlock
+Kiln.GuideState.Unlock.init -> void
+Kiln.GuideState.Unlocked.get -> bool
+Kiln.GuideState.Unlocked.init -> void
+Kiln.GuideUnlock
+Kiln.GuideUnlock.Code = 1 -> Kiln.GuideUnlock
+Kiln.GuideUnlock.Knowledge = 2 -> Kiln.GuideUnlock
+Kiln.GuideUnlock.Start = 0 -> Kiln.GuideUnlock
+Kiln.Guides
 Kiln.Journal
 Kiln.JournalQuest
 Kiln.JournalQuest.<Clone>$() -> Kiln.JournalQuest!
@@ -609,6 +734,11 @@ Kiln.KnowledgeNpc.Unlocked.get -> bool?
 Kiln.KnowledgeNpc.Unlocked.init -> void
 Kiln.KnowledgeNpc.Workshop.get -> uint
 Kiln.KnowledgeNpc.Workshop.init -> void
+Kiln.KnowledgeNpc.WorkshopLabel.get -> string?
+Kiln.KnowledgeNpc.WorkshopLabelIn(string? language) -> string?
+Kiln.KnowledgeNpc.WorkshopLabelSource.get -> Kiln.DisplayNameSource
+Kiln.KnowledgeNpc.WorkshopLabelTag.get -> uint
+Kiln.KnowledgeNpc.WorkshopLabelTag.init -> void
 Kiln.KnowledgeObjectFlags
 Kiln.KnowledgeObjectFlags.Analytics = 8 -> Kiln.KnowledgeObjectFlags
 Kiln.KnowledgeObjectFlags.Experience = 16 -> Kiln.KnowledgeObjectFlags
@@ -745,6 +875,7 @@ Kiln.KnowledgeScope.Set(string! name, uint value) -> System.Threading.Tasks.Task
 Kiln.KnowledgeScope.Set(uint id, uint value) -> System.Threading.Tasks.Task<Kiln.KnowledgeResult!>!
 Kiln.KnowledgeScope.Target.get -> Kiln.EntityId
 Kiln.KnowledgeScope.TryWithholdExperience(System.Collections.Generic.IReadOnlyCollection<uint>! ids) -> Kiln.KnowledgeGuardResult!
+Kiln.KnowledgeScope.WithheldExperience.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
 Kiln.KnowledgeScope.WithholdExperience(System.Collections.Generic.IReadOnlyCollection<uint>! ids) -> void
 Kiln.KnowledgeSecurity
 Kiln.KnowledgeSecurity.<Clone>$() -> Kiln.KnowledgeSecurity!
@@ -911,6 +1042,71 @@ Kiln.KnowledgeValue.KnowledgeValue() -> void
 Kiln.KnowledgeValue.KnowledgeValue(uint Id, uint Value) -> void
 Kiln.KnowledgeValue.Value.get -> uint
 Kiln.KnowledgeValue.Value.init -> void
+Kiln.LocalJournal
+Kiln.LocalJournalReading
+Kiln.LocalJournalReading.DisplayName.get -> string!
+Kiln.LocalJournalReading.IsMet(int index) -> bool
+Kiln.LocalJournalReading.KnowledgeVersion.get -> uint
+Kiln.LocalJournalReading.MetCount.get -> int
+Kiln.LocalJournalReading.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+Kiln.LocalJournalReading.Reason.get -> string?
+Kiln.LocalJournalReading.Revision.get -> ulong
+Kiln.LocalJournalReading.States.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalJournalState>!
+Kiln.LocalJournalReading.Status.get -> Kiln.LocalJournalStatus
+Kiln.LocalJournalReading.this[int index].get -> Kiln.LocalJournalState
+Kiln.LocalJournalState
+Kiln.LocalJournalState.Met = 2 -> Kiln.LocalJournalState
+Kiln.LocalJournalState.Unknown = 0 -> Kiln.LocalJournalState
+Kiln.LocalJournalState.Unmet = 1 -> Kiln.LocalJournalState
+Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.NoWorld = 1 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.Off = 0 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.Reading = 2 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalStatus.Ready = 3 -> Kiln.LocalJournalStatus
+Kiln.LocalJournalWatch
+Kiln.LocalJournalWatch.DisplayName.get -> string!
+Kiln.LocalJournalWatch.Dispose() -> void
+Kiln.LocalJournalWatch.IsDisposed.get -> bool
+Kiln.LocalJournalWatch.Mode.get -> Kiln.KnowledgeMode
+Kiln.LocalJournalWatch.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+Kiln.LocalJournalWatch.Read() -> Kiln.LocalJournalReading!
+Kiln.LocalJournalWatch.Revision.get -> ulong
+Kiln.LocalJournalWatch.Status.get -> Kiln.LocalJournalStatus
+Kiln.LocalNpcDialogue
+Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.Attention = 2 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.Hint = 1 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.MainQuest = 3 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.None = 0 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueOption
+Kiln.LocalNpcDialogueOption.DisplayName.get -> string!
+Kiln.LocalNpcDialogueOption.Heard.get -> bool?
+Kiln.LocalNpcDialogueOption.Hint.get -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueOption.IsQuestRelated.get -> bool
+Kiln.LocalNpcDialogueOption.OptionId.get -> uint
+Kiln.LocalNpcDialogueOption.QuestIds.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.LocalNpcDialogueOption.StaticHint.get -> Kiln.LocalNpcDialogueHint?
+Kiln.LocalNpcDialogueSnapshot
+Kiln.LocalNpcDialogueSnapshot.DataIndexed.get -> bool
+Kiln.LocalNpcDialogueSnapshot.DisplayName.get -> string!
+Kiln.LocalNpcDialogueSnapshot.EligibleHintMask.get -> byte
+Kiln.LocalNpcDialogueSnapshot.HasQuestConversation.get -> bool
+Kiln.LocalNpcDialogueSnapshot.HasUnheardQuestConversation.get -> bool
+Kiln.LocalNpcDialogueSnapshot.IsFlame.get -> bool
+Kiln.LocalNpcDialogueSnapshot.IsReady.get -> bool
+Kiln.LocalNpcDialogueSnapshot.KnowledgeVersion.get -> uint
+Kiln.LocalNpcDialogueSnapshot.Npc.get -> Kiln.EntityId
+Kiln.LocalNpcDialogueSnapshot.Options.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalNpcDialogueOption!>!
+Kiln.LocalNpcDialogueSnapshot.OverheadHint.get -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueSnapshot.Reason.get -> string?
+Kiln.LocalNpcDialogueSnapshot.Revision.get -> ulong
+Kiln.LocalNpcDialogueSnapshot.Status.get -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueSnapshot.StrongestOptionHint.get -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.NoWorld = 1 -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.Off = 0 -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.Ready = 3 -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.Unknown = 2 -> Kiln.LocalNpcDialogueStatus
 Kiln.NativeComputed
 Kiln.NativeComputed.<Clone>$() -> Kiln.NativeComputed!
 Kiln.NativeComputed.Deconstruct(out string! Mod, out uint Id, out string! Kind, out string! Target, out string! Node, out int Index, out uint Gate, out uint Heard) -> void
@@ -934,6 +1130,44 @@ Kiln.NativeComputed.Npc.get -> string!
 Kiln.NativeComputed.Npc.init -> void
 Kiln.NativeComputed.Target.get -> string!
 Kiln.NativeComputed.Target.init -> void
+Kiln.NativeGuideInfo
+Kiln.NativeGuideInfo.<Clone>$() -> Kiln.NativeGuideInfo!
+Kiln.NativeGuideInfo.CategoryId.get -> uint
+Kiln.NativeGuideInfo.CategoryId.init -> void
+Kiln.NativeGuideInfo.Deconstruct(out string! Mod, out string! Id, out string! FullId, out string! Kind, out string! Scope, out uint EntryId, out uint CategoryId, out string! Unlock, out uint UnlockId, out System.Collections.Generic.IReadOnlyList<Kiln.NativeGuidePageInfo!>! Pages) -> void
+Kiln.NativeGuideInfo.EntryId.get -> uint
+Kiln.NativeGuideInfo.EntryId.init -> void
+Kiln.NativeGuideInfo.Equals(Kiln.NativeGuideInfo? other) -> bool
+Kiln.NativeGuideInfo.FullId.get -> string!
+Kiln.NativeGuideInfo.FullId.init -> void
+Kiln.NativeGuideInfo.Id.get -> string!
+Kiln.NativeGuideInfo.Id.init -> void
+Kiln.NativeGuideInfo.Kind.get -> string!
+Kiln.NativeGuideInfo.Kind.init -> void
+Kiln.NativeGuideInfo.Mod.get -> string!
+Kiln.NativeGuideInfo.Mod.init -> void
+Kiln.NativeGuideInfo.NativeGuideInfo(string! Mod, string! Id, string! FullId, string! Kind, string! Scope, uint EntryId, uint CategoryId, string! Unlock, uint UnlockId, System.Collections.Generic.IReadOnlyList<Kiln.NativeGuidePageInfo!>! Pages) -> void
+Kiln.NativeGuideInfo.Pages.get -> System.Collections.Generic.IReadOnlyList<Kiln.NativeGuidePageInfo!>!
+Kiln.NativeGuideInfo.Pages.init -> void
+Kiln.NativeGuideInfo.Scope.get -> string!
+Kiln.NativeGuideInfo.Scope.init -> void
+Kiln.NativeGuideInfo.Unlock.get -> string!
+Kiln.NativeGuideInfo.Unlock.init -> void
+Kiln.NativeGuideInfo.UnlockId.get -> uint
+Kiln.NativeGuideInfo.UnlockId.init -> void
+Kiln.NativeGuidePageInfo
+Kiln.NativeGuidePageInfo.<Clone>$() -> Kiln.NativeGuidePageInfo!
+Kiln.NativeGuidePageInfo.Deconstruct(out string! Id, out uint EntryId, out string! Unlock, out uint UnlockId) -> void
+Kiln.NativeGuidePageInfo.EntryId.get -> uint
+Kiln.NativeGuidePageInfo.EntryId.init -> void
+Kiln.NativeGuidePageInfo.Equals(Kiln.NativeGuidePageInfo? other) -> bool
+Kiln.NativeGuidePageInfo.Id.get -> string!
+Kiln.NativeGuidePageInfo.Id.init -> void
+Kiln.NativeGuidePageInfo.NativeGuidePageInfo(string! Id, uint EntryId, string! Unlock, uint UnlockId) -> void
+Kiln.NativeGuidePageInfo.Unlock.get -> string!
+Kiln.NativeGuidePageInfo.Unlock.init -> void
+Kiln.NativeGuidePageInfo.UnlockId.get -> uint
+Kiln.NativeGuidePageInfo.UnlockId.init -> void
 Kiln.NativeIds
 Kiln.NativeLineInfo
 Kiln.NativeLineInfo.<Clone>$() -> Kiln.NativeLineInfo!
@@ -979,6 +1213,8 @@ Kiln.NativeModInfo.Deconstruct(out string! Id, out bool Ok, out System.Collectio
 Kiln.NativeModInfo.Equals(Kiln.NativeModInfo? other) -> bool
 Kiln.NativeModInfo.Errors.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.NativeModInfo.Errors.init -> void
+Kiln.NativeModInfo.Guides.get -> System.Collections.Generic.IReadOnlyList<Kiln.NativeGuideInfo!>!
+Kiln.NativeModInfo.Guides.init -> void
 Kiln.NativeModInfo.Id.get -> string!
 Kiln.NativeModInfo.Id.init -> void
 Kiln.NativeModInfo.Knowledge.get -> System.Collections.Generic.IReadOnlyDictionary<string!, uint>!
@@ -1714,11 +1950,65 @@ Kiln.RosterWorldResult.Reason.init -> void
 Kiln.RosterWorldResult.RosterWorldResult(bool Ok, string? Reason, Kiln.CapacityWorldToken? World) -> void
 Kiln.RosterWorldResult.World.get -> Kiln.CapacityWorldToken?
 Kiln.RosterWorldResult.World.init -> void
+Kiln.ShippedCaveMask
+Kiln.ShippedCaveMask.<Clone>$() -> Kiln.ShippedCaveMask!
+Kiln.ShippedCaveMask.Area.get -> Kiln.WorldBox
+Kiln.ShippedCaveMask.Area.init -> void
+Kiln.ShippedCaveMask.CaveFlags.get -> byte[]!
+Kiln.ShippedCaveMask.CaveFlags.init -> void
+Kiln.ShippedCaveMask.CellMetres.get -> double
+Kiln.ShippedCaveMask.CellMetres.init -> void
+Kiln.ShippedCaveMask.Columns.get -> int
+Kiln.ShippedCaveMask.Columns.init -> void
+Kiln.ShippedCaveMask.Deconstruct(out Kiln.WorldBox Area, out int Columns, out int Rows, out double CellMetres, out byte[]! CaveFlags, out float[]! RoofY) -> void
+Kiln.ShippedCaveMask.Equals(Kiln.ShippedCaveMask? other) -> bool
+Kiln.ShippedCaveMask.HasCave(int column, int row) -> bool
+Kiln.ShippedCaveMask.RoofY.get -> float[]!
+Kiln.ShippedCaveMask.RoofY.init -> void
+Kiln.ShippedCaveMask.Rows.get -> int
+Kiln.ShippedCaveMask.Rows.init -> void
+Kiln.ShippedCaveMask.ShippedCaveMask(Kiln.WorldBox Area, int Columns, int Rows, double CellMetres, byte[]! CaveFlags, float[]! RoofY) -> void
+Kiln.ShippedWaterHit
+Kiln.ShippedWaterHit.BottomY.get -> double
+Kiln.ShippedWaterHit.BottomY.init -> void
+Kiln.ShippedWaterHit.ContainsY(double y) -> bool
+Kiln.ShippedWaterHit.Deconstruct(out double BottomY, out double SurfaceY, out double Depth) -> void
+Kiln.ShippedWaterHit.Depth.get -> double
+Kiln.ShippedWaterHit.Depth.init -> void
+Kiln.ShippedWaterHit.Equals(Kiln.ShippedWaterHit other) -> bool
+Kiln.ShippedWaterHit.ShippedWaterHit() -> void
+Kiln.ShippedWaterHit.ShippedWaterHit(double BottomY, double SurfaceY, double Depth) -> void
+Kiln.ShippedWaterHit.SurfaceY.get -> double
+Kiln.ShippedWaterHit.SurfaceY.init -> void
+Kiln.ShippedWaterMask
+Kiln.ShippedWaterMask.<Clone>$() -> Kiln.ShippedWaterMask!
+Kiln.ShippedWaterMask.Area.get -> Kiln.WorldBox
+Kiln.ShippedWaterMask.Area.init -> void
+Kiln.ShippedWaterMask.Columns.get -> int
+Kiln.ShippedWaterMask.Columns.init -> void
+Kiln.ShippedWaterMask.Deconstruct(out Kiln.WorldBox Area, out int Columns, out int Rows, out float[]! SurfaceY) -> void
+Kiln.ShippedWaterMask.Equals(Kiln.ShippedWaterMask? other) -> bool
+Kiln.ShippedWaterMask.HasWater(int column, int row) -> bool
+Kiln.ShippedWaterMask.Rows.get -> int
+Kiln.ShippedWaterMask.Rows.init -> void
+Kiln.ShippedWaterMask.ShippedWaterMask(Kiln.WorldBox Area, int Columns, int Rows, float[]! SurfaceY) -> void
+Kiln.ShippedWaterMask.SurfaceY.get -> float[]!
+Kiln.ShippedWaterMask.SurfaceY.init -> void
 Kiln.ShrineFoundEvent
 Kiln.ShrineFoundEvent.Shrine.get -> Kiln.FlameShrine!
 Kiln.ShrineKind
 Kiln.ShrineKind.Sanctum = 1 -> Kiln.ShrineKind
 Kiln.ShrineKind.Shrine = 0 -> Kiln.ShrineKind
+Kiln.ShroudPatch
+Kiln.ShroudPatch.Cleared.get -> bool
+Kiln.ShroudPatch.GameCleared.get -> bool
+Kiln.ShroudPatch.ModId.get -> string?
+Kiln.ShroudPatch.MyChoice.get -> bool?
+Kiln.ShroudPatch.Root.get -> Kiln.ShroudRoot!
+Kiln.ShroudPatchChangedEvent
+Kiln.ShroudPatchChangedEvent.After.get -> Kiln.ShroudPatch!
+Kiln.ShroudPatchChangedEvent.Before.get -> Kiln.ShroudPatch!
+Kiln.ShroudPatches
 Kiln.ShroudRoot
 Kiln.ShroudRoot.<Clone>$() -> Kiln.ShroudRoot!
 Kiln.ShroudRoot.Deconstruct(out string! Id, out string! Region, out bool ElixirWell, out int SkillPoints, out Kiln.WorldPosition? Position, out Kiln.ProgressFact! Destruction) -> void
@@ -1897,9 +2187,46 @@ Kiln.SurvivorSummoningEvent.Position.get -> Kiln.WorldPosition?
 Kiln.SurvivorSummoningEvent.Survivor.get -> Kiln.SurvivorId
 Kiln.SurvivorToolGivenEvent
 Kiln.Survivors
+Kiln.TerrainRoofHit
+Kiln.TerrainRoofHit.Deconstruct(out bool UnderRoof, out bool InSolid, out double? FloorY, out double? RoofY, out double? Headroom) -> void
+Kiln.TerrainRoofHit.Equals(Kiln.TerrainRoofHit other) -> bool
+Kiln.TerrainRoofHit.FloorY.get -> double?
+Kiln.TerrainRoofHit.FloorY.init -> void
+Kiln.TerrainRoofHit.Headroom.get -> double?
+Kiln.TerrainRoofHit.Headroom.init -> void
+Kiln.TerrainRoofHit.InSolid.get -> bool
+Kiln.TerrainRoofHit.InSolid.init -> void
+Kiln.TerrainRoofHit.RoofY.get -> double?
+Kiln.TerrainRoofHit.RoofY.init -> void
+Kiln.TerrainRoofHit.TerrainRoofHit() -> void
+Kiln.TerrainRoofHit.TerrainRoofHit(bool UnderRoof, bool InSolid, double? FloorY, double? RoofY, double? Headroom) -> void
+Kiln.TerrainRoofHit.UnderRoof.get -> bool
+Kiln.TerrainRoofHit.UnderRoof.init -> void
 Kiln.WithheldExperienceKind
 Kiln.WithheldExperienceKind.Knowledge = 1 -> Kiln.WithheldExperienceKind
 Kiln.WithheldExperienceKind.QuestReward = 2 -> Kiln.WithheldExperienceKind
+Kiln.WorldBox
+Kiln.WorldBox.Contains(Kiln.WorldPosition position) -> bool
+Kiln.WorldBox.Contains(double x, double y, double z) -> bool
+Kiln.WorldBox.Deconstruct(out double MinX, out double MinZ, out double MaxX, out double MaxZ, out double? MinY, out double? MaxY) -> void
+Kiln.WorldBox.Depth.get -> double
+Kiln.WorldBox.Equals(Kiln.WorldBox other) -> bool
+Kiln.WorldBox.IsValid.get -> bool
+Kiln.WorldBox.MaxX.get -> double
+Kiln.WorldBox.MaxX.init -> void
+Kiln.WorldBox.MaxY.get -> double?
+Kiln.WorldBox.MaxY.init -> void
+Kiln.WorldBox.MaxZ.get -> double
+Kiln.WorldBox.MaxZ.init -> void
+Kiln.WorldBox.MinX.get -> double
+Kiln.WorldBox.MinX.init -> void
+Kiln.WorldBox.MinY.get -> double?
+Kiln.WorldBox.MinY.init -> void
+Kiln.WorldBox.MinZ.get -> double
+Kiln.WorldBox.MinZ.init -> void
+Kiln.WorldBox.Width.get -> double
+Kiln.WorldBox.WorldBox() -> void
+Kiln.WorldBox.WorldBox(double MinX, double MinZ, double MaxX, double MaxZ, double? MinY = null, double? MaxY = null) -> void
 Kiln.WorldDifficulty
 Kiln.WorldDifficulty.<Clone>$() -> Kiln.WorldDifficulty!
 Kiln.WorldDifficulty.Deconstruct(out string? Preset, out System.Collections.Generic.IReadOnlyDictionary<string!, object!>! Settings) -> void
@@ -1911,6 +2238,36 @@ Kiln.WorldDifficulty.Preset.init -> void
 Kiln.WorldDifficulty.Settings.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object!>!
 Kiln.WorldDifficulty.Settings.init -> void
 Kiln.WorldDifficulty.WorldDifficulty(string? Preset, System.Collections.Generic.IReadOnlyDictionary<string!, object!>! Settings) -> void
+Kiln.WorldFind
+Kiln.WorldFind.<Clone>$() -> Kiln.WorldFind!
+Kiln.WorldFind.Deconstruct(out Kiln.WorldPosition Position, out string! Template, out System.Guid TemplateGuid, out uint NameTag, out uint LootId, out Kiln.EntityId Entity, out bool? Opened, out bool? Looted, out bool? Toggled) -> void
+Kiln.WorldFind.DisplayName.get -> string!
+Kiln.WorldFind.DisplayNameIn(string? language) -> string!
+Kiln.WorldFind.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.WorldFind.Entity.get -> Kiln.EntityId
+Kiln.WorldFind.Entity.init -> void
+Kiln.WorldFind.Equals(Kiln.WorldFind? other) -> bool
+Kiln.WorldFind.Loaded.get -> bool
+Kiln.WorldFind.LootId.get -> uint
+Kiln.WorldFind.LootId.init -> void
+Kiln.WorldFind.Looted.get -> bool?
+Kiln.WorldFind.Looted.init -> void
+Kiln.WorldFind.NameTag.get -> uint
+Kiln.WorldFind.NameTag.init -> void
+Kiln.WorldFind.Opened.get -> bool?
+Kiln.WorldFind.Opened.init -> void
+Kiln.WorldFind.Position.get -> Kiln.WorldPosition
+Kiln.WorldFind.Position.init -> void
+Kiln.WorldFind.Template.get -> string!
+Kiln.WorldFind.Template.init -> void
+Kiln.WorldFind.TemplateGuid.get -> System.Guid
+Kiln.WorldFind.TemplateGuid.init -> void
+Kiln.WorldFind.Toggled.get -> bool?
+Kiln.WorldFind.Toggled.init -> void
+Kiln.WorldFind.WorldFind(Kiln.WorldPosition Position, string! Template, System.Guid TemplateGuid, uint NameTag, uint LootId, Kiln.EntityId Entity, bool? Opened, bool? Looted, bool? Toggled) -> void
+Kiln.WorldFindKind
+Kiln.WorldFindKind.DisplayName.get -> string!
+Kiln.WorldFinds
 Kiln.WorldIndexState
 Kiln.WorldIndexState.Building = 1 -> Kiln.WorldIndexState
 Kiln.WorldIndexState.Failed = 3 -> Kiln.WorldIndexState
@@ -1969,41 +2326,8 @@ Kiln.WorldProgressStatus.WorldProgressStatus(bool Knowledge, bool World, bool Se
 [KILNX001]static Kiln.QuestInput.SetInventory(Kiln.QuestHolder h, string! item, int count) -> void
 [KILNX001]static Kiln.QuestInput.SetLevel(Kiln.QuestHolder h, int level) -> void
 [KILNX001]static Kiln.QuestInput.Talk(Kiln.QuestHolder h, string! npc, uint line = 0, string? node = null, string? modId = null) -> void
-[KILNX002]Kiln.LocalJournal
-[KILNX002]Kiln.LocalJournalReading
-[KILNX002]Kiln.LocalJournalReading.DisplayName.get -> string!
-[KILNX002]Kiln.LocalJournalReading.IsMet(int index) -> bool
-[KILNX002]Kiln.LocalJournalReading.KnowledgeVersion.get -> uint
-[KILNX002]Kiln.LocalJournalReading.MetCount.get -> int
-[KILNX002]Kiln.LocalJournalReading.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
-[KILNX002]Kiln.LocalJournalReading.Reason.get -> string?
-[KILNX002]Kiln.LocalJournalReading.Revision.get -> ulong
-[KILNX002]Kiln.LocalJournalReading.States.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalJournalState>!
-[KILNX002]Kiln.LocalJournalReading.Status.get -> Kiln.LocalJournalStatus
-[KILNX002]Kiln.LocalJournalReading.this[int index].get -> Kiln.LocalJournalState
-[KILNX002]Kiln.LocalJournalState
-[KILNX002]Kiln.LocalJournalState.Met = 2 -> Kiln.LocalJournalState
-[KILNX002]Kiln.LocalJournalState.Unknown = 0 -> Kiln.LocalJournalState
-[KILNX002]Kiln.LocalJournalState.Unmet = 1 -> Kiln.LocalJournalState
-[KILNX002]Kiln.LocalJournalStatus
-[KILNX002]Kiln.LocalJournalStatus.NoWorld = 1 -> Kiln.LocalJournalStatus
-[KILNX002]Kiln.LocalJournalStatus.Off = 0 -> Kiln.LocalJournalStatus
-[KILNX002]Kiln.LocalJournalStatus.Reading = 2 -> Kiln.LocalJournalStatus
-[KILNX002]Kiln.LocalJournalStatus.Ready = 3 -> Kiln.LocalJournalStatus
-[KILNX002]Kiln.LocalJournalWatch
-[KILNX002]Kiln.LocalJournalWatch.DisplayName.get -> string!
-[KILNX002]Kiln.LocalJournalWatch.Dispose() -> void
-[KILNX002]Kiln.LocalJournalWatch.IsDisposed.get -> bool
-[KILNX002]Kiln.LocalJournalWatch.Mode.get -> Kiln.KnowledgeMode
-[KILNX002]Kiln.LocalJournalWatch.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
-[KILNX002]Kiln.LocalJournalWatch.Read() -> Kiln.LocalJournalReading!
-[KILNX002]Kiln.LocalJournalWatch.Revision.get -> ulong
-[KILNX002]Kiln.LocalJournalWatch.Status.get -> Kiln.LocalJournalStatus
-[KILNX002]const Kiln.LocalJournal.MaxQueries = 4096 -> int
-[KILNX002]override Kiln.LocalJournalReading.ToString() -> string!
-[KILNX002]override Kiln.LocalJournalWatch.ToString() -> string!
-[KILNX002]static Kiln.LocalJournal.Available.get -> bool
-[KILNX002]static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!
+const Kiln.LocalJournal.MaxQueries = 4096 -> int
+const Kiln.LocalNpcDialogue.Capability = "quests.local_npc_dialogue" -> string!
 const Kiln.NativeQuests.RosterPage = 64 -> int
 const Kiln.Survivors.AssignCapability = "survivors.assign" -> string!
 const Kiln.Survivors.MaxBedSearch = 16 -> double
@@ -2011,6 +2335,7 @@ const Kiln.Survivors.ReadCapability = "survivors.read" -> string!
 const Kiln.Survivors.RecruitCapability = "survivors.recruit" -> string!
 const Kiln.Survivors.SummonCapability = "survivors.summon" -> string!
 const Kiln.Survivors.SummoningCapability = "survivors.summoning" -> string!
+const Kiln.WorldFinds.MaxMaskCells = 16777216 -> int
 override Kiln.Boss.Equals(object? obj) -> bool
 override Kiln.Boss.GetHashCode() -> int
 override Kiln.Boss.ToString() -> string!
@@ -2043,6 +2368,18 @@ override Kiln.FlameShrine.ToString() -> string!
 override Kiln.FlameStatus.Equals(object? obj) -> bool
 override Kiln.FlameStatus.GetHashCode() -> int
 override Kiln.FlameStatus.ToString() -> string!
+override Kiln.GuideCategoryDefinition.ToString() -> string!
+override Kiln.GuideDefinition.ToString() -> string!
+override Kiln.GuidePageDefinition.ToString() -> string!
+override Kiln.GuidePageState.Equals(object? obj) -> bool
+override Kiln.GuidePageState.GetHashCode() -> int
+override Kiln.GuidePageState.ToString() -> string!
+override Kiln.GuideResult.Equals(object? obj) -> bool
+override Kiln.GuideResult.GetHashCode() -> int
+override Kiln.GuideResult.ToString() -> string!
+override Kiln.GuideState.Equals(object? obj) -> bool
+override Kiln.GuideState.GetHashCode() -> int
+override Kiln.GuideState.ToString() -> string!
 override Kiln.JournalQuest.Equals(object? obj) -> bool
 override Kiln.JournalQuest.GetHashCode() -> int
 override Kiln.JournalQuest.ToString() -> string!
@@ -2107,9 +2444,19 @@ override Kiln.KnowledgeStatus.Equals(object? obj) -> bool
 override Kiln.KnowledgeStatus.GetHashCode() -> int
 override Kiln.KnowledgeStatus.ToString() -> string!
 override Kiln.KnowledgeValue.GetHashCode() -> int
+override Kiln.LocalJournalReading.ToString() -> string!
+override Kiln.LocalJournalWatch.ToString() -> string!
+override Kiln.LocalNpcDialogueOption.ToString() -> string!
+override Kiln.LocalNpcDialogueSnapshot.ToString() -> string!
 override Kiln.NativeComputed.Equals(object? obj) -> bool
 override Kiln.NativeComputed.GetHashCode() -> int
 override Kiln.NativeComputed.ToString() -> string!
+override Kiln.NativeGuideInfo.Equals(object? obj) -> bool
+override Kiln.NativeGuideInfo.GetHashCode() -> int
+override Kiln.NativeGuideInfo.ToString() -> string!
+override Kiln.NativeGuidePageInfo.Equals(object? obj) -> bool
+override Kiln.NativeGuidePageInfo.GetHashCode() -> int
+override Kiln.NativeGuidePageInfo.ToString() -> string!
 override Kiln.NativeLineInfo.Equals(object? obj) -> bool
 override Kiln.NativeLineInfo.GetHashCode() -> int
 override Kiln.NativeLineInfo.ToString() -> string!
@@ -2176,6 +2523,14 @@ override Kiln.RosterUnlockChangedEvent.ToString() -> string!
 override Kiln.RosterWorldResult.Equals(object? obj) -> bool
 override Kiln.RosterWorldResult.GetHashCode() -> int
 override Kiln.RosterWorldResult.ToString() -> string!
+override Kiln.ShippedCaveMask.Equals(object? obj) -> bool
+override Kiln.ShippedCaveMask.GetHashCode() -> int
+override Kiln.ShippedCaveMask.ToString() -> string!
+override Kiln.ShippedWaterHit.GetHashCode() -> int
+override Kiln.ShippedWaterHit.ToString() -> string!
+override Kiln.ShippedWaterMask.Equals(object? obj) -> bool
+override Kiln.ShippedWaterMask.GetHashCode() -> int
+override Kiln.ShippedWaterMask.ToString() -> string!
 override Kiln.ShrineFoundEvent.ToString() -> string!
 override Kiln.ShroudRoot.Equals(object? obj) -> bool
 override Kiln.ShroudRoot.GetHashCode() -> int
@@ -2208,9 +2563,17 @@ override Kiln.SurvivorSummonAcceptedEvent.ToString() -> string!
 override Kiln.SurvivorSummonedEvent.ToString() -> string!
 override Kiln.SurvivorSummoningEvent.ToString() -> string!
 override Kiln.SurvivorToolGivenEvent.ToString() -> string!
+override Kiln.TerrainRoofHit.GetHashCode() -> int
+override Kiln.TerrainRoofHit.ToString() -> string!
+override Kiln.WorldBox.GetHashCode() -> int
+override Kiln.WorldBox.ToString() -> string!
 override Kiln.WorldDifficulty.Equals(object? obj) -> bool
 override Kiln.WorldDifficulty.GetHashCode() -> int
 override Kiln.WorldDifficulty.ToString() -> string!
+override Kiln.WorldFind.Equals(object? obj) -> bool
+override Kiln.WorldFind.GetHashCode() -> int
+override Kiln.WorldFind.ToString() -> string!
+override Kiln.WorldFindKind.ToString() -> string!
 override Kiln.WorldProgressStatus.Equals(object? obj) -> bool
 override Kiln.WorldProgressStatus.GetHashCode() -> int
 override Kiln.WorldProgressStatus.ToString() -> string!
@@ -2239,6 +2602,28 @@ static Kiln.FlameShrine.operator !=(Kiln.FlameShrine? left, Kiln.FlameShrine? ri
 static Kiln.FlameShrine.operator ==(Kiln.FlameShrine? left, Kiln.FlameShrine? right) -> bool
 static Kiln.FlameStatus.operator !=(Kiln.FlameStatus? left, Kiln.FlameStatus? right) -> bool
 static Kiln.FlameStatus.operator ==(Kiln.FlameStatus? left, Kiln.FlameStatus? right) -> bool
+static Kiln.GuideCategoryDefinition.Custom(string! id, Kiln.UiText! title, string? art = null, (float X, float Y)? pivot = null, float? scale = null) -> Kiln.GuideCategoryDefinition!
+static Kiln.GuideCategoryDefinition.FromGame(uint tagId) -> Kiln.GuideCategoryDefinition!
+static Kiln.GuideCategoryDefinition.Reference(string! id) -> Kiln.GuideCategoryDefinition!
+static Kiln.GuidePageState.operator !=(Kiln.GuidePageState? left, Kiln.GuidePageState? right) -> bool
+static Kiln.GuidePageState.operator ==(Kiln.GuidePageState? left, Kiln.GuidePageState? right) -> bool
+static Kiln.GuideResult.operator !=(Kiln.GuideResult? left, Kiln.GuideResult? right) -> bool
+static Kiln.GuideResult.operator ==(Kiln.GuideResult? left, Kiln.GuideResult? right) -> bool
+static Kiln.GuideState.operator !=(Kiln.GuideState? left, Kiln.GuideState? right) -> bool
+static Kiln.GuideState.operator ==(Kiln.GuideState? left, Kiln.GuideState? right) -> bool
+static Kiln.Guides.Define(Kiln.GuideDefinition! guide) -> Kiln.GuideDefinition!
+static Kiln.Guides.Definitions.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuideDefinition!>!
+static Kiln.Guides.Find(string! id, string? modId = null) -> Kiln.GuideDefinition?
+static Kiln.Guides.IsUnlocked(Kiln.Player! player, string! guide, string? page = null) -> bool
+static Kiln.Guides.IsUnlocked(Kiln.QuestHolder holder, string! guide, string? page = null) -> bool
+static Kiln.Guides.Lock(Kiln.Player! player, string! guide, string? page = null) -> Kiln.GuideResult!
+static Kiln.Guides.Lock(Kiln.QuestHolder holder, string! guide, string? page = null) -> Kiln.GuideResult!
+static Kiln.Guides.State(Kiln.Player! player, string! guide) -> Kiln.GuideState?
+static Kiln.Guides.State(Kiln.QuestHolder holder, string! guide) -> Kiln.GuideState?
+static Kiln.Guides.States(Kiln.Player! player) -> System.Collections.Generic.IReadOnlyList<Kiln.GuideState!>!
+static Kiln.Guides.States(Kiln.QuestHolder holder) -> System.Collections.Generic.IReadOnlyList<Kiln.GuideState!>!
+static Kiln.Guides.Unlock(Kiln.Player! player, string! guide, string? page = null) -> Kiln.GuideResult!
+static Kiln.Guides.Unlock(Kiln.QuestHolder holder, string! guide, string? page = null) -> Kiln.GuideResult!
 static Kiln.Journal.Find(string! name) -> Kiln.JournalQuest?
 static Kiln.Journal.Find(uint entryId) -> Kiln.JournalQuest?
 static Kiln.Journal.Quests() -> System.Collections.Generic.IReadOnlyList<Kiln.JournalQuest!>!
@@ -2326,10 +2711,25 @@ static Kiln.KnowledgeStatus.operator !=(Kiln.KnowledgeStatus? left, Kiln.Knowled
 static Kiln.KnowledgeStatus.operator ==(Kiln.KnowledgeStatus? left, Kiln.KnowledgeStatus? right) -> bool
 static Kiln.KnowledgeValue.operator !=(Kiln.KnowledgeValue left, Kiln.KnowledgeValue right) -> bool
 static Kiln.KnowledgeValue.operator ==(Kiln.KnowledgeValue left, Kiln.KnowledgeValue right) -> bool
+static Kiln.LocalJournal.Available.get -> bool
+static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!
+static Kiln.LocalNpcDialogue.Available.get -> bool
+static Kiln.LocalNpcDialogue.Changed -> System.Action<ulong>?
+static Kiln.LocalNpcDialogue.LoadedNpcs() -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+static Kiln.LocalNpcDialogue.Read(Kiln.EntityId npc) -> Kiln.LocalNpcDialogueSnapshot!
+static Kiln.LocalNpcDialogue.Revision.get -> ulong
+static Kiln.LocalNpcDialogue.Status.get -> Kiln.LocalNpcDialogueStatus
 static Kiln.NativeComputed.operator !=(Kiln.NativeComputed? left, Kiln.NativeComputed? right) -> bool
 static Kiln.NativeComputed.operator ==(Kiln.NativeComputed? left, Kiln.NativeComputed? right) -> bool
+static Kiln.NativeGuideInfo.operator !=(Kiln.NativeGuideInfo? left, Kiln.NativeGuideInfo? right) -> bool
+static Kiln.NativeGuideInfo.operator ==(Kiln.NativeGuideInfo? left, Kiln.NativeGuideInfo? right) -> bool
+static Kiln.NativeGuidePageInfo.operator !=(Kiln.NativeGuidePageInfo? left, Kiln.NativeGuidePageInfo? right) -> bool
+static Kiln.NativeGuidePageInfo.operator ==(Kiln.NativeGuidePageInfo? left, Kiln.NativeGuidePageInfo? right) -> bool
 static Kiln.NativeIds.Derive(string! mod, string! kind, string! name) -> System.Guid
 static Kiln.NativeIds.Fnv(System.Guid g) -> uint
+static Kiln.NativeIds.Guide(string! mod, string! id) -> uint
+static Kiln.NativeIds.GuideCategory(string! mod, string! id) -> uint
+static Kiln.NativeIds.GuidePage(string! mod, string! guide, string! page) -> uint
 static Kiln.NativeIds.Knowledge(string! mod, string! name) -> uint
 static Kiln.NativeIds.Line(string! mod, string! dialogue, string! node, int option) -> uint
 static Kiln.NativeLineInfo.operator !=(Kiln.NativeLineInfo? left, Kiln.NativeLineInfo? right) -> bool
@@ -2350,6 +2750,7 @@ static Kiln.NativeQuests.GetClientUnlock(uint npcId, Kiln.CapacityWorldToken cli
 static Kiln.NativeQuests.GetRosterBudget(Kiln.CapacityWorldToken world) -> Kiln.CapacityQueryResult!
 static Kiln.NativeQuests.GetServerRosterWorld() -> Kiln.RosterWorldResult!
 static Kiln.NativeQuests.GetUnlock(uint npcId, Kiln.CapacityWorldToken serverWorld) -> Kiln.NpcUnlockResult!
+static Kiln.NativeQuests.Guide(string! fullId) -> Kiln.NativeGuideInfo?
 static Kiln.NativeQuests.Holds(Kiln.NativeComputed! c, Kiln.QuestHolder holder) -> bool
 static Kiln.NativeQuests.KnowledgeId(string! mod, string! name) -> uint?
 static Kiln.NativeQuests.ManifestJson.get -> string!
@@ -2414,6 +2815,7 @@ static Kiln.QuestRecord.CounterKey(string! step, int objective) -> string!
 static Kiln.QuestResult.operator !=(Kiln.QuestResult? left, Kiln.QuestResult? right) -> bool
 static Kiln.QuestResult.operator ==(Kiln.QuestResult? left, Kiln.QuestResult? right) -> bool
 static Kiln.Quests.Abandon(string! quest, Kiln.QuestHolder holder) -> Kiln.QuestResult!
+static Kiln.Quests.Actions.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.Quests.Advance(string! quest, Kiln.QuestHolder holder, string? step = null, bool force = false) -> System.Threading.Tasks.Task<Kiln.QuestResult!>!
 static Kiln.Quests.Available.get -> bool
 static Kiln.Quests.BindNpc(string! fullNpcId, Kiln.EntityId entity) -> void
@@ -2430,12 +2832,15 @@ static Kiln.Quests.EnsureStarted() -> void
 static Kiln.Quests.Evaluate(Kiln.QuestCondition! condition, Kiln.QuestContext! context) -> bool
 static Kiln.Quests.Fail(string! quest, Kiln.QuestHolder holder, string! reason = "") -> Kiln.QuestResult!
 static Kiln.Quests.Find(string! id, string? modId = null) -> Kiln.QuestDefinition?
+static Kiln.Quests.FindAction(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.Quests.FindPredicate(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.Quests.LineResolver.get -> System.Func<string!, string!, uint?>?
 static Kiln.Quests.LineResolver.set -> void
 static Kiln.Quests.NpcDefinitions.get -> System.Collections.Generic.IReadOnlyList<Kiln.QuestNpcDefinition!>!
 static Kiln.Quests.Of(Kiln.EntityId player) -> Kiln.QuestLog!
 static Kiln.Quests.Of(Kiln.Player! player) -> Kiln.QuestLog!
 static Kiln.Quests.PlaceOf(string! quest, string! step) -> Kiln.WorldPosition?
+static Kiln.Quests.Predicates.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.Quests.Progress(string! quest, Kiln.QuestHolder holder) -> Kiln.QuestProgress?
 static Kiln.Quests.ProgressOf(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.QuestProgress!>!
 static Kiln.Quests.ProgressOf(Kiln.QuestHolder holder) -> System.Collections.Generic.IReadOnlyList<Kiln.QuestProgress!>!
@@ -2455,6 +2860,14 @@ static Kiln.Quests.TrackedBy(Kiln.QuestHolder holder) -> string?
 static Kiln.Quests.WaypointCounters.get -> (ulong Requests, ulong Written)
 static Kiln.RosterWorldResult.operator !=(Kiln.RosterWorldResult? left, Kiln.RosterWorldResult? right) -> bool
 static Kiln.RosterWorldResult.operator ==(Kiln.RosterWorldResult? left, Kiln.RosterWorldResult? right) -> bool
+static Kiln.ShippedCaveMask.operator !=(Kiln.ShippedCaveMask? left, Kiln.ShippedCaveMask? right) -> bool
+static Kiln.ShippedCaveMask.operator ==(Kiln.ShippedCaveMask? left, Kiln.ShippedCaveMask? right) -> bool
+static Kiln.ShippedWaterHit.operator !=(Kiln.ShippedWaterHit left, Kiln.ShippedWaterHit right) -> bool
+static Kiln.ShippedWaterHit.operator ==(Kiln.ShippedWaterHit left, Kiln.ShippedWaterHit right) -> bool
+static Kiln.ShippedWaterMask.operator !=(Kiln.ShippedWaterMask? left, Kiln.ShippedWaterMask? right) -> bool
+static Kiln.ShippedWaterMask.operator ==(Kiln.ShippedWaterMask? left, Kiln.ShippedWaterMask? right) -> bool
+static Kiln.ShroudPatches.Read(string! rootId) -> Kiln.ShroudPatch?
+static Kiln.ShroudPatches.Set(string! rootId, bool? cleared) -> bool
 static Kiln.ShroudRoot.operator !=(Kiln.ShroudRoot? left, Kiln.ShroudRoot? right) -> bool
 static Kiln.ShroudRoot.operator ==(Kiln.ShroudRoot? left, Kiln.ShroudRoot? right) -> bool
 static Kiln.Spire.operator !=(Kiln.Spire? left, Kiln.Spire? right) -> bool
@@ -2483,8 +2896,44 @@ static Kiln.Survivors.Of(Kiln.EntityId npc) -> Kiln.SurvivorInfo?
 static Kiln.Survivors.RecruitWorld(Kiln.SurvivorId id, Kiln.SurvivorRecruitOptions? options = null) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!
 static Kiln.Survivors.Summon(Kiln.SurvivorId id, System.Guid baseId, Kiln.WorldPosition position, float yawDegrees = 0) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!
 static Kiln.Survivors.UnassignBed(Kiln.SurvivorId id, Kiln.SurvivorAssignmentOptions! options) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!
+static Kiln.TerrainRoofHit.operator !=(Kiln.TerrainRoofHit left, Kiln.TerrainRoofHit right) -> bool
+static Kiln.TerrainRoofHit.operator ==(Kiln.TerrainRoofHit left, Kiln.TerrainRoofHit right) -> bool
+static Kiln.WorldBox.Around(Kiln.WorldPosition center, double radius, double? halfHeight = null) -> Kiln.WorldBox
+static Kiln.WorldBox.WholeWorld.get -> Kiln.WorldBox
+static Kiln.WorldBox.operator !=(Kiln.WorldBox left, Kiln.WorldBox right) -> bool
+static Kiln.WorldBox.operator ==(Kiln.WorldBox left, Kiln.WorldBox right) -> bool
 static Kiln.WorldDifficulty.operator !=(Kiln.WorldDifficulty? left, Kiln.WorldDifficulty? right) -> bool
 static Kiln.WorldDifficulty.operator ==(Kiln.WorldDifficulty? left, Kiln.WorldDifficulty? right) -> bool
+static Kiln.WorldFind.operator !=(Kiln.WorldFind? left, Kiln.WorldFind? right) -> bool
+static Kiln.WorldFind.operator ==(Kiln.WorldFind? left, Kiln.WorldFind? right) -> bool
+static Kiln.WorldFindKind.All(params Kiln.WorldFindKind![]! kinds) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.Any(params Kiln.WorldFindKind![]! kinds) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.ByComponent(string! componentName) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.ByTemplate(System.Guid templateGuid) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.ByTemplate(string! nameOrPattern) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.Chests.get -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.FishingSpots.get -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.LoreNotes.get -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.PearlClams.get -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.SecretDoors.get -> Kiln.WorldFindKind!
+static Kiln.WorldFinds.InBox(Kiln.WorldBox box, Kiln.WorldFindKind! kind, bool includeState = true) -> System.Collections.Generic.IReadOnlyList<Kiln.WorldFind!>!
+static Kiln.WorldFinds.InWater(Kiln.WorldPosition at) -> bool
+static Kiln.WorldFinds.Near(Kiln.WorldPosition at, double radius, Kiln.WorldFindKind! kind, bool includeState = true) -> System.Collections.Generic.IReadOnlyList<Kiln.WorldFind!>!
+static Kiln.WorldFinds.Pending(Kiln.WorldBox box) -> bool
+static Kiln.WorldFinds.ReadCaveMask(Kiln.WorldBox area, int columns, int rows, double minHeadroom = 2.5, double minRoofThickness = 2) -> Kiln.ShippedCaveMask?
+static Kiln.WorldFinds.ReadWaterMask(Kiln.WorldBox area, int columns, int rows) -> Kiln.ShippedWaterMask?
+static Kiln.WorldFinds.Ready.get -> bool
+static Kiln.WorldFinds.RefreshState(Kiln.WorldFind! find) -> Kiln.WorldFind!
+static Kiln.WorldFinds.RoofAt(Kiln.WorldPosition at, double minHeadroom = 2, double maxSearchHeight = 256) -> Kiln.TerrainRoofHit?
+static Kiln.WorldFinds.State.get -> Kiln.WorldIndexState
+static Kiln.WorldFinds.TerrainAvailable.get -> bool
+static Kiln.WorldFinds.TerrainUnavailableReason.get -> string!
+static Kiln.WorldFinds.UnderTerrainRoof(Kiln.WorldPosition at) -> bool
+static Kiln.WorldFinds.WaterAt(Kiln.WorldPosition at) -> Kiln.ShippedWaterHit?
+static Kiln.WorldFinds.WaterAvailable.get -> bool
+static Kiln.WorldFinds.WaterColumnsAt(double x, double z) -> System.Collections.Generic.IReadOnlyList<Kiln.ShippedWaterHit>!
+static Kiln.WorldFinds.WaterUnavailableReason.get -> string!
+static Kiln.WorldFinds.WhenReady(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
 static Kiln.WorldProgress.Available.get -> bool
 static Kiln.WorldProgress.Boss(string! id) -> Kiln.Boss?
 static Kiln.WorldProgress.Bosses.get -> System.Collections.Generic.IReadOnlyList<Kiln.Boss!>!
@@ -2525,4 +2974,7 @@ static Kiln.WorldProgressStatus.operator ==(Kiln.WorldProgressStatus? left, Kiln
 ~override Kiln.NativeWanted.Equals(object obj) -> bool
 ~override Kiln.NativeWanted.ToString() -> string
 ~override Kiln.QuestHolder.Equals(object obj) -> bool
+~override Kiln.ShippedWaterHit.Equals(object obj) -> bool
 ~override Kiln.SurvivorId.Equals(object obj) -> bool
+~override Kiln.TerrainRoofHit.Equals(object obj) -> bool
+~override Kiln.WorldBox.Equals(object obj) -> bool

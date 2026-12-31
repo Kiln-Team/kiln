@@ -350,6 +350,9 @@ Kiln.ConfigEntry.Path.init -> void
 Kiln.ConfigEntry.PendingRestart.get -> bool
 Kiln.ConfigEntry.Personal.get -> string?
 Kiln.ConfigEntry.Personal.init -> void
+Kiln.ConfigEntry.Preview.get -> Kiln.ConfigPreview?
+Kiln.ConfigEntry.Preview.init -> void
+Kiln.ConfigEntry.PreviewFor(string! option) -> Kiln.ConfigPreview?
 Kiln.ConfigEntry.RequiresRestart.get -> bool
 Kiln.ConfigEntry.RequiresRestart.init -> void
 Kiln.ConfigEntry.ServerReads.get -> bool
@@ -366,6 +369,8 @@ Kiln.ConfigEntry.Synced.get -> bool
 Kiln.ConfigEntry.Synced.init -> void
 Kiln.ConfigEntry.Type.get -> string!
 Kiln.ConfigEntry.Type.init -> void
+Kiln.ConfigEntry.Unit.get -> string?
+Kiln.ConfigEntry.Unit.init -> void
 Kiln.ConfigEntry.Value.get -> object?
 Kiln.ConfigEntry.Value.init -> void
 Kiln.ConfigFile
@@ -409,6 +414,23 @@ Kiln.ConfigKind
 Kiln.ConfigKind.Client = 2 -> Kiln.ConfigKind
 Kiln.ConfigKind.Common = 0 -> Kiln.ConfigKind
 Kiln.ConfigKind.Server = 1 -> Kiln.ConfigKind
+Kiln.ConfigPreview
+Kiln.ConfigPreview.<Clone>$() -> Kiln.ConfigPreview!
+Kiln.ConfigPreview.ConfigPreview(string! Path) -> void
+Kiln.ConfigPreview.Deconstruct(out string! Path) -> void
+Kiln.ConfigPreview.DisplayName.get -> string!
+Kiln.ConfigPreview.Equals(Kiln.ConfigPreview? other) -> bool
+Kiln.ConfigPreview.FrameCount.get -> int
+Kiln.ConfigPreview.FrameCount.init -> void
+Kiln.ConfigPreview.FrameHeight.get -> int
+Kiln.ConfigPreview.FrameHeight.init -> void
+Kiln.ConfigPreview.FrameWidth.get -> int
+Kiln.ConfigPreview.FrameWidth.init -> void
+Kiln.ConfigPreview.FramesPerSecond.get -> double
+Kiln.ConfigPreview.FramesPerSecond.init -> void
+Kiln.ConfigPreview.IsSpriteSheet.get -> bool
+Kiln.ConfigPreview.Path.get -> string!
+Kiln.ConfigPreview.Path.init -> void
 Kiln.DecisionCompletedEvent
 Kiln.DecisionCompletedEvent.DecisionCompletedEvent(Kiln.DecisionResult! result) -> void
 Kiln.DecisionCompletedEvent.Involves(Kiln.EntityId entity) -> bool
@@ -549,6 +571,7 @@ Kiln.EcsProgramBinding.World.get -> Kiln.WorldKind
 Kiln.EcsProgramBinding.World.init -> void
 Kiln.EcsProgramCallback
 Kiln.EcsProgramContext
+Kiln.EcsProgramContext.ClientIncarnation.get -> uint
 Kiln.EcsProgramContext.EcsProgramContext() -> void
 Kiln.EcsProgramContext.EmitEvent(string! name, System.ReadOnlySpan<byte> data) -> bool
 Kiln.EcsProgramContext.Entity.get -> Kiln.EntityId
@@ -573,8 +596,29 @@ Kiln.EcsProgramRefusedEvent.Reason.get -> string!
 Kiln.EcsProgramRefusedEvent.World.get -> Kiln.WorldKind
 Kiln.EcsPrograms
 Kiln.EmfLua
+Kiln.EmfLua.Exports.get -> System.Collections.Generic.IReadOnlyList<Kiln.EmfLuaExportInfo!>!
 Kiln.EmfLua.Hook(string! member, int major, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> Kiln.EmfLuaHook!
 Kiln.EmfLua.Provide(string! member, int major, System.Func<string!, System.Text.Json.JsonElement, System.Text.Json.JsonElement>! handler, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> void
+Kiln.EmfLuaExportInfo
+Kiln.EmfLuaExportInfo.<Clone>$() -> Kiln.EmfLuaExportInfo!
+Kiln.EmfLuaExportInfo.DisplayName.get -> string!
+Kiln.EmfLuaExportInfo.DisplayName.init -> void
+Kiln.EmfLuaExportInfo.EmfLuaExportInfo() -> void
+Kiln.EmfLuaExportInfo.Equals(Kiln.EmfLuaExportInfo? other) -> bool
+Kiln.EmfLuaExportInfo.Hook.get -> bool
+Kiln.EmfLuaExportInfo.Hook.init -> void
+Kiln.EmfLuaExportInfo.Major.get -> int
+Kiln.EmfLuaExportInfo.Major.init -> void
+Kiln.EmfLuaExportInfo.Member.get -> string!
+Kiln.EmfLuaExportInfo.Member.init -> void
+Kiln.EmfLuaExportInfo.Mine.get -> bool
+Kiln.EmfLuaExportInfo.Mine.init -> void
+Kiln.EmfLuaExportInfo.Mod.get -> string!
+Kiln.EmfLuaExportInfo.Mod.init -> void
+Kiln.EmfLuaExportInfo.Name.get -> string!
+Kiln.EmfLuaExportInfo.Name.init -> void
+Kiln.EmfLuaExportInfo.Role.get -> Kiln.LibraryRole
+Kiln.EmfLuaExportInfo.Role.init -> void
 Kiln.EmfLuaHook
 Kiln.EmfLuaHook.Publish(System.Text.Json.JsonElement value) -> bool
 Kiln.EntityId
@@ -882,6 +926,10 @@ Kiln.GameSystem.World.get -> string!
 Kiln.GameSystem.World.init -> void
 Kiln.GameSystems
 Kiln.GameTexture
+Kiln.GameTreeContext
+Kiln.GameTreeContext.ModId.get -> string!
+Kiln.GameTreeContext.Open.get -> bool
+Kiln.GameTreeContext.Side.get -> Kiln.ModSide
 Kiln.GameType
 Kiln.GameType.Alignment.get -> int
 Kiln.GameType.AllFields.get -> System.Collections.Generic.IEnumerable<Kiln.GameField>!
@@ -960,6 +1008,9 @@ Kiln.ImcMessage.Method.get -> string!
 Kiln.ImcMessage.Payload.get -> object?
 Kiln.ImcMessage.PayloadAs<T>() -> T?
 Kiln.ImcMessage.Sender.get -> string!
+Kiln.ItemIconAttribute
+Kiln.ItemIconAttribute.Item.get -> string!
+Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
 Kiln.ItemId
 Kiln.ItemId.Deconstruct(out uint Value) -> void
 Kiln.ItemId.Equals(Kiln.ItemId other) -> bool
@@ -1083,6 +1134,26 @@ Kiln.KilnUnavailableException
 Kiln.KilnUnavailableException.Capability.get -> string!
 Kiln.KilnUnavailableException.KilnUnavailableException(string! capability, string? reason = null, System.Exception? innerException = null) -> void
 Kiln.KilnUnavailableException.Reason.get -> string?
+Kiln.KnownModInfo
+Kiln.KnownModInfo.<Clone>$() -> Kiln.KnownModInfo!
+Kiln.KnownModInfo.Aliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.KnownModInfo.Aliases.init -> void
+Kiln.KnownModInfo.DisplayName.get -> string!
+Kiln.KnownModInfo.DisplayName.init -> void
+Kiln.KnownModInfo.Equals(Kiln.KnownModInfo? other) -> bool
+Kiln.KnownModInfo.Id.get -> string!
+Kiln.KnownModInfo.Id.init -> void
+Kiln.KnownModInfo.IsEnabled.get -> bool
+Kiln.KnownModInfo.IsEnabled.init -> void
+Kiln.KnownModInfo.IsInstalled.get -> bool
+Kiln.KnownModInfo.IsInstalled.init -> void
+Kiln.KnownModInfo.KnownModInfo() -> void
+Kiln.KnownModInfo.Loader.get -> Kiln.ModLoader
+Kiln.KnownModInfo.Loader.init -> void
+Kiln.KnownModInfo.LoaderName.get -> string!
+Kiln.KnownModInfo.LoaderName.init -> void
+Kiln.KnownModInfo.Version.get -> string!
+Kiln.KnownModInfo.Version.init -> void
 Kiln.LibraryAnswer<T>
 Kiln.LibraryAnswer<T>.LibraryAnswer() -> void
 Kiln.LibraryAnswerExtensions
@@ -1363,6 +1434,8 @@ Kiln.ModInfo.Exports.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.ModInfo.Exports.init -> void
 Kiln.ModInfo.Features.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.ModInfo.Features.init -> void
+Kiln.ModInfo.Icon.get -> string?
+Kiln.ModInfo.Icon.init -> void
 Kiln.ModInfo.Id.get -> string!
 Kiln.ModInfo.Id.init -> void
 Kiln.ModInfo.License.get -> string?
@@ -1400,6 +1473,22 @@ Kiln.ModLibraries.Subscribe<T, TValue>(Kiln.LibraryModifier<T, TValue> key, Syst
 Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryDecision<T> key, System.Func<T, Kiln.LibraryVote>! vote, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!
 Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryNotice<T> key, System.Action<T>! observer, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!
 Kiln.ModLibraries.World.get -> Kiln.LibraryWorld
+Kiln.ModLoader
+Kiln.ModLoader.DllMod = 14 -> Kiln.ModLoader
+Kiln.ModLoader.Ember = 13 -> Kiln.ModLoader
+Kiln.ModLoader.Emf = 4 -> Kiln.ModLoader
+Kiln.ModLoader.Eml = 5 -> Kiln.ModLoader
+Kiln.ModLoader.Enshwick = 11 -> Kiln.ModLoader
+Kiln.ModLoader.Flame = 9 -> Kiln.ModLoader
+Kiln.ModLoader.Greeneye = 8 -> Kiln.ModLoader
+Kiln.ModLoader.Kiln = 1 -> Kiln.ModLoader
+Kiln.ModLoader.Native = 2 -> Kiln.ModLoader
+Kiln.ModLoader.Plugin = 3 -> Kiln.ModLoader
+Kiln.ModLoader.Set = 7 -> Kiln.ModLoader
+Kiln.ModLoader.ShroudForge = 6 -> Kiln.ModLoader
+Kiln.ModLoader.ShroudLink = 12 -> Kiln.ModLoader
+Kiln.ModLoader.Shroudtopia = 10 -> Kiln.ModLoader
+Kiln.ModLoader.Unknown = 0 -> Kiln.ModLoader
 Kiln.ModLocale
 Kiln.ModLocale.Directory.get -> string!
 Kiln.ModLocale.Get(string! key, params object?[]! args) -> string!
@@ -1469,6 +1558,18 @@ Kiln.Mods
 Kiln.ModsLoadedEvent
 Kiln.ModsLoadedEvent.Loaded.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModEntry!>!
 Kiln.ModsLoadedEvent.NotLoaded.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModEntry!>!
+Kiln.NamedCodeInfo
+Kiln.NamedCodeInfo.<Clone>$() -> Kiln.NamedCodeInfo!
+Kiln.NamedCodeInfo.DisplayName.get -> string!
+Kiln.NamedCodeInfo.DisplayName.init -> void
+Kiln.NamedCodeInfo.Equals(Kiln.NamedCodeInfo? other) -> bool
+Kiln.NamedCodeInfo.Mine.get -> bool
+Kiln.NamedCodeInfo.Mine.init -> void
+Kiln.NamedCodeInfo.Mod.get -> string?
+Kiln.NamedCodeInfo.Mod.init -> void
+Kiln.NamedCodeInfo.Name.get -> string!
+Kiln.NamedCodeInfo.Name.init -> void
+Kiln.NamedCodeInfo.NamedCodeInfo() -> void
 Kiln.OverrideInfo
 Kiln.OverrideInfo.<Clone>$() -> Kiln.OverrideInfo!
 Kiln.OverrideInfo.Deconstruct(out string! Mod, out string! Target, out string! Detail) -> void
@@ -1614,6 +1715,18 @@ Kiln.PointVerdict.Pass = 0 -> Kiln.PointVerdict
 Kiln.PointVerdict.Refuse = 2 -> Kiln.PointVerdict
 Kiln.PointVerdict.Set = 1 -> Kiln.PointVerdict
 Kiln.Points
+Kiln.PreviewImageAttribute
+Kiln.PreviewImageAttribute.FrameCount.get -> int
+Kiln.PreviewImageAttribute.FrameCount.set -> void
+Kiln.PreviewImageAttribute.FrameHeight.get -> int
+Kiln.PreviewImageAttribute.FrameHeight.set -> void
+Kiln.PreviewImageAttribute.FrameWidth.get -> int
+Kiln.PreviewImageAttribute.FrameWidth.set -> void
+Kiln.PreviewImageAttribute.FramesPerSecond.get -> double
+Kiln.PreviewImageAttribute.FramesPerSecond.set -> void
+Kiln.PreviewImageAttribute.Path.get -> string!
+Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path) -> void
+Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) -> void
 Kiln.RangeAttribute
 Kiln.RangeAttribute.Max.get -> double
 Kiln.RangeAttribute.Min.get -> double
@@ -1624,6 +1737,8 @@ Kiln.RangeAttribute.SoftMax.set -> void
 Kiln.RangeAttribute.SoftMin.get -> bool
 Kiln.RangeAttribute.SoftMin.set -> void
 Kiln.RangeAttribute.Step.get -> double?
+Kiln.RangeAttribute.Unit.get -> string?
+Kiln.RangeAttribute.Unit.set -> void
 Kiln.Reflected
 Kiln.ReflectedResource
 Kiln.ReflectedResource.Bytes.get -> byte[]!
@@ -1656,8 +1771,58 @@ Kiln.ReflectedValue.Get<T>(string! path) -> T
 Kiln.ReflectedValue.Type.get -> Kiln.GameType!
 Kiln.ReflectedValue.this[string! path].get -> object?
 Kiln.ReflectedValue.this[string! path].set -> void
+Kiln.RegistryContext
+Kiln.RegistryContext.EntryPoint.get -> Kiln.RegistryEntryPoint
+Kiln.RegistryContext.Identity.get -> string!
+Kiln.RegistryContext.ModId.get -> string!
+Kiln.RegistryContext.OffTick.get -> bool
+Kiln.RegistryContext.Pass.get -> Kiln.RegistryPassKind
+Kiln.RegistryContext.Phase.get -> Kiln.RegistryPhase
+Kiln.RegistryContext.World.get -> Kiln.RegistryWorld?
+Kiln.RegistryContextError
+Kiln.RegistryContextError.Closed = 0 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.ReadOnly = 5 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.RuntimeExportUnavailable = 6 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.Unloaded = 1 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.WorldChanged = 4 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.WorldSettingsUnavailable = 3 -> Kiln.RegistryContextError
+Kiln.RegistryContextError.WrongThread = 2 -> Kiln.RegistryContextError
+Kiln.RegistryContextException
+Kiln.RegistryContextException.Code.get -> Kiln.RegistryContextError
+Kiln.RegistryContextException.RegistryContextException(Kiln.RegistryContextError code, string! message) -> void
+Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.GameStart = 1 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.HotReload = 8 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.Manual = 16 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.ModLoad = 2 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPoint.WorldLoad = 4 -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPointsAttribute
+Kiln.RegistryEntryPointsAttribute.Points.get -> Kiln.RegistryEntryPoint
+Kiln.RegistryEntryPointsAttribute.RegistryEntryPointsAttribute(Kiln.RegistryEntryPoint points) -> void
+Kiln.RegistryPassKind
+Kiln.RegistryPassKind.Point = 1 -> Kiln.RegistryPassKind
+Kiln.RegistryPassKind.ReauthoredOffTick = 3 -> Kiln.RegistryPassKind
+Kiln.RegistryPassKind.ReauthoredOnTick = 2 -> Kiln.RegistryPassKind
+Kiln.RegistryPhase
+Kiln.RegistryPhase.Add = 1 -> Kiln.RegistryPhase
+Kiln.RegistryPhase.Alter = 2 -> Kiln.RegistryPhase
+Kiln.RegistryPhase.Final = 3 -> Kiln.RegistryPhase
+Kiln.RegistryReadyPhase
+Kiln.RegistryReadyPhase.Start = 4 -> Kiln.RegistryReadyPhase
+Kiln.RegistryReadyPhase.WorldLoad = 5 -> Kiln.RegistryReadyPhase
 Kiln.RegistryThreadOnlyAttribute
 Kiln.RegistryThreadOnlyAttribute.RegistryThreadOnlyAttribute() -> void
+Kiln.RegistryWorld
+Kiln.RegistryWorld.Deconstruct(out ulong Token, out Kiln.WorldKind Kind, out string? Id) -> void
+Kiln.RegistryWorld.Equals(Kiln.RegistryWorld other) -> bool
+Kiln.RegistryWorld.Id.get -> string?
+Kiln.RegistryWorld.Id.init -> void
+Kiln.RegistryWorld.Kind.get -> Kiln.WorldKind
+Kiln.RegistryWorld.Kind.init -> void
+Kiln.RegistryWorld.RegistryWorld() -> void
+Kiln.RegistryWorld.RegistryWorld(ulong Token, Kiln.WorldKind Kind, string? Id) -> void
+Kiln.RegistryWorld.Token.get -> ulong
+Kiln.RegistryWorld.Token.init -> void
 Kiln.RenderThreadAttribute
 Kiln.RenderThreadAttribute.RenderThreadAttribute() -> void
 Kiln.RequiresCapabilityAttribute
@@ -1710,11 +1875,21 @@ Kiln.ShowWhenAttribute.Greyed.set -> void
 Kiln.ShowWhenAttribute.Setting.get -> string!
 Kiln.ShowWhenAttribute.ShowWhenAttribute(string! setting, params object![]! values) -> void
 Kiln.ShowWhenAttribute.Values.get -> System.Collections.Generic.IReadOnlyList<object!>!
+Kiln.SkippedStart
+Kiln.SkippedStart.CrashSeen.get -> bool
+Kiln.SkippedStart.Id.get -> string!
+Kiln.SkippedStart.Kind.get -> string!
+Kiln.SkippedStart.Loader.get -> Kiln.ModLoader
+Kiln.SkippedStart.Name.get -> string!
+Kiln.SkippedStart.Since.get -> System.DateTimeOffset?
 Kiln.SubscribeAttribute
 Kiln.SubscribeAttribute.Priority.get -> Kiln.EventPriority
 Kiln.SubscribeAttribute.ReceiveCanceled.get -> bool
 Kiln.SubscribeAttribute.ReceiveCanceled.init -> void
 Kiln.SubscribeAttribute.SubscribeAttribute(Kiln.EventPriority priority = Kiln.EventPriority.Normal) -> void
+Kiln.SwatchAttribute
+Kiln.SwatchAttribute.Color.get -> string!
+Kiln.SwatchAttribute.SwatchAttribute(string! color) -> void
 Kiln.SyncedAttribute
 Kiln.SyncedAttribute.SyncedAttribute() -> void
 Kiln.TaskWorkerCaps
@@ -1768,109 +1943,6 @@ Kiln.WorldPosition.Z.init -> void
 [KILNX001]static Kiln.Decisions.LabDecide(Kiln.EntityId subject, bool? allow) -> Kiln.DecisionId
 [KILNX001]static Kiln.Decisions.LabResolveEntity(Kiln.EntityId entity, out Kiln.EventEntityKey key, out Kiln.WorldPosition? position) -> int
 [KILNX001]static Kiln.Decisions.LabWindow(out ulong worldEpoch, out ulong step) -> int
-[KILNX031]Kiln.RegistryContext
-[KILNX031]Kiln.RegistryContext.EntryPoint.get -> Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryContext.Identity.get -> string!
-[KILNX031]Kiln.RegistryContext.ModId.get -> string!
-[KILNX031]Kiln.RegistryContext.OffTick.get -> bool
-[KILNX031]Kiln.RegistryContext.Pass.get -> Kiln.RegistryPassKind
-[KILNX031]Kiln.RegistryContext.Phase.get -> Kiln.RegistryPhase
-[KILNX031]Kiln.RegistryContext.World.get -> Kiln.RegistryWorld?
-[KILNX031]Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextError.Closed = 0 -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextError.ReadOnly = 5 -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextError.RuntimeExportUnavailable = 6 -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextError.Unloaded = 1 -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextError.WorldChanged = 4 -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextError.WorldSettingsUnavailable = 3 -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextError.WrongThread = 2 -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextException
-[KILNX031]Kiln.RegistryContextException.Code.get -> Kiln.RegistryContextError
-[KILNX031]Kiln.RegistryContextException.RegistryContextException(Kiln.RegistryContextError code, string! message) -> void
-[KILNX031]Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryEntryPoint.GameStart = 1 -> Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryEntryPoint.HotReload = 8 -> Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryEntryPoint.Manual = 16 -> Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryEntryPoint.ModLoad = 2 -> Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryEntryPoint.WorldLoad = 4 -> Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryEntryPointsAttribute
-[KILNX031]Kiln.RegistryEntryPointsAttribute.Points.get -> Kiln.RegistryEntryPoint
-[KILNX031]Kiln.RegistryEntryPointsAttribute.RegistryEntryPointsAttribute(Kiln.RegistryEntryPoint points) -> void
-[KILNX031]Kiln.RegistryPassKind
-[KILNX031]Kiln.RegistryPassKind.Point = 1 -> Kiln.RegistryPassKind
-[KILNX031]Kiln.RegistryPassKind.ReauthoredOffTick = 3 -> Kiln.RegistryPassKind
-[KILNX031]Kiln.RegistryPassKind.ReauthoredOnTick = 2 -> Kiln.RegistryPassKind
-[KILNX031]Kiln.RegistryPhase
-[KILNX031]Kiln.RegistryPhase.Add = 1 -> Kiln.RegistryPhase
-[KILNX031]Kiln.RegistryPhase.Alter = 2 -> Kiln.RegistryPhase
-[KILNX031]Kiln.RegistryPhase.Final = 3 -> Kiln.RegistryPhase
-[KILNX031]Kiln.RegistryReadyPhase
-[KILNX031]Kiln.RegistryReadyPhase.Start = 4 -> Kiln.RegistryReadyPhase
-[KILNX031]Kiln.RegistryReadyPhase.WorldLoad = 5 -> Kiln.RegistryReadyPhase
-[KILNX031]Kiln.RegistryWorld
-[KILNX031]Kiln.RegistryWorld.Deconstruct(out ulong Token, out Kiln.WorldKind Kind, out string? Id) -> void
-[KILNX031]Kiln.RegistryWorld.Equals(Kiln.RegistryWorld other) -> bool
-[KILNX031]Kiln.RegistryWorld.Id.get -> string?
-[KILNX031]Kiln.RegistryWorld.Id.init -> void
-[KILNX031]Kiln.RegistryWorld.Kind.get -> Kiln.WorldKind
-[KILNX031]Kiln.RegistryWorld.Kind.init -> void
-[KILNX031]Kiln.RegistryWorld.RegistryWorld() -> void
-[KILNX031]Kiln.RegistryWorld.RegistryWorld(ulong Token, Kiln.WorldKind Kind, string? Id) -> void
-[KILNX031]Kiln.RegistryWorld.Token.get -> ulong
-[KILNX031]Kiln.RegistryWorld.Token.init -> void
-[KILNX031]override Kiln.RegistryWorld.GetHashCode() -> int
-[KILNX031]static Kiln.RegistryWorld.operator !=(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
-[KILNX031]static Kiln.RegistryWorld.operator ==(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
-[KILNX031]virtual Kiln.Mod.OnRegistry(Kiln.RegistryContext! context) -> void
-[KILNX033]Kiln.ConfigEntry.Preview.get -> Kiln.ConfigPreview?
-[KILNX033]Kiln.ConfigEntry.Preview.init -> void
-[KILNX033]Kiln.ConfigEntry.PreviewFor(string! option) -> Kiln.ConfigPreview?
-[KILNX033]Kiln.ConfigEntry.Unit.get -> string?
-[KILNX033]Kiln.ConfigEntry.Unit.init -> void
-[KILNX033]Kiln.ConfigPreview
-[KILNX033]Kiln.ConfigPreview.<Clone>$() -> Kiln.ConfigPreview!
-[KILNX033]Kiln.ConfigPreview.ConfigPreview(string! Path) -> void
-[KILNX033]Kiln.ConfigPreview.Deconstruct(out string! Path) -> void
-[KILNX033]Kiln.ConfigPreview.DisplayName.get -> string!
-[KILNX033]Kiln.ConfigPreview.Equals(Kiln.ConfigPreview? other) -> bool
-[KILNX033]Kiln.ConfigPreview.FrameCount.get -> int
-[KILNX033]Kiln.ConfigPreview.FrameCount.init -> void
-[KILNX033]Kiln.ConfigPreview.FrameHeight.get -> int
-[KILNX033]Kiln.ConfigPreview.FrameHeight.init -> void
-[KILNX033]Kiln.ConfigPreview.FrameWidth.get -> int
-[KILNX033]Kiln.ConfigPreview.FrameWidth.init -> void
-[KILNX033]Kiln.ConfigPreview.FramesPerSecond.get -> double
-[KILNX033]Kiln.ConfigPreview.FramesPerSecond.init -> void
-[KILNX033]Kiln.ConfigPreview.IsSpriteSheet.get -> bool
-[KILNX033]Kiln.ConfigPreview.Path.get -> string!
-[KILNX033]Kiln.ConfigPreview.Path.init -> void
-[KILNX033]Kiln.ItemIconAttribute
-[KILNX033]Kiln.ItemIconAttribute.Item.get -> string!
-[KILNX033]Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
-[KILNX033]Kiln.ModInfo.Icon.get -> string?
-[KILNX033]Kiln.ModInfo.Icon.init -> void
-[KILNX033]Kiln.PreviewImageAttribute
-[KILNX033]Kiln.PreviewImageAttribute.FrameCount.get -> int
-[KILNX033]Kiln.PreviewImageAttribute.FrameCount.set -> void
-[KILNX033]Kiln.PreviewImageAttribute.FrameHeight.get -> int
-[KILNX033]Kiln.PreviewImageAttribute.FrameHeight.set -> void
-[KILNX033]Kiln.PreviewImageAttribute.FrameWidth.get -> int
-[KILNX033]Kiln.PreviewImageAttribute.FrameWidth.set -> void
-[KILNX033]Kiln.PreviewImageAttribute.FramesPerSecond.get -> double
-[KILNX033]Kiln.PreviewImageAttribute.FramesPerSecond.set -> void
-[KILNX033]Kiln.PreviewImageAttribute.Path.get -> string!
-[KILNX033]Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path) -> void
-[KILNX033]Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) -> void
-[KILNX033]Kiln.RangeAttribute.Unit.get -> string?
-[KILNX033]Kiln.RangeAttribute.Unit.set -> void
-[KILNX033]Kiln.SwatchAttribute
-[KILNX033]Kiln.SwatchAttribute.Color.get -> string!
-[KILNX033]Kiln.SwatchAttribute.SwatchAttribute(string! color) -> void
-[KILNX033]override Kiln.ConfigPreview.Equals(object? obj) -> bool
-[KILNX033]override Kiln.ConfigPreview.GetHashCode() -> int
-[KILNX033]override Kiln.ConfigPreview.ToString() -> string!
-[KILNX033]static Kiln.ConfigPreview.operator !=(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
-[KILNX033]static Kiln.ConfigPreview.operator ==(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
 const Kiln.EcsPrograms.ClientWorldCapability = "world.programs.client" -> string!
 const Kiln.Events.MaxDepth = 32 -> int
 const Kiln.Events.MaxFaults = 5 -> int
@@ -2184,7 +2256,7 @@ const Kiln.GameAttributes.Ids.WetDurationReduction = 1782998866 -> uint
 const Kiln.GameModelRef.MaxPropKeyBytes = 127 -> int
 const Kiln.ModLocale.Fallback = "en" -> string!
 const Kiln.ModLocale.MaxFileBytes = 1048576 -> int
-const Kiln.Mods.ApiVersion = "0.2.86" -> string!
+const Kiln.Mods.ApiVersion = "1.1.0" -> string!
 const Kiln.Pacing.ServerIdleWaitNs = 40000000 -> long
 const Kiln.Pacing.ServerMaxWaitNs = 1000000000 -> long
 const Kiln.Pacing.ServerMinWaitNs = 100000 -> long
@@ -2225,6 +2297,9 @@ override Kiln.ConfigEntry.Equals(object? obj) -> bool
 override Kiln.ConfigEntry.GetHashCode() -> int
 override Kiln.ConfigEntry.ToString() -> string!
 override Kiln.ConfigFile.ToString() -> string!
+override Kiln.ConfigPreview.Equals(object? obj) -> bool
+override Kiln.ConfigPreview.GetHashCode() -> int
+override Kiln.ConfigPreview.ToString() -> string!
 override Kiln.DecisionId.GetHashCode() -> int
 override Kiln.DecisionResult.Equals(object? obj) -> bool
 override Kiln.DecisionResult.GetHashCode() -> int
@@ -2239,6 +2314,9 @@ override Kiln.DependentMod.ToString() -> string!
 override Kiln.EcsProgramBinding.Equals(object? obj) -> bool
 override Kiln.EcsProgramBinding.GetHashCode() -> int
 override Kiln.EcsProgramBinding.ToString() -> string!
+override Kiln.EmfLuaExportInfo.Equals(object? obj) -> bool
+override Kiln.EmfLuaExportInfo.GetHashCode() -> int
+override Kiln.EmfLuaExportInfo.ToString() -> string!
 override Kiln.EntityId.GetHashCode() -> int
 override Kiln.EntityId.ToString() -> string!
 override Kiln.EntityRef.GetHashCode() -> int
@@ -2269,6 +2347,9 @@ override Kiln.KilnHopBudget.Equals(object? obj) -> bool
 override Kiln.KilnHopBudget.GetHashCode() -> int
 override Kiln.KilnHopBudget.ToString() -> string!
 override Kiln.KilnTaskOptions.GetHashCode() -> int
+override Kiln.KnownModInfo.Equals(object? obj) -> bool
+override Kiln.KnownModInfo.GetHashCode() -> int
+override Kiln.KnownModInfo.ToString() -> string!
 override Kiln.LibraryCall<TRequest, TReply>.GetHashCode() -> int
 override Kiln.LibraryDecision<T>.GetHashCode() -> int
 override Kiln.LibraryGameFunction<TRequest, TReply>.GetHashCode() -> int
@@ -2293,6 +2374,9 @@ override Kiln.ModOperationResult.Equals(object? obj) -> bool
 override Kiln.ModOperationResult.GetHashCode() -> int
 override Kiln.ModOperationResult.ToString() -> string!
 override Kiln.ModStats.GetHashCode() -> int
+override Kiln.NamedCodeInfo.Equals(object? obj) -> bool
+override Kiln.NamedCodeInfo.GetHashCode() -> int
+override Kiln.NamedCodeInfo.ToString() -> string!
 override Kiln.OverrideInfo.Equals(object? obj) -> bool
 override Kiln.OverrideInfo.GetHashCode() -> int
 override Kiln.OverrideInfo.ToString() -> string!
@@ -2311,6 +2395,8 @@ override Kiln.PointOrder.Equals(object? obj) -> bool
 override Kiln.PointOrder.GetHashCode() -> int
 override Kiln.PointOrder.ToString() -> string!
 override Kiln.ReflectedResource.ToString() -> string!
+override Kiln.RegistryWorld.GetHashCode() -> int
+override Kiln.SkippedStart.ToString() -> string!
 override Kiln.TaskWorkerCaps.GetHashCode() -> int
 override Kiln.WorldPosition.GetHashCode() -> int
 override Kiln.WorldPosition.ToString() -> string!
@@ -2376,6 +2462,8 @@ static Kiln.ConfigCondition.operator !=(Kiln.ConfigCondition? left, Kiln.ConfigC
 static Kiln.ConfigCondition.operator ==(Kiln.ConfigCondition? left, Kiln.ConfigCondition? right) -> bool
 static Kiln.ConfigEntry.operator !=(Kiln.ConfigEntry? left, Kiln.ConfigEntry? right) -> bool
 static Kiln.ConfigEntry.operator ==(Kiln.ConfigEntry? left, Kiln.ConfigEntry? right) -> bool
+static Kiln.ConfigPreview.operator !=(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
+static Kiln.ConfigPreview.operator ==(Kiln.ConfigPreview? left, Kiln.ConfigPreview? right) -> bool
 static Kiln.DecisionId.operator !=(Kiln.DecisionId left, Kiln.DecisionId right) -> bool
 static Kiln.DecisionId.operator ==(Kiln.DecisionId left, Kiln.DecisionId right) -> bool
 static Kiln.DecisionResult.operator !=(Kiln.DecisionResult? left, Kiln.DecisionResult? right) -> bool
@@ -2390,8 +2478,13 @@ static Kiln.EcsProgramBinding.operator !=(Kiln.EcsProgramBinding? left, Kiln.Ecs
 static Kiln.EcsProgramBinding.operator ==(Kiln.EcsProgramBinding? left, Kiln.EcsProgramBinding? right) -> bool
 static Kiln.EcsPrograms.Available.get -> bool
 static Kiln.EcsPrograms.Bind(string! key, Kiln.EcsProgramCallback! callback) -> System.IDisposable!
+static Kiln.EcsPrograms.ClientIncarnation(Kiln.EntityId entity) -> uint
 static Kiln.EcsPrograms.SupportsOtherWrites.get -> bool
 static Kiln.EcsPrograms.TryBind(string! key, Kiln.EcsProgramCallback! callback, Kiln.WorldKind world) -> Kiln.EcsProgramBinding!
+static Kiln.EmfLua.AllExports.get -> System.Collections.Generic.IReadOnlyList<Kiln.EmfLuaExportInfo!>!
+static Kiln.EmfLua.FindExport(string! name, int major, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> Kiln.EmfLuaExportInfo?
+static Kiln.EmfLuaExportInfo.operator !=(Kiln.EmfLuaExportInfo? left, Kiln.EmfLuaExportInfo? right) -> bool
+static Kiln.EmfLuaExportInfo.operator ==(Kiln.EmfLuaExportInfo? left, Kiln.EmfLuaExportInfo? right) -> bool
 static Kiln.EntityId.operator !=(Kiln.EntityId left, Kiln.EntityId right) -> bool
 static Kiln.EntityId.operator ==(Kiln.EntityId left, Kiln.EntityId right) -> bool
 static Kiln.EntityRef.Of(Kiln.EntityId entity) -> Kiln.EntityRef
@@ -2499,6 +2592,8 @@ static Kiln.KilnLog.Info(string! text) -> void
 static Kiln.KilnLog.Warn(string! text) -> void
 static Kiln.KilnTaskOptions.operator !=(Kiln.KilnTaskOptions left, Kiln.KilnTaskOptions right) -> bool
 static Kiln.KilnTaskOptions.operator ==(Kiln.KilnTaskOptions left, Kiln.KilnTaskOptions right) -> bool
+static Kiln.KnownModInfo.operator !=(Kiln.KnownModInfo? left, Kiln.KnownModInfo? right) -> bool
+static Kiln.KnownModInfo.operator ==(Kiln.KnownModInfo? left, Kiln.KnownModInfo? right) -> bool
 static Kiln.LibraryAnswer<T>.Accept(T value) -> Kiln.LibraryAnswer<T>
 static Kiln.LibraryAnswer<T>.Reject() -> Kiln.LibraryAnswer<T>
 static Kiln.LibraryAnswerExtensions.IsAccepted<T>(this Kiln.LibraryAnswer<T> answer) -> bool
@@ -2548,8 +2643,12 @@ static Kiln.ModStats.operator ==(Kiln.ModStats left, Kiln.ModStats right) -> boo
 static Kiln.Mods.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModEntry!>!
 static Kiln.Mods.BootState(string! modId) -> Kiln.BootModReport!
 static Kiln.Mods.Current.get -> Kiln.ModEntry?
+static Kiln.Mods.FindKnown(string! id, Kiln.ModLoader? loader = null) -> Kiln.KnownModInfo?
 static Kiln.Mods.Get(string! id) -> Kiln.ModEntry?
+static Kiln.Mods.IsEnabled(string! id, Kiln.ModLoader? loader = null) -> bool
+static Kiln.Mods.IsInstalled(string! id, Kiln.ModLoader? loader = null) -> bool
 static Kiln.Mods.IsLoaded(string! id) -> bool
+static Kiln.Mods.Known.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnownModInfo!>!
 static Kiln.Mods.Load(string! folder, System.Action<Kiln.ModOperationResult!>! done) -> void
 static Kiln.Mods.LoadAsync(string! folder) -> System.Threading.Tasks.Task<Kiln.ModOperationResult!>!
 static Kiln.Mods.Reload(string! id, System.Action<Kiln.ModOperationResult!>! done) -> void
@@ -2557,8 +2656,13 @@ static Kiln.Mods.ReloadAsync(string! id) -> System.Threading.Tasks.Task<Kiln.Mod
 static Kiln.Mods.RuntimeApiVersion.get -> string!
 static Kiln.Mods.Send(string! targetId, string! method, object? payload = null) -> bool
 static Kiln.Mods.Side.get -> Kiln.ModSide
+static Kiln.Mods.SkippedStarts.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkippedStart!>!
+static Kiln.Mods.TryAgain(string! kind, string! id) -> bool
 static Kiln.Mods.Unload(string! id, System.Action<Kiln.ModOperationResult!>! done) -> void
 static Kiln.Mods.UnloadAsync(string! id) -> System.Threading.Tasks.Task<Kiln.ModOperationResult!>!
+static Kiln.Mods.VersionOf(string! id, Kiln.ModLoader? loader = null) -> string?
+static Kiln.NamedCodeInfo.operator !=(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool
+static Kiln.NamedCodeInfo.operator ==(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool
 static Kiln.OverrideInfo.operator !=(Kiln.OverrideInfo? left, Kiln.OverrideInfo? right) -> bool
 static Kiln.OverrideInfo.operator ==(Kiln.OverrideInfo? left, Kiln.OverrideInfo? right) -> bool
 static Kiln.OverrideResult.operator !=(Kiln.OverrideResult? left, Kiln.OverrideResult? right) -> bool
@@ -2599,6 +2703,8 @@ static Kiln.ReflectedResources.FindByField(Kiln.GameType! type, string! path, ob
 static Kiln.ReflectedResources.FindByField(string! type, string! path, object? value) -> System.Collections.Generic.IReadOnlyList<Kiln.ReflectedResource!>!
 static Kiln.ReflectedResources.Get(System.Guid guid, Kiln.GameType! type, uint part = 0) -> Kiln.ReflectedResource?
 static Kiln.ReflectedResources.Get(System.Guid guid, string! type, uint part = 0) -> Kiln.ReflectedResource?
+static Kiln.RegistryWorld.operator !=(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
+static Kiln.RegistryWorld.operator ==(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
 static Kiln.TaskWorkerCaps.AtMost(int workers) -> Kiln.TaskWorkerCaps
 static Kiln.TaskWorkerCaps.operator !=(Kiln.TaskWorkerCaps left, Kiln.TaskWorkerCaps right) -> bool
 static Kiln.TaskWorkerCaps.operator ==(Kiln.TaskWorkerCaps left, Kiln.TaskWorkerCaps right) -> bool
@@ -2930,12 +3036,12 @@ static readonly Kiln.PlayerRef.None -> Kiln.PlayerRef
 virtual Kiln.EcsProgramCallback.Invoke(Kiln.EcsProgramContext context) -> void
 virtual Kiln.LoopWaitHandler.Invoke(in Kiln.LoopWait wait) -> void
 virtual Kiln.Mod.OnBoot(Kiln.BootContext! boot) -> void
+virtual Kiln.Mod.OnGameTree(Kiln.GameTreeContext! context) -> void
 virtual Kiln.Mod.OnLoad() -> void
+virtual Kiln.Mod.OnRegistry(Kiln.RegistryContext! context) -> void
 virtual Kiln.Mod.OnUnload() -> void
 virtual Kiln.ServerWaitHandler.Invoke(ref long waitNanoseconds) -> void
 virtual Kiln.TickHandler.Invoke(in Kiln.TickInfo tick) -> void
-~[KILNX031]override Kiln.RegistryWorld.Equals(object obj) -> bool
-~[KILNX031]override Kiln.RegistryWorld.ToString() -> string
 ~const Kiln.GameAttributes.Guids.AllyAggroMultiplier = "4dfd5f82-2859-4bfd-984a-8e1ba52ec0b0" -> string
 ~const Kiln.GameAttributes.Guids.Armor = "6059524b-6e67-0c75-038a-91989f949427" -> string
 ~const Kiln.GameAttributes.Guids.ArmorPoints = "625b544d-7069-0e77-058c-939a41733a4f" -> string
@@ -3286,6 +3392,8 @@ virtual Kiln.TickHandler.Invoke(in Kiln.TickInfo tick) -> void
 ~override Kiln.PlayerRef.Equals(object obj) -> bool
 ~override Kiln.PointDecision<TOut>.Equals(object obj) -> bool
 ~override Kiln.PointDecision<TOut>.ToString() -> string
+~override Kiln.RegistryWorld.Equals(object obj) -> bool
+~override Kiln.RegistryWorld.ToString() -> string
 ~override Kiln.TaskWorkerCaps.Equals(object obj) -> bool
 ~override Kiln.TaskWorkerCaps.ToString() -> string
 ~override Kiln.WorldPosition.Equals(object obj) -> bool

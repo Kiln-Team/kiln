@@ -19,6 +19,7 @@ import math
 import struct
 from dataclasses import dataclass, field
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.util import guid_bytes
 
 from . import bodybones as B, strands as ST
