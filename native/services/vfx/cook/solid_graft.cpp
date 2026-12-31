@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt offline cook (the words of a SPIR-V module handed in, never game memory)
 // Grafts Kiln's linked solid surface module (kiln_solid_dispatch from link_solid_module) into the game's Model_GBuffer_*GpuCulling2*
 // fragment shaders (docs/re/shaders.md 8).
 //
