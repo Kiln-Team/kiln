@@ -595,3 +595,74 @@ fn the_ledger_reads_a_list_of_optional_copies_as_it_wrote_it() {
     assert!(Ledger::read(&w.b.dirs).optional.is_empty());
     assert_eq!(w.mods().len(), 4);
 }
+
+#[test]
+fn nothing_leaves_while_nobody_can_say_what_the_optional_files_are() {
+    let mut w = lamps("optional-unknown");
+    w.choose("lamps", &["Night"]);
+    w.take_out("lamp");
+    w.list_says("lamps", 5);
+    // the main mod comes back, and the file's mods of this very version stay where they are
+    let (view, plan) = w.view("lamps", None);
+    assert!(view.unknown_files && view.stopped.is_none() && view.leaves.is_empty(), "{view:?}");
+    assert!(plan.groups[0].leaves.is_empty(), "{plan:?}");
+    w.choose("lamps", &[]);
+    assert_eq!(w.mods(), ["lamp 1.0.0", "night 2.0.0", "stars 1.0.0"]);
+    let (view, plan) = w.view("lamps", None);
+    assert!(matches!(view.row, Row::Same { .. }) && view.nothing && plan.groups.is_empty(), "{view:?}");
+}
+
+#[test]
+fn a_mod_that_moves_between_the_main_file_and_an_optional_one_stays() {
+    let mut w = world("optional-moves");
+    w.publish(new("lamps", "1.0.0", &["lamp", "shade"]));
+    w.choose("lamps", &[]);
+    let shade = beside("Shade", &[("shade", "1.1.0")]);
+    let mv = w.publish_with(new("lamps", "1.1.0", &["lamp"]), &[shade]);
+    // while the record is not the one the list names, nobody can say that it went into an optional file
+    w.list_says("lamps", 5);
+    let (view, plan) = w.view("lamps", None);
+    assert!(view.stopped.is_some_and(|s| s.again) && plan.groups.is_empty(), "{plan:?}");
+    let plan = w.plan(&["lamp"]);
+    assert!(plan.groups.is_empty() && plan.blocked.iter().all(|b| b.why == Why::NotChecked), "{plan:?}");
+    w.change_record("lamps", &mv, 5, false, |_| {});
+
+    let (view, _) = w.view("lamps", None);
+    assert_eq!((list(&view.optional), view.leaves.len()), (names(&["+Shade*"]), 0));
+    let id = updated(&w.update(&w.plan(&["lamp"])));
+    assert_eq!(w.mods(), ["lamp 1.1.0", "shade 1.1.0"]);
+    w.undo(id);
+    assert_eq!(w.mods(), ["lamp 1.0.0", "shade 1.0.0"]);
+    w.choose("lamps", &["Shade"]);
+    assert_eq!(w.mods(), ["lamp 1.1.0", "shade 1.1.0"]);
+    // and back into the main file
+    w.publish(new("lamps", "1.2.0", &["lamp", "shade"]));
+    let (view, _) = w.view("lamps", None);
+    assert!(view.optional.is_empty() && view.leaves.is_empty() && view.stopped.is_none(), "{view:?}");
+    let id = updated(&w.update(&w.plan(&["shade"])));
+    assert_eq!(w.mods(), ["lamp 1.2.0", "shade 1.2.0"]);
+    let l = Ledger::read(&w.b.dirs);
+    assert_eq!(l.entries.iter().filter(|c| c.is(&id_of("mv_", "lamps 1.2.0"))).count(), 2);
+    w.undo(id);
+    assert_eq!(w.mods(), ["lamp 1.1.0", "shade 1.1.0"]);
+    assert_eq!(list(&w.view("lamps", Some(&mv)).0.optional), ["+Shade*"]);
+}
+
+#[test]
+fn a_server_keeps_its_optional_mods_while_nobody_can_say_what_they_are() {
+    let mut w = world("optional-server-unknown");
+    let to = with_kiln(&w);
+    let folder = to.dir.clone().unwrap();
+    w.publish_with(new("lamps", "1.0.0", &["lamp"]), &[CHIMES, NIGHT]);
+    let host = Live::new(to.clone());
+    let (found, view) = at(&w, &host, &["Night"]);
+    let refs = w.with_ctx(false, |ctx, site| {
+        let plan = server::as_shown(ctx, site, &found, &to, &view, false).unwrap();
+        server::fetch(ctx, site, &plan, &mut NoProgress).unwrap()
+    });
+    crate::server::add::add_with(&w.b.dirs, &to, &refs, AddOptions::default(), &mut NoProgress).unwrap();
+    w.list_says("lamps", 5);
+    let (_, view, plan) = w.said(&host, "lamps");
+    assert!(view.unknown_files && view.nothing && plan.is_empty() && view.leaves.is_empty(), "{view:?}");
+    assert_eq!(on(&folder).len(), 3);
+}
