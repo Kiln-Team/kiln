@@ -11962,6 +11962,21 @@
     },
     "kept": "Sans lui, un monde pourrait perdre des choses : {world}. Mettez le mod à jour ou désactivez-le ; Kiln copie alors d'abord le monde."
   },
+  "worldMods": {
+    "title": {
+      "one": "Un mod dont votre monde a besoin est désactivé",
+      "other": "Des mods dont votre monde a besoin sont désactivés"
+    },
+    "lead": "Vos mondes contiennent des éléments de mods désactivés :",
+    "row": "{world} : {mods}",
+    "note": "Sans ces mods, ces éléments peuvent manquer ou avoir un autre aspect. Certains risquent d'être perdus si vous jouez dans ce monde.",
+    "switchOn": "Activer et jouer",
+    "quiet": {
+      "one": "Ne plus demander pour ce monde",
+      "other": "Ne plus demander pour ces mondes"
+    },
+    "failed": "Les mods n'ont pas pu être activés, et le jeu n'a pas démarré"
+  },
   "memoryNotice": {
     "statLabel": "Mémoire",
     "statValue": "env. {amount}",

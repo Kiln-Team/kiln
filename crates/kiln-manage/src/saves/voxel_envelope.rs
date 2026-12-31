@@ -129,7 +129,7 @@ pub struct ParsedWorldEnvelope {
 }
 
 #[inline]
-fn read_u32_le(buf: &[u8], off: usize) -> Option<u32> {
+pub(super) fn read_u32_le(buf: &[u8], off: usize) -> Option<u32> {
     let slice = buf.get(off..off.checked_add(4)?)?;
     Some(u32::from_le_bytes(slice.try_into().ok()?))
 }
@@ -148,7 +148,7 @@ fn tlsf_alloc_bytes(payload: u64) -> u64 {
 
 /// A directory entry is a hard input boundary. Only read the fields of interest,
 /// even if the raw or zstd body has a very large trailing entity list.
-fn read_block<T>(
+pub(super) fn read_block<T>(
     mut input: impl Read,
     expected_kind: u8,
     parse: impl FnOnce(u32, &mut dyn Read) -> Option<T>,
@@ -312,7 +312,7 @@ fn exceeds_vanilla_envelope(chunks: u32, mib: f64) -> bool {
 }
 
 /// Where the block directory of an SV2C file starts, and its 20-byte rows.
-fn read_directory(input: &mut (impl Read + Seek), size: u64) -> Option<(u64, Vec<u8>)> {
+pub(super) fn read_directory(input: &mut (impl Read + Seek), size: u64) -> Option<(u64, Vec<u8>)> {
     let mut header = [0u8; 48];
     input.read_exact(&mut header).ok()?;
     if &header[..4] != b"SV2C" {
@@ -488,7 +488,7 @@ fn scan_slot(path: &Path, steam_id: Option<String>, remaining: &mut usize) -> Op
 }
 
 /// Opens a plain file to read, never through a link.
-fn open_plain(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
+pub(super) fn open_plain(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
     let pre_md = std::fs::symlink_metadata(path).ok()?;
     if !pre_md.is_file() || crate::util::is_link_path(path, &pre_md) {
         return None;
@@ -530,7 +530,7 @@ pub(crate) fn is_world_ksd(name: &str) -> bool {
 }
 
 #[derive(Default)]
-struct Walk {
+pub(super) struct Walk {
     files: Vec<(PathBuf, Option<String>)>,
     unchecked_worlds: Vec<String>,
     visited: usize,
@@ -538,6 +538,23 @@ struct Walk {
 }
 
 impl Walk {
+    /// The worlds in these save folders, without the game's own copies of them.
+    pub(super) fn of(dirs: &[SaveDir]) -> Self {
+        Self::with_backups(dirs, false)
+    }
+
+    fn with_backups(dirs: &[SaveDir], include_backups: bool) -> Self {
+        let mut walk = Self::default();
+        for source in dirs.iter().filter(|d| !d.label.starts_with("kiln-")) {
+            walk.collect(&source.path, source, include_backups, 0);
+        }
+        walk
+    }
+
+    pub(super) fn worlds(&self) -> impl Iterator<Item = &Path> {
+        self.files.iter().map(|(path, _)| path.as_path())
+    }
+
     fn collect(&mut self, dir: &Path, source: &SaveDir, include_backups: bool, depth: usize) {
         if depth > MAX_SCAN_DEPTH || self.visited >= MAX_VISITED_ENTRIES {
             self.incomplete = true;
@@ -592,10 +609,7 @@ impl Walk {
 
 /// Scans only active world slots unless explicitly asked to include rolling backups.
 pub fn scan_dirs_with_options(dirs: &[SaveDir], include_backups: bool) -> VoxelEnvelopeReport {
-    let mut walk = Walk::default();
-    for source in dirs.iter().filter(|d| !d.label.starts_with("kiln-")) {
-        walk.collect(&source.path, source, include_backups, 0);
-    }
+    let walk = Walk::with_backups(dirs, include_backups);
     let mut remaining = MAX_TOTAL_VOXEL_BYTES;
     let mut report = VoxelEnvelopeReport {
         incomplete: walk.incomplete, unchecked_worlds: walk.unchecked_worlds, ..Default::default()
@@ -689,11 +703,11 @@ pub fn is_below_dynamic_voxel_store(version: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// Synthetic SV2C container builder for unit tests (never reads any real player saves).
-    fn build_sv2c(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    pub(in crate::saves) fn build_sv2c(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let mut body = Vec::new();
         let mut meta = Vec::new();
         let header_size = 0x30usize;
@@ -731,7 +745,7 @@ mod tests {
         out
     }
 
-    fn build_s2bh(kind: u8, inner_ver: u32, payload: &[u8], compress: bool) -> Vec<u8> {
+    pub(in crate::saves) fn build_s2bh(kind: u8, inner_ver: u32, payload: &[u8], compress: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(14 + payload.len());
         out.extend_from_slice(b"S2BH");
         out.extend_from_slice(&2u32.to_le_bytes()); // header_ver = 2
@@ -751,7 +765,7 @@ mod tests {
         out
     }
 
-    fn build_world_metadata(name: &str, compress: bool) -> Vec<u8> {
+    pub(in crate::saves) fn build_world_metadata(name: &str, compress: bool) -> Vec<u8> {
         let mut payload = vec![0u8; 57];
         payload.extend_from_slice(&(name.len() as u32).to_le_bytes());
         payload.extend_from_slice(name.as_bytes());

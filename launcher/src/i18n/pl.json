@@ -12573,6 +12573,25 @@
     },
     "kept": "Bez niego świat mógłby stracić rzeczy: {world}. Zaktualizuj mod albo go wyłącz; Kiln najpierw skopiuje świat."
   },
+  "worldMods": {
+    "title": {
+      "one": "Mod potrzebny twojemu światu jest wyłączony",
+      "few": "Mody potrzebne twojemu światu są wyłączone",
+      "many": "Mody potrzebne twojemu światu są wyłączone",
+      "other": "Mody potrzebne twojemu światu są wyłączone"
+    },
+    "lead": "W twoich światach są rzeczy z wyłączonych modów:",
+    "row": "{world}: {mods}",
+    "note": "Bez tych modów te rzeczy mogą zniknąć lub wyglądać inaczej. Część może przepaść, jeśli zagrasz w tym świecie.",
+    "switchOn": "Włącz i graj",
+    "quiet": {
+      "one": "Nie pytaj więcej o ten świat",
+      "few": "Nie pytaj więcej o te światy",
+      "many": "Nie pytaj więcej o te światy",
+      "other": "Nie pytaj więcej o te światy"
+    },
+    "failed": "Nie udało się włączyć modów, więc gra nie wystartowała"
+  },
   "memoryNotice": {
     "statLabel": "Pamięć",
     "statValue": "ok. {amount}",

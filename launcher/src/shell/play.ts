@@ -34,6 +34,7 @@ import { displayStepLabel, isAlreadyStarting, isVanillaStart, quietIsKiln, quiet
 import { t } from "../i18n";
 import { beforePlay as applyModUpdates } from "../modInstall";
 // the warning before Play
+import { worldModsFirst } from "./worldMods";
 import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
 import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning, onGameStopped } from "./gameActive";
 
@@ -276,6 +277,8 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
         void qc.invalidateQueries({ queryKey: ["launch_progress", gameId] });
         await confirmProfileChoice(req, installed);
         if (await switchBackFirst(gameId, req)) invalidateGame(qc, gameId);
+        // before the parts and the preparation: a mod switched on here gets both
+        if (installed) await worldModsFirst(gameId, req, qc);
         if (await partsFirst(gameId, req)) invalidateGame(qc, gameId);
         await beforeStart(gameId, req, qc);
         // the warning before Play: launch_play as the prepare, its dialog, the confirm of that token

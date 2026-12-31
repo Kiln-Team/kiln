@@ -3772,6 +3772,19 @@ export interface VoxelEnvelopeReport {
 export const savesVoxelEnvelope = (gameId: GameId) =>
   call<VoxelEnvelopeReport>("saves_voxel_envelope", { gameId });
 
+/** (since 1.1.2) A world with things in it from mods the profile has switched off (kiln_manage::saves::world_mods). */
+export interface WorldNeeds {
+  /** The world's own id, the same in every copy of its save. */
+  world: string;
+  /** Its name as the game shows it. */
+  name?: string;
+  file: string;
+  /** .NET mods, never empty. */
+  mods: { id: string; name: string }[];
+}
+export const savesWorldNeeds = (gameId: GameId, profileId: ProfileId) =>
+  call<WorldNeeds[]>("saves_world_needs", { gameId, profileId });
+
 // editor.rs (the vendored Save Editor's commands)
 const bytes = (data: Uint8Array | number[]) => (data instanceof Uint8Array ? Array.from(data) : data);
 export const editorListSaves = () => call<EditorSaveFile[]>("editor_list_saves");
@@ -4162,7 +4175,7 @@ export const COMMANDS = [
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
   "saves_slots", "saves_old_copies", "saves_backup_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
-  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
+  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope", "saves_world_needs",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage", "editor_look_write",

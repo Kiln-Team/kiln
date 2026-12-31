@@ -11,7 +11,7 @@ import type {
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, OldRuntime, RuntimesRemoved, SaveBackup, SaveSlot,
   LogicalSaveSlot, SaveArchive, BackupSlot, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
-  WorldVoxelEnvelope, VoxelEnvelopeReport,
+  WorldVoxelEnvelope, VoxelEnvelopeReport, WorldNeeds,
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
@@ -1309,6 +1309,8 @@ const defaultSaveSlots = (): MockSaveFile[] => WORLD_NAMES_SEED ? namedSaveSlots
   { kind: "character", file: "characters", path: "userdata/12345678/1203620/remote/characters", modified: "2026-11-04T09:40:00Z", size: 96_220, steamId: "12345678" },
 ];
 const mockVoxelEnvelopes: Record<string, WorldVoxelEnvelope[]> = {};
+/** What stands in the worlds of the game, by mod (setWorldNeeds). */
+let mockWorldNeeds: WorldNeeds[] = [];
 
 function voxelWorlds(gameId: string) {
   const live = gameSaveFiles(gameId);
@@ -3957,6 +3959,12 @@ const handlers: Record<string, Handler> = {
     } satisfies VoxelEnvelopeReport;
   },
 
+  // kiln_manage::saves::world_mods: of what stands in the worlds, the mods the profile has switched off
+  saves_world_needs: (a) => {
+    const off = new Set(profiles.get(S(a.profileId))?.mods.kiln.filter((m) => !m.enabled).map((m) => m.id));
+    return mockWorldNeeds.map((w) => ({ ...w, mods: w.mods.filter((m) => off.has(m.id)) })).filter((w) => w.mods.length);
+  },
+
   // modpack (the refusal banner on Play); servers: the server mock handlers below override these
   modpack_pending: () => pendingLastServer(),
   last_server_get: () => lastServer,
@@ -5379,6 +5387,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   pickTransfer: (path: string | null) => { queuedTransferPickPath = path; },
   seedTransferBundle: (path: string, bundle: MockTransferBundle) => { mockTransferBundles.set(path, bundle); },
   kilnDataFiles: (gameId = "client-steam") => clone(gameKilnData(gameId)),
+  /** The worlds with things of mods in them; `saves_world_needs` names the ones the profile has switched off. */
+  setWorldNeeds: (worlds: WorldNeeds[]) => { mockWorldNeeds = clone(worlds); },
   setVoxelEnvelope: (worlds: WorldVoxelEnvelope[], gameId = "client-steam") => {
     mockVoxelEnvelopes[gameId] = clone(worlds);
     const files = gameSaveFiles(gameId);

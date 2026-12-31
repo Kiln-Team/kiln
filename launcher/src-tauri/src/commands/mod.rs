@@ -170,6 +170,7 @@ pub const NAMES: &[&str] = &[
     "saves_inspect_transfer",
     "saves_import_transfer",
     "saves_voxel_envelope",
+    "saves_world_needs",
     "editor_list_saves",
     "editor_file_info",
     "editor_read_file",

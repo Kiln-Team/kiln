@@ -62,6 +62,24 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
   controls the pre-Play note and Windows commit confirm, and can also be turned off via "Don't show again" on the note;
   the profile breakdown stays visible either way.
 
+## A mod your world needs is switched off (since 1.1.2)
+
+A world can have things in it from a mod: chairs, chests, lamps. When such a mod is switched off in the profile, Play
+asks once before the game starts (`shell/worldMods.ts`, `saves_world_needs`): the world's name, the mods' names, and
+**Switch on and play**, **Play anyway** and **Cancel**. On the Deck the controller's B cancels.
+
+- **Only what Kiln knows.** Two things have to agree: what Kiln noted at that world's last save (which mod each placeable
+  thing came from), and what stands in the world file itself. A mod with nothing placed in the world is not named. A
+  world that was last saved without Kiln, or by a Kiln that noted nothing yet, is never spoken of. Neither is a mod that
+  is no longer in the Library, or one that changes the world without placing things in it.
+- **Switch on and play** switches the mods on in the profile, each with its settings part, as the Mods page does. What
+  they need first (files to prepare) is done before the game starts. When they can't be switched on, the launcher says
+  why and the game doesn't start; the next Play asks again.
+- **Play anyway** starts the game as it is and changes nothing. With **Don't ask again for this world** ticked, that
+  world is left out from then on, on this PC.
+- It never holds a start up: no answer within two seconds, or a file that can't be read, and the game starts as before.
+  A start without mods, from Steam or of a server doesn't ask.
+
 ## Layout
 | Path | What |
 |---|---|

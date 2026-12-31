@@ -11874,6 +11874,21 @@
     },
     "kept": "Without it, a world could lose things: {world}. Update the mod or switch it off; Kiln then copies the world first."
   },
+  "worldMods": {
+    "title": {
+      "one": "A mod your world needs is switched off",
+      "other": "Mods your world needs are switched off"
+    },
+    "lead": "Your worlds have things in them from mods that are switched off:",
+    "row": "{world}: {mods}",
+    "note": "Without these mods, those things can be missing or look different. Some may be lost if you play that world.",
+    "switchOn": "Switch on and play",
+    "quiet": {
+      "one": "Don't ask again for this world",
+      "other": "Don't ask again for these worlds"
+    },
+    "failed": "The mods could not be switched on, so the game did not start"
+  },
   "memoryNotice": {
     "statLabel": "Memory",
     "statValue": "about {amount}",

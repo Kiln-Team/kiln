@@ -14,6 +14,7 @@ use kiln_manage::saves::transfer::{
     TransferSummary,
 };
 use kiln_manage::saves::voxel_envelope::{self, VoxelEnvelopeReport};
+use kiln_manage::saves::world_mods::{self, WorldNeeds};
 use kiln_manage::saves::{self, BackupReason, SaveBackup, SaveSlot};
 use std::path::PathBuf;
 use tauri::AppHandle;
@@ -26,6 +27,11 @@ pub async fn saves_list(game_id: String) -> Result<Vec<SaveSlot>, Error> {
 #[tauri::command]
 pub async fn saves_voxel_envelope(game_id: String) -> Result<VoxelEnvelopeReport, Error> {
     blocking(move || Ok(voxel_envelope::scan_install_in(&crate::state::game(&game_id)?, &crate::state::save_roots()?))).await
+}
+
+#[tauri::command]
+pub async fn saves_world_needs(game_id: String, profile_id: String) -> Result<Vec<WorldNeeds>, Error> {
+    blocking(move || world_mods::switched_off(&dirs()?, &crate::state::game(&game_id)?, &crate::state::save_roots()?, &profile_id)).await
 }
 
 #[tauri::command]

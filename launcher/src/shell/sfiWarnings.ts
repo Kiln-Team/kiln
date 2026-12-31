@@ -28,7 +28,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
-import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, MemoryNotice, Preflight, StartWarning, VoxelEnvelopeReport } from "../api/commands";
+import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, MemoryNotice, Preflight, StartWarning, VoxelEnvelopeReport, WorldNeeds } from "../api/commands";
 import { t } from "../i18n";
 import { MEMORY_NOTICE_WAIT_MS } from "./memoryNotice";
 import { MIN_SAFE_KILN_VERSION, isBelowDynamicVoxelStore } from "./voxelGuard";
@@ -39,6 +39,7 @@ type StartWarningRequest =
   | { kind: "unverified-build"; build: string }
   | { kind: "doctor"; quick: DoctorQuick }
   | { kind: "memory-commit"; gameId: GameId; notice: MemoryNotice }
+  | { kind: "world-mods"; worlds: WorldNeeds[]; switchOn: () => void }
   | { kind: "vanilla-voxel-guard"; gameId: GameId; report: VoxelEnvelopeReport }
   | { kind: "rollback-voxel-guard"; gameId: GameId; targetVersion: string; report: VoxelEnvelopeReport };
 
@@ -124,6 +125,15 @@ export function askMemoryCommit(gameId: GameId, notice: MemoryNotice): Promise<b
   return queueStartWarning({ kind: "memory-commit", gameId, notice });
 }
 
+/** Mods with things in the player's worlds are switched off (shell/worldMods.ts): switch them on and play, play as it is,
+ *  or cancel. With no dialog host the start goes on as it is. */
+export async function askWorldMods(worlds: WorldNeeds[]): Promise<"on" | "play" | "cancel"> {
+  if (useStartWarnings.getState().hosts <= 0) return "play";
+  let on = false;
+  const go = await queueStartWarning({ kind: "world-mods", worlds, switchOn: () => { on = true; } });
+  return !go ? "cancel" : on ? "on" : "play";
+}
+
 /** What the quick check shows before a start: its problems and warnings (notes wait for the Doctor page). Also of a
  *  check that ran out of time: what it found by then is certain. */
 export function quickShown(q: DoctorQuick | null | undefined): DoctorFinding[] {
@@ -204,7 +214,7 @@ export function playAnyway(ask: Extract<StartAsk, { kind: "doctor" }>, store: Pl
 }
 
 /** `p`'s value, or null when it fails or takes longer than `ms`. */
-function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+export function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), ms);
     p.then((v) => { clearTimeout(timer); resolve(v); }, () => { clearTimeout(timer); resolve(null); });
@@ -218,12 +228,12 @@ export function useStartWarningHost(): StartAsk | null {
   return useStartWarnings((s) => s.asks[0] ?? null);
 }
 
-/** Counts one host; the function it returns takes it away again (only a Doctor hint or memory notice can continue without consent). */
+/** Counts one host; the function it returns takes it away again (only a Doctor hint, a memory notice or a hint about switched-off mods can continue without consent). */
 export function mountStartWarningHost(): () => void {
   useStartWarnings.setState((s) => ({ hosts: s.hosts + 1 }));
   return () => {
     useStartWarnings.setState((s) => ({ hosts: s.hosts - 1 }));
-    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(a.kind === "doctor" || a.kind === "memory-commit"));
+    if (useStartWarnings.getState().hosts <= 0) useStartWarnings.getState().asks.forEach((a) => a.answer(a.kind === "doctor" || a.kind === "memory-commit" || a.kind === "world-mods"));
   };
 }
 

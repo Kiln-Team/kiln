@@ -18,9 +18,10 @@ import type { DoctorQuick, Preflight } from "../api/commands";
 import { doctorWords } from "../pages/doctor/words";
 import { Banner, Button, Modal, errorText, toast } from "../ui";
 import { DeckButton, Dialog } from "../deck/ui";
-import { useT } from "../i18n";
+import { rich, useT } from "../i18n";
 import { advisoryText, playAnyway, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
 import type { StartAsk } from "../shell/sfiWarnings";
+import { neededMods, quietWorld } from "../shell/worldMods";
 import { formatOvergrownWorld, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
 import { saveSettings } from "../deck/mode";
 import { MemoryCommitBody } from "./MemoryNotice";
@@ -418,6 +419,57 @@ function MemoryCommitDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "mem
   );
 }
 
+/** Mods with things in the player's worlds are switched off (shell/worldMods.ts). Switch on and play has the focus:
+ *  it is what keeps the world whole, and it changes nothing the player can't switch back. */
+function WorldModsDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "world-mods" }>; deck?: boolean }) {
+  const t = useT();
+  const [quiet, setQuiet] = useState(false);
+  const title = t("worldMods.title", { count: neededMods(ask.worlds).length });
+  const go = (on: boolean) => {
+    if (quiet) quietWorld(ask.worlds);
+    if (on) ask.switchOn();
+    ask.answer(true);
+  };
+  const cancel = () => ask.answer(false);
+  const body = (
+    <div className="k-stack" style={{ gap: 12 }} data-testid="world-mods">
+      <p style={{ margin: 0 }}>{t("worldMods.lead")}</p>
+      <ul style={{ margin: 0, paddingInlineStart: 20, maxHeight: "30vh", overflowY: "auto", overflowWrap: "anywhere" }} tabIndex={ask.worlds.length > 6 ? 0 : undefined}>
+        {ask.worlds.map((w) => (
+          <li key={w.world}>{rich("worldMods.row", { world: <strong>{w.name ?? w.file}</strong>, mods: w.mods.map((m) => m.name).join(", ") })}</li>
+        ))}
+      </ul>
+      <p style={{ margin: 0 }}>{t("worldMods.note")}</p>
+      <label className="k-mem-mute" style={{ alignSelf: "flex-start" }} data-testid="world-mods-quiet">
+        <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.target.checked)} />
+        <span>{t("worldMods.quiet", { count: ask.worlds.length })}</span>
+      </label>
+    </div>
+  );
+  if (deck) {
+    return (
+      <Dialog name="world-mods" title={title} onClose={cancel} backLabel={t("common.cancel")} wide
+        buttons={<>
+          <DeckButton onClick={cancel}>{t("common.cancel")}</DeckButton>
+          <DeckButton onClick={() => go(false)}>{t("doctor.quick.playAnyway")}</DeckButton>
+          <DeckButton primary autoFocus onClick={() => go(true)}>{t("worldMods.switchOn")}</DeckButton>
+        </>}>
+        {body}
+      </Dialog>
+    );
+  }
+  return (
+    <Modal open title={title} onClose={cancel} width={560}
+      footer={<>
+        <Button onClick={cancel}>{t("common.cancel")}</Button>
+        <Button onClick={() => go(false)}>{t("doctor.quick.playAnyway")}</Button>
+        <Button variant="primary" data-autofocus="" onClick={() => go(true)}>{t("worldMods.switchOn")}</Button>
+      </>}>
+      {body}
+    </Modal>
+  );
+}
+
 /** The desktop dialog (mounted once in the shell). */
 export function SfiWarningHost() {
   const t = useT();
@@ -425,6 +477,7 @@ export function SfiWarningHost() {
   if (!ask) return null;
   if (ask.kind === "doctor") return <DoctorQuickDialog key={ask.id} ask={ask} />;
   if (ask.kind === "memory-commit") return <MemoryCommitDialog key={ask.id} ask={ask} />;
+  if (ask.kind === "world-mods") return <WorldModsDialog key={ask.id} ask={ask} />;
   if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
@@ -446,6 +499,7 @@ export function DeckSfiWarningHost() {
   if (!ask) return null;
   if (ask.kind === "doctor") return <DoctorQuickDialog key={ask.id} ask={ask} deck />;
   if (ask.kind === "memory-commit") return <MemoryCommitDialog key={ask.id} ask={ask} deck />;
+  if (ask.kind === "world-mods") return <WorldModsDialog key={ask.id} ask={ask} deck />;
   if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} deck />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";

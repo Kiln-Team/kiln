@@ -11959,6 +11959,21 @@
     },
     "kept": "Senza di essa un mondo potrebbe perdere delle cose: {world}. Aggiorna la mod o disattivala; Kiln copia prima il mondo."
   },
+  "worldMods": {
+    "title": {
+      "one": "Una mod che serve al tuo mondo è spenta",
+      "other": "Alcune mod che servono al tuo mondo sono spente"
+    },
+    "lead": "Nei tuoi mondi ci sono cose di mod che sono spente:",
+    "row": "{world}: {mods}",
+    "note": "Senza queste mod, quelle cose possono mancare o avere un altro aspetto. Alcune potrebbero andare perse se giochi in quel mondo.",
+    "switchOn": "Accendi e gioca",
+    "quiet": {
+      "one": "Non chiedere più per questo mondo",
+      "other": "Non chiedere più per questi mondi"
+    },
+    "failed": "Non è stato possibile accendere le mod, quindi il gioco non è partito"
+  },
   "memoryNotice": {
     "statLabel": "Memoria",
     "statValue": "circa {amount}",
