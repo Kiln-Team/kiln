@@ -110,7 +110,9 @@ How often, in five full runs (three draws of each picture):
 | Either, on the RTX 3080 Ti | 0 of 805 | |
 | Either, on the RX 6900 XT under Windows | 0 of 6,400 | 1,600 for each shader, with and without the color target below |
 
-So the graft doesn't bring it in. Whether it makes it more frequent can't be said from runs that differ this much. **Only the shadow pass does it:** the depth shaders gave none in 14,724 draws. In one
+So the graft doesn't bring it in. What it adds can't differ between two equal draws by itself: it reads the pixel's own inputs, constants and pictures and writes nothing **[spv]**. In every order of draws
+the grafted shader had more of them, about one and a half times as many. Whether it really makes them more frequent can't be said from runs that differ this much; a longer shader could give a fault of the chip
+or its driver more room **[hyp]**. **Only the shadow pass does it:** the depth shaders gave none in 14,724 draws. In one
 order of draws the shadow pass had 7 of 160 with the game's shader and 12 of 160 with the graft, in another 41 and 54 of 480. It stays with each of RADV's switches `nohiz`, `nofastclears`, `nobinning`, `nongg`
 and `zerovram`, and doesn't show in simple shaders of the test's own that read the same pictures and discard by them (4,000 draws each).
 
