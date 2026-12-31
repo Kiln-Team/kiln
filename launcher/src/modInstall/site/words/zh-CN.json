@@ -202,6 +202,22 @@
         "other": "已将 {name} 安装到 {count} 个位置"
       },
       "partialToast": "{name}：已安装 {done} 个，失败 {failed} 个"
+    },
+    "progress": {
+      "waiting": "等待另一个安装完成",
+      "downloading": "正在下载",
+      "checking": "正在校验下载",
+      "unpacking": "正在解压",
+      "placing": "正在放入 {place}",
+      "placingAny": "正在放入",
+      "linking": "正在关联到 kiln.nexus",
+      "of": "{done} / {total}",
+      "resumed": "从 {at} 继续",
+      "itemOf": "第 {item} / {items} 个",
+      "etaSec": "约剩余 {n} 秒",
+      "etaMin": "约剩余 {n} 分钟",
+      "etaHour": "约剩余 {h} 小时 {m} 分钟",
+      "stalled": "已有 {seconds} 秒未收到 kiln.nexus 的数据，仍在尝试"
     }
   },
   "pack": {

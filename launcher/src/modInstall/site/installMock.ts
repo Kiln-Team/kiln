@@ -3,8 +3,31 @@
 // is one that arrives later. A link without a case is a new mod.
 import type { LibraryRef, ModKind, Profile } from "../../api/commands";
 import type { HistoryEntry } from "../api";
+import { BYTES_EVENT } from "./browse/api";
 import { above, linkCase, overReal } from "./browse/mock";
 import type { About, View } from "./install";
+
+export interface MockTransfer {
+  /** Total bytes of the download (defaults to view.downloadBytes / about.size). */
+  bytes?: number;
+  /** Bytes already on disk before resuming ("Continues at ..."). */
+  resumed?: number;
+  /** Number of download progress chunks to emit (default 5). */
+  chunks?: number;
+  /** Milliseconds between emitted chunks (default 250). */
+  chunkMs?: number;
+  /** Pause sending bytes after this 1-based chunk index to exercise the 10 s silence message. */
+  stallAfterChunk?: number;
+  /** How long the silence lasts (ms). */
+  stallMs?: number;
+  /** Optional durations for other stages (ms). */
+  waitingMs?: number;
+  checkMs?: number;
+  unpackMs?: number;
+  placeMs?: number;
+  /** Optional multi-mod sequence ("1 of 2", "2 of 2"). */
+  items?: { name: string; bytes: number }[];
+}
 
 export interface LinkCase {
   /** Over the found mod; with `state`, the whole answer of the look instead. */
@@ -38,6 +61,8 @@ export interface LinkCase {
   failByTarget?: Record<string, { view?: number; start?: number }>;
   /** Optional delay per target for `mod_install_view`, keyed by `kind/id`. */
   viewMs?: Record<string, number>;
+  /** Scripted transfer timeline for testing live progress (step, amount, speed, resume, stall, multi-mod). */
+  transfer?: MockTransfer;
 }
 export interface LinkSeed { start?: string[]; cases?: Record<string, LinkCase> }
 
@@ -169,7 +194,77 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
       const res = c.results?.[key] ?? c.result;
       const failed = (error: Record<string, unknown>) =>
         ({ outcomes: [{ state: "failed", group: `${mod.kind}/${mod.id}`, names: [about.title], mods: [`${mod.kind}/${mod.id}`], error }], asks: [] });
-      return deps.startTask("mod_install", `Installing ${about.title}`, ["Downloading", "Checking the download"], () => {
+      const previewNow = over(link, c, target, viewOf(c, about, target, entry.afterFirst));
+      const tr = c.transfer;
+      const isLibraryOnly = !tr?.bytes && !tr?.items?.length && (previewNow.row === "in-library" || previewNow.downloadBytes === 0);
+      const taskKind = target.kind === "server" && !previewNow.update ? "mod_install_fetch" : "mod_install";
+
+      // Compute timeline of `kiln://mod-browse-bytes` emissions and total duration so `startTask` finishes right after.
+      const timeline: { at: number; payload: Record<string, unknown> }[] = [];
+      let totalMs = c.installMs ?? 120;
+      if (isLibraryOnly) {
+        const placeMs = tr?.placeMs ?? (c.installMs ?? 120);
+        timeline.push({ at: 0, payload: { done: 0, total: 0, stage: "switch" } });
+        totalMs = Math.max(80, placeMs);
+      } else if (tr) {
+        let cursor = 0;
+        if (tr.waitingMs) {
+          timeline.push({ at: cursor, payload: { done: 0, total: 0, stage: "waiting" } });
+          cursor += tr.waitingMs;
+        }
+        const items = tr.items?.length ? tr.items : [{ name: about.title, bytes: tr.bytes ?? (previewNow.downloadBytes || about.size || 1_200_000) }];
+        const multiItems = items.length > 1;
+        for (let idx = 0; idx < items.length; idx++) {
+          const item = items[idx];
+          const resumed = idx === 0 ? (tr.resumed ?? 0) : 0;
+          const itemMeta = multiItems ? { item: idx + 1, items: items.length, itemName: item.name } : {};
+          if (tr.checkMs || resumed > 0) {
+            timeline.push({ at: cursor, payload: { done: resumed, total: item.bytes, stage: "check", ...itemMeta } });
+            cursor += tr.checkMs ?? 200;
+          }
+          const chunks = Math.max(1, tr.chunks ?? 5);
+          const chunkMs = tr.chunkMs ?? 250;
+          const rem = Math.max(0, item.bytes - resumed);
+          timeline.push({ at: cursor, payload: { done: resumed, total: item.bytes, ...(resumed > 0 ? { resumed } : {}), stage: "download", ...itemMeta } });
+          for (let k = 1; k <= chunks; k++) {
+            cursor += chunkMs;
+            const done = k === chunks ? item.bytes : resumed + Math.round((rem * k) / chunks);
+            timeline.push({ at: cursor, payload: { done, total: item.bytes, ...(resumed > 0 ? { resumed } : {}), stage: "download", ...itemMeta } });
+            if (tr.stallAfterChunk === k && tr.stallMs) {
+              cursor += tr.stallMs;
+            }
+          }
+          if (tr.unpackMs) {
+            timeline.push({ at: cursor, payload: { done: item.bytes, total: item.bytes, stage: "import", ...itemMeta } });
+            cursor += tr.unpackMs;
+          }
+        }
+        if (tr.placeMs) {
+          timeline.push({ at: cursor, payload: { done: 0, total: 0, stage: "switch" } });
+          cursor += tr.placeMs;
+        }
+        totalMs = Math.max(100, cursor + 40);
+      } else {
+        const bytes = previewNow.downloadBytes || about.size || 1_200_000;
+        const stepMs = c.installMs ?? 120;
+        const chunks = stepMs >= 400 ? 4 : 2;
+        const span = Math.max(40, Math.round(stepMs * 0.65));
+        timeline.push({ at: 0, payload: { done: 0, total: bytes, stage: "download" } });
+        for (let k = 1; k <= chunks; k++) {
+          timeline.push({ at: Math.round((span * k) / chunks), payload: { done: Math.round((bytes * k) / chunks), total: bytes, stage: "download" } });
+        }
+        timeline.push({ at: Math.round(stepMs * 0.78), payload: { done: bytes, total: bytes, stage: "import" } });
+        timeline.push({ at: Math.round(stepMs * 0.9), payload: { done: bytes, total: bytes, stage: "switch" } });
+        totalMs = stepMs;
+      }
+
+      const steps = isLibraryOnly ? ["Putting it in"] : ["Downloading", "Unpacking"];
+      const stepMs = Math.max(40, Math.round(totalMs / steps.length));
+      let finishedTask = false;
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      const task = deps.startTask(taskKind, `${taskKind === "mod_install_fetch" ? "Downloading" : "Installing"} ${about.title}`, steps, () => {
+        finishedTask = true;
+        for (const tm of timers) clearTimeout(tm);
         if (res === "changed") {
           moved.add(link);
           throw { code: "conflict", message: "Something changed while this window was open, so nothing was installed.", detail: { reason: "changed" } };
@@ -223,7 +318,17 @@ export function linkMock(seed: LinkSeed = {}, emit: (name: string, payload: unkn
         deps.save({ ...p, mods: next });
         if (a.stay) deps.stay(mod.kind + "/" + mod.id);
         return { outcomes: [{ state: "updated", ...ready, history: deps.record(p.id, [r, ...extras], about.title, changes), notActivated: [] }], asks: [] };
-      }, c.installMs ?? 120);
+      }, stepMs);
+
+      for (const ev of timeline) {
+        const fire = () => {
+          if (finishedTask) return;
+          emit(BYTES_EVENT, { task, project: "", target, ...ev.payload });
+        };
+        if (ev.at === 0) fire();
+        else timers.push(setTimeout(fire, ev.at));
+      }
+      return task;
     },
     mod_install_added: () => null,
     mod_install_close: (a) => { looked.delete(a.token as number); return null; },

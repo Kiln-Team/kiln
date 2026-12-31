@@ -13,13 +13,14 @@ import { safeExternalUrl } from "../../pages/mods/details";
 import { useServers } from "../../pages/servers/serverApi";
 import { addToServer } from "../../pages/servers/serverModsFlows";
 import { addAsk, askEmpty, askOf, withReplaced } from "../../pages/servers/serverModsModel";
-import { Badge, Button, Spinner, Toggle, errorText, fmtBytes, runTask, toast } from "../../ui";
+import { Badge, Button, Spinner, Toggle, errorText, fmtBytes, runTask, toast, waitTask } from "../../ui";
 import { serverProfile, type Failed, type Ready, type Switched, type UpdateResult } from "../api";
 import { askPage, cancelWaiting, goBack, manage, openWindow, refresh, sayResult, sayUpdated, sayWaiting, type Target as FlowTarget } from "../flows";
 import { Frame, useOnDeck } from "../Frame";
 import { handOver, sayStaged, takeBack } from "../onServer";
 import { failedSentence, isQuestion, plainNotes, serverError, serverSays } from "../words";
 import { verifyDestination } from "./browse/detail";
+import { InstallActivity } from "./InstallActivity";
 import * as api from "./install";
 import { FOR_KILN_MS, INSTALL_EVENT, newestOf, useInstallStore, type Look, type Target, type View } from "./install";
 import { classifyView, labelPlaces, orderInstallTargets, placeKey, sameTarget, viewStillMatches, type LabeledPlace } from "./installMulti";
@@ -196,6 +197,8 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   /** Said above a window that shows everything anew. */
   const [changed, setChanged] = useState(false);
   const [working, setWorking] = useState<false | "install" | "kiln" | "saving">(false);
+  /** Running install task id shown by `<InstallActivity/>`. */
+  const [activeTaskId, setActiveTaskId] = useState<commands.TaskId | null>(null);
   /** Live multi-place install status while working, and summary once done. */
   const [activePlace, setActivePlace] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState<Record<string, PlaceOutcome["state"] | "working">>({});
@@ -248,6 +251,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     setSummary(null);
     setLiveStatus({});
     setActivePlace(null);
+    setActiveTaskId(null);
     const got = await api.look(link).catch((): Look => ({ state: "unchecked", reason: "error", page: "" }));
     const of = got.state === "found" ? got.token : null;
     if (mine === looks.current) { held.current = of; setLook(got); }
@@ -427,6 +431,17 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     else drop();
   };
 
+  /** Starts a per-place install task, binding its id to `<InstallActivity/>` until it settles. */
+  const runInstallTask = async <R,>(start: () => Promise<commands.TaskId>): Promise<R> => {
+    const id = await start();
+    setActiveTaskId(id);
+    try {
+      return await waitTask<R>(id);
+    } finally {
+      setActiveTaskId((cur) => (cur === id ? null : cur));
+    }
+  };
+
   /** Single-place install: identical to today's behavior. */
   const install = async (confirmed: boolean) => {
     if (token === null || !target || !view || !about || pressed.current) return;
@@ -441,7 +456,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       if (target.kind === "profile" || view.update) {
         const server = target.kind === "server" ? target.id : null;
         const at = { gameId: gameId ?? "", profile: server ? serverProfile(server) : target.id, flush: async () => true };
-        const result = await runTask<UpdateResult>(() => startPlaceInstall(token, target, confirmed, gameId, !!older && stay && !server), { quiet: true });
+        const result = await runInstallTask<UpdateResult>(() => startPlaceInstall(token, target, confirmed, gameId, !!older && stay && !server));
         await refresh(qc, at.profile).catch(() => {});
         const failed = result.outcomes.flatMap((o) => (o.state === "failed" ? [o] : []));
         if (failed.length && !result.asks.length) {
@@ -477,7 +492,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         }
       } else {
         const server = servers?.find((x) => x.id === target.id);
-        const { refs } = await runTask<api.Fetched>(() => startPlaceInstall(token, target, confirmed, gameId, false), { quiet: true });
+        const { refs } = await runInstallTask<api.Fetched>(() => startPlaceInstall(token, target, confirmed, gameId, false));
         await refresh(qc).catch(() => {});
         // Replace was the yes to the link's own mods (a mod they need is named under its own list, and comes last)
         const own = view.row === "elsewhere" ? refs.slice(0, refs.length - view.also.length) : [];
@@ -579,7 +594,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
       if (place.t.kind === "profile" || activeView.update) {
         const serverId = place.t.kind === "server" ? place.t.id : null;
         const at: FlowTarget = { gameId: gameId ?? "", profile: serverId ? serverProfile(serverId) : place.t.id, flush: async () => true };
-        const result = await runTask<UpdateResult>(() => startPlaceInstall(tok, place.t, confirmed, gameId, !!older && stay && !serverId), { quiet: true });
+        const result = await runInstallTask<UpdateResult>(() => startPlaceInstall(tok, place.t, confirmed, gameId, !!older && stay && !serverId));
         await refresh(qc, at.profile).catch(() => {});
         const failed = result.outcomes.flatMap((o) => (o.state === "failed" ? [o] : []));
         if (failed.length && !result.asks.length) {
@@ -616,7 +631,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         }
         return { place, shownView, state: "done", at, done, live: result.live, keepsNone: !!activeView.keepsNone };
       } else {
-        const { refs } = await runTask<api.Fetched>(() => startPlaceInstall(tok, place.t, confirmed, gameId, false), { quiet: true });
+        const { refs } = await runInstallTask<api.Fetched>(() => startPlaceInstall(tok, place.t, confirmed, gameId, false));
         await refresh(qc).catch(() => {});
         const own = activeView.row === "elsewhere" ? refs.slice(0, refs.length - activeView.also.length) : [];
         const running = await commands.serverStatus(place.t.id).then((x) => x.state === "running", () => activeView.running);
@@ -1035,6 +1050,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   );
 
   const activePlaceLabel = activePlace ? (placeMap.get(activePlace)?.label ?? activePlace) : null;
+  const singlePlaceLabel = !multi && target ? (fixed?.name ?? placeMap.get(placeKey(target))?.label ?? null) : null;
 
   return (
     <Frame onClose={() => { if (closes()) { if (summary) closeSummary(); else leave(); } }} title={s("install.title")} width={600} footer={footer} backLabel={leaves} full>
@@ -1347,12 +1363,15 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                       <Toggle checked={stay} disabled={!!working} onChange={setStay} label={s("browse.older.stay")} hint={stay ? s("browse.older.stayOn") : s("browse.older.stayOff", { newest: older.newest })} />
                     </div>
                   )}
-                  {working && working !== "saving" && (
-                    <p className="k-mi-wait" role="status">
-                      <Spinner /> {working === "kiln" ? t("modInstall.updating") : activePlaceLabel ? s("install.multi.working", { place: activePlaceLabel }) : s("install.working")}
-                    </p>
-                  )}
                 </div>
+                {working === "kiln" && (
+                  <p className="k-mi-wait" role="status">
+                    <Spinner /> {t("modInstall.updating")}
+                  </p>
+                )}
+                {working === "install" && (
+                  <InstallActivity taskId={activeTaskId} placeName={activePlaceLabel ?? singlePlaceLabel} />
+                )}
               </>
             )}
           </>

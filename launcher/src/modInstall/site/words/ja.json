@@ -202,6 +202,22 @@
         "other": "{name} を {count} か所にインストールしました"
       },
       "partialToast": "{name}: {done} か所にインストール、{failed} か所で失敗"
+    },
+    "progress": {
+      "waiting": "別のインストールを待機中",
+      "downloading": "ダウンロード中",
+      "checking": "ダウンロードを確認中",
+      "unpacking": "展開中",
+      "placing": "{place} に入れています",
+      "placingAny": "入れています",
+      "linking": "kiln.nexus と紐付け中",
+      "of": "{done} / {total}",
+      "resumed": "{at} から再開",
+      "itemOf": "{item} / {items}",
+      "etaSec": "残り約 {n} 秒",
+      "etaMin": "残り約 {n} 分",
+      "etaHour": "残り約 {h} 時間 {m} 分",
+      "stalled": "kiln.nexus から {seconds} 秒間データが届いていません。再試行しています"
     }
   },
   "pack": {

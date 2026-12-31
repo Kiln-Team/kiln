@@ -352,7 +352,7 @@ test("a link that arrives while the launcher runs opens the window", async ({ pa
 test("a link that arrives while an install runs waits for its turn", async ({ page }) => {
   await open(page, { cases: { [A]: { installMs: 2500 }, [B]: PINES } });
   await inside(page, "mi-go").click();
-  await expect(frame(page)).toContainText("Installing…");
+  await expect(inside(page, "mi-activity")).toBeVisible();
   await arrive(page, B);
   await page.waitForTimeout(300);
   await expect(frame(page).getByRole("heading", { name: "Night Lamp" })).toBeVisible();

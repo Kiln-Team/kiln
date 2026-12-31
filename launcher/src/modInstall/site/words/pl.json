@@ -229,6 +229,22 @@
         "other": "Zainstalowano {name} w {count} miejscach"
       },
       "partialToast": "{name}: zainstalowano w {done}, błąd w {failed}"
+    },
+    "progress": {
+      "waiting": "Oczekiwanie na inną instalację",
+      "downloading": "Pobieranie",
+      "checking": "Sprawdzanie pobranego pliku",
+      "unpacking": "Rozpakowywanie",
+      "placing": "Umieszczanie w {place}",
+      "placingAny": "Umieszczanie",
+      "linking": "Łączenie z kiln.nexus",
+      "of": "{done} z {total}",
+      "resumed": "Wznawianie od {at}",
+      "itemOf": "{item} z {items}",
+      "etaSec": "zostało ok. {n} s",
+      "etaMin": "zostało ok. {n} min",
+      "etaHour": "zostało ok. {h} godz. {m} min",
+      "stalled": "Brak danych z kiln.nexus od {seconds} s, nadal próbuję"
     }
   },
   "pack": {

@@ -229,6 +229,22 @@
         "other": "{name} установлен в {count} места"
       },
       "partialToast": "{name}: установлено в {done}, ошибка в {failed}"
+    },
+    "progress": {
+      "waiting": "Ожидание другой установки",
+      "downloading": "Загрузка",
+      "checking": "Проверка загрузки",
+      "unpacking": "Распаковка",
+      "placing": "Установка в {place}",
+      "placingAny": "Установка",
+      "linking": "Привязка к kiln.nexus",
+      "of": "{done} из {total}",
+      "resumed": "Продолжение с {at}",
+      "itemOf": "{item} из {items}",
+      "etaSec": "осталось около {n} с",
+      "etaMin": "осталось около {n} мин",
+      "etaHour": "осталось около {h} ч {m} мин",
+      "stalled": "Нет данных от kiln.nexus уже {seconds} с, продолжаем попытки"
     }
   },
   "pack": {

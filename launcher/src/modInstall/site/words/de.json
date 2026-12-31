@@ -211,6 +211,22 @@
         "other": "{name} in {count} Zielen installiert"
       },
       "partialToast": "{name}: in {done} installiert, bei {failed} fehlgeschlagen"
+    },
+    "progress": {
+      "waiting": "Wartet auf eine andere Installation",
+      "downloading": "Wird heruntergeladen",
+      "checking": "Download wird geprüft",
+      "unpacking": "Wird entpackt",
+      "placing": "Wird in {place} eingefügt",
+      "placingAny": "Wird eingefügt",
+      "linking": "Wird mit kiln.nexus verknüpft",
+      "of": "{done} von {total}",
+      "resumed": "Weiter ab {at}",
+      "itemOf": "{item} von {items}",
+      "etaSec": "noch etwa {n} s",
+      "etaMin": "noch etwa {n} Min.",
+      "etaHour": "noch etwa {h} Std. {m} Min.",
+      "stalled": "Seit {seconds} Sekunden keine Daten von kiln.nexus, es wird weiter versucht"
     }
   },
   "pack": {

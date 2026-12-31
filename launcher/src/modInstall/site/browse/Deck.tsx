@@ -12,6 +12,7 @@ import { focusEl } from "../../../deck/focus";
 import type { DeckAction } from "../../../deck/layers";
 import { DeckButton, Dialog, Row, Screen, Word } from "../../../deck/ui";
 import { fmtAgo, fmtBytes, fmtDay, toast } from "../../../ui";
+import { useDescribedInstallProgress } from "../InstallActivity";
 import { useSiteT } from "../words";
 import type { Dependency, Mark, ModCard, Pack, PackCard, Project, VersionLine } from "./api";
 import { bk } from "./api";
@@ -436,10 +437,17 @@ function Do({ mod, mark, known, place, gameId }: { mod: Project; mark: Mark | un
   const st = useSiteT();
   const install = useInstall();
   const press = usePress(place.target, mod.id);
+  const info = useDescribedInstallProgress(press?.task);
   if (press) {
-    const pct = Math.round((press.progress ?? 0) * 100);
-    return <DeckButton id="bw-do" className="deck-bw-going" autoFocus a={st("browse.do.cancel")} onClick={() => { if (press.task) void taskCancel(press.task).catch((e) => toast.error(e)); }}>
-      <i style={{ width: `${pct}%` }} aria-hidden /><span data-testid="browse-do" data-state="going">{press.progress === null ? st("browse.do.going") : st("browse.do.goingPct", { pct })}</span></DeckButton>;
+    const pct = info ? info.percent : press.progress === null ? null : Math.round(press.progress * 100);
+    const label = pct === null ? (info?.stepText ?? st("browse.do.going")) : st("browse.do.goingPct", { pct });
+    return (
+      <DeckButton id="bw-do" className={"deck-bw-going" + (pct === null ? " indeterminate" : "")} autoFocus a={st("browse.do.cancel")} title={info?.summary}
+        onClick={() => { if (press.task) void taskCancel(press.task).catch((e) => toast.error(e)); }}>
+        <i style={{ width: `${pct ?? 35}%` }} aria-hidden />
+        <span data-testid="browse-do" data-state="going">{label}{info?.rateText ? ` · ${info.rateText}` : ""}</span>
+      </DeckButton>
+    );
   }
   if (!mark && !known) return <DeckButton id="bw-do" autoFocus>{st("browse.do.install")}</DeckButton>;
   const { state, words, hint } = doWords(st, mark, place, true);
