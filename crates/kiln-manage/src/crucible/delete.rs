@@ -5,8 +5,9 @@
 //! it stays as it was, to be tried again.
 //!
 //! An error says why in its detail (`{"delete": <reason>}`), for the launcher's own sentence: `signedOut`, `banned`
-//! (the site's sentence is the message), `notThisPc`, `notFound`, `changed` (with `visibility` as it is now), `busy`,
-//! `later`, `offline`, `uploading`. The owner key is in none of them.
+//! (with a moderator's own words as `reason`, when there are some), `notThisPc`, `notFound`, `changed` (with what is
+//! shared now: `visibility`, and for another pack `pack`, `code` and `account` too), `busy`, `later`, `offline`,
+//! `uploading`; `refused`: the site's sentence is the message. The owner key is in none of them.
 
 use super::{Crucible, SHARING, SharedPack, SharedState, err, ownership, publish, shared_all, shared_save};
 use crate::modpack::studio::{self, Visibility};
@@ -30,6 +31,12 @@ fn no(code: ErrorCode, reason: &str, message: impl Into<String>) -> Error {
     err(code, message).with_detail(json!({ "delete": reason }))
 }
 
+fn changed(now: Value) -> Error {
+    let mut detail = json!({ "delete": "changed" });
+    if let (Some(d), Value::Object(now)) = (detail.as_object_mut(), now) { d.extend(now) }
+    err(ErrorCode::Conflict, "The shared pack was changed in the meantime.").with_detail(detail)
+}
+
 fn uploading() -> Error {
     no(ErrorCode::Busy, "uploading", "This pack is still being uploaded. Stop the upload, then delete the pack.")
 }
@@ -47,10 +54,11 @@ impl SharedState {
     }
 }
 
-/// Deletes the pack `key` (a profile's id, or `server:<id>`) was shared as. `seen`: the visibility the player was asked
-/// with; the site refuses when it is another one now, and then the share's record says the new one. A share of this PC
-/// that still uploads is waited for (the launcher stops it first).
-pub fn delete_shared(dirs: &DataDirs, c: &Crucible, key: &str, seen: Visibility) -> Result<Deleted> {
+/// Deletes the pack `key` (a profile's id, or `server:<id>`) was shared as. `pack`: the one the player was asked about. A
+/// share with a new link puts another one in its place as soon as it uploads: that one is never deleted for it. `seen`:
+/// the visibility the player was asked with; the site refuses when it is another one now, and then the share's record says
+/// the new one. A share of this PC that still uploads is waited for (the launcher stops it first).
+pub fn delete_shared(dirs: &DataDirs, c: &Crucible, key: &str, pack: &str, seen: Visibility) -> Result<Deleted> {
     let until = Instant::now() + Duration::from_secs(20);
     let _lock = loop {
         match SHARING.try_lock() {
@@ -63,6 +71,9 @@ pub fn delete_shared(dirs: &DataDirs, c: &Crucible, key: &str, seen: Visibility)
     let mut all = shared_all(dirs);
     let rec = all.profiles.get(key).ok_or_else(|| err(ErrorCode::NotFound, "Nothing is shared here any more."))?;
     let id = rec.pack.id.clone();
+    if id != pack {
+        return Err(changed(json!({ "pack": id, "code": rec.pack.code, "visibility": rec.pack.visibility, "account": !anonymous(rec) })));
+    }
     let owner = if anonymous(rec) {
         let held = ownership::load(dirs, &c.ep.api, key)?.filter(|o| o.pack.as_deref() == Some(id.as_str()));
         Some(held.ok_or_else(|| no(ErrorCode::Refused, "notThisPc", "This PC no longer holds the owner key for this link."))?)
@@ -92,12 +103,16 @@ pub fn delete_shared(dirs: &DataDirs, c: &Crucible, key: &str, seen: Visibility)
 }
 
 /// Deletes the pack the Pack Studio source in `dir` was published as (always an account's pack). The source, its
-/// profile and the versions kept on this PC stay; the next publish makes a new pack.
-pub fn delete_published(c: &Crucible, dir: &Path, seen: Visibility) -> Result<Deleted> {
+/// profile and the versions kept on this PC stay; the next publish makes a new pack. `pack`, `seen`: as in [`delete_shared`].
+pub fn delete_published(c: &Crucible, dir: &Path, pack: &str, seen: Visibility) -> Result<Deleted> {
     if publish::publishing(dir) {
         return Err(uploading());
     }
-    let id = studio::read_source(dir)?.on_site().map(|p| p.pack.clone()).ok_or_else(|| err(ErrorCode::NotFound, "Nothing is shared here any more."))?;
+    let now = studio::read_source(dir)?.on_site().cloned().ok_or_else(|| err(ErrorCode::NotFound, "Nothing is shared here any more."))?;
+    let id = now.pack;
+    if id != pack {
+        return Err(changed(json!({ "pack": id, "code": now.code, "visibility": now.visibility })));
+    }
     if let Err(mut e) = ask(c, &id, seen) {
         if let Some(now) = changed_to(c, &id, &mut e) {
             let now = if now == "public" { Visibility::Public } else { Visibility::Link };
@@ -130,15 +145,16 @@ fn ask(c: &Crucible, id: &str, seen: Visibility) -> Result<()> {
         _ => e,
     })?;
     let v: Value = serde_json::from_slice(&resp.body).unwrap_or(Value::Null);
-    let said = v["message"].as_str().map(|s| s.chars().take(300).collect::<String>());
+    let line = |key: &str| v[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(300).collect::<String>());
     match resp.status {
         200 if v["deleted"] == true => Ok(()),
         410 => Ok(()),
         401 => Err(no(ErrorCode::AuthFailed, "signedOut", "Sign in with Discord to delete this pack.")),
-        403 if by_key => Err(no(ErrorCode::Refused, "notThisPc", "The site does not know this PC as the one that shared this pack.")),
-        403 => Err(no(ErrorCode::Refused, "banned", said.unwrap_or_else(|| "The site refused to delete this pack.".into()))),
+        403 if v["error"] == "banned" => Err(err(ErrorCode::Refused, "This account is banned on the site.").with_detail(json!({ "delete": "banned", "reason": line("reason") }))),
+        403 if by_key && v["error"] == "refused" => Err(no(ErrorCode::Refused, "notThisPc", "The site does not know this PC as the one that shared this pack.")),
+        403 => Err(no(ErrorCode::Refused, "refused", line("message").unwrap_or_else(|| "The site refused to delete this pack.".into()))),
         404 => Err(no(ErrorCode::NotFound, "notFound", "The site can't delete this pack now.")),
-        409 => Err(no(ErrorCode::Conflict, "changed", "Who can see this pack has changed.")),
+        409 => Err(changed(Value::Null)),
         429 => Err(no(ErrorCode::Busy, "busy", "The site is busy. Try again in a minute.")),
         status => Err(no(ErrorCode::Network, "later", format!("The site can't delete this pack now ({status}). Try again later."))),
     }

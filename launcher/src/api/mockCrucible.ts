@@ -152,7 +152,8 @@ const trust: CrucibleTrust[] = [{ id: "318840225", name: "Stonewright", since: a
 const links: string[] = [];
 let online = true;
 /** What the next crucible_unshare calls are refused with (tests: `__kilnCrucibleMock.failUnshare`). */
-const unshareFails: { reason: string; message?: string; visibility?: "link" | "public" }[] = [];
+type UnshareFail = { message?: string; visibility?: "link" | "public"; reason?: string; pack?: string; code?: string; account?: boolean };
+const unshareFails: (UnshareFail & { why: string })[] = [];
 let codeSeq = 0;
 const requests: { cmd: string; args: unknown }[] = [];
 
@@ -743,11 +744,15 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     },
     crucible_unshare: (a) => {
       const place = a.place as SharedPlace;
-      const no = unshareFails.shift() ?? (online ? null : { reason: "offline" });
+      const no: UnshareFail & { why: string } | null = unshareFails.shift() ?? (online ? null : { why: "offline" });
       const mine = "profile" in place ? shared.get(place.profile) : "server" in place ? serverShared.get(place.server) : null;
       if (no?.visibility && mine) mine.pack.visibility = no.visibility;
-      if (no) err(no.reason === "signedOut" ? "auth_failed" : no.reason === "offline" || no.reason === "later" ? "network" : "refused", no.message ?? "Not deleted: " + no.reason + ".",
-        { delete: no.reason, ...(no.visibility ? { visibility: no.visibility } : {}) });
+      if (no?.pack && mine) Object.assign(mine.pack, { id: no.pack, code: no.code });
+      if (no) {
+        const { why, message, ...now } = no;
+        err(why === "signedOut" ? "auth_failed" : why === "offline" || why === "later" ? "network" : "refused", message ?? "Not deleted: " + why + ".", { delete: why, ...now });
+      }
+      if (mine && mine.pack.id !== a.pack) err("conflict", "Another pack is shared here now.", { delete: "changed", pack: mine.pack.id, code: mine.pack.code, visibility: mine.pack.visibility, account: !!mine.pack.owner?.id });
       if ("profile" in place) shared.delete(place.profile);
       else if ("server" in place) serverShared.delete(place.server);
       else studioUnshared.forget(place.studio);
@@ -894,7 +899,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       /** The Kiln of the servers, held against this pack. */
       setServerKiln: (slug: string, fit: PackServerInstallPlan["kiln"]) => { serverFits.set(slug, fit); },
       setOnline: (on: boolean) => { online = on; },
-      failUnshare: (reason: string, more?: { message?: string; visibility?: "link" | "public" }) => { unshareFails.push({ reason, ...more }); },
+      failUnshare: (why: string, more?: UnshareFail) => { unshareFails.push({ ...more, why }); },
       setChecks: (versionId: string, c: CrucibleChecks) => { checks.set(versionId, clone(c)); },
       dropFromLibrary: (kind: ModKind, id: string) => { const i = d.library.findIndex((e) => e.kind === kind && e.id === id); if (i >= 0) d.library.splice(i, 1); },
       requests: () => clone(requests),

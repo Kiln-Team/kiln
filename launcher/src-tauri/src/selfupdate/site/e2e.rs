@@ -1598,27 +1598,27 @@ fn s20_a_shared_pack_is_deleted_by_who_shared_it_and_shared_as_a_new_one() {
         pack_links::friend_tries(&h, &first.pack.code).unwrap_or_else(|e| panic!("the code opens: {e:?}"));
         if session.is_some() {
             // asked about as a public pack, but it is link only: nothing is deleted, and the record says how it is
-            let e = delete_shared(&h.d, &c, &h.pid, Visibility::Public).expect_err("another visibility than it has");
+            let e = delete_shared(&h.d, &c, &h.pid, &first.pack.id, Visibility::Public).expect_err("another visibility than it has");
             assert_eq!((why(&e).as_str(), e.detail.as_ref().and_then(|d| d["visibility"].as_str())), ("changed", Some("link")), "{e:?}");
             // another account is told nothing of it
             let other = ctl("session", json!({ "name": "Stranger" }))["session"].as_str().unwrap().to_string();
-            let e = delete_shared(&h.d, &Crucible::new(&ep, t.as_ref(), "1.0.0").with_session(Some(other)), &h.pid, Visibility::Link).expect_err("another account");
+            let e = delete_shared(&h.d, &Crucible::new(&ep, t.as_ref(), "1.0.0").with_session(Some(other)), &h.pid, &first.pack.id, Visibility::Link).expect_err("another account");
             assert_eq!(why(&e), "notFound", "{e:?}");
             assert!(crucible::shared(&h.d, &h.pid).unwrap().is_some(), "still shared");
         }
         let kept = kept_shares(&h);
-        delete_shared(&h.d, &c, &h.pid, Visibility::Link).unwrap_or_else(|e| panic!("delete: {e:?}"));
+        delete_shared(&h.d, &c, &h.pid, &first.pack.id, Visibility::Link).unwrap_or_else(|e| panic!("delete: {e:?}"));
         assert!(crucible::shared(&h.d, &h.pid).unwrap().is_none(), "the share is forgotten");
         let e = pack_links::friend_tries(&h, &first.pack.code).expect_err("the code of a deleted pack");
         note(format!("the code afterwards: {:?} {}", e.code, e.message));
         // the first answer got lost: this PC still knows the share, and the site says it is gone
         for (path, bytes) in kept { std::fs::write(path, bytes).unwrap(); }
-        delete_shared(&h.d, &c, &h.pid, Visibility::Link).unwrap_or_else(|e| panic!("deleted already: {e:?}"));
+        delete_shared(&h.d, &c, &h.pid, &first.pack.id, Visibility::Link).unwrap_or_else(|e| panic!("deleted already: {e:?}"));
         assert!(crucible::shared(&h.d, &h.pid).unwrap().is_none());
 
         let next = share(&c);
         assert_ne!((&next.pack.id, &next.pack.code), (&first.pack.id, &first.pack.code), "a new link");
         pack_links::friend_tries(&h, &next.pack.code).unwrap_or_else(|e| panic!("the new code opens: {e:?}"));
-        delete_shared(&h.d, &c, &h.pid, Visibility::Link).unwrap_or_else(|e| panic!("delete again: {e:?}"));
+        delete_shared(&h.d, &c, &h.pid, &next.pack.id, Visibility::Link).unwrap_or_else(|e| panic!("delete again: {e:?}"));
     }
 }

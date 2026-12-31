@@ -17,7 +17,10 @@ import { crk, useCrucibleStatus } from "./state";
 
 /** The pack to delete, as the window that shows it knows it. */
 export interface DeleteShare {
-  what: SharedPlace; code: string; visibility: StudioVisibility;
+  what: SharedPlace;
+  /** Its id: this one is deleted, never another that took its place meanwhile. */
+  pack: string;
+  code: string; visibility: StudioVisibility;
   /** It belongs to a Discord account (else to this PC). */
   account: boolean;
   /** The task that uploads it now. */
@@ -29,12 +32,17 @@ export interface DeleteShare {
 export const canDelete = (s: CrucibleShared | null | undefined, status: CrucibleStatus | undefined): s is CrucibleShared =>
   !!s && (s.requiresSignIn ? !status?.account || !s.pack.owner || status.account.id === s.pack.owner.id : !!s.keyHere);
 
+/** An error's detail: the reason, a moderator's own words, and what is shared there now. */
+const detailOf = (e: unknown) => (api.toKilnError(e).detail ?? {}) as
+  { delete?: string; reason?: string | null; pack?: string; code?: string | null; visibility?: StudioVisibility; account?: boolean };
+
 /** Why it was not deleted, and what to do. */
 export function deleteProblem(e: unknown, account: boolean): string {
   const k = api.toKilnError(e);
-  switch ((k.detail as { delete?: unknown } | null | undefined)?.delete) {
+  switch (detailOf(e).delete) {
     case "signedOut": return t("crucible.delete.signIn");
-    case "banned": return k.message;
+    case "banned": return t("crucible.delete.banned");
+    case "refused": return k.message;
     case "notThisPc": return t("crucible.delete.notThisPc");
     case "notFound": return account ? t("crucible.delete.notYours") : t("crucible.delete.notFound");
     case "changed": return t("crucible.delete.changed");
@@ -47,15 +55,16 @@ export function deleteProblem(e: unknown, account: boolean): string {
 }
 
 /** The question. `onDeleted`: the pack is gone and the share forgotten (the window shows it so). */
-export function DeleteShareDialog({ share, deck, onClose, onDeleted }: { share: DeleteShare; deck?: boolean; onClose: () => void; onDeleted: () => void }) {
+export function DeleteShareDialog({ share: first, deck, onClose, onDeleted }: { share: DeleteShare; deck?: boolean; onClose: () => void; onDeleted: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const status = useCrucibleStatus();
-  const [seen, setSeen] = useState(share.visibility);
+  // what the question says, and what is deleted: it follows what the last try found
+  const [share, setShare] = useState(first);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [signIn, setSignIn] = useState(false);
-  const why = error ? (api.toKilnError(error).detail as { delete?: string; visibility?: string } | null | undefined)?.delete : undefined;
+  const { delete: why, reason } = error ? detailOf(error) : {};
   const mustSignIn = share.account && (status.data?.signedIn === false || why === "signedOut");
   const go = async () => {
     setBusy(true);
@@ -64,14 +73,15 @@ export function DeleteShareDialog({ share, deck, onClose, onDeleted }: { share: 
       if (share.upload) {
         await api.taskCancel(share.upload).catch(() => {});
         await waitTask(share.upload).catch(() => {});
+        setShare((s) => ({ ...s, upload: null }));
       }
-      await api.crucibleUnshare(share.what, seen);
+      await api.crucibleUnshare(share.what, share.pack, share.visibility);
       void qc.invalidateQueries({ queryKey: ["crucible_open"] });
       toast.ok(t("crucible.delete.done"), t("crucible.delete.doneText"));
       onDeleted();
     } catch (e) {
-      const now = (api.toKilnError(e).detail as { visibility?: string } | null | undefined)?.visibility;
-      if (now === "public" || now === "link") setSeen(now);
+      const { pack, code, visibility, account } = detailOf(e);
+      setShare((s) => ({ ...s, ...(pack && { pack, code: code ?? "", account: account ?? s.account }), ...(visibility && { visibility }) }));
       setError(e);
       setBusy(false);
     }
@@ -84,12 +94,16 @@ export function DeleteShareDialog({ share, deck, onClose, onDeleted }: { share: 
       <ul style={{ margin: 0, paddingInlineStart: 20, display: "grid", gap: 6 }}>
         {share.upload && <li data-testid="share-delete-uploading">{t("crucible.delete.uploading")}</li>}
         <li>{t("crucible.delete.link", { code: share.code })}</li>
-        {seen === "public" && <li data-testid="share-delete-public">{t("crucible.delete.public")}</li>}
+        {share.visibility === "public" && <>
+          <li data-testid="share-delete-public">{t("crucible.delete.public")}</li>
+          <li data-testid="share-delete-public-files">{t("crucible.delete.publicFiles")}</li>
+        </>}
         <li>{t("crucible.delete.installed")}</li>
         <li>{"profile" in share.what ? t("crucible.delete.keepsProfile") : "server" in share.what ? t("crucible.delete.keepsServer") : t("crucible.delete.keepsStudio")}</li>
         <li>{t("crucible.delete.undo")}</li>
       </ul>
       {said && <p role="alert" style={{ margin: 0 }} className={error ? "k-tone-err" : undefined} data-testid="share-delete-said">{said}</p>}
+      {reason && <p style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="share-delete-reason">{reason}</p>}
     </div>
   );
   const title = t("crucible.delete.title");

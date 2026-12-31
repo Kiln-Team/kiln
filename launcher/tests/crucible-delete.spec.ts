@@ -4,6 +4,7 @@
 //   bun x playwright test tests/crucible-delete.spec.ts   (SHOTS_DIR=... keeps screenshots)
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { cutOff, LANGUAGES, speak } from "./deck-languages";
 
 type Req = { cmd: string; args: Record<string, unknown> };
 type Mock = Record<string, (...x: unknown[]) => unknown>;
@@ -11,6 +12,8 @@ const mock = <T,>(page: Page, fn: string, ...args: unknown[]) =>
   page.evaluate(([f, a]) => (window as unknown as { __kilnCrucibleMock: Mock }).__kilnCrucibleMock[f as string](...(a as unknown[])), [fn, args] as const) as Promise<T>;
 const asked = async (page: Page) => (await mock<Req[]>(page, "requests")).filter((r) => r.cmd === "crucible_unshare").map((r) => r.args);
 const shared = async (page: Page) => (await mock<{ shared: [string, { pack: { code: string } }][] }>(page, "state")).shared.map(([id]) => id);
+/** The id of the pack the mock's profile is shared as. */
+const PACK = "pk_ember-run";
 const shot = async (page: Page, name: string) => {
   if (!process.env.SHOTS_DIR) return;
   mkdirSync(process.env.SHOTS_DIR, { recursive: true });
@@ -42,6 +45,7 @@ test("a profile's share: the question, Cancel, Delete, and Share makes a new lin
   await expect(ask).toContainText("Your profile on this PC stays as it is.");
   await expect(ask).toContainText("This can't be undone. If you share it again, it gets a new link and a new code.");
   await expect(page.getByTestId("share-delete-public")).toHaveCount(0);
+  await expect(page.getByTestId("share-delete-public-files")).toHaveCount(0);
   await shot(page, "desktop");
   await page.getByRole("dialog").filter({ has: ask }).getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toHaveCount(0);
@@ -51,7 +55,7 @@ test("a profile's share: the question, Cancel, Delete, and Share makes a new lin
   await page.getByTestId("share-delete-go").click();
   await expect(ask).toHaveCount(0);
   await expect(page.locator(".k-toasts")).toContainText("The shared pack is deleted");
-  expect(await asked(page)).toEqual([{ place: { profile: "ember-run" }, visibility: "link" }]);
+  expect(await asked(page)).toEqual([{ place: { profile: "ember-run" }, pack: PACK, visibility: "link" }]);
   // nothing is shared any more: the first share's question stands there again
   await expect(page.getByTestId("crucible-share-confirm")).toBeVisible();
   await page.getByTestId("crucible-share-confirm").click();
@@ -132,14 +136,33 @@ test("an account's share: a session that ended, another account's pack, and a pa
   expect((await asked(page)).map((a) => a.visibility)).toEqual(["link", "link", "link", "public"]);
 });
 
-test("a banned account reads the site's own sentence", async ({ page }) => {
+test("a banned account reads so, with a moderator's own words under it; another refusal says the site's sentence", async ({ page }) => {
   await openShare(page, "discord=in&crucible=shared");
   await page.getByTestId("crucible-share-delete").click();
-  await mock(page, "failUnshare", "banned", { message: "Your account can't use Crucible until February 1." });
-  await page.getByTestId("share-delete-go").click();
-  await expect(page.getByTestId("share-delete-said")).toHaveText("Your account can't use Crucible until February 1.");
-  await expect(page.getByTestId("share-delete-go")).toHaveCount(0);
+  const go = page.getByTestId("share-delete-go"), said = page.getByTestId("share-delete-said");
+  await mock(page, "failUnshare", "refused", { message: "Deleting packs is closed today." });
+  await go.click();
+  await expect(said).toHaveText("Deleting packs is closed today.");
+  await expect(page.getByTestId("share-delete-reason")).toHaveCount(0);
+  await mock(page, "failUnshare", "banned", { message: "Banned.", reason: "Selling other people's mods." });
+  await go.click();
+  await expect(said).toHaveText("Your account is banned on Crucible, so it can't delete packs. If you think that is a mistake, ask the Kiln team on the Kiln Discord.");
+  await expect(page.getByTestId("share-delete-reason")).toHaveText("Selling other people's mods.");
+  await expect(go).toHaveCount(0);
   expect(await shared(page)).toEqual(["ember-run"]);
+});
+
+test("another pack took its place meanwhile: nothing is deleted, the question names the new one, and Delete means that", async ({ page }) => {
+  await openShare(page, "discord=in&crucible=shared");
+  await page.getByTestId("crucible-share-delete").click();
+  await mock(page, "failUnshare", "changed", { pack: "pk_new", code: "N3WP-4CK2", visibility: "link", account: true });
+  await page.getByTestId("share-delete-go").click();
+  await expect(page.getByTestId("share-delete-said")).toHaveText("This shared pack was changed in the meantime, so nothing was deleted. Read again what happens, then choose Delete.");
+  await expect(page.getByTestId("share-delete")).toContainText("The link and the code N3WP-4CK2 stop working at once.");
+  expect(await shared(page)).toEqual(["ember-run"]);
+  await page.getByTestId("share-delete-go").click();
+  await expect(page.getByTestId("share-delete")).toHaveCount(0);
+  expect((await asked(page)).map((a) => a.pack)).toEqual([PACK, "pk_new"]);
 });
 
 test("a share this PC can't delete shows no button", async ({ page }) => {
@@ -172,20 +195,21 @@ test("a server's pack", async ({ page }) => {
   await page.getByTestId("share-delete-go").click();
   await expect(page.getByTestId("players-pack-shared")).toHaveCount(0);
   await expect(page.getByTestId("players-pack-share")).toBeVisible();
-  expect(await asked(page)).toEqual([{ place: { server: "lab" }, visibility: "link" }]);
+  expect(await asked(page)).toEqual([{ place: { server: "lab" }, pack: expect.any(String), visibility: "link" }]);
 });
 
 test("a public pack from Pack Studio: its versions stay for servers, the next publish is a new pack", async ({ page }) => {
   await open(page, "/?mock=1&discord=in&studio=published#/studio/ember-run/publish");
   await page.getByTestId("studio-delete-shared").click();
   await expect(page.getByTestId("share-delete-public")).toBeVisible();
+  await expect(page.getByTestId("share-delete-public-files")).toHaveText("People who have the pack can still install it for 30 more days. After that it is gone.");
   await expect(page.getByTestId("share-delete")).toContainText("The pack stays here in Pack Studio");
   await page.getByTestId("share-delete-go").click();
   await expect(page.getByTestId("studio-delete-shared")).toHaveCount(0);
   await expect(page.getByTestId("studio-state")).toHaveText("Draft");
   await expect(page.getByTestId("studio-server-pack-1.0.0")).toBeEnabled();
   await expect(page.getByTestId("studio-history")).not.toContainText("H7QK-3MZP");
-  expect(await asked(page)).toEqual([{ place: { studio: "ember-run" }, visibility: "public" }]);
+  expect(await asked(page)).toEqual([{ place: { studio: "ember-run" }, pack: expect.any(String), visibility: "public" }]);
   await page.getByTestId("studio-vis-link").check();
   await page.getByTestId("studio-publish-go").click();
   await expect(page.getByTestId("studio-published-link")).toBeVisible({ timeout: 15_000 });
@@ -202,6 +226,21 @@ test.describe("on the Deck", () => {
     }
     await page.waitForTimeout(80);
   };
+  test("in every language nothing of the longest question is cut off", async ({ page }) => {
+    await page.goto("/?deck=steamdeck&crucible=shared#/");
+    await page.locator('[data-deck-id="crucible-share"]').focus();
+    await pad(page, "a");
+    await page.locator('[data-deck-id="crucible-share-delete"]').click();
+    await mock(page, "failUnshare", "changed", { visibility: "public" });
+    await page.locator('[data-deck-id="share-delete-go"]').click();
+    await expect(page.getByTestId("share-delete-public-files")).toBeVisible();
+    for (const lang of LANGUAGES) {
+      await speak(page, lang);
+      await shot(page, "deck-" + lang);
+      expect(await cutOff(page, "share-delete"), lang).toEqual([]);
+    }
+  });
+
   test("with a controller: from the share, to the question, to Delete; B goes back", async ({ page }) => {
     await page.goto("/?deck=steamdeck&crucible=shared#/");
     await page.locator('[data-deck-id="crucible-share"]').waitFor();

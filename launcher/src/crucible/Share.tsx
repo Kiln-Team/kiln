@@ -245,7 +245,7 @@ export function useDeletable(profileId: ProfileId): DeleteShare | null {
   const run = useShareRun((x) => x.runs[profileId]);
   const uploading = !!run && !run.result && !run.error;
   if (!canDelete(s, status) || (uploading && !run.taskId)) return null;
-  return { what: { profile: profileId }, code: s.pack.code, visibility: s.pack.visibility, account: s.requiresSignIn, upload: uploading ? run.taskId : null };
+  return { what: { profile: profileId }, pack: s.pack.id, code: s.pack.code, visibility: s.pack.visibility, account: s.requiresSignIn, upload: uploading ? run.taskId : null };
 }
 
 function SharePanelBody({ profileId, profileName, onDelete }: { profileId: ProfileId; profileName: string; onDelete: (s: DeleteShare) => void }) {

@@ -479,16 +479,16 @@ pub enum SharedPlace {
     Studio(String),
 }
 
-/// Deletes the pack shared from there on Crucible, and then forgets the share (crucible::delete). `visibility`: what the
-/// player was asked with. A refusal says why in its detail (`delete`), and everything stays as it was.
+/// Deletes the pack shared from there on Crucible, and then forgets the share (crucible::delete). `pack` (its id),
+/// `visibility`: what the player was asked with. A refusal says why in its detail (`delete`), and everything stays as it was.
 #[tauri::command]
-pub async fn crucible_unshare(place: SharedPlace, visibility: kiln_manage::modpack::studio::Visibility) -> Result<crucible::delete::Deleted, Error> {
+pub async fn crucible_unshare(place: SharedPlace, pack: String, visibility: kiln_manage::modpack::studio::Visibility) -> Result<crucible::delete::Deleted, Error> {
     blocking(move || {
         let d = dirs()?;
         let r = with_service(true, |c| match &place {
-            SharedPlace::Profile(id) => crucible::delete::delete_shared(&d, c, id, visibility),
-            SharedPlace::Server(id) => crucible::delete::delete_shared(&d, c, &crucible::server_key(id), visibility),
-            SharedPlace::Studio(id) => crucible::delete::delete_published(c, &super::studio::dir(id)?, visibility),
+            SharedPlace::Profile(id) => crucible::delete::delete_shared(&d, c, id, &pack, visibility),
+            SharedPlace::Server(id) => crucible::delete::delete_shared(&d, c, &crucible::server_key(id), &pack, visibility),
+            SharedPlace::Studio(id) => crucible::delete::delete_published(c, &super::studio::dir(id)?, &pack, visibility),
         });
         launcher_log("crucible", &match &r {
             Ok(_) => format!("deleted the shared pack of {place:?}"),

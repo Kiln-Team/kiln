@@ -4944,10 +4944,11 @@ export const crucibleShareServer = (serverId: ServerId, title?: string | null, l
 export const crucibleServerShared = (serverId: ServerId) => call<CrucibleShared | null>("crucible_server_shared", { serverId });
 /** What a pack was shared from, by id. */
 export type SharedPlace = { profile: ProfileId } | { server: ServerId } | { studio: string };
-/** Deletes the pack shared from there and forgets the share. `visibility`: what the player was asked with. An error says
- *  why in `detail.delete`: signedOut, banned, notThisPc, notFound, changed (with `visibility` as it is now), busy, later,
- *  offline or uploading; everything stays as it was then. */
-export const crucibleUnshare = (place: SharedPlace, visibility: StudioVisibility) => call<{ deleted: boolean }>("crucible_unshare", { place, visibility });
+/** Deletes the pack shared from there and forgets the share. `pack` (its id), `visibility`: what the player was asked
+ *  with. An error says why in `detail.delete`: signedOut, banned (`reason`: a moderator's own words, or null), notThisPc,
+ *  notFound, changed (with what is shared now: `visibility`, and for another pack `pack`, `code` and `account`), busy,
+ *  later, offline, uploading, or refused (the message is the site's); everything stays as it was then. */
+export const crucibleUnshare = (place: SharedPlace, pack: string, visibility: StudioVisibility) => call<{ deleted: boolean }>("crucible_unshare", { place, pack, visibility });
 /** A task; result CrucibleServerPreview (downloads what the Library lacks of the pack's server part; the server does not change). */
 export const crucibleServerPreview = (serverId: ServerId, target: string) => call<TaskId>("crucible_server_preview", { serverId, target });
 /** A task; result PackServerInstallResult. Refused while the server runs; `consent` must be true. */

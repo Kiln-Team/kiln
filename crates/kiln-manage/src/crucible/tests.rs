@@ -354,7 +354,7 @@ impl Fake {
             (Method::Delete, ["packs", id]) => {
                 s.deleted.push(req.url.path_and_query.trim_start_matches("/kiln/crucible/api/v1").to_string());
                 if let Some((status, error)) = s.deletes.pop_front() {
-                    return if status == 0 { Err(crate::net::network_error(&req.url)) } else { json(status, serde_json::json!({ "error": error, "message": "Said by the service." })) };
+                    return if status == 0 { Err(crate::net::network_error(&req.url)) } else { json(status, serde_json::json!({ "error": error, "message": "Said by the service.", "reason": "A moderator's words." })) };
                 }
                 if !anonymous && (!authed || s.reject_sessions) {
                     return json(401, serde_json::json!({ "error": "signed-out", "message": "Sign in with Discord first." }));

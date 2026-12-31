@@ -183,7 +183,7 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
               <div className="k-row" style={{ gap: 8 }}>
                 <Button size="s" variant={changed ? "primary" : "secondary"} loading={busy} disabled={!p.mods.length} onClick={() => void share()} data-testid="players-pack-update">{t("servers.playersPack.update")}</Button>
                 {canDelete(s, status) && (!busy || task) && <Button size="s" variant="ghost" data-testid="players-pack-delete"
-                  onClick={() => setDeleting({ what: { server: id }, code: s.pack.code, visibility: s.pack.visibility, account: s.requiresSignIn, upload: busy ? task : null })}>{t("crucible.delete.button")}</Button>}
+                  onClick={() => setDeleting({ what: { server: id }, pack: s.pack.id, code: s.pack.code, visibility: s.pack.visibility, account: s.requiresSignIn, upload: busy ? task : null })}>{t("crucible.delete.button")}</Button>}
               </div>
             </div>
           ) : (

@@ -203,7 +203,7 @@ export default function PublishTab({ studio: st, gameId }: { studio: Studio; gam
           </ul>
           {onSite?.url && <p className="kst-p kst-dim">{shortLink(onSite.url)}{onSite.code ? " · " + onSite.code : ""}</p>}
           {onSite && (!busy || task) && <div className="kst-row"><Button size="s" variant="ghost" data-testid="studio-delete-shared"
-            onClick={() => setDeleting({ what: { studio: s.id }, code: onSite.code ?? "", visibility: onSite.visibility, account: true, upload: busy ? task : null })}>{t("crucible.delete.button")}</Button></div>}
+            onClick={() => setDeleting({ what: { studio: s.id }, pack: onSite.pack, code: onSite.code ?? "", visibility: onSite.visibility, account: true, upload: busy ? task : null })}>{t("crucible.delete.button")}</Button></div>}
         </div>
       )}
       {deleting && <DeleteShareDialog share={deleting} onClose={() => setDeleting(null)}

@@ -88,8 +88,11 @@ Crucible on Play and on the Deck, on a server's Modpack page (Pack code for play
 - **Who sees it.** Only who can really delete it: a pack shared without an account only on the PC it was shared from, an
   account's pack when nobody else is signed in here. Signed out, the question asks for the sign-in first.
 - **The question** says what happens: the link and the code stop working at once, a public pack disappears from
-  Crucible, whoever has it installed keeps it without updates, it can't be undone, and sharing again gives a new link and
-  code. The profile, the server or the Pack Studio pack on this PC stays as it is.
+  Crucible (people who have it can still install it for 30 more days), whoever has it installed keeps it without updates,
+  it can't be undone, and sharing again gives a new link and code. The profile, the server or the Pack Studio pack on
+  this PC stays as it is.
+- **Only the pack in the question** is deleted. When another one took its place meanwhile (a new link), nothing is
+  deleted and the question comes again, with the new code.
 - **While it uploads,** the upload is stopped first.
 - **Afterwards** the share is forgotten, and Share makes a new link. A Pack Studio pack keeps its published versions, so
   they can still be put on a server; the next publish makes a new pack.

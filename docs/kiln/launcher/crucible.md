@@ -337,8 +337,10 @@ again first ([servers.md](servers.md), modpack).
 | signed in, and every Pack Studio pack | `DELETE /packs/<id>?visibility=link\|public` with the session | the account (`pack.owner.id`) |
 | without an account | `DELETE /anonymous/packs/<id>` with the owner key | this PC, while it holds the key of exactly this pack (`SharedState.keyHere`) |
 
-`visibility` is what the player was asked with. When the pack is public or link only by now, the site answers 409 and
-deletes nothing; the record then takes the new one, and the window asks again.
+`pack` and `visibility` are what the player was asked with. When another pack stands in the record by now (a new link, or
+an update of a pack that was gone), nothing is asked of the site. When the pack is public or link only by now, the site
+answers 409 and deletes nothing; the record then takes the new one. Both times the window asks again, with what is shared
+now. A public pack's files stay 30 days for people who have it (`filesUntil` in the site's answer, not used here).
 
 **The share is forgotten after 200 `{deleted: true}` or 410 (gone already: a first answer that got lost), never before:**
 the entry in `shared.json` (`<profile>` or `server:<id>`), then the owner key. In this order a stop in between leaves at
@@ -349,10 +351,11 @@ everything stays. The error's `detail.delete` says why, for the window's sentenc
 | Answer | `delete` |
 |---|---|
 | 401, or an account's pack while signed out | `signedOut` |
-| 403 with the session | `banned` (the message is the site's own) |
-| 403 with the key, or no key for this pack here (nothing is sent) | `notThisPc` |
+| 403 `banned` | `banned`, with `reason`: a moderator's own words, or null |
+| 403 `refused` with the key, or no key for this pack here (nothing is sent) | `notThisPc` |
+| any other 403 | `refused` (the message is the site's own) |
 | 404 | `notFound` |
-| 409 | `changed`, with `visibility` |
+| 409, or another pack in the record (nothing is sent) | `changed`, with `visibility`, and for another pack `pack`, `code` and `account` (whether an account owns it; not for a Pack Studio pack) |
 | 429 | `busy` |
 | 503 and anything else | `later` |
 | no connection | `offline` |
@@ -467,7 +470,7 @@ Tauri commands (launcher/src-tauri/src/commands/pack.rs; the network side is "Th
 | `crucible_server_put` (task) | `serverId, versionId, consent, answers?` | `ServerInstallResult` (0.2.0-dev.32.37) | `crucible::put_on_server` |
 | `server_players_pack`, `server_players_pack_set` | `serverId[, clientMods]` | `players_pack::Plan`, `Setup` (0.2.0-dev.32.37) | `server::players_pack` |
 | `crucible_share_server` (task), `crucible_server_shared` | `serverId[, title]` | `ShareResult`, `SharedState \| null` (0.2.0-dev.32.37) | `crucible::share_server`, `shared_server` |
-| `crucible_unshare` | `place` ({profile}, {server} or {studio}: an id), `visibility` | `Deleted {deleted}` (since 1.1.2) | `crucible::delete::delete_shared`, `delete_published` |
+| `crucible_unshare` | `place` ({profile}, {server} or {studio}: an id), `pack` (its id), `visibility` | `Deleted {deleted}` (since 1.1.2) | `crucible::delete::delete_shared`, `delete_published` |
 
 Routing a dropped zip: `pack::peek_format(path)` is 1 (the server modpack consent) or 2 (the pack preview).
 
