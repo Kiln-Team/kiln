@@ -2296,7 +2296,7 @@ fn hold_copy(k: ModKind, dst: &Path, id: &str) -> Result<Option<crate::state::He
         return Ok(None);
     }
     crate::state::lock_cook_folder(dst, std::time::Duration::ZERO, &|| false,
-        &format!("Kiln is cooking {id} in this game: wait until that is done, then try again.")).map(Some)
+        &format!("Kiln is preparing {id} in this game: wait until that is done, then try again.")).map(Some)
 }
 
 /// What [`copy_back`] did.

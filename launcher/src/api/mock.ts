@@ -703,7 +703,7 @@ function cookJobs(jobs: CookJob[]): ModCook[] {
     return { id: j.id, name: j.name, reason: j.reason!, ok, ...(ok ? {} : { error: m.fails }) };
   });
 }
-const cookLines = (due: CookJob[]) => due.flatMap((j, i) => [`Cooking ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
+const cookLines = (due: CookJob[]) => due.flatMap((j, i) => [`Preparing ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
 /** The lines as steps of a task: a single mod's cook gives no number (nothing to count). */
 const cookSteps = (due: CookJob[], stage: string): TaskStep[] => cookLines(due).map((message) => ({ stage, message, ...(due.length === 1 ? { progress: null } : {}) }));
 
@@ -726,13 +726,13 @@ function cookAhead(gid: string): string | null {
       const stage = `${gid}/${remaining.map((j) => j.id).join(",")}`;
       const message = remaining.length > 1
         ? (failedSoFar
-          ? `Cooking ${remaining.length} mods (${done} of ${due.length} done, ${failedSoFar} failed)`
-          : `Cooking ${remaining.length} mods (${done} of ${due.length} done)`)
-        : `Cooking ${remaining[0].name} (${done + 1} of ${due.length})`;
+          ? `Preparing ${remaining.length} mods (${done} of ${due.length} done, ${failedSoFar} failed)`
+          : `Preparing ${remaining.length} mods (${done} of ${due.length} done)`)
+        : `Preparing ${remaining[0].name} (${done + 1} of ${due.length})`;
       steps.push({ stage, message });
     }
   }
-  return startTask("cook_ahead", "Cook mods in the background", steps, () => {
+  return startTask("cook_ahead", "Preparing mods in the background", steps, () => {
     cookAheads.delete(gid);
     const mods = cookJobs(due);
     for (const done of ahead.waiting) done(mods);
@@ -2541,6 +2541,9 @@ function doctorScanOf(gameId: string): DoctorScan {
       title: "World exceeds vanilla building memory", text: "Back up your saves before playing without Kiln.",
       args: { reason: "overVanilla", version: "0.2.0-dev.33.10", worldCount: String(worlds.length), worlds: names.join(", ") } });
   }
+  const uncooked = cookPlan(gameId).filter((j) => j.reason === "lastFailed").map((j) => j.name);
+  if (uncooked.length) findings.push({ id: "mod-cook", check: "mod-cook", level: "warning", title: "Kiln could not prepare mod assets", text: "",
+    args: { mods: uncooked.join(", "), count: String(uncooked.length) } });
   if (DOCTOR_MISSING && gameId === steamGame.id) findings.push(doctorMissingContent());
   if (OUTSIDE_SEED && gameId === steamGame.id) findings.push({ id: "outside-mods", check: "outside-mods", level: "warning",
     title: "Wayfarer changes the game outside Kiln", text: "Wayfarer changes the game directly.", args: { mods: "Wayfarer", count: "1" } });
@@ -3205,13 +3208,13 @@ const handlers: Record<string, Handler> = {
     let jobs = cookPlan(gid);
     if (one) {
       jobs = jobs.filter((j) => j.id === one).map((j) => ({ ...j, reason: "asked" as CookReason }));
-      if (!jobs.length) reject("not_found", `${one} is not a mod of this game's profile with something to cook`);
+      if (!jobs.length) reject("not_found", `${one} is not a mod of this game's profile with something to prepare`);
     }
     const ahead = one ? undefined : cookAheads.get(gid);
     // Play joins the background cook: it waits for it and cooks nothing a second time
     if (ahead) {
       const id = `t${++taskSeq}-cook_run`;
-      const task: Task = { id, kind: "cook_run", title: "Cooking mods", state: "running", progress: null, message: "Cooking", stage: `${gid}/`, started: now(), finished: null };
+      const task: Task = { id, kind: "cook_run", title: "Preparing mods", state: "running", progress: null, message: "Preparing mods", stage: `${gid}/`, started: now(), finished: null };
       emitTask(task);
       ahead.waiting.push((mods) => emitTask({ ...task, state: "done", progress: 1, message: "Done", finished: now(), result: { mods } }));
       return id;
@@ -3219,8 +3222,8 @@ const handlers: Record<string, Handler> = {
     const due = jobs.filter((j) => j.reason);
     const stage = one ? "" : `${gid}/`; // Play's cook alone says whose it is
     const steps = cookSteps(due, stage);
-    return startTask("cook_run", one ? `Cooking ${one}` : "Cooking mods", steps.length ? steps : [{ stage, message: "Nothing to cook" }], () => {
-      if (running[gid]) reject("game_running", "Close the game first: a cook writes the files the game is using.");
+    return startTask("cook_run", one ? `Preparing ${one}` : "Preparing mods", steps.length ? steps : [{ stage, message: "Nothing to prepare" }], () => {
+      if (running[gid]) reject("game_running", "Close the game first: preparing a mod writes files the game is using.");
       return { mods: cookJobs(due) };
     }, cookStepMs);
   },
