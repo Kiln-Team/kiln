@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 RUN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KILN = os.path.dirname(os.path.dirname(RUN))
@@ -295,6 +296,13 @@ class ApiRecord(Step):
         self.ask("one pinned Kiln.Api package", code=1, name="1.0.0")
         self.write("dep/api-baseline/Kiln.Api.0.2.0-dev.2.nupkg", "not a package")
         self.ask("the previous full release before 1.0.0: v0.2.0-dev.2", code=1, name="1.0.0")
+        self.write("sdk/dotnet", "#!/bin/sh\necho the SDK of build.dotnet: $DOTNET_ROOT\nexit 1\n")
+        os.chmod(f"{self.t}/sdk/dotnet", 0o755)
+        with zipfile.ZipFile(f"{self.t}/dep/api-baseline/Kiln.Api.0.2.0-dev.2.nupkg", "w") as z:
+            z.writestr("Kiln.Api.nuspec", "<package><metadata><id>Kiln.Api</id><version>0.2.0-dev.2</version></metadata></package>")
+            z.writestr("lib/net10.0/Kiln.Api.dll", "MZ")
+        self.private(state=f"{self.t}/state", kiln__repo=f"{self.t}/clone", kiln__remote="published", build__dotnet=f"{self.t}/sdk")
+        self.ask(f"the SDK of build.dotnet: {self.t}/sdk", code=1, name="1.0.0")
         self.git("tag", "v1.0.1")
         self.ask("refusing a rollback", code=1, name="1.0.0")
 

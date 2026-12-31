@@ -1024,6 +1024,18 @@ class ReleaseSh(Base):
         self.assertEqual(code, 1, out)
         self.assertIn("missing stable release history", out)
 
+    def test_the_first_stable_release_can_come_after_test_builds_of_1x(self):
+        """1.0.0 to 1.0.3 were test builds. The lowest version whose release data name the stable channel is the cut, and only that one."""
+        self.history()
+        notes = "docs/kiln/release-notes"
+        data = {f"{notes}/1.0.3-beta.1.toml": 'channels = ["beta"]\n', f"{notes}/1.0.4.toml": 'channels = ["stable", "dev", "beta"]\n'}
+        cut = self.commit(tree("1.0.4-dev", "1.0.0") | data)
+        self.assertEqual(rg.predecessor(self.r.root, cut, "1.0.4")[0], "v0.2.0-dev.2")
+        later = self.commit({"VERSION": "1.0.5-dev\n", f"{notes}/1.0.5.toml": 'channels = ["stable"]\n'})
+        with self.assertRaises(rg.Refused) as e:   # v1.0.4's tag is missing
+            rg.predecessor(self.r.root, later, "1.0.5")
+        self.assertIn("1.0.5 is after the 1.0.4 cutover: missing stable release history", e.exception.problems[0])
+
     def test_patch_and_selected_commit_use_the_real_stable_predecessor(self):
         self.history()
         self.r.git("tag", "-a", "v1.0.0", "-m", "stable")
