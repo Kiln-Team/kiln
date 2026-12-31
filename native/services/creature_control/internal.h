@@ -81,6 +81,7 @@ void landing_report(uint32_t reason, const std::string& why);
 void flight_report(uint32_t reason, const std::string& why);
 void ridden_report(uint32_t reason, const std::string& why);
 void flight_body_report(uint32_t reason, const std::string& why);
+void flight_step_height_report(uint32_t reason, const std::string& why);
 
 void program_publish(std::vector<Op>&& ops);  // replaces what the program has not run yet
 struct ProgramCounters {

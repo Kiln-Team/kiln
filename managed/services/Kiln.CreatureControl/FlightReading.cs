@@ -65,7 +65,17 @@ public readonly record struct FlightTakeOff
 /// <param name="To">The other end. The same place as <paramref name="From"/> makes a ball.</param>
 /// <param name="Radius">The thickness around the line, in metres. The capsule reaches this far beyond both ends.</param>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
-public readonly record struct FlightBody(Vector3 From, Vector3 To, float Radius);
+public readonly record struct FlightBody(Vector3 From, Vector3 To, float Radius)
+{
+    /// <summary>How far above the feet the game begins to look for ground that holds the creature in the air, in metres, or
+    /// null: as high as its template says. Ground it finds above the feet takes back what the step went down, so just under a
+    /// ledge a sinking creature hangs. 0 looks from the feet down and lifts nothing: only the capsule stops the creature
+    /// then, and the feet can go into the ground below it. Between the two, take at least what it sinks in one server step
+    /// (0.05 s at most) if the ground should go on holding the feet. 0 to 8 m. It counts in the air, for this flight alone.
+    /// On a game version that can't take one (<c>creature_control.flight.step_height</c>) the template's counts, and
+    /// <see cref="FlightReading.Body"/> has null here. Since 0.2.0-dev.33.46.</summary>
+    public float? StepHeight { get; init; }
+}
 
 /// <summary>A flight order in metres per second, good for one server step. Since 0.2.0-dev.33.28.</summary>
 /// <param name="MetresPerSecond">The velocity in the world. Kiln passes it on as it is: no smoothing, no gravity, no limit

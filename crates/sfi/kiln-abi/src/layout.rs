@@ -2831,7 +2831,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightBody, from) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightBody, to) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightBody, radius) == 24);
-    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightBody, reserved) == 28);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightBody, step_height) == 28);
     assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnFlightContact>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnFlightContact>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightContact, step) == 0);

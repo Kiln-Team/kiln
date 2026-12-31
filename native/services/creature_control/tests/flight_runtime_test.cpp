@@ -64,6 +64,7 @@ static uint32_t g_last_profiles_cap = KILN_CAP_REASON_NONE;
 static uint32_t g_last_ridden_cap = KILN_CAP_REASON_SESSION;
 static std::string g_last_ridden_text, g_last_landing_text;
 static uint32_t g_last_body_cap = KILN_CAP_REASON_SESSION;
+static uint32_t g_last_step_height_cap = KILN_CAP_REASON_SESSION;
 
 static std::vector<std::string> g_log;  // what the service said, a line each
 void logf(int32_t, const char* fmt, ...) {
@@ -82,6 +83,7 @@ void flight_report(uint32_t reason, const std::string&) { g_last_flight_cap = re
 void landing_report(uint32_t reason, const std::string& why) { g_last_landing_cap = reason; g_last_landing_text = why; }
 void ridden_report(uint32_t reason, const std::string& why) { g_last_ridden_cap = reason; g_last_ridden_text = why; }
 void flight_body_report(uint32_t reason, const std::string&) { g_last_body_cap = reason; }
+void flight_step_height_report(uint32_t reason, const std::string&) { g_last_step_height_cap = reason; }
 void flight_profiles_report(uint32_t reason, const std::string&) { g_last_profiles_cap = reason; }
 }  // namespace kcc
 
@@ -345,7 +347,7 @@ struct Harness {
     std::array<StoreTap, 2> taps{};
     bool refuse_neutral = false;
     // The movement step's places (flight_contact.cpp), and the game's sweep of a creature that follows them.
-    bool feature_body = false;
+    bool feature_body = false, feature_ray = true;
     struct StepHook {
         uint32_t function, place;  // the phase, or the tap's index
         KilnGameFuncFn fn;
@@ -365,6 +367,7 @@ struct Harness {
         bool stock = true;        // the step ran with the template's config
         float width = 0, height = 0;
         float radius = 0, axis = 0;  // what the search is given
+        float above = 0;             // how far above the feet the ground ray begins
         Quat rotation{};
     };
     Swept sweep(KilnEntity e) {
@@ -411,6 +414,11 @@ struct Harness {
         std::memcpy(&out.radius, sweep_frame + 0x90, 4);
         std::memcpy(&out.axis, sweep_frame + 0x94, 4);
         std::memcpy(&out.rotation, sweep_frame + 0x150, sizeof out.rotation);
+        namespace ray = kiln::gate::functions::creatureFlight::groundRay;
+        std::memcpy(&regs.xmm9, &config[2], sizeof config[2]);  // the creature's own config, not the one the step has
+        for (const auto& [h, hook] : step_hooks)
+            if (hook.tap && hook.function == ray::kStableId) hook.tap(&regs, 0, hook.user);
+        std::memcpy(&out.above, &regs.xmm9, sizeof out.above);
         run(KILN_GF_PHASE_AFTER);
         return out;
     }
@@ -503,6 +511,7 @@ struct Harness {
         if (is_str(name, "queries.voxel_ray")) return g_h->feature_voxel_ray;
         if (is_str(name, "creature_flight.velocity_stores")) return g_h->feature_velocity_stores;
         if (is_str(name, "creature_flight.body_sweep")) return g_h->feature_body;
+        if (is_str(name, "creature_flight.ground_ray")) return g_h->feature_ray;
         return false;
     }
     static KilnResult KILN_CALL api_constant(KilnStr name, int64_t* out) {
@@ -1217,7 +1226,8 @@ struct Harness {
     }
     // Without a profile: the body's and the declared defaults of `mode`.
     KilnFlightState take_off(const KilnFlightAuthority& a, uint32_t style, const KilnFlightProfile* p = nullptr,
-                             uint32_t mode = KILN_FLIGHT_HOVER, const KilnFlightBody* body = nullptr) {
+                             uint32_t mode = KILN_FLIGHT_HOVER, const KilnFlightBody* body = nullptr,
+                             bool stepped = false) {
         KilnFlightTakeOff t{};
         t.size = sizeof t;
         t.style = style;
@@ -1225,6 +1235,7 @@ struct Harness {
         t.profile.mode = mode;
         if (p) t.flags = 1, t.profile = *p;
         if (body) t.flags |= KILN_TAKE_OFF_BODY, t.body = *body;
+        if (stepped) t.flags |= KILN_TAKE_OFF_STEP_HEIGHT;
         KilnFlightState s{};
         s.size = sizeof s;
         CHECK(flight_take_off(kOwner, &a, &t, &s) == KILN_OK);
@@ -6219,6 +6230,68 @@ void test_flight_body() {
     CHECK(stock(h, 3000));
 }
 
+// A body's own step height: the ground ray of a flight that asks for one, and nobody else's.
+void test_flight_step_height() {
+    KilnFlightBody body{{0, 1.5f, 0}, {0, 2.5f, 0}, 0.5f, 0.2f};
+    const auto body_flags = [](const KilnFlightReading& r) {
+        return r.flags & (KILN_FLIGHT_READING_BODY | KILN_FLIGHT_READING_STEP_HEIGHT);
+    };
+    constexpr uint32_t both = KILN_FLIGHT_READING_BODY | KILN_FLIGHT_READING_STEP_HEIGHT;
+    for (const float height : {0.2f, 0.0f}) {
+        Harness h;
+        h.feature_body = true;
+        CHECK(h.register_flight());
+        body.step_height = height;
+        auto& horse = h.add_entity(3010);
+        auto& other = h.add_entity(3011);
+        const float usual = horse.step_voxels;
+        CHECK(usual > 0.2f);
+        const auto a = h.authority_of(h.grant_lease(3010)), b = h.authority_of(h.grant_lease(3011));
+        CHECK(g_last_step_height_cap == KILN_CAP_REASON_NONE);
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, nullptr, KILN_FLIGHT_HOVER, &body, true).result == KILN_FLIGHT_ACCEPTED);
+        KilnFlightBody without = body;
+        without.step_height = 0;
+        CHECK(h.take_off(b, KILN_TAKE_OFF_LIFT, nullptr, KILN_FLIGHT_HOVER, &without).result == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.step_hooks.size() == 4);  // the body's three and the ray's place
+        CHECK(h.sweep(3010).above == height && !h.sweep(3010).stock);
+        CHECK(h.sweep(3011).above == usual && !h.sweep(3011).stock);
+        auto r = h.read(a);
+        CHECK(body_flags(r) == both && r.body.step_height == height);
+        r = h.read(b);
+        CHECK(body_flags(r) == KILN_FLIGHT_READING_BODY && r.body.step_height == 0);
+
+        // A take-off over a flight in force doesn't change it.
+        h.take_off(a, KILN_TAKE_OFF_LIFT, nullptr, KILN_FLIGHT_HOVER, &without);
+        h.tick();
+        CHECK(h.sweep(3010).above == height && body_flags(h.read(a)) == both);
+        // On the ground, and once the lease is gone, it is the creature's own again.
+        horse.actor_flags = kReadyBit;
+        h.tick();
+        CHECK(h.sweep(3010).above == usual && h.sweep(3010).stock);
+        horse.actor_flags = kReadyBit | kFlyingBit;
+        h.tick(2);
+        CHECK(h.sweep(3010).above == height);
+        CHECK(h.broker.release(kOwner, a.lease) == KILN_OK);
+        h.tick(2);
+        CHECK(h.sweep(3010).above == usual);
+        CHECK(other.exists && h.sweep(3011).above == usual);
+    }
+    // Without the ray's place the body counts alone, and the reading and the row say so.
+    Harness h;
+    h.feature_body = true, h.feature_ray = false;
+    CHECK(h.register_flight());
+    h.add_entity(3012);
+    const auto a = h.authority_of(h.grant_lease(3012));
+    CHECK(g_last_step_height_cap == KILN_CAP_REASON_SYMBOL_MISSING && g_last_body_cap == KILN_CAP_REASON_NONE);
+    body.step_height = 0.2f;
+    CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, nullptr, KILN_FLIGHT_HOVER, &body, true).result == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    const auto r = h.read(a);
+    CHECK(body_flags(r) == KILN_FLIGHT_READING_BODY && r.body.step_height == 0 && r.body.radius == 0.5f);
+    CHECK(h.step_hooks.size() == 3 && !h.sweep(3012).stock);
+}
+
 // Where the places are missing a flight goes on without its body, and says so.
 void test_flight_body_missing() {
     const KilnFlightBody body{{0, 1.5f, 0}, {0, 2.5f, 0}, 0.5f, 0};
@@ -6229,6 +6302,7 @@ void test_flight_body_missing() {
         h.add_entity(3001);
         const auto a = h.authority_of(h.grant_lease(3001));
         CHECK(g_last_body_cap == KILN_CAP_REASON_SYMBOL_MISSING && g_last_flight_cap == KILN_CAP_REASON_NONE);
+        CHECK(g_last_step_height_cap == KILN_CAP_REASON_SYMBOL_MISSING);
         CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, nullptr, KILN_FLIGHT_HOVER, &body).result == KILN_FLIGHT_ACCEPTED);
         h.tick();
         const auto r = h.read(a);
@@ -6323,7 +6397,14 @@ void test_flight_struct_sizes() {
     CHECK(start(old_take_off - 1, 0) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(start(old_take_off, KILN_TAKE_OFF_BODY, body) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(start(sizeof(KilnFlightTakeOff), KILN_TAKE_OFF_BODY) == KILN_ERR_INVALID_ARGUMENT);  // no radius
-    CHECK(start(sizeof(KilnFlightTakeOff), 1u << 2, body) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(start(sizeof(KilnFlightTakeOff), 1u << 3, body) == KILN_ERR_INVALID_ARGUMENT);
+    // A step height needs a body, its flag and a value that makes sense.
+    constexpr uint32_t stepped = KILN_TAKE_OFF_BODY | KILN_TAKE_OFF_STEP_HEIGHT;
+    CHECK(start(sizeof(KilnFlightTakeOff), KILN_TAKE_OFF_STEP_HEIGHT, body) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(start(old_take_off, stepped, body) == KILN_ERR_INVALID_ARGUMENT);
+    for (const float bad : {-0.1f, 8.1f, NAN, INFINITY})
+        CHECK(start(sizeof(KilnFlightTakeOff), stepped, {{0, 1.5f, 0}, {0, 2.5f, 0}, 0.5f, bad}) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(start(sizeof(KilnFlightTakeOff), KILN_TAKE_OFF_BODY, {{0, 1.5f, 0}, {0, 2.5f, 0}, 0.5f, 0.2f}) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(start(old_take_off, 0, {{NAN, 0, 0}, {}, -1, 9}) == KILN_OK);  // past its size nothing is read
     h.tick();
     CHECK(!(h.read(a).flags & KILN_FLIGHT_READING_BODY));
@@ -6958,6 +7039,7 @@ int main() {
     test_flight_without_a_rider();
     test_touchdown_belongs_to_the_engine();
     test_flight_body();
+    test_flight_step_height();
     test_flight_body_missing();
     test_flight_contact();
     test_flight_contact_missing();

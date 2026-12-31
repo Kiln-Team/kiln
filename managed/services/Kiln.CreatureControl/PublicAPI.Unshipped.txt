@@ -1,1 +1,3 @@
 #nullable enable
+[KILNX038]Kiln.FlightBody.StepHeight.get -> float?
+[KILNX038]Kiln.FlightBody.StepHeight.init -> void

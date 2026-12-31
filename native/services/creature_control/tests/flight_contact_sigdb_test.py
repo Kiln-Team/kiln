@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The collider sweep's place for a flight's own body, and its hit records (docs/re/flight-body.md), on every measured
-executable.
+"""The collider sweep's place for a flight's own body, its hit records and the ground ray's place (docs/re/flight-body.md), on
+every measured executable.
 
 python3 -I native/services/creature_control/tests/flight_contact_sigdb_test.py
 
 The place is found exactly once where it is supported, holds whole instructions with nothing jumping past its first one,
-and the frame offsets and record fields are the ones the code around it uses. On the two oldest builds both features are
-off. It reads files only; nothing is launched or written. Without any game executable it is skipped; with them, every
+and the frame offsets and record fields are the ones the code around it uses. On the two oldest builds the sweep's two
+features are off; the ray's place is on all of them. It reads files only; nothing is launched or written. Without any game executable it is skipped; with them, every
 listed build must be there.
 """
 import struct
@@ -26,15 +26,17 @@ BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 OLD = ("server-26430253", "client-26430625")
 BUILDS = OLD + ("server-27054986", "server-27094742", "server-27235125", "server-27410843",
                 "client-27054636", "client-27063612", "client-27093864", "client-27234833", "client-27410447")
-FEATURES = ("creature_flight.body_sweep", "creature_flight.contact_hits")
+SWEEPS = ("creature_flight.body_sweep", "creature_flight.contact_hits")
+FEATURES = SWEEPS + ("creature_flight.ground_ray",)
 SWEEP, HITS = "creature-flight/BodySweep", "world/RiderContactSweep"
+RAY, STEP = "creature-flight/GroundRay", "rules/ResolveActorCollider"
 P = "creature-flight/"
 
 
 def needed(doc):
     """The definitions the features need, with the scopes they use and the symbols that capture their constants."""
     features = {f: doc["features"][f] for f in FEATURES}
-    constants = {c for f in features.values() for c in f["constants"]}
+    constants = {c for f in features.values() for c in f.get("constants", [])}
     pending = [s for f in features.values() for s in f["symbols"]]
     pending += [n for n, d in doc["symbols"].items()
                 if any("{" + c + ":" in f["pattern"] for f in d.get("find", []) for c in constants)]
@@ -61,8 +63,10 @@ class FlightContactSigdb(unittest.TestCase):
             with self.subTest(build=build):
                 image = Image(exe)
                 symbols, constants, features = Resolver(image, needed(merged(ROOT / f"sigdb/symbols/{side}.json"))).run()
+                self.assertTrue(features.get(FEATURES[-1]), f"{build}: {FEATURES[-1]}: {symbols[RAY]}")
+                self.check_ray(image, symbols)
                 if build in OLD:
-                    for feature in FEATURES:
+                    for feature in SWEEPS:
                         self.assertFalse(features.get(feature), f"{build}: {feature}")
                     continue
                 for feature in FEATURES:
@@ -104,6 +108,39 @@ class FlightContactSigdb(unittest.TestCase):
         # Behind the place r15 is read three times: the two masks and, aligned, the centre in the hit filter.
         self.assertEqual(b"\x45\x8b\x4f\x20", code(at + 0x3A, 4))
         self.assertEqual(b"\x41\x0f\x28\x0f", code(hits + 0x7D, 4))
+
+    def check_ray(self, image, symbols):
+        at, step = symbols[RAY]["rva"], symbols[STEP]["rva"]
+        whole = bytes(image.img)
+        start = at - 0x76
+        self.assertEqual(bytes.fromhex("488bc4 48895808 48896810 48897018"), whole[start:start + 15])
+        # The hook takes one whole instruction, movss xmm6, [rsp + 0x178], and the jump in front of it goes there.
+        self.assertEqual(bytes.fromhex("f30f10b42478010000"), whole[at:at + 9])
+        self.assertEqual(b"\x74\x11", whole[at - 0x13:at - 0x11])
+        # From there to the ray's two ends the step height is used for one thing: the start is that far above the feet. Both
+        # other uses are products with xmm8, which is 0.
+        ends = whole[at:at + 0xF4]
+        self.assertEqual(b"\xe8", ends[0xF3:], "the ends go into the ray's box")
+        self.assertIn(b"\x45\x0f\x57\xc0", ends)  # xorps xmm8, xmm8
+        uses = (b"\xf3\x41\x0f\x58\xf9", b"\x41\x0f\x28\xe1", b"\xf3\x45\x0f\x59\xc8", b"\xf3\x41\x0f\x59\xe0")
+        where = [ends.find(u) for u in uses]  # start += xmm9; xmm4 = xmm9; xmm9 *= 0; xmm4 *= 0 (its last)
+        self.assertEqual(where[:3], sorted(where[:3]), where)
+        self.assertGreater(where[0], 0)
+        self.assertGreater(ends.rfind(uses[3]), where[2])
+        self.assertEqual([1, 1, 1, 2], [ends.count(u) for u in uses])
+        # Only the creature's movement step casts it, twice.
+        calls = [i for i in self.calls(whole, start)]
+        self.assertEqual(2, len(calls), [hex(i) for i in calls])
+        for i in calls:
+            self.assertTrue(step < i < step + 0x2400, hex(i))
+
+    @staticmethod
+    def calls(code, target):
+        i = code.find(b"\xe8")
+        while i >= 0:
+            if i + 5 <= len(code) and i + 5 + struct.unpack_from("<i", code, i + 1)[0] == target:
+                yield i
+            i = code.find(b"\xe8", i + 1)
 
 
 if __name__ == "__main__":
