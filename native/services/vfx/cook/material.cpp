@@ -907,4 +907,16 @@ bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32
     return true;
 }
 
+bool set_solid_material_tag(Bytes* resource, uint32_t tag) {
+    if (!resource || tag > kSolidMaxTag) return false;
+    RenderMaterial m;
+    std::string ignored;
+    if (!read_material(resource->data(), resource->size(), &m, &ignored)) return false;
+    if (m.effect != kEffectPbr || m.data.size() < kPbrFlags + 4) return false;
+    const uint32_t flags = (rd32(m.data.data() + kPbrFlags) & ~kSolidTagMask) | ((tag & kSolidMaxTag) << kSolidTagShift);
+    set_u(m.data, kPbrFlags, flags);
+    *resource = write_material(m);
+    return true;
+}
+
 }  // namespace kvb

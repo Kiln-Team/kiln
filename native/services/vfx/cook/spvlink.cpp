@@ -1330,6 +1330,7 @@ const LinkKind kSpriteLink{"sprite",
                            "defines none of kiln_hook_spawn, kiln_hook_update, kiln_hook_draw (define KILN_SPAWN, KILN_UPDATE or KILN_DRAW before including kiln_hooks_main.hlsl)",
                            "kiln_hooks.hlsl"};
 const LinkKind kSurfaceLink{"surface module", "defines no kiln_surface_hook (define KILN_SURFACE before including kiln_surface_main.hlsl)", "kiln_surface.hlsl"};
+const LinkKind kSolidLink{"solid surface module", "defines no kiln_solid_hook (define KILN_SOLID before including kiln_solid_main.hlsl)", "kiln_solid.hlsl"};
 std::vector<Slot> sprite_slots() {
     return {{0, "kiln_hook_spawn(", "kiln_hook_spawn(", "spawn"}, {0, "kiln_hook_update(", "kiln_hook_update(", "update"}, {0, "kiln_hook_draw(", "kiln_hook_draw(", "draw"}};
 }
@@ -1770,6 +1771,9 @@ private:
 const uint8_t kSurface[] = {
 #embed "../shaders/build/surface/kiln_surface_linkable.spv"
 };
+const uint8_t kSolidSurface[] = {
+#embed "../shaders/build/surface/kiln_solid_linkable.spv"
+};
 
 struct CaseIn {
     uint32_t tag = 0;
@@ -2004,12 +2008,25 @@ constexpr StampRefusal kParticleOthers[] = {
     {"kiln-vfx-abi-", "is a whole particle module from an older Kiln (kiln-vfx-abi stamp): rebuild it with this Kiln's kiln-vfxcook shader build, which builds "
                       "hook modules"},
     {"kiln-vfx-surface-", "is a transparent material's surface hook (kiln-vfx-surface stamp): a particle takes a hook module built with kiln-vfxcook shader build"},
+    {"kiln-vfx-solid-", "is a solid material's surface hook (kiln-vfx-solid stamp): a particle takes a hook module built with kiln-vfxcook shader build"},
 };
 constexpr const char* kNotSurface =
     "is a particle hook module: a transparent material takes a surface hook, built with kiln-vfxcook surface build from kiln_surface_main.hlsl";
-constexpr StampRefusal kSurfaceOthers[] = {{"kiln-vfx-hooks-", kNotSurface}, {"kiln-vfx-abi-", kNotSurface}};
-constexpr HookKind kParticleHook{"a hook module", "hook", "kiln-vfx-hooks-", KILN_HOOKS_ABI, 1, "kiln-vfxcook shader build", kParticleOthers, 2};
-constexpr HookKind kSurfaceHook{"a surface hook", "surface", "kiln-vfx-surface-", KILN_SURFACE_ABI, KILN_SURFACE_ABI, "kiln-vfxcook surface build", kSurfaceOthers, 2};
+constexpr StampRefusal kSurfaceOthers[] = {
+    {"kiln-vfx-hooks-", kNotSurface},
+    {"kiln-vfx-abi-", kNotSurface},
+    {"kiln-vfx-solid-", "is a solid material's surface hook (kiln-vfx-solid stamp): a transparent material takes a surface hook built from kiln_surface_main.hlsl"},
+};
+constexpr const char* kNotSolid =
+    "is a particle hook module: a solid material takes a solid surface hook, built with kiln-vfxcook surface build from kiln_solid_main.hlsl";
+constexpr StampRefusal kSolidOthers[] = {
+    {"kiln-vfx-hooks-", kNotSolid},
+    {"kiln-vfx-abi-", kNotSolid},
+    {"kiln-vfx-surface-", "is a transparent material's surface hook (kiln-vfx-surface stamp): a solid material takes a solid surface hook built from kiln_solid_main.hlsl"},
+};
+constexpr HookKind kParticleHook{"a hook module", "hook", "kiln-vfx-hooks-", KILN_HOOKS_ABI, 1, "kiln-vfxcook shader build", kParticleOthers, 3};
+constexpr HookKind kSurfaceHook{"a surface hook", "surface", "kiln-vfx-surface-", KILN_SURFACE_ABI, KILN_SURFACE_ABI, "kiln-vfxcook surface build", kSurfaceOthers, 3};
+constexpr HookKind kSolidHook{"a solid surface hook", "solid surface", "kiln-vfx-solid-", KILN_SOLID_ABI, KILN_SOLID_ABI, "kiln-vfxcook surface build", kSolidOthers, 3};
 
 // *words keeps the words *hook was parsed over; out->abi and out->instructions are set.
 std::string verify_hook(const uint8_t* data, size_t size, const HookKind& kind, Words* words, SpvModule* hook, HookLinkInfo* out) {
@@ -2211,6 +2228,364 @@ std::string link_surface_module(const std::vector<SurfaceCase>& cases, Bytes* li
     out.hooks = static_cast<uint32_t>(first.size());
     out.linked_size = linked->size();
     return "";
+}
+
+// ---- solid surfaces (since 1.1.0; shaders/kiln_solid_linkable.hlsl, docs/re/shaders.md 8) ------------------------------------------
+namespace {
+
+struct SolidCaseIn {
+    uint32_t tag = 0;
+    const float* tint = nullptr;        // 3
+    const float* constants = nullptr;   // kSurfaceMaxConstants
+    size_t hook = 0;                    // which distinct hook module
+};
+
+class SolidCases {
+public:
+    explicit SolidCases(SpvModule& m) : m_(m) {}
+
+    std::string run(const std::vector<SolidCaseIn>& cases, size_t hooks, Words* out, std::vector<uint32_t>* stubs) {
+        next_ = m_.bound;
+        const Function* hook = find("kiln_solid_hook(");
+        const Function* cas = find("kiln_solid_case(");
+        const Function* call = find("kiln_solid_call(");
+        const char* broken = "Kiln's solid surface module has another shape than its cook expects (a broken build of Kiln)";
+        if (!hook || !cas || !call || hook->params.size() != 2 || cas->params.size() != 2 || call->params.size() != 3) return broken;
+        const uint32_t solid_ptr = m_.word(hook->params[0], 1), ctx_ptr = m_.word(hook->params[1], 1);
+        const uint32_t solid_t = pointee(solid_ptr), ctx_t = pointee(ctx_ptr), uint_t = pointee(m_.word(cas->params[0], 1));
+        const uint32_t void_t = hook->ret, bool_t = cas->ret;
+        const Type* st = type(solid_t);
+        const Type* ct = type(ctx_t);
+        if (!st || st->op != OpTypeStruct || st->w.size() != 7 || !ct || ct->op != OpTypeStruct || ct->w.size() != 20 ||
+            !type(void_t) || type(void_t)->op != OpTypeVoid || !type(bool_t) || type(bool_t)->op != OpTypeBool ||
+            !type(uint_t) || type(uint_t)->op != OpTypeInt || call->ret != void_t ||
+            m_.word(cas->params[1], 1) != ctx_ptr || m_.word(call->params[0], 1) != m_.word(cas->params[0], 1) ||
+            m_.word(call->params[1], 1) != solid_ptr || m_.word(call->params[2], 1) != ctx_ptr)
+            return broken;
+        const uint32_t vec3 = ct->w[15], vec4 = ct->w[16];
+        if (!is_vector(vec3, 3) || !is_vector(vec4, 4)) return broken;
+        const uint32_t float_t = type(vec4)->w[0];
+        if (type(vec3)->w[0] != float_t) return broken;
+        for (int k = 16; k < 20; ++k)
+            if (ct->w[k] != vec4) return broken;
+        for (const Inst& g : m_.globals) index(g);
+
+        Words globals;
+        const uint32_t ptr_v3 = value_or_type(OpTypePointer, 0, {kFunction, vec3}, &globals);
+        const uint32_t ptr_v4 = value_or_type(OpTypePointer, 0, {kFunction, vec4}, &globals);
+        const uint32_t yes = value_or_type(OpConstantTrue, bool_t, {}, &globals), no = value_or_type(OpConstantFalse, bool_t, {}, &globals);
+        auto u = [&](uint32_t v) { return value_or_type(OpConstant, uint_t, {v}, &globals); };
+        auto f = [&](float v) {
+            uint32_t bits;
+            std::memcpy(&bits, &v, 4);
+            return value_or_type(OpConstant, float_t, {bits}, &globals);
+        };
+        auto v4 = [&](const float* x) { return value_or_type(OpConstantComposite, vec4, {f(x[0]), f(x[1]), f(x[2]), f(x[3])}, &globals); };
+
+        // copies of kiln_solid_hook(s, c): Linker turns each into a trampoline calling its distinct hook module
+        Words copies;
+        stubs->clear();
+        for (size_t k = 0; k < hooks; ++k) {
+            const uint32_t id = fresh(), p0 = fresh(), p1 = fresh(), l = fresh();
+            copies.insert(copies.end(), {5u << 16 | OpFunction, hook->ret, id, 2u /* DontInline */, hook->type});
+            copies.insert(copies.end(), {3u << 16 | OpFunctionParameter, solid_ptr, p0});
+            copies.insert(copies.end(), {3u << 16 | OpFunctionParameter, ctx_ptr, p1});
+            copies.insert(copies.end(), {2u << 16 | OpLabel, l, 1u << 16 | OpReturn, 1u << 16 | OpFunctionEnd});
+            stubs->push_back(id);
+        }
+
+        // kiln_solid_case(tag, c): fills c.tint (member 15) and c.c0..c3 (members 16..19)
+        Words case_fn = head(*cas);
+        {
+            const uint32_t tag = m_.word(cas->params[0], 2), c_ptr = m_.word(cas->params[1], 2);
+            std::vector<uint32_t> labels;
+            for (size_t i = 0; i < cases.size(); ++i) labels.push_back(fresh());
+            Words body;
+            const uint32_t miss = open_switch(tag, uint_t, cases, labels, &body);
+            for (size_t i = 0; i < cases.size(); ++i) {
+                const SolidCaseIn& c = cases[i];
+                const float* k = c.constants;
+                const uint32_t tint = value_or_type(OpConstantComposite, vec3, {f(c.tint[0]), f(c.tint[1]), f(c.tint[2])}, &globals);
+                const uint32_t cs[4] = {v4(k), v4(k + 4), v4(k + 8), v4(k + 12)};
+                body.insert(body.end(), {2u << 16 | OpLabel, labels[i]});
+                const uint32_t pt = fresh();
+                body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v3, pt, c_ptr, u(15), 3u << 16 | OpStore, pt, tint});
+                for (uint32_t j = 0; j < 4; ++j) {
+                    const uint32_t pc = fresh();
+                    body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v4, pc, c_ptr, u(16 + j), 3u << 16 | OpStore, pc, cs[j]});
+                }
+                body.insert(body.end(), {2u << 16 | OpReturnValue, yes});
+            }
+            body.insert(body.end(), {2u << 16 | OpLabel, miss, 2u << 16 | OpReturnValue, no, 1u << 16 | OpFunctionEnd});
+            case_fn.insert(case_fn.end(), body.begin(), body.end());
+        }
+
+        // kiln_solid_call(tag, s, c): dispatches to the tag's hook copy
+        Words call_fn = head(*call);
+        {
+            const uint32_t tag = m_.word(call->params[0], 2), s_ptr = m_.word(call->params[1], 2), c_ptr = m_.word(call->params[2], 2);
+            std::vector<uint32_t> per_hook(hooks), labels;
+            for (uint32_t& l : per_hook) l = fresh();
+            for (const SolidCaseIn& c : cases) labels.push_back(per_hook[c.hook]);
+            Words body;
+            const uint32_t miss = open_switch(tag, uint_t, cases, labels, &body);
+            for (size_t k = 0; k < hooks; ++k) {
+                const uint32_t r = fresh();
+                body.insert(body.end(), {2u << 16 | OpLabel, per_hook[k], 6u << 16 | OpFunctionCall, void_t, r, (*stubs)[k], s_ptr, c_ptr, 1u << 16 | OpReturn});
+            }
+            body.insert(body.end(), {2u << 16 | OpLabel, miss, 1u << 16 | OpReturn, 1u << 16 | OpFunctionEnd});
+            call_fn.insert(call_fn.end(), body.begin(), body.end());
+        }
+
+        std::set<uint32_t> gone;
+        for (const Function* fn : {cas, call})
+            for (const Block& b : fn->blocks) {
+                gone.insert(b.label);
+                for (const Inst& in : b.body)
+                    for (uint32_t k = 1; k < std::min<uint32_t>(in.wc, 3); ++k)
+                        if (!m_.kind.count(m_.word(in, k))) gone.insert(m_.word(in, k));
+            }
+        if (m_.funcs.empty()) return broken;
+        Words o(m_.w, m_.w + 5);
+        for (size_t i = 5; i < m_.funcs.front().def.at;) {
+            const uint32_t op = m_.w[i] & 0xffff, wc = m_.w[i] >> 16;
+            const bool names_gone = (op == OpName || op == OpDecorate || op == OpDecorateId || op == OpDecorateString) && wc >= 2 && gone.count(m_.w[i + 1]);
+            if (!names_gone) o.insert(o.end(), m_.w + i, m_.w + i + wc);
+            i += wc;
+        }
+        o.insert(o.end(), globals.begin(), globals.end());
+        for (const Function& fn : m_.funcs) {
+            if (fn.id == cas->id) { o.insert(o.end(), case_fn.begin(), case_fn.end()); continue; }
+            if (fn.id == call->id) { o.insert(o.end(), call_fn.begin(), call_fn.end()); continue; }
+            Words copy = head(fn);
+            o.insert(o.end(), copy.begin(), copy.end());
+            for (const Block& b : fn.blocks) {
+                o.insert(o.end(), {2u << 16 | OpLabel, b.label});
+                for (const Inst& in : b.body) o.insert(o.end(), m_.w + in.at, m_.w + in.at + in.wc);
+            }
+            o.push_back(1u << 16 | OpFunctionEnd);
+        }
+        o.insert(o.end(), copies.begin(), copies.end());
+        o[3] = next_;
+        *out = std::move(o);
+        return "";
+    }
+
+private:
+    SpvModule& m_;
+    uint32_t next_ = 0;
+    std::map<std::string, uint32_t> known_;
+
+    uint32_t fresh() { return next_++; }
+    const Function* find(const char* prefix) const {
+        for (const Function& f : m_.funcs) {
+            const auto it = m_.names.find(f.id);
+            if (it != m_.names.end() && it->second.rfind(prefix, 0) == 0) return &f;
+        }
+        return nullptr;
+    }
+    const Type* type(uint32_t id) const {
+        const auto it = m_.types.find(id);
+        return it == m_.types.end() ? nullptr : &it->second;
+    }
+    uint32_t pointee(uint32_t ptr) const {
+        const Type* t = type(ptr);
+        return t && t->op == OpTypePointer && t->w.size() == 2 && t->w[0] == kFunction ? t->w[1] : 0;
+    }
+    bool is_vector(uint32_t id, uint32_t n) const {
+        const Type* t = type(id);
+        return t && t->op == OpTypeVector && t->w.size() == 2 && t->w[1] == n;
+    }
+    static std::string key(uint32_t op, uint32_t result_type, const std::vector<uint32_t>& operands) {
+        std::string k = std::to_string(op) + ":" + std::to_string(result_type);
+        for (uint32_t x : operands) k += "," + std::to_string(x);
+        return k;
+    }
+    void index(const Inst& g) {
+        const uint32_t op = m_.op(g);
+        if (op >= OpTypeVoid && op <= OpTypeFunction) {
+            known_.emplace(key(op, 0, std::vector<uint32_t>(m_.w + g.at + 2, m_.w + g.at + g.wc)), m_.word(g, 1));
+        } else if (op == OpConstantTrue || op == OpConstantFalse || op == OpConstant || op == OpConstantComposite || op == OpConstantNull) {
+            known_.emplace(key(op, m_.word(g, 1), std::vector<uint32_t>(m_.w + g.at + 3, m_.w + g.at + g.wc)), m_.word(g, 2));
+        }
+    }
+    uint32_t value_or_type(uint32_t op, uint32_t result_type, std::vector<uint32_t> operands, Words* globals) {
+        const std::string k = key(op, result_type, operands);
+        const auto it = known_.find(k);
+        if (it != known_.end()) return it->second;
+        const uint32_t id = fresh();
+        if (result_type) globals->insert(globals->end(), {static_cast<uint32_t>(3 + operands.size()) << 16 | op, result_type, id});
+        else globals->insert(globals->end(), {static_cast<uint32_t>(2 + operands.size()) << 16 | op, id});
+        globals->insert(globals->end(), operands.begin(), operands.end());
+        known_[k] = id;
+        return id;
+    }
+    Words head(const Function& f) const {
+        Words o(m_.w + f.def.at, m_.w + f.def.at + f.def.wc);
+        for (const Inst& p : f.params) o.insert(o.end(), m_.w + p.at, m_.w + p.at + p.wc);
+        return o;
+    }
+    uint32_t open_switch(uint32_t tag_ptr, uint32_t uint_t, const std::vector<SolidCaseIn>& cases, const std::vector<uint32_t>& labels, Words* body) {
+        const uint32_t entry = fresh(), tag = fresh(), miss = fresh();
+        body->insert(body->end(), {2u << 16 | OpLabel, entry, 4u << 16 | OpLoad, uint_t, tag, tag_ptr, 3u << 16 | OpSelectionMerge, miss, 0u});
+        body->push_back(static_cast<uint32_t>(3 + 2 * cases.size()) << 16 | OpSwitch);
+        body->insert(body->end(), {tag, miss});
+        for (size_t i = 0; i < cases.size(); ++i) body->insert(body->end(), {cases[i].tag, labels[i]});
+        return miss;
+    }
+};
+
+std::string link_solid_cases(const std::vector<SolidCaseIn>& cases, const std::vector<SpvModule*>& hooks, Bytes* linked,
+                             std::vector<HookLinkInfo>* infos, size_t* failed) {
+    const ModuleInfo& base = linkable_solid();
+    Words bw(base.size / 4);
+    std::memcpy(bw.data(), base.data, base.size);
+    SpvModule bm;
+    std::string why = bm.parse(bw.data(), bw.size());
+    if (!why.empty()) return "Kiln's solid surface module doesn't parse (" + why + ")";
+    Words cur;
+    std::vector<uint32_t> stubs;
+    SolidCases sc(bm);
+    if ((why = sc.run(cases, hooks.size(), &cur, &stubs)).size()) return why;
+    infos->assign(hooks.size(), HookLinkInfo{});
+    for (size_t k = 0; k < hooks.size(); ++k) {
+        SpvModule wrap;
+        if ((why = wrap.parse(cur.data(), cur.size())).size()) return "Kiln's solid surface module with its cases doesn't parse (" + why + ")";
+        Bytes result;
+        Linker l(wrap, *hooks[k], 0, {Slot{stubs[k], "", "kiln_solid_hook(", "solid"}}, kSolidLink, kMaxSurfaceModuleBytes);
+        if ((why = l.run(&result, &(*infos)[k])).size()) {
+            *failed = k;
+            return why;
+        }
+        cur.assign(result.size() / 4, 0);
+        std::memcpy(cur.data(), result.data(), result.size());
+    }
+    if (cur[3] > kMaxSurfaceIdBound) return "the linked solid surface module needs more ids than SPIR-V allows (" + std::to_string(cur[3]) + ")";
+    if ((why = check_surface_output(cur, ModuleTarget::SurfaceProbe)).size()) return "the linked solid surface module failed validation (" + why + ")";
+    linked->resize(cur.size() * 4);
+    std::memcpy(linked->data(), cur.data(), linked->size());
+    return "";
+}
+
+}  // namespace
+
+std::string solid_abi_marker() { return "kiln-vfx-solid-" + std::to_string(KILN_SOLID_ABI); }
+
+const ModuleInfo& linkable_solid() {
+    static const ModuleInfo info{"kiln_solid_linkable", kSolidSurface, sizeof kSolidSurface, content_hash(kSolidSurface, sizeof kSolidSurface)};
+    return info;
+}
+
+std::string check_solid_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked) {
+    HookLinkInfo local;
+    HookLinkInfo& out = info ? *info : local;
+    out = HookLinkInfo{};
+    if (linked) linked->clear();
+    Words words;
+    SpvModule hook;
+    std::string why = verify_hook(data, size, kSolidHook, &words, &hook, &out);
+    if (!why.empty()) return why;
+    const float tint[3] = {1, 1, 1}, constants[kSurfaceMaxConstants] = {};
+    std::vector<HookLinkInfo> infos;
+    Bytes result;
+    size_t failed = 0;
+    if ((why = link_solid_cases({SolidCaseIn{1, tint, constants, 0}}, {&hook}, &result, &infos, &failed)).size()) return why;
+    const std::string abi = out.abi;
+    const uint32_t instructions = out.instructions;
+    out = infos[0];
+    out.abi = abi;
+    out.instructions = instructions;
+    out.linked_size = result.size();
+    if (linked) *linked = std::move(result);
+    return "";
+}
+
+std::string link_solid_module(const std::vector<SolidCase>& cases, Bytes* linked, SurfaceLinkInfo* info) {
+    SurfaceLinkInfo local;
+    SurfaceLinkInfo& out = info ? *info : local;
+    out = SurfaceLinkInfo{};
+    linked->clear();
+    if (cases.empty()) return "";
+    std::set<uint32_t> tags;
+    for (const SolidCase& c : cases) {
+        if (c.tag == 0 || c.tag > kSolidMaxTag)
+            return c.owner + ": tag " + std::to_string(c.tag) + " is outside 1.." + std::to_string(kSolidMaxTag) + " (Kiln's bug)";
+        if (!tags.insert(c.tag).second) return c.owner + ": two solid materials with tag " + std::to_string(c.tag) + " (Kiln's bug)";
+    }
+    std::vector<size_t> first;
+    std::vector<SolidCaseIn> ins;
+    for (size_t i = 0; i < cases.size(); ++i) {
+        size_t k = 0;
+        while (k < first.size() && cases[first[k]].hook != cases[i].hook) ++k;
+        if (k == first.size()) first.push_back(i);
+        ins.push_back(SolidCaseIn{cases[i].tag, cases[i].tint, cases[i].constants, k});
+    }
+    std::vector<Words> words(first.size());
+    std::vector<SpvModule> modules(first.size());
+    std::vector<SpvModule*> hooks;
+    out.per_hook.assign(first.size(), HookLinkInfo{});
+    for (size_t k = 0; k < first.size(); ++k) {
+        const SolidCase& c = cases[first[k]];
+        const std::string why = verify_hook(c.hook.data(), c.hook.size(), kSolidHook, &words[k], &modules[k], &out.per_hook[k]);
+        if (!why.empty()) return c.owner + ": " + why;
+        hooks.push_back(&modules[k]);
+    }
+    std::vector<HookLinkInfo> infos;
+    size_t failed = 0;
+    if (std::string why = link_solid_cases(ins, hooks, linked, &infos, &failed); !why.empty()) {
+        linked->clear();
+        return (failed < first.size() ? cases[first[failed]].owner + ": " : std::string()) + why;
+    }
+    for (size_t k = 0; k < first.size(); ++k) {
+        const std::string abi = out.per_hook[k].abi;
+        const uint32_t instructions = out.per_hook[k].instructions;
+        out.per_hook[k] = infos[k];
+        out.per_hook[k].abi = abi;
+        out.per_hook[k].instructions = instructions;
+    }
+    out.cases = static_cast<uint32_t>(cases.size());
+    out.hooks = static_cast<uint32_t>(first.size());
+    out.linked_size = linked->size();
+    return "";
+}
+
+std::string surface_hook_kind(const uint8_t* data, size_t size) {
+    if (!data || size < 20 || size % 4) return "";
+    Words w(size / 4);
+    std::memcpy(w.data(), data, size);
+    if (w[0] != 0x07230203u) return "";
+    std::string by_name;
+    for (size_t i = 5; i < w.size();) {
+        const uint32_t op = w[i] & 0xffff, wc = w[i] >> 16;
+        if (wc == 0 || i + wc > w.size()) break;
+        if (op == OpFunction) break;
+        if (op == OpSourceExtension && wc >= 2) {
+            const std::string s = text_of(w.data() + i + 1, wc - 1);
+            if (s.rfind("kiln-vfx-solid-", 0) == 0) return "solid";
+            if (s.rfind("kiln-vfx-surface-", 0) == 0) return "surface";
+        } else if (op == OpName && wc >= 3) {
+            const std::string s = text_of(w.data() + i + 2, wc - 2);
+            if (s.rfind("kiln_solid_hook(", 0) == 0) by_name = "solid";
+            else if (s.rfind("kiln_surface_hook(", 0) == 0) by_name = "surface";
+        }
+        i += wc;
+    }
+    return by_name;
+}
+
+bool is_solid_surface_module(const uint8_t* data, size_t size) {
+    if (!data || size < 20 || size % 4) return false;
+    Words w(size / 4);
+    std::memcpy(w.data(), data, size);
+    if (w[0] != 0x07230203u) return false;
+    for (size_t i = 5; i < w.size();) {
+        const uint32_t op = w[i] & 0xffff, wc = w[i] >> 16;
+        if (wc == 0 || i + wc > w.size()) break;
+        if (op == OpFunction) break;
+        if (op == OpName && wc >= 3 && text_of(w.data() + i + 2, wc - 2).rfind("kiln_solid_dispatch(", 0) == 0) return true;
+        i += wc;
+    }
+    return false;
 }
 
 
