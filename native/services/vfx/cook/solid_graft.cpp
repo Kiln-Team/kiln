@@ -457,7 +457,7 @@ private:
 
     // Matched SSA values in fs_main
     uint32_t v_cam_rel_ = 0, v_vnorm_ = 0, v_vtang_ = 0, v_vcol_ = 0, v_uv_ = 0, v_bindpos_ = 0, v_ff_ = 0;
-    uint32_t v_mat_flags_ = 0, v_inst_m3_ = 0, v_geom_n_ = 0, v_tangent_ = 0, v_bitangent_ = 0, v_exposure_ = 0, v_albedo0_ = 0;
+    uint32_t v_mat_flags_ = 0, v_inst_m3_ = 0, v_vertex_n_ = 0, v_tangent_ = 0, v_bitangent_ = 0, v_exposure_ = 0, v_albedo0_ = 0;
     size_t site_block_idx_ = SIZE_MAX, insert_inst_idx_ = SIZE_MAX;
     uint32_t site_label_ = 0;
     uint32_t orig_vals_[7] = {};  // albedo, ao, normal, roughness, emissive, metallic, reflectance
@@ -718,7 +718,7 @@ private:
             }
         }
 
-        // Find tangent, bitangent, geometricNormal, exposure, and layer-0 albedo sample (for coverage = albedo0.a)
+        // Find tangent, bitangent, vertexNormal, exposure, and layer-0 albedo sample (for coverage = albedo0.a)
         uint32_t neg_vnorm = 0, tang_w = 0, cross_nt = 0, albedo_arr = 0, albedo0_struct = 0, albedo0_handle = 0;
         for (const RawBlock& b : fn_->blocks) {
             for (size_t i = b.body_begin; i < b.body_end; ++i) {
@@ -733,9 +733,9 @@ private:
                     v_bitangent_ = x[2];
                 } else if (in.op == OpFNegate && in.wc == 4 && x[3] == v_vnorm_ && !neg_vnorm) {
                     neg_vnorm = x[2];
-                } else if (in.op == OpPhi && in.wc == 7 && neg_vnorm && !v_geom_n_ &&
+                } else if (in.op == OpPhi && in.wc == 7 && neg_vnorm && !v_vertex_n_ &&
                            ((x[3] == v_vnorm_ && x[5] == neg_vnorm) || (x[5] == v_vnorm_ && x[3] == neg_vnorm))) {
-                    v_geom_n_ = x[2];
+                    v_vertex_n_ = x[2];
                 } else if (in.op == OpLoad && in.wc >= 4 && x[1] == f32_ && !v_exposure_) {
                     const RawInst* ac = f_.def(x[3]);
                     int32_t m0 = -1, m1 = -1;
@@ -759,7 +759,7 @@ private:
                 }
             }
         }
-        if (!v_tangent_ || !v_bitangent_ || !v_geom_n_ || !v_exposure_ || !v_albedo0_)
+        if (!v_tangent_ || !v_bitangent_ || !v_vertex_n_ || !v_exposure_ || !v_albedo0_)
             return "could not match tangent frame, exposure or layer-0 albedo sample";
 
         // Find the highlight block: hl_idx = inst_m3 & 255; hl_cond = hl_idx != 0; OpSelectionMerge hl_merge; OpBranchConditional hl_cond hl_body hl_merge
@@ -1257,7 +1257,7 @@ private:
         const uint32_t p1 = pack_v3_f1(world_pos, world_fw);
         const uint32_t p2 = pack_v3_f1(model_pos, model_fw);
         const uint32_t p3 = pack_v3_f1(view_dir, v_time);
-        const uint32_t p4 = pack_v3_f1(v_geom_n_, v_exposure_);
+        const uint32_t p4 = pack_v3_f1(v_vertex_n_, v_exposure_);
         const uint32_t p5 = pack_v3_f1(v_tangent_, cov);
         const uint32_t p6 = pack_v3_f1(v_bitangent_, ff_sign);
         const uint32_t p7 = v_vcol_;

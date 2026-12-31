@@ -48,9 +48,9 @@ struct KilnSolidContext
     float3 modelPosition;    // local/bind-pose model position, metres (stays anchored on skinned and bending models)
     float  modelFootprint;   // length(fwidth(modelPosition)), metres per pixel
     float3 viewDirection;    // unit vector from the surface towards the camera (world space)
-    float3 geometricNormal;  // world-space triangle normal (flipped on back faces when flipBackNormals is true)
-    float3 tangent;          // world-space tangent along +U
-    float3 bitangent;        // world-space bitangent along +V
+    float3 vertexNormal;     // the model's own normal without the normal map, unit, world space (flipped on back faces with flipBackNormals)
+    float3 tangent;          // unit vector along +U, world space
+    float3 bitangent;        // unit vector along +V, world space
     float4 vertexColor;      // model vertex colour (RGBA)
     float  coverage;         // layer-0 albedo alpha (read-only; cutouts and dithered materials cut in the depth pass)
     float  time;             // game time, seconds
@@ -76,15 +76,13 @@ float kiln_line(float x, float spacing, float width, float footprint)
     float d = abs(frac(x / spacing + 0.5f) - 0.5f) * spacing;
     return saturate((0.5f * width - d) / max(footprint, 1e-6f) + 0.5f);
 }
-// 1 for detail of `size` seen up close, towards 0 where a pixel covers it (prevents shimmering at distance).
+// 1 for detail of `size` seen up close, towards 0 where a pixel covers it (prevents shimmering at distance). `size` and `footprint`
+// in the same unit: metres with worldFootprint or modelFootprint, UV with uvFootprint.
 float kiln_fade(float size, float footprint)
 {
     return saturate(2.0f - 4.0f * footprint / max(size, 1e-6f));
 }
-float kiln_fade2(float size, float2 footprint)
-{
-    return saturate(2.0f - 4.0f * max(footprint.x, footprint.y) / max(size, 1e-6f));
-}
+float kiln_fade(float size, float2 footprint) { return kiln_fade(size, max(footprint.x, footprint.y)); }
 // Value noise in -1..1, smooth, pure arithmetic (no texture), in 2D and 3D.
 float kiln_hash2(float2 p)
 {
@@ -127,12 +125,12 @@ float kiln_fresnel(float3 normal, float3 viewDir, float power)
 {
     return pow(saturate(1.0f - abs(dot(normal, viewDir))), max(power, 0.01f));
 }
-// Convert a tangent-space normal (x along +U, y along +V, z along geometricNormal) into world space.
+// Convert a tangent-space normal (x along +U, y along +V, z along vertexNormal) into world space.
 float3 kiln_tangent_normal(KilnSolidContext c, float3 tn)
 {
-    float3 n = c.tangent * tn.x + c.bitangent * tn.y + c.geometricNormal * tn.z;
+    float3 n = c.tangent * tn.x + c.bitangent * tn.y + c.vertexNormal * tn.z;
     float len2 = dot(n, n);
-    return len2 > 1e-12f ? n * rsqrt(len2) : c.geometricNormal;
+    return len2 > 1e-12f ? n * rsqrt(len2) : c.vertexNormal;
 }
 // An sRGB colour (as a colour picker shows it) in the linear RGB a hook works in.
 float3 kiln_srgb(float3 c) { return float3(kSrgbToLinear(c.r), kSrgbToLinear(c.g), kSrgbToLinear(c.b)); }

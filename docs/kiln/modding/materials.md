@@ -439,7 +439,7 @@ Your function has the signature `void fn(inout KilnSolid s, KilnSolidContext c)`
 | `worldPosition`, `worldFootprint` | `float3`, `float` | World-space position in metres and pixel footprint (`length(fwidth(worldPosition))`) |
 | `modelPosition`, `modelFootprint` | `float3`, `float` | Local/bind-pose model position in metres (stays anchored as characters, armour or weapons move and bend) and its pixel footprint |
 | `viewDirection` | `float3` | Unit vector from the surface towards the camera (world space) |
-| `geometricNormal`, `tangent`, `bitangent` | `float3` | World-space triangle basis (`geometricNormal` is flipped on back faces when `flipBackNormals` is true) |
+| `vertexNormal`, `tangent`, `bitangent` | `float3` | Unit vectors in world space: the model's own normal without the normal map (flipped on back faces when `flipBackNormals` is true), and the directions of `+U` and `+V` |
 | `vertexColor` | `float4` | Model vertex colour (`RGBA`) |
 | `coverage` | `float` | Layer-0 albedo alpha (read-only; cutouts and dithered materials cut in the depth pass) |
 | `time`, `exposure` | `float`, `float` | Game time in seconds and camera exposure factor (`lerp(1.0, c.exposure, 0.75)` matches the game's own emissive scaling) |
@@ -447,7 +447,7 @@ Your function has the signature `void fn(inout KilnSolid s, KilnSolidContext c)`
 | `tint` | `float3` | The material's `tint` in linear RGB |
 | `c0`, `c1`, `c2`, `c3` | `float4` | `shaderConstants[0..15]`, padded with `0` past the end of the list |
 
-Helpers in `kiln_solid.hlsl`: `kiln_constant(c, i)`, `kiln_line(x, spacing, width, footprint)`, `kiln_fade(size, footprint)`, `kiln_fade2(size, footprint2)`, `kiln_hash2`, `kiln_noise2`, `kiln_hash3`, `kiln_noise3`, `kiln_fresnel(normal, viewDir, power)`, `kiln_tangent_normal(c, tn)` and `kiln_srgb(rgb)`.
+Helpers in `kiln_solid.hlsl`: `kiln_constant(c, i)`, `kiln_line(x, spacing, width, footprint)`, `kiln_fade(size, footprint)` (takes `modelFootprint`, `worldFootprint` or `uvFootprint`), `kiln_hash2`, `kiln_noise2`, `kiln_hash3`, `kiln_noise3`, `kiln_fresnel(normal, viewDir, power)`, `kiln_tangent_normal(c, tn)` and `kiln_srgb(rgb)`.
 
 ### Ready-to-copy solid shaders
 
@@ -504,7 +504,7 @@ void blade_runes(inout KilnSolid s, KilnSolidContext c)
     float spacing = max(c.c0.z, 0.05f);
     float wave = 0.5f + 0.5f * sin(c.modelPosition.y * 12.0f - c.time * speed * 6.2831853f);
     float glyph = kiln_line(c.uv.y - c.time * speed * 0.15f, spacing, spacing * 0.22f, c.uvFootprint.y);
-    float mask = glyph * smoothstep(0.35f, 0.95f, wave) * kiln_fade2(spacing * 0.3f, c.uvFootprint);
+    float mask = glyph * smoothstep(0.35f, 0.95f, wave) * kiln_fade(spacing * 0.3f, c.uvFootprint);
     float expScale = lerp(1.0f, c.exposure, 0.75f);
     s.emissive += c.tint * (mask * strength * expScale);
     s.roughness = lerp(s.roughness, 0.15f, mask);

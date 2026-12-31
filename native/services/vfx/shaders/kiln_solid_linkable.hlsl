@@ -62,12 +62,15 @@ void kiln_solid_finish(inout KilnSolid s, float3 origNormal)
     s.reflectance = (bf & 0x7f800000u) == 0x7f800000u ? 0.0f : saturate(s.reflectance);
 }
 
+// The game hands over its interpolated normal, tangent and bitangent, which are shorter than 1 between vertices.
+float3 kiln_solid_unit(float3 v) { return v * rsqrt(max(dot(v, v), 1e-20f)); }
+
 // Packed entry called from the grafted Model_GBuffer fragment shader (standard scalar/float4 params only):
 //   p0 = (uv.xy, uvFootprint.xy)
 //   p1 = (worldPosition.xyz, worldFootprint)
 //   p2 = (modelPosition.xyz, modelFootprint)
 //   p3 = (viewDirection.xyz, time)
-//   p4 = (geometricNormal.xyz, exposure)
+//   p4 = (vertexNormal.xyz, exposure)
 //   p5 = (tangent.xyz, coverage)
 //   p6 = (bitangent.xyz, frontFacing)
 //   p7 = vertexColor
@@ -87,11 +90,11 @@ void kiln_solid_dispatch(uint tag, float4 p0, float4 p1, float4 p2, float4 p3, f
     c.modelFootprint = p2.w;
     c.viewDirection = p3.xyz;
     c.time = p3.w;
-    c.geometricNormal = p4.xyz;
+    c.vertexNormal = kiln_solid_unit(p4.xyz);
     c.exposure = p4.w;
-    c.tangent = p5.xyz;
+    c.tangent = kiln_solid_unit(p5.xyz);
     c.coverage = p5.w;
-    c.bitangent = p6.xyz;
+    c.bitangent = kiln_solid_unit(p6.xyz);
     c.frontFacing = p6.w;
     c.vertexColor = p7;
     if (!kiln_solid_case(tag, c)) return;

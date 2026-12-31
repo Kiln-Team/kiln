@@ -14,7 +14,7 @@ void blade_runes(inout KilnSolid s, KilnSolidContext c)
     float band = smoothstep(0.45f, 0.95f, wave);
 
     // Fine crystalline shimmer, faded out where pixels are wider than the pattern.
-    float detail = kiln_fade2(0.06f, c.uvFootprint);
+    float detail = kiln_fade(0.06f, c.uvFootprint);
     float glint = smoothstep(0.35f, 0.85f, kiln_noise2(c.uv * 18.0f + float2(0.0f, -c.time * 0.4f))) * detail;
 
     // Pulse the blade's existing rune glow and add subtle frost sheen along the edges.

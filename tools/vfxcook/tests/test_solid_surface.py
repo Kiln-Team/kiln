@@ -63,13 +63,25 @@ void full_probe(inout KilnSolid s, KilnSolidContext c)
 {
     s.color = float3(c.uv.x, c.worldPosition.y * 0.1f, c.modelPosition.z);
     s.ao = c.coverage * (c.frontFacing > 0.0f ? 0.8f : 0.4f);
-    s.normal = normalize(c.geometricNormal + c.tangent * 0.5f + c.bitangent * 0.25f);
+    s.normal = normalize(c.vertexNormal + c.tangent * 0.5f + c.bitangent * 0.25f);
     s.roughness = saturate(c.uvFootprint.x + c.worldFootprint + c.modelFootprint);
     s.metallic = saturate(c.vertexColor.r * c.exposure);
     s.reflectance = saturate(abs(c.viewDirection.z));
     s.emissive = c.tint * (1.0f + c.time) + float3(c.c0.x, c.c1.w, c.c3.z);
 }
 #define KILN_SOLID full_probe
+""" + MAIN
+
+# The lengths of the three basis vectors, and kiln_fade over each kind of footprint.
+BASIS = KIT + """
+void basis(inout KilnSolid s, KilnSolidContext c)
+{
+    s.color = 0.5f * float3(length(c.vertexNormal), length(c.tangent), length(c.bitangent));
+    s.normal = kiln_tangent_normal(c, float3(0.6f, 0.0f, 0.8f));
+    s.roughness = kiln_fade(0.1f, c.uvFootprint);
+    s.metallic = kiln_fade(0.1f, c.worldFootprint);
+}
+#define KILN_SOLID basis
 """ + MAIN
 
 # Hostile behaviors selected by c0.x:
@@ -347,6 +359,7 @@ class Cooked(unittest.TestCase):
             "tint_glow": TINT_GLOW,
             "full_probe": FULL_PROBE,
             "hostile": HOSTILE,
+            "basis": BASIS,
             "trans": '#include "kiln_surface.hlsl"\nfloat4 t(KilnSurface s){return float4(s.tint,1.0f);}\n#define KILN_SURFACE t\n#include "kiln_surface_main.hlsl"\n',
         })
         cls.hooks = {k: v[0] for k, v in built.items()}
@@ -375,6 +388,8 @@ class Cooked(unittest.TestCase):
                 f"h{k}": {"kind": "opaque", "tint": "#ffffff", "shader": "surfaces/build/hostile.spv", "shaderConstants": [float(k), arg]}
                 for k, arg in ((1, 0.0), (2, 0.0), (3, 0.0), (4, 0.0), (5, 1e9), (6, -5.0))
             }, files={"surfaces/build/hostile.spv": cls.hooks["hostile"]}),
+            MatMod(cls.tmp, "e", {"basis": {"kind": "opaque", "shader": "surfaces/build/basis.spv"}},
+                   files={"surfaces/build/basis.spv": cls.hooks["basis"]}),
         ]
         cls.c = cook(*mods, tmp=cls.tmp)
         cls.mats = {(m["mod"], m["name"]): m for m in cls.c.report["materials"]}
@@ -387,8 +402,8 @@ class Cooked(unittest.TestCase):
 
     def test_one_module_one_copy_per_hook_and_flags_tags(self):
         s = self.c.report["solidSurfaceModule"]
-        self.assertEqual(s["cases"], 10)  # warm, cold, probe, rep, h1..h6
-        self.assertEqual(len(s["hooks"]), 3)  # tint_glow (3 mats), full_probe (1), hostile (6)
+        self.assertEqual(s["cases"], 11)  # warm, cold, probe, rep, h1..h6, basis
+        self.assertEqual(len(s["hooks"]), 4)  # tint_glow (3 mats), full_probe (1), hostile (6), basis (1)
         self.assertEqual(s["file"], "cooked/solid_surface.spv")
         self.assertEqual(s["bytes"], len(self.code))
         tags = {}
@@ -456,6 +471,20 @@ class Cooked(unittest.TestCase):
         # emissive = tint * 3.0 + (0.1, 0.2, 0.3)
         self.assertGreater(r["emissive"][1], r["emissive"][0])
         self.assertAlmostEqual(r["emissive"][2] - r["emissive"][0], 0.2, places=4)
+
+    def test_basis_vectors_are_unit_and_fade_takes_both_footprints(self):
+        tag = material_tag(self.c, "e", "basis")
+        # What the game hands over between vertices is shorter than 1 (and a model without tangents has none).
+        r = self.probe(tag, geom_n=(0.0, 0.0, 0.8), tangent=(0.7, 0.0, 0.0), bitangent=(0.0, 0.5, 0.0), uv_fp=(0.01, 0.0375), world_fp=0.03125)
+        for v in r["color"]:
+            self.assertAlmostEqual(v, 0.5, places=5)
+        for got, want in zip(r["normal"], (0.6, 0.0, 0.8)):
+            self.assertAlmostEqual(got, want, places=5)
+        self.assertAlmostEqual(r["roughness"], 0.5, places=4)   # the larger of the two axes
+        self.assertAlmostEqual(r["metallic"], 0.75, places=4)
+        r = self.probe(tag, tangent=(0.0, 0.0, 0.0), bitangent=(0.0, 0.0, 0.0))
+        self.assertEqual(r["color"][1:], [0.0, 0.0])
+        self.assertTrue(all(math.isfinite(x) for x in r["raw"]), r)
 
     def test_zero_and_unknown_tag_leaves_all_seven_fields_bit_identical(self):
         kwargs = dict(color=(0.123, 0.456, 0.789), ao=0.321, normal=(0.0, 0.6, 0.8),

@@ -360,7 +360,7 @@ Nothing here has run in the game client.
       zero readers in `renderer.gpc` and is not used), and `exposure` at `+0x240 + 20` (member 18 sub 5, already loaded in `fs_main`).
     - `modelPosition` (`bindPosAndNx.xyz`, loc 6/7, local/bind-pose metres — stays anchored on skinned/bending models) and
       `modelFootprint` (`length(fwidth(modelPosition))`).
-    - `viewDirection` (`normalize(-camRelPos)`), `geometricNormal` (backface-flipped when `FlipBackNormals` is set), `tangent`
+    - `viewDirection` (`normalize(-camRelPos)`), `vertexNormal` (the interpolated vertex normal, backface-flipped when `FlipBackNormals` is set), `tangent`
       (`vertTangent.xyz`), `bitangent` (`vertTangent.w * cross(vertNormal, tangent)`), `vertexColor` (`float4`, loc 4/5), `coverage`
       (sampled layer-0 albedo alpha), `time`, `exposure`, `frontFacing` (`+1.0` / `-1.0`), `tint` (material block's linear RGB), and
       `c0..c3` (up to 16 `shaderConstants`).
