@@ -386,6 +386,15 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     if (materialName && typeof materials[materialName] === 'string') return materials[materialName];
     return typeof materials['*'] === 'string' ? materials['*'] : null;
   }
+  /** The game materials a mod's model takes from the game model `guid` it was made over: the n-th material of its glTF the
+   *  n-th of that model, the last one for the rest (tools/modelcook cook/steps.py slot_of). Empty: not in this art. */
+  function baseMaterials(guid) {
+    const g = String(guid ?? '').toLowerCase();
+    const m = g ? Object.values(s.art?.models ?? {}).find((x) => String(x?.guid ?? '').toLowerCase() === g) : null;
+    const out = new Map();
+    for (const sm of m?.submeshes ?? []) if (typeof sm.material === 'string' && s.art.materials[sm.material] && !out.has(sm.material)) out.set(sm.material, sm.flags ?? null);
+    return [...out];
+  }
   /** A mod part's meshes: its glTF (gltf.js) skinned on the character's skeleton in the still pose. When `part.materials`
    *  maps a piece's material name (or "*") to a game material in the character art, draws that piece with the game's
    *  material shader (tinting skin, eyebrows, eyes and hair/beard gradients like the body). */
@@ -405,13 +414,16 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       const item = part.tint === 'item';
       const tints = item ? part.tints ?? null : null;
       const who = item ? (tints ? `item:${tints.flat().join(',')}` : 'item') : 'body';
+      const base = part.base ? baseMaterials(part.base) : [];
+      const order = [...new Set(model.pieces.map((pc) => pc.materialName || pc.material))];
       for (const pc of model.pieces) {
         const ref = mappedMaterialRef(part.materials, pc.materialName);
         const modFound = ref ? findModMaterial(part, ref) : null;
-        const artFound = !modFound && ref ? findArtMaterial(ref) : null;
+        const [baseId, baseFlags] = (!ref && base[Math.min(order.indexOf(pc.materialName || pc.material), base.length - 1)]) || [];
+        const artFound = baseId ? { id: baseId, mat: s.art.materials[baseId] } : !modFound && ref ? findArtMaterial(ref) : null;
         const found = modFound ?? artFound;
         if (found) {
-          const smFlags = artFound ? submeshFlagsFor(artFound.id) : null;
+          const smFlags = baseId ? baseFlags : artFound ? submeshFlagsFor(artFound.id) : null;
           const baseDesc = materialDesc(found.mat, smFlags);
           const desc = item && !tints ? untinted(baseDesc) : baseDesc;
           // the material is lit by vertex normals and (for normal maps / anisotropic specular) vertex tangents: a file
@@ -619,7 +631,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       const sig = mm ? `@${mm.id}:${JSON.stringify(mm.mat)}` : '';
       return `${k}=${ref}${sig}`;
     }).join(';') : '';
-    return `${s.artGen}|${p.model}|${p.mod ?? ''}|${p.attach ?? ''}|${p.bones ? p.rig ?? 'own' : ''}|${mats}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+    return `${s.artGen}|${p.model}|${p.mod ?? ''}|${p.attach ?? ''}|${p.bones ? p.rig ?? 'own' : ''}|${mats}|${p.base ?? ''}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
   };
   const label = (p) => (p.kind === 'gltf' ? `mod model ${p.url}` : `model ${p.model}`);
 

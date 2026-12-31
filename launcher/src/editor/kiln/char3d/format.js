@@ -278,7 +278,7 @@ export function normaliseDraw(d, base = null) {
     if (mod) {
       const mats = materialsOf(m.materials);
       const g = { ...common, kind: 'gltf', model: `mod:${m.url}`, url: m.url, attach: m.attach ?? null, ...(p.mod ? { mod: p.mod } : {}),
-        ...(mats ? { materials: mats } : {}),
+        ...(mats ? { materials: mats } : {}), ...(typeof m.base === 'string' && GUID.test(m.base) ? { base: m.base.toLowerCase() } : {}),
         // weighted to bones of the mod's own (drawn at rest), and the set's model, where a rigid one finds its bone
         ...(m.bones ? { bones: true } : {}), ...(typeof m.rig === 'string' && m.rig ? { rig: m.rig } : {}) };
       parts.push(g); gltf.push(g);

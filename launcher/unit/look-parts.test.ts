@@ -764,7 +764,7 @@ test("mod MaterialBlocks and game model overrides by GUID resolve into the draw"
     },
   };
   mlRaw.overrides = {
-    [chestGuid]: { mod: "bodies", gltf: "modded/looks/bodies/neck.glb", morphs: ["Female"], attach: null, materials: { skin: "skin-male" } },
+    [chestGuid]: { mod: "bodies", gltf: "modded/looks/bodies/neck.glb", morphs: ["Female"], attach: null, materials: { skin: "skin-male" }, base: chestGuid.toUpperCase() },
     [hairGuid]: { mod: "bodies", gltf: "modded/looks/bodies/hair1.glb", morphs: ["Female"], attach: null, bones: true, materials: { "*": skinMatGuid } },
     [missingGuid]: { mod: "bodies", gltf: null },
   };
@@ -785,5 +785,7 @@ test("mod MaterialBlocks and game model overrides by GUID resolve into the draw"
   expect(Object.keys(m.modMaterials)).toEqual(["bodies:skin-male"]);
   const draw = F.normaliseDraw(m);
   expect(Object.keys(draw.modMaterials)).toEqual(["bodies:skin-male"]);
-  expect(draw.gltf.find((p: any) => p.slot === "neck")).toMatchObject({ mod: "bodies", fallback: { key: "m:neck:male", morphs: [] } });
+  // and the game model whose materials it takes where it maps none
+  expect(draw.gltf.find((p: any) => p.slot === "neck")).toMatchObject({ mod: "bodies", base: chestGuid, fallback: { key: "m:neck:male", morphs: [] } });
+  expect(draw.gltf.find((p: any) => p.slot === "hair").base).toBeUndefined();
 });

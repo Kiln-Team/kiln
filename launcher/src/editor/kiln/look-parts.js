@@ -372,7 +372,8 @@ export function readModLooks(raw) {
       const guid = normGuid(g);
       if (!guid || !o || typeof o !== 'object') continue;
       const e = entry(o);
-      out.overrides.set(guid, e ? { ...e, mod: typeof o.mod === 'string' ? o.mod : null } : { gltf: null, mod: typeof o.mod === 'string' ? o.mod : null });
+      const base = normGuid(o.base);  // the game model whose materials it takes where it maps none
+      out.overrides.set(guid, e ? { ...e, ...(base ? { base } : {}), mod: typeof o.mod === 'string' ? o.mod : null } : { gltf: null, mod: typeof o.mod === 'string' ? o.mod : null });
     }
   }
   out.mods = list(raw.mods).filter((m) => typeof m?.id === 'string')
@@ -542,6 +543,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     }
     return {
       model: { kind: 'gltf', url: ov.gltf, attach: ov.attach ?? null, ...(ov.materials ? { materials: ov.materials } : {}),
+        ...(ov.base ? { base: ov.base } : {}),
         ...(ov.bones ? { bones: true } : {}), ...(ov.rig ? { rig: ov.rig } : {}) },
       morphs: modMorphsOf(ov.morphs, slot, blend, hides),
       overrideMod: ov.mod ?? null,
@@ -733,7 +735,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       const ov = found.guid ? mods.overrides?.get(found.guid) : null;
       if (ov?.gltf) {
         model = { kind: 'gltf', url: ov.gltf, attach: ov.attach ?? null, ...(ov.materials ? { materials: ov.materials } : {}),
-          ...(ov.bones ? { bones: true } : {}), ...(ov.rig ? { rig: ov.rig } : {}) };
+          ...(ov.base ? { base: ov.base } : {}), ...(ov.bones ? { bones: true } : {}), ...(ov.rig ? { rig: ov.rig } : {}) };
         shapes = ov.morphs;
         partMod = ov.mod ?? partMod;
         const gHas = new Set(found.blendShapes ?? []);

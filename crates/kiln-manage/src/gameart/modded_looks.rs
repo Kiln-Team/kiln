@@ -1392,7 +1392,11 @@ struct OverrideSpec {
     gltf_rel: String,
     attach: Option<String>,
     materials: BTreeMap<String, String>,
+    /// The game model whose materials the glTF's take in their order, where the step maps none.
+    base: Option<String>,
     bones: Option<String>,
+    /// The mod's Gate generation ([`crate::manifest::gate_generation`]).
+    generation: u8,
 }
 
 fn resolve_input_ref(raw: &str, inputs: &HashMap<String, String>) -> Option<String> {
@@ -1416,8 +1420,9 @@ fn resolve_material_ref(raw: &str, inputs: &HashMap<String, String>) -> Option<S
     }
 }
 
-/// Scans enabled mods in Kiln's load order (later mod wins, later step wins) for `mode: "override"` model steps
-/// replacing a model GUID that the 3D character figure actually uses (`char_models`).
+/// Scans enabled mods in Kiln's load order for `mode: "override"` model steps replacing a model GUID that the 3D character
+/// figure actually uses (`char_models`). As the game serves them (docs/kiln/services/assets.md): a mod built for the Gate
+/// before every older one, then the later mod, then the later step.
 fn collect_overrides(
     active: &[ModSource],
     char_models: &HashSet<String>,
@@ -1453,6 +1458,8 @@ fn collect_overrides(
         }
         let default_tool = recipe.get("tool").and_then(Value::as_str).unwrap_or("modelcook");
         let folder = look_dir(mid);
+        let manifest = tree.read(Path::new("kiln.mod.json"), MAX_BLOCKS).ok();
+        let generation = manifest.and_then(|b| crate::manifest::gate_generation(&crate::manifest::decode_text(&b)).ok()).unwrap_or(0);
         for step in recipe.get("steps").and_then(Value::as_array).into_iter().flatten() {
             let tool = step.get("tool").and_then(Value::as_str).unwrap_or(default_tool);
             if tool != "modelcook" || step.get("op").and_then(Value::as_str) != Some("model") {
@@ -1489,9 +1496,13 @@ fn collect_overrides(
             }
             let attach = step.get("attach").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
             let bones = step.get("bones").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            if winners.get(&out_guid).is_some_and(|w: &OverrideSpec| w.generation > generation) {
+                continue;
+            }
+            let base = base_guid.filter(|_| step.get("materials").and_then(Value::as_str) != Some("gltf"));
             winners.insert(
                 out_guid,
-                OverrideSpec { mod_id: mid.to_string(), folder: folder.clone(), tree: tree.clone(), gltf_rel, attach, materials, bones },
+                OverrideSpec { mod_id: mid.to_string(), folder: folder.clone(), tree: tree.clone(), gltf_rel, attach, materials, base, bones, generation },
             );
         }
     }
@@ -1770,6 +1781,9 @@ fn build_with(
                     if !ov.materials.is_empty() {
                         e["materials"] = json!(ov.materials);
                     }
+                    if let Some(base) = &ov.base {
+                        e["base"] = json!(base);
+                    }
                     if let Some(set) = ov.bones.as_deref() {
                         e["bones"] = json!(true);
                         if e["attach"].is_string() {
@@ -1795,15 +1809,16 @@ fn build_with(
     // ---- bake only the mod MaterialBlocks referenced by looks or overrides (shrunk <= 1024 px, in bounded batches) ----
     let mut mat_by_key: HashMap<(String, String), usize> = HashMap::new();
     let mut mat_by_guid: HashMap<String, usize> = HashMap::new();
+    let place: HashMap<String, usize> = active_list.iter().enumerate().rev().map(|(i, m)| (m.id.trim().to_ascii_lowercase(), i)).collect();
+    let place_of = |md: &MatDef| place.get(&md.mod_lower).copied().unwrap_or(usize::MAX);
     for (i, md) in mat_defs.iter().enumerate() {
         mat_by_key.entry((md.mod_lower.clone(), md.name.to_ascii_lowercase())).or_insert(i);
-        if md.replaces {
-            // Only enabled mods may replace a game material GUID; later enabled mod wins.
-            if md.enabled {
-                mat_by_guid.insert(md.guid.clone(), i);
+        // of the enabled mods that replace one game material, the first in the load order draws (docs/kiln/modding/materials.md)
+        if !md.replaces || md.enabled {
+            let of = mat_by_guid.entry(md.guid.clone()).or_insert(i);
+            if md.replaces && place_of(md) < place_of(&mat_defs[*of]) {
+                *of = i;
             }
-        } else {
-            mat_by_guid.entry(md.guid.clone()).or_insert(i);
         }
     }
     let resolve_mat = |owner_mod: &str, target: &str| -> Option<usize> {
@@ -1816,11 +1831,19 @@ fn build_with(
         }
         norm_guid(t).and_then(|g| mat_by_guid.get(&g).copied())
     };
+    // a block that replaces a game material another mod has first: named here, drawn as that mod's
+    let mut stand_ins: BTreeMap<usize, usize> = BTreeMap::new();
     let mut used_mats: Vec<usize> = Vec::new();
     let mut used_set: HashSet<usize> = HashSet::new();
     let mut scan_model_mats = |owner_mod: &str, model: &Value| {
         for target in model.get("materials").and_then(Value::as_object).into_iter().flat_map(Map::values).filter_map(Value::as_str) {
-            if let Some(i) = resolve_mat(owner_mod, target) && used_set.insert(i) {
+            let Some(named) = resolve_mat(owner_mod, target) else { continue };
+            let md = &mat_defs[named];
+            let i = if md.replaces && md.enabled { mat_by_guid.get(&md.guid).copied().unwrap_or(named) } else { named };
+            if i != named {
+                stand_ins.insert(named, i);
+            }
+            if used_set.insert(i) {
                 used_mats.push(i);
             }
         }
@@ -2075,7 +2098,8 @@ fn build_with(
                 pbr_flags.push("MultiplyAlphaByVertexAlpha");
             }
             let mut rec = json!({
-                "guid": md.guid,
+                // a switched-off mod replaces no game material: only its own looks have this one, by its name
+                "guid": (!md.replaces || md.enabled).then_some(&md.guid),
                 "name": md.name,
                 "mod": md.mod_id,
                 "pbrFlags": pbr_flags,
@@ -2091,6 +2115,11 @@ fn build_with(
                 rec["emissiveStrength"] = json!(p.emissive_strength);
             }
             materials_out.insert(md.key.clone(), rec);
+        }
+        for (named, drawn) in stand_ins {
+            if let Some(rec) = materials_out.get(&mat_defs[drawn].key).cloned() {
+                materials_out.insert(mat_defs[named].key.clone(), rec);
+            }
         }
     }
 
@@ -3185,6 +3214,77 @@ mod tests {
         for bad in ["\u{e9}1", "\u{e9}\u{e9}\u{e9}", "1\u{20ac}ab", "+12+34", "glow", ""] {
             assert_eq!(parse_hex_color(bad), None, "{bad:?}");
         }
+    }
+
+    /// A mod of one body part per material, each on its own model; what `looks.json` says.
+    fn materials_of(root: &Path, active: &[(&str, Value, &[(&str, &str)])], off: &[(&str, Value, &[(&str, &str)])]) -> Value {
+        let game = root.join("game");
+        let mut mods = Vec::new();
+        for (list, origin) in [(active, "profile"), (off, "library")] {
+            for (id, materials, parts) in list {
+                let dir = root.join("mods").join(id);
+                let mut blocks = Map::new();
+                for (i, (name, target)) in parts.iter().enumerate() {
+                    put(&dir.join(format!("models/{name}.glb")), &glb(&json!({ "asset": { "version": "2.0" } })));
+                    blocks.insert(name.to_string(), json!({ "items": [{ "guid": format!("4111111{i}-2222-3333-4444-555555555551"), "name": name }], "bodyPart": "Chest",
+                        "worn": { "model": derive_guid(id, "model", &format!("models/{name}")), "materials": { "*": target } } }));
+                }
+                put(&dir.join("blocks/m.json"), &serde_json::to_vec(&json!({ "format": 1, "materials": materials })).unwrap());
+                put(&report_path(&game, id), &serde_json::to_vec(&json!({ "format": 1, "blocks": blocks })).unwrap());
+                mods.push(ModSource { id: id.to_string(), dir, origin: origin.into() });
+            }
+        }
+        // what the overlay hands over is in another order than the game loads the mods in
+        let on = mods[..active.len()].to_vec();
+        mods.reverse();
+        build_with_character(&mods, Some(&on), Some(&game), None, None, &root.join("out/modded"))
+    }
+
+    #[test]
+    fn the_first_mod_in_the_load_order_draws_a_replaced_game_material() {
+        let root = tmp("replaces");
+        let skin = "00000000-0000-0000-0000-00000000b0d1";
+        let block = |tint: &str| json!({ "skin": { "replaces": skin, "tint": tint } });
+        let v = materials_of(&root, &[("first", block("#ff0000"), &[("a", "skin")]), ("second", block("#00ff00"), &[("b", "skin"), ("c", skin)])],
+            &[("off", block("#0000ff"), &[("d", "skin")])]);
+        let red = |key: &str| {
+            let url = v["materials"][key]["maps"]["albedo"].as_str().unwrap_or_else(|| panic!("{key}: {v}"));
+            image::decode_webp(&std::fs::read(root.join("out").join(url)).unwrap()).unwrap().px
+        };
+        assert_eq!(red("first:skin"), [255, 0, 0, 255]);
+        assert_eq!(red("second:skin"), [255, 0, 0, 255], "its own block stands by, as in the game");
+        assert_eq!((&v["materials"]["first:skin"]["guid"], &v["materials"]["second:skin"]["guid"]), (&json!(skin), &json!(skin)));
+        // a switched-off mod has it on its own looks and nowhere else
+        assert_eq!((red("off:skin"), &v["materials"]["off:skin"]["guid"]), (vec![0, 0, 255, 255], &Value::Null));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_mod_built_for_the_gate_has_the_model_whatever_the_order() {
+        let root = tmp("override-generation");
+        let hair = "11111111-1111-4111-8111-111111111111";
+        let mods: Vec<ModSource> = [("gate", 1, json!({})), ("old", 0, json!({})), ("gate-too", 1, json!({ "materials": "gltf" })), ("late", 0, json!({}))]
+            .into_iter()
+            .map(|(id, gate, more)| {
+                let dir = root.join("mods").join(id);
+                put(&dir.join("kiln.mod.json"), &serde_json::to_vec(&json!({ "id": id, "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "gate": gate })).unwrap());
+                put(&dir.join("assets/hair.glb"), &glb(&json!({ "asset": { "version": "2.0" } })));
+                let mut step = json!({ "op": "model", "gltf": "hair.glb", "base": hair });
+                step.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                put(&dir.join("assets/cook.json"), &serde_json::to_vec(&json!({ "format": 1, "steps": [step] })).unwrap());
+                ModSource { id: id.into(), dir, origin: "profile".into() }
+            })
+            .collect();
+        let models = HashSet::from([hair.to_string()]);
+        let of = |mods: &[ModSource]| build_with_character(mods, Some(mods), Some(&root.join("game")), None, Some(&models), &root.join("out/modded"))["overrides"][hair].clone();
+        let (gate, old, too, late) = (&mods[0], &mods[1], &mods[2], &mods[3]);
+        let v = of(&[gate.clone(), old.clone()]);
+        assert_eq!((&v["mod"], &v["base"]), (&json!("gate"), &json!(hair)), "with the materials of the model it was made over");
+        // among those of one generation the later one, and its materials are blocks of its own
+        let v = of(&[gate.clone(), too.clone(), old.clone()]);
+        assert_eq!((&v["mod"], v.get("base")), (&json!("gate-too"), None));
+        assert_eq!(of(&[old.clone(), late.clone()])["mod"], "late");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
