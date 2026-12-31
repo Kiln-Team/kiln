@@ -8,6 +8,7 @@
 #include <memory>
 #include <unordered_map>
 #include <utility>
+#include "../first_calls.h"
 #include "../vk_present.h"
 #include "../faces.h"
 #include "../render_texture_vk.h"
@@ -283,6 +284,12 @@ bool guarded_draw(VkQueue q, const VkPresentInfoKHR* p, VkSemaphore* wait, uint6
     g_ext.end_frame(false); g_drawing = false; return drew;
 }
 void guarded_collect_external() {}
+// the lines about the game's first presents (vk.cpp CallNote): their text needs Windows' module names
+kui::FirstCalls g_first_presents;
+struct CallNote {
+    CallNote(kui::FirstCalls&, const char*, const void*) {}
+    VkResult done(VkResult r) { return r; }
+};
 #include "vsync_result_under_test.inc"
 #include "vsync_present_under_test.inc"
 VkResult VKAPI_CALL hk_create_device(VkPhysicalDevice, const VkDeviceCreateInfo*, const VkAllocationCallbacks*, VkDevice*) { return VK_SUCCESS; }

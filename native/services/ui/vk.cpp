@@ -61,6 +61,7 @@
 #include "scene_surface.h"
 #include "frame_stages.h"
 #include "faces.h"
+#include "first_calls.h"
 #include "fog_shader.h"
 #include "mesh_glow_shader.h"
 #include "surface_shader.h"
@@ -1459,8 +1460,36 @@ VkResult VKAPI_CALL mesh_glow_layer(VkDevice dev, VkPipelineCache cache, uint32_
 SurfaceReal surface_real() {
     return {R.create_shader_module.load(), &mesh_glow_layer, R.gdpa.load()};
 }
-VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a,
-                                            VkShaderModule* out) {
+
+void module_name_of(const void* at, char* out, size_t cap, bool whole = false);
+void describe_patch(const void* target, char* out, size_t cap);
+
+// The game's first calls of a kind, said in kiln.log before and after they run (first_calls.h). `real`: the function
+// Kiln's hook passes the call on to.
+class CallNote {
+public:
+    CallNote(FirstCalls& calls, const char* what, const void* real) : calls_(calls), what_(what) {
+        if (!calls_.begin()) return;
+        char in[MAX_PATH] = {}, by[MAX_PATH + 48] = {};
+        module_name_of(real, in, sizeof(in));
+        describe_patch(real, by, sizeof(by));
+        const bool jumps = std::strcmp(by, "an unknown patch") != 0;  // its code starts with the usual instructions
+        logf(KILN_LOG_INFO, "ui: the game's first %s goes through Kiln to %s%s%s", what_, in[0] ? in : "memory outside any module",
+             jumps ? ", whose code jumps on into " : "", jumps ? by : "");
+    }
+    VkResult done(VkResult r) {
+        if (const uint32_t n = calls_.end())
+            logf(KILN_LOG_INFO, "ui: %s: %u came back through Kiln, the last with %d", what_, n, static_cast<int>(r));
+        return r;
+    }
+
+private:
+    FirstCalls& calls_;
+    const char* what_;
+};
+FirstCalls g_first_modules, g_first_compute, g_first_graphics, g_first_presents;
+
+VkResult create_shader_module(VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a, VkShaderModule* out) {
     VkResult handled = VK_SUCCESS;
     // A Vulkan handle can be recycled across all three kinds of module.
     if ((mesh_glow_swap_on() || subsurface::hooks()) && mesh_glow_create_shader_module(mesh_glow_real(), dev, info, a, out, &handled)) {
@@ -1494,6 +1523,11 @@ VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCr
     }
     return r;
 }
+VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a,
+                                            VkShaderModule* out) {
+    CallNote note(g_first_modules, "shader module", reinterpret_cast<const void*>(R.create_shader_module.load()));
+    return note.done(create_shader_module(dev, info, a, out));
+}
 void VKAPI_CALL hk_destroy_shader_module(VkDevice dev, VkShaderModule mod, const VkAllocationCallbacks* a) {
     if (mesh_glow_swap_on() || subsurface::hooks()) mesh_glow_destroy_shader_module(dev, mod);
     if (surface_shader_on()) surface_destroy_shader_module(dev, mod);
@@ -1503,18 +1537,18 @@ void VKAPI_CALL hk_destroy_shader_module(VkDevice dev, VkShaderModule mod, const
 VkResult VKAPI_CALL hk_create_compute_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
                                                 const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks* a,
                                                 VkPipeline* out) {
+    CallNote note(g_first_compute, "compute pipeline", reinterpret_cast<const void*>(R.create_compute_pipelines.load()));
     const auto real = fog_real();
     VkResult handled = VK_SUCCESS;
-    if (subsurface::create_compute(real, dev, cache, count, infos, a, out, &handled)) return handled;
-    return fog_create_compute_pipelines(real, dev, cache, count, infos, a, out);
+    if (subsurface::create_compute(real, dev, cache, count, infos, a, out, &handled)) return note.done(handled);
+    return note.done(fog_create_compute_pipelines(real, dev, cache, count, infos, a, out));
 }
 VkResult VKAPI_CALL hk_create_graphics_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
                                                  const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* a,
                                                  VkPipeline* out) {
-    return surface_create_graphics_pipelines(surface_real(), dev, cache, count, infos, a, out);
+    CallNote note(g_first_graphics, "graphics pipeline", reinterpret_cast<const void*>(R.create_graphics_pipelines.load()));
+    return note.done(surface_create_graphics_pipelines(surface_real(), dev, cache, count, infos, a, out));
 }
-
-void describe_patch(const void* target, char* out, size_t cap);
 
 // The game made a swapchain on a device Kiln never saw being created: another module patched vkCreateDevice after
 // Kiln and does not pass the call on (seen on a Steam Deck with ReShade and ShroudForge's own loader next to Kiln:
@@ -1854,7 +1888,8 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         if (imgui_ready()) input_capture_changed();
         if (!failed && g_ext.work()) guarded_collect_external();
         tell_overlay();
-        const VkResult result = R.present.load()(queue, info);
+        CallNote note(g_first_presents, "present", reinterpret_cast<const void*>(R.present.load()));
+        const VkResult result = note.done(R.present.load()(queue, info));
         present_result(game, result, queue, pre_overlay_wait);
         if (!failed) {
             rtex::after_present();  // no polling or driver calls of the overlay after a failure
@@ -1896,7 +1931,8 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     VkPresentInfoKHR p = *info;
     p.waitSemaphoreCount = waits.count;
     p.pWaitSemaphores = waits.semaphores;
-    const VkResult result = R.present.load()(queue, submitted ? &p : info);
+    CallNote note(g_first_presents, "present", reinterpret_cast<const void*>(R.present.load()));
+    const VkResult result = note.done(R.present.load()(queue, submitted ? &p : info));
     present_result(game, result, queue, submitted ? wait : pre_overlay_wait);
     if (drew && result >= 0) overlay_guard_drawn();
     if (!g_failed.load(std::memory_order_acquire)) {
@@ -2052,7 +2088,7 @@ bool read_code(const void* at, uint8_t* out, size_t size) {
 }
 
 // The file name of the module `at` lies in, or its whole path ("" when it is in none).
-void module_name_of(const void* at, char* out, size_t cap, bool whole = false) {
+void module_name_of(const void* at, char* out, size_t cap, bool whole) {
     out[0] = 0;
     HMODULE m = nullptr;
     wchar_t path[MAX_PATH] = {};

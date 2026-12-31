@@ -238,6 +238,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/vk_prese
 # vulkan-1.dll, CrossOver's, a real Vulkan loader)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/vk_hooks_test.cpp" -o "$out/vk_hooks_test"
 "$out/vk_hooks_test"
+# the lines about the game's first shaders and presents through Kiln's hooks (first_calls.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/first_calls_test.cpp" -o "$out/first_calls_test"
+"$out/first_calls_test"
 # imgui.ini read and written on its own thread, never on the present call (ini_file.h, inbox 50)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/ini_file_test.cpp" -o "$out/ini_file_test"
 "$out/ini_file_test"
