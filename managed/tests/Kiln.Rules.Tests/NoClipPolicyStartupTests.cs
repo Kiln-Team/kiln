@@ -81,6 +81,11 @@ public sealed class NoClipPolicyStartupTests
     public void OnlyKeepBuildsOutsideBasesAsksForBuildingEventsAndTheirAbsenceBreaksNothing() =>
         Isolated(nameof(NoClipPolicyStartupScenario.BuildEventsOnDemand));
 
+    // kiln.rules looks at every player slot to answer which hooks are in, so a pass over the players asks it once
+    [Fact]
+    public void APassOverThePlayersReadsTheInstalledHooksOnce() =>
+        Isolated(nameof(NoClipPolicyStartupScenario.HooksReadOnceForAPass));
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -334,6 +339,42 @@ public static class NoClipPolicyStartupScenario
             Assert.True(RulesRuntime.Limits.AllowNoClip);
             Assert.Equal("client", NoClip.Set(ada.Entity, true).Reason);
         });
+    }
+
+    public static void HooksReadOnceForAPass()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        for (var i = 0; i < 16; i++) kiln.Players.Join("Player" + i);
+        var reads = 0;
+        RulesNative.HooksProbe = () =>
+        {
+            reads++;
+            return RulesNative.HookFly;
+        };
+        RuleSet? set = null;
+        kiln.Run(() => set = rulesapi::Kiln.Rules.Apply(RuleScope.Everyone, new PlayerRules { FlyAnywhere = true }));
+        kiln.Step(3);
+        kiln.Run(() =>
+        {
+            Assert.Equal(16, Players.All.Count());
+            reads = 0;
+            set!.Update(new PlayerRules { FlyAnywhere = true, NoGlider = true });
+        });
+        // each player's rules changed, and a change may put a hook in: read again for the next one
+        Assert.Equal(16, reads);
+        kiln.Run(() => Assert.All(Players.All, p =>
+        {
+            var rules = rulesapi::Kiln.Rules.Of(p.Entity);
+            Assert.True(rules.FlyAnywhere);
+            Assert.False(rules.NoGlider);
+            Assert.Contains("noGliderUnavailable", rules.Denied);
+        }));
+        kiln.Step(24);
+        reads = 0;
+        kiln.Step(24);  // one pass over the players: every 24 steps
+        Assert.Equal(1, reads);
+        kiln.Run(() => set!.Dispose());
     }
 
     public static void BuildEventsOnDemand()

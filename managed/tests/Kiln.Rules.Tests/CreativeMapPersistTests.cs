@@ -51,6 +51,31 @@ public sealed class CreativeMapPersistTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
+    [Fact]
+    public void Asks_for_the_hook_only_with_a_choice_kept_or_in_effect()
+    {
+        var asked = 0;
+        CreativeMap.HookProbe = () =>
+        {
+            asked++;
+            return true;
+        };
+        Load(A1, allowed: true);
+        for (var i = 0; i < 10; i++) CreativeMap.Tick();
+        Assert.Equal(0, asked);
+        Assert.Empty(_calls);
+        Warned();
+        Assert.Null(CreativeMap.Set(3));
+        Assert.True(asked > 0);
+        Assert.Equal(3, CreativeMap.Choice);
+        Assert.Null(CreativeMap.Set(0));  // the kept choice is gone, the one in effect ends with it
+        Assert.Equal(0, CreativeMap.Choice);
+        Assert.Equal(2, _calls.Count);
+        asked = 0;
+        for (var i = 0; i < 10; i++) CreativeMap.Tick();
+        Assert.Equal(0, asked);
+    }
+
     private void Load(CreativePlace place, bool allowed)
     {
         CreativeMap.OnPlace(place);

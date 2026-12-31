@@ -17,9 +17,10 @@ internal static class RulesCrafting
 
     private static int _altarRemovalUnavailableSaid;
 
-    internal static EffectiveRules Supported(EffectiveRules rules)
+    /// <summary>What this server can do of <paramref name="rules"/> with <paramref name="hooks"/>, the installed ones
+    /// (<see cref="RulesNative.Hooks"/>).</summary>
+    internal static EffectiveRules SupportedHere(EffectiveRules rules, uint hooks)
     {
-        var hooks = RulesNative.Hooks;
         if (rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0 &&
             Interlocked.Exchange(ref _altarRemovalUnavailableSaid, 1) == 0)
             RulesRuntime.Log(LogLevel.Warn, "active altar removal stays off: the native rules.active_altar_removal hook is unavailable on this build; other rules still apply");
