@@ -401,7 +401,7 @@
           ]
         },
         "alphaTest": {
-          "description": "Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha.",
+          "description": "Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. A shader that cuts holes (KILN_CUT, since 1.1.1) needs it, or the kind cutout, foliage or dithered.",
           "oneOf": [ { "type": "boolean" }, { "type": "number", "exclusiveMinimum": 0, "maximum": 1 } ]
         },
         "doubleSided": { "type": "boolean", "description": "Draw both faces, with the normal turned on the back." },

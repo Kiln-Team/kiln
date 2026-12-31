@@ -1,13 +1,13 @@
 # A mod's shader that cuts holes, and one that reads pictures of its own
 
-Research for Kiln 1.1, 2026-12-31. It goes on where [shaders.md](shaders.md) section 8 stops (8.4 left cutting out, 8.2 left pictures out). Nothing here is
-built into Kiln yet, and nothing has been seen in a running game.
+Research for Kiln 1.1, 2026-12-31. It goes on where [shaders.md](shaders.md) section 8 stops (8.4 left cutting out, 8.2 left pictures out). Kiln
+1.1.1 is built on it: `KILN_CUT` and `pictures` in [materials.md](../kiln/modding/materials.md#cutting-holes). Nothing has been seen in a running game.
 
 **Client build 27410447** (KFC `1326332|^/game38/branches/release_1.0|2026-12-15T11:32:45.315061Z`, image base `0x140000000`) for every fact below.
 Tags as in shaders.md: **[data]** counted or read in the game's files, **[refl]** its type reflection, **[spv]** a shader's code, **[dis]** the program's code,
 **[gpu]** run headless on a graphics card with the game's own shaders, **[hyp]** not checked. Shaders are named by the first 12 digits of their SHA-256.
 
-Proof tests: `tools/vfxcook/tests/cut_gpu.py` (holes), `picture_gpu.py` (pictures), `spvgraft.py` (the small graft both use; a test tool, not Kiln's).
+Proof tests: `tools/vfxcook/tests/cut_gpu.py` (holes) and `picture_gpu.py` (pictures). Both use Kiln's own cook and graft (`native/services/vfx/cook/cut_graft.cpp`, `solid_graft.cpp`).
 
 ## Short answer
 
@@ -38,7 +38,7 @@ Which pipeline a mesh takes comes from its own `RenderModelMaterial` flags (`Alp
 | Value | Depth | Shadow | Same number? |
 |---|---|---|---|
 | Material record, with Kiln's tag in `flags` | whole record, from location 0 | whole record, from location 0 | yes |
-| UV | location 2, times `texCoordScaling[0]` in the fragment shader | location 1, already multiplied | yes |
+| UV | location 2, times `texCoordScaling[0]` in the fragment shader | location 1, already multiplied: Kiln's graft divides it again, so a mod's function gets the model's own UV in every pass | yes |
 | Model position | location 3, the bind position | location 3, **the position after blend shapes and bones** | only on models that don't bend, see below |
 | Vertex color | location 1 | not there | no |
 | Alpha of the albedo picture | sampled | sampled, at the shadow map's own size step | no, each pass has its own |
@@ -101,17 +101,20 @@ their vertex shaders read it. The sampler array (binding 0), the material table 
 
 **Restless pixels on the AMD chip. [gpu]** There the same draw doesn't always give the same picture: now and then a small blob of pixels at a cut, 57 of 262,144 at most, is drawn
 where it should be cut or the other way round, and is right again in the next draw. The checks therefore compare the picture that most of up to 15 draws agree on, and that one is bit for bit the same.
-How often, in six runs over the same pictures (three draws each):
+How often, in five full runs (three draws of each picture):
 
-| | Pictures that weren't the same three times in a row |
-|---|---|
-| The game's unchanged shaders | 87 of 4,830 (1.8 %) |
-| With the graft | 157 of 4,830 (3.3 %) |
-| Either, on the RTX 3080 Ti | 0 of 805 |
+| | Pictures that weren't the same three times in a row | Run by run |
+|---|---|---|
+| The game's unchanged shaders | 32 of 4,025 (0.8 %) | 16, 1, 8, 2, 5 |
+| With the graft | 52 of 4,025 (1.3 %) | 18, 11, 13, 1, 9 |
+| Either, on the RTX 3080 Ti | 0 of 805 | |
 
-So the graft doesn't bring it in, but makes it about 1.8 times as frequent. **The cause is open.** It shows in the depth and in the shadow shader, with and without a color target, and with each of
-RADV's switches `nohiz`, `nofastclears`, `nobinning`, `nongg` and `zerovram`. It doesn't show in simple shaders of the test's own that read the same pictures and discard by them (4,000 draws each).
-Whether it happens in the game, on other AMD cards or with the Windows driver isn't known.
+So the graft doesn't bring it in. Whether it makes it more frequent can't be said from runs that differ this much. **Only the shadow pass does it:** the depth shaders gave none in 14,724 draws. In one
+order of draws the shadow pass had 7 of 160 with the game's shader and 12 of 160 with the graft, in another 41 and 54 of 480. It stays with each of RADV's switches `nohiz`, `nofastclears`, `nobinning`, `nongg`
+and `zerovram`, and doesn't show in simple shaders of the test's own that read the same pictures and discard by them (4,000 draws each).
+
+**The cause is open. One guess [hyp]:** in these runs the test gave the shadow pipeline a color target that its shader never writes. The game's shadow pipelines have none (`"colorTargets": []` in `renderer.gpc`). The
+test now draws without one as well, and `cut_gpu.py --flicker` counts both ways. That hasn't been run yet, on any card. Whether it happens in the game, on other AMD cards or with the Windows driver isn't known either.
 
 **One material to a draw. [spv] [gpu]** The picture index in `Model_GBuffer_*` carries no `NonUniform` mark (depth and shadow have it). Two materials in one draw gave 5 to 37 pixels with the other one's
 color on the AMD chip, in separate draws none. Something that draws with this shader has to keep to that.
@@ -162,8 +165,8 @@ reads therefore has to be asked for in the G-buffer pass, by running the cut fun
 
 ## 8. Reading a picture from a mod's function, proved **[gpu]**
 
-`picture_gpu.py` uses Kiln's own `surface build`, checker, cook and graft unchanged. In the mod's file a picture is a small function that returns a constant, and Kiln's checker takes it as any
-other. After the graft, `spvgraft.py` gives that function a body: the slot (never above 3), the material's own index for it, a size step, one `OpImageSampleExplicitLod` with
+`picture_gpu.py` uses Kiln's own `surface build`, checker, cook and graft. In the mod's file a picture is a small function that returns a constant, and Kiln's checker takes it as any
+other. The graft gives that function a body: the slot (never above 3), the material's own index for it, a size step, one `OpImageSampleExplicitLod` with
 gradients, and the wish from section 7. The mod's code never names a picture, a sampler or a buffer.
 
 All checks hold in all four G-buffer shaders on both cards:
@@ -212,5 +215,6 @@ this effect as for the others; nothing in 5.1 depends on the effect]**.
 - What picks the number of shadow cascades.
 - Whether the late occlusion test reads the depth of the same frame.
 - Whether the sampler is really bound in the see-through pass (section 9).
-- Why cut pixels are restless on the AMD chip (section 5), and whether they are in the game.
+- Why cut pixels in the shadow are restless on the AMD chip (section 5), and whether they are in the game.
+- How the driver takes the changed shaders from Kiln in a running game: so far a test with a driver of its own making (`native/services/ui/tests/solid_shader_test.cpp`).
 - Intel cards, and AMD with the Windows driver.

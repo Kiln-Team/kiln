@@ -35,6 +35,7 @@ from test_vfxcook import Mod, cook, png, run  # noqa: E402
 
 HAVE_GLSLANG = shutil.which("glslangValidator") is not None
 HAVE_SPIRV_VAL = shutil.which("spirv-val") is not None
+SAMPLE = REPO / "mods" / "samples" / "MaterialSample"
 ABI = 1  # KILN_SOLID_ABI
 PROBE = 256  # bytes per probe of kiln_solid_linkable.hlsl::cs_main
 CUT_PROBE = 32  # and of kiln_cut_linkable.hlsl::cs_main
@@ -407,22 +408,24 @@ class Kit(unittest.TestCase):
         blocks = re.findall(r"```hlsl\n(.*?)```", doc, flags=re.S)
         # First block is transparent's veil; blocks 1..3 are the three ready-to-copy solid examples.
         self.assertGreaterEqual(len(blocks), 4)
-        sample_src = (REPO / "mods" / "samples" / "MaterialSample" / "surfaces" / "blade_runes.hlsl").read_text()
+        sample = {f"sample_{n}": (SAMPLE / "surfaces" / f"{n}.hlsl").read_text() for n in ("blade_runes", "burning_blade")}
         built = build({
             "doc_lava": blocks[1],
             "doc_frost": blocks[2],
             "doc_blade": blocks[3],
             "doc_rust": blocks[4],
             "doc_flames": blocks[5],
-            "sample_blade": sample_src,
-        })
+            "doc_holes": blocks[6],
+            "doc_burning": blocks[7],
+        } | sample)
         for name, (code, r) in built.items():
             self.assertTrue(r["ok"], (name, r))
             self.assertEqual(r.get("kind"), "solid", (name, r))
             self.assertIn(b"kiln-vfx-solid-%d" % ABI, code)
             if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
                 self.assertEqual(r.get("validated"), "spirv-val passed", (name, r))
-            self.assertEqual(r["pictures"], {"doc_rust": 2, "doc_flames": 1}.get(name, 0), name)
+            self.assertEqual(r["pictures"], {"doc_rust": 2, "doc_flames": 1, "doc_burning": 2, "sample_burning_blade": 2}.get(name, 0), name)
+            self.assertEqual(r["cuts"], name in ("doc_holes", "doc_burning", "sample_burning_blade"), name)
             self.assertNotIn("note", r, name)   # the page shows no read that guesses
 
     def test_the_pages_first_shader_works_as_written(self):
@@ -442,6 +445,52 @@ class Kit(unittest.TestCase):
             self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
             got, = c.report["materials"]
             self.assertEqual((got["name"], got["shader"], got["shaderConstants"], got["hook"]), (name, material["shader"], material["shaderConstants"], True))
+
+    def test_the_pages_shaders_that_cut_work_as_written(self):
+        """docs/kiln/modding/materials.md, "Cutting holes": the round holes and the steps of the burning blade, with the sample's pictures."""
+        page = (REPO / "docs" / "kiln" / "modding" / "materials.md").read_text(encoding="utf-8").split("\n### Cutting holes\n")[1].split("\n### ")[0]
+        sources = re.findall(r"```hlsl\n(.*?)```", page, flags=re.S)
+        blocks = [json.loads(j)["materials"] for j in re.findall(r"```json\n(.*?)```", page, flags=re.S)]
+        self.assertEqual((len(sources), len(blocks)), (2, 2))
+        for source, block in zip(sources, blocks):
+            (name, material), = block.items()
+            with self.subTest(name), tempfile.TemporaryDirectory() as t:
+                m = Mod(t, "beginner", None, raw_doc=json.dumps({"format": 1, "materials": block}),
+                        files={f"surfaces/{Path(material['shader']).stem}.hlsl": source.encode()})
+                shutil.copytree(SAMPLE / "textures", m.dir / "textures")
+                built, = json.loads(run("surface", "build", "--mod", str(m.dir), ok=(0,)).stdout)
+                self.assertTrue(built["cuts"] and (m.dir / material["shader"]).is_file(), built)
+                c = cook(m, tmp=t)
+                self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
+                got, = c.report["materials"]
+                self.assertEqual((got["name"], got["shader"], got["hook"], got["cuts"]), (name, material["shader"], True, True))
+                self.assertEqual(got["shaderConstants"], [struct.unpack("f", struct.pack("f", k))[0] for k in material["shaderConstants"]])
+        # and the blade is the sample's own, word for word
+        self.assertEqual(blocks[1]["burning_blade"], json.loads((SAMPLE / "blocks" / "materials.json").read_text())["materials"]["burning_blade"])
+        kept = (SAMPLE / "surfaces" / "burning_blade.hlsl").read_text(encoding="utf-8")
+        self.assertEqual(sources[1], kept[kept.index("#include"):])
+
+    def test_the_samples_blade_burns_away_and_comes_back(self):
+        """mods/samples/MaterialSample as it is packed: its blocks, its pictures and its built shaders. On the CPU a picture reads 0."""
+        with tempfile.TemporaryDirectory() as t:
+            m = Mod(t, "sample", None, raw_doc=(SAMPLE / "blocks" / "materials.json").read_text())
+            shutil.copytree(SAMPLE / "textures", m.dir / "textures")
+            shutil.copytree(SAMPLE / "surfaces" / "build", m.dir / "surfaces" / "build")
+            c = cook(m, tmp=t)
+            self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
+            self.assertTrue(all(x["hook"] for x in c.report["materials"] if x.get("shader")))
+            self.assertEqual([x["name"] for x in c.report["materials"] if x.get("cuts")], ["burning_blade"])
+            cut, tag = CutProbe((c.out / "cooked" / "solid_cut.spv").read_bytes()), material_tag(c, "sample", "burning_blade")
+            blade = [0.05 + 0.1 * n for n in range(11)]   # the sword's blade: 5 cm to 1.05 m above its grip
+            half = math.pi / 0.8                          # shaderConstants[1]: 0.8
+
+            def gone(time, noise=0.0):                    # what the noise would add to the length, taken off the place
+                return [cut(tag, (0.5, 0.5), (0.0, y - 0.15 * noise, 0.0), time) for y in blade]
+            self.assertEqual([gone(0.0), gone(2 * half)], [[False] * 11] * 2)        # whole
+            self.assertEqual([gone(half), gone(half, 1.0)], [[True] * 11] * 2)       # nothing left, however bright the noise
+            now = gone(half / 2)
+            self.assertEqual(now, sorted(now))                                       # between the two it burns from the tip
+            self.assertTrue(any(now) and not all(now), now)
 
     def test_refused(self):
         bad = build({

@@ -92,3 +92,27 @@ var plate = Blocks.Define("rusty_plate", new MaterialBlock
         }
     }
 }
+
+namespace DocSnippets.docs_modding_materials_7
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 780 "docs/kiln/modding/materials.md"
+Blocks.Define("burning_blade", new MaterialBlock
+{
+    Kind = MaterialKind.Metal,
+    Albedo = "textures/steel.png",
+    Normal = "textures/steel_n.png",
+    MetallicRoughness = "textures/steel_mr.png",
+    Tint = "#9fdcff",
+    AlphaTest = true,
+    Shader = "surfaces/build/burning_blade.spv",
+    ShaderConstants = [1.05f, 0.8f, 4f, 12f],
+    Pictures = ["textures/runes.png", new MaterialPicture("textures/burn_noise.png", Color: false)],
+});
+#line default
+        }
+    }
+}

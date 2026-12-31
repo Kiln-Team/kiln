@@ -392,8 +392,9 @@ again automatically. To retry the same shader, close the game and delete `surfac
 
 `"ui": {"solidSurfacePatch": false}` (since 1.1.0) disables custom shaders on [solid materials](modding/materials.md#solid-surface-shaders).
 Kiln reads this setting at startup. It defaults to on. `KILN_SOLID_SURFACE_PATCH=0` or `1` overrides the setting.
-With the patch or the overlay off, solid materials draw with the game's own shaders and their own textures. Check
-`vfx.surface_solid` for the current status. Driver refusals and interrupted pipeline builds use
+With the patch or the overlay off, solid materials draw with the game's own shaders and their own textures, and
+(since 1.1.1) without the [holes](modding/materials.md#cutting-holes) a mod's shader cuts. Check
+`vfx.surface_solid` and `vfx.surface_cut` for the current status. Driver refusals and interrupted pipeline builds use
 `kiln/state/solid-surface-patch.off` and `kiln/state/solid-surface-patch.trying` (keyed by original and grafted hashes,
 independent of held-weapon glow, character overlays and light under the skin).
 

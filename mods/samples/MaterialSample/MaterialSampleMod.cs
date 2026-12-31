@@ -8,7 +8,7 @@ namespace MaterialSample;
 /// Sample: materials written from nothing (docs/kiln/modding/materials.md).
 /// <list type="bullet">
 /// <item>blocks/materials.json: frost_steel and frost_grip, on the game's shaders with no game material named, and a spark effect whose particles take their look from a material.</item>
-/// <item>assets/cook.json: Frost Steel Sword's glTF materials are mapped to those blocks by name, and Frosted Sword's to frost_weathered (a second layer) and frost_grip_woven (fine detail). Ember Sword's blocks are made from its glTF's own materials.</item>
+/// <item>assets/cook.json: Frost Steel Sword's glTF materials are mapped to those blocks by name, Frosted Sword's to frost_weathered (a second layer) and frost_grip_woven (fine detail), and Burning Sword's blade to burning_blade (a shader that cuts holes, surfaces/burning_blade.hlsl). Ember Sword's blocks are made from its glTF's own materials.</item>
 /// <item>The same block as frost_steel in C#, below. A definition from code is there from the next start, as the game lists every material's textures once at boot, so a data file is what a
 /// model should name.</item>
 /// </list>
@@ -51,9 +51,10 @@ public sealed class MaterialSampleMod : Mod
         if (Content.Available)
             Content.OnReady(_ =>
             {
-                foreach (var name in new[] { "frost_steel", "frost_grip", "frost_grip_woven", "frost_weathered", "ember_sword.blade", "ember_sword.grip" })
+                foreach (var name in new[] { "frost_steel", "frost_grip", "frost_grip_woven", "frost_weathered", "burning_blade", "ember_sword.blade", "ember_sword.grip" })
                     Log.Info(Blocks.Find(name) is MaterialBlockHandle h ? $"MaterialSample: {name} is {h.Guid}, {h.Status}" : $"MaterialSample: {name} is not defined: run build-assets.sh before deploying");
-                Log.Info($"MaterialSample: vfx.surface_solid is {Capabilities.Get("vfx.surface_solid").State}");
+                foreach (var row in new[] { "vfx.surface_solid", "vfx.surface_cut" })
+                    Log.Info($"MaterialSample: {row} is {Capabilities.Get(row).State}: {Capabilities.Get(row).ReasonText}");
             });
         if (Client.Available && Client.IsClient)
             KeyBindings.Register("materialsample.sparks", "Ctrl+9", () => Client.Post(Sparks), "MaterialSample: sparks that take their look from a material");

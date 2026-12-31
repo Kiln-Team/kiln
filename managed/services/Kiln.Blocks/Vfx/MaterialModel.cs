@@ -69,7 +69,8 @@ public sealed record MaterialBlock : IBlock
     public MaterialReflectance? Reflectance { get; init; }
     /// <summary>What glows: a PNG, <c>#rrggbb</c>, or an <see cref="EmissiveBlock"/>.</summary>
     public EmissiveBlock? Emissive { get; init; }
-    /// <summary>Cut where the albedo's alpha is under this: true is 0.5.</summary>
+    /// <summary>Cut where the albedo's alpha is under this: true is 0.5. A <see cref="Shader"/> that cuts holes (<c>KILN_CUT</c>, since 1.1.1) needs it,
+    /// or the kind <see cref="MaterialKind.Cutout"/>, <see cref="MaterialKind.Foliage"/> or <see cref="MaterialKind.Dithered"/>.</summary>
     public MaterialAlphaTest? AlphaTest { get; init; }
     /// <summary>Draw both faces, with the normal turned on the back.</summary>
     public bool? DoubleSided { get; init; }

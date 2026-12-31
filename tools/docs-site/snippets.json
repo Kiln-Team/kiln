@@ -7,7 +7,7 @@
       "3": { "wrap": "method", "stubs": ["ItemId material", "EntityId player"] },
       "4": { "wrap": "method" }
     } },
-    "docs/kiln/modding/materials.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}, "5": {"wrap": "method"}, "6": {"wrap": "method"}}},
+    "docs/kiln/modding/materials.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}, "5": {"wrap": "method"}, "6": {"wrap": "method"}, "7": {"wrap": "method"}}},
     "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
     "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}, "4": {"wrap": "method"}, "5": {"wrap": "members"}}},
     "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {

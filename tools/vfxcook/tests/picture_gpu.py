@@ -3,7 +3,7 @@
 """A solid material's shader reads the mod's own pictures (pictures, kiln_picture) at places it works out itself, on a real GPU, headless.
 The findings behind it: docs/re/shader-cut-and-pictures.md.
 
-    python3 tools/vfxcook/tests/picture_gpu.py [--device NAME] [--cost]
+    python3 tools/vfxcook/tests/picture_gpu.py [--device NAME] [--variant 0..3] [--cost]
 
 Needs the game installed (KILN_GAME, read only), glslangValidator, glslc, spirv-val, numpy and a Vulkan device. The cook, the check of the mod's shader, the
 link and the graft into the game's four G-buffer shaders are Kiln's own. The pictures sit in the record's four map places of the second layer.
@@ -13,6 +13,7 @@ link and the graft into the game's four G-buffer shaders are Kiln's own. The pic
   4. The game's list of wanted size steps gets the same step for that UV, by the game's own rule.
   5. A slot past the end, an empty slot and a loop without end stay inside the four pictures and come back.
   6. A slot that is another one in every pixel, and a material's own PNGs as the cook wrote them: all four channels, colours and numbers.
+  --variant N does only the Nth of the four shaders, so that four short runs can share the work.
   --cost times a material without a shader with and without the picture functions, and a shader by its number of reads.
 Exit code 0 means every check held.
 """
@@ -34,6 +35,7 @@ SHADERS = ROOT / "native" / "services" / "vfx" / "shaders"
 sys.path[:0] = [str(HERE), str(SHADERS / "test")]
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--device", default="NVIDIA")
+ap.add_argument("--variant", type=int, choices=range(4))
 ap.add_argument("--cost", action="store_true")
 args = ap.parse_args()
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
@@ -334,7 +336,7 @@ def analytic(k):
     return max(0.0, min(8.0, math.log2(k)))
 
 
-for stock, name in shaders.items():
+for stock, name in list(shaders.items())[slice(args.variant, None if args.variant is None else args.variant + 1)]:
     (tmp / "fs.spv").write_bytes(stock)
     grafts = []
     for what, mod, reads in (("without pictures", STILL, 0), ("with the pictures", module, 2), ("with the pictures of a second mod", c.out / "cooked" / "solid_surface.spv", 2)):

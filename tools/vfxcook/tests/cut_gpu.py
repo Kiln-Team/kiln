@@ -3,7 +3,7 @@
 """A material's KILN_CUT function cuts the same hole in the game's depth, G-buffer and shadow passes, on a real GPU, headless. The shaders are built,
 cooked, linked and grafted by Kiln's own tools (docs/re/shader-cut-and-pictures.md).
 
-    python3 tools/vfxcook/tests/cut_gpu.py [--device NAME] [--cost]
+    python3 tools/vfxcook/tests/cut_gpu.py [--device NAME] [--part own|holes|bent|eye ...] [--pass 0..4] [--cost | --flicker [--rounds N]]
 
 Needs the game installed (KILN_GAME, read only), glslangValidator, glslc, spirv-val, numpy and a Vulkan device. Everything that draws is the game's own:
 vertex shader, fragment shader, pipeline layout and record formats; the mesh (a sheet of 32 x 32 squares, straight or bent by two bones) is made here.
@@ -16,7 +16,11 @@ vertex shader, fragment shader, pipeline layout and record formats; the mesh (a 
   4. The G-buffer pass after it (depth test Equal), the game's own shader and the one with Kiln's graft, draws the sheet up to the hole's edge and
      the wall behind it in the hole. With the graft the game hears that a picture is wanted which only the cut reads.
 A picture is what most of its draws agree on (settled()).
-  --cost times the unchanged and the grafted shaders in turns.
+  --part does only the parts named, so that several short runs can share the work: own (1), holes (2), bent (3), eye (4). --pass N takes only the Nth of
+  the five fragment shaders in part 1 and in --cost: the four of the depth pass, then the shadow's.
+  --cost draws no checks: it times the unchanged and the grafted shaders in turns.
+  --flicker draws no checks either: it counts how often the shadow pass doesn't draw the same picture three times in a row, with the game's shader and
+  the grafted one, each without a colour target (as in the game) and with one. On AMD's chip in the test PC, with one: 0.8 % and 1.3 %.
 Exit code 0 means every check held.
 """
 import argparse
@@ -30,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from time import monotonic
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -37,8 +42,14 @@ SHADERS = ROOT / "native" / "services" / "vfx" / "shaders"
 sys.path[:0] = [str(HERE), str(SHADERS / "test")]
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--device", default="NVIDIA")
+ap.add_argument("--part", action="append", choices=("own", "holes", "bent", "eye"))
+ap.add_argument("--pass", dest="only", type=int, choices=range(5))
 ap.add_argument("--cost", action="store_true")
+ap.add_argument("--flicker", action="store_true")
+ap.add_argument("--rounds", type=int, default=2)
 args = ap.parse_args()
+parts = () if args.cost or args.flicker else tuple(args.part or ("own", "holes", "bent", "eye"))
+started = monotonic()
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
 subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})
 
@@ -285,10 +296,11 @@ def camera(kind, matrix, time):
         struct.pack_into("<3i", v, 0x340, *(c * 131072 for c in CAMERA))
 
 
-def pipeline(kind, vs, fs, depth_compare=4, write=1):
-    # The shadow pass has no colour target, in the game's own data too. With one that its shader never writes, AMD's chip in the test PC draws
-    # a few pixels at a cut wrong in one picture of a hundred, with the game's unchanged shader as well.
-    formats = {"gbuffer": [f for f, _ in GBUFFER], "shadow": []}.get(kind, [R32])
+def pipeline(kind, vs, fs, depth_compare=4, write=1, target=False):
+    # The shadow pass has no colour target, in the game's own data too. target: with one that its shader never writes, as this test had it at first. Then
+    # AMD's chip in the test PC drew a few pixels at a cut wrong in one picture of a hundred, with the game's unchanged shader as well. Whether the
+    # target is why isn't known: --flicker counts both.
+    formats = {"gbuffer": [f for f, _ in GBUFFER], "shadow": [R32] if target else []}.get(kind, [R32])
     ms = D()
     lid = show_layout if kind == "show" else layouts[kind][0]
     entry = (b"main", b"main") if kind == "show" else (b"vs_main", b"fs_main")
@@ -309,14 +321,14 @@ def one(*x):
     return (I * len(x))(*x)
 
 
-def draw(kind, pipe, instances, after=None):
+def draw(kind, pipe, instances, after=None, target=False):
     """The pass alone, or with the game's G-buffer pass behind it. Returns (group mask, depth bits[, albedo]). One draw for each instance:
     the picture index in the game's G-buffer shader isn't marked NonUniform, so two materials in one draw give wrong pixels on AMD."""
     dev.begin()
     if after:
         lib.vg_cmd_pass_begin(len(targets), one(*targets), -1, 0, ZERO)
         lib.vg_cmd_pass_end()
-    lib.vg_cmd_pass_begin(0 if kind == "shadow" else 1, one(mask), depth, 0, ZERO)
+    lib.vg_cmd_pass_begin(0 if kind == "shadow" and not target else 1, one(mask), depth, 0, ZERO)
     for n in range(instances):
         lib.vg_cmd_draw_indexed_from(pipe, layouts[kind][0], index_id, len(index) // 4, 1, n)
     lib.vg_cmd_pass_end()
@@ -440,9 +452,10 @@ for n in records:
     add_material(n, our_record(n))
 
 # ---- 1. what isn't ours ---------------------------------------------------------------------------------------------------------------------------
-if not args.cost:
-    states = [dict(), dict(transparency=0.3), dict(dissolve=0.6, sphere=(0.5, 0.5, 0.0, 1.2)), dict(dissolve=0.35, transparency=0.2, sphere=(0.2, 0.1, 0.0, 0.8))]
-    for name, kind, *_ in passes:
+some = [p for n, p in enumerate(passes) if args.only in (None, n)]
+states = [dict(), dict(transparency=0.3), dict(dissolve=0.6, sphere=(0.5, 0.5, 0.0, 1.2)), dict(dissolve=0.35, transparency=0.2, sphere=(0.2, 0.1, 0.0, 0.8))]
+if "own" in parts:
+    for name, kind, *_ in some:
         equal, drawn = True, 0
         for k, (material, *_) in enumerate(own):
             for s, state in enumerate(states):
@@ -488,7 +501,7 @@ def sheet_xy(yaw, half=0.75):
 
 SHEET_Z = 2.0 + 0.5
 part = "the holes"
-if not args.cost:
+if "holes" in parts:
     for cut in (*CUTS, "burn scaled", "picture scaled"):
         for time in (0.0, 1.3, 2.9) if cut in CUTS else (1.3,):
             place(0, cut)
@@ -529,7 +542,8 @@ if not args.cost:
             place(0, cut)
             check(f"{name}: '{cut}' {'ends and leaves nothing' if nothing else 'cuts nothing'}", bool((full != 0).any()) and (not got.any() if nothing else np.array_equal(got, full)))
 
-    # ---- 3. the bent sheet, and what the shadow pass sees without the change
+# ---- 3. the bent sheet, and what the shadow pass sees without the change
+if "bent" in parts:
     for cut in CUTS:
         place(0, cut, bent=True)
         for kind in ("depth", "shadow"):
@@ -547,7 +561,8 @@ if not args.cost:
         if cut == "rings":
             check("bent, by position: the unchanged shadow vertex shader puts the hole elsewhere", int((ha != hc).sum()) > 1000)
 
-    # ---- 4. what the eye sees
+# ---- 4. what the eye sees
+if "eye" in parts:
     for (whose, gbuffer), cut in ((g, c) for g in gbuffers.items() for c in CUTS):
         for bent in (False, True):
             place(0, "wall", at=(-1.5, -1.5, 3.0), scale=4.0)
@@ -597,7 +612,7 @@ if args.cost:
         lib.vg_cmd_pass_end()
         return dev.submit()
     pixels = big * big * layers * draws
-    for name, kind, vs, vs2, fs, g in passes:
+    for name, kind, vs, vs2, fs, g in some:
         pipes = [pipeline(kind, vs, fs, 7), pipeline(kind, vs2, g, 7), pipeline(kind, vs, fs, 7), pipeline(kind, vs2, g, 7)]   # depth test always: every layer is shaded
         for material in (own[0][0], "whole", "burn", "rings", "picture"):
             for k in range(layers):
@@ -613,9 +628,27 @@ if args.cost:
             print(f"COST {name}, {'a game material' if material == own[0][0] else material}: {before:.2f} -> {after:.2f} ms for {pixels / 1e6:.0f}M pixels (each pipeline compiled twice: {' '.join(f'{statistics.median(x):.2f}' for x in t)}), "
                   f"{(after - before) * 1e6 / pixels * 2560 * 1440 / 1e3:+.1f} us for a full 2560x1440 screen", flush=True)
 
+# ---- the shadow's restless pixels -----------------------------------------------------------------------------------------------------------------------
+if args.flicker:
+    _, _, vs, vs2, fs, g = passes[-1]
+    ways = {(who, target): pipeline("shadow", v, f, target=target) for target in (False, True) for who, v, f in (("the game's shader", vs, fs), ("Kiln's graft", vs2, g))}
+    count = {w: [0, 0, 0] for w in ways}
+    for r in range(args.rounds):
+        for k, (material, *_) in enumerate(own):
+            for s, state in enumerate(states):
+                place(0, material, bent=bool((k + s) & 1), **state)
+                camera("shadow", (ortho(0.4), perspective(-0.3))[s & 1], 1.7)
+                for w in sorted(ways, key=str, reverse=bool((r + s) & 1)):
+                    first, *more = (draw("shadow", ways[w], 1, target=w[1])[1] for _ in range(3))
+                    off = max(int((first != m).sum()) for m in more)
+                    count[w] = [count[w][0] + 1, count[w][1] + (off > 0), max(count[w][2], off)]
+    for (who, target), (pictures, restless, most) in count.items():
+        print(f"FLICKER shadow pass {'with' if target else 'without'} a colour target, {who}: {restless} of {pictures} pictures weren't the same three times in a row; "
+              f"the most pixels that changed: {most} of {SIZE * SIZE}", flush=True)
+
 for (where, who), (pictures, restless, most) in RESTLESS.items():
     print(f"{where}, {who} shaders: {restless} of {pictures} pictures weren't the same three times in a row; the most pixels that changed: {most} of {SIZE * SIZE}", flush=True)
-print(f"{'all checks held' if not failures else str(failures) + ' checks failed'} on {dev.info}", flush=True)
+print(f"{'all checks held' if not failures else str(failures) + ' checks failed'} on {dev.info}, {monotonic() - started:.0f} s", flush=True)
 lib.vg_shutdown()
 import shutil  # noqa: E402
 
