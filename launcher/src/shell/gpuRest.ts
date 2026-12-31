@@ -1,7 +1,7 @@
 // (1.1.2) What the window gives back of the graphics card while a client game runs (shell/gameActive.ts) and nobody uses
 // the window: big pictures become an empty drawing of the same size (nothing moves, every address is kept), clips let go
-// of their file, the admin map's relief gives way to its tiles (useGpuRest). All of it is back at the first click, key,
-// wheel or focus, and when the game has ended. The page itself stays as it is: nothing typed or opened is lost. (The fire
+// of their file, the admin map's relief gives way to its tiles (useGpuRest). All of it is back at the first touch (the
+// mouse over the window is one, focus or not), and when the game has ended. The page itself stays as it is: nothing typed or opened is lost. (The fire
 // and the 3D character hold no WebGL context during the whole run: Stage.tsx, deck/Fire.tsx, CharacterPreview.tsx.)
 import { useSyncExternalStore } from "react";
 import { appRest } from "../api/commands";
@@ -10,7 +10,8 @@ import { pageHidden, subscribePageHidden } from "./pageHidden";
 
 /** The window counts as used this long after the last input in it... */
 export const USED_MS = 60_000;
-/** ...and this long after it went to the background or out of sight. */
+/** ...and this long after it went out of sight (pageHidden.ts: minimised or in the tray, where the system says so). A
+ *  window without the focus may be in sight on a second screen: USED_MS. */
 export const LEFT_MS = 3_000;
 /** Pictures of more pixels than this go (each pixel is 4 bytes on the card). A map tile has exactly this many and stays. */
 export const BIG_PIXELS = 256 * 256;
@@ -58,8 +59,6 @@ function setResting(on: boolean) {
   void appRest(on).catch(() => {});
 }
 
-const away = () => pageHidden() || !document.hasFocus();
-
 function check() {
   const left = restAt - performance.now();
   if (left > 0) { timer = setTimeout(check, left); return; }
@@ -71,16 +70,13 @@ function restIn(ms: number) {
   clearTimeout(timer);
   timer = setTimeout(check, ms);
 }
-function input(e: Event) {
-  // the pointer on its way across a window in the background
-  if (e.type === "pointermove" && away()) return;
+function touched() {
   restAt = performance.now() + USED_MS;
   if (!resting) return;
   setResting(false);
   restIn(USED_MS);
 }
-// (away(): not a click into a frame of the page's own, which is a "blur" too)
-const left = () => { if (!resting && away()) restIn(LEFT_MS); };
+const seen = () => { if (!pageHidden()) touched(); else if (!resting) restIn(LEFT_MS); };
 
 /** Once, at the start (main.tsx). It listens only while a client game is active. */
 export function followGpuRest(): () => void {
@@ -89,13 +85,11 @@ export function followGpuRest(): () => void {
     if (isGameActive() === !!stop) return;
     if (stop) { stop(); stop = null; return; }
     // capture: before the page's own listeners, so a clip has its file when they play it again
-    for (const name of INPUT) window.addEventListener(name, input, { capture: true, passive: true });
-    window.addEventListener("blur", left);
-    const unhide = subscribePageHidden(left);
-    restIn(away() ? LEFT_MS : USED_MS);
+    for (const name of INPUT) window.addEventListener(name, touched, { capture: true, passive: true });
+    const unhide = subscribePageHidden(seen);
+    restIn(pageHidden() ? LEFT_MS : USED_MS);
     stop = () => {
-      for (const name of INPUT) window.removeEventListener(name, input, { capture: true });
-      window.removeEventListener("blur", left);
+      for (const name of INPUT) window.removeEventListener(name, touched, { capture: true });
       unhide();
       clearTimeout(timer);
       timer = undefined;
