@@ -72,7 +72,8 @@ public sealed record BuildHistoryDepth
 {
     /// <summary>Maximum entries (default 64).</summary>
     public int Entries { get; init; } = 64;
-    /// <summary>Maximum recorded cells (default 24 Mi cells).</summary>
+    /// <summary>Maximum recorded cells (default 24 Mi cells). Since 1.0.2 recorded water counts by the memory its
+    /// record takes, one cell for every 4 bytes, which is what a cell of an edit's blocks takes.</summary>
     public long Cells { get; init; } = 24L << 20;
     /// <summary>Never-null human-readable name.</summary>
     public string DisplayName => $"{Entries} edits, {Cells} cells";
@@ -144,7 +145,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public readonly Dictionary<EntityId, PlacedProp> PlacedState = new();
     public readonly List<PlacedProp> Removed = new();
     public IReadOnlyList<EntityId> RemovedIds => Removed.Select(r => r.Entity).ToList();
-    public readonly List<WaterPatch> Water = new();
+    public readonly WaterLog Water = new();
     public long WaterUnknownUnits;
     // Since 0.2.0-dev.32.18 (JournalItems.cs): the items each removed container held, by the id it had; and for a container
     // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
@@ -162,8 +163,22 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public readonly Dictionary<EntityId, RestoredCopy> RestoredFromBaked = new();
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
-    public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
-        + (WaterUnknownUnits + Kiln.Water.UnitsPerCell - 1) / Kiln.Water.UnitsPerCell;
+    public long CellCount => BlockCells + Water.Cells + UnknownCells;
+    // What the history's bounds count: the cells, with water by the memory its record takes (a block cell takes 4 bytes).
+    public long Weight => BlockCells + (Water.Bytes + 3) / 4 + UnknownCells;
+    private long BlockCells => Cells.Sum(c => (long)c.Before.Length);
+    private long UnknownCells => (WaterUnknownUnits + Kiln.Water.UnitsPerCell - 1) / Kiln.Water.UnitsPerCell;
+
+    // The entry is whole and goes into history: what only its making needed is let go of (the patches by column and by
+    // bucket), and its water is packed. Before 1.0.2 all of it stayed: about 58 MB for each pour or drain of a
+    // 200 m lake, until the player left.
+    internal void Settle()
+    {
+        _waterColumns = null; _waterIndexed = -1;
+        ReleaseIndex();
+        try { Water.Pack(); }
+        catch (OutOfMemoryException) { }  // it stays as it is, and counts as that
+    }
 
     // Patches by column: a big fill's undo or a large grouped fill adds thousands of patches, and a scan of every
     // patch per addition would be quadratic. Rebuilt when Water was changed directly (Add/RemoveAll on an edit's entry).
@@ -175,6 +190,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         // A reversal's record is kept as written (since 1.0): its patches hold no shared credit, and adding one (room
         // reserved before the write) must not fail half way.
         if (Literal) { Water.Add(patch); return; }
+        Water.Unpack();
         if (_waterColumns is null || _waterIndexed != Water.Count)
         {
             _waterColumns = new();
@@ -373,6 +389,7 @@ internal static class Journal
     {
         e.Id = _next++; e.Label = label;
         if (e.Session != Lifecycle.ServerSession) return e.Id;  // begun in the last world: its journal is gone
+        e.Settle();
         Edited(e.Owner);
         Entries.Add(e); Trim(e.Owner);
         return e.Id;
@@ -387,7 +404,7 @@ internal static class Journal
         var available = Build.JobSettings.HistoryCells;
         foreach (var group in Entries.Concat(Redos).Where(e => e.Owner != owner).GroupBy(e => e.Owner))
         {
-            available -= group.MaxBy(e => e.Id)!.CellCount;
+            available -= group.MaxBy(e => e.Id)!.Weight;
             if (available < cells) return false;
         }
         return available >= cells;
@@ -408,26 +425,26 @@ internal static class Journal
     {
         var cap = Build.JobSettings.HistoryCells;
         var all = Entries.Concat(Redos).OrderBy(e => e.Id).ToList();
-        var total = all.Sum(e => e.CellCount);
+        var total = all.Sum(e => e.Weight);
         if (total <= cap) return;
         var newest = all.GroupBy(e => e.Owner).Select(g => g.Last()).ToHashSet();
         foreach (var e in all)
         {
             if (total <= cap) break;
             if (newest.Contains(e)) continue;
-            Entries.Remove(e); Redos.Remove(e); total -= e.CellCount;
+            Entries.Remove(e); Redos.Remove(e); total -= e.Weight;
         }
     }
     private static void Trim(string owner)
     {
         var d = Depth(owner);
         var all = Entries.Concat(Redos).Where(e => e.Owner == owner).OrderBy(e => e.Id).ToList();
-        long cells = all.Sum(e => e.CellCount);
+        long cells = all.Sum(e => e.Weight);
         // As before 0.2.0-dev.32.16, the cell bound never evicts an owner's newest entry (one big paste stays undoable);
         // only an explicit Entries = 0 retains nothing.
         while (all.Count > d.Entries || (all.Count > 1 && cells > d.Cells))
         {
-            var e = all[0]; all.RemoveAt(0); cells -= e.CellCount;
+            var e = all[0]; all.RemoveAt(0); cells -= e.Weight;
             Entries.Remove(e); Redos.Remove(e);
         }
         TrimServer();
@@ -464,6 +481,8 @@ internal static class Journal
             Trim(e.Owner);
         }
     }
+    // An entry somebody only asked about, or whose reversal was refused before its first write: packed again.
+    internal static void LeftAlone(JournalEntry e) { if (e.Reversal is null) e.Settle(); }
     // A run ended before history recorded its reversal: the entry keeps it for the next run (JournalEntry.Reversal). A
     // redo the owner's edits have dropped meanwhile has no next run, so what it put back is recorded now.
     public static void Stopped(JournalReversal reversal)
@@ -481,6 +500,7 @@ internal static class Journal
     private static JournalEntry Named(JournalEntry e, JournalEntry inverse)
     {
         inverse.Id = e.Id; inverse.Label = e.Label; inverse.At = e.At; inverse.Pace = e.Pace;
+        inverse.Settle();
         return inverse;
     }
     public static void Clear() { _entries.Clear(); _redos.Clear(); _depths.Clear(); _revisions.Clear(); JournalStates.Clear(); }
@@ -510,6 +530,7 @@ internal sealed partial class JournalReversal
     {
         this.entry = entry;
         this.redo = redo;
+        entry.Water.Unpack();  // it takes from the patches' credits as it goes (a run that leaves the entry as it was: LeftAlone)
         _waterMissing = entry.WaterUnknownUnits;
         _waterRecorded = entry.WaterUnknownUnits;
         Inverse = new(entry.Kind, entry.Owner) { Literal = true };
@@ -1218,7 +1239,9 @@ public static partial class Build
         if (e is null) redo = (e = Journal.FindRedo(id)) is not null;
         if (e is null) return new(id, false, false, BuildRefusal.None, 0, null);
         var gate = new HistoryGate(options) { Mod = mod };
-        var no = gate.Canceled ? HistoryRefusal.Canceled : gate.Refuses(e.Reversal ?? new JournalReversal(e, redo));
+        HistoryRefusal? no;
+        try { no = gate.Canceled ? HistoryRefusal.Canceled : gate.Refuses(e.Reversal ?? new JournalReversal(e, redo)); }
+        finally { Journal.LeftAlone(e); }
         return new(id, true, redo, no?.Refusal ?? BuildRefusal.None, no?.Zone ?? 0, no?.At) { Label = e.Label };
     }
 
@@ -1260,7 +1283,7 @@ public static partial class Build
             var e = select(run.Only);
             if (e is null) return null;
             // canceled while it waited for its turn (or before): nothing is written
-            if (gate?.Canceled == true) return (e.Reversal ?? new JournalReversal(e, redo)).Refused(HistoryRefusal.Canceled);
+            if (gate?.Canceled == true) return Unstarted(e.Reversal ?? new JournalReversal(e, redo), HistoryRefusal.Canceled);
             var revision = Journal.Revision(e.Owner);
             var limit = timeout ?? TimeSpan.FromSeconds(20);
             foreach (var c in e.Cells)
@@ -1273,7 +1296,7 @@ public static partial class Build
                     await new HistoryWait(run);
                     if (run.Dropped) return null;
                     if (Ended(run, session)) throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
-                    if (gate?.Canceled == true) return (e.Reversal ?? new JournalReversal(e, redo)).Refused(HistoryRefusal.Canceled);
+                    if (gate?.Canceled == true) return Unstarted(e.Reversal ?? new JournalReversal(e, redo), HistoryRefusal.Canceled);
                 }
             }
             Ensure("Build history");
@@ -1282,11 +1305,18 @@ public static partial class Build
             var next = e.Reversal ?? new JournalReversal(e, redo);
             var no = gate?.Refuses(next);
             if (run.Dropped) return null;  // a BasePermission that ended its own mod: nothing has been written
-            if (no is { } refused) return next.Refused(refused);
+            if (no is { } refused) return Unstarted(next, refused);
+            UndoResult Unstarted(JournalReversal reversal, HistoryRefusal why)
+            {
+                var answer = reversal.Refused(why);
+                if (rolling is null) Journal.LeftAlone(reversal.Entry);
+                return answer;
+            }
             // Loading can yield, and a BasePermission is a mod's code: an edit/configuration may have evicted or
             // invalidated this record in the meantime.
             if (rolling is null ? !Journal.Holds(e, redo) : !rolling.IsOpen) return null;
             var reversal = run.Reversal = e.Reversal = next;
+            e.Water.Unpack();  // (a permission that asked CheckUndo about this entry has packed it again)
             reversal.RollingBack = rolling is not null;
             // Once: history takes the reversal (for a rollback the group is closed and history takes nothing).
             void Record()

@@ -110,7 +110,7 @@ internal sealed partial class JournalReversal
     private List<SweptColumn> PourPlan => _pourPlan ??= PlanSweep(entry.Water, _moves, pour: true);
     private List<SweptColumn> DrawPlan => _drawPlan ??= PlanSweep(entry.Water, _moves, pour: false);
 
-    private static List<SweptColumn> PlanSweep(List<WaterPatch> patches, Moves[] moves, bool pour)
+    private static List<SweptColumn> PlanSweep(IReadOnlyList<WaterPatch> patches, Moves[] moves, bool pour)
     {
         var want = pour ? Moves.Adds : Moves.Removes;
         var at = new Dictionary<(int X, int Z), int>(patches.Count);
@@ -165,7 +165,7 @@ internal sealed partial class JournalReversal
     }
 
     // Adds the runs of one column, lowest first: cells next to each other that held water in any of its patches for this direction.
-    private static void Runs(List<WaterPatch> all, bool pour, int first, List<int>? more, List<WaterRun> runs)
+    private static void Runs(IReadOnlyList<WaterPatch> all, bool pour, int first, List<int>? more, List<WaterRun> runs)
     {
         var box = all[first].Box;
         int bottom = box.Y, top = box.Y + box.SizeY, count = 1 + (more?.Count ?? 0), start = runs.Count;

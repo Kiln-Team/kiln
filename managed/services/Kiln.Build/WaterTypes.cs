@@ -96,12 +96,21 @@ internal sealed record WaterPatch(CellBox Box, ushort[] Before, ushort[] After)
 {
     // Signed credit is bounded to what this operation actually changed, not every flow visible in its after-sample.
     // Default is for reversal patches, whose before/after describe an actual per-cell write.
-    internal readonly int[] Credits = Before.Zip(After, (b, a) => (int)a - b).ToArray();
+    internal readonly int[] Credits = Differences(Before, After);
+    private static int[] Differences(ushort[] before, ushort[] after)
+    {
+        var credits = new int[before.Length];
+        for (var i = 0; i < credits.Length; i++) credits[i] = after[i] - before[i];
+        return credits;
+    }
     // Non-null only when one patch holds both additions and removals (composed grouped edits in one column): keeps each
     // cell's direction after the draw pass consumes its credits, so the pour sweep never mistakes a drawn cell for a poured one.
     internal sbyte[]? Directions { get; private set; }
     // The edit's own rules, re-applied before every undo or redo write. Composed patches keep every contributing edit's.
     internal WaterRules[] Rules { get; set; } = [];
+
+    // As it was recorded (WaterLog).
+    internal WaterPatch WithDirections(sbyte[]? directions) { Directions = directions; return this; }
 
     internal void UpdateDirections()
     {

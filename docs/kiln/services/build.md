@@ -754,7 +754,9 @@ Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells
 `HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`
 disables retention. As before, the cell bound never evicts the owner's newest entry (one big paste stays undoable).
 Cells count the retained before/after patch
-arrays (overlapping calls can count a cell more than once), not just changed cells. On top of that,
+arrays (overlapping calls can count a cell more than once), not just changed cells. Since 1.0.2 recorded water
+counts by the memory its record takes, one cell for every 4 bytes (what a block cell takes): about 2 cells for a cell of
+water, so very large pours and drains reach the limits sooner. `JournalInfo.Cells` still says the recorded cells. On top of that,
 `BuildJobSettings.HistoryCells` (default 96 Mi cells, set with `Build.ConfigureJobs`) bounds the whole server across all
 owners: over it, the globally oldest entries go first, but never any owner's newest entry. This history is in memory and
 is gone after a restart. The native transient journal on disk is separate.

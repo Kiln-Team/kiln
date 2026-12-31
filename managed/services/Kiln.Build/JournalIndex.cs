@@ -67,6 +67,9 @@ internal sealed partial class JournalEntry
         return false;
     }
 
+    // The entry is whole (JournalEntry.Settle). An addition after all makes the index again.
+    private void ReleaseIndex() { _buckets = null; _bucketed = 0; _candidates = null; }
+
     private static ((int X, int Y, int Z) Lo, (int X, int Y, int Z) Hi) Buckets(CellBox b) =>
         ((Floor(b.X), Floor(b.Y), Floor(b.Z)),
          (Floor((int)Math.Min(int.MaxValue, (long)b.X + b.SizeX - 1)), Floor((int)Math.Min(int.MaxValue, (long)b.Y + b.SizeY - 1)),
