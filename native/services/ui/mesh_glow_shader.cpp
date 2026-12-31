@@ -197,7 +197,7 @@ shader_swap::Verdict patch_glow(Entry& e) {
 
 // Keep each optional layer as a separate Entry in the chain (base -> subsurface mark -> solid surface graft).
 // Each layer carries its own crash guard and off-list so a refusal at an outer layer falls back to its parent.
-// The solid layer's facts[0] is its solid::Part: the depth and shadow passes' shaders with what solid materials cut are such entries too,
+// The solid layer's facts are its solid::Part and the cut's pass: the depth and shadow passes' shaders with what solid materials cut are such entries too,
 // over the game's own shader (nothing else is made of those).
 shader_swap::Verdict patch_entry(Entry& e, bool glow, bool mark, bool want_solid, subsurface::Info& found, bool& refused,
                                  solid::GraftResult& solid_res, solid::Shader& solid_out, std::string& solid_why) {
@@ -238,6 +238,7 @@ shader_swap::Verdict patch_entry(Entry& e, bool glow, bool mark, bool want_solid
             if (solid_res == solid::GraftResult::grafted && !s->patched.empty()) {
                 s->key = {e.key.size, e.key.hash, solid_out.grafted_hash};
                 s->facts[0] = static_cast<uint32_t>(solid_out.part);
+                s->facts[1] = solid_out.pass;
                 s->base = parent;
                 s->layer = 2;
                 s->usable = true;
@@ -308,7 +309,7 @@ void told_refused(const Entry& e, VkResult why) {
 shader_swap::Real swap_real(const MeshGlowReal& real) { return {real.create_shader_module, real.create_graphics_pipelines, real.gdpa}; }
 
 subsurface::Shader mark_shader(const Entry& e) { return {subsurface::Part::mark, static_cast<size_t>(e.key.size), e.key.hash}; }
-solid::Shader solid_shader(const Entry& e) { return {e.key.size, e.key.hash, e.key.result, static_cast<solid::Part>(e.facts[0])}; }
+solid::Shader solid_shader(const Entry& e) { return {e.key.size, e.key.hash, e.key.result, static_cast<solid::Part>(e.facts[0]), e.facts[1]}; }
 // Whether this copy may go to the driver. The shaders that cut stand and fall together (solid_shader.cpp).
 bool may(const Entry& e) { return e.allowed() && (e.layer != 2 || solid_shader(e).part != solid::Part::cut || solid::cuts()); }
 

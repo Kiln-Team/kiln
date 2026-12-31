@@ -496,7 +496,7 @@
         "tools/vfxcook/tests/test_solid_surface.py"
       ],
       "confidence": "guess",
-      "note": "Pending while no solid material's shader cuts (KILN_CUT) or while a grafted shader waits for its pipeline; without such a material no shader of these passes is changed. Available when the driver builds the first such pipeline. One refusal, by the graft or the driver, turns all eight off for the session: the materials are drawn whole, and vfx.surface_solid goes on. Host tests, TSan, spirv-val and headless GPU draws of the game's own shaders on one NVIDIA and one AMD card. In-game rendering remains unverified."
+      "note": "Pending while no solid material's shader cuts (KILN_CUT), and until the driver has built a pipeline with the cut in each of the three places it needs (depth, shadow, shadow geometry); without such a material no shader of these passes is changed. One refusal, by the graft or the driver, turns all eight off, for the rest of the session and from the next start's beginning: the materials are drawn whole, and vfx.surface_solid goes on. Host tests, TSan, spirv-val and headless GPU draws of the game's own shaders on an NVIDIA card and two AMD chips. In-game rendering remains unverified."
     },
     "vfx.surface_solid": {
       "kind": "service-row",

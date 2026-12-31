@@ -73,6 +73,7 @@ std::vector<uint32_t> not_gbuffer_salts;
 uint64_t cut_bytes = 0;       // 0: no material cuts
 uint64_t cut_hash = 0xc071;   // names the cut module
 uint32_t refused_cut = 0;     // the graft refuses this shader (depth_fs ... shadow_ms)
+KilnResult refused_cut_rc = KILN_ERR_INVALID_ARGUMENT;
 
 struct Report {
     uint32_t part = 0, state = 0, reason = 0;
@@ -158,15 +159,18 @@ std::vector<uint32_t> grafted_of(const std::vector<uint32_t>& base, uint32_t sal
     return out;
 }
 
-KilnResult KILN_CALL v_solid_graft(const uint32_t* fs, size_t words, uint32_t* out, size_t cap, size_t* out_words, uint32_t* part, char* why, size_t why_cap) {
+KilnResult KILN_CALL v_solid_graft(const uint32_t* fs, size_t words, uint32_t* out, size_t cap, size_t* out_words, uint32_t* part, uint32_t* pass, char* why,
+                                    size_t why_cap) {
     ++graft_calls;
     *out_words = 0;
     *part = KILN_VFX_SOLID_LOOK;
+    *pass = 0;
     if (why && why_cap) std::snprintf(why, why_cap, "%s", graft_why.c_str());
     if (const uint32_t code = last_code(fs, words); code >= depth_fs && code <= shadow_ms) {
         if (!cut_bytes) return KILN_ERR_NOT_FOUND;
         *part = KILN_VFX_SOLID_CUT;
-        if (code == refused_cut) return KILN_ERR_INVALID_ARGUMENT;
+        *pass = code == depth_fs ? KILN_VFX_SOLID_DEPTH : code == shadow_fs ? KILN_VFX_SOLID_SHADOW : KILN_VFX_SOLID_SHADOW_GEOMETRY;
+        if (code == refused_cut) return refused_cut_rc;
         if (!out || cap < words + 1) return KILN_ERR_BUFFER_TOO_SMALL;
         std::memcpy(out, fs, words * 4);
         out[words] = code + kCut;
@@ -233,7 +237,7 @@ std::string solid_key_record(const std::vector<uint32_t>& orig, const std::vecto
 // The record of a shader that cuts names the start's cut, not the shader the driver got: one speaks for all of them.
 std::string cut_key_record(const std::vector<uint32_t>& orig) {
     char b[96];
-    std::snprintf(b, sizeof b, "%zu-%016llx-%016llx v%u\n", orig.size() * 4,
+    std::snprintf(b, sizeof b, "%zu-%016llx-%016llx v%u cut\n", orig.size() * 4,
                   static_cast<unsigned long long>(shader_swap::fnv64(orig.data(), orig.size() * 4)), static_cast<unsigned long long>(cut_hash),
                   solid::kGraftVersion);
     return b;
@@ -385,6 +389,9 @@ void start_cutting() {
     skin_demand = 0;
     start();
 }
+
+// Every pass that cuts, as the game makes them: a depth pipeline and a shadow pipeline.
+void build_cut() { build_batch({{make(depth_spv())}, {make(shadow_vs_spv()), make(shadow_fs_spv())}}); }
 
 void concurrent() {
     skin_demand = 1;
@@ -847,7 +854,7 @@ const Case cases[]{
         assert(handle_code(depth) == cut_depth_fs && cut_reported(KILN_VFX_SOLID_GRAFTED) == 1 && cut_reported(KILN_VFX_SOLID_RUNS) == 0);
         build(depth);
         assert(marked == cut_key_record(depth_spv()));
-        assert(cut_reported(KILN_VFX_SOLID_RUNS) == 1 && reported(KILN_VFX_SOLID_GRAFTED) == 0 && reported(KILN_VFX_SOLID_RUNS) == 0);
+        assert(cut_reported(KILN_VFX_SOLID_RUNS) == 0);  // a hole needs its shadow
         const auto vs = make(shadow_vs_spv()), fs = make(shadow_fs_spv()), ms = make(shadow_ms_spv());
         assert(handle_code(vs) == cut_shadow_vs && handle_code(fs) == cut_shadow_fs && handle_code(ms) == cut_shadow_ms);
         build_batch({{vs, fs}});
@@ -855,7 +862,7 @@ const Case cases[]{
         build_batch({{ms, fs}});
         assert((pipes == std::vector<uint32_t>{cut_depth_fs, cut_shadow_vs, cut_shadow_fs, cut_shadow_ms, cut_shadow_fs}));
         assert(cut_reported(KILN_VFX_SOLID_RUNS) == 1 && !fs::exists(root / marker) && !fs::exists(root / disabled));
-        assert(!mesh_glow_shaders_patched());
+        assert(reported(KILN_VFX_SOLID_GRAFTED) == 0 && reported(KILN_VFX_SOLID_RUNS) == 0 && !mesh_glow_shaders_patched());
         // a vertex shader without the two tables isn't one of them
         assert(handle_code(make(make_spv(vertex, false, true, 0, other))) == other && graft_calls == 4);
     }},
@@ -867,6 +874,7 @@ const Case cases[]{
         assert(handle_code(look) == all3 && handle_code(depth) == cut_depth_fs);
         build_batch({{look}, {depth}});
         assert((pipes == std::vector<uint32_t>{all3, cut_depth_fs}) && mesh_glow_shaders_patched() == 1);
+        build_batch({{make(shadow_ms_spv()), make(shadow_fs_spv())}});
         assert(reported(KILN_VFX_SOLID_RUNS) == 1 && cut_reported(KILN_VFX_SOLID_RUNS) == 1);
     }},
     {"cut-graft-refused", [] {
@@ -883,20 +891,61 @@ const Case cases[]{
         const unsigned asked = graft_calls;
         assert(handle_code(make(shadow_ms_spv())) == shadow_ms && graft_calls == asked);
         assert(handle_code(make(shadow_fs_spv())) == shadow_fs && handle_code(make(depth_spv(1))) == depth_fs);
-        assert(cut_reported(KILN_VFX_SOLID_OFF) == 1 && !fs::exists(root / disabled));
+        assert(cut_reported(KILN_VFX_SOLID_OFF) == 1 && cut_reported(KILN_VFX_SOLID_OFF, "after others") == 0);
+        assert(text(disabled) == cut_key_record(shadow_vs_spv()));  // the next start knows it before the first of them is made
         // the look goes on
         const auto look = make(make_spv());
         assert(handle_code(look) == solid_only);
         build(look);
         assert(reported(KILN_VFX_SOLID_RUNS) == 1 && reported(KILN_VFX_SOLID_OFF) == 0);
     }},
+    {"cut-graft-refused-after-others-run", [] {
+        refused_cut = shadow_fs;
+        start_cutting();
+        build(make(depth_spv()));
+        assert(pipes.back() == cut_depth_fs && handle_code(make(shadow_fs_spv())) == shadow_fs);
+        assert(cut_reported(KILN_VFX_SOLID_OFF, "after others were made with the cut") == 1 && cut_reported(KILN_VFX_SOLID_RUNS) == 0);
+    }},
+    {"cut-graft-failed-is-not-remembered", [] {
+        refused_cut = shadow_vs;
+        refused_cut_rc = KILN_ERR_INTERNAL;  // no memory: nothing the shader can do about
+        start_cutting();
+        assert(handle_code(make(shadow_vs_spv())) == shadow_vs && cut_reported(KILN_VFX_SOLID_OFF) == 1 && !fs::exists(root / disabled));
+    }},
+    {"cut-refused-before", [] {
+        std::ofstream(root / disabled) << cut_key_record(shadow_vs_spv());
+        start_cutting();
+        assert(handle_code(make(depth_spv())) == depth_fs && handle_code(make(shadow_vs_spv())) == shadow_vs && !solid::cuts());
+        assert(cut_reported(KILN_VFX_SOLID_OFF, "refused with these cuts before") == 1);
+        build(make(make_spv()));
+        assert(pipes.back() == solid_only && reported(KILN_VFX_SOLID_RUNS) == 1);
+    }},
+    {"cut-shader-unknown", [] {
+        start_cutting();
+        build(make(make_spv()));
+        build(make(depth_spv()));
+        build(make(shadow_fs_spv()));  // the shadow's vertex shader is another one in this version of the game
+        assert(solid::watch.load() && cut_reported(KILN_VFX_SOLID_RUNS) == 0);
+        const unsigned before = log_lines;
+        for (int i = 0; i < 7199; ++i) solid::after_present();
+        assert(log_lines == before);
+        for (int i = 0; i < 100; ++i) solid::after_present();
+        assert(log_lines == before + 1 && !solid::watch.load() && solid::cuts() && cut_reported(KILN_VFX_SOLID_OFF) == 0);
+    }},
+    {"cut-shaders-all-known", [] {
+        start_cutting();
+        build(make(make_spv()));
+        build_cut();
+        const unsigned before = log_lines;
+        for (int i = 0; i < 7300; ++i) solid::after_present();
+        assert(log_lines == before && !solid::watch.load());
+    }},
     {"look-graft-refused-keeps-the-cut", [] {
         graft_rc = KILN_ERR_INVALID_ARGUMENT;
         start_cutting();
         assert(handle_code(make(make_spv())) == model && reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1);
-        const auto depth = make(depth_spv());
-        assert(handle_code(depth) == cut_depth_fs);
-        build(depth);
+        build_cut();
+        assert((pipes == std::vector<uint32_t>{cut_depth_fs, cut_shadow_vs, cut_shadow_fs}));
         assert(cut_reported(KILN_VFX_SOLID_RUNS) == 1 && cut_reported(KILN_VFX_SOLID_OFF) == 0);
     }},
     {"cut-module-refused", [] {
@@ -941,8 +990,11 @@ const Case cases[]{
         const auto look = make(make_spv()), vs = make(shadow_vs_spv()), fs = make(shadow_fs_spv());
         build_batch({{look}, {vs, fs}});
         assert((pipes == std::vector<uint32_t>{solid_only, cut_shadow_vs, cut_shadow_fs, model, cut_shadow_vs, cut_shadow_fs}) && partial == 1);
-        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1 && cut_reported(KILN_VFX_SOLID_OFF) == 0 && cut_reported(KILN_VFX_SOLID_RUNS) == 1);
-        assert(solid::cuts() && handle_code(make(depth_spv())) == cut_depth_fs);
+        assert(reported(KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED) == 1 && cut_reported(KILN_VFX_SOLID_OFF) == 0);
+        const auto depth = make(depth_spv());
+        assert(solid::cuts() && handle_code(depth) == cut_depth_fs);
+        build(depth);
+        assert(cut_reported(KILN_VFX_SOLID_RUNS) == 1);
     }},
     {"cut-crash-turns-all-of-them-off", [] {
         const auto vs = shadow_vs_spv();
@@ -969,14 +1021,26 @@ const Case cases[]{
         build(look);
         assert(reported(KILN_VFX_SOLID_RUNS) == 1 && reported(KILN_VFX_SOLID_OFF) == 0 && cut_reported(KILN_VFX_SOLID_OFF) == 1);
     }},
+    {"crash-with-both-is-the-cuts", [] {
+        // seven threads compile at once: the marker names shaders of both parts
+        const auto vs = shadow_vs_spv(), look = make_spv(), other_look = make_spv(fragment, true, true, 3);
+        const std::string looks = solid_key_record(look, grafted_of(look, hooks_salt)) + "\n";
+        std::ofstream(root / disabled) << solid_key_record(other_look, grafted_of(other_look, hooks_salt)) << "\n";
+        const std::string before = text(disabled);
+        std::ofstream(root / marker) << looks << cut_key_record(vs);
+        start_cutting();
+        const auto m = make(look);
+        assert(handle_code(m) == solid_only && !fs::exists(root / marker) && text(disabled) == before + cut_key_record(vs));
+        build(m);
+        assert(reported(KILN_VFX_SOLID_RUNS) == 1 && reported(KILN_VFX_SOLID_OFF) == 0);
+        assert(!solid::cuts() && cut_reported(KILN_VFX_SOLID_OFF, "solid-surface-patch.off") == 1);
+    }},
     {"another-cut-is-tried-again", [] {
         std::ofstream(root / disabled) << cut_key_record(depth_spv());
         cut_hash = 0xc072;  // another mod, another shader, or another version of the graft
         start_cutting();
-        const auto depth = make(depth_spv());
-        assert(handle_code(depth) == cut_depth_fs);
-        build(depth);
-        assert(cut_reported(KILN_VFX_SOLID_RUNS) == 1 && cut_reported(KILN_VFX_SOLID_OFF) == 0);
+        build_cut();
+        assert(pipes.front() == cut_depth_fs && cut_reported(KILN_VFX_SOLID_RUNS) == 1 && cut_reported(KILN_VFX_SOLID_OFF) == 0);
     }},
     {"cut-marker-unwritable", [] {
         start_cutting();

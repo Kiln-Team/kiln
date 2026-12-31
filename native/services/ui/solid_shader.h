@@ -31,6 +31,7 @@ struct Shader {
     uint64_t orig_hash = 0;
     uint64_t grafted_hash = 0;  // of the grafted shader. Part::cut: KilnVfxSolidStatus::cut_hash, so that one record speaks for all of them
     Part part = Part::look;
+    uint32_t pass = 0;  // Part::cut: where it goes (KILN_VFX_SOLID_DEPTH, _SHADOW, _SHADOW_GEOMETRY)
     bool operator==(const Shader& other) const {
         return orig_size == other.orig_size && orig_hash == other.orig_hash && grafted_hash == other.grafted_hash;
     }

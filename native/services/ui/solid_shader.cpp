@@ -11,14 +11,16 @@
 //  2) Driver refusal at vkCreateShaderModule or vkCreateGraphicsPipelines falls back to the inner layer (or stock) in the
 //     same call and records "<orig_size>-<orig_hash>-<grafted_hash> v1" in kiln/state/solid-surface-patch.off.
 //  3) Crash marker kiln/state/solid-surface-patch.trying catches a driver crash while compiling a pipeline with the grafted
-//     shader and moves those records to solid-surface-patch.off at the next start.
+//     shader and moves those records to solid-surface-patch.off at the next start. The game compiles on seven threads, so the marker can
+//     name shaders of both parts: then the crash is put down to the cut alone, and to the look only if it happens again without it.
 //  4) kiln.json "ui": {"solidSurfacePatch": false} or KILN_SOLID_SURFACE_PATCH=0 turns it off completely.
 // Because the record includes the grafted hash, a different set of mod solid hooks is tried again automatically.
 //
 // The cut (Part::cut, since 1.1.1) goes the same way with eight more shaders: five fragment shaders of the depth and shadow passes and the
 // shadow pass's vertex, emulation and mesh shader. Only while a material cuts: without one, no vertex or mesh shader is looked at. Those
-// shaders have no inner layer. They stand and fall together, because a hole in one pass alone looks broken: a refusal of one turns all of
-// them off for the session (what is made after it is the game's own), and its record names the cut module instead of the shader, so that
+// shaders have no inner layer. They stand and fall together, because a hole in one pass alone looks broken: a refusal of one, by the graft
+// or by the driver, turns all of them off for the session (what is made after it is the game's own; what the game made before it keeps the
+// cut until the game is restarted), and its record ("... v1 cut") names the cut module and the game's build instead of the shader, so that
 // the next start leaves all of them alone from the beginning. The look goes on without the cut, and the other way round.
 #include <windows.h>
 
@@ -31,6 +33,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../vfx/kiln_vfx_solid_internal.h"
@@ -46,6 +49,7 @@ std::atomic<bool> watch{false};
 namespace {
 
 constexpr uint32_t kPresentsWatched = 600;
+constexpr uint32_t kPresentsCut = 7200;  // two minutes at 60 a second: the cut's passes are several shaders, and the game makes them while it starts
 constexpr char kOffFile[] = "solid-surface-patch.off";
 constexpr char kTryingFile[] = "solid-surface-patch.trying";
 
@@ -56,6 +60,8 @@ std::atomic<const KilnVfxSolidInternalApi*> g_service{nullptr};
 std::atomic<uint32_t> g_presents{0}, g_grafted_count[2]{}, g_runs_count[2]{};
 std::atomic<bool> g_told_runs[2]{};
 std::atomic<bool> g_cuts{false};  // a material cuts, and no shader for it was refused
+std::atomic<uint32_t> g_cut_passes{0};    // KILN_VFX_SOLID_DEPTH ...: a pipeline with the cut was made there
+std::atomic<bool> g_look_settled{false};  // nothing left to watch for in the G-buffer pass
 
 static_assert(static_cast<uint32_t>(Part::look) == KILN_VFX_SOLID_LOOK && static_cast<uint32_t>(Part::cut) == KILN_VFX_SOLID_CUT);
 constexpr size_t at(Part part) { return static_cast<size_t>(part); }
@@ -75,19 +81,20 @@ std::vector<Shader> g_trying_list;
 
 std::string record_of(const Shader& s) {
     char b[96];
-    std::snprintf(b, sizeof b, "%llu-%016llx-%016llx v%u",
+    std::snprintf(b, sizeof b, "%llu-%016llx-%016llx v%u%s",
                   static_cast<unsigned long long>(s.orig_size),
                   static_cast<unsigned long long>(s.orig_hash),
                   static_cast<unsigned long long>(s.grafted_hash),
-                  kGraftVersion);
+                  kGraftVersion, s.part == Part::cut ? " cut" : "");
     return b;
 }
 
 bool parse_record(const std::string& line, Shader* out, unsigned* version) {
     unsigned long long size = 0, orig = 0, grafted = 0;
     unsigned v = 0;
-    if (std::sscanf(line.c_str(), "%llu-%llx-%llx v%u", &size, &orig, &grafted, &v) != 4) return false;
-    *out = Shader{size, orig, grafted};
+    char part[8]{};
+    if (std::sscanf(line.c_str(), "%llu-%llx-%llx v%u%7s", &size, &orig, &grafted, &v, part) < 4) return false;
+    *out = Shader{size, orig, grafted, std::strcmp(part, "cut") ? Part::look : Part::cut};
     *version = v;
     return true;
 }
@@ -124,7 +131,7 @@ bool load_files() {
         if (!in) return false;
         const std::string trying((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (in.bad()) return false;
-        std::string append_lines;
+        std::string append_lines[2];
         for (size_t at = 0; at < trying.size();) {
             size_t end = trying.find('\n', at);
             if (end == std::string::npos) end = trying.size();
@@ -134,13 +141,14 @@ bool load_files() {
             unsigned v = 0;
             if (parse_record(line, &s, &v) && v == kGraftVersion) {
                 crashed = true;
-                append_lines += line;
-                append_lines += '\n';
+                append_lines[kui::solid::at(s.part)] += line + '\n';
             }
             at = end + 1;
         }
         if (crashed) {
-            if (!shader_swap::write_text(off_path, append_lines, true)) {
+            // The look never falls with the cut: with both in the driver's hands, the cut goes first.
+            const bool cut = !append_lines[kui::solid::at(Part::cut)].empty();
+            if (!shader_swap::write_text(off_path, append_lines[cut], true)) {
                 logf(KILN_LOG_WARN,
                      "ui: solid surface patch: the game ended while a grafted pipeline was compiling last time, "
                      "and kiln/state/%s could not be written (record stays in kiln/state/%s)",
@@ -149,8 +157,8 @@ bool load_files() {
             }
             logf(KILN_LOG_WARN,
                  "ui: solid surface patch: the game ended while a pipeline with a grafted shader was being "
-                 "compiled last time: the game's shader stays for those hooks (delete kiln/state/%s to try again)",
-                 kOffFile);
+                 "compiled last time: the game's shader stays for %s (delete kiln/state/%s to try again)",
+                 cut ? "what solid materials cut" : "those hooks", kOffFile);
         }
         shader_swap::remove_file(trying_path);
     }
@@ -176,10 +184,25 @@ bool load_files() {
     return true;
 }
 
-void tell_vfx(Part part, uint32_t state, uint32_t reason, const std::string& why) {
-    if (part == Part::look) watch.store(false, std::memory_order_relaxed);
+// The record of a refused shader goes to the off list. False when the file could not be written.
+bool remember(const Shader& shader) {
+    std::lock_guard<std::mutex> lk(g_files_mu);
+    if (is_off_locked(shader)) return true;
+    g_off_list.push_back(shader);
+    return shader_swap::write_text(g_off_path, record_of(shader) + "\n", true);
+}
+
+void tell_vfx(Part part, uint32_t state, uint32_t reason, std::string why) {
+    if (part == Part::look) {
+        g_look_settled.store(true, std::memory_order_relaxed);
+        if (!cuts()) watch.store(false, std::memory_order_relaxed);
+    }
     if (state == KILN_VFX_SOLID_OFF) {
-        if (part == Part::cut) g_cuts.store(false, std::memory_order_release);
+        if (part == Part::cut) {
+            g_cuts.store(false, std::memory_order_release);
+            if (g_runs_count[at(part)].load(std::memory_order_acquire))
+                why += " after others were made with the cut (until the game is restarted, a hole and its shadow may not match)";
+        }
         std::lock_guard<std::mutex> lk(g_decision_mu);
         if (g_told_off[at(part)]) return;
         g_told_off[at(part)] = true;
@@ -312,7 +335,7 @@ bool wanted() {
         logf(KILN_LOG_WARN, "ui: solid surface patch: the game's depth and shadow shaders were left without what solid materials cut: they are on kiln/state/%s "
              "(delete the file to try again)", kOffFile);
         tell_vfx(Part::cut, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED,
-                 "a depth or shadow shader with these cuts failed in the driver before (kiln/state/solid-surface-patch.off)");
+                 "a depth or shadow shader was refused with these cuts before (kiln/state/solid-surface-patch.off)");
     }
     return true;
 }
@@ -351,15 +374,16 @@ GraftResult graft(uint64_t orig_size, uint64_t orig_hash, const uint32_t* base_w
     char buf[512]{};
     size_t got = 0;
     uint32_t part = KILN_VFX_SOLID_LOOK;
-    KilnResult rc = api->graft(base_words, base_count, out.data(), out.size(), &got, &part, buf, sizeof buf);
+    KilnResult rc = api->graft(base_words, base_count, out.data(), out.size(), &got, &part, &shader->pass, buf, sizeof buf);
     if (rc == KILN_ERR_BUFFER_TOO_SMALL && got > out.size()) {
         out.resize(got);
-        rc = api->graft(base_words, base_count, out.data(), out.size(), &got, &part, buf, sizeof buf);
+        rc = api->graft(base_words, base_count, out.data(), out.size(), &got, &part, &shader->pass, buf, sizeof buf);
     }
     shader->part = part == KILN_VFX_SOLID_CUT ? Part::cut : Part::look;
     if (rc == KILN_ERR_NOT_FOUND) return GraftResult::not_gbuffer;
     if (rc == KILN_ERR_UNAVAILABLE || (shader->part == Part::cut && !cuts())) return GraftResult::skipped;
     if (rc != KILN_OK || got == 0 || got > out.size()) {
+        if (shader->part == Part::cut && rc == KILN_ERR_INVALID_ARGUMENT) shader->grafted_hash = st.cut_hash;  // the shader's fault: remembered
         if (why) *why = buf[0] ? std::string(buf) : "kiln.vfx could not graft it (" + std::to_string(static_cast<int>(rc)) + ")";
         return GraftResult::refused;
     }
@@ -379,7 +403,8 @@ void report_graft(GraftResult result, const Shader& shader, const std::string& w
     const uint64_t orig_size = shader.orig_size;
     if (shader.part == Part::cut) {  // off-listed is wanted()'s to say
         if (result != GraftResult::refused) return;
-        logf(KILN_LOG_WARN, "ui: solid surface patch: a depth or shadow shader of the game (%llu B) can't take what solid materials cut: %s; solid materials are drawn whole",
+        if (shader.grafted_hash) remember(shader);
+        logf(KILN_LOG_WARN, "ui: solid surface patch: a depth or shadow shader of the game (%llu B) can't take what solid materials cut: %s; all of them stay the game's own",
              static_cast<unsigned long long>(orig_size), why.c_str());
         tell_vfx(Part::cut, KILN_VFX_SOLID_OFF, KILN_CAP_REASON_FAULTED, "kiln.vfx refused a depth or shadow shader of the game: " + why);
     } else if (result == GraftResult::refused) {
@@ -415,6 +440,8 @@ void grafted(const Shader& shader) {
 
 void runs(const Shader& shader, size_t grafted_bytes) {
     g_runs_count[at(shader.part)].fetch_add(1, std::memory_order_release);
+    if (shader.part == Part::cut && (g_cut_passes.fetch_or(shader.pass, std::memory_order_acq_rel) | shader.pass) != KILN_VFX_SOLID_PASSES)
+        return;  // a hole needs all three
     if (!g_told_runs[at(shader.part)].exchange(true, std::memory_order_acq_rel)) {
         logf(KILN_LOG_INFO, "ui: solid surface patch: the game's %s (%llu B) runs %s (%zu B grafted)", what(shader.part),
              static_cast<unsigned long long>(shader.orig_size), shader.part == Part::cut ? "what solid materials cut" : "the solid materials' hooks", grafted_bytes);
@@ -423,16 +450,7 @@ void runs(const Shader& shader, size_t grafted_bytes) {
 }
 
 void driver_refused(const Shader& shader, VkResult result) {
-    bool saved = false;
-    {
-        std::lock_guard<std::mutex> lk(g_files_mu);
-        if (!is_off_locked(shader)) {
-            g_off_list.push_back(shader);
-            saved = shader_swap::write_text(g_off_path, record_of(shader) + "\n", true);
-        } else {
-            saved = true;
-        }
-    }
+    const bool saved = remember(shader);
     logf(KILN_LOG_WARN,
          "ui: solid surface patch: the driver refused the grafted %s (%d): the previous shader is used, and stays so for these hooks%s",
          what(shader.part), static_cast<int>(result), saved ? " (delete kiln/state/solid-surface-patch.off to try again)" : " (kiln/state/solid-surface-patch.off could not be written)");
@@ -479,15 +497,26 @@ Attempt::~Attempt() {
 }
 
 void present() {
-    if (g_presents.fetch_add(1, std::memory_order_relaxed) + 1 < kPresentsWatched) return;
-    if (!watch.exchange(false, std::memory_order_relaxed)) return;
-    if (g_grafted_count[at(Part::look)].load(std::memory_order_relaxed) == 0) {
+    const uint32_t presents = g_presents.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (presents < kPresentsWatched) return;
+    if (!g_look_settled.exchange(true, std::memory_order_relaxed) && g_grafted_count[at(Part::look)].load(std::memory_order_relaxed) == 0) {
         const auto* api = g_service.load(std::memory_order_acquire);
         KilnVfxSolidStatus st{};
         st.size = sizeof st;
         if (api && api->status(&st) == KILN_OK && st.bytes > 0)
             logf(KILN_LOG_WARN, "ui: solid surface patch: the game has made no Model_GBuffer shader yet: the solid materials' hooks wait for it");
     }
+    if (cuts() && presents < kPresentsCut) return;
+    if (!watch.exchange(false, std::memory_order_relaxed) || !cuts()) return;
+    // A shader the graft doesn't know (another version of the game) is left alone without a refusal: this is where that is said.
+    std::string missing;
+    const uint32_t ran = g_cut_passes.load(std::memory_order_acquire);
+    for (const auto& [pass, name] : {std::pair{KILN_VFX_SOLID_DEPTH, "depth"}, std::pair{KILN_VFX_SOLID_SHADOW, "shadow"},
+                                     std::pair{KILN_VFX_SOLID_SHADOW_GEOMETRY, "shadow vertex or mesh"}})
+        if (!(ran & pass)) missing += (missing.empty() ? "" : ", ") + std::string(name);
+    if (!missing.empty())
+        logf(KILN_LOG_WARN, "ui: solid surface patch: the game has made no %s shader yet that Kiln knows how to cut: holes in solid materials and their shadows may not match",
+             missing.c_str());
 }
 
 }  // namespace kui::solid

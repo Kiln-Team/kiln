@@ -10,7 +10,7 @@
 // vfx.surface_solid (the look) and vfx.surface_cut (the cut) say it, each for itself:
 //  - pending (session) until the game made the pipeline: no module yet, no solid material asked for a shader (or cuts) this start, or the
 //    grafted shader went to the driver and its pipeline isn't made yet;
-//  - available once a pipeline with the grafted shader was made: it runs in the game's pass;
+//  - available once a pipeline with the grafted shader was made (the cut: one in each of its three places): it runs in the game's pass;
 //  - unavailable when kiln.ui leaves the game's shader as it is (switched off, refused by the graft or the driver), with kiln.ui's reason.
 // Wherever the hooks don't run, solid materials draw with the game's own shaders and their own textures, and whole where the cut doesn't.
 #include "solid_surface.h"
@@ -169,13 +169,15 @@ void say_no_pictures(std::once_flag& said, const std::string& why) {
         std::call_once(said, [&] { KV_W("vfx: solid materials' own pictures read as black in this game version: %s", why.c_str()); });
 }
 
-KilnResult KILN_CALL t_graft(const uint32_t* code, size_t words, uint32_t* out, size_t cap_words, size_t* out_words, uint32_t* part, char* why, size_t why_cap) {
-    if (!code || !out_words || !part) {
+KilnResult KILN_CALL t_graft(const uint32_t* code, size_t words, uint32_t* out, size_t cap_words, size_t* out_words, uint32_t* part, uint32_t* pass, char* why,
+                           size_t why_cap) {
+    if (!code || !out_words || !part || !pass) {
         copy_text("no shader", why, why_cap);
         return KILN_ERR_INVALID_ARGUMENT;
     }
     *out_words = 0;
     *part = KILN_VFX_SOLID_LOOK;
+    *pass = 0;
     try {
         static std::once_flag said;
         std::shared_ptr<const std::vector<uint8_t>> module, cut;
@@ -192,6 +194,7 @@ KilnResult KILN_CALL t_graft(const uint32_t* code, size_t words, uint32_t* out, 
                 const kvb::CutGraftInfo c = kvb::graft_cut(code, words, cut->data(), cut->size(), &grafted);
                 if (c.pass != kvb::CutPass::none) {
                     *part = KILN_VFX_SOLID_CUT;
+                    *pass = c.pass == kvb::CutPass::depth ? KILN_VFX_SOLID_DEPTH : c.pass == kvb::CutPass::shadow ? KILN_VFX_SOLID_SHADOW : KILN_VFX_SOLID_SHADOW_GEOMETRY;
                     copy_text(c.why, why, why_cap);
                     if (!c.grafted) return KILN_ERR_INVALID_ARGUMENT;
                     say_no_pictures(said, c.no_pictures);
@@ -279,8 +282,15 @@ void publish(const std::vector<uint8_t>& module, uint32_t cases, uint32_t hooks,
         auto made = module.empty() || off ? nullptr : std::make_shared<const std::vector<uint8_t>>(module);
         auto cuts = !made || !cut.module || cut.module->empty() ? nullptr : std::make_shared<const std::vector<uint8_t>>(*cut.module);
         uint64_t cut_hash = 0xcbf29ce484222325ull ^ kvb::kCutGraftVersion;
-        if (cuts)
-            for (const uint8_t b : *cuts) cut_hash = (cut_hash ^ b) * 0x100000001b3ull;
+        const auto name = [&](uint8_t b) { cut_hash = (cut_hash ^ b) * 0x100000001b3ull; };
+        if (cuts) {
+            for (const uint8_t b : *cuts) name(b);
+            // a refusal is of these shaders of the game: after an update the cut is tried again
+            KilnBuildInfo build{};
+            build.size = sizeof build;
+            if (g_api && g_api->build_info && g_api->build_info(&build) == KILN_OK)
+                for (size_t i = 0; i < sizeof build.exe_sha256 && build.exe_sha256[i]; ++i) name(static_cast<uint8_t>(build.exe_sha256[i]));
+        }
         {
             std::lock_guard lk(g_mu);
             g_module = std::move(made);

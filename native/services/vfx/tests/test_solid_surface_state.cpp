@@ -23,6 +23,7 @@ std::string message;
 uint32_t cut_state, cut_reason;  // vfx.surface_cut
 std::string cut_message;
 int errors;
+const char* build_sha = "a0";
 
 void check(bool ok, const char* what) {
     if (ok) return;
@@ -61,6 +62,10 @@ int main() {
     KilnApi api{};
     api.service = &service;
     api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
+    api.build_info = [](KilnBuildInfo* out) -> KilnResult {
+        std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s", build_sha);
+        return KILN_OK;
+    };
     caps.header = {sizeof caps, 1};
     caps.report = &report;
     start(&api, 23);
@@ -146,6 +151,9 @@ int main() {
     check(t->status(&status) == KILN_OK && status.cut_hash != name, "another cut has another name");
     publish(bytes, 3, 1, KILN_CAP_REASON_NONE, {}, cut);
     check(t->status(&status) == KILN_OK && status.cut_hash == name, "the same cut has the same name");
+    build_sha = "b0";
+    publish(bytes, 3, 1, KILN_CAP_REASON_NONE, {}, cut);
+    check(t->status(&status) == KILN_OK && status.cut_hash != name, "in another build of the game it is worth another try");
     t->report(KILN_VFX_SOLID_CUT, KILN_VFX_SOLID_GRAFTED, 0, "");
     check(state == KILN_CAP_PENDING && cut_state == KILN_CAP_PENDING && cut_message.find("pipeline isn't made yet") != std::string::npos, "the cut waits for a pipeline");
     t->report(KILN_VFX_SOLID_CUT, KILN_VFX_SOLID_RUNS, 0, "");
@@ -167,7 +175,8 @@ int main() {
     uint32_t part = 9;
     size_t words = 0;
     char why[64];
-    check(t->graft(junk, 8, nullptr, 0, &words, &part, why, sizeof why) != KILN_OK && !words && part == KILN_VFX_SOLID_LOOK, "junk isn't grafted");
-    check(t->graft(junk, 8, nullptr, 0, &words, nullptr, why, sizeof why) == KILN_ERR_INVALID_ARGUMENT, "no place for the part");
+    uint32_t pass = 9;
+    check(t->graft(junk, 8, nullptr, 0, &words, &part, &pass, why, sizeof why) != KILN_OK && !words && part == KILN_VFX_SOLID_LOOK && !pass, "junk isn't grafted");
+    check(t->graft(junk, 8, nullptr, 0, &words, nullptr, &pass, why, sizeof why) == KILN_ERR_INVALID_ARGUMENT, "no place for the part");
     return errors ? 1 : 0;
 }
