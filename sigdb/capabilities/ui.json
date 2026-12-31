@@ -2,6 +2,65 @@
   "format": 1,
   "area": "ui",
   "capabilities": {
+    "ui.activity_game": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "clientitems/app.client_host",
+          "clientitems/host.client"
+        ],
+        "literals": [
+          "native/services/ui/activity.cpp#on_step the game's text field flag is a byte, 0 or 1",
+          "native/services/ui/activity.cpp#on_step the tabbed menu's tab is a byte below 16, 1 is the map",
+          "native/services/ui/activity.cpp#on_step the client's area-ready mark is a byte, 0 or 1"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "clientitems/UiCommandLoop",
+          "mode": "observe",
+          "at": "native/services/ui/activity.cpp#arm"
+        }
+      ],
+      "api": [
+        "Client.Activity"
+      ],
+      "evidence": [
+        "native/services/ui/activity.cpp#arm",
+        "native/services/ui/activity.cpp#on_step"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the text field flag and menu tab of the UI root, the game client's area-ready latch. Not tried in a running game yet."
+    },
+    "kiln.ui.activity": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.activity_game",
+          "kiln.playerstate"
+        ]
+      },
+      "api": [
+        "Client.Activity"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_activity.h",
+        "native/services/ui/activity.cpp#arm"
+      ],
+      "confidence": "checked",
+      "note": "What the player of this client is doing, as one answer. Registered on both sides; a dedicated server's table answers unavailable."
+    },
     "chat.ui.click": {
       "kind": "sigdb-feature",
       "sides": [
@@ -418,13 +477,13 @@
         "native/services/ui/ui.cpp#kiln_plugin_main",
         "native/services/ui/owner_retire.cpp#owner_retire_attach",
         "native/services/ui/hud_panels.h#attach",
-        "native/core/src/api.cpp#kPlayerHoldsLinkService",
+        "native/core/src/api.cpp#kOverlayHostService",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs#UiHudNativePanels.Start"
       ],
       "confidence": "checked",
       "note": "The managed host attaches Kiln.Ui's panel registry once. The client panel bridge requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
     },
-    "kiln.internal.ui.memory": {
+    "kiln.internal.ui.overlay": {
       "kind": "service",
       "sides": [
         "client"
@@ -438,13 +497,12 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp#memory_video",
+        "native/services/ui/ui.cpp#OverlayDemandApi",
         "native/services/ui/ui.cpp#kiln_plugin_main",
-        "native/services/ui/vk.cpp#vk_video_memory",
-        "native/core/src/api.cpp#api_service_managed_host"
+        "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandOverlays"
       ],
       "confidence": "checked",
-      "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
+      "note": "Kiln.Host tells kiln.ui before the game's entry point that an installed mod uses character overlays, so the overlay is linked into the model G-buffer shaders. It only sets a flag."
     },
     "kiln.ui": {
       "kind": "service",
@@ -1119,6 +1177,198 @@
       ],
       "confidence": "checked",
       "note": "the game's camera for world-space drawing: rendered-frame pose and lens at camera/VisualFrameReady (stamped with vk_presents()), with render/client.CameraWritten supplying distance and fallback; both read only"
+    },
+    "render.frame_stages": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.gpu_frames"]},
+      "api": ["kiln_render.h stages_watch", "kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#load_layout", "native/services/ui/frame_stages.cpp#view"],
+      "confidence": "checked",
+      "note": "World scene and colour fields. The owner's supported mask also requires the named links and a live GPU frame for availability."
+    },
+    "render.frame_glow": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.frame_stages"]},
+      "api": ["kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#load_layout"],
+      "confidence": "checked",
+      "note": "Two independent reads of the view's glow object agree."
+    },
+    "render.frame_output": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.frame_stages"]},
+      "api": ["kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#record", "native/services/ui/frame_stages.cpp#witness"],
+      "confidence": "checked",
+      "note": "The scene's output selector and both colour slots match. Require a completed pass before use."
+    },
+    "render.terrain_region": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["kiln.render"]},
+      "api": ["Render.WatchTerrain", "TerrainRegion.Read", "kiln_render.h terrain_watch", "kiln_render.h terrain_read"],
+      "evidence": ["native/services/ui/terrain_region.cpp#resolve", "native/services/ui/terrain_region.cpp#worker"],
+      "confidence": "checked",
+      "note": "The mesher's source and region spans. Copy level six on the worker only for a live request."
+    },
+    "render.terrain_refresh": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.terrain_region"]},
+      "api": ["TerrainRegion.Update", "kiln_render.h terrain_watch"],
+      "evidence": ["native/services/ui/terrain_region.cpp#resolve", "native/services/ui/terrain_region.cpp#refresh_one"],
+      "confidence": "checked",
+      "note": "The render thread can ask for another read once per revision. The three node strides and mark targets must agree."
+    },
+    "render.second_view": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.render", "render.scene_views", "render.frame_stages", "render.terrain_region", "render.view_target", "render.scene_picture"]
+      },
+      "hooks": [
+        {"symbol": "render/ViewDestroy", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/SceneBind", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/SceneTick", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "preview/InnerRender", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/RenderScale", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"}
+      ],
+      "writes": [
+        {
+          "what": "a second view of the game's own, made, stepped, drawn and taken down with the game's own calls: the description and the quality block it is made from are Kiln's copies",
+          "via": ["render/ViewCreate", "render/ViewUpdate", "render/SceneBind", "render/SceneTick", "render/SceneEnvironment", "render/TerrainRequest", "render/ViewDestroy"],
+          "constants": ["second/asked.quality", "second/view.quality"],
+          "at": "native/services/ui/second_view_scene.h#describe"
+        },
+        {
+          "what": "camera, focus, weather and glass of the drawing's input, which the game keeps on its caller's stack, for the length of the second view's drawing and put back after it; the elapsed time in the step's description likewise",
+          "constants": ["second/input.camera", "second/input.focus", "second/focus.own", "second/input.weather", "second/input.glass"],
+          "at": "native/services/ui/second_view_scene.h#InputPatch"
+        },
+        {
+          "what": "in the second view's own objects: where its terrain tree starts, and that its mesher waits while the tree settles",
+          "constants": ["second/tree.factor", "second/mesher.ready"],
+          "at": "native/services/ui/second_view.cpp#Game"
+        }
+      ],
+      "api": ["Render.CreateView", "Render.SecondViewsAvailable", "RenderView", "localRender.views.open", "localRender.views.live", "kiln_render.h view_set", "kiln_render.h view_read"],
+      "evidence": [
+        "sigdb/symbols/client.d/second-view.json#render.second_view",
+        "native/services/ui/second_view.cpp#Game::links",
+        "native/services/ui/second_view_core.h#SecondViews",
+        "native/services/ui/second_view_scene.h#game_quality",
+        "native/services/ui/tests/second_view_sigdb_test.py#needed"
+      ],
+      "confidence": "checked",
+      "note": "A second view of the world (1.0), drawn by the game's own renderer into a mod's render texture. The links go in with the first view and out with the last. The player's view, its settings, history and clock are never written. Without the row Render.CreateView gives a view that says why it has no picture. Read on client 27410447; not yet seen in a running game"
+    },
+    "render.scene_views": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "render.scene_views"
+        ],
+        "capabilities": [
+          "kiln.render",
+          "kiln.internal.entry",
+          "kiln.internal.scene_views"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "core/TaskSystemCreate",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/FogTilesCreate",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "preview/RendererInit",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/ViewCreate",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/SceneBind",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/ViewDestroy",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "build/TlsfAllocatorAllocInternal",
+          "mode": "steer",
+          "at": "native/services/ui/scene_memory.cpp#GameMemory::attach"
+        },
+        {
+          "symbol": "render/BrickTreeCreate",
+          "mode": "steer",
+          "at": "native/services/ui/scene_memory.cpp#GameMemory::attach"
+        }
+      ],
+      "writes": [
+        {
+          "what": "only with limits.sceneViews above 0: the task queues, the fog tiles, the scenes and the most views of a frame raised in the description the game passes to its own constructor, for the length of that call",
+          "via": [
+            "core/TaskSystemCreate",
+            "render/FogTilesCreate",
+            "preview/RendererInit"
+          ],
+          "constants": [
+            "views/tasks_asked.queues",
+            "views/fog_asked.tiles",
+            "preview/renderer_config.max_scenes",
+            "preview/renderer_config.max_views"
+          ],
+          "at": "native/services/ui/view_reserve.h#Reserve"
+        }
+      ],
+      "api": [
+        "Render.ViewRoom",
+        "kiln_render.h view_room",
+        "limits.sceneViews",
+        "localRender.views.requested",
+        "localRender.views.room"
+      ],
+      "evidence": [
+        "native/services/ui/view_room.cpp#Game::preflight",
+        "native/services/ui/view_room.cpp#entry",
+        "native/services/ui/view_reserve.h#Reserve",
+        "native/services/ui/scene_memory.cpp#GameMemory::layout",
+        "native/services/ui/scene_memory.h#SceneMemory"
+      ],
+      "confidence": "checked",
+      "note": "Room for a second view of the world, made while the game starts. With no request there is no link, no read and no write. Everything else (queues, scenes, views of a frame) is read back from the game in each world before a second view may use it. The two memory links are in the game only from the first preparation of a second view until the last of it is gone."
     },
     "render.gpu_frames": {
       "kind": "sigdb-feature",
@@ -2354,7 +2604,7 @@
             "ui/ImageUpload",
             "preview/ImageRelease"
           ],
-          "at": "native/services/ui/native_images.cpp#GameEngine"
+          "at": "native/services/ui/native_images.cpp#make_image"
         },
         {
           "what": "entries of the game's UI image registry for those images: registered once, bound on every use, unregistered after the GPU is done (on the UI thread)",
@@ -2376,6 +2626,66 @@
       ],
       "confidence": "guess",
       "note": "kiln.ui.native_image v1 (kiln#184, Kiln-internal): keyed RGBA8 tiles kiln.map's layers supply, uploaded into the game's own GPU images at a pace the game's upload heap takes, handed out as the game's UI image ids, recycled only once the GPU frame clock is past their last use; a fault in a game call turns it off for the session and kiln-ui lowers this row. Not run in a game yet (the lab check and bisdat's roads test cover it)"
+    },
+    "ui.model_overlay": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.render",
+          "ui.character_preview_backend",
+          "render.gpu_frames"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "outline/InstanceUpload",
+          "mode": "steer",
+          "at": "native/services/ui/mesh_glow.cpp#ensure_upload_tap"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Kiln's own game images for character overlays (a mod's picture with its mips, and the table images the linked G-buffer shader reads): made, filled through the game's upload and given back once the GPU frame clock says no frame reads them (on the render thread, from the character preview's RecordHook link)",
+          "via": [
+            "preview/ImageAllocate",
+            "ui/ImageUpload",
+            "preview/ImageRelease"
+          ],
+          "at": "native/services/ui/overlay_store.cpp#GameEngine::allocate"
+        },
+        {
+          "what": "slots of the game's bindless texture table: ranges of 128 taken from the game's allocator for the device's life, and the overlay's images bound into them on the UI thread",
+          "via": [
+            "render/AllocateBindlessRange",
+            "ui/BindImage"
+          ],
+          "at": "native/services/ui/overlay_store.cpp#GameEngine::range"
+        },
+        {
+          "what": "the unused top bytes of RenderInstanceData.albedoTintDefaultColors[0..2] (the table's bindless slot and the character's row) in the transient stack copy, right before UploadInstance, in the tap the held-weapon glow uses; instances whose reference changes are marked with outline/MarkDirty(flag 2); CPU RenderInstance is not written",
+          "via": [
+            "outline/InstanceUpload",
+            "outline/MarkDirty"
+          ],
+          "literals": [
+            "native/services/ui/overlay_patch.h#kTintOffset albedoTintDefaultColors at +96 of the 128-byte RenderInstanceData; the overlay is linked only into a shader whose instance struct has this layout (overlay_patch.cpp)"
+          ],
+          "at": "native/services/ui/mesh_glow.cpp#seh_inject"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/ui/overlay_store.cpp#ready",
+        "native/services/ui/character_preview.cpp#on_record_hook",
+        "native/services/ui/game.cpp#game_install"
+      ],
+      "confidence": "checked",
+      "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Seen on a Windows client over players, villagers and creatures: body, armour, hair and a held weapon"
     },
     "ui.popups": {
       "kind": "sigdb-feature",
@@ -2793,6 +3103,32 @@
       "confidence": "guess",
       "note": "outline drawn through walls (a variant of ui.world_outline)"
     },
+    "ui.world_outline.shape": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "managed",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "kiln.render",
+          "render.camera",
+          "assets.resources"
+        ]
+      },
+      "api": [
+        "Ui.World.ShapeOutline"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ShapeOutlinesState",
+        "managed/services/Kiln.Ui/UiShapeOutline.cs#Ui.World.ShapeOutlineCapability"
+      ],
+      "confidence": "checked",
+      "note": "a model's shape at a place in the world, drawn by Kiln's overlay from the model's own bytes; no entity, no hook"
+    },
     "ui.world_outline.mesh": {
       "kind": "sigdb-feature",
       "sides": [
@@ -2811,6 +3147,54 @@
       ],
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
+    },
+    "ui.world_outline.colors": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the converted colour in XMM3 when a free group 6 or 7 is in use",
+          "at": "native/services/ui/outline_core.h#palette_linear"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/outline.cpp#outline_init"
+      ],
+      "confidence": "guess",
+      "note": "two more outline colours at once (render groups 6 and 7; kiln.render outline_colors)"
+    },
+    "ui.world_outline.live": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a second render instance of an outlined creature's model near the camera, bound to the creature's animation; removed with the outline, the creature's death or its model",
+          "at": "native/services/ui/outline_core.h#Copies"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/outline.cpp#outline_init"
+      ],
+      "confidence": "guess",
+      "note": "a living creature's moving shape through walls (kiln.render KILN_RENDER_OUTLINE_COPY)"
     },
     "ui.mesh_glow": {
       "kind": "sigdb-feature",
@@ -2856,7 +3240,7 @@
           "constants": [
             "outline/scene.renderer"
           ],
-          "at": "native/services/ui/mesh_glow.cpp#seh_inject_glow"
+          "at": "native/services/ui/mesh_glow.cpp#seh_inject"
         }
       ],
       "api": [
@@ -2867,7 +3251,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/outline.json#outline/InstanceUpload",
-        "native/services/ui/mesh_glow.cpp#seh_inject_glow",
+        "native/services/ui/mesh_glow.cpp#seh_inject",
         "native/services/ui/mesh_glow.cpp#ensure_upload_tap",
         "native/services/ui/mesh_glow_shader.cpp",
         "docs/re/client-render.md#held-weapon-mesh-glow-client-27410447"
@@ -3309,6 +3693,37 @@
       "confidence": "guess",
       "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json, verified offline with kiln-fptool on all seven client builds (26404966..27410447, including Hotfix 9); panel tinting seen in a game on 27234833, Hotfix 9 in-game still unverified."
     },
+    "ui.pad_input.dinput": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "dinput/PadStateRead",
+          "mode": "steer",
+          "at": "native/services/ui/dinput_pad.cpp#install"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the DIJOYSTATE2 the game just read, on its own stack: an idle pad while Kiln has the input, a kept button as not pressed",
+          "via": [
+            "dinput/PadStateRead"
+          ],
+          "at": "native/services/ui/dinput_pad.cpp#dinput_pad_read"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/dinput_pad.cpp#on_read",
+        "native/services/ui/dinput_pad.cpp#install",
+        "native/services/ui/dinput_pad.cpp#dinput_pad_read"
+      ],
+      "confidence": "checked",
+      "note": "A wired DualSense (054C:0CE6) as the game reads it through DirectInput, handed to the code behind the XInput hooks: Kiln's screens, the Keys page, Pad: bindings, KeyInput and PadInput. Host tests and tests against fake pads; seen in the game on client 27410447."
+    },
     "ui.pad_rumble.usb": {
       "kind": "service-row",
       "sides": [
@@ -3332,18 +3747,18 @@
       ],
       "evidence": [
         "native/services/ui/dualsense.h#classify",
-        "native/services/ui/dualsense.h#usb_rumble",
+        "native/services/ui/dualsense.h#usb_output",
         "native/services/ui/dualsense.cpp#WinTransport::enumerate",
         "native/services/ui/dualsense.cpp#WinTransport::open",
         "native/services/ui/rumble.cpp#pass",
         "native/services/ui/dualsense.cpp#report_rows",
-        "native/services/ui/dualsense.h#Manager::rumble",
+        "native/services/ui/dualsense.h#Manager::output",
         "native/services/ui/dualsense.h#Manager::rescan",
         "native/services/ui/dualsense.cpp#under_wine",
         "native/services/ui/dualsense.cpp#dualsense_start"
       ],
       "confidence": "checked",
-      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
+      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, the trigger bytes of ui.pad_triggers.usb while Kiln has an effect or a release for them, every other byte zero; when both motors are 0, the motor flags are 0 too) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble, trigger or touch call, or until the game reads a DualSense, on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout. The stop report was measured on a DualSense (firmware 0630) with a test program. A rumble was then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
     },
     "ui.pad_touch": {
       "kind": "service-row",
@@ -3374,6 +3789,61 @@
       ],
       "confidence": "checked",
       "note": "Touches no game memory and changes nothing the game reads: the input reports Kiln already reads from a wired DualSense it serves (ui.pad_rumble.usb) give the touchpad click (byte 10 bit 1) and the first contact (byte 33: active-low flag and id; bytes 34-35: X, 0..1919). Y and a second contact are not confirmed, so samples carry no Y and one contact (never a made-up value). One sample per change; nothing while the game window is not in front; a RESET release at a focus loss, a world change (kiln.client's generation), an unplug or a failed read. Kiln.Ui reads them on the game's UI tick for PadInput.OnTouchpad. The row describes device readiness. OnTouchpad requires an accepted UI tick subscription and a successful initial history read. Still unobserved on hardware."
+    },
+    "ui.pad_triggers.game": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui.input"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "triggers/AdaptiveTriggersPicked",
+          "mode": "observe",
+          "at": "native/services/ui/game_triggers.cpp#install_tap"
+        }
+      ],
+      "api": [
+        "kiln.ui.input game_trigger_listen",
+        "kiln.ui.input game_trigger_read"
+      ],
+      "evidence": [
+        "native/services/ui/game_triggers.cpp#on_picked",
+        "native/services/ui/game_triggers.cpp#install_tap"
+      ],
+      "confidence": "checked",
+      "note": "The effect that the game requests for the controller's adaptive triggers: one of 16 effects for the local player (0 none) and the player's setting, read in each client step just before the game passes them to a function that does nothing on PC. Reads only, and only while somebody listens. Host tests and a check against client 27410447; the place and the two values were measured in the running game with a debugger, and then read with Kiln's native part on 0.2.0-dev.33.33."
+    },
+    "ui.pad_triggers.usb": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui.input"
+        ]
+      },
+      "api": [
+        "kiln.ui.input trigger_play",
+        "kiln.ui.input trigger_get",
+        "kiln.ui.input trigger_state"
+      ],
+      "evidence": [
+        "native/services/ui/rumble.cpp#trigger_play",
+        "native/services/ui/rumble.cpp#trigger_get",
+        "native/services/ui/rumble.cpp#trigger_state"
+      ],
+      "confidence": "checked",
+      "note": "Touches no game memory: resistance, weapon and vibration effects on L2 and R2 of a wired DualSense, in the output report of ui.pad_rumble.usb and with its readiness, slots and refusals. A trigger that Kiln set is released when its effect or owner ends, at a world change, on focus loss, when the slot is left to XInput or Steam, at the exit and at a crash. The bits that make a trigger's bytes valid were measured on a DualSense (firmware 0630) with a test program. The effects were then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
     },
     "ui.focus_full_cue": {
       "kind": "sigdb-feature",
@@ -3566,6 +4036,57 @@
       "confidence": "checked",
       "note": "world captures (0.2.0-dev.33.3): the picture of the world before the game draws its HUD, copied from the colour input of the game's upscaler pass (FSR 3, DLSS/DLAA or the game's third kind) by the world-faces depth tap; no pass (anti-aliasing that does not upscale), a colour format the copy does not read, or no pass for 2 seconds refuses the capture with NoWorldSource, never a fallback to the presented picture. The links go in only when a world capture or a depth batch asks; the service lowers the row when the colour's layout check, a link or the tap fails. Measured statically on 5 clients; not yet seen in a running game"
     },
+    "render.scene_picture": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 4,
+      "inputs": {"capabilities": ["render.capture_world", "ui.native_images"]},
+      "writes": [
+        {
+          "what": "a Kiln-owned image of the game's graph for each render texture a mesh shows, declared in the upscaler pass as the FSR 3 branch declares its own output; Kiln's command of that pass (render.capture_world) also copies the colour and, where it is wanted, the depth into it",
+          "via": ["preview/ImageAllocate", "preview/ImageRelease", "upscale/client.DeclareUse", "upscale/client.FlushBarriers"],
+          "constants": ["upscale/client.fsr.output_kind", "upscale/client.fsr.output_use"],
+          "at": "native/services/ui/faces_depth.cpp#tap"
+        }
+      ],
+      "api": ["SceneMesh.SetTexture", "SceneMesh.ReadTexture", "Render.MeshTexturesAvailable", "kiln_render.h mesh_texture", "kiln_render.h mesh_texture_read"],
+      "evidence": ["sigdb/symbols/client.d/scene-picture.json#render.scene_picture", "native/services/ui/scene_picture.cpp#keep", "native/services/ui/mesh_draw.cpp#texture", "native/services/ui/tests/scene_picture_sigdb_test.py#run"],
+      "confidence": "checked",
+      "note": "A picture of the world on a mesh (1.0): colour, depth, camera, frame and used size of the newest finished picture. Nothing is linked, made or copied before a mesh shows a texture. Without the row only the meshes go without; every other world capture stays. Read on client 27410447; not yet seen in a running game"
+    },
+    "render.view_target": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 3,
+      "inputs": {"capabilities": ["ui.native_images"]},
+      "writes": [
+        {
+          "what": "a Kiln-owned colour and D32 image of the game's graph for a second view to be drawn into, given back after the last frame that used them",
+          "via": ["preview/ImageAllocate", "preview/ImageRelease"],
+          "constants": ["preview/target.usage", "render/view_target.depth_format", "render/view_target.depth_start"],
+          "at": "native/services/ui/native_images.cpp#make_image"
+        }
+      ],
+      "evidence": ["sigdb/symbols/client.d/view-target.json#render.view_target", "native/services/ui/scene_picture.cpp#keep_target"],
+      "confidence": "checked",
+      "note": "Kiln-internal (1.0). Colour and depth, or neither. Read on client 27410447; not yet used in a running game"
+    },
+    "render.work_time": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 2,
+      "inputs": {"capabilities": ["render.gpu_frames"]},
+      "hooks": [
+        {"symbol": "render/FrameStampsReset", "mode": "observe", "at": "native/services/ui/work_time.cpp#read"}
+      ],
+      "api": ["Render.ReadFrameCost", "kiln_render.h work_read"],
+      "evidence": ["sigdb/symbols/client.d/frame-stamps.json#render.work_time", "native/services/ui/work_time.cpp#on_reset", "native/services/ui/work_time_core.h#Core::finished"],
+      "confidence": "checked",
+      "note": "What a frame costs (1.0): the game's own time stamps of its command lists, read by Kiln before the game clears them, without waiting. The link goes in with the first question and out two seconds after the last. Without the row Kiln's processor time is still counted. Read on client 27410447; not yet run in a game"
+    },
     "render.surface_pass": {
       "kind": "service-row",
       "sides": [
@@ -3701,6 +4222,187 @@
       ],
       "confidence": "checked",
       "note": "Requires an equipped character in the client world. A server or an older table reports unavailable."
+    },
+    "kiln.internal.ui.memory": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp#memory_video",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/services/ui/vk.cpp#vk_video_memory",
+        "native/core/src/api.cpp#api_service_managed_host"
+      ],
+      "confidence": "checked",
+      "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
+    },
+    "kiln.internal.ui.glyphs": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp#glyphs_read",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/core/src/api.cpp#api_service_managed_host"
+      ],
+      "confidence": "checked",
+      "note": "Letters of the overlay's fonts as small pictures, for the texts Kiln.Ui puts on things in the world. Read from the overlay's own font atlas in memory: no game hook, nothing drawn."
+    },
+    "kiln.ui.native": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.native_pass"
+        ]
+      },
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_native.h",
+        "native/services/ui/native_pass.cpp#native_pass_table"
+      ],
+      "confidence": "checked",
+      "note": "Client-only service for drawing inside the game's immediate-mode UI passes with automatic widget/layer/scroll/draw-order unwind, UI owner key-hint count restoration, text-field keyboard cleanup, and native recorded draw lists. Idle with zero hooks until a mod subscribes or sets a list. Not yet tried in a real game."
+    },
+    "ui.native_pass": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass"
+        ],
+        "constants": [
+          "ui/hint.entry",
+          "ui/hint.list",
+          "ui/hint.count",
+          "ui/ctx.draw_key",
+          "ui/dl.draw_key",
+          "ui/dl.xform_flag"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/PlayStateUi",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/SpatialHud",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapCanvasDraw",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapFilterMenu",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "skills/TreePage",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/TextInputDialog",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/GameUiFrame",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        }
+      ],
+      "writes": [
+        {
+          "what": "UI owner settings key-hint count restored to its pre-pass value, UI context/draw-list draw sort key and batch flag temporarily overridden and restored, and text-field keyboard flags cleared on close or fault",
+          "via": [
+            "ui/UiChildFrame",
+            "ui/UiFrameEnd",
+            "ui/NativeTextLine",
+            "ui/NativeTextDraw",
+            "ui/DrawImageColour",
+            "ui/SubLayerPush",
+            "ui/SubLayerPop",
+            "ui/CloseKeyboard"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_key_hint"
+        }
+      ],
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass_core.h",
+        "native/services/ui/native_pass.cpp",
+        "managed/services/Kiln.Ui/NativePanel.cs"
+      ],
+      "confidence": "checked",
+      "note": "Lazy per-part hooks installed only while a pass or recorded list is active on that part; not yet tried in a real game."
+    },
+    "ui.native_pass.option": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass.option"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Draws a Settings-style two-choice toggle row in the game's UI frame",
+          "via": [
+            "ui/SettingOptionBool"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_toggle"
+        }
+      ],
+      "api": [
+        "NativeUiDraw.Toggle"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass.cpp#t_draw_toggle"
+      ],
+      "confidence": "checked",
+      "note": "Optional Settings-style two-choice toggle row (doSettingOptionWidget<bool>); when missing on a build, NativeUiDraw.Toggle returns false while all other native UI drawing stays available."
     }
   }
 }

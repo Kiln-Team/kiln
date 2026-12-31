@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // CreatureRef.VisibilityRange and CreatureRef.VisibilityRangeInfo (since 0.2.0-dev.33.37) over a fake kiln.world.relevance table:
 // live effective metres across Normal/FarCulling/AlwaysRelevant/Custom, KeyNotFoundException on missing entity for
-// VisibilityRange, null for VisibilityRangeInfo, and thread/capability checks.
+// VisibilityRange, null for VisibilityRangeInfo (including late calls of an unloaded mod), and thread/capability checks.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -107,6 +107,24 @@ public sealed unsafe class CreatureVisibilityRangeTests
             Assert.Throws<KeyNotFoundException>(() => _ = Creatures.Of(e).VisibilityRange);
             Assert.Null(Creatures.Of(e).VisibilityRangeInfo);
         });
+    }
+
+    [Fact]
+    public void Late_call_of_an_unloaded_mod_returns_null_on_VisibilityRangeInfo_without_reading()
+    {
+        WithTable(() =>
+        {
+            var gone = new ModContext(new ModInfo("vis-late", "vis-late", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath());
+            gone.Retire();
+            var saved = ModContext.CurrentMod;
+            ModContext.CurrentMod = gone;
+            try
+            {
+                Assert.Null(Creatures.Of(new EntityId(401)).VisibilityRangeInfo);
+            }
+            finally { ModContext.CurrentMod = saved; }
+            Assert.Equal(0, _reads);
+        }, tick: false);
     }
 
     [Fact]

@@ -82,7 +82,7 @@ public sealed class CreaturesContractTests : ContractTest
         Assert.False(Creatures.Available);
         Assert.Null(Creatures.Status);
         AssertOffline("kiln.creatures");
-        foreach (var name in (string[])["creatures.ai", "creatures.arsenals", "creatures.attacks", "creatures.rules", "creatures.commands"])
+        foreach (var name in (string[])["creatures.ai", "creatures.arsenals", "creatures.attacks", "creatures.rules", "creatures.commands", "creatures.foot_lead"])
             AssertOffOffline(name, "needs kiln.creatures");
     }
 

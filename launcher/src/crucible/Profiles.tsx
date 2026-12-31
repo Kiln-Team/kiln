@@ -10,22 +10,30 @@ import type { CrucibleUpdate, PackInstance, PackLacking, ProfileId } from "../ap
 import { useGame, useProfiles } from "../api/hooks";
 import type { MenuItem } from "../ui";
 import { t, useT } from "../i18n";
+import { packUndoError } from "../modInstall";
 import { Button, Card, Modal, fmtAgo, toast } from "../ui";
 import EMPTY from "../assets/crucible/empty.webp";
 import { anyChange, countsOf, coverFor } from "./code";
 import { LinkRows, changeWords, startShare } from "./Share";
 import { refreshCrucible, useCrucibleUi, useInstances, useShareRun, useShared, useUpdates } from "./state";
 import { repairLabel, repairPack } from "./Preview";
+import { kilnOld } from "./KilnOld";
+import { heldWhy } from "./linked";
+import { useQueued } from "./Update";
 export { usePackLacking } from "./state";
 
 /** The line under an instance's name: its pack and version, when it was installed or updated, an update waiting. */
 export function PackLine({ instance, update, profileId }: { instance: PackInstance; update: CrucibleUpdate | null; profileId: ProfileId }) {
   const t = useT();
   const open = useCrucibleUi((s) => s.openUpdate);
+  // an update that was tried and did not go in says why here
+  const queued = useQueued(profileId);
+  const held = queued.data?.why;
   return (
     <span className="k-item-sub" data-testid="crucible-pack-line">
       {t("crucible.profiles.line", { name: instance.name, version: instance.version, ago: fmtAgo(instance.updated ?? instance.installed) })}
-      {update && <> · <button type="button" className="k-link" onClick={() => open(profileId)} data-testid="crucible-profile-update">{t("crucible.profiles.updateReady", { version: update.to.version })}</button></>}
+      {update && <> · <button type="button" className="k-link" onClick={() => open(profileId)} data-testid="crucible-profile-update">{t("crucible.profiles.updateReady", { version: update.to.version })}</button>{kilnOld(update.kiln) && <> · {kilnOld(update.kiln)}</>}</>}
+      {held && <span className="k-tone-warn" data-testid="crucible-profile-held"> · {t("crucible.linked.waiting", { version: queued.data!.version, why: heldWhy(held) })}</span>}
     </span>
   );
 }
@@ -35,14 +43,15 @@ async function undoUpdate(qc: QueryClient, profileId: ProfileId, instance: PackI
     await api.packUndo(profileId);
     refreshCrucible(qc, gameId);
     toast.ok(t("crucible.update.undone", { name: instance.name, version: instance.previous ?? "" }));
-  } catch (e) { toast.error(e, t("crucible.update.undoFailed")); }
+  } catch (e) { toast.error(packUndoError(e), t("crucible.update.undoFailed")); }
 }
 
 /** The instance's entries in the row's menu. `lacking` (usePackLacking): mods of its installed version missing from the
  *  Library, Download missing mods for a Crucible instance (one from a file takes them from its file, in its preview). */
 export function packMenu(profileId: ProfileId, instance: PackInstance, update: CrucibleUpdate | null, gameId: string | null, qc: QueryClient, loaded: boolean, uninstall: () => void,
   lacking?: PackLacking | null): MenuItem[] {
-  const repair = lacking && lacking.missing.length > 0 && instance.crucible?.version;
+  // from Crucible, or with only linked mods missing (an instance from a file needs no file for those)
+  const repair = lacking && lacking.missing.length > 0 && (instance.crucible?.version || (lacking.linked ?? 0) === lacking.missing.length);
   return [
     ...(repair ? [{ label: repairLabel(lacking), onSelect: () => void repairPack(qc, gameId, profileId, instance.name).catch(() => {}) }] : []),
     ...(update ? [{ label: t("crucible.profiles.seeUpdate"), onSelect: () => useCrucibleUi.getState().openUpdate(profileId) }] : []),
@@ -95,7 +104,7 @@ export function CruciblePacksCard() {
                 <span className="kcr-thumb" style={{ backgroundImage: "url(" + coverFor(i.crucible?.pack ?? i.pack) + ")" }} aria-hidden />
                 <span className="k-stack" style={{ gap: 1, flex: 1, minWidth: 0 }}>
                   <span className="k-item-title k-ellipsis">{i.name} <span className="k-muted" data-menu-copy={i.version}>{i.version}</span></span>
-                  <span className="k-item-sub">{t("crucible.profiles.asProfile", { name: name(pid) })}</span>
+                  <span className="k-item-sub">{t("crucible.profiles.asProfile", { name: name(pid) })}{u && kilnOld(u.kiln) && <> · {kilnOld(u.kiln)}</>}</span>
                 </span>
                 {u && <Button size="s" data-menu-action="" onClick={() => open(pid)}>{t("crucible.profiles.updateTo", { version: u.to.version })}</Button>}
               </li>

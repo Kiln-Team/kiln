@@ -52,6 +52,9 @@ Every mod you have installed, of every framework Kiln runs (Kiln, ShroudForge, E
 each with its icon (or its framework's emblem), its name, its author and framework, its version and its state: **On**,
 **Off**, **Error** or **Needs restart**. The launcher handles versions and updates, so there is no "Update" here.
 
+- **At large sizes** (since 1.0), where the list and the mod's page would not fit side by side, the page shows one of
+  them: choosing a mod opens its page over the list, and **‹ Mods** at its top, **Back** or **Left** brings the list back
+  with that mod selected. A long name in the list takes the version's place before it is cut with "…".
 - **Search** names, authors and frameworks as you type. The **X** in the box clears it. **Ctrl+F** or **Y** (Triangle)
   jumps to the box.
 - From a focused mod, press **Right** on the keyboard or D-pad to focus its main action. If the launcher has
@@ -99,6 +102,11 @@ each with its icon (or its framework's emblem), its name, its author and framewo
 - **Mods that did not start.** When any mod did not start, the first main menu of a start shows one notice: "Kiln: 3 mods
   did not start. See Mods in the Kiln menu, or the launcher's Play page." Open Mods here to see which ones are in
   **Error** (a mod that failed to start or whose folder is missing); the launcher's Play page names each with its reason.
+- **Skipped mods** (since 1.0). A mod the game crashed in while it was starting is left out of the next start and shows as
+  **Skipped**, and so is one whose start was cut off twice in a row; its page says which. **Try again** there takes it off
+  the list: in the main menu a Kiln mod starts at once; in a world, and for any other mod, it starts at the next start of the
+  game. A changed mod file does the same by itself. The launcher's Play page lists the same mods, and also names a mod that
+  is started all the same because a world would lose things without it.
 
 **The "What's new" window** (since 0.2.0-dev.32.28). When a Kiln mod you have updates, and its author wrote notes for
 the new version, the main menu shows them once, in one window for every mod that updated: each mod's icon, its name,
@@ -217,12 +225,30 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   columns, so a new choice replaces the old one.
 - **Reset** restores the selected cell to its default. **Unbind** clears that cell. You can also reset a mod's
   entire group after confirming. Saving changes in older Kiln versions can discard the extra shortcuts.
-- **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel's
-  buttons, **Up** and **Down** to move between them, and **Left** to go back to the row.
+- **A second key** (since 1.0): an action can have one more key in each column, so that two keys do the same thing (Esc
+  and a mouse side button, say). Select a cell and choose **Add a second key** (Keyboard) or **Add a second button**
+  (Controller) in the side panel: a new cell appears under it and waits for your press. With the mouse you can also
+  choose it while a cell says **Listening…**, and the key in that cell stays as it was. A listening cell takes the
+  keyboard's and a controller's presses as the new key, so without a mouse, select the cell without choosing it. At a
+  large Kiln size the buttons read **Add key** and **Add button**, and a tip has the whole label. A key the action
+  already has is refused, and Kiln keeps waiting. To take a second key away, select its cell and choose
+  **Remove this key** or **Remove this button**; resetting the mod's group takes it away too. Click modifiers, the chat
+  log, the menu's own key and EMF mods' keys have none. A shortcut that works only inside a mod's windows takes a
+  second keyboard key, but no second button.
+- **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel: its
+  clash rows when it lists any (below), else its buttons; **Up** and **Down** to move between them, and **Left** to go back
+  to the row.
 - A controller combination is "hold, then press": **RT + RB** fires when you hold RT and press RB. The side panel says
   which button to hold for the action shown.
 - Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more
   when there are several); the side panel lists them all, and the Keys tab shows a dot while any key clashes.
+- **Solve a clash from the side panel** (since 1.0): each row of the panel's list has two controls. Choose the **key cap**
+  to change that action's key right there: it waits for the new key as a cell does (the same question when the new key is
+  used too, the same **Esc** and controller rules), and the panel stays where it is, so you see at once whether the clash is
+  gone. Choose the **name** to go to that action's cell; if the search or a filter hides it, Kiln turns off only what hides
+  it and says so. While a new key is asked about, choosing a row keeps the old key and goes there. A key that can't be
+  changed (a locked setting of an EMF mod) has a plain cap and says why. More rows than fit scroll. With a keyboard or a
+  controller, **Right** from a row's last cell goes to the first of these rows, **Down** on to the buttons, **Left** back.
 - **ShroudForge's own window** (since 0.2.0-dev.33.42): while ShroudForge's window runs beside the game, the key that opens it is a
   row in the **ShroudForge** group and clashes like any other. ShroudForge reads the keyboard itself, so its key and a mod's action on
   the same key both act on one press. That row is only shown: its key is set in ShroudForge's own window (**Compatibility >
@@ -253,6 +279,8 @@ mod's name, then **Line boxes**, the boxes Kiln keeps for the lines mods show at
 their state (*Moved*, *Scaled x1.25*, and a **Hidden** badge); untouched ones show *As it belongs* in the side panel. A part the
 game has not shown yet (such as the boss bar) is greyed with the reason.
 
+- **Layouts**, at the top of the list, keeps where your windows and HUD pieces are under a name: **Save layout**, **Use**, **Undo**,
+  and **Copy** and **Paste** to share one as a short text ([your layouts](ui.md#your-layouts-since-10)).
 - **Hide** / **Show** (**H**, or **X** / Square on a controller) and **Reset** work on the chosen row and apply at once. **Reset
   all** puts every entry back where it belongs. They need no screen of their own, so they work in the pause menu too.
 - **Arrange on screen** (**A**, or **Y** / Triangle) closes the menu and opens the arrange mode over your game (below). It

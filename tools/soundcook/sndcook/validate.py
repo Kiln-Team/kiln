@@ -77,19 +77,10 @@ def _check_batch(exe, jobs):
         offset = end
 
 
-def _fallback(reason):
-    try:
-        print(f"soundcook: compiled check {reason}, using Python for sound checks", file=sys.stderr, flush=True)
-    except (OSError, ValueError):
-        pass
-
-
-def checked_sounds(jobs, workers=MAX_SOUNDS):
+def checked_sounds(jobs):
     """Yield in recipe order. Retain one batch, or one large sound, only while the helper works."""
     exe = os.environ.get("KILN_COOK_SOUNDS")
     if not exe or not os.path.isabs(exe) or not os.path.isfile(exe):
-        if exe or os.environ.get("KILN_COOK_VERSION"):
-            _fallback("unavailable")
         yield from jobs
         return
     batch, size = [], 0
@@ -99,18 +90,12 @@ def checked_sounds(jobs, workers=MAX_SOUNDS):
         try:
             _check_batch(exe, batch)
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError):
-            _fallback("did not start or return a valid answer")
             exe = None  # this cook continues in Python, including later batches
         yield from batch
         batch.clear()
         size = 0
 
-    for index, j in enumerate(jobs, 1):
-        if j.get("skipped"):  # nothing cooked, nothing to check (recipe._skip)
-            if batch:
-                yield from flush()
-            yield j
-            continue
+    for j in jobs:
         if not exe:
             yield j
             continue
@@ -126,7 +111,7 @@ def checked_sounds(jobs, workers=MAX_SOUNDS):
             continue
         batch.append(j)
         size += length
-        if size >= BATCH_BYTES or len(batch) == MAX_SOUNDS or index % workers == 0:
+        if size >= BATCH_BYTES or len(batch) == MAX_SOUNDS:
             yield from flush()
     if batch:
         yield from flush()

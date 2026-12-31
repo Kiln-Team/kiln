@@ -4,7 +4,7 @@ using System.Collections;
 namespace Kiln;
 
 // The water one history entry recorded, a patch per column and call. While the entry is made they are plain WaterPatch
-// objects. An entry that goes into history is packed (since 0.2.0-dev.33.45): a big lake is a hundred thousand columns, and
+// objects. An entry that goes into history is packed (since 1.0.2): a big lake is a hundred thousand columns, and
 // as objects with three arrays each they held about 46 bytes for every cell until the player left. Packed, a column is one
 // row of a table and a cell is 6 bytes. Nothing is lost: a patch reads back as it was recorded. Tick thread, as history is.
 internal sealed class WaterLog : IReadOnlyList<WaterPatch>
@@ -19,9 +19,6 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
     public int Count => _packed is null ? _open.Count : _count;
     /// <summary>One patch. Packed: a copy, so change its credits with <see cref="SetCredit"/>.</summary>
     public WaterPatch this[int index] => _packed is { } blocks ? blocks[index / BlockColumns].Read(index % BlockColumns) : _open[index];
-    /// <summary>The column a patch is in.</summary>
-    public (int X, int Z) ColumnOf(int index) =>
-        _packed is { } blocks ? blocks[index / BlockColumns].At(index % BlockColumns) : (_open[index].Box.X, _open[index].Box.Z);
     /// <summary>The recorded cells, dry ones of a column included.</summary>
     public long Cells => _packed is null ? _open.Sum(p => (long)p.Before.Length) : _cells;
     /// <summary>What the record takes in memory, about.</summary>
@@ -33,6 +30,7 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
     public long Volume => _packed is null ? _open.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c))) : _packed.Sum(b => b.Volume);
 
     public void Add(WaterPatch patch) { Unpack(); _open.Add(patch); }
+    public void EnsureCapacity(int patches) { Unpack(); _open.EnsureCapacity(patches); }
     public void RemoveAll(Predicate<WaterPatch> match) { Unpack(); _open.RemoveAll(match); }
     public int Credit(int index, int cell) =>
         _packed is { } blocks ? blocks[index / BlockColumns].Credit(index % BlockColumns, cell) : _open[index].Credits[cell];
@@ -75,6 +73,7 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
         private readonly ushort[] _before, _after;  // the cells From..From + Kept of each column, one after the other
         private readonly short[]? _credits;
         private readonly int[]? _wide;  // instead, where a composed credit does not fit a short
+        private readonly sbyte[]?[]? _directions;  // of the columns that hold additions and removals both (WaterPatch.Directions)
         private readonly List<WaterRules[]> _rules = new();
         internal long Cells { get; }
         internal long Bytes { get; }
@@ -93,6 +92,7 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
                 for (var i = first; i < end; i++) wide |= p.Credits[i] != (short)p.Credits[i];
                 // Columns of one call share their rules, and so do most neighbours of a group.
                 if (_rules.Count == 0 || !_rules[^1].AsSpan().SequenceEqual(p.Rules)) _rules.Add(p.Rules);
+                if (p.Directions is { } both) (_directions ??= new sbyte[count][])[c] = both;
                 _columns[c] = new(p.Box.X, p.Box.Y, p.Box.Z, p.Before.Length, first, end - first, kept, _rules.Count - 1);
                 kept = checked(kept + end - first);
                 Cells += p.Before.Length;
@@ -109,12 +109,12 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
                     if (_wide is null) _credits![at.At + i] = (short)p.Credits[at.From + i];
                     else _wide[at.At + i] = p.Credits[at.From + i];
             }
-            Bytes = 32L * count + (wide ? 8L : 6L) * kept + 32L * _rules.Count + 200;
+            Bytes = 32L * count + (wide ? 8L : 6L) * kept + 32L * _rules.Count + 200
+                + (_directions?.Sum(d => 8L + (d is null ? 0 : 24 + d.Length)) ?? 0);
         }
         internal long Volume => _wide?.Sum(c => (long)Math.Abs(c)) ?? _credits!.Sum(c => (long)Math.Abs((int)c));
         private static bool Empty(WaterPatch p, int i) => p.Before[i] == 0 && p.After[i] == 0 && p.Credits[i] == 0;
 
-        internal (int X, int Z) At(int column) => (_columns[column].X, _columns[column].Z);
         internal WaterPatch Read(int column)
         {
             var at = _columns[column];
@@ -123,7 +123,7 @@ internal sealed class WaterLog : IReadOnlyList<WaterPatch>
             Array.Copy(_after, at.At, after, at.From, at.Kept);
             var patch = new WaterPatch(new(at.X, at.Y, at.Z, 1, at.Height, 1), before, after) { Rules = _rules[at.Rules] };
             for (var i = 0; i < at.Kept; i++) patch.Credits[at.From + i] = _wide is null ? _credits![at.At + i] : _wide[at.At + i];
-            return patch;
+            return patch.WithDirections((sbyte[]?)_directions?[column]?.Clone());
         }
         internal int Credit(int column, int cell)
         {

@@ -19,7 +19,6 @@
 // reflection: on when the reads are on and the exact profile's write gate is enabled and locates the change-tracking
 // bits (the world.ecs_write row says which failed). Committed-write events are drained on the server tick (Pre) and at
 // the server world's STOPPING; an owner that retires ends its subscriptions and its calls answer stale.
-#include "../owner_retire.h"
 #include <atomic>
 #include <vector>
 #include <cstring>
@@ -81,7 +80,7 @@ uint64_t epoch_of(void*, KilnOwner owner) { return g_epochs.current(owner); }
 uint64_t open_epoch(void*, KilnOwner owner, uint64_t epoch) { return g_epochs.open(owner, epoch); }
 void writer_retire(KilnOwner owner);
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
-    kiln::retire::mark(owner);  // programs and tracked writes of this owner stop here
+    client_lifetime_retire(owner);
     writes_owner_retire(owner);
     g_epochs.retire(owner);
     writer_retire(owner);

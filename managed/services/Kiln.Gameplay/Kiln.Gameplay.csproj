@@ -7,10 +7,11 @@
     <AssemblyName>Kiln.Gameplay</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591;KILNX038</NoWarn>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
+    <InternalsVisibleTo Include="Kiln.Terrain.Tests" />
     <!-- the lab test's missing-items part (mods/tests/repl-test) posts a toss through the gate -->
     <InternalsVisibleTo Include="ReplTest" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />

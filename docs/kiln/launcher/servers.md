@@ -115,6 +115,23 @@ btrfs/XFS; config, saves, logs, Kiln and dinput8.dll are not copied), runs `stea
 (progress from its `progress:` lines), writes `enshrouded_server.json` (name, port), creates the prefix (`wineboot -i`,
 `Graphics=null`). Kiln goes in afterwards with `server_deploy` (a runtime bundle through `kiln_manage::install`).
 **Import** (`server_import`): a Steam library folder becomes a steam record; any other folder a kilnctl instance.
+**Duplicate** (1.0.0; `server_duplicate_plan`, `server_duplicate`; `kiln_manage::server::duplicate`): a second server from
+one on this PC, to try mods on. The same game files, Kiln version, mods, their settings and the server's settings, in a
+folder of its own.
+- Its own: name, id, folder, ports, backup folder, Wine prefix (made at its first start), install id, server id, control
+  key, and a new password for every player group that had one. If the first server uses a launcher profile, the copy
+  gets a copy of that profile; where that can't be made, the result says so. Tokens, keys, passwords and the fixed server
+  id in that profile's settings are emptied too and named (`profile config/<file> <key>`).
+- Left out, and named in the result: the data folders of Kiln.Admin, Kiln.Network and Kilnwarden, and any token, key or
+  password in a settings file (the value is empty in the copy). Kilnwarden has to be set up again there. A secret a mod
+  keeps inside its own folder under `kiln/mods` is not looked for.
+- The world is off at first: a test server without it can't be mistaken for the real one, and the copy is small. With
+  it, a running server's world comes from its last whole save: the files are copied between two looks that find nothing
+  written, and every world file of the copy is checked.
+- Room: on btrfs and XFS both servers share the unchanged files and the copy takes almost none. Elsewhere it is a full
+  copy (no hard links: a change on one server would change the other). The free space is checked before.
+- The first server is only read; its own start and update wait until the copy is made. The copy is built beside its place
+  and moved there in one step, and listed last. A failure or Cancel deletes everything made until then.
 **Remove** forgets the server; `deleteFiles` also deletes its folder and its own prefix and backups (never a Steam install,
 never while it runs). Only backups with this server's complete name go, even in its default backup folder.
 A custom prefix or one shared with another server stays. If another server keeps its world or other files in this
@@ -226,6 +243,15 @@ this server" with **Repair** (stop, `server_deploy` of the installed version's b
 start again), and a support report gets the finding `server-kiln-silent`. The Servers list's ··· menu offers **Reinstall
 Kiln** for a server on the newest Kiln (the same version again), where its **Update Kiln** used to stay greyed out.
 
+(1.0.0) When a running local server has loaded mods that defined new building or terrain materials while it ran,
+`ServerStatus.pendingMaterials` (`kiln_manage::server::pending_materials`) reports their count and mods (`id`, display
+`name` when known, `count`): `kiln/data/worldtables/pending/<mod>/<block>.json` entries (`buildingMaterials` or
+`terrainMaterials`) whose `(mod, block)` is not in this start's `kiln/data/worldtables/status.json` `materials` or
+`refused` (nor unchanged boot `errors`) and whose mod is loaded in a fresh `kiln/state/mods.json`. Absent when none
+wait, while stopped/starting, when `status.json` or `mods.json` is missing, stale, unreadable, or `off`, and for
+remote/rented servers. The server's pages show a "Restart needed" banner with the count, mod names and the page's own
+**Restart** button (`PendingMaterialsNotice.tsx`).
+
 Windows' "prefer system images" rule (the image-load mitigation PreferSystem32Images) makes the loader take a DLL from
 System32 before the exe's folder, and every process passes it on to the processes it starts; a creation attribute cannot
 turn it off for a child. A launcher that inherited it (from its installer, started by a program that had it) would start
@@ -288,6 +314,13 @@ local servers). It holds the shared admin session while the server runs. (0.2.0-
 in mono, shortened in the middle (the whole path on hover), with Open folder and Copy path; a remote or rented server
 shows its host and the folder there, with Copy. Overview shows it too, labelled, and the `···` menu and the server
 list's right-click menu have Open folder for a server on this PC.
+- **overview, "Join at"** (1.0.0; `server_join`, `kiln_manage::server::join`; `pages/servers/ServerJoin.tsx`): for a
+  server on this PC, what players type into the game's "Search by IPv4": `127.0.0.1` for this PC, the IPv4 addresses of
+  the home network (the adapter's name where there are several), VPN addresses marked as such, and the UDP query port,
+  each with a copy button. Adapters of virtual machines and containers are left out. When `ip` in
+  `enshrouded_server.json` names one address, only that one is listed. Friends from outside need the public address and
+  the forwarded port; the launcher asks no outside service for that address and shows it only when an adapter of this PC
+  has it. The addresses are read again every 30 seconds.
 - **overview**: the Console (above) and an aside: step p99 over the last minutes (tick stats), steps per second, max
   step, run by, port, admin endpoint, policy, game and Kiln versions, pid. A local server without Kiln gets a banner
   above them, "Kiln isn't installed" with Install Kiln (the same dialog as the menu; held, with "Stop the server to
@@ -416,7 +449,8 @@ list's right-click menu have Open folder for a server on this PC.
     pack and downloads what the Library lacks of its server part (`crucible_server_preview`; a client-only mod is never
     downloaded for a server): the pack, its creator, version and Crucible's checks, what goes on and what comes off
     the server (mods that change skill costs marked), the settings files it writes into `kiln/config` and its game
-    settings, then "I trust {creator}'s pack". Put on the server is Pack Studio's "Put on a server" flow
+    settings, the server's Kiln when it is too old for the pack (with **Update Kiln**; the pack stays off) or not known,
+    then "I trust {creator}'s pack". Put on the server is Pack Studio's "Put on a server" flow
     (`pages/servers/serverPackPut.tsx`, shared by both): the asks first (taking off a mod that changes skill costs,
     adding one that changes characters, replacing a copy put there by hand), a running server as one flow (stop, put
     on, start again, after "Stop {server} to put the pack on?"), then `crucible_server_put`: the server's mods become
@@ -431,6 +465,10 @@ list's right-click menu have Open folder for a server on this PC.
     asks first ("Stop, apply, start again": players are disconnected until it is back), then runs the change as one
     flow; Cancel changes nothing. A server-only mod (Kilnwarden and the like:
     profiles for players rarely have it) starts unticked when it would come off.
+  - **Updating** (direct builds): the rows' **Update**, **Update all** above the list, what waits for a restart and
+    what the last start loaded, and the server's automatic switch ([catalog.md](catalog.md), "On a server";
+    `src/modInstall/Server.tsx`). The marks below are what a build without it shows, and what such a build's rows keep
+    for a mod the update itself has nothing to say about.
   - **Update marks** (0.2.0-dev.33.2; `pages/servers/serverModUpdates.ts`, `ServerModsPanes.tsx`
     `ServerUpdateMark`/`ServerUpdateLine`): a server mod with a newer version gets a mark beside its version, the way the
     main list marks a mod. Nothing new asks a provider: the marks read the main list's one update result
@@ -488,8 +526,10 @@ list's right-click menu have Open folder for a server on this PC.
       (`{"skills": {"0x4475e8dd": {"costs": 0}}}`), a `skills` registry edit of `cost`, or code that sets
       `PlayerRules.SkillCost` (Kiln.Rules), edits a skill node's `Cost` through the registry (`SkillNodeEntry`), or
       edits the skills' `costs`; read from its JSON and DLLs (a `.kiln`'s
-      entries, never extracted). Removing or switching off such a mod asks first: "Players whose talent trees rely on
-      this mod's cheaper skills will have their whole tree reset by the game when they next join." "Keep the mod" is
+      entries, never extracted). Removing or switching off such a mod asks first: "Players whose skill trees rely on
+      this mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come
+      back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead."
+      ([what a Kiln 1.0 server does](../services/skills.md#a-tree-over-its-skill-points-since-100)) "Keep the mod" is
       the first button; with other mods in the change, "Keep <mod>, remove the rest".
     - `changesCharacters`: the mod changes characters (or, since 0.2.0-dev.32.27, the world) when players join; the
       text is what it does. The mod says so itself with `joinEffects` in its `kiln.mod.json`
@@ -597,26 +637,28 @@ list's right-click menu have Open folder for a server on this PC.
   and checked first; then the current save, Kiln's records of the world and every other file of `kiln/data` the backup
   replaces move to `<backup_dir>/before-restore-<stamp>/`, all of it or nothing. Since 0.2.0-dev.33.31 that folder is on
   the list too ("before restore") and is restored the same way, and a restore that a power cut or a closed Kiln cut short
-  is taken back: the next start through the launcher or `kilnctl`, restore, backup, update or world
-  reset first puts back what was there and says so, and what is in its place by then goes to a `before-restore` folder of
-  its own. A world whose save files changed after the cut (the server was started without Kiln, or files were changed by
-  hand) stays as it is, and so does one Kiln cannot tell about (it goes by the files' contents, not
-  their times): the line then names the `before-restore` folder on
-  the list with what was there before the restore. The exception is a new world the game made because it found none, saved
-  for ten minutes at most: that one gives way to the world from before. (`<server folder>/.kiln-restore.json` is
+  is taken back: the next start through the launcher or `kilnctl`, restore, backup, update or world reset first puts back
+  what was there and says so, and what is in its place by then goes to a `before-restore` folder of its own. A world whose
+  save files changed after the cut (the server was started without Kiln, or files were changed by hand) stays as it is, and
+  so does one Kiln cannot tell about (by the files' contents): the line then names the `before-restore` folder on the list
+  with what was there before the restore. The exception is a new world the game made because it found none, saved for ten
+  minutes at most: that one gives way to the world from before. (`<server folder>/.kiln-restore.json` is
   there while a restore moves files. If what it put aside cannot be found, the start is refused and says which disk or
   folder is missing, unless the world's files changed since.) A restore that was cut off before that, while it still
   unpacked, changed nothing, but left a whole copy of the backup in `<server folder>/.kiln-restore-<uuid>/`: the next start
-  through the launcher or `kilnctl` deletes it and says so (since 0.2.0-dev.33.45; before, only the next restore did), never
+  through the launcher or `kilnctl` deletes it and says so (since 1.0.2-beta.1; before, only the next restore did), never
   while a restore is still at work. The records are exchanged with the save,
   also when the backup lacks them: `kiln/data/worlds`, and with a tarball `worldtables/worlds`, `kiln.build/regions`,
-  `kiln.build/transient`, `kiln.terrain` and `spawn` too. While running, a Kiln.Saves backup is staged
+  `kiln.build/transient`, `kiln.terrain` and `spawn` too. A Kiln.Saves backup does not include `kiln.build/transient` or
+  `spawn` (use a stopped-server tarball when those must travel); restoring one leaves them as they are and says so. While running, a Kiln.Saves backup is staged
   for the next start (`backup_restore`); tarballs need a stopped server. Steam servers keep tarballs in
   `<data>/backups/servers/<id>/`, never inside the Steam library. Since 0.2.0-dev.32.9 a third kind, marked "before
   mods off": `<backup_dir>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods
   ([dedicated-servers.md](../dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)).
   It is restored only with the server stopped, file by file and all or nothing, after a backup of what it replaces
-  (listed as `before-restore-<stamp>`). Since 0.2.0-dev.32.14 a fourth, marked "before a new game version":
+  (listed as `before-restore-<stamp>`); since 1.0 it also carries `kiln.build/transient` and `spawn` under `worldFiles`
+  (setting replaced or extra live files aside as `<name>.before-restore-<stamp>`, while older backups without
+  `worldFiles` leave them alone and say so). Since 0.2.0-dev.32.14 a fourth, marked "before a new game version":
   `<server>/kiln/backups/new-build/<stamp>-<build>/`, made by Kiln's core at the first start of a server build it has no
   verified record of, whoever started the server
   ([dedicated-servers.md](../dedicated-servers.md#a-new-game-versions-first-start-backs-up-the-world-first-020-dev3214)),
@@ -1022,6 +1064,9 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
 `detail {op, transport, kapCode}`, `busy`, `timeout`.
 
 ## Tests
+- "Join at" and Duplicate (1.0.0): `cargo test -p kiln-manage --all-features --lib -- server::join server::duplicate`,
+  `bun test unit/server-duplicate.test.ts`, Playwright `tests/server-join.spec.ts` and `tests/server-duplicate.spec.ts`
+  (mock).
 - After a launcher restart (0.2.0-dev.32.14): `cargo test -p kiln-manage --features server,admin --lib server::adopt`
   (adoption by pid, program and start against a fake process table: a reused pid, another folder, a 32.13 state file,
   rights, Keep running), `server::tests::` `a_server_the_launcher_started_is_its_own_again_after_a_restart`,

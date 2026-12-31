@@ -13,7 +13,8 @@
  * Lease life: acquire_control is admission only (Pending). After the component transition is verified the lease is
  * Active and has a new transition_sequence; can_drive(lease, key, transition_sequence) is the only authority to write,
  * checked right before every write (a cached answer grants nothing). Release revokes at once (can_drive false), then
- * restores, then reports Released. Terminal leases stay queryable for 10 minutes of simulation time.
+ * restores, then reports Released. Terminal leases stay queryable for 10 minutes of simulation time, less when a new
+ * lease needs their place: when the table is full, the oldest terminal one of the owner that has the most goes.
  *
  * Body key: (world_epoch, body_generation, entity). world_epoch is the core's server-world session number
  * (KilnSessionInfo.sessions[KILN_WORLD_SERVER], zero-extended): a hosting client's own worlds never change it.
@@ -176,7 +177,8 @@ typedef struct KilnGroundDriveCommand {
     uint32_t jump;       /* 0 or 1: request one jump */
     uint32_t reserved;   /* 0 */
     float pivot;         /* metres ahead of the origin between its feet (the z of KilnFlightVelocity.pivot): the point
-                            this step's turn goes about; 0: the origin, as the game turns it. -16 to 16 */
+                            this step's turn goes about; 0: the origin, as the game turns it. Must be finite. Kiln warns
+                            outside the tested range of -16 to 16 metres. */
     uint32_t reserved2;  /* 0 */
 } KilnGroundDriveCommand;
 
@@ -249,7 +251,7 @@ enum { KILN_FLIGHT_FALLING = 6 };
  * ReadFlight reports KILN_FLIGHT_SUSPENDED with zero velocity and commanded velocity. Its result is
  * KILN_FLIGHT_NOT_READY for a flight Kiln controls, KILN_FLIGHT_NOT_STARTED for one it only watches.
  * For a flight Kiln controls, drive_flight_velocity keeps returning KILN_FLIGHT_ACCEPTED (storing the order for resume, compatible with
- * callers made before mod API 0.2.80); inspect_flight keeps reporting the underlying phase. */
+ * 0.2.0-dev.33.28-33.31 callers); inspect_flight keeps reporting the underlying phase. */
 enum { KILN_FLIGHT_SUSPENDED = 7 };
 
 enum { KILN_TAKE_OFF_LIFT = 0, KILN_TAKE_OFF_RUNNING = 1 };
@@ -314,15 +316,16 @@ enum {
     KILN_FLIGHT_READING_AHEAD = 1u << 5,          /* ahead, ahead_attitude and ahead_seconds are set */
     KILN_FLIGHT_READING_PLACE = 1u << 6,          /* place and max_mps are set: the last order named a place */
     KILN_FLIGHT_READING_STEP_HEIGHT = 1u << 7,    /* only with BODY: body.step_height is set and in force */
-    /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. The flight
-     * keeps the rules it has, no landing answer is prepared for it, and a body the engine flies isn't watched. */
+    /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. No
+     * landing answer is prepared for it, and a body the engine flies isn't watched. */
     KILN_FLIGHT_READING_LOOK_ONLY = 1u << 31,
 };
 
 /* What a creature collides with while it flies: one capsule, in metres from the creature's origin between its feet, in its
  * own space (+X right, +Y up, +Z forward; not scaled with the creature). from and to are the ends of its axis, so it reaches
  * `radius` beyond them. It turns with the creature, nose and roll included, about the point the body turns about: the
- * origin, or KilnFlightVelocity.pivot. Every value finite, radius 0.05 to 8, each coordinate at most 16 from 0, else KILN_ERR_INVALID_ARGUMENT.
+ * origin, or KilnFlightVelocity.pivot. Values must be finite and the radius positive.
+ * Kiln warns outside the tested range of 0.05 to 8 metres for the radius and -16 to 16 metres for each coordinate.
  * It counts from the first step in the air to the last under this flight. On the ground, and after the flight's end, the
  * creature has its usual shape again. Ground right below its feet holds a flying creature up whatever its body.
  * step_height: how far above the feet the game begins to look for that ground, metres, 0 to 8. Ground it finds above the
@@ -388,8 +391,8 @@ typedef struct KilnFlightVelocity {
     float attitude[4];
     /* A size that ends here is accepted. With KILN_FLIGHT_VELOCITY_PIVOT, which needs ATTITUDE: the point of the body that
      * stays where the velocity alone would take it while the body turns to `attitude`, in metres from the origin between
-     * its feet, in the body's own space (+X right, +Y up, +Z forward; not scaled with the creature). Each coordinate finite
-     * and at most 16 from 0, else KILN_ERR_INVALID_ARGUMENT. Kiln adds the feet's way around the point to the velocity of
+     * its feet, in the body's own space (+X right, +Y up, +Z forward; not scaled with the creature). Each coordinate must be
+     * finite. Kiln warns outside the tested range of -16 to 16 metres. Kiln adds the feet's way around the point to the velocity of
      * the same step, so what the body collides with turns about it too. That part is in no velocity Kiln reads back. In a
      * step without an attitude the body levels out about its feet. */
     float pivot[3];
@@ -484,8 +487,9 @@ typedef struct KilnCreatureControlApi {
      * request_id 0, or RequestConflict (out says so). Tick thread. */
     KilnResult(KILN_CALL* acquire_control)(KilnOwner owner, const KilnControlRequest* request, KilnControlState* out);
     /* The complete state of a lease (any owner may read). A retained terminal lease returns its terminal state; an
-     * unknown or expired nonzero handle returns Failed/ExpiredHandle. KILN_ERR_INVALID_ARGUMENT: lease 0, out NULL or
-     * out->size too small. Any thread. */
+     * unknown nonzero handle, or a terminal one no longer retained, returns Failed/ExpiredHandle (a handle is never used
+     * again: it never answers for another lease). KILN_ERR_INVALID_ARGUMENT: lease 0, out NULL or out->size too small.
+     * Any thread. */
     KilnResult(KILN_CALL* query_control)(KilnOwner owner, KilnHandle lease, KilnControlState* out);
     /* *out = 1 only while `lease` is the body's Active winner, belongs to `owner`, and key and transition_sequence
      * match; 0 otherwise (also for an unknown handle). Any thread; check it right before every write. */

@@ -26,7 +26,7 @@ public enum PlayerInputFields : uint
     /// <summary>The game's Sneak action state is available.</summary>
     Sneak = 1 << 4,
 
-    /// <summary>The second button's state is available (see <see cref="PlayerInputButtons.SecondaryButton"/>). Since mod API
+    /// <summary>The second button's state is available (see <see cref="PlayerInputButtons.SecondaryButton"/>). Since Kiln
     /// 0.2.80 (0.2.0-dev.33.37).</summary>
     SecondaryButton = 1 << 5,
 }

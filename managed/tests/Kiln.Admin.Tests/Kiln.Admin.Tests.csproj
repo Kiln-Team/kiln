@@ -9,7 +9,7 @@
     <OutputType>Exe</OutputType>
     <!-- AltarPlaceTests injects a create-then-error kiln.build table into the real managed PlaceProp. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591;KILNX002;xUnit1031;xUnit1051</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;xUnit1031;xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -37,5 +37,7 @@
     <!-- ItemEditsTests: the registry schema Kiln.Admin checks edits against -->
     <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- RaysTests: /rays reads Queries.RayUsage on the test kit's kiln.queries -->
+    <ProjectReference Include="../../services/Kiln.Queries/Kiln.Queries.csproj" />
   </ItemGroup>
 </Project>

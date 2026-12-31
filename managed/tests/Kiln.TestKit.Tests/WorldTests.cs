@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.Loader;
 using TkSaves;
 using Xunit;
 
@@ -296,6 +299,40 @@ public sealed class WorldTests
     }
 
     [Fact]
+    public void AStoppedWorldRaisesOneEventAndCannotAdvanceEvenAtShutdown()
+    {
+        using var folder = new Folder();
+        var since = DateTimeOffset.FromUnixTimeMilliseconds(1798409716000);
+        using (var kiln = On(folder))
+        {
+            kiln.Load<TkSavesMod>();
+            kiln.Step(2);
+            Assert.Null(kiln.Run(() => Saves.SavingStopped));
+            var seen = new List<WorldSavingStoppedEvent>();
+            kiln.Run(() => Events.On<WorldSavingStoppedEvent>(seen.Add));
+            kiln.World.Save();
+            kiln.RunCommand("tk-saves-save");
+            kiln.Step();
+            kiln.World.StopSaving(since);
+            kiln.World.StopSaving(since.AddSeconds(1));
+            kiln.Step(2);
+            var stopped = Assert.Single(seen);
+            Assert.Same(stopped, kiln.Run(() => Saves.SavingStopped));
+            Assert.Equal(since, stopped.Since);
+            Assert.False(string.IsNullOrWhiteSpace(stopped.DisplayName));
+            Assert.False(string.IsNullOrWhiteSpace(stopped.Reason));
+            Assert.Equal(1u, kiln.World.Revision);
+            Assert.Contains(kiln.Lines("tk-saves", "request done:"), l => l.Contains("ok False"));
+        }
+        using var next = On(folder);
+        next.Load<TkSavesMod>();
+        next.Step(2);
+        Assert.Null(next.Run(() => Saves.SavingStopped));
+        Assert.Equal(1u, next.World.Revision);
+        Assert.Equal(2u, next.World.Save());
+    }
+
+    [Fact]
     public void SwitchedOffTheSaveRequestIsRefused()
     {
         using var kiln = new KilnHarness();
@@ -330,5 +367,24 @@ public sealed class WorldTests
         Assert.Equal(SavesReset.RuntimeFields.Length, m.Flags.Length);
         Assert.Equal("CloseWorld", m.CloseWorld.Name);
         Assert.Equal(typeof(bool), m.Closed.FieldType);
+    }
+
+    [Fact]
+    public void TheKitLooksForServicesInItsOwnLoadContext()
+    {
+        const string elsewhere = "OnlyInAnotherLoadContext";
+        var builder = new PersistedAssemblyBuilder(new AssemblyName(elsewhere), typeof(object).Assembly);
+        builder.DefineDynamicModule(elsewhere);
+        using var image = new MemoryStream();
+        builder.Save(image);
+        image.Position = 0;
+        var context = new AssemblyLoadContext(elsewhere, isCollectible: true);
+        try
+        {
+            Assert.Contains(context.LoadFromStream(image), AppDomain.CurrentDomain.GetAssemblies());
+            Assert.Null(KitAssemblies.Loaded(elsewhere));  // a scenario's own Kiln.Saves, or another build's Kiln.Game
+            Assert.Same(typeof(WorldData).Assembly, KitAssemblies.Loaded("Kiln.Saves"));
+        }
+        finally { context.Unload(); }
     }
 }

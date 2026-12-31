@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Host checks of rule publication, ABI compatibility, Shroud floors and the Shroud hook, client ray guards and the flight (its look and ranged
 # weapon since 0.2.0-dev.32.37), NoClip, creative,
-# glider-steering, NoGlider and fall-speed, build-cursor and local-viewer HUD distance hooks, the landing read (0.2.0-dev.32.17), tool tuning, and the altar count's stages.
+# glider-steering, the glider's turn factor and held dive, NoGlider and fall-speed, jumps in the air, updrafts per flight, build-cursor and local-viewer HUD distance hooks, the landing read (0.2.0-dev.32.17), tool tuning, and the altar count's stages.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../build}/rules-guards
@@ -9,7 +9,11 @@ mkdir -p "$out"
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/../../core/abi" -I"$here/../../core/src" \
     -I"$here/../../third_party" -c "$here/../../core/src/services/game_functions_core.cpp" -o "$out/game_functions_core.o"
-"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/../../core/abi" -o "$out/rules_test" "$here/rules_test.cpp"
+# Exercise the actual service entry point, including the Gate notification after hook publication.
+awk '/^kiln_rules_store::Store g_store;/ || /^const KilnPlayersGateInternalApi\* players_gate\(/ || /^KilnResult KILN_CALL ti_set_managed_by\(/{on=1}
+     /^void sync_hooks_on_tick\(/ || /^KilnResult set_native_told\(/ || /^KilnResult KILN_CALL ti_clear_entity_session\(/{on=0}
+     on' "$here/rules.cpp" > "$out/rules_managed.inc"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/../../core/abi" -I"$out" -o "$out/rules_test" "$here/rules_test.cpp"
 "$out/rules_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -I"$here/../../core/abi" -o "$out/tool_tuning_test" "$here/tool_tuning_test.cpp"
 "$out/tool_tuning_test"
@@ -49,12 +53,28 @@ grep -q "void KILN_CALL on_client_pre" "$out/rules_ticks.inc"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/falls_hook_test" "$here/falls_hook_test.cpp" "$out/game_functions_core.o"
 "$out/falls_hook_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -o "$out/air_math_test" "$here/air_math_test.cpp"
+"$out/air_math_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -o "$out/air_hook_test" "$here/air_hook_test.cpp" "$out/game_functions_core.o"
+"$out/air_hook_test"
 # Glider currents use the accepted packet clock on the server and the movement job's time on replay.
 awk '/^constexpr uint8_t kDead =/{print} /^bool actor_state_of\(/{on=1} /^int g_sitting =/{on=1} on{print} /^}/{on=0}' \
     "$here/rules.cpp" > "$out/air_step.inc"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -I"$out" -o "$out/air_step_test" "$here/air_step_test.cpp" "$out/game_functions_core.o"
 "$out/air_step_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -o "$out/updraft_math_test" "$here/updraft_math_test.cpp"
+"$out/updraft_math_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -o "$out/updraft_hook_test" "$here/updraft_hook_test.cpp" "$out/game_functions_core.o"
+"$out/updraft_hook_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -o "$out/roll_hook_test" "$here/roll_hook_test.cpp" "$out/game_functions_core.o"
+"$out/roll_hook_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -o "$out/glide_input_hook_test" "$here/glide_input_hook_test.cpp" "$out/game_functions_core.o"
+"$out/glide_input_hook_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/landing_hook_test" "$here/landing_hook_test.cpp" "$out/game_functions_core.o"
 "$out/landing_hook_test"

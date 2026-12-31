@@ -1,0 +1,54 @@
+{
+  "id": "mv_mqq3twyeh6fgexbxs73axczljp",
+  "project": {
+    "id": "prj_5floh4qbuelap22xr37bqifzxk",
+    "slug": "kettle-bridge",
+    "title": "Kettle Bridge"
+  },
+  "version": "",
+  "channel": "release",
+  "state": "uploading",
+  "stateAt": "2026-12-19T11:50:00.000Z",
+  "stateReason": null,
+  "published": null,
+  "api": null,
+  "builds": [
+    "any"
+  ],
+  "side": "",
+  "changelog": "",
+  "files": [
+    {
+      "role": "primary",
+      "name": "kettle-bridge-0.2.0.kiln",
+      "sha256": "5024437794b102b72d6587813cadfdcbd6bc2d33f16740161778b3c43a930b3d",
+      "size": 182311
+    }
+  ],
+  "parts": [],
+  "deps": [],
+  "downloads": 0,
+  "checks": {
+    "ok": false,
+    "complete": false,
+    "summary": {
+      "passed": 0,
+      "failed": 0,
+      "unknown": 0
+    },
+    "noCode": false
+  },
+  "compat": {
+    "state": "unchecked",
+    "kiln": "",
+    "api": "",
+    "at": "2026-12-19T11:50:00.000Z"
+  },
+  "review": {
+    "state": "none",
+    "scannedAt": null,
+    "reviewedAt": null,
+    "facts": []
+  },
+  "record": null
+}

@@ -1,0 +1,33 @@
+schema   = 1
+version  = "1.0.1-beta.1"
+api      = "1.0.0"
+channels = ["beta"]
+sdk_site = true
+headline = "Fixes for character creator tabs, mounts on slopes, large mods and the Windows launcher. Back up your worlds before testing."
+summary  = "A beta update for Kiln 1.0 with fixes for players, servers and mod authors. Mod API 1.0.0."
+hold     = ""
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "0.2.0-dev.33.43"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "native-suites/native/services/content/tests/registry_live_reauthor_cost_test.sh"
+key = "bbd97bdd52c9a1718e336d5617e411d42ab20383df6297ee4a8ac194db4972d1"
+finding = "exit 1: over the 16 ms budget in each of 15 runs: off to on (20.65 ms)"
+reason = "A timing test: changing 12,752 entries of the game's data in one go took about 20 milliseconds on the rented test machine, the limit is 16. On another PC it took 6 and 9, and 1.0.0-beta.1 took as long there. Nothing in the test or in the code it measures has changed since then."
+
+[[accept]]
+check = "native-timing/native/core/tests/test-gate-perf.sh"
+key = "9d8e3b308c8f4f7f139985cb50e0e7fc9a9e985667d76d750b3e316a0a66aaa7"
+finding = "exit 1: gate_perf_test: 9 passed, 1 failed"
+reason = "A timing test: one step took 1,574 microseconds on the rented test machine, the limit is 1,500. On another PC it took 1,146 and 1,158, and 1.0.0-beta.1 took as long there. Nothing in the test or in the code it measures has changed since then."

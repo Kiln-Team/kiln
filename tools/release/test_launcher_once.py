@@ -30,6 +30,8 @@ mkdir -p "$t/bundle/appimage" "$t/bundle/deb"
 [[ $* != *deb* ]] || cp "$t/kiln-launcher" "$t/bundle/deb/k.deb"
 """ % MARK
 
+MEDIA = '{"/usr/lib/gstreamer-1.0/libgstapp.so":"/x/libgstapp.so"}'
+
 
 class Scratch(unittest.TestCase):
     def setUp(self):
@@ -40,6 +42,8 @@ class Scratch(unittest.TestCase):
         (self.src / "tools/launcher").mkdir(parents=True)
         for n in ("build-linux.sh", "build-windows.sh", "shipped-runtime.sh"):
             shutil.copy2(REPO / "tools/launcher" / n, self.src / "tools/launcher" / n)
+        # (the machine of this test may have no GStreamer plugins)
+        (self.src / "tools/launcher/appimage-media.sh").write_text("appimage_media_files() { echo '%s'; }\n" % MEDIA)
         (self.src / "launcher/node_modules").mkdir(parents=True)
         (self.src / "launcher/src-tauri").mkdir()
         (self.src / "launcher/src-tauri/Cargo.toml").write_text('[features]\ndefault = ["self-update"]\n')
@@ -78,7 +82,7 @@ class BundleOnly(Scratch):
         self.assertEqual(deb, (self.bundles / "k.deb").read_bytes())  # stays
         self.assertEqual("another program " + MARK, (cargo / "deps/kiln-launcher").read_text())  # Cargo's own copy is not written
         last = self.log.read_text().splitlines()[-1]
-        for arg in ('--config {"version":"1.2.3"}', '--config {"a":1}', '--config {"bundle":{"resources":{}}}'):
+        for arg in ('--config {"version":"1.2.3"}', '--config {"a":1}', '--config {"bundle":{"resources":{},"linux":{"appimage":{"files":%s}}}}' % MEDIA):
             self.assertIn(arg, last)
 
     def test_refuses_what_it_cannot_pack(self):
@@ -100,6 +104,7 @@ class BundleOnly(Scratch):
         r = self.build("--bundles", "deb", "--nexus", "--bundle-only", program)
         self.assertEqual(0, r.returncode, r.stderr)
         last = self.log.read_text().splitlines()[-1]
+        self.assertIn('"appimage":{"files":{}}', last)   # a deb uses the system's plugins
         self.assertTrue(last.endswith("--config %s/launcher/src-tauri/tauri.nexus.conf.json" % self.src), last)   # last, so nothing puts the key back
         self.assertEqual(program.read_bytes(), (self.root / "out/bundles/linux-nexus/k.deb").read_bytes())
 
@@ -127,19 +132,21 @@ class ReleaseSh(Scratch):
         start = self.text.index('once=(--bundle-only "$lin_program")')
         part = self.text[start:self.text.index("\nmade=(", start)]
         script = "\n".join(["set -euo pipefail", "note() { echo \"note: $*\"; }", "quiet() { \"$@\"; }", "linux() { bash \"$@\"; }",
-                            "resources() { echo '{}'; }", "runtime_zip=none version=1.2.3 notices=n",
-                            f"src={self.src} lin_program={kept}", part])
+                            "resources() { echo '{}'; }", "runtime_zip=none version=1.2.3 notices=n", "lib=lib direct=()",   # 1.0's runtime pin, in front of a direct build
+                            "python3() { echo \"checked: $*\"; }",   # release.py's check of the built pages
+                            "site_check() { :; }", "site_pages() { echo \"$1\"; }", "site_check_beside() { :; }",
+                            f"src={self.src} lin={self.bundles} lin_program={kept}", part])
         r = subprocess.run(["bash", "-c", script], env={**self.env, **env}, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout
 
     def test_the_appimage_with_the_notices_is_only_packed(self):
-        self.final()
+        self.assertNotIn("checked:", self.final())   # the pages of this program were checked where it was compiled
         self.assertEqual(["bundle"], self.tauri())
         self.assertIn("compiled once", (self.bundles / "k.AppImage").read_text())
 
     def test_the_switch_compiles_it_again(self):
-        self.final(KILN_LAUNCHER_COMPILE_ONCE="0")
+        self.assertIn("checked: lib/release.py frontend", self.final(KILN_LAUNCHER_COMPILE_ONCE="0"))
         self.assertEqual(["build"], self.tauri())
 
     def test_without_a_program_or_with_an_older_commits_script_it_is_compiled_and_said(self):

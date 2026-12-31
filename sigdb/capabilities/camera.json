@@ -27,6 +27,28 @@
       "confidence": "guess",
       "note": "the managed local camera API over the local rows"
     },
+    "camera.local_aim": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "camera.local_pose",
+          "kiln.internal.client.aim"
+        ]
+      },
+      "evidence": [
+        "native/services/camera/camera.cpp#report_rows",
+        "native/services/camera/local.cpp#local_start",
+        "native/services/camera/render_tx.cpp#LocalBackend::aim_publish",
+        "native/services/camera/render_tx.cpp#LocalBackend::aim_settle"
+      ],
+      "confidence": "guess",
+      "note": "AimToo: the pose a confirmed client frame showed (camera.local_pose's selection and capture) goes to kiln.internal.client.aim, whose write is the input camera's; class 4 for that write, no write of its own. guess: no game client has shown Player.Aim follow it"
+    },
     "camera.local_closer": {
       "kind": "service-row",
       "sides": [
@@ -61,6 +83,48 @@
       ],
       "confidence": "checked",
       "note": "COLLISION_CLOSER: the client world's voxels read in the render selection; a request without it works as COLLISION_NONE"
+    },
+    "camera.local_cut": {
+      "kind": "service-row",
+      "sides": ["client"],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["kiln.client"],
+        "symbols": ["camera/RenderFovSelected", "camera/VisualFrameReady", "render/PrimaryFrame", "preview/InnerRender", "preview/SceneRender", "render/ProjectionMatrix"],
+        "constants": ["stages/client.scene", "stages/scene.view", "stages/view.features"]
+      },
+      "writes": [
+        {
+          "what": "the primary scene's projection copy, temporary lighting distance and visibility bit during an applied cut",
+          "at": "native/services/camera/local.cpp#project"
+        }
+      ],
+      "api": ["Camera.SetLocal", "LocalCamera.Level"],
+      "evidence": ["native/services/camera/camera.cpp#report_rows", "native/services/camera/local.cpp#primary_view", "native/services/camera/level_view.h#project"],
+      "confidence": "guess",
+      "note": "Requires the qualified primary frame and both named calls. Two reads must agree to change visibility. The cut still works without the optional voxel shader change. Client lighting and the clipped photo still need a game run."
+    },
+    "camera.local_detail": {
+      "kind": "service-row",
+      "sides": ["client"],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["kiln.client"],
+        "symbols": ["camera/RenderFovSelected", "camera/VisualFrameReady", "render/PrimaryFrame", "preview/InnerRender", "render/BrickFocus", "render/SceneMesher"],
+        "constants": ["stages/client.scene"]
+      },
+      "writes": [
+        {
+          "what": "terrain focus and radii in copies of the primary draw's arguments",
+          "at": "native/services/camera/local.cpp#mesh"
+        }
+      ],
+      "api": ["Camera.SetLocal", "LocalCamera.Level"],
+      "evidence": ["native/services/camera/camera.cpp#report_rows", "native/services/camera/local.cpp#bricks", "native/services/camera/local.cpp#primary_view"],
+      "confidence": "guess",
+      "note": "Requires the qualified primary frame and both terrain calls. Distant rooms still need a game run."
     },
     "camera.local_fov": {
       "kind": "sigdb-feature",
@@ -336,6 +400,34 @@
       ],
       "confidence": "checked",
       "note": "KilnCameraRequest.turn: worked out from the game's own view, which the render transaction has read anyway; no read of its own"
+    },
+    "camera.local_turn_while_looking": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "camera.local_profile"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: the follow profile's pose (camera.local_profile)",
+          "at": "native/services/camera/render_tx.cpp#LocalBackend::evaluate"
+        }
+      ],
+      "api": [
+        "Camera.SetLocal",
+        "Camera.Set"
+      ],
+      "evidence": [
+        "native/services/camera/camera.cpp#report_rows"
+      ],
+      "confidence": "checked",
+      "note": "KilnCameraRequest.turn_while_looking: the pace of camera.local_turn while the game's own view moves, and an asked pitch past 85 degrees; no read of its own"
     },
     "camera.remote": {
       "kind": "service-row",

@@ -100,6 +100,7 @@ pub fn init(a: InitArgs) -> Result<()> {
 }
 
 fn refuse_running(inst: &Instance, what: &str) -> Result<()> {
+    kiln_manage::proc::check_local_programs()?;
     if let Some(p) = procs::find_server(&inst.prefix) {
         bail!("{} is running (pid {p}); kilnctl stop {} before {what}", inst.name, inst.name);
     }
@@ -303,8 +304,7 @@ fn stop_booting_copy(inst: &Instance, child: &mut Child) -> Result<()> {
 #[cfg(unix)]
 fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launch: Launch, mut messages: Option<std::fs::File>) -> Result<()> {
     let t0 = Instant::now();
-    let mut ready_since = t0;
-    let mut was_cooking = false;
+    let mut clock = kiln_manage::server::autocook::ReadyClock::new(t0);
     loop {
         // The foreground runner writes to its run log even after we leave. Forward only its cook lines, including
         // those from fast jobs which started and finished between polls. systemd already has them in the journal.
@@ -335,12 +335,15 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
                 }
             }
         }
-        let cooking = kiln_manage::server::autocook::status(&inst.dir).is_some_and(|s| {
+        let preparing = kiln_manage::server::autocook::status(&inst.dir).is_some_and(|s| {
             s.cooking() && match &launch {
                 Launch::Detached(child) | Launch::Gate(child) => child.id() == s.pid,
                 Launch::Systemd(_) => true,
             }
         });
+        let cooking = preparing || procs::find_server(&inst.prefix)
+            .and_then(|pid| kiln_manage::server::autocook::in_server(&inst.dir, pid)).is_some();
+        let elapsed = clock.poll(Instant::now(), cooking);
         if kiln_manage::server::supervise::console_stop::asked() {
             // Never signal a pid read from a progress file. Only our unreaped child or the named unit can be stopped.
             if cooking {
@@ -352,9 +355,7 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
             }
             bail!("stopped waiting for {}", inst.name);
         }
-        if cooking || was_cooking { ready_since = Instant::now(); }
-        was_cooking = cooking;
-        if !cooking && ready_since.elapsed() >= timeout {
+        if !cooking && elapsed >= timeout {
             if let Launch::Gate(child) = launch {
                 let stop = match stop_booting_copy(inst, child) {
                     Ok(()) => "the gate copy was stopped".to_string(),
@@ -390,6 +391,7 @@ pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<Option<kiln_
 
 #[cfg(unix)]
 fn start_with(inst: &Instance, systemd: bool, timeout: Duration, gate: bool) -> Result<()> {
+    kiln_manage::proc::check_local_programs()?;
     if let Some(p) = procs::find_server(&inst.prefix) {
         if gate { bail!("{} is already running (pid {p})", inst.name); }
         println!("{} is already running (pid {p})", inst.name);
@@ -475,6 +477,7 @@ pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<Option<kiln_ma
         report_save(inst, before);
         return Ok(None);
     }
+    kiln_manage::proc::check_local_programs()?;
     let Some(pid) = procs::find_server(&inst.prefix) else {
         println!("{} is not running", inst.name);
         return Ok(None);
@@ -514,6 +517,7 @@ pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<Option<kiln_ma
 
 pub fn status(inst: &Instance) -> Result<i32> {
     let pid = procs::find_server(&inst.prefix);
+    let unknown = pid.is_none() && kiln_manage::proc::local_programs().is_err();
     if pid.is_none() && let Some(n) = kiln_manage::server::save_proof::read_note(&inst.run_log(), &log_path(inst)) {
         println!("Last stop: {}", n.text());
     }
@@ -539,6 +543,7 @@ pub fn status(inst: &Instance) -> Result<i32> {
             println!("server    running, pid {p}, up {up}, world {}, UDP {} {bound}", state.unwrap_or_else(|| "?".into()), inst.query_port);
             println!("sync      {}", kiln_manage::wine_sync::running(p).text());
         }
+        None if unknown => println!("server    unknown (Kiln cannot check running programs)"),
         None => println!("server    stopped (UDP {}){}", inst.query_port, state.map(|s| format!(", last world state {s}")).unwrap_or_default()),
     }
     if let Some(s) = unit_state(&inst.unit()) {
@@ -578,7 +583,7 @@ pub fn status(inst: &Instance) -> Result<i32> {
         None => println!("backups   none ({})", inst.backup_dir.display()),
     }
     println!("logs      {}", log.display());
-    Ok(if pid.is_some() { 0 } else { 3 })
+    Ok(if unknown { 4 } else if pid.is_some() { 0 } else { 3 })
 }
 
 pub fn logs(inst: &Instance, lines: usize, follow: bool, kiln_log: bool, run_log: bool) -> Result<()> {
@@ -648,6 +653,7 @@ pub fn backup(inst: &Instance) -> Result<PathBuf> {
 fn backup_with(inst: &Instance, needs_save: bool) -> Result<PathBuf> {
     // one with another prefix too (a host's panel started it): a restore is never taken back under a running server
     let stopped = || {
+        kiln_manage::proc::check_local_programs()?;
         if let Some(p) = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next()) {
             return Err(kiln_manage::Error::new(
                 kiln_manage::ErrorCode::Conflict,
@@ -790,6 +796,7 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         port_flow(inst, a.old_exe.clone(), &new, &flow, true)?;
         return Ok(());
     }
+    kiln_manage::proc::check_local_programs()?;
     let was_running = procs::find_server(&inst.prefix).is_some();
     let state = unit_state(&inst.unit());
     let via_systemd = unit_busy(state.as_deref());
@@ -814,6 +821,7 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     // A restore cut short right after moving savegame aside leaves save_dir missing: settle it first so the update
     // backs up the real world rather than skipping the backup.
     let stopped = || {
+        kiln_manage::proc::check_local_programs()?;
         if let Some(p) = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next()) {
             return Err(kiln_manage::Error::new(
                 kiln_manage::ErrorCode::Conflict,
@@ -1126,6 +1134,7 @@ pub fn list() -> Result<()> {
             Ok(i) => {
                 let st = match procs::find_server(&i.prefix) {
                     Some(p) => format!("running (pid {p})"),
+                    None if kiln_manage::proc::local_programs().is_err() => "unknown".into(),
                     None => "stopped".into(),
                 };
                 println!("{:<20} UDP {:<5}  {:<20} {}", n, i.query_port, st, i.dir.display());
@@ -1380,6 +1389,45 @@ fn gate_timeout_excludes_a_long_cook_before_the_world() {
     let _ = child.kill();
     child.wait().unwrap();
     writer.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    result.unwrap();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn gate_timeout_follows_the_live_servers_wine_pid_and_stops_on_exit() {
+    use std::os::unix::process::CommandExt;
+    use kiln_manage::start_progress::{PROGRESS_JSON, fmt_ms, unix_ms};
+    use kiln_manage::server::autocook::in_server;
+    let root = std::env::temp_dir().join(format!("kilnctl-server-cook-{}", std::process::id()));
+    let inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
+    let path = inst.dir.join(PROGRESS_JSON);
+    let proxy = inst.dir.join("kiln/logs/proxy.log");
+    let log = log_path(&inst);
+    for dir in [path.parent().unwrap(), proxy.parent().unwrap(), log.parent().unwrap(), &inst.prefix] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let mut child = Command::new("sleep").arg0("enshrouded_server.exe").arg("30")
+        .env("WINEPREFIX", &inst.prefix).current_dir(&inst.dir).spawn().unwrap();
+    let pid = child.id();
+    let started = fmt_ms(unix_ms(std::time::SystemTime::now()));
+    let doc = serde_json::json!({"format":1, "side":"server", "state":"booting", "started":started,
+        "pid":84, "atMs":0, "steps":[{"id":"services", "ms":0, "detail":"cook: 1/2 sample"}]});
+    std::fs::write(path, doc.to_string()).unwrap();
+    std::fs::write(&proxy, "Kiln proxy 1 (dinput8.dll, pid 80)\r\n").unwrap();
+    assert!(in_server(&inst.dir, pid).is_none());
+    std::fs::write(&proxy, "Kiln proxy 1 (dinput8.dll, pid 84)\r\n").unwrap();
+    assert_eq!(in_server(&inst.dir, pid).unwrap().active[0].name, "sample");
+    let watch = LogWatch::new(log.clone());
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1200));
+        std::fs::write(log, server::READY).unwrap();
+    });
+    let result = wait_ready(&inst, watch, Duration::from_millis(600), Launch::Gate(&mut child), None);
+    let _ = child.kill();
+    child.wait().unwrap();
+    writer.join().unwrap();
+    assert!(in_server(&inst.dir, pid).is_none());
     std::fs::remove_dir_all(root).unwrap();
     result.unwrap();
 }

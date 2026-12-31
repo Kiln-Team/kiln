@@ -12,7 +12,6 @@
 // Its texts are made once (the window's words when it is made, an entry's caption and bullets at its first frame), and its kit
 // keeps every paragraph it wraps, so no frame makes or wraps them again.
 
-#pragma warning disable KILNX033 // Kiln's own use of the experimental UiKit and game-look widgets
 
 using System.Runtime.CompilerServices;
 
@@ -45,6 +44,7 @@ internal sealed class ModChangelogScreen : IChangelogWindow
         ModContext.CurrentMod = null;  // Kiln's own screen, not the mod whose tick happened to start it
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _screen = Ui.Screen(KilnText.T("changelog.title") + "###kiln.changelog", Draw, new UiScreenOptions { Width = ScreenWidth, Height = ScreenHeight });
         }
         finally

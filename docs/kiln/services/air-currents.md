@@ -131,8 +131,8 @@ second goes down at 1 m/s. Their `LiftRate` is 6 and 2.
 
 There is no reading (`Ticks` is zero) before the first step and while the wing is closed. `Support` is `Pending` while waiting for the peer or its stage, `Unavailable`
 without the matching service, and `Ready` when supported and any required stage has confirmed.
-The local capability is `rules.air_currents`. A game older than 0.2.0-dev.33.37 never says it can follow
-currents, and an older server never announces any. Players need no mod of their own for this.
+The local capability is `rules.air_currents`. A 33.x client never advertises the feature and a
+33.x server never announces it. Neither side needs a mod installed on the player's machine.
 
 On the server, `PredictedLift` is null until the corresponding report arrives. `Disagreements`
 counts matching clocks with a different first predicted contribution or winning current for that
@@ -150,8 +150,8 @@ of replay history. Delivery later than the advance notice or a correction older 
 can still cause a correction on screen.
 
 Kiln adds only a vertical distance to the step after velocity integration and before the game's
-collision sweep. A rock ceiling can stop the movement. [GlideSink, GlideBoost and GlideSteer](rules.md)
-still govern the glider. The server's `maxGlideSpeed` limits its own speed.
+collision sweep. A rock ceiling can stop the movement. [GlideSink, GlideBoost, GlideSteer and
+GlideTurn](rules.md) still govern the glider. The server's `maxGlideSpeed` limits its own speed.
 The air adds height without adding speed or changing landing or fall-damage rules.
 
 **What has been checked offline.** The game programs and both builds' layouts were inspected.

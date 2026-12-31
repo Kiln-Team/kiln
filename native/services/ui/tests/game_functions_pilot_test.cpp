@@ -54,6 +54,9 @@
 #include "../../../core/src/services/ui_map_layers.cpp"
 #include "../../../core/src/services/ui_map_canvas.cpp"  // v5 (0.2.0-dev.33.3): ui_map.cpp calls its frame end and plan
 #include "../../../core/src/services/ui_map_pan.cpp"
+#include "../../../core/src/services/ui_map_hold.cpp"
+#include "../../../core/src/services/ui_map_look.cpp"
+#include "../../../core/src/services/ui_map_reads.cpp"
 #include "../../../core/src/services/ui_native_damagenumbers.cpp"
 #include "../../../core/src/services/ui_native_enemybars.cpp"
 #include "../../../core/src/services/ui_native_playerbars.cpp"
@@ -128,9 +131,11 @@ void footer_after_frame(uintptr_t) {}
 void scale_after_frame(uintptr_t, uint64_t) {}
 void input_poll_window() {}
 void input_set_ui_state(uint8_t) {}
+void share_frame(const KilnUiScreen&) {}
 void input_xinput_game_ready(const char*) {}  // game.cpp at the first UI screen (greeneye-pad-freeze)
 void own_world_poll() {}
 void gate_game_ui(const char*) {}
+void overlay_store::ui_frame() {}
 void native_images::ui_frame() {
     ++pilot_trace::native_image_frames;
     if (pilot_trace::record_real_order) pilot_trace::events.push_back("after:screens@0");

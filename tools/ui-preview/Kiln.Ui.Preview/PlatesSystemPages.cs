@@ -8,7 +8,6 @@
 // PlatesScenes.cs when the preview starts (its own file, as lane C3's PlatesSettings.cs).
 using System.Runtime.CompilerServices;
 
-#pragma warning disable KILNX033
 #pragma warning disable CA2255 // the preview's own start: its scene table gets lane C4's scenes
 
 namespace Kiln.UiPreview;
@@ -112,7 +111,7 @@ internal static unsafe class PlatesSystemPages
             // the plate shows only its own owners: the preview's sample bindings (Program.cs Samples) go for this process, and of
             // Kiln's own only the menu's key stays, as on the plate (the command browser's unbound "kiln.commands", PR #169, is
             // Kiln's as the developer windows' are, which the preview does not load either)
-            foreach (var id in (string[])["frost-edge.wheel", "better-waypoints.place", "quick-stack.all", "glider-tweaks.boost", "kiln.commands"])
+            foreach (var id in (string[])["frost-edge.wheel", "better-waypoints.place", "quick-stack.all", "glider-tweaks.boost", "kiln.commands", HudMouseKey.Id])
                 KeyBindings.Find(id)?.Dispose();
             KeyBindings.Register("flame-altars.ledger", "F6", null, "Open altar ledger", "Flame Altars");
             KeyBindings.Register("flame-altars.pin", "Pad:X", null, "Pin nearest altar", "Flame Altars");
@@ -135,12 +134,17 @@ internal static unsafe class PlatesSystemPages
 
     /// <summary>The shell scenes keys-many and keys-many-large (not a plate): Kiln's own three bindings as a player sees them
     /// (the menu's key, Commands, the Systems window), the preview's sample mods' and seven more, three actions sharing F6.</summary>
-    public static void KeysMany(PlateRun r) => Shell(r, ShellSection.Keys, _ =>
+    public static void KeysMany(PlateRun r) => KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+
+    /// <summary>The same bindings with the page's filters; <paramref name="changed"/>: four of them with a key that is not
+    /// the default (the mark in the cell), one of those a cleared one and one in a slot that has no default.</summary>
+    public static void KeysFiltered(PlateRun r, bool changed, bool conflictsOnly, bool changedOnly, bool noClash = false) => Shell(r, ShellSection.Keys, _ =>
     {
         static void Add(string id, string key, string name, string? owner)
         {
             if (KeyBindings.Find(id) is null) KeyBindings.Register(id, key, null, name, owner);
         }
+        foreach (var id in ClashExtras) KeyBindings.Find(id)?.Dispose();  // KeysClash's, of a scene drawn before this one
         Add("kiln.devtools.systems", "None", "Kiln: Systems window", null);
         Add("flame-altars.ledger", "F6", "Open altar ledger", "Flame Altars");
         Add("flame-altars.pin", "Pad:X", "Pin nearest altar", "Flame Altars");
@@ -150,8 +154,107 @@ internal static unsafe class PlatesSystemPages
         Add("dressed-to-kill.holster", "H", "Holster weapon", "Dressed to Kill");
         Add("dressed-to-kill.outfit", "Pad:Up", "Swap outfit", "Dressed to Kill");
         Add("flamebound-ledger.open", "L", "Open the storage terminal", "Flamebound Ledger");
-        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k) k.RefreshForTests();
+        foreach (var (id, key) in ((string, string)[])[("busy-hands.orders", "Ctrl+J"), ("hearth-home.ledger", "F7"),
+                     ("dressed-to-kill.holster", "None"), ("flamebound-ledger.open", "Pad:LB+X")])
+            if (changed) KeyBindings.Rebind(id, key);
+            else KeyBindings.Reset(id);
+        if (noClash)
+        {
+            // Even the warm-up frames must be free of clashes for the unchanged-page comparison.
+            KeyBindings.Find("frost-edge.wheel")?.Dispose();
+            KeyBindings.Rebind("hearth-home.ledger", "F7");
+        }
+        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
+        {
+            k.RefreshForTests();
+            k.FilterForTests(conflictsOnly, changedOnly);
+        }
     });
+
+    /// <summary>Actions that say when they work (KeyBinding.ContextLabel): two on the middle mouse button and two on one stick
+    /// press, one with a long description, beside actions without a label; the first one is selected.</summary>
+    public static void KeysContext(PlateRun r)
+    {
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        KeyBinding Add(string id, string key, string name, string owner, UiText? when, string? pad = null)
+        {
+            if (KeyBindings.Find(id) is not { } b)
+            {
+                b = pad is null ? KeyBindings.Register(id, key, null, name, owner)
+                    : KeyBindings.RegisterSlots(id, key, new Dictionary<string, string> { ["controller"] = pad }, null, name, owner);
+                r.Owned.Add(b);  // the next scene must not inherit the map and flight bindings or their clashes
+            }
+            b.ContextLabel = when;
+            return b;
+        }
+        var loop = Add("air-time.loop", "MouseMiddle", "Loop or corkscrew", "Air Time", UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten")));
+        loop.Help = "Hold it for a corkscrew, tap it for a loop.";
+        Add("air-time.boost", "Shift+W", "Boost in flight", "Air Time", "While gliding", "Pad:LS");
+        Add("air-time.log", "None", "Open the flight log", "Air Time", null);
+        Add("ashen-map.copy", "MouseMiddle", "Copy the coordinates at the mouse cursor to the clipboard", "Ashen Map", "World map");
+        Add("ashen-map.recenter", "Home", "Recenter", "Ashen Map", "World map", "Pad:LS");
+        if (KilnShell.Provided(ShellSection.Keys) is not PageKeys k) return;
+        k.RefreshForTests();
+        k.Open("binding:" + loop.Id, null!);
+        for (var i = 0; i < 6; i++) r.Frame();
+    }
+
+    private static readonly string[] ClashExtras = ["busy-hands.board", "flamebound-ledger.quick", "dressed-to-kill.mirror"];
+
+    /// <summary>The side panel's clash rows: the altar ledger selected, with <paramref name="ways"/> actions on its F6 (1: the
+    /// settlement ledger moved away, so nothing clashes; 2; or 5). <paramref name="listen"/>: the second row's key cap is then
+    /// pressed, so that row waits for its new key.</summary>
+    public static void KeysClash(PlateRun r, int ways, bool listen = false)
+    {
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false, noClash: ways == 1);
+        KeyBindings.Find("frost-edge.wheel")?.Dispose();  // the preview's own sample is on F6 too: it would be one more
+        if (ways == 5)
+        {
+            KeyBindings.Register("busy-hands.board", "F6", null, "Open the job board", "Busy Hands");
+            KeyBindings.Register("flamebound-ledger.quick", "F6", null, "Quick stash", "Flamebound Ledger");
+            KeyBindings.Register("dressed-to-kill.mirror", "F6", null, "Open the wardrobe", "Dressed to Kill");
+        }
+        if (KilnShell.Provided(ShellSection.Keys) is not PageKeys k) return;
+        k.RefreshForTests();
+        k.Open("binding:flame-altars.ledger", null!);
+        for (var i = 0; i < 6; i++) r.Frame();
+        if (!listen) return;
+        void Press(int key)
+        {
+            Plates.Key(key, 1); r.Frame(); Plates.Key(key, 0);
+            for (var i = 0; i < 3; i++) r.Frame();
+        }
+        // The first arrow can reveal the cursor. A short inspector can put the other action first.
+        for (var i = 0; i < 3 && !Plates.Focused("##kiln.keys.flame-altars.ledger.c"); i++) Press(ImGuiKeyRight);
+        Press(ImGuiKeyRight);
+        if (Plates.Focused("##kiln.clash.flame-altars.ledger.k.cap")) Press(ImGuiKeyDown);
+        if (Plates.Focused("##kiln.clash.hearth-home.ledger.k.name")) Press(ImGuiKeyRight);
+        if (!Plates.Focused("##kiln.clash.hearth-home.ledger.k.cap"))
+            throw new InvalidOperationException("The settlement ledger’s key cap did not get focus.");
+        Press(ImGuiKeyEnter);
+        if (!k.Capture.Armed || k.Capture.Id != "hearth-home.ledger")
+            throw new InvalidOperationException("The settlement ledger’s key cap did not start capture.");
+    }
+
+    /// <summary>A captured key that is asked about: the altar ledger's F6 becomes <paramref name="key"/> (J: another mod's key
+    /// already; a controller combination for its empty Controller cell).</summary>
+    public static void KeysAsked(PlateRun r, string key)
+    {
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        if (KilnShell.Provided(ShellSection.Keys) is not PageKeys k || k.Action("flame-altars.ledger") is not { } a) return;
+        var chord = KeyChord.Parse(key);
+        k.Open("binding:" + a.Id, null!);  // its row has the focus, as after the click that started the capture
+        for (var i = 0; i < 4; i++) r.Frame();
+        if (chord.IsPad)
+        {
+            // the capture was the Controller cell's: the focus there (one Right from the Keyboard cell), or the next frame
+            // selects the Keyboard cell again and the question goes as for any other cell chosen
+            Plates.Key(ImGuiKeyRight, 1); r.Frame(); Plates.Key(ImGuiKeyRight, 0);
+            for (var i = 0; i < 3; i++) r.Frame();
+        }
+        k.AskForTests(a, chord.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard, chord);
+        for (var i = 0; i < 4; i++) r.Frame();
+    }
 
     // ---- 04 Server, 14 Server setup ----
 
@@ -185,7 +288,7 @@ internal static unsafe class PlatesSystemPages
         r.Settle(4);
     }
 
-    private const int ImGuiKeyUp = 515, ImGuiKeyDown = 516;
+    private const int ImGuiKeyRight = 514, ImGuiKeyUp = 515, ImGuiKeyDown = 516, ImGuiKeyEnter = 525;
 
     // ---- 05 Conflicts ----
 

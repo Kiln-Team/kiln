@@ -69,7 +69,8 @@
 |---|---|---|
 | A managed service's capability (`items.moves`) in the manifest's `features` | refused: the service registers its row only after manifests are checked | sigdb features and `kiln.<service>` only; `Capabilities.Is(name)` at run time for the rest |
 | Trusting `[RequiresCapability]` to guard a call | it checks nothing at run time; the member's own code throws `KilnUnavailableException` | `Capabilities.Is` / `Why` before the call (dev.27+: KILN121 says where) |
-| Taking `EntityRef.IsAlive` as "the same entity" for a world entity loaded from the save | no `SpawnTime`, serial 0: `IsAlive` only says the id exists | check `HasSerial` |
+| Taking `EntityRef.IsAlive` as "the same entity" for a ref without a serial | `HasSerial` false (no `world.entity_incarnation`, an entity from before Kiln's hooks, a busy ledger at `Of`): `IsAlive` only says the id exists | check `HasSerial` |
+| Keeping a prop's or station's `EntityRef` across an area that unloads, or comparing `EntityRef.Of(id) == kept` | since 1.0 such refs carry kiln.world's incarnation: a reloaded entity is a new one (`IsAlive` false), and `Of` gives serial 0 while the ledger is busy | `kept.IsAlive`; capture again with `EntityRef.Of` when it turns false |
 | `EntityRef.Of` / `PlayerRef.Of` in `OnLoad` | the identity sources start at the first tick: unavailable | `ServerStartedEvent` or later |
 | `x == EntityRef.None` | false for a none id with a serial (record equality) | `x.IsNone` |
 | Catching only `KilnUnavailableException` on a dev.26 runtime | dev.26 services still threw their own exception for an off capability | catch `NotSupportedException` (its base) when the mod must run on dev.26 |
@@ -79,7 +80,7 @@
 | Writing a `Kiln.Ecs` struct you read and expecting the game to change | it is a copy | `World.Write` / `World.Update` (dev.27+) |
 | An enum value of `Kiln.Ecs` used only as a constant | folded into a number: a renumbering after a game update is not caught at load | check `Ecs.Supports<T>()` for the type that holds it |
 | A test that passes under `dotnet test` taken as proof for the server | most native services are unavailable offline; cached lookups can hide that | `kiln test` on a test server too |
-| Relying on `SteamGuard` for `/questadmin` or rewards paid at a later join | not covered | a throwaway character; experimental, never run in a real client |
+| Relying on `SteamGuard` for `/questadmin` or rewards paid at a later join | not covered | a throwaway character; never run in a real client |
 | `Persist.Carried` for item data that travels with a character | `KilnUnavailableException("saves.instance_data.carried")` | `Persist.World`; not in this release |
 | Treating a set-aside item data record as lost | it waits in `InstanceData.Parked(key)`; Kiln never moves it to another item by itself | read `Parked`, `/instances`; decide in the mod |
 | `InstanceData` on a plain stack (wood, arrows) | no item entity: nothing to keep data on | data on the holder (`EntityData`, `PlayerData`) |
@@ -159,7 +160,7 @@
 | `ConfigureAwait(false)` inside a task | the code after it has left the task: `WorldConcurrent` refuses it (KILN105) | drop it; `await ctx.NextGateWindow()` before the next read |
 | `ctx.ToTick();` without `await` | nothing hops: the rest still runs on the worker (KILN105) | `await ctx.ToTick();` |
 | Moving items or spawning inside a task | tick-only APIs throw there; an unload between take and give loses items | return a plan, carry it out in tick code |
-| Keeping `KILNX003` in `NoWarn` for task-thread world API | harmless but unnecessary with dev.30.7 / mod API 0.2.16 | remove only that id; keep unrelated opt-ins |
+| Keeping a retired experimental id in `NoWarn` (anything other than `KILNX001`) | harmless but unnecessary since 1.0.0 | remove retired ids; keep `KILNX001` only in lab/test projects |
 | `WorldConcurrent` with no tick fallback | `Unavailable` on every game build without an exact profile | `WorldConcurrent.OrOnTick(ctx, offTick, onTick)` |
 | `Content.Text` on a dedicated server, or off the client's main thread | null on a server | `Texts.Get` with a client catalog on a server; call it on the main thread |
 | A server wrap that changes what a player's own character does, with no prediction stage | that player's own screen does not show it | the same stage with `WorldKind.Prediction` (dev.29.18+) |
@@ -214,8 +215,8 @@ only a player can see as "needs a client check". Server and client, edit caps an
 
 | Mistake | Result | Use instead |
 |---|---|---|
-| Removing or switching off a mod with placeable things to test without it | the next save can lose those chests and their contents (33.23+ tries to copy the world first) | back the world up; test removal on a copy |
-| `Combat.SetInvulnerable(player)` with no end at `Players.Left` | it stays with the player number: the next player who gets it is invulnerable | end it in `Players.Left` |
+| Removing or switching off a mod with placeable things to test without it | before 1.0.0 the next save can lose those chests and their contents; since 1.0.0 they stay as plain ones until the mod is back | back the world up; test removal on a copy |
+| `Combat.SetInvulnerable(player)` with no end at `Players.Left` | before 1.0.0 it stays with the player number: the next player who gets it is invulnerable (since 1.0.0 it ends when the player leaves) | end it in `Players.Left` |
 | Expecting an effect your mod added to be there after a rejoin | grants end but a saved effect can return, including a clone explicitly marked `isSaved: true` since 33.39 | check active effects before granting again |
 | Waiting on `UnknownItem` from `Items.Give` by name | 33.35+ answers `Unavailable` while items load on the server and always on a joined client | give on the server and handle `Unavailable` too |
 | Counting hits in `EntityHurtEvent` while cancelling them | a cancelled blow can return each step it lasts | count only when `!e.IsRepeat` (33.31+). Keep cancelling the repeated hits too |

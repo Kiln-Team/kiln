@@ -83,6 +83,18 @@ class Placed(unittest.TestCase):
             self.assertEqual((steps[0]["op"], steps[0]["mode"], steps[0]["materials"], steps[0]["name"], steps[0]["stem"]), ("model", "new", "gltf", "models/lamp", "models_lamp"))
             self.assertEqual(steps[0]["tool"], "modelcook", "mixed recipes must dispatch these steps to modelcook")
 
+    def test_a_container_s_looks_are_cooked_too(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for folder in ("blocks", "models"):
+                (d / folder).mkdir()
+            for f in ("empty.glb", "full.glb"):
+                (d / "models" / f).write_bytes(b"glTF")
+            (d / "blocks" / "a.json").write_text(json.dumps({"containers": {
+                "shelf": {"name": "Shelf", "visual": {"model": "models/empty.glb"}, "looks": [{"model": "models/full.glb", "fullAtLeast": 0.5}, {"model": "item:Bread"}, {"model": "models/empty.glb"}, 7]},
+                "crate": {"name": "Crate", "looks": "nonsense"}}}))
+            self.assertEqual(PL.files_from_blocks(d), ["models/empty.glb", "models/full.glb"])
+
     def test_files_the_game_reads_are_read_here_too(self):
         """Kiln.Blocks takes a byte order mark (Windows editors write one) and any case of the extension: a prop in such a file must not go uncooked."""
         for name, mark in (("a.json", b"\xef\xbb\xbf"), ("A.JSON", b"")):
@@ -112,6 +124,21 @@ class Placed(unittest.TestCase):
             p = d / "assets/cook.json"
             p.write_text(json.dumps({"format": 1, "tool": "soundcook", "steps": []}))
             self.assertEqual([st["placed"] for _, st in R.own_steps(R.load(p))], ["models/lamp.glb"])
+
+    def test_npc_roster_preview_model_gltf_is_discovered(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for folder in ("blocks", "models"):
+                (d / folder).mkdir()
+            (d / "models/baker_preview.glb").write_bytes(b"glTF")
+            (d / "blocks/n.json").write_text(json.dumps({
+                "npcs": {
+                    "baker": {"name": "Bram", "body": "fisher", "roster": {"ownWorkshop": True, "previewModel": "models/baker_preview.glb"}},
+                    "smith": {"name": "Orin", "body": "fisher", "roster": {"previewModel": "item:NPC_Townsfolk_Male_Villager_01_Blacksmith"}},
+                    "guided": {"name": "Nora", "body": "fisher", "roster": {"previewModel": "12345678-1234-4123-8123-123456789abc"}},
+                }
+            }))
+            self.assertEqual(PL.files_from_blocks(d), ["models/baker_preview.glb"])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
- * kiln.character_editor v2 (client only, 0.2.0-dev.33.18, experimental KILNX037; v2, 0.2.0-dev.33.42: set_presets to supply_png):
- * Mod hooks, 3D draft preview, and native tabs/controls inside the game's own character creator and barber. v2 also: mods'
- * character presets as tiles in the game's first tab.
+ * kiln.character_editor v2 (client only, 0.2.0-dev.33.18; v2, 0.2.0-dev.33.42: open, cancel_open):
+ * Mod hooks, 3D draft preview, and native tabs/controls inside the game's own character creator and barber, and opening
+ * the barber screen without the barber. v2 also: mods' character presets as tiles in the game's first tab.
  * Published by kiln-characters.dll on the client; unavailable on dedicated servers.
  *
  * Layout & ABI rules:
@@ -9,7 +9,7 @@
  *  - All strings and arrays passed to set_tab / set_tab_order / supply_image are copied before returning.
  *  - Owner retirement removes all tabs, orders, hidden-tab rules, previews, and uploaded images belonging to that owner.
  *  - Threads: status, state, set_tab, remove_tab, clear_owner, set_preview, set_draft, supply_image, release_image,
- *    poll_events, set_presets, mark_preset, draft_preset, supply_png, the three tab order functions and the three hidden-tab
+ *    poll_events, open, cancel_open, set_presets, mark_preset, draft_preset, supply_png, the tab order functions and the hidden-tab
  *    functions are safe from any thread. No caller callbacks run on the game's UI or render threads.
  */
 #ifndef KILN_CHARACTER_EDITOR_H
@@ -26,6 +26,7 @@ extern "C" {
 
 #define KILN_CHAR_EDITOR_SETUP_BYTES 44u
 #define KILN_CHAR_EDITOR_NAME_CAP 128u
+#define KILN_CHAR_EDITOR_OPEN_FRAMES 30u /* minimum UI frames before either wait times out */
 #define KILN_CHAR_EDITOR_ID_CAP 64u /* mod_id and tab_name: counted UTF-8 bytes. Longer inputs are rejected. */
 #define KILN_CHAR_EDITOR_MAX_REGISTERED_TABS 256u /* including tabs inside More */
 #define KILN_CHAR_EDITOR_MAX_ORDERS 256u
@@ -114,7 +115,7 @@ enum {
     KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS = 1u << 1,
     KILN_CHAR_EDITOR_AVAIL_PREVIEW = 1u << 2,
     KILN_CHAR_EDITOR_AVAIL_IMAGES = 1u << 3, /* the native image pool exists: made when the first image is supplied */
-    KILN_CHAR_EDITOR_AVAIL_OPEN = 16u, /* v2: 1.0's bit, never set in this release: open() */
+    KILN_CHAR_EDITOR_AVAIL_OPEN = 16u, /* v2: open() can ask the game for the barber screen */
     KILN_CHAR_EDITOR_AVAIL_PRESETS = 32u, /* v2: set_presets() tiles are drawn, and every route of a pick is closed */
     KILN_CHAR_EDITOR_AVAIL_PRESETS_GROW = 64u, /* the first tab makes room for more than its 64 tiles */
 };
@@ -127,7 +128,7 @@ enum {
     KILN_CHAR_EDITOR_EV_CANCELLED = 3u,
     KILN_CHAR_EDITOR_EV_ROW_ACTION = 4u,
     KILN_CHAR_EDITOR_EV_TAB_CHANGED = 5u,
-    KILN_CHAR_EDITOR_EV_OPEN_RESULT = 6u, /* v2: 1.0's event, never sent in this release: the end of an open() request */
+    KILN_CHAR_EDITOR_EV_OPEN_RESULT = 6u, /* v2: the end of an open() request: owner, tab_id = its id, tab_index = OPEN_* */
     KILN_CHAR_EDITOR_EV_PRESET = 7u, /* v2: the player picked a set_presets() tile: tab_id = its key, or 0: one of the game's
                                         while mods' stand beside it. row_id = the pick, for mark_preset and draft_preset */
     KILN_CHAR_EDITOR_EV_RESET = 8u,  /* v2: the barber's Reset: the draft is the setup it opened with. row_id = the pick */
@@ -142,6 +143,18 @@ enum {
 /* KilnCharacterEditorApi.mark_preset flags (v2) */
 enum {
     KILN_CHAR_EDITOR_DRAFT_HAS_MORE = 1u, /* the draft has something the game's own fields don't show: the barber's Apply is on */
+};
+
+/* What became of an open() request (v2) */
+enum {
+    KILN_CHAR_EDITOR_OPEN_SHOWN = 0u,          /* the game draws the barber screen */
+    KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD = 1u,   /* no world is played (main menu, loading), or it ended meanwhile */
+    KILN_CHAR_EDITOR_OPEN_HUD_HIDDEN = 2u,     /* the game shows no HUD (the player hid it) */
+    KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN = 3u,   /* another of the game's screens stayed up, or the barber screen is up */
+    KILN_CHAR_EDITOR_OPEN_NOT_SEEN = 4u,       /* the game was asked and did not draw the screen in time */
+    KILN_CHAR_EDITOR_OPEN_BUSY = 5u,           /* another request is waiting */
+    KILN_CHAR_EDITOR_OPEN_UNAVAILABLE = 6u,    /* this build or a refused or faulted hook: off for the session */
+    KILN_CHAR_EDITOR_OPEN_MOD_UNLOADED = 64u, /* owner cleared or retired before the game was asked */
 };
 
 /* Tab placement wish on KilnCharEditorTab.place_kind (0.2.0-dev.33.43) */
@@ -297,8 +310,9 @@ typedef struct KilnCharEditorEvent {
     uint32_t kind;                                 /* KILN_CHAR_EDITOR_EV_* */
     uint32_t mode;                                 /* KILN_CHAR_EDITOR_MODE_* */
     uint32_t applied;                              /* FINISHED: 1 applied/created, 0 cancelled */
-    KilnOwner owner;                               /* ROW_ACTION / TAB_CHANGED: tab owner */
-    uint64_t tab_id;                               /* ROW_ACTION / TAB_CHANGED: mod tab id */
+    KilnOwner owner;                               /* ROW_ACTION / TAB_CHANGED: tab owner; v2: OPENED / FINISHED / CANCELLED of a barber
+                                                    screen open() opened, and OPEN_RESULT: who asked (else 0) */
+    uint64_t tab_id;                               /* ROW_ACTION / TAB_CHANGED: mod tab id; v2: with an opener in owner, its open() id */
     uint64_t row_id;                               /* ROW_ACTION: mod row id */
     uint32_t tab_index;                            /* TAB_CHANGED: 0..15 */
     int32_t item_index;                            /* ROW_ACTION: clicked swatch/tile or next choice index */
@@ -349,8 +363,15 @@ typedef struct KilnCharacterEditorApi {
                                         const uint8_t* rgba8, uint32_t stride);
     KilnResult(KILN_CALL* release_image)(KilnOwner owner, uint64_t key);
     KilnResult(KILN_CALL* poll_events)(KilnCharEditorEvent* out, uint32_t cap, uint32_t* count);
-    /* v2: 1.0's rows; no managed mirror in this release: they answer KILN_ERR_UNAVAILABLE. There open asks the game for its
-     * barber screen and cancel_open takes that back. */
+    /* v2 (1.0). open: asks the game for its barber screen (HudScreenType CharacterCustomization) with the call the
+     * barber's dialogue makes, in the next UI frame that shows the plain HUD. Kiln waits for the plain HUD, then for
+     * the barber page. Each wait times out only after at least 30 UI frames and one second. KILN_OK:
+     * *out_id is the request; its one OPEN_RESULT event says how it ended, after the OPENED event when it opened.
+     * KILN_ERR_UNAVAILABLE: AVAIL_OPEN is off. KILN_ERR_REVOKED: the owner is unloading.
+     * KILN_ERR_BUFFER_TOO_SMALL: the event queue cannot hold another result. No request was accepted.
+     * cancel_open: takes back a request the game was not asked yet: no result event comes. KILN_ERR_NOT_FOUND: too late,
+     * its result comes or came. If clear_owner or retirement took it back first, the result is OPEN_MOD_UNLOADED.
+     * A screen that shows stays the game's. */
     KilnResult(KILN_CALL* open)(KilnOwner owner, uint64_t* out_id);
     KilnResult(KILN_CALL* cancel_open)(KilnOwner owner, uint64_t id);
     /* set_presets: the tiles after the game's own in its first tab, in this order; the list replaces the last one, whoever's.
@@ -365,7 +386,7 @@ typedef struct KilnCharacterEditorApi {
      * opaque. Works in the call: use a worker. KILN_ERR_INVALID_ARGUMENT: no PNG that can be read, one over 16 MB or over
      * 1024 pixels on a side, or such a size asked for. KILN_ERR_BUFFER_TOO_SMALL: no room, as supply_image. */
     KilnResult(KILN_CALL* supply_png)(KilnOwner owner, uint64_t key, const void* png, uint64_t len, uint32_t width, uint32_t height);
-    /* 0.2.0-dev.33.43: tab order (check header.size >= 160, not sizeof: the table grows).
+    /* 0.2.0-dev.33.43: tab order (check header.size >= 160).
      * set_tab_order: register or replace (owner, order_id)'s tab order wish for modes; later calls win where two disagree.
      * remove_tab_order: remove one order wish; order_id == 0 removes every order wish owned by owner.
      * get_tab_order: writes the resolved tab order for mode (MODE_CREATOR, MODE_BARBER, or MODE_NONE for the currently open
@@ -373,14 +394,15 @@ typedef struct KilnCharacterEditorApi {
     KilnResult(KILN_CALL* set_tab_order)(KilnOwner owner, const KilnCharEditorTabOrder* order);
     KilnResult(KILN_CALL* remove_tab_order)(KilnOwner owner, uint64_t order_id);
     KilnResult(KILN_CALL* get_tab_order)(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count);
-    /* 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check header.size >=
-     * 168). *out_generation is 0 before any list was seen and bumps only when slots or selection
+    /* 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check header.size >= 168).
+     * *out_generation is 0 before any list was seen and bumps only when slots or selection
      * change; *out_selected_slot is 0xFFFF when none. Passing out == NULL and cap == 0 polls generation cheaply. Any thread. */
     KilnResult(KILN_CALL* get_slots)(uint64_t* out_generation, uint16_t* out_selected_slot,
                                      KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count);
     /* 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= 192).
      * set_hidden_tabs: register or replace (owner, hide_id)'s hidden game-tab bitmask for modes (bits 0..8; bit 9 Name and
      *   bits >= 10 are refused with KILN_ERR_INVALID_ARGUMENT). Passing tab_mask == 0 removes (owner, hide_id) if present.
+     *   A bar limited to the default order returns KILN_ERR_UNAVAILABLE for a nonempty request.
      *   Multiple owners' masks union per mode. In Barber, if hiding all 9 game tabs would leave zero visible tabs (no Barber
      *   mod tabs), Body stays visible until a mod tab is present.
      * remove_hidden_tabs: remove one hide registration; hide_id == 0 removes every hide owned by owner.

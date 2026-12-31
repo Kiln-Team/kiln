@@ -18,7 +18,7 @@ Enshrouded is a trademark of Keen Games GmbH. Kiln is unofficial.
    A mark like **dev.33.23+** means that runtime and its MDK or newer (check `Game.KilnVersion` for the build
    and `Mods.RuntimeApiVersion` for the mod API).
 3. **Declare the mod API you use.** A mod calling an API newer than 0.2 states the mod API that added the newest member
-   (`"apiVersion": "0.2.82"`); a bare `"0.2"` loads on an older Kiln and fails at the first call. Kiln.Sdk writes its own
+   (`"apiVersion": "1.0"` for everything of Kiln 1.0); a bare `"0.2"` loads on an older Kiln and fails at the first call. Kiln.Sdk writes its own
    `KilnApiVersion`. Set it in a hand-written kiln.mod.json too. A bare version accepts that API and later ones
    with the same major version. Check the range with `kiln_versions`.
 4. **Decide the side and what players need**:
@@ -91,7 +91,7 @@ The tools and their arguments: [references/mcp.md](references/mcp.md).
 3. **Check each API**: `grep -rn "BlockAt" references/api-index/`, then open that assembly's file
    ([INDEX](references/api-index/INDEX.md)). The file name is the `KilnServices` entry (`Items.md` needs `Items`); a split
    file (`Blocks.md`) is a map of its parts. Each line has the signature, the mod API that added it and a summary.
-   Experimental APIs are left out of the index: read their guide. Never write a signature, an enum value or a result
+   Lab and test helpers (`KILNX001`) are left out of the index. Never write a signature, an enum value or a result
    property from memory.
 4. **Check names**: `kiln catalog search`. Never guess game ids or field paths.
 5. **Build and deploy** to a local test server: `kiln build` (it cooks a stale recipe first, which writes receipts into the
@@ -135,22 +135,22 @@ its owner's step (`docs/kiln/dedicated-servers.md`).
 **Don't damage a world or a character**
 - GUIDs (items, recipes, clones, perks, buffs, tree nodes, NPCs) and ids (quests, steps, talents) never change after
   release: saves keep them. For native quests and dialogue, names and option order feed the ids too.
-- A world that starts without a mod whose placeable things are in it (removed, switched off, failed to load, a refused
-  block) can lose those chests and their contents at the next save. Since 33.23 Kiln tries to copy the world first.
-  A copy can fail. Back up the world yourself and test removal and renames on a copy.
+- Placed things of a mod that is missing at a start (removed, switched off, failed to load, a refused block) stay in the
+  world as plain ones with what is in them, and are the mod's again when it is back (since 1.0.0; an older Kiln, or the
+  game without Kiln, drops them at the next save). Back up the world and test removal and renames on a copy.
 - Buff grants end on disconnect. Check for [saved effects](references/api-content.md) before granting them again.
-  `Combat.SetInvulnerable` stays with the player number, so end it at `Players.Left`.
+  `Combat.SetInvulnerable` ends when the player leaves (since 1.0.0; before, end it at `Players.Left` yourself).
 - Item `EntityData` lasts only for the session. Use `InstanceData` for saved per-item values and `Affixes` for bonuses.
   Move gear with `Items.Move`, never take + give. Change one item's rarity, level or power with `Items.SetRarity` /
   `SetLevel` / `SetPower`, never `Fields["rarity"]` on a clone or raw component writes.
 
 **Game data and APIs**
 - Use a registry field where there is one (`items.maxStack`, `lootRules.rarityWeights.legendary`): a data pack's `registry`
-  section or `Mod.OnRegistry` (experimental `KILNX031`). Game paths (`Content.Items.Get(x).Set(...)`, resource patches) are
+  section or `Mod.OnRegistry` (normal API since 1.0.0). Game paths (`Content.Items.Get(x).Set(...)`, resource patches) are
   the fallback. Check game paths and native hooks on each game build. Read inputs on the tick before asking for
   `Registries.Reauthor()`, since the pass can run on a worker. Check its result. Never ask from inside `OnRegistry`.
   Both sides need matching restart values at GameStart.
-- Live state goes through `Kiln.Gate` (`Gate.Read`, `Hold`, `Write`, `Act`, experimental `KILNX032`). Check the journal.
+- Live state goes through `Kiln.Gate` (`Gate.Read`, `Hold`, `Write`, `Act`, normal API since 1.0.0). Check the journal.
   Actions cannot be undone. A changed value can stay after unload. See `docs/kiln/services/gate.md`.
 - The SDK defaults to `"gate": 1`. Relative edits stack on the value beneath them in load order, above generation 0.
   Older generation-0 edits use the game's value. To keep that base, use `<KilnGate>0</KilnGate>` or put

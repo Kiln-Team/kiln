@@ -67,12 +67,14 @@ KilnVisualOverride normalized(const KilnVisualOverride& e) {
 // This thread's record of the colours its last ResolveEquipmentVisuals drew (see apply_preview_colors). Plain data, no
 // destructor: a thread that never resolves a coloured slot pays nothing.
 struct PreviewColorSlot {
+    uint32_t    source;
     uint32_t    color[3];
     const void* item_info;
     const void* dye_item_info;
 };
 struct PreviewColorStash {
     const void*      array;      // the resolved span's data: null = nothing stashed
+    uint32_t         entity;
     uint32_t         used_mask;  // bit j: slot j holds colours
     uint32_t         body_mask;  // bit k: body colour k (skin, eyebrow, eye) is the entity's (char-1b-body)
     uint32_t         body_color[3];
@@ -187,16 +189,18 @@ uint32_t body_color_winners(const EntityEffective& e, uint32_t colors[3]) {
 // Leaves the entity's body tints for the preview's AppearancePrefix (char-1b-body): the stash's array is set by the caller.
 void stash_preview_body(const VisualLayout& layout, const EntityEffective& ov) {
     PreviewColorStash& st = t_preview_stash;
+    st.entity = ov.entity_id;
     st.body_mask = 0;
     if (!layout.preview_valid || layout.preview_body_count == 0) return;
     st.body_mask = body_color_winners(ov, st.body_color);
 }
 
 // Leaves the slot's colours for the preview's AppearancePrefix (only a slot the world now draws with the copy).
-void stash_preview_color(const VisualLayout& layout, uint32_t idx, const KilnVisualColors& colors, const GameVisualSlot& slot) {
+void stash_preview_color(const VisualLayout& layout, uint32_t source, uint32_t idx, const KilnVisualColors& colors, const GameVisualSlot& slot) {
     if (!layout.preview_valid || idx >= layout.preview_record_count || idx >= kMaxEngineVisualSlots) return;
     PreviewColorStash& st = t_preview_stash;
     PreviewColorSlot& d = st.slots[idx];
+    d.source = source;
     d.color[0] = colors.color0;
     d.color[1] = colors.color1;
     d.color[2] = colors.color2;
@@ -432,11 +436,14 @@ void Store::rebuild_and_publish_locked() {
     };
     struct Group {
         Winner    slots[KILN_VISUAL_SLOT_COUNT];
+        Winner    server_glider;
         BodyStyle body[2];  // [0] hair, [1] beard
     };
     std::unordered_map<uint32_t, Group> grouped;
     for (const auto& [k, v] : entries_) {
         auto& g = grouped[k.entity_id];
+        if (k.slot == KILN_VISUAL_GLIDER && !(v.data.flags & KILN_VISUAL_FLAG_LOCAL_PREVIEW))
+            g.server_glider.offer(k.owner, v.data, v.colors);
         if (is_body_style_slot(k.slot)) {
             BodyStyle& b = g.body[k.slot == KILN_VISUAL_HAIR ? 0 : 1];
             if (v.data.mode == KILN_VISUAL_ITEM || v.data.mode == KILN_VISUAL_HIDE) b.style.offer(k.owner, v.data, v.colors);
@@ -469,6 +476,8 @@ void Store::rebuild_and_publish_locked() {
         const auto& arr = g.slots;
         EntityEffective eff{};
         eff.entity_id = entity_id;
+        if (g.server_glider.set && g.server_glider.ov.mode == KILN_VISUAL_ITEM)
+            eff.server_glider = g.server_glider.ov.item_id;
         for (uint32_t s = 0; s < KILN_VISUAL_SLOT_COUNT; ++s) {
             if (arr[s].set) {
                 eff.has_slot[s] = 1;
@@ -890,7 +899,7 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
         }
         if (shows && (o.flags & KILN_VISUAL_FLAG_COLORS) != 0 &&
             apply_colors(layout, mem, colors_, ov.colors[s], item_registry, &entry, &touched_slots)) {
-            stash_preview_color(layout, idx, ov.colors[s], entry);
+            stash_preview_color(layout, s, idx, ov.colors[s], entry);
         }
     }
 
@@ -1054,12 +1063,12 @@ void Store::apply_equipment_visuals(const VisualLayout& layout, const VisualMemO
     }
 }
 
-uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& mem, uintptr_t out_records,
-                              const void* selections) {
+uint32_t apply_preview_colors(const Store& store, const VisualLayout& layout, const VisualMemOps& mem,
+                              uintptr_t out_records, const void* selections) {
     PreviewColorStash& st = t_preview_stash;
     const void* const array = st.array;
     const uint32_t    mask = st.used_mask;
-    const uint32_t    body_mask = st.body_mask;
+    uint32_t          body_mask = st.body_mask;
     st.array = nullptr;  // used once
     st.used_mask = 0;
     st.body_mask = 0;
@@ -1068,10 +1077,24 @@ uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& me
         return 0;
     }
 
+    // The tick thread can clear an owner between the two hooks, even with the very same
+    // selections and dye pointers. Check only this entity and only when the stash has colours.
+    EntityEffective current{};
+    if (!store.copy_entity_effective(st.entity, &current)) return 0;
+    if (body_mask) {
+        uint32_t colors[3]{};
+        body_mask &= body_color_winners(current, colors);
+        for (uint32_t k = 0; k < 3; ++k)
+            if (st.body_color[k] != colors[k]) body_mask &= ~(1u << k);
+    }
     uint32_t patched = 0;
     for (uint32_t j = 0; j < layout.preview_record_count; ++j) {
         if ((mask & (1u << j)) == 0) continue;
         const PreviewColorSlot& want = st.slots[j];
+        const uint32_t s = want.source;
+        const auto& colors = current.colors[s];
+        if (!current.has_slot[s] || !(current.slots[s].flags & KILN_VISUAL_FLAG_COLORS) ||
+            colors.color0 != want.color[0] || colors.color1 != want.color[1] || colors.color2 != want.color[2]) continue;
 
         // Still the item and the dye pointer the resolve left? (Something between the two calls may have changed the array.)
         GameVisualSlot now{};
@@ -1141,9 +1164,14 @@ void Store::apply_glider_spawn(const VisualLayout& layout, const VisualMemOps& m
     uint32_t entity_id = 0;
     if (!mem.current_entity_id(ctx, &entity_id, mem.user) || entity_id == 0) return;
 
-    KilnVisualOverride ov{};
-    if (!copy_effective_slot(entity_id, KILN_VISUAL_GLIDER, &ov, nullptr)) return;
-    if (ov.mode != KILN_VISUAL_ITEM || ov.item_id == 0) return;
+    uint32_t item_id = 0;
+    {
+        ReadGuard rg(this);
+        const auto* snap = rg.get();
+        const auto* found = snap ? snap->find(entity_id) : nullptr;
+        if (!found || !found->server_glider) return;
+        item_id = found->server_glider;
+    }
 
     const void* item_registry = nullptr;
     if (!mem.copy_in(rsi_iter + layout.spawn_item_registry_off, &item_registry, sizeof(item_registry), mem.user) ||
@@ -1152,7 +1180,7 @@ void Store::apply_glider_spawn(const VisualLayout& layout, const VisualMemOps& m
     }
 
     const void* sub_info = nullptr;
-    if (!mem.item_registry_find(ov.item_id, item_registry, &sub_info, mem.user) || !sub_info) return;
+    if (!mem.item_registry_find(item_id, item_registry, &sub_info, mem.user) || !sub_info) return;
 
     uint64_t placed_guid[2]{};
     if (!mem.copy_in(reinterpret_cast<uintptr_t>(sub_info) + layout.item_placed_entity_off,

@@ -13,6 +13,7 @@ pub const KILN_CF_FACTION: i32 = 2;
 pub const KILN_CF_FEATURES_OFF: i32 = 12;
 pub const KILN_CF_FEATURES_ON: i32 = 11;
 pub const KILN_CF_HOME: i32 = 13;
+pub const KILN_CF_LEASH: i32 = 14;
 pub const KILN_CF_LEVEL: i32 = 1;
 pub const KILN_CF_LOOT_DISABLED: i32 = 7;
 pub const KILN_CF_LOOT_LABELS: i32 = 5;

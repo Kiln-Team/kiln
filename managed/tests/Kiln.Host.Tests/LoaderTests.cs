@@ -183,6 +183,44 @@ public sealed class LoaderTests : ModsFixture
     }
 
     [Fact]
+    public void Load_follows_a_link_in_the_mods_folder_as_the_start_does()
+    {
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var old = Directory.CreateDirectory(Path.Combine(Root, "mods-old")).FullName;
+        var link = Path.Combine(ModsDir, "link");
+        TestLinks.Directory(link, old);
+        Directory.Move(InstallHello(), Path.Combine(old, "hello"));
+        var r = mods.Execute(ModOperation.Load, Path.Combine("link", "hello"));
+        Assert.True(r.Ok, r.Message);
+        Assert.NotNull(mods.Find("hello"));
+    }
+
+    [Fact]
+    public void Load_accepts_a_link_to_a_mod_inside_the_folder()
+    {
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var folder = InstallHello();
+        TestLinks.Directory(Path.Combine(ModsDir, "place"), folder);
+        var result = mods.Execute(ModOperation.Load, "place");
+        Assert.True(result.Ok, result.Message);
+    }
+
+    [Fact]
+    public void Load_accepts_a_linked_mods_root_and_the_platforms_path_case()
+    {
+        var target = Path.Combine(Root, "moved");
+        Directory.Move(ModsDir, target);
+        TestLinks.Directory(ModsDir, target);
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var folder = InstallHello();
+        var result = mods.Execute(ModOperation.Load, OperatingSystem.IsWindows() ? folder.ToUpperInvariant() : folder);
+        Assert.True(result.Ok, result.Message);
+    }
+
+    [Fact]
     public void Reload_of_an_unknown_id_loads_its_folder()
     {
         var host = new FakeHost();

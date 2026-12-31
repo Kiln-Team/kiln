@@ -49,7 +49,21 @@ pub fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
     }
 }
 
-/// The server's process on this machine, if it runs: its recorded run, else what the scan finds (adopt.rs).
+/// Local changes need an answer even when Wine has no process list. Remote
+/// and rented servers use their own host, never the launcher machine.
+pub fn check_local(instance: &ServerInstance) -> Result<()> {
+    if matches!(instance.runner, ServerRunner::Kilnctl | ServerRunner::Steam | ServerRunner::Windows) {
+        crate::proc::check_local_programs()?;
+    }
+    Ok(())
+}
+
+pub fn pid_for_change(instance: &ServerInstance) -> Result<Option<u32>> {
+    check_local(instance)?;
+    Ok(pid(instance))
+}
+
+/// The server process on this machine, from its run record or a fresh scan.
 pub fn pid(instance: &ServerInstance) -> Option<u32> {
     super::adopt::identify(instance).pid()
 }
@@ -92,7 +106,7 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
         // server's state comes from its port (the launcher asks `host.status`; kiln-manage alone does not sign in)
         return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None, cook: None,
             players: None, kiln: None, installed: None, boot: None, capabilities: None, build: None, endpoint: None, still_running: None, pack: None,
-            kiln_silent: None });
+            kiln_silent: None, pending_materials: None });
     }
     if instance.runner == ServerRunner::Remote {
         return remote_status(instance);
@@ -116,13 +130,18 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         .filter(|b| current(b.pid) && crate::launch::written_after_start(boot_written, started));
     let endpoint = crate::admin::discover::endpoint(dir).ok().flatten().filter(|e| current(e.pid));
     let up = pid.and_then(uptime);
-    let cook = super::autocook::status(dir);
+    let mut cook = super::autocook::status(dir);
     let state = match pid {
+        None if crate::proc::local_programs().is_err() => ServerState::Unknown,
         None if cook.as_ref().is_some_and(super::autocook::Status::cooking) => ServerState::Starting,
         None => ServerState::Stopped,
         Some(_) if world_runs(instance, dir, started) => ServerState::Running,
         Some(_) => ServerState::Starting,
     };
+    if state == ServerState::Starting && let Some(mut live) = pid.and_then(|p| super::autocook::in_server(dir, p)) {
+        if let Some(before) = cook { live.warnings = before.warnings; }
+        cook = Some(live);
+    }
     let players = if state == ServerState::Running {
         super::query::query(&format!("127.0.0.1:{}", instance.query_port), Duration::from_millis(600)).ok().map(|q| q.players)
     } else {
@@ -142,6 +161,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         }),
         _ => None,
     };
+    let pending_materials = super::pending_materials::read(dir, instance.prefix.as_deref(), state, pid, started, boot.as_ref());
     Ok(ServerStatus {
         id: instance.id.clone(),
         state,
@@ -159,6 +179,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         still_running: super::adopt::still_running(instance, &found),
         pack: pack_note(dir),
         kiln_silent,
+        pending_materials,
     })
 }
 
@@ -268,14 +289,32 @@ fn pack_note(dir: &Path) -> Option<crate::buildpacks::PackNote> {
     crate::buildpacks::note(dir, "server", &sha, kiln.as_deref())
 }
 
+/// Whether the server in `dir` has a `dinput8.dll` that starts Kiln. Only ShroudForge's is looked at more closely (it
+/// starts Kiln when it chains `kiln-loader.dll`): any other loader counts, as it may start Kiln itself.
+pub(super) fn kiln_proxy_present(dir: &Path) -> bool {
+    let p = dir.join(crate::install::PROXY);
+    let shroudforge = || crate::pe::classify_proxy(&p).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge);
+    p.is_file() && (!shroudforge() || crate::shroudforge::starts_kiln(dir))
+}
+
 /// Kiln in a server folder: its install receipt's runtime version, else the version of a Kiln proxy put there without
-/// the installer (a deploy script; `"unknown"` when the proxy names none). None: no Kiln.
+/// the installer (a deploy script; `"unknown"` when the proxy names none), including `kiln-loader.dll` when
+/// ShroudForge starts Kiln. None: no Kiln.
 pub fn installed_kiln(dir: &Path) -> Option<String> {
     if let Ok(Some(r)) = crate::install::read_receipt(dir) {
         return Some(r.runtime.version);
     }
     let c = crate::pe::classify_proxy(&dir.join(crate::install::PROXY)).ok()?;
-    (c.kind == crate::pe::ProxyKind::Kiln).then(|| c.version.unwrap_or_else(|| "unknown".into()))
+    if c.kind == crate::pe::ProxyKind::Kiln {
+        return Some(c.version.unwrap_or_else(|| "unknown".into()));
+    }
+    if crate::shroudforge::starts_kiln(dir) {
+        let chained = crate::pe::classify_proxy(&dir.join(crate::shroudforge::CHAINED_KILN)).ok()?;
+        if chained.kind == crate::pe::ProxyKind::Kiln {
+            return Some(chained.version.unwrap_or_else(|| "unknown".into()));
+        }
+    }
+    None
 }
 
 /// Kiln's log in a server folder; Kiln renames the last run's to kiln.prev.log when it starts.
@@ -332,6 +371,7 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
         still_running: None,
         pack: None,
         kiln_silent: None,
+        pending_materials: None,
     })
 }
 
@@ -354,44 +394,56 @@ impl StartLogs {
 /// Waits for a new readiness line, reporting progress from the game log. Stage "world" once the process writes a log
 /// (the game's, or Kiln's from inside it): until then the start is at "process", the process spawned and Wine (or
 /// Windows) bringing it up.
-fn wait_ready(instance: &ServerInstance, mut logs: StartLogs, spawned: Instant, progress: &mut dyn Progress, exited: &mut dyn FnMut() -> Option<String>) -> Result<()> {
+fn wait_ready(instance: &ServerInstance, mut logs: StartLogs, spawned: Instant, progress: &mut dyn Progress, exited: &mut dyn FnMut() -> Option<String>) -> Result<Duration> {
+    let mut clock = super::autocook::ReadyClock::new(spawned);
+    let mut cooking = false;
     let mut loading = false;
     let mut recorded = false;
     loop {
         // (0.2.0-dev.32.14) the run record as soon as the server's own process is there (Wine starts it a moment after
         // its launcher): a launcher restarted from now on, even before the world runs, knows this run as its own
-        if !recorded && let Some(p) = scan(instance) {
+        let pid = scan(instance);
+        if !recorded && let Some(p) = pid {
             recorded = true;
             if let Err(e) = super::adopt::record_start(instance, p) {
                 progress.report(None, &format!("could not record the server's process (pid {p}): {}", e.message));
             }
         }
+        let dir = instance.local_dir()?;
+        let live = pid.and_then(|p| super::autocook::in_server(dir, p));
+        let elapsed = clock.poll(Instant::now(), live.is_some());
         if progress.canceled() {
+            if live.is_some() {
+                stop_local(instance, progress, pid)?;
+                return Err(Error::new(ErrorCode::Canceled, "server start canceled while preparing mods"));
+            }
             return Err(Error::new(ErrorCode::Canceled, "stopped waiting (the server keeps starting)"));
         }
         // Kiln's own readiness line can reach disk before the game flushes its log, especially on Windows.
         let kiln = logs.kiln.poll();
         if kiln.as_deref().is_some_and(kiln_world_started) {
-            return Ok(());
+            return Ok(elapsed);
         }
         let game = logs.game.poll();
-        if !loading && [&kiln, &game].into_iter().any(|t| t.as_deref().is_some_and(|t| !t.trim().is_empty())) {
-            loading = true;
-            progress.stage("world");
+        let was_loading = loading;
+        loading |= [&kiln, &game].into_iter().any(|t| t.as_deref().is_some_and(|t| !t.trim().is_empty()));
+        if cooking != live.is_some() || (!cooking && loading != was_loading) {
+            cooking = live.is_some();
+            progress.stage(if cooking { "cooking" } else if loading { "world" } else { "process" });
         }
         if let Some(text) = game {
             if text.contains(super::game::READY) {
-                return Ok(());
+                return Ok(elapsed);
             }
             if let Some(last) = text.lines().rev().find(|l| !l.trim().is_empty()) {
-                let secs = spawned.elapsed().as_secs_f32();
+                let secs = elapsed.as_secs_f32();
                 progress.report(Some((secs / 60.0).min(0.95)), last.trim().chars().take(140).collect::<String>().as_str());
             }
         }
         if let Some(why) = exited() {
             return Err(Error::new(ErrorCode::Io, format!("{} exited during the start: {why}", instance.id)));
         }
-        if spawned.elapsed() > START_TIMEOUT {
+        if !cooking && elapsed > START_TIMEOUT {
             return Err(Error::new(ErrorCode::Timeout, format!("no \"{}\" in {} after {} s; the server keeps running", super::game::READY, logs.game.path().display(), START_TIMEOUT.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(500));
@@ -403,8 +455,7 @@ pub(super) fn await_start(instance: &ServerInstance, logs: StartLogs, capture: &
                           progress: &mut dyn Progress, exited: &mut dyn FnMut() -> Option<String>) -> Result<ServerStatus> {
     progress.stage("process");
     progress.report(Some(0.02), message);
-    wait_ready(instance, logs, spawned, progress, exited)?;
-    let elapsed = spawned.elapsed();
+    let elapsed = wait_ready(instance, logs, spawned, progress, exited)?;
     // the run record, when the wait did not see the server's process yet (adopt.rs)
     if let Some(p) = scan(instance) {
         let _ = super::adopt::record_start(instance, p);
@@ -475,6 +526,7 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
         progress.stage("running");
         return status(instance);
     }
+    check_local(instance)?;
     let _operation = lock_operation(instance.local_dir()?)?;
     // never a second server into a folder whose server runs: its own run, one started elsewhere, or one this user may
     // not look into (adopt.rs says which, plainly)
@@ -484,6 +536,20 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     let dir = instance.local_dir()?;
     if !dir.join(super::game::EXE).exists() {
         return Err(Error::not_found(format!("{} has no {} (install it first)", dir.display(), super::game::EXE)));
+    }
+    // an install stopped there and could not put every file back (or the launcher closed meanwhile): a world loaded with
+    // half of one Kiln and half of another can lose its mods' blocks and items at its next save. A start without Kiln
+    // (KILN_DISABLE=1 in what this start passes the server: adopt.rs) loads none of it and goes on, as Vanilla does.
+    if let Some(mut e) = crate::install::half_refusal(dir)
+        && super::adopt::expected_at_start(instance) != Some(false)
+    {
+        // a server's Kiln is installed again from the server's own page (the Runtime page's Repair is the game's folder)
+        let kilnctl = instance.kilnctl.as_deref()
+            .map(|n| format!(", or kilnctl deploy {n} --bundle <kiln-runtime zip> on its machine")).unwrap_or_default();
+        e.message = format!("Kiln is only partly installed in this server's folder: an install stopped before it finished and \
+            could not put every file back, or the program installing it was closed meanwhile. Install Kiln on this server again \
+            (Install Kiln or Update Kiln on its page{kilnctl}), then start again. Nothing was started.");
+        return Err(e);
     }
     // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
     if let Some(line) = super::settings::repair_legacy_rights(&dir.join(super::game::CONFIG)) {
@@ -846,7 +912,15 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
         remote_kilnctl(instance, "stop")?;
         return status(instance);
     }
+    stop_local(instance, progress, None)
+}
+
+fn stop_local(instance: &ServerInstance, progress: &mut dyn Progress, expected: Option<u32>) -> Result<ServerStatus> {
+    check_local(instance)?;
     let found = super::adopt::identify(instance);
+    if expected.is_some() && found.pid() != expected {
+        return Err(Error::new(ErrorCode::Canceled, "the starting server is gone"));
+    }
     if found.pid().is_none() {
         progress.report(Some(1.0), &format!("{} is not running", instance.id));
         return status(instance);
@@ -1499,6 +1573,7 @@ mod unix_runner {
     /// [`run_foreground_via`], told whether a systemd unit runs it (then `KILN_RESTART=kilnctl` for Kiln.Admin).
     pub fn run_foreground_with(dirs: Option<&crate::paths::DataDirs>, inst: &Instance,
                                spawn: &mut dyn FnMut(&Runner, &Instance) -> Result<Child>, unit: bool) -> Result<i32> {
+        crate::proc::check_local_programs()?;
         let runner = wine::resolve(&inst.wine, &util::home())?;
         let operation = super::lock_operation(&inst.dir)?;
         if let Some(p) = procs::find_server(&inst.prefix) {
@@ -1509,6 +1584,21 @@ mod unix_runner {
         }
         if !inst.exe().exists() {
             return Err(Error::not_found(format!("{} missing (kilnctl install {})", inst.exe().display(), inst.name)));
+        }
+        // An install stopped in this folder and could not put every file back, or the program installing was closed
+        // meanwhile (install::half_refusal): kilnctl start, the systemd unit and its restarts, the control port, the Docker
+        // image and a start over SSH all come here, so none loads a world with half of one Kiln and half of another (it can
+        // lose its mods' blocks and items at its next save). Nothing is started; kilnctl exits 1, which the unit does not
+        // restart (RestartPreventExitStatus) and the Docker image takes as a refusal. A start without Kiln (KILN_DISABLE=1,
+        // the Docker image's KILN_ENABLE=false: the proxy loads nothing) goes on, as the launcher's Vanilla start does.
+        if let Some(mut e) = crate::install::half_refusal(&inst.dir)
+            && inst.env.get("KILN_DISABLE").map(String::as_str) != Some("1")
+        {
+            e.message = format!("Kiln is only partly installed in {}: an install stopped before it finished and could not put every \
+                file back, or the program installing it was closed meanwhile. Install Kiln there again (kilnctl deploy {} --bundle \
+                <kiln-runtime zip>, or Repair in the Kiln Launcher; an up-to-date Docker image does it at its next start), then \
+                start again. Nothing was started.", inst.dir.display(), inst.name);
+            return Err(e);
         }
         // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
         if let Some(line) = super::super::settings::repair_legacy_rights(&inst.dir.join(super::super::game::CONFIG)) {
@@ -1787,9 +1877,18 @@ mod installed_tests {
         let emf = crate::pe::build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b"EMF loader");
         std::fs::write(dir.join("dinput8.dll"), emf).unwrap();
         assert_eq!(installed_kiln(&dir), None, "EMF's proxy");
-        // a Kiln proxy put there by a deploy script, without a receipt
+        // ShroudForge alone is no Kiln; ShroudForge chaining kiln-loader.dll reports Kiln's proxy version
+        let sf = crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0");
         let kiln = crate::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 0.2.0-dev+20261106\0");
-        std::fs::write(dir.join("dinput8.dll"), kiln).unwrap();
+        std::fs::write(dir.join("dinput8.dll"), &sf).unwrap();
+        assert_eq!(installed_kiln(&dir), None, "bare ShroudForge proxy");
+        std::fs::write(dir.join(crate::shroudforge::CHAINED_KILN), &kiln).unwrap();
+        std::fs::write(dir.join(crate::paths::game::EMF_CHAIN), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
+        assert_eq!(installed_kiln(&dir).as_deref(), Some("0.2.0-dev+20261106"), "ShroudForge starting kiln-loader.dll");
+        std::fs::remove_file(dir.join(crate::shroudforge::CHAINED_KILN)).unwrap();
+        std::fs::remove_file(dir.join(crate::paths::game::EMF_CHAIN)).unwrap();
+        // a Kiln proxy put there by a deploy script, without a receipt
+        std::fs::write(dir.join("dinput8.dll"), &kiln).unwrap();
         assert_eq!(installed_kiln(&dir).as_deref(), Some("0.2.0-dev+20261106"));
         // the installer's receipt wins
         let receipt = serde_json::json!({
@@ -2306,6 +2405,72 @@ mod restart_tests {
         assert_eq!(run_update(false), RESTART_EXIT_CODE);
         assert!(!args.exists(), "no update asked: no SteamCMD");
         crate::server::steamcmd::set_program(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An install stopped in a kilnctl instance's folder and could not put every file back, or the program that installed
+    /// was closed meanwhile (`kiln/.install.changing`, install::half_refusal): `kilnctl run`, which kilnctl start, the
+    /// systemd unit and its restarts, the control port and the Docker image all start the server through, does not start
+    /// Wine with half of one Kiln and half of another. It says how to install again with kilnctl, and an install that went
+    /// through (a receipt written since) ends the refusal.
+    #[test]
+    fn the_foreground_runner_refuses_a_half_installed_kiln() {
+        let root = temp("half");
+        let dir = root.join("server");
+        std::fs::create_dir_all(dir.join("kiln")).unwrap();
+        std::fs::write(dir.join(super::super::game::EXE), b"MZ").unwrap();
+        std::fs::write(dir.join(crate::install::CHANGING), r#"{"receipt":null}"#).unwrap();
+        let bin = root.join("wine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for f in ["wine", "wineserver"] {
+            std::fs::write(bin.join(f), b"#!/bin/false\n").unwrap();
+            std::fs::set_permissions(bin.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let inst = super::super::instance::Instance {
+            name: "srv".into(),
+            file: root.join("srv.toml"),
+            dir: dir.clone(),
+            prefix: root.join("pfx"),
+            wine: crate::wine::WineSpec::Path(bin.join("wine")),
+            query_port: 15997,
+            backup_dir: root.join("backups"),
+            stop_timeout: Duration::from_secs(5),
+            kiln: super::super::instance::Kiln {
+                source: root.join("src"),
+                build: root.join("out"),
+                policy: Default::default(),
+                policy_explicit: false,
+                samples: false,
+            },
+            env: Default::default(),
+            steamcmd: None,
+            control_port: None,
+        };
+        let mut spawned = false;
+        let e = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {
+            spawned = true;
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, true).expect_err("kilnctl run started Wine with a half-installed Kiln");
+        assert!(!spawned);
+        assert_eq!((e.code, e.detail.as_ref().map(|d| d["halfInstalled"].clone())), (crate::ErrorCode::Refused, Some(true.into())), "{e}");
+        assert!(e.message.contains("kilnctl deploy srv --bundle") && !e.message.contains("Runtime page"), "{e}");
+        // KILN_DISABLE=1 (the Docker image's KILN_ENABLE=false): the proxy loads nothing and the server runs without Kiln,
+        // as the launcher's Vanilla start does, so the half-installed Kiln does not keep it from starting (the mark stays)
+        let mut vanilla = inst.clone();
+        vanilla.env.insert("KILN_DISABLE".into(), "1".into());
+        let mut spawned = false;
+        let code = unix_runner::run_foreground_with(None, &vanilla, &mut |_, _| {
+            spawned = true;
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, false).expect("a start without Kiln was refused for a half-installed Kiln");
+        assert_eq!((code, spawned), (0, true));
+        assert!(dir.join(crate::install::CHANGING).exists());
+        // an install went through since (it wrote a receipt): the start goes on
+        std::fs::write(dir.join("kiln/.install.json"), b"{}").unwrap();
+        let code = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, false).unwrap();
+        assert_eq!(code, 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

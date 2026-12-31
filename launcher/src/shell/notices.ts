@@ -89,6 +89,11 @@ async function raise(gameId: string, n: FolderNotes) {
   if (notes.length) toast.info(t("shell.notices.modNotes"), notes.map(noteText).join(" "), { ms: 0, ...toastOf(notes.map((w) => `note:${w}`)) });
 }
 
+/** Play Once can warn about a different profile. Keep the active profile's folder notes. */
+export function notifyOnceWarnings(gameId: string, warnings: string[]) {
+  return raise(gameId, { ...folderNotesOf(null), warnings });
+}
+
 /** Copies left in the game folder, mod settings kept or put back, and profile notes: kept as the game's notes, and
  *  raised when new (each sentence once per game). Resolves once the notices are raised. */
 export function notifyActivation(a: Activation | null | undefined): Promise<void> {

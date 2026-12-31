@@ -23,7 +23,7 @@ import test_chains as TC  # noqa: E402
 import test_cloth_model as C  # noqa: E402
 import test_compiled_models as CM  # noqa: E402
 import test_mesh_once as M  # noqa: E402
-from cook import cache as CA, gltf as G, recipe, shared, steps  # noqa: E402
+from cook import cache as CA, chains as CH, gltf as G, recipe, shared, steps  # noqa: E402
 
 needs_kiln = skipUnless(CM.EXE, "set KILN_TEST_MODELS to kiln")
 
@@ -189,6 +189,28 @@ class Lines(Models, M.Base):
         with CM.compiled_only(), mock.patch.object(G, "world_matrices", wraps=G.world_matrices) as worked_out:
             self.assertEqual(self.make(jobs, 4)[0], reference)
         self.assertEqual(worked_out.call_count, 4)
+
+    @needs_kiln
+    def test_lines_in_the_wind_beside_cloth_with_shapes(self):
+        rnd = random.Random(21)
+        jobs = []
+        for i, own in enumerate((True, False)):
+            files, kw, _ = self.model(f"windy{i}", rnd, 5, (4, 3), own=own)
+            first, *rest = kw["physics"].chains
+            kw["physics"] = replace(kw["physics"], chains=(replace(first, wind=2.5), *rest))
+            jobs.append((files, kw, steps.mesh_id(files[0], target=kw["target"], physics=kw["physics"], features=kw["features"], mod=kw["mod"])))
+        for made, _, _ in self.compare(jobs):
+            self.assertEqual([CH.wind_marks(data) for name, data in made.items() if name.endswith(".bin")], [[True, False]])
+        cape = self.root / "cape.gltf"
+        C.skinned_cape(cape, body=["Female"])
+        kw = dict(guid=TC.NEW, mode="new", material=TC.fakegame.MATERIAL, stem="cape", target=TC.S.Target.from_skeleton(C.K.from_gltf(C.Doc(cape)), TC.SKELETON),
+                  physics=C.physics(cape.name, [dict(mesh=0, primitive=0, pin=[1, 1, 1, 0, 0, 0, 0, 0, 0])]))
+        jobs.insert(1, (([str(cape)], None), kw, "cape"))
+        with CM.python_only():
+            reference = self.make(jobs)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=CM.EXE), mock.patch.object(steps, "_bound", wraps=steps._bound) as python:
+            self.assertEqual(self.make(jobs), reference)
+        self.assertEqual(python.call_count, 1)  # the cloth
 
     @needs_kiln
     def test_a_palette_of_256_and_one_more(self):

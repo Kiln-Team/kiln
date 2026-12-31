@@ -2071,7 +2071,7 @@ fn read_game_log(game: &Path, name: &str) -> std::result::Result<Option<GameLogC
         Err(e) => return Err(e.to_string()),
     };
     let m = f.metadata().map_err(|e| e.to_string())?;
-    if crate::quick::import_is_link(&m) || link_count(&f, &m) != Some(1) {
+    if crate::quick::import_is_link(&m) || crate::util::link_count(&f, &m) != Some(1) {
         return Err("a link or hard link, not followed".into());
     }
     if !m.is_file() {
@@ -2735,7 +2735,7 @@ fn read_sf_client_log(game: &Path) -> std::result::Result<Option<SfClientLog>, S
         Err(e) => return Err(e.to_string()),
     };
     let m = f.metadata().map_err(|e| e.to_string())?;
-    if crate::quick::import_is_link(&m) || link_count(&f, &m) != Some(1) {
+    if crate::quick::import_is_link(&m) || crate::util::link_count(&f, &m) != Some(1) {
         return Err("a link or hard link, not followed".into());
     }
     if !m.is_file() {
@@ -4324,7 +4324,13 @@ pub fn build(input: &ReportInput) -> Report {
         let word = engine_headline(st).unwrap_or_else(|| "?".into());
         let reason = jstr(st.get("reason")).or_else(|| jstr(st.get("error")));
         let old = earlier(st);
-        let _ = writeln!(ls, "  {:<18} {word}{}{}", e.plugin, reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default(),
+        let ge_host = (e.kind == ModKind::Greeneye).then(|| crate::native_hosts::state_host(st)).flatten();
+        let host_label = ge_host
+            .as_ref()
+            .filter(|h| !h.stepped_aside && h.name != e.plugin)
+            .map(|h| format!(" (hosted by {})", h.name))
+            .unwrap_or_default();
+        let _ = writeln!(ls, "  {:<18} {word}{host_label}{}{}", e.plugin, reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default(),
             old.map(|at| format!(" [state file from an earlier start, written {}]", crate::util::rfc3339(at.div_euclid(1000)))).unwrap_or_default());
         for (id, state, why) in engine_mod_lines(st) {
             let _ = writeln!(ls, "    {:<30} {:<10}{}", id, state.as_deref().unwrap_or("-"), why.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
@@ -4444,6 +4450,15 @@ pub fn build(input: &ReportInput) -> Report {
                 .unwrap_or_else(|| format!("{n}'s own loader runs in the game"));
             cx.find("own-loader", Level::Info, format!(
                 "{} stood aside at the last start: {why}. The profile has no {n} mods, so none was left unloaded.", e.plugin));
+        } else if let Some(h) = &ge_host && h.failed {
+            let msg = reason
+                .clone()
+                .unwrap_or_else(|| format!("{} was to host them and failed", h.name));
+            let dot = if msg.ends_with('.') { "" } else { "." };
+            cx.find("engine-host-failed", Level::Problem, format!("{msg}{dot}"));
+        } else if stood_aside(st) && let Some(h) = &ge_host {
+            cx.find("engine-host", Level::Info, format!(
+                "{} stood aside at the last start: {} hosts the Greeneye mods.", e.plugin, h.name));
         } else if stood_aside(st) {
             let n = kind_name(e.kind);
             cx.find("own-loader", Level::Problem, format!(
@@ -4476,7 +4491,11 @@ pub fn build(input: &ReportInput) -> Report {
         cx.find("sf-startup-skipped", Level::Warning, format!("{}.", s.text()));
     }
     let aside: Vec<ModKind> = engines.iter()
-        .filter(|e| current(e, &earlier).is_some_and(|st| stood_aside(st) && handoff(e.kind, st).is_none()))
+        .filter(|e| current(e, &earlier).is_some_and(|st| {
+            stood_aside(st)
+                && handoff(e.kind, st).is_none()
+                && !(e.kind == ModKind::Greeneye && crate::native_hosts::state_host(st).is_some())
+        }))
         .map(|e| e.kind).collect();
     // a plugin that says it did not stand aside, in a state file of the last start (boot.json's time or later)
     // of the last start: the process boot.json names (kiln-greeneye writes its pid; it writes before boot.json, so the
@@ -6035,29 +6054,6 @@ fn kiln_data_root(root: &Path, game: &Path, launcher: Option<&Path>) -> std::res
     if by_name || resolved { Ok(Some(real)) } else { Err(()) }
 }
 
-/// How many names a file has (hard links), from its open handle.
-#[cfg(unix)]
-fn link_count(_: &std::fs::File, m: &std::fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Some(m.nlink())
-}
-
-#[cfg(windows)]
-fn link_count(f: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-    // SAFETY: a valid open handle and a zeroed out-struct of the right type.
-    unsafe {
-        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
-        (GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) != 0).then_some(u64::from(info.nNumberOfLinks))
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn link_count(_: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
-    None
-}
-
 /// The last `max` bytes of a mod's own log (from a line start), CR removed: (text, older lines cut). One handle, opened
 /// without following a link (Unix O_NOFOLLOW; Windows: the reparse point itself, which is then refused), and read only
 /// when it is a plain file with one name: a hard link to a file elsewhere (a token in kiln-admin/) is refused as a link
@@ -6093,7 +6089,7 @@ fn mod_log_tail(path: &Path, max: u64) -> std::result::Result<(String, bool), St
     if !m.is_file() {
         return Err("not a file".into());
     }
-    if link_count(&f, &m) != Some(1) {
+    if crate::util::link_count(&f, &m) != Some(1) {
         return Err("the file has more than one name (a hard link), not read".into());
     }
     let start = m.len().saturating_sub(max);
@@ -6540,7 +6536,7 @@ enum AllocatorWhen {
     Load,
     /// The line before it is the world settings' Detailed Settings opening: the menu copies each slider's steps into 32
     /// places that cannot grow (docs/re/world-settings.md), so a slider of more than 32 steps stops the game there, unless Kiln
-    /// made room for it (0.2.0-dev.33.45).
+    /// made room for it (1.0.2-beta.1, 0.2.0-dev.33.45).
     DetailedSettings,
     /// Anything else (in the menu, in a world): nothing in the log ties it to the game data.
     Other,
@@ -6565,8 +6561,8 @@ fn allocator_fatal(log: &str, name: &str, pass: Option<&crate::sf_startup::SfApp
     let p = match (pass, allocator_when(&lines[..at])) {
         (_, AllocatorWhen::DetailedSettings) => return Some(Err(format!(
             "Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\" right after the world settings' Detailed Settings opened: \
-             a settings slider with more than 32 steps does this when nothing made room for them. Since 0.2.0-dev.33.45 Kiln makes the \
-             room for a mod's longer difficultyUi list, or keeps the list out with a kiln.log line; a game-data mod that \
+             a settings slider with more than 32 steps does this when nothing made room for them. Since 1.0.2 and 0.2.0-dev.33.45 Kiln \
+             makes the room for a mod's longer difficultyUi list, or keeps the list out with a kiln.log line; a game-data mod that \
              lengthens the menu's steps without Kiln still stops the game here"))),
         (None, _) => return Some(Err(format!(
             "Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\"; no ShroudForge startup pass on record wrote startup mods into this game data"))),
@@ -6678,7 +6674,7 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str, installed_version: Opt
         || (l.contains("assets: async IO queue ") && l.contains(" + Kiln's as #") && l.contains(", on disk)")))
     {
         return Some("The game reported a file read error while using the Windows 11 I/O ring. Kiln served mod content from a file. \
-            To try loading it from memory, set \"assets\": {\"ioRing\": \"off\"} in kiln.json and restart the game. \
+            To try loading it from memory, set \"assets\": {\"ioRing\": \"off\", \"blobs\": \"memory\"} in kiln.json and restart the game. \
             If you use KILN_IORING, set it to off too.".to_string());
     }
     // KR-TQU9: with no boot and the empty placeholder on the ring, explain that Kiln did not start.
@@ -7002,10 +6998,15 @@ fn stopped_while_starting(game: &Path, launched: i64) -> Option<crate::start_pro
     (started + 30 >= launched && !p.is_final()).then_some(p)
 }
 
-/// The step a start began last, as the launcher's start window says it: "Running the early plugins (ShroudForge, 3 of 5)".
+/// The step a start began last, as the launcher's start window says it: "Running the early plugins (ShroudForge, 3 of 5)",
+/// or for 1.0 structured progress steps "Preparing the game's files: <mod>, 3 of 14" / "Reading the game's data after an
+/// update: 62 %".
 fn progress_step(p: &crate::start_progress::Progress) -> Option<String> {
     let s = p.steps.last()?;
     let label = if s.label.is_empty() { s.id.as_str() } else { s.label.as_str() };
+    if let Some(kind) = crate::start_progress::parse_detail(label, s.detail.as_deref()) {
+        return Some(crate::start_progress::format_detail(&kind));
+    }
     let count = match (s.done, s.total) {
         (Some(d), Some(t)) => Some(format!("{d} of {t}")),
         _ => None,

@@ -38,6 +38,7 @@
 #include "container_disk.h"
 #include "kiln_assets_internal.h"
 #include "registry.h"
+#include "services/kiln_bodies.h"
 #include "texture_layout.h"
 #include "vfx_preflight.h"
 
@@ -324,23 +325,30 @@ void flush_res_hooks_sync() {
     else g_res_hooks_failed.fetch_add(1, std::memory_order_acq_rel);
 }
 
-// Puts the game did not take, bound by this thread under g_mu: their kiln.log lines are written once the lock is free (a mod's
-// name comes from the Gate's owner table).
-struct SkippedPut {
+// Puts the game did not take and overrides of another mod's resource, bound by this thread under g_mu: their kiln.log lines are
+// written once the lock is free (a mod's name comes from the Gate's owner table).
+struct PutNote {
     KilnOwner owner;
     Key key;
     std::string mod;
     uint32_t flags;
+    KilnOwner maker = 0;  // whose resource the override replaces; 0: the put is skipped
+    std::string maker_mod{};
 };
-thread_local std::vector<SkippedPut> t_skips;
-void log_skips() {
-    for (const SkippedPut& p : std::exchange(t_skips, {})) {
-        std::string who = p.mod, label;
-        if (who.empty()) who = owner_mod(p.owner, &label);
-        if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(p.owner));
-        if (p.flags & KILN_ASSET_PUT_OVERRIDE)
-            LOGW("assets: %s: %s is not in the game; 'override' skipped. Check its GUID, type and part; a resource of your own is put as "
-                 "new (Assets.Register, \"mode\": \"new\")", who.c_str(), key_str(p.key).c_str());
+thread_local std::vector<PutNote> t_put_notes;
+std::string put_by(KilnOwner owner, const std::string& mod) {
+    std::string label;
+    const std::string who = !mod.empty() ? mod : owner_mod(owner, &label);
+    return !who.empty() ? who : !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(owner));
+}
+void log_put_notes() {
+    for (const PutNote& p : std::exchange(t_put_notes, {})) {
+        const std::string who = put_by(p.owner, p.mod);
+        if (p.maker)
+            LOGI("assets: %s, a resource %s made, is replaced by %s's override", key_str(p.key).c_str(), put_by(p.maker, p.maker_mod).c_str(), who.c_str());
+        else if (p.flags & KILN_ASSET_PUT_OVERRIDE)
+            LOGW("assets: %s: %s is not in the game and no mod has made it; 'override' skipped until one does. Check its GUID, type and "
+                 "part; a resource of your own is put as new (Assets.Register, \"mode\": \"new\")", who.c_str(), key_str(p.key).c_str());
         else if (p.key.type == KILN_ASSET_TYPE_UI_TEXTURE)  // an icon for a game item: assets.cpp retextures it instead
             LOGD("assets: %s: %s is a game item's icon texture: retextured instead of a new one", who.c_str(), key_str(p.key).c_str());
         else
@@ -396,7 +404,7 @@ struct LostChanges {
     Changes by;
 };
 struct CoveredChanges {
-    SkippedPut put;  // the mod's
+    PutNote put;  // the mod's
     const uint8_t* bytes;
     size_t size;
     struct Under {
@@ -418,7 +426,7 @@ struct StoreLock {
         if (lock.owns_lock()) {
             lock.unlock();
             flush_res_hooks_sync();
-            log_skips();
+            log_put_notes();
             log_layers();
         }
     }
@@ -447,6 +455,10 @@ struct ResItem {
     uint32_t gen = 0;                      // its layer generation (layer_generation, taken at the put)
     bool skipped = false;                  // bound, but the game does not take it (a new key it has, an override of none)
     std::string skip_why{};
+    bool replaces = false;                 // an override of a key the game lacks: served in place of the new resource another owner
+                                           // made, under its handle, else skipped (replace_made_locked, at every rebuild)
+    KilnOwner maker = 0;                   // the owner of that resource; 0: none is served
+    uint32_t put_world = 0;                // g_world_run at the put
     uint64_t content = 0;                  // the copy's number: new with other bytes, except a composed item put again
     uint64_t over = 0;                     // composed over an item (its `content`) or over kGameCopy; 0: not composed
     bool kiln = false;                     // Kiln's own (owner_generation -1), composed or not
@@ -456,8 +468,8 @@ struct ResItem {
 struct BlobItem {
     KilnOwner owner;
     HashK hash;
-    // The copy in memory; null once Kiln's content file has the bytes at `offset` (assets.disk_container), which is then
-    // the only copy (blob_bytes_locked reads it).
+    // The copy in memory. Null when the bytes are on disk only (blob_bytes_locked reads them): in `file`, or, once Kiln's
+    // content file has them (assets.disk_container), at `offset` there.
     const uint8_t* bytes;
     size_t size;
     bool is_override;
@@ -472,6 +484,9 @@ struct BlobItem {
     // along when removed; and what Kiln says and knows about the game's reads of it.
     HashK alias_of{};
     SoundNote* note = nullptr;
+    // The mod's cooked file Kiln reads the bytes from, in place of a copy (blob_file.h).
+    std::shared_ptr<const BlobFile> file{};
+    HashK game_hash{};  // for a sound, computed before releasing the staging bytes of a file
     std::string for_mod{};             // the mod a service's blob is for (store_blob_for), for memory and texture diagnostics
     std::string for_asset_canon{};     // canonical id of ctx.for_asset (when non-empty and valid)
     std::optional<Key> for_res_key{};  // Resource key of ctx.for_asset (when it names a resource)
@@ -495,6 +510,27 @@ struct IconItem {
 };
 
 std::vector<ResItem> g_items;
+// The worlds that run now, a bit per kind, and which run of worlds it is: a new number when the first of them starts, 0 while none
+// runs (store_world). A hosted game's server world and client world are one run. A kind that starts again while it is up lost its
+// last world without a stop event (the core's tick.cpp begin_world): the only one up, it is a new run.
+std::mutex g_world_mu;  // leaf
+uint32_t g_worlds_up = 0, g_world_runs = 0;
+std::atomic<uint32_t> g_world_run{0};
+std::unordered_set<Key, KeyHash> g_late_said;  // under g_mu: keys whose override in a running world was named in kiln.log
+// The kinds whose registry takes its pointer in a world's first frame and never asks again in that world, so an override put while it
+// runs is always too late (FNV-1a of the type's name; docs/re/content.md "Two loader shapes"). Items, action sequences and perks are
+// asked for a frame later: a dedicated server's OnLoad is still in time for them, so nothing is said about those.
+constexpr uint32_t type_hash_of(std::string_view name) {
+    uint32_t h = 0x811c9dc5u;
+    for (char c : name) h = (h ^ static_cast<uint8_t>(c)) * 0x01000193u;
+    return h;
+}
+constexpr uint32_t kHeldKinds[] = {
+    type_hash_of("keen::ecs::TemplateResource"),       type_hash_of("keen::BalancingTable"),
+    type_hash_of("keen::BuffTypeCollectionResource"),  type_hash_of("keen::enemy::EnemyArsenalResource"),
+    type_hash_of("keen::SkillTreeResource"),           type_hash_of("keen::RecipeRegistryResource"),
+};
+static_assert(kHeldKinds[0] == 0x39768775u && kHeldKinds[1] == 0x9398e747u);  // docs/re/gamedata.md
 std::atomic<uint32_t> g_vfx_capacity{2048};
 bool g_vfx_known = false, g_vfx_ready_started = false;
 std::string g_vfx_why = "original VFX census not initialized";
@@ -839,7 +875,7 @@ void vfx_refusal(KilnOwner owner, const Key& k, const std::string& why) {
 
 void queue_omission_locked(ResItem& it, const std::string& why, std::vector<ResourceOmission>* reports) {
     if (std::find(it.omissions.begin(), it.omissions.end(), why) != it.omissions.end()) return;
-    reports->push_back({it.owner, it.key, it.mod, why});
+    reports->push_back({it.owner, it.key, it.mod, why, false, it.replaces});
     it.omissions.push_back(why);
 }
 
@@ -859,7 +895,7 @@ void rebuild_content_locked(bool admitting = false) {
         if (!on_disk) cursor += disk::align_up(b.size);
         // the last registration of a hash is served, a generation-1 one over every generation-0 one (two stacks)
         if (auto [g, fresh] = gen_of.try_emplace(b.hash, b.gen); fresh || b.gen >= g->second) cs->entries[b.hash] = off, g->second = b.gen;
-        cs->extents.push_back({off, b.size, b.bytes, b.note});
+        cs->extents.push_back({off, b.size, b.bytes, b.note, b.file});
     }
     std::sort(cs->extents.begin(), cs->extents.end(), [](const Extent& a, const Extent& b) { return a.offset < b.offset; });
     const ContentSnap* old = g_content.exchange(cs.release(), std::memory_order_seq_cst);
@@ -872,6 +908,7 @@ void rebuild_content_locked(bool admitting = false) {
 void bind_item_locked(ResItem& it, uintptr_t S, GameVfx& game, std::vector<ResourceOmission>* reports) {
     if (it.bound || !S) return;
     it.vfx_refused = false;
+    if (std::exchange(it.replaces, false)) it.is_new = false, it.handle = 0;  // another owner's handle, not one it serves
     const uint32_t gh = game_handle(S, it.key);
     const bool want_new = it.flags & KILN_ASSET_PUT_NEW;
     const bool want_over = it.flags & KILN_ASSET_PUT_OVERRIDE;
@@ -880,7 +917,7 @@ void bind_item_locked(ResItem& it, uintptr_t S, GameVfx& game, std::vector<Resou
     const auto skip = [&it](const char* why) {
         it.bound = true, it.is_new = false, it.handle = 0;
         it.skipped = true, it.skip_why = why;
-        t_skips.push_back({it.owner, it.key, it.ctx.mod, it.flags});
+        t_put_notes.push_back({it.owner, it.key, it.ctx.mod, it.flags});
     };
     if (gh) {
         if (want_new && it.handle != gh) return skip("a new resource whose key the game has");
@@ -888,7 +925,7 @@ void bind_item_locked(ResItem& it, uintptr_t S, GameVfx& game, std::vector<Resou
         it.handle = gh;
     } else {
         if (want_over) {
-            if (!it.is_new) return skip("an override of a resource the game does not have");
+            if (!it.is_new) return it.replaces = true, skip("an override of a resource the game does not have");
             it.bound = true;  // its own new resource (Assets.Register then Assets.Override, a second Gate write): the same handle
             return;
         }
@@ -933,16 +970,22 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     // What the game does not get (skipped, a refused VFX) must not be read or served, nor hide what is served for the key.
     if (it.skipped || (it.key.type == kVfxType && !it.handle)) return;
     Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
+    sv.put_world = it.put_world;
     if (it.key.type == kVfxType || it.key.type == kMeshType || it.key.type == kCurveType) {
-        const std::string& m = !it.mod.empty() ? it.mod : it.ctx.mod;
-        sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(m).first;
+        // an override of another owner's VFX (replace_made_locked) takes no place in the game's list: the place stays that owner's.
+        // Mesh and curve memory count for the owner whose bytes are served.
+        const auto made = it.replaces && it.key.type == kVfxType ? s->keys.find(it.key) : s->keys.end();
+        if (made != s->keys.end()) sv.owner = made->second.owner, sv.mod = made->second.mod;
+        else sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(!it.mod.empty() ? it.mod : it.ctx.mod).first;
     }
     // the last bound item of a key is served, a generation-1 one over every generation-0 one (two stacks, owner Q1)
     auto serve = [&](Served& at, bool fresh) {
         if (fresh || sv.generation >= at.generation) at = sv;
     };
+    bool listed = false;
     {
         auto [at, fresh] = s->keys.try_emplace(it.key, sv);
+        listed = !fresh && at->second.is_new;
         serve(at->second, fresh);
     }
     if (it.handle) {
@@ -952,8 +995,9 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     if (it.is_new) {
         if (!(known && known->ever_new.count(it.key)) && s->ever_new.emplace(it.key, true).second) ++s->ever_new_by_type[it.key.type];
         auto& keys = s->new_by_type[it.key.type];
-        if ((it.key.type != kVfxType && it.key.type != kMeshType && it.key.type != kCurveType) ||
-            std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
+        // a key is listed once, however many owners made or replaced it
+        const bool places = it.key.type == kVfxType || it.key.type == kMeshType || it.key.type == kCurveType;
+        if (places ? std::find(keys.begin(), keys.end(), it.key) == keys.end() : !listed) keys.push_back(it.key);
         s->synth_keys[it.handle] = it.key;
     }
 }
@@ -1016,6 +1060,26 @@ void carry_sync_all_locked() {
             if (g_items[i].flags & KILN_ASSET_PUT_GAME_LAYOUT) any = true;
         if (any) carry_sync_key_locked(k);
     }
+}
+
+// An override of a resource another owner made (the game lacks the key) is served in its place, under its handle, for as long as
+// that one is served. Runs after every other item is in, so it does not matter which of the two was put first; among such
+// overrides the store's order stands, as for a game resource.
+void replace_made_locked(ResSnap* s, ResItem& it) {
+    const auto at = s->keys.find(it.key);
+    const bool made = at != s->keys.end() && at->second.is_new;
+    it.is_new = made;
+    it.handle = made ? at->second.handle : 0;
+    it.skipped = !made;
+    const KilnOwner before = std::exchange(it.maker, 0);
+    if (!made) return;
+    add_served(s, it, nullptr);
+    std::string maker_mod;
+    for (size_t i : g_item_at[it.key])
+        if (const ResItem& m = g_items[i]; !m.replaces && m.is_new && m.handle == it.handle) it.maker = m.owner, maker_mod = m.ctx.mod;
+    std::erase_if(t_put_notes, [&](const PutNote& n) { return !n.maker && n.owner == it.owner && n.key == it.key; });
+    if (it.maker != before && s->keys.at(it.key).registration == it.registration)
+        t_put_notes.push_back({it.owner, it.key, it.ctx.mod, it.flags, it.maker, std::move(maker_mod)});
 }
 
 // A replacement is served through the game's own handle. Filtering added keys
@@ -1144,7 +1208,9 @@ void rebuild_resources_locked() {
             if (b->ever_new.emplace(k, true).second) ++b->ever_new_by_type[k.type];
     }
     for (const auto& it : g_items)
-        if (it.bound) add_served(b, it, nullptr);
+        if (it.bound && !it.replaces) add_served(b, it, nullptr);
+    for (auto& it : g_items)
+        if (it.bound && it.replaces) replace_made_locked(b, it);
     fit_mesh_overrides_locked(*b);
     fit_curve_overrides_locked(*b);
     fit_sound_overrides_locked(*b);
@@ -1222,6 +1288,7 @@ size_t put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* co
             if (!it.gate_source_canon.empty() || !gate_src.empty()) g_reg_idx.item_gate_stale = true;
             it.gate_source_canon = gate_src;
             it.gen = gen;
+            it.put_world = g_world_run.load(std::memory_order_acquire);
             if (k.type == kVfxType) g_vfx_held_stale = true;  // it may hold a slot now that it did not, or no longer
             return i;
         }
@@ -1233,6 +1300,7 @@ size_t put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* co
     it.ctx = std::move(ctx);
     it.gate_source_canon = gate_src;
     it.gen = gen;
+    it.put_world = g_world_run.load(std::memory_order_acquire);
     const size_t idx = g_items.size();
     g_items.push_back(std::move(it));
     if (!gate_src.empty() && !g_reg_idx.item_gate_stale) g_reg_idx.item_gate_uses[gate_src].push_back(idx);
@@ -1334,7 +1402,7 @@ size_t drop_lost_locked(const Key* only = nullptr) {
 void note_covered_locked(const ResItem& put, std::string_view mod) {
     const ResView* v = g_res.load(std::memory_order_acquire);
     const Served* sv = v ? v->key(put.key) : nullptr;
-    if (!sv || sv->is_new || sv->data != put.bytes) return;
+    if (!sv || (sv->is_new && !put.replaces) || sv->data != put.bytes) return;
     CoveredChanges c{{put.owner, put.key, std::string(mod), 0}, put.bytes, put.size, {}};
     const std::vector<size_t>& at = g_item_at[put.key];
     for (size_t i : at) {
@@ -1350,13 +1418,6 @@ void note_covered_locked(const ResItem& put, std::string_view mod) {
         c.under.push_back({{it.key, it.bytes, it.size, it.owner, it.changes}, base ? base->bytes : nullptr, base ? base->size : 0});
     }
     if (!c.under.empty()) t_covered.push_back(std::move(c));
-}
-
-std::string name_for_log(KilnOwner owner, const std::string& mod) {
-    std::string who = mod, label;
-    if (who.empty()) who = owner_mod(owner, &label);
-    if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(owner));
-    return who;
 }
 
 // A resource for a log line: its type, its own name when its type has a "name" or "debugName" string (kiln.types), its asset id.
@@ -1498,7 +1559,7 @@ void log_covered() {
         std::string by = changes_by(lost, false);
         if (const std::string at_worlds = changes_by(lost, true); !at_worlds.empty()) by += (by.empty() ? "" : ", ") + at_worlds;
         LOGW("assets: %s replaced %s whole after the changes of %s were made in it: its copy is served without them",
-             name_for_log(c.put.owner, c.put.mod).c_str(), resource_words(c.put.key, c.bytes, c.size).c_str(), by.c_str());
+             put_by(c.put.owner, c.put.mod).c_str(), resource_words(c.put.key, c.bytes, c.size).c_str(), by.c_str());
     }
 }
 
@@ -1574,6 +1635,18 @@ void log_layers() {
     }
 }
 
+// A worker can still be returning from a stalled drive at process exit. Keep the suppression set alive,
+// and release its mutex before calling the logger.
+bool first_read_error(std::string key) {
+    struct Errors {
+        std::mutex mu;
+        std::unordered_set<std::string> seen;
+    };
+    static auto* errors = new Errors;
+    std::lock_guard lock(errors->mu);
+    return errors->seen.insert(std::move(key)).second;
+}
+
 // A blob read back from Kiln's content file (assets.disk_container), which has the only copy. A failure is the caller's
 // error, with one line per blob and reason. Any thread: a published extent is never written again.
 bool read_published(const HashK& h, uint64_t offset, uint8_t* dst, size_t n, std::string* why) {
@@ -1581,30 +1654,26 @@ bool read_published(const HashK& h, uint64_t offset, uint8_t* dst, size_t n, std
     const disk::Result r = c ? c->read(offset, dst, n) : disk::Result{disk::Why::NotOpen, 0};
     if (r.ok()) return true;
     *why = r.text();
-    static std::mutex said_mu;
-    static std::unordered_set<std::string> said;
-    std::lock_guard lock(said_mu);
-    if (said.insert(hash_str(h) + *why).second)
+    if (first_read_error(hash_str(h) + *why))
         LOGW("assets: blob %s (%zu bytes) cannot be read from Kiln's content file %s: %s", hash_str(h).c_str(), n,
              c ? c->path().c_str() : "(none)", why->c_str());
     return false;
 }
 
-// A registration's bytes for a reader under g_mu: the copy in memory, or read back into `keep`. Null and *why when the
-// content file does not give them.
-const uint8_t* blob_bytes_locked(const BlobItem& b, std::vector<uint8_t>* keep, std::string* why) {
-    if (b.bytes) return b.bytes;
-    keep->resize(b.size ? b.size : 1);
-    return read_published(b.hash, b.offset, keep->data(), b.size, why) ? keep->data() : nullptr;
+HashK game_hash_of(const void* data, size_t len) {
+    const auto real = kvb::content_hash(static_cast<const uint8_t*>(data), len);
+    return {real.size, real.h0, real.h1, real.h2};
 }
 
 // Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
 // generation-1 one over every generation-0 one (two stacks); an owner's second registration of a hash replaces its first in
 // place (keeps its place, takes a new sequence, origin and generation).
-// `have`: the registration these bytes are already in (a sound's copy under the game's hash): its copy in memory or its
-// place in the content file is used again, and nothing is copied or written.
+// `have`: the registration these bytes are already in (a sound's copy under the game's hash): its copy in memory, its
+// file or its place in the content file is used again, and nothing is copied or written. `file`: the mod's cooked file
+// that holds `data` and is not written while the game runs.
 KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const HashK* fixed, bool is_override,
-                           HashK* out, uint32_t gen, const BlobItem* have = nullptr) {
+                           HashK* out, uint32_t gen, const BlobItem* have = nullptr,
+                           std::shared_ptr<const BlobFile> file = nullptr, HashK game_hash = {}) {
     if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;  // ContentHash.size and BCryptHash's length
     const HashK h = fixed ? *fixed : content_hash_of(data, len);
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
@@ -1612,7 +1681,7 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
     // The same owner registering the same bytes again under the key derived from them (their SHA-256): a cook names a
     // model's or a long sound's file twice, as a blob and as its resource's patch. What Kiln has of it stays, so the file
     // is kept once and written once. (A content file the game refused takes no registration, this one included.)
-    if (!have && !fixed && (!c || !c->refused()))
+    if (!have && !is_override && (!c || !c->refused()))
         for (const BlobItem& b : g_blobs)
             if (b.owner == owner && b.hash == h && !b.is_override && !b.alias_of.size) {
                 have = &b;
@@ -1621,8 +1690,10 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
     const uint8_t* copy = nullptr;
     uint64_t offset = 0;
     if (have) {
-        copy = have->bytes, offset = have->offset;  // read before g_blobs grows
+        game_hash = have->game_hash;
+        copy = have->bytes, offset = have->offset, file = have->file;  // read before g_blobs grows
     } else if (c) {
+        file = nullptr;  // the content file is the copy
         // The disk container (assets.disk_container): the bytes are written and read back before anything advertises
         // them, and the file is the only copy Kiln keeps. A failure (a full disk, a write error) refuses the registration
         // here; the earlier registration of the same hash, if any, stays served, and the offset is never used again.
@@ -1636,7 +1707,7 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
                  hash_str(h).c_str(), c->path().c_str(), r.text().c_str());
             return KILN_ERR_UNAVAILABLE;
         }
-    } else {
+    } else if (!file) {
         copy = keep_copy(data, len);
         if (!copy) return KILN_ERR_INTERNAL;
     }
@@ -1658,12 +1729,14 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             g_reg_idx.blobs_hash_stale = true;
             b.gen = gen;
             b.offset = offset;
+            b.file = std::move(file);
+            b.game_hash = game_hash;
             if (out) *out = h;
             return KILN_OK;
         }
     const auto note = g_sound_notes.find(h);
     BlobItem item{owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset, {},
-                  note == g_sound_notes.end() ? nullptr : note->second};
+                  note == g_sound_notes.end() ? nullptr : note->second, std::move(file), game_hash};
     parse_for_asset(item.ctx.for_asset, &item.for_asset_canon, &item.for_res_key);
     item.gate_source_canon = gate_source_canon_of(item.ctx);
     const size_t idx = g_blobs.size();
@@ -1765,6 +1838,11 @@ void cleanup_worker() {
             StoreLock lock;
             drain_retired_locked();
         }
+        try {
+            if (!g_world_run.load(std::memory_order_acquire)) store_graphs_tell();
+        } catch (...) {
+            // A later graph put or world close retries the snapshot.
+        }
         g_retire_worker.store(false);
         if (!g_retire_due.load() || g_retire_worker.exchange(true)) return;
     }
@@ -1772,16 +1850,18 @@ void cleanup_worker() {
 
 }  // namespace
 
-// Only the registration that was left out, while it is still the live one: not a replacement's, not a retry's.
+// Only the registration that was left out, while it is still the live one: not a replacement's, not a retry's. And with it every
+// other item served under its handle: the resource made and the overrides of it are one VFX.
 static void queue_current_locked(const std::vector<ResourceRegistration>& omitted, const char* why,
                                  std::vector<ResourceOmission>* reports) {
     for (const ResourceRegistration& r : omitted) {
         const auto at = g_item_at.find(r.key);
         if (at == g_item_at.end()) continue;
-        for (size_t i : at->second) {
-            ResItem& it = g_items[i];
-            if (it.registration == r.registration && it.bound && it.is_new && it.handle) queue_omission_locked(it, why, reports);
-        }
+        uint32_t handle = 0;
+        for (size_t i : at->second)
+            if (const ResItem& it = g_items[i]; it.registration == r.registration && it.bound && it.is_new) handle = it.handle;
+        for (size_t i : at->second)
+            if (ResItem& it = g_items[i]; handle && it.bound && it.is_new && it.handle == handle) queue_omission_locked(it, why, reports);
     }
 }
 
@@ -1799,7 +1879,8 @@ void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, cons
 void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods, uint32_t room, uint32_t left) {
     struct Line {
         ResourceOmission first;  // stands for the mod: one line here and one fault to kiln.boot, not one per effect
-        size_t effects;
+        size_t effects;          // the mod's own, or its overrides of the left-out mod's
+        Served made;             // one of the left-out effects: whose they are
     };
     std::vector<Line> lines;
     {
@@ -1809,21 +1890,35 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
             std::vector<ResourceOmission> reports;
             queue_current_locked(regs, "the game's effect table is full", &reports);
             if (reports.empty()) continue;  // said already, or gone since
-            reports.front().quiet = true;
-            lines.push_back({std::move(reports.front()), regs.size()});
+            const ResView* v = g_res.load(std::memory_order_acquire);
+            const Served* made = v ? v->key(reports.front().key) : nullptr;
+            // The left-out mod itself, and each mod with overrides of its effects: nothing of those is seen either.
+            std::map<std::pair<KilnOwner, std::string>, size_t> at;
+            for (ResourceOmission& r : reports) {
+                const auto [line, fresh] = at.try_emplace({r.replaces ? r.owner : 0, r.replaces ? r.mod : std::string()}, lines.size());
+                if (!fresh) {
+                    if (r.replaces) ++lines[line->second].effects;
+                    continue;
+                }
+                r.quiet = true;
+                const size_t effects = r.replaces ? 1 : regs.size();
+                lines.push_back({std::move(r), effects, made ? *made : Served{}});
+            }
         }
     }
+    const auto name = [](const Served& sv) {
+        std::string who = vfx_mod_of(sv).mod, label;
+        if (who.empty()) who = owner_mod(sv.owner, &label);
+        return !who.empty() ? who : !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(sv.owner));
+    };
     for (Line& l : lines) {
-        std::string who = l.first.mod, label;
-        if (who.empty()) {
-            Served sv;
-            sv.owner = l.first.owner;
-            who = vfx_mod_of(sv).mod;
-        }
-        if (who.empty()) who = owner_mod(l.first.owner, &label);
-        if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(l.first.owner));
-        l.first.why = std::to_string(l.effects) + " effect(s) not loaded: the game's effect table has room for " + std::to_string(room) +
-                      " and " + std::to_string(left) + " are left";
+        Served by;
+        by.owner = l.first.owner, by.mod = &l.first.mod;
+        const std::string who = name(by);
+        // A mod's own code over the effects Kiln built from its files: another owner, the same mod. Its own line says it.
+        if (l.first.replaces && l.made.owner && who == name(l.made)) continue;
+        l.first.why = std::to_string(l.effects) + (l.first.replaces ? " override(s) of another mod's effects not loaded, as that mod's are not" : " effect(s) not loaded") +
+                      ": the game's effect table has room for " + std::to_string(room) + " and " + std::to_string(left) + " are left";
         LOGW("assets: %s: %s. The rest of the mod works.", who.c_str(), l.first.why.c_str());
         report_resource_omission(l.first);
     }
@@ -2114,11 +2209,15 @@ void store_vfx_set_curve_limit(KilnOwner owner, uint32_t live_curves, uint64_t l
 static std::vector<const ResItem*> effect_winners_locked(uint32_t type) {
     std::vector<const ResItem*> ordered;
     std::unordered_map<Key, size_t, KeyHash> at;
-    for (const ResItem& it : g_items) {
-        if (it.key.type != type || it.key.part != 0 || it.skipped || (it.bound && !it.handle)) continue;
-        const auto [pos, fresh] = at.try_emplace(it.key, ordered.size());
-        if (fresh) ordered.push_back(&it);
-        else if (it.gen >= ordered[pos->second]->gen) ordered[pos->second] = &it;
+    // As in rebuild_resources_locked, overrides of another owner's new key are applied after its maker,
+    // even if the override arrived first. Generation still takes precedence within and across both passes.
+    for (bool replaces : {false, true}) {
+        for (const ResItem& it : g_items) {
+            if (it.replaces != replaces || it.key.type != type || it.key.part != 0 || it.skipped || (it.bound && !it.handle)) continue;
+            const auto [pos, fresh] = at.try_emplace(it.key, ordered.size());
+            if (fresh) ordered.push_back(&it);
+            else if (it.gen >= ordered[pos->second]->gen) ordered[pos->second] = &it;
+        }
     }
     return ordered;
 }
@@ -2555,12 +2654,16 @@ bool sound_blob_locked(KilnOwner owner, const Key& k, std::vector<uint8_t>* res,
     HashK under = named;
     std::string refusal;
     bool changed = false;
-    std::vector<uint8_t> read_back;
-    std::string unread;
-    if (const uint8_t* bytes = blob_bytes_locked(*served, &read_back, &unread); !bytes) {
-        refusal = "Kiln could not read its blob back: " + unread;
-    } else if (const kvb::ContentHash real = kvb::content_hash(bytes, n); !(HashK{real.size, real.h0, real.h1, real.h2} == named)) {
-        const HashK game{real.size, real.h0, real.h1, real.h2};
+    HashK game = served->game_hash;
+    if (served->bytes) {
+        game = game_hash_of(served->bytes, n);
+    } else if (!served->file) {  // a resource put after the ring took its blob, as before
+        std::vector<uint8_t> bytes(n);
+        std::string unread;
+        if (read_published(named, served->offset, bytes.data(), n, &unread)) game = game_hash_of(bytes.data(), n);
+        else refusal = "Kiln could not read its blob back: " + unread;
+    }
+    if (refusal.empty() && !(game == named)) {
         if (sound_copy_locked(owner, named, *served, game, gen, &changed) == KILN_OK) {  // `served` moves: not used after
             under = game;
             std::memcpy(res->data() + at, &game, sizeof game);
@@ -2763,6 +2866,42 @@ void store_vfx_set_data_sink(VfxDataSinkFn fn, void* user) {
         fn(KilnStr{n.mod.data(), n.mod.size()}, KilnStr{n.id.data(), n.id.size()}, n.bytes, user);
 }
 
+
+// ---- mods' own animation graphs, told to kiln.bodies (kiln_bodies.h want) ----
+// A body on a mod's graph can take several times the memory of the game's, so the store of animated bodies may need more room.
+// Told once a (mod, graph) while it is served, and taken back when the mod goes. No mod graph: kiln.bodies is not even looked up.
+namespace {
+std::mutex g_graphs_mu;  // told graphs; taken before the store's lock, never inside it
+std::set<std::pair<std::string, std::array<uint8_t, 16>>> g_graphs_told;
+std::atomic<bool> g_graphs_seen{false};  // a mod's graph was put in this process
+}  // namespace
+
+void store_graphs_tell() {
+    if (!g_graphs_seen.load(std::memory_order_acquire) || !g_api || !g_api->service) return;
+    const auto* bodies = static_cast<const KilnBodiesApi*>(
+        g_api->service(KilnStr{KILN_BODIES_SERVICE, sizeof(KILN_BODIES_SERVICE) - 1}, KILN_BODIES_VERSION));
+    if (!bodies || bodies->header.size < offsetof(KilnBodiesApi, want) + sizeof bodies->want || !bodies->want) return;  // at the next look
+    std::lock_guard one(g_graphs_mu);
+    std::set<std::pair<std::string, std::array<uint8_t, 16>>> now;
+    {
+        StoreLock lock;
+        for (const ResItem& it : g_items) {
+            if (it.key.type != kPlayerGraphType || it.key.part != 0 || it.kiln || it.skipped) continue;
+            std::array<uint8_t, 16> guid;
+            std::memcpy(guid.data(), it.key.g, guid.size());
+            now.insert({!it.mod.empty() ? it.mod : !it.ctx.mod.empty() ? it.ctx.mod : std::string("a mod"), guid});
+        }
+    }
+    const auto tell = [&](const auto& row, std::string_view what) {
+        (void)bodies->want(KilnStr{row.first.data(), row.first.size()}, KilnStr{what.data(), what.size()}, row.second.data());
+    };
+    for (const auto& row : now)
+        if (!g_graphs_told.count(row)) tell(row, "an animation graph");
+    for (const auto& row : g_graphs_told)
+        if (!now.count(row)) tell(row, "");
+    g_graphs_told = std::move(now);
+}
+
 static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags,
                                std::string_view mod) {
     if (!key || (!data && len)) return KILN_ERR_INVALID_ARGUMENT;
@@ -2921,8 +3060,30 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
         }
     }
     touch_resources();
+    // A whole resource replaced while a world runs: the game's registries hold the one they got, and nothing says so but this line
+    bool late = false;
+    if ((flags & KILN_ASSET_PUT_OVERRIDE) && !(flags & KILN_ASSET_PUT_GAME_LAYOUT) && r == KILN_OK &&
+        g_world_run.load(std::memory_order_acquire) && std::find(std::begin(kHeldKinds), std::end(kHeldKinds), k.type) != std::end(kHeldKinds)) {
+        ReadGuard g;
+        const ResView* v = g_res.load(kEbrLoad);
+        const Served* sv = v ? v->key(k) : nullptr;
+        late = sv && sv->data == copy && !sv->is_new && g_late_said.insert(k).second;
+    }
+    std::string who;
+    if (late)
+        who = !mod.empty() ? "mod " + std::string(mod)
+              : scope && !scope->mod.empty() ? "mod " + scope->mod
+                                             : "owner " + std::to_string(static_cast<unsigned long long>(owner));
     lock.unlock();
     publish_omissions(reports);
+    if (k.type == kPlayerGraphType && own >= 0) {
+        g_graphs_seen.store(true, std::memory_order_release);
+        store_graphs_tell();
+    }
+    if (late)
+        LOGW("assets: %s replaced the whole resource %s while a world runs: the game keeps the one it read when this world started, so "
+             "what uses it (creatures, for a template) changes from the next world on",
+             who.c_str(), key_str(k).c_str());
     return r;
 }
 
@@ -3108,6 +3269,47 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
     return KILN_OK;
 }
 
+void store_world(uint32_t kind, bool started) {
+    if (!started) store_graphs_tell();  // a mod that went during the world: the next one is made without its graphs
+    std::lock_guard lock(g_world_mu);
+    const uint32_t bit = kind < 32 ? 1u << kind : 0;
+    const uint32_t others = g_worlds_up & ~bit;
+    g_worlds_up = started ? others | bit : others;
+    if (others) return;  // the run of the world that is up besides this one goes on
+    g_world_run.store(started ? ++g_world_runs : 0, std::memory_order_release);
+}
+
+bool store_resource_late(const KilnAssetKey* key) {
+    const uint32_t run = g_world_run.load(std::memory_order_acquire);
+    if (!key || !run) return false;
+    Key k;
+    std::memcpy(k.g, key->guid, 16);
+    k.type = key->type;
+    k.part = key->part;
+    ReadGuard g;
+    const ResView* v = g_res.load(kEbrLoad);
+    const Served* sv = v ? v->key(k) : nullptr;
+    return sv && !sv->is_new && sv->put_world == run;
+}
+
+uint32_t store_resource_block(const KilnAssetKey* key, const void* data, size_t len) {
+    if (!key || !data) return KILN_ASSETS_BLOCK_NONE;
+    Key k;
+    std::memcpy(k.g, key->guid, 16);
+    k.type = key->type;
+    k.part = key->part;
+    {
+        ReadGuard g;
+        const ResView* v = g_res.load(kEbrLoad);
+        const Served* sv = v ? v->key(k) : nullptr;
+        if (sv && sv->data == data && sv->size == len) return KILN_ASSETS_BLOCK_KILN;
+    }
+    const uintptr_t S = g_S.load();
+    const uint32_t h = game_handle(S, k);
+    DataSpan sp{};
+    return h && game_data(S, h, &sp) && sp.data == data && sp.size == len ? KILN_ASSETS_BLOCK_GAME : KILN_ASSETS_BLOCK_NONE;
+}
+
 int32_t op_resource_is_new(const KilnAssetKey* key) {
     if (!key) return 0;
     Key k;
@@ -3201,8 +3403,8 @@ KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count) {
     return KILN_OK;
 }
 
-// The content file holds every blob, read back: their copies in memory go. The snapshot that still hands them out is
-// replaced first and its readers waited for (rebuild_content_locked). hooks.cpp copies after its guard, but answers no
+// The content file holds every blob, read back: their copies in memory go, and the files they were read from are closed.
+// The snapshot that still hands them out is replaced first and its readers waited for (rebuild_content_locked). hooks.cpp copies after its guard, but answers no
 // read in a start whose content is in this file (on_io_create_override gives the game one of the two containers).
 void release_copies_locked() {
     std::unordered_set<const uint8_t*> gone;
@@ -3210,6 +3412,7 @@ void release_copies_locked() {
     for (BlobItem& b : g_blobs) {
         if (b.bytes && gone.insert(b.bytes).second) bytes += b.size;
         b.bytes = nullptr;
+        b.file = nullptr;
     }
     rebuild_content_locked();
     for (const uint8_t* p : gone) ::operator delete(const_cast<uint8_t*>(p));
@@ -3226,15 +3429,18 @@ bool store_disk_admit(disk::Container* c, std::string* why) {
     drain_retired_locked();
     if (disk::active().load()) return *why = "a disk generation is already in use", false;
     uint64_t cursor = 0;
-    std::unordered_map<const uint8_t*, uint64_t> written;  // a sound's copy under the game's hash has its blob's bytes
+    std::unordered_map<const void*, uint64_t> written;  // a sound's copy under the game's hash has its blob's bytes
     for (BlobItem& b : g_blobs) {
-        if (const auto w = written.find(b.bytes); b.size && w != written.end()) {
+        // asset_settings and admission use the same ring probe. Never re-read a mod under the store lock.
+        if (!b.bytes) return *why = "a blob was not staged for the content file", false;
+        const void* const same = b.bytes;
+        if (const auto w = written.find(same); b.size && w != written.end()) {
             b.offset = w->second;
             continue;
         }
         b.offset = cursor;
         const disk::Result r = c->publish(cursor, b.bytes, b.size);
-        written.emplace(b.bytes, cursor);
+        written.emplace(same, cursor);
         cursor += disk::extent_span(b.size);
         if (!r.ok()) {
             *why = "blob " + hash_str(b.hash) + ": " + r.text();
@@ -3292,16 +3498,25 @@ uint32_t store_sound_take(const uint8_t guid[16]) {
     return KILN_ASSETS_SOUND_UNREAD;
 }
 
-KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out) {
+void report_unreadable(const BlobFile& file, const std::string& why) {
+    if (first_read_error(file.name + '\n' + why))
+        LOGW("assets: %s cannot be read: %s. Where the game reads it, it gets zeros: that model, picture or sound may be "
+             "missing until the next start", file.name.c_str(), why.c_str());
+}
+
+KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out, std::shared_ptr<const BlobFile> file,
+                       const HashK* derived) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
     const RegCtx* scope = RegScope::current();
     const uint32_t gen = layer_generation(owner, scope ? scope->mod : std::string(), scope);  // before the store's lock
+    if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;
+    const HashK game_hash = file ? game_hash_of(data, len) : HashK{};
     StoreLock lock;
     drain_retired_locked();
     if (retired_locked(owner, "blob")) return KILN_ERR_REVOKED;
     HashK h;
-    KilnResult r = add_blob_locked(owner, data, len, nullptr, false, &h, gen);
+    KilnResult r = add_blob_locked(owner, data, len, derived, false, &h, gen, nullptr, std::move(file), game_hash);
     if (r == KILN_OK) {
         rebuild_content_locked();
         sounds_of_blob_locked(owner, h, gen, true);
@@ -3311,17 +3526,20 @@ KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnConten
     return r;
 }
 
-KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len) {
+KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len,
+                            std::shared_ptr<const BlobFile> file) {
     if (!hash || (!data && len)) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
     HashK h;
     std::memcpy(&h, hash, 16);
     const RegCtx* scope = RegScope::current();
     const uint32_t gen = layer_generation(owner, scope ? scope->mod : std::string(), scope);  // before the store's lock
+    if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;
+    const HashK game_hash = file ? game_hash_of(data, len) : HashK{};
     StoreLock lock;
     drain_retired_locked();
     if (retired_locked(owner, "blob override")) return KILN_ERR_REVOKED;
-    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen);
+    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen, nullptr, std::move(file), game_hash);
     if (r == KILN_OK) {
         rebuild_content_locked();
         sounds_of_blob_locked(owner, h, gen, false);
@@ -3371,7 +3589,8 @@ KilnResult op_blob_read(const KilnContentHash* hash, void* buffer, size_t cap, s
     std::memcpy(&h, hash, 16);
     uint64_t at = 0;
     size_t size = 0;
-    bool in_file = false;
+    bool on_disk = false;
+    std::shared_ptr<const BlobFile> from;
     {
         ReadGuard g;
         if (const ContentSnap* cs = g_content.load(kEbrLoad)) {
@@ -3386,14 +3605,17 @@ KilnResult op_blob_read(const KilnContentHash* hash, void* buffer, size_t cap, s
                             std::memcpy(buffer, e.data, e.size);
                             return KILN_OK;
                         }
-                        at = e.offset, size = e.size, in_file = true;
+                        at = e.offset, size = e.size, from = e.file, on_disk = true;
                         break;
                     }
         }
     }
-    if (in_file) {  // read outside the guard: a writer waits for readers, and a published extent never changes
+    if (on_disk) {  // read outside the guard: a writer waits for readers, and what a file holds here never changes
         std::string unread;
-        return read_published(h, at, static_cast<uint8_t*>(buffer), size, &unread) ? KILN_OK : KILN_ERR_INTERNAL;
+        if (!from) return read_published(h, at, static_cast<uint8_t*>(buffer), size, &unread) ? KILN_OK : KILN_ERR_INTERNAL;
+        if (from->read(0, static_cast<uint8_t*>(buffer), size, &unread)) return KILN_OK;
+        report_unreadable(*from, unread);
+        return KILN_ERR_INTERNAL;
     }
     // the game's own blob: find it in the content map and read its bytes from the container. Only those bytes: a container
     // (enshrouded_NNN.dat) is about 1 GB, and reading all of it for kiln.ui's 85 KB font took 24.6 s on a player's hard
@@ -3557,9 +3779,12 @@ int32_t op_icon_state(const uint8_t guid[16]) {
 // Also for an owner the core revoked: whichever of this and the deferred revert comes second finds nothing left.
 void op_revert_owner(KilnOwner owner) {
     catalog_release_owner(owner);  // its catalog handles (the catalog's own lock, not g_mu)
-    StoreLock lock;
-    drain_retired_locked();
-    revert_owners_locked({owner});
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        revert_owners_locked({owner});
+    }
+    if (!g_world_run.load(std::memory_order_acquire)) store_graphs_tell();
 }
 
 // ---- the asset registry (registry.h, DESIGN 6.1) ---------------------------------------------------------------------
@@ -3590,7 +3815,9 @@ reg::Registration reg_of(const RefItem& x);
 std::vector<reg::Registration> registrations_locked() {
     std::vector<reg::Registration> out;
     out.reserve(g_items.size() + g_blobs.size() + g_refs.size());
-    for (const ResItem& it : g_items) out.push_back(reg_of(it));
+    for (const bool replaces : {false, true})  // the overrides of a resource another owner made are above it, whichever came first
+        for (const ResItem& it : g_items)
+            if (it.replaces == replaces) out.push_back(reg_of(it));
     for (const BlobItem& b : g_blobs) out.push_back(reg_of(b));
     for (const RefItem& x : g_refs) out.push_back(reg_of(x));
     return out;
@@ -3608,7 +3835,9 @@ std::vector<reg::Registration> registrations_of_locked(const reg::Id& id) {
         k.type = id.type;
         k.part = id.part;
         if (const auto at = g_item_at.find(k); at != g_item_at.end())
-            for (size_t i : at->second) out.push_back(reg_of(g_items[i]));
+            for (const bool replaces : {false, true})
+                for (size_t i : at->second)
+                    if (g_items[i].replaces == replaces) out.push_back(reg_of(g_items[i]));
     }
     ensure_blob_meta_idx_locked();
     std::vector<size_t> blob_ids;
@@ -3662,6 +3891,7 @@ reg::Registration reg_of(const ResItem& it) {
         r.type = it.key.type, r.part = it.key.part, r.flags = it.flags;
         r.bound = it.bound, r.is_new = it.is_new, r.skipped = it.skipped, r.refused = it.vfx_refused;
         r.generation = it.gen;
+        r.replaces = it.replaces;
         r.composed = it.over != 0;
         r.pinned = g_pinned.count(it.key) != 0;
         r.game = it.bound ? (it.skipped ? !(it.flags & KILN_ASSET_PUT_OVERRIDE) : !it.is_new) : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
@@ -3809,19 +4039,21 @@ KilnResult store_resource_owner(KilnOwner bypass_owner, const KilnAssetKey& key,
                 }
             }
             copies.reserve(at->second.size());
-            for (size_t i : at->second) {
-                const ResItem& it = g_items[i];
-                Copy c;
-                c.owner = it.owner;
-                c.gen = it.gen;
-                c.from_resource = true;
-                c.game = it.bound ? (it.skipped ? !(it.flags & KILN_ASSET_PUT_OVERRIDE) : !it.is_new)
-                                  : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
-                c.active = !it.vfx_refused && !it.skipped;
-                c.mod = !it.mod.empty() ? it.mod : it.ctx.mod;
-                c.via = pinned && (it.ctx.via.empty() || it.ctx.via == "resource") ? std::string("pin") : it.ctx.via;
-                copies.push_back(std::move(c));
-            }
+            for (const bool replaces : {false, true})  // in the order of registrations_of_locked
+                for (size_t i : at->second) {
+                    const ResItem& it = g_items[i];
+                    if (it.replaces != replaces) continue;
+                    Copy c;
+                    c.owner = it.owner;
+                    c.gen = it.gen;
+                    c.from_resource = true;
+                    c.game = it.bound ? (it.skipped ? !(it.flags & KILN_ASSET_PUT_OVERRIDE) : !it.is_new)
+                                      : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+                    c.active = !it.vfx_refused && !it.skipped;
+                    c.mod = !it.mod.empty() ? it.mod : it.ctx.mod;
+                    c.via = pinned && (it.ctx.via.empty() || it.ctx.via == "resource") ? std::string("pin") : it.ctx.via;
+                    copies.push_back(std::move(c));
+                }
         }
         if (bt != g_reg_idx.blob_for_res.end()) {
             for (size_t i : bt->second) {
@@ -4091,6 +4323,78 @@ void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash
     StoreLock lock;
     for (size_t i = g_blobs.size(); i-- > 0;)  // asked right after its registration; an owner has a hash once
         if (g_blobs[i].owner == owner && g_blobs[i].hash == h) return void(g_blobs[i].for_mod.assign(mod));
+}
+
+// The close hook was replaced between manifest load and queue creation. Read only the original
+// handles, once per backing (sounds can have two keys), outside the lock and any reader guard.
+void store_restore_blob_memory() {
+    auto discard = [](uint8_t* p) { ::operator delete(p); };
+    struct Copy {
+        size_t size;
+        std::unique_ptr<uint8_t, decltype(discard)> bytes;
+        const uint8_t* published = nullptr;
+    };
+    std::unordered_map<std::shared_ptr<const BlobFile>, Copy> copies;
+    {
+        std::lock_guard lock(g_mu);
+        for (const auto& b : g_blobs) if (b.file) copies.try_emplace(b.file, Copy{b.size, {}});
+    }
+    if (copies.empty()) return;
+    LOGW("assets: another DLL replaced the close hook before the game opened its queue. Keeping mod files in memory");
+    for (auto& [file, copy] : copies) {
+        copy.bytes.reset(keep_alloc(copy.size));
+        std::string why;
+        if (!copy.bytes || !file->read(0, copy.bytes.get(), copy.size, &why)) {
+            LOGW("assets: cannot keep %s in memory: %s", file->name.c_str(), copy.bytes ? why.c_str() : "out of memory");
+            copy.bytes.reset();
+        }
+    }
+    std::lock_guard lock(g_mu);
+    for (auto& b : g_blobs) {
+        if (!b.file) continue;
+        const auto it = copies.find(b.file);
+        if (it == copies.end()) continue;  // replaced while reading
+        auto& copy = it->second;
+        if (copy.bytes) copy.published = copy.bytes.release();
+        if (!copy.published) continue;
+        b.bytes = copy.published;
+        b.file.reset();
+    }
+    rebuild_content_locked();
+}
+
+// After the I/O ring decision, count each backing only once (including a sound's second key).
+void store_blob_report(const char* setting) {
+    uint64_t files = 0, memory = 0, published = 0;
+    std::unordered_set<const void*> kept, copies;
+    std::unordered_set<uint64_t> extents;
+    bool rotating = false, solid = false, wine = false, unknown = false;
+    {
+        std::lock_guard lock(g_mu);
+        for (const auto& b : g_blobs) {
+            if (!b.size) continue;
+            if (b.file) {
+                if (!kept.insert(b.file.get()).second) continue;
+                files += b.size;
+                switch (b.file->drive) {
+                    case Drive::Rotating: rotating = true; break;
+                    case Drive::Solid: solid = true; break;
+                    case Drive::Wine: wine = true; break;
+                    case Drive::Unknown: unknown = true; break;
+                }
+            } else if (b.bytes) {
+                if (copies.insert(b.bytes).second) memory += b.size;
+            } else if (extents.insert(b.offset).second) {
+                published += b.size;
+            }
+        }
+    }
+    const bool ordinary = solid || unknown || wine;
+    LOGI("assets: blobs (%s): mod files %zu (%.1f MB), in memory %zu (%.1f MB), in Kiln's content file %zu (%.1f MB), %s%s%s",
+         setting, kept.size(), files / 1e6, copies.size(), memory / 1e6, extents.size(), published / 1e6,
+         rotating ? "1 sorted worker (hard disk)" : ordinary ? "" : "0 workers (no mod file reads)",
+         rotating && ordinary ? " and " : "",
+         wine ? "4 workers (Wine)" : unknown ? "4 workers (drive type unknown)" : solid ? "4 workers (no seek penalty)" : "");
 }
 
 // The copies Kiln keeps of what it serves, by kind and by mod. kiln.vfx's are effect files, everything else cooked files. A

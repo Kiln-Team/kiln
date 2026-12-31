@@ -3,7 +3,6 @@
 // validation, canonical request bytes (SpecBytes, byte-for-byte identical to tools/modelcook/cook/strands.py), and
 // internal KBN1+KST1 binary encoding helper for cross-language roundtrip tests (KRG1: BoneRig.cs).
 using System.Buffers.Binary;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,7 +17,6 @@ namespace Kiln;
 /// <param name="Root">Value at the strand's root bone.</param>
 /// <param name="Middle">Value at the middle of the strand.</param>
 /// <param name="Tip">Value at the strand's tip bone.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [JsonConverter(typeof(StrandCurveConverter))]
 public readonly record struct StrandCurve(double Root, double Middle, double Tip)
 {
@@ -68,7 +66,6 @@ internal sealed class StrandCurveConverter : JsonConverter<StrandCurve>
 /// Leaving <see cref="StrandBlock.Colliders"/> null uses the preset's body-shape selection.
 /// In <c>blocks/*.json</c> written as <c>"body"</c>, <c>"none"</c>, or an array of sphere/capsule objects.
 /// Not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [JsonConverter(typeof(StrandCollidersConverter))]
 public sealed record StrandColliders
 {
@@ -158,7 +155,6 @@ internal sealed class StrandCollidersConverter : JsonConverter<StrandColliders>
 /// runs from <see cref="RootJoint"/> to <see cref="TipJoint"/> along one branch, 2 to 153 bones. A strand may hang
 /// on a bone of another strand of the same set provided the carrying strand comes earlier in the list.
 /// Not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record StrandBlock
 {
     /// <summary>The first bone of the strand, as the glTF file names it. Required.</summary>

@@ -17,7 +17,10 @@ internal static partial class Compiler
     private const int MaxSlots = 64;
 
     /// <summary>The prop and station blocks. Null: not one of them.</summary>
-    private static BlockHandle? DefineWorldBlock<T>(BlockContext ctx, Lowered low, string name, T block) where T : class, IBlock => DefineFurnitureBlock(ctx, low, name, block) ?? DefineTerrainBlock(ctx, low, name, block) ?? block switch
+    private static BlockHandle? DefineWorldBlock<T>(BlockContext ctx, Lowered low, string name, T block) where T : class, IBlock =>
+        DefinePlacedTexts(ctx, low, block, DefineWorldKind(ctx, low, name, block));
+
+    private static BlockHandle? DefineWorldKind<T>(BlockContext ctx, Lowered low, string name, T block) where T : class, IBlock => DefineContainerLooks(ctx, low, block, DefineContainerRules(ctx, low, name, block, DefineFurnitureBlock(ctx, low, name, block))) ?? DefineTerrainBlock(ctx, low, name, block) ?? block switch
     {
         StationBlock s => DefineStation(ctx, low, name, s),
         PropBlock p => DefineProp(ctx, low, name, p),
@@ -48,6 +51,8 @@ internal static partial class Compiler
         public string? ModelFile;
         /// <summary>Component arrays its template needs longer than the starter's: path -> how many elements. kiln.gamedata makes them (growArrays).</summary>
         public readonly Dictionary<string, int> Grow = new();
+        /// <summary>Its model comes with an animation (FurnitureMotion), which puts both on the template: the look's own model is the item's only.</summary>
+        public bool Moves;
         /// <summary>The parts of its look that are rules on its template, its own and those of the look it took (<see cref="TakeLookRules"/>).</summary>
         public readonly JsonObject LookFields = new();
         /// <summary>The VFX it shows (a light, a look's): a game VFX by name comes as a rule once the running game can answer.</summary>
@@ -76,7 +81,7 @@ internal static partial class Compiler
         bool Of(string template) => template == look.Template || string.Equals(template, "item:" + source.GameName, StringComparison.OrdinalIgnoreCase);
         bool Has(string component) => p.Copy.TryGetValue(component, out var from) ? Of(from) : Of(p.Starter) && !p.Remove.Contains(component);
         foreach (var (path, value) in look.Fields)
-            if (Has(ComponentOf(path)) && !(visual?.Model != null && ComponentOf(path) == "ModelResource")) p.LookFields[path] = value?.DeepClone();
+            if (Has(ComponentOf(path)) && !((visual?.Model != null || p.Moves) && ComponentOf(path) == "ModelResource")) p.LookFields[path] = value?.DeepClone();
         if (p.LookFields.Count > 0) ctx.Low!.TemplateRules(p.Template, p.LookFields.DeepClone().AsObject());
         if (look.Vfx is { } vfx && b.Light == null && visual?.Vfx == null && Has("VfxComponentResource"))
         {
@@ -106,7 +111,7 @@ internal static partial class Compiler
     /// <summary>What every placed thing says, on its item and its template.</summary>
     private static void PlacedParts(Placed p, PropBlock b, bool starterIsLook, StationKind? stationKind = null)
     {
-        if (b.Visual != null && p.Item.Ctx.Part(b.Visual, "visual").Animated != null)
+        if (b is not (ContainerBlock or DoorBlock) && b.Visual != null && p.Item.Ctx.Part(b.Visual, "visual").Animated != null)
             throw new BlockError(p.Item.Ctx.Block, "visual.animated", $"{b.Name}: an animated model is for what is held (a weapon, a wand, a tool); a placed thing shows its model as it stands");
         if ((b.Collider != null || b.Colliders != null) && b.GetType() != typeof(PropBlock))
             throw new BlockError(p.Item.Ctx.Block, b.Collider != null ? "collider" : "colliders", "a station or a piece of furniture keeps the collision of the game's it starts from: a box of yours is for a prop with a model of yours");
@@ -255,6 +260,7 @@ internal static partial class Compiler
             else if (!starterIsLook && !station) from = n;
         }
         var stripModelAnimation = station;
+        var plainGhost = station;   // the ghost under the cursor is not the starter's skinned model
         if (v.Model is { } model)
         {
             var gltf = IsGltf(model);
@@ -266,8 +272,11 @@ internal static partial class Compiler
             if (!gltf && !byItem && !byGuid)
                 throw new BlockError(ctx.Block, "visual.model", $"\"{model}\" is neither \"item:<name>\" nor the GUID of a model your assets/assets.json serves");
 
-            if (b is DoorBlock)
-                ctx.Warn("visual.model", "a door's opening, moving collision panel and path blocking run through its starter's animation graph, so Kiln keeps that graph; a rigid model on a door most likely won't draw in a player's game (use visual.like to name a game door instead)");
+            // With a model and an animation of its own (visual.animated) this one is a picture only: what stands there keeps its animation.
+            if (p.Moves)
+                plainGhost = !byItem || !FurnitureRigs.MatchesStarter(d.Starter, itemFrom!);
+            else if (b is DoorBlock)
+                ctx.Warn("visual.model", "a door's opening, moving collision panel and path blocking run through its starter's animation graph, so Kiln keeps that graph; a rigid model on a door most likely won't draw in a player's game (use visual.like to name a game door instead, or visual.animated for a model with an animation of its own)");
             else if (b is ContainerBlock { Lid: { Moves: true } lid } && (lid.Graph != null || lid.OpenState != null || lid.ShutState != null))
             {
                 if (byItem && FurnitureRigs.MatchesGraph(d.Starter, lid.Graph, itemFrom!))
@@ -280,7 +289,7 @@ internal static partial class Compiler
                     ctx.Warn(lid.Graph != null ? "lid.graph" : "lid", "keeps the animation graph; a model that isn't skinned for it most likely won't draw");
             }
             else if (station || !byItem || !FurnitureRigs.MatchesStarter(d.Starter, itemFrom!))
-                stripModelAnimation = true;
+                stripModelAnimation = plainGhost = true;
             if (gltf)
             {
                 // a model of the mod's own: kiln cook makes it from the file (tools/modelcook finds it in blocks/*.json), under the GUID that follows from its path
@@ -294,11 +303,11 @@ internal static partial class Compiler
                         lock (ctx.Mod.Warnings) ctx.Mod.Warnings.Add($"block {ctx.Block}, visual.model: {model} is not cooked, so it shows the look it starts from. Run kiln cook: a model in blocks/*.json is found by itself, one in code needs a model step in assets/cook.json");
                 }
                 var guid = WornModelGuid(ctx.Mod.Id, model).ToString();
-                p.Fields["ModelResource.model"] = guid;
+                if (!p.Moves) p.Fields["ModelResource.model"] = guid;
                 if (stripModelAnimation) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = guid;
                 d.Refs["equipment.cursorModel"] = guid;
-                if (stripModelAnimation) d.Refs["equipment.cursorSkinnedModel"] = "none";
+                if (plainGhost) d.Refs["equipment.cursorSkinnedModel"] = "none";
                 d.Low.Json["model"] = new JsonObject { ["file"] = model, ["guid"] = guid };
             }
             else if (byItem)
@@ -308,11 +317,11 @@ internal static partial class Compiler
             else
             {
                 ctx.Need(ClientsLevel.Mod, "visual.model", "a model of the mod's own has to be on every player's game: nothing can send it (an item's look, \"item:<name>\", asks no more than kiln)");
-                p.Fields["ModelResource.model"] = model;
+                if (!p.Moves) p.Fields["ModelResource.model"] = model;
                 if (stripModelAnimation) RemoveStationAnimation(p);
                 d.Refs["iconModel"] = model;
                 d.Refs["equipment.cursorModel"] = model;
-                if (stripModelAnimation) d.Refs["equipment.cursorSkinnedModel"] = "none";
+                if (plainGhost) d.Refs["equipment.cursorSkinnedModel"] = "none";
             }
         }
         if (from != null)
@@ -321,19 +330,15 @@ internal static partial class Compiler
             var shows = $"item:{from}.iconModel";
             d.Refs["iconModel"] = shows;
             d.Refs["equipment.cursorModel"] = shows;
-            if (stripModelAnimation)
+            if (stripModelAnimation) RemoveStationAnimation(p);
+            if (plainGhost) d.Refs["equipment.cursorSkinnedModel"] = "none";
+            if (!p.Moves)
             {
-                RemoveStationAnimation(p);
-                d.Refs["equipment.cursorSkinnedModel"] = "none";
+                ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
+                p.LookFields["ModelResource.model"] = shows;
             }
-            ctx.Low!.TemplateRules(p.Template, new JsonObject { ["ModelResource.model"] = shows });
-            p.LookFields["ModelResource.model"] = shows;
         }
-        if (v.Icon is { } icon)
-        {
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ctx.Need(ClientsLevel.Mod, "visual.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, "visual.icon", PartOwner(part.Name, ctx.Mod.Id));
-        }
+        if (v.Icon is { } icon) SetIcon(d, icon, "visual.icon", PartOwner(part.Name, ctx.Mod.Id));
         if (v.Dropped is { } dropped) d.Refs["iconModel"] = "item:" + ctx.ItemName(dropped, "visual.dropped");
         if (v.Tint is { } t)
         {
@@ -580,24 +585,55 @@ internal static partial class Compiler
 
     private static StationKind KindOf(StationBlock s, ProcessingBlock? processing) => s.Kind ?? (processing != null ? StationKind.DryingRack : StationKind.Workbench);
 
-    /// <summary>A menu block on its own (a part): its tabs are checked where they are written; a station that uses it checks them again as its own.</summary>
+    /// <summary>Parses a workshop hex id ("0x…") or throws a <see cref="BlockError"/> on <paramref name="field"/>.</summary>
+    internal static uint ParseWorkshopHex(BlockContext ctx, string value, string field)
+    {
+        if (value is { Length: >= 3 and <= 10 } && value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+            uint.TryParse(value.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var id) &&
+            id != 0)
+            return id;
+        throw new BlockError(ctx.Block, field, $"\"{value}\": a non-zero workshop 0x id (such as a GameWorkshops constant)");
+    }
+
+    /// <summary>Resolves the game workshop whose crafting menu tabs and icons a <see cref="MenuBlock"/> borrows.</summary>
+    internal static (string Text, uint Id) ResolveMenuWorkshop(BlockContext ctx, MenuBlock? menu, string fallbackWorkshop, string path)
+    {
+        if (menu?.Like != null && menu.Workshop != null)
+            throw new BlockError(ctx.Block, $"{path}.workshop", "choose either menu.like or menu.workshop, not both");
+        if (menu?.Like is { } like)
+            return (like.Workshop, Convert.ToUInt32(like.Workshop, 16));
+        if (menu?.Workshop is { } ws)
+        {
+            var id = ParseWorkshopHex(ctx, ws, $"{path}.workshop");
+            return ($"0x{id:x8}", id);
+        }
+        return (fallbackWorkshop, Convert.ToUInt32(fallbackWorkshop, 16));
+    }
+
+    /// <summary>A menu block on its own (a part): its tabs and workshop are checked where they are written; a station or villager that uses it checks them again as its own.</summary>
     private static void CheckMenu(BlockContext ctx, MenuBlock m, string path)
     {
+        if (m.Like != null && m.Workshop != null)
+            throw new BlockError(ctx.Block, $"{path}workshop", "choose either like or workshop, not both");
+        if (m.Workshop != null)
+            ParseWorkshopHex(ctx, m.Workshop, $"{path}workshop");
         if (m.Tabs is not { } tabs) return;
         try { StationMenuCompiler.Check(ctx.Mod.Id, "menu", ctx.Mod.Id, tabs, path); }
         catch (StationMenuCompiler.MenuError e) { throw new BlockError(ctx.Block, e.Field, e.Message); }
     }
 
-    /// <summary>A station's own tabs (MenuBlock.Tabs), checked: its definition is "&lt;station&gt;.menu" of its mod. Tabs on a game workshop are refused:
-    /// the game's own stations keep the game's tabs on every player's game, a vanilla one included.</summary>
-    private static StationMenuCompiler.Menu CheckStationTabs(BlockContext ctx, StationMenuCompiler.Station station, IReadOnlyList<StationMenuTabBlock> tabs)
+    /// <summary>A station's or villager's own tabs (MenuBlock.Tabs), checked: its definition is "&lt;key&gt;.menu" of its mod. Tabs on a game workshop are refused:
+    /// the game's own workshops keep the game's tabs on every player's game, a vanilla one included.</summary>
+    internal static StationMenuCompiler.Menu CheckStationTabs(BlockContext ctx, StationMenuCompiler.Station station, IReadOnlyList<StationMenuTabBlock> tabs, string path = "menu", bool isNpc = false)
     {
         if (!station.Own)
-            throw new BlockError(ctx.Block, "menu.tabs", "tabs are for a station with a workshop of its own (ownWorkshop, or a kind that works on its own with processing or recipes): a game workshop keeps the game's tabs");
+            throw new BlockError(ctx.Block, $"{path}.tabs", isNpc
+                ? "tabs are for a villager with a workshop of its own (roster.ownWorkshop): a game workshop keeps the game's tabs"
+                : "tabs are for a station with a workshop of its own (ownWorkshop, or a kind that works on its own with processing or recipes): a game workshop keeps the game's tabs");
         var definition = $"{station.Key}.menu";
         if (!StationMenuCompiler.ValidKey(definition))
-            throw new BlockError(ctx.Block, "menu.tabs", $"the station's name \"{station.Key}\" is too long for its menu's key \"{definition}\" (at most 64 characters): give it a shorter one");
-        try { return StationMenuCompiler.Check(station.Mod, definition, station.Mod, tabs, "menu."); }
+            throw new BlockError(ctx.Block, $"{path}.tabs", $"the {(isNpc ? "villager's" : "station's")} name \"{station.Key}\" is too long for its menu's key \"{definition}\" (at most 64 characters): give it a shorter one");
+        try { return StationMenuCompiler.Check(station.Mod, definition, station.Mod, tabs, $"{path}."); }
         catch (StationMenuCompiler.MenuError e) { throw new BlockError(ctx.Block, e.Field, e.Message); }
     }
 
@@ -617,15 +653,15 @@ internal static partial class Compiler
         }
         var timed = kind.Timed;
         var menuBlock = s.Menu != null ? ctx.Part(s.Menu, "menu") : null;
-        var shown = menuBlock?.Like ?? kind;
+        var (shownWorkshop, shownWorkshopId) = ResolveMenuWorkshop(ctx, menuBlock, kind.Workshop, "menu");
         // Where its recipes go: the id its template carries, what kiln.content takes for a recipe at it, and the menu that lists them when it isn't that workshop's own.
         var own = s.OwnWorkshop ?? (timed && (processing != null || s.Recipes is { Count: > 0 }));
         var workshopGuid = BlockIds.Derive(mod, "workshop", key);
         var workshop = own ? BlockIds.Fnv(workshopGuid) : Convert.ToUInt32(kind.Workshop, 16);
         var station = own ? $"workshop:{workshopGuid}" : kind.Workshop;
-        var menu = own || shown.Workshop != kind.Workshop ? shown.Workshop : null;
+        var menu = own || !string.Equals(shownWorkshop, kind.Workshop, StringComparison.OrdinalIgnoreCase) ? shownWorkshop : null;
         // what a menu with tabs of its own lays out (StationMenus.Define reads it from the handle): the station's own workshop and the one its menu is like
-        var menuStation = new StationMenuCompiler.Station(mod, key, workshopGuid, own ? workshop : 0, Convert.ToUInt32(shown.Workshop, 16), own);
+        var menuStation = new StationMenuCompiler.Station(mod, key, workshopGuid, own ? workshop : 0, shownWorkshopId, own);
         var tabs = menuBlock?.Tabs is { } authored ? CheckStationTabs(ctx, menuStation, authored) : null;
 
         var d = new Draft(ctx, low, key, name, kind.Item);
@@ -633,7 +669,7 @@ internal static partial class Compiler
         // show: a workshop of its own has a menu of its own in a player's game, laid out as the shown station's and listing only its recipes.
         var p = new Placed(d, $"{mod}.{name}.station", BlockIds.Derive(mod, "template", $"{key}.station"), kind.Template);
         if (own) p.Fields["Crafting.workshopId"] = workshop;
-        if (own || shown.Workshop != kind.Workshop) p.Fields["CraftingInteraction.workshopId"] = own ? workshop : Convert.ToUInt32(shown.Workshop, 16);
+        if (own || !string.Equals(shownWorkshop, kind.Workshop, StringComparison.OrdinalIgnoreCase)) p.Fields["CraftingInteraction.workshopId"] = own ? workshop : shownWorkshopId;
         if (processing?.Running?.Vfx != null)
         {
             var lookVfx = s.Visual != null ? ctx.Part(s.Visual, "visual").Vfx : null;
@@ -669,7 +705,7 @@ internal static partial class Compiler
             if (r.MenuKey is { } menuKey && menuKeys.TryGetValue(menuKey, out var before))
                 throw new BlockError(ctx.Block, $"{path}.menuKey", $"\"{menuKey}\" is the menuKey of {before} too: give each recipe its own");
             if (r.MenuKey is { } mk) menuKeys[mk] = $"{mod}.{name}.makes.{entry}";
-            LowerRecipe(ctx, low, $"{key}.makes.{entry}", $"{mod}.{name}.makes.{entry}", item, r, path, (station, menu, own ? d.Game : null), timed && own, r.Sheltered, factory: timed);
+            LowerRecipe(ctx, low, $"{key}.makes.{entry}", $"{mod}.{name}.makes.{entry}", item, r, path, new ResolvedStation(station, menu, own ? d.Game : null, NeedsTime: timed && own), timed && own, r.Sheltered, factory: timed);
         }
         low.Json["workshop"] = new JsonObject { ["id"] = $"0x{workshop:x8}", ["station"] = station, ["menu"] = menu, ["own"] = own };
         if (tabs != null)
@@ -679,7 +715,7 @@ internal static partial class Compiler
             var ledger = ctx.Mod;
             low.AfterCommit(() => StationMenuRuntime.AddInline(ledger, menuStation, tabs));
         }
-        return new StationHandle(mod, name, d.Guid, d.Game, s, station, menu, own ? d.Game : null) { MenuStation = menuStation, Placed = p.Is(FurnitureKinds.Of(kind.Item)), Look = LookOf(p, s) };
+        return new StationHandle(mod, name, d.Guid, d.Game, s, station, menu, own ? d.Game : null, timed) { MenuStation = menuStation, Placed = p.Is(FurnitureKinds.Of(kind.Item)), Look = LookOf(p, s) };
     }
 
     private static void ApplyProcessing(Placed p, ProcessingBlock b, StationKind kind, string owner)
@@ -733,9 +769,9 @@ internal static partial class Compiler
         LegacyIdentities.Claim(ctx, "recipe", r.Identity, $"{path}.identity", BlockIds.Derive(ctx.Mod.Id, "recipe", key));
 
     /// <summary>A recipe that makes <paramref name="item"/>. <paramref name="at"/>: the station, when the block's list says it, not the recipe; with a workshop of its own, the item that
-    /// places it, which names that workshop in a player's game. <paramref name="needsTime"/>: a workshop of its own has no recipes of the game to take a time from, and a cycle of no
+    /// places it, which names that workshop in a player's game. <paramref name="needsTime"/>: a timed workshop of its own has no recipes of the game to take a time from, and a cycle of no
     /// time would run every step. Burns are inputs: fuel is an input in the game's data too.</summary>
-    private static void LowerRecipe(BlockContext ctx, Lowered low, string key, string name, string item, RecipeBlock r, string path, (string Station, string? Menu, string? Item)? at, bool needsTime, bool? sheltered, bool factory = false)
+    private static void LowerRecipe(BlockContext ctx, Lowered low, string key, string name, string item, RecipeBlock r, string path, ResolvedStation? at, bool needsTime, bool? sheltered, bool factory = false)
     {
         if (r.NeedsProps is { Count: > 0 } && (factory || (at == null && FactoryStation(ctx, r.Station, $"{path}.station"))))
             throw new BlockError(ctx.Block, $"{path}.needsProps", "a station that works on its own has no nearby-prop context in the game's craft check: needsProps is for a player's craft at a workbench or another manual station");
@@ -755,22 +791,25 @@ internal static partial class Compiler
         }
         foreach (var (what, count) in r.Needs) Add(what, count, "needs");
         foreach (var (what, count) in r.Burns) Add(what, count, "burns");
-        var (station, menu, stationItem) = at ?? ctx.StationOf(r.Station, $"{path}.station");
-        // a name in a station's menu with tabs: metadata only, the recipe's name and GUID stay what they are
+        var target = at ?? ctx.StationOf(r.Station, $"{path}.station");
+        var (station, menu, stationItem) = (target.Station, target.Menu, target.Item);
+        // a name in a station's or villager's menu with tabs: metadata only, the recipe's name and GUID stay what they are
         Guid? menuWorkshop = null;
         if (r.MenuKey is { } menuKey)
         {
+            if (station == GemForgeRecipes.Workshop)
+                throw new BlockError(ctx.Block, $"{path}.menuKey", "a menuKey names a recipe in a menu with tabs of a mod's own; every mod's recipes at the Gem Forge share one menu: leave it out");
             if (StationMenuCompiler.KeyProblem(menuKey, "menuKey") is { } bad) throw new BlockError(ctx.Block, $"{path}.menuKey", bad);
             if (!station.StartsWith("workshop:", StringComparison.Ordinal) || !Guid.TryParse(station.AsSpan("workshop:".Length), out var w))
-                throw new BlockError(ctx.Block, $"{path}.menuKey", $"a menuKey names a recipe in the menu of a station with a workshop of its own; this recipe is made at {station}: leave it out");
+                throw new BlockError(ctx.Block, $"{path}.menuKey", $"a menuKey names a recipe in the menu of a station or villager with a workshop of its own; this recipe is made at {station}: leave it out");
             menuWorkshop = w;
         }
-        if (r.Seconds == null && (needsTime || (at == null && station.StartsWith("workshop:", StringComparison.Ordinal))))
+        if (r.Seconds == null && (at != null ? needsTime : target.NeedsTime))
             throw new BlockError(ctx.Block, $"{path}.seconds", "a station of its own has no recipes of the game to take a time from: say how many seconds");
         var fields = new Dictionary<string, object>();
         if (sheltered is { } roof) fields["requiresSheltered"] = roof;
         if (r.Comfort is { } comfort) fields["comfortLevel"] = comfort;
-        RecipeKnowledge.Require(ctx, low, r.Unlock, $"{path}.unlock", fields);
+        var unlockedBy = RecipeKnowledge.Require(ctx, low, r.Unlock, $"{path}.unlock", fields);
         var props = NeededProps(ctx, r.NeedsProps, $"{path}.needsProps", out var waiting);
         if (props == null)
         {
@@ -790,9 +829,10 @@ internal static partial class Compiler
         if (props.Count > 0) low.Json["needsProps"] = new JsonArray(props.Select(x => (JsonNode)new JsonObject { ["id"] = $"0x{x.Id:x8}", ["index"] = x.Index }).ToArray());
         var def = new RecipeDefinition
         {
-            Guid = RecipeGuid(ctx, key, r, path), Name = name, Station = station, Menu = menu, StationItem = stationItem, Inputs = inputs,
+            Guid = RecipeGuid(ctx, key, r, path), Name = name, Station = station, Menu = menu, StationItem = stationItem,
+            NpcWorkshop = target.IsNpc, WorkshopNameTag = target.WorkshopNameTag, Inputs = inputs,
             Outputs = [new RecipeIngredient(item, r.Makes)], Duration = r.Seconds is { } d ? TimeSpan.FromSeconds(d) : null, Fields = fields.Count > 0 ? fields : null,
-            Props = props.Count > 0 ? props : null, MenuGroup = r.MenuGroup, TrackCrafted = r.TrackCrafted,
+            Props = props.Count > 0 ? props : null, MenuGroup = r.MenuGroup, TrackCrafted = r.TrackCrafted, UnlockedBy = unlockedBy,
         };
         if (r.MenuGroup is { } group)
         {
@@ -828,11 +868,12 @@ internal sealed record LookRules(string Template, JsonObject Fields, JsonObject 
 /// <param name="station">The station's id that recipes name.</param>
 /// <param name="menu">The station's menu, when it has one of its own.</param>
 /// <param name="item">With a workshop of its own: the item that places it, which names that workshop in a player's game.</param>
-internal sealed class StationHandle(string mod, string name, Guid guid, string gameName, StationBlock block, string station, string? menu, string? item) : BlockHandle<StationBlock>(mod, name, guid, gameName, block)
+internal sealed class StationHandle(string mod, string name, Guid guid, string gameName, StationBlock block, string station, string? menu, string? item, bool timed = false) : BlockHandle<StationBlock>(mod, name, guid, gameName, block)
 {
     public string Station { get; } = station;
     public string? Menu { get; } = menu;
     public string? Item { get; } = item;
+    public bool Timed { get; } = timed;
     /// <summary>What a menu with tabs of its own lays out: the station's own workshop (if it has one) and the workshop its menu is like.</summary>
     public StationMenuCompiler.Station? MenuStation { get; init; }
 }

@@ -15,7 +15,7 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | C table | `native/core/abi/services/kiln_gamedata.h` (`kiln.gamedata` v1, published by kiln-content.dll) |
 | Native | `native/services/content/gamedata*.cpp` (in `kiln/services/kiln-content.dll`, sharing kiln.content's store) |
 | Managed | `managed/services/Kiln.Content/GameData.cs` (`Content.Templates`, `Arsenals`, `Sequences`, `Buffs`, `Perks`, `Skills`, `ItemData`, `item.Config(...)`, `Content.RegisterSection`) |
-| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)); since 0.2.0-dev.33.38 `gamedata.buff_slot_budget` and `gamedata.expanded_buff_slots` ([Player buff slots](#player-buff-slots-since-020-dev3338)); since 0.2.0-dev.33.39 `gamedata.buff_clone_save` (character capture exposes explicitly-saved buff clones); `gamedata.template_flags` (mirrors `farCulling` and `omitTransformReplication` into live `TemplateInfo`) |
+| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)); since 0.2.0-dev.33.38 `gamedata.buff_slot_budget` and `gamedata.expanded_buff_slots` ([Player buff slots](#player-buff-slots-since-020-dev3338)); since 0.2.0-dev.33.39 `gamedata.buff_clone_save` (character capture exposes explicitly-saved buff clones); since 1.0 `gamedata.template_flags` (mirrors `farCulling` and `omitTransformReplication` into live `TemplateInfo`) |
 | Test | `mods/tests/gamedata-test/` (PASS / FAIL lines) + `Observer/` (logs value changes) + `Clones/` (mod `gamedata-clones`: perk and buff clones; disable it for the placeholders) + `Caps/` (mod `gamedata-caps`: 4,097 buff clones, the budget and result-bearing definitions); host: `native/services/content/tests/buffroom_test.cpp` |
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
 
@@ -92,8 +92,8 @@ left 546 for every mod together. When mods need more, `kiln.content` gives the w
 before its first template: about 3,930 for mods, for 2.6 MiB of memory a world (a hosted game has two worlds). **Tried
 on a dedicated server over five starts, not in a running game yet.**
 
-- **Only when needed.** A start whose templates fit in the game's table with 32 places to spare keeps that table: nothing
-  is written and no line is logged.
+- **Only when needed.** A start whose templates fit in the game's table with 64 places to spare (32 before 1.0) keeps that
+  table: nothing is written and no line is logged.
 - **Counted before the first template.** The table can only be swapped while it is empty. Kiln counts the templates
   `kiln.assets` serves (the game's and mods') and the definitions it has not built yet. A definition that arrives later
   (from code while a world runs, or a server's on a joining client) is not in that count. When mods need more than the
@@ -266,9 +266,22 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     variable type, given the new id). Its value type is that config's (`PushBackForce` enum names, numbers, template
     names, ...). Several mods (or code) adding configs to one list: every one's adds reach the game, after the game's own
     configs, in data-pack load order (code after the packs); a mod that unloads takes only its own adds off. The same config
-    added by two is one config with the later one's value (a conflict, as for any field); the list itself is no conflict. The
-    registry (an item's `staminaCost`) adds a copy of its own after them: the game reads the last copy of a config, so a mod's add
-    of the same config there is set aside, and that list is listed in Conflicts.
+    added by two is one config with the later one's value (a conflict, as for any field); the list itself is no conflict. A
+    value set on a config another owner added adds it for the setter too: the config stays while any owner that sets something
+    of it is loaded, and a reset of the last thing an owner sets of it takes that owner's add off. The registry (an item's
+    `staminaCost`) adds a copy of its own after them.
+    **Conflicts** (since 1.0) list a configs list only where an add has no effect there: the game reads the last copy of a
+    config, so a mod's add of a config the registry also adds (its own copy, after the mod's) is set aside, and a list put back
+    above the adds (the content sync's "match the server") sets every add under it aside. Adds of different configs, the
+    registry's among them, all reach the game and are no conflict (before 1.0 a mod's add under any registry add to the same
+    list was listed).
+    **Limit (1.0): content transactions.** A transaction's rollback ([content.md](content.md), "Content transactions") puts the
+    owner's list and its values back, but not Kiln's note of which configs that owner adds to the list. At the owner's next
+    add to the same list, a config it added inside the rolled-back transaction comes back (with the config's default value,
+    the one it was built from, unless another owner sets one), and a config it took off inside it goes again. Until that next
+    add, a reset of a config it took off inside the transaction (by the config's path or by a path above it) takes the owner's
+    value off but leaves the config in the list, with its default value. Only Kiln.Blocks' routed weapons use transactions
+    today.
 - **Read-only**: identity fields (`guid`, `configId`, `configGuid`, `objectId`, `buffTypeId`, `resourceId`, `itemId`,
   `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable: Kiln checks
   the target (a loaded resource of that type), by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),
@@ -331,21 +344,20 @@ any path (`"Faction.faction": "Vukah"`, `"LifeTime.lifeTime": ">2"`, a list = an
 - **Event order**: the game walks a sub-sequence's events in order and stops at the first one at or after the current
   time window (server 0x34620), so events must stay sorted by time. After a time change Kiln points the events list
   at a sorted copy (an internal layer), recomputed whenever layers change. `[Type#k]` counts in that current order.
-- **Template replication flags (`gamedata.template_flags`)**: the game copies `TemplateResource.farCulling` and
-  `TemplateResource.omitTransformReplication` into each world's `TemplateInfo` once during `RegisterTemplateInfo`.
+- **Template replication flags (since 1.0, `gamedata.template_flags`)**: the game copies `TemplateResource.farCulling`
+  and `TemplateResource.omitTransformReplication` into each world's `TemplateInfo` once during `RegisterTemplateInfo`.
   Whenever a Kiln template clone's `fields`, a `CreatureBlock.Tweak`, a data-pack `templates` rule or a runtime
-  `Content.Templates` edit changes either flag (or reverts it on reload, unload or rollback), Kiln mirrors the changed
-  byte(s) into each live world's `TemplateInfo` (server immediately, and a hosted client world on its next Pre tick).
-  Templates whose flags were not changed keep the game's exact bytes untouched. If the capability cannot be verified on
-  a game build, Kiln logs once and leaves `TemplateInfo` untouched. Not yet seen in a real game.
-  For a distance of your own, also past 200 m, use [`creatures.visibilityRange`](../modding/registries/creatures.md)
-  ([world.md](world.md#per-template-visibility-range-since-020-dev3337)).
+  `Content.Templates` edit changes either flag (or reverts it on reload/unload), Kiln mirrors the changed byte(s) into
+  each live world's `TemplateInfo` (server immediately, and a hosted client world on its next Pre tick). Templates whose
+  flags were not changed keep the game's exact bytes untouched. For per-template distances beyond 200 m, see
+  [`creatures.visibilityRange`](../modding/registries/creatures.md) and
+  [world.md](world.md#per-template-visibility-range-since-020-dev3337).
 
 ## When a change takes effect, and for whom
 | Data | Read by the game | Takes effect | Vanilla client | Kiln client |
 |---|---|---|---|---|
 | template-only components (`Enemy01BehaviorState`, `EnemyArsenalReference`, `Aggro`, `EnemyScaling`, `ColliderResourceComponent`, `ImpactConfiguration`, ...) | shared: every entity of the template reads the template data through its template slot | **at once**, existing and new entities (lab: a spawned Vukah's GetTemplateComponent is the data Kiln changed) | server-only data: plays along | same values (sync) |
-| template replication flags (`farCulling`, `omitTransformReplication`) | mirrored by Kiln (`gamedata.template_flags`) into live world `TemplateInfo` when changed; copied into each entity track at creation and archetype migration | **next spawn** (and creatures that change their archetype; existing entities do not change at once, use `creatures.visibilityRange` for that; not yet seen in a real game) | server-decided relevance: plays along | same (hosted client world mirrors too) |
+| template replication flags (`farCulling`, `omitTransformReplication`) | mirrored by Kiln (`gamedata.template_flags`, since 1.0) into live world `TemplateInfo` when changed; copied into each entity track at creation and archetype migration | **next spawn** (and archetype migration; for existing creatures at once, use `creatures.visibilityRange`) | server-decided relevance: plays along | same (hosted client world mirrors too) |
 | dynamic components' template values (`Level`, `ScaleComponent`, `LifeTime`, `Faction`, `Movement`, ...) | copied into each entity at spawn | **next spawn** (lab: a Fireball projectile spawned after the change had LifeTime 8 s) | replicated state (level, scale, faction) | same |
 | config values on items, templates, sequence events, buffs, perks, skills | copied into each Impact instance when it starts | next cast / projectile / buff | server decides; tooltips vanilla | tooltips follow (sync) |
 | costs (`ManaCost`, `StaminaCost`, ... on the item or the ability's cost item) | at every payment | next payment | pays the server's cost; tooltip / prediction vanilla [client checklist] | right |
@@ -366,6 +378,57 @@ copy). An entity with a private copy keeps reading its copy; kiln.creatures re-c
 `ContentReadyEvent` (and keeps its overrides on top), so global edits reach it after the next application. A variant
 that needs its own permanent numbers and its own name is a **clone**.
 
+### Field edits and data rules on one resource
+A mod can change a field of a resource in code (`ReflectedResource.Set`, `resource["field"] = value`, `Overrides`) while data
+rules change the same resource. The game asks for a resource once per world and keeps the pointer, so the rules (a pack's change, a
+clone's own fields, a list a rule made longer) are written into the block it was served. Since 1.0 a field edit is written into that
+block too, so it reaches what the table above says a data rule reaches, at the same moment. kiln.content keeps one record per edited
+resource (`kiln.internal.resource_rules`, [README](README.md#kiln-internal-tables)), and the block holds, in this order:
+
+1. the resource's bytes without rules;
+2. the edits made before the world started;
+3. the rules' current values, a list a rule made longer included;
+4. the edits made while the world runs.
+
+A field you set before the world starts is the value that data rules work on; a field you set while the world runs replaces their
+result until that world ends.
+
+- A rule that is added, changed or removed while the world runs works on the edits made before the world and stays under the ones
+  made while it runs. A resource with no field edit costs nothing, and an edit costs one write of its field, not a new resource.
+- Giving an edit back brings the rules' value back, or the game's where no rule changes the field. A data pack counts its `mul` or
+  `add` once, when the packs are applied: when an edit made before the world goes from under one, the packs are applied again at the
+  next step.
+- At the world's end the rules go and the edits stay in the block, and each edit counts as made before the next world, so the next
+  world applies each rule once (a second hosted world, a reload, no restart in between). A dedicated server runs one world: there the
+  game's own bytes are put back.
+- **An override another mod puts while the world runs** (`Assets.Override`, a Gate write) is the exception: the game holds the bytes
+  it was served before, so neither the override nor a field edit made on top of it reaches what already asked for the resource in this
+  world. Such an edit is served as a copy of the override with the edit in, composed in the same order, and is written into the
+  override's own block when the world ends. An override that was there when the world started is the block the game reads.
+- When another override comes over a resource that has field edits, or the game has the resource at another place in the middle of a
+  world, a new edit is refused and one warning is logged; an edit that is given back still goes out of the block under that override.
+  Edits can be made again when the override goes. The next world reads what is served when it starts: the edits are in it when those
+  are the bytes they were set on (the game's own at a new place, the same override put again). Else that world runs without them, and
+  a warning says so, until the mod that set them is loaded again.
+- A registry entry's base value is the game's own, not the edited one; the value now is the edited one.
+- A creature with a private copy of its settings ([above](#global-edits-vs-one-creature)) sees a field edit when a data rule's change
+  would reach it: when kiln.creatures copies the template again.
+- An edit of an element of a list that a rule replaced is refused, and the message names the list: the game reads the rule's list,
+  so the edit would change nothing. A rule that replaces the list after an edit made while the world runs was taken logs a
+  warning, once. An edit made before the world lies under the rule, which made its list over it: nothing is logged.
+- `Original(path)` and the "(was X)" of `Set`'s message are as before: what the resource served when the first edit was made,
+  the rules' values of that moment included (before the world starts, the value without them).
+- The Gate's asset `override` that names another asset copies what that asset serves at the write, as before: its data rules'
+  values (a clone's own fields, a pack's change) and its field edits are in the copy. Every list it refers to is brought into the
+  copy, so a list a rule made longer reads right there; one whose list can't be read is refused with the list's name
+  (`gate:refused:`).
+- Since 1.0 a field edit and its give-backs (`ReflectedResource.Set` and the indexer, `ReflectedResource.Restore`,
+  `ReflectedResource.RestoreAll`, and `Overrides.RestoreAll` for fields) take kiln.content's store lock, which a pack section's
+  handlers ([below](#pack-sections-of-other-services)) run under. A section's handler must not wait for a thread that is changing
+  fields (a lock that thread holds while it calls `Set`, say): the two would wait for each other for ever. A field change made
+  inside an `Overrides.Claim`'s apply or restore while a section on another thread waits for `Overrides` is refused instead
+  ([typed-fields](../modding/typed-fields.md)).
+
 ## Clones (`"add"`)
 Since 0.2.0-dev.32 every clone a mod makes (this section's `"add"` lists, `define()`, `Content.<Section>.Define`, Kiln.Blocks'
 statuses, perks, abilities and spells) is also an entry of the registry its base is an entry of (`creatures`, `impacts`, `buffs`,
@@ -376,7 +439,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 "templates": { "add": [ { "guid": "6b1e0c52-93a4-4f7e-b2d8-1c5a7e9f3d40", "name": "Kiln_Elite_Vukah",
                           "base": "Enemy_Vukah_Melee", "fields": { "Level.dataStorage[0]": 20 } } ] }
 ```
-- A clone starts from the game's original, not from what other mods changed; a mod that wants another mod's values states them. A clone of a clone takes the definitions before it, oldest first, then its own.
+- A clone starts from the game's original, not from what other mods' data rules changed (a [field edit in code](#field-edits-and-data-rules-on-one-resource) that its base holds when the clone is made comes along); a mod that wants another mod's values states them. A clone of a clone takes the definitions before it, oldest first, then its own.
 - A new template with a fixed GUID (saves and clients find it again; never change a released GUID), a name, a base
   template and field values (any templates path, configs included; adds allowed). Kiln copies the base template's
   resource, serves it through kiln.assets as a new resource, and registers it in the running world with the game's
@@ -427,7 +490,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
   types, zeroed, for its `fields` to fill in. The component list is kept sorted by type name, as the game's are.
-- **A flyer that starts on the ground**: `"startsOnGround": true` (since 0.2.0-dev.33.28, experimental) on a clone that gets `Flying` makes every
+- **A flyer that starts on the ground**: `"startsOnGround": true` (since 0.2.0-dev.33.28) on a clone that gets `Flying` makes every
   new creature of it start on the ground, however high it appears. Without it the game chooses once, by the ground under
   the body: a little above the ground it already starts in the air, and stays a flyer. Blocks write it for a
   [ground creature with `flightRoles`](../modding/npc-blocks.md#flying-creatures).
@@ -795,8 +858,34 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)). For a mod author: keep the GUID of a block
   from version to version. A changed GUID is a missing block to every world that has the old one.
   Each recorded template also notes what a stand-in for it would be made from: the game template its chain of bases starts
-  from (`Root`), its components (`Components`) and the slots of a new inventory of it (`Slots`). Kiln 0.2.0-dev.33.23 only
-  writes them down; a Kiln without them reads the record as before.
+  from (`Root`), its components (`Components`) and the slots of a new inventory of it (`Slots`). A Kiln without them reads the
+  record as before. Since 1.0 `CanStandIn` says whether a stand-in could be made of it: the crash guard
+  ([lifecycle.md](../modding/lifecycle.md)) does not skip a mod with a recorded thing that has none.
+- **Stand-ins for placed things** (since 1.0). kiln.saves raises `LOADING` from the game's load step, before the game makes
+  its first placed thing; Kiln.Content then reads the save's own records from its files (the world's store is not opened) and,
+  for every recorded template that nothing defines, defines a clone of `Root` under the recorded GUID and name with exactly
+  `Components` (`"placeholder": {"mod", "components"}`: kiln.gamedata adds and removes the difference) and `Slots` slots.
+  - **On a dedicated server** the save is known in its first steps, before the registries are ready, and the placed things
+    are read some 250 steps in. There the stand-ins are made in the first step after the mods' `OnReady` handlers. What a
+    loaded mod had in the world and has not defined by then gets 100 more steps before it gets a stand-in.
+  - **Families:** Container, Prop, Sign, Switch, Teleporter. Not Factory, Plant or Water, nothing with a component that goes
+    on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `InteractionLootRefill`, a spawner, a trap or a
+    water dispenser among them), no pets or villagers.
+  - **Room:** containers first; the last 64 places of the world's template table are left to mods that are loaded.
+  - **No stand-in** (and the copy and message of 0.2.0-dev.33.23) when the record does not say what it was built of, the game
+    has no such base or component, the game takes no definition, or the load step does not reach Kiln in time.
+  - A definition with state `error` counts as missing. A mod that defines the template while the game runs keeps the
+    stand-in until the next start (the define answers ok, state `placeholder`, with a warning).
+  - **A mod that defines its templates only after the game has read the world** (a `WorldLoadedEvent` handler, a timer): the
+    save's record notes it (`Late`), and while that mod is loaded such a template gets no stand-in, which would keep the mod's
+    own out for the whole run. Its placed things are lost at each load and the world is copied, as before 1.0: define
+    templates in `OnLoad`. A record from before 1.0 does not have the note, so the first start on 1.0 makes the stand-in once.
+  - A component the base does not have starts as zeros; `ScaleComponent` gets a scale of 1 and `VfxComponent` a plain rotation.
+  - The stand-in's record stays in the save's record, so the next start makes it again. Clients get it through the content
+    sync like any definition.
+  - The record notes that a save held it as a stand-in (`StoodIn`). A load that finds only such things, and nothing lost,
+    asks for no new world copy: one made every start would in time prune a copy that holds a later loss. A copy that failed
+    is asked for again.
 - **Clients**: the content sync sends the definitions as the sections' `"add"` lists (texts included) and Kiln clients
   register them in their own world before the values; item references kiln.gamedata changed (perk slots) travel in
   an `"itemdata"` section (kiln.gamedata's item paths: the slot's id goes with it). A clone of this game's own mod is
@@ -841,7 +930,7 @@ Content.OnReady(_ =>
   ```
   On `GameDataClone`, template clones can also specify `RemoveComponents`, `AddComponents`, `CopyComponents`
   (`Dictionary<string, string>`), `GrowArrays` (`Dictionary<string, GameDataArrayGrow>`, taking an `int` or
-  `new GameDataArrayGrow(count, "BoxColliderData")`) and, since 0.2.0-dev.33.28, `StartsOnGround` (`"startsOnGround"`, experimental: `KILNX038`).
+  `new GameDataArrayGrow(count, "BoxColliderData")`) and, since 0.2.0-dev.33.28, `StartsOnGround` (`"startsOnGround"`).
 - `GameDataEntry`: `Id`, `Name`, `Guid`, `Modified`, `IsClone`, `Address`; `Get(path)` / `Original(path)` →
   `ContentValue`; `GetNumber`; `GetJson(path)` (any node: `{path, type, value, original, writable, address}`, an array
   for `[*]`, `{"absent": true}` for a config not there yet; a config named by its alias or id reads as its value, with
@@ -855,7 +944,8 @@ Content.OnReady(_ =>
   compile time against the local catalog (modding/analyzers.md, KILN194).
 - `Content.GameDataStatus()` (JSON), `Content.ConfigVocabulary()` (JSON), `Content.GameDataAvailable`.
 - Rules as in kiln.content: tick thread only; changes belong to the calling mod and come off in its `Retiring`; a bad
-  path or value throws `ArgumentException` / `KeyNotFoundException`.
+  path or value throws `ArgumentException` / `KeyNotFoundException`. `Content.GameDataDefinitions()` may be called on
+  any thread.
 
 ### Pack sections of other services
 ```csharp
@@ -868,7 +958,8 @@ Content.RegisterSection("creatures",
   (the content sync's layer on a client).
 - `revert(owner, source)`: a pack file is no longer applied at a re-application; `revert(owner, null)`: the owner went
   away (mod unload, `Content.Revert`); `revert("", null)`: the world resets.
-- Both run on the tick thread, inside kiln.content's application, in pack order. Sections that arrive before their
+- Both run on the tick thread, inside kiln.content's application (under its store lock: see
+  [field edits](#field-edits-and-data-rules-on-one-resource)), in pack order. Sections that arrive before their
   service registers are kept and applied at registration (managed services load after the world's packs); for
   known sections (`creatures` → Kiln.Creatures, `abilities` → Kiln.Abilities, `structures` → Kiln.Build since
   0.2.0-dev.32.16) Kiln.Content starts that service's

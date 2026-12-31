@@ -52,8 +52,7 @@ internal static unsafe class CharacterEditorPartsNative
     [StructLayout(LayoutKind.Sequential)]
     internal struct Table
     {
-        internal VisualsNative.TablePlaced Placed;
-        private nint _wings;  // 1.0's row: not in this release
+        internal VisualsNative.TableWings Wings;
         internal delegate* unmanaged[Cdecl]<ulong, Figure*, uint*, int> Figure;
         internal delegate* unmanaged[Cdecl]<ulong, SelectionFigure*, uint*, int> SelectionFigure;
     }

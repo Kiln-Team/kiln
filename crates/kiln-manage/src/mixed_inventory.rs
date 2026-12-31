@@ -738,7 +738,7 @@ pub(crate) fn parse_chain_ini_in(dir: &Path) -> Option<(String, Vec<String>)> {
     let mut entries = Vec::new();
     for line in crate::chain::lines(&text) {
         let crate::chain::IniLine::Text(section, text) = line else { continue };
-        if section.is_some_and(|s| s != "chain" && s != "emf") {
+        if !crate::chain::shared_section(section.as_deref()) {
             continue;
         }
         let value = crate::chain::shared_chain_value(text);

@@ -29,6 +29,10 @@
 namespace kui::upscale::reentry {
 inline bool inside() { return false; }
 }
+namespace kui::stages {
+unsigned losses{};
+void invalidate(uint32_t why) { if (why == KILN_RENDER_STAGES_DEVICE) ++losses; }
+}
 namespace kui {
 void upscale_device_destroy(VkDevice) {}
 }
@@ -56,6 +60,8 @@ void after_present() {}
 } // namespace kui::faces
 
 namespace kui::rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 struct Frame {
     VkInstance instance = VK_NULL_HANDLE;
     VkPhysicalDevice physical = VK_NULL_HANDLE;
@@ -81,6 +87,9 @@ void after_present() {}
 
 namespace kui::scene {  // scene surfaces (0.2.0-dev.33.3): none in this harness (draw, hk_present, hk_destroy_device call them)
 bool due() { return false; }
+bool probes_due() { return false; }
+bool record_probes(const kui::faces::Frame&) { return false; }
+void probes_submitted(uint64_t, bool) {}
 bool plan(const kui::faces::Frame&) { return false; }
 bool prepare(const kui::faces::Frame&) { return false; }
 bool samples_depth() { return false; }
@@ -868,7 +877,7 @@ void announce_failure() {}
 void tell_overlay() {}
 void graphics_after_present() {}
 void fog_shader_after_present() {}
-bool fog_shader_on() { return false; }
+bool compute_patches_on() { return false; }
 namespace subsurface {  // subsurface_shader.cpp: off
 bool hooks() { return false; }
 void after_present() {}
@@ -876,7 +885,11 @@ void forget_device(VkDevice) {}
 }  // namespace subsurface
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
+bool mesh_glow_swap_on() { return false; }
 void mesh_glow_device_gone(VkDevice) {}
+bool surface_shader_on() { return false; }
+void surface_shader_after_present() {}
+void surface_device_gone(VkDevice) {}
 void set_error(const char*) {}
 bool imgui_ready() { return ImGui::GetCurrentContext() != nullptr; }
 bool imgui_create(HWND, float) { return true; }
@@ -1145,7 +1158,10 @@ struct TestSession {
 
     void teardown(bool check_clean_live = true) {
         g_drv.in_drain_call = true;
+        const unsigned losses = stages::losses;
+        const bool active = g_swap_device.load() == dev;
         hk_destroy_device(dev, nullptr);
+        check(stages::losses == losses + active, "only loss of the swap device invalidates frame watches");
         g_drv.in_drain_call = false;
         g_swaps.clear();
         g_retired_swaps.clear();

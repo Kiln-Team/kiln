@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>A vertical current in world metres. Round unless <see cref="HalfDepth"/> is set.
-/// Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+/// <summary>A vertical current in world metres. Round unless <see cref="HalfDepth"/> is set. Since 1.0.</summary>
 /// <param name="Foot">Centre at ground level.</param>
 /// <param name="Ceiling">Top Y in world metres, above Foot.Y.</param>
 /// <param name="Radius">Radius in metres, or half the width along X for a box.</param>
@@ -115,8 +114,7 @@ public sealed class AirReading
     public long Disagreements { get; }
 }
 
-/// <summary>Control of a scheduled current. Disposal, expiry, world close and mod unload end it.
-/// Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+/// <summary>Control of a scheduled current. Disposal, expiry, world close and mod unload end it. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class AirCurrent : IDisposable
 {
     internal AirCurrent(AirCurrentInfo info) => Info = info;
@@ -132,7 +130,7 @@ public sealed class AirCurrent : IDisposable
     public bool Update(AirColumn column)
     {
         ArgumentNullException.ThrowIfNull(column);
-        if (!Active) return false;
+        if (!Active || !ModContext.TryCallerOrRetired("AirCurrent.Update", out _)) return false;
         Game.AssertTickThread();
         column.Check();
         return AirRuntime.Change(this, column);
@@ -165,8 +163,7 @@ public static class AirCurrents
     public static AirCurrent Create(AirColumn column, IEnumerable<EntityId>? players = null)
     {
         ArgumentNullException.ThrowIfNull(column);
-        var mod = ModContext.CurrentMod;
-        if (mod is { Alive: false })  // it has unloaded: nobody would end what it orders now
+        if (!ModContext.TryCallerOrRetired("AirCurrents.Create", out var mod) || mod is { Alive: false })
             return new(new(0, mod?.Info.Id ?? "", column, 0, null)) { Ended = true };
         Game.AssertTickThread();
         column.Check();
@@ -185,7 +182,8 @@ public static class AirCurrents
     public static IReadOnlyList<AirCurrentInfo> All => AirRuntime.List(null);
     /// <summary>The calling mod's live orders.</summary>
     [ServerOnly, TickThreadOnly]
-    public static IReadOnlyList<AirCurrentInfo> Own => AirRuntime.List(ModContext.CurrentMod?.Info.Id ?? "kiln");
+    public static IReadOnlyList<AirCurrentInfo> Own => ModContext.TryCallerOrRetired("AirCurrents.Own", out var mod)
+        ? AirRuntime.List(mod?.Info.Id ?? "kiln") : [];
 
     /// <summary>Read a player's support, current and contribution. On a joined client, only its own prediction is known.</summary>
     [TickThreadOnly]

@@ -90,11 +90,11 @@ pub struct CookOptions {
     /// The tools, and everything they start, run behind what else the computer does: Linux nice 19 and the idle I/O
     /// class (macOS nice 19), Windows the below-normal priority class. A background cook ([`crate::cook_ahead`]).
     pub low_priority: bool,
+    /// Ignore the local per-model cache (`KILN_MODEL_CACHE=0`): `kiln cook --no-cache`.
+    pub no_cache: bool,
     /// An animation or body block that fails is left out and the rest is cooked (`KILN_COOK_LEAVE_OUT` for the cook
     /// tools): a player's cooks, the launcher's and the background one. An author's cook fails on it.
     pub leave_out: bool,
-    /// Ignore the local per-model cache (`KILN_MODEL_CACHE=0`) for `kiln cook --no-cache`.
-    pub no_cache: bool,
 }
 
 /// Why a strict [`cook_folder`] stopped: `code` is `kiln cook`'s error code.
@@ -647,7 +647,7 @@ fn with_leave_out(mut cmd: Command, leave_out: bool) -> Command {
 }
 
 /// Recipes with sound steps the blocks made, so that deleting the last sound block also removes its steps.
-fn has_sound_blocks(dir: &Path) -> bool {
+pub fn has_sound_blocks(dir: &Path) -> bool {
     let has_sounds = std::fs::read_dir(dir.join("blocks")).into_iter().flatten().flatten()
         .any(|e| e.path().extension().is_some_and(|x| x == "json") && read_jsonc(&e.path()).is_some_and(|d| d.get("sounds").is_some()));
     has_sounds || read_jsonc(&dir.join("assets/cook.json")).is_some_and(|d| d.get("blockSounds").is_some())
@@ -849,7 +849,7 @@ fn resolve_in_mod(mod_dir: &Path, base_dir: &Path, rel: &str) -> Option<PathBuf>
 }
 
 /// Whether the sources recorded in a cook report are still present and unchanged relative to `base_dir` (the recipe's
-/// folder). `modelcook` and `animcook` record `"sources": { path: sha256 | null }`; `soundcook` records
+/// folder). `modelcook`, `animcook` and `impact` record `"sources": { path: sha256 | null }`; `soundcook` records
 /// `"sources": [ { "file": path, "sha256": sha256 } ]`.
 ///
 /// Paths outside `mod_dir` or through a symlink are not resolved here (the cook tool's own `--check` already verified
@@ -958,16 +958,19 @@ fn report_sources_state(
 fn report_outputs_current(
     mod_dir: &Path,
     base_dir: &Path,
+    out_dir: &Path,
+    tool: &str,
     outputs: &serde_json::Value,
     verified: &mut Verified,
     workers: usize,
     stop: &dyn Fn() -> bool,
 ) -> bool {
     let Some(arr) = outputs.as_array() else { return false };
+    let root = if tool == "impact" { out_dir } else { base_dir };
     let mut checks = FileChecks::default();
     for entry in arr {
         let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else { return false };
-        let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { return false };
+        let Some(p) = resolve_in_mod(mod_dir, root, rel) else { return false };
         if !checks.add(verified, p, want) {
             return false;
         }
@@ -1021,9 +1024,11 @@ fn recipe_reports_verified(
     let Some(out_dir) = resolve_in_mod(mod_dir, base_dir, out_str) else { return ActiveReports::Doubt };
 
     let mut candidates: Vec<(&str, PathBuf)> = vec![(top_tool, out_dir.join("cook-report.json"))];
-    for (other, _, _) in crate::cooktools::TOOLS {
-        if other != top_tool && other != "impact" {
-            candidates.push((other, out_dir.join(format!("cook-report.{other}.json"))));
+    if top_tool != "impact" {
+        for (other, _, _) in crate::cooktools::TOOLS {
+            if other != top_tool && other != "impact" {
+                candidates.push((other, out_dir.join(format!("cook-report.{other}.json"))));
+            }
         }
     }
     let mut active = Vec::new();
@@ -1051,7 +1056,7 @@ fn recipe_reports_verified(
             SourcesState::Doubt => return ActiveReports::Doubt,
             SourcesState::Current => {}
         }
-        if !v["outputs"].is_null() && !report_outputs_current(mod_dir, base_dir, &v["outputs"], verified, workers, stop) {
+        if !v["outputs"].is_null() && !report_outputs_current(mod_dir, base_dir, &out_dir, tool, &v["outputs"], verified, workers, stop) {
             return ActiveReports::Doubt;
         }
         if let Some(key) = key {
@@ -1127,21 +1132,17 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
             results.push(entry(Some(false), None, None, Some(msg)));
             continue;
         };
-        // Impact has its own check and a single, unversioned receipt. It never dispatches steps.
-        let mut no_receipt = tool == "impact" && !opts.force && receipts_needed.is_some_and(|g| {
-            let rel = r.strip_prefix(dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-            !receipts_of(g, dir).iter().any(|(_, x)| x.tool == tool && x.recipe == rel)
-        });
+        let mut no_receipt = false;
         let mut newer_kiln = false;
         let mut version_changed = false;
         let mut doubt = false;
-        let needed = if (opts.force && !opts.check) || no_receipt {
+        let needed = if opts.force && !opts.check {
             true
         } else {
             let mut chk = tools.command(&tool).expect("the tool's script was found above");
             chk.arg(verb).arg(r).arg("--check");
             let check_ok = run_step(&mut chk, opts.limits.step, opts.low_priority, stop).is_ok_and(|(end, _, _)| end.ok);
-            if !check_ok || tool == "impact" || opts.game.is_none() {
+            if !check_ok || opts.game.is_none() {
                 // without a game nothing can be cooked better than it is: a build server keeps the files that came with the
                 // mod, whichever Kiln made them, when the tool's own check says they are of these sources
                 !check_ok
@@ -1213,10 +1214,10 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
             continue;
         }
         let mut cmd = with_replaced(with_receipt(tools.command(&tool).expect("the tool's script was found above")), replaced);
-        cmd = with_leave_out(cmd, opts.leave_out);
         if opts.no_cache {
             cmd.env("KILN_MODEL_CACHE", "0");
         }
+        cmd = with_leave_out(cmd, opts.leave_out);
         match &opts.game {
             Some(g) => {
                 cmd.arg("--game").arg(g);
@@ -2007,7 +2008,7 @@ fn asks_newer_kiln_than(range: &str, by: Option<&str>, now: Option<&str>) -> boo
     }
     let Ok(range) = VersionRange::try_parse(range) else { return false };
     match by.and_then(SemVersion::try_parse) {
-        Some(by) => range.asks_more_than(&by),
+        Some(by) => range.asks_newer_kiln(&by),
         None => SemVersion::try_parse(KILN_KEPT_FROM).is_some_and(|kept| !range.admits_kiln_before(&kept)),
     }
 }
@@ -2020,7 +2021,7 @@ fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
 /// (`has`: its install receipt). Cooked now it could come out wrong, and the game would not load it anyway.
 pub(crate) fn waits_for_kiln(range: Option<&str>, has: Option<&SemVersion>) -> Option<String> {
     let (text, has) = (range?, has?);
-    VersionRange::try_parse(text).ok()?.asks_more_than(has)
+    VersionRange::try_parse(text).ok()?.asks_newer_kiln(has)
         .then(|| format!("it needs Kiln {text} and this game has Kiln {has}: update Kiln first, then it is cooked"))
 }
 
@@ -2088,24 +2089,35 @@ pub fn needs_cook(last: Option<&CookedMod>, identity: &str, game_build: &str, ki
 
 /// A cook that left a block out ([`CookOptions::leave_out`], the tools' assets/cooked/left-out.json) is made again by another
 /// Kiln, whose tools may manage what these did not: nothing else of such a mod would change, and its record says it cooked.
-fn left_out_by_another_kiln(last: Option<&CookedMod>, folder: &Path, tools: &str) -> Option<CookReason> {
-    last.filter(|l| l.kiln.as_deref() != Some(tools) && folder.join("assets/cooked/left-out.json").is_file()).map(|_| CookReason::LastFailed)
+fn left_out_by_another_kiln(last: Option<&CookedMod>, folder: &Path, tools: &str, server: bool) -> Option<CookReason> {
+    let by = last?.kiln.as_deref();
+    if by == Some(tools) || !folder.join("assets/cooked/left-out.json").is_file() { return None; }
+    // The host and the launcher may be on different releases. Only the newer one gets to
+    // retry a skipped block, or they would replace one another's cook on every server start.
+    if server && let (Some(by), Some(now)) = (by.and_then(SemVersion::try_parse), SemVersion::try_parse(tools))
+        && by.compare(&now).is_ge() { return None; }
+    Some(CookReason::LastFailed)
 }
 
 /// The first Kiln whose cook writes rows for a model's shapes into its cloth (tools/modelcook/cook/fabric.py `mesh_resource`).
 const CLOTH_SHAPE_ROWS_FROM: &str = "0.2.0-dev.33.41";
 
-/// A mod with a model that has both cloth and shapes, cooked by tools older than [`CLOTH_SHAPE_ROWS_FROM`], is cooked again by newer
-/// ones: the game reads rows such a cloth does not have when it raises a shape. No other mod is.
+/// A mod with a model that has both cloth and shapes, cooked by tools that did not write those rows, is cooked again by newer
+/// ones: the game reads rows such a cloth does not have when it raises a shape. No other mod is. The 0.2 builds are told apart by their
+/// version, 1.0 and later by what the side file says: a 1.0 test build from before the rows has a version above [`CLOTH_SHAPE_ROWS_FROM`].
 fn cloth_without_shape_rows(last: Option<&CookedMod>, folder: &Path, tools: &str) -> Option<CookReason> {
     let from = SemVersion::try_parse(CLOTH_SHAPE_ROWS_FROM)?;
-    let older = |v: &str| SemVersion::try_parse(v).is_none_or(|v| v.compare(&from).is_lt());
-    (last?.kiln.as_deref().is_none_or(older) && !older(tools) && has_cloth_beside_shapes(folder)).then_some(CookReason::NewerKiln)
+    let one = SemVersion::try_parse("1.0.0-0")?;
+    let since = |v: &str| SemVersion::try_parse(v).filter(|v| v.compare(&from).is_ge());
+    since(tools)?;
+    let by_version = last?.kiln.as_deref().and_then(since).is_some_and(|v| v.compare(&one).is_lt());
+    (!by_version && has_cloth_without_shape_rows(folder)).then_some(CookReason::NewerKiln)
 }
 
-/// Whether a side file the cook wrote beside a model (`<model>.model.json`) names both cloth and shapes.
-fn has_cloth_beside_shapes(folder: &Path) -> bool {
-    has_cloth_model(folder, &|v| v["morphs"].as_array().is_some_and(|m| !m.is_empty()))
+/// Whether a side file the cook wrote beside a model (`<model>.model.json`) names both cloth and shapes, and no row for each shape
+/// (`shapeRows`, tools/modelcook/cook/steps.py `_asked`).
+fn has_cloth_without_shape_rows(folder: &Path) -> bool {
+    has_cloth_model(folder, &|v| v["morphs"].as_array().is_some_and(|m| !m.is_empty() && v["physics"]["shapeRows"].as_u64() != Some(m.len() as u64)))
 }
 
 /// The player's one skeleton, for both bodies (tools/modelcook/cook/steps.py `PLAYER_SKELETON`).
@@ -2521,7 +2533,7 @@ pub(crate) fn jobs_for(install: &GameInstall, file: Option<&crate::profile::Prof
             _ => true,
         };
         let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact)
-            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version()))
+            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version(), install.kind == crate::game::GameKind::Server))
             .or_else(|| cloth_without_shape_rows(last.as_ref(), &folder, crate::version()))
             .or_else(|| worn_cloth_with_old_values(last.as_ref(), &folder, crate::version()));
         jobs.push(CookJob { id, name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
@@ -2829,9 +2841,9 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
 pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, before: &[(ModCook, String)],
                              locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(CookProgress<'_>),
                              stop: &dyn Fn() -> bool) -> Result<CookRun> {
-    refuse_running(crate::proc::find_game(install)?.is_some())?;
+    refuse_running(crate::proc::check_game(install)?.is_some())?;
     let _game = crate::state::lock_game(&install.path, Duration::from_secs(10), stop)?;
-    refuse_running(crate::proc::find_game(install)?.is_some())?;
+    refuse_running(crate::proc::check_game(install)?.is_some())?;
     // Play's cook too: a second launcher (or a second press) while Steam still starts the game would write its files
     if crate::launch::started_within(dirs, install, AFTER_START) {
         return Err(Error::new(ErrorCode::GameRunning, "The game was just started: a cook now would write the files it is reading. Cook again once it runs no more."));
@@ -2908,7 +2920,7 @@ pub(crate) fn used_elsewhere(dirs: &crate::paths::DataDirs, install: &GameInstal
         if !loads {
             continue;
         }
-        let running = crate::proc::find_game(&other).ok().flatten().is_some();
+        let running = crate::proc::check_game(&other).map_or_else(|e| crate::proc::table_unavailable(&e) || e.code == crate::ErrorCode::Canceled, |p| p.is_some());
         if running || crate::launch::started_within(dirs, &other, AFTER_START) {
             return Some(format!("the game in {} loads this mod's folder too and {}: it is cooked once that game runs no more",
                 other.path.display(), if running { "is running" } else { "was just started" }));
@@ -2995,6 +3007,17 @@ mod tests {
         assert_eq!(due(Some("0.2.0-dev.33.29"), ">=0.2.0-dev.33.28"), None, "the same floor, a newer Kiln");
         assert_eq!(due(Some("0.2.0"), ">=0.2.0-dev.33.28"), None, "the release is newer than its dev builds");
         assert_eq!(due(Some("0.2.0-dev.33.1"), ">=0.2.0-dev.33.29"), Some(CookReason::NewerKiln));
+        // from 0.2 to 1.0: a mod that asks for a beta is cooked again once, one with a 0.2 floor 1.0 cooked is not
+        assert_eq!(due(None, ">=1.0.0-beta.1"), Some(CookReason::NewerKiln));
+        assert_eq!(due(Some("0.2.0-dev.33.28+20261223.abc1234"), ">=1.0.0-beta.1"), Some(CookReason::NewerKiln));
+        assert_eq!(due(Some("0.2.0-dev.33.28+20261223.abc1234"), ">=1.0"), Some(CookReason::NewerKiln));
+        for by in ["1.0.0-beta.1", "1.0.0-beta.2", "1.0.0"] {
+            assert_eq!(due(Some(by), ">=0.2.0-dev.33.28"), None, "{by}");
+            assert_eq!(due(Some(by), ">=1.0.0-beta.1"), None, "{by}");
+            assert_eq!(due(Some(by), ">=1.0"), None, "{by}: a range that names no beta takes them");
+        }
+        assert_eq!(due(Some("1.0.0-beta.1+20270101.abc1234"), ">=1.0.0-beta.2"), Some(CookReason::NewerKiln));
+        assert_eq!(due(Some("1.0.0"), ">=1.0.0-beta.2"), None, "the release is newer than its betas");
         // asks for more than the tools that cooked it, which are the ones that would cook it again: not at every start
         assert_eq!(due(Some(crate::version()), ">=999.0.0"), None);
         // a local test build (VERSION with build metadata, or the tree's current release + ".local")
@@ -3020,7 +3043,20 @@ mod tests {
             (">=0.2.0-dev.33.27", "0.2.0-dev.33.27.local+20261223.ee07f6f"),
             (">=0.2.0-dev.33.9", "0.2.0-dev.33.28"),
             (">=0.2.0-dev.33.28", "0.2.0"),
+            // 1.0 has all a mod of 0.2 asks for, from its first beta on
             (">=0.2.0-dev.33.28", "1.0.0-beta.1"),
+            (">=0.2.0-dev.33.28", "1.0.0"),
+            // a beta before its release, as the versions say
+            (">=1.0.0-beta.1", "1.0.0-beta.1"),
+            (">=1.0.0-beta.1", "1.0.0-beta.2"),
+            (">=1.0.0-beta.9", "1.0.0-beta.10"),
+            (">=1.0.0-beta.1", "1.0.0-beta.1.local+20261223.ee07f6f"),
+            (">=1.0.0-beta.1", "1.0.0"),
+            (">=1.0.0-beta.2", "1.0.1-beta.1"),
+            // a range that names no beta takes the betas of its release
+            (">=1.0", "1.0.0-beta.1"),
+            (">=1.0.0", "1.0.0-beta.1"),
+            ("^1", "1.0.0-beta.1"),
             (" >=  0.2.0-dev.33.28 ", "0.2.0-dev.33.28"),
             ("^0.2.0-dev.33.28", "0.2.0-dev.33.28"),
             ("~0.2.0-dev.33.28", "0.2.0-dev.33.28.local"),
@@ -3044,6 +3080,13 @@ mod tests {
             ("=0.2.0-dev.33.28", "0.2.0-dev.33.27"),
             (">=0.3", "0.2.0-dev.33.28"),
             (">=1.0.0-beta.1", "0.2.0-dev.33.28"),
+            (">=1.0", "0.2.0-dev.33.28"),
+            ("^1.0.0", "0.2.0-dev.33.28"),
+            (">=1.0.0-beta.2", "1.0.0-beta.1"),
+            (">=1.0.0-beta.10", "1.0.0-beta.9"),
+            (">=1.0.0-beta.2", "1.0.0-beta.1.local+20261223.ee07f6f"),
+            (">=1.0.1", "1.0.0"),
+            (">=1.0.1-beta.1", "1.0.0"),
         ] {
             assert!(!VersionRange::try_parse(range).unwrap().satisfies_kiln(&v(has)), "the loader refuses {range} on {has}");
             assert!(waits(range, has), "{range} on {has}");
@@ -3051,6 +3094,8 @@ mod tests {
         // a mod for an older Kiln only waits for nothing (the loader says what is wrong), nor does one without a range, a
         // broken one, or a game whose Kiln nobody knows
         assert!(!waits("<0.2.0-dev.33.20", "0.2.0-dev.33.28"));
+        assert!(!waits("^0.2.0-dev.33.28", "1.0.0-beta.1"));
+        assert!(!waits("<1.0", "1.0.0"));
         assert!(!waits("not a range", "0.2.0-dev.33.28"));
         assert!(waits_for_kiln(None, Some(&v("0.2.0-dev.33.27"))).is_none());
         assert!(waits_for_kiln(Some(">=0.2.0-dev.33.28"), None).is_none());
@@ -3288,12 +3333,15 @@ mod tests {
     fn a_cook_that_left_a_block_out_is_made_again_by_another_kiln() {
         let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-left-out").unwrap();
         let made = CookedMod { kiln: Some("0.2.0-dev.33.31".into()), ..last("kdh1:a", "steam:1", true) };
-        let again = |tools: &str| left_out_by_another_kiln(Some(&made), d.path(), tools);
+        let again = |tools: &str| left_out_by_another_kiln(Some(&made), d.path(), tools, false);
         assert_eq!(again("0.2.0-dev.33.32"), None, "a cook that left nothing out stays");
         std::fs::create_dir_all(d.path().join("assets/cooked")).unwrap();
         std::fs::write(d.path().join("assets/cooked/left-out.json"), b"{}").unwrap();
         assert_eq!(again("0.2.0-dev.33.31"), None);
         assert_eq!(again("0.2.0-dev.33.32"), Some(CookReason::LastFailed));
+        let server = |tools: &str| left_out_by_another_kiln(Some(&made), d.path(), tools, true);
+        assert_eq!(server("0.2.0-dev.33.30"), None);
+        assert_eq!(server("0.2.0-dev.33.32"), Some(CookReason::LastFailed));
     }
 
     /// A player's cook asks its tools to go on without a block that fails; an author's does not, whatever it was started with.
@@ -3343,7 +3391,7 @@ mod tests {
         (game, folder)
     }
 
-    /// The local NPC manifest is part of the cooked tree: a later tool failure restores it and its receipt, without
+    /// The local NPC and look manifests are part of the cooked tree: a later tool failure restores it and its receipt, without
     /// changing any identity-counted bytes. No special own_files entry or production rollback change is needed.
     #[cfg(unix)]
     #[test]
@@ -3360,18 +3408,28 @@ mod tests {
             "files": { "cooked/npc-bodies.v1.json": digest }
         })).unwrap();
         let identity = crate::hash::mod_identity(&folder).unwrap();
+        let looks = folder.join("assets/cooked/looks.v1.json");
+        let list = br#"{"format":1,"entries":[]}"#;
+        std::fs::write(&looks, list).unwrap();
+        crate::util::write_json_atomic(&receipts_dir(&game).join("looks.json"), &serde_json::json!({
+            "format": 1, "tool": "modelcook.looks", "mod": folder, "recipe": "assets/cook.json",
+            "files": { "cooked/looks.v1.json": crate::hash::sha256_hex(list) }
+        })).unwrap();
+        assert_eq!(check_receipts(&game, &folder), (3, true));
+        assert_eq!(crate::hash::mod_identity(&folder).unwrap(), identity);
         let interpreter = d.path().join("renderer-then-fail");
         let marker = d.path().join("renderer-ran");
         let root = folder.to_string_lossy().replace('\'', "'\\''");
         let mark = marker.to_string_lossy().replace('\'', "'\\''");
-        std::fs::write(&interpreter, format!("#!/bin/sh\nmkdir -p '{root}/assets/cooked'\nprintf '%s' 'partial manifest' > '{root}/assets/cooked/npc-bodies.v1.json'\nprintf ran > '{mark}'\nexit 1\n")).unwrap();
+        std::fs::write(&interpreter, format!("#!/bin/sh\nmkdir -p '{root}/assets/cooked'\nprintf '%s' 'partial manifest' > '{root}/assets/cooked/npc-bodies.v1.json'\nprintf partial > '{root}/assets/cooked/looks.v1.json'\nprintf ran > '{mark}'\nexit 1\n")).unwrap();
         std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o700)).unwrap();
         let opts = CookOptions { game: Some(game.clone()), force: true, clean: true, ..CookOptions::default() };
         let report = cook_folder_watched(&fake_tools(&d.path().join("t"), interpreter.to_str().unwrap()), &folder, &opts,
             &mut |_, _| {}, &|| false).unwrap();
         assert!(!report.ok && marker.is_file(), "the failing tool actually wrote its partial manifest");
         assert_eq!(std::fs::read(&manifest).unwrap(), original, "the exact last-good manifest is restored");
-        assert_eq!(check_receipts(&game, &folder), (2, true), "both last-good receipts still prove their bytes");
+        assert_eq!(std::fs::read(&looks).unwrap(), list);
+        assert_eq!(check_receipts(&game, &folder), (3, true), "all last-good receipts still prove their bytes");
         assert_eq!(crate::hash::mod_identity(&folder).unwrap(), identity);
         assert!(left_over(&folder).is_empty());
     }
@@ -4097,7 +4155,7 @@ mod tests {
 
         // Dispatched modelcook report (with ../blocks/hero.json source) + soundcook array-format report.
         std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
-            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0", "tool_id": "aaaa1111bbbb2222",
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30", "tool_id": "aaaa1111bbbb2222",
             "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha }
         })).unwrap()).unwrap();
         std::fs::write(cooked.join("cook-report.soundcook.json"), serde_json::to_vec(&serde_json::json!({
@@ -4106,23 +4164,23 @@ mod tests {
         })).unwrap()).unwrap();
         let active = recipe_reports(&mod_dir, &recipe, "animcook");
         assert_eq!(active, ActiveReports::Current(vec![
-            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0".into()), tool_id: Some("aaaa1111bbbb2222".into()) },
+            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0-dev.33.30".into()), tool_id: Some("aaaa1111bbbb2222".into()) },
             ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
         ]));
 
         // External source outside mod_dir stays Current (does not drop the tool from receipt/version checks).
         std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
-            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0",
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
             "sources": { "../../../shared/a.gltf": msha, "../blocks/hero.json": bsha }
         })).unwrap()).unwrap();
         assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Current(vec![
-            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0".into()), tool_id: None },
+            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0-dev.33.30".into()), tool_id: None },
             ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
         ]));
 
         // Deleted recorded output triggers Doubt.
         std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
-            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0",
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
             "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha },
             "outputs": [{ "file": "cooked/missing.bin", "sha256": msha }]
         })).unwrap()).unwrap();
@@ -4130,7 +4188,7 @@ mod tests {
 
         // Changing blocks/hero.json drops the stale modelcook report without touching soundcook.
         std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
-            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0",
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
             "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha }
         })).unwrap()).unwrap();
         std::fs::write(mod_dir.join("blocks/hero.json"), b"{\"changed\":true}").unwrap();
@@ -4148,14 +4206,55 @@ mod tests {
         assert!(resolve_in_mod(&mod_dir, &assets, "/etc/passwd").is_none());
         assert_eq!(resolve_in_mod(&mod_dir, &mod_dir.join("impact"), "../assets/cooked/impact"), Some(cooked.join("impact")));
 
-        // Check the first version with recorded tools as the floor, including
-        // old receipts without a version and a requirement the current cook cannot meet.
-        let floor = format!(">={KILN_KEPT_FROM}");
-        assert!(asks_newer_kiln_than(&floor, Some("0.2.0-dev"), Some("0.2.0")));
-        assert!(!asks_newer_kiln_than(&floor, Some(KILN_KEPT_FROM), Some("0.2.0")));
-        assert!(!asks_newer_kiln_than(">=1.0", Some("0.2.0"), Some("0.2.0")));
-        assert!(!asks_newer_kiln_than(&floor, None, None));
-        assert!(asks_newer_kiln_than(&floor, None, Some("0.2.0")));
+        // asks_newer_kiln_than respects current tools version and avoids loops.
+        assert!(asks_newer_kiln_than(">=0.2.0-dev.33.28", Some("0.2.0-dev.33.27"), Some("0.2.0-dev.33.30")));
+        assert!(!asks_newer_kiln_than(">=0.2.0-dev.33.28", Some("0.2.0-dev.33.28"), Some("0.2.0-dev.33.30")));
+        assert!(!asks_newer_kiln_than(">=1.0", Some("0.2.0-dev.33.30"), Some("0.2.0-dev.33.30")));
+        assert!(!asks_newer_kiln_than(">=0.2.0-dev.33.28", None, None));
+        assert!(asks_newer_kiln_than(">=0.2.0-dev.33.28", None, Some("0.2.0-dev.33.30")));
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn package_changed_reuses_package_content_handoff() {
+        use std::io::Write;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-pkg-handoff").unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        let package = d.path().join("demo.kiln");
+        let write_pkg = |body: &[u8]| {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+            for (name, data) in [
+                ("kiln.mod.json", &br#"{"id":"demo","name":"Demo","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
+                ("Mod.dll", body),
+                ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#),
+            ] {
+                z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+        };
+        write_pkg(b"code-v1");
+        let install = GameInstall {
+            id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: Some("1".into()), exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let ((c, folder), first) = crate::mod_package::fast_read::counters::measure(|| package_content(&install, &package).unwrap());
+        assert_eq!(first.zip_entries_inflated, 3);
+        c.unpack(&package, &folder).unwrap();
+
+        // Unchanged package: package_changed reuses the handoff entry without re-inflating the .kiln.
+        let (why, second) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_none());
+        assert_eq!(second.zip_entries_inflated, 0);
+        assert_eq!(second.zip_whole_hashes, 0);
+
+        // Package replaced on disk: stamp/directory hash misses and package_changed re-reads the .kiln.
+        write_pkg(b"code-v2-longer");
+        let (why, third) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_some());
+        assert!(third.zip_entries_inflated >= 3);
     }
 
     #[test]
@@ -4228,47 +4327,13 @@ mod tests {
         std::fs::File::options().write(true).open(&old).unwrap().set_modified(modified).unwrap();
         assert!(!as_made_with(&mod_dir, &receipt, &mut verified, 4, &|| false));
     }
+}
 
-    #[cfg(feature = "zip")]
-    #[test]
-    fn package_changed_reuses_package_content_handoff() {
-        use std::io::Write;
-        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-pkg-handoff").unwrap();
-        let game = d.path().join("game");
-        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
-        let package = d.path().join("demo.kiln");
-        let write_pkg = |body: &[u8]| {
-            let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
-            for (name, data) in [
-                ("kiln.mod.json", &br#"{"id":"demo","name":"Demo","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
-                ("Mod.dll", body),
-                ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#),
-            ] {
-                z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
-                z.write_all(data).unwrap();
-            }
-            z.finish().unwrap();
-        };
-        write_pkg(b"code-v1");
-        let install = GameInstall {
-            id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
-            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
-            build_id: Some("1".into()), exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
-        };
-        let ((c, folder), first) = crate::mod_package::fast_read::counters::measure(|| package_content(&install, &package).unwrap());
-        assert_eq!(first.zip_entries_inflated, 3);
-        c.unpack(&package, &folder).unwrap();
-
-        // Unchanged package: package_changed reuses the handoff entry without re-inflating the .kiln.
-        let (why, second) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
-        assert!(why.is_none());
-        assert_eq!(second.zip_entries_inflated, 0);
-        assert_eq!(second.zip_whole_hashes, 0);
-
-        // Package replaced on disk: stamp/directory hash misses and package_changed re-reads the .kiln.
-        write_pkg(b"code-v2-longer");
-        let (why, third) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
-        assert!(why.is_some());
-        assert!(third.zip_entries_inflated >= 3);
-    }
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = cook_due_after_events(&crate::paths::DataDirs::at(&g.path), g, None, &[], &Default::default(), &mut |_| {}, &|| false).map(|_| ()).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

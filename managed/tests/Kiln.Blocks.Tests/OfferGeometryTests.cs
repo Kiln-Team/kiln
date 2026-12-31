@@ -33,7 +33,7 @@ public sealed class OfferGeometryTests
         Assert.False(live.Value.AtRest);
         var rest = body.Measure(new(4), joint, Frame, parts, _ => null);
         Assert.Equal(0, rest!.Value.Pose!.Value.Distance(new(6, 2, 0)), 4);
-        Assert.True(rest.Value.AtRest);
+        Assert.True(rest.Value.AtRest);  // a grapple point says so (GrappleAnchor.Live)
         Assert.Null(body.Measure(new(4), OfferOrigin.Joint("tail"), Frame, parts, _ => Frame));
     }
 

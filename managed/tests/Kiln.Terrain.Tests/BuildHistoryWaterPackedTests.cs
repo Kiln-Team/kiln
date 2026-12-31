@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: MIT
+extern alias kbuild;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
 
 namespace TerrainTests;
 
-// Since 0.2.0-dev.33.45: the water of an entry that is in history is packed (WaterLog). It takes a small part of the memory
+// Since 1.0.2: the water of an entry that is in history is packed (WaterLog). It takes a small part of the memory
 // it took, reads back as it was recorded, is undone and redone as before, and counts by its size in the history's bounds.
 // Actors 96331-96339.
 public sealed partial class WaterTests
 {
-    private const int Floor = 104;
-    private static long Total(Fake f) => f.Wet.Values.Sum(v => (long)v);
-
     // A lake drained in one call, as Water records it: a column a patch, level, with air above the water and an uneven bed.
     private static JournalEntry Lake(int edge, int height)
     {
@@ -171,5 +169,43 @@ public sealed partial class WaterTests
         var kept = Assert.Single(Build.History(owner));  // all three before: 1,536 cells
         Assert.Equal(512, kept.Cells);                   // what an entry says about itself is unchanged
         kiln.Run(() => Build.ConfigureHistory(new(), owner));
+    }
+
+    // A column that holds water that came and water that went keeps which cell is which (WaterPatch.Directions),
+    // also where a later edit has used a cell's record up.
+    [Fact]
+    public void A_column_with_additions_and_removals_keeps_which_is_which()
+    {
+        var entry = new JournalEntry(BuildEditKind.Water, "player:96335");
+        entry.AddWater(new(new(64, Floor, 64, 1, 4, 1), [256, 0, 9, 0], [0, 256, 9, 40]));
+        entry.AddWater(new(new(64, Floor + 1, 64, 1, 1, 1), [256], [0]));
+        entry.AddWater(new(new(66, Floor, 64, 1, 2, 1), [0, 0], [256, 7]));
+        var directions = entry.Water.Select(p => p.Directions?.ToArray()).ToList();
+        Assert.Contains(directions, d => d is not null);
+        var recorded = Copy(entry.Water);
+        entry.Settle();
+        Assert.Equal(directions, entry.Water.Select(p => p.Directions?.ToArray()));
+        entry.Water.Unpack();
+        Assert.Equal(directions, entry.Water.Select(p => p.Directions?.ToArray()));
+        Same(recorded, entry.Water);
+    }
+
+    // Asking about an undo, or an undo that is refused or canceled before it writes, leaves the record packed.
+    [Fact]
+    public async Task An_undo_that_never_started_leaves_the_record_packed()
+    {
+        using var kiln = Start(out _);
+        const string owner = "player:96336";
+        Assert.True((await kiln.Run(() => Water.Fill(new(64, Floor, 64, 16, 2, 16), new() { Actor = new(96336), ColumnsPerStep = 256 }))).Ok);
+        var id = Assert.Single(Build.History(owner)).Id;
+        var packed = kiln.Run(() => kbuild::Kiln.Journal.Find(id)!.Water.Bytes);
+        Assert.True(kiln.Run(() => Build.CheckUndo(id, new())).Ok);
+        Assert.Equal(packed, kiln.Run(() => kbuild::Kiln.Journal.Find(id)!.Water.Bytes));
+        using var canceled = new CancellationTokenSource(); canceled.Cancel();
+        var r = await kiln.Run(() => Build.UndoEntryWith(id, null, new BuildHistoryOptions { CancellationToken = canceled.Token }));
+        Assert.False(r!.Complete);
+        Assert.Equal(packed, kiln.Run(() => kbuild::Kiln.Journal.Find(id)!.Water.Bytes));
+        r = await kiln.Run(() => Build.UndoEntry(id));
+        Assert.True(r!.Complete, r.Reason);
     }
 }

@@ -740,6 +740,7 @@ class Blocks(unittest.TestCase):
         behaviour = {"attacks": [attack]}
         for section, block in (("attacks", attack), ("behaviours", behaviour),
                                ("creatures", {"behaviour": behaviour, "animation": ANIM}),
+                               ("npcs", {"combat": {}, "behaviour": behaviour}),
                                ("npcMotions", {"optionalFallback": "absent:rest"}),
                                ("npcs", {"motions": {"bindings": [{"state": "absent:rest"}]}})):
             with self.subTest(section=section):

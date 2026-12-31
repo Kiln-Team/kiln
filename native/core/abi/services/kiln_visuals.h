@@ -144,6 +144,7 @@ typedef struct KilnVisualsStatus {
 /* KilnVisualsAttachment.flags */
 enum KilnVisualsAttachmentFlags {
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
+    KILN_VISUALS_ATTACH_PLAYER_BACK   = 1u << 3, /* hide only: match the current child by player, back slot and model */
     KILN_VISUALS_ATTACH_SERVER_SLOT   = 1u << 4, /* the slot came from ServerSlotAttachment (else SlotAttachment) */
     KILN_VISUALS_ATTACH_DYNAMIC       = 1u << 5  /* independent model with a dynamic visibility input */
 };
@@ -219,6 +220,7 @@ typedef struct KilnVisualsBodyShape {
 /* ---- creature models (0.2.0-dev.33.28): the model a living creature is drawn with ---- */
 #define KILN_VISUALS_CREATURE_MODELS_REPLACE 0x1u /* the owner's rows become exactly these */
 #define KILN_VISUALS_CREATURE_MODELS_DROP 0x2u    /* the bodies are gone (a world change): nothing to take off them */
+#define KILN_VISUALS_CREATURE_MODELS_FIXED 0x4u   /* since 1.0.0: the rows are placed props, a table of their own (8192) */
 
 /* creature_models: one creature of one owner. model_guid all zero takes the owner's row away. The row counts only while
  * the entity has template_guid. GUIDs are in the game's byte order. */
@@ -306,6 +308,18 @@ typedef struct KilnVisualsPlacedPart {
     uint32_t color2;
 } KilnVisualsPlacedPart;
 
+/* Since 1.0. An optional suffix selected by base.flags bit 3 and row_size. A separate model at
+ * a joint of the player's pose. It never shares the player's skin palette. */
+#define KILN_VISUALS_PLACED_RIGID 8u
+typedef struct KilnVisualsRigidPart {
+    KilnVisualsPlacedPart base;
+    uint8_t model[16];
+    uint32_t joint; /* player skeleton, 0..101 */
+    float offset[3]; /* joint space, metres */
+    float rotation[4]; /* unit quaternion, xyzw */
+    float scale;
+} KilnVisualsRigidPart;
+
 typedef struct KilnVisualsPlacedPartState {
     uint32_t place_id;
     uint32_t item_id;
@@ -377,8 +391,12 @@ typedef struct KilnVisualsApi {
      * change is made inside the game's own drawing program, once the model is loaded. Tick thread (server or client).
      * A model this game doesn't have, or one with another skeleton, is kept as a REFUSED row: the call still succeeds.
      * KILN_ERR_INVALID_ARGUMENT: rows NULL with count > 0, row_size smaller than a row, entity 0, a zero template with a
-     * model, unknown flags. KILN_ERR_BUFFER_TOO_SMALL: more than 4096 changed creatures. KILN_ERR_UNAVAILABLE: the
-     * feature is off here (row visuals.creature_model). KILN_ERR_WRONG_THREAD. All or nothing. */
+     * model, unknown flags. KILN_ERR_BUFFER_TOO_SMALL: more than 4096 changed creatures
+     * (FIXED: 8192 placed props). KILN_ERR_UNAVAILABLE: the
+     * feature is off here (row visuals.creature_model). KILN_ERR_WRONG_THREAD. All or nothing.
+     * FIXED (1.0.0, row visuals.prop_model; older versions answer KILN_ERR_INVALID_ARGUMENT): the rows are placed props.
+     * REPLACE and DROP then touch those rows only. Any model fits a prop the game doesn't pose; the skeleton is checked
+     * at the change, so a posed prop can go from LOADING to REFUSED. */
     KilnResult (KILN_CALL* creature_models)(KilnOwner owner, const KilnVisualsCreatureModel* rows, uint32_t count,
                                             uint32_t row_size, uint32_t flags);
     /* Appended at 144. What one creature is drawn with, also one nobody changed (then OWN and its template's model).
@@ -404,8 +422,7 @@ typedef struct KilnVisualsApi {
                                               uint32_t* count);
 } KilnVisualsApi;
 
-/* 1.0's row; no managed mirror in this release: answers KILN_ERR_UNAVAILABLE. There it turns the wings an owner's models wear.
- * It stands here so that the figure below sits at 1.0's offset. */
+/* Since 1.0. Replace this owner's wing turns in the current client world. No rows releases the owner. */
 typedef struct KilnVisualsWing {
     uint32_t player;
     uint8_t template_guid[16];
@@ -506,11 +523,12 @@ static_assert(sizeof(KilnVisualsPlacedPartDef) == 56 && offsetof(KilnVisualsPlac
                   offsetof(KilnVisualsPlacedPartDef, regions) == 48,
               "placed part def layout (x64)");
 static_assert(sizeof(KilnVisualsPlacedPart) == 24 && sizeof(KilnVisualsPlacedPartState) == 32, "placed part layouts");
-static_assert(sizeof(KilnVisualsWing) == 36 && sizeof(KilnVisualsWingsApi) == 192, "KilnVisualsWingsApi (1.0's row; no managed mirror in this release)");
+static_assert(sizeof(KilnVisualsRigidPart) == 76 && sizeof(KilnVisualsWing) == 36, "player model layouts");
 static_assert(sizeof(KilnVisualsFigure) == 40 && offsetof(KilnVisualsFigure, parts) == 32 && sizeof(KilnVisualsFigurePart) == 8 &&
               sizeof(KilnVisualsSelectionFigure) == 56 && offsetof(KilnVisualsSelectionFigure, parts) == 48 &&
               offsetof(KilnVisualsFigureApi, figure) == sizeof(KilnVisualsWingsApi) &&
               offsetof(KilnVisualsFigureApi, selection_figure) == sizeof(KilnVisualsWingsApi) + 8, "preview figure layouts");
+static_assert(sizeof(KilnVisualsRigidPart) == 76 && offsetof(KilnVisualsRigidPart, rotation) == 56, "rigid part layout");
 static_assert(sizeof(KilnVisualsCreatureModel) == 36 && offsetof(KilnVisualsCreatureModel, model_guid) == 20,
               "creature model row layout");
 static_assert(sizeof(KilnVisualsCreatureModelState) == 48 && offsetof(KilnVisualsCreatureModelState, drawn_model) == 32,

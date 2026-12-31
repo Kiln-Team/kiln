@@ -131,6 +131,38 @@ void one_question_a_second() {
     CHECK(second.due(6000));
 }
 
+void a_line_nobody_could_hear_is_still_due() {
+    Host h;
+    Watch w = icons(kText);
+    WatchHost quiet = h;
+    quiet.warn = nullptr;
+    w.note(quiet, 1, rows(1000), 1000);
+    CHECK(h.lines.empty() && h.files == 1);
+    w.note(h, 1, rows(1000), 2000);
+    CHECK(h.lines.size() == 1 && h.lines[0] == "the list is 97% full (1000 of 1024 rows). Near.");
+    w.note(quiet, 1, rows(1024), 3000);
+    w.note(h, 1, rows(1024), 4000);
+    CHECK(h.lines.size() == 2 && h.lines[1] == "the list is full (1024 of 1024 rows). Full.");
+}
+
+void a_growing_table_speaks_of_its_real_size() {
+    Host h;
+    constexpr uint64_t kMiB = 1u << 20;
+    Watch w("animation.graph.bytes", KILN_LIMIT_SCOPE_WORLD, KILN_WORLD_SERVER, 0,
+            {"the world's animation memory", " MiB", kMiB, "Near.", "Full."});
+    CHECK(w.note(h, 1, {88 * kMiB, 43 * kMiB, 0, 43 * kMiB, 0, 44 * kMiB}, 1000));
+    CHECK(h.lines.empty());  // 43 of 88 MiB is 48%, even though stock was 44 MiB
+    CHECK(h.has("\"stockCapacity\":" + std::to_string(44 * kMiB)));
+    CHECK(h.has("\"effectiveCapacity\":" + std::to_string(88 * kMiB)));
+    CHECK(h.has("\"expanded\":true"));
+    w.note(h, 1, {88 * kMiB, 84 * kMiB, 0, 84 * kMiB, 0, 44 * kMiB}, 2000);
+    CHECK(h.lines.size() == 1 && h.lines[0] == "the world's animation memory is 95% full (84 of 88 MiB). Near.");
+    // Capacity growing on its own reports the new size at the next 30 s boundary without marking full.
+    CHECK(w.note(h, 1, {152 * kMiB, 84 * kMiB, 0, 84 * kMiB, 0, 44 * kMiB}, 40'000));
+    CHECK(h.has("\"effectiveCapacity\":" + std::to_string(152 * kMiB)));
+    CHECK(h.refused == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -145,5 +177,7 @@ int main() {
     a_peak_never_says_how_much_room_there_is();
     nothing_to_report_to_is_fine();
     one_question_a_second();
+    a_line_nobody_could_hear_is_still_due();
+    a_growing_table_speaks_of_its_real_size();
     return watchtest::done("limits_watch_test");
 }

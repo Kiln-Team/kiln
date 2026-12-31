@@ -42,6 +42,7 @@
 #include "../../core/src/services/client_gate.h"
 #include "../assets/kiln_assets_internal.h"
 #include "../types/scan.h"
+#include "../villager_templates.h"
 #include "kiln_api.h"
 #include "merge.h"
 #include "numbers.h"
@@ -49,6 +50,7 @@
 #include "pose_room.h"
 #include "pose_stack_cost.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_bodies.h"
 #include "services/kiln_boot.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_playeranim.h"
@@ -140,6 +142,8 @@ uint32_t g_voff_code = KILN_CAP_REASON_FAULTED;
 ojson g_vreport;
 std::string g_vhash = kZeroHash;
 const char* g_vhash_kept = kZeroHash;
+const char* g_vlegacy = "";
+const char* g_vcrafters = "";
 std::vector<uint32_t> g_ventered;  // sorted: the merged villager graph's state-input ids (villager_enters)
 double g_vms = 0, g_vput = 0;
 std::string g_vover;    // the mod whose own copy of the villagers' graph Kiln's moves went into ("": the game's, or no mod's name)
@@ -231,7 +235,7 @@ std::vector<std::string> mod_folders() {
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
     std::set<std::string> listed;
     bool scan_dropins = true;
-    if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+    if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE) {
         const auto mode = prof->mode();
         if (mode == KILN_PROFILE_NO_MODS || mode == KILN_PROFILE_INVALID) return out;
         const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
@@ -1042,11 +1046,67 @@ std::string other_copy(const std::string& mod) {
     return mod.empty() ? "another copy of the villagers' graph (402df515) is served" : "mod " + mod + " replaces the villagers' graph (402df515)";
 }
 
+std::array<uint8_t, 32> publish_crafter(const Guid& graph, const Bytes& original, const CrafterMerge& result) {
+    Bytes manifest;
+    auto publish = [&](const Guid& id, uint32_t type, const Bytes& bytes, uint32_t flag) {
+        const auto key = key_of(id, type);
+        const auto rc = g_assets->resource_put(g_self, &key, bytes.data(), bytes.size(), flag | KILN_ASSET_PUT_PIN);
+        if (rc != KILN_OK) throw std::runtime_error("kiln.assets refused " + id.text() + " (" + std::to_string(rc) + ")");
+        // A NEW put with a game key is accepted but skipped. Check what
+        // the game would read before publishing any incoming reference.
+        Bytes served;
+        if (flag == KILN_ASSET_PUT_NEW && (!read_resource(id, type, &served) || served != bytes))
+            throw std::runtime_error("kiln.assets did not serve the private resource " + id.text());
+        const auto digest = sha256(bytes.data(), bytes.size());
+        manifest.insert(manifest.end(), digest.begin(), digest.end());
+    };
+    // The game sees only its own graph until all its dependencies exist.
+    // On refusal the pinned private resources have no incoming references.
+    for (const auto& res : result.assets) publish(res.id, res.type, res.bytes, KILN_ASSET_PUT_NEW);
+    Bytes current;
+    if (!read_resource(graph, fnv1a(kGraphType), &current) || current != original)
+        throw std::runtime_error("the crafter graph changed during the merge");
+    publish(graph, fnv1a(kGraphType), result.graph, KILN_ASSET_PUT_OVERRIDE);
+    return sha256(manifest.data(), manifest.size());
+}
+
+// The boot outcome identifies the game templates and the base of each mod clone.
+void crafter_graphs(std::string_view bodies, const Bytes& combat) {
+    using namespace kc::villagercombat;
+    std::set<const Crafter*> done;
+    Bytes fingerprint;
+    for (const Villager& v : kVillagers) {
+        if (!v.rig || done.count(v.rig) || !requested(bodies, v)) continue;
+        done.insert(v.rig);
+        Guid graph, rig;
+        Guid::parse(v.rig->graph, &graph);
+        Guid::parse(v.rig->hierarchy, &rig);
+        auto& report = g_vreport["crafters"][v.rig->graph];
+        fingerprint.insert(fingerprint.end(), graph.b.begin(), graph.b.end());
+        try {
+            Bytes original;
+            if (!read_resource(graph, fnv1a(kGraphType), &original)) throw std::runtime_error("missing crafter graph");
+            auto result = merge_crafter(combat, original, rig, *g_db, read_resource);
+            const auto digest = publish_crafter(graph, original, result);
+            fingerprint.insert(fingerprint.end(), digest.begin(), digest.end());
+            report = {{"graphHash", graph_hash(result.graph)}, {"resources", result.assets.size()}};
+            PA_I("playeranim: %s combat graph %s, %zu resources", v.name, v.rig->graph, result.assets.size());
+        } catch (const std::exception& e) {
+            fingerprint.resize(fingerprint.size() + 32);
+            report["reason"] = e.what();
+            PA_W("playeranim: %s keeps the original graph: %s", v.name, e.what());
+        }
+    }
+    if (!fingerprint.empty()) g_vcrafters = keep(graph_hash(fingerprint));
+}
+
 // In a start with villager combat bodies (kiln.content's row villagers.combat.body, decided in the boot generation's prepare,
 // before the game's entry point) or with states of mods for the villagers: the game's own villager and player graphs, merged, the
 // mods' states added, and put once, pinned. Without either nothing is read and nothing is put. Runs before the player merge, so it
 // reads the game's own player graph, never a merged one.
 void villager_locked() {
+    g_vlegacy = "";
+    g_vcrafters = "";
     g_vother = false;
     g_vover.clear();
     if (!g_cfg.villager) return villager_off("off by kiln/config/playeranim.json (\"villager\": false)", KILN_CAP_REASON_POLICY);
@@ -1054,6 +1114,7 @@ void villager_locked() {
     body.size = sizeof body;
     const bool bodies = g_caps && g_caps->header.size >= offsetof(KilnCapsApi, find) + sizeof(void*) &&
                         g_caps->find && g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
+    const std::string bodies_text = bodies && body.text.ptr ? std::string(body.text.ptr, body.text.len) : std::string();
     size_t wanted = 0;
     const std::vector<ModStates> asked = villager_asked(&wanted);
     if (!bodies && !wanted) {
@@ -1080,6 +1141,10 @@ void villager_locked() {
         g_vover = over;
         return villager_off(g_vother ? other_copy(over) + " and Kiln's moves don't fit it: " + why : why);
     }
+    // Clip lists added by mods may target a different body or a playback clock.
+    // Only the built-in combat styles go onto the eight other skeletons.
+    Bytes base_combat;
+    if (wanted && !bodies_text.empty()) base_combat = *r.graph;
     size_t added = 0;
     if (wanted) {
         // Whatever goes wrong with the mods' states, Kiln's own moves stay: only the states are left out.
@@ -1106,6 +1171,31 @@ void villager_locked() {
         g_vrow_text = "no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served";
         return;
     }
+    // Use the same installed game bytes, mods and (before any clock fallback) poses.
+    // A 33.x client cannot express any state whose only neighbour is a new machine.
+    std::string legacy;
+    if (r.legacy) {
+        legacy = graph_hash(*r.legacy);
+        if (wanted) {
+            try {
+                GraphSource prior;
+                prior.bytes = &*r.legacy;
+                ServedFacts served;
+                auto old = merge(prior, *g_db, asked, [&](const std::string& id) { return served(id); }, nullptr, MergeGraph::Villagers);
+                if (old.graph) legacy = old.report.value("graphHash", std::string());
+                size_t same = 0;
+                for (const auto& st : old.states) {
+                    if (!old.graph || !st.status || *st.status != "live") continue;
+                    const auto it = g_vstates.find({st.mod, st.name});
+                    if (it == g_vstates.end() || it->second.first != KILN_PA_LIVE) legacy.clear();
+                    ++same;
+                }
+                if (same != added || old.report.value("graph", "") == "off") legacy.clear();
+            } catch (...) {
+                legacy.clear();
+            }
+        }
+    }
     // The finished graph's poses, before it is served.
     if (std::string line; !admit_pose_need_locked(graph_pose_need_locked(r.graph->data(), r.graph->size()), over, kVillagerGraph, "villager_merge", &line)) {
         g_vreport["graph"] = "off";
@@ -1127,10 +1217,12 @@ void villager_locked() {
     if (g_vother)
         PA_W("playeranim: villager graph: %s: Kiln's moves are %s", other_copy(over).c_str(),
              g_vreport.contains("already") ? "in that copy already" : "merged into that copy, which is served with them");
+    if (!bodies_text.empty()) crafter_graphs(bodies_text, wanted ? base_combat : *r.graph);
     g_vstate.store(KILN_PA_MERGED);
     g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
+    g_vlegacy = keep(legacy);
     g_ventered = std::move(r.entered);
-    g_vrow_text = "the player's melee, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
+    g_vrow_text = "the player's melee, ranged, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
                   std::to_string(g_vreport["styles"].size()) + " styles)" + (added ? ", with " + std::to_string(added) + " state(s) of mods" : std::string()) +
                   (g_vother ? ", in " + (over.empty() ? std::string("another copy") : "mod " + over + "'s copy") + " of it" : std::string()) + ", hash " + g_vhash;
 }
@@ -1411,9 +1503,33 @@ void drop_outsiders() {
     });
 }
 
-void KILN_CALL on_resources_ready(void*) {
-    std::lock_guard lock(g_mu);
-    if (g_started) return;
+// The mods whose states are in a served graph, told to kiln.bodies: each body on it takes more memory with every state, so the
+// stores of worlds made from now on may grow. A game without such a mod: not a call.
+void tell_bodies(std::unique_lock<std::mutex>& lock) {
+    std::map<std::string, size_t> players, villagers;
+    if (g_state.load() == KILN_PA_MERGED)
+        for (const State& st : g_states)
+            if (st.status && *st.status == "live") ++players[st.mod];
+    if (g_vstate.load() == KILN_PA_MERGED)
+        for (const auto& [key, row] : g_vstates)
+            if (row.first == KILN_PA_LIVE) ++villagers[key.first];
+    // The first want may install hooks and log. A listener is allowed to read our published states.
+    lock.unlock();
+    if (players.empty() && villagers.empty()) return;
+    const auto* bodies = static_cast<const KilnBodiesApi*>(
+        g_api->service(KilnStr{KILN_BODIES_SERVICE, sizeof(KILN_BODIES_SERVICE) - 1}, KILN_BODIES_VERSION));
+    if (!bodies || bodies->header.size < offsetof(KilnBodiesApi, want) + sizeof bodies->want || !bodies->want) return;
+    const auto tell = [&](const std::map<std::string, size_t>& mods, const Guid& graph, const char* whose) {
+        for (const auto& [mod, count] : mods) {
+            const std::string what = std::to_string(count) + " " + whose + (count == 1 ? " state" : " states");
+            (void)bodies->want(KilnStr{mod.data(), mod.size()}, KilnStr{what.data(), what.size()}, graph.b.data());
+        }
+    };
+    tell(players, player_graph_guid(), "player");
+    tell(villagers, villager_graph_guid(), "villager");
+}
+
+void merge_all() {
     g_started = true;
     try {
         actor_resources();
@@ -1460,6 +1576,17 @@ void KILN_CALL on_resources_ready(void*) {
     install_late_graph_admit_locked();
     observe_pose_limit_locked("resources_ready");
     publish();
+}
+
+void KILN_CALL on_resources_ready(void*) {
+    std::unique_lock lock(g_mu);
+    if (g_started) return;
+    merge_all();
+    try {
+        tell_bodies(lock);
+    } catch (...) {
+        PA_W("playeranim: unable to request room for the merged states");
+    }
 }
 
 // ---- mods that go or change after the merge ---------------------------------------------------------------------------
@@ -2045,6 +2172,14 @@ KilnStr KILN_CALL t_villager_hash() {
     std::lock_guard lock(g_mu);
     return KilnStr{g_vhash_kept, std::strlen(g_vhash_kept)};
 }
+KilnStr KILN_CALL t_villager_legacy_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vlegacy, std::strlen(g_vlegacy)};
+}
+KilnStr KILN_CALL t_villager_crafter_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vcrafters, std::strlen(g_vcrafters)};
+}
 int32_t KILN_CALL t_villager_enters(uint32_t id) {
     if (g_vstate.load() != KILN_PA_MERGED) return 0;
     std::lock_guard lock(g_mu);
@@ -2078,6 +2213,8 @@ const KilnPlayerAnimApi kTable = {
     &playback::clock_now,
     &t_graph_info,
     &t_graph_enters,
+    &t_villager_legacy_hash,
+    &t_villager_crafter_hash,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.

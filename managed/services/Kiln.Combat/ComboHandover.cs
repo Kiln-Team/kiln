@@ -75,7 +75,7 @@ public static class ComboHandover
     /// <paramref name="triggers"/> is <see cref="ComboHandoverTrigger.None"/> or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetDefault(double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.Write(nameof(SetDefault), null, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -83,7 +83,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearDefault(ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.Write(nameof(ClearDefault), null, null, triggers, Assembly.GetCallingAssembly());
 
@@ -101,7 +101,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity (1 to 1023).</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Set(EntityId player, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.Write(nameof(Set), player, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -110,7 +110,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Clear(EntityId player, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.ClearPlayer(player, triggers, Assembly.GetCallingAssembly());
 
@@ -128,7 +128,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetCategoryDefault(WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.WriteClass(nameof(SetCategoryDefault), category, null, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -137,7 +137,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearCategoryDefault(WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.WriteClass(nameof(ClearCategoryDefault), category, null, null, triggers, Assembly.GetCallingAssembly());
 
@@ -154,7 +154,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity or <paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetCategory(EntityId player, WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.WriteClass(nameof(SetCategory), category, player, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -163,7 +163,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearCategory(EntityId player, WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.WriteClass(nameof(ClearCategory), category, player, null, triggers, Assembly.GetCallingAssembly());
 
@@ -181,7 +181,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="item"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetItem(ItemId item, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.WriteItem(nameof(SetItem), item, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -190,7 +190,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearItem(ItemId item, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.WriteItem(nameof(ClearItem), item, null, triggers, Assembly.GetCallingAssembly());
 
@@ -221,9 +221,9 @@ public static class ComboHandover
     /// server's factors arrive. A handler goes when its mod unloads.</remarks>
     public static event Action<ComboHandoverChanged>? Changed
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         add => ComboHandoverState.AddHandler(value, Assembly.GetCallingAssembly());
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         remove => ComboHandoverState.RemoveHandler(value, Assembly.GetCallingAssembly());
     }
 }

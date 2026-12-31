@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Offline TestKit facade for kiln.gate.functions (KilnHarness.GameFunctions): installs one in-memory fake backing both
 // Kiln.Hooks' GameFunctions and Kiln.Registry's Registries.GameFunctions, cleaned up on KilnHarness.Dispose().
-#pragma warning disable KILNX031
 using Kiln.Registry;
 
 namespace Kiln.TestKit;
@@ -47,7 +46,7 @@ public sealed unsafe class HarnessGameFunctions
 
     /// <summary>Seeds a cataloged game function into the offline fake registry.</summary>
     /// <param name="id">Canonical Kiln function identifier (for example <c>"combat.applyDamage"</c>).</param>
-    /// <param name="stability">Access and stability tier (default <see cref="GameFunctionStability.Advanced"/>).</param>
+    /// <param name="stability">Informational stability tier (default <see cref="GameFunctionStability.Advanced"/>).</param>
     /// <param name="modes">Allowed entry hook and direct-call modes (default all modes).</param>
     /// <param name="symbol">Optional sigdb symbol name; defaults to <paramref name="id"/> with dots replaced by slashes.</param>
     /// <param name="displayName">Optional human-readable name; derived from <paramref name="id"/> when omitted.</param>

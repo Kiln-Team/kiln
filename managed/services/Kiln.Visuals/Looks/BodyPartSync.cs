@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln:body-parts (0.2.0-dev.33.34, experimental): the parts in mods' places and the hidden regions of each character,
+// kiln:body-parts (0.2.0-dev.33.34): the parts in mods' places and the hidden regions of each character,
 // server -> Kiln clients. The server (a dedicated server or a host) holds one list per character that has any
 // (AppearanceRuntime hands them over here); a Kiln client gets a full snapshot when the channel is ready, then a frame per
 // change, and writes each list into native kiln.visuals, which draws it (body_places.cpp). A host gets no frames: it writes
@@ -230,6 +230,11 @@ internal static class BodyPartSync
     private static IBodyPartHost _host = LiveHost.Instance;
     /// <summary>Server: every character's list, by entity.</summary>
     private static readonly Dictionary<uint, PlacedDraw> Lists = new();
+    /// <summary>Server: the parts of <see cref="Lists"/> that come from the characters' looks, for those with a cloak too.</summary>
+    private static readonly Dictionary<uint, PlacedDraw> Looks = new();
+    /// <summary>Server: the cloak each player is seen with (VisualSlot.Cloak). It is no part of the look, and wins over one in
+    /// the same place.</summary>
+    private static readonly Dictionary<uint, CloakDraw> Cloaks = new();
     /// <summary>A host: lists its own client world writes at its next tick (null: none).</summary>
     private static readonly Dictionary<uint, PlacedDraw?> Pending = new();
     /// <summary>A joined client: the entities the server sent a list for.</summary>
@@ -253,6 +258,8 @@ internal static class BodyPartSync
         {
             _host = host ?? LiveHost.Instance;
             Lists.Clear();
+            Looks.Clear();
+            Cloaks.Clear();
             Pending.Clear();
             Received.Clear();
             Written.Clear();
@@ -282,6 +289,61 @@ internal static class BodyPartSync
     internal static void Set(EntityId entity, PlacedDraw? draw)
     {
         if (entity.IsNone) return;
+        lock (Gate)
+        {
+            if (Cloaks.Count != 0 && Cloaks.TryGetValue(entity.Value, out var cloak))
+            {
+                if (draw is null) Looks.Remove(entity.Value);
+                else Looks[entity.Value] = draw;
+                draw = With(draw, cloak);
+            }
+        }
+        Put(entity, draw);
+    }
+
+    /// <summary>Server (tick thread): the cloak a player is seen with, over the parts of the look; null: the look's own.</summary>
+    internal static void SetCloak(EntityId entity, CloakDraw? cloak)
+    {
+        if (entity.IsNone) return;
+        PlacedDraw? look;
+        lock (Gate)
+        {
+            if (Cloaks.TryGetValue(entity.Value, out var was) ? was == cloak : cloak is null) return;
+            look = was is null ? Lists.GetValueOrDefault(entity.Value) : Looks.GetValueOrDefault(entity.Value);
+            if (cloak is null)
+            {
+                Cloaks.Remove(entity.Value);
+                Looks.Remove(entity.Value);
+            }
+            else
+            {
+                Cloaks[entity.Value] = cloak;
+                if (look is not null) Looks[entity.Value] = look;
+            }
+        }
+        Put(entity, With(look, cloak));
+    }
+
+    /// <summary>Drops every cloak without a word to anyone (the service starts over).</summary>
+    internal static void ForgetCloaks()
+    {
+        lock (Gate)
+        {
+            Cloaks.Clear();
+            Looks.Clear();
+        }
+    }
+
+    private static PlacedDraw? With(PlacedDraw? look, CloakDraw? cloak)
+    {
+        if (cloak is null) return look;
+        // first, so that a character with more parts than Kiln sends still has the cloak
+        PlacedRow[] rows = [.. cloak.Row is { } r ? [r] : Array.Empty<PlacedRow>(), .. (look?.Parts ?? []).Where(static p => p.Place != CloakSlots.Number)];
+        return rows.Length == 0 && look is not { Regions.Count: > 0 } ? null : new PlacedDraw(rows, look?.Regions ?? []);
+    }
+
+    private static void Put(EntityId entity, PlacedDraw? draw)
+    {
         EnsureStarted();
         var list = Cut(entity, draw);
         lock (Gate)
@@ -325,22 +387,27 @@ internal static class BodyPartSync
         return new PlacedDraw([.. draw.Parts.Take(BodyPartWire.MaxList)], [.. draw.Regions.Take(BodyPartWire.MaxList)]);
     }
 
-    /// <summary>Server: a new server world (or none): every list goes. Clients drop theirs with their own world.</summary>
+    /// <summary>Server: a new server world (or none): every look's list goes. Clients drop theirs with their own world. The
+    /// cloaks of the old world went with their entities (VisualsRuntime), so those held now belong to the new one.</summary>
     internal static void ClearAll()
     {
         uint[] had;
         bool mine;
+        KeyValuePair<uint, CloakDraw>[] cloaks;
         lock (Gate)
         {
             had = [.. Lists.Keys];
+            cloaks = [.. Cloaks];
             Lists.Clear();
+            Looks.Clear();
             Pending.Clear();
             // the new server's snapshot can arrive before we notice that hosting ended
             mine = _host.IsClient && (_host.IsServer || Received.Count == 0);
         }
         if (mine) DropClient();
-        if (!_host.IsServer || had.Length == 0) return;
-        foreach (var f in BodyPartWire.EncodeClear(had, _host.MaxMessageBytes)) _host.Broadcast(BodyPartWire.MsgClear, f);
+        if (_host.IsServer && had.Length != 0)
+            foreach (var f in BodyPartWire.EncodeClear(had, _host.MaxMessageBytes)) _host.Broadcast(BodyPartWire.MsgClear, f);
+        foreach (var (entity, cloak) in cloaks) Put(new EntityId(entity), With(null, cloak));
     }
 
     /// <summary>Server: a Kiln client's kiln:body-parts is ready: it gets every list held, and nothing while nobody has one (a
@@ -379,8 +446,8 @@ internal static class BodyPartSync
                     _held = true;
                     foreach (var e in entries) Received.Add(e.Entity);
                 }
-                foreach (var e in gone) Apply(e, null);
-                foreach (var e in entries) Apply(e.Entity, e.Draw);
+                foreach (var e in gone) BodyPlacesClient.Received(e, null);
+                foreach (var e in entries) BodyPlacesClient.Received(e.Entity, e.Draw);
                 return true;
             }
             case BodyPartWire.MsgClear:
@@ -391,7 +458,7 @@ internal static class BodyPartSync
                     AdoptSessionLocked();
                     foreach (var e in entities) Received.Remove(e);
                 }
-                foreach (var e in entities) Apply(e, null);
+                foreach (var e in entities) BodyPlacesClient.Received(e, null);
                 return true;
             }
             default:
@@ -399,10 +466,7 @@ internal static class BodyPartSync
         }
     }
 
-    // what the server holds for a character, with this PC's TryOn over it, into native
-    private static void Apply(uint entity, PlacedDraw? fromServer) => Write(entity, BodyPlacesClient.Received(entity, fromServer));
-
-    /// <summary>This client: a list into native's table (BodyPlacesClient.Write, for a TryOn).</summary>
+    /// <summary>Writes this client's list into native's table after applying its try-ons.</summary>
     internal static void Write(uint entity, PlacedDraw? draw)
     {
         var ok = _host.Native(entity, draw, out var failure);
@@ -412,7 +476,6 @@ internal static class BodyPartSync
             if (draw is null) Written.Remove(entity);
             else if (ok) Written.Add(entity);
         }
-        CharacterEditorParts.WornMayHaveChanged(any: draw is not null);
         if (ok || draw is null || Interlocked.Increment(ref _nativeFaults) > 3) return;
         _host.Log(LogLevel.Info, failure ?? "some parts in mods' places are not drawn here: native kiln.visuals could not take the character's list");
     }
@@ -438,6 +501,7 @@ internal static class BodyPartSync
                 if (_host.IsServer)
                     foreach (var (entity, list) in Lists) Pending[entity] = list;
         }
+        BodyPlacesClient.FlushRedraws();
         BodyPlacesClient.FollowStandIns();
         KeyValuePair<uint, PlacedDraw?>[] pending;
         lock (Gate)
@@ -447,13 +511,14 @@ internal static class BodyPartSync
             pending = [.. Pending];
             Pending.Clear();
         }
-        foreach (var (entity, list) in pending) Apply(entity, list);
+        foreach (var (entity, list) in pending) BodyPlacesClient.Received(entity, list);
     }
 
     private static void OnClientTick(in TickInfo _)
     {
         ClientTick();
         CharacterEditorParts.StartIfWanted();
+        PlayerModels.ClientPump(); // after a world change has dropped the old lists, on the thread that reads the hand
     }
 
     /// <summary>A joined client left its server: what it sent goes.</summary>
@@ -489,7 +554,7 @@ internal static class BodyPartSync
         return false;
     }
 
-    // BodyPlacesClient's two ends on this side: TryOn writes through Write, StateOf asks native
+    // BodyPlacesClient writes the combined list through Write and asks native for StateOf.
     private static void Hook()
     {
         BodyPlacesClient.Write = Write;

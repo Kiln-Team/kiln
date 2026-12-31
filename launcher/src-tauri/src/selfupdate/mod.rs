@@ -30,6 +30,11 @@
 pub mod cleanup;
 pub mod feed;
 pub mod kind;
+pub mod mod_updates;
+mod blueprints;
+mod browse;
+mod mod_install;
+mod site;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +56,10 @@ impl SelfUpdate for DirectUpdate {
 
     fn status(&self) -> Result<program::UpdateStatus, Error> {
         program::UpdateStatus::of(&status())
+    }
+
+    fn offered(&self) -> Option<program::Offered> {
+        status().available.map(|a| program::Offered { version: a.runtime.unwrap_or(a.version), api: a.api })
     }
 
     fn check<'a>(&'a self, app: &'a AppHandle, manual: bool) -> Pin<Box<dyn Future<Output = Result<program::UpdateStatus, Error>> + Send + 'a>> {
@@ -107,8 +116,76 @@ impl SelfUpdate for DirectUpdate {
     }
 }
 
+impl ModUpdates for DirectUpdate {
+    fn register(&self) {
+        kiln_mod_updates::register();
+    }
+
+    fn startup(&self, app: AppHandle, dirs: &kiln_manage::paths::DataDirs) {
+        mod_updates::startup(app, dirs);
+    }
+
+    fn after_close(&self, app: AppHandle) {
+        mod_updates::after_close(app);
+    }
+
+    fn stop_automatic(&self) {
+        mod_updates::stop_automatic();
+    }
+
+    fn links_paused(&self) -> bool {
+        mod_install::paused()
+    }
+
+    fn take_links(&self, app: &AppHandle, links: Vec<String>) -> Vec<String> {
+        use kiln_mod_updates::crucible::site::ModLink;
+        let (mods, mut rest): (Vec<_>, Vec<_>) = links.into_iter().partition(|url| ModLink::parse(url).is_some());
+        if !mods.is_empty() {
+            if site::in_build() {
+                mod_install::hold(app, mods);
+            } else {
+                rest.push(kiln_manage::crucible::links::UNKNOWN.to_string());
+            }
+        }
+        rest
+    }
+
+    fn with_sources(&self, dirs: &kiln_manage::paths::DataDirs, quick: bool, work: &mut dyn FnMut()) {
+        site::with_packs(dirs, quick, work)
+    }
+
+    fn undo_pack(&self, dirs: &kiln_manage::paths::DataDirs, profile: &str) -> Result<kiln_manage::profile::Profile, Error> {
+        site::with_down(dirs, |down| kiln_manage::modpack::pack::undo_unless(dirs, profile, down))
+    }
+
+    fn by_themselves(&self, dirs: &kiln_manage::paths::DataDirs) -> Option<Vec<String>> {
+        kiln_mod_updates::choice::load(dirs).choices.by_themselves()
+    }
+
+    fn check(&self, dirs: &kiln_manage::paths::DataDirs, providers: &[&dyn kiln_manage::updates::UpdateProvider],
+             request: &commands::updates::UpdatesRequest) -> Result<kiln_manage::updates::CheckReport, Error> {
+        let connections = site::Connections::new(false);
+        let site = connections.as_ref().map(|c| c.site(dirs));
+        let mut all = providers.to_vec();
+        if let Some(s) = &site {
+            all.push(s);
+        }
+        commands::updates::run(dirs, &all, request, kiln_manage::util::now_unix())
+    }
+
+    fn commands(&self) -> &'static [&'static str] {
+        static ALL: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| [mod_updates::COMMANDS, browse::COMMANDS, blueprints::COMMANDS].concat());
+        &ALL
+    }
+
+    fn invoke(&self, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+        if blueprints::COMMANDS.contains(&invoke.message.command()) { return blueprints::invoke(invoke); }
+        if browse::COMMANDS.contains(&invoke.message.command()) { browse::invoke(invoke) } else { mod_updates::invoke(invoke) }
+    }
+}
+
 use feed::{Channel, Source};
-use kiln_launcher_lib::program::{self, SelfUpdate};
+use kiln_launcher_lib::program::{self, ModUpdates, SelfUpdate};
 use kiln_launcher_lib::{commands, distribution, render, snapshot, state, supervise, watch};
 use kind::InstallInfo;
 use kiln_manage::{Error, ErrorCode};
@@ -174,6 +251,9 @@ pub struct Available {
     pub page: String,
     /// The Kiln runtime the new launcher brings.
     pub runtime: Option<String>,
+    /// The mod API version of that release, when its manifest says it: "Update Kiln, then the mod".
+    #[serde(default)]
+    pub api: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,7 +374,7 @@ fn launcher() -> &'static program::Program {
     {
         static SAID: std::sync::Once = std::sync::Once::new();
         SAID.call_once(|| { program::set(program::Program {
-            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", self_update: Some(&DirectUpdate),
+            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_marker: "", runtime: None, self_update: Some(&DirectUpdate), mod_updates: Some(&DirectUpdate),
             context: program::no_context,
         }); });
     }
@@ -813,6 +893,7 @@ pub async fn check<R: Runtime>(app: &AppHandle<R>, manual: bool) -> UpdateStatus
                     source: source.clone(),
                     page: k.page.unwrap_or_else(|| feed::DOWNLOAD_PAGE.into()),
                     runtime: k.runtime,
+                    api: k.api,
                 });
                 log(&format!("{how} ({}): {} offers {}{}", channel.as_str(), source, u.version, if skipped { " (skipped)" } else { "" }));
             }

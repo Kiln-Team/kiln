@@ -138,7 +138,7 @@ block with `"dissolve": true` in a model step's `materialMap` ([materials.md](ma
 `alphaMode: MASK` cuts its edges out, `doubleSided` shows both faces. How each looks on a model particle hasn't been looked at in a real client.
 
 **What it costs.** Nothing of the effects' 20 KB of mesh memory. The prop is one item and one template; each of its materials takes one of the
-693 material places all mods share, and its textures count among the 2,453 texture places ([materials.md](materials.md#limits)). Every live
+625 material places all mods share, and its textures count among the 2,214 texture places ([materials.md](materials.md#limits)). Every live
 particle is one drawn copy of the model. As advice, not a measured limit: keep a piece under about 200 triangles (a leaf or a page needs
 2 to 20), and a few dozen alive at once; 50 pieces of 200 triangles are 10,000 triangles. Give the block a `maxCount` when it loops.
 
@@ -175,8 +175,38 @@ villager with only a fixed body returns `Unavailable` immediately. Incompatible 
 `Failed`. Read `Detail` for the reason. A despawn or a reused id gives `Ended`. Dispose the old handle before
 selecting a new subject. `Ui.CreateCharacterPreview(width, height)` still shows your local character.
 
-## Not in this release: a silhouette of your own pose
+## See your own outline while invisible
 
-A faint, tinted copy of your own character's animated pose while your body is hidden, for example by an invisibility effect,
-that only you see. Kiln would need to prove where the game keeps the hidden body's pose and how to draw a mask of it without
-touching the game's materials or Hide. That is not done yet, so there is no API for it. `ui.self_invisible` works as before.
+Since 1.0. Give the player a faint outline on their own screen. A status can request one with
+`"invisible": true, "invisibleOutline": "#92c9ff40"`. The last two digits are strength, from 01
+to ff. The status removes the request when it ends.
+
+From a server tick, use the following calls for one player. Setting a colour again replaces your mod's
+request. The getter returns the effective server request, even while the player is waiting to join.
+
+```csharp
+static void SetSelfView(EntityId player, bool enabled)
+{
+    if (enabled) Visuals.SetInvisibleOutline(player, new Color(146, 201, 255, 64));
+    else Visuals.ClearInvisibleOutline(player);
+}
+```
+
+Only the named player's Kiln receives it, including when that client becomes ready later. An older
+client sees the usual hidden character. On a client with a local mod, even on an older server,
+keep the handle from `Ui.World.LocalSilhouette(tint)` and dispose it to remove your request.
+`Ui.World.LocalSilhouetteTint` reads the top colour. `Ui.World.LocalSilhouetteStatus` reports
+`Drawn`, `NotInvisible`, `WaitingForPose`, `PoseUnavailable`, `NotInPlay` or another stage of drawing.
+Kiln logs each wait reason once per active group of requests. `Drawn` means the faces were submitted,
+even when something nearer hides them. The newest request wins and removing it
+reveals the one beneath. Death, leaving the world or unloading the owning mod ends a request.
+
+The outline appears only while the game hides the local player for invisibility. It uses the body's
+evaluated joints and the equipped skinned models. With scene depth, walls and the mount occlude it.
+Without scene depth it draws over the scene, even through walls, on your screen only. While riding,
+only the rider is outlined. The menu camera and inventory portrait get no outline. Without a fresh
+pose there is no drawing. Kiln leaves the body's visibility and materials alone.
+
+This follows the skeleton. Cloth simulation, facial and other blend shapes, texture cutouts and
+independently attached rigid weapons can differ from the picture of a visible player. The hidden
+pose, mounted alignment and occlusion still need a live game check.

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
@@ -78,6 +79,40 @@ struct Write {
     uint8_t n;
     uint8_t bytes[16];
 };
+// Copies n bytes to dst in the largest single moves its address allows: an aligned value of 1, 2, 4 or 8 bytes is one move, so a game
+// thread that reads it meanwhile sees the old or the new one, never a mix. A GUID (16 bytes) is two moves, and a value at an address
+// not aligned to its size several.
+inline void copy_in_moves(uintptr_t dst, const void* src, size_t n) {
+#if defined(__GNUC__) || defined(__clang__)
+    typedef uint64_t __attribute__((may_alias)) u64;
+    typedef uint32_t __attribute__((may_alias)) u32;
+    typedef uint16_t __attribute__((may_alias)) u16;
+#else
+    typedef uint64_t u64;
+    typedef uint32_t u32;
+    typedef uint16_t u16;
+#endif
+    const auto* from = static_cast<const uint8_t*>(src);
+    while (n) {
+        size_t step = 1;
+        if (n >= 8 && dst % 8 == 0) {
+            u64 v;
+            std::memcpy(&v, from, step = 8);
+            *reinterpret_cast<volatile u64*>(dst) = v;
+        } else if (n >= 4 && dst % 4 == 0) {
+            u32 v;
+            std::memcpy(&v, from, step = 4);
+            *reinterpret_cast<volatile u32*>(dst) = v;
+        } else if (n >= 2 && dst % 2 == 0) {
+            u16 v;
+            std::memcpy(&v, from, step = 2);
+            *reinterpret_cast<volatile u16*>(dst) = v;
+        } else {
+            *reinterpret_cast<volatile uint8_t*>(dst) = *from;
+        }
+        dst += step, from += step, n -= step;
+    }
+}
 // Already writable pages take direct writes, including writable image and mapped data. Only private read-only
 // resource pages may be unlocked for a copy and restored. Guard and no-access pages are refused.
 // Returns how many writes landed. *failed (optional) is the first failure's address.
@@ -265,6 +300,7 @@ struct Slot {
     uint8_t original[kSlotBytes] = {};
     uint8_t current[kSlotBytes] = {};
     bool dirty = false;
+    bool multi = false;     // in g_multi_slots (layers.size() >= 2; store_conflicts walks only these)
     bool registry = false;  // a registry layer was on it at the last flush or since (its revert is compared too)
     bool foreign = false;   // another writer wrote it after Kiln's registry layer: registry layers left out for this world
     uint8_t foreign_was[kSlotBytes] = {};  // foreign: what Kiln last wrote there before the other writer (current: its bytes)
@@ -274,6 +310,8 @@ struct Slot {
     uint64_t fold_scope = 0;  // StoreFoldCacheScope instance when `folded` was computed (0: invalid)
     uint64_t fold_epoch = 0;  // store_eval_epoch when `folded` was computed inside StoreFoldCacheScope (0: invalid)
     uint8_t folded[kSlotBytes] = {};
+    uint16_t pins = 0;        // a bit per byte a field edit holds over every layer (store_edit): the slot's value has `pin` there
+    uint8_t pin[kSlotBytes] = {};
     std::vector<Layer> layers;
 };
 struct Conflict {
@@ -350,7 +388,7 @@ bool store_put_eval(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, i
 // The same for a value computed from the value below alone (a configs list that one owner's config adds append to,
 // gamedata_packs.cpp): a put or a drop of another field of its entry does not evaluate it again (a put or a drop on its own slot
 // does), so a leaf value put on its entry moves no path (store_layout_pending, EMBER #3). Put inside StoreLeafPuts, it is a leaf
-// itself when the slot keeps the value it holds. Conflicts: a layer with only these above it is none (its configs are kept).
+// itself when the slot keeps the value it holds. Conflicts: gd_list_add_lost (a list is listed only where an add is set aside).
 bool store_put_eval_below(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
                           uint8_t n, LayerEval eval, const std::string& source);
 // A layer evaluated ahead (dev.32: a registry turn prepared off the world thread): as store_put_eval, with its evaluation shared
@@ -449,8 +487,54 @@ void store_originals(uintptr_t addr, size_t size, uint8_t* out);  // out holds a
 // The same without the store's lock (a leaf lock only, safe under another subsystem's lock): bytes holds a copy of
 // [addr, addr + size); every slot fully inside it gets its original bytes back (review4 NS1, the registry's lazy base).
 void store_pristine(uintptr_t addr, size_t size, uint8_t* bytes);
+// The slots in [addr, addr + size) that hold a layer, with the bytes memory holds there (Slot.current): what data rules made of a
+// resource's bytes in place (resource_rules.cpp composes an edited copy from them). Under the store's lock.
+void store_layered(uintptr_t addr, size_t size, const std::function<void(uintptr_t addr, uint8_t n, const uint8_t* current)>& fn);
+// ---- a mod's field edits in place (resource_rules.cpp) ----
+// A field edit in code (Kiln.Api's Overrides) lies in the resource's own block, where the data rules lie. It is not a layer: it has no
+// entry or field name here, so no report, conflict or export lists one. Its bytes stand in one of two places:
+//   under every layer, as if the game's block had held them (an edit made before the world): what a rule's op is computed on;
+//   over every layer, one put later and the content sync's too (an edit made while the world runs): "pinned".
+// A layer's evaluation sees no pinned byte, its own field's or another's: a formula is computed on what the rules say.
+struct EditRange {
+    uintptr_t addr = 0;
+    uint8_t n = 0;                   // 1 to kSlotBytes
+    uint16_t edited = 0;             // a bit per byte an edit covers: a registry's base is given `game` there (store_pristine)
+    uint16_t pinned = 0;             // of those, the ones over the layers
+    uint8_t game[kSlotBytes] = {};   // the resource's bytes without rules and edits
+    uint8_t under[kSlotBytes] = {};  // what the layers are computed over
+    uint8_t pin[kSlotBytes] = {};    // the pinned bytes' values
+};
+// How these bytes stand from now on (an edit put, changed or given back), written at once: each slot the ranges reach into is folded
+// and written, bytes with no slot are written as they are. No flush, and no other slot is looked at. false: a write did not land
+// (*failed names one; the caller puts back how they stood). *dependent (optional): a formula of the same entry was marked for the
+// next flush, because a value under the layers changed.
+bool store_edit(const std::vector<EditRange>& ranges, uintptr_t* failed, bool* dependent = nullptr);
+// The world ends: every pinned byte lies under the layers from now on, as an edit made before the next world. Writes nothing.
+void store_edits_settle();
+// The block [addr, addr + size) is not the resource's any more (the game has it elsewhere): what store_edit kept for it goes, unwritten.
+void store_edits_forget(uintptr_t addr, size_t size);
+// Every slot inside [addr, addr + size) gets the bytes back that lie under its layers: a world that went away without store_reset
+// writing its slots leaves a resource's own block as rules made it, and the next world's rules would go on once more.
+void store_revert_range(uintptr_t addr, size_t size);
+struct EditWork {  // what store_edit did since the start (tests count it)
+    uint64_t ranges = 0, slots = 0, writes = 0;
+};
+EditWork store_edit_work();
+// An edit that lay under a data pack's value changed or went while the world runs. A pack's "mul" or "add" is counted once, when the
+// packs go on (packs.cpp, gamedata_packs.cpp parse_leaf), so it still holds the old edit: content.cpp applies the packs again at the
+// next Pre. clear: they go on now. Any thread.
+bool store_packs_stale(bool clear = false);
+// Kiln's code guards for an item's edited maxStackSize or itemLevelRange.maxLevel, as for a rule's (a raise given back later would cut
+// saved stacks or levels). offset: in the keen::ItemInfo; value and game: the edit's bytes and the game's.
+void store_guard_item_edit(uint32_t offset, uint8_t n, const uint8_t* value, const uint8_t* game);
+// resource_rules.cpp follows the store's batches while an edited resource composes the rules' values: the follower gets the address
+// of every slot whose bytes changed in a flush, under the store's lock, once the batch landed. nullptr (the default): a flush reads
+// one relaxed atomic for it and nothing more.
+using StoreFlushFollower = void (*)(const uintptr_t* moved, size_t count);
+void store_follow_flushes(StoreFlushFollower follower);
 // Layer 1 template replication-flag sync: receives 1-byte TemplateResource writes whose live byte actually changed
-// (clones, CreatureBlock tweaks, data packs, runtime gamedata edits, reverts). nullptr (the default): one acquire load.
+// (clones, CreatureBlock tweaks, data packs, runtime gamedata edits, reverts). nullptr (the default): one relaxed load.
 struct StoreTemplateFlagWrite {
     uint32_t template_id = 0;
     int32_t field = -1;
@@ -479,9 +563,12 @@ uint64_t store_balance_revision();
 // over a changed value; identical values and failed writes never move it. Any thread (an atomic load). content_export_revision's
 // part for what export_changes_json reads from the store.
 uint64_t store_value_revision();
-// As store_value_revision for the buff definitions, or with `keys` the templates and items that can name a buff.
-// A buff layer added or dropped also counts (an explicit isSaved can equal the inherited byte). Any thread.
+// store_value_revision for what the player Buff room reads (gamedata_buff_slots.cpp): the buff definitions, or with `keys` the
+// templates and items that can name a buff. A batch that changes neither moves neither. A buff layer added or dropped also
+// counts (an explicit isSaved can equal the inherited byte). Any thread (an atomic load).
 uint64_t store_buff_revision(bool keys);
+// The same for bytes no slot holds: a mod's field edit while a world runs (resource_rules.cpp).
+void store_buff_edited(bool defs, bool keys);
 // +1 per flush with a refused write, any thread. Definition field memoization must retry after a failed batch.
 uint64_t store_failed_flush_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through
@@ -564,6 +651,13 @@ bool gd_item_config_slot(const Entry& e, const std::string& path, GdValueSlot* o
 // it puts in place whole: the content sync sends an added config by its path and a list of rows whole, Conflicts names them.
 constexpr int32_t kGdSubAdd = 200, kGdSubUi = 202;
 constexpr int32_t kGdSubOrder = 201;  // the events header of a sub-sequence (its sorted copy): no change of its entry (store_entry_changed)
+// Conflicts on a configs list (kGdSubAdd; store_conflicts, under the store lock): true when a config that `owner`'s layer, whose list
+// is `mine`, adds over the list `below` (an element of `mine` that `below` lacks, or one kiln.gamedata notes this owner adds: two
+// owners adding one config share its element, so the later one's list has it below already) is not one the game binds in the list
+// `top` it reads: gone from it, or another element with its config id after it (the game binds the last copy of an id). Every layer
+// adds its configs after the list below, so two owners' adds of different configs both reach the game and are no conflict.
+// kiln.gamedata sets it (gamedata_packs.cpp); unset (a build or test without it), every disagreeing layer of such a list is listed.
+inline bool (*gd_list_add_lost)(uintptr_t header, KilnOwner owner, const uint8_t* below, const uint8_t* mine, const uint8_t* top) = nullptr;
 // An item's tooltip rows (uiValues, keen::ImpactUiValue): the list's 8-byte header (a self-relative offset, a count) and a row's
 // size and members (byte offsets in a row; is_signed -1: none), the slots' kind and id and the header's field (kiln.gamedata
 // names it for the content sync). Store lock held inside.
@@ -698,10 +792,12 @@ struct PackFile {
     std::string version;               // kiln.mod.json's (the registry stage names it)
     std::string side;                  // kiln.mod.json's "side" (default "server"): the registry stage skips another side's mods
     uint64_t size = 0, mtime = 0;
+    int generation = -1;  // snapshot of this manifest for the early read, independent of the live pack cache
 };
 // kiln.profile's mods when there is one (A6), else kiln/mods. record: each mod's Gate generation goes to packs_generation
 // (an application's scan); the 2-s change scan's thread records nothing (content.cpp post_pack_scan).
 std::vector<PackFile> discover_packs(std::string* signature, bool record = true);
+std::vector<PackFile> discover_start_packs();  // client only, private snapshot, throws on incomplete discovery
 // The discover_packs scans made on the calling thread (each is file-system work: the host's mod-files index or kiln.profile,
 // every mod folder's stat, each kiln.mod.json read). Host tests: the world's tick makes none for the 2 s change scan.
 uint64_t pack_scans_here();
@@ -850,6 +946,8 @@ KilnResult KILN_CALL nc_item_name_api(uint32_t item_id, uint32_t flags, char* bu
 KilnResult KILN_CALL nc_game_item_text_api(uint32_t item, uint32_t description, KilnStr language, char* buf, size_t cap, size_t* len);
 KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len);
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapshot);
+KilnResult KILN_CALL nc_item_definition_version_api(uint32_t item_id, uint64_t* out_version);  // since 1.0: any thread
+KilnResult KILN_CALL nc_item_definitions_api(uint32_t item_id, uint64_t since, char* buffer, size_t cap, size_t* out_len, uint64_t* out_version);  // since 1.0: any thread
 KilnResult KILN_CALL nc_lore_texts_api(KilnStr id, char* buf, size_t cap, size_t* len);
 KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* buffer, size_t cap, size_t* out_len, uint32_t* stands_for);  // own_text() (32.37)
 // kiln.assets (any side; client for icons), looked up lazily: it may register after kiln.content. nullptr = none yet.

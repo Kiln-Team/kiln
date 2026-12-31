@@ -956,6 +956,36 @@ void test_boot_bridge_preview_expand_and_replay() {
                       count(served, "dayTime") == 10 && count(served, "enemyDamage") == 40,
                   std::string("a short edit beside a resource patch's 40 steps is written ") + (with_room ? "with" : "without") + " the room");
         }
+        // 1.0's boot_bridge splits raw fields from plain fields; a raw scalar edit on keen::FbUiBundle must not bypass slider expansion.
+        {
+            const std::string raw_path = "difficultySettings.settingValues.durability.isAvailable";
+            auto raw_row = std::make_shared<map::Row>();
+            raw_row->field = "raw:" + raw_path, raw_row->conv = "bool", raw_row->paths = {raw_path};
+            FieldSpec raw_spec;
+            raw_spec.name = raw_row->field, raw_spec.type = FieldType::Bool, raw_spec.ops = FieldOps::Set, raw_spec.side = "client";
+            ChainRow raw_edit;
+            raw_edit.kind = WriterKind::Registry, raw_edit.mod = raw_edit.who = "raw-mod";
+            raw_edit.op.set = true, raw_edit.op.value = Value::boolean(false);
+            for (const bool with_room : {true, false}) {
+                room = with_room, asked.clear(), out.clear();
+                stage::BootResource mixed = edit("enemyDamage", 40);
+                stage::BootField rf;
+                rf.field = FieldRef{"difficultyUi", "game:difficulty_ui", raw_row->field};
+                rf.reg = &diff_reg, rf.row = raw_row.get(), rf.own_row = raw_row, rf.spec = raw_spec, rf.rows = {raw_edit};
+                mixed.fields.push_back(std::move(rf));
+                std::vector<uint8_t> served = base;
+                (void)boothook::write(key, type, &served, mixed, &out, &notes);
+                bool slider_ok = false, slider_refused = false, raw_ok = false;
+                for (const auto& o : out) {
+                    if (o.field.field == "enemyDamage") slider_ok = o.ok, slider_refused = !o.ok;
+                    if (o.field.field == raw_row->field) raw_ok = o.ok;
+                }
+                check(asked.size() == 1 && asked[0].max_steps == 40 && raw_ok &&
+                          (with_room ? (slider_ok && count(served, "enemyDamage") == 40)
+                                     : (slider_refused && count(served, "enemyDamage") <= 32)),
+                      std::string("slider edit beside raw scalar field still asks for room ") + (with_room ? "(granted)" : "(denied)"));
+            }
+        }
         expander() = {};
     }
 

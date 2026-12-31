@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Client's BuildMaterials (BuildMaterials.cs) against a fake kiln.build.materials v1 table (32 bytes):
 // verifies byte-exact ABI layout with kiln_build_materials.h, per-mod add/remove/clear/get/getAll semantics,
-// argument validation, mod-context enforcement, capability gating and fallback row reporting.
+// argument validation, mod-context enforcement, capability gating, fallback row reporting, and 1.0 late-call rules.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Loader;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Api.Tests;
@@ -19,6 +21,7 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
     public BuildMaterialsTests()
     {
         Backend.Current = _backend;
+        ModAttribution.ForgetLogged();
         FakeBuildMaterialsTable.Reset();
         _backend.Tables[BuildMaterialsNative.Service] = FakeBuildMaterialsTable.Create(32);
         _backend.Features.Add(BuildMaterials.Capability);
@@ -30,11 +33,15 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
     public void Dispose()
     {
         BuildMaterialsNative.ResetForTests();
+        ModAttribution.ForgetLogged();
         ModContext.CurrentMod = _outerMod;
         Backend.Current = _previous;
     }
 
     private static int Offset<T>(T* start, void* field) where T : unmanaged => (int)((byte*)field - (byte*)start);
+
+    private static ModContext NewMod(string id, ulong owner) =>
+        HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), owner, Path.GetTempPath());
 
     [Fact]
     public void The_binding_is_kiln_build_materials_h_byte_for_byte()
@@ -170,19 +177,166 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
         Assert.Equal([new ItemId(1001), new ItemId(1002)], BuildMaterials.Get(BuildShapeKind.Wall));
     }
 
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_does_nothing()
+    {
+        // A live mod's entry stays untouched while a retired mod makes late calls in every shape.
+        ModContext.CurrentMod = _modB;
+        Assert.True(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(2001)));
+        ModContext.CurrentMod = null;
+
+        string State() => $"{FakeBuildMaterialsTable.CallCount}:{FakeBuildMaterialsTable.Snapshot()}";
+        var cases = new (string Name, Action Call)[]
+        {
+            ("Add", () => Assert.False(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(5001)))),
+            ("Add bad args", () => Assert.False(BuildMaterials.Add((BuildShapeKind)99, ItemId.None))),
+            ("Remove", () => Assert.False(BuildMaterials.Remove(BuildShapeKind.Wall, new ItemId(2001)))),
+            ("Remove bad args", () => Assert.False(BuildMaterials.Remove((BuildShapeKind)99, ItemId.None))),
+            ("Clear", () => Assert.False(BuildMaterials.Clear(BuildShapeKind.Wall))),
+            ("Clear bad args", () => Assert.False(BuildMaterials.Clear((BuildShapeKind)99))),
+            ("Get", () => Assert.Empty(BuildMaterials.Get(BuildShapeKind.Wall))),
+            ("Get bad args", () => Assert.Empty(BuildMaterials.Get((BuildShapeKind)99))),
+            ("GetAll", () => Assert.Empty(BuildMaterials.GetAll(BuildShapeKind.Wall))),
+            ("GetAll bad args", () => Assert.Empty(BuildMaterials.GetAll((BuildShapeKind)99))),
+        };
+        var failures = new List<string>();
+        ulong owner = 7100;
+        foreach (var (name, call) in cases)
+        {
+            var gone = NewMod("late-bm-" + owner, owner++);
+            try { LateCalls.LateCall(gone, call, State); }
+            catch (LateCallException e) { failures.Add(name + ": " + e.Message); }
+        }
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+
+        // Even with the capability off, a late call does nothing instead of throwing KilnUnavailableException.
+        _backend.Features.Remove(BuildMaterials.Capability);
+        var offGone = NewMod("late-bm-off", owner++);
+        LateCalls.LateCall(offGone, () => Assert.False(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(5002))), State);
+        _backend.Features.Add(BuildMaterials.Capability);
+
+        Assert.True(_backend.Logged("BuildMaterials.Add was called after the mod unloaded, so it did nothing"));
+        Assert.True(_backend.Logged("BuildMaterials.Remove was called after the mod unloaded, so it did nothing"));
+        Assert.True(_backend.Logged("BuildMaterials.Clear was called after the mod unloaded, so it did nothing"));
+        Assert.True(_backend.Logged("BuildMaterials.Get was called after the mod unloaded, so it did nothing"));
+        Assert.True(_backend.Logged("BuildMaterials.GetAll was called after the mod unloaded, so it did nothing"));
+
+        // The live mod's material is still there.
+        Assert.Equal([new ItemId(2001)], BuildMaterials.GetAll(BuildShapeKind.Wall));
+    }
+
+    [Fact]
+    public void Calls_during_OnUnload_still_act_and_calls_after_OnBoot_do_nothing()
+    {
+        var unloading = NewMod("unloading-bm", 7201);
+        ModContext.CurrentMod = unloading;
+        Assert.True(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(3101)));
+        unloading.BeginUnload();
+        Assert.Equal([new ItemId(3101)], BuildMaterials.Get(BuildShapeKind.Wall));
+        Assert.True(BuildMaterials.Remove(BuildShapeKind.Wall, new ItemId(3101)));
+        Assert.True(BuildMaterials.Add(BuildShapeKind.Roof, new ItemId(3102)));
+        Assert.True(BuildMaterials.Clear(BuildShapeKind.Roof));
+
+        var boot = NewMod("boot-bm", 7202);
+        boot.EndBoot();
+        var callsBefore = FakeBuildMaterialsTable.CallCount;
+        ModContext.CurrentMod = boot;
+        Assert.False(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(3201)));
+        Assert.False(BuildMaterials.Remove(BuildShapeKind.Wall, new ItemId(3201)));
+        Assert.False(BuildMaterials.Clear(BuildShapeKind.Wall));
+        Assert.Empty(BuildMaterials.Get(BuildShapeKind.Wall));
+        Assert.Empty(BuildMaterials.GetAll(BuildShapeKind.Wall));
+        Assert.Equal(callsBefore, FakeBuildMaterialsTable.CallCount);
+        Assert.True(_backend.Logged("boot-bm: BuildMaterials.Add was called after its OnBoot returned, so it did nothing"));
+    }
+
+    internal static class ModCode
+    {
+        public static void CallAllLate()
+        {
+            if (BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(5001))) throw new InvalidOperationException("late Add succeeded");
+            if (BuildMaterials.Remove(BuildShapeKind.Wall, new ItemId(5001))) throw new InvalidOperationException("late Remove succeeded");
+            if (BuildMaterials.Clear(BuildShapeKind.Wall)) throw new InvalidOperationException("late Clear succeeded");
+            if (BuildMaterials.Get(BuildShapeKind.Wall).Count != 0) throw new InvalidOperationException("late Get returned items");
+            if (BuildMaterials.GetAll(BuildShapeKind.Wall).Count != 0) throw new InvalidOperationException("late GetAll returned items");
+        }
+
+        public static void LiveOwnThread()
+        {
+            if (!BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(6001))) throw new InvalidOperationException("live Add failed");
+            var own = BuildMaterials.Get(BuildShapeKind.Wall);
+            if (own.Count != 1 || own[0].Value != 6001) throw new InvalidOperationException("live Get mismatch");
+            var all = BuildMaterials.GetAll(BuildShapeKind.Wall);
+            if (!all.Contains(new ItemId(6001))) throw new InvalidOperationException("live GetAll missing item");
+            if (!BuildMaterials.Remove(BuildShapeKind.Wall, new ItemId(6001))) throw new InvalidOperationException("live Remove failed");
+            if (!BuildMaterials.Add(BuildShapeKind.Roof, new ItemId(6002))) throw new InvalidOperationException("live Add roof failed");
+            if (!BuildMaterials.Clear(BuildShapeKind.Roof)) throw new InvalidOperationException("live Clear roof failed");
+        }
+    }
+
+    [Fact]
+    public void A_late_call_keeps_nothing_of_the_mod()
+    {
+        ModContext.CurrentMod = _modB;
+        Assert.True(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(2002)));
+        ModContext.CurrentMod = null;
+        var callsBefore = FakeBuildMaterialsTable.CallCount;
+        var left = LateCalls.FromModCode(() => NewMod("late-bm-collect", 7301), typeof(ModCode), nameof(ModCode.CallAllLate));
+        Assert.Equal(callsBefore, FakeBuildMaterialsTable.CallCount);
+        Assert.True(LateCalls.Collected(left), "a late call left a reference to the unloaded mod");
+    }
+
+    [Fact]
+    public void A_live_mods_own_thread_uses_its_own_list_and_does_not_leak()
+    {
+        ModContext.CurrentMod = null;
+        _backend.TickThread = false;
+        var left = RunLiveOwnThread("own-thread-bm", 7401);
+        Assert.True(LateCalls.Collected(left), "a live mod's own-thread call kept a reference after unload");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] RunLiveOwnThread(string id, ulong owner)
+    {
+        var mod = NewMod(id, owner);
+        var context = new AssemblyLoadContext(id, isCollectible: true);
+        try
+        {
+            var copy = context.LoadFromAssemblyPath(typeof(ModCode).Assembly.Location);
+            ModContext.Remember(copy, mod);
+            var call = copy.GetType(typeof(ModCode).FullName!, throwOnError: true)!.GetMethod(nameof(ModCode.LiveOwnThread))!;
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try { call.Invoke(null, null); }
+                catch (Exception e) { error = e; }
+            }) { IsBackground = true };
+            thread.Start();
+            Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+            Assert.Null(error);
+            mod.Retire();
+        }
+        finally { context.Unload(); }
+        return [new WeakReference(context), new WeakReference(mod)];
+    }
+
     private static class FakeBuildMaterialsTable
     {
         private static readonly List<(ulong Owner, uint Item)>[] Shapes = [[], [], []];
         private static nint _alloc;
+        public static int CallCount;
         public static int? NextAddResult;
         public static (ulong Owner, uint Shape, uint Item)? GrowOnNextFill;
 
         public static void Reset()
         {
             foreach (var s in Shapes) s.Clear();
+            CallCount = 0;
             NextAddResult = null;
             GrowOnNextFill = null;
         }
+
+        public static string Snapshot() => string.Join("|", Shapes.Select(s => string.Join(",", s.Select(e => $"{e.Owner}:{e.Item}"))));
 
         public static nint Create(uint size)
         {
@@ -199,6 +353,7 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static int Add(ulong owner, uint shape, uint item)
         {
+            Interlocked.Increment(ref CallCount);
             if (NextAddResult is { } rc) return rc;
             if (owner == 0 || item == 0 || shape >= BuildMaterialsNative.ShapeCount) return BuildMaterialsNative.InvalidArgument;
             var list = Shapes[shape];
@@ -210,6 +365,7 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static int Remove(ulong owner, uint shape, uint item)
         {
+            Interlocked.Increment(ref CallCount);
             if (owner == 0 || shape >= BuildMaterialsNative.ShapeCount) return BuildMaterialsNative.InvalidArgument;
             var list = Shapes[shape];
             var removed = list.RemoveAll(e => e.Owner == owner && (item == 0 || e.Item == item));
@@ -219,6 +375,7 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static int Get(ulong owner, uint shape, uint* outItems, uint capacity, uint* outCount)
         {
+            Interlocked.Increment(ref CallCount);
             if (outCount != null) *outCount = 0;
             if (outCount == null || shape >= BuildMaterialsNative.ShapeCount || (capacity > 0 && outItems == null))
                 return BuildMaterialsNative.InvalidArgument;

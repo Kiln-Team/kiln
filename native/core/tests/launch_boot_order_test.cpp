@@ -280,6 +280,9 @@ inline bool check_overlay(const std::filesystem::path&, const std::filesystem::p
 namespace hooks {
 void add_map_extension(void (*)()) {}
 bool serve_early() { calls.push_back("early hooks"); return true; }
+namespace chain {
+void set_own_owner(bool (*)(KilnOwner)) {}
+}  // namespace chain
 }  // namespace hooks
 namespace compat {
 void init() {}
@@ -314,6 +317,11 @@ void discover(bool) { calls.push_back("discover"); maybe_throw("discover"); }
 void run_early() { calls.push_back(read_launch("native early mod")); }
 void run_late() { calls.push_back(read_launch("chain [late]")); }
 }  // namespace native_mods
+namespace start_guard {  // the crash guard reads what the last run left (start_guard_test)
+template <class KeptBy>
+void init(bool, KeptBy kept_by) { kept_by("kiln", {}); }
+}  // namespace start_guard
+std::string kept_by_a_world(uint32_t, const std::string&, const std::vector<std::string>&) { return {}; }
 namespace early_plugins {
 void settle_prepass() {}
 void run() { calls.push_back(read_launch("early plugin")); }
@@ -337,6 +345,7 @@ void freeze_at_boot(uint32_t, bool verified, const std::string& safe_idle) {
 }  // namespace launch
 
 namespace {
+bool service_owner(KilnOwner) { return false; }
 #include "launch_boot_chain.inc"
 #include "launch_boot_order.inc"
 #include "launch_boot_unwatched.inc"

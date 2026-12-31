@@ -73,6 +73,11 @@ enum {
                                              keeps the chunks). Not with KILN_BUILD_F_TRANSIENT (INVALID_ARGUMENT) */
 };
 
+/* release_for's flags (since 1.0.2) */
+enum {
+    KILN_BUILD_RELEASE_EVERY_MOD = 1u << 0, /* forget the chunks for every mod, not only for the one named */
+};
+
 /* KilnBuildResult.flags */
 enum {
     KILN_BUILD_R_CHANGED = 1u << 0,   /* at least one cell differed and was written */
@@ -176,7 +181,19 @@ typedef struct KilnBuildProp {
      * the prop loads at its template's own after a restart. */
     float scale;
     uint32_t reserved;      /* 0, else KILN_ERR_INVALID_ARGUMENT */
+    /* Since 1.0, read when size covers it. The loot a container prop gives: KILN_BUILD_LOOT_*. A prop that holds no loot
+     * container is placed as usual, whatever the value. A value other than KILN_BUILD_LOOT_TEMPLATE on a game build whose
+     * layout Kiln does not have: KILN_ERR_UNAVAILABLE, nothing placed. */
+    uint32_t loot;
+    /* KILN_BUILD_LOOT_FRESH only (else 0): the loot node it rolls from; 0 = the node kiln.spawn would give a creature
+     * spawned there (KilnSpawnApi.loot_node_at; none near: the template's own node, and the container may give nothing). */
+    uint32_t loot_node;
 } KilnBuildProp;
+
+/* KilnBuildProp.loot */
+#define KILN_BUILD_LOOT_TEMPLATE 0u /* the template's own, untouched */
+#define KILN_BUILD_LOOT_NONE 1u     /* never gives loot: its random loot counts as rolled, its default stacks as applied */
+#define KILN_BUILD_LOOT_FRESH 2u    /* not rolled yet, from loot_node: the game rolls it at the first open */
 
 typedef struct KilnBuildPropInfo {
     uint32_t size;          /* in: sizeof(KilnBuildPropInfo) */
@@ -497,7 +514,7 @@ typedef struct KilnBuildOverlapResult {
     uint32_t size;       /* in: sizeof(KilnBuildOverlapResult) = 24 */
     uint32_t complete;   /* 1: all loaded candidates decided and the requested cells resident, never proof of clearance */
     uint32_t incomplete; /* KILN_BUILD_OVERLAP_* (0 when complete) */
-    uint32_t scanned;    /* top-level candidates measured; since 0.2.0-dev.33.47 without those certain to be out of the box's reach */
+    uint32_t scanned;    /* top-level candidates measured; since 1.0.4 without those certain to be out of the box's reach */
     uint32_t count;      /* matches; more than capacity = KILN_ERR_BUFFER_TOO_SMALL (ask again with count) */
     uint32_t undecided;  /* candidates whose requested extents could neither match nor be ruled out */
 } KilnBuildOverlapResult;
@@ -582,7 +599,9 @@ typedef struct KilnBuildApi {
      * The game saves voxel edits only inside player-base build zones; everything else reverts at the next restart.
      * Kiln adds the 16 m chunks its own writes touch (unless KILN_BUILD_F_TRANSIENT) to the region list the game's save
      * writes, so they are saved like a base. keep() adds a box by hand (then the players' own digging there is kept
-     * too); release() forgets the chunks inside a box (they revert at the next restart unless a base covers them). */
+     * too); release() forgets the chunks inside a box (they revert at the next restart unless a base covers them).
+     * Neither names a mod: keep() keeps for nobody in particular, and release() forgets the chunks for every mod. Prefer
+     * keep_for() and release_for() (below), which leave another mod's chunks alone. */
     KilnResult(KILN_CALL* keep)(const int32_t origin[3], const uint32_t dims[3]);
     KilnResult(KILN_CALL* release)(const int32_t origin[3], const uint32_t dims[3], uint64_t* released);
     /* Appended dev.29, v1: shared Terrain/recovery allowance on the tick thread. Inspect header.size before use.
@@ -631,7 +650,8 @@ typedef struct KilnBuildApi {
      * `capacity` are written. KILN_OK, or KILN_ERR_BUFFER_TOO_SMALL when `out` could not hold them all (the first `capacity`
      * are written; ask again with *count). KILN_ERR_INVALID_ARGUMENT (null count, or null out with a capacity),
      * KILN_ERR_WRONG_THREAD, KILN_ERR_UNAVAILABLE (as keep: the save regions are not hooked or no server world runs).
-     * The store holds coordinates only: no owner and no "temporary" mark (a transient edit keeps nothing). ---- */
+     * The list says coordinates only: not which mods keep a chunk, and no "temporary" mark (a transient edit keeps
+     * nothing). ---- */
     KilnResult(KILN_CALL* kept_chunks)(KilnBuildKeptChunk* out, size_t capacity, size_t* count);
     /* ---- since 0.2.0-dev.33.3 at offset 248 (check header.size; api-geometry): prop extents ("Prop extents" above). Tick
      * thread (the server world's step, a host's too). The loaded-entity walk can repeat if the buffer fills.
@@ -654,6 +674,18 @@ typedef struct KilnBuildApi {
      * VoxelStore stats (server & client sides, OS headroom, configured cap). KILN_ERR_INVALID_ARGUMENT for null or
      * short out->size; KILN_OK otherwise (with dynamic_enabled/server_active/client_active reflecting live state). */
     KilnResult(KILN_CALL* voxel_store_stats)(KilnBuildVoxelStoreStats* out);
+    /* ---- since 1.0.2 at offset 280 (check header.size): keep and release for one mod. Tick thread; errors as keep and
+     * release. Kiln notes which mods keep each chunk: the `mod` of keep_for, and the origin_mod of every kept write, shape,
+     * break and block write. An empty mod is nobody in particular, as are all chunks kept before 1.0.2.
+     * keep_for: `mod` keeps the chunks the box touches, beside the mods that keep them already.
+     * release_for: `mod` no longer keeps the chunks the box touches. Those that no other mod keeps (nobody's too) are
+     * forgotten and counted in *released; the rest stay kept and are counted in *kept_by_others. With
+     * KILN_BUILD_RELEASE_EVERY_MOD all of them are forgotten, whoever keeps them (a server owner's tool). Removed world
+     * props inside the box are forgotten as release does. Any other flag bit: KILN_ERR_INVALID_ARGUMENT. Both counts may
+     * be NULL. ---- */
+    KilnResult(KILN_CALL* keep_for)(KilnStr mod, const int32_t origin[3], const uint32_t dims[3]);
+    KilnResult(KILN_CALL* release_for)(KilnStr mod, uint32_t flags, const int32_t origin[3], const uint32_t dims[3],
+                                       uint64_t* released, uint64_t* kept_by_others);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -674,8 +706,11 @@ static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && offsetof(KilnBuildA
               "write_blocks (0.2.0-dev.32.18) appends at 232; kept_chunks (0.2.0-dev.33.2) at 240");
 static_assert(offsetof(KilnBuildApi, prop_geometry) == 248 && offsetof(KilnBuildApi, props_overlapping) == 256 &&
                   offsetof(KilnBuildApi, prop_collider_bounds) == 264 &&
-                  offsetof(KilnBuildApi, voxel_store_stats) == 272 && sizeof(KilnBuildApi) == 280,
-              "prop_geometry and props_overlapping at 248, prop_collider_bounds at 264, voxel_store_stats at 272 (table 280 bytes, x64)");
+                  offsetof(KilnBuildApi, voxel_store_stats) == 272,
+              "prop_geometry and props_overlapping at 248, prop_collider_bounds at 264, voxel_store_stats at 272");
+static_assert(offsetof(KilnBuildApi, keep_for) == 280 && offsetof(KilnBuildApi, release_for) == 288 &&
+                  sizeof(KilnBuildApi) == 296,
+              "keep_for (1.0.2) appends at 280, release_for at 288 (table 296 bytes, x64)");
 static_assert(sizeof(KilnBuildVoxelStoreStats) == 120 &&
                   offsetof(KilnBuildVoxelStoreStats, server_used_payload) == 32 &&
                   offsetof(KilnBuildVoxelStoreStats, client_used_payload) == 56 &&
@@ -700,7 +735,8 @@ static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite,
 static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, no_build_min) == 8 &&
                   offsetof(KilnBuildZoneQuery, bounds_min) == 56,
               "KilnBuildZoneQuery layout");
-static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,
+static_assert(offsetof(KilnBuildProp, scale) == 104 && offsetof(KilnBuildProp, loot) == 112 &&
+              offsetof(KilnBuildProp, loot_node) == 116 && sizeof(KilnBuildProp) == 120,
               "KilnBuildProp: the scale appends at 104 (the older record is 104 bytes, x64)");
 static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id) == 8 &&
                   offsetof(KilnBuildGridSpec, origin) == 24 && offsetof(KilnBuildGridSpec, cell_size) == 48 &&
@@ -712,9 +748,11 @@ _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnB
                    offsetof(KilnBuildApi, kept_chunks) == 240 && offsetof(KilnBuildApi, prop_geometry) == 248 &&
                    offsetof(KilnBuildApi, props_overlapping) == 256 &&
                    offsetof(KilnBuildApi, prop_collider_bounds) == 264 &&
-                   offsetof(KilnBuildApi, voxel_store_stats) == 272 && sizeof(KilnBuildApi) == 280,
+                   offsetof(KilnBuildApi, voxel_store_stats) == 272 && offsetof(KilnBuildApi, keep_for) == 280 &&
+                   offsetof(KilnBuildApi, release_for) == 288 && sizeof(KilnBuildApi) == 296,
                "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232; "
-               "kept_chunks at 240; prop extents at 248, prop_collider_bounds at 264, voxel_store_stats at 272 (table 280 bytes, x64)");
+               "kept_chunks at 240; prop extents at 248, prop_collider_bounds at 264, voxel_store_stats at 272; "
+               "keep_for at 280, release_for at 288 (table 296 bytes, x64)");
 _Static_assert(sizeof(KilnBuildVoxelStoreStats) == 120 &&
                    offsetof(KilnBuildVoxelStoreStats, server_used_payload) == 32 &&
                    offsetof(KilnBuildVoxelStoreStats, client_used_payload) == 56 &&
@@ -731,7 +769,8 @@ _Static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite
                "KilnBuildBlockWrite / KilnBuildBlockResult layout (x64)");
 _Static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, bounds_min) == 56, "KilnBuildZoneQuery layout");
 _Static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, maximum) == 72, "KilnBuildGridSpec layout");
-_Static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,
-               "KilnBuildProp: the scale appends at 104");
+_Static_assert(offsetof(KilnBuildProp, scale) == 104 && offsetof(KilnBuildProp, loot) == 112 &&
+                   offsetof(KilnBuildProp, loot_node) == 116 && sizeof(KilnBuildProp) == 120,
+               "KilnBuildProp: the scale appends at 104, the loot choice at 112");
 #endif
 #endif

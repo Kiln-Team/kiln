@@ -1,0 +1,2167 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Shroud, map, altar and loot patterns after Greeneye0 (MIT, Copyright (c) 2026 Greeneye0). Named calls (gameFunctions \"calls\") on the client and the functions listed for them (build 27410447). A call row is its place inside the function around it; the core also checks that the exe holds a call to the named callee there. Never compared with a running client.",
+  "constants": {
+    "world/shroud.count": { "min_votes": 1 },
+    "world/shroud.capacity": { "min_votes": 1 },
+    "world/shroud.occupied": { "min_votes": 1 },
+    "world/shroud.keys": { "min_votes": 1 }
+  },
+  "symbols": {
+    "render/SceneLevelUpdate": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 55 57 41 56 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 41 30 33 F6"
+        }
+      ]
+    },
+    "ui/TextInputDialog.TitleTextCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "49 81 C0 ?? ?? ?? ?? 0F 29 44 24 50 F2 0F 11 4C 24 60 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 66 C7 85 ?? ?? ?? ?? 02 02",
+          "offset": 18
+        }
+      ]
+    },
+    "ui/TextInputDialog.EmptyHintCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "0F 29 45 80 F2 0F 11 4D 90 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 E8",
+          "offset": 9
+        }
+      ]
+    },
+    "ui/TextInputDialog.MessageLineCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "4C 8B 80 ?? ?? ?? ?? 49 81 C0 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 66 48 0F 7E F2 C6 85 ?? ?? ?? ?? 01 E8",
+          "offset": 14
+        }
+      ]
+    },
+    "preview/SceneRender.InstanceStageCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/SceneRender",
+            "size": 72989
+          },
+          "pattern": "49 8B CC E8 ?? ?? ?? ?? 49 8B CC E8 ?? ?? ?? ?? 49 83 BC 24 ?? ?? ?? ?? 00 74 ?? 48 8D 95",
+          "offset": 11
+        }
+      ]
+    },
+    "fog/client.FogUpdate.FogModelLoadCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 2561
+          },
+          "pattern": "48 8D 55 ?? 89 45 ?? 49 8B CE E8 ?? ?? ?? ?? 4D 8B 86 ?? ?? ?? ?? 0F 1F 40 00",
+          "offset": 10
+        }
+      ]
+    },
+    "render/SceneLevelUpdate.FogModelUpdateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/SceneLevelUpdate",
+            "size": 630
+          },
+          "pattern": "41 8B 46 20 48 8D 95 ?? ?? ?? ?? 89 85 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 39 B7 ?? ?? ?? ?? 74 ?? 4D 8B 06",
+          "offset": 17
+        }
+      ]
+    },
+    "world/ActorRotationSystem.GliderItemCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ActorRotationSystem",
+            "size": 23368
+          },
+          "pattern": "8B 4B 38 E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 0F 84",
+          "offset": 3
+        }
+      ]
+    },
+    "items/AreaDepositTriggerSystem.DepositEventsCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDepositTriggerSystem",
+            "size": 1524
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B BD ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 4C 8D 24 C7 49 3B FC"
+        }
+      ]
+    },
+    "items/AreaDepositTriggerSystem.StationPropCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDepositTriggerSystem",
+            "size": 1524
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 4C 8B 45 88 48 8D 8D"
+        }
+      ]
+    },
+    "items/AreaDeposit.KindStockCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDeposit",
+            "size": 1536
+          },
+          "pattern": "49 8B 57 48 48 8B C8 E8 ?? ?? ?? ?? 80 38 00 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "items/AreaDeposit.OwnSwitchCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDeposit",
+            "size": 1536
+          },
+          "pattern": "48 8D 8D ?? ?? ?? ?? 49 8B D5 E8 ?? ?? ?? ?? 48 8B 00 80 38 00 74 0A 80 78 01 00",
+          "offset": 10
+        }
+      ]
+    },
+    "players/FallDetectionSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDetectionSystem",
+            "size": 1391
+          },
+          "pattern": "48 8D 54 24 30 49 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/FallDetectionSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDetectionSystem",
+            "size": 1391
+          },
+          "pattern": "40 88 30 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 44 0F 28 8C 24",
+          "offset": 3
+        }
+      ]
+    },
+    "players/FallDamageSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDamageSystem",
+            "size": 1347
+          },
+          "pattern": "48 8D 54 24 60 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/FallDamageSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDamageSystem",
+            "size": 1347
+          },
+          "pattern": "48 8D 54 24 60 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "world/GuardedTeleportUpdate.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/GuardedTeleportUpdate",
+            "size": 2089
+          },
+          "pattern": "48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "world/GuardedTeleportUpdate.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/GuardedTeleportUpdate",
+            "size": 2089
+          },
+          "pattern": "48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 7
+        }
+      ]
+    },
+    "players/GravitySystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GravitySystem",
+            "size": 695
+          },
+          "pattern": "48 8D 55 A7 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "players/GravitySystem.TerminalSpeedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GravitySystem",
+            "size": 695
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 4D F7 0F 28 F0 48 85 C9 74"
+        }
+      ]
+    },
+    "players/GravitySystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GravitySystem",
+            "size": 695
+          },
+          "pattern": "48 8D 55 A7 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 7
+        }
+      ]
+    },
+    "players/GliderSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GliderSystem",
+            "size": 374
+          },
+          "pattern": "48 8D 54 24 40 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/GliderSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GliderSystem",
+            "size": 374
+          },
+          "pattern": "48 8D 54 24 40 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "world/PlayerSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "48 8D 55 F0 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "world/PlayerSystem.SleepingCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "B2 0B 48 8B C8 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8B 8D",
+          "offset": 5
+        }
+      ]
+    },
+    "world/PlayerSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "48 8B CB 41 B8 C8 05 00 00 E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 9
+        }
+      ]
+    },
+    "world/PlayerSystem.JumpPressedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "B2 20 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D",
+          "offset": 5
+        }
+      ]
+    },
+    "world/PlayerSystem.UpdraftCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "B2 09 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 85 C9 74 ?? 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? B2 25",
+          "offset": 2
+        }
+      ]
+    },
+    "world/PlayerSystem.UpdraftStartCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "89 7C 24 70 E8 ?? ?? ?? ?? 48 8B 45 70 48 8D 95",
+          "offset": 4
+        }
+      ]
+    },
+    "world/PlayerSystem.GlidePressedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "B2 25 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D",
+          "offset": 5
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem.GlidingCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/ControlLocomotionSystem",
+            "size": 9902
+          },
+          "pattern": "B2 25 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 85 C9 74",
+          "offset": 2
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem.FirstGlideRollCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/ControlLocomotionSystem",
+            "size": 9902
+          },
+          "pattern": "66 C7 44 24 20 18 00 E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 84 DB 74",
+          "offset": 7
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem.SecondGlideRollCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/ControlLocomotionSystem",
+            "size": 9902
+          },
+          "pattern": "66 C7 44 24 20 18 00 E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? B2 23 48 8B CE",
+          "offset": 7
+        }
+      ]
+    },
+    "items/AreaLootSystem.LootSearchCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "E8 ?? ?? ?? ?? 32 D2 66 89 B5 D8 05 00 00 88 95"
+        }
+      ]
+    },
+    "items/LootAction.SourceInventoryCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/LootAction",
+            "size": 2298
+          },
+          "pattern": "E8 ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 49 8B D5 48 8B F8"
+        }
+      ]
+    },
+    "players/JumpStep.JumpLearnedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/JumpStep",
+            "size": 285
+          },
+          "pattern": "4D 8B C1 49 8B D2 E8 ?? ?? ?? ?? 84 C0 74 ?? F2 0F 10 15",
+          "offset": 6
+        }
+      ]
+    },
+    "players/JumpTypeChooser.TryStepCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/JumpTypeChooser",
+            "size": 894
+          },
+          "pattern": "E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 44 38 AD ?? ?? ?? ?? 77 ?? 48 8B 4F 18 B2 06"
+        }
+      ]
+    },
+    "players/MotionSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/MotionSystem",
+            "size": 2652
+          },
+          "pattern": "48 8D 54 24 60 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/MotionSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/MotionSystem",
+            "size": 2652
+          },
+          "pattern": "48 8D 54 24 60 48 8B CE E8 ?? ?? ?? ?? F3 0F 10 35",
+          "offset": 8
+        }
+      ]
+    },
+    "world/LocomotionImpulseSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/LocomotionImpulseSystem",
+            "size": 1395
+          },
+          "pattern": "48 8D 54 24 30 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "world/LocomotionImpulseSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/LocomotionImpulseSystem",
+            "size": 1395
+          },
+          "pattern": "48 8D 54 24 30 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "world/ActorRotationSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 53 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8D 95 ?? ?? ?? ?? 44 0F 29 9C 24"
+        }
+      ]
+    },
+    "items/AreaDepositTriggerSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 41 B8 A8 00 00 00 48 8D 54 24 40"
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 55 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 70 01 00 00 48 8D 55 80"
+        }
+      ]
+    },
+    "world/LocomotionImpulseSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 4C 8B F9 E8 ?? ?? ?? ?? 48 83 38 00 0F 84 ?? ?? ?? ?? 41 B8 80 00 00 00"
+        }
+      ]
+    },
+    "@items/LootSourceInventory.caller": {
+      "find": [
+        {
+          "pattern": "E8 {items/LootSourceInventory:rel32} 4C 8B 85 ?? ?? ?? ?? 4C 8B F8 0F 10 00 49 8D 50 01 48 89 95"
+        }
+      ]
+    },
+    "outline/Palette0.Group1.Group1ColourCall": {
+      "find": [
+        {
+          "pattern": "8B 53 58 E8 ?? ?? ?? ?? 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6",
+          "offset": 3
+        }
+      ]
+    },
+    "outline/Palette0.Group1.Group2ColourCall": {
+      "find": [
+        {
+          "pattern": "8B 53 5C E8 ?? ?? ?? ?? 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6",
+          "offset": 3
+        }
+      ]
+    },
+    "outline/Palette0.Group1.Group3ColourCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette0.Group1",
+            "size": 320
+          },
+          "pattern": "8B 53 60 E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70 0F 28 C6 0F 28 CE F3 0F 59 C3",
+          "offset": 3
+        }
+      ]
+    },
+    "outline/Palette0.Group1.Group4ColourCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette0.Group1",
+            "size": 320
+          },
+          "pattern": "8B 53 64 E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3",
+          "offset": 3
+        }
+      ]
+    },
+    "outline/Palette1.Group1.Group1ColourCall": {
+      "find": [
+        {
+          "pattern": "8B 53 58 E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 10 18 F3 0F 59 C3 F3 0F 11 85",
+          "offset": 3
+        }
+      ]
+    },
+    "outline/Palette1.Group1.Group2ColourCall": {
+      "find": [
+        {
+          "pattern": "8B 53 5C E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6",
+          "offset": 3
+        }
+      ]
+    },
+    "outline/Palette1.Group1.Group3ColourCall": {
+      "find": [
+        {
+          "pattern": "8B 53 60 E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6",
+          "offset": 3
+        }
+      ]
+    },
+    "outline/Palette1.Group1.Group4ColourCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette1.Group1",
+            "size": 320
+          },
+          "pattern": "8B 53 64 E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 48 8B D3",
+          "offset": 3
+        }
+      ]
+    },
+    "world/PlayerSystem.TravelCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "4C 8B 00 0F B6 12 E8 ?? ?? ?? ?? 80 BD ?? ?? ?? ?? 00 0F 85",
+          "offset": 6
+        }
+      ]
+    },
+    "visuals/DynamicRenderModel.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/DynamicRenderModel",
+            "size": 1511
+          },
+          "pattern": "48 8D 54 24 30 49 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "visuals/DynamicRenderModel.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/DynamicRenderModel",
+            "size": 1511
+          },
+          "pattern": "48 8D 54 24 30 49 8B CE E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "client/InputWriter.CameraViewCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/InputWriter",
+            "size": 814
+          },
+          "pattern": "E8 ?? ?? ?? ?? 0F 10 44 24 60 F2 0F 10 4C 24 70"
+        }
+      ]
+    },
+    "ui/ChestFooter.HintBarCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ChestFooter",
+            "size": 1150
+          },
+          "pattern": "66 89 5C 24 2A C6 44 24 30 00 E8 ?? ?? ?? ?? 48 8D 4D B0",
+          "offset": 10
+        }
+      ]
+    },
+    "ui/ActionHints.HintCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHints",
+            "size": 528
+          },
+          "pattern": "E8 ?? ?? ?? ?? 44 38 2B 74 ?? 44 38 6B 01 75 ?? 84 C0"
+        }
+      ]
+    },
+    "ui/MapMarkerMenu.TravelCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapMarkerMenu",
+            "size": 1202
+          },
+          "pattern": "E8 ?? ?? ?? ?? 40 38 7D 77 48 8D 55 A7 48 89 7D C7"
+        }
+      ]
+    },
+    "render/BufferFill": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 48 8B F2"
+        }
+      ]
+    },
+    "render/CullPixelScale": {
+      "find": [
+        {
+          "pattern": "F3 0F 10 41 1C 0F 57 DB F3 0F 10 25 ?? ?? ?? ?? 0F 28 EA F3 0F 10 49 18"
+        }
+      ]
+    },
+    "render/CullViewCopy": {
+      "find": [
+        {
+          "pattern": "0F 10 02 0F 11 01 0F 10 42 10 0F 11 41 10 0F 10 42 20 0F 11 41 20 0F 10 42 30 0F 11 41 30 0F 10 42 40"
+        }
+      ]
+    },
+    "render/MatrixClear": {
+      "find": [
+        {
+          "pattern": "33 C0 48 89 01 48 89 41 08 48 89 41 10 48 89 41 18 48 89 41 20 48 89 41 28 48 89 41 30 48 89 41 38 48 8B C1 C3 CC CC CC CC CC CC CC CC CC CC CC 0F 10 02"
+        }
+      ]
+    },
+    "render/VfxPass": {
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8B 42 08"
+        }
+      ]
+    },
+    "combat/GraphNodeEval": {
+      "find": [
+        {
+          "pattern": "40 55 41 54 41 55 48 8D 6C 24 B9 48 81 EC ?? ?? ?? ?? 4C 8B E2 45 33 ED"
+        }
+      ]
+    },
+    "render/PerspectiveProjection": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 60 66 0F 6F 2D ?? ?? 47 00 0F 28 C1 F3 0F 10 25 ?? ?? ?? ?? 0F 54 C5"
+        }
+      ]
+    },
+    "render/SceneMesher": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 4C 89 44 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8D B9 38 03 00 00"
+        }
+      ]
+    },
+    "render/BrickFocus": {
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 53 56 57 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 33 DB"
+        }
+      ]
+    },
+    "render/WaterRaster": {
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 4C 8B 3A"
+        }
+      ]
+    },
+    "render/PreWater": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 55 41 56 41 57 48 8D A8 98 FD FF FF"
+        }
+      ]
+    },
+    "render/GlowPre": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 18 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 FC FF FF"
+        }
+      ]
+    },
+    "render/VeinProcess": {
+      "find": [
+        {
+          "pattern": "4C 8B DC 55 56 41 55 41 57 49 8D AB C8 FE FF FF 48 81 EC ?? ?? ?? ?? 4C 8B B9 A0 C4 00 00"
+        }
+      ]
+    },
+    "render/HideThreshold": {
+      "find": [
+        {
+          "pattern": "F3 0F 10 05 ?? ?? ?? ?? C3 CC CC CC CC CC CC CC 48 83 EC 18 4C 8B 1A 4C 8B D1"
+        }
+      ]
+    },
+    "render/ViewCulling": {
+      "find": [
+        {
+          "pattern": "4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 4D 8B 30"
+        }
+      ]
+    },
+    "vfx/EffectTick": {
+      "find": [
+        {
+          "pattern": "4C 89 4C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 32"
+        }
+      ]
+    },
+    "render/ViewSetup": {
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8B 1A"
+        }
+      ]
+    },
+    "build/VoxelMeshJob": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 53 41 54 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0"
+        }
+      ]
+    },
+    "client/CursorEntitySystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 54 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 C0 00 00 00 48 8D 55 30"
+        }
+      ]
+    },
+    "client/InteractionToggleSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 54 48 8D 6C 24 B1 48 81 EC ?? ?? ?? ?? 41 B8 88 00 00 00 48 8D 55 87"
+        }
+      ]
+    },
+    "camera/PlayerCameraSystem": {
+      "find": [
+        {
+          "pattern": "40 55 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 50 00 00 00 48 8D 54 24 60"
+        }
+      ]
+    },
+    "players/UseInteraction": {
+      "find": [
+        {
+          "pattern": "40 55 41 55 41 56 48 8D 6C 24 B9 48 81 EC ?? ?? ?? ?? 4C 8B 29 48 8D 55 67"
+        }
+      ]
+    },
+    "combat/RangedAimSnapSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 56 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 18 01 00 00 48 8D 95"
+        }
+      ]
+    },
+    "world/LerpRenderTransformSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 56 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 78 00 00 00 48 8D 54 24 30 4C 8B F1 E8 ?? ?? ?? ?? 41 B8 78 00 00 00 48 8D 54 24 30 49 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 4C 89 A4 24"
+        }
+      ]
+    },
+    "visuals/MoveModelSystem": {
+      "find": [
+        {
+          "pattern": "48 89 7C 24 18 55 48 8D 6C 24 A9 48 81 EC ?? ?? ?? ?? 41 B8 28 00 00 00 48 8D 55 27"
+        }
+      ]
+    },
+    "visuals/RenderTransformSystem": {
+      "find": [
+        {
+          "pattern": "48 89 7C 24 18 55 48 8D 6C 24 A9 48 81 EC ?? ?? ?? ?? 41 B8 70 00 00 00 48 8D 55 D7 48 8B F9 E8 ?? ?? ?? ?? 41 B8 70 00 00 00 48 8D 55 D7 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 89 9C 24 ?? ?? ?? ?? 0F 29 B4 24"
+        }
+      ]
+    },
+    "visuals/StaticRenderModelSystem": {
+      "find": [
+        {
+          "pattern": "40 55 57 48 8D 6C 24 98 48 81 EC ?? ?? ?? ?? 41 B8 58 00 00 00 48 8D 54 24 30 48 8B F9 E8 ?? ?? ?? ?? 41 B8 58 00 00 00 48 8D 54 24 30 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 89 9C 24"
+        }
+      ]
+    },
+    "ui/PossibleInteractionsSystem": {
+      "find": [
+        {
+          "pattern": "48 89 7C 24 20 55 41 56 41 57 48 8D 6C 24 B9 48 81 EC ?? ?? ?? ?? 41 B8 60 00 00 00"
+        }
+      ]
+    },
+    "visuals/AnimationPoseSystem": {
+      "find": [
+        {
+          "pattern": "40 55 56 48 8D 6C 24 B1 48 81 EC ?? ?? ?? ?? 41 B8 58 00 00 00 48 8D 55 87"
+        }
+      ]
+    },
+    "ui/UpdateDataSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 53 57 41 54 41 55 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 98 00 00 00"
+        }
+      ]
+    },
+    "ui/EntityScreenMarkers": {
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 48 20 4C 89 40 18 48 89 50 10 48 89 48 08 55 53 56 57 41 55"
+        }
+      ]
+    },
+    "render/GraphFrameView": {
+      "find": [
+        {
+          "pattern": "40 55 57 41 54 41 57 48 8D 6C 24 C1 48 81 EC ?? ?? ?? ?? 4C 8B FA 4C 89 AC 24"
+        }
+      ]
+    },
+    "camera/ViewRecordRefresh": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 20 48 89 50 10 56 48 81 EC ?? ?? ?? ?? 48 83 B9 F0 0A 48 00 00"
+        }
+      ]
+    },
+    "camera/ViewRecordRead": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 20 48 89 50 10 56 48 81 EC ?? ?? ?? ?? 48 8B B1 B8 01 00 00"
+        }
+      ]
+    },
+    "ui/AirborneHints": {
+      "find": [
+        {
+          "pattern": "4C 8B DC 55 53 49 8D AB A8 FD FF FF 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 D0 00 00 00"
+        }
+      ]
+    },
+    "ui/CollectionMenu": {
+      "find": [
+        {
+          "pattern": "40 55 56 57 41 54 41 55 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8B 05"
+        }
+      ]
+    },
+    "ui/SurvivalMeters": {
+      "find": [
+        {
+          "pattern": "4C 8B DC 55 57 41 54 41 57 49 8D AB 28 FE FF FF 48 81 EC ?? ?? ?? ?? 48 8B 3D"
+        }
+      ]
+    },
+    "ui/ItemDetailFooter": {
+      "find": [
+        {
+          "pattern": "4C 8B DC 55 56 41 56 49 8D AB 48 FE FF FF 48 81 EC ?? ?? ?? ?? 48 8B 41 48"
+        }
+      ]
+    },
+    "ui/TravelPrompt": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 50 10 55 53 56 57 41 55 41 56 41 57 48 8D A8 38 FE FF FF"
+        }
+      ]
+    },
+    "ui/LoreMenu": {
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 54 41 55 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0"
+        }
+      ]
+    },
+    "ui/PregameMainMenu": {
+      "find": [
+        {
+          "pattern": "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 58 F3 FF FF"
+        }
+      ]
+    },
+    "ui/MapControlHints": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 55 56 57 48 8D A8 F8 F9 FF FF 48 81 EC"
+        }
+      ]
+    },
+    "ui/MapTravelNote": {
+      "find": [
+        {
+          "pattern": "48 8B C4 55 41 56 41 57 48 8D A8 98 FE FF FF 48 81 EC ?? ?? ?? ?? 0F 29 70 B8"
+        }
+      ]
+    },
+    "ui/MaterialCatalog": {
+      "find": [
+        {
+          "pattern": "40 55 53 56 41 55 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 4C 8B E9"
+        }
+      ]
+    },
+    "ui/PlaySelectMenu": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8D A8 48 F4 FF FF"
+        }
+      ]
+    },
+    "ui/SavedWorldInspector": {
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 48 20 4C 89 40 18 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 C8 F2 FF FF"
+        }
+      ]
+    },
+    "ui/TextInputDialog": {
+      "find": [
+        {
+          "pattern": "48 8B C4 55 41 54 41 57 48 8D A8 48 F4 FF FF 48 81 EC ?? ?? ?? ?? 48 89 58 18"
+        }
+      ]
+    },
+    "players/LocalTravelRefusal": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 48 8B D9 48 8B 90 D0 00 00 00 48 8B 12 48 85 D2 74 ?? 48 8B 52 38 4C 8B 82 B0 00 00 00"
+        }
+      ]
+    },
+    "render/ViewCulling.CameraPixelScaleCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewCulling",
+            "size": 9589
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 4D C0 49 8B 87 A8 01 00 00"
+        }
+      ]
+    },
+    "render/ViewCulling.SubViewCopyCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewCulling",
+            "size": 9589
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 80 BF 41 01 00 00 00 41 0F 10 77 70"
+        }
+      ]
+    },
+    "render/PrimaryFrame": {
+      "comment": "Frame setup passes the selected camera to this function before publishing the rendered camera.",
+      "find": [
+        { "pattern": "40 55 56 57 41 54 41 56 48 8D AC 24 C0 FB FF FF 48 81 EC 40 05 00 00 48 8B F1 4D 8B E0 48 8D 4A 10 48 8B FA" }
+      ]
+    },
+    "@render/PrimaryFrameCaller": {
+      "find": [
+        { "pattern": "4C 8D 85 ?? ?? ?? ?? 48 8D 55 60 E8 {render/PrimaryFrame:rel32} 48 8B 8E ?? ?? ?? ?? 0F B6 D8 E8 ?? ?? ?? ?? 48 8B 8E" }
+      ]
+    },
+    "render/PrimaryFrame.PrimaryViewCall": {
+      "comment": "The target in the first stack argument and the three reads of the returned record identify the same call.",
+      "find": [
+        {
+          "scope": { "symbol": "render/PrimaryFrame", "size": 1152 },
+          "pattern": "48 8D 44 24 68 48 89 44 24 20 0F 11 85 ?? ?? ?? ?? 44 88 B5 ?? ?? ?? ?? E8",
+          "offset": 24
+        },
+        {
+          "scope": { "symbol": "render/PrimaryFrame", "size": 1152 },
+          "pattern": "E8 ?? ?? ?? ?? 0F 10 30 0F 10 78 10 0F 10 40 20 0F 11 75 B0 0F 11 7D C0 0F 11 45 D0"
+        }
+      ]
+    },
+    "preview/SceneRender.SceneProjectionCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/SceneRender",
+            "size": 72989
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8D 4D D0"
+        }
+      ]
+    },
+    "preview/SceneRender.FirstEffectPassCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/SceneRender",
+            "size": 72989
+          },
+          "pattern": "0F 11 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 44 24 58 48 8D 8D",
+          "offset": 7
+        }
+      ]
+    },
+    "preview/SceneRender.SecondEffectPassCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/SceneRender",
+            "size": 72989
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 80 7C 24 52 00 48 8D 85"
+        }
+      ]
+    },
+    "preview/SceneRender.ThirdEffectPassCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/SceneRender",
+            "size": 72989
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 83 BB A8 09 00 00 00 0F 84 ?? ?? ?? ?? 48 8B 44 24 58"
+        }
+      ]
+    },
+    "vfx/EffectTick.TableResetCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/EffectTick",
+            "size": 4023
+          },
+          "pattern": "E8 ?? ?? ?? ?? 49 8B C7 66 C7 44 24 40 1D 10 48 8D 54 24 40"
+        }
+      ]
+    },
+    "render/ViewSetup.ProjectionClearCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewSetup",
+            "size": 41386
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 49 8B 77 10"
+        }
+      ]
+    },
+    "render/ViewSetup.CameraProjectionCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewSetup",
+            "size": 41386
+          },
+          "pattern": "E8 ?? ?? ?? ?? 49 8B 77 10 48 8D 8D ?? ?? ?? ?? 48 89 75 20"
+        }
+      ]
+    },
+    "build/VoxelMeshJob.RegionReadCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelMeshJob",
+            "size": 3549
+          },
+          "pattern": "E8 ?? ?? ?? ?? 4C 8B 65 D8 41 8B 84 24 58 C0 00 00 85 C0 0F 85"
+        }
+      ]
+    },
+    "client/CursorEntitySystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/CursorEntitySystem",
+            "size": 4302
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 C0 00 00 00 48 8D 55 30 49 8B CC"
+        }
+      ]
+    },
+    "client/InteractionToggleSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/InteractionToggleSystem",
+            "size": 985
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 88 00 00 00 48 8D 55 87 49 8B CC"
+        }
+      ]
+    },
+    "camera/PlayerCameraSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "camera/PlayerCameraSystem",
+            "size": 2009
+          },
+          "pattern": "48 8D 54 24 60 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "camera/PlayerCameraSystem.LocalPlayerCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "camera/PlayerCameraSystem",
+            "size": 2009
+          },
+          "pattern": "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8B CF E8"
+        }
+      ]
+    },
+    "camera/PlayerCameraSystem.CameraViewCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "camera/PlayerCameraSystem",
+            "size": 2009
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 44 24 78 48 8B 88 50 26 00 00"
+        }
+      ]
+    },
+    "camera/PlayerCameraSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "camera/PlayerCameraSystem",
+            "size": 2009
+          },
+          "pattern": "48 8D 54 24 60 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "players/UseInteraction.UseEventCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/UseInteraction",
+            "size": 1246
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 74 ?? 48 8D 55 77"
+        }
+      ]
+    },
+    "combat/RangedAimSnapSystem.AimProjectionCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/RangedAimSnapSystem",
+            "size": 3178
+          },
+          "pattern": "F3 0F 11 44 24 20 E8 ?? ?? ?? ?? F3 0F 11 74 24 40",
+          "offset": 6
+        }
+      ]
+    },
+    "world/LerpRenderTransformSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/LerpRenderTransformSystem",
+            "size": 1944
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 78 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "visuals/MoveModelSystem.ModelTransformCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/MoveModelSystem",
+            "size": 275
+          },
+          "pattern": "48 C7 45 1F 01 00 00 00 E8 ?? ?? ?? ?? 41 B8 28 00 00 00",
+          "offset": 8
+        }
+      ]
+    },
+    "visuals/RenderTransformSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/RenderTransformSystem",
+            "size": 546
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 70 00 00 00 48 8D 55 D7 48 8B CF"
+        }
+      ]
+    },
+    "visuals/StaticRenderModelSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/StaticRenderModelSystem",
+            "size": 507
+          },
+          "pattern": "48 8D 54 24 30 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "visuals/StaticRenderModelSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/StaticRenderModelSystem",
+            "size": 507
+          },
+          "pattern": "48 8D 54 24 30 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "ui/PossibleInteractionsSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PossibleInteractionsSystem",
+            "size": 1497
+          },
+          "pattern": "E8 ?? ?? ?? ?? 4C 8B 7D 07 48 8B 7D 0F 41 83 7F 04 00"
+        }
+      ]
+    },
+    "visuals/AnimationPoseSystem.PoseSubmitCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/AnimationPoseSystem",
+            "size": 973
+          },
+          "pattern": "8B D3 E8 ?? ?? ?? ?? 41 B8 58 00 00 00 48 8D 55 87",
+          "offset": 2
+        }
+      ]
+    },
+    "ui/UpdateDataSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/UpdateDataSystem",
+            "size": 4020
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 54 24 60 48 8B 5C 24 30 48 89 95"
+        }
+      ]
+    },
+    "client/InputSample.DigitalInputCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/InputSample",
+            "size": 1260
+          },
+          "pattern": "48 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 9C 24 ?? ?? ?? ?? 48 81 C4",
+          "offset": 5
+        }
+      ]
+    },
+    "ui/EntityScreenMarkers.MarkerProjectionCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenMarkers",
+            "size": 3416
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 0F 57 F6 F3 44 0F 10 35"
+        }
+      ]
+    },
+    "render/GraphFrameView.ViewProjectionCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/GraphFrameView",
+            "size": 953
+          },
+          "pattern": "F3 48 0F 2A C0 F3 0F 5E D0 E8 ?? ?? ?? ?? 48 8B B4 24",
+          "offset": 9
+        }
+      ]
+    },
+    "camera/ViewRecordRefresh.ProjectionCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "camera/ViewRecordRefresh",
+            "size": 406
+          },
+          "pattern": "F3 48 0F 2A C0 F3 0F 5E D0 E8 ?? ?? ?? ?? 48 8B BC 24",
+          "offset": 9
+        }
+      ]
+    },
+    "camera/ViewRecordRead.ProjectionCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "camera/ViewRecordRead",
+            "size": 422
+          },
+          "pattern": "F3 48 0F 2A C0 F3 0F 5E D0 E8 ?? ?? ?? ?? 48 8B BC 24",
+          "offset": 9
+        }
+      ]
+    },
+    "speed/GraphEval.NodeEvalCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "speed/GraphEval",
+            "size": 1574
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B B5 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? 00 00 00 00 80 BE 51 0F 00 00 00"
+        }
+      ]
+    },
+    "ui/AirborneHints.CancelHintCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AirborneHints",
+            "size": 2333
+          },
+          "pattern": "B1 17 F2 0F 10 55 ?? 0F 11 45 ?? 0F 10 44 24 ?? 0F 29 4D ?? 0F 10 4C 24 ?? 0F 29 45 ?? 0F 10 44 24 ?? 0F 29 4D ?? 0F 10 4D ?? 0F 29 45 ?? 0F 10 44 24 ?? 0F 29 4D ?? 0F 29 45 ?? 0F 10 45 ?? 66 0F 14 C2 0F 11 45 ?? 0F 29 45 ?? F2 0F 10 45 ?? F2 0F 11 45 ?? E8 ?? ?? ?? ?? E9",
+          "offset": 85
+        }
+      ]
+    },
+    "ui/CollectionMenu.HintBarCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CollectionMenu",
+            "size": 7465
+          },
+          "pattern": "48 89 45 E8 E8 ?? ?? ?? ?? 48 8D 54 24 3C 48 89 B5",
+          "offset": 4
+        }
+      ]
+    },
+    "ui/SurvivalMeters.ShroudTimerCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/SurvivalMeters",
+            "size": 3877
+          },
+          "pattern": "E8 ?? ?? ?? ?? 0F 28 44 24 60 48 8D 4D 60 0F 28 4C 24 70"
+        }
+      ]
+    },
+    "ui/ItemDetailFooter.HintBarCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ItemDetailFooter",
+            "size": 1724
+          },
+          "pattern": "E8 ?? ?? ?? ?? 4D 85 F6 74 ?? 48 8B 4D 98 0F 57 C0"
+        }
+      ]
+    },
+    "ui/TravelPrompt.TravelCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TravelPrompt",
+            "size": 2450
+          },
+          "pattern": "E8 ?? ?? ?? ?? 44 38 B5 ?? ?? ?? ?? 48 8D 54 24 44 4C 89 75 F8"
+        }
+      ]
+    },
+    "ui/LoreMenu.HintBarCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/LoreMenu",
+            "size": 11497
+          },
+          "pattern": "C7 45 3C 00 00 FA 43 C6 45 40 00 E8 ?? ?? ?? ?? 48 8D 8D",
+          "offset": 11
+        }
+      ]
+    },
+    "ui/PregameMainMenu.PlayEntryCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PregameMainMenu",
+            "size": 10141
+          },
+          "pattern": "E8 ?? ?? ?? ?? 84 C0 74 ?? 80 BD ?? ?? ?? ?? 00 74 ?? 66 C7 47 54 03 00 EB ?? BA 08 00 00 00"
+        }
+      ]
+    },
+    "ui/MapControlHints.TravelCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapControlHints",
+            "size": 2733
+          },
+          "pattern": "E8 ?? ?? ?? ?? 40 38 B5 ?? ?? ?? ?? 75 ?? 39 73 18 74 ?? B3 01 EB"
+        }
+      ]
+    },
+    "ui/MapTravelNote.TravelCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapTravelNote",
+            "size": 885
+          },
+          "pattern": "0F B6 92 46 07 00 00 E8 ?? ?? ?? ?? 44 38 B5 ?? ?? ?? ?? 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "ui/MaterialCatalog.HintBarCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MaterialCatalog",
+            "size": 3581
+          },
+          "pattern": "44 88 75 38 E8 ?? ?? ?? ?? BF 10 00 00 00 48 8D 8D",
+          "offset": 4
+        }
+      ]
+    },
+    "ui/PlaySelectMenu.TileFocusCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlaySelectMenu",
+            "size": 3808
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B0 01 48 8D 95 ?? ?? ?? ?? 48 8D 4C 24 30"
+        }
+      ]
+    },
+    "ui/PlaySelectMenu.TileSizeCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlaySelectMenu",
+            "size": 3808
+          },
+          "pattern": "48 B8 8A 7D 5C 07 CA D9 BD 37 48 8D 4D ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 48 8B 4D ?? 45 0F 14 D0 66 4C 0F 7E D2 E8",
+          "offset": 37
+        }
+      ]
+    },
+    "ui/PlaySelectMenu.JoinTileSizeCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlaySelectMenu",
+            "size": 3808
+          },
+          "pattern": "48 B8 25 CE 44 A4 6B 0D 0A 30 48 8D 4D ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 48 8B 4D ?? 66 4C 0F 7E D2 E8",
+          "offset": 33
+        }
+      ]
+    },
+    "ui/SavedWorldInspector.HintBarCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/SavedWorldInspector",
+            "size": 14776
+          },
+          "pattern": "48 89 45 A8 4C 89 65 A0 E8 ?? ?? ?? ?? 48 8D 8D",
+          "offset": 8
+        }
+      ]
+    },
+    "ui/TextInputDialog.FirstFieldStateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B D8 80 B8 88 19 00 00 00 75"
+        }
+      ]
+    },
+    "ui/TextInputDialog.SecondFieldStateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "E8 ?? ?? ?? ?? 45 33 C9 4C 8D 87 A0 00 00 00 48 8D 95"
+        }
+      ]
+    },
+    "ui/TextInputDialog.ThirdFieldStateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "44 0F 44 FB E8 ?? ?? ?? ?? 80 B8 88 19 00 00 00",
+          "offset": 4
+        }
+      ]
+    },
+    "ui/TextInputDialog.ButtonRowEndCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "48 8D 4D 00 E8 ?? ?? ?? ?? 80 BD ?? ?? ?? ?? 00 48 8B B4 24",
+          "offset": 4
+        }
+      ]
+    },
+    "ui/TextInputDialog.FourthFieldStateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "49 8B D4 E8 ?? ?? ?? ?? 80 B8 88 19 00 00 00 74",
+          "offset": 3
+        }
+      ]
+    },
+    "ui/TextInputDialog.FifthFieldStateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/TextInputDialog",
+            "size": 4918
+          },
+          "pattern": "E8 ?? ?? ?? ?? C6 80 88 19 00 00 00 EB ?? 48 8B 0D"
+        }
+      ]
+    },
+    "players/LocalTravelRefusal.TravelCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/LocalTravelRefusal",
+            "size": 63
+          },
+          "pattern": "0F B6 92 46 07 00 00 E8 ?? ?? ?? ?? 48 8B C3 48 83 C4 20",
+          "offset": 7
+        }
+      ]
+    },
+    "ui/PlaySelectMenu.SessionStarterTileCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlaySelectMenu",
+            "size": 3808
+          },
+          "pattern": "48 B8 8A 7D 5C 07 CA D9 BD 37 48 8D 4D ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 48 8B 4D ??",
+          "offset": 19
+        }
+      ]
+    },
+    "client/CursorSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 41 54 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 41 B8 20 02 00 00"
+        }
+      ]
+    },
+    "client/CursorSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/CursorSystem",
+            "size": 7793
+          },
+          "pattern": "4C 8B E1 E8 ?? ?? ?? ?? 41 B8 20 02 00 00 48 8D 95",
+          "offset": 3
+        }
+      ]
+    },
+    "items/ActionbarSetupSystem": {
+      "find": [
+        {
+          "pattern": "40 55 48 81 EC ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 54 24 30 48 8B E9 E8"
+        }
+      ]
+    },
+    "items/ActionbarSetupSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/ActionbarSetupSystem",
+            "size": 416
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "visuals/CollectionModelsSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 56 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 78 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "visuals/CollectionModelsSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/CollectionModelsSystem",
+            "size": 1388
+          },
+          "pattern": "48 8B F1 E8 ?? ?? ?? ?? 41 B8 78 00 00 00 48 8D 54 24 30",
+          "offset": 3
+        }
+      ]
+    },
+    "items/InventorySetupSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D 6C 24 88 48 81 EC ?? ?? ?? ?? 41 B8 A0 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "items/InventorySetupSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventorySetupSystem",
+            "size": 1537
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 A0 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "items/InventorySetupInitSystem": {
+      "find": [
+        {
+          "pattern": "48 89 7C 24 18 55 48 8B EC 48 83 EC 70 41 B8 40 00 00 00 48 8D 55 C0"
+        }
+      ]
+    },
+    "items/InventorySetupInitSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventorySetupInitSystem",
+            "size": 288
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 55 C0 48 8B CF"
+        }
+      ]
+    },
+    "ui/UnlockedRecipesSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 56 41 55 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 40 00 00 00"
+        }
+      ]
+    },
+    "ui/UnlockedRecipesSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/UnlockedRecipesSystem",
+            "size": 2224
+          },
+          "pattern": "48 8D 55 90 48 8B F1 E8 ?? ?? ?? ?? 48 8B 4D 98",
+          "offset": 7
+        }
+      ]
+    },
+    "preview/LocalProducer.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 68 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "world/ShroudSet": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 20 89 54 24 10 57 41 56 41 57 48 83 EC 20 83 79 {world/shroud.count:d8} 00 41 0F B6 F0 4C 8B 59 {world/shroud.capacity:d8} 4C 8B F9 75 ?? 4C 8D 41 18 EB ?? 48 8B 79 {world/shroud.occupied:d8}"
+        }
+      ]
+    },
+    "@world/ShroudSet.Keys": {
+      "find": [
+        {
+          "scope": { "symbol": "world/ShroudSet", "size": 128 },
+          "pattern": "49 8B 5F {world/shroud.keys:d8}"
+        }
+      ]
+    },
+    "world/ShroudUpdate": {
+      "find": [
+        {
+          "pattern": "4C 8B DC 53 41 55 48 81 EC ?? 00 00 00 4C 8B 69 08 33 C0 49 89 73 ?? 0F 57 C0 49 89 7B"
+        }
+      ]
+    },
+    "saves/CheckHeader": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D 6C 24 ?? 48 81 EC ?? 00 00 00 48 8B 51 08 4C 8B F9 48 83 C1 08 48 83 FA 30 73"
+        }
+      ]
+    },
+    "saves/Start": {
+      "find": [
+        {
+          "pattern": "4C 8B DC 49 89 5B 08 49 89 6B 10 49 89 73 18 49 89 7B 20 41 56 48 83 EC 40 4C 8B 54 24 70 48 8B FA 49 8B D8"
+        }
+      ]
+    },
+    "build/TilePoll": {
+      "find": [
+        {
+          "pattern": "44 8B 82 00 01 00 00 4C 8B C9 44 3B 82 40 01 00 00 75 15 8B 82 80 00 00 00 90 89 82 40 01 00 00"
+        }
+      ]
+    },
+    "build/TileReads": {
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 55 41 56 41 57 48 8D AC 24 C0 BF FF FF B8 40 41 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8D 99 00 02 00 00"
+        }
+      ]
+    },
+    "render/FogModelLoad": {
+      "find": [
+        {
+          "pattern": "48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 8B 02 33 FF 0F 29 B4 24"
+        }
+      ]
+    },
+    "render/FogModelUpdate": {
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? 00 00 00 4C 8B 71 08 45 33 E4 8B 02 0F 57 C0 8B 59 78"
+        }
+      ]
+    },
+    "ui/MapPictureJob": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 B8 70 32 00 00 E8 ?? ?? ?? ?? 48 2B E0"
+        }
+      ]
+    },
+    "ui/MapPictureCopy": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 41 56 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 83 B9 A0 05 00 00 04 4C 8B F1"
+        }
+      ]
+    },
+    "ui/MapPicture": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B 41 10 4D 8B C8 48 8B DA 45 33 C0 49 8B D1 48 8B 48 58 48 8B 89 ?? ?? 00 00 E8 ?? ?? ?? ?? 89 03"
+        }
+      ]
+    },
+    "ui/HudShroudMessage": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 20 55 56 57 41 56 41 57 48 8D A8 88 FB FF FF 48 81 EC 50 05 00 00 0F 29 70 C8 48 8B FA"
+        }
+      ]
+    },
+    "ui/ShroudSounds": {
+      "find": [
+        {
+          "pattern": "40 56 57 41 56 48 83 EC 30 4C 8B 05 ?? ?? ?? ?? 48 8B F9 48 89 5C 24 58 48 89 6C 24 60 4C 89 7C 24 68 49 8B B0 D0 00 00 00"
+        }
+      ]
+    },
+    "ui/PlaySoundPaused": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 48 8B F1 49 8B D8 48 8B 0D ?? ?? ?? ?? 48 8B 81 D0 00 00 00 48 8B 38 48 85 FF"
+        }
+      ]
+    },
+    "quests/PlayerHas": {
+      "find": [
+        {
+          "pattern": "40 57 48 83 EC 20 41 FF C8 48 8B FA 41 81 F8 FE 03 00 00 76 11 80 B9 D2 00 00 00 00 75 08 32 C0 48 83 C4 20 5F C3 80 B9 D2 00 00 00 00 48 89 5C 24 30 48 8B 99 98 00 00 00"
+        }
+      ]
+    },
+    "assets/ResourceGet": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 40 48 8B D9 45 85 C0 75 15 33 C0 0F 57 C0 0F 11 01 48 89 41 10 48 8B C1 48 83 C4 40 5B C3 48 8B 82 E8 07 00 00"
+        }
+      ]
+    },
+    "assets/ResourceRelease": {
+      "find": [
+        {
+          "pattern": "48 8B 81 F0 07 00 00 48 85 C0 74 03 48 FF E0 C3 C2 00 00"
+        }
+      ]
+    },
+    "ui/PinEditor": {
+      "find": [
+        {
+          "pattern": "48 89 54 24 10 55 53 41 54 41 55 41 56 48 8D AC 24 D0 F4 FF FF 48 81 EC 30 0C 00 00 48 8B 05 ?? ?? ?? ?? 4C 8B E1"
+        }
+      ]
+    },
+    "ui/AltarRename": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 55 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 49 8B F0 8B DA 85 D2 75 07 32 C0 E9 ?? ?? 00 00"
+        }
+      ]
+    },
+    "ui/LootHud": {
+      "find": [
+        {
+          "pattern": "40 55 56 41 57 48 8D AC 24 80 D5 FF FF B8 80 2B 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B 05 ?? ?? ?? ?? 45 33 FF"
+        }
+      ]
+    },
+    "ui/ItemView": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 48 8D AC 24 E0 FE FF FF 48 81 EC 20 02 00 00 48 8B D9 4C 8D 45 80"
+        }
+      ]
+    },
+    "world/ShroudRootGone": {
+      "comment": "server_remove_fog_init. Both removal programs have the same code apart from call distances. The preceding return and padding distinguish them on the client.",
+      "find": [
+        {
+          "pattern": "84 C0 0F 85 4D FF FF FF 48 8B 5C 24 70 48 83 C4 60 5F C3 CC CC 40 53 48 83 EC 40 41 B8 18 00 00 00 48 8D 54 24 20 48 8B D9 E8 ?? ?? ?? ?? 41 B8 18 00 00 00 48 8D 54 24 20 48 8B CB E8 ?? ?? ?? ?? 84 C0 74 2B",
+          "offset": 21
+        }
+      ]
+    },
+    "world/ShroudRootGone.ClearCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ShroudRootGone",
+            "size": 97
+          },
+          "pattern": "48 8B 54 24 28 45 33 C0 48 8B 4C 24 30 8B 12 E8 ?? ?? ?? ?? 41 B8 18 00 00 00",
+          "offset": 15
+        }
+      ]
+    },
+    "world/ShroudClientRootGone": {
+      "comment": "client_remove_fog_init. Both removal programs have the same code apart from call distances. The preceding return and padding distinguish them on the client.",
+      "find": [
+        {
+          "pattern": "84 C0 75 A3 48 83 C4 70 5B C3 CC CC CC CC CC CC CC CC CC CC CC CC CC 40 53 48 83 EC 40 41 B8 18 00 00 00 48 8D 54 24 20 48 8B D9 E8 ?? ?? ?? ?? 41 B8 18 00 00 00 48 8D 54 24 20 48 8B CB E8 ?? ?? ?? ?? 84 C0 74 2B",
+          "offset": 23
+        }
+      ]
+    },
+    "world/ShroudClientRootGone.ClearCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ShroudClientRootGone",
+            "size": 97
+          },
+          "pattern": "48 8B 54 24 28 45 33 C0 48 8B 4C 24 30 8B 12 E8 ?? ?? ?? ?? 41 B8 18 00 00 00",
+          "offset": 15
+        }
+      ]
+    },
+    "world/ShroudStep": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 55 56 57 41 54 41 57 48 8D AC 24 00 FF FF FF 48 81 EC 00 02 00 00 48 8B F9 4C 8B FA 48 8B 89 F0 01 00 00"
+        }
+      ]
+    },
+    "world/ShroudCreate": {
+      "find": [
+        {
+          "pattern": "40 56 57 41 56 48 83 EC 70 48 8B 01 4C 8B F2 41 B1 08 C6 44 24 20 00 BA 80 05 00 00 41 B8 08 00 00 00"
+        }
+      ]
+    },
+    "world/ShroudClientStep": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 41 56 41 57 48 83 EC 70 48 8B 71 58 33 ED 44 8B B1 ?? ?? ?? 00 0F 57 C0"
+        }
+      ]
+    },
+    "world/ShroudStep.UpdateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ShroudStep",
+            "size": 425
+          },
+          "pattern": "48 8B 8F ?? ?? 00 00 E8 ?? ?? ?? ?? 4C 8B 87 ?? ?? 00 00 48 8D 4C 24",
+          "offset": 7
+        }
+      ]
+    },
+    "world/ShroudClientStep.UpdateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ShroudClientStep",
+            "size": 398
+          },
+          "pattern": "48 8B 8B ?? ?? ?? 00 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 85 F6 74 0F 48 85 FF",
+          "offset": 12
+        }
+      ]
+    },
+    "world/ShroudCreate.UpdateCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ShroudCreate",
+            "size": 804
+          },
+          "pattern": "8B 08 89 4F 10 85 C9 0F 84 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 48 8B C7",
+          "offset": 16
+        }
+      ]
+    },
+    "build/TileReads.FirstPollCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TileReads",
+            "size": 109
+          },
+          "pattern": "49 8B 97 20 01 00 00 48 8D 4D ?? E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 66 0F 1F 44 00 00 48 8B 75 ?? 48 8D 7E 44 F0 81 07 00 00 01 00",
+          "offset": 11
+        }
+      ]
+    },
+    "build/TileReads.NextPollCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TileReads",
+            "size": 273
+          },
+          "pattern": "49 8B 97 20 01 00 00 48 8D 4D ?? E8 ?? ?? ?? ?? 84 C0 0F 85 ?? FF FF FF",
+          "offset": 11
+        }
+      ]
+    },
+    "ui/MapPictureJob.CopyCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapPictureJob",
+            "size": 1217
+          },
+          "pattern": "48 8B CE E8 ?? ?? ?? ?? 48 8B CE E8 ?? ?? ?? ?? 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 11
+        }
+      ]
+    },
+    "ui/MapCanvasDraw.PictureCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapCanvasDraw",
+            "size": 2676
+          },
+          "pattern": "8D 43 08 0F 10 44 24 30 89 44 24 44 33 C0 48 89 44 24 48 C7 44 24 40 97 69 E8 F9 0F 10 4C 24 40 0F 11 44 24 58 0F 11 4C 24 68 E8",
+          "offset": 42
+        }
+      ]
+    },
+    "ui/SurvivalMeters.ShroudMessageCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/SurvivalMeters",
+            "size": 3856
+          },
+          "pattern": "83 7B 24 00 74 ?? 0F 28 CF 48 8D 8D ?? ?? 00 00 E8 ?? ?? ?? ?? 49 8B D4 48 8B CB E8",
+          "offset": 27
+        }
+      ]
+    },
+    "ui/ShroudSounds.DeadlyCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShroudSounds",
+            "size": 445
+          },
+          "pattern": "0F 10 80 40 32 01 00 0F 29 44 24 20 E8 ?? ?? ?? ?? 49 8B 07 48 89 47 30",
+          "offset": 12
+        }
+      ]
+    },
+    "ui/ShroudSounds.EnterCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ShroudSounds",
+            "size": 535
+          },
+          "pattern": "49 8D 90 28 32 01 00 4D 8B 80 38 32 01 00 E8 ?? ?? ?? ?? EB 04 40 88 77 20",
+          "offset": 14
+        }
+      ]
+    },
+    "ui/MapInput.PinEditorCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapInput",
+            "size": 304
+          },
+          "pattern": "80 BE F8 00 00 00 04 0F 10 B6 E0 00 00 00 75 ?? 49 8B D6 0F 29 74 24 ?? 48 8D 4C 24 ?? E8",
+          "offset": 29
+        }
+      ]
+    },
+    "ui/LootHud.ItemViewCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/LootHud",
+            "size": 6858
+          },
+          "pattern": "F3 44 0F 5F C8 F3 44 0F 11 8D ?? ?? 00 00 E8 ?? ?? ?? ?? 48 8D 8D ?? ?? 00 00 E8",
+          "offset": 14
+        }
+      ]
+    },
+    "ui/ItemDetail.TextColumnEndCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ItemDetail",
+            "size": 6236
+          },
+          "pattern": "45 33 FF 41 BD 01 00 00 00 48 8D 8D ?? ?? 00 00 E8",
+          "offset": 16
+        }
+      ]
+    }
+  },
+  "features": {
+    "render.primary_frame": {
+      "symbols": ["@render/PrimaryFrameCaller", "render/PrimaryFrame", "render/PrimaryFrame.PrimaryViewCall"]
+    }
+  }
+}

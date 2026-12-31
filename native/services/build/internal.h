@@ -171,6 +171,9 @@ void fog_debug_push(double x, double y, double z, double side, int max_level, in
 void water_store_dynamic_install();  // kiln_plugin_main, after voxel_store_dynamic_install: hook WaterHeapCreate/WaterUsedBudget
 // The lab debug channel's water commands (waterstore, waterwatch, waterballast, waterfill; tick thread); false: not one of them.
 bool water_store_debug(const std::string& cmd, std::istringstream& in);
+// ---- room for more animated bodies when a mod or a limits value asks (body_store.cpp, docs/re/build.md §20) ----
+void body_store_install() noexcept;  // kiln_plugin_main: registers kiln.bodies; hooks nothing until something asks
+bool body_store_debug(const std::string& cmd, std::istringstream& in);  // the lab debug channel's bodystore, bodyballast
 // ---- sleeping water the game would never wake again (water_wake.cpp, docs/re/world.md "Waking a sleeping chunk") ----
 void water_wake_install() noexcept;  // kiln_plugin_main: hook WaterMaintenance
 void water_wake_debug();             // the lab debug channel's waterstore (tick thread)
@@ -199,9 +202,11 @@ void terrain_budget_charge(double ms);
 bool regions_save_running(); // a confirmed load of the current world, never a count of process steps
 bool regions_lifecycle_safe(); // installed world-stop observer AND a functioning core destroy hook
 void regions_ready();    // on_ready
-void regions_keep(const int32_t origin[3], const uint32_t dims[3]);      // tick: chunks of a committed write
-void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge);  // write_blocks: once a call
-size_t regions_release(const int32_t origin[3], const uint32_t dims[3]);  // chunks inside the box, forgotten
+// `mod`: the id of the mod the chunks are kept for; "" = not known (as every record from before 1.0.2).
+void regions_keep(const int32_t origin[3], const uint32_t dims[3], std::string_view mod);  // tick: chunks of a committed write
+void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge, std::string_view mod);  // write_blocks: once a call
+// The chunks the box touches, forgotten for `mod` (and those of no known mod), or for every mod.
+RegionRelease regions_release(const int32_t origin[3], const uint32_t dims[3], std::string_view mod, bool every_mod);
 void regions_flush();    // Pre: write regions.json when it changed
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes);
 std::vector<KeptChunk> regions_kept_chunks();  // since 0.2.0-dev.33.2: a copy of the kept chunks, ascending (x, y, z)

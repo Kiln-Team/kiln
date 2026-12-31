@@ -16,7 +16,7 @@ internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotVie
     {
         w.UInt32(m.View).UInt32(m.Seq).Byte((byte)m.Result).Byte((byte)m.Slots.Length);
         foreach (var s in m.Slots)
-            w.String(s.FullId).String(s.DisplayName).String(s.Group).UInt32(s.Icon.Value).UInt32(s.Item.Value).Int32(s.Count).Int32(s.Level);
+            w.String(s.FullId).String(s.SentName).String(s.SentGroup).UInt32(s.Icon.Value).UInt32(s.Item.Value).Int32(s.Count).Int32(s.Level);
         w.UInt16((ushort)m.Pack.Length);
         foreach (var p in m.Pack) w.UInt32(p.Item.Value).Int32(p.Count).Int32(p.Level).UInt32(p.Fits);
     }
@@ -35,7 +35,7 @@ internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotVie
             var s = new ExtraEquipmentSlotView(r.String(StorageNative.KeyMax), r.String(EquipmentText.MaxBytes), r.String(EquipmentText.MaxBytes),
                 new(r.UInt32()), new(r.UInt32()), r.Int32(), r.Int32());
             if (!PlayerStorage.FullKeyRule.IsMatch(s.FullId) || s.FullId.Contains('\n') || !ids.Add(s.FullId) ||
-                !EquipmentText.Valid(s.DisplayName) || !EquipmentText.Valid(s.Group) || s.Icon.IsNone ||
+                !EquipmentText.Valid(s.SentName) || !EquipmentText.Valid(s.SentGroup) || s.Icon.IsNone ||
                 s.Count < 0 || s.Item.IsNone != (s.Count == 0) || s.Level < 0)
                 throw new NetFormatException("Invalid equipment slot");
             slots[i] = s;
@@ -51,7 +51,7 @@ internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotVie
             pack[i] = p;
         }
         StorageMirrorUpdate.Padding(ref r);
-        return new(view, seq, slots, pack, result);
+        return new(view, seq, CosmeticGliderSlot.GroupSlots(slots), pack, result);
     }
 
     internal bool Allows(int slot, int choice) =>
@@ -132,8 +132,8 @@ internal sealed record EquipmentSnapshot((ExtraEquipmentSlot Slot, InventorySlot
         Sources.AsSpan().SequenceEqual(other.Sources) && Choices.AsSpan().SequenceEqual(other.Choices);
 
     internal EquipmentSheet Sheet(uint view, uint seq, ItemsStatus result) => new(view, seq,
-        [.. Slots.Select(s => new ExtraEquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
-            s.Cell.Item, s.Cell.Count, s.Cell.Level))], Choices, result);
+        CosmeticGliderSlot.GroupSlots([.. Slots.Select(s => new ExtraEquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
+            s.Cell.Item, s.Cell.Count, s.Cell.Level))]), Choices, result);
 }
 
 internal static partial class PlayerStorageMirror
@@ -162,12 +162,13 @@ internal static partial class PlayerStorageMirror
         _channel?.SendToServer(new EquipmentAck(m.View, m.Seq));
     }
 
-    internal static bool PickEquipment(EquipmentSheet shown, int slot, int choice)
+    internal static bool PickEquipment(EquipmentSheet shown, int slot, int choice, bool remoteOnly = false)
     {
         if (!ReferenceEquals(Sheet, shown) || !shown.Allows(slot, choice)) return false;
         var link = _link ?? LocalSheet;
         var pick = new EquipmentPick(shown.View, shown.Seq, slot, choice);
         if (!link.Hosting) return link.SendEquipmentPick(pick);
+        if (remoteOnly) return false; // A world transition must never redirect a remote submit into the host queue.
         var player = link.LocalPlayer;
         if (player.IsNone || SheetPicks.Count >= MaxLocalPicks) return false;
         SheetPicks.Enqueue((player, pick));
@@ -219,12 +220,21 @@ internal static partial class PlayerStorageMirror
         }
     }
 
-    internal static void HandleEquipment(EntityId player, EquipmentPick pick)
+    // The Equipment Manager's pick in a hosted world: checked as every other pick, on the tick thread in this step.
+    // Through SheetPicks it could wait for the end of a pause and run then.
+    internal static bool PickHostedEquipment(EntityId player, EquipmentSheet shown, int slot, int choice) =>
+        Game.IsTickThread && ReferenceEquals(Sheet, shown) &&
+        Views.TryGetValue(player.Value, out var view) && view.Local && ReferenceEquals(view.Equipment.Sent, shown) &&
+        TryHandleEquipment(player, new(shown.View, shown.Seq, slot, choice));
+
+    internal static void HandleEquipment(EntityId player, EquipmentPick pick) => TryHandleEquipment(player, pick);
+
+    private static bool TryHandleEquipment(EntityId player, EquipmentPick pick)
     {
         if (player.IsNone || !Views.TryGetValue(player.Value, out var view) || pick.View != view.Id ||
             view.Equipment is not { Pending: null, Sent: { } sheet } state || pick.Seq != sheet.Seq ||
             !sheet.Allows(pick.Slot, pick.Choice) || Players.Find(player) is not { InGame: true } live ||
-            live.Handle != view.Handle || live.JoinedStep != view.Joined || live.AccountId != view.Account) return;
+            live.Handle != view.Handle || live.JoinedStep != view.Joined || live.AccountId != view.Account) return false;
         var (slot, cell) = state.Snapshot.Slots[pick.Slot];
         var from = pick.Choice == -1 ? null : state.Snapshot.Sources[pick.Choice];
         var outer = ModAttribution.Capture();
@@ -239,5 +249,6 @@ internal static partial class PlayerStorageMirror
             state.Pending = Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, MoveKind.Stack, player, default, e.Message));
         }
         finally { outer.Restore(); }
+        return true;
     }
 }

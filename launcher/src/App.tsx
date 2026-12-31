@@ -12,6 +12,7 @@ import { ServersIndex } from "./shell/ServersIndex";
 import PlayPage from "./pages/PlayPage";
 import { NexusRoute } from "./components/NexusGate";
 import { CommunityRoute } from "./community/CommunityPage";
+import { pageRoutes } from "./modInstall";
 
 // Non-Play desktop routes load lazily so cold start to Play (and Steam Deck mode) does not eagerly parse every page.
 const ModsLayout = lazy(() => import("./pages/profiles/ProfileLayout"));
@@ -73,6 +74,7 @@ export default function App() {
       <Route path="deck/*" element={<Suspense fallback={null}><DeckApp /></Suspense>} />
       <Route element={<AppShell />}>
         <Route index element={<PlayPage />} />
+        {pageRoutes()}
         {/* the advanced views of the loaded profile's mods; the main list (Play) is where mods are seen and switched */}
         <Route path="mods" element={<ModsLayout />}>
           <Route index element={<Navigate to="order" replace />} />

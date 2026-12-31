@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.ObjectModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
 
 /// <summary>A bend about an axis that turns with the joint above. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-[Experimental("KILNX039")]
 public sealed record LegHingeBlock
 {
     /// <summary>Right-hand rotation axis as it lies in the standing rig. It turns along with the joint above. Required when the two links at rest are straight.</summary>
@@ -21,7 +19,6 @@ public sealed record LegHingeBlock
 }
 
 /// <summary>One chain in <see cref="FeetBlock.Plans"/>. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-[Experimental("KILNX039")]
 public sealed record LegPlanBlock
 {
     /// <summary>Every interior joint, keyed by its exact name. The top is a ball joint.</summary>
@@ -113,7 +110,6 @@ public sealed record LegPlanBlock
 }
 
 /// <summary>How the client placed a leg in the last completed step. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-[Experimental("KILNX039")]
 public enum FootPlanState
 {
     /// <summary>No landing is known for this leg: the game's own pose shows, Kiln is easing back to it, or this foot has
@@ -126,7 +122,6 @@ public enum FootPlanState
 }
 
 /// <summary>A fresh per-leg observation. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-[Experimental("KILNX039")]
 public readonly struct FootLanding
 {
     internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, float blendWeight,
@@ -153,13 +148,13 @@ public static partial class CreatureFeet
 {
     /// <summary>Plan for a zero-based leg in <see cref="FeetBlock.Legs"/> at the last client Post. An absent or stale
     /// plan reads Fallback with no point. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-    [Experimental("KILNX039"), ClientOnly, AnyThread, RequiresCapability("creatures.leg_solver")]
+    [ClientOnly, AnyThread, RequiresCapability("creatures.leg_solver")]
     public static FootLanding Landing(EntityId creature, int leg) => LegPlans.Landing(creature, leg);
 
     /// <summary>Reads one client Post snapshot in leg order. Reuse an eight-entry buffer. Returns the number
     /// of legs or zero without an evaluated pose, on a server or if the destination is too short.
     /// Unused entries are cleared. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-    [Experimental("KILNX039"), ClientOnly, AnyThread, RequiresCapability("creatures.leg_solver")]
+    [ClientOnly, AnyThread, RequiresCapability("creatures.leg_solver")]
     public static int Landings(EntityId creature, Span<FootLanding> destination) => LegPlans.Read(creature, destination);
 }
 

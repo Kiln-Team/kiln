@@ -1,9 +1,11 @@
 # Update checks for mods
 
-Kiln can tell a player that a newer version of an installed mod is published. It tells, with a link to the page; it
-never downloads or installs a version. Two things run a check: the launcher (above the mod list, and once a day when
-the player switches that on; [../launcher/catalog.md](../launcher/catalog.md), "Update notices") and
-`kiln updates check` ([cli.md](cli.md)). Nothing in the game makes a request.
+Kiln can tell a player that a newer version of an installed mod is published. Two things run a check: the launcher
+(above the mod list, and once a day when the player switches that on, about every hour while mods update by themselves;
+[../launcher/catalog.md](../launcher/catalog.md), "Update notices") and `kiln updates check` ([cli.md](cli.md)). A check
+only reads: it downloads nothing and installs nothing. The launcher that updates itself can then install the version
+it found ([what a release needs for that](../launcher/catalog-authors.md#updates-from-github-releases)); the launcher
+from Nexus Mods and `kiln` give a link to the page. Nothing in the game makes a request.
 
 ## Making your mod checkable
 Publish releases on GitHub and name the repository in the mod's root manifest (`kiln.mod.json`, `native.json`, or a
@@ -128,8 +130,10 @@ digest: `current`. Equal version and another digest: `new-upload`. No record (a 
   Remembered in `<data>/crucible/mod-updates.json`.
 - On disk: `<data>/updates/cache.json` (the last answer per source, its ETag, waits after failures and request
   limits; at most 10 MiB, rebuilt when unreadable). A source answered within 30 minutes is not asked again by a manual
-  check (within a day by the daily one); `--refresh` asks anyway. After a failed request the next try waits 5 minutes,
-  doubling up to a day. Each request has a 10-second total deadline, including its connection and answer.
+  check; `--refresh` asks anyway. A check nobody started asks a source once a day, or again after 30 minutes for a mod
+  that updates by itself, and stops asking GitHub once half of the connection's hourly limit is used. After a failed
+  request the next try waits 5 minutes, doubling up to a day. Each request has a 10-second total deadline, including its
+  connection and answer.
 
 ## Not there yet
 - Kiln does not install an update from GitHub or Nexus Mods by itself: get it from its page and add it like any mod.

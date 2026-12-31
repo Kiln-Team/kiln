@@ -16,7 +16,8 @@ public enum ScreenSlotState
     NotOnScreen = 2,
     /// <summary>The body is drawn, but its rig puts no joint in this slot (or this game has no such slot).</summary>
     NoSuchSlot = 3,
-    /// <summary>Not a game client, or this game build or Kiln can't read where slots are (kiln.log says why).</summary>
+    /// <summary>Not a game client, or this game build or Kiln can't read where slots are (kiln.log says why). A late call of a
+    /// mod that has unloaded gets it too.</summary>
     Unavailable = 4,
 }
 
@@ -66,6 +67,7 @@ public static partial class Vfx
     public static ScreenSlot? ScreenSlotOf(EntityId body, Slot slot, out ScreenSlotState state, Vector3 offset = default)
     {
         state = ScreenSlotState.Unavailable;
+        if (!VfxCore.ReadsFor("Vfx.ScreenSlotOf")) return null;  // a late call: a gone mod's ask would keep the body watched
         if (!ScreenSlotsNative.Here) return null;
         if (body.IsNone)
         {

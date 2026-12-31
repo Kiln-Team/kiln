@@ -26,11 +26,16 @@
 #include <vector>
 
 #include "services/kiln_camera.h"
+#include "../photo_link.h"
+#include "../level_view.h"
+#include "game_functions/render.g.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_types.h"
 #include "services/game_functions_core.h"
+#include "services/client_aim.h"
+#include "services/client_input.h"
 #include "../seh.h"
 #include "../../world/flight_lead_view.h"
 
@@ -39,6 +44,17 @@ namespace kcam {
 bool seh_done(KilnCameraDone fn, const KilnCameraResult* r, void* u) { fn(r, u); return true; }
 bool seh_changed(KilnCameraChanged fn, const KilnCameraChange* r, void* u) { fn(r, u); return true; }
 }  // namespace kcam
+
+// Real input selection and aim, host memory and no building request.
+namespace kiln::building_input {
+void observe(const Observation&, const Memory&) {}
+}
+namespace kiln::guard {
+bool copy(void* dst, uintptr_t src, size_t n) {
+    std::memcpy(dst, reinterpret_cast<const void*>(src), n);
+    return true;
+}
+}
 
 static int checks;
 #define CHECK(x)                                                         \
@@ -61,6 +77,7 @@ std::string scenario;
 std::string str(KilnStr s) { return std::string(s.ptr ? s.ptr : "", s.len); }
 
 const std::map<std::string, int64_t> kConstants = {
+    {"stages/client.scene", 160}, {"stages/scene.view", 24}, {"stages/view.features", 16},
     {"camera/render.client_world", 464},     {"camera/render.pose_start", 4616872},   {"camera/render.pose_block1", 4616888},
     {"camera/render.pose_block2", 4616904},  {"camera/render.pose_tail", 4616920},    {"camera/render.near", 4616928},
     {"camera/render.far", 4616932},          {"camera/render.selected_fov", 4616936}, {"camera/render.proj_aspect", 4625336},
@@ -95,7 +112,11 @@ KilnResult KILN_CALL wrap_subscribe_tap(KilnOwner owner, const KilnGameFuncTapDe
     return orig_subscribe_tap(owner, desc, fn, user, out);
 }
 
-KilnResult KILN_CALL subscribe_owner(KilnOwner, KilnOwnerRetiringFn, void*, KilnHandle* h) {
+KilnOwnerRetiringFn retire{};
+void* retire_user{};
+KilnResult KILN_CALL subscribe_owner(KilnOwner, KilnOwnerRetiringFn fn, void* user, KilnHandle* h) {
+    retire = fn;
+    retire_user = user;
     *h = 99;
     return KILN_OK;
 }
@@ -273,6 +294,26 @@ KilnTickFn client_pre = nullptr, server_pre = nullptr;
 void* client_pre_user = nullptr;
 bool live = false;
 
+namespace ca = kiln::client_aim;
+namespace ci = kiln::client_input;
+constexpr ca::Layout input_layout{32, 56};
+int64_t now_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+bool input_ready = true;
+KilnClientAimInternalApi aim_table{
+    {sizeof(KilnClientAimInternalApi), KILN_CLIENT_AIM_INTERNAL_VERSION},
+    +[](const char**) -> uint32_t { return input_ready; },
+    +[](const char**) -> KilnResult {
+        ci::set_aim_consumer(+[](uintptr_t record, uintptr_t, uintptr_t, KilnEntity entity, uint32_t session, uint32_t version) {
+            ca::visit({record, entity, session, version}, now_ns(), input_layout, ci::guarded_memory());
+        });
+        return KILN_OK;
+    },
+    +[](const KilnClientAimPose* p) -> KilnResult { return ca::publish(*p, true, ci::selection().entity); },
+    &ca::clear, &ca::stats,
+};
+
 // kiln-world's lean of a ridden mount (services/world/flight_lead_view.h): how far the horse on the screen is beside the
 // server's one, in metres. 0: it leads nothing.
 double led_metres = 0;
@@ -285,6 +326,7 @@ const kw::flight_lead::Table lead_table{{sizeof(kw::flight_lead::Table), 1}, nul
 
 const void* KILN_CALL service(KilnStr name, uint32_t) {
     const std::string n = str(name);
+    if (n == KILN_CLIENT_AIM_INTERNAL_SERVICE && (scenario == "aim" || scenario == "aim-incomplete")) return &aim_table;
     if (n == KILN_HOOKS_SERVICE) return &hooks_table;
     if (n == KILN_GATE_FUNCTIONS_SERVICE) return scenario == "no-mid2" ? nullptr : &gf_table;
     if (n == KILN_CAPS_SERVICE) return &caps_table;
@@ -293,7 +335,14 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
     if (n == kw::flight_lead::kService) return &lead_table;
     return nullptr;  // no kiln.world, no kiln.players: no server Mode here
 }
+const kphoto::Api* photos{};
 KilnResult KILN_CALL publish(KilnOwner, KilnStr name, const void* t) {
+    if (str(name) == kphoto::service) {
+        const auto& p = *static_cast<const kphoto::Api*>(t);
+        photos = &p;
+        CHECK(p.header.size == sizeof p && p.reserve && p.valid && p.release && p.selected && p.captured);
+        return KILN_OK;
+    }
     CHECK(str(name) == "kiln.camera");
     camera = static_cast<const KilnCameraApi*>(t);
     return KILN_OK;
@@ -302,7 +351,14 @@ bool KILN_CALL feature(KilnStr name) {
     const std::string n = str(name);
     return !(scenario == "pose-row-off" && n == "camera.local_pose") && !(scenario == "no-cells" && n == "build.read");
 }
-void KILN_CALL log(KilnOwner, int32_t, KilnStr) {}
+unsigned distance_warnings{}, radius_warnings{}, slope_warnings{}, shading_warnings{};
+void KILN_CALL log(KilnOwner, int32_t type, KilnStr message) {
+    if (type != KILN_LOG_WARN) return;
+    if (str(message).find("over 400 m") != std::string::npos) ++distance_warnings;
+    if (str(message).find("over 120 m") != std::string::npos) ++radius_warnings;
+    if (str(message).find("cut slope") != std::string::npos) ++slope_warnings;
+    if (str(message).find("Voxel shading") != std::string::npos) ++shading_warnings;
+}
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 bool KILN_CALL on_thread(uint32_t kind) { return kind == KILN_WORLD_CLIENT || kind == KILN_WORLD_SERVER; }
 uintptr_t KILN_CALL world(uint32_t kind) { return kind == KILN_WORLD_CLIENT && live ? kWorld : 0; }
@@ -358,6 +414,174 @@ void pre() {
 // ---- a renderer the hooks read ----
 std::vector<uint8_t> renderer(0x469400);
 template <class T> void put(uint64_t off, T v) { std::memcpy(&renderer[off], &v, sizeof v); }
+// Route the real camera wrappers around a primary draw and a nested view.
+// Both draws use the same scene, lens and input values.
+namespace draw {
+namespace gr = kiln::gate::functions::render;
+struct Input { uint8_t ignored[56]; kphoto::View eye; };
+using View = void* (*)(void*, void*, void*, void*, void*);
+View primary{}, view{};
+void (*project)(void*, const void*){};
+void* (*mesh)(void*, const void*, void*, uint64_t){};
+void* (*brick)(void*, void*, void*){};
+unsigned links{}, seen{};
+const void* portal{};
+struct State { uint32_t pad[4]{}; uint32_t features{0x5aa5}; } state, second;
+struct Scene { uint64_t pad[3]{}; State* view{&state}; } scene, other_scene{{},&second};
+int target{}, context{};
+uint32_t original{};
+bool interrupt{}, unwind{}, replaced{}, near_plane{}, after_projection{}, leaning{};
+bool nested{};
+enum class Parts { both, cut, terrain };
+Parts parts{};
+double x{};
+bool expect_cut() { return x != 0 && !nested && !near_plane && parts != Parts::terrain; }
+bool expect_focus() { return x != 0 && !nested && parts != Parts::cut; }
+float radius{};
+kphoto::Pin pin{};
+kphoto::Draw photo{};
+kcam::level::Parameters stock{{32,128,256}, {0x1b,0x67}};
+struct Focus { int64_t pos[3]; uint8_t rest[72]; } feet{{0,0,0}, {0x42,0x55}};
+void check_focus(const void* f) {
+    int64_t centre[] = {int64_t(x * 4294967296.), 9LL << 32, -(3LL << 31)};
+    if (std::memcmp(f, expect_focus() ? centre : feet.pos, sizeof centre)) {
+        int64_t got[3];
+        std::memcpy(got,f,sizeof got);
+        std::fprintf(stderr,"step %llu, nested %d, expected x %f, got %f,%f,%f\n",
+                     static_cast<unsigned long long>(step),nested,x,got[0]/4294967296.,got[1]/4294967296.,got[2]/4294967296.);
+        CHECK(false);
+    }
+}
+void* terrain(void* o, const void* focus, void* arg, uint64_t n) {
+    CHECK(n == 95);
+    check_focus(focus);
+    auto want = stock;
+    if (expect_focus() && radius) {
+        want.radii[0] = radius;
+        want.radii[1] = float(radius * 2.6);
+        want.radii[2] = float(radius * 3.2);
+    }
+    CHECK(!std::memcmp(arg, &want, sizeof want));
+    ++seen;
+    return o;
+}
+void* bricks(void* o, void*, void* f) {
+    check_focus(f);
+    CHECK(!std::memcmp(static_cast<uint8_t*>(f)+24, feet.rest, sizeof feet.rest));
+    ++seen;
+    return o;
+}
+void projection(void* output, const void* arg) {
+    uint32_t kind{};
+    std::memcpy(&kind, arg, 4);
+    if (portal) {
+        CHECK(arg == portal && !kind);
+        return;
+    }
+    CHECK(kind == (expect_cut() ? 4u : 0u));
+    if (kind) {
+        auto* m = static_cast<float*>(output);
+        std::memcpy(m, static_cast<const uint8_t*>(arg)+4, 64);
+        for (int c = 0; c < 16; c += 4) m[c+2] = m[c+3] - m[c+2];
+    }
+    ++seen;
+}
+void* execute(void* r, void* s, void* c, void* input, void* t) {
+    CHECK(state.features == original && second.features == 0x5aa5);
+    if (after_projection) return r;
+    if (!nested) {
+        nested = true;
+        int other{};
+        CHECK(view(r,s,c,input,&other) == r);
+        nested = false;
+    }
+    auto& v = static_cast<Input*>(input)->eye;
+    kcam::level::Perspective lens{0,16.f/9,v.near_plane,v.far_plane,v.fov,{},0,1};
+    const auto before = lens;
+    auto params = stock;
+    auto focus = feet;
+    CHECK(mesh(t,focus.pos,&params,95) == t);
+    float matrix[16]{};
+    if (expect_cut()) {
+        auto other = lens;
+        other.near_plane = 6;
+        const auto copy = other;
+        portal = &other;
+        project(matrix,portal);
+        portal = nullptr;
+        CHECK(!std::memcmp(&copy,&other,sizeof other) && v.near_plane == before.near_plane);
+    }
+    project(matrix,&lens);
+    CHECK(state.features == (expect_cut() ? original & ~1u : original));
+    if (expect_cut()) {
+        // Suspend the change even when an inner view reuses the very same scene.
+        after_projection = true;
+        CHECK(view(r,&other_scene,c,input,t) == r);
+        CHECK(view(r,s,c,input,t) == r);
+        after_projection = false;
+        CHECK(state.features == (original & ~1u) && second.features == 0x5aa5);
+        if (interrupt) return nullptr;
+        if (unwind) throw 77;
+        if (replaced) state.features = 0x42;
+    }
+    CHECK(!std::memcmp(&lens,&before,sizeof lens));
+    if (expect_cut()) {
+        CHECK(v.near_plane >= (leaning ? 20 : 30) && v.near_plane < 32);
+        CHECK((matrix[2] != 0) == leaning);
+    }
+    else CHECK(v.near_plane == before.near_plane);
+    CHECK(brick(t,s,&focus) == t);
+    CHECK(!std::memcmp(&focus,&feet,sizeof feet) && !std::memcmp(&params,&stock,sizeof stock));
+    return r;
+}
+void* dispatch(void* r, void* s, void* c, void* i, void* t) { return view(r,s,c,i,t); }
+void install() {
+    gf_table.wrap = [](KilnOwner owner, uint32_t id, const KilnHookOrder*, void* fn, void** next, KilnHandle* h) -> KilnResult {
+        CHECK(owner == kService);
+        if (id == gr::view::kStableId) { view = reinterpret_cast<View>(fn); *next = reinterpret_cast<void*>(execute); }
+        else if (id == gr::brickFocus::kStableId) { brick = reinterpret_cast<decltype(brick)>(fn); *next = reinterpret_cast<void*>(bricks); }
+        else if (id == gr::sceneMesher::kStableId) { mesh = reinterpret_cast<decltype(mesh)>(fn); *next = reinterpret_cast<void*>(terrain); }
+        else return KILN_ERR_UNAVAILABLE;
+        *h = ++links;
+        return KILN_OK;
+    };
+    gf_table.wrap_call = [](KilnOwner owner, KilnStr name, const KilnHookOrder*, void* fn, void** next, KilnHandle* h) -> KilnResult {
+        CHECK(owner == kService);
+        if (str(name) == "render.primaryFrame#primaryView") { primary = reinterpret_cast<View>(fn); *next = reinterpret_cast<void*>(dispatch); }
+        else if (str(name) == "render.sceneDraw#sceneProjection") { project = reinterpret_cast<decltype(project)>(fn); *next = reinterpret_cast<void*>(projection); }
+        else return KILN_ERR_UNAVAILABLE;
+        *h = ++links;
+        return KILN_OK;
+    };
+}
+void run() {
+    CHECK(links == 5);
+    std::memcpy(&renderer[4625340], &renderer[4616928], 8);
+    Input in{};
+    std::memcpy(&in.eye.position, &renderer[4616872], 68);
+    const Input before = in;
+    if (pin.id) {
+        photo.view = in.eye;
+        photo.aspect = 16.f/9;
+        CHECK(photos->selected(pin,reinterpret_cast<uintptr_t>(renderer.data()),photo));
+        CHECK(photo.cut.enabled && photo.cut.height == 12 && photo.view.near_plane == 2);
+        CHECK((photo.cut.rise_x != 0) == leaning);
+        if (leaning) CHECK(photo.cut.point_x == 4.25 && photo.cut.point_z == -1.5 && photo.cut.rise_z == .4f);
+    }
+    int result{};
+    seen = 0;
+    original = state.features;
+    try {
+        CHECK(primary(&result,&scene,&context,&in,&target) == (interrupt ? nullptr : &result));
+        CHECK(!unwind);
+    } catch (int value) {
+        CHECK(unwind && value == 77);
+    }
+    CHECK(state.features == (replaced ? 0x42 : original) && second.features == 0x5aa5);
+    CHECK(seen == (interrupt || unwind ? 5u : 6u) && !std::memcmp(&in,&before,sizeof in));
+}
+} // namespace draw
+
 void stock_frame() {
     put<uint64_t>(464, kWorld);
     int64_t pos[3] = {0, static_cast<int64_t>(1.7 * 4294967296.0), 0};
@@ -367,6 +591,14 @@ void stock_frame() {
     std::memcpy(&renderer[4616872 + 40], scale, sizeof scale);
     const float lens[4] = {16.f / 9.f, 0.1f, 1000.f, kNaturalFov};
     std::memcpy(&renderer[4625336], lens, sizeof lens);
+    if (scenario == "level") {
+        put(160, &draw::scene);
+        put(4616872+8, 42LL << 32);
+        put(4616872+24, .70710677f);
+        put(4616872+36, .70710677f);
+        put(4616928, .1f);
+        put(4616932, 1000.f);
+    }
 }
 // One frame through the two hooks; returns the select hook's xmm6 low float.
 float frame() {
@@ -387,11 +619,18 @@ float frame() {
     std::memcpy(&fov, regs.xmm6.bytes, 4);
     put<float>(4616936, fov);  // the original store
     put<float>(4625348, fov);  // frame preparation's copy
+    if (draw::links) draw::run();
     if (const Hook* cap = hook_at(kCaptureAt)) {
         KilnRegisters c;
         std::memset(&c, 0, sizeof c);
         c.rsi = reinterpret_cast<uintptr_t>(renderer.data());
         cap->fn(&c, cap->user);
+    }
+    if (draw::pin.id) {
+        CHECK(photos->captured(draw::pin,reinterpret_cast<uintptr_t>(renderer.data()),draw::photo));
+        auto wrong = draw::photo;
+        wrong.cut.rise_z += .01f;
+        CHECK(!photos->captured(draw::pin,reinterpret_cast<uintptr_t>(renderer.data()),wrong));
     }
     return fov;
 }
@@ -426,7 +665,7 @@ uint64_t local_bits() {
 
 // what goes with the follow profile: without its target's position there is nothing to keep clear of rock, and no speed
 constexpr uint64_t kFollow = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT |
-                             KILN_CAMERA_CAP_LOCAL_TURN;
+                             KILN_CAMERA_CAP_LOCAL_TURN | KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING;
 constexpr uint64_t kWrites = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_SHAKE | KILN_CAMERA_CAP_LOCAL_KICK | kFollow;
 
 }  // namespace
@@ -444,6 +683,7 @@ int main(int argc, char** argv) {
     types_table.type_by_hash = &type_by_hash;
     types_table.type_info = &type_info;
     types_table.type_field = &type_field;
+    if (scenario == "aim-incomplete") aim_table.stats = nullptr;
     if (scenario == "bad-reflection") t_rt.size = 160;
     set_transform(render_transform, 0, 1, 0);
     set_transform(horse_transform, 10, 0, 0);
@@ -477,6 +717,17 @@ int main(int argc, char** argv) {
     };
     gf_core = std::make_unique<kiln::gate::GameFunctionsCore>(env);
     gf_table = *gf_core->table();
+    if (scenario.starts_with("level")) {
+        draw::install();
+        gf_table.find_call = [](KilnStr, KilnGameCallPointInfo* info) -> KilnResult { info->available = 1; return KILN_OK; };
+        gf_table.state = [](uint32_t id) -> uint32_t {
+            namespace gr = kiln::gate::functions::render;
+            if (id == gr::view::kStableId || id == gr::projectionMatrix::kStableId) return KILN_GF_STATE_RESOLVED;
+            if (id == gr::sceneMesher::kStableId) return scenario == "level-no-mesh" ? 0 : KILN_GF_STATE_RESOLVED;
+            if (id == gr::brickFocus::kStableId) return scenario == "level-no-brick" ? 0 : KILN_GF_STATE_RESOLVED;
+            return gf_core->table()->state(id);
+        };
+    }
     orig_subscribe_tap = gf_table.subscribe_tap;
     gf_table.subscribe_tap = &wrap_subscribe_tap;
 
@@ -507,7 +758,7 @@ int main(int argc, char** argv) {
         CHECK(hooks.empty());
         CHECK(local_bits() == 0);
         const uint32_t reason = scenario == "no-mid2" ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SYMBOL_MISSING;
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_kick", "camera.rendered_snapshot"}) unavailable(r, reason);
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_turn_while_looking", "camera.local_kick", "camera.rendered_snapshot"}) unavailable(r, reason);
         v.size = sizeof v;
         CHECK(camera->get_visual(&v, &why) == KILN_ERR_UNAVAILABLE);
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
@@ -516,7 +767,7 @@ int main(int argc, char** argv) {
     if (scenario == "no-capture") {
         CHECK(hooks.size() == 1 && hooks[0].at == kSelectAt);
         CHECK(local_bits() == 0);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_kick", "camera.rendered_snapshot"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_turn_while_looking", "camera.local_kick", "camera.rendered_snapshot"})
             unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "camera/VisualFrameReady");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
@@ -533,17 +784,249 @@ int main(int argc, char** argv) {
         KilnCameraLease lease = 0;
         CHECK(camera->apply(kAuthor, &q, &lease, &on_done, &d) == KILN_ERR_UNAVAILABLE && !lease);
         CHECK(local_bits() == KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_kick"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_turn_while_looking", "camera.local_kick"})
             unavailable(r, scenario == "no-client" ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SERVICE_OLDER, "kiln.client");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
     }
     available("camera.local_fov");
+    if (scenario.starts_with("level")) {
+        world_event(KILN_WORLD_STARTED, 1);
+        pre();
+        frame();
+        CHECK(local_bits() & KILN_CAMERA_CAP_LOCAL_CUT);
+        CHECK(bool(local_bits() & KILN_CAMERA_CAP_LOCAL_DETAIL) == (scenario == "level"));
+        auto q = lens(55);
+        q.parts |= KILN_CAMERA_DETAIL_CENTRE;
+        KilnCameraLease id{};
+        Done d;
+        CHECK(!draw::links);
+        CHECK(draw::state.features == 0x5aa5);
+        if (scenario != "level") {
+            CHECK(camera->apply(kAuthor, &q, &id, &on_done, &d) == KILN_ERR_UNAVAILABLE && !id && !draw::links);
+        } else {
+            q.parts |= KILN_CAMERA_CLIP | KILN_CAMERA_CUT_ABOVE;
+            q.near_plane = 2;
+            q.far_plane = 500;
+            q.cut_above = 12;
+            q.detail_centre[0] = draw::x = 170.25;
+            q.detail_centre[1] = 9;
+            q.detail_centre[2] = -1.5;
+            draw::radius = 80;
+            draw::feet.pos[0] = 170LL << 32;  // the game can use the distant eye as its own focus
+            auto start = [&] {
+                d = {};
+                CHECK(camera->apply(kAuthor, &q, &id, &on_done, &d) == KILN_OK && id);
+                pre(); frame(); pre();
+                CHECK(d.seen && d.r.ok);
+            };
+            available("camera.local_cut");
+            CHECK(!shading_warnings && rows["camera.local_cut"].text.find("Voxel shading") != std::string::npos);
+            start();
+            CHECK(shading_warnings == 1 && photos && photos->brick_status);
+            photos->brick_status(true);
+            available("camera.local_cut");
+            CHECK(rows["camera.local_cut"].text.empty());
+            photos->brick_status(false);
+            available("camera.local_cut");
+            CHECK(rows["camera.local_cut"].text.find("Voxel shading") != std::string::npos);
+            v.size = sizeof v;
+            CHECK(camera->get_visual(&v,&why) == KILN_OK && v.valid && v.near_plane == 2 && v.far_plane == 500);
+            KilnCameraLeaseInfo info{};
+            info.size = KILN_CAMERA_LEASE_INFO_CLIP_BYTES;
+            info.request.cut_above = -123;
+            CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_OK && info.request.cut_above == -123);
+            CHECK(info.request.near_plane == 2 && info.request.size == 448 && info.revision == 1);
+            draw::pin = {123,kAuthor,id,1,1,1};
+            CHECK(photos && photos->reserve(draw::pin,+[](uint64_t) {}));
+            frame();
+            photos->release(draw::pin.id);
+            draw::pin = {};
+            pre();
+            draw::state.features &= ~1u;
+            frame(); pre(); // already off
+            draw::state.features |= 1u;
+            draw::replaced = true;
+            frame(); pre(); // another writer changed the word
+            draw::replaced = false;
+            draw::state.features = 0x5aa5;
+            draw::interrupt = true;
+            frame(); pre(); // no result from the underlying draw
+            draw::interrupt = false;
+            // An unmatched capture ends the lease. Confirm a clean stock
+            // draw and take a fresh lease before testing a thrown exception.
+            auto after_break = [&] {
+                info.size = sizeof info;
+                CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_ERR_NOT_FOUND);
+                draw::x = draw::radius = 0;
+                frame(); pre();
+                draw::x = q.detail_centre[0];
+                draw::radius = 80;
+                start();
+            };
+            after_break();
+            draw::unwind = true;
+            frame(); pre();
+            draw::unwind = false;
+            after_break();
+            auto update = [&](const KilnCameraRequest& request) {
+                Done updated;
+                CHECK(camera->update(kAuthor,id,KILN_CAMERA_PRESERVE_TIMELINE,&request,&on_done,&updated) == KILN_OK);
+                pre(); frame(); pre();
+                CHECK(updated.seen && updated.r.ok);
+            };
+            draw::feet.pos[0] = 0;
+            q.detail_centre[0] = draw::x = 72; // pan back through the threshold
+            update(q);
+            q.detail_centre[0] = draw::x = 4.25;
+            draw::radius = 0;
+            update(q);
+            q.parts |= KILN_CAMERA_DETAIL_RADIUS;
+            q.detail_radius = draw::radius = 120;
+            update(q);
+            info.size = sizeof info;
+            CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_OK && info.revision == 4);
+            CHECK(info.request.detail_centre[0] == draw::x && info.request.detail_radius == 120);
+            CHECK(!distance_warnings && !radius_warnings);
+            auto ramp = q;
+            ramp.parts |= KILN_CAMERA_CUT_SLOPE;
+            ramp.cut_point_x = 4.25;
+            ramp.cut_point_z = -1.5;
+            ramp.cut_rise_x = ramp.cut_rise_z = .4f;
+            draw::leaning = true;
+            update(ramp);
+            CHECK(camera->lease_info(id,&info,nullptr,0) == KILN_OK && info.revision == 5);
+            CHECK(info.request.cut_point_x == 4.25 && info.request.cut_rise_x == .4f);
+            draw::pin = {124,kAuthor,id,5,1,1};
+            CHECK(photos->reserve(draw::pin,+[](uint64_t) {}));
+            frame();
+            photos->release(draw::pin.id);
+            draw::pin = {};
+            pre();
+            ramp.cut_above = 42; // 1.1 m vertically from the eye, less than 1 m normally
+            draw::near_plane = true;
+            update(ramp);
+            ramp.cut_above = 50; // under the ramp
+            update(ramp);
+            CHECK(slope_warnings == 1 && shading_warnings == 1);
+            draw::near_plane = draw::leaning = false;
+            auto only = q;
+            only.parts &= ~(KILN_CAMERA_CLIP | KILN_CAMERA_LENS);
+            only.lens_source = KILN_CAMERA_LENS_NONE;
+            only.fov_y_degrees = 0;
+            only.detail_centre[0] = draw::x = 410;
+            only.detail_radius = draw::radius = 140;
+            update(only);
+            frame(); pre();
+            CHECK(distance_warnings == 1 && radius_warnings == 1);
+            CHECK(camera->get_visual(&v,&why) == KILN_OK && v.valid && v.near_plane == .1f && v.far_plane == 1000);
+            only.parts = KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS;
+            draw::parts = draw::Parts::terrain;
+            update(only);
+            only.parts = KILN_CAMERA_CUT_ABOVE;
+            draw::parts = draw::Parts::cut;
+            update(only);
+            CHECK(distance_warnings == 1 && radius_warnings == 1);
+            draw::parts = draw::Parts::both;
+            draw::x = draw::radius = 0;
+            update(lens(55));
+            draw::x = q.detail_centre[0];
+            draw::radius = 120;
+            update(q);
+            auto end = [&](KilnOwner owner) {
+                Done ended;
+                CHECK(camera->end(owner,id,&on_done,&ended) == KILN_OK);
+                draw::x = draw::radius = 0;
+                pre(); frame(); pre();
+                CHECK(ended.seen && ended.r.ok);
+            };
+            end(kAuthor);
+            draw::x = q.detail_centre[0];
+            draw::radius = 120;
+            start();
+            auto replacement = lens(70);
+            replacement.priority = q.priority + 1;
+            Done won;
+            CHECK(camera->apply(kAuthor+1,&replacement,&id,&on_done,&won) == KILN_OK);
+            draw::x = draw::radius = 0;
+            pre(); frame(); pre();
+            CHECK(won.seen && won.r.ok);
+            end(kAuthor+1);
+            draw::x = q.detail_centre[0];
+            draw::radius = 120;
+            start();
+            world_event(KILN_WORLD_STOPPING,1);
+            draw::x = draw::radius = 0;
+            frame();
+            world_event(KILN_WORLD_STARTED,2);
+            pre(); frame();
+            draw::x = q.detail_centre[0];
+            draw::radius = 120;
+            start();
+            retire(kAuthor,retire_user);
+            draw::x = draw::radius = 0;
+            pre(); frame();
+        }
+        std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
+        return 0;
+    }
+    if (scenario == "aim") {
+        available("camera.local_aim");
+        world_event(KILN_WORLD_STARTED, 7);
+        ci::publish(1, 7);
+        pre();
+        KilnCameraKey key{};
+        key.pose.position[0] = 8.25;
+        key.pose.rotation[1] = key.pose.rotation[3] = 0.70710677f;
+        auto q = lens(0);
+        q.parts = KILN_CAMERA_PATH;
+        q.lens_source = KILN_CAMERA_LENS_NONE;
+        q.input_policy = KILN_CAMERA_AIM_TOO;
+        q.keys = &key;
+        q.key_count = 1;
+        Done d;
+        KilnCameraLease lease = 0;
+        CHECK(camera->apply(kAuthor, &q, &lease, &on_done, &d) == KILN_OK && lease);
+        frame();
+        pre();
+        CHECK(!d.seen);
+        uint32_t world_step = 123;
+        const uintptr_t wp = reinterpret_cast<uintptr_t>(&world_step);
+        const uintptr_t input = reinterpret_cast<uintptr_t>(&wp);
+        uint8_t record[96]{};
+        const uintptr_t address = reinterpret_cast<uintptr_t>(record);
+        record[72] = 0x55;
+        ci::visit(input, address, 2, {0, 0});
+        CHECK(!record[36]);
+        ci::set_consumer(+[](uintptr_t, uintptr_t, uintptr_t, KilnEntity, uint32_t, uint32_t) { ci::publish(2, 7); });
+        ci::visit(input, address, 1, {0, 0});
+        CHECK(!record[36]);  // a preceding callback changed the selection
+        ci::set_consumer(nullptr);
+        ci::publish(1, 7);
+        ci::visit(input, address, 1, {0, 0});
+        CHECK(!std::memcmp(record + 32, &renderer[4616872], 40) && record[72] == 0x55);
+        ca::message({address, 1, 7, world_step}, now_ns(), input_layout, ci::guarded_memory());
+        pre();
+        CHECK(d.seen && d.r.ok && d.r.frame == 1);
+        // Block the next writer. Only the message guard runs before the game copies the same record again.
+        ca::message({address, 1, 7, ++world_step}, now_ns(), input_layout, ci::guarded_memory());
+        const uint8_t original[40]{};
+        CHECK(!std::memcmp(record + 32, original, 40) && record[72] == 0x55);
+        input_ready = false;
+        pre();
+        unavailable("camera.local_aim", KILN_CAP_REASON_FAULTED);
+        CHECK((local_bits() & KILN_CAMERA_CAP_LOCAL_AIM) == 0);
+        ci::visit(input, address, 1, {0, 0});
+        CHECK(!std::memcmp(record + 32, original, 40));
+        std::printf("camera client aim: PASS (%d checks)\n", checks);
+        return 0;
+    }
+    if (scenario == "aim-incomplete") unavailable("camera.local_aim", KILN_CAP_REASON_SERVICE_OLDER);
     if (scenario == "bad-reflection" || scenario == "pose-row-off") {
         if (scenario == "bad-reflection") {
             // a path and a shake read no position: only the follow profile needs the sampler
             CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
-            for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
+            for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_turn_while_looking"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
             for (const char* r : {"camera.local_pose", "camera.local_shake"}) available(r);
         } else {
             // no place of the camera to write: no push either
@@ -554,7 +1037,7 @@ int main(int argc, char** argv) {
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
     }
-    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_kick"}) available(r);
+    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_turn_while_looking", "camera.local_kick"}) available(r);
     if (scenario == "no-cells") {
         // terrain cannot be read on this build: only staying clear of it is off, and a profile that asks for it still works
         CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_CLOSER) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
@@ -647,7 +1130,7 @@ int main(int argc, char** argv) {
         pre();
         CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
         for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_shake"}) available(r);
-        for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn"}) unavailable(r, KILN_CAP_REASON_FAULTED, "next world");
+        for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_turn", "camera.local_turn_while_looking"}) unavailable(r, KILN_CAP_REASON_FAULTED, "next world");
         // the next world starts healthy
         component_size = 176;
         world_event(KILN_WORLD_STOPPING, 1);

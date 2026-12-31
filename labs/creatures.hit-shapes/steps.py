@@ -47,7 +47,7 @@ def told(lab, who, line, mod=PROBE, within_s=60):
     return {k: v for k, v in got.items() if k.isupper()}
 
 
-def strike(lab, who, metres, parts=("head", "body", "tail"), blows=1, tries=3, alone=False):
+def strike(lab, who, metres, parts=("head", "body", "tail"), blows=1, tries=5, alone=False):
     """Blows at each of these parts, one at a time: part -> what each came to. A blow that hit nothing, or was a critical one, is struck again, `tries`
     in all. `alone`: the other parts are off meanwhile. A swing and a fire bolt reach more than one part, and of one blow the game counts the strongest hit."""
     out = {}

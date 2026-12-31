@@ -7,8 +7,8 @@ or changes its settings (`enemyDamage` is the enemy damage slider: 0.25, 0.5, 0.
 - A list is the whole slider: `"field": "enemyDamage", "list": {"replace": [0.5, 1, 2, 4]}` gives the slider those four steps, in
   that order. The menu shows them in the order you write them; several of the game's own lists run from high to low
   (`playerHealth`: 4 down to 0.25), so keep the order you want players to see. One step: `"field": "enemyDamage[2]", "op": 0.8`.
-- A list may be **longer or shorter** than the game's, **1 to 4,096 steps** (since 0.2.0-dev.33.45, schema 0.2.1; 32 was the most
-  before): `{"append": [3]}`, `{"remove": [0.25]}` and `{"clear": true}` work as on every list of plain values
+- A list may be **longer or shorter** than the game's, **1 to 4,096 steps** (since 1.0.2-beta.1 / 0.2.0-dev.33.45, schema 1.0.1;
+  32 was the most before): `{"append": [3]}`, `{"remove": [0.25]}` and `{"clear": true}` work as on every list of plain values
   ([README](README.md#registry-only-packs-choosing-clients), "Lists"). The menu copies each list into 32 places. When a list is
   longer, Kiln makes room for it as the game starts; this should work, but nobody has seen it in a real game yet. `durability` and
   `worldRefreshTime` stay at **1 to 32 steps**. The limit is each list's on its own.
@@ -91,9 +91,10 @@ informational line in kiln.log and registry.json `skipped`, never a refusal) and
   (in place and longer or shorter), and Kiln's offline client proof, run with the release, reads, writes and reverts each list on a copy of the client's
   own data; a player's menu showing the new steps has not been seen.
 - A list of more than 32 steps closed the game when Detailed Settings opened (seen in a real game, 0.2.0-dev.33.16, client
-  27410447; the reason is proven from the code of every mapped build, docs/re/world-settings.md). Since 0.2.0-dev.33.45 Kiln gives the
-  menu room for up to 4,096; the menu with such a list has not been seen in a real game yet. From the same code: a slider of one step
-  is drawn in the middle with nothing to step to; one of no steps draws nothing, and its keys read a value from past the list, so
-  Kiln refuses an empty list. Neither has been tried in the game: give a slider at least 2 steps.
+  27410447; the reason is proven from the code of every mapped build, docs/re/world-settings.md). Since 1.0.2-beta.1
+  (0.2.0-dev.33.45) Kiln gives the menu room for up to 4,096; the menu with such a list has not been seen in a real game yet.
+  From the same code: a slider of one step is drawn in the middle with nothing to step to; one of no steps draws nothing, and its
+  keys read a value from past the list, so Kiln refuses an empty list. Neither has been tried in the game: give a slider at least
+  2 steps.
 - `durability` and `worldRefreshTime` have no known reader on this build: Kiln accepts edits of them and logs once per field in `kiln.log`.
 - The menu's preset descriptions and comparisons are copies of their own, not in this registry.

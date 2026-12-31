@@ -29,7 +29,7 @@ namespace DocSnippets.skill_quests_talents_sounds_4
     {
         public async Task Run()
         {
-#line 258 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
+#line 259 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
 IDisposable? hold = null;
 try { hold = Audio.HoldGameMusic(0.2f); }
 catch (KilnUnavailableException e) { Log.Warn(e.Message); }

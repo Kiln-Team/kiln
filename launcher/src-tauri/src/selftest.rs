@@ -189,7 +189,8 @@ fn install_round_trip(t: &Path, zip: &Path) -> R {
     fs::write(game_dir.join(&f.path), b"not what the bundle brought").map_err(e)?;
     let wrong = check(&r.runtime.version);
     fs::write(game_dir.join(&f.path), &original).map_err(e)?;
-    ensure(wrong.as_ref().is_err_and(|x| x.code == kiln_manage::ErrorCode::HashMismatch && x.message.contains("1 file")),
+    ensure(wrong.as_ref().is_err_and(|x| x.code == kiln_manage::ErrorCode::HashMismatch && x.message.contains("1 file")
+        && x.detail.as_ref().is_some_and(|d| d["halfInstalled"] == true)),
         format!("check_applied with {} changed: {wrong:?}", f.path))?;
     // a part the side cannot take is refused from the manifest alone (the launcher asks before the bundle's verify)
     let m = bundle::read(zip).map_err(e)?;
@@ -344,8 +345,10 @@ fn windows_paths(t: &Path) -> R {
 fn processes(_t: &Path) -> R {
     let me = std::env::current_exe().map_err(e)?;
     let (dir, name) = (me.parent().ok_or("no exe folder")?, me.file_name().and_then(|n| n.to_str()).ok_or("exe name")?);
-    let p = kiln_manage::proc::find_exe(dir, &name.to_ascii_uppercase()).map_err(e)?.ok_or("own process not found by image path")?;
-    ensure(p.pid == std::process::id(), format!("found pid {}, own {}", p.pid, std::process::id()))?;
+    // all of them, not the lowest pid: copies of this program may run beside it (instance::tests start some)
+    let (found, own) = (kiln_manage::proc::find_exe_all(dir, &name.to_ascii_uppercase()).map_err(e)?, std::process::id());
+    let pids = found.iter().map(|x| x.pid).collect::<Vec<_>>();
+    let p = found.into_iter().find(|x| x.pid == own).ok_or_else(|| format!("own pid {own} not found by image path, only {pids:?}"))?;
     ensure(kiln_manage::proc::alive(p.pid), "own pid not alive")?;
     let all = kiln_manage::proc::list().map_err(e)?.len();
     let roots = steam::roots().map(|r| r.iter().map(|x| x.path.display().to_string()).collect::<Vec<_>>().join(", ")).unwrap_or_else(|x| x.to_string());
@@ -389,6 +392,11 @@ fn self_update(_: &Path) -> R {
     }
 }
 
+/// Where Kiln's runtime comes from and, for a download, whether its pin matches this launcher.
+fn runtime_source(_: &Path) -> R {
+    crate::pair::runtime().selftest()
+}
+
 pub fn run(args: &[String]) -> i32 {
     let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let keep = args.iter().any(|a| a == "--keep");
@@ -426,6 +434,7 @@ pub fn run(args: &[String]) -> i32 {
         run("versions", &versions);
     }
     run("self_update", &self_update);
+    run("runtime_source", &runtime_source);
     run("nexus_oauth", &nexus_oauth);
     #[cfg(not(windows))]
     run("winpath", &winpath);
@@ -442,6 +451,7 @@ pub fn run(args: &[String]) -> i32 {
         kiln: kiln_manage::version(),
         distribution: crate::distribution::current().as_str(),
         build_marker: crate::distribution::build_marker(),
+        runtime_marker: crate::distribution::runtime_marker(),
         release_build: option_env!("KILN_RELEASE_BUILD").is_some(),
         nexus_oauth: kiln_manage::nexus::oauth::Config::registered().ok().flatten()
             .map(|c| NexusOAuth { enabled: true, configured: true, client_id: Some(c.client_id), redirect_uri: Some(c.redirect_uri) }).unwrap_or_else(|| NexusOAuth { enabled: kiln_manage::nexus::enabled(), ..Default::default() }),

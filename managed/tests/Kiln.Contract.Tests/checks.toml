@@ -2,5 +2,6 @@
 schema = 1
 reads = [
     "managed/**/*.cs",
+    "managed/tests/Kiln.Contract.Tests/LateCallRatchet.tsv",
     "sigdb/types/server/*.json",
 ]

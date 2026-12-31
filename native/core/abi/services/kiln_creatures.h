@@ -87,7 +87,10 @@ enum {
     KILN_CF_FEATURES_ON = 11,  /* number: DynamicEnemy01BehaviorState.enabledFeatures (EnemyFeature bit mask) */
     KILN_CF_FEATURES_OFF = 12, /* number: DynamicEnemy01BehaviorState.disabledFeatures */
     KILN_CF_HOME = 13,         /* vec (metres): DynamicEnemy01BehaviorState.homeZonePosition (roaming, return home) */
-    /* 14 belongs to a later mod API: set and get answer KILN_ERR_UNAVAILABLE */
+    KILN_CF_LEASH = 14,        /* number (metres, 0 = no limit): EnemySettings.maxTargetDistanceToHomeZone: enemy01 stops
+                                  chasing a target farther than this from homeZonePosition. Per entity and optional: the
+                                  game's spawners give it to their creatures and Kiln to a villager's combat body;
+                                  KILN_ERR_UNAVAILABLE for a creature without it. Older cores answer INVALID_ARGUMENT */
     KILN_CF_TOP_SPEED = 15,    /* number (m/s, >= 0): the fastest it goes over the ground: its sprint is this, and no other
                                   speed is above it (KILN_CF_SPEED multiplies the result). Kept in a jump. get: -1 when no
                                   owner set one. An owner's layer only (set with owner 0: INVALID_ARGUMENT); every layer
@@ -160,10 +163,13 @@ enum {
     KILN_CREATURE_CMD_GUARD = 2,      /* StartGuardingEvent {guarding = entity, guarded = target} (follow / protect) */
     KILN_CREATURE_CMD_STOP_GUARD = 3, /* StopGuardingEvent {guarding = entity, guarded = target} */
     KILN_CREATURE_CMD_HEAL = 4,       /* RestoreEnemyHealthEvent {enemy = entity, duration = value seconds} */
-    KILN_CREATURE_CMD_CONTROL = 5,    /* RegisterControlledCombatTargetEvent {attacker = entity, target} */
+    KILN_CREATURE_CMD_CONTROL = 5,    /* RegisterControlledCombatTargetEvent {attacker = entity, target}: entity becomes the
+                                         controller of target (its ControlCombatTarget) while the action it runs then keeps
+                                         running, an idle one until it starts one: a short hold of target's enemy AI in
+                                         ControlledByAttack; target 0 releases. Read back: control_target */
 };
 
-/* control_target (1.0's; in this release the row only answers KILN_ERR_UNAVAILABLE). */
+/* control_target (since 1.0): what a creature holds through KILN_CREATURE_CMD_CONTROL. */
 enum {
     KILN_CREATURE_CT_HOLDS = 1u << 0,   /* the creature has the game's ControlCombatTarget and Actor, the two components
                                            control_combat_target iterates (it can hold a target) */
@@ -271,11 +277,11 @@ enum {
 };
 
 /* Runs on a job thread inside the sim step. Conditions return nonzero for true; actions ignore the result. `id` is the
- * handler id, `arg` the payload's slot. */
+ * handler id, `arg` the rule's own number ("arg"). */
 typedef uint32_t(KILN_CALL* KilnRuleJobFn)(KilnEntity entity, uint32_t id, uint32_t arg, void* user);
 
-/* One job handler read back (1.0's; rules_job_handler_get, rules_job_handlers, which only answer KILN_ERR_UNAVAILABLE in
- * this release). */
+/* One job handler read back (since 1.0; rules_job_handler_get, rules_job_handlers): its id and whose it is, never its function
+ * or user. */
 typedef struct KilnRuleJobHandlerInfo {
     uint32_t size;   /*  0  set by the caller: sizeof(KilnRuleJobHandlerInfo); a list's out[0].size is its stride */
     uint32_t id;     /*  4  the handler id, as rules_job_handler took it and KILN_RC_JOB / KILN_RA_JOB rules name it */
@@ -441,8 +447,8 @@ typedef struct KilnCreatureScreenGraph {
     uint32_t waiting;  /* 1: its graph has not run since it is followed: the rest says nothing yet */
 } KilnCreatureScreenGraph;
 
-/* Where in its clip a creature is (graph_time_get, graph_screen_time_get, since mod API 0.2.80 (0.2.0-dev.33.37);
- * capability creatures.animation_time). "Clip" is what the game's graph nodes RelevantAnimTimeRatio look at: from the graph's root
+/* Where in its clip a creature is (graph_time_get, graph_screen_time_get, since mod API 0.2.80 (0.2.0-dev.33.37); capability
+ * creatures.animation_time). "Clip" is what the game's graph nodes RelevantAnimTimeRatio look at: from the graph's root
  * through layers (their base), containers, cached poses, choices and state machines (the state they are in) to the first
  * clip or number blend (docs/re/animation-graph-time.md). */
 #define KILN_CLIP_TIME_UNKNOWN 0u     /* never answered by a call */
@@ -467,7 +473,7 @@ typedef struct KilnCreatureClipTime {
     uint32_t flags;  /* 24  KILN_CLIP_TIME_F_* */
 } KilnCreatureClipTime; /* 28 bytes */
 
-/* A noise a creature hears, and the last one it heard: what 1.0's make_noise and last_noise take (held rows here). */
+/* Noise event emission & heard-noise readback (since 1.0, kiln#425). */
 #define KILN_NOISE_SNEAKING 1u /* bit 0 of KilnCreatureNoiseRequest.flags: NoiseEventFlag::IsSneaking */
 typedef struct KilnCreatureNoiseRequest {
     uint32_t size;     /*  0  in: sizeof(KilnCreatureNoiseRequest) */
@@ -521,7 +527,7 @@ enum {
     KILN_GRAPH_INPUT_OUTRANKED = 3 /* another hold of the same number on this creature wins */
 };
 
-/* ---- since mod API 0.2.80 (0.2.0-dev.33.37): joint-attached creature hit shapes (hit_shapes_*) ---- */
+/* ---- since mod API 0.2.80 (0.2.0-dev.33.37): joint-attached creature hit shapes (kiln.creatures table appended after graph_screen_get) ---- */
 typedef struct KilnHitShapePartDesc {
     uint32_t size;          /*  0  set to sizeof(KilnHitShapePartDesc) */
     KilnEntity part_entity; /*  4  spawned child collider entity */
@@ -700,7 +706,8 @@ typedef struct KilnCreaturesApi {
     /* Work for the tick side: actions the job threads queued, conditions a creature asked for. Tick. Returns the count
      * written. Kiln.Creatures drains this; a native plugin must not while managed Kiln.Creatures runs. */
     uint32_t(KILN_CALL* rules_drain)(KilnRuleWork* out, uint32_t capacity);
-    /* Publishes a condition's value for one creature (slot 0..255). It reaches job threads at the next Pre. Tick. */
+    /* Publishes a condition's value for one creature. Any slot number (older services: 0..255, INVALID_ARGUMENT for
+     * more). It reaches job threads at the next Pre. Tick. */
     KilnResult(KILN_CALL* rules_condition_set)(KilnEntity entity, uint32_t slot, uint32_t value);
     /* Forgets a condition slot on every creature, and its counters. Tick. */
     KilnResult(KILN_CALL* rules_condition_clear)(uint32_t slot);
@@ -714,10 +721,12 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* rules_phase_get)(KilnEntity entity, uint32_t* out_phase);
     /* Counters and what resolved. Any thread. */
     KilnResult(KILN_CALL* rules_status)(KilnRulesStatus* out);
-    /* Handler for KILN_RC_JOB / KILN_RA_JOB kinds, id 1..63, on the game's job threads inside the sim step: read only what is
-     * safe there, call no tick API, return fast. NULL removes it. Removed when `owner` is released. Any thread.
+    /* Handler for KILN_RC_JOB / KILN_RA_JOB kinds, on the game's job threads inside the sim step: read only what is safe
+     * there, call no tick API, return fast. Any id but 0 (older services: 1..63, INVALID_ARGUMENT for more); one handler has
+     * an id, whichever owner took it first. NULL removes it. Removed when `owner` is released. Any thread.
      * Since 0.2.0-dev.32.25 (bugs-1206): also removed when the core revokes `owner` (see release_owner); KILN_ERR_REVOKED
-     * for a revoked owner's new handler; NULL leaves another owner's handler for that id in place (KILN_OK). */
+     * for a revoked owner's new handler; NULL leaves another owner's handler for that id in place (KILN_OK).
+     * Read back (since 1.0): rules_job_handler_get, rules_job_handlers. */
     KilnResult(KILN_CALL* rules_job_handler)(KilnOwner owner, uint32_t id, KilnRuleJobFn fn, void* user);
 
     /* Attack override of `owner` for one creature; the newest owner's wins. override NULL drops owner's. A forced attack is
@@ -840,10 +849,35 @@ typedef struct KilnCreaturesApi {
      * Check header.size first. */
     KilnResult(KILN_CALL* target_forget)(KilnOwner owner, KilnEntity entity, KilnEntity target);
 
-    /* ---- 1.0's three rows between target_forget and the graph numbers, here so that the graph numbers sit at 1.0's offsets.
-     * Until 1.0 each answers KILN_ERR_UNAVAILABLE whatever it is given, with its out parameters cleared (a struct keeps its
-     * size; *count reads 0). A reader that went by header.size alone calls nothing that isn't there. ---- */
+    /* Tick thread (since 1.0; CreatureRef.ControlledTarget): the target `entity` holds through KILN_CREATURE_CMD_CONTROL, the
+     * game's own field (ControlCombatTarget.targetId, by the running game's reflection; no sigdb symbol). The game keeps it
+     * only while the action the creature ran when the command landed keeps running (an idle creature: until it starts one).
+     * - A command queued here that the game's field does not show yet answers its target with KILN_CREATURE_CT_PENDING:
+     *   from the command call until the field names the same target (the game takes it in the step after the event went
+     *   out) or, at the latest, the second run of the command program after the send; a command whose event could not be
+     *   sent drops it. The last command of a creature wins, as in the game.
+     * - target 0: it holds nothing (no command, the game let go, a release), or the creature lacks ControlCombatTarget or
+     *   Actor (flags without KILN_CREATURE_CT_HOLDS: the game ignores the command there, and so does this read), or the held
+     *   id names no entity any more (KILN_CREATURE_CT_GONE). A dead target that is still there is answered.
+     * - KILN_OK; KILN_ERR_INVALID_ARGUMENT (out NULL or out->size short); KILN_ERR_WRONG_THREAD; KILN_ERR_NOT_FOUND (no such
+     *   entity, or no server world here: before a world loads, a joined client; the field is not replicated);
+     *   KILN_ERR_UNAVAILABLE (this build's reflection has no ControlCombatTarget.targetId, or no reflection at all: the
+     *   creatures.reflection feature; kiln.log says which, once; asked again on the next call).
+     * Check header.size first. */
     KilnResult(KILN_CALL* control_target)(KilnEntity entity, KilnCreatureControlTarget* out);
+
+    /* ---- since 1.0: the job handlers read back (appended; a reader checks header.size >= 456, offsetof(KilnCreaturesApi,
+     * rules_job_handlers) + sizeof(void*), and uses neither with a smaller table: an older kiln.creatures has no read) ----
+     * What rules_job_handler holds, by the same id. Any thread: each takes the handlers' lock only, never calls a handler or a
+     * game function, and copies what it answers. A handler is there while rules_job_handler holds a function for its id: not
+     * after NULL removed it, nor once its owner was released or the core began revoking it (also before the release that
+     * starts has finished). An id a rule names without a handler is not one. Never the function or its user.
+     * rules_job_handler_get: the handler of `id`. KILN_OK with *out filled (out->size kept); KILN_ERR_NOT_FOUND: there is
+     *   none; KILN_ERR_INVALID_ARGUMENT: id 0, out NULL or out->size smaller than sizeof(KilnRuleJobHandlerInfo).
+     * rules_job_handlers: every handler, by id (ascending). KILN_OK with *count the handlers there are and min(capacity,
+     *   *count) of them written at stride out[0].size (each row's size is the stride; the caller's tail of each stays); a
+     *   smaller capacity is no error. KILN_ERR_INVALID_ARGUMENT: count NULL, or capacity > 0 with out NULL or out[0].size
+     *   smaller than sizeof(KilnRuleJobHandlerInfo). */
     KilnResult(KILN_CALL* rules_job_handler_get)(uint32_t id, KilnRuleJobHandlerInfo* out);
     KilnResult(KILN_CALL* rules_job_handlers)(KilnRuleJobHandlerInfo* out, uint32_t capacity, uint32_t* count);
 
@@ -922,9 +956,18 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* hit_shapes_get)(KilnEntity parent, KilnHitShapePartState* out, uint32_t capacity, uint32_t* out_count);
     KilnResult(KILN_CALL* hit_shapes_status)(KilnHitShapesStatus* out);
 
-    /* ---- 1.0's two rows between hit_shapes_status and circle_set, here so that the rows after them sit at 1.0's offsets.
-     * Until 1.0 each answers KILN_ERR_UNAVAILABLE whatever it is given, with its out parameters cleared (a struct keeps its
-     * size, a count or a text reads 0). A reader that went by header.size alone calls nothing that isn't there. ---- */
+    /* ---- since 1.0 (kiln#425): emit game NoiseEvent & read back enemy01's last heard noise (check header.size >= 592) ----
+     * make_noise: tick thread, server world. Queues keen::ecs::NoiseEvent for kiln_creatures_noise's next sim step;
+     *   enemy01 and wildlife consume it through the game's own hearing, range, sleeping, weather and occlusion rules.
+     *   When request->source is non-zero, copies up to the event's tag capacity from the sender's EntityTagContainer
+     *   template component on the tick thread. KILN_OK; KILN_ERR_INVALID_ARGUMENT (null/short/non-finite or out-of-range
+     *   position/range<=0/awareness<0/unknown flags/non-zero reserved); KILN_ERR_WRONG_THREAD; KILN_ERR_UNAVAILABLE
+     *   (no active server world, noise program inactive, or NoiseEvent reflection unavailable).
+     * last_noise: tick thread, server world. Reads DynamicEnemy01BehaviorState's lastNoisePosition, reactToNoisePosition,
+     *   noiseEntityId, and awarenessData.lastSuspiciousEventType/lastSuspiciousPositionUpdate via reflection. Entities
+     *   without DynamicEnemy01BehaviorState (wildlife, villagers) or unheard enemies return KILN_OK with flags == 0.
+     *   KILN_ERR_NOT_FOUND when the entity does not exist or there is no server world; KILN_ERR_UNAVAILABLE when
+     *   reflection is missing; KILN_ERR_WRONG_THREAD off tick. */
     KilnResult(KILN_CALL* make_noise)(const KilnCreatureNoiseRequest* request);
     KilnResult(KILN_CALL* last_noise)(KilnEntity entity, KilnCreatureLastNoise* out);
 
@@ -1004,10 +1047,10 @@ static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus
 static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Status)");
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
-static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerTargetForgetNative.Table)");
-static_assert(offsetof(KilnCreaturesApi, control_target) == 432, "KilnCreaturesApi.control_target (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, rules_job_handler_get) == 440, "KilnCreaturesApi.rules_job_handler_get (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, rules_job_handlers) == 448, "KilnCreaturesApi.rules_job_handlers (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, TargetForgetNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, control_target) == 432, "KilnCreaturesApi.control_target (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handler_get) == 440, "KilnCreaturesApi.rules_job_handler_get (managed mirror: Kiln.Creatures/JobHandlers.cs, JobHandlersNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handlers) == 448, "KilnCreaturesApi.rules_job_handlers (managed mirror: Kiln.Creatures/JobHandlers.cs, JobHandlersNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_input_hold) == 456, "KilnCreaturesApi.graph_input_hold (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_input_show) == 512, "KilnCreaturesApi.graph_input_show (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(sizeof(KilnCreatureScreenGraph) == 24, "KilnCreatureScreenGraph (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Screen)");
@@ -1016,25 +1059,28 @@ static_assert(offsetof(KilnCreaturesApi, hit_shapes_unbind) == 544, "KilnCreatur
 static_assert(offsetof(KilnCreaturesApi, hit_shapes_set_enabled) == 552, "KilnCreaturesApi.hit_shapes_set_enabled (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, hit_shapes_get) == 560, "KilnCreaturesApi.hit_shapes_get (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, hit_shapes_status) == 568, "KilnCreaturesApi.hit_shapes_status (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
-static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, circle_set) == 592, "KilnCreaturesApi.circle_set (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, circle_stop) == 600, "KilnCreaturesApi.circle_stop (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.circle_get (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
-static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
-static_assert(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624, "KilnCreaturesApi.graph_screen_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
-static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, aggro_hold) == 648, "KilnCreaturesApi.aggro_hold (no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624, "KilnCreaturesApi.graph_screen_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, aggro_hold) == 648, "KilnCreaturesApi.aggro_hold (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, aggro_hold_ready) == 656, "KilnCreaturesApi.aggro_hold_ready");
 static_assert(sizeof(KilnCreaturesApi) == 664, "KilnCreaturesApi ends after aggro_hold_ready (append rows after it)");
-static_assert(sizeof(KilnCreatureRouseResult) == 32, "KilnCreatureRouseResult (no managed mirror in this release)");
-static_assert(sizeof(KilnCreatureAggroResult) == 32, "KilnCreatureAggroResult (no managed mirror in this release)");
+static_assert(sizeof(KilnCreatureRouseResult) == 32, "KilnCreatureRouseResult (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.RouseOut)");
+static_assert(sizeof(KilnCreatureAggroResult) == 32, "KilnCreatureAggroResult (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.HoldOut)");
 static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
-static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24, "KilnHitShape* (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs)");
-static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72, "KilnCreatureNoiseRequest, KilnCreatureLastNoise (1.0's rows; no managed mirror in this release)");
 static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160,
               "KilnCreatureCircle* layouts (managed mirror: Kiln.Creatures/Circling.cs)");
-static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (1.0's row; no managed mirror in this release)");
-static_assert(sizeof(KilnRuleJobHandlerInfo) == 16 && offsetof(KilnRuleJobHandlerInfo, owner) == 8, "KilnRuleJobHandlerInfo (1.0's row; no managed mirror in this release)");
+static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72,
+              "KilnCreatureNoise* layouts (managed mirror: Kiln.Creatures/Noise.cs)");
+static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24,
+              "KilnHitShape* layouts (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs)");
+static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Out)");
+static_assert(sizeof(KilnRuleJobHandlerInfo) == 16 && offsetof(KilnRuleJobHandlerInfo, owner) == 8, "KilnRuleJobHandlerInfo (managed mirror: Kiln.Creatures/JobHandlers.cs, JobHandlersNative.Info)");
 #endif
 
 #ifdef __cplusplus

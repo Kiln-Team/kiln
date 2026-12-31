@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "../../core/src/player_input_bits.h"
+#include "../characters/server_wire.h"  // the Save2 slot layout and the save -> upload conversion (saved rejoins)
 #include "bot.h"
 #include "input_services.h"
 #include "game_functions/characters.g.h"
@@ -87,12 +88,19 @@ labbot::LoginLayout g_login;
 labbot::StorePeers g_store_shape = labbot::StorePeers::Unknown;
 uint32_t g_store_slots = 0;
 
+// Saved rejoins (KILN_LABBOT_JOIN_KEEP_SAVES / SAVED_CHARACTER): server characters' Save2 slot projection and character
+// conversion (native/services/characters/server_wire.h), used only under the same gate that file requires (a verified
+// dedicated build with characters.server and qualified/characters.server, and the labbot/save.* captures equal to its
+// offsets). An ordinary join never reads any of it. What bots keep stays in this process's memory (g_kept).
+bool g_saves_ok = false;
+std::string g_saves_why = "not resolved";
+labbot::KeptSaves g_kept;  // under g_mu
+bool g_keep_characters = false;  // kiln/config/labbot.json keepCharacters: a lab's ordinary joins keep their saves too
+
 bool g_resolved = false;
 bool g_policy_any = false;
 uint32_t g_lab_port = 0;
 bool g_allowed = false;
-bool g_save_layout_ok = false;
-bool g_keep_characters = false;
 std::string g_why_off = "not started";
 
 struct LabbotSubs {
@@ -130,6 +138,34 @@ bool write_u8(uintptr_t address, uint8_t v) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// The game's bounded one-shot entity decoder through its typed gate binding (characters.decodeEntity), as
+// server_wire.h's Snapshot::upload takes it. The gate checks the characters.server capability and the server tick
+// thread and runs the call under its own fault guard; anything but a clean call is 0 = nothing decoded.
+size_t decode_entity(void* dst, size_t capacity, const void* src, size_t n) {
+    const auto r = gf::characters::decodeEntity::call(g_owner, dst, capacity, src, n);
+    return r.ok() ? static_cast<size_t>(r.value) : 0;
+}
+
+// Keep a fault during the span reads inside the same guard as the other lab bot reads.
+bool copy_saved(const server_characters::Replication& r, server_characters::Snapshot* s) {
+    __try {
+        return s->copy(r);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Use the character service's own qualification and transport state. Never copy a server profile.
+const KilnCharactersApi* traveller_service() {
+    const auto* api = static_cast<const KilnCharactersApi*>(g_api->service(kstr(KILN_CHARACTERS_SERVICE), KILN_CHARACTERS_VERSION));
+    KilnStr reason{};
+    uint32_t enabled = 0;
+    if (!api || api->header.size < offsetof(KilnCharactersApi, availability) + sizeof(api->availability) ||
+        !api->availability || !api->by_handle || api->availability(&reason, &enabled) != KILN_OK || enabled)
+        return nullptr;
+    return api;
 }
 
 struct View {
@@ -255,7 +291,7 @@ struct GameEngine final : labbot::Engine {
         return v;
     }
     uintptr_t save2() const { return rd<uintptr_t>(gs + static_cast<uintptr_t>(Ly.gs_save2)); }
-    labbot::SaveView save(uint32_t slot) override {
+    labbot::SaveView save(uint32_t slot, bool read_generation = false) override {
         labbot::SaveView v;
         const uintptr_t s2 = save2();
         if (!valid_ptr(s2)) return v;
@@ -264,6 +300,8 @@ struct GameEngine final : labbot::Engine {
         v.readable = read_mem(p + Ly.save_handle, &v.handle, 4) && read_mem(p + Ly.save_version, &v.version, 4) &&
                      read_mem(p + Ly.save_state, &v.state, 1) && read_mem(p + Ly.save_status, &v.status, 1) &&
                      read_mem(p + Ly.save_has_entity, &v.has_entity, 1);
+        if (read_generation && g_saves_ok && v.readable)
+            v.generation_read = read_mem(p + offsetof(server_characters::Replication, generation), &v.generation, sizeof v.generation);
         if (Ly.save_upload >= 0) v.upload_capacity = rd<uint64_t>(p + static_cast<uintptr_t>(Ly.save_upload) + 0x10);  // {data, size, capacity}
         return v;
     }
@@ -289,98 +327,55 @@ struct GameEngine final : labbot::Engine {
         if (rd<uint8_t>(st) != labbot::kRecInGame) return true;
         return write_u8(st, labbot::kRecRemovingEntity) && gf::saves::requestServerSave::call(g_owner, reinterpret_cast<void*>(gs)).ok();
     }
-    bool capture_character(uint32_t slot, std::vector<uint8_t>& out) override {
-        if (!g_keep_characters || !g_save_layout_ok) return false;
-        const uintptr_t s2 = save2();
-        if (!valid_ptr(s2)) return false;
-        const uintptr_t p = rd<uintptr_t>(s2 + static_cast<uintptr_t>(Ly.save2_slots) + static_cast<uintptr_t>(slot) * 8);
-        if (!valid_ptr(p)) return false;
-        struct Buf { uintptr_t data; uint64_t count, capacity; };
-        Buf ent{}, ids{}, vals{};
-        // kiln-game-value: sigdb characters.server, Save2 Replication.entity (+0x18), ids (+0xa0), values (+0xc8), anchored by labbot/save.upload (+0x110)
-        if (!read_mem(p + 0x18, &ent, sizeof ent) || !read_mem(p + 0xa0, &ids, sizeof ids) || !read_mem(p + 0xc8, &vals, sizeof vals))
-            return false;
-        if (ent.count <= 14 || ent.count > labbot::kMaxCharacterEntity || ent.count > ent.capacity || !valid_ptr(ent.data))
-            return false;
-        if (ids.count != vals.count || ids.count > labbot::kMaxKnowledgeEntries || ids.count > ids.capacity || vals.count > vals.capacity)
-            return false;
-        if (ids.count && (!valid_ptr(ids.data) || !valid_ptr(vals.data))) return false;
-        std::vector<uint8_t> entity(static_cast<size_t>(ent.count));
-        if (!read_mem(ent.data, entity.data(), entity.size())) return false;
-        std::vector<uint32_t> idv(static_cast<size_t>(ids.count)), valv(static_cast<size_t>(vals.count));
-        if (ids.count) {
-            const size_t bytes = idv.size() * sizeof(uint32_t);
-            if (!read_mem(ids.data, idv.data(), bytes) || !read_mem(vals.data, valv.data(), bytes)) return false;
+    // The save the bot's Save2 slot is sending, converted to an upload as server characters converts a published save
+    // (Snapshot::upload: the entity uncompressed, the knowledge as it is; canonical() checks the result).
+    labbot::SaveCopy save_copy(const Bot& bot) override {
+        const auto slot = bot.entry.slot, player = bot.entry.player;
+        labbot::SaveCopy c;
+        if (!g_saves_ok) {
+            c.why = g_saves_why;
+            return c;
         }
-        out = labbot::build_saved_character_upload(entity.data(), entity.size(), idv.data(), valv.data(), idv.size());
-        return !out.empty();
+        const auto* api = traveller_service();
+        KilnCharacterInfo info{};
+        info.size = sizeof info;
+        if (!api || api->by_handle(player, &info) != KILN_OK || info.slot != slot || info.handle != player ||
+            !(info.flags & KILN_CHARACTER_LIVE) || (info.flags & KILN_CHARACTER_SIMULATED) || info.account != bot.account ||
+            std::memcmp(info.id, bot.character, sizeof info.id)) {
+            c.why = "no live matching bot character with server-held characters off";
+            return c;
+        }
+        const uintptr_t s2 = save2();
+        const uintptr_t p = valid_ptr(s2) ? rd<uintptr_t>(s2 + static_cast<uintptr_t>(Ly.save2_slots) + static_cast<uintptr_t>(slot) * 8) : 0;
+        server_characters::Replication r{};
+        if (!valid_ptr(p) || !read_mem(p, &r, sizeof r)) {
+            c.why = "the bot's Save2 slot cannot be read";
+            return c;
+        }
+        if (r.handle != player || r.state != labbot::kSaveWaitAck) {
+            c.why = "the bot's Save2 slot is not sending its save";
+            return c;
+        }
+        server_characters::Snapshot snap;
+        if (!copy_saved(r, &snap)) {
+            c.why = "the character snapshot is invalid or unreadable";
+            return c;
+        }
+        c.upload = snap.upload(&decode_entity);
+        if (c.upload.empty() || !server_characters::canonical(c.upload)) {
+            c.upload.clear();
+            c.why = "the save could not be converted to a character upload";
+            return c;
+        }
+        c.ok = true;
+        c.version = r.version;
+        c.generation = r.generation;
+        c.final = r.final_save && r.final_sent;
+        c.entity_bytes = server_characters::word(c.upload.data() + 2);
+        c.knowledge = static_cast<uint32_t>(snap.ids.size() / sizeof(uint32_t));
+        return c;
     }
 };
-
-std::filesystem::path kiln_dir_path() {
-    char b[1024];
-    size_t n = 0;
-    if (!g_api || g_api->path(KILN_PATH_KILN, b, sizeof b, &n) != KILN_OK) return {};
-    return std::filesystem::path(std::u8string(b, b + n));
-}
-
-std::filesystem::path kept_character_path(const uint8_t character[16]) {
-    const auto dir = kiln_dir_path();
-    if (dir.empty()) return {};
-    return dir / "data" / "labbot" / "characters" / (labbot::character_hex(character) + ".bin");
-}
-
-bool store_kept_character(const uint8_t character[16], const std::vector<uint8_t>& bytes) {
-    try {
-        const auto dst = kept_character_path(character);
-        if (dst.empty()) return false;
-        std::error_code ec;
-        std::filesystem::create_directories(dst.parent_path(), ec);
-        if (ec) return false;
-        auto tmp = dst;
-        tmp += ".tmp";
-        {
-            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-            if (!f) return false;
-            f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            if (!f) return false;
-        }
-        if (MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
-        std::filesystem::remove(tmp, ec);
-        return false;
-    } catch (...) {
-        return false;
-    }
-}
-
-bool load_kept_character(const uint8_t character[16], std::vector<uint8_t>& out) {
-    try {
-        const auto src = kept_character_path(character);
-        if (src.empty()) return false;
-        std::ifstream f(src, std::ios::binary | std::ios::ate);
-        if (!f) return false;
-        const auto sz = f.tellg();
-        if (sz <= 0 || static_cast<uint64_t>(sz) > labbot::kMaxCharacterEntity + 14 + labbot::kMaxKnowledgeEntries * 8) return false;
-        f.seekg(0);
-        out.resize(static_cast<size_t>(sz));
-        return static_cast<bool>(f.read(reinterpret_cast<char*>(out.data()), sz));
-    } catch (...) {
-        return false;
-    }
-}
-
-bool keep_characters_from_config() {
-    try {
-        const auto dir = kiln_dir_path();
-        if (dir.empty()) return false;
-        std::ifstream f(dir / "config" / "labbot.json");
-        if (!f) return false;
-        const auto j = nlohmann::json::parse(f, nullptr, false, true);
-        return j.is_object() && j.contains("keepCharacters") && j["keepCharacters"].is_boolean() && j["keepCharacters"].get<bool>();
-    } catch (...) {
-        return false;
-    }
-}
 
 // ------------------------------------------------------------------------------------------------ the bots ----------
 struct Slot {
@@ -396,13 +391,13 @@ struct Slot {
     uint32_t drive_command = 0;
     KilnLabBotDriveSample drive_sample{};
     bool input_written = false, input_failed = false;  // the first write's outcome was logged
-    uint32_t stored_version = 0;
+    std::string logged_keep;                           // the last "not kept" reason logged (KEEP_SAVES)
 };
 std::recursive_mutex g_mu;  // the bots; GameServer thread steps them, any thread reads info/list
 Slot g_slots[KILN_LABBOT_MAX];
 labbot::SpentMachines g_spent;  // every machine index a bot held in this server session: never given again (bot.h)
-labbot::Visits g_visits;        // the handles of each join (bot.h)
 uint32_t g_next_id = 1;
+uint32_t g_next_generation = labbot::kFirstGeneration;
 std::atomic<uintptr_t> g_gs{0};
 std::atomic<uint64_t> g_step{0};
 std::atomic<uint64_t> g_receive_ms{0};
@@ -553,25 +548,39 @@ void step_bots(uintptr_t gs) {
         if (!s.used) continue;
         const Phase before = s.bot.phase;
         if (live(s)) s.bot.step(eng, ms, g_login);
-        if (s.bot.kept_version && s.bot.kept_version != s.stored_version && !s.bot.kept_character.empty()) {
-            if (store_kept_character(s.bot.character, s.bot.kept_character)) {
-                s.stored_version = s.bot.kept_version;
-                logf(KILN_LOG_INFO, "labbot: bot %u '%s': kept character v%u (%zu bytes)", s.id, s.bot.name.c_str(),
-                     s.bot.kept_version, s.bot.kept_character.size());
-            } else {
-                logf(KILN_LOG_WARN, "labbot: bot %u '%s': failed to store kept character v%u", s.id, s.bot.name.c_str(),
-                     s.bot.kept_version);
-            }
-        }
         const Phase after = s.bot.phase;
         if (!s.joined_step) s.joined_step = now;
         if (after == Phase::InGame && !s.in_game_step) s.in_game_step = now;
         pub_set(i, s.bot.entry, s.bot.injected());
         if (after == Phase::InGame && !s.input.drive && !s.bot.leave_requested && s.input.any()) send_input(s);
         if (after == Phase::Loading && s.logged == Phase::LoggingIn) {
+            if (s.bot.keep)
+                logf(KILN_LOG_INFO, "labbot: bot %u '%s' Save2 accepted %s", s.id, s.bot.name.c_str(),
+                     s.bot.new_character ? "creator" : "saved entity");
             const labbot::SaveView sv = eng.save(s.bot.entry.slot);
             logf(KILN_LOG_INFO, "labbot: bot %u '%s': the server took its character upload (its upload buffer holds %llu bytes)", s.id,
                  s.bot.name.c_str(), static_cast<unsigned long long>(sv.upload_capacity));
+        }
+        if (s.bot.keep && s.bot.keep_why != s.logged_keep) {
+            s.logged_keep = s.bot.keep_why;
+            if (!s.logged_keep.empty())
+                logf(KILN_LOG_WARN, "labbot: bot %u '%s': save version %u not kept: %s", s.id, s.bot.name.c_str(), s.bot.acked,
+                     s.logged_keep.c_str());
+        }
+        if (s.bot.keep && before != after && (after == Phase::Left || after == Phase::Failed)) {
+            g_kept.ended(s.owner, s.bot);
+            std::string why;
+            uint32_t version = 0;
+            const labbot::Kept k = g_kept.find(s.owner, s.bot.character, s.bot.account, nullptr, &version, &why);
+            if (k == labbot::Kept::Ok)
+                logf(KILN_LOG_INFO, "labbot: bot %u '%s' kept its final save for a saved rejoin: version %u, generation %u, %u entity "
+                     "bytes, %u knowledge pairs, %zu upload bytes (memory only)", s.id, s.bot.name.c_str(), version,
+                     s.bot.kept.generation, s.bot.kept.entity_bytes, s.bot.kept.knowledge, s.bot.kept.upload.size());
+            else
+                logf(KILN_LOG_INFO, "labbot: bot %u '%s' keeps no saved character (%s): %s", s.id, s.bot.name.c_str(),
+                     labbot::kept_name(k), why.c_str());
+            s.bot.kept = {};
+            s.bot.upload = std::vector<uint8_t>{};
         }
         if (after != s.logged) {
             const int level = after == Phase::Failed ? KILN_LOG_ERROR : KILN_LOG_INFO;
@@ -660,13 +669,32 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     if (!g_allowed) return KILN_ERR_UNAVAILABLE;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!rq || rq->size < sizeof(KilnLabBotJoin) || !out_id) return KILN_ERR_INVALID_ARGUMENT;
-    if (rq->flags & ~static_cast<uint32_t>(KILN_LABBOT_JOIN_KILN_CLIENT)) return KILN_ERR_INVALID_ARGUMENT;
+    constexpr uint32_t kKnownFlags = KILN_LABBOT_JOIN_KILN_CLIENT | KILN_LABBOT_JOIN_KEEP_SAVES | KILN_LABBOT_JOIN_SAVED_CHARACTER;
+    if (rq->flags & ~kKnownFlags) return KILN_ERR_INVALID_ARGUMENT;
     if (rq->group > KILN_LABBOT_GROUP_INDEX) return KILN_ERR_INVALID_ARGUMENT;
+    uint32_t flags = rq->flags;
+    bool keep = (flags & KILN_LABBOT_JOIN_KEEP_SAVES) != 0, saved = (flags & KILN_LABBOT_JOIN_SAVED_CHARACTER) != 0;
     const std::string name(rq->name.ptr ? rq->name.ptr : "", rq->name.ptr ? rq->name.len : 0);
     std::string why;
     if (!labbot::valid_name(name, &why)) {
         logf(KILN_LOG_WARN, "labbot: join refused: %s", why.c_str());
         return KILN_ERR_INVALID_ARGUMENT;
+    }
+    bool zero = true;
+    for (uint8_t c : rq->character_id) zero = zero && c == 0;
+    if ((saved && !keep) || (keep && (!owner || !zero || rq->account))) {
+        // a saved rejoin is the same bot: the identity its name derives, which its keeping join had
+        logf(KILN_LOG_WARN, "labbot: join of '%s' refused: keeping or rejoining needs a mod owner, KEEP_SAVES and the identity derived from "
+             "its name (no character id or account of its own)", name.c_str());
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    if (keep && !g_saves_ok) {
+        logf(KILN_LOG_WARN, "labbot: join of '%s' refused: %s", name.c_str(), g_saves_why.c_str());
+        return KILN_ERR_UNAVAILABLE;
+    }
+    if (keep && !traveller_service()) {
+        logf(KILN_LOG_WARN, "labbot: keeping saves needs qualified character identity and server-held characters off");
+        return KILN_ERR_UNAVAILABLE;
     }
     const uintptr_t gs = g_gs.load(std::memory_order_relaxed);
     if (!world_running()) return KILN_ERR_UNAVAILABLE;
@@ -674,15 +702,47 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     for (const Slot& s : g_slots)
         if (live(s) && s.bot.name == name) return KILN_ERR_INVALID_ARGUMENT;
     uint8_t character[16];
-    bool zero = true;
-    for (uint8_t c : rq->character_id) zero = zero && c == 0;
     if (zero) labbot::derive_character(name, character);
     else std::memcpy(character, rq->character_id, 16);
     const uint64_t account = rq->account ? rq->account : labbot::derive_account(name);
+    if (g_keep_characters && !keep && owner && zero && !rq->account) {
+        // the lab asked for it in labbot.json: this join keeps its saves, and comes back with what the last one kept
+        keep = true;
+        saved = g_kept.find(owner, character, account, nullptr, nullptr, nullptr) == labbot::Kept::Ok;
+        flags |= KILN_LABBOT_JOIN_KEEP_SAVES | (saved ? KILN_LABBOT_JOIN_SAVED_CHARACTER : 0u);
+    }
     int free_slot = -1;
     for (uint32_t i = 0; i < KILN_LABBOT_MAX && free_slot < 0; ++i)
         if (!live(g_slots[i])) free_slot = static_cast<int>(i);
     if (free_slot < 0) return KILN_ERR_NOT_FOUND;
+    // a saved rejoin uploads what this name's keeping join kept; without a confirmed final save it never becomes a new
+    // character: the bot is FAILED at once with the reason (no slot, machine index or publish is used)
+    std::vector<uint8_t> upload;
+    uint32_t upload_version = 0;
+    if (saved) {
+        std::string kept_why;
+        const labbot::Kept k = g_kept.find(owner, character, account, &upload, &upload_version, &kept_why);
+        if (k != labbot::Kept::Ok) {
+            Slot& f = g_slots[free_slot];
+            f = Slot{};
+            f.used = true;
+            f.id = g_next_id++;
+            if (!g_next_id) g_next_id = 1;
+            f.owner = owner;
+            f.flags = flags;
+            f.bot.name = name;
+            std::memcpy(f.bot.character, character, 16);
+            f.bot.account = account;
+            f.bot.new_character = false;
+            f.bot.keep = true;
+            f.bot.phase = Phase::Failed;
+            f.bot.reason = std::string("saved character refused (") + labbot::kept_name(k) + "): " + kept_why;
+            f.logged = Phase::Failed;
+            *out_id = f.id;
+            logf(KILN_LOG_WARN, "labbot: bot %u '%s': %s", f.id, name.c_str(), f.bot.reason.c_str());
+            return KILN_OK;
+        }
+    }
     uint32_t group = 0;
     if (!pick_group(gs, rq->group, rq->group_index, &group, nullptr)) {
         logf(KILN_LOG_WARN, "labbot: join of '%s' refused: no such user group", name.c_str());
@@ -720,35 +780,36 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     s.id = g_next_id++;
     if (!g_next_id) g_next_id = 1;
     s.owner = owner;
-    s.flags = rq->flags;
+    s.flags = flags;
     Bot& b = s.bot;
     b.name = name;
     std::memcpy(b.character, character, 16);
     b.account = account;
-    b.new_character = true;
-    b.keep_character = g_keep_characters;
-    if (g_keep_characters) {
-        std::vector<uint8_t> saved;
-        if (load_kept_character(character, saved) && labbot::valid_saved_character_upload(saved)) {
-            b.saved_upload = std::move(saved);
-            b.new_character = false;
-            logf(KILN_LOG_INFO, "labbot: bot %u '%s': joining with kept character (%zu bytes)", s.id, name.c_str(),
-                 b.saved_upload.size());
-        }
-    }
+    b.new_character = !saved;
+    b.keep = keep;
+    b.upload = std::move(upload);
+    b.upload_version = upload_version;
+    const uint32_t gen = labbot::next_generation(&g_next_generation);
     b.entry.slot = static_cast<uint32_t>(slot);
     b.entry.machine_index = static_cast<uint32_t>(machine);
-    g_visits.number(b.entry);
+    b.entry.player = labbot::player_handle(static_cast<uint32_t>(slot), gen);
+    b.entry.machine = labbot::machine_handle(static_cast<uint32_t>(machine), gen);
     b.entry.group = group;
     b.entry.account = b.account;
     b.phase = Phase::Connecting;
     b.phase_since = 0;
     b.reason = "joining";
     pub_set(static_cast<uint32_t>(free_slot), b.entry, true);
+    g_kept.joined(owner, b.character, b.account, keep);  // any join of a character decides what is kept of it next
     *out_id = s.id;
     logf(KILN_LOG_INFO, "labbot: bot %u '%s' joins: slot %u, machine %u (0x%x), player 0x%x, user group 0x%x, account %016llx", s.id,
          name.c_str(), b.entry.slot, b.entry.machine_index, b.entry.machine, b.entry.player, group,
          static_cast<unsigned long long>(b.account));
+    if (keep)
+        logf(KILN_LOG_INFO, "labbot: bot %u '%s' is %s and keeps its character saves in this process's memory only (lab)", s.id,
+             name.c_str(), saved ? ("its kept character (save version " + std::to_string(upload_version) + ", " +
+                                    std::to_string(b.upload.size()) + " upload bytes)").c_str()
+                                 : "a new character");
     s.logged = Phase::Connecting;
     return KILN_OK;
 }
@@ -869,6 +930,8 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     std::lock_guard<std::recursive_mutex> lk(g_mu);
     for (uint32_t i = 0; i < KILN_LABBOT_MAX; ++i) {
         Slot& s = g_slots[i];
+        s.bot.kept = {};
+        s.bot.upload = std::vector<uint8_t>{};
         if (!live(s)) continue;
         s.bot.phase = Phase::Left;
         s.bot.reason = "the world ended";
@@ -876,14 +939,22 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         logf(KILN_LOG_INFO, "labbot: bot %u '%s' left: the world ended", s.id, s.bot.name.c_str());
         s.logged = Phase::Left;
     }
+    // kept characters belong to this world's session: they go with it, and nothing of them was ever written anywhere
+    if (const size_t n = g_kept.size()) {
+        g_kept.clear();
+        logf(KILN_LOG_INFO, "labbot: the world ended: %zu kept character(s) discarded", n);
+    }
     g_gs.store(0, std::memory_order_relaxed);
 }
 
 // A mod that joined bots unloads: its bots drop (the next receive step takes them out).
 void KILN_CALL on_owner_retiring(KilnOwner retiring, void*) {
     std::lock_guard<std::recursive_mutex> lk(g_mu);
+    g_kept.retire(retiring);
     for (Slot& s : g_slots)
         if (live(s) && s.owner == retiring) {
+            s.bot.upload = std::vector<uint8_t>{};
+            s.bot.kept = {};
             s.bot.leave(true);
             s.bot.reason = "the mod that joined it unloaded";
         }
@@ -905,6 +976,20 @@ bool policy_any_from_config() {
         if (j.contains("server") && j["server"].is_object() && j["server"].contains("policy") && j["server"]["policy"].is_string())
             any = j["server"]["policy"].get<std::string>() == "any";
         return any;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool keep_characters_from_config() {
+    try {
+        char b[1024];
+        size_t n = 0;
+        if (g_api->path(KILN_PATH_KILN, b, sizeof b, &n) != KILN_OK) return false;
+        std::ifstream f(std::filesystem::path(std::u8string(b, b + n)) / "config" / "labbot.json");
+        if (!f) return false;
+        const auto j = nlohmann::json::parse(f, nullptr, false, true);
+        return j.is_object() && j.contains("keepCharacters") && j["keepCharacters"].is_boolean() && j["keepCharacters"].get<bool>();
     } catch (...) {
         return false;
     }
@@ -964,12 +1049,13 @@ void KILN_CALL on_ready(void*) {
     } else {
         if (g_api->feature(kstr("gamedata.buff_slots_layout")) && gf::characters::capture::is_resolved())
             s.capture = gf::characters::capture::after(g_owner, &captured_buffs, 0, 0, "labbot/BuffCapture");
-        g_keep_characters = keep_characters_from_config();
-        if (g_keep_characters && !g_save_layout_ok) {
-            logf(KILN_LOG_WARN, "labbot: keepCharacters requested but Save2 layout anchors did not match; staying off");
-            g_keep_characters = false;
-        } else if (g_keep_characters) {
-            logf(KILN_LOG_INFO, "labbot: keepCharacters on (capturing and re-uploading bot characters under kiln/data/labbot/characters)");
+        if (keep_characters_from_config()) {
+            g_keep_characters = g_saves_ok && traveller_service();
+            if (g_keep_characters)
+                logf(KILN_LOG_INFO, "labbot: keepCharacters on: every bot keeps its character and comes back with it (memory only)");
+            else
+                logf(KILN_LOG_WARN, "labbot: keepCharacters asked for, but it stays off: %s",
+                     g_saves_ok ? "it needs qualified character identity and server-held characters off" : g_saves_why.c_str());
         }
         g_allowed = true;
         g_why_off.clear();
@@ -988,6 +1074,33 @@ void KILN_CALL on_ready(void*) {
     }
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_why_off);
     logf(KILN_LOG_ERROR, "labbot: off (%s)", g_why_off.c_str());
+}
+
+// The saved rejoin's prerequisites: the gate server_wire.h states for its Save2 projection (sigdb characters.server
+// runtime_requirement), checked again on labbot's own captures. Only KEEP_SAVES / SAVED_CHARACTER joins depend on it.
+void resolve_saves() {
+    using server_characters::Replication;
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    int64_t fin = -1;
+    if (!g_api->build_info || g_api->build_info(&build) != KILN_OK || build.side != KILN_SIDE_SERVER || !build.verified || !build.hooks_enabled)
+        g_saves_why = "saved characters need a verified dedicated server build";
+    else if (!g_api->feature(kstr("characters.server")) || !g_api->feature(kstr("qualified/characters.server")))
+        g_saves_why = "saved characters need characters.server and qualified/characters.server on this build (the Save2 layout "
+                      "and character conversion of server characters)";
+    else if (g_api->constant(kstr("labbot/save.final"), &fin) != KILN_OK || Ly.save_handle != static_cast<int64_t>(offsetof(Replication, handle)) ||
+             Ly.save_state != static_cast<int64_t>(offsetof(Replication, state)) ||
+             Ly.save_version != static_cast<int64_t>(offsetof(Replication, version)) ||
+             fin != static_cast<int64_t>(offsetof(Replication, final_sent)) || Ly.save_upload != static_cast<int64_t>(offsetof(Replication, wire)))
+        g_saves_why = "the Save2 slot on this build is not the layout server characters qualified";
+    else if (!gf::characters::decodeEntity::is_resolved())
+        g_saves_why = "no characters.decodeEntity (characters/DecodeEntity) on this build";
+    else {
+        g_saves_ok = true;
+        g_saves_why.clear();
+        return;
+    }
+    logf(KILN_LOG_INFO, "labbot: saved rejoins off (%s); ordinary joins are not affected", g_saves_why.c_str());
 }
 
 bool resolve() {
@@ -1062,7 +1175,7 @@ bool resolve() {
         g_why_off = "the labbot layouts on this build are not the ones Kiln knows";
         return false;
     }
-    g_save_layout_ok = Ly.save_handle == 8 && Ly.save_state == 12 && Ly.save_version == 0x104 && Ly.save_upload == 0x110;
+    resolve_saves();
     return true;
 }
 
@@ -1085,11 +1198,17 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     info->on_ready = &on_ready;
     KilnHandle h = 0;
-    api->subscribe_world(owner, &on_world, nullptr, &h);
+    const bool world_cleanup = api->subscribe_world(owner, &on_world, nullptr, &h) == KILN_OK && h;
+    bool owner_cleanup = false;
     if (const auto* hooks = static_cast<const KilnHooksApi*>(api->service(kstr(KILN_HOOKS_SERVICE), 2));
         hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) && hooks->subscribe_owner_retiring) {
         KilnHandle o = 0;
-        hooks->subscribe_owner_retiring(owner, &on_owner_retiring, nullptr, &o);
+        owner_cleanup = hooks->subscribe_owner_retiring(owner, &on_owner_retiring, nullptr, &o) == KILN_OK && o;
+    }
+    if (g_saves_ok && (!world_cleanup || !owner_cleanup)) {
+        g_saves_ok = false;
+        g_saves_why = "the kept save cleanup callbacks could not be installed";
+        logf(KILN_LOG_WARN, "labbot: saved rejoins off (%s)", g_saves_why.c_str());
     }
     return api->register_service(owner, kstr(KILN_LABBOT_SERVICE), &kTable);
 }

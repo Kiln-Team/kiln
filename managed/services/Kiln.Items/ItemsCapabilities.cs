@@ -2,6 +2,7 @@
 // Kiln.Items in the capability registry (Kiln.Capabilities; native/core/abi/services/kiln_caps.h). The service reports
 // its rows when it starts (the first use of Items): what its table has and what the native side resolved is fixed from
 // then on. The one row that follows the session, items.moves, is refreshed on the service tick, never in a getter.
+
 namespace Kiln;
 
 public static unsafe partial class Items
@@ -41,6 +42,10 @@ public static unsafe partial class Items
         /// <summary>sigdb: the hook on the game's inventory commit behind <see cref="ItemsReceivedEvent"/> (kiln.items.received,
         /// 0.2.0-dev.32.11); Kiln.Items lowers it when that table is missing (an older kiln-items.dll) or says it is off.</summary>
         public const string Received = "items.received";
+
+        /// <summary>sigdb: the same hook read for what is no player, behind <see cref="ContainerContentsEvent"/> (kiln.items.received
+        /// v4, 1.0.0); Kiln.Items lowers it when that table is older or missing, or says it is off.</summary>
+        public const string Contents = "items.contents";
 
         /// <summary>sigdb: <see cref="MoveOptions.AsPickup"/> (0.2.0-dev.32.11): the commit's pickup notice armed by a move;
         /// Kiln.Items lowers it when kiln.items does not set KILN_ITEMS_HAS_PICKUP_MOVE (an older one, or moves off).</summary>
@@ -114,6 +119,29 @@ public static unsafe partial class Items
         /// <summary>Kiln.Items' row: the kiln.items.inventory_kinds table is here (<see cref="Items.FindInventoryOwners"/>).</summary>
         public const string InventoryKinds = InventoryKindsCapability;
 
+        /// <summary>sigdb: the catch handout behind <see cref="Fishing.SetCatchRule"/> and <see cref="FishCaughtEvent"/>
+        /// (kiln.fishing, 1.0); kiln-items.dll lowers it when it cannot hook the handout, Kiln.Items when the table is not here.</summary>
+        public const string CatchCount = Fishing.Capability;
+
+        /// <summary>sigdb: the places where the game hands a fresh reward out (<see cref="Gathering.OnReward"/>, kiln.gather, 1.0);
+        /// kiln-items.dll lowers it when it cannot hook them, Kiln.Items when the table is not here.</summary>
+        public const string Gather = Gathering.Capability;
+
+        /// <summary>sigdb: what a player's automatic collecting leaves (<see cref="Loot.SetFilter"/>, kiln.items v9's loot
+        /// members, 1.0); Kiln.Items lowers it when the table is older.</summary>
+        public const string LootFilter = Loot.FilterCapability;
+
+        /// <summary>sigdb: one player's reach for loose items (<c>PlayerRules.LootReach</c>).</summary>
+        public const string LootReach = Loot.ReachCapability;
+
+        /// <summary>sigdb: items picked up at once, without flying (<c>PlayerRules.InstantPickup</c>).</summary>
+        public const string LootInstant = Loot.InstantCapability;
+
+        /// <summary>sigdb: what taking a thing teaches (<see cref="Loot.KnowledgeOf"/>).</summary>
+        public const string LootKnowledge = Loot.KnowledgeCapability;
+        /// <summary>sigdb: the game's own salvage of one piece of gear (<see cref="Items.Salvage"/>).</summary>
+        public const string Salvage = Items.SalvageCapability;
+
         // sigdb rows the ones above need
         public const string Transaction = "items.transaction";
         public const string Read = "items.read";
@@ -140,6 +168,13 @@ public static unsafe partial class Items
         PlayerStorageRuntime.ReportCapabilities();  // kiln.items.storage is a table of its own: its rows do not follow kiln.items'
         ReportInventoryKinds();                     // so is kiln.items.inventory_kinds (0.2.0-dev.31)
         ReportReceived();                           // and kiln.items.received (0.2.0-dev.32.11)
+        ReportCatchCount();                         // and kiln.fishing (1.0)
+        ReportGathering();                          // and kiln.gather (1.0)
+        ReportLoot();                               // and the loot members of kiln.items v9 (1.0)
+        ReportSalvage();                            // and the salvage members after them (1.0)
+        if (DepositTable == null)
+            Lower(AreaCapability, T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
+                "this kiln-items.dll has no area deposit table");
         ItemCosts.Runtime.ReportCapabilities();     // and kiln.item_costs (0.2.0-dev.32): items.costs.exact, items.costs.wear
         RefreshGiveEquip();
         var t = T;  // Services.Get puts the reason on kiln.items when the table is missing or older
@@ -507,12 +542,72 @@ public static unsafe partial class Items
         {
             var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
             Lower(Caps.Received, reason, text);
+            Lower(Caps.Contents, reason, text);
             return;
         }
         if (ReceivedNative.StatusOf() is not { } status)
             Lower(Caps.Received, CapabilityReason.ServiceOlder, "kiln.items.received is not loaded (an older kiln-items.dll; update Kiln)");
         else if (!status.Available)
             Off(Caps.Received, status.Detail, Caps.Transaction);
+        if (ReceivedNative.V4 == null)
+            Lower(Caps.Contents, CapabilityReason.ServiceOlder, "kiln.items.received has no listen_contents (an older kiln-items.dll; update Kiln)");
+        else if (ReceivedNative.StatusOf() is not { Contents: true })
+            Off(Caps.Contents, ReceivedNative.StatusOf()?.Detail ?? "", Caps.Transaction);
+    }
+
+    // fishing.catch_count is kiln.fishing's row: what kiln-items.dll resolved at its start, lowered here when the table is
+    // missing or says it cannot change the handout
+    private static void ReportCatchCount()
+    {
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            Lower(Caps.CatchCount, reason, text);
+        }
+        else if (Fishing.Current is not { } table)
+            Lower(Caps.CatchCount, CapabilityReason.ServiceOlder, "kiln.fishing is not loaded (an older kiln-items.dll; update Kiln)");
+        else if (!table.Available())
+            Off(Caps.CatchCount, "kiln.fishing cannot change the catch handout on this game build", Caps.Transaction);
+    }
+
+    // items.gathering is kiln.gather's row: lowered here when the table is missing or says its places are off
+    private static void ReportGathering()
+    {
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            Lower(Caps.Gather, reason, text);
+        }
+        else if (GatherNative.StatusOf() is not { } status)
+            Lower(Caps.Gather, CapabilityReason.ServiceOlder, "kiln.gather is not loaded (an older kiln-items.dll; update Kiln)");
+        else if (!status.Available)
+            Off(Caps.Gather, status.Reason.Length > 0 ? status.Reason : "the game's reward places are not available here", Caps.Transaction);
+    }
+
+    // The loot rows are kiln-items.dll's, lowered here only when the table has no loot members. What a build's type data
+    // cannot do is asked at the call (kiln.types fills after services start).
+    private static void ReportLoot()
+    {
+        string[] rows = [Caps.LootFilter, Caps.LootReach, Caps.LootInstant, Caps.LootKnowledge];
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            foreach (var name in rows) Lower(name, reason, text);
+        }
+        else if (ItemLootNative.Get(T) == null)
+            foreach (var name in rows) Lower(name, CapabilityReason.ServiceOlder, "this kiln-items.dll has no loot functions (update Kiln)");
+    }
+
+    // The salvage row is kiln-items.dll's, lowered here only when the table has no salvage members.
+    private static void ReportSalvage()
+    {
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            Lower(Caps.Salvage, reason, text);
+        }
+        else if (ItemSalvageNative.Get(T) == null)
+            Lower(Caps.Salvage, CapabilityReason.ServiceOlder, "this kiln-items.dll cannot salvage (update Kiln)");
     }
 
     // KILN_ITEMS_HAS_PICKUP_MOVE in status2, whether or not moves run right now (an older kiln.items never sets it)

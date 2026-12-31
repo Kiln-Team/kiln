@@ -52,6 +52,8 @@ void device_gone(VkDevice device);  // vk.cpp hk_destroy_device (idle): every GP
 
 // ---- scene_surface.cpp: the scene depth for scene surfaces' test (present thread, vk.cpp's lock held) ----
 struct SurfaceDepth {
+    VkImage image = VK_NULL_HANDLE;  // transfer source for a requested surface reading
+    uint64_t presents = 0;
     VkDescriptorSet set = VK_NULL_HANDLE;  // the copy's set (binding 0: R32 float combined image sampler, FRAGMENT, GENERAL)
     float near_plane = 0, far_plane = 0;   // the game's planes for that frame
     float w = 0, h = 0;                    // the copy's size (the game's render size)
@@ -78,4 +80,6 @@ void surfaces_wanted(bool on);                    // whether a scene surface tes
 kfaces::DepthState state();
 // Why the latest frame had no depth tap ("" when it had one): the upscaler off, a frame skipped, the tap faulted.
 void last_skip(char (&out)[128]);
+// The game images a mesh can show can be written on this build (sigdb render.scene_picture and its layout).
+bool pictures_ok();
 }  // namespace kui::faces_depth

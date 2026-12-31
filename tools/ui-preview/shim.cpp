@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "draw_slots.h"
+#include "glyph_pictures.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "kiln_api.h"
@@ -32,6 +33,7 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_types.h"
 #include "services/kiln_ui.h"
+#include "theme.h"
 #include "ui.h"
 #include "ui_text.h"
 
@@ -178,6 +180,19 @@ KilnResult KILN_CALL a_blob_read(const KilnContentHash* h, void* buf, size_t cap
 KilnAssetsApi g_assets{};
 KilnApi g_kapi{};
 
+// kiln.internal.ui.glyphs, as ui.cpp serves it: the letters of the texts on signs (SignScenes.cs)
+KilnResult KILN_CALL glyphs_read(uint32_t font, float em, KilnGlyphPicture* glyphs, uint32_t count, uint8_t* coverage,
+                                 uint32_t capacity, uint32_t* done, float line[2]) {
+    if (!kui::in_frame()) return KILN_ERR_WRONG_THREAD;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImFont* other = io.FontDefault ? io.FontDefault : io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr;
+    return kui::glyphs::read_cut(font == KILN_UI_FONT_DEFAULT ? other : kui::style_font(font),
+                                 font == KILN_UI_FONT_DEFAULT ? nullptr : kui::style_font(KILN_UI_FONT_GAME), other, em, glyphs, count,
+                                 coverage, capacity, done, line);
+}
+constexpr KilnUiGlyphsApi kGlyphs = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &kui::style_generation, &kui::glyphs::field_wrap, &kui::glyphs::field_marked,
+    &kui::glyphs::field_mark};
+
 const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     if (const void* t = kiln_preview_theme_service(name)) return t;
     if (std::string_view(name.ptr, name.len) == KILN_ASSETS_SERVICE) return &g_assets;
@@ -194,14 +209,16 @@ struct Sub {
 std::vector<Sub> g_subs;
 float g_w = 1920, g_h = 1080, g_scale = 1;
 uint64_t g_frame = 0;
+int g_menu_status = 1;  // kiln_preview_menu_status
 std::vector<uint8_t> g_pixels;  // RGBA, g_w x g_h
+bool g_navigation_only = false;
 
 KilnResult KILN_CALL p_status(KilnUiStatus* out) {
     if (!out || out->size < sizeof(KilnUiStatus)) return KILN_ERR_INVALID_ARGUMENT;
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->hooked = out->device = out->swapchain = out->window = 1;
-    out->menu_open = out->capturing = 1;
+    out->menu_open = out->capturing = g_menu_status;
     out->width = static_cast<uint32_t>(g_w);
     out->height = static_cast<uint32_t>(g_h);
     out->dpi_scale = g_scale;
@@ -250,6 +267,8 @@ bool KILN_CALL p_image_size(KilnHandle h, uint32_t* w, uint32_t* hh) { return ku
 void KILN_CALL p_image_free(KilnHandle h) { kui::image_free(h); }
 KilnResult KILN_CALL p_pre(KilnOwner, KilnUiPreOverlayFn, KilnUiSwapchainGoneFn, void*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL p_wheel_open(KilnOwner, const KilnUiWheel*, KilnUiWheelFn, void*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL p_wheel_open_tree(KilnOwner, const KilnUiWheelTree*, KilnUiWheelFn, void*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+bool KILN_CALL p_wheel_rings_shown() { return true; }
 KilnResult KILN_CALL p_wheel_close(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 bool KILN_CALL p_wheel_active() { return false; }
 
@@ -484,6 +503,11 @@ KilnUiApi make_table() {
     t.drag_source = &t_drag_source;
     t.drop_target = &t_drop_target;
     t.window_state = &t_window_state;  // window docking (issue 149)
+    t.table_sort_specs = &t_table_sort_specs;  // sortable table headers (kiln#392): without it a sortable table has none
+    t.wheel_open_tree = &p_wheel_open_tree;  // no wheel here, as wheel_open
+    t.wheel_rings_shown = &p_wheel_rings_shown;
+    t.text_strike = &t_text_strike;  // struck-through text (1.0)
+    t.outer_window_rect = &t_outer_window_rect;
     return t;
 }
 KilnUiApi g_table;
@@ -700,6 +724,8 @@ bool read_file(const char* path, std::vector<uint8_t>& out) {
 
 }  // namespace
 
+extern "C" const void* kiln_preview_glyphs() { return &kGlyphs; }
+
 extern "C" {
 
 // Creates the context. font: the game's UI TTF (or null), base_font: the non-game font (null = a system TTF or ImGui's).
@@ -865,6 +891,14 @@ __attribute__((visibility("default"))) int kiln_preview_region(const char* name,
 // The wheel under the pointer, in notches (up positive).
 __attribute__((visibility("default"))) void kiln_preview_wheel(float notches) { ImGui::GetIO().AddMouseWheelEvent(0, notches); }
 
+// What the overlay's status says of Kiln's menu from now on: 1 (as at the start) open, 0 closed. A scene over the game's own
+// screens needs 0: what Kiln draws there steps aside for its menu.
+__attribute__((visibility("default"))) void kiln_preview_menu_status(int open) { g_menu_status = open ? 1 : 0; }
+
+// --check-nav runs thousands of ImGui frames per device and never reads a pixel. It still needs the
+// real draw lists, item clipping and texture updates, but not the final software rasterisation.
+__attribute__((visibility("default"))) void kiln_preview_navigation_only() { g_navigation_only = true; }
+
 // Runs one overlay frame (the frame callbacks, as ui.cpp's build_frame does) and rasterises it into the pixel buffer.
 __attribute__((visibility("default"))) const uint8_t* kiln_preview_frame(int menu_open) {
     ImGuiIO& io = ImGui::GetIO();
@@ -897,7 +931,7 @@ __attribute__((visibility("default"))) const uint8_t* kiln_preview_frame(int men
     ImGui::Render();
     ImDrawData* dd = ImGui::GetDrawData();
     update_textures(dd);
-    rasterise(dd);
+    if (!g_navigation_only) rasterise(dd);
     return g_pixels.data();
 }
 

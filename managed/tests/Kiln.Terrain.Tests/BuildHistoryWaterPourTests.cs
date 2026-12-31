@@ -5,15 +5,17 @@ using Xunit;
 
 namespace TerrainTests;
 
-// Since 0.2.0-dev.33.45: what the water level stops a reversal from putting back is poured or drawn at the end (a pool levels out
+// Since 1.0: what the water level stops a reversal from putting back is poured or drawn at the end (a pool levels out
 // while it is drained). Actors 96301-96399, with BuildHistoryWaterCutTests.
 public sealed partial class WaterTests
 {
+    private const int Floor = 104;
     private static readonly IReadOnlyList<(int X, int Z)> Basin =
         (from z in Enumerable.Range(64, 16) from x in Enumerable.Range(64, 16) select (x, z)).ToArray();
     private static readonly CellBox BasinBox = new(64, Floor, 64, 16, 2, 16);
     private const long BasinUnits = 16 * 16 * 2 * 256;
 
+    private static long Total(Fake f) => f.Wet.Values.Sum(v => (long)v);
     private static int Held(Fake f, (int X, int Z) c) => Enumerable.Range(Floor, 8).Sum(y => f.Wet.GetValueOrDefault(new(c.X, y, c.Z)));
 
     // The water levels out over the columns, bottom up; what does not divide goes to the first ones.
@@ -131,5 +133,26 @@ public sealed partial class WaterTests
         Assert.Equal(Math.Min(allowed, 3 * 512), Total(f));
         Assert.All(new[] { 67, 68 }, x => Assert.Equal(0, Held(f, (x, 64))));
         Assert.False(undo.Complete); Assert.Contains("protected zone", undo.Reason);
+    }
+
+    [Fact]
+    public async Task A_pour_stopped_midway_goes_on_in_the_next_run_and_pours_nothing_twice()
+    {
+        using var kiln = Start(out var f);
+        Full(f, Basin);
+        await Drain(kiln, f, 96304, BasinBox, Basin, 32);
+        using var cancel = new CancellationTokenSource();
+        var ticks = 0;
+        // 512 cells take 4 ticks, looking at 256 columns 2 more: the seventh tick is in the pour
+        f.Waiting = () => { Level(f, Basin); if (++ticks == 7) cancel.Cancel(); };
+        var options = new BuildHistoryOptions { CancellationToken = cancel.Token };
+        var undo = (await kiln.Run(() => Build.UndoWith("player:96304", null, options)))!;
+        Assert.Equal(BuildRefusal.Canceled, undo.Refusal);
+        Assert.InRange(Total(f), 1, BasinUnits - 1);
+        f.Waiting = () => Level(f, Basin);
+        undo = (await kiln.Run(() => Build.Undo("player:96304")))!;
+        Assert.Equal(BasinUnits, Total(f)); Assert.True(undo.Complete, undo.Reason);
+        var redo = (await kiln.Run(() => Build.Redo("player:96304")))!;
+        Assert.True(redo.Complete, redo.Reason); Assert.Equal(0, Total(f));
     }
 }

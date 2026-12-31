@@ -10,21 +10,23 @@ namespace Kiln;
 public static class CreatureHitShapes
 {
     /// <summary>Switches every custom hit shape with <paramref name="name"/> on <paramref name="creature"/> on or off
-    /// while the creature lives. Returns the number of matched hit-shape parts (0 when none match or the creature has no
-    /// custom hit shapes). Tick thread.</summary>
+    /// while the creature lives. Returns the number of matched hit-shape parts (0 when none match, the creature has no
+    /// custom hit shapes, or on a late call after mod unload). Tick thread.</summary>
     [ServerOnly, TickThreadOnly]
     public static int SetEnabled(EntityId creature, string name, bool enabled)
     {
         if (creature.IsNone) throw new ArgumentException("A valid creature entity is required.", nameof(creature));
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (HitShapesRuntime.BackendOverride is { } test) return test.SetEnabled(creature, name, enabled);
+        if (!ModContext.TryCallerOrRetired("CreatureHitShapes.SetEnabled", out var mod)) return 0;
         Services.RequireTickThread("CreatureHitShapes.SetEnabled");
+        if (ModContext.LateCall("CreatureHitShapes.SetEnabled", mod)) return 0;
         return HitShapesRuntime.SetEnabledNative(creature, name, enabled);
     }
 
     /// <summary>Reads the current enabled state of custom hit shapes named <paramref name="name"/> on
     /// <paramref name="creature"/>: <c>true</c> if any matching part is enabled, <c>false</c> if all matching parts are
-    /// disabled, or <c>null</c> when no matching hit shape exists on the creature. Tick thread.</summary>
+    /// disabled, or <c>null</c> when no matching hit shape exists on the creature (or on a late call). Tick thread.</summary>
     [ServerOnly, TickThreadOnly]
     public static bool? IsEnabled(EntityId creature, string name)
     {
@@ -42,13 +44,15 @@ public static class CreatureHitShapes
     }
 
     /// <summary>Reads the live state of every custom hit-shape part attached to <paramref name="creature"/>, or an empty
-    /// list when the creature has none. Tick thread.</summary>
+    /// list when the creature has none (or on a late call after mod unload). Tick thread.</summary>
     [ServerOnly, TickThreadOnly]
     public static IReadOnlyList<LiveHitShape> Get(EntityId creature)
     {
         if (creature.IsNone) throw new ArgumentException("A valid creature entity is required.", nameof(creature));
         if (HitShapesRuntime.BackendOverride is { } test) return test.Get(creature);
+        if (!ModContext.TryCallerOrRetired("CreatureHitShapes.Get", out var mod)) return [];
         Services.RequireTickThread("CreatureHitShapes.Get");
+        if (ModContext.LateCall("CreatureHitShapes.Get", mod)) return [];
         return HitShapesRuntime.GetNative(creature);
     }
 

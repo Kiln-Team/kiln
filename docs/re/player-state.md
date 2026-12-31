@@ -91,6 +91,23 @@ Survey of every program that writes `Actor` (decompiles), and of `SetStateEvent`
 
 The client's prediction runs 1 and 4 on its own player and has no enemies for 2, so both bits are off there whatever the server says. `NetworkActor.currentState` in the client world has them, also for the own player; `kiln.playerstate` takes the two from there. Not seen in a running game yet.
 
+## Enemies nearby
+What the game means with "not with enemies nearby" (server 27410843 / client 27410447) **[dis]**. Not seen in a running game.
+- It is bit 9 (`0x200`) of `keen::ecs::CursorFlag`, set by the building cursor's main checks (`AltarCursorMain`, server
+  `0x9fce0`, client `0x29d750`; the bit at server `0xa05e7`), and only when the held item asks for it: the byte
+  `ItemInfo+0x1b8`, by its place in the reflected `CursorConfig` the field `checkBuildZoneEnemies` (inferred). With any other
+  item in the hand, or none, the bit says nothing.
+- The box: `BalancingTable.buildzoneSizesPerAltarLevel` at index 1, 40 m, centred on the cursor, so 20 m to each side.
+- The test (server `0x231410`): of at most 64 creatures the query found, each with `CurrentTransform` and `Faction`: strictly
+  inside the box, and `FactionHostileValue(Player, faction)`. Awareness, aggro, health and line of sight are not read.
+- The query (server `0x233500`, client `0x49e4e0`, asked every step for the cursor, 64 m to each side) wants the component
+  `keen::ecs::Enemy01BehaviorState` (its hash `0x52487b01` in both programs). That is a template component: creatures with
+  the game's enemy brain, not wildlife and not villagers. A dead creature counts while its entity is there (from the code).
+- The client runs the same test on its own world, so a joined client can answer for the creatures it has loaded.
+
+`kiln.playerstate` `enemies_near` asks the same around a player: `Faction` entities (server: `kiln.world` `find`; client: its
+bounded `ecs_query`), the box, `FactionHostileValue`, then `GetTemplateComponent(Enemy01BehaviorState)`.
+
 ## How an action starts and ends **[dis]**
 Program order inside a step, from `RegisterAllPrograms` `0x245960`. Before any of them SimStep copies the clients' input into `PlayerInput` (`InputApply`, below) and delivers last step's events (`DeliverEvents`):
 ```
@@ -200,6 +217,20 @@ real input InputJump: jumps [JumpDefault], states [-Grounded +Jumping -Locomotio
 real input InputEvade: actions [Ability_Movement_Dodge ActionEvade item (none)], states [+Dodging ...]
 ```
 The glider comes from the equipment slot, as the code says (`0x1444a0` with `EquipmentSlot.Glider`). Item use from the main action and quick use keys did not start on this character: a gate in `0xb1410` stays closed, and which one was not traced. Consumption after the trigger was run instead by writing the used item into the trigger context as the game does: 5 mushrooms to 4 through `actor_apply_buff`, the buff in the food slot.
+
+### The wing and its streaks (client 27410447, game data)
+
+The player flies using the worn glider's `gliderConfig`. The server spawns the wing named by
+`equipment.placedEntity` at the start of the glide. A cosmetic swap changes that wing and its sound.
+The wing's program `3b2abe6c-be46-4fb9-a8fa-926f960363bd` runs while the player is in `HangGliding`.
+It keeps renewing one hidden, unsaved 50 ms buff on the player, using one of the 16 general buff places.
+The wing's `GliderTier` (setting `85556d01`, config `0xde60ff50`) selects tiers 0 through 3.
+Meteoric Descent selects a fifth buff. An unmatched tier or the end of the glide removes the wing.
+
+All five buffs have no program and no stat values. Their only effect is `whileApplied` on both hands and
+both feet, using `cb7d5c91-cf74-482a-a5df-6e9488f12876` with different colours and strengths. None of
+the other 571 programs references these buffs. The wing program changes no flight, stamina or damage
+values. This check covers the programs and buff data. Native references to the buff ids were not surveyed.
 
 ## Ready for gameplay and the client's area latch (0.2.0-dev.32.12) **[dis] [refl]**
 Asked for Greeneye's Hollow Halls (its loading screen during a journey waits for the client's "ready for gameplay" byte):
@@ -475,6 +506,14 @@ them. Nothing is written to the client or to its saved settings: a player's own 
 (offset of `fromClientSettings`, of `flags`, the five bit numbers) comes from kiln.types by name, `validate_settings_layout`.
 A game update that moves or renumbers them is followed; one that removes them turns the hold off (no `HELD` flag, `Kept` honest).
 
+**Auto-collect loose loot (1.0).** The same word carries `PlayerSettingFlags.AutoCollectLooseLoot` (bit 12 on the
+builds read), which has no `PlayerState` copy: the server reads it from `PlayerInput` in
+`player_control_action_sequence`'s area-loot step, which tags loose pickups near the player for `area_loot` to pull and,
+at 0.5 m, sends a `LootInteractionEvent` with offer 0 and `bypassInteraction` (static reading of client 27093864 and
+server 27094742, from Auto Loot's work; not read again on the newest builds). `set_auto_collect` holds the bit at the
+same point as the Hide bits, resolved by name; `auto_collect` reads it from `PlayerInput`. Whether a joined client's
+prediction world draws pickups by its own setting while the server holds the other value is not shown.
+
 **What is not shown.** (1) Nothing here ran on a real client or hosted world: host tests with fakes only. (2) Which copy of
 `PlayerState` a joined client's render reads for its own character. `render_equipment_models_ag2` (client world) reads `PlayerState`
 with `read_opt`, and a client also runs `player_control_not_predicted` (flags `0x200`, not host-only `0x10`) in its prediction world
@@ -542,6 +581,94 @@ which reads `Grounded` itself and never sees Kiln's bit.
 
 **[static]** for the reading of the code; the same stages in a mod's hands have struck from a saddle in a running game, with
 the count held at 0. Kiln's own have not run in one.
+
+## Wider player action holds and Cut mode (1.0.0) **[dis] [refl]**
+Added for kiln#423 (`PlayerActions.Attack`, `Cast`, `Block`, `UseItem`, and `PlayerActionHoldInProgress.Cut`). Static only:
+the signatures are in `sigdb/symbols/server.d/player-holds.json` (the same file serves the client, which runs both
+worlds' programs), checked on server `27054986`, `27235125`, `27410843` and client `27063612`, `27234833`, `27410447`
+by `native/services/players/tests/action_holds_sigdb_test.py`; the callbacks run against host fakes in
+`input_callbacks_test.cpp`. Usage: `docs/kiln/services/player-state.md` ("Holding player actions").
+
+**`player_control_action_sequence` (server and prediction), per player:**
+- **Frame slots** (captured, not fixed): `ProgramContext*` at `[rbp + pcas.ctx]`; lazy component slots `Actor`
+  (`pcas.actor`), `ServerConsumedPlayerInput` read (`pcas.consumed`) and `ActorInput` write (`pcas.actor_input`);
+  `ItemRegistry*` at `[rbp + pcas.item_reg]`.
+- **`playerHolds/ActionCut`** is before the call that resolves the input to an action, so it sees each player once a step.
+  It reads `Actor.currentAction` (`playbackContext.state` bit `IsActive`, `triggerContext.triggerType` and `usedItem`).
+- **`playerHolds/ConsumableStart` -> `ConsumableSkip`** and **`playerHolds/WeaponStart`** (skip: 16 bytes on, the same
+  landing) are the two calls that start an action from a consumable and from a weapon, tool or empty hand. The game has
+  paths of its own that reach that landing without the call. At the weapon call `rsi` is the `ItemInfo`.
+- **`playerHolds/SpecialAbility` -> `SpecialAbilitySkip`**: the branch that tests the special ability input; the skip is
+  the branch's own "not pressed" exit.
+- **Block** has no start call of its own to skip: Kiln clears `PlayerInputType::Block` (bit 30) in
+  `ServerConsumedPlayerInput.inputConsumer.logicalStates`. The same input aims a ranged weapon with the right mouse button
+  (see "Aiming" in [game-input.md](game-input.md)), so a block hold can stop that aim too.
+
+**`server_player_ranged_weapon`** (`playerHolds/RangedUpdate`, on the call to the state machine's update): `r12` =
+`ProgramContext*`, `rcx` = the state machine (byte 0 `keen::ranged_weapon::State`: Holster 0, Aim 1, AimAndCharge 2,
+Fire 3, FireEaseOut 4), `rdx` = `keen::ranged_weapon::Input` (aim, charge, fire, specialAbility), `r8` =
+`WeaponParameters*` (`weaponType` at +0: Bow 0, Staff 1, Wand 2), `r14b` = force holster. Let-finish clears the input
+in Holster and Aim, keeps a charge or shot going and never starts a new one; cut also forces the holster.
+
+**What Attack and Cast are.** The item's `ItemInfo.equipment.slot` (`keen::EquipmentSlotType`): Invalid, MeleeWeapon,
+Tool and BuildTool are Attack; Spell is Cast; Consumable (36) is UseItem. Bows and staffs share RangeWeapon, wands and
+thrown weapons share MidRangeWeapon, so those two follow the `weaponType` the ranged program last saw for that player
+(not known yet: RangeWeapon is Attack, MidRangeWeapon is Cast). The special ability is Attack before it starts.
+
+**What Cut ends.** A running sequence is classified by `keen::actor::ActionSequenceTrigger`: Block and Parry (Block),
+Evade (Dodge), Glider (Glider), and Primary, Primary_Tap, Primary_Hold, Heavy, Secondary, Tool and SpecialAbility by the
+used item. Every other trigger (HitReaction, so a stun's own stagger; Death, Respawn, Jump, Sit, Climb, Interact,
+ExternalAbortAndOverride) is left alone. To end one, Kiln takes the writable `ActorInput` and calls the game's own
+cancel (`playerHolds/CancelAction`, `ExternalAbortAndOverride`), as the game does itself in this program.
+
+**`1_Player` hit reactions (`HitReactionBehavior`) [data]** (read from the game's content, build 27410843):
+- `LongStun` points to `Enemy_Hit_Reaction_Stun5s_Long`: 5.0 s, with a `SpawnEntityEvent` at 4.37 s. It would outlast a
+  short player stun, so `StatusControl.Stun` does not use it on players.
+- `TrapStun` points to `Player_Hit_Reaction5_TrapStun`: 1.1 s, the same three stun animations, no spawn event. A player
+  stun plays this once as it starts; the hold, not the animation, lasts for the status's time.
+- `Heavy` is `Player_Hit_Reaction3_Heavy` (1.6 s), `Medium` is `Player_Hit_Reaction2_Medium` (0.97 s).
+
+**Not seen in the game:** the six new hooks on a running server or client, the client's prediction of the wider holds and
+of Cut, and how the trap stagger looks on a player.
+
+## Ranged weapons on a viewing client
+
+Static read for 1.0 on client 27410447. Addresses below are client RVAs. The program and type
+catalogs for that build and server 27410843 agree. See also [the scheduler's replication
+rule](network.md) and `native/services/characters/tests/ranged_sigdb_test.py`.
+
+* **Other players.** The scheduler (`rules/ComponentUsage`, 0x9faee0) marks a component for
+  replication when a server program writes it and a client program reads it. Program 200,
+  `server_player_ranged_weapon` (flags 0, 0x2eefc0), writes `NetworkRangedWeapon` and
+  `SlotSelection`. Program 589, `client_player_ranged_weapon` (flags 1, descriptor 0x1e62730),
+  reads the former for each matching entity. There is no local-player test. At 0x2b8308
+  it reads the state byte at +0, sets `ClientRangedWeapon` +1 on change at 0x2b836e and
+  copies the state to +0 at 0x2b83b4. Spell charge effects read the weapon owner's
+  component through `other_read` (0x31cda0 and 0x31d2d0). This is the ordinary client
+  channel. A viewer still needs the server to send that entity.
+* **An idle weapon in hand.** The authority and prediction build the held visual. A remote
+  viewer receives the child entity. In `equipment_visuals` (279, 0x38d070), 0x38d383 calls
+  0x388dc0. At 0x389548 the main hand takes `SlotSelection.actionItem.itemId` (+0xb0)
+  when nonzero, else the bar (0x389573, two page ids +0xa0, index +0xc0, eight stacks per
+  page). 0x389621 checks the item equipment slot for visual 23. The call at 0x38d42c
+  updates the child (0x38b710). 0x38d46a and 0x38d474 read the visual's primary set
+  (+0x168), written to `EquipmentAnimationSets` +0 at 0x38d548. Bow, Staff and Wand are
+  distinct there even at Holster. Kiln uses this set and the selected item at Holster.
+* **Quick aim.** 0x47d120 selects through 0x47b720, with the other candidate for a held
+  wand (0x47c3c0, MidRangeWeapon 4 versus RangeWeapon 5). The ranged update calls
+  selection at 0x2ef149, advances the state machine (0x47e840) at 0x2ef225, then switches
+  at 0x2ef296. Aim (0x2f0cbc) copies the trigger instance from +0x54 to `SlotSelection`
+  +0xa8 at 0x2f0ef5. The common writer at 0x2f154c puts the instance at
+  `NetworkRangedWeapon` +0x30. Its item is at +0x38 and weapon type at +8. Quick aim
+  sets the action item as part of Aim. A bar selection can have put the weapon in hand
+  earlier. The old trigger alone is unreliable at Holster.
+* **Frame order.** 0xa26e80 calls prediction (0xa080f0 at 0xa26ff8), then 0x97e250, then
+  the client SimStep (0xa334b0 at 0xa2703e). The tick flag can be false (0xa2702d).
+  Sample the local prediction once after replay, before client programs including
+  `render_equipment_models_ag2` (627). Read the client world for other players and
+  when local prediction is absent. The two copies can differ. A correction can change the
+  hand again. Whether the child and its owner's change reach another client in the same
+  frame, and when a try-on disappears on screen, still need a two-client test.
 
 ## Signatures
 `sigdb/symbols/server.d/players.json`, unique on server 26430253 and 26404334 and client 26430625:

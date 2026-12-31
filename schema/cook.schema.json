@@ -157,6 +157,8 @@
             "description": "glTF (+ coarser LOD files) -> <out>/<stem>.bin (RenderModel) + <out>/<stem>.blob (GPU data). With skeleton, a skinned model.",
             "required": ["gltf"],
             "anyOf": [ { "required": ["base"] }, { "required": ["material"] }, { "required": ["materialMap"] }, { "required": ["materials"] } ],
+            "not": { "anyOf": [ { "required": ["shapedInPose", "attach"], "properties": { "shapedInPose": { "const": true } } }, { "required": ["shapedInPose"], "properties": { "shapedInPose": { "const": true } }, "not": { "anyOf": [ { "required": ["skeleton"] }, { "required": ["bones"] } ] } } ] },
+            "x-kiln-message": "\"shapedInPose\" is for a model weighted to the bones of a \"skeleton\": name the skeleton in the step, and leave \"attach\" out",
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "gltf": { "$ref": "#/$defs/path" },
@@ -166,6 +168,7 @@
               "skeleton": { "type": "string", "minLength": 1, "description": "The glTF's skin is bound to this skeleton: the name of a skeleton step of this recipe, @input of a game skeleton, or @player, the player's." },
               "attach": { "$ref": "#/$defs/attach" },
               "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
+              "shapedInPose": { "type": "boolean", "description": "The model was shaped in the pose its file is bound in, not in the skeleton's rest pose, as a glider's wing on the file of `kiln skeleton glider`. The cook stores it in the rest pose, and the game shows it as modeled when its animation reaches that pose. Needs \"skeleton\"; not with \"attach\". Since 1.0." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0, "description": "Stored in the model; only cloth uses it. Default: the base's or game skeleton's value, else 1. It doesn't resize the model." },
               "bounds": {
                 "type": "object",
@@ -175,7 +178,7 @@
                   "min": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
                   "max": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
                 },
-                "description": "A box in metres, in the glTF file's axes, that the model's box is widened to (it never shrinks): for a model whose animation or physics carries it past its bind pose."
+                "description": "A box in metres, in the glTF file's axes, that the model's box is widened to (it never shrinks): for a model whose animation or physics carries it past its bind pose. With shapedInPose too, both boxes are of the rest pose."
               },
               "guid": { "$ref": "#/$defs/guidOrInput" },
               "mode": { "enum": ["override", "new"] },
@@ -194,6 +197,8 @@
           "then": {
             "description": "A model worn on the player: the files of a look written in code. A look in blocks/*.json needs no step: the cook finds its files there. <out>/<path with _ for />.bin, .blob and .model.json.",
             "required": ["model"],
+            "not": { "required": ["shapedInPose", "attach"], "properties": { "shapedInPose": { "const": true } } },
+            "x-kiln-message": "\"shapedInPose\" is for a model weighted to the bones of a \"skeleton\": name the skeleton in the step, and leave \"attach\" out",
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "model": { "$ref": "#/$defs/modPath" },
@@ -203,6 +208,7 @@
               "materials": { "type": "object", "additionalProperties": { "$ref": "#/$defs/materialRef" }, "description": "glTF material name, or \"*\" for every one -> a game material, or a material block of this mod by name. One it leaves out becomes a block of its own." },
               "skeleton": { "type": "string", "minLength": 1, "description": "Default @player." },
               "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
+              "shapedInPose": { "type": "boolean", "description": "The model was shaped in the pose its file is bound in, not in the player's rest pose: the cook stores it in the rest pose. Not with \"attach\". Since 1.0." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0 }
             },
             "x-kiln-unknownKeys": "warning",
@@ -555,9 +561,13 @@
           "then": {
             "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves. Or, since 0.2.0-dev.33.33, \"from\" and \"add\": one of the game's graphs with states of yours added.",
             "required": ["name", "skeleton"],
-            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["from", "add"] } ],
+            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["furniture"] }, { "required": ["from", "add"] } ],
             "dependentRequired": { "from": ["add"], "add": ["from"] },
-            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] }, { "required": ["from", "states"] }, { "required": ["from", "raw"] }, { "required": ["from", "layers"] }, { "required": ["from", "entry"] }, { "required": ["from", "slots"] }, { "required": ["from", "flightRoles"] }, { "required": ["from", "feet"] } ] },
+            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] }, { "required": ["from", "states"] }, { "required": ["from", "raw"] }, { "required": ["from", "layers"] }, { "required": ["from", "entry"] }, { "required": ["from", "slots"] }, { "required": ["from", "flightRoles"] }, { "required": ["from", "feet"] }, { "required": ["from", "furniture"] } ] },
+            "allOf": [ { "not": { "required": ["furniture"], "anyOf": [ { "required": ["states"] }, { "required": ["entry"] }, { "required": ["raw"] }, { "required": ["flightRoles"] }, { "required": ["feet"] } ] },
+                         "x-kiln-message": "furniture makes the states itself: leave out states, entry, raw, flightRoles and feet" },
+                       { "not": { "required": ["furniture", "layers"], "properties": { "layers": { "type": "array", "contains": { "type": "object", "required": ["states"] } } } },
+                         "x-kiln-message": "a layer of furniture has no states: give it a clip or a blend" } ],
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "minLength": 1 },
@@ -565,13 +575,14 @@
               "guid": { "$ref": "#/$defs/guidOrInput" },
               "mode": { "enum": ["new", "override"] },
               "slots": { "type": "object", "description": "keen::AttachmentSlot name -> joint.", "additionalProperties": { "type": "string" } },
-              "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
+              "entry": { "type": "string", "description": "The first state, by its exact key (including \"mod-id:name\"). Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
-              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
+              "furniture": { "$ref": "#/$defs/furniture" },
+              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, furniture, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
               "add": {
                 "type": "object",
                 "minProperties": 1,
-                "description": "With \"from\": new state name -> the clip it plays and the state of the graph it is like. Since 0.2.0-dev.33.33.",
+                "description": "With \"from\": new state name (or \"mod-id:name\" for a required dependency) -> the clip it plays and the state of the graph it is like. Since 0.2.0-dev.33.33.",
                 "additionalProperties": {
                   "type": "object",
                   "required": ["like", "clip"],
@@ -607,7 +618,7 @@
               },
               "flightRoles": {
                 "type": "object",
-                "description": "Exact cooked state names for native flight animation roles. Requires a graph compiled from declared states.",
+                "description": "Exact cooked state keys for flight roles, including \"mod-id:name\". Requires a graph compiled from declared states.",
                 "required": ["grounded"],
                 "additionalProperties": false,
                 "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
@@ -671,6 +682,44 @@
           }
         }
       ]
+    },
+    "furniture": {
+      "description": "A chest's lid or a door, instead of states: the clips of the closed pose and of each way it opens. The game decides when it opens and closes (docs/kiln/modding/world-blocks.md).",
+      "type": "object",
+      "required": ["kind", "closed"],
+      "oneOf": [
+        { "properties": { "kind": { "const": "lid" }, "leaf": false, "front": false, "back": false }, "required": ["lid"] },
+        { "properties": { "kind": { "const": "door" }, "lid": false }, "required": ["leaf"], "anyOf": [ { "required": ["front"] }, { "required": ["back"] } ] }
+      ],
+      "x-kiln-message": "furniture: a lid has \"closed\" and \"lid\"; a door has \"closed\", \"leaf\" and \"front\", \"back\" or both",
+      "properties": {
+        "comment": {},
+        "kind": { "enum": ["lid", "door"], "description": "lid: a container's. door: a door's." },
+        "closed": { "type": "string", "minLength": 1, "description": "The clip of the closed pose, also what it looks like before anyone touched it." },
+        "lid": { "$ref": "#/$defs/furnitureWay", "description": "lid: how it opens and closes." },
+        "front": { "$ref": "#/$defs/furnitureWay", "description": "door: how it opens for someone who stands in front of it." },
+        "back": { "$ref": "#/$defs/furnitureWay", "description": "door: how it opens for someone who stands behind it." },
+        "leaf": {
+          "description": "door: the joint its solid part follows. A double door names both of its slots: { \"FootL\": joint, \"FootR\": joint }.",
+          "anyOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "blend": { "type": "number", "minimum": 0, "default": 0.3, "description": "Seconds one clip fades into the next. Tested up to 60 s; larger warns." }
+      },
+      "additionalProperties": false
+    },
+    "furnitureWay": {
+      "type": "object",
+      "required": ["open", "opened", "close"],
+      "properties": {
+        "comment": {},
+        "open": { "type": "string", "minLength": 1, "description": "The clip that opens it; plays once." },
+        "opened": { "type": "string", "minLength": 1, "description": "The clip it holds while open." },
+        "close": { "type": "string", "minLength": 1, "description": "The clip that closes it; plays once." }
+      },
+      "additionalProperties": false
     },
     "soundName": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}$", "x-kiln-message": "a name of letters, digits, _ . - (up to 96; unique per op)" },
     "positional": {

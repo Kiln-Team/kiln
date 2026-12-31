@@ -34,6 +34,7 @@
 #include "iat_reassert.h"
 #include "ioring_gate.h"
 #include "resource_room.h"
+#include "read_queue.h"
 #include "services/kiln_hooks.h"
 #include "vfx_preflight.h"
 
@@ -868,6 +869,9 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     // on the I/O ring where Windows has one. Kiln's container stays out (g_container_index 0xFFFF): no content map lists a
     // blob of Kiln's, so the game never asks for one.
     const bool hidden = ioring_hidden();
+    // An overlay can have taken the slot since the manifest pass. Recheck after reassertion,
+    // before the game sees our path. No worker may borrow a buffer without observing close.
+    if (hidden && !blob_close_hook_on()) store_restore_blob_memory();
     // The disk container (assets.disk_container, "auto" or "disk"): the game keeps its ring and opens Kiln's own
     // file, which holds every blob the content map lists (store.cpp writes and reads each back first). hk_CreateFileW lets
     // the game's open share writing for that path only, so Kiln keeps adding blobs registered later.
@@ -1006,6 +1010,7 @@ CloseHandleFn g_sys_CloseHandle = nullptr;
 GetProcAddressFn g_sys_GetProcAddress = nullptr;
 std::atomic<uint32_t> g_ioring_refused{0};
 bool g_close_hook = false;
+const ULONGLONG* g_close_slot = nullptr;  // address of the import, stable for the life of the game
 bool g_ioring_gate = false;  // the GetProcAddress slot is hk_GetProcAddress's (install_content_hooks)
 // The open of Kiln's container that joined the async IO queue's completion port: the only handle hk_ReadFile answers, until
 // the game closes it. An open of the path that never joins (the game opens each container once before the queue, and
@@ -1055,15 +1060,17 @@ std::atomic<HANDLE> g_opened[kOpenSlots] = {};
 // import went past Kiln's hook (on_io_create_override says so).
 std::atomic<uint32_t> g_container_opens{0};
 
-// hk_CloseHandle runs this for every handle the game closes, on any thread: a plain read first, so a handle that is no
-// candidate costs no locked write to the slots' shared cache line (a failed compare-exchange still takes the line).
-bool take_opened(HANDLE h) {
-    for (auto& s : g_opened) {
-        if (s.load(std::memory_order_relaxed) != h) continue;
-        HANDLE cur = h;
-        if (s.compare_exchange_strong(cur, nullptr)) return true;
-    }
+// Keep a candidate visible until both handles are published. During that short interval a close
+// (which can be of the as-yet unknown port) must also go through the gate.
+bool opened(HANDLE file = nullptr) {
+    for (auto& s : g_opened)
+        if (HANDLE h = s.load(); h && (!file || h == file)) return true;
     return false;
+}
+
+void forget_opened(HANDLE file) {
+    for (auto& s : g_opened)
+        if (s.load() == file) s.store(nullptr);  // only the gate removes a candidate
 }
 
 HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
@@ -1110,15 +1117,59 @@ HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY
     return h;
 }
 
+// The gate serializes admission, touching game memory, posting and retiring a pair of handles. Workers
+// own their staging bytes and enter the gate ONLY to deliver them. A timed-out job can outlive even a
+// new queue with identical Windows handle values. These objects outlive detached workers at CRT exit.
+std::atomic<uint64_t> g_read_generation{1};
+struct Answers {
+    std::mutex gate;
+    ReadQueue ordinary, rotating{true};
+    std::atomic<uint64_t> delivered{0};
+    struct Join {
+        HANDLE file, port;
+        bool closed = false;
+    } joining[kOpenSlots]{};  // only while the next DLL or Windows is associating the handles
+    std::chrono::milliseconds limit{10000};
+};
+Answers& answers() {
+    static auto* a = new Answers;
+    return *a;
+}
+
 // Only an open of Kiln's container that joins a completion port is answered (the game's ReadFile + IOCP queue).
 HANDLE WINAPI hk_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR key, DWORD threads) {
+    if (!file || file == INVALID_HANDLE_VALUE || !opened(file)) return g_CreateIoCompletionPort(file, port, key, threads);
+    auto& a = answers();
+    Answers::Join* join = nullptr;
+    {
+        std::lock_guard lock(a.gate);
+        if (opened(file)) {
+            for (auto& slot : a.joining) if (!slot.file) {
+                slot = {file, port};
+                join = &slot;
+                break;
+            }
+        }
+    }
+    // The next import can itself call CloseHandle. A close during this call invalidates the join
+    // even if another open gets the same handle value before we return.
     HANDLE r = g_CreateIoCompletionPort(file, port, key, threads);
-    if (file && file != INVALID_HANDLE_VALUE && r && take_opened(file)) {
+    {
+        std::lock_guard lock(a.gate);
+        if (!join) return r;
+        const bool closed = join->closed;
+        *join = {};
+        if (!r || closed || !opened(file)) return r;
+        if (g_file.load()) {
+            forget_opened(file);
+            return r;  // never replace an active pair underneath its pending reads
+        }
         g_port.store(r, std::memory_order_release);
         g_port_key.store(key, std::memory_order_release);
         g_file.store(file, std::memory_order_release);
-        LOGI("assets: Kiln's container joined the IO completion port %p (key %llu)", r, static_cast<unsigned long long>(key));
+        forget_opened(file);
     }
+    LOGI("assets: Kiln's container joined the IO completion port %p (key %llu)", r, static_cast<unsigned long long>(key));
     return r;
 }
 
@@ -1126,12 +1177,29 @@ HANDLE WINAPI hk_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR key,
 // gets the same value is the game's, never Kiln's.
 BOOL WINAPI hk_CloseHandle(HANDLE h) {
     if (h && h != INVALID_HANDLE_VALUE) {
-        (void)take_opened(h);
-        HANDLE cur = h;
-        if (g_file.load(std::memory_order_relaxed) == h && g_file.compare_exchange_strong(cur, nullptr))
-            LOGI("assets: the game closed Kiln's container (handle %p)", h);
-        cur = h;
-        if (g_port.load(std::memory_order_relaxed) == h) g_port.compare_exchange_strong(cur, nullptr);
+        if (opened() || h == g_file.load() || h == g_port.load()) {
+            auto& a = answers();
+            size_t skipped = 0;
+            uint64_t retiring = 0;
+            {
+                std::lock_guard lock(a.gate);
+                for (auto& join : a.joining)
+                    if (h == join.file || h == join.port) join.closed = true;
+                forget_opened(h);
+                if (h == g_file.load() || h == g_port.load()) {
+                    retiring = g_read_generation.fetch_add(1);
+                    g_file.store(nullptr);
+                    g_port.store(nullptr);
+                    skipped = a.ordinary.discard() + a.rotating.discard();
+                }
+            }
+            if (retiring) {
+                const auto until = std::chrono::steady_clock::now() + a.limit;
+                const bool idle = a.ordinary.finished(retiring, until) && a.rotating.finished(retiring, until);
+                LOGI("assets: the game closed Kiln's container (handle %p, %zu queued reads dropped)", h, skipped);
+                if (!idle) LOGW("assets: a mod file read is still running at close, its result will be discarded");
+            }
+        }
         if (g_disk_open.load(std::memory_order_relaxed) == h) {
             bool withdrawn = false;
             {
@@ -1152,13 +1220,16 @@ BOOL WINAPI hk_CloseHandle(HANDLE h) {
 }
 
 // The parts of Kiln's container a read covers. Worked out under a ReadGuard, copied after it: the copy into the game's buffer runs under
-// hk_ReadFile's __try, and a fault there must not leave a reader counted. The bytes outlive the guard: only admission to
-// Kiln's content file frees a blob's copy, and then the game reads that file, not this container.
+// __try, and a fault there must not leave a reader counted. A part is in memory or in a mod's cooked file, which the part
+// keeps open until it is read. Bytes in memory outlive the guard: only admission to Kiln's content file frees a blob's
+// copy, and then the game reads that file, not this container.
 struct ReadPart {
     uint64_t at;
-    const uint8_t* src;
+    const uint8_t* src;  // in memory; null: in `file`
     uint64_t n;
     SoundNote* note;  // a streamed sound's blob (assets.h)
+    std::shared_ptr<const BlobFile> file{};
+    uint64_t from = 0;  // where in `file`
 };
 bool plan_read(uint64_t off, uint64_t n, std::vector<ReadPart>* parts) {
     ReadGuard g;
@@ -1170,45 +1241,200 @@ bool plan_read(uint64_t off, uint64_t n, std::vector<ReadPart>* parts) {
     if (it != cs->extents.begin()) --it;
     for (; it != cs->extents.end() && it->offset < end; ++it) {
         const uint64_t a = std::max(off, it->offset), b = std::min(end, it->offset + it->size);
-        // no copy in memory: the content file has it, and then the game reads that file itself, not Kiln's container
-        if (a < b && it->data) parts->push_back({a - off, it->data + (a - it->offset), b - a, it->note});
+        // neither in memory nor a mod's file: Kiln's content file has it, and then the game reads that file, not this one
+        if (a >= b || (!it->data && !it->file)) continue;
+        if (it->data) parts->push_back({a - off, it->data + (a - it->offset), b - a, it->note});
+        else parts->push_back({a - off, nullptr, b - a, it->note, it->file, a - it->offset});
     }
     return true;
 }
 
-__declspec(noinline) void serve_read(uint64_t off, uint8_t* dst, uint64_t n) {
+// Fill private storage for file reads. Memory-only reads can go straight to the caller under the gate.
+// A failed part leaves zeros. Sound diagnostics cannot turn a successful read into a short completion.
+__declspec(noinline) bool fill_read(const std::vector<ReadPart>& parts, uint8_t* dst, DWORD n, uint64_t generation) {
+    if (n) std::memset(dst, 0, n);
+    bool good = true;
+    for (const ReadPart& p : parts) {
+        if (p.src) {
+            std::memcpy(dst + p.at, p.src, p.n);
+        } else {
+            // Retry a transient error once on the same checked file, from the beginning of this
+            // range. A short first attempt may have written a prefix. Never cache a failed read.
+            bool got = false;
+            for (int attempt = 0; attempt < 2 && !got; ++attempt) {
+                if (generation != g_read_generation.load()) return false;
+                try {
+                    std::string why;
+                    got = p.file->read(p.from, dst + p.at, p.n, &why);
+                    if (!got && attempt && generation == g_read_generation.load()) report_unreadable(*p.file, why);
+                } catch (const std::exception&) {
+                }
+            }
+            if (!got) {
+                std::memset(dst + p.at, 0, p.n);
+                good = false;
+                continue;
+            }
+        }
+    }
+    return good;
+}
+
+struct FileRead {
     std::vector<ReadPart> parts;
-    const bool any = plan_read(off, n, &parts);
-    std::memset(dst, 0, n);
-    if (!any) return;
-    for (const ReadPart& p : parts) std::memcpy(dst + p.at, p.src, p.n);
-    for (const ReadPart& p : parts)
-        if (p.note) sound_note_read(*p.note, p.n);
-    if (parts.empty()) g_read_misses.fetch_add(1, std::memory_order_relaxed);
+    uint8_t* dst;
+    DWORD n;
+    LPOVERLAPPED ov;
+    HANDLE port;
+    ULONG_PTR key;
+    uint64_t generation;
+};
+
+__declspec(noinline) bool pending(LPOVERLAPPED ov) {
+    __try {
+        ov->InternalHigh = 0;
+        ov->Internal = 0x103;  // STATUS_PENDING
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Called only under the gate. No access to the caller's pointers after the completion is posted.
+__declspec(noinline) bool deliver(const FileRead& r, const uint8_t* staged, DWORD n, LPDWORD done) {
+    __try {
+        if (staged && n) std::memcpy(r.dst, staged, n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (!r.ov || !r.port) return false;
+        n = 0;  // retain the completion for a bad destination when the OVERLAPPED is still usable
+    }
+    __try {
+        if (done) *done = n;
+        if (r.ov) {
+            r.ov->InternalHigh = n;
+            r.ov->Internal = 0;
+            if (r.port) return PostQueuedCompletionStatus(r.port, n, r.key, r.ov) != FALSE && n == r.n;
+            if (r.ov->hEvent) SetEvent(r.ov->hEvent);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void note_read(const FileRead& r) {
+    try {
+        for (const auto& p : r.parts) if (p.note) sound_note_read(*p.note, p.n);
+        for (const auto& p : r.parts) if (p.file && !p.file->reported.exchange(true)) {
+            if (!answers().delivered++)
+                LOGI("assets: answered a game read from a mod file: %s (%lu bytes)", p.file->name.c_str(), static_cast<unsigned long>(p.n));
+            else
+                LOGD("assets: answered a game read from a mod file: %s (%lu bytes)", p.file->name.c_str(), static_cast<unsigned long>(p.n));
+        }
+    } catch (const std::exception&) {
+    }
+}
+
+__declspec(noinline) bool stage_read(const FileRead& r, uint8_t* dst, bool* good) {
+    __try {
+        *good = fill_read(r.parts, dst, r.n, r.generation);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// A late replacement may bypass our hook entirely. The port and buffers could already
+// belong to something else. A missing completion can stall the reader, so say what happened.
+void warn_close_hook_lost() {
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true))
+        LOGW("assets: the close hook changed during a mod file read. The game may wait for a completion. "
+             "Set assets.blobs to memory in kiln.json and restart");
+}
+
+void answer_file_read(const FileRead& r) {
+    auto& a = answers();
+    if (r.generation != g_read_generation.load()) return;
+    if (!blob_close_hook_on()) return warn_close_hook_lost();
+    std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[r.n]);
+    bool good = false;
+    const DWORD n = bytes && stage_read(r, bytes.get(), &good) ? r.n : 0;
+    {
+        std::unique_lock lock(a.gate);
+        if (r.generation != g_read_generation.load()) return;
+        if (!blob_close_hook_on()) {
+            lock.unlock();
+            return warn_close_hook_lost();
+        }
+        if (!deliver(r, bytes.get(), n, nullptr)) return;
+    }
+    if (good) note_read(r);
+}
+
+enum class Answer { Failed, Immediate, Pending };
+__declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* dst, DWORD n, LPDWORD done, LPOVERLAPPED ov) {
+    auto& a = answers();
+    // Release the last file reference (which may close a handle) only after dropping the gate.
+    FileRead r{{}, dst, n, ov, nullptr, 0, generation};
+    std::shared_ptr<const FileRead> queued;
+    std::unique_lock lock(a.gate);
+    if (generation != g_read_generation.load() || g_file.load() != h) return Answer::Failed;
+    if (done) *done = 0;
+    const uint64_t off = ov ? (static_cast<uint64_t>(ov->OffsetHigh) << 32 | ov->Offset) : 0;
+    r.port = g_port.load();
+    r.key = g_port_key.load();
+    if (plan_read(off, n, &r.parts) && r.parts.empty()) g_read_misses.fetch_add(1, std::memory_order_relaxed);
+    const auto part = std::find_if(r.parts.begin(), r.parts.end(), [](const ReadPart& p) { return p.file != nullptr; });
+    const BlobFile* file = part == r.parts.end() ? nullptr : part->file.get();
+    if (file && !blob_close_hook_on()) return Answer::Failed;
+    if (file && ov && r.port) {
+        const auto from = part->from;
+        auto& q = file->drive == Drive::Rotating ? a.rotating : a.ordinary;
+        lock.unlock();
+        queued = std::make_shared<const FileRead>(std::move(r));
+        if (!q.start()) return Answer::Failed;
+        const auto job = [queued] { answer_file_read(*queued); };
+        lock.lock();
+        if (generation != g_read_generation.load() || !blob_close_hook_on()) return Answer::Failed;
+        return q.post(generation, reinterpret_cast<uintptr_t>(file), from, job, [ov] { return pending(ov); })
+            ? Answer::Pending : Answer::Failed;
+    }
+    std::unique_ptr<uint8_t[]> bytes;
+    bool good = true;
+    if (file) {  // synchronous caller: even here, never hold up close on the drive
+        lock.unlock();
+        bytes.reset(new uint8_t[n]);
+        good = fill_read(r.parts, bytes.get(), n, generation);
+        lock.lock();
+        if (generation != g_read_generation.load() || !blob_close_hook_on()) return Answer::Failed;
+    } else {
+        fill_read(r.parts, dst, n, generation);
+    }
+    if (!deliver(r, bytes.get(), n, done)) return Answer::Failed;
+    lock.unlock();
+    if (good) note_read(r);
+    return Answer::Immediate;
 }
 
 BOOL WINAPI hk_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD done, LPOVERLAPPED ov) {
-    if (!h || h != g_file.load(std::memory_order_relaxed)) return g_ReadFile(h, buf, n, done, ov);
-    const uint64_t off = ov ? (static_cast<uint64_t>(ov->OffsetHigh) << 32 | ov->Offset) : 0;
+    const auto generation = g_read_generation.load();
+    if (!h || h != g_file.load()) return g_ReadFile(h, buf, n, done, ov);
+    Answer result = Answer::Failed;
     __try {
-        serve_read(off, static_cast<uint8_t*>(buf), n);
+        result = serve_read(h, generation, static_cast<uint8_t*>(buf), n, done, ov);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        result = Answer::Failed;
+    }
+    if (result == Answer::Failed) {
         SetLastError(ERROR_INVALID_USER_BUFFER);
         return FALSE;
     }
     g_reads.fetch_add(1, std::memory_order_relaxed);
     g_read_bytes.fetch_add(n, std::memory_order_relaxed);
-    if (done) *done = n;
-    if (ov) {
-        ov->Internal = 0;  // STATUS_SUCCESS
-        ov->InternalHigh = n;
-        HANDLE port = g_port.load();
-        if (port) {
-            // A handle bound to a completion port queues a packet even when the read completes at once: do the same.
-            PostQueuedCompletionStatus(port, n, g_port_key.load(), ov);
-        } else if (ov->hEvent) {
-            SetEvent(ov->hEvent);
-        }
+    if (result == Answer::Pending) {
+        SetLastError(ERROR_IO_PENDING);
+        return FALSE;
     }
     return TRUE;
 }
@@ -1616,7 +1842,14 @@ bool resources_on() { return g_res_on; }
 // content_hooks_on: the content reader and IO queue are hooked; blobs may be registered now and are served once the
 // game opens Kiln's container (during resource-system init, after on_ready). content_on: the container is live too.
 bool content_hooks_on() { return g_content_on; }
+// A ring client reads the published content file itself. Keep its existing installation check
+// independent of the stricter guard for workers writing into the game's buffers.
 bool disk_close_hook_on() { return g_close_hook; }
+bool blob_close_hook_on() {
+    // A later DLL can remove a hook that installed successfully. A foreign slot may chain to ours,
+    // but we cannot rely on that for access to a caller's buffer after ReadFile returns.
+    return g_close_slot && read_iat_slot(g_close_slot) == reinterpret_cast<const void*>(&hk_CloseHandle);
+}
 bool content_on() { return g_content_on && g_container_index != 0xFFFF && (g_file.load() || g_disk_open.load()); }
 bool ui_on() { return g_ui_on; }
 
@@ -1761,6 +1994,7 @@ bool install_content_hooks(std::string* why) {
             reinterpret_cast<CloseHandleFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CloseHandle"));
         void* e = g_CloseHandle ? patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_CloseHandle)) : nullptr;
         g_close_hook = e != nullptr;
+        if (e) g_close_slot = find_iat_slot("KERNEL32.dll", "CloseHandle");
         if (e)
             g_CloseHandle = reinterpret_cast<CloseHandleFn>(e);
         else

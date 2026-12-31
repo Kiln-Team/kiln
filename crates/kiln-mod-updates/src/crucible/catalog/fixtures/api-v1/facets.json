@@ -1,0 +1,88 @@
+{
+  "kinds": [
+    {
+      "id": "kiln",
+      "count": 13
+    },
+    {
+      "id": "emf",
+      "count": 1
+    },
+    {
+      "id": "native",
+      "count": 1
+    },
+    {
+      "id": "plugin",
+      "count": 1
+    },
+    {
+      "id": "xhl",
+      "count": 1
+    }
+  ],
+  "sides": [
+    {
+      "id": "client",
+      "count": 16
+    },
+    {
+      "id": "server",
+      "count": 7
+    }
+  ],
+  "categories": [
+    {
+      "id": "building",
+      "count": 5
+    },
+    {
+      "id": "world",
+      "count": 4
+    },
+    {
+      "id": "qol",
+      "count": 3
+    },
+    {
+      "id": "ui",
+      "count": 3
+    },
+    {
+      "id": "items",
+      "count": 2
+    },
+    {
+      "id": "combat",
+      "count": 1
+    },
+    {
+      "id": "library",
+      "count": 1
+    },
+    {
+      "id": "server",
+      "count": 1
+    }
+  ],
+  "builds": [
+    {
+      "id": "any",
+      "count": 15
+    },
+    {
+      "id": "client-21469873",
+      "count": 2
+    },
+    {
+      "id": "client-21311402",
+      "count": 1
+    }
+  ],
+  "langs": [
+    {
+      "id": "en",
+      "count": 17
+    }
+  ]
+}

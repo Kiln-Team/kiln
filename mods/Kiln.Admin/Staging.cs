@@ -151,7 +151,7 @@ internal static class Staging
         }
     }
 
-    /// <summary>Cancel and rollback run on workers. Report a busy stage immediately instead of waiting for a copy.</summary>
+    /// <summary>A cancel or rollback never queues behind a copy or an earlier click.</summary>
     private readonly struct Turn : IDisposable
     {
         private Turn(bool taken) => Taken = taken;

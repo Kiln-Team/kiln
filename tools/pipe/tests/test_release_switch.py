@@ -28,7 +28,7 @@ NEW = ["every Rust program is built with the Rust that its own part pins (Enshwi
 FILES = f"""README.txt THIRD-PARTY-NOTICES.txt linux/kiln-launcher_{V}_amd64.AppImage linux/kiln-launcher_{V}_amd64.AppImage.sig
  linux/kiln-launcher_{V}_amd64.deb windows/kiln-launcher_{V}_x64-setup.exe windows/kiln-launcher_{V}_x64-setup.exe.sig
  nexus/linux/kiln-launcher_{V}_amd64.AppImage nexus/linux/kiln-launcher_{V}_amd64.deb nexus/windows/kiln-launcher_{V}_x64-setup.exe
- nexus/README.txt runtime/kiln-runtime-{V}.zip runtime/kiln-server-{V}.zip runtime/kilnctl runtime/kilnctl.exe runtime/kiln@.service
+ nexus/README.txt runtime/kiln-runtime-{V}.zip runtime/kiln-runtime-{V}.tar.zst runtime/kiln-server-{V}.zip runtime/kilnctl runtime/kilnctl.exe runtime/kiln@.service
  runtime/deeper/a.zip sdk/kiln sdk/kiln.exe sdk/Kiln.Sdk.{V}.nupkg sdk/kiln-library-check-{V}.zip sdk/library-check/a.dll sdk/api/index.html
  sdk/api/a/b.html sdk/feed/index.json sdk/x.vsix samples/a.zip samples/deep/b.zip source/kiln-{V}-src.tar.gz source/other-src.tar.gz
  updates/github/latest.json a-new-folder/a-new-file.bin a-new-folder/.hidden a-new-folder/kiln-launcher_9_amd64.deb a-new-program.exe""".split()
@@ -54,7 +54,14 @@ class Catalogue(MadeUp):
         for p in self.TOML:
             os.makedirs(os.path.dirname(f"{self.repo}/{p}"), exist_ok=True)
             if p == "pipeline/steps.toml":
-                self.write(p, release_steps())
+                self.write(p, release_steps() + """
+[step.runtime-pack-tool]
+run = "pipeline/run/runtime-pack.sh tool"
+src = []
+out = ["runtime-pack"]
+kind = "build"
+why = "the packer"
+""")
             else:
                 shutil.copy(f"{KILN}/{p}", f"{self.repo}/{p}")
             with open(f"{self.repo}/{p}", "rb") as f:
@@ -93,15 +100,27 @@ class TheCatalogue(Catalogue):
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout.splitlines()
 
+    # What checks.sh looks at in 1.0's launchers, which download their runtime, and the line the steps say today (None: they have none).
+    # While something is in here release.sh asks checks.sh (pipe_checks_refused).
+    NOT_YET = {}
+
     def test_the_same_lines_in_the_same_order_as_checks_sh_and_two_new_ones(self):
         lines = []
         for s in self.graph._names("release-checks"):
+            if self.graph.steps[s].kind not in ("check", "lab"):  # report.check_lines omits build dependencies
+                continue
             why = self.graph.steps[s].why
             if why not in lines:
                 lines.append(why)
         old = self.old_lines()
-        self.assertEqual(31, len(old))
-        self.assertEqual(old + NEW, lines)
+        # Includes both the runtime download check and the .NET import table check.
+        self.assertEqual(32, len(old))
+        self.assertLessEqual(self.NOT_YET.keys(), set(old))
+        self.assertEqual([x for x in (self.NOT_YET.get(x, x) for x in old) if x] + NEW, lines)
+
+    def test_the_old_checks_run_while_the_steps_do_not_look_at_the_runtimes_download(self):
+        with open(f"{KILN}/pipeline/checks/release.toml", encoding="utf-8") as f:
+            self.assertEqual("runtimepack.py" in f.read(), not self.NOT_YET, "pipe_checks_refused goes by that name: empty NOT_YET with the new step")
 
     def test_the_scan_sees_every_file_once(self):
         seen = {}
@@ -145,6 +164,20 @@ class TheCatalogue(Catalogue):
             asks = {n: s["src"] for kind in ("step", "check") for n, s in doc.get(kind, {}).items() if "tools/release/authenticode.sh" in s.get("src", ())}
             self.assertTrue(asks, path)
             self.assertEqual([], [n for n, src in asks.items() if "tools/release/authenticode-root.pem" not in src], path)
+
+    def test_a_step_that_packs_a_launcher_has_every_script_that_the_packing_loads(self):
+        """A step sees only the files it names, and only a release runs these: a script that build-linux.sh began to load was missing there (1.0.2)."""
+        loads = {}
+        for name in ("build-linux.sh", "build-windows.sh"):
+            with open(f"{KILN}/tools/launcher/{name}", encoding="utf-8") as f:
+                loads[f"tools/launcher/{name}"] = {f"tools/launcher/{n}" for n in re.findall(r'^source "\$here/(.+)"$', f.read(), re.M)}
+            self.assertTrue(loads[f"tools/launcher/{name}"], name)
+        with open(f"{KILN}/pipeline/steps.toml", "rb") as f:
+            steps = tomllib.load(f)["step"]
+        packs = {n: set(s["src"]) for n, s in steps.items() if loads.keys() & set(s.get("src", ()))}
+        self.assertLessEqual({"launcher-appimage"}, set(packs))
+        for script, needed in loads.items():
+            self.assertEqual({}, {n: needed - src for n, src in packs.items() if script in src and needed - src}, script)
 
     def test_the_tag_of_enshwick_and_the_rust_it_pins_move_together(self):
         """Enshwick's own rust-toolchain.toml is not in this repository, and a release only sees at its end that the two don't fit."""
@@ -219,7 +252,12 @@ class WhileItIsBuilt(Catalogue):
         for target, late in self.LATE.items():
             waits = set()
             for s in self.whole.wanted(target):
-                need = stages.reads(s, self.STAGES) or {self.made_by(p) for _, paths in s.inputs for p in paths}
+                # A discovered launcher must itself have arrived, and the check of its pin needs the runtime and deb.
+                need = set(stages.reads(s, self.STAGES))
+                if s.found:
+                    need.update(self.made_by(p) for _, paths in s.inputs for p in paths if p in s.run)
+                for dep in s.deps:
+                    need.update(stages.reads(self.whole.steps[dep], self.STAGES))
                 if set(need) == {"folder"}:   # one file that nobody gives out before: the made-up new ones
                     continue
                 if "folder" in need:

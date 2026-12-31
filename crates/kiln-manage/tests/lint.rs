@@ -230,6 +230,7 @@ fn block_generated_items_match_item_producing_kinds() {
         ("beds", serde_json::json!({"name":"Bed"})),
         ("seats", serde_json::json!({"name":"Seat"})),
         ("blueprints", serde_json::json!({"name":"Blueprint", "cells":[["#"]]})),
+        ("scaledShapes", serde_json::json!({"name":"Scaled shape", "of":"game:blueprint_voxel_block_wall_straight_4m", "scale":2})),
         ("hair", serde_json::json!({"name":"Hair", "look":{"like":"Material_Fixture_Logs"}})),
         ("beards", serde_json::json!({"name":"Beard", "look":{"like":"Material_Fixture_Logs"}})),
         ("bodyParts", serde_json::json!({"name":"Body Part", "part":"chest", "look":{"like":"Material_Fixture_Logs"}})),
@@ -283,6 +284,53 @@ fn block_generated_items_keep_profile_dependency_checks() {
 
 // ------------------------------------------------------------------------------------------- cross-checks ----
 
+#[test]
+fn particle_space_belongs_to_a_sprite_or_model() {
+    let dir = tmp("particle-space");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let path = dir.join("blocks/vfx.json");
+    let lint = |body: &str| {
+        let doc = format!(r#"{{"format":1,"vfx":{{"spark":{{{body}}}}}}}"#);
+        std::fs::write(&path, &doc).unwrap();
+        lint::lint_text(&path, &doc, &opts())
+    };
+    let r = lint(r#""particles":[{"burst":1,"space":"world"},{"burst":1,"space":"local","model":"prop:Lantern"}]"#);
+    assert!(refuses(&r, &[]).is_empty(), "{}", r.to_text());
+    for (bad, field) in [
+        (r#""particles":[{"burst":1,"space":"other"}]"#, "particles/0"),
+        (r#""particles":[{"burst":1,"space":"local","shader":"hook.spv"}]"#, "particles/0"),
+        (r#""gameSpriteModule":true,"particles":[{"burst":1,"space":"local"}]"#, "particles/0"),
+        (r#""light":{"space":"local"}"#, "light"),
+        (r#""decals":[{"texture":"t.png","space":"local"}]"#, "decals/0"),
+    ] {
+        let r = lint(bad);
+        let pointer = format!("/vfx/spark/{field}/space");
+        assert!(r.diagnostics.iter().any(|d| d.pointer.as_deref() == Some(pointer.as_str())), "{bad}: {}", r.to_text());
+    }
+}
+
+/// A decal's "flattenGrass" (1.0) is a number from 0 to 1; anything else is refused at the field.
+#[test]
+fn a_decals_flatten_grass_is_zero_to_one() {
+    let dir = tmp("vfx-decal-grass");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let path = dir.join("blocks/vfx.json");
+    let lint = |value: &str| {
+        let doc = format!(r#"{{ "format": 1, "vfx": {{ "pool": {{ "decals": [ {{ "texture": "p.png", "flattenGrass": {value} }} ] }} }} }}"#);
+        std::fs::write(&path, &doc).unwrap();
+        lint::lint_text(&path, &doc, &opts())
+    };
+    for ok in ["0", "0.5", "1"] {
+        let r = lint(ok);
+        assert!(refuses(&r, &[]).is_empty(), "{ok}: {}", r.to_text());
+    }
+    for bad in ["1.5", "-0.1", "true"] {
+        let r = lint(bad);
+        assert!(!refuses(&r, &[]).is_empty(), "{bad}: {}", r.to_text());
+        assert!(r.diagnostics.iter().any(|d| d.pointer.as_deref() == Some("/vfx/pool/decals/0/flattenGrass")), "{bad}: {}", r.to_text());
+    }
+}
+
 /// A VFX block of the mod takes Kiln's play settings and, since 0.2.0-dev.33.28, `number0` to `number7`; anything else is KL321.
 #[test]
 fn a_vfx_blocks_numbers_are_parameters() {
@@ -300,7 +348,7 @@ fn a_vfx_blocks_numbers_are_parameters() {
     let r = lint(r#"{ "number8": 1 }"#);
     let found = codes_of(&r, "KL321");
     assert_eq!(found.len(), 1, "{}", r.to_text());
-    assert!(found[0].2.ends_with("it has color, size, speed, brightness, count and number0 to number7"), "{}", found[0].2);
+    assert!(found[0].2.ends_with("it has color, size, speed, brightness, count, age and number0 to number7"), "{}", found[0].2);
 }
 
 #[test]
@@ -493,6 +541,56 @@ fn player_states_files_are_known() {
     let r = lint_as(&dir, "assets/player-states.json", "{\"format\": 1, \"states\": {\"a\": {\"clip\": \"x\", \"like\": \"Block_FullBody\", \"speed\": 0}}}");
     assert!(r.diagnostics.iter().all(|d| d.code != "KL903"), "{}", r.to_text());
     assert!(r.diagnostics.iter().any(|d| d.code == "KL107" && d.pointer.as_deref() == Some("/states/a/speed")), "{}", r.to_text());
+}
+
+/// The cloak's slot (1.0) is a word for a cosmetic, for armor, for a slot of your own and in a set.
+#[test]
+fn a_cloak_is_a_slot_of_both_kinds() {
+    let dir = tmp("cloak-slot");
+    let block = |slot: &str| format!(r#"{{"format": 1,
+        "cosmetics": {{"plain": {{"name": "Wool Cloak", "slot": "{slot}", "look": {{"like": "Material_Fixture_Logs"}}}}}},
+        "armorSlots": {{"mantle": {{"like": "{slot}"}}}},
+        "armorSets": {{"family": {{"{slot}": {{"like": "Material_Fixture_Logs"}}}}}},
+        "armor": {{"warm": {{"name": "Warm Cloak", "slot": "{slot}", "set": "family", "stats": {{"physical": 5}}}}}}}}"#);
+    let said = |slot: &str| refuses(&lint_as(&dir, "blocks/cloak.json", &block(slot)), &[]);
+    let good = said("cloak");
+    assert!(good.is_empty(), "{good:?}");
+    assert!(!said("cape").is_empty());
+    // armor for the back needs a look; a ring has the starter's
+    let bare = |slot: &str| refuses(&lint_as(&dir, "blocks/cloak.json", &format!(r#"{{"format": 1, "armor": {{"a": {{"name": "A", "slot": "{slot}"}}}}}}"#)), &[]);
+    assert!(bare("ring").is_empty(), "{:?}", bare("ring"));
+    assert!(!bare("cloak").is_empty());
+}
+
+#[test]
+fn animation_state_owners_must_be_required_in_blocks_and_graph_steps() {
+    let dir = tmp("state-owners");
+    for sub in ["blocks", "assets"] { std::fs::create_dir_all(dir.join(sub)).unwrap(); }
+    std::fs::write(dir.join("blocks/moves.json"), r#"{
+      "format":1, "animations":{"moves":{"clips":"body.glb","idle":"Idle",
+        "states":{"base:wave":{"clip":"Wave","then":"ext:rest"},"ext:rest":"Rest"},
+        "layers":[{"name":"upper","states":{"base:wave":"Wave"}}],
+        "gaits":[{"state":"base:wave","enterAt":1,"leaveBelow":0.5}],
+        "feet":{"legs":[["leg","foot"]],"off":["base:wave"]}}},
+      "npcs":{"one":{"behaviour":{"attacks":[{"plays":"base:wave"}]},"motions":{"optionalFallback":"base:wave"}}}
+    }"#).unwrap();
+    std::fs::write(dir.join("assets/cook.json"), r#"{"format":1,"tool":"animcook","steps":[
+      {"op":"graph","name":"moves","skeleton":"body","from":"@game","add":{"base:wave":{"like":"Walk","clip":"Wave"}}}
+    ]}"#).unwrap();
+    let check = |deps: &str| {
+        std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{"id":"ext","version":"1.0.0","apiVersion":"1.0","dependencies":{deps}}}"#)).unwrap();
+        run(std::slice::from_ref(&dir), &opts()).diagnostics.into_iter()
+            .filter(|d| d.message.contains("required dependency")).collect::<Vec<_>>()
+    };
+    for deps in [r#"{"base":"*"}"#, r#"[{"id":"base","version":"*"}]"#] {
+        let found = check(deps);
+        assert!(found.is_empty(), "{found:?}");
+    }
+    for deps in ["{}", r#"{"base":{"optional":true,"version":"*"}}"#, r#"[{"id":"base","version":"*","optional":true}]"#] {
+        let found = check(deps);
+        assert_eq!(found.len(), 7, "{found:?}");
+        assert!(found.iter().all(|d| d.severity == Severity::Error && d.message.contains("base:wave")));
+    }
 }
 
 /// An animation's "feet" (the game's foot solver, since 0.2.0-dev.33.28) is a word the lint knows, its settings the game's fields.
@@ -1440,13 +1538,17 @@ fn a_native_with_a_kiln_natives_hash_is_refused() {
         {"name":"spoof.3aGaqE","argc":4},
         {"name":"spoof.iipg4L","argc":5},
         {"name":"spoof.N20BqY","argc":5},
+        {"name":"spoof.kDzLM4","argc":1},
+        {"name":"spoof.JQzON0","argc":5},
+        {"name":"spoof.k9h2L0","argc":8},
         {"name":"spoof.Fine","argc":0}
     ]}"#).unwrap();
     let report = run(&[d], &opts());
     let hash: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "KL514").collect();
-    assert_eq!(hash.len(), 4, "{}", report.to_text());
+    assert_eq!(hash.len(), 7, "{}", report.to_text());
     for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround"), ("spoof.iipg4L", "kiln.ZoneLine"),
-                            ("spoof.N20BqY", "kiln.MaxHealthShare")] {
+                            ("spoof.N20BqY", "kiln.MaxHealthShare"), ("spoof.kDzLM4", "kiln.HasMovement"),
+                            ("spoof.JQzON0", "kiln.AreaProps"), ("spoof.k9h2L0", "kiln.AreaPropNext")] {
         assert!(hash.iter().any(|d| d.message.contains(name) && d.message.contains(builtin)), "{}", report.to_text());
     }
 }
@@ -1578,7 +1680,7 @@ fn content_pack_registry_section() {
     }
 }
 
-/// Row 39 (difficultyUi 0.2.1): the 27 verified sliders hold 1 to 4,096 steps while durability and worldRefreshTime
+/// Row 39 (difficultyUi 1.0.1): the 27 verified sliders hold 1 to 4,096 steps while durability and worldRefreshTime
 /// keep the 32-step cap. lint reports over-limit lists (4,097 on verified sliders, 33 on untraced) and empty lists (KL108).
 #[test]
 fn difficulty_ui_lists_hold_1_to_32_steps() {
@@ -1731,6 +1833,34 @@ fn big_balls_for_bone_lines_and_cloth_need_no_height() {
     assert!(!body(serde_json::json!({"radius": 4})).is_empty());
     assert!(!body(serde_json::json!({"shape": "capsule", "radius": 4, "height": 2})).is_empty());
     assert!(body(serde_json::json!({"shape": "sphere", "radius": 4})).is_empty());
+}
+
+/// schema/fixtures/material-readers.json, which every reader of a mod's materials is held to: kiln lint has an error where the game's start refuses a
+/// definition, and none where it serves them all.
+#[test]
+fn materials_lint_as_the_games_start_reads_them() {
+    let root = repo();
+    let shared: Value = serde_json::from_str(&std::fs::read_to_string(root.join("schema/fixtures/material-readers.json")).unwrap()).unwrap();
+    let dir = tmp("material-readers");
+    let mut bad = Vec::new();
+    for (i, c) in shared["cases"].as_array().unwrap().iter().enumerate() {
+        let m = dir.join(i.to_string());
+        for (file, text) in c["files"].as_object().unwrap() {
+            let path = m.join("blocks").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text.as_str().unwrap()).unwrap();
+        }
+        std::fs::write(m.join("kiln.mod.json"), r#"{"id":"glassworks","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+        std::fs::create_dir_all(m.join("shaders")).unwrap();
+        std::fs::copy(root.join("schema/fixtures/lint/cases/material-ids/shaders/pane.spv"), m.join("shaders/pane.spv")).unwrap();
+        let r = run(&[m], &opts());
+        let got: std::collections::BTreeSet<String> = r.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| d.code.to_string()).collect();
+        let want = c["lint"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+        if got != want {
+            bad.push(format!("{}: want {want:?}, got {:?}", c["say"], r.diagnostics.iter().map(|d| format!("{:?} {} {}:{} {}", d.severity, d.code, d.file, d.line, d.message)).collect::<Vec<_>>()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// Texts per language (0.2.0-dev.33.23): a language's description needs the block's English one (KL109, as Kiln.Blocks' BlockTexts.Check),
@@ -2239,6 +2369,35 @@ fn settings_for_matches_profile_kinds_and_warns_without_refusing_the_mod() {
 }
 
 #[test]
+fn routine_travel_tasks_match_the_authoring_contract() {
+    let dir = tmp("routine-tasks");
+    for (task, expected) in [
+        (r#"{"kind":"goTo","place":"market","radius":3,"height":1.5}"#, true),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":30}"#, true),
+        (r#"{"kind":"job","station":"mill","radius":0.001,"height":0.5,"minutes":0}"#, true),
+        (r#"{"kind":"idle"}"#, true),
+        (r#"{"kind":"inspect"}"#, true),
+        (r#"{"kind":"goTo","place":"market","radius":3,"height":1.5,"minutes":2}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":0,"height":1}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":3}"#, false),
+        (r#"{"kind":"job","station":"other:mill","radius":2,"height":1.5,"minutes":3}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":-1}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5}"#, false),
+        (r#"{"kind":"job","station":"mill","place":"a","radius":2,"height":1.5,"minutes":0}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":0.0005,"height":1}"#, true),
+        (r#"{"kind":"goTo","place":"market","radius":0.00049,"height":1}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":1,"height":2147483.6475}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":2147483648}"#, false),
+        (r#"{"kind":"idle","height":1}"#, false),
+        (r#"{"kind":"roam","radius":5}"#, false),
+    ] {
+        let text = r#"{"format":1,"routines":{"day":{"windows":[{"allDay":true,"task":TASK}]}}}"#.replace("TASK", task);
+        let errors = refuses(&lint_as(&dir, "blocks/day.json", &text), &[]);
+        assert_eq!(errors.is_empty(), expected, "{task} {errors:?}");
+    }
+}
+
+#[test]
 fn body_hit_shapes_match_the_authoring_contract() {
     let dir = tmp("body-hit-shapes");
     for (body, expected) in [
@@ -2347,7 +2506,7 @@ fn springs_guide_examples_pass() {
     assert_eq!((files, springs), (1, 1), "the examples this test looks for");
     // the first example as the whole mod it tells the reader to make: only then two blocks of one name show (KL305)
     let fence = |key: &str| doc.split("```json\n").skip(1).map(|s| s.split("```").next().unwrap()).find(|f| f.contains(key)).unwrap_or_else(|| panic!("no example with {key}"));
-    let errors = |name: &str, blocks: &str| -> Vec<String> {
+    let said = |name: &str, blocks: &str, least: &[Severity]| -> Vec<String> {
         let root = dir.join(name);
         for (file, text) in [("kiln.mod.json", fence("\"apiVersion\"")), ("blocks/ears.json", blocks), ("models/elf_ears.glb", "")] {
             let path = root.join(file);
@@ -2356,12 +2515,15 @@ fn springs_guide_examples_pass() {
         }
         let r = run(&[root], &opts());
         assert_eq!(r.checked.len(), 2, "{:?}", r.checked);
-        r.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect()
+        r.diagnostics.iter().filter(|d| least.contains(&d.severity)).map(|d| format!("{} {}", d.code, d.message)).collect()
     };
     let blocks = fence("\"boneSets\"");
-    assert_eq!(errors("elf-ears", blocks), Vec::<String>::new());
-    let clash = errors("one-name", &blocks.replace("ear-bones", "ears"));
-    assert!(clash.len() == 1 && clash[0].starts_with("KL305 "), "a set and a place of one name: {clash:?}");
+    assert_eq!(said("elf-ears", blocks, &[Severity::Error]), Vec::<String>::new());
+    assert!(!said("elf-ears-too", blocks, &[Severity::Warning]).iter().any(|d| d.starts_with("KL305 ")));
+    // a set and a place are two things in the game, so one name for both is a warning: the name alone means only one of them
+    let clash = said("one-name", &blocks.replace("ear-bones", "ears"), &[Severity::Error, Severity::Warning]);
+    let clash: Vec<_> = clash.iter().filter(|d| d.starts_with("KL305 ")).collect();
+    assert!(clash.len() == 1 && clash[0].contains("the name alone means only one of them"), "a set and a place of one name: {clash:?}");
     // the table of a spring's fields has every one of them, with the schema's range
     let schema: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("schema/kiln-blocks.schema.json")).unwrap()).unwrap();
     for (field, p) in schema["$defs"]["spring"]["properties"].as_object().unwrap() {

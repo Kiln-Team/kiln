@@ -18,8 +18,8 @@ summary; SKILL.md, step "Find or check an API"):
                  crates/sfi/kiln-abi/abi-manifest.json
 Inputs, nothing else:
   PublicAPI.Shipped.txt + PublicAPI.Unshipped.txt of every gated managed project (the exact surface: Shipped, plus the
-      additions of Unshipped, minus its *REMOVED* lines), without the experimental [KILNX...] members (lab, test and not yet
-      proven API: counted in INDEX.md), compiler-made record members and object overrides
+      additions of Unshipped, minus its *REMOVED* lines), without the experimental [KILNX...] members (lab and test
+      API: counted in INDEX.md), compiler-made record members and object overrides
   the XML doc files of a Release build of those projects (--xml DIR; without it the generator builds them, see --build-dir)
   managed/api-history.tsv, the "since" ledger (tools/release/api-gate.sh history): the mod API of the release that first
       shipped an entry; a line still in Unshipped.txt (a native row the ledger lacks) is `upcoming`: in no stable release yet;
@@ -88,12 +88,12 @@ SERVICES = {
     "Kiln.Audio": ("Audio", "Sounds, music, voice-over and narration, and holds on the game's music", ["quests-talents-sounds.md"], ["services/audio.md", "modding/sounds.md"]),
     "Kiln.Blocks": ("Blocks", "Data blocks (items, recipes, props, NPCs, spells, gear rules, pets, tamings), NPC speech and talk pages, stations, bases, crafting, affixes, AI rule helpers",
                     ["blocks.md", "api-gear.md", "gameplay.md"], ["modding/blocks.md", "modding/item-blocks.md", "modding/world-blocks.md", "services/stations.md"]),
-    "Kiln.Build": ("Build", "World edits the game saves and replicates: cells, shapes, schematics, block queries and breaking",
+    "Kiln.Build": ("Build", "Changes to cells, shapes and schematics that the game saves and replicates, plus block queries and breaking",
                    ["api-world.md"], ["services/build.md", "services/build-blocks.md"]),
     "Kiln.Camera": ("Camera", "Camera overrides as leases: stock camera modes the server holds, visual cameras on Kiln clients, projection",
                     [], ["services/camera.md"]),
     "Kiln.Chat": ("Chat", "Chat lines, commands and selectors", ["api-events.md"], ["services/chat.md"]),
-    "Kiln.Client": ("Client", "The local player's side: GameInput (read and play the player's actions), BuildingInput, BuildMaterials, the crosshair hit, client ticks and posts (SteamGuard is experimental)",
+    "Kiln.Client": ("Client", "The local player's side: GameInput (read and play the player's actions), BuildingInput, BuildMaterials, the crosshair hit, client ticks and posts, SteamGuard",
                     ["api-network.md"], ["services/client-building-input.md", "services/build-materials.md", "services/client-crosshair.md", "services/steamguard.md"]),
     "Kiln.Combat": ("Combat", "Health, damage, healing, kills, god mode, combat events, attack speed and attributes", ["api-world.md"], ["services/combat.md"]),
     "Kiln.Content": ("Content", "Registries and data packs: items, recipes, texts, gear stats, crafting groups",
@@ -109,7 +109,7 @@ SERVICES = {
                   ["api-world.md", "world-programs.md"], ["typegen.md", "services/types.md", "modding/ecs-programs.md"]),
     "Kiln.Gameplay": ("Gameplay", "Player and world interaction events, protection zones, offers, ride seats, the grappling hook", ["api-world.md", "gameplay.md"],
                       ["services/gameplay.md", "modding/offers.md"]),
-    "Kiln.Gate": ("Gate", "The Gate: every game value by registry field and key; one-time writes, holds, actions, frame leases, the raw tier (experimental, KILNX032)",
+    "Kiln.Gate": ("Gate", "The Gate: every game value by registry field and key; one-time writes, holds, actions, frame leases, the raw tier",
                   [], ["services/gate.md", "modding/manifest.md"]),
     "Kiln.Hooks": ("Hooks", "Hooks (advanced tier): detours, symbols, memory, the game's original code", ["api-hooks.md"], ["services/hooks.md", "hooks.md"]),
     "Kiln.Items": ("Items", "Items in inventories: give, take, move, equip, gear state, rarity and upgrades, exact costs with receipts (ItemCosts)", ["api-items.md", "api-gear.md"],
@@ -132,7 +132,8 @@ SERVICES = {
                     ["services/quests.md", "services/knowledge.md", "services/world-progress.md", "modding/quests.md"]),
     "Kiln.Registry": ("Registry", f"Kiln's registries ({', '.join(_registries())}) as typed entries over Kiln-owned field names",
                       [], ["modding/registries/README.md"]),
-    "Kiln.Replication": (OWN, "Replication lab; a mod does not list it", [], []),
+    "Kiln.Replication": ("Replication", "What the server sends each player: the network inspector, and filters that change or hide a component for the players you choose",
+                         [], ["services/replication.md"]),
     "Kiln.Rules": ("Rules", "What players may do and what it costs: rules, NoClip, creative mode, air currents for gliders", ["api-events.md"], ["services/rules.md", "services/air-currents.md"]),
     "Kiln.Saves": ("Saves", "Save events and persistent mod data: world, player, entity, item instance, character, records of owned entities", ["api-items.md", "api-server-characters.md"],
                    ["services/saves.md", "services/character-data.md", "services/server-characters.md"]),
@@ -1234,7 +1235,7 @@ def index_text(api, info, experimental, ntab, nrows, files, native, services, re
            *([RELEASE_LINE.format(api=release)] if release else []),
            "- Names are short: `Kiln.` and `System.` left out, `!` (not null) too. Extension members (`Is.InCombat`, `Act.Flee`) are "
            "listed under the static class that declares them, written on their receiver.",
-           "- Left out: experimental API (`[Experimental(\"KILNX0nn\")]`: lab and test members, API not proven in a client yet), "
+           "- Left out: experimental API (`[Experimental(\"KILNX0nn\")]`: lab and test members), "
            "compiler-made record members, overrides of object's members, a parameterless constructor without a doc. "
            "Not here: the game's own types (`Kiln.Ecs`, generated: docs/kiln/typegen.md).",
            "- What each mod API number is: references/versions.md. Prose, rules and examples: the guides of the table. "
@@ -1256,9 +1257,10 @@ def index_text(api, info, experimental, ntab, nrows, files, native, services, re
                                                   "map of %d parts" % (len(native) - 1) if len(native) > 1 else kb(nbytes(files["native.md"]))))
     out.append("")
     if experimental:
-        out.append("Left out as experimental: " + "; ".join("%s %s %d" % (i, a, n) for (i, a), n in sorted(experimental.items())) +
-                   ". KILNX001 is lab and test API. KILNX002 (Kiln.Client SteamGuard) is real but unproven: a mod opts in "
-                   "with `NoWarn` for the id, and it may change in any release (docs/kiln/services/steamguard.md).")
+        note = ". KILNX001 is lab and test API."
+        if any(i != "KILNX001" for i, _ in experimental):
+            note += " Other experimental ids require `NoWarn` for the id and may change in any release (docs/kiln/modding/analyzers.md)."
+        out.append("Left out as experimental: " + "; ".join("%s %s %d" % (i, a, n) for (i, a), n in sorted(experimental.items())) + note)
         out.append("")
     return "\n".join(out)
 

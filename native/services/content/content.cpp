@@ -44,6 +44,7 @@
 #include "gamedata_buff_slots.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
+#include "resource_rules.h"
 #include "template_flags.h"
 #endif
 #include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats.host: a slow Pre part for tick-stats
@@ -67,7 +68,9 @@ static_assert(offsetof(KilnContentApi, text_language) == offsetof(KilnContentApi
               offsetof(KilnContentApi, game_item_text) == offsetof(KilnContentApi, replace_offer_texts) + sizeof(void*) &&
               offsetof(KilnContentApi, export_game_texts) == offsetof(KilnContentApi, game_item_text) + sizeof(void*) &&
               offsetof(KilnContentApi, replace_game_texts) == offsetof(KilnContentApi, export_game_texts) + sizeof(void*) &&
-              sizeof(KilnContentApi) == offsetof(KilnContentApi, replace_game_texts) + sizeof(void*));
+              offsetof(KilnContentApi, item_definition_version) == offsetof(KilnContentApi, replace_game_texts) + sizeof(void*) &&
+              offsetof(KilnContentApi, item_definitions) == offsetof(KilnContentApi, item_definition_version) + sizeof(void*) &&
+              sizeof(KilnContentApi) == offsetof(KilnContentApi, item_definitions) + sizeof(void*));
 static_assert(sizeof(KilnContentTextLanguage) == 248 && offsetof(KilnContentTextLanguage, generation) == 32 &&
               offsetof(KilnContentTextLanguage, selected_key) == 40 && offsetof(KilnContentTextLanguage, detail) == 88);
 // kiln.stationmenus v1 (kiln_station_menus.h; managed mirror: Kiln.Content/StationMenuNative.cs)
@@ -246,6 +249,7 @@ void apply_packs(bool reload) {
     PhaseTimer pt(PH_APPLY_PACKS);
     const auto t0 = std::chrono::steady_clock::now();
     g_apply_epoch.fetch_add(1);
+    store_packs_stale(true);
     std::vector<std::string> skipped;
     const auto files = selected_packs(&g_pack_sig, &skipped, true);
     nc_packs_begin();  // new content: pack definitions not seen again in this application are orphaned
@@ -332,6 +336,7 @@ void try_ready(uint64_t step, uint32_t kind, uintptr_t world) {
     nc_world_ready(world, kind);  // new items / recipes into this world's maps (and the snapshot), before the packs
 #if KC_GAMEDATA
     gd_world_ready(world, kind);
+    rr::world_begin();  // edited resources: the block served now is where the rules go on (resource_rules.cpp)
 #endif
     LOGI("registries ready at step %llu (%.0f ms after the %s world's first step): %zu items, %zu recipes (%zu input "
          "categories), %zu random-loot items, drop tables %s, loot rules %s, %zu random loot tables; snapshot in %.1f ms",
@@ -433,7 +438,13 @@ void world_reset(bool revert, const char* why) {
     std::string err;
     {
         std::lock_guard lock(store_mutex());
+#if KC_GAMEDATA
+        rr::world_end(revert);  // edited resources served without this world's rules, so the next world applies each once
+#endif
         n = store_reset(revert, &err);
+#if KC_GAMEDATA
+        rr::world_over();
+#endif
         drops_clear_rules();
         Registry& D = reg(KILN_CONTENT_DROPS);
         D.entries.clear(), D.by_id.clear(), D.by_name.clear(), D.by_lower.clear(), D.by_addr.clear();
@@ -613,7 +624,8 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
         reloaded.swap(g_reloaded);
     }
     const bool set_changed = g_filter_changed.exchange(false);
-    bool reapply = set_changed;
+    const bool stale = store_packs_stale();  // a field edit under a pack's value went: its "mul" or "add" is counted again
+    bool reapply = set_changed || stale;
     if (!reloaded.empty()) {
         // a mod's packs follow its load: a mod loaded again re-applies when it has packs now or had them in the last application
         std::string sig;
@@ -636,6 +648,7 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
     laps.lap(g_part_reload);
     if (reapply) {
         if (set_changed) LOGI("the set of loaded mods changed: re-applying data packs");
+        else if (stale) LOGI("a mod's change of a field that data packs change too went or changed: re-applying data packs");
         apply_packs(true);
     } else if (pack_scan_changed()) {
         LOGI("data pack files changed: re-applying");
@@ -802,7 +815,7 @@ KilnResult KILN_CALL t_status(KilnContentStatus* out) {
         out->recipes = static_cast<uint32_t>(reg(2).entries.size());
         out->loot = static_cast<uint32_t>(reg(3).entries.size());
         out->drops = static_cast<uint32_t>(reg(4).entries.size());
-        // both walk the whole store: counted again only after it changed (mods ask often)
+        // counted again only after a change (store_changed is O(1); store_conflicts walks only multi-layer slots)
         static uint64_t gen = ~0ull;
         static uint32_t changed = 0, conflicts = 0;
         if (store_generation() != gen) {
@@ -1461,6 +1474,7 @@ const KilnContentApi kTable = {
     /* appended to v4, since 0.2.0-dev.32.37 */ &nc_own_text_api,
     /* appended to v4, since dev.33 */ &nc_offer_texts_api,
     &nc_game_item_text_api, &nc_export_game_texts_api, &nc_replace_game_texts_api,
+    /* appended to v4, since 1.0 */ &nc_item_definition_version_api, &nc_item_definitions_api,
 };
 
 // ============================================================================================= boot ============
@@ -1694,6 +1708,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 // are closed first: the report's map key facts ask the config vocabulary, whose refresh must not read what the game freed.
 void KILN_CALL registry_exit_step(void*) {
     gd::res_exit_begins();
+    rr::exit_begins();
     registry::stage::flush_reports();
 }
 void KILN_CALL registry_ready(void*) {
@@ -1740,6 +1755,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gd::buff_capture::slot_copy_fn().store(&store_slot_copy, std::memory_order_release);
     gd::buff_capture::buff_revision_fn().store(&store_buff_revision, std::memory_order_release);
     gd_boot();  // registers kiln.gamedata (available or not)
+    // kiln.internal.resource_rules: Kiln.Api's field edits and the Gate's asset copies composed with the data rules; without it they
+    // keep their earlier paths (a copy of the served bytes)
+    if (const KilnResult rc = api->register_service(owner, KilnStr{KILN_RESOURCE_RULES_SERVICE, sizeof(KILN_RESOURCE_RULES_SERVICE) - 1}, rr::table());
+        rc != KILN_OK)
+        LOGW("kiln.internal.resource_rules could not be registered (rc %d): field edits keep the rules' values of the moment they are made", rc);
     gd::buff_slots::boot();  // registers kiln.internal.buff_room v1 (always present, reports active/reason)
 #endif
     // bind of a boot generation's content part (no definitions are read here either way); kiln.content without its registries takes none

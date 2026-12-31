@@ -193,6 +193,9 @@ public static unsafe partial class ActorAnimations
     /// ranged weapon is not put away, <see cref="AnimationLease.Reason"/> says so, and a looping action of the game's holds it
     /// for as long as it loops. A creature on the ground stands still while the
     /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.
+    /// <see cref="FindSequence"/> says whether the game serves the sequence before you ask. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) plays nothing and is refused (the mod has
+    /// unloaded).
     /// On a creature, the body stands still on the ground for the whole clip, at a gallop too: while an action runs the game scales the body's
     /// movement by the action's own movement factors, and a sequence of a mod sets none. For a look that leaves the walking alone, show the state
     /// with <see cref="OverrideLocomotionStates"/> instead. In a flight that Kiln drives, the flight goes on. Stop a one-shot before you land a
@@ -205,7 +208,7 @@ public static unsafe partial class ActorAnimations
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(sequence);
-        var owner = Caller();
+        if (LiveCaller("ActorAnimations.Play") is not { } owner) return new(null, LateReason);
         var guid = SequenceGuid(owner.Info.Id, sequence);
         return Play(owner, actor, guid, priority, resume: false, StartOnly(guid));
     }
@@ -214,7 +217,8 @@ public static unsafe partial class ActorAnimations
     /// moment (<see cref="AnimationStart.In"/>), or some seconds in (<see cref="AnimationStart.Ago"/>). Give a player's pose
     /// the same start (<see cref="PlayerAnimStates.RequestPoseFrom"/>), and every screen draws the two from the same
     /// moment. The sequence has to be declared with <see cref="DefineTimedSequence"/>. Its duration counts from the
-    /// step the creature takes it up, not from the start. Since 0.2.0-dev.33.28.</summary>
+    /// step the creature takes it up, not from the start. A late call (code of a mod that already unloaded: its own thread, a timer
+    /// or an await that resumed after it) plays nothing and is refused (the mod has unloaded). Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     /// <param name="sequence">The sequence's name in this mod.</param>
     /// <param name="start">When it begins, or began; <c>default</c>: when it is played.</param>
@@ -224,7 +228,7 @@ public static unsafe partial class ActorAnimations
     public static AnimationRequest PlayFrom(EntityId actor, string sequence, AnimationStart start, int priority = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(sequence);
-        var owner = Caller();
+        if (LiveCaller("ActorAnimations.PlayFrom") is not { } owner) return new(null, LateReason);
         if (actor.IsPlayer) return new(null, "a player's pose takes its start with PlayerAnimStates.RequestPoseFrom");
         var guid = SequenceGuid(owner.Info.Id, sequence);
         if (StartOnly(guid) is not { } inputs) return new(null, NoSequenceStart);

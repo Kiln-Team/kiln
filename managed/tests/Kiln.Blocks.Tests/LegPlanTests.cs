@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX039
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

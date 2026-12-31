@@ -6,7 +6,6 @@
 // network's counters, channels, admission and the replication inspector moved to Tools > Status; a shroudlink server's own
 // menus ("Server menus") open in the same dialog. Without kiln.ui.widgets
 // today's Server section shows instead. Render thread only.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 
@@ -24,7 +23,7 @@ internal sealed class PageServer : IKilnPage
     private readonly SystemDraw _d = new();
     private ServerView _view = new();
     private long _readAt = long.MinValue;
-    private string? _choice;          // the offered window the inspector shows (its key)
+    private volatile string? _choice; // the offered window the inspector shows (its key)
     private bool _reveal;             // bring the chosen row into view once (the page opened, Open asked, its window went)
     private bool _focusChoice;        // Open asked for a window, or the focused row's window went: the chosen row takes the focus
     private string? _focusedRow;      // the offered window whose row had the keyboard and controller focus last frame
@@ -62,6 +61,15 @@ internal sealed class PageServer : IKilnPage
 
     /// <summary>The preview: the key of the window the Open button opens.</summary>
     internal string? ChoiceForTests => _choice;
+
+    /// <summary>The key of the offered window currently chosen on this page (any thread).</summary>
+    internal string? Choice => _choice;
+
+    /// <summary>Clears in-memory Server page selection state on profile change or restart.</summary>
+    internal void ResetSession() => _choice = null;
+
+    /// <summary>Tests: clear the chosen window key between test cases.</summary>
+    internal void ResetChoiceForTests() => ResetSession();
 
     // ---- the facts ----
 
@@ -137,7 +145,7 @@ internal sealed class PageServer : IKilnPage
 
     private static string? ModName(string id)
     {
-        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(2)).Mods)
+        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(2)).AllParts())
             if (string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)) return m.Name;
         return null;
     }
@@ -318,14 +326,17 @@ internal sealed class PageServer : IKilnPage
     private static float Hero(SystemDraw d, ServerView v, float x0, float x1, float y)
     {
         float pw = d.U(154), ph = d.U(116);
+        // Give the world name the picture's column before shortening it beside the state badge.
+        if (d.Measure(v.Title, GameTextStyle.UiWindowTitle, 43).W + pw + d.U(29) + d.BadgeWidth(v.State) > x1 - x0)
+            pw = 0;
         // the game's own picture of a base (its main menu's tile), else the server's icon
-        if (!d.Icon("menu.menuTiles.bases.texture", x0 + (pw - ph) / 2, y, ph, Color.White))
+        if (pw > 0 && !d.Icon("menu.menuTiles.bases.texture", x0 + (pw - ph) / 2, y, ph, Color.White))
         {
             var icon = d.U(84);
             d.IconOr(v.Kind == ServerKind.Hosting ? "icons.genericIcons.privateGame" : "icons.genericIcons.dedicatedServer",
                 x0 + (pw - icon) / 2, y + (ph - icon) / 2, icon, d.C(UiToken.Trim, 0.9f));
         }
-        var tx = x0 + pw + d.U(13);
+        var tx = pw > 0 ? x0 + pw + d.U(13) : x0;
         var badgeLeft = d.Badge(x1, y + ph / 2, v.State, v.StateTone);
         var room = badgeLeft - d.U(16) - tx;
         var ch = d.Line(GameTextStyle.UiCaption, 16);
@@ -334,13 +345,15 @@ internal sealed class PageServer : IKilnPage
         var block = ch + d.U(5) + th + (v.Sub is null ? 0 : d.U(5) + sh);
         var ty = y + (ph - block) / 2;
         // style.css .cap: the hero's caption in the secondary ink (the gold is the section heads' and the inspector's)
-        d.Text(tx, ty, v.Caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.Sub);
+        d.Text(tx, ty, d.Fit(Caps(v.Caption), GameTextStyle.UiCaption, 16, room), GameTextStyle.UiCaption, 16, UiToken.Sub);
         ty += ch + d.U(5);
         d.Text(tx, ty, d.Fit(v.Title, GameTextStyle.UiWindowTitle, 43, room), GameTextStyle.UiWindowTitle, 43);
         ty += th + d.U(5);
         if (v.Sub is not null) d.Text(tx, ty, d.Fit(v.Sub, GameTextStyle.UiBody, 24, room), GameTextStyle.UiBody, 24, UiToken.Muted);
         return y + ph;
     }
+
+    private static string Caps(string text) => text.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
 
     // style.css .stats: three columns on the sunken strip (#242938 between two rules), each a caption over a value
     // (17 units of padding, the caption at 14, the value at 26 five units under it)
@@ -352,12 +365,20 @@ internal sealed class PageServer : IKilnPage
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.9f);
         var n = Math.Max(1, v.Stats.Count);
         var w = (x1 - x0) / n;
+        // a column narrower than its words takes smaller ones, one size for all columns, before it cuts them
+        var room = w - d.U(24);
+        float caps = 14, values = 26;
+        foreach (var (cap, value) in v.Stats)
+        {
+            caps = Math.Min(caps, TextFit.SizeFor(d.Measure(Caps(cap), GameTextStyle.UiCaption, 14).W, room, 14, 11));
+            values = Math.Min(values, TextFit.SizeFor(d.Measure(value, GameTextStyle.UiListName, 26).W, room, 26, 19));
+        }
         for (var i = 0; i < v.Stats.Count; i++)
         {
             var (cap, value) = v.Stats[i];
             var cx = x0 + i * w + d.U(12);
-            d.Text(cx, y + d.U(26), cap.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Sub);
-            d.Text(cx, y + d.U(52), d.Fit(value, GameTextStyle.UiListName, 26, w - d.U(24)), GameTextStyle.UiListName, 26);
+            d.Text(cx, y + d.U(26), d.Fit(Caps(cap), GameTextStyle.UiCaption, caps, room), GameTextStyle.UiCaption, caps, UiToken.Sub);
+            d.Text(cx, y + d.U(52), d.Fit(value, GameTextStyle.UiListName, values, room), GameTextStyle.UiListName, values);
         }
         return y + h;
     }
@@ -399,6 +420,8 @@ internal sealed class PageServer : IKilnPage
     }
 
     private const float SwitchH = 78, RowH = 52, RingRoom = 6;
+    private const float SwitchTrack = 64;  // the switch itself and the gap to its word (native widgets_state.h kToggleW, kToggleGap)
+    private const float SwitchEdge = 12, SwitchWordLeast = 16;  // the gap before the switch with its 8 units to the edge; the word's least size
     private const int TextLines = 4, ReasonLines = 6, ListRows = 4;
 
     // What the inspector keeps over the switches and the list, from all of it down. The motif goes first (as on the Keys page):
@@ -581,6 +604,36 @@ internal sealed class PageServer : IKilnPage
         }
     }
 
+    // The sizes of the two switch rows, one for both: the name's, the word's after the switch (On / Off; 0: none) and the
+    // width the switch takes with it. A narrow inspector (a large Kiln size, a long translation) takes a smaller name first,
+    // then a smaller word; where the name is still not whole the word goes: the switch shows its state by itself, but only
+    // the name says what it switches ("Desactivado" left "Ventanas del servidor" no room at all).
+    private static (float Name, float Word, float Control) SwitchFit(SystemDraw d, float width)
+    {
+        var full = d.T.TypeOf(GameTextStyle.UiControl).Size;
+        float Names(float size) => Math.Max(d.Measure(KilnText.T("server_windows.switch_all"), GameTextStyle.UiBody, size).W,
+            d.Measure(KilnText.T("server_windows.switch_here"), GameTextStyle.UiBody, size).W);
+        // as wide as the longer word in the player's language: turning the switch moves nothing
+        float Control(float size) => Math.Max(d.U(84), d.U(SwitchTrack) + 1 + Math.Max(d.Measure(KilnText.T("widgets.on"), GameTextStyle.UiControl, size).W,
+            d.Measure(KilnText.T("widgets.off"), GameTextStyle.UiControl, size).W));
+        float Size(float room, float least)
+        {
+            float size = 24;
+            while (size > least && Names(size) > room) size--;
+            return size;
+        }
+        for (var word = full; ; word = Math.Max(SwitchWordLeast, word - 2))
+        {
+            var control = Control(word);
+            var room = width - control - d.U(SwitchEdge);
+            var name = Size(room, 18);
+            if (Names(name) <= room) return (name, word, control);
+            if (word <= SwitchWordLeast) break;
+        }
+        var bare = d.U(SwitchTrack);
+        return (Size(width - bare - d.U(SwitchEdge), 14), 0, bare);
+    }
+
     // style.css .settingrow: the name and its second line on the left, the switch on the right
     private static float Switch(SystemDraw d, float x0, float x1, float y, string id, string name, string sub, ref bool value, out bool changed,
         bool disabled = false, bool focusNow = false)
@@ -589,17 +642,16 @@ internal sealed class PageServer : IKilnPage
         var cy = y + h / 2;
         var (_, nh) = d.Measure("Ag", GameTextStyle.UiBody, 24);
         var (_, sh) = d.Measure("Ag", GameTextStyle.UiSecondary, 18);
-        var room = x1 - x0 - d.U(96);
+        var (nameSize, wordSize, control) = SwitchFit(d, x1 - x0);
+        var room = x1 - x0 - control - d.U(SwitchEdge);
         var ty = cy - (nh + d.U(4) + sh) / 2;
-        // a narrow inspector (a large Kiln size, a long translation) takes a smaller name before it cuts it: it says what the switch does
-        float size = 24;
-        while (size > 18 && d.Measure(name, GameTextStyle.UiBody, size).W > room) size--;
-        d.Text(x0, ty + (nh - d.Measure("Ag", GameTextStyle.UiBody, size).H) / 2, d.Fit(name, GameTextStyle.UiBody, size, room), GameTextStyle.UiBody, size,
+        d.Text(x0, ty + (nh - d.Measure("Ag", GameTextStyle.UiBody, nameSize).H) / 2, d.Fit(name, GameTextStyle.UiBody, nameSize, room), GameTextStyle.UiBody, nameSize,
             disabled ? UiToken.Muted : UiToken.Ink);
         d.Text(x0, ty + nh + d.U(4), d.Fit(sub, GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18, UiToken.Sub);
-        d.Ui.PlaceNextWidget(x1 - d.U(92), cy - d.U(20), x1 - d.U(8), cy + d.U(20));
+        d.Ui.PlaceNextWidget(x1 - d.U(8) - control, cy - d.U(20), x1 - d.U(8), cy + d.U(20));
         if (focusNow) d.Ui.FocusKeyboardHere();
-        changed = d.Ui.Toggle(id, ref value, new UiWidgetOptions { Disabled = disabled });
+        using (d.Ui.TokenOverride(UiKit.Sized(d.T, GameTextStyle.UiControl, wordSize > 0 ? wordSize : SwitchWordLeast)))
+            changed = d.Ui.Toggle(id, ref value, new UiWidgetOptions { Disabled = disabled, NoWord = wordSize <= 0 });
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.5f);
         return y + h;
     }
@@ -905,7 +957,7 @@ internal static class ServerDialogLook
     internal const float ItemGap = 8;
 
     private const float NoticeSize = 23, NoticeLine = 1.36f, NoticeUnder = 12, LabelSize = 19, LabelUnder = 7, FieldSize = 19;
-    private const float ButtonGap = 12, ButtonPad = 19, ButtonMin = 170, ButtonLabel = 21;
+    private const float ButtonGap = 12, ButtonPad = 19, ButtonMin = 170;
 
     private static float S => UiGameLook.Scale.Scale is > 0 and var s ? s : 1;
 
@@ -1073,7 +1125,7 @@ internal static class ServerDialogLook
 
     /// <summary>A foot button's width in pixels (kiln.ui.widgets' button: its label and 19 units each side, at least 170).</summary>
     public static float ButtonWidth(UiDraw ui, string label) =>
-        Math.Max(ButtonMin * S, ui.MeasureStyledText(Shown(label), GameTextStyle.UiButton, ButtonLabel).Width + 2 * ButtonPad * S);
+        Math.Max(ButtonMin * S, ui.MeasureStyledText(Shown(label), GameTextStyle.UiButton).Width + 2 * ButtonPad * S);
 
     /// <summary>The buttons of <paramref name="widths"/> (pixels) fit on the foot's one line of <paramref name="room"/>
     /// pixels, <paramref name="gap"/> apart. None: no foot.</summary>

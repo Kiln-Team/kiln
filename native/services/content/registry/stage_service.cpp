@@ -27,6 +27,7 @@
 #include "../registry_entries.h"
 #include "../registry_live.h"
 #include "../include/kiln_registry_host.h"
+#include "../include/kiln_scene_views.h"
 #include "../../../core/src/owners_internal.h"
 #include "../../../core/src/gate_internal.h"
 #include "kiln_boot_collector.hpp"
@@ -38,12 +39,15 @@
 #include "entry_compat.h"
 #include "visibility.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_boot.h"
+#include "services/kiln_bodies.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_eml.h"
 #include "services/kiln_gate.h"
 #include "services/kiln_gate_actions.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_launch.h"
+#include "services/kiln_progress.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_registry_live.h"
 #include "boot_hooks.h"
@@ -55,11 +59,13 @@
 #include "game_texts.h"
 #include "base_early.h"
 #include "base_parts.h"
+#include "base_progress_view.h"
 #include "difficulty_steps.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
 #include "limits.h"
+#include "scene_views.h"
 #include "game_functions/limits.g.h"
 #include "services/kiln_hooks.h"
 #include "view_service.h"
@@ -562,6 +568,7 @@ bool report_name(const std::string& registry, const std::string& id, std::string
 
 Env make_env() {
     Env e;
+    e.explain_limit_refusals = &limits::explain_body_refusals;
     KilnBuildInfo bi{};
     bi.size = sizeof bi;
     if (g_api && g_api->build_info && g_api->build_info(&bi) == KILN_OK) {
@@ -706,6 +713,57 @@ Env make_env() {
         else if (level == 1) LOGW("%s", line.c_str());
         else if (level < 0) LOGD("%s", line.c_str());
         else LOGI("%s", line.c_str());
+    };
+    const bool is_client = e.side == "client";
+    e.observe_decode = [is_client]() -> std::shared_ptr<void> {
+        const auto* prog = g_api && g_api->service ? static_cast<const KilnProgressApi*>(
+            g_api->service(KilnStr{KILN_PROGRESS_SERVICE, sizeof(KILN_PROGRESS_SERVICE) - 1}, 1)) : nullptr;
+        const bool has_v1 = prog && prog->header.size >= offsetof(KilnProgressApi, step) &&
+                            prog->begin && prog->update && prog->end;
+        const bool has_v2 = prog && prog->header.size >= offsetof(KilnProgressApi, mark) + sizeof(void*) &&
+                            prog->step;
+        auto active_step = std::make_shared<std::string>();
+        base_progress_view::DecodeObserver::Callbacks cbs;
+        cbs.langid = GetUserDefaultUILanguage();
+        cbs.read_snapshot = [] { return base_progress::decode_progress().snapshot(); };
+        if (has_v1) {
+            cbs.window_begin = [prog](const std::string& title) -> uint64_t {
+                return prog->begin(KilnStr{title.data(), title.size()});
+            };
+            cbs.window_update = [prog](uint64_t task, const std::string& text, uint64_t done, uint64_t total) {
+                prog->update(task, KilnStr{text.data(), text.size()}, done, total);
+            };
+            cbs.window_end = [prog](uint64_t task) { prog->end(task); };
+        }
+        if (has_v2) {
+            cbs.progress_step = [prog, active_step](const std::string& label, const std::string& detail) {
+                const KilnStr l{label.data(), label.size()};
+                const KilnStr d{detail.data(), detail.size()};
+                if (!active_step->empty()) {
+                    prog->step(KilnStr{active_step->data(), active_step->size()}, l, d, 0, 0);
+                    return;
+                }
+                if (prog->step(KilnStr{"mods", 4}, l, d, 0, 0) == KILN_OK) {
+                    *active_step = "mods";
+                } else if (prog->step(KilnStr{"game", 4}, l, d, 0, 0) == KILN_OK) {
+                    *active_step = "game";
+                }
+            };
+            cbs.progress_restore = [prog, active_step, is_client]() {
+                if (*active_step == "mods") {
+                    const char* lbl = "Waiting for the game to load the mods";
+                    const char* det = is_client ? "they load in the game's first menu frame" : "they load at the server world's first step";
+                    prog->step(KilnStr{"mods", 4}, KilnStr{lbl, std::strlen(lbl)}, KilnStr{det, std::strlen(det)}, 0, 0);
+                } else if (*active_step == "game") {
+                    const char* lbl = is_client ? "The game is loading its main menu" : "The server is starting its world";
+                    prog->step(KilnStr{"game", 4}, KilnStr{lbl, std::strlen(lbl)}, KilnStr{"", 0}, 0, 0);
+                }
+            };
+        }
+        cbs.log = [](const std::string& line) { LOGI("registry: %s", line.c_str()); };
+        auto obs = std::make_shared<base_progress_view::DecodeObserver>(std::move(cbs));
+        obs->start();
+        return obs;
     };
     return e;
 }
@@ -950,11 +1008,16 @@ KilnResult KILN_CALL t_set_names(KilnOwner owner, KilnRegistryNameFn fn, void* u
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_decode_progress(KilnRegistryDecodeProgress* out) {
+    return base_progress_view::fill_decode_progress(base_progress::decode_progress().snapshot(), out);
+}
+
 const KilnRegistryApi kTable = {
     {sizeof(KilnRegistryApi), KILN_REGISTRY_VERSION},
     &t_status, &t_schema, &t_field_info, &t_subscribe_stage, &t_submit, &t_read, &t_select, &t_report, &t_subscribe_ready, &t_unsubscribe,
     &t_set_names,  // since 0.2.0-dev.32 (96 bytes)
     &kc::nc_lore_texts_api,  // since 0.2.0-dev.33.30 (104 bytes)
+    &t_decode_progress,  // since 1.0 (112 bytes)
 };
 
 // The Gate (DESIGN 3.3): the same order, with each mod's generation, for the Gate's owner table (kiln.internal.gate
@@ -1078,6 +1141,61 @@ const KilnRegistryHostApi kHostTable = {{sizeof(KilnRegistryHostApi), KILN_REGIS
                                         &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload,
                                         &h_balance_revision, &h_export_revision, &h_missing_state, &h_missing_index, &h_missing_prepare,
                                         &h_missing_list};
+
+// ---- limits.sceneViews, settled before the game's own code runs (scene_views.h; kiln.internal.scene_views) ----
+// A mod this start leaves out: its boot definitions failed (kiln.boot), so its content does not count either.
+bool left_out(const std::string& mod) {
+    static const auto* boot = static_cast<const KilnBootApiV1*>(g_api->service(KilnStr{KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION));
+    KilnBootOwnerStateV1 s{};
+    s.size = sizeof s;
+    return boot && boot->header.size >= offsetof(KilnBootApiV1, owner_state) + sizeof boot->owner_state && boot->owner_state &&
+           boot->owner_state(KilnStr{mod.data(), mod.size()}, &s) == KILN_OK &&
+           (s.state == KILN_BOOT_STATE_EXCLUDED_CALLBACK || s.state == KILN_BOOT_STATE_EXCLUDED_DEPENDENCY || s.state == KILN_BOOT_STATE_REJECTED_PREPARE);
+}
+bool is_client() { return g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT; }
+bool compose_scene_views(int64_t* out, std::vector<std::string>* mods) {
+    struct Scan { Runner::EarlyFolders folders; std::vector<Env::DataFile> files; };
+    auto scan = scene_views::before_start([] {
+        Scan s;
+        const auto packs = discover_start_packs();
+        if (packs.empty()) return s;
+        for (const auto& p : packs)
+            if (s.folders.generations.emplace(p.mod, uint8_t(p.generation)).second)
+                s.folders.order.emplace_back(p.mod, p.version);
+        for (RegistrySection& section : registry_sections_naming(packs, "sceneViews", registry_schema())) {
+            if (!section.error.empty()) throw std::runtime_error("cannot read registry in " + section.rel + ": " + section.error);
+            s.files.push_back({section.mod, section.version, section.rel, std::move(section.batches), std::move(section.refused), section.error, section.side});
+        }
+        return s;
+    });
+    std::string why;
+    const bool asked = runner().early_number({"limits", "game:limits", "sceneViews"}, 0, std::move(scan.files), &left_out, out, mods, &scan.folders, &why);
+    if (!why.empty()) throw std::runtime_error(why);
+    return asked;
+}
+KilnResult KILN_CALL scene_views_read(KilnSceneViews* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (!is_client()) return KILN_ERR_UNAVAILABLE;
+    const scene_views::Numbers n = scene_views::read();
+    const uint32_t size = out->size;
+    *out = {size, n.settled, n.start, n.now, {}};
+    std::snprintf(out->mods, sizeof out->mods, "%s", n.mods.c_str());
+    return KILN_OK;
+}
+KilnResult KILN_CALL scene_views_settle(KilnSceneViews* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (!is_client()) return KILN_ERR_UNAVAILABLE;
+    try {
+        scene_views::settle(&compose_scene_views);
+        return scene_views_read(out);
+    } catch (const std::exception& e) {
+        LOGW("registry: limits.sceneViews skipped for this start (%s). The game's settings are unchanged", e.what());
+    } catch (...) {
+        LOGW("registry: could not read limits.sceneViews. The game's settings are unchanged");
+    }
+    return KILN_ERR_UNAVAILABLE;
+}
+const KilnSceneViewsApi kSceneViewsTable = {{sizeof(KilnSceneViewsApi), KILN_SCENE_VIEWS_VERSION}, &scene_views_settle, &scene_views_read};
 
 // ---- the limits registry's hooks (limits.h): installed only when a registry value is not the game's ----
 namespace gf = kiln::gate::functions;
@@ -1406,6 +1524,10 @@ void bind_service() {
     // the limits registry: the game's own values from its code (sigdb), Kiln's hooks only where a value is not the game's
     limits::Env lenv;
     lenv.fn_address = [](const char* n, uintptr_t* out) {
+        // gate: raw-function limits/UiTextureBudget is a verified boot immediate, never called or exposed.
+        if (std::strcmp(n, "limits/UiTextureBudget") == 0)
+            return g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT && g_api->symbol &&
+                   g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out;
         if (!gf::bound() && g_api) gf::bind_from(g_api);
         uintptr_t a = 0;
         if (std::strcmp(n, "limits/AltarLimit") == 0) a = gf::limits::altarLimit::address();
@@ -1422,6 +1544,26 @@ void bind_service() {
                h->read_original(a, out, n) == KILN_OK;
     };
     lenv.install = &install_limit_hook;
+    lenv.patch_budget = [](uintptr_t at, uint32_t bytes) {
+        const auto* h = hooks_v2_api();
+        KilnHandle handle = 0;
+        return h && h->header.size >= offsetof(KilnHooksApi, patch) + sizeof h->patch && h->patch &&
+               h->patch(g_owner, at, &bytes, sizeof bytes, &handle) == KILN_OK;
+    };
+    lenv.draws = &is_client;
+    lenv.client = g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT;
+    lenv.feature = [](const char* n) { return g_api && g_api->feature && g_api->feature(KilnStr{n, std::strlen(n)}); };
+    lenv.ask_bodies = [](uint64_t bytes, uint32_t places, std::string* why) {
+        const auto* b = static_cast<const KilnBodiesApi*>(
+            g_api->service(KilnStr{KILN_BODIES_SERVICE, sizeof(KILN_BODIES_SERVICE) - 1}, KILN_BODIES_VERSION));
+        if (!b || b->header.size < offsetof(KilnBodiesApi, ask) + sizeof b->ask || b->ask(bytes, places) != KILN_OK)
+            return *why = "kiln.build does not serve kiln.bodies", false;
+        if (b->state() != KILN_BODIES_OFF) return true;
+        char text[256];
+        size_t len = 0;
+        *why = b->why(text, sizeof text, &len) == KILN_OK ? std::string(text, len) : std::string("kiln.build could not turn it on");
+        return false;
+    };
     lenv.call_altar = [](uint32_t* out, void* registry, uint32_t level) {
         if (!gf::bound() && g_api) gf::bind_from(g_api);
         const auto r = gf::limits::altarLimit::call(g_owner, registry, level);
@@ -1522,6 +1664,8 @@ void bind_service() {
     live_env.generation = [] { return runner().generation(); };
     const KilnResult c = g_api->register_service(g_owner, KilnStr{KILN_REGISTRY_LIVE_SERVICE, sizeof(KILN_REGISTRY_LIVE_SERVICE) - 1}, live_table(live_env));
     if (a != KILN_OK || b != KILN_OK || c != KILN_OK) LOGW("registry: kiln.registry rc %d, kiln.internal.registry rc %d, kiln.registry.live rc %d", a, b, c);
+    if (is_client() && g_api->register_service(g_owner, KilnStr{KILN_SCENE_VIEWS_SERVICE, sizeof(KILN_SCENE_VIEWS_SERVICE) - 1}, &kSceneViewsTable) != KILN_OK)
+        LOGW("registry: kiln.internal.scene_views could not be registered: no start makes room for a second view");
     views::bind_view_service();  // kiln.registry.view: one read-only view over every registry and resource type (dev.32 J1)
     declared::bind_service(&bound_mod, &owner_text);  // kiln.registry.declared: mods' and Kiln's own declared registries (G13)
 }

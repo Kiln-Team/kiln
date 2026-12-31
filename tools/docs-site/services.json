@@ -285,8 +285,12 @@
           "members": 1
         },
         {
-          "name": "blocks.animated_held",
+          "name": "blocks.animated_furniture",
           "members": 1
+        },
+        {
+          "name": "blocks.animated_held",
+          "members": 2
         },
         {
           "name": "blocks.apply",
@@ -361,8 +365,16 @@
           "members": 1
         },
         {
+          "name": "routines.anchors",
+          "members": 3
+        },
+        {
           "name": "routines.decisions",
           "members": 4
+        },
+        {
+          "name": "routines.jobs",
+          "members": 3
         },
         {
           "name": "saves.instance_data.sync",
@@ -370,7 +382,7 @@
         },
         {
           "name": "stationmenus.store",
-          "members": 2
+          "members": 3
         },
         {
           "name": "stations.client_view",
@@ -514,7 +526,7 @@
         },
         {
           "name": "build.placement",
-          "members": 2
+          "members": 3
         },
         {
           "name": "build.read",
@@ -530,7 +542,7 @@
         },
         {
           "name": "build.transactions",
-          "members": 2
+          "members": 4
         },
         {
           "name": "build.water",
@@ -542,7 +554,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 49
+          "members": 55
         },
         {
           "name": "queries.water_lakes",
@@ -598,8 +610,12 @@
       ],
       "capabilities": [
         {
+          "name": "chat.hidden",
+          "members": 1
+        },
+        {
           "name": "kiln.chat",
-          "members": 9
+          "members": 10
         }
       ],
       "samples": [
@@ -630,6 +646,7 @@
         "NewItems",
         "NpcSample",
         "OreVein",
+        "OverlaySample",
         "Paperwing",
         "PetsSample",
         "QuietServer",
@@ -750,6 +767,7 @@
         "CritMultiplies",
         "Decisions",
         "EliteVukah",
+        "OverlaySample",
         "RuleVukah",
         "SampleClientLoad",
         "WeaponSpeeds"
@@ -888,12 +906,16 @@
           "members": 5
         },
         {
+          "name": "creature_control",
+          "members": 1
+        },
+        {
           "name": "creatures.arsenals",
           "members": 3
         },
         {
           "name": "kiln.creatures",
-          "members": 77
+          "members": 85
         },
         {
           "name": "kiln.gamedata",
@@ -1034,7 +1056,7 @@
     {
       "assembly": "Kiln.Gate",
       "name": "Gate",
-      "summary": "The Gate: game values read and written by registry field and key, with holds, actions and leases (the raw tier is experimental)",
+      "summary": "The Gate: game values read and written by registry field and key, with holds, actions and leases",
       "guides": [
         "docs/kiln/services/gate.md"
       ],
@@ -1059,7 +1081,7 @@
         },
         {
           "name": "kiln.hooks",
-          "members": 8
+          "members": 9
         }
       ],
       "samples": [
@@ -1087,6 +1109,10 @@
       ],
       "capabilities": [
         {
+          "name": "fishing.catch_count",
+          "members": 1
+        },
+        {
           "name": "items.client_equip",
           "members": 1
         },
@@ -1107,8 +1133,12 @@
           "members": 1
         },
         {
+          "name": "items.deposit",
+          "members": 2
+        },
+        {
           "name": "items.equip",
-          "members": 3
+          "members": 4
         },
         {
           "name": "items.equip_layouts",
@@ -1121,6 +1151,10 @@
         {
           "name": "items.fuel",
           "members": 9
+        },
+        {
+          "name": "items.gathering",
+          "members": 1
         },
         {
           "name": "items.gear.armor",
@@ -1152,11 +1186,19 @@
         },
         {
           "name": "items.inventory_kinds",
+          "members": 2
+        },
+        {
+          "name": "items.loot.filter",
+          "members": 1
+        },
+        {
+          "name": "items.loot.knowledge",
           "members": 1
         },
         {
           "name": "items.move",
-          "members": 10
+          "members": 12
         },
         {
           "name": "items.names",
@@ -1168,6 +1210,10 @@
         },
         {
           "name": "items.rename",
+          "members": 1
+        },
+        {
+          "name": "items.salvage",
           "members": 1
         },
         {
@@ -1184,11 +1230,11 @@
         },
         {
           "name": "items.transfer",
-          "members": 3
+          "members": 4
         },
         {
           "name": "kiln.items",
-          "members": 10
+          "members": 11
         }
       ],
       "samples": [
@@ -1227,6 +1273,10 @@
       ],
       "capabilities": [
         {
+          "name": "map.arrow_tint",
+          "members": 1
+        },
+        {
           "name": "map.fog",
           "members": 3
         },
@@ -1235,16 +1285,40 @@
           "members": 1
         },
         {
+          "name": "map.fog_look",
+          "members": 1
+        },
+        {
+          "name": "map.hold",
+          "members": 1
+        },
+        {
+          "name": "map.select",
+          "members": 1
+        },
+        {
           "name": "map.zoom",
           "members": 1
         },
         {
+          "name": "markers.game_hidden",
+          "members": 1
+        },
+        {
           "name": "markers.game_rows",
-          "members": 3
+          "members": 6
         },
         {
           "name": "markers.game_rules",
-          "members": 2
+          "members": 3
+        },
+        {
+          "name": "markers.map_pin_size",
+          "members": 1
+        },
+        {
+          "name": "markers.types",
+          "members": 1
         }
       ],
       "samples": [
@@ -1271,6 +1345,10 @@
         {
           "name": "markers.catalog",
           "members": 3
+        },
+        {
+          "name": "markers.compass",
+          "members": 2
         },
         {
           "name": "markers.local",
@@ -1326,7 +1404,7 @@
       "capabilities": [
         {
           "name": "net.entity_hold",
-          "members": 3
+          "members": 4
         },
         {
           "name": "players.kick",
@@ -1446,7 +1524,7 @@
         },
         {
           "name": "kiln.players",
-          "members": 13
+          "members": 15
         },
         {
           "name": "kiln.progression",
@@ -1454,7 +1532,7 @@
         },
         {
           "name": "labbot.join",
-          "members": 5
+          "members": 6
         },
         {
           "name": "players.aim",
@@ -1507,6 +1585,10 @@
         {
           "name": "queries.voxel_ray",
           "members": 2
+        },
+        {
+          "name": "world.resend",
+          "members": 1
         }
       ],
       "samples": [
@@ -1547,11 +1629,15 @@
       "capabilities": [
         {
           "name": "queries.cells",
-          "members": 2
+          "members": 3
         },
         {
           "name": "queries.client_ray",
           "members": 2
+        },
+        {
+          "name": "queries.collider_volume",
+          "members": 4
         },
         {
           "name": "queries.crops",
@@ -1962,7 +2048,7 @@
         },
         {
           "name": "kiln.skills",
-          "members": 8
+          "members": 10
         },
         {
           "name": "skills.canvas",
@@ -2145,12 +2231,16 @@
           "members": 1
         },
         {
+          "name": "time.client_weather",
+          "members": 1
+        },
+        {
           "name": "time.speed",
-          "members": 2
+          "members": 3
         },
         {
           "name": "time.weather_choose",
-          "members": 5
+          "members": 6
         },
         {
           "name": "time.wind",
@@ -2248,6 +2338,10 @@
           "members": 2
         },
         {
+          "name": "ui.native_pass",
+          "members": 3
+        },
+        {
           "name": "ui.player_bars",
           "members": 1
         },
@@ -2257,7 +2351,7 @@
         },
         {
           "name": "ui.slots.inspect",
-          "members": 4
+          "members": 5
         },
         {
           "name": "ui.slots.tint",
@@ -2289,6 +2383,10 @@
         },
         {
           "name": "ui.world_outline",
+          "members": 1
+        },
+        {
+          "name": "ui.world_outline.shape",
           "members": 1
         }
       ],
@@ -2368,7 +2466,7 @@
       "capabilities": [
         {
           "name": "saves.instance_data",
-          "members": 3
+          "members": 7
         },
         {
           "name": "ui.character_editor",
@@ -2392,7 +2490,7 @@
         },
         {
           "name": "visuals.colors",
-          "members": 1
+          "members": 2
         },
         {
           "name": "visuals.creature_attachments",
@@ -2417,10 +2515,19 @@
         {
           "name": "visuals.model_ref",
           "members": 1
+        },
+        {
+          "name": "visuals.overlay",
+          "members": 2
+        },
+        {
+          "name": "visuals.prop_model",
+          "members": 2
         }
       ],
       "samples": [
-        "CharacterLooks"
+        "CharacterLooks",
+        "OverlaySample"
       ]
     },
     {

@@ -463,21 +463,24 @@ KilnResult KILN_CALL t_item_template(uint32_t item, KilnGuid* out) {
     return guarded("item_template", [&] { return item_template(item, out); });
 }
 
-KilnResult KILN_CALL t_keep(const int32_t o[3], const uint32_t d[3]) {
+KilnResult KILN_CALL t_keep_for(KilnStr mod, const int32_t o[3], const uint32_t d[3]) {
     return guarded("keep", [&]() -> KilnResult {
         uint64_t n = 0;
         if (!box_ok(o, d, &n)) return KILN_ERR_INVALID_ARGUMENT;
         if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
         if (!F.persist || !regions_lifecycle_safe() || !world_running()) return KILN_ERR_UNAVAILABLE;
-        regions_keep(o, d);
+        regions_keep(o, d, sv(mod));
         return KILN_OK;
     });
 }
-KilnResult KILN_CALL t_release(const int32_t o[3], const uint32_t d[3], uint64_t* released) {
+KilnResult KILN_CALL t_keep(const int32_t o[3], const uint32_t d[3]) { return t_keep_for(KilnStr{}, o, d); }
+KilnResult KILN_CALL t_release_for(KilnStr mod, uint32_t flags, const int32_t o[3], const uint32_t d[3], uint64_t* released,
+                                   uint64_t* kept_by_others) {
     return guarded("release", [&]() -> KilnResult {
         uint64_t n = 0;
         if (released) *released = 0;
-        if (!box_ok(o, d, &n)) return KILN_ERR_INVALID_ARGUMENT;
+        if (kept_by_others) *kept_by_others = 0;
+        if ((flags & ~static_cast<uint32_t>(KILN_BUILD_RELEASE_EVERY_MOD)) || !box_ok(o, d, &n)) return KILN_ERR_INVALID_ARGUMENT;
         if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
         if (!regions_lifecycle_safe() || !world_running()) return KILN_ERR_UNAVAILABLE;
         removed_props_pre();  // also for a release before this service's first Pre
@@ -485,7 +488,8 @@ KilnResult KILN_CALL t_release(const int32_t o[3], const uint32_t d[3], uint64_t
         if (!F.persist && !props) return KILN_ERR_UNAVAILABLE;
         const VoxelWorld* v = props ? vox() : nullptr;
         if (props && !v) return KILN_ERR_UNAVAILABLE;  // never guess the grid origin
-        const size_t r = F.persist ? regions_release(o, d) : 0;
+        const RegionRelease r =
+            F.persist ? regions_release(o, d, sv(mod), (flags & KILN_BUILD_RELEASE_EVERY_MOD) != 0) : RegionRelease{};
         if (v) {
             double lo[3], hi[3];
             for (int a = 0; a < 3; ++a) {
@@ -494,9 +498,14 @@ KilnResult KILN_CALL t_release(const int32_t o[3], const uint32_t d[3], uint64_t
             }
             (void)removed_props_release(lo, hi);
         }
-        if (released) *released = r;
+        if (released) *released = r.released;
+        if (kept_by_others) *kept_by_others = r.kept_by_others;
         return KILN_OK;
     });
+}
+// Names no mod, so it stays what it was: the chunks are forgotten for every mod.
+KilnResult KILN_CALL t_release(const int32_t o[3], const uint32_t d[3], uint64_t* released) {
+    return t_release_for(KilnStr{}, KILN_BUILD_RELEASE_EVERY_MOD, o, d, released, nullptr);
 }
 
 // since 0.2.0-dev.33.2: the chunks Kiln keeps in its save regions, as a copy (regions_kept_chunks); nothing is kept or released
@@ -663,6 +672,8 @@ const KilnBuildApi kTable = {
     &t_props_overlapping,
     &t_prop_collider_bounds,
     &t_voxel_store_stats,
+    &t_keep_for,
+    &t_release_for,
 };
 
 // The managed host's v1 fallback cannot tell a lasting removal from GameSave or an Undo. Only the
@@ -823,11 +834,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     voxel_store_dynamic_install();  // dynamic uncapped Solid VoxelStore expansion (0.2.0-dev.33.10)
     fog_jobs_install();  // Shroud removal jobs past the fog queue's 16 slots (Flame Altar bases past the 16th)
     water_store_dynamic_install();  // the water simulation's 190 MiB heap grows when it fills (0.2.0-dev.33.17)
+    body_store_install();  // kiln.bodies: the heaps of animated bodies grow when a mod or a limits value needs it (1.0)
     water_wake_install();  // more than 100 sleeping water chunks whose wake failed are tried again (0.2.0-dev.33.23)
     water_reset_install();  // kept water outside bases survives the game's 30-minute SceneChunk reset (0.2.0-dev.33.43)
     voxel_reset_install();  // kept terrain and blocks outside bases survive the 30-minute SceneChunk reset (0.2.0-dev.33.43)
     removed_props_install();  // mod-removed baked world props stay gone across the 30-minute SceneChunk reset (0.2.0-dev.33.43)
-    watch_limits_install();   // counts how full the game's animation heaps and water message queue get (0.2.0-dev.33.45)
+    watch_limits_install();   // counts how full the game's animation heaps and water message queue get (1.0.2)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     const KilnResult reg_rc = api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);

@@ -479,4 +479,27 @@ public sealed class PetBlockTests : IDisposable
             PetsRuntime.Brains!.Stop(companion);
         }
     }
+
+    [Fact]
+    public void A_brain_left_on_another_mods_pet_goes_after_the_roster()
+    {
+        var pet = new Mind();
+        var c = new NpcCreature { Mod = "brain", Name = "left", Variant = "brain:left", Template = "test", Owner = default, Brain = () => pet };
+        NpcRuntime.Register(c);
+        var companion = new EntityId(41103);
+        var driven = (Dictionary<uint, (NpcControl, NpcBrain)>)typeof(NpcRuntime)
+            .GetField("Driven", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        try
+        {
+            PetsRuntime.Brains!.Start(companion, c.Variant, new ControlLeaseId(79));
+            NpcRuntime.Forget(c.Mod);
+            NpcRuntime.ForgetPets("another");
+            Assert.Contains(companion.Value, driven.Keys);
+            NpcRuntime.ForgetPets(c.Mod);
+            Assert.DoesNotContain(companion.Value, driven.Keys);
+            PetsRuntime.Brains.Stop(companion);
+            Assert.Equal(["start"], pet.Calls);  // nothing calls into the mod that is gone
+        }
+        finally { driven.Remove(companion.Value); }
+    }
 }

@@ -928,7 +928,7 @@ public sealed class NpcBodyLoweringTests : IDisposable
             Motions = BlockJson.Parse<NpcMotionsBlock>(fixture.Vector["motions"]!.ToJsonString()), Roster = new RosterBlock(),
             AI = new AIBlock { Flight = new FlightBlock() },
         }));
-        Assert.Equal("ai", error.Field);  // a villager has no ai of its own at all
+        Assert.Equal("ai.flight", error.Field);
     }
 
     [Fact]

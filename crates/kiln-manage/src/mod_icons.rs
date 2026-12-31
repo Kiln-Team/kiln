@@ -276,29 +276,33 @@ pub fn spec_findings(h: &PngHeader) -> Vec<String> {
     out
 }
 
+#[cfg(any(test, feature = "test-version"))]
+#[doc(hidden)]
+/// A PNG header of `w` x `h` px, colour type `colour`, with `chunks` before IDAT.
+pub fn header(w: u32, h: u32, colour: u8, chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut v = SIGNATURE.to_vec();
+    let mut chunk = |kind: &[u8; 4], body: &[u8]| {
+        v.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        v.extend_from_slice(kind);
+        v.extend_from_slice(body);
+        v.extend_from_slice(&[0; 4]); // the CRC is not read
+    };
+    let mut ihdr = w.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.extend_from_slice(&[8, colour, 0, 0, 0]);
+    chunk(b"IHDR", &ihdr);
+    for (k, b) in chunks {
+        chunk(k, b);
+    }
+    chunk(b"IDAT", &[]);
+    v
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
-    /// A PNG header of `w` x `h` px, colour type `colour`, with `chunks` before IDAT.
-    pub fn header(w: u32, h: u32, colour: u8, chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
-        let mut v = SIGNATURE.to_vec();
-        let mut chunk = |kind: &[u8; 4], body: &[u8]| {
-            v.extend_from_slice(&(body.len() as u32).to_be_bytes());
-            v.extend_from_slice(kind);
-            v.extend_from_slice(body);
-            v.extend_from_slice(&[0; 4]); // the CRC is not read
-        };
-        let mut ihdr = w.to_be_bytes().to_vec();
-        ihdr.extend_from_slice(&h.to_be_bytes());
-        ihdr.extend_from_slice(&[8, colour, 0, 0, 0]);
-        chunk(b"IHDR", &ihdr);
-        for (k, b) in chunks {
-            chunk(k, b);
-        }
-        chunk(b"IDAT", &[]);
-        v
-    }
+    pub(crate) use super::header;
 
     #[test]
     fn families_follow_the_engine() {

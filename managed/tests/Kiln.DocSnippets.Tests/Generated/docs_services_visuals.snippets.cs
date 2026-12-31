@@ -51,7 +51,7 @@ namespace DocSnippets.docs_services_visuals_2
     {
         public async Task Run()
         {
-#line 48 "docs/kiln/services/visuals.md"
+#line 58 "docs/kiln/services/visuals.md"
 if (Visuals.Available)
 {
     Visuals.Set(villager.Entity, [
@@ -75,7 +75,7 @@ namespace DocSnippets.docs_services_visuals_3
     {
         public async Task Run()
         {
-#line 67 "docs/kiln/services/visuals.md"
+#line 77 "docs/kiln/services/visuals.md"
 if (Visuals.Available)
 {
     Visuals.SetLocalPreview(VisualOverride.Show(VisualSlot.UpperBody, chestItem, flags: VisualOverrideFlags.ApplyWhenEmpty));
@@ -99,7 +99,7 @@ namespace DocSnippets.docs_services_visuals_4
     {
         public async Task Run()
         {
-#line 88 "docs/kiln/services/visuals.md"
+#line 98 "docs/kiln/services/visuals.md"
 var teal = new VisualColors(new Color(16, 128, 144), new Color(32, 48, 64), new Color(230, 220, 200));
 
 if (Visuals.Available && Visuals.ColorsAvailable)
@@ -128,7 +128,25 @@ if (Visuals.ColorsAvailable && Capabilities.Is("saves.instance_data") && Capabil
 
 namespace DocSnippets.docs_services_visuals_5
 {
-#line 199 "docs/kiln/services/visuals.md"
+    public sealed partial class Snippet : Mod
+    {
+#line 139 "docs/kiln/services/visuals.md"
+static void Copper(EntityId player, bool enabled)
+{
+    if (!Capabilities.Is("items.instances") || !Capabilities.Is("saves.instance_data")) return;
+    var item = Items.Held(player);
+    if (item.IsNone) return;
+    if (enabled) Visuals.SetItemTint(item, new Color(245, 135, 80, 180));
+    else Visuals.ClearItemTint(item);
+    Color? saved = Visuals.ItemTint(item);
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_visuals_6
+{
+#line 259 "docs/kiln/services/visuals.md"
 public sealed record KeepChestColors(uint C0, uint C1, uint C2) : INetMessage<KeepChestColors>
 {
     public void Encode(NetWriter w) => w.UInt32(C0).UInt32(C1).UInt32(C2);
@@ -172,9 +190,9 @@ public sealed class Wardrobe : Mod
 #line default
 }
 
-namespace DocSnippets.docs_services_visuals_6
+namespace DocSnippets.docs_services_visuals_7
 {
-    using static DocSnippets.docs_services_visuals_6.Stubs;
+    using static DocSnippets.docs_services_visuals_7.Stubs;
     internal static class Stubs
     {
         public static EntityId player => default!;
@@ -183,7 +201,7 @@ namespace DocSnippets.docs_services_visuals_6
     {
         public async Task Run()
         {
-#line 265 "docs/kiln/services/visuals.md"
+#line 325 "docs/kiln/services/visuals.md"
 if (Visuals.Available && Visuals.ColorsAvailable)
 {
     Visuals.Set(player, VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(new Color(60, 125, 217))));
@@ -196,11 +214,11 @@ if (Visuals.Available && Visuals.BodyAvailable)
     }
 }
 
-namespace DocSnippets.docs_services_visuals_7
+namespace DocSnippets.docs_services_visuals_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 396 "docs/kiln/services/visuals.md"
+#line 473 "docs/kiln/services/visuals.md"
 private readonly Dictionary<EntityId, int> offers = [];
 
 private async Task Offer(EntityId player, ItemId treat)
@@ -216,11 +234,11 @@ private async Task Offer(EntityId player, ItemId treat)
     }
 }
 
-namespace DocSnippets.docs_services_visuals_8
+namespace DocSnippets.docs_services_visuals_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 426 "docs/kiln/services/visuals.md"
+#line 503 "docs/kiln/services/visuals.md"
 // Plates that swell and fall about once a second, together on every player's screen. Set once: nothing is sent while
 // they beat.
 private void Armoured(EntityId horse)
@@ -251,5 +269,30 @@ private void Calm(EntityId horse)
     Visuals.ClearModelColors(horse, fadeSeconds: 1f);
 }
 #line default
+    }
+}
+
+namespace DocSnippets.docs_services_visuals_10
+{
+    using static DocSnippets.docs_services_visuals_10.Stubs;
+    internal static class Stubs
+    {
+        public static ItemId circletItem => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 575 "docs/kiln/services/visuals.md"
+if (Capabilities.Is("items.storage"))
+{
+    var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+    Visuals.SetSlotLook(circlet, VisualSlot.Head);
+}
+
+// for a glider there is one slot for all mods, Kiln's own
+Visuals.AddGliderSlot();
+#line default
+        }
     }
 }

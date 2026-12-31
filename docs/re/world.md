@@ -53,9 +53,10 @@ register if they move). Struct: `native/services/world/world_internal.h` (`Engin
   (`"keen::ecs::"+name`, byte order) at `register_program`, recomputes them from the real type indices at world
   registration, and refuses the program if they differ. They do differ for some groups: the game sorts a component's
   `Dynamic...` half under the component's own name (`DynamicAggro` #7, `CurrentTransform` #129; kiln#376). A program
-  with kiln.world's Kiln-internal world-slots bit (`kiln_world_slots_internal.h`, 33.x: the tracked writer and, since
-  0.2.0-dev.33.24, kiln-emf's relays and EMF mods' programs) takes each world's own order instead: it is laid out at
-  each world's registration and `program_slot` answers -1 outside a world.
+  with `KILN_PROGRAM_WORLD_SLOTS` takes each world's own order instead (docs/kiln/services/world.md, "Slots in the
+  world's own order"): it is laid out at each world's registration and `program_slot` answers -1 outside a world. The
+  tracked writer and, since 0.2.0-dev.33.24, kiln-emf's relays and EMF mods' programs use it (33.x through a
+  Kiln-internal bit of the same value).
 
 ### The update and its iterator
 - Corrected 2026-11 (dev.28 RE, server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…`): `0x64ab18` is the
@@ -931,8 +932,13 @@ system, which his code does not use).
 (`queries/WaterServerUpdate`, the server's pointer at `queries/water.server_sim`), and the game's in-water test
 `queries/WaterInside(resource, const i64 fixed[3])` answers true under the surface. Town Portals calls it right after
 the update, on the update's thread; Kiln does the same (an observer on the update records the server and its thread;
-a read on another thread answers `OtherThread`). The depth search is his `LevelAt` (0.25 m steps, then four halvings),
-with Kiln's own rise limit (and, until 0.2.0-dev.32.17, a per-step budget). **[lab]** (same lab): the update's hook went in at on_ready; the reads ran on the
+a read on another thread answers `OtherThread`). The depth search follows his `LevelAt` (0.25 m steps, then eight halvings
+since 1.0, raised from four so 0.5 m cells resolve to 1/1024 m, half a 1/256-cell unit; lower bound),
+with Kiln's own rise limit (and, until 0.2.0-dev.32.17, a per-step budget). **[dis]** On server 27410843 (`0x8c8f40`,
+tail identical on 27235125 `0x8c8d60`), `WaterInside` shifts the 32.32 fixed-point position by `origin * 0.5f * 2^32`,
+converts to float32 `rel` metres, computes `cell_y = floor(rel_y * 2.0f)`, reads exact integer `cell_units` (`0..256`)
+from `0x8b90f0` (`256` below a layer's top cell, `((volume - 1) & 0xff) + 1` in the top cell of LOD-0 active chunks),
+and tests `(cell_units / 256.0f) * 0.5f > rel_y - cell_y * 0.5f` (`comiss` + `seta`). **[lab]** (same lab): the update's hook went in at on_ready; the reads ran on the
 tick thread (never `OtherThread` on this dedicated server), dry in the air; one step answered 4096 in-water tests and
 refused the next 104 with `BudgetExceeded` (4096 tests in 0.9 ms, about 0.2 µs a test, on dry points). No water was found
 within 480 m of the spawn or of the far point between 60 m below and 10 m above them (about 144,000 points), so a wet
@@ -1130,6 +1136,28 @@ The mode checks repeat after the +0x3e5d5 branch. The path increments the 32-bit
 `[sim+0x40]+0x1020`. A nonempty batch sets the busy flag, schedules column jobs and clears it on the
 completion path. Changing this limit changes the work budget. Skipping or duplicating dispatch also
 changes the counter, the busy protocol and the ordering relative to replication.
+
+#### A water speed setting: what would do it (read for 1.0, not built)
+
+Read statically on server 27410843 (RVAs below; the client columns are in the table above). Nothing here was built or
+run.
+
+- **The rate is the dispatch.** `GameServer::update` calls the early enqueue 0x9077d0 (from 0x7c6eae) once per update.
+  It returns without submitting anything when the mode bytes +0x3e5ec/+0x3e5ed are not 2/3 (unless +0x3e5d5 is set, which
+  still needs them), the handle's +0x118 is 0, +0x3e5d2 is set, the count +0x3e5c0 is 0 or the busy byte +0x3e5d8 is set.
+  Otherwise it increments the counter +0x3e5bc and submits one job (callback 0x8e1200). Each job moves water by one pass
+  over at most 116 chosen columns (batch selection), at most 5,000 units per direction and pass (state 3 is not bounded).
+- **Slower water.** Not calling the original on some updates is the same as the game's own "busy" return: no counter step,
+  no job. Calling it on N of every M updates would move water at about N/M of the normal pace, and no record, volume or
+  save path changes. The later pass (maintenance, accumulators, replication) still runs every update.
+- **Faster water.** Calling it twice in one update is not safe to assume: the busy byte is set inside the worker, so a
+  second call can submit a second job over the same columns. Raising the 116-column budget or the 5,000 bound changes how
+  much one job does, not how often, and neither gives a per-second guarantee (the direction-mask loop repeats).
+- **What a build of it needs:** a sigdb symbol for 0x9077d0 and the client's 0x119ea90 (hosting) with anchor tests on all
+  pinned builds; a before-hook that decides per update; a per-world value with a getter; and a lab that watches a pour
+  at 1/2 and 1/4 pace on a dedicated server with a joined client, then saves, reloads and compares the water records.
+  Open questions for that lab: whether the water-wake and dispenser bookkeeping tolerate long runs of skipped updates,
+  and how a joined client draws water that arrives in larger gaps.
 
 #### Which way water can move
 
@@ -1390,7 +1418,7 @@ visited this session has been unused for at least 1,800 seconds (`S:0x6cc052`, `
 3. Modified 16 m (`LOD 6`) terrain/block voxel chunks in `VoxelWorld` `[world + 0x490]` via `build/VoxelWorldReset`
    (`S:0x853820`, `C:0x10eca50`, return site `build/RetVoxelWorldResetScene` at `S:0x68e148`, `C:0x9f5038`) ->
    `build/VoxelStoreReset` (`S:0x8532a0`, `C:0x10ec4d0`), skipping boxes in `[scene_mgr + 0x3268]` (spared for Kiln's
-   kept 16 m chunks by `build.voxel_reset_keep`; see [docs/re/build.md](build.md) §20).
+   kept 16 m chunks by `build.voxel_reset_keep`; see [docs/re/build.md](build.md) §21).
 4. Water via `build/WaterSceneResetRequest` (`S:0x8f4800`, `C:0x118c5a0`) on `[world + 0x7ddb80]`, which checks mode
    bytes `[sim + 0x3e5d5] == 0 && [sim + 0x3e5d0] != 0 && [sim + 0x3e5ec] == 2 && [sim + 0x3e5ed] == 3` and appends
    `scene_xz = {u32 scene_x, u32 scene_z}` to `sim_world + 0x14f8`.
@@ -1442,7 +1470,7 @@ in two steps, both of which must see Kiln's kept regions:
 the kept-box planner in `native/services/build/scene_reset_boxes.h` (Y->X->Z cuboid merge, native-box deduplication,
 and exact `0.0625 m` inset, parameterized by coordinate frame and clipping per caller) but live behind separate sigdb
 features so a build missing one keeps the other. For terrain and building blocks (`voxel_reset.{h,cpp}`,
-`build.voxel_reset_keep`), see [docs/re/build.md](build.md) §20. For water, `native/services/build/water_reset.{h,cpp}`
+`build.voxel_reset_keep`), see [docs/re/build.md](build.md) §21. For water, `native/services/build/water_reset.{h,cpp}`
 hooks only the two water reset calls on the water simulation's own step thread (both dedicated server and hosting
 player's game; a joined client creates no `WaterSimulation` and does nothing):
 - `build/WaterSceneReset` (Before and After) snapshots Kiln's kept 16 m chunks overlapping `(scene_x, scene_z)` (`regions.cpp`
@@ -1649,10 +1677,22 @@ alone: building fly (`player_control_building_fly_mode` writes the spark's posit
 
 ## Per-template visibility range (since 0.2.0-dev.33.37)
 
-`farCulling` (200 m) reaches a template of a mod through `gamedata.template_flags`
-([gamedata.md](../kiln/services/gamedata.md)). The part below is for any other distance.
+Two layers make creature replication range controllable without touching client code or wire format:
 
-### Per-template horizontal replication range (`world.relevance_range`, `kiln.world.relevance`)
+### Layer 1: TemplateInfo replication-flag mirror (`gamedata.template_flags`)
+
+**[dis]** `RegisterTemplateInfo` copies `TemplateResource.farCulling` (`+0x0a`) into `TemplateInfo+0xa5` and
+`TemplateResource.omitTransformReplication` (`+0x0b`) into `TemplateInfo+0xa7` once when a template enters a world's
+`TemplateInfo` array (`alwaysRelevant` sits at `+0xa4`). Later writes to `TemplateResource` — Kiln template clone
+`fields`, `CreatureBlock.Tweak`, data-pack `templates` rules, or runtime `Content.Templates` edits — mutate the
+resource buffer in place without refreshing `TemplateInfo`. `native/services/content/template_flags.{h,cpp}` captures
+all offsets from `RegisterTemplateInfo` (`gamedata/tinfo.always_relevant`, `tinfo.far_culling`, `tinfo.omit_transform`,
+`tmplres.far_culling`, `tmplres.omit_transform`; verified across all 12 recorded server and client exes by
+`native/services/content/tests/template_flags_sigdb_test.py`) and cross-checks the `TemplateResource` offsets against
+`kiln.types`. Only templates whose flag bytes actually changed are mirrored into each live world's `TemplateInfo`
+(server immediately; hosted client world queued for its next Pre tick); untouched templates keep the game's exact bytes.
+
+### Layer 2: Per-template horizontal replication range (`world.relevance_range`, `kiln.world.relevance`)
 
 **[dis]** Each server replication step builds an `Observers` block via `world/ObserverList` (count at `+0x204`, entries
 at `+0x04` stride `0x20`: `posX +0x00`, `posY +0x04`, `posZ +0x08`, `hotX +0x0c`, `hotZ +0x10`, `playerSlot +0x14`,
@@ -1711,7 +1751,7 @@ depending on where the creature stands in its cell): **no, not on its own**.
   `KeepAreaParts.Relevance` moves that player's single hot point (one lease per player slot, conflicts with teleports,
   skipped when `send_state.factor < 1`, covers one stationary point rather than a 300 m orbit).
 - In `native/services/creature_control/flight.cpp`, `read_body` answers `Body::NotReady` when bit 50 or the collider's
-  `isWorldColliderReady` clears; the engine holds the body in place meanwhile, and
+  `isWorldColliderReady` clears; the engine holds the body in place meanwhile, a read of the flight says `Suspended`, and
   `goes_on` holds the flight waiting (`f.waits = true`) for `kReadyPatience = 30 s` before it ends the flight with
   `LostAuthority` (the lease stays its owner's). Although velocity
   orders with an infinite ceiling do not depend on ground rays, keeping an open-air creature flying
@@ -1719,3 +1759,93 @@ depending on where the creature stands in its cell): **no, not on its own**.
   (and if so adding a narrow airborne-only readiness override for Kiln-controlled flying bodies high above terrain) plus
   an opt-in open-air cruise flag in `flight.cpp` that suspends the 30 s `kReadyPatience` drop when ceiling is infinite
   and no landing is active.
+
+## When travel is allowed (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Air Time, Deshrouded and Embervale Teleport
+(Greeneye0, MIT) showed the places.
+
+The game asks one function whether a travel may start: `players.travelRefusal(maskOut, fogType, stateBits)` (client
+`0xeb1360`, server `0x948e50`). The answer byte says why not: 1 in the Shroud (`EnvironmentSensor.fogType` 2 or 3, or fog
+level >= 2), 2 falling (`keen::actor::StateFlag.Falling`), 4 under water (`UnderWater`). `InSaveZone` lets a travel pass
+anyway. The server has one call site (the player system), the client six (the player system and the map's five places),
+so a map and its server must be told the same.
+
+The player system (`world.PlayerSystem`) judges a travel request (the input's action count at +0x17c differs from the
+control's at +0x54) like this: it refuses a dead character; while another action overrides the state it asks
+`actorStateTest(actor, Sleeping)` and refuses everyone else (a glide and a long fall are such states); then it calls the
+check and compares the answer with 0. Kiln has two places there:
+
+- `world/TravelGateRet`, the instruction after the check's call (`cmp byte [rbp + world/travel.mask], 0`): the player's
+  grants are taken out of the answer byte, in that frame only.
+- `world/TravelStateTest`, `test al, al` after the state test: al is set for a falling or gliding character whose grants
+  allow it. The Actor is at `[rbp + world/travel.actor]`.
+
+Both read the ProgramContext in `rsi`. The server world is told from a client's by the job storage's kind (0 = server);
+there the grants are the entity's, none for a rider, and in a client's world the local player's. The map's calls are
+covered by an after-hook on the check itself, which applies only the local player's grants; the player system's place
+restores what that hook took out before it applies the player's own, so a hosting game's grants never reach a guest.
+
+## The travel action (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport and Town Portals
+(Greeneye0, MIT) showed that a travel starts when a request is written into the player system's input.
+
+One player's pass of the player system (`world.PlayerSystem`, `ProgramContext` in `rsi`): the input component in `rdi`,
+the control in `r13`. A travel request is the input's action count (+0x17c) differing from the control's consumed one
+(+0x54), with the target entity at +0x174 and the teleporter type at +0x178 (`keen::ecs::TeleporterType`, `Normal`).
+`Teleport.Cast` writes all three at `world/TravelAsk` (the compare), with the player's own entity as the target, and
+puts the input and the consumed count back at `world/TravelPassEnd`, where every way through a player's pass meets. So a
+request is never there between two steps: not when the game refuses it, when the player leaves or dies, or when two
+mods ask at once. A request the player made in the same step is left alone.
+
+- `world/TravelStarted` (`movzx ecx, byte [rdi + 0x178]`, after the action was started) tells that the game took it. A
+  start with no request of Kiln's is the game's own travel.
+- At `world/TravelGateRet` the answer byte of a mod's cast is cleared, or read as the reason when the cast keeps the
+  game's rules.
+- The action adds `keen::ecs::Teleport` when it is done. Kiln looks on the tick after the step, before the game's
+  `teleport` program moves anybody: it writes the target (position, target entity 0, and for its own casts the ground
+  search) or sets `applied`, which makes the game drop the component. `TeleportCount` changing means the player arrived.
+- The game gives no word when it breaks an action off, so a cast with no component 7 s after it started is over.
+
+## Landing where the ground is loaded (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport, Town Portals and Hollow
+Halls Progression (Greeneye0, MIT) showed that a pending teleport can be left for a later step.
+
+The game's apply step for `keen::ecs::Teleport` (`world/GuardedTeleportUpdate`: client `0x282120`, server `0x92880`)
+takes one pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
+the target (with the target entity, if any) and, for a player's entity (ids 1 to 1023), makes the destination that
+player's second streaming point, so the server starts to load it. Then it looks at the ground-search flag. While its own
+ground search has no answer it goes straight on to the next traveller and comes back the next step.
+
+Kiln holds a traveller in the same way, at the test of the ground-search flag (`world/TeleportApplyHold`), after the
+streaming point is set:
+
+- The component is at `[rbp + world/teleport_wait.component]`, the target at `[rsp + world/teleport_wait.x]` and the two
+  values after it (32.32 fixed point; the z slot is `world/teleport_wait.z`), the ProgramContext in `rsi`.
+- A held traveller's next instruction is the step's own "next traveller" code (`world/TeleportApplyNext`).
+- When a wait ran out and the caller chose to stay, `applied` is set first, so the game drops the teleport next step
+  without moving anybody.
+
+`kiln.queries` says whether the destination is loaded (two steps in a row before it is let through). Only the server's
+world is held. Nothing is hooked until a travel asks to wait.
+
+The game uses the same component for more than travels: the respawn after a death, bringing a player back when their
+time outside the world is over, and getting one out of rock. A travel rule therefore holds only a teleport that comes
+within 7 s of that player's `world/TravelStarted`, that `kiln.world` did not push, and not once the player has died. A
+traveller who dies while waiting (or, for a travel, gets on a creature) stays: Kiln sets `applied` between two steps, so
+the seat of a rider does not take it for a move (`rider_departures.h` looks for the flag to change during the step).
+
+## Sending a player everything near again (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Town Portals (GreeneyeDS / Greeneye0, MIT)
+found it: a player's game keeps the server's messages in a short store, and a long stall loses some of them after the
+server counted them as delivered, so what they created never arrives.
+
+The server keeps a send factor per player (`world/storage.send_states`, one state each: in use at +0, the player at
+`world/send_state.player`, the factor at `world/send_state.factor`), from 0.1 to 1, which scales the distances things
+are sent within. The game lowers it for a player whose game reports it is not keeping up, and raises it again later.
+The observer list (`world/ObserverList`) reads it once a step, and multiplies it into two distances it loads before its
+loop over the players: `world/send.radius_near` and `world/send.radius_far` (constants of the image, 100 and 200 m).
+`Players.SendRangeOf` reads them from there; a build that loses them reports 0 metres.
+
+Kiln writes 0 there before the observer list runs, every step for 300 ms (the game raises a 0 back to 0.1 each step),
+then puts the factor it found back, unless something above 0.15 is there by then. With nothing sent from further than
+0 m, everything that is not always sent is taken away from that player and sent anew afterwards.

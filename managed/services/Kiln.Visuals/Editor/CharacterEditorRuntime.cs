@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Managed runtime for CharacterEditor (KILNX037, 0.2.0-dev.33.18): wraps native kiln.character_editor v1, dispatches
+// Managed runtime for CharacterEditor (0.2.0-dev.33.18): wraps native kiln.character_editor v2, dispatches
 // creator/barber lifecycle events on the tick and row callbacks as input arrives, manages custom RGBA image
 // uploads, bridges Visuals.SetLocalPreview on body slots into layer 0, splits non-vanilla SetDraft looks via
 // AppearanceRuntime.Split, and writes newly created characters' look overlays to the client CharacterSidecar.
@@ -16,6 +16,7 @@ internal interface ICharacterEditorHost
     bool HooksAvailable { get; }
     bool NativeTabsAvailable { get; }
     bool PreviewAvailable { get; }
+    bool OpenAvailable { get; }
     /// <summary>The game's preview can draw a body shape here.</summary>
     bool PreviewShapeAvailable { get; }
     /// <summary>Draws the preview's figure in this shape. False: native didn't take it.</summary>
@@ -97,6 +98,8 @@ internal interface ICharacterEditorHost
     int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height);
     int ReleaseImage(ulong owner, ulong imageKey);
     int PollEvents(Span<CharacterEditorNative.EventStruct> buffer, out int count);
+    int Open(ulong owner, out ulong id);
+    int CancelOpen(ulong owner, ulong id);
     bool IsDead(EntityId player);
 
     void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay);
@@ -137,6 +140,7 @@ internal static unsafe class CharacterEditorRuntime
         public bool HooksAvailable => ReadAvailBit(CharacterEditorNative.AvailHooks);
         public bool NativeTabsAvailable => ReadAvailBit(CharacterEditorNative.AvailNativeTabs);
         public bool PreviewAvailable => ReadAvailBit(CharacterEditorNative.AvailPreview);
+        public bool OpenAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailOpen);
         public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
         public bool InGame => Client.InGame;
         public bool PreviewShapeAvailable => PlayerBonesNative.PreviewDrawn;
@@ -710,6 +714,20 @@ internal static unsafe class CharacterEditorRuntime
             }
         }
 
+        public int Open(ulong owner, out ulong id)
+        {
+            id = 0;
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null) return ErrUnavailable;
+            fixed (ulong* p = &id) return t->Open(owner, p);
+        }
+
+        public int CancelOpen(ulong owner, ulong id)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            return t == null ? ErrUnavailable : t->CancelOpen(owner, id);
+        }
+
         public bool IsDead(EntityId player) => !player.IsNone && PlayerStates.Is(player, PlayerStateId.Dead);
 
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay)
@@ -769,6 +787,9 @@ internal static unsafe class CharacterEditorRuntime
         public readonly Dictionary<VisualSlot, VisualOverride> BodySlots = new();
     }
 
+    /// <summary>The handle of a tab that was never registered (a late call): its Dispose matches no tab.</summary>
+    private static IDisposable InertTab() => new TabRegistration(0, 0, 0);
+
     private sealed class TabRegistration(ulong owner, ulong tabKey, long token) : IDisposable
     {
         private int _disposed;
@@ -791,7 +812,8 @@ internal static unsafe class CharacterEditorRuntime
         }
     }
 
-    private static readonly object Gate = new();
+    // Also CharacterEditorOpening's: a request's id and its events are matched under this one lock.
+    internal static readonly object Gate = new();
     private static ICharacterEditorHost _host = LiveCharacterEditorHost.Instance;
     private static bool _started;
     private static int _startGeneration = -1;
@@ -904,6 +926,7 @@ internal static unsafe class CharacterEditorRuntime
             _openedDraft = default;
             _pendingBarberDraft = null;
             CallerOwnerOverride = null;
+            CharacterEditorOpening.ResetForTests();
             CallerModIdOverride = null;
             CharacterEditorShape.ResetForTests();
             CharacterEditorParts.ResetForTests();
@@ -1308,6 +1331,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static IDisposable SetTab(EditorTab tab, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetTab";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return InertTab();
         ArgumentNullException.ThrowIfNull(tab);
         RequireClientSide(api);
         EnsureStarted();
@@ -1316,8 +1340,8 @@ internal static unsafe class CharacterEditorRuntime
 
         if (!_host.NativeAvailable || !_host.NativeTabsAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.NativeTabsCapability, "kiln.character_editor native tabs are unavailable");
+        if (Unloaded(api, mod) || !WatchMod(mod)) return InertTab();
 
-        WatchMod(mod);
         var tabKey = HashId(tab.Id);
         var rows = new Dictionary<ulong, RowBinding>(tab.Rows.Count);
         var neededImages = new Dictionary<ulong, EditorImage>();
@@ -1394,6 +1418,8 @@ internal static unsafe class CharacterEditorRuntime
         List<ulong>? unusedImages;
         lock (Gate)
         {
+            // the mod went while the tab was made (its own thread): keep none of it; native takes back its owner's tab
+            if (mod is { Gone: true }) return InertTab();
             token = Interlocked.Increment(ref _nextToken);
             Tabs[(owner, tabKey)] = new TabEntry
             {
@@ -1415,12 +1441,13 @@ internal static unsafe class CharacterEditorRuntime
     internal static void RemoveTab(string tabId, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.RemoveTab";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         if (string.IsNullOrWhiteSpace(tabId))
             throw new ArgumentException($"{api}: tabId must not be empty", nameof(tabId));
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
 
         var tabKey = HashId(tabId);
         List<ulong>? unusedImages;
@@ -1455,10 +1482,11 @@ internal static unsafe class CharacterEditorRuntime
     internal static void ClearTabs(Assembly callerAssembly)
     {
         const string api = "CharacterEditor.ClearTabs";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
 
         List<ulong> removedTabs = [];
         List<ulong>? unusedImages;
@@ -1485,6 +1513,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static IDisposable SetTabOrder(IReadOnlyList<EditorTabRef> order, CharacterEditorShow modes, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetTabOrder";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return InertTab();
         ArgumentNullException.ThrowIfNull(order);
         if (modes == 0 || (modes & ~CharacterEditorShow.Both) != 0)
             throw new ArgumentException($"{api}: modes must be Creation, Barber or Both", nameof(modes));
@@ -1500,7 +1529,7 @@ internal static unsafe class CharacterEditorRuntime
         if (!_host.NativeAvailable || !_host.NativeTabsAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.NativeTabsCapability, "kiln.character_editor native tabs are unavailable");
 
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return InertTab();
         var orderId = (ulong)Interlocked.Increment(ref _nextToken);
         var modId = ResolveModId(owner, mod);
         var rc = _host.SetTabOrder(owner, modId, orderId, modes, copy);
@@ -1512,9 +1541,11 @@ internal static unsafe class CharacterEditorRuntime
     internal static void ClearTabOrder(Assembly callerAssembly)
     {
         const string api = "CharacterEditor.ClearTabOrder";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
-        var owner = RequireOwner(api, callerAssembly, out _);
+        var owner = RequireOwner(api, callerAssembly, out var mod);
+        if (Unloaded(api, mod)) return;
         if (_host.NativeAvailable) _host.RemoveTabOrder(owner, 0);
     }
 
@@ -1528,6 +1559,8 @@ internal static unsafe class CharacterEditorRuntime
     internal static EditorTabHideResult HideTabs(IReadOnlyList<EditorTabRef> tabs, CharacterEditorShow modes, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.HideTabs";
+        if (!ModContext.TryCaller(api, out _))
+            return new EditorTabHideResult(false, "The mod is unloading.", [], modes, null);
         ArgumentNullException.ThrowIfNull(tabs);
         if (modes == 0 || (modes & ~CharacterEditorShow.Both) != 0)
             throw new ArgumentException($"{api}: modes must be Creation, Barber or Both", nameof(modes));
@@ -1556,7 +1589,8 @@ internal static unsafe class CharacterEditorRuntime
         if (!_host.NativeAvailable || !_host.NativeTabsAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.NativeTabsCapability, "kiln.character_editor native tabs are unavailable");
 
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod))
+            return new EditorTabHideResult(false, "The mod is unloading.", [], modes, null);
         var hideId = (ulong)Interlocked.Increment(ref _nextToken);
         var rc = _host.SetHiddenTabs(owner, hideId, modes, mask);
         // The native tabs capability predates hiding. An older DLL or a bar limited to the default
@@ -1583,9 +1617,11 @@ internal static unsafe class CharacterEditorRuntime
     internal static void ClearHiddenTabs(Assembly callerAssembly)
     {
         const string api = "CharacterEditor.ClearHiddenTabs";
+        if (!ModContext.TryCaller(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
-        var owner = RequireOwner(api, callerAssembly, out _);
+        var owner = RequireOwner(api, callerAssembly, out var mod);
+        if (Unloaded(api, mod)) return;
         if (_host.NativeAvailable) _host.RemoveHiddenTabs(owner, 0);
     }
 
@@ -1619,6 +1655,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static void SetPreview(CharacterLook? look, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var screen = Screen();
@@ -1626,17 +1663,17 @@ internal static unsafe class CharacterEditorRuntime
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (look is null)
         {
-            ClearPreviewCore(owner, mod, screen);
+            ClearPreviewCore(owner, mod, api, screen);
             return;
         }
         if (!_host.NativeAvailable || !_host.PreviewAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.PreviewCapability, "kiln.character_editor draft preview is unavailable");
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
 
-        WatchMod(mod);
         CharacterEditorNative.PreviewStruct native;
         lock (Gate)
         {
-            if (mod is { Alive: false } || screen != _screen) return;
+            if (mod is { Gone: true } || screen != _screen) return;
             if (!EditorPreviews.TryGetValue(owner, out var state))
                 EditorPreviews[owner] = state = new OwnerPreviewState();
             state.Look = look;
@@ -1644,6 +1681,7 @@ internal static unsafe class CharacterEditorRuntime
             native = BuildPreviewStruct(state.Look, state.BodySlots);
             // Native just copies the row. Keep its write in the same order as the managed choices and clears.
             var rc = _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native);
+            if (rc == ErrRevoked && mod is { Gone: true }) return;
             CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
         }
         CharacterEditorShape.Refresh();
@@ -1653,6 +1691,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static void SetPreview(VisualOverride entry, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var screen = Screen();
@@ -1672,13 +1711,13 @@ internal static unsafe class CharacterEditorRuntime
 
         if (!isClear)
             ValidateBodyOverride(entry, api);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
 
-        WatchMod(mod);
         CharacterEditorNative.PreviewStruct native;
         bool hasAny;
         lock (Gate)
         {
-            if (mod is { Alive: false } || screen != _screen) return;
+            if (mod is { Gone: true } || screen != _screen) return;
             if (!EditorPreviews.TryGetValue(owner, out var state))
             {
                 if (isClear) return;
@@ -1697,6 +1736,7 @@ internal static unsafe class CharacterEditorRuntime
             var rc = hasAny
                 ? _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native)
                 : _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+            if (rc == ErrRevoked && mod is { Gone: true }) return;
             CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
         }
         CharacterEditorParts.Refresh();
@@ -1731,20 +1771,21 @@ internal static unsafe class CharacterEditorRuntime
     internal static void ClearPreview(Assembly callerAssembly)
     {
         const string api = "CharacterEditor.ClearPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var screen = Screen();
         if (EventPageGone) return;
         var owner = RequireOwner(api, callerAssembly, out var mod);
-        ClearPreviewCore(owner, mod, screen);
+        ClearPreviewCore(owner, mod, api, screen);
     }
 
-    private static void ClearPreviewCore(ulong owner, ModContext? mod, long screen)
+    private static void ClearPreviewCore(ulong owner, ModContext? mod, string api, long screen)
     {
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
         lock (Gate)
         {
-            if (mod is { Alive: false } || screen != _screen) return;
+            if (mod is { Gone: true } || screen != _screen) return;
             EditorPreviews.Remove(owner);
             PreviewedParts.RemoveAll(p => p.Owner == owner && !p.Local);
             if (_host.NativeAvailable)
@@ -1854,9 +1895,10 @@ internal static unsafe class CharacterEditorRuntime
 
     // ---- Live Draft Editing (with vanilla split + sidecar/barber overlay staging) ----
 
-    internal static void SetDraft(CharacterLook look)
+    internal static void SetDraft(CharacterLook look, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetDraft";
+        if (!ModContext.TryCallerOrRetired(api, callerAssembly, out var mod)) return;
         ArgumentNullException.ThrowIfNull(look);
         RequireClientSide(api);
         EnsureStarted();
@@ -1886,10 +1928,11 @@ internal static unsafe class CharacterEditorRuntime
         // EncodeComponent writes the look fields only. Keep the remaining bytes of the current setup.
         var setup44 = new Span<byte>(st.DraftSetup, CharacterEditorNative.SetupBytes);
         gameLook.EncodeComponent(setup44);
+        if (Unloaded(api, mod)) return;
 
         lock (Gate)
         {
-            if (screen != _screen) return;
+            if (screen != _screen || mod is { Gone: true }) return;
             var rc = _host.SetDraft(setup44);
             CheckNativeResult(rc, CharacterEditor.Capability, api);
             if (overlay.IsEmpty) Staged.Remove(key);
@@ -2046,6 +2089,7 @@ internal static unsafe class CharacterEditorRuntime
                 var name = mode == CharacterEditorMode.Creation ? ReadEventName(in ev) : "";
                 var look = DecodeEventSetup(in ev);
                 List<ulong>? staleVisuals = null;
+                var openedBy = mode == CharacterEditorMode.Barber ? CharacterEditorOpening.OnOpened(ev.TabId) : null;
                 LookOverlayValue? staged;
                 bool replaced;
                 lock (Gate)
@@ -2086,7 +2130,7 @@ internal static unsafe class CharacterEditorRuntime
                 else CharacterEditorShape.Refresh();
                 CharacterEditorParts.Refresh();
                 if (mode == CharacterEditorMode.Barber && !_host.IsHosting) ReportOpened();
-                PendingEvents.Enqueue((_screen, new CharacterEditorOpenedEvent(mode, key, name, look)));
+                PendingEvents.Enqueue((_screen, new CharacterEditorOpenedEvent(mode, key, name, look, openedBy)));
                 break;
             }
             case CharacterEditorNative.EvFinished:
@@ -2096,6 +2140,8 @@ internal static unsafe class CharacterEditorRuntime
                 var key = mode == CharacterEditorMode.Creation ? ReadCharacterKey(in ev) : CharacterKey.None;
                 var name = mode == CharacterEditorMode.Creation ? ReadEventName(in ev) : "";
                 var gameLook = DecodeEventSetup(in ev);
+
+                var openedBy = mode == CharacterEditorMode.Barber ? CharacterEditorOpening.OnClosed(ev.TabId) : null;
 
                 LookOverlayValue? effectiveOverlay = null;
                 lock (Gate)
@@ -2142,7 +2188,7 @@ internal static unsafe class CharacterEditorRuntime
                 if (mode == CharacterEditorMode.Creation && key.Id != Guid.Empty && effectiveOverlay is { IsEmpty: false })
                     _host.SaveNewCharacterOverlay(key.Id, effectiveOverlay);
 
-                PendingEvents.Enqueue((_screen, new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook)));
+                PendingEvents.Enqueue((_screen, new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook, openedBy)));
                 break;
             }
             case CharacterEditorNative.EvPreset:
@@ -2150,6 +2196,9 @@ internal static unsafe class CharacterEditorRuntime
                 break;
             case CharacterEditorNative.EvReset:
                 OnReset(in ev);
+                break;
+            case CharacterEditorNative.EvOpenResult:
+                CharacterEditorOpening.OnResult(ev.TabId, ev.TabIndex);
                 break;
             case CharacterEditorNative.EvTabChanged:
             {
@@ -2162,7 +2211,8 @@ internal static unsafe class CharacterEditorRuntime
                             tabId = entry.TabId;
                     }
                 }
-                PendingEvents.Enqueue((_screen, new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId)));
+                PendingEvents.Enqueue((_screen, new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId,
+                        mode == CharacterEditorMode.Barber ? CharacterEditorOpening.EventOpener() : null)));
                 break;
             }
             case CharacterEditorNative.EvRowAction:
@@ -2236,15 +2286,21 @@ internal static unsafe class CharacterEditorRuntime
 
     // ---- Mod retirement ----
 
-    internal static void WatchMod(ModContext? mod)
+    /// <summary>As Kiln.Visuals' own tracker: false for a mod that is already gone, which is never watched.</summary>
+    internal static bool WatchMod(ModContext? mod)
     {
-        if (mod is null) return;
+        if (mod is null) return true;
         lock (Gate)
         {
-            if (!WatchedMods.Add(mod)) return;
+            if (WatchedMods.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => OnModUnloaded(mod))) return false;
+            WatchedMods.Add(mod);
+            return true;
         }
-        mod.Retiring += () => OnModUnloaded(mod);
     }
+
+    /// <summary>A late call since 1.0 (see Kiln.Visuals): asked after 33.23's checks, it does nothing, logged once.</summary>
+    internal static bool Unloaded(string api, ModContext? mod) => mod is not null && ModContext.LateCall(api, mod);
 
     internal static void OnModUnloaded(ModContext mod)
     {
@@ -2256,6 +2312,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static void OnOwnerUnloaded(ulong owner)
     {
         if (owner == 0) return;
+        CharacterEditorOpening.OnOwnerUnloaded(owner);
         lock (Gate)
         {
             // Staged belongs to the player. Only the temporary previews belong to the mod.

@@ -13,6 +13,7 @@ default = []
 zip = ["dep:zip"]                       # bundle, modpack: read/write zips
 sevenz = ["dep:sevenz-rust2"]           # library: read .7z packages (pure Rust)
 http = ["dep:ureq", "dep:ring", "dep:base64"] # modpack: https download; crucible: Ed25519 index signatures (ring is ureq's TLS crypto already)
+blueprints = ["zip", "http", "dep:flate2", "dep:png"] # direct launcher's Browse page
 datapack-links = ["zip", "dep:base64", "dep:flate2"] # launcher: receive generated content packs from the website
 admin = ["dep:hmac", "dep:getrandom"]   # admin: KAP/1 handshake MAC, nonces
 web-panel = ["admin", "server", "dep:rustls", "dep:base64"] # launcher: "Open web panel" (per-server loopback origins, pinned gateway, bootstrap page)
@@ -188,7 +189,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
     "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Storage_FileSystem", "Win32_Security_Credentials", "Win32_System_JobObjects", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_Console",
-    "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
+    "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

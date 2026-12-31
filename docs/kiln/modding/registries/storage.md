@@ -4,7 +4,7 @@
 
 What a base's containers give its crafting: which placed containers count as the base's crafting stock (the linked storage a station's fill and crafting from base storage take from), which of them take area deposits, and which placed things are its water sources; and the random loot the world's loot chests and loot containers give when they are opened (loot). Entries are the game's templates of containers (anything placed or spawned with an inventory: chests, production stations, villagers, loot containers) and of water sources. A crafting stock container counts for the base it stands in: the base's build zone is its reach (balance.buildzoneSizesPerAltarLevel).
 
-Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.StorageEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.StorageEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -61,6 +61,10 @@ exact id or by a glob that names its mod (`"living-larder:*"`, `"living-larder:*
 entries (`"*icebox*"` is `game:*icebox*`), and a bare `"*"` leaves adopted entries out. A `ContainerBlock` can also set `CraftingStock` and `AreaDeposit`
 directly on the block itself ([world-blocks.md](../world-blocks.md)) so its template carries `InventoryCraftingStock` (including
 the area deposit switch) from placement without a separate registry pack.
+
+All of this is for every container of a template. One placed container has its own crafting stock and area deposit settings with
+`Containers.SetCraftingStock` and `Containers.SetAreaDeposit` ([inventory.md](../inventory.md#one-containers-own-settings), since 1.0);
+they count before the template's, and a container made crafting stock that way can take area deposits at once.
 
 - `"field": "craftingStock", "op": true` makes a container (any template with an inventory: a chest, a production station, a
   villager) part of its base's linked storage, so a station's fill and crafting from base storage take from it; `false` takes one
@@ -130,7 +134,7 @@ public sealed class ChestStock : Mod
 ```
 
 `stage.Storage` is a `RegistryEntries<StorageEntry>` (`CraftingStock` and `AreaDeposit` bools, `Water` read-only, `Loot` for a
-loot chest or loot container: `Loot.Slots.Min`, `Loot.Slots.Max`, and the read-only `Loot.SlotsCap`). A chest that gives exactly two random items:
+loot chest or loot container: `entry.Loot.Slots.Min`, `entry.Loot.Slots.Max`, and the read-only `entry.Loot.SlotsCap`). A chest that gives exactly two random items:
 
 ```csharp
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]

@@ -18,7 +18,7 @@ internal static class SavesReset
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
     /// <summary>The fields of <c>SavesRuntime</c> set back to their start values (false, null, 0).</summary>
-    internal static readonly string[] RuntimeFields = ["_shutdownAnnounced", "_loadedEventSeen", "_worldFile", "_savingSeq", "_snapshotSeq", "_savingRevision"];
+    internal static readonly string[] RuntimeFields = ["_shutdownAnnounced", "_loadedEventSeen", "_worldFile", "_savingSeq", "_snapshotSeq", "_savingRevision", "_warning"];
 
     internal sealed record Members(Type Runtime, FieldInfo Store, FieldInfo Requests, FieldInfo[] Flags, MethodInfo CloseWorld, FieldInfo Closed,
         FieldInfo State, FieldInfo Looked);
@@ -47,8 +47,8 @@ internal static class SavesReset
     /// <summary>At the start of a harness: when Kiln.Saves ran in this process, its world session starts over.</summary>
     public static void BetweenHarnesses()
     {
-        var saves = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Kiln.Saves");
-        if (saves is null) return;  // never used in this process: nothing to reset
+        var saves = KitAssemblies.Loaded("Kiln.Saves");
+        if (saves is null) return;  // never used here: nothing to reset
         var m = Resolve(saves);
         // Kiln.Saves asks for its table once, in its module initializer, and remembers a "no" for good (_state 2). The
         // runtime runs that initializer when the first method that names a Kiln.Saves member is compiled, which for a

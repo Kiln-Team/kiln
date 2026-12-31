@@ -10,7 +10,7 @@ public class AirCurrentTests(ITestOutputHelper output)
     private static readonly AirColumn Fire = new(new(0, 0, 0), 60, 5, 18, 10);
     private static readonly WorldPosition Center = new(0, 1, 0);
 
-    // The tests with a harness run in fresh Kiln assemblies (CreativePauseTests.InIsolation says why).
+    // The tests with a harness run in fresh Kiln assemblies (HarnessIsolationTests says why).
     [Theory]
     [InlineData(nameof(NoColumnNoWrapAndNoPilotRead))]
     [InlineData(nameof(NamedPilotLeavesAndAReplacementGlidesNormally))]
@@ -386,7 +386,7 @@ public class AirCurrentTests(ITestOutputHelper output)
         Assert.Equal(AirSupport.Unavailable, RulesNet.AirSupportOf(p));
         typeof(NetPeer).GetField("Channels", flags)!.SetValue(p, new Dictionary<string, ushort> { ["kiln:rules"] = 1 });
         Assert.Equal(AirSupport.Pending, RulesNet.AirSupportOf(p));
-        RulesNet.ClientHooksOf(p, 0, RulesNet.FeatureFlightSpeeds);
+        RulesNet.ClientHooksOf(p, 0, RulesNet.FeatureAirJumps);
         Assert.Equal(AirSupport.Unavailable, RulesNet.AirSupportOf(p));
         RulesNet.ClientHooksOf(p, 0, RulesNet.FeatureAirCurrents);
         Assert.Equal(AirSupport.Ready, RulesNet.AirSupportOf(p));

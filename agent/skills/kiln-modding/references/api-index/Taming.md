@@ -51,7 +51,9 @@ enum: Keep, Remove
 - `const Capability = "taming.native" -> string` — The capability of reading and driving the game's taming: `"taming.native"`.
 - `static Hook(string creature, NativeTamingHook hook) -> IDisposable` — Hooks the game's own taming of `creature` (a mod's creature block, `my-mod:fox`, or a creatures registry id...
 - `const ObserveCapability = "taming.native_observe" -> string` — The capability of who made a step (`NativeTamingProgressEvent.By`, `NativeTamingState.TamedBy`): the game's own...
+- `static PetStep(EntityId creature) -> NativeStepResult` `1.0.0` — One step of the game's taming, made by the server: the animal plays its own synced pet sequence, the one a player's...
 - `static PetStep(EntityId creature, PlayerRef by) -> NativeStepResult` — `NativeTaming.PetStep` made on behalf of `by`: the step the game counts from it is `by`'s...
+- `static PlaceBait(EntityId creature, WorldPosition? at = null, double distance = 2.5) -> Task<EntityId>` `1.0.0` — Places the animal's own favourite bait (its template's, as the player's bait item places it) at `at`, or `distance`...
 - `static Read(EntityId creature) -> NativeTamingState?` — The animal's taming now; null when it is no wild animal (no DynamicWildlife: a farm animal that never was wild, any...
 
 ## NativeTamingCause `0.2.33` — Why the game's taming progress of an animal changed.
@@ -165,6 +167,7 @@ enum: None, TamedAnimals, WildAnimals, Other, All, Animals
 
 ## TamingAdvancingEvent `0.2.33` — A step is about to be paid and applied: cancel it to refuse (nothing is spent, the token stays valid).
 - `Context { get; } -> TamingAdvanceContext` — What is asked.
+- `Reason { get; set; } -> string` `1.0.0` — Why, for the player: when a handler cancels the event and sets this, the refused call answers `RefusedByMod:` and...
 
 ## TamingAttemptView `0.2.33` — One attempt in its owner's view.
 - `Attempt { get; init; } -> TameAttemptId` — The attempt.
@@ -193,6 +196,7 @@ enum: None, TamedAnimals, WildAnimals, Other, All, Animals
 
 ## TamingBeginningEvent `0.2.33` — A taming is about to begin: cancel it to refuse (nothing is reserved yet).
 - `Context { get; } -> TamingBeginContext` — What is asked.
+- `Reason { get; set; } -> string` `1.0.0` — Why, for the player: when a handler cancels the event and sets this, the refused call answers `RefusedByMod:` and...
 
 ## TamingCanceledEvent `0.2.33` — The attempt was canceled by the player or a mod; its paid steps are as the refund policy says (`TamingProgress.Refunds`).
 
@@ -235,6 +239,7 @@ enum: None, TamedAnimals, WildAnimals, Other, All, Animals
 
 ## TamingCommittingEvent `0.2.33` — The tame is about to be made (before the last step's cost, or a cost-free retry): cancel it to refuse; earlier paid steps stay paid by the definition's refund policy.
 - `Context { get; } -> TamingCommitContext` — What is asked.
+- `Reason { get; set; } -> string` `1.0.0` — Why, for the player: when a handler cancels the event and sets this, the refused call answers `RefusedByMod:` and...
 
 ## TamingCompletedEvent `0.2.33` — The attempt is over with a tame (after `TamedEvent`).
 

@@ -7,11 +7,43 @@ using Xunit;
 namespace VisualsTests;
 
 [CollectionDefinition("VisualsRuntime", DisableParallelization = true)]
-public sealed class VisualsRuntimeCollection;
+public sealed class VisualsRuntimeCollection : ICollectionFixture<PlainBackend>;
+
+/// <summary>The backend these tests run on, taken before the first test. The test kit puts its own in as soon as the runtime
+/// prepares code that names a harness, so a test class with a harness cannot read it itself; it gives this one back.</summary>
+public sealed class PlainBackend
+{
+    private readonly IKilnBackend _backend = Backend.Current;
+
+    internal void Restore() => Backend.Current = _backend;
+}
 
 [Collection("VisualsRuntime")]
 public sealed class VisualsRuntimeTests : IDisposable
 {
+    [Fact]
+    public void A_waiting_cloak_preview_cannot_follow_the_player_to_another_world()
+    {
+        _host.IsClient = true;
+        _currentOwner = 100;
+        _host.LocalPlayer = EntityId.None;
+        var write = BodyPlacesClient.Write;
+        BodyPlacesClient.Write = (_, _) => { };
+        try
+        {
+            Visuals.SetLocalPreview(VisualOverride.Hide(VisualSlot.Cloak));
+            _host.ClientWorldSession++;
+            _host.LocalPlayer = new(10);
+            VisualsRuntime.ClientPump();
+            Assert.False(BodyPlacesClient.TriedAt(10, CloakSlots.Number, out _));
+        }
+        finally
+        {
+            BodyPlacesClient.Reset();
+            BodyPlacesClient.Write = write;
+        }
+    }
+
     /// <summary>In-memory faithful mirror of native kiln.visuals Store + captured network frames.</summary>
     internal sealed class MockVisualsHost : IVisualsHost
     {
@@ -101,9 +133,11 @@ public sealed class VisualsRuntimeTests : IDisposable
 
         /// <summary>Calls that carried colours (set_ex / set_batch_ex).</summary>
         public int ExCalls { get; private set; }
+        public bool FailSet { get; set; }
 
         public int NativeSet(ulong owner, in VisualsNative.OverrideEntry entry, in VisualsNative.ColorsData colors)
         {
+            if (FailSet) throw new KeyNotFoundException("test row unavailable");
             if (!NativeAvailable) return VisualsNative.ErrUnavailable;
             if (_revoked.Contains(owner)) return VisualsNative.ErrRevoked;
             var needsEx = (entry.Flags & VisualsNative.FlagColors) != 0 || entry.Mode == VisualsNative.ModeKeep;
@@ -335,6 +369,40 @@ public sealed class VisualsRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void A_local_try_on_cannot_choose_the_hosts_or_joined_players_shared_wing()
+    {
+        _host.IsClient = _host.IsHosting = true;
+        var player = _host.LocalPlayer;
+        var server = new ItemId(500);
+        var preview = new ItemId(501);
+        Visuals.Set(player, VisualOverride.Show(VisualSlot.Glider, server));
+        Visuals.SetLocalPreview(VisualOverride.Show(VisualSlot.Glider, preview));
+        Assert.Equal(preview, Visuals.Effective(player, VisualSlot.Glider)!.Value.Item);
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        Visuals.Clear(player, VisualSlot.Glider);
+        Assert.Null(VisualsRuntime.ServerGlider(player));
+        _host.IsHosting = false;
+        var snap = Assert.Single(VisualsWire.EncodeSnapshotChunks([
+            new VisualsWireEntity(player.Value, 1 << (int)VisualSlot.Glider,
+                [new((byte)VisualSlot.Glider, (byte)VisualsNative.ModeItem, 0, server.Value, 0)]),
+        ]));
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgSnapshot, snap));
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        try
+        {
+            StandInItems.Add(server.Value);
+            VisualsRuntime.ClientPump();
+            Assert.Null(VisualsRuntime.ServerGlider(player));
+            Assert.Equal(preview, Visuals.Effective(player, VisualSlot.Glider)!.Value.Item);
+        }
+        finally { StandInItems.Set([]); }
+        VisualsRuntime.ClientPump();
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        VisualsRuntime.OnClientDisconnected();
+        Assert.Null(VisualsRuntime.ServerGlider(player));
+    }
+
+    [Fact]
     public void Local_preview_wins_over_synced_server_overrides_and_clears_on_disconnect_and_world_change()
     {
         var localPlayer = new EntityId(10);
@@ -545,11 +613,9 @@ public sealed class VisualsRuntimeTests : IDisposable
             _currentOwner = 101;
             HostAccess.Current = mod;
             var entry = VisualOverride.Hide(VisualSlot.MainHand);
-            Assert.Throws<InvalidOperationException>(() =>
-            {
-                if (batch) Visuals.Set(npc, [entry]);
-                else Visuals.Set(npc, entry);
-            });
+            // the mod unloaded in the middle of its call: a late call, which sets nothing
+            if (batch) Visuals.Set(npc, [entry]);
+            else Visuals.Set(npc, entry);
             Assert.False(mod.Alive);
             Assert.Null(Visuals.Effective(npc, VisualSlot.MainHand));
         }

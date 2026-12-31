@@ -6,7 +6,7 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591;KILNX034</NoWarn>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- not Kiln.Abilities.Tests: a namespace Kiln.Abilities would hide the class Kiln.Abilities -->
     <RootNamespace>Kiln.AbilitiesTests</RootNamespace>
   </PropertyGroup>
@@ -17,6 +17,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- the shared late-call check (Kiln 1.0): internal to Kiln.TestKit, so linked here -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
     <ProjectReference Include="../../services/Kiln.Abilities/Kiln.Abilities.csproj" />
     <ProjectReference Include="../../services/Kiln.Items/Kiln.Items.csproj" />
   </ItemGroup>

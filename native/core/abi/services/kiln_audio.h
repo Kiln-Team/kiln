@@ -13,7 +13,7 @@
  *    calls in the next UI frame (menus included, needs kiln.ui) or the next client-world step, whichever comes first;
  *    voice-over calls inside the game's voice-over update (in game only). A handle is returned at once in state
  *    PENDING.
- *  - state / info / status read Kiln's own bookkeeping (updated every frame on the main thread), never game memory.
+ *  - state / info / status / volume read Kiln's own bookkeeping (updated every frame on the main thread), never game memory.
  * Handles
  *  - KilnSound ids are Kiln's (1..2^32-1, never reused within a process); the game's instance id behind a handle is
  *    generation-checked, so a stale handle never touches a reused game instance. A finished handle reads STOPPED for at
@@ -276,7 +276,9 @@ typedef struct KilnAudioApi {
      *   listens). fn and out both NULL: only asks (KILN_OK: available; nothing is subscribed or hooked).
      *   INVALID_ARGUMENT: one of fn and out NULL. UNAVAILABLE: this build's vibration site was not found (feature
      *   audio.vibration off). KILN_ERR_REVOKED: the owner retired (its subscriptions end with it).
-     * unsubscribe_vibration: ends one (KILN_OK: a call in flight has ended). NOT_FOUND: not a live subscription.
+     * unsubscribe_vibration: ends one (KILN_OK: a call in flight has ended). So the callback must return: this waits for
+     *   it, except inside a vibration callback, where it returns at once. Do not call it while you hold a lock the
+     *   callback takes. NOT_FOUND: not a live subscription.
      * Any thread. */
     KilnResult(KILN_CALL* subscribe_vibration)(KilnOwner owner, KilnAudioVibrationFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe_vibration)(KilnHandle subscription);
@@ -312,8 +314,7 @@ typedef struct KilnAudioApi {
     KilnResult(KILN_CALL* subscribe_game_sound)(KilnOwner owner, KilnAudioGameSoundFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe_game_sound)(KilnHandle subscription);
 
-    /* ---- since 0.2.0-dev.33.37 (appended, the same places as in 1.0; client only; check header.size through
-     * load_state) ---- A hold multiplies the game's music only.
+    /* 1.0, client only. Check header.size through load_state. A hold multiplies the game's music only.
      * Lowest wins. Zero timeout means until released. A read also requests a fresh snapshot on the next drain. */
     KilnHandle(KILN_CALL* hold_music)(KilnOwner owner, float volume, int64_t down_ns, int64_t up_ns,
                                      int64_t timeout_ns, uint32_t through_menu);

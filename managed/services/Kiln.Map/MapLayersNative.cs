@@ -16,6 +16,7 @@ internal static unsafe class MapLayersNative
 {
     public const uint BelowFog = 0, AboveFog = 1;
     public const uint Hidden = 1;
+    public const uint HideTerrain = 2;  // since 1.0: a kiln.map with MapHoldNative.Table
     public const uint ScreenMenuTab = 2;
     public const int NameBytes = 128;
 
@@ -137,16 +138,15 @@ internal static unsafe class MapLayersRuntime
 
     // ---- making and ending ----
 
-    internal static MapLayer Add(MapLayerOptions options, MapLayerDrawHandler draw)
+    internal static MapLayer Add(MapLayerOptions options, MapLayerDrawHandler draw, ModContext? mod, bool late)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(draw);
         var name = CheckName(options.DisplayName, nameof(options));
         var fog = CheckFog(options.Fog, nameof(options));
         var opacity = CheckOpacity(options.Opacity, nameof(options));
-        var mod = ModContext.CurrentMod;
-        var layer = new MapLayer(mod, name, fog, options.SortOrder, options.Visible, opacity, draw);
-        if (mod is { Alive: false })
+        var layer = new MapLayer(mod, name, fog, options.SortOrder, options.Visible, opacity, draw, options.HidesTerrain);
+        if (late || (mod is { Alive: false } && ModContext.LateCall("Map.AddLayer", mod)))
         {
             layer.MarkGone();
             return layer;
@@ -171,7 +171,7 @@ internal static unsafe class MapLayersRuntime
         ulong handle = 0;
         lock (layer.Gate)
         {
-            var d = DescOf(layer, out var bytes);
+            var d = DescOf(t, layer, out var bytes);
             fixed (byte* p = bytes)
             {
                 d.DisplayName = new NativeStr { Ptr = p, Len = (nuint)bytes.Length };
@@ -222,7 +222,7 @@ internal static unsafe class MapLayersRuntime
     {
         var t = MapLayersNative.T4;
         if (layer.Handle == 0 || t == null) return;
-        var d = DescOf(layer, out var bytes);
+        var d = DescOf(t, layer, out var bytes);
         int rc;
         fixed (byte* p = bytes)
         {
@@ -233,7 +233,7 @@ internal static unsafe class MapLayersRuntime
             MapCalls.Log(LogLevel.Warn, $"layer '{layer.DisplayName}': setting {what} answered {rc}");
     }
 
-    private static MapLayersNative.Desc DescOf(MapLayer layer, out byte[] name)
+    private static MapLayersNative.Desc DescOf(MapNative.Table* t, MapLayer layer, out byte[] name)
     {
         name = System.Text.Encoding.UTF8.GetBytes(layer.DisplayName);
         return new MapLayersNative.Desc
@@ -242,7 +242,9 @@ internal static unsafe class MapLayersRuntime
             Fog = layer.Fog == MapFogPlacement.AboveFog ? MapLayersNative.AboveFog : MapLayersNative.BelowFog,
             SortOrder = layer.SortOrder,
             Transparency = 1f - layer.Opacity,
-            Flags = layer.Visible ? 0u : MapLayersNative.Hidden,
+            // an older kiln.map has no such flag: it is left out there, and Map.HideTerrainAvailable is false
+            Flags = (layer.Visible ? 0u : MapLayersNative.Hidden) |
+                    (layer.HidesTerrain && t->Header.Size >= (uint)sizeof(MapHoldNative.Table) ? MapLayersNative.HideTerrain : 0u),
         };
     }
 
@@ -257,15 +259,23 @@ internal static unsafe class MapLayersRuntime
     private static void Watch(ModContext? mod, MapLayer layer)
     {
         if (mod is null) return;
-        bool first;
+        var gone = false;
         lock (Lock)
         {
-            first = !ByMod.TryGetValue(mod, out var list);
-            if (first) ByMod[mod] = list = new List<MapLayer>();
-            list!.Add(layer);
+            if (!ByMod.TryGetValue(mod, out var list))
+            {
+                // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+                if (mod.TryOnRetiring(() => Retire(mod))) ByMod[mod] = list = new List<MapLayer>();
+                else gone = true;
+            }
+            list?.Add(layer);
         }
-        if (first) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);
+        if (gone)
+        {
+            ModContext.LateCall("Map.AddLayer", mod);
+            Dispose(layer);
+        }
+        else if (!mod.Alive) Retire(mod);
     }
 
     private static void Forget(MapLayer layer)

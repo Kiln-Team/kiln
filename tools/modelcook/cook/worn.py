@@ -72,7 +72,12 @@ def _with_defaults(st, first):
     fields = ("attach", "materials", "lods", "pixelSizes")
     if all(not st.get(k) or st[k] == first.get(k) for k in fields):
         return None
+    # Recipe settings do not select a look. Preserve them when only the colour or levels change,
+    # including an explicit false for shapedInPose. A rigid attachment cannot be shaped in a pose.
     extra = dict(st, look=look_key(st))
+    for k in ("skeleton", "bones", "globalScale", "shapedInPose"):
+        if k in first and k not in st and not (k == "shapedInPose" and st.get("attach")):
+            extra[k] = first[k]
     for k in fields:
         if first.get(k) and not st.get(k):
             if k == "pixelSizes" and len(first[k]) != 1 + len(extra.get("lods") or []):
@@ -220,7 +225,7 @@ def as_model_step(st, base_dir, mod_dir):
     rel = lambda f: os.path.relpath(Path(mod_dir) / f, base_dir)  # noqa: E731
     out = {"op": "model", "gltf": rel(st["model"]), "lods": [rel(f) for f in st.get("lods", [])], "skeleton": st.get("skeleton", "@player"),
            "name": name_of(st["model"]), "stem": stem_of(st["model"]), "mode": "new"}
-    for k in ("pixelSizes", "attach", "bones", "globalScale", "femaleBody"):
+    for k in ("pixelSizes", "attach", "bones", "globalScale", "shapedInPose", "femaleBody"):
         if k in st:
             out[k] = st[k]
     mapping = dict(st.get("materials") or {})

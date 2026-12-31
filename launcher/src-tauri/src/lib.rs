@@ -11,6 +11,7 @@ pub mod assets;
 pub use commands::mod_files;
 // data-only build packs: the index on frostdev.io read every two hours for the game folders this launcher knows
 pub mod buildpacks;
+pub mod channel_move;
 pub mod commands;
 /// The optional Discord features beside their commands: Rich Presence, the posts' refresh, reports, testers.
 pub mod community;
@@ -19,6 +20,7 @@ pub mod deck;
 #[cfg(target_os = "linux")]
 pub mod dialog;
 pub mod dialog_folder;
+mod process_check;
 /// The window's app id and icon on Linux, the AppImage's app menu entry.
 pub mod desktop;
 pub mod distribution;
@@ -39,6 +41,8 @@ pub mod fonthang;
 /// The backend timing harness (ignored tests; tools/launcher/perf.sh).
 #[cfg(test)]
 mod perf;
+/// The runtime a direct build is paired with and downloads (feature `runtime-fetch`); the Nexus Mods build ships its own.
+pub mod pair;
 /// How the window is drawn on Linux (the GPU, or software mode and the fallback to it).
 pub mod render;
 /// "Open folder" / "Show in folder" (app_open_path): a path made safe for Explorer / the file manager, a file shown
@@ -46,6 +50,9 @@ pub mod render;
 pub mod reveal;
 /// WebKit's process sandbox on Linux: the player's choice, the probe of bwrap (dev.29.18).
 pub mod sandbox;
+/// GStreamer's plugin list inside the AppImage, for the clips of mod pages (Linux).
+#[cfg(target_os = "linux")]
+pub mod media;
 pub mod selftest;
 pub mod snapshot;
 pub mod status_feed;
@@ -58,6 +65,8 @@ pub mod state;
 pub mod supervise;
 /// (0.2.0-dev.32.9) The tray icon and "Keep running in the tray when closed".
 pub mod tray;
+/// (1.0) Which of Kiln's own names the loaded mods use: made and sent after a game this launcher started.
+pub mod usage_counts;
 pub mod watch;
 /// The page's web process ending (Linux WebKitGTK and Windows WebView2: recover once, then a native fallback) and a
 /// close that never waits for a dead or silent page (0.2.0-dev.31.13; Windows added later).
@@ -112,6 +121,7 @@ pub fn run(program: &'static program::Program) {
         .manage(commands::app::restart_env())
         .register_uri_scheme_protocol("kiln-asset", |_ctx, req| assets::serve(req.uri().path()))
         .setup(|app| {
+            process_check::setup(app.handle());
             // the release version the relay hears, as About shows it (commands/community.rs)
             commands::community::set_version(app.handle());
             // the Python a cook runs on, told before anything can wake the background cook
@@ -154,7 +164,7 @@ pub fn run(program: &'static program::Program) {
                 webproc::close_requested(tauri::Manager::app_handle(window));
             }
         })
-        .invoke_handler(gated(tauri::generate_handler![
+        .invoke_handler(gated(program.mod_updates, tauri::generate_handler![
             commands::snapshot::snapshot_status,
             commands::snapshot::snapshot_continue,
             commands::snapshot::launcher_peer_show,
@@ -180,6 +190,8 @@ pub fn run(program: &'static program::Program) {
             commands::game::game_start_set,
             commands::runtime::runtime_list,
             commands::runtime::runtime_import,
+            commands::runtime::runtime_old,
+            commands::runtime::runtime_remove_old,
             commands::runtime::runtime_status,
             commands::runtime::runtime_install,
             commands::runtime::runtime_uninstall,
@@ -212,6 +224,7 @@ pub fn run(program: &'static program::Program) {
             commands::library::library_rollback,
             commands::library::library_replace_dll,
             commands::config::config_list,
+            commands::config::config_open_folder,
             commands::config::config_read,
             commands::config::config_texts,
             commands::config::config_set,
@@ -228,6 +241,8 @@ pub fn run(program: &'static program::Program) {
             commands::launch::launch_progress,
             commands::launch::launch_end,
             commands::launch::launch_health_log,
+            commands::launch::launch_crash_skips,
+            commands::launch::launch_try_again,
             commands::logs::logs_list,
             commands::logs::logs_read,
             commands::logs::logs_follow,
@@ -245,6 +260,7 @@ pub fn run(program: &'static program::Program) {
             commands::saves::saves_delete,
             commands::saves::saves_slots,
             commands::saves::saves_old_copies,
+            commands::saves::saves_backup_slots,
             commands::saves::saves_archives,
             commands::saves::saves_archive,
             commands::saves::saves_archive_slots,
@@ -274,6 +290,8 @@ pub fn run(program: &'static program::Program) {
             commands::server::server_list,
             commands::server::server_get,
             commands::server::server_create,
+            commands::server::server_duplicate_plan,
+            commands::server::server_duplicate,
             commands::server::server_import,
             commands::server::server_remove,
             commands::server::server_status,
@@ -329,6 +347,7 @@ pub fn run(program: &'static program::Program) {
             commands::server::server_backup_restore,
             commands::server::server_world_reset,
             commands::server::server_query,
+            commands::server::server_join,
             commands::server::server_modpack_status,
             commands::server::server_modpack_build,
             commands::server::server_modpack_publish,
@@ -449,6 +468,7 @@ pub fn run(program: &'static program::Program) {
             commands::updates::updates_crucible_install,
             commands::app::app_desktop_set,
             commands::app::app_locales,
+            commands::app::app_usage_last,
             commands::app::app_sandbox_set,
             commands::app::app_dialog_default,
             commands::app::app_dialog_remember,
@@ -535,6 +555,12 @@ pub fn run(program: &'static program::Program) {
             commands::mod_link::mod_link_fetch,
             commands::mod_link::mod_link_ready,
             commands::mod_link::mod_link_discard,
+            commands::datapack_studio::datapack_drafts,
+            commands::datapack_studio::datapack_open,
+            commands::datapack_studio::datapack_save,
+            commands::datapack_studio::datapack_delete,
+            commands::datapack_studio::datapack_pick,
+            commands::datapack_studio::datapack_export,
             commands::studio::studio_list,
             commands::studio::studio_create,
             commands::studio::studio_get,
@@ -564,6 +590,8 @@ pub fn run(program: &'static program::Program) {
             commands::studio::studio_publish_check,
             commands::studio::studio_publish,
             commands::studio::studio_set_visibility,
+            commands::studio::studio_links,
+            commands::studio::studio_link_set,
             commands::studio::studio_server_pack,
             commands::studio::studio_server_pack_plan,
             // the check before Play
@@ -581,7 +609,9 @@ pub fn run(program: &'static program::Program) {
             // Settings > Advanced > AI assistants (crate::mcp)
             commands::mcp::mcp_status,
             commands::mcp::mcp_rotate,
-            commands::mcp::mcp_confirm_answer
+            commands::mcp::mcp_confirm_answer,
+            commands::memory::memory_notice_get,
+            commands::memory::memory_notice_ack
         ]))
         .build(context())
         .expect("error while building the Kiln Launcher")
@@ -665,6 +695,10 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
         for line in kiln_manage::saves::profile_saves::recover_all(&d) {
             commands::app::launcher_log("saves", &line);
         }
+        // mod updates: a switch or an Undo a stop left half done is finished or taken back before anything uses it
+        if let Some(u) = program::get().mod_updates {
+            u.startup(app.clone(), &d);
+        }
     }
     watch::start(app.clone());
     // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)
@@ -729,7 +763,10 @@ fn panic_to_log() {
     }));
 }
 
-fn gated<R: tauri::Runtime>(handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+fn gated(
+    mod_updates: Option<&'static dyn program::ModUpdates>,
+    handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
         // the close path's commands and the Windows frame-stall probe always get through: closing and frame recovery
         // never wait for the folder (webproc.rs, winframes.rs; winframes never writes a held folder)
@@ -740,6 +777,9 @@ fn gated<R: tauri::Runtime>(handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Se
         {
             invoke.resolver.reject(e);
             return true;
+        }
+        if let Some(u) = mod_updates && u.commands().contains(&cmd) {
+            return u.invoke(invoke);
         }
         handler(invoke)
     }

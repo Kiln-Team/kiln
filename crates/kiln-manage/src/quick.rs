@@ -53,7 +53,8 @@ pub(crate) fn check_memory_limit(path: &Path, len: u64) -> Result<()> {
 }
 
 /// Some engine companions are identified only when a mod is placed. Bound those reads too.
-pub(crate) fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
+#[doc(hidden)]
+pub fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
     let io = |e| crate::util::io_at(path, "reading")(e);
     let file = std::fs::File::open(path).map_err(io)?;
@@ -257,6 +258,7 @@ pub(crate) fn checked_server_zip(path: &Path) -> Result<(zip::ZipArchive<std::fs
     checked_zip_with_limit(path, crate::modpack::MAX_DOWNLOAD)
 }
 
+/// Check the complete central directory on the same open file that will be unpacked.
 #[cfg(feature = "zip")]
 fn checked_zip_with_limit(path: &Path, max_packed: u64) -> Result<(zip::ZipArchive<std::fs::File>, u64)> {
     let entries = || limit_error("zipEntries", "Too many files in this zip (limit: 10,000 entries).");
@@ -327,6 +329,10 @@ pub(crate) fn lock(dirs: &DataDirs) -> Result<QuickLock> {
     f.lock()?;
     Ok(QuickLock(crate::util::LockedFile(f), asked))
 }
+
+#[cfg(any(test, feature = "test-version"))]
+#[doc(hidden)]
+pub mod deadline;
 
 /// The quick flow's lock ([`hold`], [`try_hold`]), released when dropped.
 #[derive(Debug)]
@@ -872,7 +878,7 @@ fn resume(dirs: &DataDirs, install: &GameInstall, p: Profile) -> std::result::Re
 /// again. None when profiles exist but none is active here and none is remembered, or the game's profile.json names a
 /// profile of another data folder: those players chose that, and are left alone.
 pub fn ensure_default(dirs: &DataDirs, install: &GameInstall) -> Result<Option<Target>> {
-    let running = crate::proc::find_game(install)?.is_some();
+    let running = crate::proc::check_game(install)?.is_some();
     ensure_default_with(dirs, install, running)
 }
 
@@ -1133,7 +1139,7 @@ fn missing_for(dirs: &DataDirs, profile: &Profile, added: &[ProfileChange]) -> R
 /// undone (and a profile made for it removed) before the error returns; rollback failures are included in the
 /// error, and the library keeps what it imported.
 pub fn add(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, paths, &|| Ok(crate::proc::find_game(install)?.is_some()), |_, _| Ok(()), false, progress)
+    add_impl(dirs, install, paths, &|| Ok(crate::proc::check_game(install)?.is_some()), |_, _| Ok(()), false, progress)
 }
 
 /// [`add`] for a file of a mod page, where a mod's update is the same Add of its newer file: refused while the mod's
@@ -1142,7 +1148,7 @@ pub fn add(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], progress: 
 pub(crate) fn add_from_page(dirs: &DataDirs, install: &GameInstall, path: &Path, running: Option<bool>, progress: &mut dyn Progress) -> Result<AddReport> {
     let is_running = || match running {
         Some(r) => Ok(r),
-        None => Ok(crate::proc::find_game(install)?.is_some()),
+        None => Ok(crate::proc::check_game(install)?.is_some()),
     };
     add_impl(dirs, install, &[path.to_path_buf()], &is_running, |_, _| Ok(()), true, progress)
 }
@@ -1154,7 +1160,7 @@ pub fn add_with(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], runni
 
 #[cfg(feature = "datapack-links")]
 pub(crate) fn add_datapack(dirs: &DataDirs, install: &GameInstall, path: PathBuf, id: &str, expected: &DatapackTarget, progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, &[path], &|| Ok(crate::proc::find_game(install)?.is_some()), |dirs, dest| {
+    add_impl(dirs, install, &[path], &|| Ok(crate::proc::check_game(install)?.is_some()), |dirs, dest| {
         if DatapackTarget::of(dest, id) != *expected {
             return Err(Error::new(ErrorCode::Conflict, "The profile or its copy of this pack changed. Review the updated details before trying again."));
         }
@@ -1315,7 +1321,7 @@ fn refuse_newer_kiln(dirs: &DataDirs, install: &GameInstall, mods: &ProfileMods,
     let Some(has) = crate::install::installed_kiln(install) else { return Ok(()) };
     let manifest = |r: &LibraryRef| library::path_of(dirs, r).and_then(|dir| crate::manifest::read_kiln(&dir)).ok();
     let waits = |m: &crate::manifest::KilnManifest| m.kiln_range()
-        .and_then(|text| crate::semver::VersionRange::try_parse(text).ok()).is_some_and(|range| range.asks_more_than(&has));
+        .and_then(|text| crate::semver::VersionRange::try_parse(text).ok()).is_some_and(|range| range.asks_newer_kiln(&has));
     for new in refs.iter().filter(|r| r.kind == ModKind::Kiln) {
         let Some(old) = mods.kiln.iter().find(|m| m.id == new.id && m.version != new.version) else { continue };
         let old = LibraryRef { kind: ModKind::Kiln, id: old.id.clone(), version: old.version.clone(), hash: old.hash.clone() };
@@ -1505,7 +1511,7 @@ fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs:
 /// again when that profile is the game's active one and the game is not running. A profile that is not active stays
 /// as it is: the result says which profile took the mods, and the player turns it on.
 pub fn add_to_profile(dirs: &DataDirs, install: &GameInstall, profile_id: &str, refs: &[LibraryRef], progress: &mut dyn Progress) -> Result<AddReport> {
-    let running = crate::proc::find_game(install)?.is_some();
+    let running = crate::proc::check_game(install)?.is_some();
     add_to_profile_with(dirs, install, profile_id, refs, running, progress)
 }
 

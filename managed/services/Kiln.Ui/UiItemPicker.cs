@@ -8,12 +8,10 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 
 /// <summary>What <see cref="UiItemPicker.Draw"/> saw this frame.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiItemPickerResult
 {
     /// <summary>Nothing to act on.</summary>
@@ -40,7 +38,6 @@ public enum UiItemPickerResult
 /// </code></example>
 [ClientOnly]
 [RenderThread]
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiItemPicker
 {
     private readonly UiScrollList _list = new();

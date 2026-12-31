@@ -14,13 +14,16 @@
 #include <vector>
 
 #include "faces_core.h"
+#include "render_texture.h"
 
 namespace ksurf {
 
 inline constexpr float kMaxSize = 65536.0f;  // a side's length, metres (float precision of the corners, as faces)
 inline constexpr double kMaxCenter = 1e9;
 inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answering surface_info (oldest go; surface_clear forgets)
-inline constexpr uint32_t kKnownFlags = KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_OVER_MENUS;
+inline constexpr uint32_t kKnownFlags = KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_LIGHT | KILN_RENDER_SURFACE_OVER_MENUS;
+
+inline constexpr float kMaxLitTint = 16;   // a lit surface's colour multiplier (its brightness estimate dims it)
 
 using kfaces::copy_text;
 
@@ -30,7 +33,7 @@ struct Desc {
     double center[3] = {};
     float right[3] = {1, 0, 0}, up[3] = {0, 1, 0};
     float width = 1, height = 1;
-    KilnHandle texture = 0;
+    KilnHandle texture = 0, light = 0;
     float tint[4] = {1, 1, 1, 1};
     float uv[4] = {1, 1, 0, 0};
     uint32_t depth_mode = KILN_RENDER_DEPTH_TESTED;
@@ -52,6 +55,13 @@ inline KilnResult read_surface(const KilnRenderSurface* in, Desc* out) {
     const float rl = length3(in->right), ul = length3(in->up);
     if (!(rl > 1e-6f) || !(ul > 1e-6f)) return KILN_ERR_INVALID_ARGUMENT;
     Desc d;
+    if (in->flags & KILN_RENDER_SURFACE_LIGHT) {
+        if (in->size < sizeof(KilnRenderLitSurface)) return KILN_ERR_INVALID_ARGUMENT;
+        KilnRenderLitSurface lit{};
+        std::memcpy(&lit, in, sizeof lit);
+        d.light = lit.light;
+        if (!d.light) return KILN_ERR_INVALID_ARGUMENT;
+    }
     for (int k = 0; k < 3; ++k) d.right[k] = in->right[k] / rl, d.up[k] = in->up[k] / ul;
     const float cx = d.right[1] * d.up[2] - d.right[2] * d.up[1], cy = d.right[2] * d.up[0] - d.right[0] * d.up[2],
                 cz = d.right[0] * d.up[1] - d.right[1] * d.up[0];
@@ -59,8 +69,9 @@ inline KilnResult read_surface(const KilnRenderSurface* in, Desc* out) {
     if (!kfaces::in_range(in->width, 0, kMaxSize) || !kfaces::in_range(in->height, 0, kMaxSize) || !(in->width > 0) || !(in->height > 0))
         return KILN_ERR_INVALID_ARGUMENT;
     if (!in->texture) return KILN_ERR_INVALID_ARGUMENT;
-    for (float t : in->tint)
-        if (!kfaces::in_range(t, 0, 1)) return KILN_ERR_INVALID_ARGUMENT;
+    // with LIGHT a colour may be above 1 (KilnRenderLitSurface): what the picture gets back where the estimate dims it
+    for (int k = 0; k < 4; ++k)
+        if (!kfaces::in_range(in->tint[k], 0, d.light && k < 3 ? kMaxLitTint : 1)) return KILN_ERR_INVALID_ARGUMENT;
     for (float u : in->uv)
         if (!std::isfinite(u) || std::fabs(u) > 1e6f) return KILN_ERR_INVALID_ARGUMENT;
     if (!kfaces::in_range(in->depth_bias, 0, 1000) || !kfaces::in_range(in->depth_bias_rel, 0, 1)) return KILN_ERR_INVALID_ARGUMENT;
@@ -95,6 +106,7 @@ struct Surface {
     uint64_t seq = 0;
     uint32_t state = KILN_RENDER_SURFACE_LIVE, reason = KILN_RENDER_SURFACE_OK;
     Desc d;
+    kui::rtex::SurfaceMeter meter;
     uint32_t why_not = KILN_RENDER_SURFACE_SHOWN_WAITING, tested = 0;
     uint64_t frame = 0;
     uint64_t ended = 0;
@@ -109,12 +121,118 @@ struct FrameIn {
     bool depth = false;      // this frame's scene depth is there
     bool over_menu = false;  // a known game menu covers the world this frame
 };
+
+// Sample the projected rectangle, not its bounding box. At an angle those include very different parts
+// of the scene. Each ray goes through the actual texel centre, even with a reduced render resolution.
+constexpr uint32_t kGrid = 17, kSamples = kGrid * kGrid;
+struct Patch {
+    struct Point {
+        int32_t u, v;
+        double x, y, z;  // camera ray (x,y,1), requested surface depth
+    } points[kSamples];
+    krender::Camera cam;
+    double center[3];
+};
+inline bool project_patch(const Desc& d, const FrameIn& in, uint32_t w, uint32_t h, double jx, double jy, Patch* patch) {
+    if (!in.camera || !w || !h || !(in.width > 0 && in.height > 0)) return false;
+    patch->cam = in.cam;
+    krender::to_camera(in.cam, d.center, patch->center);
+    const double t = std::tan(in.cam.fov_y * 0.5);
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        const double r = d.width * (double(i % kGrid) / (kGrid - 1) - 0.5);
+        const double u = d.height * (double(i / kGrid) / (kGrid - 1) - 0.5);
+        double world[3], view[3];
+        for (int j = 0; j < 3; ++j) world[j] = d.center[j] + r * d.right[j] + u * d.up[j];
+        krender::to_camera(in.cam, world, view);
+        float px[3];
+        if (!krender::project_camera(in.cam, view, in.width, in.height, px) ||
+            !(px[0] >= 0 && px[0] < in.width && px[1] >= 0 && px[1] < in.height)) return false;
+        auto& p = patch->points[i];
+        // Like the drawing shaders, add this copy's jitter in render pixels. Undo it at the sampled texel centre
+        // so the plane fit uses the ray that produced the depth, even at a clamped screen edge.
+        p.u = static_cast<int32_t>(std::clamp(double(px[0]) * w / in.width + jx, 0.0, double(w - 1)));
+        p.v = static_cast<int32_t>(std::clamp(double(px[1]) * h / in.height + jy, 0.0, double(h - 1)));
+        p.x = (2 * (p.u + 0.5 - jx) / w - 1) * t * in.width / in.height;
+        p.y = (1 - 2 * (p.v + 0.5 - jy) / h) * t;
+        p.z = view[2];
+    }
+    return true;
+}
+inline KilnRenderProbe unknown(const char* why) {
+    KilnRenderProbe out{};
+    out.size = sizeof out;
+    out.state = KILN_RENDER_PROBE_UNKNOWN;
+    copy_text(out.detail, sizeof out.detail, why);
+    return out;
+}
+
+// In perspective, reciprocal camera depth on a plane is linear in ray x,y. Solve the centred least
+// squares problem, then turn ax + by + c = 1/z into a world normal and intersect the centre ray.
+inline KilnRenderProbe fit_patch(const Patch& patch, double near_z, double far_z, const float* samples) {
+    KilnRenderProbe out{};
+    out.size = sizeof out;
+    const double n = std::min(near_z, far_z), f = std::max(near_z, far_z);
+    if (!(n > 0 && f > n && std::isfinite(f))) return unknown("the camera planes are unavailable");
+    double mx = 0, my = 0, mz = 0, inv[kSamples]{};
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        if (!(samples[i] >= 0 && samples[i] <= 1)) return unknown("the depth copy has an invalid value");
+        if (!samples[i]) continue;
+        const auto& p = patch.points[i];
+        inv[i] = (n + samples[i] * (f - n)) / (n * f);
+        mx += p.x, my += p.y, mz += inv[i];
+        ++count;
+        out.bias = std::max(out.bias, static_cast<float>(p.z - 1 / inv[i]));
+    }
+    if (!count) {
+        out.state = KILN_RENDER_PROBE_MISS;
+        return out;
+    }
+    if (!inv[kSamples / 2]) return unknown("the centre of the picture is over empty space");
+    mx /= count, my /= count, mz /= count;
+    double xx = 0, xy = 0, yy = 0, xz = 0, yz = 0;
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        if (!inv[i]) continue;
+        const double x = patch.points[i].x - mx, y = patch.points[i].y - my, z = inv[i] - mz;
+        xx += x*x, xy += x*y, yy += y*y, xz += x*z, yz += y*z;
+    }
+    const double det = xx*yy - xy*xy;
+    if (!(det > 1e-12 * xx*yy && xx > 1e-20 && yy > 1e-20)) return unknown("too few distinct depth samples to fit a plane");
+    const double a = (xz*yy - yz*xy) / det, b = (yz*xx - xz*xy) / det, c = mz - a*mx - b*my;
+    const double len = std::sqrt(a*a + b*b + c*c);
+    const auto& v = patch.center;
+    const double k = a*v[0] + b*v[1] + c*v[2];
+    if (!(k > 0 && v[2] / k >= n && v[2] / k <= f && len > 0)) return unknown("the fitted surface is outside the view");
+    const double ray[] = {v[0]/k, v[1]/k, v[2]/k}, normal[] = {-a/len, -b/len, -c/len};
+    double direction[3];
+    krender::quat_rotate(patch.cam.rot, normal, direction);
+    krender::quat_rotate(patch.cam.rot, ray, out.position);
+    for (int j = 0; j < 3; ++j) {
+        out.position[j] += patch.cam.pos[j];
+        out.normal[j] = static_cast<float>(direction[j]);
+    }
+    out.distance = static_cast<float>(std::hypot(ray[0], ray[1], ray[2]));
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        if (!inv[i]) continue;
+        const auto& p = patch.points[i];
+        out.protrusion = std::max(out.protrusion, static_cast<float>((1 - (a*p.x + b*p.y + c) / inv[i]) / len));
+    }
+    out.state = KILN_RENDER_PROBE_HIT;
+    return out;
+}
 struct Draw {
-    KilnHandle handle = 0, texture = 0;
+    KilnHandle handle = 0, texture = 0, light = 0;
+    kui::rtex::SurfaceMeter meter;
     float clip[4][4] = {};  // clip-space corners (scene_surface.vert's order)
     float uv[4] = {}, tint[4] = {};
     float bias = 0, bias_rel = 0;
     bool test = false;
+    void dim() {
+        for (int i = 0; i < 3; ++i) {
+            if (meter.brightness >= 0) tint[i] *= meter.brightness / 255.f;
+            tint[i] = std::min(tint[i], 1.f);  // never brighter than the picture itself
+        }
+    }
 };
 struct Plan {
     std::vector<Draw> draws;                                // in drawing order
@@ -157,6 +275,8 @@ public:
             if (it == s_.end() || !it->second.live() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
             old = &it->second;
         }
+        // the estimate so far goes on: without it each update would show the surface at its full tint until the next capture
+        const int brightness = old && d.light && old->d.light == d.light ? old->meter.brightness : -1;
         if (old) end(*old, KILN_RENDER_SURFACE_REPLACED, "replaced by a newer surface of its mod");
         Surface& s = s_[handle];
         s = Surface{};
@@ -165,6 +285,7 @@ public:
         s.session = session;
         s.seq = ++seq_;
         s.d = d;
+        s.meter.brightness = brightness;
         if (refusal) finish(s, KILN_RENDER_SURFACE_UNAVAILABLE, refusal, why);
         return KILN_OK;
     }
@@ -179,6 +300,7 @@ public:
         i.reason = s.reason;
         i.why_not = s.live() ? s.why_not : static_cast<uint32_t>(KILN_RENDER_SURFACE_SHOWN_ENDED);
         i.tested = s.tested;
+        i.reserved = static_cast<uint32_t>(s.meter.brightness + 1);
         i.frame = s.frame;
         copy_text(i.detail, sizeof i.detail, s.detail);
         *out = i;
@@ -243,6 +365,8 @@ public:
             }
             dr.handle = s->handle;
             dr.texture = d.texture;
+            dr.light = d.light;
+            if (dr.light) dr.meter = s->meter;
             std::memcpy(dr.uv, d.uv, sizeof dr.uv);
             std::memcpy(dr.tint, d.tint, sizeof dr.tint);
             dr.bias = d.bias, dr.bias_rel = d.bias_rel;
@@ -257,7 +381,7 @@ public:
         for (const Draw& d : p.draws) {
             const auto f = std::find_if(failed.begin(), failed.end(), [&](const auto& x) { return x.first == d.handle; });
             if (f != failed.end()) mark(d.handle, f->second, false, 0);
-            else mark(d.handle, KILN_RENDER_SURFACE_SHOWN, d.test, presents);
+            else mark(d.handle, KILN_RENDER_SURFACE_SHOWN, d.test, presents, d.light ? &d.meter : nullptr);
         }
     }
     // Live surfaces without HIDDEN: the overlay draws frames for them.
@@ -310,11 +434,12 @@ private:
         }
         if (n > kEndedKept && drop) s_.erase(drop);
     }
-    void mark(KilnHandle h, uint32_t why, bool tested, uint64_t presents) {
+    void mark(KilnHandle h, uint32_t why, bool tested, uint64_t presents, const kui::rtex::SurfaceMeter* meter = nullptr) {
         auto it = s_.find(h);
         if (it == s_.end() || !it->second.live()) return;
         Surface& s = it->second;
         s.why_not = why;
+        if (meter) s.meter = *meter;
         s.tested = tested ? 1 : 0;
         if (why == KILN_RENDER_SURFACE_SHOWN) s.frame = presents;
         s.detail[0] = 0;

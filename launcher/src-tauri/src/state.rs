@@ -61,7 +61,7 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + 
     }
     let r = tauri::async_runtime::spawn_blocking(move || {
         let _flight = flight;
-        f()
+        crate::process_check::interactive(f)
     });
     r.await.map_err(|e| Error::new(ErrorCode::Internal, format!("worker failed: {e}")))?
 }
@@ -74,7 +74,14 @@ pub fn settings_write() -> std::sync::MutexGuard<'static, ()> {
 
 pub fn read_settings() -> Result<crate::commands::app::LauncherSettings, Error> {
     let d = dirs()?;
-    Ok(kiln_manage::util::read_json(&d.settings())?.unwrap_or_default())
+    Ok(with_choices(&d.root, kiln_manage::util::read_json(&d.settings())?.unwrap_or_default()))
+}
+
+/// `settings` as the data folder `root` has them: a switch kept beside the file, too, stays off when the file lost it
+/// ([`crate::usage_counts::turned_off`]).
+pub(crate) fn with_choices(root: &std::path::Path, mut settings: crate::commands::app::LauncherSettings) -> crate::commands::app::LauncherSettings {
+    settings.usage_counts &= !crate::usage_counts::turned_off(root);
+    settings
 }
 
 /// A known game install by id (`<data>/installs/`; ids are stable per folder).
@@ -175,7 +182,11 @@ const STATUS_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq)]
 struct StatusKey {
     receipt: Option<(std::time::SystemTime, u64)>,
+    changing: Option<(std::time::SystemTime, u64)>,
     proxy: Option<(std::time::SystemTime, u64)>,
+    chained_kiln: Option<(std::time::SystemTime, u64)>,
+    chained_sf: Option<(std::time::SystemTime, u64)>,
+    shared_chain: Option<(std::time::SystemTime, u64)>,
     game: Option<std::time::SystemTime>,
     kiln: Option<std::time::SystemTime>,
     plugins: Option<std::time::SystemTime>,
@@ -192,7 +203,11 @@ impl StatusKey {
             .and_then(|m| Some((m.modified().ok()?, m.len(), m.is_file())));
         StatusKey {
             receipt: file(install.path.join(kiln_manage::paths::game::RECEIPT)),
+            changing: file(install.path.join("kiln/.install.changing")),
             proxy: file(install.path.join(kiln_manage::install::PROXY)),
+            chained_kiln: file(install.path.join(kiln_manage::shroudforge::CHAINED_KILN)),
+            chained_sf: file(install.path.join(kiln_manage::shroudforge::CHAINED_LOADER)),
+            shared_chain: file(install.path.join(kiln_manage::paths::game::EMF_CHAIN)),
             game: dir(install.path.clone()),
             kiln: dir(install.path.join("kiln")),
             plugins: dir(install.path.join("kiln/plugins")),
@@ -227,7 +242,7 @@ fn status_checks(full: bool) {
     }
 }
 
-pub(crate) fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<InstallState, Error> {
+pub fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<InstallState, Error> {
     let d = d.clone();
     let mut st = kiln_manage::install::status(&d, install)?;
     let shipped = crate::commands::runtime::shipped_version();
@@ -236,12 +251,12 @@ pub(crate) fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<I
         kiln_manage::game::GameKind::Server => kiln_manage::manifest::RunSide::Server,
         kiln_manage::game::GameKind::Client => kiln_manage::manifest::RunSide::Client,
     };
-    let bundles = if shipped.is_some() { kiln_manage::bundle::list(&d).unwrap_or_default() } else { vec![] };
+    let bundles = if shipped.is_some() { crate::pair::bundles(&d).unwrap_or_default() } else { vec![] };
     runtime_policy(&mut st, side, shipped.as_deref(), beta, &bundles);
     Ok(st)
 }
 
-fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, shipped: Option<&str>, beta: bool,
+pub fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, shipped: Option<&str>, beta: bool,
                   bundles: &[kiln_manage::bundle::RuntimeBundle]) {
     // Only the shipped runtime is an automatic release update. Other cached
     // bundles remain explicitly selectable on Runtime, including in unbundled builds.
@@ -256,6 +271,9 @@ fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, s
             };
             newer.then(|| to.version.clone())
         });
+    } else if shipped.is_some() {
+        // a test build offers the newest bundle there is, the one it belongs to also before it is downloaded
+        st.upgrade_available = st.receipt.as_ref().and_then(|r| kiln_manage::install::newer_bundle(r, side, bundles));
     }
     st.switch_back = kiln_manage::install::switch_back(st.receipt.as_ref(), side, shipped, beta, bundles);
 }
@@ -299,7 +317,8 @@ pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatu
     // (dev.29.17) how it starts, and whether Kiln knows the exe's build (the game's records, else the runtime Play installs)
     let client = install.kind == kiln_manage::game::GameKind::Client;
     let start = client.then(|| kiln_manage::direct::mode_of(&d, install));
-    let build = kiln_manage::direct::build_check(install, || runtime_to_install(&d, install));
+    let build = kiln_manage::direct::build_check_by(install, |side, sha| crate::pair::knows(side, sha)
+        .or_else(|| kiln_manage::direct::bundle_known(&runtime_to_install(&d, install)?, side, sha)));
     Ok(kiln_manage::game::GameStatus {
         id: install.id.clone(),
         running: proc.is_some(),
@@ -431,11 +450,12 @@ pub fn refuse_running(install: &GameInstall) -> Result<(), Error> {
     refuse_scan(kiln_manage::proc::find_game(install).map(|p| p.is_some()))
 }
 
-/// [`refuse_running`]'s answer to one look at the process list: Ok only when it was read and the game is not in it.
+/// [`refuse_running`]'s answer to one look at the process list: a missing reader needs a separate confirmation.
 pub(crate) fn refuse_scan(running: kiln_manage::Result<bool>) -> Result<(), Error> {
-    match running {
+    match kiln_manage::proc::for_change(running) {
         Ok(false) => Ok(()),
         Ok(true) => Err(Error::new(ErrorCode::GameRunning, "Close the game first.")),
+        Err(e) if e.code == ErrorCode::Canceled || kiln_manage::proc::table_unavailable(&e) => Err(e),
         Err(e) => Err(Error::new(ErrorCode::GameRunning, SCAN_FAILED).with_detail(serde_json::json!({ "scan": e.message }))),
     }
 }
@@ -443,6 +463,22 @@ pub(crate) fn refuse_scan(running: kiln_manage::Result<bool>) -> Result<(), Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn process_table_unknown_needs_a_positive_answer_each_time() {
+        let unknown = || Err(Error::new(ErrorCode::ConsentRequired, "Cannot check")
+            .with_detail(serde_json::json!({ "kind": "processTableUnavailable" })));
+        assert!(refuse_scan(unknown()).is_err());
+        kiln_manage::proc::with_closed_check(|| Err(Error::new(ErrorCode::Canceled, "Canceled.")), || {
+            assert_eq!(refuse_scan(unknown()).unwrap_err().code, ErrorCode::Canceled);
+        });
+        kiln_manage::proc::with_closed_check(|| Ok(()), || {
+            assert!(refuse_scan(unknown()).is_ok());
+            assert!(refuse_scan(Ok(true)).is_err());
+            assert!(refuse_scan(Err(Error::new(ErrorCode::Io, "scan failed"))).is_err());
+        });
+        assert!(refuse_scan(unknown()).is_err());
+    }
 
     #[test]
     fn refuse_running_fails_closed_when_the_process_list_cannot_be_read() {

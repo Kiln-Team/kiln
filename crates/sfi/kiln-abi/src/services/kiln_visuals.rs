@@ -10,11 +10,13 @@ pub const KILN_VISUALS_ATTACH_NOT_A_CREATURE: i32 = 6;
 pub const KILN_VISUALS_ATTACH_NOT_FOUND: i32 = 5;
 pub const KILN_VISUALS_ATTACH_NO_WORLD: i32 = 1;
 pub const KILN_VISUALS_ATTACH_OK: i32 = 0;
+pub const KILN_VISUALS_ATTACH_PLAYER_BACK: i32 = 8;
 pub const KILN_VISUALS_ATTACH_RIGID: i32 = 4;
 pub const KILN_VISUALS_ATTACH_SERVER_SLOT: i32 = 16;
 pub const KILN_VISUALS_ATTACH_SERVICES: i32 = 4;
 pub const KILN_VISUALS_BODY_REPLACE: u32 = 1;
 pub const KILN_VISUALS_CREATURE_MODELS_DROP: u32 = 2;
+pub const KILN_VISUALS_CREATURE_MODELS_FIXED: u32 = 4;
 pub const KILN_VISUALS_CREATURE_MODELS_REPLACE: u32 = 1;
 pub const KILN_VISUALS_FIGURE_BARBER: u32 = 4294967295;
 pub const KILN_VISUALS_FIGURE_EDITOR: i32 = 1;
@@ -39,6 +41,7 @@ pub const KILN_VISUALS_PLACED_HIDDEN: i32 = 1;
 pub const KILN_VISUALS_PLACED_NOT_IN_FIRST_PERSON: i32 = 1;
 pub const KILN_VISUALS_PLACED_NOT_LOADED: i32 = 2;
 pub const KILN_VISUALS_PLACED_NO_POSE: i32 = 3;
+pub const KILN_VISUALS_PLACED_RIGID: u32 = 8;
 pub const KILN_VISUALS_PLACED_SCENE_FULL: i32 = 4;
 pub const KILN_VISUALS_PLACED_UNAVAILABLE: i32 = 5;
 pub const KILN_VISUALS_SERVICE: &[u8] = b"kiln.visuals\0";
@@ -229,6 +232,17 @@ pub struct KilnVisualsPlacedPart {
     pub color0: u32,
     pub color1: u32,
     pub color2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsRigidPart {
+    pub base: KilnVisualsPlacedPart,
+    pub model: [u8; 16],
+    pub joint: u32,
+    pub offset: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
 }
 
 #[repr(C)]

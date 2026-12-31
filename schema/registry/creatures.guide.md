@@ -18,11 +18,19 @@ in the world (kiln.creatures keeps its per-creature setters for that). Select by
   [storage](storage.md) registry's `loot.*`.
 - `kind`, `arsenal`, `tameable` and `favoriteBait` are read-only. The wild animals' taming: `tamingSteps`
   ([taming guide](../taming.md)).
-- `visibilityRange` (since mod API 0.2.80 (0.2.0-dev.33.37), metres, server only): from how far away the server sends creatures of this template to
-  players, with or without Kiln. It counts before `CreatureBlock.VisibilityRange`; `0` is the game's own rule (100 m,
-  200 m with `farCulling`, everywhere with `alwaysRelevant`). It reaches living and new creatures at once. Kiln has no
-  upper limit, warns above 400 m and when there are many such creatures, and does as asked. It keeps no creature alive:
-  the game still unloads far areas ([limits](../limits.md#hard-caps), [world](../../services/world.md#per-template-visibility-range-since-020-dev3337)).
+- `visibilityRange` (since 1.0, metres, server-only): horizontal distance at which the server replicates creatures of
+  this template to players, on both unmodified and Kiln clients (overrides `CreatureBlock.VisibilityRange` when set;
+  `0` leaves the game's own rule: 100 m, 200 m with `farCulling`, or infinite with `alwaysRelevant`). Takes effect at
+  once for existing and new creatures. Kiln sets no upper limit: values above 400 m log one warning per owner, and
+  50+ live custom creatures or 400+ creature × player pairs log one warning per world, while running as asked. It does
+  not keep creatures alive past the game's own limits (scene-placed creatures still unload with their 256 m cell once
+  all four corners are over 258 m from every player — roughly 258–620 m depending on position in the cell — and
+  `ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; dynamically spawned creatures survive
+  cell unloads, but once their 256 m cell unloads — roughly 258–620 m from every player — the server's area sleeps so
+  AI and flight pause). Around
+  350 m volumetric fog fades contrast, and 50 far creatures × 16 players can add ~1.2–3.8 MB/s server upload and
+  ~1.5–4 ms/frame client animation CPU
+  ([limits](../limits.md#known-to-work-and-above-it), [world](../../services/world.md#per-template-visibility-range-since-020-dev3337)).
 
 ## Edit it from C#
 
@@ -96,4 +104,4 @@ creatures unchanged. A pack with only creature edits is `clients: none`
 - Seen on a joined client (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): template clones made with
   kiln.gamedata spawn and behave as edited (stats, health bar, model scale).
 - Not yet seen in a real game: creature, faction and speed edits of this registry in play on a joined server, the taming steps a real
-  animal takes after `tamingSteps`, and how a creature past 200 m (`visibilityRange`) looks on a player's screen.
+  animal takes after `tamingSteps`, and a real client rendering a creature replicated past 200 m via `visibilityRange`.

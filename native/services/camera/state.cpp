@@ -13,7 +13,8 @@ namespace kcam {
 
 namespace {
 
-constexpr uint32_t kKnownParts = KILN_CAMERA_MODE | KILN_CAMERA_PATH | KILN_CAMERA_PROFILE | KILN_CAMERA_SHAKE | KILN_CAMERA_LENS;
+constexpr uint32_t kLevelParts = KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_CUT_SLOPE | KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS;
+constexpr uint32_t kKnownParts = KILN_CAMERA_MODE | KILN_CAMERA_PATH | KILN_CAMERA_PROFILE | KILN_CAMERA_SHAKE | KILN_CAMERA_LENS | KILN_CAMERA_CLIP | kLevelParts;
 // The authored numbers keep only the guards that protect the game (owner, 0.2.0-dev.31.25: no arbitrary limits): finite
 // values, the world bound on positions, unit rotations, a lens the projection can take. No distance from the player, no
 // cap on a profile's distance or offsets, a shake's strength or speed: the render path checks every camera that comes
@@ -60,15 +61,20 @@ bool valid_tilt(const KilnCameraTilt& t) {
 }
 
 bool within(float v, float most) { return std::isfinite(v) && std::fabs(v) <= most; }
-bool valid_turn(const KilnCameraTurn& t, uint32_t rotation_mode) {
-    if (t.degrees_per_second == 0.0f) return t.yaw_degrees == 0.0f && t.pitch_degrees == 0.0f && !t.rests_ms;
-    return rotation_mode == KILN_CAMERA_FREE_ORBIT && within(t.yaw_degrees, 180.0f) && within(t.pitch_degrees, KILN_CAMERA_TURN_MOST_PITCH) &&
+bool valid_turn(const KilnCameraTurn& t, float while_looking, uint32_t rotation_mode) {
+    if (!(while_looking >= 0.0f && while_looking <= 1.0f)) return false;
+    if (t.degrees_per_second == 0.0f) return t.yaw_degrees == 0.0f && t.pitch_degrees == 0.0f && !t.rests_ms && while_looking == 0.0f;
+    return rotation_mode == KILN_CAMERA_FREE_ORBIT && within(t.yaw_degrees, 180.0f) && within(t.pitch_degrees, KILN_CAMERA_TURN_MOST_ASKED_PITCH) &&
            t.degrees_per_second >= KILN_CAMERA_TURN_LEAST_RATE && t.degrees_per_second <= KILN_CAMERA_TURN_MOST_RATE && t.rests_ms <= KILN_CAMERA_TURN_MOST_REST_MS;
 }
 
 uint32_t scope_of(uint32_t endpoint) { return endpoint == KILN_CAMERA_SERVER_MODE ? KILN_CAMERA_COMMIT_SERVER_STATE : KILN_CAMERA_COMMIT_CLIENT_FRAME; }
 
 }  // namespace
+
+// A stock mode lock is the game's own camera mode: the game moves its camera and aim with it already (StockMode).
+// AimToo carries a visual request's shown pose to the input; a mode lock has no Kiln pose to carry.
+constexpr const char* kModeAimToo = "a stock mode lock already moves the game's own camera and aim: use StockMode";
 
 bool validate(const KilnCameraRequest* r, Stored* out) {
     if (!r || !out) return false;
@@ -79,6 +85,26 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     if (size < KILN_CAMERA_REQUEST_V1_BYTES) return false;
     std::memcpy(&q, r, size < sizeof q ? size : sizeof q);  // read once: the caller's memory may change under us
     if (!q.parts || (q.parts & ~kKnownParts)) return false;
+    if (q.parts & KILN_CAMERA_CLIP) {
+        if (size < offsetof(KilnCameraRequest, cut_above) || q.endpoint != KILN_CAMERA_LOCAL_VISUAL ||
+            !std::isfinite(q.near_plane) || !std::isfinite(q.far_plane) ||
+            q.near_plane <= 0 || q.near_plane >= q.far_plane) return false;
+    } else q.near_plane = q.far_plane = 0;
+    if ((q.parts & kLevelParts) && (size < offsetof(KilnCameraRequest, turn) || q.endpoint != KILN_CAMERA_LOCAL_VISUAL)) return false;
+    if (!(q.parts & KILN_CAMERA_CUT_ABOVE)) q.cut_above = 0;
+    if (!std::isfinite(q.cut_above)) return false;
+    if (q.parts & KILN_CAMERA_CUT_SLOPE) {
+        if (!(q.parts & KILN_CAMERA_CUT_ABOVE) || !std::isfinite(q.cut_point_x) || !std::isfinite(q.cut_point_z) ||
+            !std::isfinite(q.cut_rise_x) || !std::isfinite(q.cut_rise_z)) return false;
+    } else {
+        q.cut_point_x = q.cut_point_z = 0;
+        q.cut_rise_x = q.cut_rise_z = 0;
+    }
+    if (!(q.parts & KILN_CAMERA_DETAIL_CENTRE)) std::memset(q.detail_centre, 0, sizeof q.detail_centre);
+    if (!finite_position(q.detail_centre)) return false;
+    if (q.parts & KILN_CAMERA_DETAIL_RADIUS) {
+        if (!(q.parts & KILN_CAMERA_DETAIL_CENTRE) || !std::isfinite(q.detail_radius) || q.detail_radius <= 0) return false;
+    } else q.detail_radius = 0;
     if (q.endpoint < KILN_CAMERA_SERVER_MODE || q.endpoint > KILN_CAMERA_REMOTE_VISUAL) return false;
     if (q.endpoint != KILN_CAMERA_LOCAL_VISUAL && q.player_entity == 0) return false;
     if (q.input_policy > KILN_CAMERA_AIM_TOO) return false;
@@ -135,7 +161,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
             if (p.collision_policy == KILN_CAMERA_COLLISION_CLOSER)
                 for (float v : {q.closer.ball_metres, q.closer.least_metres})
                     if (!std::isfinite(v) || v < 0.0f) return false;
-            if (!valid_motion(q.motion) || !valid_tilt(q.tilt) || !valid_turn(q.turn, p.rotation_mode)) return false;
+            if (!valid_motion(q.motion) || !valid_tilt(q.tilt) || !valid_turn(q.turn, q.turn_while_looking, p.rotation_mode) || q.reserved2) return false;
             // a distance is 0 or more; how far, and how far the pivot is moved, is the mod's choice
             if (!std::isfinite(p.distance) || p.distance < 0.0f) return false;
             for (float v : p.offset_local)
@@ -163,8 +189,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     }
     q.profile.size = sizeof(KilnCameraProfile);
     if (q.profile.collision_policy != KILN_CAMERA_COLLISION_CLOSER) q.closer = KilnCameraCloser{};
-    if (!(q.parts & KILN_CAMERA_PROFILE)) q.motion = KilnCameraMotion{}, q.tilt = KilnCameraTilt{}, q.turn = KilnCameraTurn{};
-    std::memset(q.reserved_v1_0, 0, sizeof q.reserved_v1_0);
+    if (!(q.parts & KILN_CAMERA_PROFILE)) q.motion = KilnCameraMotion{}, q.tilt = KilnCameraTilt{}, q.turn = KilnCameraTurn{}, q.turn_while_looking = 0, q.reserved2 = 0;
     if (!q.motion.speed_row_count) q.motion.speed_ease_ms = 0;  // no rows, no way back to nothing
     if (!trembles(q.motion)) q.motion.tremble_hz = 0;
     if (q.tilt.degrees_per_turn_rate == 0 || q.tilt.most_degrees == 0) q.tilt = KilnCameraTilt{};
@@ -191,8 +216,11 @@ uint64_t required_caps(const KilnCameraRequest& r) {
     uint64_t need = 0;
     if (r.parts & KILN_CAMERA_PATH) need |= KILN_CAMERA_CAP_LOCAL_POSE;
     if (r.parts & KILN_CAMERA_PROFILE) need |= KILN_CAMERA_CAP_LOCAL_PROFILE;
-    if (r.parts & KILN_CAMERA_LENS) need |= KILN_CAMERA_CAP_LOCAL_FOV;
+    if (r.parts & (KILN_CAMERA_LENS | KILN_CAMERA_CLIP)) need |= KILN_CAMERA_CAP_LOCAL_FOV;
+    if (r.parts & KILN_CAMERA_CUT_ABOVE) need |= KILN_CAMERA_CAP_LOCAL_CUT;
+    if (r.parts & KILN_CAMERA_DETAIL_CENTRE) need |= KILN_CAMERA_CAP_LOCAL_DETAIL;
     if (r.parts & KILN_CAMERA_SHAKE) need |= KILN_CAMERA_CAP_LOCAL_SHAKE;
+    if (r.input_policy == KILN_CAMERA_AIM_TOO) need |= KILN_CAMERA_CAP_LOCAL_AIM;  // the shown pose goes on to the input
     return need;
 }
 
@@ -290,6 +318,76 @@ uint64_t Core::active_revision(KilnCameraLease lease) const {
     return it == leases_.end() ? 0 : it->second.revision;
 }
 
+// ---- the reads (since 1.0) ----------------------------------------------------------------------------------------------
+
+KilnResult Core::info_of(const Lease& lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const {
+    const auto s = slots_.find(slot_key(lease.endpoint, lease.player));
+    const Op* inflight = s != slots_.end() && s->second.inflight && s->second.inflight->lease == lease.id ? s->second.inflight.get() : nullptr;
+    const bool pending = lease.state == Lease::Staged;
+    // a staged lease's request is its Apply that waits; an applied one's is the revision in force
+    const Stored* req = pending ? (inflight && inflight->type == Op::Apply ? inflight->request.get() : nullptr) : lease.active.get();
+    if (!req) return KILN_ERR_NOT_FOUND;  // not reached: every staged lease has its Apply, every applied one its request
+    out->state = pending ? KILN_CAMERA_LEASE_PENDING : lease.state == Lease::Active ? KILN_CAMERA_LEASE_ACTIVE : KILN_CAMERA_LEASE_ENDING;
+    out->endpoint = lease.endpoint;
+    out->player_entity = lease.player;
+    out->local_generation = lease.epoch;
+    out->flags = !pending && inflight && inflight->type == Op::Update ? KILN_CAMERA_LEASE_UPDATE_PENDING : 0;
+    out->owner = lease.owner;
+    out->lease = lease.id;
+    out->revision = pending ? 0 : lease.revision;
+    uint64_t ms = 0;
+    if (!pending) {
+        const uint64_t now = env_->now_ns();
+        ms = now > lease.clock_ns ? (now - lease.clock_ns) / 1000000 : 0;
+    }
+    out->elapsed_ms = ms > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(ms);
+    out->reserved = 0;
+    // The request ends the record. Preserve the released prefix for callers with a shorter buffer.
+    if (out->size < sizeof *out) {
+        const auto bytes = out->size - offsetof(KilnCameraLeaseInfo, request);
+        std::memcpy(&out->request, &req->req, bytes);
+        out->request.size = static_cast<uint32_t>(bytes);
+    } else out->request = req->req;
+    out->request.key_count = static_cast<uint32_t>(req->keys.size());
+    out->request.keys = nullptr;
+    if (req->keys.empty()) return KILN_OK;
+    if (req->keys.size() > key_capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(keys, req->keys.data(), req->keys.size() * sizeof(KilnCameraKey));
+    out->request.keys = keys;
+    return KILN_OK;
+}
+
+KilnResult Core::lease_info(KilnCameraLease id, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const {
+    // the sizes it was released with: as it began, with the lens' planes, with the cut and the detail (before 0.2.0-dev.33.46's turn),
+    // with the turn (0.2.0-dev.33.46 and 1.0.3, before 1.0.4's turn_while_looking)
+    constexpr size_t before_turn = offsetof(KilnCameraLeaseInfo, request) + offsetof(KilnCameraRequest, turn);
+    constexpr size_t before_looking = offsetof(KilnCameraLeaseInfo, request) + offsetof(KilnCameraRequest, turn_while_looking);
+    const auto known = [&](size_t n) { return n == KILN_CAMERA_LEASE_INFO_V1_BYTES || n == KILN_CAMERA_LEASE_INFO_CLIP_BYTES || n == before_turn || n == before_looking || n >= sizeof(KilnCameraLeaseInfo); };
+    if (!out || !known(out->size) || (!keys && key_capacity)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lock(m_);
+    const auto it = leases_.find(id);
+    // a retiring owner's lease is gone for the read at once, though its world's next Pre ends it
+    if (it == leases_.end() || dead(it->second.owner)) return KILN_ERR_NOT_FOUND;
+    return info_of(it->second, out, keys, key_capacity);
+}
+
+KilnResult Core::leases_of(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count) const {
+    if (!out_count || (!out && capacity) || endpoint < KILN_CAMERA_SERVER_MODE || endpoint > KILN_CAMERA_REMOTE_VISUAL) return KILN_ERR_INVALID_ARGUMENT;
+    if (endpoint != KILN_CAMERA_LOCAL_VISUAL && player == 0) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lock(m_);
+    KilnCameraLease found[2] = {0, 0};
+    uint32_t n = 0;
+    const auto s = slots_.find(slot_key(endpoint, player));
+    if (s != slots_.end())
+        for (const KilnCameraLease id : {s->second.holder, s->second.candidate}) {  // the one in force first
+            const auto it = id ? leases_.find(id) : leases_.end();
+            if (it != leases_.end() && !dead(it->second.owner)) found[n++] = id;
+        }
+    *out_count = n;
+    for (uint32_t i = 0; i < n && i < capacity; ++i) out[i] = found[i];
+    return KILN_OK;
+}
+
 uint32_t Core::slots_of(uint32_t endpoint) const {
     uint32_t n = 0;
     for (const auto& [key, slot] : slots_)
@@ -309,6 +407,8 @@ void Core::queue_done(World world, const Op& op, bool ok, uint32_t reason, uint3
     d.result.ok = ok ? 1 : 0;
     d.result.reason_code = reason;
     d.result.commit_scope = ok ? scope : static_cast<uint32_t>(KILN_CAMERA_COMMIT_NONE);
+    if (!ok && op.request && op.request->first_write && op.request->first_write->exchange(true, std::memory_order_acq_rel))
+        flags |= KILN_CAMERA_MAY_HAVE_APPLIED;
     d.result.flags = flags;
     d.result.endpoint = endpoint;
     d.result.player_entity = player;
@@ -438,12 +538,18 @@ void Core::world_stopping(World w, uint32_t epoch) {
     deliver(w);  // no Pre of this world comes any more: its open answers go out on this thread
 }
 
+void Core::withdraw_owner(KilnOwner owner) {
+    for (auto& [id, lease] : leases_)
+        if (lease.owner == owner) lease.alive->store(false, std::memory_order_release);
+    // The input writer precedes the next Pre. Withdraw the local mailbox now, without touching game memory.
+    if (Backend* local = backend(KILN_CAMERA_LOCAL_VISUAL)) local->owner_gone(owner);
+}
+
 void Core::owner_retiring(KilnOwner owner) {
     if (!owner) return;
     std::unique_lock<std::mutex> lock(m_);
     dead_.emplace(owner, Dead{});  // the gate: from here no callback into it is reserved; each world drops its leases at its next Pre
-    for (auto& [id, lease] : leases_)
-        if (lease.owner == owner) lease.alive->store(false, std::memory_order_release);
+    withdraw_owner(owner);
     // Calls into it that started before the gate closed: wait (the lock is let go while waiting) until those of other
     // threads returned. This thread's own (a retirement from inside the owner's callback) are not waited for.
     const uint32_t own = mine(owner);
@@ -534,6 +640,7 @@ void Core::fault(KilnOwner owner, World w, const char* what) {
     Dead d;
     d.cleaned[w] = true;
     dead_.emplace(owner, d);
+    withdraw_owner(owner);  // a host may fault in the other world before the next local input
     env_->log(KILN_LOG_ERROR, std::string("camera: a ") + what + " callback of owner " + std::to_string(owner) +
                                   " faulted: it gets no more callbacks and its leases end");
     cleanup_owner(owner, w);
@@ -621,7 +728,7 @@ KilnResult Core::apply(KilnOwner owner, const KilnCameraRequest* request, KilnCa
     uint32_t reason = KILN_CAMERA_REASON_NONE;
     const char* text = nullptr;
     if (!fits) reason = KILN_CAMERA_REASON_WRONG_ENDPOINT;
-    else if (r.input_policy == KILN_CAMERA_AIM_TOO) reason = KILN_CAMERA_REASON_INPUT_POLICY;
+    else if (r.input_policy == KILN_CAMERA_AIM_TOO && is_mode(r.parts)) reason = KILN_CAMERA_REASON_INPUT_POLICY, text = kModeAimToo;
     else if (const KilnResult rc = b->admit(*stored, &reason, &text); rc != KILN_OK) return rc;
 
     const uint64_t key = slot_key(r.endpoint, r.player_entity);
@@ -657,6 +764,7 @@ KilnResult Core::apply(KilnOwner owner, const KilnCameraRequest* request, KilnCa
         st.owner = owner;
         st.epoch = lease.epoch;
         st.replaces = replaces;
+        stored->track_aim_change(replaces && leases_.at(replaces).aim_too);
         st.alive = lease.alive;
         st.request = stored.get();
         if (!b->stage(st, &reason, &text) && !reason) reason = KILN_CAMERA_REASON_BUSY;
@@ -720,7 +828,7 @@ KilnResult Core::update(KilnOwner owner, KilnCameraLease id, uint32_t timing, co
     if (!reason) {
         r.player_entity = lease->player;
         Slot& slot = slots_[slot_key(lease->endpoint, lease->player)];
-        if (r.input_policy == KILN_CAMERA_AIM_TOO) reason = KILN_CAMERA_REASON_INPUT_POLICY;
+        if (r.input_policy == KILN_CAMERA_AIM_TOO && is_mode(r.parts)) reason = KILN_CAMERA_REASON_INPUT_POLICY, text = kModeAimToo;
         else if (lease->state == Lease::Ending) reason = KILN_CAMERA_REASON_UNKNOWN_LEASE, text = "the lease is ending";
         else if (lease->state == Lease::Staged || slot.inflight) reason = KILN_CAMERA_REASON_BUSY;
         else if (const KilnResult rc = b->admit(*stored, &reason, &text); rc != KILN_OK) return rc;
@@ -733,6 +841,7 @@ KilnResult Core::update(KilnOwner owner, KilnCameraLease id, uint32_t timing, co
             st.epoch = lease->epoch;
             st.update = true;
             st.timing = timing;
+            stored->track_aim_change(lease->aim_too);
             st.alive = lease->alive;
             st.request = stored.get();
             if (!b->stage(st, &reason, &text) && !reason) reason = KILN_CAMERA_REASON_BUSY;
@@ -745,6 +854,7 @@ KilnResult Core::update(KilnOwner owner, KilnCameraLease id, uint32_t timing, co
             op->user = user;
             op->lease = id;
             op->revision = revision;
+            op->timing = timing;
             op->request = std::move(stored);
             slot.inflight = std::move(op);
             ++pending_;
@@ -801,7 +911,7 @@ KilnResult Core::end(KilnOwner owner, KilnCameraLease id, KilnCameraDone done, v
     Backend* b = backend(lease->endpoint);
     Slot& slot = slots_[slot_key(lease->endpoint, lease->player)];
     if (lease->state == Lease::Staged) {
-        // ended before its apply: that apply is answered CANCELLED, the lease never shows
+        // Ended before confirmation. A frame may already have been shown while waiting for input.
         if (slot.inflight && slot.inflight->lease == id) {
             queue_done(w, *slot.inflight, false, KILN_CAMERA_REASON_CANCELLED, 0, KILN_CAMERA_COMMIT_NONE, lease->endpoint, lease->player, lease->epoch, 0, 0, nullptr);
             slot.inflight.reset();
@@ -905,9 +1015,14 @@ bool Core::committed(KilnCameraLease id, uint64_t revision, uint64_t frame) {
         lease.state = Lease::Active;
     }
     lease.revision = revision;
+    lease.aim_too = op->request && op->request->req.input_policy == KILN_CAMERA_AIM_TOO;
     lease.priority = op->request ? op->request->req.priority : lease.priority;
     queue_done(w, *op, true, KILN_CAMERA_REASON_NONE, 0, scope_of(lease.endpoint), lease.endpoint, lease.player, lease.epoch, revision, frame, nullptr);
     queue_event(lease, op->type == Op::Apply ? KILN_CAMERA_APPLIED : KILN_CAMERA_UPDATED, KILN_CAMERA_END_NONE, KILN_CAMERA_REASON_NONE, frame, nullptr);
+    // the request in force from now on, for lease_info (the Stored stays where it is: its keys pointer stays valid); the
+    // clock starts with the first revision and again with a RESTART update
+    if (op->type == Op::Apply || op->timing == KILN_CAMERA_RESTART_TIMELINE) lease.clock_ns = env_->now_ns();
+    if (op->request) lease.active = std::move(op->request);
     return true;
 }
 
@@ -921,6 +1036,8 @@ bool Core::rejected(KilnCameraLease id, uint64_t revision, uint32_t reason_code,
     if (!slot.inflight || slot.inflight->lease != id || slot.inflight->revision != revision) return false;
     std::unique_ptr<Op> op = std::move(slot.inflight);
     if (!reason_code) reason_code = KILN_CAMERA_REASON_BUSY;
+    // Once the bridge answers, its own refusal flags supersede uncertainty about the handoff.
+    if (lease.endpoint == KILN_CAMERA_REMOTE_VISUAL) op->request->first_write.reset();
     flags &= KILN_CAMERA_MAY_HAVE_APPLIED;
     queue_done(w, *op, false, reason_code, flags, KILN_CAMERA_COMMIT_NONE, lease.endpoint, lease.player, lease.epoch, lease.revision, 0, text);
     if (op->type == Op::Apply) {

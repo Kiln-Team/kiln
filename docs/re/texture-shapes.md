@@ -103,8 +103,6 @@ the exact combinations in those packs and the ten dump states cannot be
 deduced from an executable. The optional clean-archive test in
 `tools/vfxcook/tests/test_material.py` prints the combinations by format and
 marks ambiguous same-hash references. No fixed stock list is assumed.
-On the clean client 27410447 it counts 121 shapes for 14,169 content hashes
-(12-30-2026), so the original table has room for seven more.
 
 ## Kiln's change
 

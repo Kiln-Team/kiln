@@ -381,6 +381,9 @@ std::atomic<bool> g_base_water_told{false};  // ... and that a base's got the bo
 bool g_fix_base_water = true;  // kiln/config/build.json "fixBaseWaterSave" (default on); set before the hook installs
 std::mutex g_mu;
 std::set<std::array<int32_t, 3>> g_chunks;  // Kiln-kept chunks (cell coordinates / 32)
+// The mods that keep chunks, by mod id, each with its part of g_chunks (since 1.0.2). A chunk in none of them has no known
+// mod: a record from before, or a native caller that named none.
+std::map<std::string, std::set<std::array<int32_t, 3>>, std::less<>> g_owners;
 std::string g_world;                         // world GUID text the set belongs to ("" = unknown yet)
 bool g_dirty = false;
 bool g_lifecycle_ok = false;
@@ -442,6 +445,100 @@ std::string current_world() {
 
 #endif
 
+// The set of `mod` ("" = no known mod: null).
+std::set<std::array<int32_t, 3>>* owned_by_locked(std::string_view mod) {
+    if (mod.empty()) return nullptr;
+    auto it = g_owners.find(mod);
+    if (it == g_owners.end()) it = g_owners.emplace(std::string(mod), std::set<std::array<int32_t, 3>>{}).first;
+    return &it->second;
+}
+
+void keep_locked(const std::array<int32_t, 3>& chunk, std::set<std::array<int32_t, 3>>* owned) {
+    if (g_chunks.insert(chunk).second) g_dirty = g_boxes_stale = true;
+    if (owned && owned->insert(chunk).second) g_dirty = true;  // the save's boxes do not depend on who keeps it
+}
+
+// "x,y,z,x,y,z,..."
+std::vector<std::array<int32_t, 3>> parse_chunks(const std::string& text) {
+    std::vector<int32_t> v;
+    std::stringstream in(text);
+    for (std::string tok; std::getline(in, tok, ',');) {
+        char* end = nullptr;
+        const long n = std::strtol(tok.c_str(), &end, 10);
+        if (end != tok.c_str()) v.push_back(static_cast<int32_t>(n));
+    }
+    std::vector<std::array<int32_t, 3>> out;
+    for (size_t i = 0; i + 2 < v.size(); i += 3) out.push_back({v[i], v[i + 1], v[i + 2]});
+    return out;
+}
+
+void append_chunks(std::string& s, const std::set<std::array<int32_t, 3>>& chunks) {
+    bool first = true;
+    for (const auto& c : chunks) {
+        s += first ? "" : ",";
+        s += std::to_string(c[0]) + "," + std::to_string(c[1]) + "," + std::to_string(c[2]);
+        first = false;
+    }
+}
+
+// A mod id as a JSON string, and back: the string that opens at s[at], with `at` moved behind it (false: not one).
+std::string quoted(const std::string& text) {
+    std::string s = "\"";
+    for (const char c : text) {
+        if (c == '"' || c == '\\') s += '\\';
+        if (static_cast<unsigned char>(c) >= 0x20) {
+            s += c;
+        } else {
+            char hex[8];
+            std::snprintf(hex, sizeof hex, "\\u%04x", static_cast<unsigned>(c));
+            s += hex;
+        }
+    }
+    return s + "\"";
+}
+bool parse_quoted(const std::string& s, size_t& at, std::string* out) {
+    for (++at; at < s.size(); ++at) {
+        if (s[at] == '"') return ++at, true;
+        if (s[at] != '\\') {
+            *out += s[at];
+            continue;
+        }
+        if (++at >= s.size()) return false;
+        if (s[at] == '"' || s[at] == '\\' || s[at] == '/') {
+            *out += s[at];
+            continue;
+        }
+        const std::string hex = s[at] == 'u' ? s.substr(at + 1, 4) : "";
+        if (hex.size() != 4 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+        const unsigned long c = std::strtoul(hex.c_str(), nullptr, 16);
+        if (c >= 0x80) return false;  // quoted() writes those as they are
+        *out += static_cast<char>(c);
+        at += 4;
+    }
+    return false;
+}
+
+// "owners": {"<mod id>": [x,y,z,...], ...}, behind "chunks" (since 1.0.2). Only chunks of "chunks" count. What cannot be
+// read ends it: the chunks left have no known mod, as in a file without this part.
+void read_owners_locked(const std::string& s, size_t at) {
+    at = s.find("\"owners\"", at);
+    if (at == std::string::npos) return;
+    at = s.find_first_not_of(" \t\r\n:", at + 8);
+    if (at == std::string::npos || s[at] != '{') return;
+    for (++at;;) {
+        at = s.find_first_not_of(" \t\r\n,", at);
+        std::string mod;
+        if (at == std::string::npos || s[at] != '"' || !parse_quoted(s, at, &mod)) return;
+        const size_t a = s.find_first_not_of(" \t\r\n:", at);
+        const size_t e = a == std::string::npos || s[a] != '[' ? std::string::npos : s.find(']', a);
+        if (e == std::string::npos) return;
+        if (auto* owned = owned_by_locked(mod))
+            for (const auto& c : parse_chunks(s.substr(a + 1, e - a - 1)))
+                if (g_chunks.contains(c)) owned->insert(c);
+        at = e + 1;
+    }
+}
+
 // One file per world: kiln/data/kiln.build/regions/<world GUID>.json (a game client hosts several worlds).
 void read_file_locked() {
     std::error_code ec;
@@ -450,31 +547,30 @@ void read_file_locked() {
     std::stringstream ss;
     ss << f.rdbuf();
     const std::string s = ss.str();
-    // tiny hand parser: {"format":1,"world":"<guid>","chunks":[x,y,z,x,y,z,...]}
+    // tiny hand parser: {"format":1,"world":"<guid>","chunks":[x,y,z,x,y,z,...],"owners":{"<mod id>":[x,y,z,...],...}}.
+    // Kiln 33.x reads the first "chunks" to its ] and nothing else: it must stay the list of every kept chunk.
     const size_t p = s.find("\"chunks\"");
     if (p == std::string::npos) return;
     const size_t a = s.find('[', p), e = a == std::string::npos ? a : s.find(']', a);
     if (e == std::string::npos) return;
-    std::vector<int32_t> v;
-    std::stringstream in(s.substr(a + 1, e - a - 1));
-    for (std::string tok; std::getline(in, tok, ',');) {
-        char* end = nullptr;
-        const long n = std::strtol(tok.c_str(), &end, 10);
-        if (end != tok.c_str()) v.push_back(static_cast<int32_t>(n));
-    }
-    for (size_t i = 0; i + 2 < v.size(); i += 3) g_chunks.insert({v[i], v[i + 1], v[i + 2]});
+    for (const auto& c : parse_chunks(s.substr(a + 1, e - a - 1))) g_chunks.insert(c);
+    read_owners_locked(s, e + 1);
 }
 
 void save_locked() {
     if (!g_dirty || g_file.empty()) return;
     std::string s = "{\n  \"format\": 1,\n  \"world\": \"" + g_world + "\",\n  \"chunk_cells\": 32,\n  \"chunks\": [";
+    append_chunks(s, g_chunks);
+    s += "]";
     bool first = true;
-    for (const auto& c : g_chunks) {
-        s += first ? "" : ",";
-        s += std::to_string(c[0]) + "," + std::to_string(c[1]) + "," + std::to_string(c[2]);
+    for (const auto& [mod, chunks] : g_owners) {
+        if (chunks.empty()) continue;
+        s += (first ? ",\n  \"owners\": {\n    " : ",\n    ") + quoted(mod) + ": [";
+        append_chunks(s, chunks);
+        s += "]";
         first = false;
     }
-    s += "]\n}\n";
+    s += first ? "\n}\n" : "\n  }\n}\n";
     std::error_code ec;
     std::filesystem::create_directories(g_file.parent_path(), ec);
     std::filesystem::path tmp = g_file;
@@ -498,6 +594,7 @@ void save_locked() {
 void close_locked() {
     save_locked();  // same best-effort atomic flush used on a known-identity switch
     g_chunks.clear();
+    g_owners.clear();
     g_world.clear();
     g_file.clear();
     g_next_unknown_warning = {};
@@ -534,17 +631,21 @@ void load_locked() {
         close_locked();
         return;
     }
-    std::set<std::array<int32_t, 3>> pending;
-    if (g_world.empty()) pending.swap(g_chunks);
+    decltype(g_chunks) pending;
+    decltype(g_owners) pending_owners;
+    if (g_world.empty()) pending.swap(g_chunks), pending_owners.swap(g_owners);
     else save_locked();
     g_chunks.clear();
+    g_owners.clear();
     g_world = w;
     g_next_unknown_warning = {};
     g_file = g_dir.empty() ? std::filesystem::path{} : g_dir / (w + ".json");
     read_file_locked();
     const size_t loaded = g_chunks.size();
-    for (const auto& c : pending) g_chunks.insert(c);
-    g_dirty = g_chunks.size() != loaded;
+    g_dirty = false;
+    for (const auto& c : pending) keep_locked(c, nullptr);
+    for (const auto& [mod, chunks] : pending_owners)
+        for (const auto& c : chunks) keep_locked(c, owned_by_locked(mod));
     g_boxes_stale = true;
     g_last_log = {};
     g_plan = {};  // the old world's region list is not this world's (kept_chunks reads it; the next save plans again anyway)
@@ -1239,39 +1340,38 @@ bool regions_lifecycle_safe() {
     return g_lifecycle_ok;
 }
 
-void regions_keep(const int32_t origin[3], const uint32_t dims[3]) {
+void regions_keep(const int32_t origin[3], const uint32_t dims[3], std::string_view mod) {
     if (!F.persist) return;
     std::lock_guard lock(g_mu);
     load_locked();
-    const size_t before = g_chunks.size();
+    auto* owned = owned_by_locked(mod);
     auto chunk = [](int64_t c) { return static_cast<int32_t>(c >= 0 ? c / kChunk : -((-c + kChunk - 1) / kChunk)); };
     for (int32_t z = chunk(origin[2]); z <= chunk(static_cast<int64_t>(origin[2]) + dims[2] - 1); ++z)
         for (int32_t y = chunk(origin[1]); y <= chunk(static_cast<int64_t>(origin[1]) + dims[1] - 1); ++y)
             for (int32_t x = chunk(origin[0]); x <= chunk(static_cast<int64_t>(origin[0]) + dims[0] - 1); ++x)
-                g_chunks.insert({x, y, z});
-    if (g_chunks.size() != before) g_dirty = g_boxes_stale = true;
+                keep_locked({x, y, z}, owned);
 }
 
 // write_blocks (since 0.2.0-dev.32.18): the chunks of every committed block, under one lock and one dirty mark, instead
 // of a regions_keep per block.
-void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge) {
+void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge, std::string_view mod) {
     if (!F.persist || origins.empty() || edge == 0) return;
     std::lock_guard lock(g_mu);
     load_locked();
-    const size_t before = g_chunks.size();
+    auto* owned = owned_by_locked(mod);
     auto chunk = [](int64_t c) { return static_cast<int32_t>(c >= 0 ? c / kChunk : -((-c + kChunk - 1) / kChunk)); };
     for (const auto& o : origins)
         for (int32_t z = chunk(o[2]); z <= chunk(static_cast<int64_t>(o[2]) + edge - 1); ++z)
             for (int32_t y = chunk(o[1]); y <= chunk(static_cast<int64_t>(o[1]) + edge - 1); ++y)
                 for (int32_t x = chunk(o[0]); x <= chunk(static_cast<int64_t>(o[0]) + edge - 1); ++x)
-                    g_chunks.insert({x, y, z});
-    if (g_chunks.size() != before) g_dirty = g_boxes_stale = true;
+                    keep_locked({x, y, z}, owned);
 }
 
-size_t regions_release(const int32_t origin[3], const uint32_t dims[3]) {
+RegionRelease regions_release(const int32_t origin[3], const uint32_t dims[3], std::string_view mod, bool every_mod) {
     std::lock_guard lock(g_mu);
     load_locked();
-    size_t n = 0;
+    RegionRelease r;
+    const auto own = g_owners.find(mod);
     for (auto it = g_chunks.begin(); it != g_chunks.end();) {
         const auto& c = *it;
         bool in = true;
@@ -1279,15 +1379,26 @@ size_t regions_release(const int32_t origin[3], const uint32_t dims[3]) {
             const int64_t lo = static_cast<int64_t>(c[a]) * kChunk, hi = lo + kChunk;
             if (hi <= origin[a] || lo >= static_cast<int64_t>(origin[a]) + dims[a]) in = false;
         }
-        if (in) {
-            it = g_chunks.erase(it);
-            ++n;
-        } else {
+        if (!in) {
             ++it;
+            continue;
         }
+        if (own != g_owners.end() && own->second.erase(c)) g_dirty = true;
+        bool others = false;
+        for (auto& [id, chunks] : g_owners) {
+            if (every_mod) chunks.erase(c);
+            else if ((others = chunks.contains(c))) break;
+        }
+        if (others) {
+            ++r.kept_by_others;
+            ++it;
+            continue;
+        }
+        it = g_chunks.erase(it);
+        ++r.released;
+        g_dirty = g_boxes_stale = true;
     }
-    if (n) g_dirty = g_boxes_stale = true;
-    return n;
+    return r;
 }
 
 void regions_flush() {

@@ -69,6 +69,9 @@ public static class GameLanguage
         "cs-cz", "da-dk", "fi-fi", "el-gr", "hu-hu", "no-no", "nb-no", "ro-ro", "sv-se", "uk-ua",
     ];
 
+    /// <summary>Every key <see cref="Current"/> can be.</summary>
+    internal static IReadOnlyList<string> All { get; } = Keys[1..];
+
     /// <summary>"de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).</summary>
     public static string Current => KeyOf(Ui.Screens.Current.LanguageId);
 
@@ -273,8 +276,14 @@ public readonly record struct CraftingScreen(bool AtStation, uint Workshop, uint
     /// <summary>On a factory screen, the station's entity: the entity the game's screen is about (play data +0x2c50). Entities
     /// the game replicates have the server's ids, so a mod's server half can find the station by it (check that the player is
     /// near it before acting). <see cref="EntityId.None"/> elsewhere and on a build where Kiln does not read it. Since
-    /// 0.2.0-dev.29.15.</summary>
+    /// 0.2.0-dev.29.15. Since 1.0 also on the Gem Forge's screen: the forge.</summary>
     public EntityId Station { get; init; }
+
+    /// <summary>The Gem Forge's own screen (<see cref="HudScreen.ShroudForge"/>), as a panel with
+    /// <see cref="CraftingPanelOptions.AtGemForge"/> gets it: no crafting menu is open there, so <see cref="Recipe"/> is 0 and
+    /// <see cref="GameScreen.Crafting"/> stays null. <see cref="Workshop"/> is the workshop the forge crafts for: the Workbench's in the
+    /// game's data, or the one of recipes at <c>"gem-forge"</c> while a mod has one. Since 1.0.</summary>
+    public bool IsGemForge { get; init; }
 }
 
 /// <summary>The game screen of the last UI frame. <c>StationWorkshop</c>: the workshop id of the crafting station the
@@ -294,7 +303,8 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
 
     /// <summary>The entity the open screen is about, on the screens the game draws as a chest-style transfer screen: a storage
     /// chest's (<see cref="HudScreen.StorageChest"/>, <see cref="HudScreen.CommerceProductChest"/>) and a production
-    /// station's (<see cref="HudScreen.FactoryCrafting"/>, also <see cref="CraftingScreen.Station"/>). Entities the game
+    /// station's (<see cref="HudScreen.FactoryCrafting"/>, also <see cref="CraftingScreen.Station"/>), and since 1.0 the Gem
+    /// Forge's (<see cref="HudScreen.ShroudForge"/>). Entities the game
     /// replicates have the server's ids: send it to your server half, which checks the player may use it and is near it
     /// before acting. <see cref="EntityId.None"/> on other screens, on a build where Kiln does not read it, and for the frame or
     /// two before the game names it (a later change of it is a screen change: <see cref="Ui.Screens.Changed"/>). Since
@@ -318,8 +328,8 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
     internal static bool PopupOpenAt(ulong frame, UiNative.Popups? popups) =>
         popups is { } p && (p.Flags & ~UiNative.PopupTooltip) != 0 && frame != 0 && (p.Frame == frame || p.Frame == frame + 1);
 
-    /// <summary>The HUD screens whose <see cref="Target"/> Kiln reads (the chest-style transfer screen's three modes).</summary>
-    internal static bool TargetScreen(HudScreen h) => h is HudScreen.StorageChest or HudScreen.CommerceProductChest or HudScreen.FactoryCrafting;
+    /// <summary>The HUD screens whose <see cref="Target"/> Kiln reads (the chest-style transfer screen's three modes, the Gem Forge's).</summary>
+    internal static bool TargetScreen(HudScreen h) => h is HudScreen.StorageChest or HudScreen.CommerceProductChest or HudScreen.FactoryCrafting or HudScreen.ShroudForge;
 
     /// <summary>The game's text language key ("de-de", ...).</summary>
     public string Language => GameLanguage.KeyOf(LanguageId);
@@ -416,8 +426,8 @@ public static class Screens
 {
     private static StrongBox<GameScreen> _current = new(GameScreen.None);  // replaced whole: readers never see a torn value
     private static ulong _screenHandle, _tickHandle;
-    private static readonly OwnedList<Action<GameScreen, GameScreen>> Handlers = new();
-    private static readonly OwnedList<Action<GameScreen>> TickHandlers = new();
+    private static readonly OwnedList<Action<GameScreen, GameScreen>> Handlers = new("Ui.Screens.Changed");
+    private static readonly OwnedList<Action<GameScreen>> TickHandlers = new("Ui.Screens.UiTick");
 
     /// <summary>The screen kiln.ui reads from the game's UI (any thread). <see cref="GameScreen.None"/> when not available.</summary>
     [AnyThread]
@@ -572,6 +582,8 @@ public static class Screens
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf hud lines: {e}"); }
             try { EmfCanvases.Tick(); }  // kiln-emf's canvases (kiln.emf.canvas): the copy, and the frame handler while one exists
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf canvases: {e}"); }
+            try { EmfWindows.Tick(); }  // a Lua mod's window in the game's look (kiln.emf.window): the claim, the copy, the screen
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf windows: {e}"); }
             try { GameScreenRowsRuntime.Tick(cur); }  // Ui.GameScreenRows: presses, then the rows on the game's screen
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game screen rows: {e}"); }
             foreach (var (h, owner) in TickHandlers.Snapshot()) UiModCalls.Invoke(owner, h, cur, "Ui.Screens.UiTick");
@@ -612,7 +624,7 @@ public sealed class MenuEntry : IDisposable
 
     /// <summary>The menu the entry is in.</summary>
     public MenuLocation Location { get; }
-    /// <summary>Where the entry sits: lower first (see <see cref="Ui.Menus.Add"/>).</summary>
+    /// <summary>Where the entry sits: lower first (see <see cref="Menus.Add"/>).</summary>
     public int Order { get; }
     internal ModContext? Owner { get; }
 
@@ -663,7 +675,7 @@ public static unsafe partial class Ui
 {
 /// <summary>Entries in the game's own menus (Forge: adding buttons in ScreenEvent.Init): <c>Ui.Menus.Add</c>.</summary>
 [ClientOnly]
-public static class Menus
+public static partial class Menus
 {
     private static readonly object Lock = new();
     private static readonly Dictionary<ulong, MenuEntry> Entries = new();
@@ -676,14 +688,17 @@ public static class Menus
     /// server, unsupported build). The game's menus do not scroll by themselves. By default (the player's Kiln setting
     /// <c>modEntries</c>: Auto, Few, Always, Never) the pause menu draws every entry where Kiln can make it scroll,
     /// and a menu that cannot scroll draws mods' entries only while it has at most 3 of them; an entry that is not
-    /// drawn is chosen from Kiln's Mods page ("Menu entries") instead, and <c>OnClick</c> runs the same way.</summary>
+    /// drawn is chosen from Kiln's Mods page ("Menu entries") instead, and <c>OnClick</c> runs the same way. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds nothing and returns null
+    /// (since 1.0).</summary>
     public static MenuEntry? Add(MenuLocation where, UiText text, Action onClick, int order = 0)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(onClick);
+        if (!ModContext.TryCaller("Ui.Menus.Add", null, out var owner, onClick)) return null;  // a late call adds nothing, not even as Kiln's own
         UiEngine.EnsureStarted();
         if (!UiNative.HasGameUi) return null;
-        var e = new MenuEntry(where, text, onClick, order, UiModCalls.Caller);
+        var e = new MenuEntry(where, text, onClick, order, owner);
         ulong h = 0;
         var label = text.ToString();
         var rc = UiNative.T->MenuAdd(0, (uint)where, order, Utf8.Of(label), &OnEntry, null, &h);
@@ -709,13 +724,16 @@ public static class Menus
     /// is on and no mod hid it, so a mod setting this to <c>true</c> never shows an entry the player hid. The Kiln menu's key
     /// still opens the menu while the entry is hidden. Mods' own entries (<see cref="Add"/>) are not affected by either.
     /// <para>Reading it answers whether the entry shows now: false while any mod hides it or the player turned it off
-    /// (since 0.2.0-dev.33.23; it could only be set before).</para></remarks>
+    /// (since 0.2.0-dev.33.23; it could only be set before).</para>
+    /// <para>A late set (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) changes nothing
+    /// (since 1.0).</para></remarks>
     public static bool KilnEntryVisible
     {
         get => KilnEntryShown;
         set
         {
-            var mod = UiModCalls.Caller;
+            // a late set hides nothing and takes back no hide, not even Kiln's own (a hide with no mod's call)
+            if (!UiModCalls.TryOwner("Ui.Menus.KilnEntryVisible", out var mod)) return;
             SetModEntryHidden(mod, !value);
             if (!value) UiModCalls.Watch(mod);  // its unload takes its hide back (UiEngine.Retire -> RemoveOwnedBy)
         }
@@ -810,6 +828,7 @@ public static class Menus
 
     internal static void RemoveOwnedBy(ModContext mod)
     {
+        PlayMenuEntry.Retire(mod);
         SetModEntryHidden(mod, false);  // its hide of Kiln's own entry, if it had one
         MenuEntry[] mine;
         lock (Lock) mine = Entries.Values.Where(e => ReferenceEquals(e.Owner, mod)).ToArray();

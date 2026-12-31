@@ -27,6 +27,9 @@ internal static class GateNet
     /// players' positions only.</summary>
     internal static IGateIdentity Identity { get; set; } = new PlayersOnly();
 
+    // Kiln.Pets supplies this on the server tick. Like Identity, it is read only for a matching request.
+    internal static Func<string, string?, GatePetTarget?>? PetOf { get; set; }
+
     private sealed class PlayersOnly : IGateIdentity
     {
         public WorldPosition? PositionOf(EntityId entity)
@@ -74,6 +77,7 @@ internal static class GateNet
     {
         if (_started) return;
         _started = true;
+        using var noModFlow = ModAttribution.WithoutModFlow();  // a first use inside a mod's call: no late call of Kiln's own
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // the channel and the tick are Kiln's
         try

@@ -32,6 +32,35 @@ public sealed class CameraTests
 
     private static CameraOverride Lens(float degrees = 40) => new(Lens: new CameraLens(degrees));
 
+    [Fact]
+    public void LocalLevelViewFollowsTheConfirmedRevision()
+    {
+        using var kiln = Started(out var mod);
+        var q = new CameraOverride(Duration: Minute)
+        {
+            CutAbove = 12.6f, CutSlope = new(123456.789, -2, .25f, -.125f), DetailCenter = new(-1.25, 10, 170), DetailRadius = 120
+        };
+        Assert.NotEmpty(default(CameraCutSlope).DisplayName);
+        foreach (var invalid in new[] { q with { CutAbove = null }, q with { CutSlope = new(double.NaN, 0, 0, 0) },
+                     q with { CutSlope = new(0, 0, 0, float.PositiveInfinity) } })
+            Assert.Throws<ArgumentException>(() => CameraRequests.Build(invalid, CameraEndpoint.Local, default, "test"));
+        kiln.Capabilities.Override("camera.local_detail", false, "one focus missing");
+        Assert.Equal("camera.local_detail", Assert.Throws<KilnUnavailableException>(() => Sync(kiln, mod, () => Camera.SetLocal(q))).Capability);
+        kiln.Capabilities.ClearOverride("camera.local_detail");
+        var task = kiln.As(mod, () => Camera.SetLocal(q));
+        kiln.Step();
+        var lease = task.Result.Lease;
+        Assert.Equal(q, Camera.InfoOf(lease)!.Request);
+        var revision = kiln.As(mod, () => Camera.Update(lease, Lens()));
+        Assert.Equal(q, Camera.InfoOf(lease)!.Request);
+        kiln.Step();
+        Assert.True(revision.Result.Ok);
+        Assert.Null(Camera.InfoOf(lease)!.Request.DetailCenter);
+        Assert.Null(Camera.InfoOf(lease)!.Request.CutAbove);
+        Assert.Null(Camera.InfoOf(lease)!.Request.CutSlope);
+        Assert.Null(Camera.InfoOf(lease)!.Request.DetailRadius);
+    }
+
     private static CameraPose At(double x) => new(new WorldPosition(x, 10, 0), Quaternion.Identity);
 
     // Runs `call` as code of a mod context the host would make (owner 77), for a harness that has loaded no mod yet.
@@ -217,20 +246,22 @@ public sealed class CameraTests
         Assert.Equal("camera.local_pose", Assert.Throws<KilnUnavailableException>(() => Sync(kiln, mod, () => Camera.SetLocal(path))).Capability);
         var follow = new CameraOverride(Profile: new CameraProfile(EntityId.None, 8, Vector3.Zero), Lens: new CameraLens(70));
         Assert.Equal("camera.local_profile", Assert.Throws<KilnUnavailableException>(() => Sync(kiln, mod, () => Camera.SetLocal(follow))).Capability);
-        Assert.Equal(CameraCapability.LocalFov | CameraCapability.LocalShake, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
+        Assert.Equal(CameraCapability.LocalFov | CameraCapability.LocalShake | CameraCapability.LocalAim | CameraCapability.LocalCut | CameraCapability.LocalDetail, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
         kiln.Capabilities.ClearOverride("camera.local_pose");
         kiln.Capabilities.ClearOverride("camera.local_profile");
-        const CameraCapability parts = CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake;
-        Assert.Equal(parts | CameraCapability.LocalCloser | CameraCapability.LocalMotion | CameraCapability.LocalTilt | CameraCapability.LocalTurn | CameraCapability.LocalKick, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
+        const CameraCapability parts = CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake
+            | CameraCapability.LocalAim | CameraCapability.LocalCut | CameraCapability.LocalDetail;
+        Assert.Equal(parts | CameraCapability.LocalCloser | CameraCapability.LocalMotion | CameraCapability.LocalTilt | CameraCapability.LocalTurn | CameraCapability.LocalTurnWhileLooking | CameraCapability.LocalKick, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
         // a follow camera that comes closer, goes by its target's movement, leans, trembles or turns further needs no row of its own: without it the profile
         // works as before, and the bit says so
         kiln.Capabilities.Override("camera.local_closer", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_motion", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_tilt", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_turn", false, "switched off by the test");
+        kiln.Capabilities.Override("camera.local_turn_while_looking", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_kick", false, "switched off by the test");
         Assert.Equal(parts, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
-        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer, BySpeed = [new(20), new(45, 2.5f, 14) { TrembleMetres = 0.03f }], Lead = new(), Tilt = new(), Turn = new() { PitchDegrees = -40 } } };
+        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer, BySpeed = [new(20), new(45, 2.5f, 14) { TrembleMetres = 0.03f }], Lead = new(), Tilt = new(), Turn = new() { PitchDegrees = -40, WhileLooking = 0.4f } } };
         var held = kiln.As(mod, () => Camera.Update(lens.Result.Lease, closer));
         kiln.Step();
         Assert.True(held.Result.Ok);
@@ -238,6 +269,7 @@ public sealed class CameraTests
         kiln.Capabilities.ClearOverride("camera.local_motion");
         kiln.Capabilities.ClearOverride("camera.local_tilt");
         kiln.Capabilities.ClearOverride("camera.local_turn");
+        kiln.Capabilities.ClearOverride("camera.local_turn_while_looking");
         kiln.Capabilities.ClearOverride("camera.local_kick");
         Assert.Equal(CameraCapability.ServerMode, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.ServerMode)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Camera.GetCapabilities((CameraEndpoint)9)));
@@ -271,7 +303,7 @@ public sealed class CameraTests
         Assert.True(Is("camera.remote"));   // the kit models a server's requests for players it made Kiln clients
         Assert.False(Is("camera.resource_profile"));
         // the local aggregate goes with the last local part; the server aggregate still has the mode lock
-        foreach (var row in new[] { "camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake" })
+        foreach (var row in new[] { "camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake", "camera.local_cut", "camera.local_detail" })
             kiln.Capabilities.Override(row, false, "switched off by the test");
         kiln.Step(25);   // the rows are reported again every 25 steps
         Assert.False(Is("camera.local"));
@@ -293,20 +325,20 @@ public sealed class CameraTests
     {
         using var kiln = Started(out _);
         kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local));
-        string[] parts = ["camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake"];
+        string[] parts = ["camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake", "camera.local_cut", "camera.local_detail"];
         void Side(string row) => kiln.Run(() => Capabilities.Report(row, CapabilityState.Unavailable, CapabilityReason.WrongSide,
             "the local camera of a game client"));
         try
         {
-            foreach (var row in parts[..3]) Side(row);
-            kiln.Capabilities.Override(parts[3], false, "switched off by the test");
+            foreach (var row in parts[..^1]) Side(row);
+            kiln.Capabilities.Override(parts[^1], false, "switched off by the test");
             kiln.Step(25);
             var local = kiln.Run(() => Capabilities.Get("camera.local"));
             Assert.Equal(CapabilityState.Unavailable, local.State);
             Assert.Equal(CapabilityReason.ServiceMissing, local.Reason);
             Assert.Equal("no camera.local_* row is on", local.ReasonText);
-            kiln.Capabilities.ClearOverride(parts[3]);
-            Side(parts[3]);
+            kiln.Capabilities.ClearOverride(parts[^1]);
+            Side(parts[^1]);
             kiln.Step(25);
             local = kiln.Run(() => Capabilities.Get("camera.local"));
             Assert.Equal(CapabilityReason.WrongSide, local.Reason);
@@ -323,7 +355,7 @@ public sealed class CameraTests
     }
 
     [Fact]
-    public void A_mode_lock_is_not_a_local_request_and_the_reserved_policy_is_refused()
+    public void A_mode_lock_is_not_a_local_request_and_takes_StockMode_only()
     {
         using var kiln = Started(out var mod);
         var mode = new CameraOverride(Mode: new CameraModeRequest(CameraMode.PlayerCameraSitting), InputPolicy: CameraInputPolicy.StockMode);
@@ -332,14 +364,51 @@ public sealed class CameraTests
         Assert.Equal((false, CameraReason.WrongEndpoint, 0ul), (local.Result.Ok, local.Result.ReasonCode, local.Result.Lease.Value));
         Assert.NotNull(local.Result.Reason);
         Assert.Empty(kiln.Camera.Calls);
-        var aim = kiln.As(mod, () => Camera.SetLocal(Lens() with { InputPolicy = CameraInputPolicy.AimToo }));
+        // AimToo on a mode lock: the stock mode already moves the game's own camera and aim (StockMode)
+        var aimLock = kiln.As(mod, () => Camera.Set(Player, mode with { InputPolicy = CameraInputPolicy.AimToo }));
         kiln.Step();
-        Assert.Equal((false, CameraReason.InputPolicyUnsupported), (aim.Result.Ok, aim.Result.ReasonCode));
+        Assert.Equal((false, CameraReason.InputPolicyUnsupported), (aimLock.Result.Ok, aimLock.Result.ReasonCode));
         Assert.Empty(kiln.Camera.Leases);
         // the server's entry takes a mode lock as SetMode does
         var set = kiln.As(mod, () => Camera.Set(Player, mode));
         kiln.Step();
         Assert.Equal((true, CameraEndpoint.ServerMode), (set.Result.Ok, set.Result.Lease.Endpoint));
+    }
+
+    [Fact]
+    public void AimToo_needs_camera_local_aim_here_and_the_aim_bit_of_a_remote_client()
+    {
+        using var kiln = Started(out var mod);
+        // a local AimToo request is a visual request: answered for the client frame that showed it (and the input took it)
+        var aim = kiln.As(mod, () => Camera.SetLocal(Lens() with { InputPolicy = CameraInputPolicy.AimToo }));
+        kiln.Step();
+        Assert.Equal((true, CameraCommitScope.ClientFrame, CameraEndpoint.Local), (aim.Result.Ok, aim.Result.CommitScope, aim.Result.Lease.Endpoint));
+        var end = kiln.As(mod, () => Camera.End(aim.Result.Lease));
+        kiln.Step();
+        Assert.True(end.Result.Ok);
+        // no input path in this client: unavailable at once, and the row is named; VisualOnly is not touched
+        kiln.Capabilities.Override("camera.local_aim", false, "switched off by the test");
+        Assert.Equal("camera.local_aim",
+            Assert.Throws<KilnUnavailableException>(() => Sync(kiln, mod, () => Camera.SetLocal(Lens() with { InputPolicy = CameraInputPolicy.AimToo }))).Capability);
+        Assert.Equal(CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake |
+            CameraCapability.LocalCloser | CameraCapability.LocalMotion | CameraCapability.LocalKick | CameraCapability.LocalTilt | CameraCapability.LocalTurn | CameraCapability.LocalTurnWhileLooking | CameraCapability.LocalCut | CameraCapability.LocalDetail,
+            kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
+        var plain = kiln.As(mod, () => Camera.SetLocal(Lens()));
+        kiln.Step();
+        Assert.True(plain.Result.Ok);
+        Assert.Equal("camera.local_aim",
+            Assert.Throws<KilnUnavailableException>(() => Sync(kiln, mod, () => Camera.Update(plain.Result.Lease, Lens(50) with { InputPolicy = CameraInputPolicy.AimToo }))).Capability);
+        kiln.Capabilities.ClearOverride("camera.local_aim");
+        // a server's AimToo for a player: that player's client must offer the aim bit, as for any part
+        kiln.Camera.KilnClient(Player);   // the four parts, no aim
+        var noAim = kiln.As(mod, () => Camera.Set(Player, Lens() with { InputPolicy = CameraInputPolicy.AimToo }));
+        kiln.Step();
+        Assert.Equal((false, CameraReason.ClientCapability), (noAim.Result.Ok, noAim.Result.ReasonCode));
+        kiln.Camera.KilnClient(Player, 30 | (ulong)CameraCapability.LocalAim);
+        Assert.Equal(CameraCapability.Remote | (CameraCapability)30 | CameraCapability.LocalAim, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Remote, Player)));
+        var remote = kiln.As(mod, () => Camera.Set(Player, Lens() with { InputPolicy = CameraInputPolicy.AimToo }));
+        kiln.Step();
+        Assert.Equal((true, CameraEndpoint.Remote, CameraCommitScope.ClientFrame), (remote.Result.Ok, remote.Result.Lease.Endpoint, remote.Result.CommitScope));
     }
 
     [Fact]

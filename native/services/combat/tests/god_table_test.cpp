@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Player ids can be reused. Keep the mod's hold, but do not give the previous player's health to the next one.
+// god_table.h: a player who leaves (or a new player in the slot) takes no one's god mode with them or into the slot.
 #include "../god_table.h"
 #include "../heal_math.h"
 #include "../../play_clock.h"
@@ -20,7 +20,7 @@ void check(bool ok, const char* what) {
 using Owner = uint32_t;
 constexpr Owner kGate = ~Owner{0};
 
-using kc::god_player_change;
+using kc::god_player_gone;
 using kc::GodHold;
 constexpr KilnOwner kGateGodHolder = ~KilnOwner{0};
 std::unordered_map<uint32_t, std::unordered_map<KilnOwner, GodHold>> g_god;
@@ -56,9 +56,12 @@ KilnPlayersApi players{};
 const KilnPlayersApi* g_god_players = &players;
 }  // namespace
 namespace kiln::retire { bool gone(KilnOwner) { return false; } }
+namespace kc::gatebind {
+std::vector<KilnOwner> released;
+void god_hold(KilnOwner o, uint32_t, bool) { released.push_back(o); }
+}
 namespace {
-unsigned warnings = 0;
-#define LOGW(...) (++warnings)
+#define LOGI(...) ((void)0)
 #include "god_under_test.h"
 }  // namespace
 
@@ -69,15 +72,21 @@ int main() {
     floor[3] = 120;
     god[4] = {{7, {}}};
     floor[4] = 80;
-    check(kc::god_player_change(god, floor, 3u, kGate, 1) == 2 && god[3].size() == 2 && floor[3] == INT32_MIN,
-          "both mod holds survive but the previous health does not");
+    auto gone = kc::god_player_gone(god, floor, 3u, kGate, 1);
+    std::sort(gone.begin(), gone.end());
+    check(!god.count(3) && !floor.count(3), "player 3 left: nobody holds god mode on the slot, no floor is kept");
+    check((gone == std::vector<Owner>{7, 9}), "both mods that held it are named (their Gate pins end)");
     check(god.count(4) && god[4].count(7) && floor[4] == 80, "another player keeps theirs");
-    god[5] = {{kGate, {}}};
+
+    // the Gate's own holder (a pin keyed by the slot, the Gate decides) stays; the mods' holders go
+    god[5] = {{7, {}}, {kGate, {}}};
     floor[5] = 50;
-    check(!kc::god_player_change(god, floor, 5u, kGate, 1) && god[5].count(kGate) && floor[5] == 50,
-          "the Gate manages its own holder and floor");
-    check(!kc::god_player_change(god, floor, 6u, kGate, 1) && !god.count(6) && !floor.count(6),
-          "a player without god mode changes nothing");
+    gone = kc::god_player_gone(god, floor, 5u, kGate, 1);
+    check(god.count(5) && god[5].size() == 1 && god[5].count(kGate) && floor.count(5), "the Gate's holder and its floor stay");
+    check((gone == std::vector<Owner>{7}), "only the mod is named");
+
+    gone = kc::god_player_gone(god, floor, 6u, kGate, 1);
+    check(gone.empty() && god.size() == 2, "a player without god mode changes nothing");
     players.last_seq = []() -> uint64_t { return seq; };
     KilnPlayerEvent ev{};
     ev.player.entity = 3;
@@ -101,28 +110,15 @@ int main() {
     ev.kind = KILN_PLAYER_JOINED;
     ev.seq = seq;
     god_on_player(&ev, nullptr);
-    check(g_god_count == 1 && g_god[3].count(8) && g_god[3].count(7) && g_god_floor[3] == 20 &&
-              warnings == 1, "a quick replacement keeps both mod holds and only the new floor, with a warning");
+    check(g_god_count == 1 && g_god[3].count(8) && !g_god[3].count(7) && g_god_floor[3] == 20 &&
+              kc::gatebind::released == std::vector<KilnOwner>{7}, "a quick replacement keeps only the new hold and floor");
     current = 12;
     after_roster(nullptr, nullptr);
     check(current == 20, "the later Pre restores only the new occupant's floor");
     ev.kind = KILN_PLAYER_LEFT;
     ev.seq = ++seq;
     god_on_player(&ev, nullptr);
-    check(g_god_count == 1 && g_god[3].size() == 2, "a leave does not release either mod's hold");
-    t_set_invulnerable(8, 3, false);
-    current = 6;
-    ev.kind = KILN_PLAYER_JOINED;
-    ev.seq = ++seq;
-    god_on_player(&ev, nullptr);
-    after_roster(nullptr, nullptr);
-    check(g_god_count == 1 && g_god[3].count(7) && current == 6 && warnings == 2, "a hold survives rejoin without healing to the previous floor");
-    current = 4;
-    after_roster(nullptr, nullptr);
-    check(current == 6, "the rejoined player's own floor is enforced");
-    t_set_invulnerable(7, 3, false);
-    check(!g_god_count && !g_god_floor.count(3), "the last mod release clears both the hold and floor");
-    current = 20;
+    check(!g_god_count && !g_god_floor.count(3), "the replacement's leave ends that hold too");
     t_set_invulnerable(8, 2000, true);
     current = 5;
     god_floors();

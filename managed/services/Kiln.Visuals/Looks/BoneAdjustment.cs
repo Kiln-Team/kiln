@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-// BoneAdjustment (0.2.0-dev.33.46, experimental KILNX037): what a character's own look changes about one bone of a mod's
+// BoneAdjustment (0.2.0-dev.33.46): what a character's own look changes about one bone of a mod's
 // bone set (BodyShape.OwnBones). It is part of the body shape: the server keeps it with the look by the bone's full name
 // (LookBoneValue below is the saved form), finds the bone's number (OwnBoneNames.cs), sends it to Kiln clients on
 // kiln:own-bone-shapes (OwnBoneShapeSync.cs), and native lays it over the bone's clips and below the turns by code.
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json.Serialization;
@@ -13,12 +12,11 @@ namespace Kiln;
 /// <summary>
 /// What a character's look changes about one bone of a mod's own (<see cref="BodyShape.OwnBones"/>): a longer ear, a horn turned
 /// outward. It is added to the bone as the mod made it, below its parent and above the clips that play on it. Immutable; change
-/// it with <c>with</c>. Since 0.2.0-dev.33.46 (mod API 0.2.86, experimental, not yet seen in a real game).
+/// it with <c>with</c>. Since 0.2.0-dev.33.46 (mod API 0.2.86, not yet seen in a real game).
 /// </summary>
 /// <remarks>The fields mean what they mean in a <see cref="BoneTurn"/> that adds to the pose at full weight. A bone's
 /// <see cref="Scale"/> is handed on to the bones that hang on it: give an uneven one (three different numbers) to the last bone of
 /// a line only, else the bones below it are skewed.</remarks>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneAdjustment
 {
     internal const float MaxOffset = 100f;

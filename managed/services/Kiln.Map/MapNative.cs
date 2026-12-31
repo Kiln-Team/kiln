@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Mirrors of native/core/abi/services/kiln_map.h (kiln.map through the v5 tail, MapLayersNative and MapCanvasNative) and kiln_markers_map.h (kiln.markers.map
-// v1 and v2, kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests, MapControlTests) against the headers' layouts.
+// v1 to v4, kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests, MapControlTests) against the headers' layouts.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -245,6 +245,60 @@ internal static unsafe class MapNative
         public delegate* unmanaged[Cdecl]<ulong, GameRule*, uint, int> SetGameRules;
         public delegate* unmanaged[Cdecl]<GameRow*, uint, uint*, ulong*, int> GameRows;
         public delegate* unmanaged[Cdecl]<GameRowDetail*, uint, uint*, ulong*, int> GameRowsDetail;
+        // v4 (1.0): check Header.Size first (M4)
+        public delegate* unmanaged[Cdecl]<ulong, double, int> SetPinScale;
+        public delegate* unmanaged[Cdecl]<double*, int> PinScale;
+        // v5 (1.0): check Header.Size first (M5)
+        public delegate* unmanaged[Cdecl]<ulong, uint, MarkerRule*, uint, int> SetMarkerRules;
+        public delegate* unmanaged[Cdecl]<MarkerRuleHit*, uint, uint*, ulong*, int> MarkerRuleHits;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> WatchHidden;
+        public delegate* unmanaged[Cdecl]<ulong, MarkerKind*, uint*, int> AddKind;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> RemoveKind;
+        public delegate* unmanaged[Cdecl]<MarkerKind*, uint, uint*, int> Kinds;
+        public delegate* unmanaged[Cdecl]<uint, uint, int> SetKindOn;
+        public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<uint, uint, uint, void*, void>, void*, int> SubscribeKindFilter;
+        public delegate* unmanaged[Cdecl]<ulong, uint, ulong*, int> MarkerRulesOrder;
+    }
+
+    public const int MarkerRulesMax = 4096, MarkerKindsMax = 64;
+    public const uint MatchEntity = 1, MatchPosition = 2, MatchType = 4, MatchLoca = 8, MatchVisibility = 16;
+    public const uint KindInFilter = 1, KindAboveFog = 2, KindImage = 4, KindDot = 8, KindListed = 16;
+
+    /// <summary>KilnMarkerRule (kiln.markers.map v5).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MarkerRule
+    {
+        public uint Size, Match, Look;
+        public int Priority;
+        public uint Entity, Type, LocaId, Visibility;
+        public double X, Y, Z;
+        public float Radius, Opacity, Scale;
+        public uint Rgba, Icon, Reserved;
+        public Guid Image;
+        public fixed byte Title[136];
+    }
+
+    /// <summary>KilnMarkerRuleHit (kiln.markers.map v5).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MarkerRuleHit
+    {
+        public uint Size, Entity, Type, LocaId;
+        public double X, Y, Z;
+        public ulong Owner;
+        public uint Group, Rule, Gives, Row;
+    }
+
+    /// <summary>KilnMarkerKind (kiln.markers.map v5).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MarkerKind
+    {
+        public uint Size, Type, Base, Flags;
+        public float Scale;
+        public uint Rgba, Category, On;
+        public Guid Image;
+        public ulong Owner;
+        public fixed byte Key[136];
+        public fixed byte Name[136];
     }
 
     public const int MarkersRulesMax = 256;
@@ -263,8 +317,11 @@ internal static unsafe class MapNative
         public double X, Y, Z;
     }
 
-    /// <summary>kiln.markers.map's table size with its v2 members.</summary>
-    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint);
+    /// <summary>kiln.markers.map's table size with its v2, v3, v4 and v5 members.</summary>
+    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint),
+        MarkersV3Size = sizeof(ServiceHeader) + 4 * sizeof(nint),
+        MarkersV4Size = sizeof(ServiceHeader) + 6 * sizeof(nint),
+        MarkersV5Size = sizeof(ServiceHeader) + 15 * sizeof(nint);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct GameRowDetail
@@ -284,6 +341,32 @@ internal static unsafe class MapNative
                    t->GameRows != null
                 ? t : null;
         }
+    }
+
+    /// <summary>kiln.markers.map's table when it has v4 (1.0: the player's own pins' size), else null.</summary>
+    public static MarkersTable* M4 => V4(Markers);
+
+    // Exercises the size check with old and new tables in the host tests.
+    internal static MarkersTable* V4(MarkersTable* t) =>
+        t != null && t->Header.Version >= 4 && t->Header.Size >= MarkersV4Size && t->SetPinScale != null && t->PinScale != null
+            ? t : null;
+
+    /// <summary>kiln.markers.map's table when it has v5 (1.0: rules for single markers, a mod's own kinds), else null.</summary>
+    public static MarkersTable* M5 => V5(Markers);
+
+    internal static MarkersTable* V5(MarkersTable* t) =>
+        t != null && t->Header.Version >= 5 && t->Header.Size >= MarkersV5Size && t->SetMarkerRules != null &&
+        t->MarkerRuleHits != null && t->WatchHidden != null && t->AddKind != null && t->RemoveKind != null &&
+        t->Kinds != null && t->SetKindOn != null && t->SubscribeKindFilter != null &&
+        t->MarkerRulesOrder != null
+            ? t : null;
+
+    /// <summary>Text into a fixed native field with its NUL; the caller has checked the length.</summary>
+    internal static void Put(string text, byte* field, int size)
+    {
+        var room = new Span<byte>(field, size);
+        room.Clear();
+        System.Text.Encoding.UTF8.GetBytes(text, room[..(size - 1)]);
     }
 
     private static Table* _table;

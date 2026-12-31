@@ -366,14 +366,138 @@ void row_checks() {
     CHECK(ksurf::depth_row(b, ds).reason == KILN_CAP_REASON_WRONG_SIDE);
 }
 
+static void wall_patch() {
+    ksurf::Desc d;
+    auto s = surface();
+    CHECK(ksurf::read_surface(&s, &d) == KILN_OK);
+    auto frame = frame_in();
+    ksurf::Patch patch;
+    CHECK(ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));
+    constexpr float n = 0.1f, f = 100.0f;
+    float samples[ksurf::kSamples]{};
+    auto read = [&] { return ksurf::fit_patch(patch, n, f, samples); };
+    CHECK(read().state == KILN_RENDER_PROBE_MISS);
+    samples[0] = 0.5f;
+    CHECK(read().state == KILN_RENDER_PROBE_UNKNOWN && read().detail[0]);
+    auto depth = [&](double z) { return static_cast<float>(n * (f / z - 1) / (f - n)); };
+    // A slope across the picture (z + 0.25 x = 10). Sample centres are on the depth grid, not the display grid.
+    for (size_t i = 0; i < ksurf::kSamples; ++i)
+        samples[i] = depth(10 / (1 + 0.25 * patch.points[i].x));
+    auto r = read();
+    CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.position[2] - 10) < 0.001 && std::abs(r.distance - 10) < 0.001);
+    CHECK(std::abs(r.normal[0] + 0.242536) < 0.001 && std::abs(r.normal[2] + 0.970143) < 0.001);
+    CHECK(r.protrusion < 0.001 && r.bias > 0.2);
+    // A tilted wall seen through two opposite phases of the depth copy. The centre ray still hits at 10 m.
+    for (float j : {-0.375f, 0.375f}) {
+        CHECK(ksurf::project_patch(d, frame, 960, 540, j, -j, &patch));
+        const auto& centre = patch.points[ksurf::kSamples / 2];
+        CHECK(centre.u == (j < 0 ? 479 : 480) && centre.v == (j < 0 ? 270 : 269));
+        for (size_t i = 0; i < ksurf::kSamples; ++i) {
+            const auto& p = patch.points[i];
+            const double x = (p.u + 0.5 - j - 480) / 270;
+            const double y = (270 - (p.v + 0.5 + j)) / 270;
+            samples[i] = depth(10 / (1 + 0.5 * x + 0.25 * y));
+        }
+        r = read();
+        CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.distance - 10) < 0.001 && r.protrusion < 0.001);
+    }
+    // The rectangle fits, but the shifted corner lies just beyond the first or last depth texel.
+    for (int sign : {-1, 1}) {
+        auto edge = d;
+        edge.center[0] = sign * (479.875 / 27 - 1);
+        edge.center[1] = -sign * (269.875 / 27 - 1);
+        CHECK(ksurf::project_patch(edge, frame, 960, 540, sign * 0.5, sign * 0.5, &patch));
+        const auto& corner = patch.points[sign < 0 ? ksurf::kSamples - ksurf::kGrid : ksurf::kGrid - 1];
+        CHECK(corner.u == (sign < 0 ? 0 : 959) && corner.v == (sign < 0 ? 0 : 539));
+    }
+    CHECK(ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));
+    for (float& v : samples) v = depth(10);
+    samples[ksurf::kSamples - 1] = depth(9.83);
+    r = read();
+    CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.protrusion - 0.17) < 0.005 && std::abs(r.bias - 0.17) < 0.001);
+    samples[12] = kNan;
+    CHECK(read().state == KILN_RENDER_PROBE_UNKNOWN);
+    d.center[0] = 18;
+    CHECK(!ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));  // part of the rectangle is outside the view
+    frame.cam.pos[0] = 8;
+    frame.cam.rot[1] = frame.cam.rot[3] = std::sqrt(0.5f);
+    d.center[2] = 0;
+    d.right[0] = 0, d.right[2] = -1;
+    CHECK(ksurf::project_patch(d, frame, 960, 540, 0, 0, &patch));
+    for (float& v : samples) v = depth(10);
+    r = read();
+    CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.position[0] - 18) < 0.001 && r.normal[0] < -0.999);
+}
 }  // namespace
 
+static void light_pass() {
+    ksurf::Core c;
+    KilnRenderLitSurface s{surface(), 129};
+    CHECK(sizeof(s) == 136);
+    s.base.flags = KILN_RENDER_SURFACE_LIGHT;
+    CHECK(!make(c, 1, s.base));  // no tail
+    s.base.size = sizeof s;
+    const auto h = make(c, 1, s.base);
+    CHECK(h);
+    auto plan = c.plan(frame_in());
+    CHECK(plan.draws.size() == 1 && plan.draws[0].light == 129);
+    if (plan.draws.empty()) return;
+    auto& d = plan.draws[0];
+    d.meter.brightness = 128;
+    d.tint[0] = 0.5f, d.tint[3] = 0.4f;
+    d.dim();
+    CHECK(near(d.tint[0], 64.f / 255) && near(d.tint[2], 128.f / 255) && near(d.tint[3], 0.4f));
+    c.drawn(plan, 5, {});
+    CHECK(info(c, h).reserved == 129 && c.plan(frame_in()).draws.front().meter.brightness == 128);
+    // an update goes on with the estimate it had; under another light it has none yet
+    KilnRenderLitSurface next = s;
+    next.base.replaces = h;
+    const auto updated = make(c, 1, next.base);
+    CHECK(updated && info(c, updated).reserved == 129 && c.plan(frame_in()).draws.front().meter.brightness == 128);
+    KilnRenderLitSurface other = s;
+    other.light = 130;
+    other.base.replaces = updated;
+    const auto elsewhere = make(c, 1, other.base);
+    CHECK(elsewhere && info(c, elsewhere).reserved == 0);
+    c.release(elsewhere);
+    const auto dark = make(c, 1, s.base);
+    plan = c.plan(frame_in());
+    CHECK(dark && plan.draws.size() == 1);
+    if (plan.draws.empty()) return;
+    plan.draws[0].meter.brightness = 0;
+    c.drawn(plan, 6, {});
+    CHECK(info(c, dark).reserved == 1);
+    plan.draws[0].meter = {};
+    c.drawn(plan, 7, {});
+    CHECK(info(c, dark).reserved == 0);
+
+    // a picture that has its own colours at half the light: 2 x the estimate, never above the picture itself
+    s.base.tint[0] = s.base.tint[1] = s.base.tint[2] = 2;
+    const auto gain = make(c, 1, s.base);
+    CHECK(gain);
+    plan = c.plan(frame_in());
+    for (auto& g : plan.draws) {
+        if (g.handle != gain) continue;
+        auto dim = [&](int brightness) { auto x = g; x.meter.brightness = brightness; x.dim(); return x.tint[1]; };
+        CHECK(near(dim(51), 0.4f) && near(dim(0), 0) && near(dim(200), 1) && near(dim(-1), 1));
+    }
+    s.base.tint[0] = 16.5f;
+    CHECK(!make(c, 1, s.base));
+    s.base.tint[0] = 1, s.base.tint[3] = 2;
+    CHECK(!make(c, 1, s.base));  // the alpha stays 0..1
+    KilnRenderSurface plain = surface();
+    plain.tint[0] = 2;
+    CHECK(!make(c, 1, plain));  // and so does everything without a light
+}
+
 int main() {
+    light_pass();
     request_checks();
     record_checks();
     world_checks();
     plan_checks();
     row_checks();
+    wall_patch();
     std::printf("scene surfaces: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

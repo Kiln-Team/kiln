@@ -24,6 +24,65 @@
 #include <vector>
 
 #include "../render_texture.cpp"
+namespace kui::photo {
+bool links{}, fail{}, absent{};
+uint64_t delay{};
+int walks{};
+bool connect() { return links = !fail; }
+const Hooks* sink{};
+bool hiding{};
+bool connect_camera(const Hooks& h, bool hide) { sink = &h; hiding = hide; return connect(); }
+void disconnect() { links = false; delay = 0; }
+void schedule(uint64_t d) { delay = d; }
+bool no_equipment(uint32_t session) { ++walks; return session == 42 && absent; }
+}
+namespace kui::gpu_frames {
+uint64_t submitted = 9999;
+bool answers = true;  // false: the clock is off, or the game let go of the graph it reads
+bool photo_clock(uintptr_t graph, uintptr_t graphics, uint64_t& value) {
+    value = submitted;
+    return answers && graph == 12 && graphics == 14;
+}
+uint64_t next = 1, completed = 0;  // the game's own frames, for the kept pictures
+KilnResult KILN_CALL query(KilnRenderGpuFrames* out) {
+    out->available = answers;
+    out->next = next;
+    out->completed = completed;
+    return KILN_OK;
+}
+}
+namespace witness {
+kphoto::Withdraw stop{};
+uint64_t id{}, selection{}, frame{};
+uint32_t player = 7;
+bool verdict = true, lost{}, busy{};
+bool refuse_image{};
+int probes{};
+KilnClientApi client{};
+const kphoto::Api api{
+    {sizeof(kphoto::Api), 1},
+    [](kphoto::Pin& p, kphoto::Withdraw signal) {
+        ++probes;
+        if (id || p.session != 42 || p.player != 7 || p.lease != 8 || p.revision != 9) return false;
+        stop = signal; id = p.id; p.plan = 5; p.after = selection; p.remaining_ms = 5000;
+        return true;
+    },
+    [](const kphoto::Pin& p, bool publish) {
+        if (p.id != id || (publish && lost)) return kphoto::Hold::gone;
+        if (busy) return kphoto::Hold::busy;
+        if (publish) id = 0;
+        return kphoto::Hold::held;
+    },
+    [](uint64_t i) { if (id == i) id = 0; },
+    [](const kphoto::Pin& p, uintptr_t renderer, kphoto::Draw& d) {
+        d.selection = ++selection;
+        d.frame = ++frame;
+        return id == p.id && renderer == 13;
+    },
+    [](const kphoto::Pin& p, uintptr_t renderer, const kphoto::Draw& d) {
+        return verdict && id == p.id && renderer == 13 && d.selection == selection && d.frame == frame;
+    }};
+}
 #include "../../../core/src/owners_internal.h"
 
 static std::atomic<int> checks{0}, failures{0};
@@ -91,6 +150,7 @@ struct Pool { uint32_t max = 0; std::set<uint64_t> sets; };
 struct Commands {
     std::vector<std::function<void()>> run;
     std::vector<uint64_t> images, buffers, samples;
+    unsigned dispatches{};
 };
 struct Flight { uint64_t fence = 0; Commands work; };
 
@@ -291,7 +351,9 @@ VkResult VKAPI_CALL CreateDescriptorPool(VkDevice, const VkDescriptorPoolCreateI
     return VK_SUCCESS;
 }
 void VKAPI_CALL DestroyDescriptorPool(VkDevice, VkDescriptorPool p, const VkAllocationCallbacks*) { pools.erase(id(p)); }
+int fail_set = 0;
 VkResult VKAPI_CALL AllocateDescriptorSets(VkDevice, const VkDescriptorSetAllocateInfo* ai, VkDescriptorSet* out) {
+    if (fail_set && --fail_set == 0) return VK_ERROR_OUT_OF_POOL_MEMORY;
     Pool& p = pools[id(ai->descriptorPool)];
     if (p.sets.size() >= p.max) return VK_ERROR_OUT_OF_POOL_MEMORY;
     p.sets.insert(++next);
@@ -312,6 +374,7 @@ void VKAPI_CALL CmdBindPipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeline
 void VKAPI_CALL CmdBindDescriptorSets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32_t, uint32_t, const VkDescriptorSet* s, uint32_t, const uint32_t*) { bound = id(*s); }
 void VKAPI_CALL CmdPushConstants(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint32_t, uint32_t, const void*) {}
 void VKAPI_CALL CmdDispatch(VkCommandBuffer cb, uint32_t, uint32_t, uint32_t) {
+    ++of(cb).dispatches;
     const uint64_t image = set_image[bound];
     of(cb).images.push_back(image);
     CHECK(!images[image].sampled);
@@ -457,10 +520,45 @@ bool image_decode_png(const void* png, size_t len, std::vector<uint8_t>* rgba, u
 uint64_t vk_presents() { return host::presents; }
 void vk_add_swapchain_usage(uint32_t) {}
 namespace faces_depth { void want() {} }
+// scene_picture.cpp: its own rules over images the fake driver knows, as the game would make them
+namespace scene_pictures {
+struct GameImages final : kpicture::Engine {
+    std::map<uint64_t, VkImageView> views;  // by the image's number in the game's graph
+    int depths = 0;
+    kpicture::Call allocate(uint64_t graph, uint32_t w, uint32_t h, bool depth, kpicture::Ref* out) override {
+        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        ci.extent = {w, h, 1};
+        ci.format = depth ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        ci.mipLevels = 1;
+        VkImage image{};
+        gpu::CreateImage({}, &ci, nullptr, &image);
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = image;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        gpu::CreateImageView({}, &vi, nullptr, &views[gpu::id(image)]);
+        *out = {graph, gpu::id(image)};
+        depths += depth;
+        return kpicture::Call::ok;
+    }
+    kpicture::Call release(uint64_t, kpicture::Ref* ref) override {
+        gpu::DestroyImageView({}, views[ref->id], nullptr);
+        views.erase(ref->id);
+        gpu::DestroyImage({}, gpu::handle<VkImage>(ref->id), nullptr);  // checks that no frame in flight uses it
+        return kpicture::Call::ok;
+    }
+};
+GameImages images;
+kpicture::Core core(images);
+void drop(KilnHandle t) { core.drop(t); }
+bool pending(KilnHandle t, uint64_t serial) { return core.pending(t, serial); }
+void executed(uint64_t serial) { core.executed(serial); }
+bool expects(KilnHandle t) { return core.expects(t); }
+}  // namespace scene_pictures
 void KILN_CALL owner_retiring(KilnOwner, void*) {}  // owner_retire.cpp's own observer: it knows nothing of render textures
 namespace vk {
 ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
                                         VkImageLayout expected, VkDevice device, bool counted) {
+    if (std::exchange(witness::refuse_image, false)) return 0;
     vkext::Desc d;
     d.device = device, d.image = image, d.view_info = view, d.format = format, d.extent = extent, d.layout = expected, d.counted = counted;
     return host::reg.add(d);
@@ -530,10 +628,11 @@ struct Overlay {
     std::vector<uint32_t> seen;     // a frame's sampled pictures: their first pixel (kNothing: nothing drawn)
     std::vector<uint32_t> alpha;    // their view's alpha swizzle
 
+    uint32_t render_w = 1280, render_h = 720;  // the world's render size (rounded under upscaling)
     rt::WorldSource world_source() const {
         rt::WorldSource s;
         s.view = gpu::handle<VkImageView>(0xABC);
-        s.render_w = 1280, s.render_h = 720, s.tex_w = 1920, s.tex_h = 1080, s.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        s.render_w = render_w, s.render_h = render_h, s.tex_w = 1920, s.tex_h = 1080, s.format = VK_FORMAT_R16G16B16A16_SFLOAT;
         return s;
     }
     // One present. `draw`: the textures the frame draws. `submit`: false: the frame is given up after it was recorded.
@@ -1061,6 +1160,421 @@ static void owner_unloads_during_a_set() {
     o.close();
 }
 
+static void photos() {
+    namespace p = kui::photo;
+    Overlay o;
+    g_backend.world = true;
+    api::table.size = sizeof api::table;
+    api::table.session = [](KilnSessionInfo* s) -> KilnResult {
+        s->worlds[KILN_WORLD_CLIENT] = 1;
+        s->sessions[KILN_WORLD_CLIENT] = 42;
+        return KILN_OK;
+    };
+    api::table.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
+    kui::g_api = &api::table;
+    rt::ready(kui::g_api, 1);
+    const auto t = make(8, 8), other = make(8, 8, kOther);
+    auto pixels = [&](uint32_t color) {
+        std::vector<uint8_t> bytes(8 * 8 * 4);
+        size_t n{};
+        return rt::read(t, bytes.data(), bytes.size(), &n) == KILN_OK && n == bytes.size() &&
+               !std::memcmp(bytes.data(), solid(8, 8, color).data(), n);
+    };
+    CHECK(set(t, 8, 8, kRed, kKeep) == KILN_OK);
+    o.frames(2);
+    CHECK(o.look(t) == kRed && pixels(kRed) && !p::links && !p::active());
+    KilnRenderCapture req{}, stop{};
+    req.size = stop.size = sizeof req;
+    req.flags = KILN_RENDER_CAPTURE_READBACK;
+    stop.flags = KILN_RENDER_CAPTURE_STOP;
+    auto photo = [&](const KilnRenderCapture* r = nullptr) {
+        KilnRenderPhoto s{};
+        s.size = sizeof s;
+        CHECK(rt::texture_photo(kMod, t, r, &s) == KILN_OK);
+        return s;
+    };
+    KilnRenderPhoto s{};
+    CHECK(rt::texture_photo(kMod, t, &req, &s) == KILN_ERR_INVALID_ARGUMENT);
+    s.size = sizeof s;
+    CHECK(rt::texture_photo(kOther, t, &req, &s) == KILN_ERR_NOT_FOUND);
+    const auto idle_request = g_request;
+    const auto idle_walks = p::walks;
+    auto idle = [&] {
+        CHECK(!p::links && !p::active() && !p::delay && !g_photo.handle && !g_changing);
+        CHECK(o.game.run.empty());
+    };
+    CHECK(photo().state == KILN_PHOTO_IDLE);
+    idle();
+    p::fail = true;
+    CHECK(photo(&req).state == KILN_PHOTO_UNAVAILABLE && !p::links && !p::active());
+    idle();
+    CHECK(g_request == idle_request && p::walks == idle_walks);
+    p::fail = false;
+    auto id = photo(&req).generation;
+    CHECK(id && p::active() == id && p::links && p::delay == 3000);
+    CHECK(rt::texture_photo(kOther, other, &req, &s) == KILN_OK && s.state == KILN_PHOTO_BUSY);
+    CHECK(ask(t) == KILN_ERR_UNAVAILABLE && set(t, 8, 8, kGreen) == KILN_ERR_UNAVAILABLE);
+    CHECK(ask(other, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    o.frames(2);
+    auto body = [&] { CHECK(p::workers.observe(id, false, host::ms)); };
+    auto equipped = [&] { body(); CHECK(p::workers.observe(id, true, host::ms)); };
+    auto pass = [&](uint64_t frame) { return rt::photo_pass(id, 42, frame); };
+    body();
+    host::ms += 499;
+    p::absent = true;
+    CHECK(!pass(1) && !photo().unequipped);
+    ++host::ms;
+    CHECK(!pass(2) && photo().unequipped && photo().frames == 1);
+    ++host::ms;
+    CHECK(!pass(3) && !photo().frames);
+    p::absent = false;
+    body();
+    host::ms += 500;
+    CHECK(!pass(4) && !photo().frames);
+    CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED && !p::active() && !p::links);
+    idle();
+    // a player without equipment: the entities are walked ten times a second at most, not in every frame, and the
+    // photo still becomes ready; a weapon drawn between two walks counts at once
+    id = photo(&req).generation;
+    body();
+    host::ms += 500;
+    body();
+    p::absent = true;
+    p::walks = 0;
+    bool taken = false;
+    for (int n = 1; n <= 60 && !taken; ++n) {
+        host::ms += 10;
+        body();
+        taken = pass(n);
+    }
+    CHECK(taken && photo().unequipped && photo().ready_ms >= 400 && p::walks >= 4 && p::walks <= 6);
+    host::ms += 10;
+    const int walks = p::walks;
+    equipped();
+    CHECK(pass(61) && !photo().unequipped && photo().equipment && p::walks == walks);  // hidden from its first moment on
+    p::absent = false;
+    CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED);
+    auto old = id;
+    id = photo(&req).generation;
+    CHECK(id > old && !p::workers.observe(old, true, host::ms));
+    rt::expire_photo(old);
+    o.frame();
+    equipped();
+    for (int n = 1; n <= 23; ++n) CHECK(!pass(n));
+    CHECK(!pass(23) && photo().frames == 23);
+    host::ms += 399;
+    CHECK(!pass(24) && photo().ready_ms == 399);
+    ++host::ms;
+    CHECK(pass(25) && photo().ready_ms == 400);
+    auto src = o.world_source();
+    src.frame = 25;
+    auto copy = [&] { return rt::record_world(reinterpret_cast<VkCommandBuffer>(&o.game), src); };
+    CHECK(!copy());
+    src.photo = old;
+    CHECK(!copy());
+    src.photo = id;
+    // The first command was queued while ready. The area then went away and a
+    // second run qualified within the same request. Only that run can be copied.
+    CHECK(!rt::photo_pass(id, 42, 26, false));
+    CHECK(!copy());
+    equipped();
+    CHECK(!pass(27));
+    host::ms += 400;
+    for (int n = 28; n < 50; ++n) CHECK(!pass(n));
+    CHECK(pass(50));
+    CHECK(!copy() && o.game.run.empty() && photo().state == KILN_PHOTO_SETTLING);
+    src.frame = 49;
+    CHECK(!copy()); // in this run, but before both settling conditions held
+    src.frame = 51;
+    CHECK(!copy()); // no such pass yet
+    src.frame = 50;
+    CHECK(pass(51)); // a delayed executor is fine within one continuous run
+    CHECK(copy() == 1 && !copy() && photo().state == KILN_PHOTO_RECORDED);
+    CHECK(!info(other).captures);
+    o.frame({}, false);
+    CHECK(photo().state == KILN_PHOTO_RECORDED);
+    CHECK(pixels(kRed) && holds(t).content == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
+    o.frame();
+    CHECK(photo().state == KILN_PHOTO_READY && photo().frame == 50 && photo().frames == 25);
+    CHECK(!p::links && !p::active() && o.look(t) == gpu::world_color);
+    o.frames(2);
+    CHECK(pixels(gpu::world_color) && holds(t).content == KILN_RENDER_TEXTURE_CONTENT_WORLD);
+    CHECK(info(other).captures == 1 && info(t).captures == 1);
+    id = photo(&req).generation;
+    auto at = host::ms.load();
+    CHECK(ask(other) == KILN_OK);
+    o.frames(2);
+    CHECK(info(other).captures == 1);
+    equipped();
+    CHECK(!pass(1));
+    host::ms += 501;
+    equipped();
+    CHECK(!pass(2) && photo().frames == 1);
+    CHECK(!rt::photo_pass(id, 42, 3, false) && !photo().frames);
+    host::ms = at + 2999;
+    rt::expire_photo(id);
+    CHECK(p::active() && p::delay == 1);
+    ++host::ms;
+    rt::expire_photo(id);
+    CHECK(photo().state == KILN_PHOTO_TIMEOUT && !p::active() && !p::links);
+    CHECK(o.look(t) == gpu::world_color && info(other).captures == 2);
+    id = photo(&req).generation;
+    gpu::fail_memory = 1;
+    o.frame();
+    CHECK(!gpu::fail_memory && photo().state == KILN_PHOTO_UNAVAILABLE && !p::active());
+    CHECK(o.look(t) == gpu::world_color && info(t).captures == 1);
+    id = photo(&req).generation;
+    o.frame();
+    equipped();
+    CHECK(!pass(1));
+    host::ms += 400;
+    for (int n = 2; n <= 23; ++n) CHECK(!pass(n));
+    CHECK(pass(24));
+    src.photo = id;
+    src.frame = 24;
+    const auto shown = std::exchange(gpu::world_color, kBlue);
+    CHECK(copy() == 1);
+    CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED && !p::active());
+    o.frames(3);
+    CHECK(shown != kBlue && o.look(t) == shown && pixels(shown) && info(t).captures == 1);
+    gpu::world_color = shown;
+    id = photo(&req).generation;
+    rt::world_no_source("lost source", id);
+    CHECK(photo().state == KILN_PHOTO_NO_SOURCE && !p::active());
+    id = photo(&req).generation;
+    CHECK(!rt::photo_pass(id, 43, 1) && !p::active());
+    KilnCameraPhotoRequest request{};
+    request.size = sizeof request;
+    request.capture = req;
+    request.lease = 8; request.revision = 9; request.session = 42; request.player = 7;
+    auto reading = [&](const KilnCameraPhotoRequest* r = nullptr) {
+        KilnCameraPhoto out{};
+        out.size = sizeof out;
+        CHECK(rt::camera_photo(kMod, t, r, &out) == KILN_OK);
+        return out;
+    };
+    CHECK(!reading().progress.generation && !witness::probes && !p::links && !p::delay);
+    CHECK(reading(&request).progress.state == KILN_PHOTO_UNAVAILABLE && !p::links && !p::delay);
+    witness::client.header.size = sizeof(KilnClientApi);
+    witness::client.state = [](KilnClientState* state) -> KilnResult {
+        state->client_session = 42; state->local_player = witness::player; state->generation = 1;
+        return KILN_OK;
+    };
+    const auto service = api::table.service;
+    api::table.service = [](KilnStr n, uint32_t) -> const void* {
+        std::string name(n.ptr, n.len);
+        if (name == KILN_CLIENT_SERVICE) return &witness::client;
+        if (name == kphoto::service) return &witness::api;
+        return nullptr;
+    };
+    auto cancel_request = request;
+    cancel_request.capture.flags = KILN_RENDER_CAPTURE_STOP;
+    --request.revision;
+    CHECK(reading(&request).reason == KILN_CAMERA_PHOTO_REVISION && !p::links && !p::delay);
+    ++request.revision;
+    p::fail = true;
+    CHECK(reading(&request).progress.state == KILN_PHOTO_UNAVAILABLE && !witness::id && !p::links);
+    p::fail = false;
+    KilnCameraPhoto short_output{};
+    CHECK(rt::camera_photo(kMod, t, &request, &short_output) == KILN_ERR_INVALID_ARGUMENT);
+    short_output.size = sizeof short_output;
+    CHECK(rt::camera_photo(kOther, t, &request, &short_output) == KILN_ERR_NOT_FOUND);
+    const auto walked = p::walks;
+    uint64_t recording = 200;
+    float aspect = 1280.f / 720;  // the camera's projection
+    auto begin = [&] {
+        auto now = reading(&request);
+        id = now.progress.generation;
+        CHECK(id && now.progress.state == KILN_PHOTO_SETTLING && p::active() == id && p::hiding == bool(request.hide_local) && p::delay);
+        o.frame();
+    };
+    auto expose = [&](bool early = false, bool fail = false) {
+        for (unsigned i = 0; i != 25; ++i) {
+            if (i == 23) host::ms += 399;
+            if (i == 24) ++host::ms;
+            if (request.hide_local) {
+                CHECK(p::workers.observe(id, false, host::ms));
+                CHECK(p::workers.observe(id, true, host::ms));
+            }
+            p::Visit visit{};
+            visit.id = visit.frame.photo = id;
+            visit.frame.client = 13; visit.frame.device = 14; visit.frame.graph = 12; visit.frame.epoch = 3;
+            visit.frame.session = 42; visit.frame.area_ready = true; visit.frame.number = ++recording;
+            visit.draw.view.position[0] = INT64_C(3) << 32;
+            visit.draw.view.rotation[3] = 1;
+            visit.draw.view.fov = 1; visit.draw.view.near_plane = .25f; visit.draw.view.far_plane = 100;
+            CHECK(p::sink->enter(visit));
+            visit.draw.aspect = aspect;
+            visit.frame.photo_passes = 1;
+            visit.projected = visit.inside = true;
+            src = o.world_source(); src.frame = recording; src.photo = id;
+            CHECK(rt::camera_source(visit, src) == (i == 24));
+            if (i == 24) {
+                ++src.nonce; CHECK(!copy()); --src.nonce;
+                ++src.render_w; CHECK(!copy()); --src.render_w;
+                if (early) CHECK(copy() == 1 && !copy());
+            }
+            visit.inside = false;
+            visit.returned = true;
+            p::sink->returned(visit);
+            if (i == 24 && fail) witness::verdict = false;
+            p::sink->ready(id, 13);
+            witness::verdict = true;
+            if (i == 23) CHECK(reading().progress.frames == 24 && reading().progress.ready_ms == 399);
+        }
+    };
+    begin();
+    expose();
+    CHECK(!reading().picture.frame && copy() == 1 && !p::active());
+    o.frame({}, false);
+    CHECK(!reading().picture.frame && pixels(shown));
+    kui::gpu_frames::submitted = recording - 1;
+    o.frame();
+    CHECK(!reading().picture.frame && pixels(shown));
+    kui::gpu_frames::submitted = recording;
+    o.frames(3);
+    auto good = reading();
+    CHECK(good.progress.state == KILN_PHOTO_READY && good.picture.frame == witness::frame &&
+          good.picture.frame != recording && good.picture.lease == 8 && good.picture.revision == 9 &&
+          good.picture.position[0] == 3 && !good.picture.hide_local && pixels(shown) && !witness::id && !p::links);
+    kui::gpu_frames::submitted = 9999;
+    gpu::world_color = kBlue;
+    for (int failure = 0; failure < 5; ++failure) {
+        begin();
+        cancel_request.generation = good.progress.generation;
+        CHECK(reading(&cancel_request).progress.state == KILN_PHOTO_SETTLING);
+        expose(true, failure == 0);
+        if (failure == 1) witness::lost = true;
+        if (failure == 2) {
+            kui::gpu_frames::submitted = recording - 1;
+            cancel_request.generation = id;
+            CHECK(reading(&cancel_request).progress.state == KILN_PHOTO_CANCELLED);
+            o.frames(3);
+            auto waits = [&] {
+                return std::any_of(g_retired.begin(), g_retired.end(), [&](const Gpu* g) {
+                    return g->photo == id && g->writing >= 0 && !g->copy_guard;
+                });
+            };
+            CHECK(waits());
+            // The clock cannot answer for that graph any more: after 120 overlay frames in a row the copy counts as
+            // done. An answer in between starts the count again.
+            kui::gpu_frames::answers = false;
+            o.frames(119);
+            CHECK(waits());
+            kui::gpu_frames::answers = true;
+            o.frame();
+            kui::gpu_frames::answers = false;
+            o.frames(119);
+            CHECK(waits());
+            o.frame();
+            CHECK(!waits());
+            kui::gpu_frames::answers = true;
+            kui::gpu_frames::submitted = 9999;
+        }
+        if (failure == 3) ++witness::player;
+        if (failure == 4) witness::refuse_image = true;
+        o.frames(3);
+        witness::lost = false; witness::player = 7;
+        auto retained = reading();
+        CHECK(retained.reason && retained.progress.state != KILN_PHOTO_READY && !p::links && !witness::id);
+        CHECK(retained.picture.frame == good.picture.frame && pixels(shown) && o.look(t) == shown);
+    }
+    // The camera's lock is taken at every look, up to the publication: no refusal, the picture comes once it is free.
+    begin();
+    witness::busy = true;
+    expose(true);
+    o.frames(3);
+    CHECK(reading().progress.state == KILN_PHOTO_RECORDED && !reading().reason && pixels(shown) && witness::id == id);
+    witness::busy = false;
+    o.frames(3);
+    CHECK(reading().progress.state == KILN_PHOTO_READY && reading().picture.frame == witness::frame && pixels(kBlue));
+    // A scaled render size is rounded to whole pixels. Another shape is another picture.
+    CHECK(p::same_shape(16.f / 9, 1707, 960) && p::same_shape(16.f / 9, 1485, 835) && p::same_shape(21.5f / 9, 2293, 960));
+    CHECK(!p::same_shape(16.f / 9, 1440, 1080) && !p::same_shape(16.f / 9, 1920, 1200) && !p::same_shape(16.f / 9, 1920, 0));
+    // The same through camera_source: a 16:9 camera over a world rendered at 1707 x 960 gets its picture.
+    o.render_w = 1707, o.render_h = 960;
+    aspect = 16.f / 9;
+    begin();
+    expose(true);
+    o.frames(3);
+    CHECK(reading().progress.state == KILN_PHOTO_READY && reading().picture.frame == witness::frame && pixels(kBlue));
+    o.render_w = 1280, o.render_h = 720;
+    aspect = 1280.f / 720;
+    begin();
+    witness::id = 0; witness::stop(id);
+    CHECK(!p::active() && p::delay == 1);
+    rt::expire_photo(id);
+    CHECK(!p::links && reading().reason == KILN_CAMERA_PHOTO_REVISION && p::walks == walked);
+    begin();
+    expose(true);
+    o.frames(3);
+    CHECK(reading().picture.frame == witness::frame && pixels(kBlue));
+    begin();
+    auto missing = p::delay;
+    host::ms += missing;
+    rt::expire_photo(id);
+    CHECK(reading().reason == KILN_CAMERA_PHOTO_TIMEOUT && std::strstr(reading().detail, "primary view"));
+    CHECK(reading().picture.frame == witness::frame && pixels(kBlue));
+    CHECK(set(t, 8, 8, kRed, kKeep) == KILN_OK);
+    CHECK(reading().picture.frame == witness::frame);
+    o.frames(3);
+    CHECK(!reading().picture.frame && pixels(kRed));
+    begin();
+    expose(true);
+    o.frames(3);
+    CHECK(reading().picture.frame == witness::frame && pixels(kBlue));
+    CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    CHECK(reading().picture.frame == witness::frame);
+    o.frames(3);
+    CHECK(!reading().picture.frame);
+    request.hide_local = 1;
+    begin();
+    expose(true);
+    CHECK(!p::active() && p::links);
+    o.frames(3);
+    auto landscape = reading();
+    CHECK(landscape.progress.state == KILN_PHOTO_READY && landscape.picture.hide_local &&
+          landscape.progress.body && landscape.progress.equipment && p::walks == walked);
+    request.hide_local = 0;
+    begin();
+    CHECK(!reading().progress.frames && reading().picture.frame == landscape.picture.frame);
+    expose();
+    CHECK(copy() == 1);
+    o.frames(3);
+    auto portrait = reading();
+    CHECK(portrait.progress.state == KILN_PHOTO_READY && !portrait.picture.hide_local &&
+          !portrait.progress.body && !portrait.progress.equipment && !portrait.progress.unequipped && p::walks == walked);
+    gpu::world_color = shown;
+    api::table.service = service;
+    id = photo(&req).generation;
+    CHECK(id && rt::release(t) == KILN_OK && !p::active() && !p::links);
+    CHECK(rt::texture_photo(kOther, other, &req, &s) == KILN_OK && p::active());
+    rt::world_source(true, false, "tap lost");
+    CHECK(!p::active() && !p::links);
+    g_backend.world = true;
+    auto retire = make(8, 8, 1234);
+    CHECK(rt::texture_photo(1234, retire, &req, &s) == KILN_OK && p::active());
+    api::retiring(1234, nullptr);
+    CHECK(!p::active() && !p::links);
+    CHECK(rt::texture_photo(kOther, other, &req, &s) == KILN_OK && p::active());
+    KilnWorldEvent event{};
+    event.kind = KILN_WORLD_CLIENT;
+    event.session = 42;
+    event.event = KILN_WORLD_STARTED;
+    world_event(&event, nullptr);
+    CHECK(p::active());
+    event.event = KILN_WORLD_STOPPING;
+    world_event(&event, nullptr);
+    CHECK(!p::active() && !p::links);
+    auto next = make(8, 8);
+    CHECK(rt::texture_photo(kMod, next, &req, &s) == KILN_OK && p::active());
+    o.device_goes();
+    CHECK(!p::active() && !p::links);
+    o.close();
+    kui::g_api = nullptr;
+    g_backend.world = false;
+}
+
 // World captures beside a mod's own pixels.
 static void world_captures() {
     Overlay o;
@@ -1077,10 +1591,27 @@ static void world_captures() {
     for (int i = 0; i < 4; ++i) CHECK(o.look(t) != kNothing);
     CHECK(o.look(t) == gpu::world_color && o.alpha[0] == VK_COMPONENT_SWIZZLE_ONE);
     CHECK(holds(t).content == KILN_RENDER_TEXTURE_CONTENT_WORLD && holds(t).mip_levels == 1);
+    // Only a complete, readable pre-HUD capture of this area can light a picture.
+    rt::SurfaceMeter meter{};
+    float clip[4][4] = {{-1,-1,1,1}, {1,-1,1,1}, {-1,1,1,1}, {1,1,1,1}};
+    auto sample = [&] { rt::surface_light(t, host::presents, clip, meter); };
+    sample();
+    CHECK(meter.brightness == -1);
+    const auto prev = gpu::world_color;
+    gpu::world_color = 0xff808080;
+    CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_READBACK) == KILN_OK);
+    for (int i = 0; i < 8 && !meter.frame; ++i) o.frame({t}, true, sample);
+    CHECK(meter.frame && meter.brightness == -1);
+    for (auto& p : clip) p[0] += 4;  // still sample where the picture was at capture
+    for (int i = 0; i < 8; ++i) o.frame({t}, true, sample);
+    CHECK(meter.brightness == 128);
+    gpu::world_color = prev;
     // and back, always with a picture
     CHECK(set(t, 16, 16, kRed) == KILN_OK);
     for (int i = 0; i < 3; ++i) CHECK(o.look(t) != kNothing);
     CHECK(o.look(t) == kRed && holds(t).content == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
+    sample();
+    CHECK(meter.brightness == -1);
     // a set while the world's copy is in flight: the set is the later one
     CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
     o.frame();
@@ -1243,6 +1774,238 @@ static void threads() {
     o.close();
 }
 
+// Kept game pictures and second views on the executor's side: what faces_depth.cpp hands over is copied into the game's
+// images first, from the same colour, and only what was copied counts as a picture.
+namespace kept {
+namespace sp = kui::scene_pictures;
+namespace gf = kui::gpu_frames;
+constexpr uint64_t kGraph = 0x77;
+// A frame of the game up to its passes: the pump.
+void next_frame() {
+    ++gf::next;
+    sp::core.pump(kGraph, gf::next, gf::completed, 4);
+}
+// One upscaler pass of `view`: its due pictures begun and declared, then Kiln's command run. The number of copies.
+uint32_t pass(Overlay& o, uint64_t view = 0, bool with_pictures = true, uint32_t w = 1280, uint32_t h = 720, bool depth = true,
+              const std::function<void()>& before_command = {}) {
+    auto src = o.world_source();
+    src.second = view, src.render_w = w, src.render_h = h;
+    rt::PictureWrites writes;
+    rt::DuePicture due[kpicture::kWritesAPass];
+    const uint32_t n = with_pictures ? rt::due_pictures(view, due) : 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        kpicture::Description what;
+        what.view = view, what.frame = gf::next, what.width = w, what.height = h, what.depth = depth;
+        kpicture::Write out;
+        if (!sp::core.begin(due[i].texture, kGraph, what, &out)) continue;
+        auto& item = writes.items[writes.count++];
+        item = {out.serial, out.texture, sp::images.views[out.color.id], out.depth ? sp::images.views[out.depth.id] : VkImageView{},
+                out.width, out.height, {0, 0, 1, 1}};
+        if (item.depth) writes.depth = gpu::handle<VkImageView>(0xDEF), writes.depth_w = 1920, writes.depth_h = 1080;
+    }
+    writes.frame = gf::next;
+    if (before_command) before_command();
+    return rt::record_world(reinterpret_cast<VkCommandBuffer>(&o.game), src, writes);
+}
+gpu::Image& image_of(VkImageView view) { return gpu::images.at(gpu::views.at(gpu::id(view)).image); }
+uint32_t first_pixel(uint64_t ref) {
+    const auto found = sp::images.views.find(ref);
+    if (found == sp::images.views.end()) return kNothing;
+    const auto& px = image_of(found->second).levels[0].px;
+    return px.empty() ? kNothing : px[0];
+}
+void game_images_are_general() {  // what the game's barrier before Kiln's command does
+    for (const auto& [ref, view] : sp::images.views) image_of(view).levels[0].layout = VK_IMAGE_LAYOUT_GENERAL;
+}
+}  // namespace kept
+
+static void failed_kept_pair() {
+    using namespace kept;
+    Overlay o;
+    const bool world = std::exchange(g_backend.world, true);
+    const KilnHandle t = make(64, 64);
+    CHECK(rt::feed(kMod, t, 5) == KILN_OK);
+    o.frame();
+    CHECK(sp::core.bind(kMod, t, 64, 64, true));
+    next_frame();
+    next_frame();
+    game_images_are_general();
+    o.game = {};
+    gpu::fail_set = 2;
+    CHECK(pass(o, 5) == 1 && !gpu::fail_set);
+    CHECK(o.game.dispatches == 1);  // only the ordinary copy, never half of a kept pair
+    o.frames(2);
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(!sp::core.counts().made);
+    game_images_are_general();
+    o.game = {};
+    CHECK(pass(o, 5, true, 1280, 720, true, [] { sp::core.invalidate(); }) == 1);
+    CHECK(o.game.dispatches == 1);  // an old command cannot write images after invalidation
+    o.frames(2);
+    gpu::finish();
+    gf::completed = gf::next;
+    CHECK(rt::release(t) == KILN_OK);
+    sp::core.close(kGraph);
+    o.close();
+    g_backend.world = world;
+}
+
+static void kept_pictures() {
+    using namespace kept;
+    Overlay o;
+    const bool world = std::exchange(g_backend.world, true);
+    const KilnHandle t = make(640, 360), plain = make(64, 64);
+    CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT, 16) == KILN_OK);
+    rt::DuePicture due[kpicture::kWritesAPass];
+    CHECK(!rt::due_pictures(0, due));  // its objects come with the next overlay frame
+    o.frame();
+    host::ms += 20;
+    CHECK(rt::due_pictures(0, due) == 1 && due[0].texture == t && due[0].window[2] == 1);
+    // Nobody shows it in the game's frame: the ordinary copy alone, no image of the game's.
+    const size_t before = gpu::objects();
+    next_frame();
+    CHECK(pass(o) == 1 && gpu::objects() == before && sp::core.counts().made == 0);
+    o.frames(2);
+    const auto lease = sp::core.bind(kMod, t, 640, 360, true);
+    next_frame();
+    next_frame();
+    CHECK(sp::images.views.size() == 2 && sp::images.depths == 1);
+    game_images_are_general();
+    host::ms += 20;
+    gpu::world_color = kGreen;
+    CHECK(pass(o) == 2);  // the game's image and the overlay's
+    o.frame();
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    kpicture::Shown shown;
+    CHECK(sp::core.sample(lease, kGraph, gf::next, &shown, nullptr) && shown.picture.depth && shown.picture.frame == gf::next - 1);
+    CHECK(first_pixel(shown.color.id) == kGreen && first_pixel(shown.depth.id) == kGreen);
+    CHECK(info(t).captures >= 1);
+    // The release comes after the pass was recorded and before the command runs: nothing is written, nothing shown.
+    const KilnHandle gone = make(64, 64);
+    CHECK(ask(gone, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT, 16) == KILN_OK);
+    o.frame();
+    const auto short_lease = sp::core.bind(kMod, gone, 64, 64, false);
+    next_frame();
+    game_images_are_general();
+    host::ms += 20;
+    pass(o, 0, true, 1280, 720, true, [&] { rt::release(gone); });
+    CHECK(!sp::core.sample(short_lease, kGraph, gf::next, &shown, nullptr));
+    CHECK(sp::core.counts().entries == 1 && sp::core.counts().dying == 1);
+    o.frame();
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(!sp::core.counts().dying);
+    // Many frames: the descriptor sets go round, their number does not grow with the frames.
+    size_t sets = 0;
+    for (int i = 0; i < 200; ++i) {
+        host::ms += 20;
+        next_frame();
+        CHECK(pass(o) >= 1);
+        o.frame();
+        gf::completed = gf::next - 3;
+        if (i == 20) for (const auto& [h, p] : gpu::pools) sets += p.sets.size();
+    }
+    size_t later = 0;
+    for (const auto& [h, p] : gpu::pools) later += p.sets.size();
+    CHECK(later == sets);
+    // The game lets go of its clock: no copy may reuse a set it cannot date, the overlay's copy goes on.
+    gf::answers = false;
+    host::ms += 20;
+    const auto made = sp::core.counts().made;
+    CHECK(pass(o) == 1);
+    gf::answers = true;
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(sp::core.counts().made <= made);  // begun, never run: no picture
+    o.frames(2);
+    CHECK(rt::release(t) == KILN_OK && !sp::core.leased());
+    // A single capture waits for the pass that fills the game's image as well, at most half a second.
+    CHECK(ask(plain, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    o.frame();
+    const auto one = sp::core.bind(kMod, plain, 64, 64, false);
+    host::ms += 20;
+    CHECK(!pass(o, 0, true));
+    next_frame();
+    game_images_are_general();
+    CHECK(pass(o, 0, true) == 2);
+    o.frame();
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(sp::core.sample(one, kGraph, gf::next, &shown, nullptr) && shown.picture.width == 64);
+    CHECK(ask(plain, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    o.game = {};
+    CHECK(!pass(o, 0, false));
+    host::ms += 501;
+    CHECK(pass(o, 0, false) == 1);  // no such pass came: the overlay's copy alone
+    o.frames(2);
+    // The game closes its graph: its images go, the texture lives on.
+    gpu::finish();
+    sp::core.close(kGraph);
+    CHECK(sp::images.views.empty());
+    CHECK(rt::release(plain) == KILN_OK);
+    sp::core.pump(kGraph, gf::next, gf::next);
+    CHECK(!sp::core.busy());
+    o.close();
+    g_backend.world = world;
+}
+
+static void second_views() {
+    using namespace kept;
+    Overlay o;
+    const bool world = std::exchange(g_backend.world, true);
+    const KilnHandle own = make(64, 64), other = make(64, 64);
+    const auto want = [&](KilnHandle t) { return o.look(t); };
+    CHECK(rt::feed(kOther, other, 5) == KILN_ERR_NOT_FOUND && rt::feed(kMod, other, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && rt::fed(5) && rt::view_wanted(5) && !rt::fed(6));
+    CHECK(!rt::world_wanted());  // the player's own passes hear nothing of it
+    CHECK(ask(own, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT, 16) == KILN_OK && rt::world_wanted());
+    o.frame();
+    host::ms += 20;
+    o.game = {};
+    // Both views in one frame, in both orders: each texture takes its own view's colour.
+    for (int first = 0; first < 2; ++first) {
+        const auto draw = [&](uint64_t view, uint32_t color) {
+            gpu::world_color = color;
+            CHECK(pass(o, view, false, view ? 320 : 1280, view ? 180 : 720) == 1);
+        };
+        if (first) draw(5, kBlue), draw(0, kRed);
+        else draw(0, kRed), draw(5, kBlue);
+        CHECK(!pass(o, 6, false));
+        o.frames(2);
+        gpu::world_color = kGreen;
+        host::ms += 20;
+    }
+    CHECK(want(other) == kBlue);
+    // The view rests for minutes: its texture keeps the picture, waits for nothing and refuses nothing.
+    host::ms += 120000;
+    o.frames(5);
+    CHECK(want(other) == kBlue && info(other).refusal == KILN_RENDER_TEXTURE_OK && rt::fed(5));
+    // A drawing without a picture says why; the next one is copied.
+    rt::view_no_source(5, "nothing");
+    CHECK(std::strstr(info(other).detail, "second view") && rt::fed(5));
+    gpu::world_color = kRed;
+    CHECK(pass(o, 5, false) == 1);
+    o.frames(2);
+    CHECK(want(other) == kRed);
+    // The newest request wins: a capture, pixels, a stop and the view's own end.
+    CHECK(set(other, 64, 64, kGlass) == KILN_OK && !rt::fed(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && ask(other, KILN_RENDER_CAPTURE_STOP) == KILN_OK && !rt::fed(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && ask(other, KILN_RENDER_CAPTURE_WORLD) == KILN_OK && !rt::fed(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK);
+    rt::unfeed(5);
+    CHECK(!rt::fed(5) && !rt::view_wanted(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && rt::release(other) == KILN_OK && !rt::fed(5));
+    o.frames(2);
+    o.close();
+    g_backend.world = world;
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     api::start();
@@ -1264,6 +2027,10 @@ int main(int argc, char** argv) {
     RUN(ends_anywhere);
     RUN(owner_unloads_during_a_set);
     RUN(world_captures);
+    RUN(kept_pictures);
+    RUN(failed_kept_pair);
+    RUN(second_views);
+    RUN(photos);
     RUN(many_textures);
     RUN(the_warning_names_the_mod);
     RUN(png_sizes);

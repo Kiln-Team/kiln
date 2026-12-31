@@ -13,10 +13,13 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.map` v2 | the same table's tail (since 0.2.0-dev.32.11, GitHub issue 178) | the map's screen state; close, open, the menu's tab |
 | `kiln.map` v3 | the same table's tail (since 0.2.0-dev.32.13, lane gel-native-map) | the explored map (fog of war): read, reveal, discovery range; the map's zoom steps |
 | `kiln.map` v4 | the same table's tail (kiln#184, since 0.2.0-dev.32.25; `src/services/ui_map_layers*.cpp`) | map layers: a mod's tiles drawn inside the game's map, under its icons, below or above the fog |
+| `kiln.map`, since 1.0 | the same table's tail (`KILN_MAP_V7_SIZE` 312; `src/services/ui_map_hold.cpp`, `ui_map_look.cpp`, `ui_map_reads.cpp`) | the held map, a marker pointed at, the selected marker, the hover card, looks, filters and player arrows; a layer that hides the terrain |
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
 | `kiln.markers.map` v3 | appended `game_rows_detail` (since 0.2.0-dev.32.23) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
-| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
+| `kiln.markers.map` v4 | the same table's tail (since 1.0, kiln#330) | the size of the player's own map pins (`set_pin_scale`, `pin_scale`) |
+| `kiln.markers.map` v5 | the same table's tail (since 1.0, kiln#453) | rules for single markers and whose rule shows, the markers not found yet, a mod's own marker types |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, `MapMarkerTypes`, `MapPinSize`, map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
 
 The explored map, the zoom steps and the game's own markers (since 0.2.0-dev.32.13) are guided by **Worst Map** by
 GreeneyeDS (`worst-map-mod-enshrouded`, MIT): its fog reader and reveal, its discovery range, its sliding zoom window, its
@@ -211,6 +214,12 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
   for an answer.
 - The marker, position and argument are what the client sent: check what matters on the server (the sample looks the
   base up again from the marker's id and only accepts its own markers).
+- **Reading them back** (API contract, section 5; since 1.0). `MapActions.FindHandler(mod, id)` says whether the mod
+  `mod` declares the action `id` now and whose it is, never the handler: a `NamedCodeInfo` (`Name`: the id, `Mod`, `Mine`
+  for the calling mod's, `DisplayName`). `MapActions.Handlers` lists every declared action, by mod and id. Any mod reads
+  every mod's: a mod that offers or runs another mod's action can check it is there. Null (and not listed) once the
+  handle is disposed or the mod unloaded, and for a late call. Server side, any thread; an action declared in `OnLoad`
+  reads back at once. A joined client reads its own process's, so none of its server's.
 
 ### Ground-selection contract
 
@@ -301,6 +310,11 @@ var who = MapActions.OfferProvider("give-altar", r => Online().Select(p => new M
   heading (default: the mod's name). `Order` sorts within the heading or submenu. `Argument` goes to the action
   (`MapActionRequest.Argument`). `Children` is a submenu of any depth: each child runs the same action with its own
   argument.
+- **Reading them back.** `MapActions.Offers` (since 1.0, any thread) is the calling mod's offers still held, by id, each
+  the `MapOffer` it gave (the same instance). Empty when it offers nothing (never, every handle disposed, the mod
+  unloading) and outside a mod's code. A mod reads only its own. It is a copy taken at the call, and it says nothing about
+  who is sent an entry or whether the action is declared yet (kiln.log says so). Kiln sends the entries as they were when
+  offered, so a `Children` list changed afterwards is not sent: offer again.
 - **Where it shows.** In Kiln's map menu, beside the entries of the player's own mods. Kiln's menu opens where a mod in
   the player's game opted in (`MapGameMenu`, above), or on the server's trigger: `MapActions.SetMenuTrigger(trigger)`
   is sent with the offers and applies while no mod in that game moved the game's own menu (a client mod's `Rebind`
@@ -317,6 +331,8 @@ var who = MapActions.OfferProvider("give-altar", r => Online().Select(p => new M
   entries come after the offer's own `Children`. When no answer comes within a map action's wait (10 seconds), the
   player's game stops waiting and keeps the static entries; the server never cuts the provider short. An offer whose
   submenu is then empty leaves the menu. A provider that throws or returns null adds nothing (kiln.log says why).
+  `MapActions.FindOfferProvider(mod, id)` and `MapActions.OfferProviders` read them back (since 1.0) as
+  `FindHandler` and `Handlers` read actions: whose a provider is, never its code; gone once disposed or the mod unloaded.
 - **No Kiln caps.** Kiln does not limit how many offers, children or levels a mod has, how long their labels are, or how
   long its provider runs. An entry inside its own submenu is refused (`ArgumentException`), or left out with a line for a
   provider's entries: that menu has no end. The only limits are wire limits: an action id of 1 to 48 characters and an argument of at most 512 UTF-8 bytes (kiln:map v1's
@@ -386,7 +402,7 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   tab, also on another tab than the map), `Center` and `Zoom` (as `Map.View`), `ZoomStep` and `ZoomStepCount` (the map's
   zoom step, 0 its widest view; null while it does not show), `CanZoom` (this build's zoom steps are read), `Closing`,
   `InGame`, and `Handle`: the `MapScreen` that shows. `MapView.Screen` is the screen a view (and so a `MapClick`) was made
-  on.
+  on. A data pack reads the tab as `game.menuTab` ([ui-blocks.md](../modding/ui-blocks.md#values), since 1.0).
 - **`Map.CenterOn(position, zoomStep, screen)`** centres the map that shows on a world position with the **map's own
   focus**, the function the game's map calls when it shows a marker: the view glides there (about two thirds of a second)
   and stays on the map; a position beyond the map's edge is kept on the edge (`Y` is not used). `zoomStep` steps the zoom
@@ -486,6 +502,11 @@ back when the list goes. One list per mod; the newest mod's list wins. `Map.Stat
 in a game yet.** The map's texture budget (a closer zoom may draw the terrain blurry where the game's own budget runs out)
 is not changed: see "Not covered yet".
 
+`Map.ZoomSteps` (since 1.0, any thread) reads back the calling mod's list: the scales of its newest `SetZoomSteps` while
+that call's handle is held, as it gave them, or null when it has none (never set, the newest handle disposed even with an
+older one still held, the mod unloading, or `map.zoom` off when it called, as on a dedicated server). It is the mod's own
+list, not necessarily the one the map shows: the newest mod's wins there. Code outside a mod reads Kiln.Map's own.
+
 ## The game's own markers (`MapGameMarkers`)
 
 Since 0.2.0-dev.32.13. Rules on the markers the game itself puts on its map (towns, shrines, chests, ...): hide a type,
@@ -554,22 +575,304 @@ The current record for client 26430625 still has its pre-existing `markers.clien
 reads and rules refuse there even though the new visibility and refresh names resolve. Both newer clients resolve the
 base list guard. Kiln does not guess the missing older-build list piece to advertise rule support.
 
+## The size of the player's own pins (`MapPinSize`, kiln#330)
+
+Since 1.0.0; not yet seen in a game. Draws the local character's personal map pins (the pins the player placed,
+including pins created through `Markers.Pins`) larger or smaller on this client's world map while a handle is held. Ping markers, quest markers, Flame Altars, player waypoints, other players' markers, Kiln's own
+markers and the game's other markers keep their size, including ones that use one of the ten pin icons.
+
+```csharp
+IDisposable? _smallPins;
+
+void SetDotsVisible(bool on)
+{
+    if (on)
+    {
+        if (MapPinSize.Available) _smallPins ??= MapPinSize.SetScale(0.5);
+    }
+    else
+    {
+        _smallPins?.Dispose();
+        _smallPins = null;
+    }
+}
+```
+
+- **`MapPinSize.SetScale(scale)`** (any thread): sets this mod's scale (a finite number above 0 that fits in a float;
+  `0.5` draws half as large, `1` is the game's size), replacing an earlier scale of the same mod until the returned
+  handle is disposed or the mod unloads. With several mods, the newest set scale wins; when it goes, the one before
+  comes back, else `1`. Nothing is stored in game data, settings or a save.
+- **`MapPinSize.Scale`** (any thread): reads the scale in force now (`1` when none is set or where `Available` is
+  false).
+- **Hover and click area.** The pin's hover and click area does not follow the drawn size.
+- **Availability.** `MapPinSize.Available` / `UnavailableReason` report capability `markers.map_pin_size` (a game
+  client, `kiln.markers.map` v4, and a build where `markers.map_pin_size` is qualified). Where it is off, `SetScale`
+  throws `KilnUnavailableException("markers.map_pin_size")` and pins draw as before. With no scale set, no hook is
+  installed until the first mod sets one; once installed, a scale of `1` changes no byte.
+- **Builds and evidence.** Measured statically on clients 26430625, 27054636, 27063612, 27093864, 27234833 and
+  27410447; host-tested on fakes only. Guided by **Worst Map** (GreeneyeDS, `worst-map-mod-enshrouded`, MIT). The
+  game's side: [docs/re/map.md](../../re/map.md#the-size-of-the-players-own-pins).
+
+## What the calls since 1.0 answer when something can't be done
+
+One rule for all of them (`Map.Hold`, `PointAt`, `Select`, `TintPlayerArrows`, `MapFog.SetLook`,
+`MapGameMarkers.SetMarkerRules` and `WatchHidden`, `MapMarkerTypes`, `MapPinSize`, `MapCustomPins`):
+
+| What is wrong | The answer |
+|---|---|
+| A wrong argument | `ArgumentException`, wherever the call is made |
+| It does not work on this client or game version, or not yet (the game's icons are still loading) | `KilnUnavailableException` with the capability and the reason. Look at the `...Available` property first; the analyzer reminds you (KILN121) |
+| It works, but not at this moment: the map is closed, the player is in a menu, the marker is not there, the world just ended | Nothing is thrown. A handle has ended already and its `Reason` says why; `MapControlResult` has the refusal; a pin that could not be placed is null |
+| Your mod has unloaded | Nothing happens and nothing is thrown |
+
+A call that answers with a `MapControlResult` puts "does not work here" there too (`Unavailable`), and reads give null or an
+empty list. Members released before 1.0 keep their own ways, described with each of them.
+
+## Holding the map
+
+Since 1.0 (kiln#453). A mod that lets the player drag something over the map (a route point, a selection box) holds the map
+for that time. While it is held the map does not move, zoom or glide, and a click sets no pin and opens no marker's menu,
+with the mouse and with the controller. The cursor keeps moving, `Map.View`, `Map.CursorPosition` and `Map.Clicked` work as
+before, and the player can still close the map.
+
+```csharp
+if (!Map.HoldAvailable) return;
+MapHold hold = Map.Hold();   // the player pressed on your point
+// each frame: move the point to Map.CursorPosition; stop when hold.IsAlive turns false
+hold.Dispose();              // the button came up (Map.Released)
+```
+
+A whole class that does it is in the guide: [hold the map while the player drags](../modding/map-views-and-pan.md#hold-the-map-while-the-player-drags).
+
+- **When a hold ends.** Closing the map, changing worlds, unloading the mod or calling `Dispose` ends the hold. After
+  30 seconds with no mouse button down, an active hold ends even on a controller. Its `State` stays `Ended`.
+- **Several holds add up**, of one mod or of many: the map is free after the last one. `Map.IsHeld` says whether anyone
+  holds it.
+- **`State`** is read from kiln.map at the call: `Active`, `Waiting` (before the next map frame, or while a menu of the map
+  is open: that menu keeps its input) or `Ended`. `Reason` then says why it ended. With the map closed, `Map.Hold()` gives a
+  hold that has ended already.
+- **Letting go clicks nothing.** After the last hold the map takes input again a few frames later, once the mouse button is
+  up.
+- `Map.HoldAvailable` and `Map.HoldUnavailableReason` (capability `map.hold`). Without a hold nothing of the game is touched:
+  Kiln's link goes in with the first one, so the first hold of a session acts one frame later.
+- A click on a marker still makes its sound while the map is held.
+
+### The button came up
+
+Since 1.0 (kiln#453). `Map.Clicked` tells of the press; `Map.Released` tells of its end, on the same thread, after the click
+and **exactly once for every click**. A drag that begins at a click can always end there:
+
+```csharp
+Map.Clicked += click => { if (click.Button == MapButton.Left) StartDrag(click.Position); };
+Map.Released += release =>
+{
+    if (release.Button != MapButton.Left) return;
+    if (release.Cause == MapReleaseCause.LetGo && release.Position is { } at) DropAt(at);
+    else CancelDrag();  // let go beside the map, the map closed, or the player switched to another window
+};
+```
+
+- **`Cause`**: `LetGo` (also when the cursor is outside the map or over a panel by then), `MapClosed` (also another map or
+  the end of the world) or `FocusLost` (the game window is no longer in front). The last two come at once, not when the
+  player lets go later.
+- **`Position`** is where the cursor was on the map, null outside it and for the other two causes. `Click` is the click it
+  ends.
+- **`Map.IsButtonDown(button)`** reads it: true from the press on the map until its end. Any thread. Without a click or
+  release handler, Kiln listens from the first call on, so a button that was already down then reads false.
+- `Map.Clicked` tells of the mouse's five buttons and not of the controller, and so do these two.
+- Kiln looks at the buttons at each client step, and only while one that was pressed on the map is down.
+
+To keep the map inside an area for longer, use `Map.LimitPan` ([map views and pan limits](map-views-and-pan.md)).
+
+## The selected marker
+
+Since 1.0 (kiln#453). The game knows two markers: the one under the cursor (`MapView.GameMarker`, whose hover card shows) and
+the selected one (its menu is open). A mod reads and sets both.
+
+| | Read | Set |
+|---|---|---|
+| Under the cursor | `MapView.GameMarker`, `Map.Card` (its title and text) | `Map.PointAt(pick)`, until the handle ends |
+| Selected | `Map.Selection` (the marker or free place, and which menu is open) | `Map.Select(pick)`, `Map.ClearSelection()` |
+
+```csharp
+if (!Map.MarkerSelectionAvailable) return;  // Map.MarkerSelectionUnavailableReason says why
+
+// the player points at a row of your own list: the map shows that marker's card
+_point?.Dispose();
+_point = Map.PointAt(new MapMarkerPick(row.Position) { Radius = 5 });
+
+// and clicked it: the marker's menu opens, as after a click on the marker
+if (Map.Select(new MapMarkerPick(row.Position)) is { Ok: false } no) Log.Info(no.Message);
+```
+
+- **A pick describes a marker, it is no handle.** The game rebuilds its marker list all the time, so `MapMarkerPick` names the nearest
+  marker within `Radius` metres (8 by default, up to 1000) that fits `Icon` and `MarkerId`, when they are given.
+  `MapMarkerPick.Of` makes one from a marker that was read. Kiln's own markers are in the list too.
+- **A free place.** `MapMarkerPick.Place(position)` means the place itself, as when the player clicks where no marker is:
+  `Map.Select` then opens the place's menu. `Of` gives one for a place that was read (`MapMarkerEntry.IsPlace`). `PointAt`
+  takes markers only: a place has no hover card.
+- **`Map.PointAt`** gives a `MapPointer` and shows the marker as if the cursor were on it. The player's cursor goes first:
+  over another marker, that one's card shows and the pointer is `Waiting`. A marker that is not on the map yet is waited
+  for. The newest pointer shows. It ends with `Dispose`, the map, the world or the mod. While it shows, `MapView.GameMarker` and `Map.Card` name that marker.
+- **`Map.Select`** answers with a `MapControlResult`, as the map's other controls: `NotOpen`, `NotOnMap` (no marker there fits,
+  or the place is outside the map), `Busy` (the player is in the map's filters, its marker list or the pin editor),
+  `WrongThread` or `Unavailable`, each with a message. It selects; it triggers none of the menu's
+  entries.
+- **`Map.Card`** is the hover card of the last frame with the texts the player reads: for a quest marker the pin's name on
+  the quest card. The first read starts the copying and answers null.
+- Capabilities `map.select` and `map.card`; `Map.MarkerSelectionAvailable`, `Map.CardAvailable`, each with its
+  `...UnavailableReason`.
+
+## The unexplored area's look
+
+Since 1.0 (kiln#453). `MapFog.SetLook` changes the colour and the opacity of the layer the game draws over what the player
+has not explored. It changes the picture only, never the progress (`MapFog.Reveal` does that).
+
+```csharp
+if (!MapFog.CanSetLook) return;  // MapFog.SetLookUnavailableReason says why
+IDisposable look = MapFog.SetLook(new MapFogLook(new Color(20, 40, 70), 0.6f));  // dark blue, the terrain shines through
+```
+
+A value left out stays the game's or another mod's; the newest look wins, colour and opacity each on its own. `MapFog.Look`
+reads what shows now and `MapFog.GameLook` the game's own grey. A look lasts until its handle is disposed or the mod
+unloads, through closed maps and other worlds. Map canvases keep the game's look. Capability `map.fog_look`
+(`MapFog.CanSetLook`, `MapFog.SetLookUnavailableReason`).
+
+## Filters and player arrows
+
+Since 1.0 (kiln#453). Reads on the game's main thread, null without a client world; nothing is hooked for them.
+
+- **`Map.Filters`**: the rows of the map's filter menu, each with its marker type, a `DisplayName`, the `Section` of the menu
+  it is in (the game's number) and whether the player has it `On`. A type without a row is always shown. Kiln does not change the player's filters.
+- **`Map.PlayerArrows`**: the player arrows as the map draws them: where, whether it is this player's, and whether the game
+  draws it beside a marker (`AtMarker`, `MarkerOffset`). The game keeps no name, player id or facing with an arrow;
+  `Players` has the names and ids.
+
+### Player arrows
+
+`Map.TintPlayerArrows(new MapArrowTint(Own: ..., Others: ...))` colours them until the handle ends: the game's picture times
+the colour. The others share one colour. `Map.PlayerArrowTint` reads it. Capability `map.arrow_tint`
+(`Map.PlayerArrowTintAvailable`, `Map.PlayerArrowTintUnavailableReason`).
+
+## Rules for single markers (`MapGameMarkers.SetMarkerRules`, kiln#453)
+
+Since 1.0.0; not yet seen in a running game. `SetRules` above is for a whole type. A `MapMarkerRule` is for single markers
+of the game: hide one, or give it another picture, title, colour, size or opacity.
+
+```csharp
+if (!MapGameMarkers.MarkerRulesAvailable) return;  // MarkerRulesUnavailableReason says why
+var rules = MapGameMarkers.SetMarkerRules(
+[
+    // the marker of one entity, and the one at a place
+    new MapMarkerRule { Entity = root, DrawAs = rootIcon, Title = "Elixir root, used", Opacity = 0.5f },
+    new MapMarkerRule { Near = camp, Radius = 5, Hide = true },
+    // every marker of a type the player has finished
+    new MapMarkerRule { Type = spireType, When = [MapGameMarkerVisibility.Completed], Size = 0.6f },
+    // the marker's own picture, also while a quest or a rumour points at it
+    new MapMarkerRule { Type = spireType, KeepIcon = true, Priority = 10 },
+], group: "roots");
+foreach (var hit in MapGameMarkers.MarkerRulesShowing)
+    Log.Info($"{hit.DisplayName}: {hit.Gives} from {hit.ModName}");
+// rules.Dispose() (or the mod's unload) gives the game's own markers back
+```
+
+- **Which markers.** `Entity`, `Near` with `Radius` (metres on the map; the height does not count), `Type`, `NameTag`
+  (the game's number of the marker's name, as `MapGameMarkerRow.LocaId`) and `When` (what the character knows of it). Everything you set must fit, and at least one must be
+  set. `MapGameMarkers.Details` lists the markers with their entities. An entity's id changes with every game session, so
+  save the place, not the id.
+- **What changes.** `Hide` alone, or any of `Title`, `Color`, `Opacity`, `Size` and one picture: `DrawAs` (a type of
+  `Markers.Icons` or a [type of your own](#a-mods-own-marker-types-mapmarkertypes-kiln453)), `Texture` (the id of a UI
+  texture of the game or of a mod's content; a PNG at run time cannot be used here) or `KeepIcon`.
+- **Colour.** The game can colour only the pins a player places, and only with its 8 pin colours: Kiln takes the nearest.
+  Use `Color` together with a `DrawAs` of that sort (`icon_chest` and the other `icon_*`). Other pictures keep their own
+  colours. The dot a marker shrinks to on a zoomed-out map takes the exact colour.
+- **Several rules for one marker.** Higher `Priority` first, then the newest set, then the later rule of a set. Each part
+  of the look comes from the first rule that has it, so one mod can give the title and another the size. `Hide` counts only
+  from the very first rule. `MarkerRulesShowing` says whose rule gives what.
+- **Sets.** Setting rules again replaces only your set with that `group` name (up to 4096 rules).
+- **What the handle says.** `SetMarkerRules` gives a `MapMarkerRuleSet`: `IsAlive`, `State` and a `Reason`. A set where a rule
+  names an `Entity` ends with the world (`WorldEnded`), because the next world gives the same numbers to others: read the
+  entities again and set it anew. Any other set stays through worlds, like `SetRules`. `Replaced`, `Removed` and
+  `ModUnloaded` are the other ends.
+- **Who sees it.** Only this player's map changes: nothing is saved, no other player sees it, and it works on every server,
+  also one without Kiln. A player's own pins and Kiln's markers (`Markers.Set`) are never touched by these rules.
+- **Cost.** Kiln checks the rules when a marker or the rules change, not while the map draws. The draw itself looks up a
+  finished answer in a table, without calling C#. Without rules nothing is hooked and nothing runs.
+- **Availability.** Hiding and titles need `markers.game_rules` (a title also `markers.map_text`). Picture, colour, opacity and size need
+  `markers.marker_looks` (`MarkerLooksAvailable`, `MarkerLooksUnavailableReason`): where it is off, the rest of the rule
+  still counts. The hover and click area of a marker keeps the game's size.
+
+### What the character knows of a marker
+
+`MapGameMarkerRow.Visibility` says it for every marker in `Current` and `Details`, and `MapGameMarkers.KnowledgeOf(entity)`
+for one: `Hint`, `Visible` (found) or `Completed`. The game leaves the markers a character has not found out of its list.
+While a mod holds `MapGameMarkers.WatchHidden()` (`CanWatchHidden`), they are in both lists as `Hidden`, with `Removed` set,
+and still not drawn:
+
+```csharp
+if (!MapGameMarkers.CanWatchHidden) return;
+using var watch = MapGameMarkers.WatchHidden();
+await Task.Delay(1000);  // the next client step fills the list
+var spires = MapGameMarkers.Details.Where(d => d.Marker.Type == spireType).ToList();
+Log.Info($"{spires.Count(d => d.Marker.Visibility == MapGameMarkerVisibility.Hidden)} of {spires.Count} spires left to find");
+```
+
+## A mod's own marker types (`MapMarkerTypes`, kiln#453)
+
+Since 1.0.0; not yet seen in a running game. A marker type of your own, with its own picture, size and name. It behaves like
+one of the game's, and the map's filter lists it so the player can turn it off.
+
+These types are for markers your mod sets. For pins the player places, writes on and keeps, register a kind with
+[`MapCustomPins`](#custom-map-pin-kinds-mapcustompins-since-10) instead. (The enum `MapMarkerKind` has to do with neither: it
+says whose marker a click hit.)
+
+```csharp
+if (!MapMarkerTypes.Available || !Capabilities.Is("markers.local") || !Capabilities.Is("markers.catalog")) return;
+if (!Markers.Icons.IsReady) return;  // Markers.CatalogChanged says when the icons are ready
+var camps = MapMarkerTypes.Register(new MapMarkerTypeSpec("camp", "Bandit camp", spireType)
+{
+    Texture = campPicture,  // a UI texture of the game or of your mod's content
+    Size = 1.2f,
+});
+var set = Markers.Set(new MarkerSpec("camp-1", camp, "Old bandit camp", camps.Icon, MarkerSurface.Map));
+if (!set.Ok) Log.Warn($"no marker: {set.Reason}");
+Log.Info(camps.Type is { On: true } ? "camps are shown" : "the player turned camps off");
+```
+
+- **`Register(spec)`** gives a handle whose `Icon` goes into `MarkerSpec.Icon` and `MapMarkerRule.DrawAs`. The type goes with
+  the handle or the mod, and its markers are then drawn as the `Base` type. Registering the same id again changes the type.
+  At most 64 types, of all mods together.
+- **The filter.** The type is in the base type's section, or in the one `Section` names. The game's list holds 40 types;
+  a type without room there is still drawn (`Listed` is false). The game's filter shows a type's picture, not its name.
+- **The player's choice** is kept on their PC in `kiln/data/map-filter.json`, for all their characters, and never in the
+  game's save: the game would keep a type there that nobody knows once the mod is gone. `SetOn` changes it as the player
+  does, `On` reads it, and `FilterChanged` tells every change.
+- **Servers.** A type is this client's, and works on every server. A server cannot send a marker with one: let the mod's
+  client half set such markers.
+- `MapCustomPins` pins cannot use such a type as `FallbackIcon`: a player's pin must keep a picture when the mod is gone.
+
+The game's side of both: [docs/re/map.md](../../re/map.md#one-markers-look). After **Worst Map** (GreeneyeDS,
+`worst-map-mod-enshrouded`, MIT).
+
 ## Threads
 
 | Member | Thread |
 |---|---|
 | `Map.IsOpen`, `Map.View`, `MapView` members | any |
-| `Map.Clicked`, providers, `State`, `OnSelect`, `OnResult` | the game's main thread, before the client world's next step |
+| `Map.Clicked`, `Map.Released`, providers, `State`, `OnSelect`, `OnResult` | the game's main thread, before the client world's next step (a release at the end of the world: in the main menu) |
 | `MapGameMenu.Opening` | the game's window thread, at the press (keep it short) |
 | `MapGameMenu.Rebind`, `Trigger`, `SetBy` | any |
 | `MapMenu.Add`, `AddProvider`, `Close`, `MapActions.Handle`, `MapActions.Run` | any (`Run`'s task completes on the main thread) |
 | `Map.State`, `Map.CanControl`, `Map.ControlUnavailableReason` | any |
 | `Map.GameMarkersAvailable`, `Map.GameMarkersUnavailableReason`, `MapView.GameMarker` | any |
 | `Map.Close`, `Map.Open`, `Map.OpenMenu`, `Map.SwitchTab`, `Map.CenterOn` | the game's main thread (elsewhere `WrongThread`). The task completes there after the UI frame Kiln acted in |
-| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `MapGameMarkers` members | any |
-| `MapFog.Read` | the game's main thread (elsewhere `InvalidOperationException`) |
+| `Map.Hold`, `Map.IsHeld`, `Map.PointAt`, `MapHold` and `MapPointer` members, `Map.IsButtonDown`, `Map.Card`, `MapFog.SetLook`, `Look`, `Map.TintPlayerArrows`, `PlayerArrowTint` | any |
+| `Map.Select`, `Map.ClearSelection` | the game's main thread (elsewhere `WrongThread`) |
+| `MapFog.Read`, `Map.Selection`, `Map.Filters`, `Map.PlayerArrows` | the game's main thread (elsewhere `InvalidOperationException`) |
+| `MapFog.CanRead`, `CanReveal`, `CanSetLook`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `Map.ZoomSteps`, `MapGameMarkers` members, `MapMarkerTypes` members, `MapPinSize` members, `MapCustomPins` members | any |
+| `MapMarkerTypes.FilterChanged` | the client's main thread |
 | `MapFog.Reveal` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame that ended it |
-| `MapActions.Offer`, `OfferProvider`, `SetMenuTrigger`, `MenuTrigger`, `RefreshOffers`, `MapMenu.ServerTrigger` | any |
+| `MapActions.Offer`, `Offers`, `OfferProvider`, `SetMenuTrigger`, `MenuTrigger`, `RefreshOffers`, `MapMenu.ServerTrigger` | any |
 | a map action's permission check and handler, an offer's check, a provider | the server world's tick thread |
 | the press decision, the popup | Kiln's own (the window thread, the overlay); only `Opening` handlers run there |
 
@@ -583,6 +886,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
 | `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
 | `map.actions` | Kiln.Map | map actions (needs `kiln.net`); a server's offers travel with it (`kiln:map.offers`), and a player's game shows them with `map.menu` |
+| `ui.equipment_manager` | Kiln.Map | the player's full-screen Equipment Manager ([Extra equipment slots](../modding/inventory.md#extra-equipment-slots)); needs Kiln's overlay, `ui.screens`, `ui.popups`, `map.open` and `map.tabs` |
 | `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864, 27234833, 27410447; static only); it also ends the span in which the map canvas counts as the map (kiln#282) |
 | `map.tabs` | sigdb | `Map.SwitchTab`, `Map.OpenMenu` and the menu's tab in `Map.State`. Its tab read also starts the span in which the map canvas counts as the map (kiln#282) |
 | `map.open` | sigdb | `Map.Open` and `Map.OpenMenu` use toggleHudScreen from GameUiFrame's insertion point. kiln.types names the HUD screens |
@@ -591,11 +895,22 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `map.hover` | sigdb | `MapView.GameMarker`: the game's marker under the cursor, a mid at the game's hover-card read (the same builds; since 0.2.0-dev.32.12) |
 | `map.fog` | sigdb | `MapFog.Read`, `MapFog.Grid`: the explored map read (the same builds) |
 | `map.fog.reveal` | sigdb | `MapFog.Reveal`, `MapFog.ScaleDiscoveryRange`: Kiln's link on the game's discover (the same builds) |
+| `map.hold` | sigdb | `Map.Hold`: a link on the map's input (`ui/MapViewportUpdate`), put in with the first hold (clients 27234833 and 27410447; static only; since 1.0) |
+| `map.select` | sigdb | `Map.PointAt`, `Map.Select`, `Map.ClearSelection`, `Map.Selection` (clients 27234833 and 27410447; static only; since 1.0) |
+| `map.card` | sigdb | `Map.Card`: a link on the function that writes the card's texts, put in with the first read (clients 27234833 and 27410447; static only; since 1.0) |
+| `map.fog_look` | sigdb | `MapFog.SetLook`: two mids in the map's own draw, put in with the first look (clients 27234833 and 27410447; static only; since 1.0) |
+| `map.hide_terrain` | sigdb | `MapLayerOptions.HidesTerrain`: a mid before the map's terrain draw, put in with the first such layer (clients 27234833 and 27410447; static only; since 1.0) |
+| `map.arrow_tint` | sigdb | `Map.TintPlayerArrows`: a mid in the arrows' draw, put in with the first tint (clients 27234833 and 27410447; static only; since 1.0) |
+| `map.filters` | sigdb | `Map.Filters`; nothing is hooked (clients 27234833 and 27410447; static only; since 1.0) |
+| `map.players` | sigdb | `Map.PlayerArrows`: a call of the game's own function; nothing is hooked (clients 27234833 and 27410447; static only; since 1.0) |
 | `markers.game_rows` | kiln-markers | `MapGameMarkers.Current`, `Available`: the game rows with per-build visibility translation; wrong side on a server |
 | `markers.game_rules` | kiln-markers | `MapGameMarkers.SetRules`, `RulesAvailable`: writes also require shared cache invalidation and owner retirement |
 | `markers.game_visibility` | sigdb, kiln-markers | named per-build visibility translation, in both directions; missing/unknown bytes refuse |
 | `map.markers.refresh` | sigdb, core | shared native `kiln.map` invalidation: the live map's named dirty byte before its rebuild (the same three builds) |
 | `markers.game_hidden` | sigdb, kiln-markers | `MapGameMarkerRule.Show`'s hidden markers (the same builds; kiln-markers reports it off where it cannot use it) |
+| `markers.map_pin_size` | sigdb, kiln-markers | `MapPinSize`: scales the player's own map pins in the pin draw (`markers/MapIconDraw`); static qualification on six client builds, not yet seen in a game; wrong side on a server |
+| `markers.marker_looks` | sigdb, kiln-markers | a `MapMarkerRule`'s picture, colour, opacity and size (the same six client builds, not yet seen in a game); wrong side on a server |
+| `markers.types` | sigdb, kiln-markers | `MapMarkerTypes` (the same six client builds, not yet seen in a game); wrong side on a server |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
 Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step,
@@ -624,8 +939,13 @@ kiln.map checks its game sites at the first use, on any thread, and puts its hoo
   peer.
 - Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe; since
   0.2.0-dev.32.13 also `map_native_test` (the fog grid and copy, the zoom window), the reveal and zoom steps on fakes in
-  `ui_map_test`, and `map_native_sigdb_test.py` on the three measured clients), `native/services/markers/tests/run.sh`
-  (`map_hits_test`, `game_rows_test`: the rules on a fake list), `managed/tests/Kiln.Map.Tests` (`MapFogTests`). That project's
+  `ui_map_test`, and `map_native_sigdb_test.py` on the three measured clients; since 1.0 the held map, the selection, the
+  looks and the reads in `ui_map_hold_test.inc` and `map_hold_look_sigdb_test.py`, and `MapHoldTests` for the C# side.
+  **Not seen in a game yet**), `native/services/markers/tests/run.sh`
+  (`map_hits_test`, `game_rows_test`: the rules on a fake list; `pin_size_test`: own pin vs Kiln/game row, restore on
+  unwind, reentrant draws, outer/inner hook composition, fault switch-off, two mods and unload order; `marker_rules_test`, `marker_looks_test`,
+  `marker_kinds_test`: single markers' rules, their draw and a mod's types), `managed/tests/Kiln.Map.Tests` (`MapFogTests`,
+  `MapPinSizeTests`, `MapReleaseTests`, `MapMarkerRulesTests`, `MapMarkerTypesTests`). That project's
   `FindGroundTests` scripts voxel queries, grid geometry, loading, tick budgets and time: occupied origins, single-cell
   gaps between stacked slabs, unresolved upper segments, the lower range bound, cache lag, budget resumption and the
   async deadline. These are managed fake-world tests, not new in-game evidence. `MapOfferTests` (since 0.2.0-dev.32.17):
@@ -658,6 +978,10 @@ void Draw(MapLayerFrame f)
   default, or `AboveFog`), a sort order (lower draws under higher within one placement; equal orders draw the older layer
   first), `Visible` and `Opacity` (0..1, times the pixels' own alpha). All can change at any time, from any thread; the
   next frame shows the change. Kiln does not list or switch mods' layers itself: that is left to mods.
+- **No terrain under it** (since 1.0, kiln#453): with `HidesTerrain` the map draws no terrain picture while the layer is
+  visible, for a map of another place such as a dungeon. The unexplored area, the markers and other layers stay; use
+  `MapFogPlacement.AboveFog` where the player has not been. The art at the map's edge stays too. `Map.HideTerrainAvailable`
+  (capability `map.hide_terrain`) says whether it works, `Map.HideTerrainUnavailableReason` why not; an older kiln-core draws the layer over the terrain.
 - **Draw order on the map**, bottom to top: terrain, BelowFog layers, the game's under-fog markers, the fog, AboveFog
   layers, every marker icon and hovered markers.
 - **The draw handler** runs on the game's main thread in its UI frame, each time the map draws while it shows the layer
@@ -745,7 +1069,7 @@ What to send back with an issue: the `kiln.map trace` lines of one M-map opening
 
 ## Terrain heights (`MapTerrain`, kiln#330)
 
-Since 0.2.0-dev.33.17, experimental (`KILNX002`: opt in to use it). The heights the game's world map is drawn from, in
+Since 0.2.0-dev.33.17. The heights the game's world map is drawn from, in
 metres, read-only from the client's own map data: one height a metre over the whole 10,240 m world (`MapTerrain.World`,
 x east and z north from 0). It is the ground as the game ships it, not caves, overhangs, player building or
 terraforming. Any thread.
@@ -768,6 +1092,11 @@ float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 38
   from the north-west) plus its offset: the launcher's recipe (`crates/kiln-manage/src/gameart/map.rs`). Lattice sample
   (column, row) is world (x, z) = (column, 10240 - row). `HeightAt` is bilinear between the four samples around the spot;
   a grid cell is the height at its centre.
+- **Against the ground you stand on.** Measured with `Queries.GroundBelow` at 1,050 points in 13 places: half within
+  0.55 m, 79 % within 1 m, 90 % within 2 m. **On flat ground the ground is a median 0.48 m above the map's height**, at
+  every place, so a pin that should sit on the ground can add half a metre; Kiln returns the map's own heights and does not
+  add it. Most of the points more than 2 m off were at cliff edges, where the two reads land on different sides of the
+  drop. For an exact height, measure it on the server with `Queries.GroundBelow`.
 - **Cost.** The first call looks the textures up among the game's UI textures and loads the coarse heights (about
   3 MB); each 1024 m tile is decoded when a read first needs it (1 MB) and the 32 used last are kept. Both take a moment:
   make the first calls from a task, not the game's frame. `ReadHeights` takes at most 4096 x 4096 cells
@@ -777,18 +1106,20 @@ float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 38
   textures), while the game has not opened its data yet (asked again after 10 seconds), while another thread is loading
   it (the call does not wait), and when a game build's map data has another form; `UnavailableReason` says which.
 - **Proven.** Host tests (`managed/tests/Kiln.Map.Tests/MapTerrainTests.cs`): the lattice, the tiles' places, bilinear
-  reads, the grid, missing tiles, the tile cache and each refusal, over synthetic textures. **Not yet compared with the
-  ground in a running game**, and the texture lookup through kiln.assets has not run on a client yet. The launcher draws
-  its admin map's relief from the same textures with this recipe (`gameart/map.rs`); its teleport heights read the same
+  reads, the grid, missing tiles, the tile cache and each refusal, over synthetic textures. In the game (Maskinen's check,
+  0.2.0-dev.33.24, game build 1326332, kiln#330): a joined client gave the hosting client's values at all 1,053 points, and
+  a dedicated server null with its reason. The first `HeightAt` took 34-51 ms, the whole world as 512 x 512 heights
+  400-570 ms. Not checked: caves, buildings and terraformed ground, which these heights leave out. The launcher draws its
+  admin map's relief from the same textures with this recipe (`gameart/map.rs`); its teleport heights read the same
   data, sampled more coarsely (no half-node shift, the nearest fine sample).
 
 ## Not covered yet, later without an API break
 
 A minimap on the map's renderer, map layers in other game screens, rotated or non-rectangular tiles and formats other
-than RGBA8, the map's texture budget at closer zooms, a pan clamp, and the explored map's colour and alpha: Worst Map
-shows how on some builds, but their
-sites are not measured on the three clients Kiln supports yet (or need code Worst Map does not show), so they are not
-in 0.2.0-dev.32.13. They read more of the same view block; `MapView`, `MapClick` and `MapFog` gain members, nothing
+than RGBA8, the map's texture budget at closer zooms, changing the player's filters, and one player's arrow in a colour of its
+own: Worst Map shows how for some of them, but their
+sites are not measured on the clients Kiln supports yet (or need code Worst Map does not show), so they are not
+in Kiln. They read more of the same view block; `MapView`, `MapClick` and `MapFog` gain members, nothing
 changes.
 
 ### Detailed native game-map rows (since 0.2.0-dev.32.23)
@@ -879,3 +1210,49 @@ Host evidence: `native/core/tests/test-map-actions.sh` (C11 header, production s
 `native/plugins/emf/tests/actions_test.cpp` (production EMF adapter and registry), and
 `managed/tests/Kiln.Map.Tests/NativeActionsTests.cs` (authenticated dispatch, chunks and hold lifecycle).
 No Windows/game/client drawing or multiplayer run has been performed for this addition.
+
+## Custom map pin kinds (`MapCustomPins`, since 1.0)
+
+`MapCustomPins` lets a client mod register its own custom map pin kind (with a custom PNG icon and a required game
+fallback icon) that players can place, edit (with a note up to 256 UTF-8 bytes, colour, and compass/world visibility)
+and remove on the world map — without modifying the game's fixed 10-slot custom-pin registry or risking broken pins in
+the character save ([docs/re/map.md](../../re/map.md)). For markers your mod sets itself there are
+[marker types](#a-mods-own-marker-types-mapmarkertypes-kiln453).
+
+- **Why on Kiln's side.** Static analysis of client build `27410447` confirmed that `CustomMarkerWindow` (`0xb8f200` /
+  `0xb54ce0`) has a hardcoded 10-slot stack array already filled by vanilla, and `MapRebuildMarkers` (`0xdbe540`) writes
+  zeroed texture UVs with no fallback if a character save contains an unknown `typeId` after a mod is removed.
+- **Per-(world + character) storage (`Kiln.Saves`).** Pins are saved atomically under
+  `kiln/data/custom-pins/<key>.json` using `Kiln.Saves`' `.prev` backup / corrupt-archival writer, working client-side
+  whether or not the server has the mod:
+  - **Hosted game**: keyed by world GUID + character GUID (`w-<world>__c-<character>`), so every world and character
+    keeps its own pins. (Pins placed on a brand-new world before its first save migrate automatically when the world
+    receives its GUID.)
+  - **Kiln server**: keyed by the server's world GUID (from `kiln:character` hello, or its stable `ServerId` before
+    world id is known) + character GUID (`w-<world>__c-<character>` / `s-<serverId>__c-<character>`).
+  - **Server without Kiln (vanilla)**: Kiln has no reliable way on a vanilla server to identify which remote world or
+    server the client joined, so pins are separated by **character** using the local player's character name from the
+    client world's `CustomPlayerStringsSystem` (`vanilla__n-<name>-<hash>`), shared across vanilla servers for that
+    character (falling back to `vanilla__unknown` if the name cannot be read on that build).
+  - **Live-game status**: `MapCustomPins` (including PNG overlay drawing, editor window, and vanilla-server character
+    name reads) is verified by unit tests and has not yet been tested end-to-end in a running game or vanilla server.
+- **Safe mod removal.** Disposing the registration handle or unloading/removing the mod removes the kind and its PNG
+  icon, **never the player's pins**. Saved pins still load, draw on the map using their saved `FallbackIcon`, and stay
+  editable and removable in Kiln's pin window; reinstalling the mod automatically restores the custom PNG icon.
+- **Placement and editing.** Registered kinds appear in Kiln's map menu (`MapMenu`: `"Place custom pin"`) on ground
+  and `"Edit pin"` / `"Remove pin"` on an existing custom pin; left-clicking an existing custom pin on the open map
+  also opens Kiln's small edit/remove window directly, and mods can call `MapCustomPins.OpenCreateWindow` /
+  `OpenEditWindow` or `Place` / `Update` / `Remove` programmatically.
+
+```csharp
+if (!MapCustomPins.Available || !Capabilities.Is("markers.catalog") || !Markers.Icons.IsReady) return;
+var resolved = Markers.Icons.Resolve("icon_chest");
+if (!resolved.Ok || resolved.Icon is not { } chest) return;
+using var reg = MapCustomPins.RegisterKind(new MapCustomPinKindSpec(
+    "herb", "Herb Spot", chest.Icon) { IconPath = "icons/herb.png", DefaultColor = Color.FromRgba(0x99d999ff) });
+if (MapCustomPins.FindKind("my-map-mod", "herb") is { } kind
+    && MapCustomPins.Place(kind, new WorldPosition(3670, 820, 1500), "Saffron patch") is { } pin)  // null: no character is in a world
+{
+    _ = MapCustomPins.Update(pin.Id, note: "Saffron + Chamomile", showOnCompass: true);
+}
+```

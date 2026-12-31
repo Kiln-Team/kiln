@@ -13,6 +13,10 @@ internal static unsafe class RulesRuntime
         public readonly EntityId Entity = entity;
         public EffectiveRules Effective = EffectiveRules.None(entity);
         public RulesNativePart Native = RulesNativePart.Default;
+        public RulesNativePart ManagedNative = RulesNativePart.Default;
+        public RulesNativePart ManagedPushed = RulesNativePart.Default;
+        public uint ClientMaskPushed;
+        public bool ManagedSynced;
         public RulesNativePart Client = RulesNativePart.Default;
         public bool ClientSent;
         public bool? SteerSaid;  // what the log last said about this player's glider steering (on, or held back)
@@ -31,6 +35,7 @@ internal static unsafe class RulesRuntime
         public uint Handle;           // the player's connection (Player.Handle): another one with this entity id is another player
         public string? ReturnKey;     // NoClipReturns' key of this player (their character), once known
         public bool ReturnChecked;    // this session was looked up in the book of players who left in NoClip
+        public uint TravelSet, TravelTold;  // the travel grants kiln.world.travel holds, and their game was told
     }
 
     private static readonly object Gate = new();
@@ -40,11 +45,17 @@ internal static unsafe class RulesRuntime
     // NoClip requests a death or a teleport used up, per player: the rule sets (id, version) that asked then. A set asks
     // anew when it is updated or applied again.
     private static readonly Dictionary<EntityId, HashSet<(long Id, int Version)>> Spent = new();
-    private static bool _dirty, _started, _policyStarted;
+    private static bool _dirty, _started, _policyStarted, _externalWatchStarted, _policyMirrored;
     private static int _retiring;  // inside Leave: its rule sets end without resolving (the caller resolves, or the next tick)
-    private static ulong _step;
+    private static ulong _step, _seenExternalRevision;
     private static ModConfig<RulesPolicy>? _config;
     private static RulesLimits _limits = RulesLimits.Default;
+
+    /// <summary>Tests: replaces <c>kiln.internal.rules</c> so the unified path runs without native DLLs.</summary>
+    internal static IRulesExternalBridge? ExternalBridgeOverride;
+
+    private static IRulesExternalBridge? ExternalBridge =>
+        ExternalBridgeOverride ?? (RulesInternalNative.T != null ? NativeRulesExternalBridge.Instance : null);
 
     /// <summary>The server's limits from rules.json now.</summary>
     internal static RulesLimits Limits => _limits;
@@ -60,9 +71,7 @@ internal static unsafe class RulesRuntime
         {
             if (Volatile.Read(ref _config) is { } config) return config.Value;
             // Config.Register: the tick thread, not inside a mod's OnBoot or a registry frame (each would register it as theirs)
-#pragma warning disable KILNX031  // Kiln's own look at the frame (the registry's types are experimental for mods)
             if (Game.IsTickThread && !Game.InBoot && RegistryContext.Current is null)
-#pragma warning restore KILNX031
             {
                 StartPolicy();
                 return Volatile.Read(ref _config)?.Value ?? new RulesPolicy();  // unavailable: logged, the defaults apply
@@ -135,9 +144,11 @@ internal static unsafe class RulesRuntime
         {
             _config = Config.Register<RulesPolicy>(name: "rules");
             _limits = _config.Value.Limits;
+            MirrorPolicy();
             _config.Changed += _ =>
             {
                 _limits = _config.Value.Limits;
+                MirrorPolicy();
                 Dirty();
             };
         }
@@ -147,9 +158,144 @@ internal static unsafe class RulesRuntime
         }
     }
 
+    /// <summary>Called once from <see cref="RulesStartup"/>: watches <c>kiln.internal.rules</c> for Gate or native-mod
+    /// rule writes so <see cref="Rules.Of"/>, <c>rules.json</c>, side effects and <c>kiln:rules</c> client sync react
+    /// even when no mod ever called <see cref="Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?)"/>. Does nothing
+    /// on joined clients or when <c>kiln.internal.rules</c> is absent (keeps unit-test policy startup lazy).</summary>
+    internal static void StartExternalWatch()
+    {
+        if (_externalWatchStarted) return;
+        _externalWatchStarted = true;
+        AsKiln(() => ServiceTick.Add("kiln rules watch", WatchExternalTick));
+    }
+
+    private static bool _clientChecked;
+    private static bool _hasClientService;
+
+    private static bool IsRemoteClient()
+    {
+        try
+        {
+            if (!_clientChecked)
+            {
+                _hasClientService = Client.Available;
+                _clientChecked = true;
+            }
+            return _hasClientService && Client.IsRemote;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static void WatchExternalTick(in TickInfo _)
+    {
+        var bridge = ExternalBridge;
+        if (bridge is null || IsRemoteClient()) return;
+        if (!_policyMirrored)
+        {
+            StartPolicy();
+            MirrorPolicy();
+        }
+        var rev = bridge.ExternalRevision;
+        if (rev == _seenExternalRevision) return;
+        _seenExternalRevision = rev;
+        Start();
+        Dirty();
+        Resolve();
+    }
+
+    internal static void MirrorPolicy()
+    {
+        var bridge = ExternalBridge;
+        if (bridge is null) return;
+        bridge.SetPolicy(PolicyNativeOf(_limits));
+        _policyMirrored = true;
+    }
+
+    internal static RulesInternalNative.Policy PolicyNativeOf(RulesLimits l)
+    {
+        uint allow = RulesNative.NoGlider;  // NoGlider has no rules.json toggle: always allowed
+        if (l.AllowFlyAnywhere) allow |= RulesNative.FlyAnywhere;
+        if (l.AllowBuildOutsideBases) allow |= RulesNative.BuildOutsideBases;
+        if (l.AllowIgnoreNoBuildZones) allow |= RulesNative.IgnoreNoBuildZones;
+        if (l.AllowIgnoreEnemiesNearby) allow |= RulesNative.IgnoreEnemies;
+        if (l.AllowBuildInShroud) allow |= RulesNative.IgnoreShroud;
+        if (l.AllowIgnoreBasePermissions) allow |= RulesNative.IgnoreBasePermissions;
+        if (l.AllowIgnoreTooFarAway) allow |= RulesNative.IgnoreTooFar;
+        if (l.AllowIgnoreAreaOccupied) allow |= RulesNative.IgnoreOccupied;
+        if (l.AllowIgnoreSurfaceAngle) allow |= RulesNative.IgnoreSurfaceAngle;
+        if (l.AllowIgnoreTerrainMaterial) allow |= RulesNative.IgnoreTerrainMaterial;
+        if (l.AllowBuildInWater) allow |= RulesNative.IgnoreWater;
+        if (l.AllowFreezeShroudTimer) allow |= RulesNative.ShroudFreeze;
+        if (l.AllowUnlimitedGliding) allow |= RulesNative.GlideUnlimited;
+        if (l.AllowGlideBoost) allow |= RulesNative.GlideBoost;
+        if (l.AllowGlideSteer) allow |= RulesNative.GlideSteer;
+        if (l.AllowFreeCrafting) allow |= RulesNative.FreeCrafting;
+        if (l.AllowKeepConsumables) allow |= RulesNative.KeepConsumables;
+        if (l.AllowCharacterFlight) allow |= RulesNative.CharacterFlight;
+        if (l.AllowNoClip) allow |= RulesNative.NoClip;
+        uint extra = 0;
+        if (l.AllowActiveAltarPlacement) extra |= RulesInternalNative.PolicyAltarPlacement;
+        if (l.AllowIgnoreActiveAltarRemovalInhibitors) extra |= RulesInternalNative.PolicyAltarRemoval;
+        if (l.AllowMineAnyMaterial) extra |= RulesInternalNative.PolicyMineAny;
+        if (l.GlideSpeedExplicit) extra |= RulesInternalNative.PolicyGlideSpeedExplicit;
+        return new RulesInternalNative.Policy
+        {
+            Size = (uint)sizeof(RulesInternalNative.Policy),
+            AllowFlags = allow,
+            MinBuildCost = EffectiveRules.Single(double.IsFinite(l.MinBuildCost) ? Math.Max(l.MinBuildCost, 0) : 0),
+            MaxDigDamage = EffectiveRules.Single(double.IsFinite(l.MaxDigDamage) ? Math.Max(l.MaxDigDamage, 0) : 1000),
+            MaxGlideSpeed = (float)(double.IsFinite(l.MaxGlideSpeed) ? Math.Clamp(l.MaxGlideSpeed, 0, GlideBoostRule.SpeedLimit) : RulesLimits.DefaultMaxGlideSpeed),
+            MaxGlideSteer = (float)(double.IsFinite(l.MaxGlideSteerAngle) ? Math.Clamp(l.MaxGlideSteerAngle, 0, GlideSteerRule.AngleLimit) : 0),
+            MaxToolRadius = (float)(double.IsNaN(l.MaxToolRadius) ? 1 : Math.Clamp(l.MaxToolRadius, 1, PlayerRules.ToolRadiusLimit)),
+            MaxShroudFloor = (float)(double.IsFinite(l.MaxShroudFloor) ? Math.Clamp(l.MaxShroudFloor, 0, 1) : 1),
+            AllowExtra = extra,
+        };
+    }
+
+    internal static bool ExternalGrants(EntityId player, string propertyName)
+    {
+        if (ExternalBridge is not { } bridge || !bridge.TryGetExternal(player.Value, out var ext)) return false;
+        var on = ext.PresentFlags & ext.FlagValues;
+        return propertyName switch
+        {
+            nameof(PlayerRules.FlyAnywhere) or nameof(PlayerRules.FlightCarriesBody) => (on & RulesNative.FlyAnywhere) != 0,
+            nameof(PlayerRules.BuildOutsideBases) or nameof(PlayerRules.KeepBuildsOutsideBases) => (on & RulesNative.BuildOutsideBases) != 0,
+            nameof(PlayerRules.IgnoreNoBuildZones) => (on & RulesNative.IgnoreNoBuildZones) != 0,
+            nameof(PlayerRules.IgnoreEnemiesNearby) => (on & RulesNative.IgnoreEnemies) != 0,
+            nameof(PlayerRules.BuildInShroud) => (on & RulesNative.IgnoreShroud) != 0,
+            nameof(PlayerRules.IgnoreBasePermissions) => (on & RulesNative.IgnoreBasePermissions) != 0,
+            nameof(PlayerRules.IgnoreTooFarAway) => (on & RulesNative.IgnoreTooFar) != 0,
+            nameof(PlayerRules.IgnoreAreaOccupied) => (on & RulesNative.IgnoreOccupied) != 0,
+            nameof(PlayerRules.IgnoreSurfaceAngle) => (on & RulesNative.IgnoreSurfaceAngle) != 0,
+            nameof(PlayerRules.IgnoreTerrainMaterial) => (on & RulesNative.IgnoreTerrainMaterial) != 0,
+            nameof(PlayerRules.BuildInWater) => (on & RulesNative.IgnoreWater) != 0,
+            nameof(PlayerRules.FreezeShroudTimer) => (on & RulesNative.ShroudFreeze) != 0,
+            nameof(PlayerRules.MinShroudTime) => (ext.NativeExtraMask & RulesInternalNative.ExtShroudFloor) != 0 && ext.Values.ShroudFloor > 0f,
+            nameof(PlayerRules.UnlimitedGliding) => (on & RulesNative.GlideUnlimited) != 0,
+            nameof(PlayerRules.GlideSink) => (ext.NativeExtraMask & RulesInternalNative.ExtGlideSink) != 0 && ext.Values.GlideSink != 1f,
+            nameof(PlayerRules.GlideBoost) => (on & RulesNative.GlideBoost) != 0,
+            nameof(PlayerRules.GlideSteer) => (on & RulesNative.GlideSteer) != 0,
+            nameof(PlayerRules.GlideTurn) => (ext.NativeExtraMask & RulesInternalNative.ExtGlideTurn) != 0,
+            nameof(PlayerRules.NoGlider) => (on & RulesNative.NoGlider) != 0,
+            nameof(PlayerRules.NoLandingRoll) => (ext.NativeExtraMask & RulesInternalNative.ExtNoLandingRoll) != 0,
+            nameof(PlayerRules.FreeCrafting) => (on & RulesNative.FreeCrafting) != 0,
+            nameof(PlayerRules.KeepConsumables) => (on & RulesNative.KeepConsumables) != 0,
+            nameof(PlayerRules.CharacterFlight) => (on & RulesNative.CharacterFlight) != 0,
+            nameof(PlayerRules.NoClip) => (on & RulesNative.NoClip) != 0,
+            nameof(PlayerRules.BuildCost) => (ext.FloatMask & 1u) != 0 && ext.Values.BuildCost != 1f,
+            nameof(PlayerRules.BuildRefund) => (ext.FloatMask & 2u) != 0 && ext.Values.BuildRefund != 1f,
+            nameof(PlayerRules.DigDamage) => (ext.FloatMask & 4u) != 0 && ext.Values.DigDamage != 1f,
+            _ => false,
+        };
+    }
+
     private static void StartAsKiln()
     {
         StartPolicy();
+        MirrorPolicy();
         RulesPresets.WriteDefaults();
         RulesNet.Start();
         ServiceTick.Add("kiln rules", Tick);
@@ -206,12 +352,18 @@ internal static unsafe class RulesRuntime
         if (mod != null)
         {
             Action retire = set.Dispose;
-            mod.Retiring += retire;
+            if (!mod.TryOnRetiring(retire))
+            {
+                // its mod is gone (it went after its call's late check, or a protected teleport of a gone mod): a set its
+                // unload would never end ends at once
+                set.Dispose();
+                return;
+            }
             set.Detach = () => mod.Retiring -= retire;
         }
         Log(LogLevel.Info, $"applied {set}: {set.Rules.ToJson().ReplaceLineEndings(" ")}");
         Dirty();
-        Resolve();  // at once: the caller can read Rules.Of right after
+        Resolve(set);  // at once: the caller can read Rules.Of right after
     }
 
     public static void Remove(RuleSet set)
@@ -223,7 +375,7 @@ internal static unsafe class RulesRuntime
         }
         Log(LogLevel.Info, $"ended {set}");
         Dirty();
-        if (Game.IsTickThread && _retiring == 0) Resolve();
+        if (Game.IsTickThread && _retiring == 0) Resolve(set);
     }
 
     public static void Dirty() => _dirty = true;
@@ -232,7 +384,7 @@ internal static unsafe class RulesRuntime
     public static void Changed(RuleSet set)
     {
         Dirty();
-        if (set.Active && _started && Game.IsTickThread) Resolve();
+        if (set.Active && _started && Game.IsTickThread) Resolve(set);
     }
 
     // A server world closes (shutdown, or a game's hosted session ends): its players and their own rule sets go with it.
@@ -249,10 +401,13 @@ internal static unsafe class RulesRuntime
         }
         foreach (var r in theirs) r.Dispose();
         Creative.Forget();
+        LootCollector.Forget();
         UnlimitedFlight.Forget();
         Kiln.NoClip.Forget();
         ReturnStore.WorldClosing();  // the book of a memory-kept world goes with it (the world's data keeps its own)
+        _seenExternalRevision = ExternalBridge?.ExternalRevision ?? 0;
         RulesNet.SetLocal(RulesNativePart.Default);
+        RulesTravel.SetLocal(0);  // the server world's own grants end with it (kiln.world)
         Log(LogLevel.Info, $"world closing: {theirs.Count} player rule set(s) ended");
     }
 
@@ -293,6 +448,9 @@ internal static unsafe class RulesRuntime
 
     public static EffectiveRules Effective(EntityId player)
     {
+        var bridge = ExternalBridge;
+        if (bridge is not null && bridge.ExternalRevision != _seenExternalRevision)
+            return Combine(player, Players.Available ? Players.Find(player)?.Position : null);
         lock (Gate)
             if (PlayersByEntity.TryGetValue(player, out var s)) return s.Effective;
         return Combine(player, Players.Available ? Players.Find(player)?.Position : null);
@@ -320,9 +478,12 @@ internal static unsafe class RulesRuntime
         lock (Gate) return PlayersByEntity.TryGetValue(player, out var state) && state.GraceUntil is not null;
     }
 
-    // nativeHooks: RulesNative.Hooks when the caller read it already (a pass over all players reads it once).
-    private static EffectiveRules Combine(EntityId player, WorldPosition? at, RuleSet? replace = null, PlayerRules? replacement = null,
-        uint? nativeHooks = null)
+    // nativeHooks: RulesNative.BothHooks when the caller read them already (a pass over all players reads them once).
+    private static EffectiveRules Combine(EntityId player, WorldPosition? at, RuleSet? replace = null, PlayerRules? replacement = null) =>
+        Combine(player, at, out _, replace, replacement);
+
+    private static EffectiveRules Combine(EntityId player, WorldPosition? at, out RulesNativePart managedNative,
+        RuleSet? replace = null, PlayerRules? replacement = null, (uint Hooks, uint Hooks2)? nativeHooks = null)
     {
         List<(RuleSet?, PlayerRules)> matching;
         lock (Gate)
@@ -331,10 +492,25 @@ internal static unsafe class RulesRuntime
             matching = SetsList.Where(s => s.Active && s.Scope.Covers(player, at))
                 .Select(s => ((RuleSet?)s, ReferenceEquals(s, replace) ? replacement! : NoClipMath.WithoutSpent(s.Rules, s.Id, s.Version, spent))).ToList();
         }
-        var hooks = nativeHooks ?? RulesNative.Hooks;
-        var key = CanPredictFlightKey(player, hooks);
+        var hooks = nativeHooks ?? RulesNative.BothHooks;
+        var key = CanPredictFlightKey(player, hooks.Hooks);
         var input = key ? RulesNet.FlightInputOf(player) : default;
-        var rules = WithFlightKey(RulesCrafting.SupportedHere(RulesMath.Combine(player, matching, _limits, input.Takeoff), hooks), input, key);
+        var managedRaw = RulesMath.CombineRaw(player, matching, input.Takeoff);
+        var managedHeld = FinalizeEffective(_limits.Hold(managedRaw), player, at, input, key, hooks);
+        managedNative = managedHeld.Native;
+        if (ExternalBridge is { } bridge && bridge.TryGetExternal(player.Value, out var ext) &&
+            (ext.PresentFlags != 0 || ext.FloatMask != 0 || ext.NativeExtraMask != 0))
+        {
+            var combinedRaw = OverlayExternal(managedRaw, matching, in ext);
+            return FinalizeEffective(_limits.Hold(combinedRaw), player, at, input, key, hooks);
+        }
+        return managedHeld;
+    }
+
+    private static EffectiveRules FinalizeEffective(EffectiveRules held, EntityId player, WorldPosition? at,
+        RulesNet.FlightInput input, bool key, (uint Hooks, uint Hooks2) hooks)
+    {
+        var rules = WithFlightKey(RulesTravel.Supported(RulesCrafting.SupportedHere(held, hooks)), input, key);
         rules = WithFlightSpeeds(rules, CanPredictFlightSpeeds(player));
         rules = WithFlightPose(rules, CanPredictLevitate(player));
         if (rules.CharacterFlight != CharacterFlightMode.BuildingArea) return rules;
@@ -346,6 +522,166 @@ internal static unsafe class RulesRuntime
         {
             return rules;  // no verified building zone: flight stays off
         }
+    }
+
+    internal static EffectiveRules OverlayExternal(EffectiveRules r, List<(RuleSet?, PlayerRules)> matching,
+        in RulesInternalNative.External ext)
+    {
+        var present = ext.PresentFlags;
+        var values = ext.FlagValues;
+        bool FlagOn(uint bit, bool current) => (present & bit) != 0 ? (values & bit) != 0 : current;
+
+        var fly = FlagOn(RulesNative.FlyAnywhere, r.FlyAnywhere);
+        var carry = fly && (r.FlyAnywhere ? r.FlightCarriesBody : !matching.Any(m => m.Item2.FlightCarriesBody == false));
+        var outside = FlagOn(RulesNative.BuildOutsideBases, r.BuildOutsideBases);
+        var keepOutside = outside && (r.BuildOutsideBases ? r.KeepBuildsOutsideBases : !matching.Any(m => m.Item2.KeepBuildsOutsideBases == false));
+
+        var flight = r.CharacterFlight;
+        if ((present & RulesNative.CharacterFlight) != 0)
+        {
+            flight = (values & RulesNative.CharacterFlight) != 0
+                ? ((ext.GateBoolMask & RulesNative.CharacterFlight) == 0 &&
+                   (ext.NativeExtraMask & RulesInternalNative.ExtFlightBaseOnly) != 0
+                    ? CharacterFlightMode.BuildingArea
+                    : CharacterFlightMode.Unlimited)
+                : CharacterFlightMode.Off;
+        }
+
+        var boost = r.GlideBoost;
+        if ((present & RulesNative.GlideBoost) != 0)
+        {
+            if ((values & RulesNative.GlideBoost) != 0)
+            {
+                // no rule set boosts: the values are the native mod's own, as kiln.rules' store takes them for the server's
+                // step (rules_store.h fill_glide_defaults); all five zero, or a Gate write, are the defaults
+                var v = ext.Values;
+                boost ??= (ext.NativeExtraMask & RulesInternalNative.ExtGlideBoostParams) != 0 &&
+                          (v.GlideThrust > 0 || v.GlideMaxSpeed > 0 || v.GlideLift > 0 || v.GlideCoast > 0 || v.GlideClimb > 0)
+                    ? new GlideBoostRule { Thrust = 0, MaxSpeed = 0, Lift = 0, Coast = 0, Climb = 0 }
+                    : GlideBoostRule.Default;
+                if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideBoostParams) != 0)
+                {
+                    boost = boost with
+                    {
+                        Thrust = Math.Max(boost.Thrust, ext.Values.GlideThrust),
+                        MaxSpeed = Math.Max(boost.MaxSpeed, ext.Values.GlideMaxSpeed),
+                        Lift = Math.Max(boost.Lift, ext.Values.GlideLift),
+                        Coast = Math.Max(boost.Coast, ext.Values.GlideCoast),
+                        Climb = Math.Max(boost.Climb, ext.Values.GlideClimb),
+                        MinSpeed = Math.Max(boost.MinSpeed, ext.Values.GlideMinSpeed),
+                        DiveThrust = Math.Max(boost.DiveThrust, ext.Values.GlideDiveThrust),
+                        DiveMaxSpeed = Math.Max(boost.DiveMaxSpeed, ext.Values.GlideDiveMax),
+                    };
+                }
+            }
+            else
+            {
+                boost = null;
+            }
+        }
+
+        var steer = r.GlideSteer;
+        if ((present & RulesNative.GlideSteer) != 0)
+        {
+            if ((values & RulesNative.GlideSteer) != 0)
+            {
+                // with no rule set that steers, the native mod's own numbers, as the server's step has them
+                var options = ext.Values.GlideOptions;
+                var angle = (ext.NativeExtraMask & RulesInternalNative.ExtGlideSteerLimit) != 0
+                    ? Math.Max(steer?.MaxClimbAngle ?? 0, ext.Values.GlideSteerLimit)
+                    : steer?.MaxClimbAngle ?? GlideSteerRule.AngleLimit;
+                double? Theirs(float factor, uint set) => (options & set) != 0 ? factor : null;  // null: no native mod names one
+                steer = new GlideSteerRule
+                {
+                    MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit),
+                    PullUpFactor = RulesMath.Larger(steer?.PullUpFactor, Theirs(ext.Values.GlidePullUp, RulesNative.GlidePullUpSet)),
+                };
+            }
+            else
+            {
+                steer = null;
+            }
+        }
+
+        var turn = r.GlideTurn;
+        if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideTurn) != 0)
+        {
+            var options = ext.Values.GlideOptions;
+            double? Theirs(float factor, uint set) => (options & set) != 0 ? factor : null;
+            var factor = RulesMath.Larger(turn?.Factor, Theirs(ext.Values.GlideTurn, RulesNative.GlideTurnSet));
+            var back = RulesMath.Larger(turn?.FactorWhileBack, Theirs(ext.Values.GlideTurnBack, RulesNative.GlideTurnBackSet));
+            var dive = (turn?.DiveOnHeldForward ?? false) || (options & RulesNative.GlideDiveOnHeld) != 0;
+            turn = factor is null && back is null && !dive ? null
+                : new GlideTurnRule { Factor = factor, FactorWhileBack = back, DiveOnHeldForward = dive };
+        }
+
+        var pose = r.FlightPose;
+        if ((ext.NativeExtraMask & RulesInternalNative.ExtFlightPose) != 0)
+        {
+            pose = (ext.Values.Flags & RulesNative.FlightPoseMask) switch
+            {
+                RulesNative.FlightPoseHover => FlightPose.Hover,
+                RulesNative.FlightPoseNone => FlightPose.None,
+                RulesNative.FlightPoseLevitate => FlightPose.Levitate,
+                _ => FlightPose.Superman,
+            };
+        }
+
+        var extra = ext.NativeExtraMask;
+        return r with
+        {
+            FlyAnywhere = fly,
+            FlightCarriesBody = carry,
+            BuildOutsideBases = outside,
+            KeepBuildsOutsideBases = keepOutside,
+            IgnoreNoBuildZones = FlagOn(RulesNative.IgnoreNoBuildZones, r.IgnoreNoBuildZones),
+            IgnoreEnemiesNearby = FlagOn(RulesNative.IgnoreEnemies, r.IgnoreEnemiesNearby),
+            BuildInShroud = FlagOn(RulesNative.IgnoreShroud, r.BuildInShroud),
+            IgnoreBasePermissions = FlagOn(RulesNative.IgnoreBasePermissions, r.IgnoreBasePermissions),
+            IgnoreTooFarAway = FlagOn(RulesNative.IgnoreTooFar, r.IgnoreTooFarAway),
+            IgnoreAreaOccupied = FlagOn(RulesNative.IgnoreOccupied, r.IgnoreAreaOccupied),
+            IgnoreSurfaceAngle = FlagOn(RulesNative.IgnoreSurfaceAngle, r.IgnoreSurfaceAngle),
+            IgnoreTerrainMaterial = FlagOn(RulesNative.IgnoreTerrainMaterial, r.IgnoreTerrainMaterial),
+            BuildInWater = FlagOn(RulesNative.IgnoreWater, r.BuildInWater),
+            FreezeShroudTimer = FlagOn(RulesNative.ShroudFreeze, r.FreezeShroudTimer),
+            UnlimitedGliding = FlagOn(RulesNative.GlideUnlimited, r.UnlimitedGliding),
+            GlideBoost = boost,
+            GlideSteer = steer,
+            GlideTurn = turn,
+            NoGlider = FlagOn(RulesNative.NoGlider, r.NoGlider),
+            FreeCrafting = FlagOn(RulesNative.FreeCrafting, r.FreeCrafting),
+            KeepConsumables = FlagOn(RulesNative.KeepConsumables, r.KeepConsumables),
+            CharacterFlight = flight,
+            NoClip = FlagOn(RulesNative.NoClip, r.NoClip),
+            BuildCost = (ext.FloatMask & 1u) != 0 ? ext.Values.BuildCost : r.BuildCost,
+            BuildRefund = (ext.FloatMask & 2u) != 0 ? ext.Values.BuildRefund : r.BuildRefund,
+            DigDamage = (ext.FloatMask & 4u) != 0 ? ext.Values.DigDamage : r.DigDamage,
+            MinShroudTime = (extra & RulesInternalNative.ExtShroudFloor) != 0 ? Math.Max(r.MinShroudTime, ext.Values.ShroudFloor) : r.MinShroudTime,
+            GlideSink = (extra & RulesInternalNative.ExtGlideSink) != 0 ? ext.Values.GlideSink : r.GlideSink,
+            PlayerCompassDistance = (extra & RulesInternalNative.ExtCompass) != 0 ? PlayerRules.CleanViewDistance(ext.Values.PlayerCompassDistance) ?? r.PlayerCompassDistance : r.PlayerCompassDistance,
+            PlayerNameplateDistance = (extra & RulesInternalNative.ExtNameplate) != 0 ? PlayerRules.CleanViewDistance(ext.Values.PlayerNameplateDistance) ?? r.PlayerNameplateDistance : r.PlayerNameplateDistance,
+            PlayerNearDistance = (extra & RulesInternalNative.ExtNear) != 0 ? PlayerRules.CleanViewDistance(ext.Values.PlayerNearDistance) ?? r.PlayerNearDistance : r.PlayerNearDistance,
+            FallSpeed = (extra & RulesInternalNative.ExtFallSpeed) != 0 ? PlayerRules.CleanFallSpeed(ext.Values.FallSpeed) : r.FallSpeed,
+            AirJumps = (extra & RulesInternalNative.ExtAirJumps) != 0
+                ? Math.Max(r.AirJumps ?? 0, (int)Math.Min(ext.Values.AirJumps, int.MaxValue)) : r.AirJumps,
+            AirJumpSpeed = (extra & RulesInternalNative.ExtAirJumpSpeed) != 0 && ext.Values.AirJumpSpeed > 0
+                ? Math.Max(r.AirJumpSpeed ?? 0, ext.Values.AirJumpSpeed) : r.AirJumpSpeed,
+            UpdraftsPerFlight = (extra & RulesInternalNative.ExtUpdrafts) != 0
+                ? Math.Max(r.UpdraftsPerFlight ?? 0, (int)Math.Min(ext.Values.Updrafts, int.MaxValue)) : r.UpdraftsPerFlight,
+            NoLandingRoll = r.NoLandingRoll || (extra & RulesInternalNative.ExtNoLandingRoll) != 0,
+            ActiveAltarPlacement = (extra & RulesInternalNative.ExtAltarPlacement) != 0
+                ? r.ActiveAltarPlacement | ((ActiveAltarPlacementRules)ext.Values.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules)
+                : r.ActiveAltarPlacement,
+            IgnoreActiveAltarRemovalInhibitors = (extra & RulesInternalNative.ExtAltarRemoval) != 0 || r.IgnoreActiveAltarRemovalInhibitors,
+            DigRadius = (extra & RulesInternalNative.ExtDigRadius) != 0 ? ext.Values.DigRadius : r.DigRadius,
+            RakeRadius = (extra & RulesInternalNative.ExtRakeRadius) != 0 ? ext.Values.RakeRadius : r.RakeRadius,
+            OvergrowthRadius = (extra & RulesInternalNative.ExtOvergrowthRadius) != 0 ? ext.Values.OvergrowthRadius : r.OvergrowthRadius,
+            DecayRadius = (extra & RulesInternalNative.ExtDecayRadius) != 0 ? ext.Values.DecayRadius : r.DecayRadius,
+            MineAnyMaterial = (extra & RulesInternalNative.ExtMineAny) != 0 || r.MineAnyMaterial,
+            FlightPose = pose,
+            FlightVerticalSpeed = (extra & RulesInternalNative.ExtFlightSpeeds) != 0 ? ext.Values.FlightVerticalSpeed : r.FlightVerticalSpeed,
+            FlightVerticalSprintFactor = (extra & RulesInternalNative.ExtFlightSpeeds) != 0 ? ext.Values.FlightVerticalSprint : r.FlightVerticalSprintFactor,
+        };
     }
 
     /// <summary>The flight key for <paramref name="rules"/> (combined with the player's own take-off pick): a player
@@ -455,7 +791,10 @@ internal static unsafe class RulesRuntime
             areaFlight = SetsList.Any(s => s.Active && s.Rules.CharacterFlight == CharacterFlightMode.BuildingArea);
         }
         var returning = ReturnsWaiting();
-        if (!anySets && !returning) return;
+        var extBridge = ExternalBridge;
+        var extChanged = extBridge is not null && extBridge.ExternalRevision != _seenExternalRevision;
+        if (extChanged) _dirty = true;
+        if (!anySets && !returning && !extChanged) return;
         if (_dirty || areaFlight || (anyArea && _step % ResolveEverySteps == 0) || _step % (ResolveEverySteps * 4) == 0) Resolve();
         if (returning) CheckReturns();
         List<PlayerState> live;
@@ -470,6 +809,7 @@ internal static unsafe class RulesRuntime
                 Flight(s);
                 if (s.Effective.Native.HasPredicted) PushNative(s);  // a client that becomes ready gets its glide and flight rules
                 SyncClient(s);
+                RulesTravel.Step(s.Entity, s.Effective, ref s.TravelSet, ref s.TravelTold);
             }
             catch (Exception e)
             {
@@ -480,13 +820,13 @@ internal static unsafe class RulesRuntime
 
     // Works out every player's rules and applies what changed. Kiln.Rules holds what it sets up in other services
     // (invulnerability, refill policies) as Kiln, whichever mod's call led here.
-    private static void Resolve()
+    private static void Resolve(RuleSet? changed = null)
     {
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
         try
         {
-            ResolveAll();
+            ResolveAll(changed);
         }
         finally
         {
@@ -494,9 +834,10 @@ internal static unsafe class RulesRuntime
         }
     }
 
-    private static void ResolveAll()
+    private static void ResolveAll(RuleSet? changed)
     {
         _dirty = false;
+        if (ExternalBridge is { } extBridge) _seenExternalRevision = extBridge.ExternalRevision;
         var list = new List<(EntityId Entity, string Name, WorldPosition? At, uint Handle)>();
         if (Players.Available)
             foreach (var p in Players.All) list.Add((p.Entity, p.Name, p.Position, p.Handle));
@@ -510,35 +851,45 @@ internal static unsafe class RulesRuntime
             PlayerState? old;
             lock (Gate) PlayersByEntity.TryGetValue(p.Entity, out old);
             if (old is null) continue;
-            if (Replaced(old.Handle, p.Handle)) Leave(old);
+            if (Replaced(old.Handle, p.Handle)) LeaveCore(old, replaced: true, incomingHandle: p.Handle);
             else if (p.Handle != 0) old.Handle = p.Handle;  // 0 is "not known yet": the same player, now known
         }
         var present = new HashSet<EntityId>();
         var ended = new List<PlayerState>();
-        uint? hooks = null;
+        (uint Hooks, uint Hooks2)? hooks = null;
         foreach (var p in list)
         {
             present.Add(p.Entity);
-            var eff = Combine(p.Entity, p.At, nativeHooks: hooks ??= RulesNative.Hooks);
+            var eff = Combine(p.Entity, p.At, out var managedNative, nativeHooks: hooks ??= RulesNative.BothHooks);
             PlayerState s;
             lock (Gate)
             {
                 if (!PlayersByEntity.TryGetValue(p.Entity, out s!))
                 {
                     // Creative still owns a session lifetime; a paid skill record is told to the player's game
-                    if (eff.IsDefault && !Creative.IsOn(p.Entity) && !RulesSkillCost.HasRecord(p.Entity)) continue;
+                    // A false pin can make the effective rules look empty. The layer beneath it must be ready on release.
+                    if (eff.IsDefault && managedNative.IsDefault && !Creative.IsOn(p.Entity) && !RulesSkillCost.HasRecord(p.Entity)) continue;
                     PlayersByEntity[p.Entity] = s = new PlayerState(p.Entity) { Handle = p.Handle };
                 }
             }
-            if (s.Effective.SameAs(eff))
+            var before = s.Effective;
+            var owner = changed is not null && (eff.From.Contains(changed) || before.From.Contains(changed))
+                ? changed.NativeOwner : 0;
+            if (before.SameAs(eff))
             {
                 s.Effective = eff;
+                if (s.ManagedNative != managedNative || (ExternalBridge is not null && !s.ManagedSynced))
+                {
+                    s.ManagedNative = managedNative;
+                    PushNative(s, owner);
+                    hooks = null;
+                }
                 continue;
             }
-            var before = s.Effective;
             s.Effective = eff;
+            s.ManagedNative = managedNative;
             if (eff.KeepBuildsOutsideBases) WantBuildEvents();
-            Apply(s, before);
+            Apply(s, before, owner);
             hooks = null;  // a rule's first use may put its hook in, or find that it cannot
             if (s.Clip is not null) ended.Add(s);
             if (Events.HasSubscribers<PlayerRulesChangedEvent>()) Events.Post(new PlayerRulesChangedEvent(before, eff));
@@ -557,7 +908,7 @@ internal static unsafe class RulesRuntime
     /// take a player's rules away.</summary>
     internal static bool Replaced(uint was, uint now) => was != 0 && now != 0 && was != now;
 
-    private static void Apply(PlayerState s, EffectiveRules before)
+    private static void Apply(PlayerState s, EffectiveRules before, ulong owner)
     {
         var eff = s.Effective;
         // NoClip starting and ending: the tracker hears first, then the native hooks. Starting, collision is still on
@@ -565,7 +916,9 @@ internal static unsafe class RulesRuntime
         if (!before.NoClip && eff.NoClip) NoClipEntering(s);
         else if (before.NoClip && !eff.NoClip) NoClipLeaving(s);
         // the native hooks
-        PushNative(s);
+        PushNative(s, owner);
+        // when the player may fast travel (kiln.world.travel, and their game's map)
+        RulesTravel.Step(s.Entity, s.Effective, ref s.TravelSet, ref s.TravelTold);
         // invulnerability (Kiln.Combat holds it for Kiln; a landing grace keeps it on)
         SetInvulnerable(s, eff.Invulnerable || s.GraceUntil is not null);
         // water
@@ -574,12 +927,23 @@ internal static unsafe class RulesRuntime
         RulesFalls.Changed(eff);
         // skill unlock cost (kiln.skills' PointsSpent hook)
         if (before.SkillCost != eff.SkillCost) RulesSkillCost.Set(s.Entity, eff.SkillCost);
+        // loot reach and instant pickup (kiln.items' loot pass, and LootCollector)
+        if (!Equals(before.LootReach, eff.LootReach) || before.InstantPickup != eff.InstantPickup)
+            SetLoot(s.Entity, eff.LootReach, eff.InstantPickup);
+    }
+
+    // Only for a player some rule set asked this of: nobody else costs anything in the game's loot pass or in Kiln.
+    private static void SetLoot(EntityId player, LootReachRule? reach, bool instant)
+    {
+        var loose = (float)(reach?.Loose ?? 0);
+        Loot.SetPlayer(player, loose, 0, 0, 0, instant);
+        LootCollector.Set(player, reach);
     }
 
     // The server world's hooks get the player's rules, but the glider's only for a game that runs them too (the host's
     // own, or a Kiln client with the rules channel): the glide is predicted, and a server-only change would be corrected
     // on the player's screen every step.
-    private static void PushNative(PlayerState s)
+    private static void PushNative(PlayerState s, ulong owner = 0)
     {
         var part = Held(s);
         if (part.HasPredicted && !PredictsRules(ClientOf(s.Entity))) part = part.WithoutPredicted;
@@ -588,6 +952,12 @@ internal static unsafe class RulesRuntime
         var steer = (part.Flags & RulesNative.GlideSteer) != 0;
         if (steer && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;
         if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
+        if (part.HasAirJumps && !CanPredictAirJumps(s.Entity)) part = part.WithoutAirJumps;
+        if (part.HasUpdrafts && !CanPredictUpdrafts(s.Entity)) part = part.WithoutUpdrafts;
+        if (part.HasGlideShape && !CanPredictGlideShape(s.Entity)) part = part.WithoutGlideShape;
+        if (part.HasGlideTurn && !CanPredictGlideTurn(s.Entity)) part = part.WithoutGlideTurn;
+        if (part.HasGlideDive && !CanPredictGlideDive(s.Entity)) part = part.WithoutGlideDive;
+        if (part.HasNoLandingRoll && !CanPredictLandingRoll(s.Entity)) part = part.WithoutNoLandingRoll;
         if (steer && s.SteerSaid != ((part.Flags & RulesNative.GlideSteer) != 0))
         {
             s.SteerSaid = (part.Flags & RulesNative.GlideSteer) != 0;
@@ -595,13 +965,47 @@ internal static unsafe class RulesRuntime
                 ? "on (their game steers too)"
                 : "held back until their game confirms its steering hook (an older Kiln, or a game build without rules.glide_steer, never does): their glide, GlideBoost included, flies as before"));
         }
-        var t = RulesNative.T;
-        if (part == s.Native || t == null) return;
-        var p = RulesNative.Of(part);
-        t->Set(s.Entity.Value, part.IsDefault ? null : &p);
+        if (ExternalBridge is { } bridge)
+        {
+            var mask = ClientMaskOf(s);
+            if (!s.ManagedSynced || s.ManagedNative != s.ManagedPushed || mask != s.ClientMaskPushed)
+            {
+                RulesNative.Player? mp = s.ManagedNative.IsDefault ? null : RulesNative.Of(s.ManagedNative);
+                bridge.SetManaged(s.Entity.Value, mp, mask, owner);
+                s.ManagedPushed = s.ManagedNative;
+                s.ClientMaskPushed = mask;
+                s.ManagedSynced = true;
+            }
+        }
+        else
+        {
+            if (part == s.Native) return;
+            var p = RulesNative.Of(part);
+            if (!RulesNative.SetFallback(s.Entity.Value, part.IsDefault ? null : &p)) return;
+        }
         if (part.HasPredicted != s.Native.HasPredicted && s.Effective.Native.HasPredicted)
             Log(LogLevel.Info, $"player {s.Entity}: gliding and flight rules {(part.HasPredicted ? "on (their game runs them too)" : "held back until their game has Kiln's rules channel")}");
         s.Native = part;
+    }
+
+    private static uint ClientMaskOf(PlayerState s)
+    {
+        uint m = 0;
+        if (PredictsRules(ClientOf(s.Entity))) m |= RulesInternalNative.ClientPredict;
+        if (CanPredictFlight(s.Entity)) m |= RulesInternalNative.ClientFlight;
+        if (CanPredictNoClip(s.Entity)) m |= RulesInternalNative.ClientNoClip;
+        if (CanPredictSteer(s.Entity)) m |= RulesInternalNative.ClientSteer;
+        if (CanPredictFall(s.Entity)) m |= RulesInternalNative.ClientFall;
+        if (CanPredictAirJumps(s.Entity)) m |= RulesInternalNative.ClientAirJumps;
+        if (CanPredictUpdrafts(s.Entity)) m |= RulesInternalNative.ClientUpdrafts;
+        if (CanPredictGlideShape(s.Entity)) m |= RulesInternalNative.ClientGlideShape;
+        if (CanPredictGlideTurn(s.Entity)) m |= RulesInternalNative.ClientGlideTurn;
+        if (CanPredictGlideDive(s.Entity)) m |= RulesInternalNative.ClientGlideDive;
+        if (CanPredictLandingRoll(s.Entity)) m |= RulesInternalNative.ClientLandingRoll;
+        if (CanPredictLevitate(s.Entity)) m |= RulesInternalNative.ClientLevitate;
+        if (CanPredictFlightSpeeds(s.Entity)) m |= RulesInternalNative.ClientFlightSpeeds;
+        if (s.Clip is { Restoring: true }) m |= RulesInternalNative.ClientNoClipHold;
+        return m;
     }
 
     // What the hooks get: the player's rules, with NoClip kept on while its character is being moved back into open space.
@@ -641,13 +1045,37 @@ internal static unsafe class RulesRuntime
     internal static bool CanPredictFall(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.FallReady(Network.PeerOf(player));
 
+    // AirJumps and AirJumpSpeed change the jump the player's game predicts, the same way as the fall speed: on a dedicated
+    // server only for a game that confirmed the jump's hooks (kiln:rules message 2's features word, since 1.0).
+    internal static bool CanPredictAirJumps(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.AirJumpsReady(Network.PeerOf(player));
+
+    // the glide boost's shape, the same way as the jumps in the air
+    internal static bool CanPredictGlideShape(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.GlideShapeReady(Network.PeerOf(player));
+
+    // the glider's turn factors and held dive, each by its own hook, the same way
+    internal static bool CanPredictGlideTurn(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.GlideTurnReady(Network.PeerOf(player));
+    internal static bool CanPredictGlideDive(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.GlideDiveReady(Network.PeerOf(player));
+    // UpdraftsPerFlight, the same way as the jumps in the air
+    internal static bool CanPredictUpdrafts(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.UpdraftsReady(Network.PeerOf(player));
+
+    // NoLandingRoll, the same way
+    internal static bool CanPredictLandingRoll(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.LandingRollReady(Network.PeerOf(player));
+
     // NoClip moves the character in the player's game too: on a dedicated server only for a game that flies (the flight
     // capability) and confirmed its collision hook (kiln:rules message 2). A game without it would collide in its
     // prediction while the server's character does not, and be corrected every step.
     internal static bool CanPredictNoClip(EntityId player) => CanPredictFlight(player) &&
         (ClientOf(player) is RulesClient.Host or RulesClient.Simulated || Network.Available && RulesNet.NoClipReady(Network.PeerOf(player)));
 
-    private static void Leave(PlayerState s)
+    private static void Leave(PlayerState s) => LeaveCore(s, replaced: false, incomingHandle: 0);
+
+    private static void LeaveCore(PlayerState s, bool replaced, uint incomingHandle = 0)
     {
         lock (Gate) PlayersByEntity.Remove(s.Entity);
         List<RuleSet> theirs;
@@ -666,12 +1094,15 @@ internal static unsafe class RulesRuntime
         Creative.Forget(s.Entity);
         UnlimitedFlight.Forget(s.Entity);
         s.Clip = null;
-        if (RulesNative.T is var t && t != null) t->Set(s.Entity.Value, null);
+        if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value, keepGate: replaced, incomingHandle: incomingHandle);
+        else if (!s.Native.IsDefault) RulesNative.SetFallback(s.Entity.Value, null);
         lock (Gate) Spent.Remove(s.Entity);
+        RulesTravel.Forget(s.Entity, ref s.TravelSet, ref s.TravelTold);
         foreach (var k in s.Water) k.Dispose();
         s.Water.Clear();
         SetInvulnerable(s, false);
         RulesSkillCost.Set(s.Entity, 1);
+        if (s.Effective.LootReach is not null || s.Effective.InstantPickup) SetLoot(s.Entity, null, false);
         Log(LogLevel.Info, $"player {s.Entity} left: their rules ended");
     }
 
@@ -699,6 +1130,12 @@ internal static unsafe class RulesRuntime
         if ((part.Flags & RulesNative.NoClip) != 0 && !CanPredictNoClip(s.Entity)) part = part.WithoutNoClip;
         if ((part.Flags & RulesNative.GlideSteer) != 0 && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;
         if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
+        if (part.HasAirJumps && !CanPredictAirJumps(s.Entity)) part = part.WithoutAirJumps;
+        if (part.HasUpdrafts && !CanPredictUpdrafts(s.Entity)) part = part.WithoutUpdrafts;
+        if (part.HasGlideShape && !CanPredictGlideShape(s.Entity)) part = part.WithoutGlideShape;
+        if (part.HasGlideTurn && !CanPredictGlideTurn(s.Entity)) part = part.WithoutGlideTurn;
+        if (part.HasGlideDive && !CanPredictGlideDive(s.Entity)) part = part.WithoutGlideDive;
+        if (part.HasNoLandingRoll && !CanPredictLandingRoll(s.Entity)) part = part.WithoutNoLandingRoll;
         if (s.ClientSent && part == s.Client) return;
         bool host;
         try
@@ -804,8 +1241,10 @@ internal static unsafe class RulesRuntime
         if (r.Trip is { } trip)
         {
             // the requests are used up, and resolving reaches the tracker's Leaving
-            SpendNoClip(s.Entity, r.Before, trip);
+            var spent = SpendNoClip(s.Entity, r.Before, trip, log: false);
             Resolve();
+            if (spent || !clip.On) Log(LogLevel.Info, $"player {s.Entity}: NoClip ends ({trip})");
+            if (clip.On) clip.ClearTrip();
         }
         if (r.Released || r.Held) PushNative(s);  // collision is back, or off again, from the next step
         if ((clip.On || clip.Restoring) && clip.LastFree is { } free) NoteReturn(s, free);
@@ -817,23 +1256,25 @@ internal static unsafe class RulesRuntime
     private static void NoClipLeaving(PlayerState s)
     {
         if (s.Clip is not { } clip) return;
-        if (clip.Leaving(out var before) is { } reason) SpendNoClip(s.Entity, before, reason);
+        if (clip.Leaving(out var before) is { } reason) SpendNoClip(s.Entity, before, reason, log: true);
     }
 
     // A death or a teleport uses up the request of every rule set that asks for NoClip where the character was before
     // (a teleport out of an area must use up that area's request too) or is now.
-    private static void SpendNoClip(EntityId player, WorldPosition? before, NoClipEnd reason)
+    private static bool SpendNoClip(EntityId player, WorldPosition? before, NoClipEnd reason, bool log = true)
     {
         var now = World.Position(player);
+        var spentAny = false;
         lock (Gate)
         {
             if (!Spent.TryGetValue(player, out var spent)) Spent[player] = spent = new();
             foreach (var set in SetsList)
                 if (set.Active && set.Rules.NoClip == true && (set.Scope.Covers(player, before) || set.Scope.Covers(player, now)))
-                    spent.Add((set.Id, set.Version));
+                    spentAny |= spent.Add((set.Id, set.Version));
         }
-        Log(LogLevel.Info, $"player {player}: NoClip ends ({reason})");
+        if (log) Log(LogLevel.Info, $"player {player}: NoClip ends ({reason})");
         Dirty();
+        return spentAny;
     }
 
     // Reports what the tracker finished, after the player's rules and hooks are in their new state.

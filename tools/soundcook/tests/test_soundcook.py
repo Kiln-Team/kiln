@@ -265,7 +265,7 @@ BASIC_STEPS = [
     {"op": "sound", "name": "t1", "src": "../audio/t1.wav"},
     {"op": "sound", "name": "t2", "src": "../audio/t2.wav"},
     {"op": "cue", "name": "blips", "sounds": ["t1", {"sound": "t2", "chance": 0.5}], "positional": {"min": 2, "max": 40},
-     "sleep": 0.25, "stealingMode": "Oldest"},
+     "sleep": 0.25, "stealingMode": "Oldest", "pitch": 0.8, "pitchRandomness": 0.1},
     {"op": "cue", "name": "music", "sounds": ["long"], "scene": "Music", "loop": True},
     {"op": "voiceover", "name": "hello", "volume": 0.7, "languages": {"en": ["../audio/en.wav"], "De_De": ["../audio/de.wav"]},
      "subtitles": {"en": "Hello.", "de": "Hallo."}},
@@ -336,6 +336,8 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(idx["sounds"]["chime"]["guid"], g("sound", "chime"))
         self.assertEqual(idx["cues"]["chime"]["playScene"], "Ui")
         self.assertEqual(idx["cues"]["music"]["playScene"], "Music")
+        # a dedicated server gets no cue, so it knows a take's longest length from these two
+        self.assertEqual([(idx["cues"][n]["pitch"], idx["cues"][n]["pitchRandomness"]) for n in ("blips", "chime")], [(0.8, 0.1), (1.0, 0.0)])
         self.assertFalse(idx["sounds"]["chime"]["streamed"])
         self.assertTrue(idx["sounds"]["long"]["streamed"])
         # the voiced line: en + de cooked, fr/es/zh filled from the mod-wide fallback en
@@ -445,6 +447,16 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
         files = {e["file"] for e in json.loads((self.root / "assets" / "assets.json").read_text())["entries"]}
         self.assertNotIn("cooked/sound/music.cue.bin", files)
+        # a finished file of the author's for a cooked sound stays after the cook's entry: the later one wins
+        path = self.root / "assets" / "assets.json"
+        want = json.loads(path.read_text())["entries"]
+        at = next(i for i, e in enumerate(want) if e["file"] == "cooked/sound/chime.sound.bin")
+        want.insert(at + 1, dict(want[at], file="own/chime.bin"))
+        for given in ([dict(e, mode="override") if e["file"] == "cooked/sound/chime.sound.bin" else e for e in want],
+                      [e for e in want if e["file"] != "cooked/sound/chime.sound.bin"]):
+            path.write_text(json.dumps({"format": 1, "entries": given}))
+            self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+            self.assertEqual(json.loads(path.read_text())["entries"], want)
 
     @unittest.skipUnless(NATIVE, "kiln-soundcook not built")
     def test_python_path_gives_the_same_files(self):
@@ -480,7 +492,16 @@ class RecipeTests(unittest.TestCase):
                     checked.append(True)
                     return check(*args)
 
-                with mock.patch.object(recipe, "_cook_pcm", cooking), mock.patch.object(recipe.V, "sound", checking):
+                # Hold both generators so collection cannot shut down the pool on the caller's behalf.
+                validate = recipe.V.checked_sounds
+                held = []
+
+                def track(jobs):
+                    held.extend([jobs, validate(jobs)])
+                    return held[-1]
+
+                with mock.patch.object(recipe, "_cook_pcm", cooking), mock.patch.object(recipe.V, "sound", checking), \
+                        mock.patch.object(recipe.V, "checked_sounds", track):
                     if isinstance(error, KeyboardInterrupt):
                         with self.assertRaises(KeyboardInterrupt):
                             recipe.run(p, None, NATIVE, update_manifest=True, log=lambda m: None)
@@ -488,6 +509,7 @@ class RecipeTests(unittest.TestCase):
                         with self.assertRaisesRegex(recipe.RecipeError, r"step .*sound s1 .*tick.wav.*broken decoder"):
                             recipe.run(p, None, NATIVE, update_manifest=True, log=lambda m: None)
                 self.assertTrue(workers and not any(t.is_alive() for t in workers))
+                self.assertTrue(all(g.gi_frame is None for g in held))
                 self.assertEqual(files(), before)
 
     def test_a_mods_sounds_are_not_in_memory_all_at_once(self):
@@ -511,7 +533,8 @@ class RecipeTests(unittest.TestCase):
                     checked[0] += 1
                     return check(*a)
 
-                with mock.patch.object(recipe, "_cook_pcm", cooking), mock.patch.object(recipe.V, "sound", checking), \
+                with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=""), \
+                        mock.patch.object(recipe, "_cook_pcm", cooking), mock.patch.object(recipe.V, "sound", checking), \
                         mock.patch.object(recipe.os, "cpu_count", lambda: 4):
                     r = recipe.run(p, None, native, update_manifest=True, log=lambda m: None)
                 self.assertTrue(r["ok"])
@@ -710,8 +733,32 @@ class OverrideTests(unittest.TestCase):
         self.assertIn("client-only", r["inputs"]["click"]["why"])
         self.assertTrue(out["line"]["ok"])                     # voice-overs exist on servers too
 
+    def test_server_does_not_search_for_a_sound_helper(self):
+        with mock.patch.dict(os.environ, {"KILN_SERVER_COOK": "1"}), \
+             mock.patch("sndcook.native.candidates", side_effect=AssertionError("searched for helper")):
+            self.assertIsNone(Native.find())
+
+    def test_server_does_not_decode_client_pcm(self):
+        sdir = Path(self.tmp.name) / "server"
+        sdir.mkdir()
+        _synthetic_game(sdir, server=True)
+        g = recipe.Game(sdir)
+        self.addCleanup(g.close)
+        with mock.patch.object(recipe, "_cook_pcm", wraps=recipe._cook_pcm) as encode:
+            r = recipe.run(self.path, g, None, update_manifest=True, log=lambda m: None)
+            self.assertTrue(r["ok"])
+            encode.assert_not_called()
+        self.assertFalse(any((self.root / "assets/cooked").rglob("*.qoa")))
+
+    def test_server_probe_reads_only_fixed_wave_header_fields(self):
+        data = b"RIFF" + bytes(4) + b"WAVEfmt " + struct.pack("<I", 1000000)
+        stream = io.BytesIO(data)
+        with mock.patch("builtins.open", return_value=stream), mock.patch.object(stream, "read", wraps=stream.read) as read:
+            self.assertIsNone(P._probe_wav("test.wav", 0, 0))
+            self.assertLessEqual(max(c.args[0] for c in read.call_args_list), 24)
+
     def test_dedicated_server_without_native_helper_skips_non_48k_and_compressed_audio(self):
-        """Cook tools without kiln-soundcook, on a dedicated server: non-48kHz WAV, FLAC, OGG and MP3 sounds must not fail the
+        """A dedicated server ships no kiln-soundcook.exe: non-48kHz WAV, FLAC, OGG and MP3 sounds must not fail the
         server cook, must keep shipped client assets.json untouched, and must still write audio.json and voiceovers."""
         sdir = Path(self.tmp.name) / "server-nonative"
         sdir.mkdir()
@@ -757,10 +804,11 @@ class OverrideTests(unittest.TestCase):
         self.assertFalse((mod / "assets/cooked/sound/w44.cue.bin").exists())
         self.assertTrue((mod / "assets/cooked/sound/narr.vo.bin").is_file())
         self.assertTrue((mod / "assets/cooked/sound/talk.vo.bin").is_file())
-        out = {o["kind"] + ":" + o["name"]: o for s in r["steps"] for o in s["outputs"]}
+        out = {o["kind"] + ":" + o["name"]: o for x in r["steps"] for o in x["outputs"]}
         self.assertEqual(out["cue:st"]["warnings"], [])  # cooked to mono: no warning about a stereo take
         idx = json.loads((mod / "assets/cooked/audio.json").read_text())
         self.assertEqual(idx["cues"]["w44"]["loop"], True)
+        self.assertAlmostEqual(idx["cues"]["w44"]["pitch"], 0.9, places=4)
         self.assertEqual(idx["cues"]["w44"]["durationMs"], 500)
         self.assertEqual(idx["cues"]["fl"]["durationMs"], 500)
         self.assertIsNone(idx["cues"]["m3"]["durationMs"])
@@ -841,6 +889,18 @@ class GoneSoundTests(unittest.TestCase):
         first = [self.takes(n)[2] for n in cues]
         self.cook(cues, inputs)
         self.assertEqual([self.takes(n)[2] for n in cues], first)     # the same build, the same bytes
+
+    def test_the_index_of_a_cue_that_lost_a_take(self):
+        """audio.json is all a dedicated server knows of a cue: its takes, their length and its pitch are the cooked cue's."""
+        _, r, _ = self.cook({"left": {"sounds": [self.GONE, self.snd, "chime"], "pitch": 0.7, "pitchRandomness": 0.1},
+                             "plain": {"sounds": [self.snd, "chime"], "pitch": 0.7, "pitchRandomness": 0.1}})
+        self.assertTrue(r["ok"])
+        cues = json.loads((self.root / "assets" / "cooked" / "audio.json").read_text())["cues"]
+        self.assertEqual(cues["left"]["takes"], self.takes("left")[0])
+        self.assertGreater(cues["left"]["durationMs"], 0)
+        for k in ("takes", "durationMs", "pitch", "pitchRandomness"):
+            self.assertEqual(cues["left"][k], cues["plain"][k], k)
+        self.assertEqual((cues["left"]["pitch"], cues["left"]["pitchRandomness"]), (0.7, 0.1))
 
     def test_the_warning_is_in_the_cooks_output(self):
         path, _, _ = self.cook({"mix": {"sounds": [self.GONE, "chime"]}})

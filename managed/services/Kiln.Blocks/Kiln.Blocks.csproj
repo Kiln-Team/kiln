@@ -8,7 +8,7 @@
     <AssemblyName>Kiln.Blocks</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591;CS1573;KILNX037;KILNX038;KILNX039</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <!-- The lab test drives what the block types do not reach yet (a wielder's program without an item). -->
@@ -21,10 +21,16 @@
     <InternalsVisibleTo Include="Kiln.Sdk.Bake" />
     <InternalsVisibleTo Include="Kiln.Sdk.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <!-- creature brains on the kit's kiln.creature_control (CivilianBrainRuntimeTests) -->
+    <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <InternalsVisibleTo Include="FurnitureTest" />
+    <!-- the text window as a picture without the game (tools/ui-preview, SignScenes) -->
+    <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <!-- the upgrade station's lab test stands a chest in for the player (UpgradeStations' seams) -->
     <InternalsVisibleTo Include="UpgradeStationTest" />
     <InternalsVisibleTo Include="KindsFaultTest" />
+    <!-- tools/ui-preview: the panel at the Gem Forge -->
+    <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <ProjectReference Include="../Kiln.Registry/Kiln.Registry.csproj" Private="false" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Content/Kiln.Content.csproj" Private="false" />
@@ -48,6 +54,8 @@
     <ProjectReference Include="../Kiln.Quests/Kiln.Quests.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Build/Kiln.Build.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Ui/Kiln.Ui.csproj" Private="false" />
+    <!-- game.menuTab: the tab the game's in-game menu shows (Map.State.Tab, read alone by MapControl.ReadTab) -->
+    <ProjectReference Include="../Kiln.Map/Kiln.Map.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Chat/Kiln.Chat.csproj" Private="false" />
     <ProjectReference Include="../Kiln.PlayerAnim/Kiln.PlayerAnim.csproj" Private="false" />
     <!-- Affixes keep an item's rolls as item data (InstanceData) and read the server's copies in a player's game. -->

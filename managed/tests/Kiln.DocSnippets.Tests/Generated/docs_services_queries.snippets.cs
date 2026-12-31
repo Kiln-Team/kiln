@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_queries_3
     {
         public async Task Run()
         {
-#line 233 "docs/kiln/services/queries.md"
+#line 239 "docs/kiln/services/queries.md"
 if (Queries.RayUsage() is { Refused: > 0 } u)
     Log.Warn($"the ray budget ran out in step {u.Step}: {string.Join("; ", u.Users)}");
 #line default
@@ -32,7 +32,7 @@ namespace DocSnippets.docs_services_queries_5
     {
         public async Task Run()
         {
-#line 510 "docs/kiln/services/queries.md"
+#line 532 "docs/kiln/services/queries.md"
 // Where each hoof stands, on the player's own game.
 if (!Capabilities.Is("queries.cells")) return;
 foreach (var hoof in hooves)
@@ -55,6 +55,35 @@ namespace DocSnippets.docs_services_queries_6
     using static DocSnippets.docs_services_queries_6.Stubs;
     internal static class Stubs
     {
+        public static WorldPosition goal => default!;
+        public static void Mark(WorldPosition at) { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 577 "docs/kiln/services/queries.md"
+// Wait for the ground round the goal, then find the first free cell above its lowest one.
+if (!Capabilities.Is("queries.cells")) return;
+if (Queries.IsAreaLoaded(WorldKind.Client, goal, radius: 8) != true) return; // not yet, or not known: ask again later
+var cells = Queries.ReadCells(WorldKind.Client, goal with { Y = goal.Y - 2 }, 1, 16, 1);
+if (!cells.Ok) return;
+for (var y = 0; y < cells.SizeY; y++)
+    if ((cells[0, y, 0] & 0xff) == 0) // the low byte is the material, 0 is nothing
+    {
+        Mark(cells.Origin with { Y = cells.Origin.Y + y * cells.CellSize });
+        break;
+    }
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_queries_7
+{
+    using static DocSnippets.docs_services_queries_7.Stubs;
+    internal static class Stubs
+    {
         public static WorldPosition place => default!;
         public static void SpawnHerd(WorldPosition at) { }
     }
@@ -62,7 +91,7 @@ namespace DocSnippets.docs_services_queries_6
     {
         public async Task Run()
         {
-#line 551 "docs/kiln/services/queries.md"
+#line 603 "docs/kiln/services/queries.md"
 // No herd in the shroud: asked when a herd's place is chosen, not every step.
 if (!Capabilities.Is("queries.shroud")) return;
 var shroud = Queries.ShroudAt(place);
@@ -74,9 +103,9 @@ SpawnHerd(place);
     }
 }
 
-namespace DocSnippets.docs_services_queries_8
+namespace DocSnippets.docs_services_queries_10
 {
-    using static DocSnippets.docs_services_queries_8.Stubs;
+    using static DocSnippets.docs_services_queries_10.Stubs;
     internal static class Stubs
     {
         public static WorldPosition center => default!;
@@ -85,7 +114,7 @@ namespace DocSnippets.docs_services_queries_8
     {
         public async Task Run()
         {
-#line 735 "docs/kiln/services/queries.md"
+#line 833 "docs/kiln/services/queries.md"
 if (!Capabilities.Is("queries.overlap_origins")) return;
 var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
 if (near.Ok)
@@ -96,9 +125,9 @@ if (near.Ok)
     }
 }
 
-namespace DocSnippets.docs_services_queries_9
+namespace DocSnippets.docs_services_queries_11
 {
-    using static DocSnippets.docs_services_queries_9.Stubs;
+    using static DocSnippets.docs_services_queries_11.Stubs;
     internal static class Stubs
     {
         public static WorldPosition above => default!;
@@ -109,7 +138,7 @@ namespace DocSnippets.docs_services_queries_9
     {
         public async Task Run()
         {
-#line 767 "docs/kiln/services/queries.md"
+#line 869 "docs/kiln/services/queries.md"
 if (!Queries.ClientRayAvailable) return;
 var hit = Queries.RaycastClient(above, new WorldPosition(0, -1, 0), 6,
     exclude: mount, staticOnly: true);

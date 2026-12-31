@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-#pragma warning disable KILNX037
 
 [Collection("VisualsRuntime")]
 public sealed class BoneRigTests : IDisposable

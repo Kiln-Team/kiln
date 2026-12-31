@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -496,26 +497,27 @@ public static unsafe partial class Combat
     /// <summary>God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction
     /// either), and health it loses another way (fall damage, drowning) is restored before the game's death check.
     /// Healing still works. Held per mod: it ends when the mod turns it off or unloads (and every mod that turned it
-    /// on has let go). Posts <see cref="CombatChangedEvent"/> (<c>Invulnerable</c>) when the entity's god mode changed
-    /// (not when another mod still holds it), also when a mod's unload ended it (its origin is that mod).
-    /// <para>A hold on a player stays with the player's entity id after they leave, and the next player can get that id:
-    /// end your hold in <c>Players.Left</c> (kiln.log warns when somebody joins with one).</para></summary>
+    /// on has let go). On a player it also ends when that player leaves (since 1.0), so turn it on again when they join. Posts <see cref="CombatChangedEvent"/> (<c>Invulnerable</c>) when the entity's god mode changed
+    /// (not when another mod still holds it), also when a mod's unload ended it (its origin is that mod). A mod that has
+    /// unloaded changes nothing here (since 1.0).</summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Service)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetInvulnerable(EntityId entity, bool on = true)
     {
         Used();
         var t = CombatNative.Require("Combat.SetInvulnerable");
         Services.RequireTickThread("Combat.SetInvulnerable");
+        // a gone mod's late call does nothing; its retired instance holds nothing more (letting go is what the revoke does)
+        if (!ModContext.TryCallerOrRetired("Combat.SetInvulnerable", Assembly.GetCallingAssembly(), out var mod) ||
+            (on && ModContext.LateCall("Combat.SetInvulnerable", mod))) return;
         var watched = Events.HasSubscribers<CombatChangedEvent>();
         var before = watched && t->Invulnerable(entity.Value) != 0;
-        var rc = t->SetInvulnerable(Services.CallerOwner, entity.Value, on ? (byte)1 : (byte)0);
+        var rc = t->SetInvulnerable(mod?.Owner ?? 0, entity.Value, on ? (byte)1 : (byte)0);
         if (rc != CombatNative.Ok) throw new InvalidOperationException($"Combat.SetInvulnerable({entity}): {CombatNative.Describe(rc)}");
-        var mod = ModContext.CurrentMod;
         lock (Gate)
         {
-            Watch(mod);
-            if (mod is not null)
+            if (mod is not null && Watch(mod))
             {
                 if (!GodHolds.TryGetValue(mod, out var held)) GodHolds[mod] = held = [];
                 if (on) held.Add(entity.Value);
@@ -563,10 +565,14 @@ public static unsafe partial class Combat
     /// of the world waits a step. Reported by <see cref="CombatCaps"/>.</summary>
     internal const string HoldFilterCapability = CombatCaps.HoldFilter;
 
-    private static void Watch(ModContext? mod)
+    // under Gate. False for a mod that has unloaded: nothing is tracked for it (its cleanup would never run)
+    private static bool Watch(ModContext? mod)
     {
-        if (mod is null || !WatchedMods.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
+        if (mod is null) return true;
+        if (WatchedMods.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        WatchedMods.Add(mod);
+        return true;
     }
 
     // The mod unloads: release its god-mode entries and queued hits, drop the tasks that point into its context.

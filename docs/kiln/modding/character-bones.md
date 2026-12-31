@@ -1,6 +1,6 @@
 # Bones of your own on the player
 
-Since 0.2.0-dev.33.34 (mod API 0.2.79), experimental (`KILNX037`). Swinging bones have been seen working in a
+Since 0.2.0-dev.33.34 (mod API 0.2.79). Swinging bones have been seen working in a
 real game, by the player who wears them (a skirt in the legs slot, ten chains of four bones with balls on the thighs). Not yet
 seen in a real game: clips, turns by code, and any of it on another player.
 
@@ -334,6 +334,9 @@ look. Without the mod they stay there, do nothing, and work again when it is bac
 costs nothing.
 
 **Not covered:** a whole skeleton of your own with the game's animations; springs you program yourself (there are [springs you set](springs.md)); changes to a swinging
-line while running; the glider's wing, which is a model of its own without bones; clips, turns and `swing` in the game's
+line while running; clips, turns and `swing` in the game's
 character previews (inventory, creator, barber), and all of them in the launcher's 3D preview. [`strands`](strands.md) should
 move in the game's previews. See [limits.md](limits.md).
+
+The glider wing has its own model. Use [GliderWing](player-body.md#turn-a-glider) to turn it.
+For a one-shot cast on the player's arms, see [a casting clip](player-body.md#cast-with-an-animation-of-your-own).

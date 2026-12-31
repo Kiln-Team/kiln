@@ -117,8 +117,8 @@ public sealed class AltarSettings
 - Code that reads `ConfigEntry` sees the unit as `ConfigEntry.Unit` (trimmed; null when there is none or it was not
   valid). The option tags are not on `ConfigEntry`: a mod drawing its own settings reads its enum's attributes itself.
   The old config page (`Ui.AddConfigPage` screens) and the launcher's offline editor ignore them.
-- They are `[Experimental("KILNX033")]` with the rest of the in-game UI rebuild: opt in with
-  `<NoWarn>$(NoWarn);KILNX033</NoWarn>` ([analyzers.md](modding/analyzers.md#kilnx033)). A mod built with them needs mod
+- They are normal API since 1.0.0; an older SDK asks for `<NoWarn>$(NoWarn);KILNX033</NoWarn>`
+  ([analyzers.md](modding/analyzers.md#kilnx033)). A mod built with them needs mod
   API 0.2.35 or later. The 0.2.0-dev.32.9 SDK writes its own mod API, 0.2.37, into `kiln.mod.json` as `apiVersion` by
   default: an older Kiln then refuses the mod at load ("needs Kiln API 0.2.37"). A mod that sets a lower `KilnApiVersion`
   to run on older Kilns too must leave `Unit` out: an older Kiln cannot read a `[Range]` that sets it, so `Config.Register` throws
@@ -397,7 +397,7 @@ public sealed class MapPreviewSettings
   mismatched sheet bounds log one warning in the mod's log and leave the normal inspector layout unchanged.
 - **API.** Code inspecting config metadata reads `ConfigEntry.Preview` (`ConfigPreview?`) and
   `ConfigEntry.PreviewFor(option)`. `[PreviewImage]`, `ConfigPreview`, `ConfigEntry.Preview` and `ConfigEntry.PreviewFor`
-  are `[Experimental("KILNX033")]` ([analyzers.md](modding/analyzers.md#kilnx033)).
+  are normal API since 1.0.0 ([analyzers.md](modding/analyzers.md#kilnx033)).
 
 ## The file
 Commented JSONC, written from the schema: each entry has its comment and a meta line (`Default`, `Range`, options,
@@ -530,6 +530,7 @@ A `"server"` or `"client"` section overrides top-level keys on that side, for th
 | `new_build_backup.keep` (sides) | `3` | 1 to 50 automatic backups of a new game version |
 | `unloadAtExit` | `"auto"` | `auto`, `on`, `off`: exit steps when the game closes; `auto` calls native plugins under Wine only ([Native mods](native-mods.md)) |
 | `cooked` (sides) | `"warn"` | `warn`, `local`, `any`: a mod's cooked file that no cook of this game made ([Cooking](modding/cooking.md)) |
+| `assets.blobs` | `"auto"` | `auto` reads package blobs from their files, `disk` includes folder mods, `memory` restores the previous behavior. Restart after changing it. The Windows 11 content file takes precedence ([Assets](services/assets.md#where-a-mods-blobs-are-10)) |
 | `assets.ioRing` | `"auto"` | `auto`, `off`, `on`, `disk`: the game's I/O ring on Windows 11 ([Assets](services/assets.md#the-games-io-ring-020-dev3237)) |
 | `riding.playerCarry` (sides) | `true` | players can ride ([Riding](services/ride-seats.md)) |
 | `riding.playerFlight` (sides) | `true` | players can fly on creatures |

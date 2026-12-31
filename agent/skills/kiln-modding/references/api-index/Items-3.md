@@ -8,7 +8,9 @@
 - `static Available { get; } -> bool` — True when the rules work here: the hooks can be installed on this game build (capability `items.transfer`) and...
 - `static Deny(EntityId container, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — A transfer into or out of `container` does not run (the caller is told it moved nothing).
 - `static Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — The stack in `slot` stays where it is while it lies in the source inventory of a transfer (a locked slot), and in...
+- `static KeepAmount(ItemId item, int amount, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` `1.0.0` — Since 1.0.0.
 - `static KeepItem(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` — Stacks of `item` stay in the source inventory of a transfer, and in their slots when the game sorts that inventory...
+- `static KeptAmount(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> int` `1.0.0` — Since 1.0.0.
 - `static ParseAction(ReadOnlySpan<byte> payload) -> ClientTransfer?` — Reads the payload of a client's `inventoryTransferAction` (32 bytes: the 4-byte version, source and target entity...
 - `static SortKeepsAvailable { get; } -> bool` `0.2.34` — True when the game's sort (Sort Inventory) leaves the stacks of `Transfers.Keep` and `Transfers.KeepItem` rules in...
 - `static Status() -> ItemsV3Status?` — The hooks' and rules' state, counters included.
@@ -23,12 +25,29 @@
 - `static Of(EntityRef owner, InventorySlot slot) -> ItemSelection` — The selection of `slot` as it was read from `owner`'s inventory (`Items.Read`).
 - `Slot { get; init; } -> SlotId` — The slot.
 
+## ItemSelector `1.0.0` — Which items a setting is about, named as a data pack names them: an id (`"game:material_t1_wood_logs"`), a glob (`"game:weapon_*"`), or...
+- `static readonly All -> ItemSelector` — Every item.
+- `Equals(ItemSelector? other) -> bool` — True when the other names the same items in the same way.
+- `static implicit operator ItemSelector(ItemId item) -> ItemSelector` — One item.
+- `static implicit operator ItemSelector(string id) -> ItemSelector` — An id or a glob.
+- `static implicit operator ItemSelector(string[] ids) -> ItemSelector` — Several ids or globs.
+- `static Of(params string[] ids) -> ItemSelector` — The items with these ids, or that these globs name (`*` any run of characters, `?` one).
+- `static OfItems(params IEnumerable<ItemId> items) -> ItemSelector` — Exactly these items: for a list worked out in code, such as one from `Items.All`.
+- `static operator !=(ItemSelector? a, ItemSelector? b) -> bool` — True when they differ.
+- `static operator ==(ItemSelector? a, ItemSelector? b) -> bool` — True when both name the same items in the same way.
+- `Or(ItemSelector other) -> ItemSelector` — What this one or the other takes.
+- `static Parse(string json) -> ItemSelector` — Reads the JSON a mod's file writes: a text, an object or a list of them.
+- `ToJson() -> string` — The JSON `ItemSelector.Parse` reads back.
+- `static Where(IReadOnlyDictionary<string, object>? where, string id = "*", IEnumerable<string>? has = null, IEnumerable<string>? hasNot = null) -> ItemSelector` — The items that meet every condition.
+- `static Where(string field, object value, string id = "*") -> ItemSelector` — The items whose field has a value: `Where("category", "food")`, `Where("maxStack", ">=100")`.
+
 ## ItemsGivenEvent — Kiln.Items gave items (see `ItemsTransactionEvent`).
 
 ## ItemsReceivedEvent `0.2.39` — Items entered a player's inventories: a pickup, a container take, crafting output, a trade or a reward, a mod's `Items.Give` or `Items.Move`, whatever put them there.
 - `Count { get; } -> int` — How many arrived (for that player in that transaction; a piece of gear: 1).
 - `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it (the game's text, Kiln's shipped name, a mod's name...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `ItemsReceivedEvent.DisplayName` comes from.
+- `Fresh { get; } -> bool` `1.0.0` — True when these items are a fresh reward (`ItemsReceivedEvent.RewardId` is not 0): somebody gathered them, and this...
 - `Info { get; } -> ItemInfo?` — The item from the catalog (null when unknown).
 - `Item { get; } -> ItemId` — The item.
 - `ItemEntity { get; } -> EntityId` — The item entity of a piece of gear (the one the commit created, for new gear); none for a plain stack.
@@ -41,6 +60,9 @@
 - `Ref { get; } -> ItemInstanceRef` — The piece of gear as one particular item (its entity and stamp); `ItemInstanceRef.None` for a plain stack or while...
 - `Replaces { get; } -> ItemInstanceRef` — The one particular item these took the place of (its entity, stamp and item), when a mod gave them with...
 - `ReplacesDisplayName { get; } -> string` — The name of the item `ItemsReceivedEvent.Replaces` names, as `ItemInfo.DisplayName` gives it; "Nothing" when it...
+- `RewardFromGround { get; } -> bool` `1.0.0` — True when the reward lay on the ground first and was picked up (a tree's logs, a broken barrel's things)...
+- `RewardId { get; } -> ulong` `1.0.0` — The number of the fresh reward they came from, the one `GatherReward.Id` had; 0 when there is none.
+- `RewardSource { get; } -> GatherSource` `1.0.0` — What gave the fresh reward; `GatherSource.None` when there is none.
 - `Slot { get; } -> SlotId` — The slot they arrived in (for items spread over several slots, the first).
 - `Source { get; } -> EntityId` — The holder they were taken from (`ReceivedKind.Inventory`), the entity the game named (`ReceivedKind.World`...
 - `SourceMod { get; } -> string?` `0.2.40` — The mod whose spawn made the source when `ItemsReceivedEvent.SourceOrigin` is `SourceOrigin.Mod`: the id the spawn...
@@ -111,6 +133,64 @@ enum: Done, Partial, NoRoom, NotEnough, NoInventory, UnknownItem, SlotChanged, R
 - `Description { get; init; } -> uint` — The description (`ItemInfo.description`).
 - `Lore { get; init; } -> uint` — The lore text (`ItemInfo.lore`).
 - `Name { get; init; } -> uint` — The name (`ItemInfo.name`).
+
+## Loot `1.0.0` — What players collect: a filter for what automatic collecting leaves (the game's pickup of loose items and, with `PlayerRules.LootReach`, Kiln's collecting of corpses...
+- `static Filters() -> IReadOnlyList<LootFilterInfo>` — Every filter in force, of every mod.
+- `static FiltersAvailable { get; } -> bool` — True when filters work here: capability `items.loot.filter` (`Capabilities.Why` says why not).
+- `static KnowledgeOf(EntityId entity, EntityId player) -> Task<IReadOnlyList<LootKnowledge>?>` — What the game would note for `player` for taking `entity` (a loose item, a corpse, a chest, a plant): quest steps...
+- `static LeftOf(EntityId player) -> IReadOnlyList<LootLeft>` — What filters left of a player's loot lately, newest last, one entry per item, source and reason, at most 32.
+- `const MaxFilters = 64 -> int` — The most filters Kiln holds at once, of all mods together.
+- `static SetFilter(IReadOnlyList<LootRule> rules, EntityId player = default(EntityId)) -> LootFilter` — Sets a filter for what a player's (or every player's) automatic collecting leaves.
+
+## LootCounted `1.0.0` — Which things a rule looks at by whether a quest, a collection or the map notes their taking.
+enum: Any, Only, Never
+
+## LootFilter `1.0.0` — A loot filter that is set.
+- `Dispose() -> void` — Takes the filter away.
+- `Player { get; } -> EntityId` — Whose loot it filters; `EntityId.None` for every player's.
+- `Rules { get; } -> IReadOnlyList<LootRule>` — The rules, as they were when the filter was set.
+
+## LootFilterInfo `1.0.0` — One filter in force, of any mod.
+- `LootFilterInfo(EntityId Player, string ModId, IReadOnlyList<LootRule> Rules)`
+- `ModId { get; init; } -> string` — Whose it is; "kiln" when no loaded mod's.
+- `Player { get; init; } -> EntityId` — Whose loot it filters; `EntityId.None` for every player's.
+- `Rules { get; init; } -> IReadOnlyList<LootRule>` — Its rules.
+
+## LootKnowledge `1.0.0` — One thing the game notes for whoever takes something: a quest step, a piece of a collection, a map piece.
+- `LootKnowledge(uint Id, byte Type, uint Value)`
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Type { get; init; } -> byte` — The knowledge's type, as Kiln.Quests' `KnowledgeType` numbers it.
+- `Value { get; init; } -> uint` — The value the game would set.
+
+## LootLeft `1.0.0` — Something a filter left for a player.
+- `LootLeft(ItemId Item, LootSources Source, LootLeftReason Reason, string? ModId, LootRule? Rule, long LeftAtMs)`
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; init; } -> ItemId` — The item left.
+- `LeftAtMs { get; init; } -> long` — When it was last left, in milliseconds since the computer started (`Environment.TickCount64`).
+- `ModId { get; init; } -> string?` — The mod whose filter left it; null when that filter is gone by now.
+- `Reason { get; init; } -> LootLeftReason` — Why.
+- `Rule { get; init; } -> LootRule?` — The rule that left it; null when its filter is gone by now.
+- `Source { get; init; } -> LootSources` — Where it was.
+
+## LootLeftReason `1.0.0` — Why a thing was left.
+enum: Filter, Limit, Counted
+
+## LootRule `1.0.0` — One rule of a loot filter: which things it matches, and what happens to them.
+- `BelowLevel { get; init; } -> int` — Above 0: gear of a lower level than this only, by the level of the piece offered.
+- `Categories { get; init; } -> IReadOnlyList<ItemCategory>` — These categories only.
+- `Counted { get; init; } -> LootCounted` — Whether the rule looks at what quests and collections count.
+- `ExceptItems { get; init; } -> IReadOnlyList<ItemId>` — Never these items, whatever else the rule says.
+- `Items { get; init; } -> IReadOnlyList<ItemId>` — These items only.
+- `static Leave(params ItemId[] items) -> LootRule` — A rule that leaves these items; with no item, one that leaves everything its other fields match.
+- `static LeaveAllBut(params ItemId[] items) -> LootRule` — A rule that leaves everything except these items.
+- `LootNodes { get; init; } -> IReadOnlyList<uint>` — Things of these loot nodes only (the ids of the game's scene loot nodes).
+- `Rarities { get; init; } -> IReadOnlyList<ItemRarity>` — These rarities only: the rarity of the piece offered, which may differ from the item's usual one.
+- `Sources { get; init; } -> LootSources` — Where the rule applies: `LootSources.All` unless said.
+- `TakeUpTo { get; init; } -> int` — 0: leave matching things.
+- `static UpTo(int count, params ItemId[] items) -> LootRule` — A rule that takes these items only while the player carries fewer than `count`.
+
+## LootSources `1.0.0` — Where loot is taken from.
+enum: Ground, Corpses, Chests, Plants, All
 
 ## MoveChange — One piece of a move's ledger: `MoveChange.Amount` of `MoveChange.Item` left `MoveChange.From` and arrived in `MoveChange.To`.
 - `MoveChange()`
@@ -311,6 +391,22 @@ enum: Unknown, Inventory, World, Created
 ## Replaced `0.2.15` — Where GiveEquip puts the equipment slot's previous stack.
 enum: Backpack, Take
 
+## SalvageGot `1.0.0` — One thing a salvage gave.
+- `SalvageGot(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many of it.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; init; } -> ItemId` — The item.
+
+## SalvageOutcome `1.0.0` — How a salvage ended.
+enum: Salvaged, Refused, Gone, NotRun, Worn
+
+## SalvageResult `1.0.0` — The answer to `Items.Salvage`.
+- `SalvageResult(SalvageOutcome Outcome, ItemId Item, IReadOnlyList<SalvageGot> Got)`
+- `DisplayName { get; } -> string` — The name of the piece for players.
+- `Got { get; init; } -> IReadOnlyList<SalvageGot>` — What came into the player's bags; empty unless `SalvageOutcome.Salvaged`.
+- `Item { get; init; } -> ItemId` — The piece that was asked for.
+- `Outcome { get; init; } -> SalvageOutcome` — How it ended.
+
 ## SetEquipmentChange `0.2.4` — A Kiln set request (chapter 10): one decision for the whole set, never one per slot.
 - `SetEquipmentChange(ulong ItemsTicket, InventorySnapshotToken Snapshot, EquipmentSet Set, bool DryRun)`
 - `DryRun { get; init; } -> bool` — True: only checked, nothing is changed.
@@ -344,6 +440,12 @@ enum: Unknown, Game, Mod
 - `ExpectedCount { get; init; } -> int` — The count read in Pre.
 - `Item { get; init; } -> ItemId` — The item type.
 - `Source { get; init; } -> SlotId` — The inventory slot of the stack.
+
+## StationUsedEvent `1.0.0` — The local player is about to use a Quick Stack Station.
+- `DisplayName { get; } -> string` — The station's name for players.
+- `Involves(EntityId entity) -> bool`
+- `Player { get; } -> EntityId` — The local player.
+- `Station { get; } -> EntityId` — The station the player is about to use.
 
 ## StorageDeath `0.2.16` — What happens to a storage's items when its player dies.
 enum: Keep, Grave, FollowGame

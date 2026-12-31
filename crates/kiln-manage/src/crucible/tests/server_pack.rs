@@ -85,7 +85,7 @@ fn a_servers_pack_carries_its_mods_the_players_mods_and_every_setting() {
 
     // shared: a link-only pack whose index carries all of it, never the server's passwords
     let c = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
-    let r1 = share_server(&dirs, &c, &inst, None, None, &mut NoProgress).unwrap();
+    let r1 = share_server(&dirs, &c, &inst, None, None, None, &mut NoProgress).unwrap();
     let ix: PackIndex = serde_json::from_value(fake.s.lock().unwrap().versions[&r1.version.id].2.clone()).unwrap();
     assert_eq!(ix.name, "Server pack", "never named after the server");
     assert!(!serde_json::to_string(&ix).unwrap().contains("Pawz"), "the server's name does not travel");
@@ -103,7 +103,7 @@ fn a_servers_pack_carries_its_mods_the_players_mods_and_every_setting() {
     write(inst.dir.clone().unwrap().join("kiln/config/alpha.json"), "{ \"range\": 9 }\n");
     let ch = shared_server(&dirs, &inst).unwrap().unwrap().changed.unwrap();
     assert!(ch.settings && ch.added.is_empty(), "{ch:?}");
-    let r2 = share_server(&dirs, &c, &inst, None, None, &mut NoProgress).unwrap();
+    let r2 = share_server(&dirs, &c, &inst, None, None, None, &mut NoProgress).unwrap();
     assert_eq!((r2.pack.code.as_str(), r2.version.number), (r1.pack.code.as_str(), 2));
     assert_eq!(r2.version.changes.as_deref(), Some("settings changed"));
     assert!(shared(&dirs, "pawz").unwrap().is_none(), "a server's share is not a profile's");
@@ -155,7 +155,7 @@ fn a_crucible_code_goes_onto_another_server() {
     let ep = endpoints(&fake.signer.key);
     let (dirs, inst) = owner_server(&t);
     let c = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
-    let shared = share_server(&dirs, &c, &inst, None, None, &mut NoProgress).unwrap();
+    let shared = share_server(&dirs, &c, &inst, None, None, None, &mut NoProgress).unwrap();
     let hud_sha = {
         let s = fake.s.lock().unwrap();
         let ix: PackIndex = serde_json::from_value(s.versions[&shared.version.id].2.clone()).unwrap();
@@ -229,7 +229,7 @@ fn a_servers_pack_never_carries_what_looks_private() {
     assert_eq!(side("srvonly.json"), Some(pack::PartSide::Server), "a server-only mod's settings are the server's");
 
     let c = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
-    let r = share_server(&dirs, &c, &inst, None, None, &mut NoProgress).unwrap();
+    let r = share_server(&dirs, &c, &inst, None, None, None, &mut NoProgress).unwrap();
     let ix: PackIndex = serde_json::from_value(fake.s.lock().unwrap().versions[&r.version.id].2.clone()).unwrap();
     assert_eq!(ix.name, "Friday night");
     let game = &ix.server.as_ref().unwrap().settings.as_ref().unwrap()["gameSettings"];
@@ -281,7 +281,7 @@ fn a_failed_put_on_puts_the_servers_settings_files_back() {
     let ep = endpoints(&fake.signer.key);
     let (dirs, inst) = owner_server(&t);
     let c = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
-    let shared = share_server(&dirs, &c, &inst, None, None, &mut NoProgress).unwrap();
+    let shared = share_server(&dirs, &c, &inst, None, None, None, &mut NoProgress).unwrap();
     let b = DataDirs::at(t.0.join("host"));
     let other = server(&t.0, "other");
     let dir = other.dir.clone().unwrap();

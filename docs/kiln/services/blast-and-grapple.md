@@ -337,8 +337,8 @@ The small marker the game shows at a target you can hook stays where the point w
 | Player | Server | |
 |---|---|---|
 | this Kiln | this Kiln | everything |
-| 33.36 or older, or no Kiln | this Kiln | `CanUse` is false, no extra point is offered. They see others pulled as the server moves them, and the game's rope on a body |
-| this Kiln | 33.36 or older, or no Kiln | no points, `GrappleLines` is empty, ordinary hooks as always |
+| 33.x or older, or no Kiln | this Kiln | `CanUse` is false, no extra point is offered. They see others pulled as the server moves them, and the game's rope on a body |
+| this Kiln | 33.x or older, or no Kiln | no points, `GrappleLines` is empty, ordinary hooks as always |
 
 A hosting player needs prediction support on their own game. A joined player's game must have the optional
 `kiln:grapple-points` channel.

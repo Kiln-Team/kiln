@@ -16,6 +16,7 @@ import { toast } from "../../ui";
 import type { DeckAction } from "../layers";
 import { DeckButton, Dialog, Row, Screen, Word } from "../ui";
 import { t, useT } from "../../i18n";
+import { nexusName } from "../../modInstall";
 
 const FILTERS: CatalogFilter[] = ["kiln", "all", "installed"];
 const SORTS = ["endorsements", "updated", "name"] as const satisfies readonly CatalogSort[];
@@ -85,14 +86,14 @@ export default function Catalog() {
       : t("deck.catalog.say", { filter: filterLabel(FILTERS[f]), sort: sortLabel(SORTS[s]), total: p.total })) : "";
 
   return (
-    <Screen name="catalog" title={t("deck.app.tabs.catalog")} say={say} actions={actions}>
+    <Screen name="catalog" title={nexusName() ?? t("deck.app.tabs.catalog")} say={say} actions={actions}>
       {account.data && !account.data.signedIn && (
         <DeckButton id="nexus-sign-in" onClick={() => nav("/deck/settings")}>{t("deck.catalog.signIn")}</DeckButton>
       )}
       {p?.needsSignIn ? (
         <DeckButton id="show-all" primary onClick={() => setF(1)}>{t("deck.catalog.showAll")}</DeckButton>
       ) : (
-        <div className="deck-list deck-scroll" role="list" aria-label={t("deck.app.tabs.catalog")}>
+        <div className="deck-list deck-scroll" role="list" aria-label={nexusName() ?? t("deck.app.tabs.catalog")}>
           {p?.mods.map((m) => (
             <Row key={m.id} id={`cat-${m.id}`} a={t("common.open")} title={m.name} end={end(m)}
               sub={`${m.author}${m.version ? ` · ${m.version}` : ""} · ♥ ${nx.count(m.endorsements)}`} onClick={() => setOpen(m.id)} />

@@ -8,14 +8,14 @@ import type {
   Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, ConfigTexts, CookJob, CookReason, CookedMod, ModCook, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
-  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
-  LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
+  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, OldRuntime, RuntimesRemoved, SaveBackup, SaveSlot,
+  LogicalSaveSlot, SaveArchive, BackupSlot, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
   WorldVoxelEnvelope, VoxelEnvelopeReport,
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
-import type { Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
+import type { CrashSkip, Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import type { DoctorFinding, DoctorRecord, DoctorScan } from "./commands";
 import type { AssetsStatus } from "./commands";
@@ -26,13 +26,15 @@ import { updateMockHandlers } from "./mockUpdate";
 import { deckMockHandlers } from "../deck/mockDeck";
 import { nexusMockHandlers, NEXUS_MOCK_ENABLED } from "./mockNexus";
 import { MOCK_EFFECTS, serverBackupsMockHooks, serverModsMockHooks, webPanelModMockHooks } from "../pages/servers/mockServers";
-import type { ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
+import type { DuplicateSpec, ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
+import { installMockHandlers, packMockHandlers } from "../modInstall/mock";
 import { MOCK_PREVIEW, vendorMockHandlers } from "./mockVendor";
 import { trayMockHandlers, trayMockHooks } from "./mockTray";
 import { mcpMockHandlers } from "./mockMcp";
+import { memoryMockHandlers } from "./mockMemory";
 import { statusFeedMockHandlers, statusFeedMockHooks } from "./mockStatusFeed";
 import { chainMockHandlers } from "./mockChain";
 import { crucibleMockHandlers } from "./mockCrucible";
@@ -182,6 +184,9 @@ const ACTIVATE_MS = 1500;
 /** The next runtime install fails with this message as an `io` error, or with this whole error (a `permission` error with
  *  `detail.blocked`: a DLL Windows refused, inbox 92) (tests: `__kilnMock.failNextInstall`). */
 let failNextInstall: string | KilnError | null = null;
+/** The parts of Kiln a switched-on mod needs and the game lacks (ResolvePreview.runtimeParts; tests:
+ *  `__kilnMock.setNeededParts`). */
+let neededParts: string[] = [];
 /** Steam does not load Kiln's proxy (tests: `__kilnMock.setNoProxy`): starts keep play-once.ini, write no boot.json, the
  *  launch option is not set, and the process "started" 31 s before the launch so the launcher's grace has passed. */
 let noProxy = false;
@@ -226,6 +231,36 @@ const bundles: RuntimeBundle[] = [
     created: "2026-11-01T18:00:00Z", sides: ["server", "client"], components: ["core", "admin", "emf", "samples"],
     parts: [mockPart("core"), mockPart("admin", ["server"]), mockPart("emf"), mockPart("samples", ["server"], false)] },
 ];
+
+/** The bundle is the launcher's own runtime and is not downloaded (RuntimeBundle.pending). */
+function setPending(b: RuntimeBundle, pending: Partial<RuntimePending>) {
+  const zipName = `kiln-runtime-${b.kiln}.zip`;
+  b.pending = { state: "missing", size: 82179657, arrived: 0, zipName, zipSize: 142230211, zipUrl: `https://example.org/${b.kiln}/${zipName}`, ...pending };
+}
+/** `?runtime=download`: a launcher that downloads its runtime, before it did. */
+if (typeof location !== "undefined" && new URLSearchParams(location.search).get("runtime") === "download") setPending(bundles[0], {});
+
+/** "Remove old runtimes" (kiln_manage::runtime_cleanup): the bundles there are, or the rows a test set
+ *  (`__kilnMock.setOldRuntimes`). The first is the launcher's own; the game's has a reason to stay too. */
+let oldRows: OldRuntime[] | null = null;
+/** Files another program holds (`__kilnMock.lockRuntime`). */
+const lockedRuntimes = new Set<string>();
+function oldRuntimes(): OldRuntime[] {
+  return oldRows ?? bundles.filter((b) => !b.pending).map((b) => {
+    const by = games.filter((g) => runtime[g.id]?.receipt?.runtime.version === b.version).map((g) => ({ name: g.path.split("/").pop()!, path: g.path }));
+    const kept: OldRuntime["kept"] = b === bundles[0] ? { why: "launcher" } : by.length ? { why: "used", by } : null;
+    return { file: b.file.split("/").pop()!, stamp: b.sha256, version: b.version, created: b.created, size: 142230211, setAside: false, ticked: !kept && bundles.indexOf(b) > 1, kept };
+  });
+}
+
+/** The task reports while a runtime that is not there yet is downloaded (src-tauri/src/pair.rs), at an install's start. */
+function downloadSteps(b: RuntimeBundle): TaskStep[] {
+  const p = b.pending;
+  if (!p) return [];
+  const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
+  return [...[0, 0.5, 1].map((f) => ({ stage: "runtime_download", message: `Downloading Kiln ${b.kiln}: ${mb(p.arrived + (p.size - p.arrived) * f)} of ${mb(p.size)}` })),
+    { stage: "runtime_install", message: "Kiln is downloaded and checked" }];
+}
 
 // ---------------------------------------------------------------- library
 
@@ -539,16 +574,18 @@ const onceBootSnapshots = new Map<string, BootSnapshot>();
  *  it runs (profile_activate, the re-apply after profile_save, a reinstall's resume). */
 let activationPlan: Pick<Activation, "retained" | "keptFiles" | "warnings"> | null = null;
 
-const liveSaveFiles: Record<string, SaveSlot[]> = {};
+/** A save file; `ownName`: the name the player gave the world or character in the game. */
+type MockSaveFile = SaveSlot & { ownName?: string };
+const liveSaveFiles: Record<string, MockSaveFile[]> = {};
 const liveSaveOwner: Record<string, SaveOwner> = {};
 const stashedSaveSets: Record<string, Record<string, { files: SaveSlot[]; updated: string }>> = {};
-const mockArchivesByGame: Record<string, { archive: SaveArchive; files: SaveSlot[] }[]> = {};
+const mockArchivesByGame: Record<string, { archive: SaveArchive; files: MockSaveFile[] }[]> = {};
 /** `?oldSaves`: the game has moved six old worlds into `default/migrated`, and one of them was archived before 33.33.
  *  `?oldSaves=taken`: the folder has another file of the archived one's name by now. */
 const OLD_SAVES = typeof location !== "undefined" ? new URLSearchParams(location.search).get("oldSaves") : null;
 const OLD_SAVES_SEED = OLD_SAVES !== null;
 const MOCK_OLD_COPIES_FOLDER = "C:/Users/player/Saved Games/keen games/Enshrouded/default/migrated";
-const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: SaveSlot[] } => ({
+const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: MockSaveFile[] } => ({
   archive: {
     id: "20261221T203000Z-old",
     gameId,
@@ -905,14 +942,18 @@ let taskSeq = 0;
 function emitTask(t: Task) { tasks.set(t.id, t); mockEmit("kiln://task", clone(t)); }
 
 /** Tasks of a kind held before their last step until a test opens the gate (`__kilnMock.holdTasks(kind, gate)`): a slow
- *  activation of that kind. `fail`: the task then fails with this message instead of finishing. */
-const taskHolds = new Map<string, { gate: string; fail?: string }>();
+ *  activation of that kind. `fail`: the task then fails with this message, or this whole error, instead of finishing. */
+const taskHolds = new Map<string, TaskHold>();
 
 type TaskStep = string | { stage: string; message: string; progress?: null };
+/** Waits for `gate` before the task's end, or before it leaves `stage`; then goes on, or fails with `fail`. */
+type TaskHold = { gate: string; fail?: string | KilnError; stage?: string };
 
 /** A fake long task: `steps` progress messages and optional stage IDs, then `finish()` gives the result. `failed`:
- *  called when it fails instead (a held task's `fail`, or `finish` throwing). */
-function startTask(kind: string, title: string, steps: readonly TaskStep[], finish: () => unknown, stepMs = 450, failed?: () => void): string {
+ *  called when it fails instead (a held task's `fail`, or `finish` throwing). `ended`: it failed or was canceled with
+ *  this error; what it gives back is the error the task ends with (what the backend says of what it left behind). */
+function startTask(kind: string, title: string, steps: readonly TaskStep[], finish: () => unknown, stepMs = 450, failed?: () => void,
+  ended?: (e: KilnError) => KilnError): string {
   const id = `t${++taskSeq}-${kind}`;
   let t: Task = { id, kind, title, state: "running", progress: 0, message: null, started: now(), finished: null };
   const emitStep = (step: TaskStep, progress: number) => {
@@ -924,28 +965,36 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
   else emitTask(t);
   const hold = taskHolds.get(kind);
   let i = 0;
+  const stageAt = (n: number) => { const s = steps[n]; return typeof s === "object" ? s.stage : undefined; };
+  const holds = () => !!hold && !gateOf(hold.gate).open
+    && (hold.stage ? stageAt(i) === hold.stage && stageAt(i + 1) !== hold.stage : i + 1 >= steps.length);
   const end = () => {
     let state: TaskState = "done";
     let result: unknown = null;
     let error: KilnError | undefined;
     try {
-      if (hold?.fail) reject("io", hold.fail);
+      if (typeof hold?.fail === "string") reject("io", hold.fail);
+      if (hold?.fail) reject(hold.fail.code, hold.fail.message, hold.fail.detail);
       result = finish();
-    } catch (e) { state = "failed"; error = e as KilnError; failed?.(); }
+    } catch (e) { state = "failed"; error = e as KilnError; failed?.(); if (ended) error = ended(error); }
     emitTask({ ...t, state, progress: 1, message: error ? error.message : "Done", finished: now(), result, error });
   };
   const tick = () => {
-    if (cancels.has(id)) { emitTask({ ...t, state: "canceled", message: "Canceled", finished: now(), error: { code: "canceled", message: "Canceled." } }); return; }
+    if (cancels.has(id)) {
+      const canceled: KilnError = { code: "canceled", message: "Canceled." };
+      emitTask({ ...t, state: "canceled", message: "Canceled", finished: now(), error: ended ? ended(canceled) : canceled });
+      return;
+    }
+    // held: a cancel ends it at once (the task feed's Cancel), else it goes on when the gate opens
+    if (hold && holds()) {
+      heldTasks.set(id, tick);
+      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) (hold.stage && !hold.fail ? tick : end)(); }, 0));
+      return;
+    }
     i++;
     if (i < steps.length) {
       emitStep(steps[i], i / steps.length);
       setTimeout(tick, stepMs);
-      return;
-    }
-    // held: a cancel ends it at once (the task feed's Cancel), else it ends when the gate opens
-    if (hold && !gateOf(hold.gate).open) {
-      heldTasks.set(id, tick);
-      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) end(); }, 0));
       return;
     }
     end();
@@ -1021,6 +1070,14 @@ const WIN_MOCK = MODE === "windows-start";
 
 /** `?modsFailed`: the last start's mods that did not start (HadToRegister's start of 2026-12-01 on build 27063612), for the
  *  Play page's notice (shell/ModStartNotice.tsx). Off by default: the example start has none. */
+// the crash guard's skipped list (`?crashSkipped`): Try again takes a row off it, as launch_try_again does
+let crashSkips: CrashSkip[] = typeof location !== "undefined" && new URLSearchParams(location.search).has("crashSkipped")
+  ? [
+      { side: "client", kind: "greeneye", id: "hollow-halls-progression", name: "Hollow Halls Progression", since: "2026-12-01T18:00:00Z", why: "crashed" },
+      { side: "client", kind: "native", id: "find", name: "find", since: "2026-12-01T18:00:00Z", why: "cut-off" },
+      { side: "client", kind: "kiln", id: "big-forge", name: "Big Forge", since: "2026-12-01T18:00:00Z", why: "crashed", keptBy: "3ad85aea: Big Forge" },
+    ]
+  : [];
 const MODS_FAILED = typeof location !== "undefined" && new URLSearchParams(location.search).has("modsFailed");
 const MODS_FAILED_EXAMPLE: StartFailure[] = [
   { id: "hollow-halls-progression", name: "Hollow Halls Progression", source: "greeneye", sourceName: "Greeneye Loader",
@@ -1110,6 +1167,17 @@ export function scriptStoppedStart(kind: StopScript) { stopScript = kind; }
 function refusePending(gameId: string) {
   if (mockHoldsNextStart(gameId, !!live(gameId))) reject("busy", "The game is already starting.", { kind: "already_starting" });
 }
+/** How an install that failed or was canceled ends (kiln_manage::install): one that says it left the game half installed
+ *  marks the game (InstallState.halfInstalled, until an install goes through), and one over a marked game says so too
+ *  (undone, the game is as it was: half installed). */
+function halfEnd(gameId: string, e: KilnError): KilnError {
+  const st = runtime[gameId];
+  const said = !!e.detail && typeof e.detail === "object" && (e.detail as { halfInstalled?: unknown }).halfInstalled === true;
+  if (!said && !st?.halfInstalled) return e;
+  if (st && !st.halfInstalled) { runtime[gameId] = { ...st, halfInstalled: true }; emitGame(gameId, "status"); }
+  return said ? e : { ...e, detail: { ...(e.detail && typeof e.detail === "object" ? e.detail as object : {}), halfInstalled: true } };
+}
+
 function launch(gameId: string, req: LaunchRequest): LaunchResult {
   // launch_play never starts a start whose warnings nobody acknowledged
   if (!sfConfirming) sfChecks.push(`play ${gameId} ${req.mode}`);
@@ -1121,6 +1189,10 @@ function launch(gameId: string, req: LaunchRequest): LaunchResult {
   // a scripted start Steam never made a game for (noProcess) is no game: Play again replaces it (once its wait is over)
   if (running[gameId] && running[gameId]!.from !== Infinity) reject("game_running", "The game is already running.");
   refusePending(gameId);
+  // kiln_manage::launch: a Kiln an install left half installed starts only vanilla (install::half_refusal)
+  if (req.mode !== "vanilla" && runtime[gameId]?.halfInstalled) {
+    reject("refused", "Kiln is only partly installed in this folder: an install stopped before it finished and could not put every file back, or the launcher closed while it ran. Repair Kiln on the Runtime page, then start again. Nothing was started.", { halfInstalled: true });
+  }
   if (req.mode === "once" && !req.profileId) reject("invalid_argument", "Pick a profile to play once.");
   const st = runtime[gameId];
   if (!st?.installed && req.mode !== "vanilla") reject("unsupported", "Kiln is not installed in this game.");
@@ -1217,7 +1289,19 @@ const LEGACY_WORLD_SLOTS = [
   "37d85631", "34d85178", "35d8530b", "32d84e52", "33d84fe5",
 ] as const;
 
-const defaultSaveSlots = (): SaveSlot[] => [
+/** `?worldNames`: saves of the newer format, three worlds with their own names and one whose name can't be read;
+ *  `?worldNames=<name>`: the newest world has that name. */
+const WORLD_NAMES_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("worldNames");
+const WORLD_NAME_SEED = (typeof location !== "undefined" && new URLSearchParams(location.search).get("worldNames")) || "Mega Citadel";
+const namedSaveSlots = (): MockSaveFile[] => ([
+  ["world0.ksd", WORLD_NAME_SEED, "2026-11-04T09:40:00Z", 48_884_112],
+  ["world1.ksd", "Winter Farm", "2026-11-02T18:10:00Z", 9_120_400],
+  ["world2.ksd", "Mega Citadel", "2026-10-20T20:00:00Z", 41_006_220],
+  ["world4.ksd", undefined, "2026-10-01T12:00:00Z", 2_411_008],
+  ["character0.ksd", "Ember", "2026-11-04T09:40:00Z", 96_220],
+] as const).map(([file, ownName, modified, size]) => ({ kind: file.startsWith("world") ? "world" : "character", file,
+  path: `userdata/12345678/1203620/remote/${file}`, modified, size, steamId: "12345678", ownName }));
+const defaultSaveSlots = (): MockSaveFile[] => WORLD_NAMES_SEED ? namedSaveSlots() : [
   { kind: "world", file: "3ad85aea", path: "userdata/12345678/1203620/remote/3ad85aea", modified: "2026-11-04T09:40:00Z", size: 2_884_112, steamId: "12345678" },
   { kind: "world", file: "3ad85aea-1", path: "userdata/12345678/1203620/remote/3ad85aea-1", modified: "2026-11-04T09:30:00Z", size: 2_880_000, steamId: "12345678" },
   { kind: "character", file: "characters", path: "userdata/12345678/1203620/remote/characters", modified: "2026-11-04T09:40:00Z", size: 96_220, steamId: "12345678" },
@@ -1241,7 +1325,7 @@ function voxelReport(target: unknown): ReportFinding[] {
     text: `Voxel saves:   ${worlds.length} over vanilla limit: ${slots.join(", ")}${worlds.length > 5 ? ` (+${worlds.length - 5} more)` : ""}` }];
 }
 
-function gameSaveFiles(gameId: string): SaveSlot[] {
+function gameSaveFiles(gameId: string): MockSaveFile[] {
   return (liveSaveFiles[gameId] ??= defaultSaveSlots());
 }
 function gameKilnData(gameId: string): MockKilnDataFile[] {
@@ -1343,7 +1427,7 @@ function classifyMockFile(file: string): { kind: "world" | "character"; format: 
 }
 
 function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
-  const groups = new Map<string, { meta: NonNullable<ReturnType<typeof classifyMockFile>>; rows: SaveSlot[] }>();
+  const groups = new Map<string, { meta: NonNullable<ReturnType<typeof classifyMockFile>>; rows: MockSaveFile[] }>();
   for (const s of gameSaveFiles(gameId)) {
     const meta = classifyMockFile(s.file);
     if (!meta) continue;
@@ -1373,7 +1457,7 @@ function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
       steamId: first.steamId,
       steamCloud: !!first.steamId,
       entityGuid: null,
-      displayName: null,
+      displayName: first.ownName ?? null,
       hasKilnData: meta.kind === "world",
       kilnDataFiles: meta.kind === "world" ? 2 : 0,
     };
@@ -1403,6 +1487,7 @@ function mockSlotOptions(gameId: string, archiveId: string): SlotOccupancy[] {
       file: c.file,
       occupied: !!occ,
       existingFile: occ?.primaryFile ?? null,
+      existingName: occ?.displayName ?? null,
       isOriginal: c.slotKey.toLowerCase() === a.originalSlot.toLowerCase(),
       recommended: false,
       targetDirLabel: a.sourceDirLabel,
@@ -1493,10 +1578,24 @@ const newItemsSchema: SchemaSnapshot = {
 const configs = new Map<string, Map<string, MockFile>>();
 const targetKey = (t: ConfigTarget) => JSON.stringify(t);
 
+/** A remote server's configs are its admin pages' (commands/config.rs `config_dir` refuses it): every config command
+ *  fails, so its Configs window shows "Configs unavailable" and no "Open config folder". */
+const REMOTE_CONFIGS = "Remote servers edit configs through the admin pages.";
 /** A mock mod's settings texts by language (kiln#505), as config_texts gives them; none by default. */
 export const mockConfigTexts = new Map<string, ConfigTexts["languages"]>();
 
+/** Where a target's configs are on disk, with `config_dir`'s refusals (commands/config.rs): what "Open config folder" opens. */
+function configFolderPath(t: ConfigTarget): string {
+  if ("profile" in t) return profiles.has(t.profile) ? `${mockDataDir()}/profiles/${t.profile}/config` : reject("not_found", `No profile '${t.profile}'.`);
+  if ("server" in t) {
+    const s = mockServers.get(t.server) ?? reject("not_found", `No server '${t.server}'.`);
+    return `${s.inst.dir || reject("unsupported", REMOTE_CONFIGS)}/kiln/config`;
+  }
+  const g = games.find((x) => x.id === t.game) ?? reject("not_found", `No game '${t.game}'. Detect or add it on Play.`);
+  return `${g.path}/kiln/config`;
+}
 function configFolder(t: ConfigTarget): Map<string, MockFile> {
+  if ("server" in t && mockServers.has(t.server) && !mockServers.get(t.server)!.inst.dir) reject("unsupported", REMOTE_CONFIGS);
   const k = targetKey(t);
   let f = configs.get(k);
   if (!f) {
@@ -1624,8 +1723,8 @@ function sfResolve(values: Json): SfResolution {
   const s = sfSetting(values);
   const base = { refusal: null, envOffNote: null } as const;
   if (s.kind === "invalid") return { ...base, requested: null, selected: null, source: "setting", refusal: "settingInvalid", reason: `kiln.json shroudforge.backend: ${s.value} is not "hosted", "installed" or "kiln"` };
-  if (s.kind === "default") return { ...base, requested: "hosted", selected: "hosted", source: "default", reason: "no kiln.json setting: hosted, the default" };
-  if (s.kind === "inherited") return { ...base, requested: "installed", selected: "installed", source: "useInstalled", reason: "kiln.json shroudforge.useInstalled: true (the older setting): installed" };
+  if (s.kind === "default") return { ...base, requested: "hosted", selected: "hosted", source: "default", reason: "no kiln.json setting: hosted, the default", reasonCode: "noSetting" };
+  if (s.kind === "inherited") return { ...base, requested: "installed", selected: "installed", source: "useInstalled", reason: "kiln.json shroudforge.useInstalled: true (the older setting): installed", reasonCode: "useInstalled" };
   const held = s.backend === "kiln" ? sfHeldNow(values) : null;
   if (held) return { ...base, requested: "kiln", selected: null, source: "setting", refusal: "interpreterHeld", reason: `kiln.json asks for Kiln's interpreter (shroudforge.backend: "kiln"), but the capability kiln-sfi.interpreter is held (${held})` };
   return { ...base, requested: s.backend, selected: s.backend, source: "setting", reason: `kiln.json shroudforge.backend: "${s.backend}"` };
@@ -1644,7 +1743,7 @@ function sfCard(gameId: string): SfBackendCard {
   const next = sfResolve(v);
   const held = sfHeldNow(v);
   const route = emlRLoader ? "eml-r" : sfRoute;
-  return { gameId, setting: sfSetting(v), next, revision: sfRevision(v), ...(held ? { interpreterHeld: held } : {}),
+  return { gameId, setting: sfSetting(v), next, revision: sfRevision(v), ...(held ? { interpreterHeld: held, interpreterHeldCode: { code: "checks", checks: held.replace("game test pending: ", "") } } : {}),
     ...(next.selected === "kiln" ? { interpreterRoute: route, ...((route === "own-loader" || route === "eml-r") ? { ownLoader: "dbghelp.dll" } : {}) } : {}),
     ...(sfLast[gameId] ? { last: sfLast[gameId] } : {}) };
 }
@@ -1852,7 +1951,7 @@ const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.se
 // read as Animated hearth on, as commands/app.rs migrate_look does).
 const LOOK_Q = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
 const LOOK_CHOICE: boolean | undefined = LOOK_Q?.get("lookChoice") === "none" ? undefined : LOOK_Q?.get("lookChoice") === "new" ? true : false;
-let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true,
+let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, memoryNotice: true, updateCheck: true, animatedFire: true,
   ...(LOOK_CHOICE === undefined ? {} : { newLook: LOOK_CHOICE }),
   ...(LOOK_Q?.get("hearth") === "still" ? { hearthMotion: false } : LOOK_Q?.get("legacyWebgl") === "1" ? { hearthMotion: true } : {}),
   addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, removeReplacedVersions: false, trayOnClose: false, desktopNotifications: true,
@@ -1920,17 +2019,19 @@ interface MockServer {
   world: string;
 }
 const mockServers = new Map<string, MockServer>();
+/** `?duplicateFails`: the first server_duplicate stops half way. */
+let duplicateFails = typeof location !== "undefined" && new URLSearchParams(location.search).has("duplicateFails");
 /** `?servers=3` (the servers-revamp story, mockup A): Ember Isles runs with 3 players and Kiln 0.2.0-dev.30.4, Hollow Lab
  *  is stopped with Kiln 0.2.0-dev.30.2 (an update: the runtime list gets 30.4 and 30.2), Frostwood runs on vps-01 over
  *  SSH. Without it: the one "lab" server the other tests know. */
 const SERVERS3 = typeof location !== "undefined" && new URLSearchParams(location.search).get("servers") === "3";
-const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null, stillRunning: undefined });
+const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null, stillRunning: undefined, pendingMaterials: undefined });
 /** What run::remote_status can tell over SSH: running when the admin endpoint answers (else unknown), the Kiln it
  *  names; never a pid, uptime, players, last start, installed Kiln or boot. */
 const remoteStatus = (s: ServerStatus): ServerStatus => {
   const up = s.state === "running" || s.state === "stopping";
   return { ...s, state: up ? "running" : "unknown", pid: null, uptimeS: null, lastStartS: null, players: null, installed: null, boot: null,
-    kiln: up ? s.kiln : null, endpoint: up ? s.endpoint : null };
+    kiln: up ? s.kiln : null, endpoint: up ? s.endpoint : null, pendingMaterials: undefined };
 };
 /** `__kilnMock.namedStages(false)`: start tasks name no stage (a backend before Task.stage): Overview reads the lines. */
 let namedStages = true;
@@ -2266,13 +2367,18 @@ function setServerStatus(rec: MockServer, status: ServerStatus) {
   mockEmit("kiln://server", { serverId: rec.inst.id, status });
 }
 /** Tests (`__kilnMock.setServer`): the lab server stopped and with or without Kiln in its folder, or back to running. */
-function mockSetServer(o: { running?: boolean; installed?: string | null }) {
+function mockSetServer(o: { cook?: ServerStatus["cook"]; running?: boolean; installed?: string | null; pendingMaterials?: ServerStatus["pendingMaterials"] }) {
   const rec = mockServers.get(server.id);
   if (!rec) return;
   const installed = o.installed === undefined ? runningServer.installed : o.installed;
+  const pendingMaterials = o.pendingMaterials ?? undefined;
+  if (o.cook) {
+    setServerStatus(rec, { ...runningServer, installed, state: "starting", cook: o.cook });
+    return;
+  }
   setServerStatus(rec, !(o.running ?? true)
     ? { ...stopped(runningServer), installed }
-    : installed ? { ...runningServer, installed } : { ...runningServer, installed: null, kiln: null, boot: null, endpoint: null });
+    : installed ? { ...runningServer, installed, pendingMaterials } : { ...runningServer, installed: null, kiln: null, boot: null, endpoint: null, pendingMaterials });
 }
 
 /** A start's lines with its named stages (Task.stage), as kiln_manage::server::run reports them; a remote start only
@@ -2583,6 +2689,7 @@ const handlers: Record<string, Handler> = {
   app_dialog_remember: () => null,
   app_desktop_set: (a) => (desktop = { ...desktop, on: !!a.on, installed: !!a.on, foreign: false }),
   app_locales: () => ({ dir: `${mockDataDir()}/locales`, files: [], errors: [] }),
+  app_usage_last: () => null,
   app_settings_get: () => settings,
   // the SteamCMD location as kiln_manage::server::steamcmd::check_program answers (an absolute path to steamcmd.exe,
   // steamcmd.sh or steamcmd, or the folder that holds steamcmd.sh: kept as that program); empty: steamcmd on PATH
@@ -2703,6 +2810,25 @@ const handlers: Record<string, Handler> = {
     bundles.sort((x, y) => key(y.version).localeCompare(key(x.version)) || (y.created ?? "").localeCompare(x.created ?? ""));
     return b;
   },
+  runtime_old: () => clone(oldRuntimes()),
+  runtime_remove_old: (a) => {
+    const out: RuntimesRemoved = { removed: [], stayed: [], freed: 0 };
+    for (const { file, stamp } of a.files as { file: string; stamp: string }[]) {
+      const r = oldRuntimes().find((x) => x.file === file);
+      if (!r) out.stayed.push({ file, stayed: "gone" });
+      else if (r.stamp !== stamp) out.stayed.push({ file, stayed: "changed" });
+      else if (r.kept) out.stayed.push({ file, stayed: "kept", kept: r.kept });
+      else if (lockedRuntimes.has(file)) out.stayed.push({ file, stayed: "failed", message: "The process cannot access the file because it is being used by another process. (os error 32)" });
+      else {
+        out.removed.push({ file, version: r.version, size: r.size });
+        out.freed += r.size;
+        if (oldRows) oldRows = oldRows.filter((x) => x.file !== file);
+        const i = r.setAside ? -1 : bundles.findIndex((b) => b.version === r.version);
+        if (i >= 0) bundles.splice(i, 1);
+      }
+    }
+    return out;
+  },
   runtime_status: (a) => status(S(a.gameId)).runtime,
   runtime_classify: (a) => {
     const p = S(a.path).toLowerCase();
@@ -2730,7 +2856,9 @@ const handlers: Record<string, Handler> = {
     runtimeInstallCalls.push({ version: b.version, options: clone(opts) });
     // runtime_rollback's own task, as the backend names it (its kind and "Roll back to <version>")
     const back = a.rollback === true;
-    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Rolling back to ${b.version}` : `Installing Kiln ${b.kiln}`, ["Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Rolling back to ${b.version}` : `Installing Kiln ${b.kiln}`, [...downloadSteps(b), "Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+      if (b.pending && running[gameId]) { delete b.pending; reject("game_running", "Close the game first."); }
+      delete b.pending;
       const st = runtime[gameId];
       if (typeof fail === "string") reject("io", fail);
       if (fail) reject(fail.code, fail.message, fail.detail);
@@ -2798,7 +2926,7 @@ const handlers: Record<string, Handler> = {
       // the active profile, written again for this runtime (quick::resume_active): a planned report stands for what it kept
       const activation = activationPlan && activations[gameId] ? activate(activations[gameId]!.profileId, gameId) : null;
       return { ...receipt, changedBackedUp: changed, backup, resumedProfile: null, activation } satisfies InstallResult;
-    });
+    }, 450, undefined, (e) => halfEnd(gameId, e));
   },
   runtime_uninstall: (a) => {
     const gameId = S(a.gameId);
@@ -2857,7 +2985,10 @@ const handlers: Record<string, Handler> = {
     }
     return null;
   },
-  profile_resolve: (a) => resolve(profiles.get(S(a.profileId)) ?? reject("not_found", "No such profile."), (a.side as "client" | "server") ?? "client", a.gameId ? S(a.gameId) : null),
+  profile_resolve: (a) => {
+    const pre = resolve(profiles.get(S(a.profileId)) ?? reject("not_found", "No such profile."), (a.side as "client" | "server") ?? "client", a.gameId ? S(a.gameId) : null);
+    return neededParts.length ? { ...pre, runtimeParts: [...neededParts] } : pre;
+  },
   // the real activation answers after it has resolved and written the profile (seconds with big mods): the UI must
   // not wait for the answer to show the new name
   profile_activate: async (a) => {
@@ -3281,6 +3412,7 @@ const handlers: Record<string, Handler> = {
     return [...configFolder(target).entries()].map(([file, f]): ConfigFileInfo =>
       ({ file, mod: f.mod, kind: f.kind, hasSchema: !!f.schema, modVersion: f.schema?.modVersion ?? null, modified: f.modified, orphaned: "profile" in target && mockOrphaned(installed, file, f.mod) }));
   },
+  config_open_folder: (a) => { openedPaths.push(configFolderPath(a.target as ConfigTarget)); return null; },
   config_read: (a) => { const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`); return doc(S(a.file), f); },
   // the mock's mods ship no locales/: the editor keeps the code's words (a file without a snapshot or of Kiln: no mod)
   config_texts: (a): ConfigTexts => {
@@ -3440,6 +3572,13 @@ const handlers: Record<string, Handler> = {
     return live(S(a.gameId)) ? { log: { errors: 0, first: [], groups: [], ungrouped: 0 }, entries: [], truncated: false } : mockHealthLog(mockKilnLog());
   },
 
+  launch_crash_skips: (): CrashSkip[] => crashSkips.map((s) => ({ ...s })),
+  launch_try_again: (a): boolean => {
+    const before = crashSkips.length;
+    crashSkips = crashSkips.filter((s) => s.keptBy || !(s.side === S(a.side) && s.kind === S(a.kind) && s.id === S(a.id)));
+    return crashSkips.length < before;
+  },
+
   // logs
   logs_list: (a) => {
     const t = a.target as LogTarget;
@@ -3512,16 +3651,21 @@ const handlers: Record<string, Handler> = {
     if (running[S(a.gameId)]) reject("game_running", "Close the game before restoring.");
     if (!(backups[S(a.gameId)] ?? []).some((b) => b.id === a.backupId)) reject("not_found", "No such backup.");
     makeBackup(S(a.gameId), "restore", `before restoring ${S(a.backupId)}`);
-    return null;
+    return {};
   },
   saves_delete: (a) => { backups[S(a.gameId)] = (backups[S(a.gameId)] ?? []).filter((b) => b.id !== a.backupId); return null; },
   saves_slots: (a) => { const gid = S(a.gameId); gameOf(gid); return mockLogicalSlots(gid); },
   saves_old_copies: (a) => { gameOf(S(a.gameId)); return OLD_SAVES_SEED ? [{ folder: MOCK_OLD_COPIES_FOLDER, count: 6 }] : []; },
+  saves_backup_slots: (a) => {
+    const gid = S(a.gameId);
+    if (!(backups[gid] ?? []).some((b) => b.id === a.backupId)) reject("not_found", "No such backup.");
+    return mockLogicalSlots(gid).map(({ kind, format, slotKey, slotIndex, displayName }) => ({ kind, format, slotKey, slotIndex, displayName }) satisfies BackupSlot);
+  },
   saves_archives: (a) => {
     const gid = S(a.gameId);
     gameOf(gid);
     if (OLD_SAVES_SEED) mockArchivesByGame[gid] ??= [mockOldCopyArchive(gid)];
-    return (mockArchivesByGame[gid] ?? []).map((r) => clone(r.archive));
+    return (mockArchivesByGame[gid] ?? []).map((r) => ({ ...clone(r.archive), displayName: r.files[0]?.ownName ?? null }));
   },
   saves_archive: (a) => {
     const gid = S(a.gameId);
@@ -3590,7 +3734,7 @@ const handlers: Record<string, Handler> = {
       backupId = makeBackup(gid, "restore", `before restoring archive "${rec.archive.name}" into ${chosen.slotKey}`).id;
     }
     const cur = gameSaveFiles(gid).filter((f) => classifyMockFile(f.file)?.slotKey !== chosen.slotKey);
-    const restored: SaveSlot[] = rec.files.map((f) => {
+    const restored: MockSaveFile[] = rec.files.map((f) => {
       const remappedFile =
         rec.archive.slotFormat === "ksd"
           ? `${chosen.slotKey}.ksd`
@@ -3820,7 +3964,8 @@ const handlers: Record<string, Handler> = {
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No runtime bundle ${version} with a server side. Import one on the Runtime page.`, { page: "runtime" });
     if (rec.inst.kind === "remote") reject("unsupported", "A remote server has no folder on this PC.");
     if (rec.status.pid) reject("conflict", "Stop the server before installing Kiln.");
-    return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, ["Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {
+    return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, [...downloadSteps(b), "Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {
+      delete b.pending;
       rec.running = { ...rec.running, installed: b.version, kiln: b.kiln };
       setServerStatus(rec, { ...rec.status, installed: b.version });
       const receipt: InstallReceipt = { ...baseReceipt, side: "server", installed: now(), runtime: { version: b.version, sha256: b.sha256, components: resolveParts(b, "server", null), deselected: [] } };
@@ -3915,6 +4060,34 @@ const handlers: Record<string, Handler> = {
         "steamcmd: Update state (0x81) verifying update, progress: 61.24 (1932 / 3155 MB)", "steamcmd: Success! App '2278520' fully installed."]),
       "writing enshrouded_server.json", "creating the Wine prefix (wineboot)",
     ], () => inst, 500);
+  },
+  // (1.0.0) kiln_manage::server::duplicate; `?duplicateFails`: the first try stops, nothing is left
+  server_duplicate_plan: (a) => {
+    const { inst, status } = srvOf(a);
+    if (!inst.dir) reject("unsupported", `${inst.id} is a remote server`);
+    let id = `${inst.id}-copy`;
+    for (let n = 2; mockServers.has(id); n++) id = `${inst.id}-copy-${n}`;
+    const used = new Set([...mockServers.values()].flatMap((r) => [r.inst.port, r.inst.queryPort]));
+    let port = 15637;
+    while (used.has(port)) port += 2;
+    return { from: inst.id, id, dir: `${inst.dir!.replace(/\/[^/]*$/, "")}/${id}`, port, bytes: 3_310_000_000, files: 412, worldBytes: 48_200_000, free: 96_000_000_000, running: !!status.pid };
+  },
+  server_duplicate: (a) => {
+    const spec = a.spec as DuplicateSpec;
+    const src = mockServers.get(spec.from) ?? reject("not_found", `No server '${spec.from}'.`);
+    if (mockServers.has(spec.id)) reject("already_exists", `a server '${spec.id}' exists`);
+    const steps = ["Reading what to copy", "Copying the game files, Kiln and the mods", ...(spec.withWorld ? ["Copying the world"] : []), "Giving the copy its own name, port, ids and passwords"];
+    const fails = duplicateFails;
+    duplicateFails = false;
+    return startTask("server_duplicate", `Duplicating ${spec.from} as ${spec.name}`, fails ? steps.slice(0, 2) : steps, () => {
+      if (fails) reject("io", `not enough free space in ${spec.dir.replace(/\/[^/]*$/, "")} (3.7 GB needed, 1.2 GB free)`);
+      const inst: ServerInstance = { ...src.inst, id: spec.id, name: spec.name, dir: spec.dir, port: spec.port, queryPort: spec.port, source: "kilnctl", runner: "kilnctl" };
+      const basePid = 7000 + mockServers.size * 100;
+      const running: ServerStatus = { ...src.running, id: spec.id, pid: basePid, uptimeS: 0, players: 0 };
+      mockServers.set(spec.id, { inst, status: { ...stopped(running), installed: src.status.installed }, running, startSeq: 0, maxPlayers: src.maxPlayers, basePid, world: inst.name });
+      return { server: inst, bytes: 3_310_000_000, files: 412, shared: true, world: spec.withWorld, warnings: [], newPasswords: ["Admin", "Friend"],
+        leftOut: ["kiln/config/discord-bridge.json webhook", ...(spec.withWorld ? ["kiln/data/kiln-admin", "kiln/data/kiln-network"] : [])] };
+    }, 500);
   },
   server_remove: (a) => {
     const rec = srvOf(a);
@@ -4423,6 +4596,15 @@ const handlers: Record<string, Handler> = {
   },
   ...serverMockHandlers,
   // the server's own name and slots (?servers=3: each server's)
+  // (1.0.0) kiln_manage::server::join: two adapters of the home network and a VPN (virtual ones are left out there)
+  server_join: (a) => {
+    const { inst } = srvOf(a);
+    if (inst.kind === "remote") reject("unsupported", `${inst.id} is a remote server`);
+    return { serverId: inst.id, port: inst.queryPort, only: null, addresses: [
+      { address: "127.0.0.1", kind: "this-pc", adapter: null }, { address: "192.168.1.23", kind: "network", adapter: "enp5s0" },
+      { address: "192.168.1.31", kind: "network", adapter: "wlan0" }, { address: "100.101.102.103", kind: "vpn", adapter: "tailscale0" },
+    ] };
+  },
   server_query: (a) => {
     const rec = srvOf(a);
     return { name: rec.inst.name, players: rec.status.players ?? 0, maxPlayers: rec.maxPlayers, version: "0.0.15.0", pingMs: 2 };
@@ -4469,11 +4651,16 @@ Object.assign(handlers, deckMockHandlers(handlers));
 Object.assign(handlers, communityMockHandlers({ emit: mockEmit, gameRunning: () => Object.keys(running).some((g) => !!live(g)) }));
 Object.assign(handlers, nexusMockHandlers(handlers, mockEmit, startTask, quickAdd));
 Object.assign(handlers, updatesMockHandlers(handlers, mockEmit, { startTask, importPaths }));
+Object.assign(handlers, installMockHandlers(handlers, mockEmit, { startTask, addDownload, rentedMods: (sid) => rentedMock.get(sid)?.mods.map((m) => ({ ...m })) ?? null }));
 Object.assign(handlers, vendorMockHandlers(startTask, (id) => gameOf(id).kind));
 // the tray icon and desktop notifications (./mockTray.ts, `?tray=` and `?notify=` flags)
 Object.assign(handlers, trayMockHandlers(() => settings));
 // AI assistants: the launcher's MCP server (./mockMcp.ts)
 Object.assign(handlers, mcpMockHandlers(() => settings, reject));
+Object.assign(handlers, memoryMockHandlers(() => settings, (gameId, profileId) => {
+  const pid = profileId ?? (gameId ? activations[gameId]?.profileId ?? null : null);
+  return pid ? profiles.get(pid) ?? null : null;
+}));
 Object.assign(handlers, statusFeedMockHandlers(mockEmit, () => settings, MOCK_DISTRIBUTION, "0.2.0-dev"));
 Object.assign(handlers, chainMockHandlers({ profiles, library, reject }));
 Object.assign(handlers, dataFolderMockHandlers(startTask, (id) => tasks.get(id)));
@@ -4483,6 +4670,7 @@ Object.assign(handlers, crucibleMockHandlers({ handlers, emit: mockEmit, startTa
   rentedMods: (sid) => rentedMock.get(sid)?.mods.map((m) => ({ ...m })) ?? null }));
 // Pack Studio (./mockStudio.ts, `?studio=` flags): a pack source "Ember run" from the profile of that name
 Object.assign(handlers, studioMockHandlers({ handlers, startTask, profiles, library, slug, activate, seeded: !FRESH }));
+Object.assign(handlers, packMockHandlers(handlers));
 // the save editor: synthetic character saves in memory, or a local fixture with ?editor=fixture (mockEditor.ts). Loaded
 // at the first editor command: its saves bring hash and buffer code no other page of the mock needs, and loading that
 // with the mock made every first page of a cold dev server slower
@@ -4806,28 +4994,38 @@ function importPaths(paths: string[]): ImportReport {
     const d = p.includes(".zip/") ? detect(p.split(".zip/")[0].replace(/-pack$/i, "") + ".zip") : detect(p);
     const kind: ModKind | null = d.kind === "bare-dll" ? "native" : d.kind === "kiln" || d.kind === "native" || d.kind === "emf" || d.kind === "plugin" ? d.kind : null;
     if (!kind || !d.id) { report.skipped.push({ path: p, reason: d.reason }); continue; }
-    const version = d.version ?? "1.0.0";
-    const ex = library.find((l) => l.kind === kind && l.id === d.id);
-    const hash = kdh(kind + d.id + version);
-    const ref: LibraryRef = { kind, id: d.id, version, hash };
-    if (ex?.versions.some((v) => v.version === version)) { report.names[`${kind}/${d.id}`] = ex.name; report.existing.push(ref); continue; }
-    // a seed mod's file ("more-hotbars-2.1.0.zip") keeps the seed's manifest (its name, requires, side)
-    const seed = seedMods[kind].find((x) => x.id === d.id);
-    const m: MockManifest = seed ? { ...seed, version } : { id: d.id, name: d.id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), version, side: "both", phase: kind === "native" ? "early" : undefined };
-    const fresh = entryFor(kind, m, now(), p);
-    if (OUTSIDE_NAMES[d.id]) fresh.versions[0].outside = OUTSIDE_NAMES[d.id];
-    if (ex) ex.versions.unshift(fresh.versions[0]);
-    else {
-      // library::list's order: kind (ModKind::ALL), then id; a new Kiln mod lands among the Kiln mods, not at the end
-      const at = library.findIndex((l) => MOD_KINDS.indexOf(l.kind) > MOD_KINDS.indexOf(kind) || (l.kind === kind && l.id > fresh.id));
-      library.splice(at < 0 ? library.length : at, 0, fresh);
-    }
-    report.names[`${kind}/${d.id}`] = ex?.name ?? fresh.name;
-    report.imported.push(ref);
+    addVersion(report, kind, d.id, d.version ?? "1.0.0", p);
   }
   const outside = [...report.imported, ...report.existing].flatMap((r) => OUTSIDE_NAMES[r.id] ?? []);
   if (outside.length) report.outside = outside;
   return report;
+}
+
+/** One mod's version into the Library; `report` says whether it was there already. -> its ref. */
+function addVersion(report: ImportReport, kind: ModKind, id: string, version: string, from: string): LibraryRef {
+  const ex = library.find((l) => l.kind === kind && l.id === id);
+  const hash = kdh(kind + id + version);
+  const ref: LibraryRef = { kind, id, version, hash };
+  if (ex?.versions.some((v) => v.version === version)) { report.names[`${kind}/${id}`] = ex.name; report.existing.push(ref); return ref; }
+  // a seed mod's file ("more-hotbars-2.1.0.zip") keeps the seed's manifest (its name, requires, side)
+  const seed = seedMods[kind].find((x) => x.id === id);
+  const m: MockManifest = seed ? { ...seed, version } : { id, name: id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), version, side: "both", phase: kind === "native" ? "early" : undefined };
+  const fresh = entryFor(kind, m, now(), from);
+  if (OUTSIDE_NAMES[id]) fresh.versions[0].outside = OUTSIDE_NAMES[id];
+  if (ex) ex.versions.unshift(fresh.versions[0]);
+  else {
+    // library::list's order: kind (ModKind::ALL), then id; a new Kiln mod lands among the Kiln mods, not at the end
+    const at = library.findIndex((l) => MOD_KINDS.indexOf(l.kind) > MOD_KINDS.indexOf(kind) || (l.kind === kind && l.id > fresh.id));
+    library.splice(at < 0 ? library.length : at, 0, fresh);
+  }
+  report.names[`${kind}/${id}`] = ex?.name ?? fresh.name;
+  report.imported.push(ref);
+  return ref;
+}
+
+/** A downloaded mod update (../modInstall/mock.ts): its version in the Library, whatever the kind. -> its hash. */
+function addDownload(kind: ModKind, id: string, version: string): string {
+  return addVersion({ imported: [], existing: [], skipped: [], notes: [], names: {} }, kind, id, version, `${id}-${version}.zip`).hash;
 }
 
 /** A Library ref of a mock manifest (the hash entryFor gives its version). */
@@ -5022,9 +5220,9 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     liveConfigs.set(`${kind}/${id}`, { file: "config.txt", owner: "kiln", live: null, def: null, kept: [], ...liveConfigs.get(`${kind}/${id}`), ...c });
   },
   setCookPace: (ms: number) => { cookStepMs = ms; },
-  /** Tasks of `kind` started from now on wait before their last step until `openGate(gate)`; with `fail`, they then
-   *  fail with that message. null clears it. */
-  holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
+  /** Tasks of `kind` started from now on wait at their last step (or at the last one of `stage`) until
+   *  `openGate(gate)`; with `fail`, they then fail with that message. null clears it. */
+  holdTasks: (kind: string, hold: TaskHold | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
   /** app_assets_status answers again (`?charArt=error` made it fail). */
   assetsReadable: () => { assetsUnreadable = false; },
   /** Start and restart tasks from now on name their stages (Task.stage), or not (`false`: a backend before stages). */
@@ -5049,6 +5247,16 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   },
   setGameFileUsers: (users: Record<string, string[]>) => { gameFileUsers = users; },
   failNextInstall: (failure: string | KilnError) => { failNextInstall = failure; },
+  /** The game's Kiln as an install left it half installed before this launcher started (InstallState.halfInstalled).
+   *  `shroudforge`: the undo of a switch from ShroudForge put ShroudForge's loader back as dinput8.dll. */
+  markHalfInstalled: (gameId: string, proxy?: "shroudforge") => {
+    const st = runtime[gameId];
+    if (!st) return;
+    const sf: ProxyClass = { kind: "shroudforge", version: "0.9.2", abi: null, sha256: hex("shroudforge"), size: 81_920, detail: "ShroudForge loader" };
+    runtime[gameId] = { ...st, halfInstalled: true, ...(proxy === "shroudforge" ? { proxy: sf } : {}) };
+    emitGame(gameId, "status");
+  },
+  setNeededParts: (parts: string[]) => { neededParts = [...parts]; },
   /** The player changes a mod's files in its Library folder ("Open folder", mod.json edited): its newest version. */
   editInLibrary: (kind: ModKind, id: string, change: { name?: string; version?: string }) => {
     const e = library.find((l) => l.kind === kind && l.id === id);
@@ -5178,6 +5386,22 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   setSaveFiles: (files: SaveSlot[], gameId = "client-steam") => {
     liveSaveFiles[gameId] = clone(files);
     emitGame(gameId, "status");
+  },
+  /** The launcher's own runtime is not downloaded: `version` of the bundle list (null: it is there). */
+  setRuntimePending: (version: string, pending: Partial<RuntimePending> | null = {}) => {
+    const b = bundles.find((x) => x.version === version);
+    if (!b) throw new Error(`no bundle ${version}`);
+    if (pending) setPending(b, pending);
+    else delete b.pending;
+  },
+  /** What "Remove old runtimes" lists; null: the bundles there are. */
+  setOldRuntimes: (rows: OldRuntime[] | null) => { oldRows = rows && clone(rows); },
+  /** Another program holds the file (an antivirus), or let go of it. */
+  lockRuntime: (file: string, on = true) => { if (on) lockedRuntimes.add(file); else lockedRuntimes.delete(file); },
+  /** The download by itself after a launcher update (pair.rs start). */
+  downloadRuntime: (version: string) => {
+    const b = bundles.find((x) => x.version === version)!;
+    return startTask("runtime_download", `Download Kiln ${b.kiln}`, downloadSteps(b), () => { delete b.pending; return b; });
   },
   setRuntimeBundles: (versions: string[], installed?: string, gameId = "client-steam") => {
     bundles.length = 0;

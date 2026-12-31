@@ -22,10 +22,10 @@
       "bool apply_velocity("
     ],
     "native/services/creature_control/flight.cpp#body_defaults": [
-      "bool body_defaults(KilnEntity"
+      "bool body_defaults(KilnOwner"
     ],
     "native/services/creature_control/flight.cpp#collider_world_ready": [
-      "bool collider_world_ready"
+      "// ResolveActorCollider"
     ],
     "native/services/creature_control/flight.cpp#enqueue_flight_event": [
       "bool enqueue_flight_event"
@@ -48,7 +48,7 @@
       "void store_disabled("
     ],
     "native/services/creature_control/flight.cpp#walk_velocity": [
-      "FlightVector walk_velocity"
+      "// The velocity of a ground"
     ],
     "native/services/creature_control/flight_attitude.cpp#turn_one": [
       "uint32_t KILN_CALL turn_one"

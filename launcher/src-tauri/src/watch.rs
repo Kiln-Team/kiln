@@ -327,8 +327,12 @@ pub fn start(app: AppHandle) {
                         .collect();
                     games_at = Instant::now();
                 }
-                if !games.is_empty() {
-                    processes.look(crate::commands::launch::start_asked());
+                // An unreadable snapshot cannot establish a stop. In particular, don't
+                // copy back saves or reapply a profile until a later look succeeds.
+                if !games.is_empty() && processes.look(crate::commands::launch::start_asked()).is_err() {
+                    drop(writing);
+                    std::thread::sleep(Duration::from_millis(1000));
+                    continue;
                 }
                 for g in &games {
                     let now = Seen::of(g, game_pid(&mut processes, g, seen.get(&g.id).and_then(|s| s.pid)));
@@ -361,6 +365,7 @@ pub fn start(app: AppHandle) {
                     }
                     match (before.pid, now.pid) {
                         (None, Some(p)) => {
+                            crate::usage_counts::seen(&g.id, p);
                             if !crate::commands::launch::is_vanilla_start(&g.id) {
                                 let boot_current = kiln_manage::state::read_boot(&g.path).ok().flatten()
                                     .is_some_and(|b| kiln_manage::launch::boot_is_current(g, &b));
@@ -373,15 +378,23 @@ pub fn start(app: AppHandle) {
                             }
                             emit_game(&app, &g.id, GameEventKind::Started, Some(p));
                         }
-                        (Some(_), None) => {
+                        (Some(last), None) => {
                             copy_back(g);
+                            // the game is over: what its mods name of Kiln's, in its own thread
+                            crate::usage_counts::ended(g, last);
                             emit_game(&app, &g.id, GameEventKind::Stopped, None);
+                            // mod updates that waited for the game to close
+                            if let Some(u) = crate::program::get().mod_updates {
+                                u.after_close(app.clone());
+                            }
                             // what waited for this game to end: its own mods, and a mod folder another game shares
                             crate::commands::cook_ahead::forget_all();
                             for other in &games {
                                 cook(&other.id);
                             }
                         }
+                        // ended and started again between two looks
+                        (Some(last), Some(p)) if last != p => crate::usage_counts::replaced(&g.id),
                         _ => {}
                     }
                     if before.boot != now.boot && now.boot.is_some() {

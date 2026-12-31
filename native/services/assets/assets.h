@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "blob_file.h"
 #include "kiln_api.h"
 #include "kiln_assets_internal.h"
 #include "services/kiln_assets.h"
@@ -180,6 +181,7 @@ std::vector<std::string> blob_owners_now();
 std::string owner_mod(KilnOwner owner, std::string* label = nullptr);
 bool resources_on();
 bool content_hooks_on();  // blobs may be registered (served once the container opens)
+bool blob_close_hook_on();  // live slot required for pending file reads
 bool disk_close_hook_on();  // a disk queue must also be withdrawn when its handle closes
 bool content_on();        // the container is live too
 bool ui_on();
@@ -213,8 +215,9 @@ struct Served {
     bool is_new = false;
     uint64_t registration = 0;  // identifies this put, including replacements by the same owner/key
     uint32_t generation = 0;    // the put's layer generation (two stacks: a generation-1 put of a key is served over generation 0)
-    KilnOwner owner = 0;        // VFX only, with mod: whose group of effects this is in the game's list (vfx_preflight.h)
+    KilnOwner owner = 0;        // VFX only, with mod: whose group of effects this is in the game's list (vfx_preflight.h): who made it
     const std::string* mod = nullptr;  // the cooker's mod id, process-lived; null or empty: none was named
+    uint32_t put_world = 0;     // the run of worlds it was put in (store_world); 0: put while none ran
 };
 struct ResourceRegistration {
     Key key;
@@ -224,10 +227,19 @@ struct ResourceOmission {
     KilnOwner owner;
     Key key;
     std::string mod, why;
-    bool quiet = false;  // one line for the whole mod was written already (report_vfx_trim)
+    bool quiet = false;     // one line for the whole mod was written already (report_vfx_trim)
+    bool replaces = false;  // the owner's override of a resource another owner made, which is what was left out
 };
 // Collector/test seam. Called with no store lock, ReadGuard, merged mutex or pending lock held.
 void report_resource_omission(const ResourceOmission& omission);
+// The game's registries ask for each resource once per world and keep the pointer they got (docs/re/content.md "Two loader shapes"):
+// what is put while a world runs reaches them in the next one. store_world: a world of `kind` (KILN_WORLD_*) started or is
+// stopping (carry.cpp's world events). store_resource_late: `key` serves an override put while the worlds that run now ran.
+void store_world(uint32_t kind, bool started);
+// Tells kiln.bodies which mods' animation graphs are served (since 1.0); nothing while no mod has put one. Any thread, no lock held.
+void store_graphs_tell();
+bool store_resource_late(const KilnAssetKey* key);
+uint32_t store_resource_block(const KilnAssetKey* key, const void* data, size_t len);  // KILN_ASSETS_BLOCK_* (kiln_assets_internal.h)
 // Hook/list candidates copied inside a ReadGuard. Resolves only still-live matching puts under the store
 // mutex, then reports outside it; an old enumeration cannot fault a replacement's mod.
 void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, const char* why);
@@ -386,8 +398,9 @@ uint32_t store_sound_take(const uint8_t guid[16]);      // KILN_ASSETS_SOUND_* (
 struct Extent {
     uint64_t offset;
     uint64_t size;
-    const uint8_t* data;
+    const uint8_t* data;  // the copy in memory; null: read from `file`, or the game reads Kiln's content file itself
     SoundNote* note = nullptr;
+    std::shared_ptr<const BlobFile> file{};
 };
 struct ContentSnap {
     uint64_t gen = 0;
@@ -600,8 +613,12 @@ std::string loaded_writes_json();  // the committed loaded-resource writes, for 
 void loaded_report_capability();
 int32_t op_resource_is_new(const KilnAssetKey* key);
 size_t op_resource_new_count(uint32_t type);
-KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out);
-KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len);
+// `file`: the mod's cooked file that holds `data` and is not written while the game runs. Kiln then keeps no copy of the
+// bytes and reads them from it (blob_file.h).
+KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out,
+                       std::shared_ptr<const BlobFile> file = nullptr, const HashK* derived = nullptr);
+KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len,
+                            std::shared_ptr<const BlobFile> file = nullptr);
 KilnResult op_blob_add_ex(KilnOwner owner, const void* data, size_t len, KilnContentHash* out, uint32_t origin);
 KilnResult op_blob_override_ex(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len, uint32_t origin);
 KilnResult op_blob_remove(KilnOwner owner, const KilnContentHash* hash);
@@ -614,6 +631,8 @@ void op_revert_owner(KilnOwner owner);
 std::string store_status_json();
 // What Kiln keeps of what it serves, for the host's memory line (kiln_assets_internal.h memory, model_mods).
 std::string store_memory_json();
+void store_blob_report(const char* setting);
+void store_restore_blob_memory();
 std::string store_model_mods(std::string_view debug_name);
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on

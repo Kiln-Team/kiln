@@ -455,6 +455,13 @@ RegistryLive make_base_live(const std::shared_ptr<const registry::Schema>& schem
             rm.value = Value::number(3.5);
             return rm;
         }
+        if (reg == "items" && key == "mode" && id == "game:sword") {  // an enum whose names nobody knows here: any name is taken
+            RawMember rm;
+            rm.spec = mk_field("mode", FieldType::Enum);
+            rm.spec.open_enum = true;
+            rm.value = Value::text("Easy");
+            return rm;
+        }
         *why = "no raw member " + key + " on " + id;
         return std::nullopt;
     };
@@ -907,9 +914,9 @@ void test_comparator_catches_breaks(const std::shared_ptr<const registry::Schema
     }
 }
 
-// ---- 2,000 seeded generated differential cases (from 1,501 on with "*" texts and list elements) ----
+// ---- 2,000 seeded generated differential cases (from 1,501 on with 1.0's own rules: "*" texts, list elements, open enums) ----
 void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema) {
-    size_t inc_cnt = 0, fb_cnt = 0, texts_seen = 0, element_game = 0, element_adopted = 0;
+    size_t inc_cnt = 0, fb_cnt = 0, texts_seen = 0, element_game = 0, element_adopted = 0, enum_game = 0, enum_adopted = 0;
     const char* fe_mods[] = {"alpha", "beta", "gamma"};
     const char* ed_mods[] = {"mod1", "mod2", "mod3", "mod4"};
 
@@ -999,7 +1006,7 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
             const int nedits = 2 + pick(5);
             for (int ei = 0; ei < nedits; ++ei) {
                 json& dst = (pick(4) == 0) ? final_edits : alter_edits;
-                const int shape = pick(seed <= 200 ? 8 : seed <= 1500 ? 12 : 15);
+                const int shape = pick(seed <= 200 ? 8 : seed <= 1500 ? 12 : 16);
                 if (shape == 0 && !planned_ids.empty()) {
                     // exact-id edit targeting a planned adopted entry (sometimes valid, sometimes restart, sometimes out-of-range)
                     const auto& [reg, id] = planned_ids[static_cast<size_t>(pick(static_cast<int>(planned_ids.size())))];
@@ -1089,6 +1096,9 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
                         dst.push_back({{"registry", "items"}, {"select", {{"id", "*:*"}, {"where", {{"perks[0]", "game:perk_a"}}}}},
                                        {"field", "damage"}, {"op", {{"add", 2.0}}}});
                 } else if (shape == 14) {
+                    const std::string pat = pick(2) ? std::string("game:sword") : std::string(fe_mods[pick(3)]) + ":*";
+                    dst.push_back({{"registry", "items"}, {"select", pat}, {"raw", {{"mode", pick(2) ? "Hard" : "Nightmare"}}}});
+                } else if (shape == 15) {
                     // the list whose element another mod changes grows first
                     dst.push_back({{"registry", "items"}, {"select", pick(2) ? "game:wood" : "game:sword"}, {"field", "perks"},
                                    {"list", {{"append", json::array({pick(2) ? "game:perk_a" : "game:perk_b"})}}}});
@@ -1120,11 +1130,13 @@ void test_generated_cases(const std::shared_ptr<const registry::Schema>& schema)
                 const bool game = ref.id.rfind("game:", 0) == 0;
                 if (ref.registry == "recipes" && ref.field == "inputs" && !f.chain.empty()) ++element_game;
                 if (ref.registry == "items" && ref.field == "perks" && !game && !f.chain.empty()) ++element_adopted;
+                if (!f.raw.empty() && f.result.kind == Value::Text && (f.result.t == "Hard" || f.result.t == "Nightmare")) ++(game ? enum_game : enum_adopted);
             }
         }
     }
-    std::printf("from seed 1501 on: %zu seeds with game texts, list elements %zu/%zu (game/adopted)\n", texts_seen, element_game, element_adopted);
-    check(texts_seen > 50 && element_game > 20 && element_adopted > 20, "the seeds from 1501 on use texts and list elements");
+    std::printf("rules of 1.0: %zu seeds with game texts, list elements %zu/%zu, open enums %zu/%zu (game/adopted)\n", texts_seen, element_game,
+                element_adopted, enum_game, enum_adopted);
+    check(texts_seen > 50 && element_game > 20 && element_adopted > 20 && enum_game > 20, "the seeds from 1501 on use 1.0's own rules");
     std::printf("generated 2000 seeds: %zu incremental, %zu fallback\n", inc_cnt, fb_cnt);
     check(inc_cnt >= 1100 && inc_cnt > fb_cnt, "majority of generated cases took incremental fast path (" + std::to_string(inc_cnt) + " incremental, " + std::to_string(fb_cnt) + " fallback)");
 }

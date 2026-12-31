@@ -1,6 +1,6 @@
 # Scene textures and surfaces: world captures and depth-tested surfaces (since 0.2.0-dev.33.3)
 
-Client only. Two additions to [render textures](render-textures.md):
+Client only. These features complement [render textures](render-textures.md).
 
 - **World capture.** `RenderTexture.CaptureWorld` / `CaptureWorldEvery` fill a render texture with the picture of the
   world *before* the game's HUD and before Kiln's overlay: no hotbar, no compass, no mod windows. The presented capture
@@ -9,9 +9,18 @@ Client only. Two additions to [render textures](render-textures.md):
   game's scene depth, so terrain, walls and characters in front of it cover it. `Render.OverrideSurface` lets any mod
   edit the typed pass (tint, depth mode, texture coordinates, order) of every surface before Kiln hands it to the overlay.
 
-Two more asks of the same request (REQUESTS.md line 326) are **held** in this build: an independent second viewpoint
-rendered into a texture (`render.scene_view`) and a texture bound to one game model instance's material slot
-(`render.model_texture`). No public API, row or switch exists for them; see [Held](#held).
+- **Owned models (since 1.0).** [Render.DrawMesh](../modding/scene-textures-and-surfaces.md) places indexed
+  triangles in the game frame. Each instance owns its own RGBA8 or PNG picture. Replacing it with
+  `SceneMesh.Update` leaves other instances and game materials alone. Choose an
+  early stage for wall occlusion or opaque depth and motion. A separate
+  [material](#mesh-materials-since-10) can animate UVs and colour or project light.
+- **Pictures of the world on a model (since 1.0).** `SceneMesh.SetTexture` shows a render texture's world capture on such a
+  model, drawn by the game's own passes. See [Kept pictures](#kept-pictures-since-10).
+- **Another viewpoint in a texture (since 1.0).** `Render.CreateView` has the game's own renderer draw a second place into a
+  render texture ([render.md](../render.md#a-second-view-of-the-world-since-10)).
+
+One more ask of the same request (REQUESTS.md line 326) is **held** in this build: a texture bound to one game model
+instance's material slot (`render.model_texture`). No public API, row or switch exists for it; see [Held](#held).
 
 | Layer | Where |
 |---|---|
@@ -27,14 +36,132 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 | Row | Side | Available when | Otherwise |
 |---|---|---|---|
 | `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. Kiln refuses a capture with `NoWorldSource` if it cannot read the scene colour |
+| `render.scene_picture` | client | `render.capture_world`, `ui.native_images` and the game's own declaration of a compute output are known on this build | a mesh cannot show a render texture (`mesh_texture` says why); every other use of a world capture stays |
+| `render.work_time` | client | the game's time stamps are known on this build (`requires` `render.gpu_frames`) | `Render.ReadFrameCost` has Kiln's processor time alone |
+| `render.second_view` | client | the game's code that makes, steps, draws and ends a view of the world is known on this build (`requires` `render.scene_views`, `render.frame_stages`, `render.terrain_region`) | `Render.CreateView` gives a view that has ended and says why |
+| `render.view_target` | client | `ui.native_images` and the description of the game's scene depth are known on this build | internal: Kiln has no colour and depth image to draw a second view into |
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
-`render.surface_shader`, `render.scene_view` and `render.model_texture` have **no** row and **no** public API: nothing
-reports them, and no type or member names them until they qualify (see Held).
+The overlay shader slot and the vanilla material override remain
+[held](#held). For user geometry, `SceneMesh.SetMaterial` supplies a pair of
+cooked stages through the render table. Its status is local to the model.
 
 Hosted worlds work like any client: a host's game client draws its own surfaces and captures its own frame. Nothing here
 runs on a server, touches the server world, replicates, or changes what the server streams or makes relevant.
+
+## Terrain regions (since 1.0)
+
+[Render.WatchTerrain](../modding/scene-textures-and-surfaces.md#read-a-patch-of-terrain-since-10)
+uses the entries at bytes 544 and 552 of `kiln.render` v9. Check for at least 560 bytes and both
+function pointers. On an older host the managed watch explains the missing
+observer. Dedicated servers have no terrain renderer.
+
+1. Set `KilnTerrainRequest.size`, two finite increasing corners in metres,
+   a positive byte capacity and `refresh` (0 or 1). Call `terrain_watch`
+   with handle zero to create a watch or its current handle to replace the
+   request. Each successful call starts a fresh revision. Large boxes warn
+   above the 24 metre fixture size. A refused update preserves the old watch.
+2. Set `KilnTerrainSnapshot.size`. Call `terrain_read` with no data buffer
+   for status and length. Supply a buffer to get a consistent copy. Retry
+   `KILN_ERR_BUFFER_TOO_SMALL` with the watch's capacity if more grids arrived.
+   Walk `chunks` records within `bytes`. Each starts with `KilnTerrainChunk`,
+   then the product of the three extents in 16-bit samples, then padding to
+   eight bytes. The first coordinates are in half-metre cells, including
+   negative coordinates. X varies fastest. Ages are milliseconds at copy time.
+3. Pass a null snapshot to release the watch. World exit and owner retirement
+   also release it. The last release stops observation and drops both links.
+
+`render.terrain_region` observes the named worker read and the mesher's process
+call. Only a successful level-six read from the identified primary source can
+publish a grid. A replacement at the same origin supersedes stale data, even
+when the new grid no longer fits. Malformed data, failed reads and full buffers
+are counted per revision. Coarser levels, other sources and distant grids are
+ignored. The worker copies into reserved storage and calls no managed code.
+
+`render.terrain_refresh` additionally checks the process target, the boxed,
+unbounded and recursive mark calls, the root array and its stride. After the
+original process call, under the game's mesher lock, the renderer asks the game
+to revisit intersecting nodes once per revision. Missing layout evidence leaves
+the watch passive. The work grows with the roots and intersecting subtrees.
+There are no terrain edits, save changes or additional drawing hooks. Geometry
+uses the same scene mesh path as any other model. The synthetic tests exercise
+both known strides. Live frame cost and resulting pixels are unverified.
+
+## Primary frame stages (native, since 1.0)
+
+On a client, `stages_watch` requests a mask of places in the player's own world view.
+Only the requested links are shared. The last release removes them. Registration
+works in the middle of a world because each view is compared with the current
+client's scene, world, view state and device. A cached read takes no game sample.
+The picture can still be missing while the world loads.
+
+| Mask in `kiln_render.h` | What was observed |
+|---|---|
+| `KILN_RENDER_BEFORE_WATER` | The last pass before water shading |
+| `KILN_RENDER_BEFORE_EFFECTS` | At least one of three effect calls for this view |
+| `KILN_RENDER_BEFORE_GLOW` | The glow preparation call with this view's post object and colour |
+| `KILN_RENDER_BEFORE_AA` | The scene colour at the entrance to the anti-aliasing recorder |
+| `KILN_RENDER_AFTER_SCENE` | The recorder returned through the game link and the scene's output selector picked a valid colour handle |
+
+The native v9 table appends `stages_watch` and `stages_read` at 496 and 504.
+Test the length and both pointers. Use the same owner for every call. The frame
+number is the GPU clock's `next` during recording. A nonzero number means the view
+reported a draw. It says nothing about GPU completion. Compare `requested` with
+`supported` for missing build support and `available` for skipped stages.
+`reason` and `detail` describe the first gap. When upscaling is off, the final
+colour is the scene input. A replacement that bypasses the recorder has no
+verified final colour. The watch ends on release or owner retirement. A new
+world invalidates the sample and leaves the watch waiting for the next view.
+No command is added by a watch. Checks so far use archived clients and host
+frames. A 33.x server needs no update. A 33.x client lacks this table extension.
+
+## Local photos (since 1.0)
+
+`texture_photo` appends one function at byte 536 of kiln.render v9. Check the
+pointer and a table size of at least 544 bytes. Pass the texture owner's ID,
+its texture handle, a `KilnRenderCapture` with the area and optional READBACK,
+and a sized `KilnRenderPhoto`. Read with a null request and cancel with STOP.
+Check the returned state for a conflict or an unavailable client. Older tables
+lack this call.
+
+Only one photo uses the primary frame at once. `photo.cpp` wraps
+`render.hideThreshold` and `players.equipmentVisibility` after their original
+answers and uses the game's local player filter. It never changes gameplay
+Invisible, inventory, the camera or replication. Normal answers resume on
+release. The game applies those answers on its next visibility update.
+The primary view wrapper excludes regular mesh draws. Its matched upscaler
+pass carries the photo generation and recording frame through the command executor.
+A delayed command can copy only while its original run of ready frames continues.
+If the area or hide evidence lapses, the next run needs its own command.
+An abandoned copy cannot replace the previous image or
+its readback. Publication needs a submitted overlay frame.
+
+The [mod example](../modding/scene-textures-and-surfaces.md#take-a-photo-without-your-character-since-10)
+explains the visible hide and settling times. A three-second timer ends the
+request even without another frame. A world change, unload or device loss
+also ends the request and the usual texture lifetime rules still apply.
+These controls are local to the client, including a host. No protocol or
+save data changes. In-game visibility and ordering still need verification.
+
+### Camera photos (since 1.0)
+
+For [a photo at an applied camera revision](../modding/scene-textures-and-surfaces.md#take-a-photo-with-your-camera-settings-since-10),
+check for at least 568 bytes and a non-null `camera_photo` at byte 560.
+Pass the texture owner, handle, a sized `KilnCameraPhotoRequest` and a
+sized `KilnCameraPhoto`. Set the lease, player, session and revision from
+the successful local camera result. Size the nested capture and set
+`hide_local` to 1 for the visibility checks above, or 0 to skip both hide
+links and all equipment queries. Read with a null request. To cancel, set
+STOP in the nested capture and pass the admitted generation.
+
+The photo follows the player's primary view. It reads the selected camera
+and checks the perspective, the matching pre-HUD colour and the completed
+camera frame. A command can copy only its own draw. Publication waits for
+both the completed draw and the copy, the game's graphics submission and a
+later submitted overlay frame. A changed revision stops the request. The
+previous image and its stamp remain available until a successful replacement
+or the texture ends. A missing camera link leaves ordinary photos available.
 
 ## World capture
 
@@ -68,11 +195,13 @@ record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string
     float DepthBiasPerMetre = 0.001f        // plus this share of its distance, 0..1
     int Priority                            // order among surfaces: higher later (on top), then creation
     bool Hidden                             // kept, not drawn
+    RenderTexture? LightFrom                // optional full-view world capture with read-back (1.0)
+    float LightGain = 1                     // 1..16: what LightFrom's estimate is multiplied by, the wall's colour out (1.0)
     bool OverMenus                          // also draw while a game menu covers the world (default false)
 SurfacePass.Default                         // White, Tested, (1, 1, 0, 0), "Surface pass"
 Render.DrawSurface(SceneSurface, SurfacePass) -> SurfaceDraw      // never null
 Render.OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass>) -> IDisposable
-SurfaceDraw: State, Reason, LastFrame, DepthTested, Frame, Detail, Surface, Pass, EffectivePass,
+SurfaceDraw: State, Reason, LastFrame, DepthTested, Frame, Detail, Surface, Pass, EffectivePass, Brightness,
     Update(SceneSurface, SurfacePass) -> SurfaceDrawReason, Dispose()
 Render.SurfacesAvailable, SurfaceDepthAvailable, SurfaceStats
 ```
@@ -83,7 +212,22 @@ points right and Up points up as you look at it. A far surface reads the mipmaps
 [render-textures.md](render-textures.md#a-mods-own-picture-since-020-dev3342)); a capture has none. `UvTransform` maps a corner's 0..1 position as `uv * (X, Y) + (Z, W)`;
 outside 0..1 the edge texels continue. The surface is two-sided and unlit: the texel times `Tint` (alpha included),
 blended over the scene. On an HDR display a picture already in the display's encoding (a presented capture of that
-swapchain) is tinted in that encoding; a white tint leaves every picture as captured.
+swapchain) is tinted in that encoding. A white tint leaves the picture as captured by default.
+
+**Wall brightness (since 1.0).** Set `SurfacePass.LightFrom` to a full-view `CaptureWorldEvery` texture with
+`readBack: true`. One small texture can serve many draws. At each copy Kiln saves the picture's projected
+corners. Once the copy is ready it averages the linear luminance at an 8 × 8 grid of visible sample positions,
+encodes that as sRGB and multiplies the RGB tint. Alpha stays the same. The original pass and texture stay intact.
+`SurfaceDraw.Brightness` reads the last multiplier from 0 to 1. Null means the original tint was used.
+`LightGain` (1 to 16) multiplies the estimate; each colour of tint x gain x estimate stays at most 1. `Update` goes on with
+the estimate it had while `LightFrom` is the same texture.
+
+The measurement includes the colour of the wall, objects in front and any light already in the pre-HUD picture.
+It cannot change a model's material or give a picture its own shadows. Only a capture taken while the surface
+is drawn can supply a reading. Leave several frames between copies for read-back. The previous reading stays
+while the next one is pending. Stopping repeats keeps the last picture. Disposing the source removes the effect.
+The capture and surfaces end with their owners or world. No placeholder slots or saved changes are needed.
+Older clients keep their original tint regardless of server version. See the [example](../modding/scene-textures-and-surfaces.md#dim-a-picture-with-the-wall-since-10).
 
 **Depth.** `Tested`: a texel covered by the scene (`surface depth > scene depth + DepthBias + DepthBiasPerMetre x surface
 depth`) is hidden; in a frame without the scene depth the whole surface is omitted (`LastFrame = NoDepth`).
@@ -109,8 +253,27 @@ than an entity's centre. Because drawn stone and masonry protrude out of that fl
 displacement (typically ~0.1 m) and a single centre ray does not see a pillar or trim crossing the rest of the
 rectangle, a surface hung at `Position` with the default `DepthBias` (`0.02f`) can be partly hidden behind raised stones
 or relief. Setting `DepthBias` to about `0.15f` clears typical stone displacement today; the drawback is that a player,
-creature or object standing closer than that bias in front of the surface is painted over by it. No call in this release
-reads the displaced visual surface over an area.
+creature or object standing closer than that bias in front of the surface is painted over by it.
+
+**Measuring a rectangle (since 1.0).** Call `Render.ProbeSurface(area)` and poll the returned `SurfaceProbe.Read()`
+on later frames. Dispose the probe to free the result or cancel. It draws nothing. Only the geometry of `Area`
+matters. A 17 × 17 grid covers the proposed rectangle, projected into the game's scene depth at its render resolution.
+Kiln accounts for the frame's sub-pixel shift when choosing those samples and fitting the wall to them.
+The first reading can take several frames while the depth copy starts. See the [wall example](../modding/scene-textures-and-surfaces.md#hang-a-picture-on-a-rough-wall-since-10).
+
+| SurfaceReading.State | Meaning |
+|---|---|
+| Pending | Waiting for a frame or for the graphics card to finish. |
+| Hit | `Position` is the centre ray's intersection with a fitted plane, `Normal` its unit normal toward the viewer, `Distance` metres from the camera. `Protrusion` measures the highest sample above that plane. `DepthBias` measures how far the proposed picture falls behind the closest obstruction along the view axis, in metres. |
+| Miss | Every sample was sky. |
+| Unknown | Read `Detail`. The rectangle must fit on screen, have a visible centre and enough distinct samples to fit a plane. A missing camera or depth copy times out after two seconds. |
+
+`Frame` identifies the present sampled. Thin relief can fall between samples. Characters and props count and a
+mixed patch can tilt the fitted plane. Only what the depth buffer shows can be measured. Nothing is saved or sent
+over the network. The client's version alone matters. A 1.0 client works with a 33.x server. A 33.x client gets
+no reading from a newer server. A shorter native table gives `Unknown`. The two C calls at 480 and 488 are
+`surface_probe(owner, area, &handle)` and `surface_probe_read(owner, handle, &result)` (NULL result releases).
+The mod's end or a client world change clears the readings. A device loss ends pending work with a reason.
 
 **When it draws.** Surfaces draw in Kiln's overlay pass after the game's frame, before world faces and before Kiln's
 windows, every overlay frame while live, in `Priority` then creation order. Projection uses the rendered-frame camera
@@ -182,8 +345,7 @@ non-null pointers; the version stays 9.
 
 | Capability | Ask | Why held | What qualifying needs |
 |---|---|---|---|
-| `render.surface_shader` | a mod's own surface program instead of the stock pass (no public API yet) | no validated binder: the program's inputs, uniforms and draw ABI are not proved against the stock pass's pipeline | a binder that accepts a cooked program of the owning mod only, checks its declared inputs against Kiln's set layout and push block, and builds its pipeline per output format |
-| `render.scene_view` | render another viewpoint into a texture without moving the player camera | independent secondary submission of the game's scene is not proved: the one known implementation (a native mod) hooks about 45 renderer functions (view create and destroy, world bind, projection, culling, allocators, water, glow, instance mirroring) and none of them is pinned in Kiln | pinned scene builder, recorder and release sites with client frame provenance; its own transient state, depth, history and target; a recursion guard; the player camera and all renderer state restored; proof by recording |
+| `render.surface_shader` | replace the overlay SceneSurface program | the overlay has a different set layout and push block from the game-frame mesh pass | a validated overlay program and pipeline per output format |
 | `render.model_texture` | bind a render texture to a material slot of one model instance | a render instance carries no material or texture of its own (group, transparency, dissolve, mask and view mask only); textures come from the model's material table, so an override would mutate shared material data | a per-instance material redirect with generation-pinned images, restoration on LOD, streaming and teardown, and no shared material mutation |
 
 ## Remaining real-client observations
@@ -197,3 +359,135 @@ non-null pointers; the version stays 9.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.
+
+## Retained meshes in scene colour (since 1.0)
+
+The [mesh example](../modding/scene-textures-and-surfaces.md#draw-your-model-before-the-hud-since-10)
+uses the v9 tail at 512 and 520. Check the size through `mesh_read` and both
+function pointers. Pass zero to `mesh_draw` for a new handle or the owning
+handle for a full replacement. Read with that owner and a sized
+`KilnRenderMeshState`. A null result pointer ends the draw. The native vertex
+has three position, two UV and four tint floats. Indices are unsigned 32-bit
+triangle lists. The caller retains its input buffers.
+
+Kiln borrows a graph image each frame. The CPU projects indexed vertices through
+the view of the frame that is being drawn and checks the mapped range before
+copying. It makes that view from the camera in the draw's own input: the matrices
+in the game's view state are the frame before's until the draw is over (before
+1.0.2-beta.1 those were used, and a model trailed by one frame while the camera
+moved). No temporal offset is added at any stage. The pass loads single-sample RGBA16F and
+blends premultiplied source over it. It never writes history. The recorder leaves
+the game at least 128 handles and 8 MiB beyond another 64 KiB upload. A pressure
+failure skips that frame. The game's camera has y up and each pass starts with a
+viewport of positive height, so the CPU turns clip y over last, as the game's own
+vertex programs do (before 1.0.2-beta.1 it did not, and models were drawn mirrored
+from top to bottom). A graph close releases the last private references
+through the game's deferred GPU queue. The overlay and the native UI registry
+have no part in this draw.
+
+A PNG is checked in the call (its header, its size and that the file is whole) and
+unpacked afterwards on one thread of Kiln's, in the order of the calls. Until its
+picture is in the game's graph, the model that was replaced is drawn in its place,
+without motion, and `mesh_read` reports the new revision as not drawn with the reason
+in `detail`. The old model can't stand in when it has a program of its own or another
+stage or depth: then the call unpacks the PNG itself. A picture that ends before its
+turn is never unpacked.
+
+Set `stage` to one stage bit, or zero for Auto. Depth is off (0), tested (1),
+or tested with an opaque write (2). Motion needs a depth test. A move-only
+request updates the pose and keeps the same image. Compare requested and
+effective stage and depth, half depth, motion and the reason on each read.
+Auto takes the first compatible early stage, ending with AA. Choose
+completed colour explicitly and turn depth off for that stage. A colour draw consumes
+the frame even if a later contribution fails.
+
+Before AA the scene still uses its jittered projection and pre-exposure; a model
+is drawn without the offset, up to half a pixel from the scene.
+Only a matched primary view, viewport and single-sample image qualify.
+Reverse-Z rejects fragments below the sampled value. Opaque writes use a
+separate depth attachment pass with greater-or-equal testing. Half depth
+needs the original water call to return and a matching second effects call.
+Motion uses previous minus current UV. A cut, resize, new model, missing
+consecutive pose or a gap of at least 200 ms leaves motion untouched.
+
+A Vulkan test exercised the stock shaders, wall test, motion, depth writes,
+ground light and cooked programs on a private image.
+The game, visible HUD ordering and upscaler combinations still need observation.
+
+## Kept pictures (since 1.0)
+
+`mesh_texture` (608), `mesh_texture_read` (616) and `work_read` (624) follow `view_room`; check
+`header.size` through `work_read`. A render texture that a mesh shows is a **kept picture**: beside Kiln's own copy for the
+overlay, each due world capture is copied into an image that belongs to the game's graph. No processor sees the pixels.
+
+- **One picture, one description.** Colour, depth where it is wanted, view and projection, exposure, the game's frame number
+  and the size used are published together, as the newest finished picture. A reader never gets this frame's number with
+  the last frame's camera. `KilnRenderMeshTexture` carries it.
+- **Size used.** The copy uses the image's top left part: texel for texel where the game's picture fits, else the whole side.
+  Dynamic resolution and an upscaler change may alter it from one picture to the next without a new image.
+- **Order.** In the upscaler's pass Kiln declares the image as a compute shader's output, as the game's FSR 3 branch does with
+  its own, flushes, resolves the views, makes sure its executor is linked, and only then adds the command. The game's own
+  tracker moves the image to a sampled layout before the mesh. At the start of a frame Kiln publishes the newest recorded
+  copy whose frame the game reports complete. A draw later in the copying frame still sees the previous finished picture.
+- **Storage.** Models sharing a texture share the finished image. Kiln keeps up to one further slot per frame in flight
+  for pending copies. Each slot uses four bytes per pixel for colour and another four if depth is requested, at the
+  texture's full size. With two frames in flight a 1024 by 512 picture uses up to 6 MiB for colour or 12 MiB with depth,
+  before alignment and the overlay's own images. A busy slot is never overwritten to force a capture.
+- **Given up.** A command that never reaches the game's list, a cancelled one, a view that does not resolve, a new device or
+  world: the picture is dropped and the one before it stays, or none after a new device or world.
+- **Exposure.** The copy clamps linear colour to zero through one and stores sRGB in RGBA8. The mesh can adjust for a change
+  in exposure when both values are known. Clipped highlights stay clipped. `AfterScene` keeps the captured exposure.
+- **Materials.** A cooked program samples the same binding 0 and gets the used size in the last frame value, so UV zero to one
+  is the picture. Depth and motion passes need no program of their own.
+- **Second views.** The upscaler pass of another view than the player's never feeds a face, a surface or a texture of the
+  player's view. Only a call its owner has checked has its picture taken, for the textures that view feeds, and it needs no
+  upscaler.
+- **Nothing for nobody.** Without a mesh that shows a texture: no link, no image, no copy and no read of the frame.
+- **Camera.** The game writes a frame's matrices when its scene draw ends. Until then a new picture has no camera
+  (`has_camera` 0).
+- **Files.** `scene_picture_core.h` (the rules, no game call), `scene_picture.cpp`, `faces_depth.cpp` (the pass),
+  `render_texture.cpp` (the copy); sigdb `client.d/scene-picture.json`; `managed/services/Kiln.Ui/MeshTexture.cs`. Tests:
+  `scene_picture_test.sh`, `faces_depth_gate_test.sh`, `render_texture_test.sh`, `mesh_draw_test.sh`,
+  `scene_picture_sigdb_test.py`, `MeshTextureTests.cs`. Not yet seen in a real game.
+
+## Mesh materials (since 1.0)
+
+Check the v9 table size through `mesh_material` at 528 and its pointer. Pass the
+mesh owner, handle and a sized `KilnRenderMaterial`. Kind 0 restores stock,
+1 projects light and 2 cooks a vertex and a fragment program. A program is
+private to this handle. Repeating the same code changes parameters without
+invalidating the pipeline. Check `detail` immediately and `mesh_read` later.
+For an [example](../modding/scene-textures-and-surfaces.md#project-light-or-animate-a-material)
+see the flag animation.
+
+The local-to-world, view and projection matrices produce clip XYZW before the
+vertex stage. Locations 0 through 4 contain clip, UV, linear RGBA tint, XYZW
+parameters and frame data (exposure, projection elements 10 and 14, reserved).
+The vertex stage preserves clip and emits UV and tint plus flat parameters and
+frame data. Set 0 has sampled RGBA8 at binding 0 and matching scene depth at
+binding 1 only for Test. Both use bounded texel reads. The fragment stage
+receives filtered linear colour multiplied by tint. Its only output is
+premultiplied RGBA16F over scene colour. It cannot change coverage, read
+another image, write storage or emit depth or motion.
+
+Each array has four slots in order. Zero is a no-op. The native numbers match
+the managed enums.
+
+| Vertex | UV operation | Fragment | RGB operation |
+|---|---|---|---|
+| 1 | Add XY | 16 | Multiply by XYZ |
+| 2 | Scale by ZW | 17 | Add XYZ |
+| 3 | Exchange U and V | 18 | Invert |
+| 4 | Flip U | 19 | Linear luminance |
+| 5 | Flip V | 20 | Mix toward XYZ by W |
+| 6 | Replace with (1 − V, U) | 21 | Cycle to GBR |
+| | | 22 | Fade by view depth gap times W, Test only |
+| | | 23 | Divide by exposure |
+
+UV clamps to the picture after interpolation. Mix and fade weights saturate
+at zero and one. Exposure multiplies final RGB, with one after AA. Ground
+light uses empty stages, RGB gain and positive W reach in view Z. It multiplies
+the existing scene by one plus the masked, attenuated gain and keeps alpha.
+It requires early Test. This effect has no game shadow or material inputs.
+Both custom modes require motion and depth writes off because the stock
+opaque passes would sample the original UVs.

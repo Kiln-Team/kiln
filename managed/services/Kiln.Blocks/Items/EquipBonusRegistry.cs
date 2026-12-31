@@ -10,14 +10,12 @@ using Kiln.Registry;
 
 namespace Kiln;
 
-#pragma warning disable KILNX031   // the items registry's entry type is KILNX031: this extension carries the same id
 
 /// <summary>Gear bonuses on an entry of the items registry: <c>stage.Items["game:weapon_t5_2h_greataxe_02"].Bonus(EquipBonus.CritChanceMelee, 0.08)</c>.
 /// The value is in the bonus's own units (<see cref="EquipBonus.Whole"/>, a share for a percentage; <see cref="EquipBonus.SprintSpeed"/> a share
 /// of the base speed); an item without the config gets it, and the tooltip row the game shows for it, after its own rows. The game applies it at the
 /// next equip or hotbar switch. A mod's own attribute (<see cref="EquipBonus.Of"/>) works the same on any item: whoever has the item active gets it
 /// (in hand, worn, or the arrows or spell the weapon in hand takes), from the next step. Since 0.2.0-dev.32.37.</summary>
-[Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public static class EquipBonusRegistry
 {
     /// <summary>Sets the bonus on the item: the config <see cref="EquipBonus.Config"/> to <paramref name="value"/> times <see cref="EquipBonus.Scale"/>, added

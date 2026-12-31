@@ -1,0 +1,10 @@
+.k-bw-clip { position: relative; display: block; width: 100%; height: 100%; background: #120d0a; }
+.k-bw-clip video, .k-bw-clip img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.k-bw-clip[data-inline], .k-bw-inline-still { display: block; margin-block: 12px; width: 100%; height: auto; max-height: 65vh; object-fit: contain; overflow: hidden; border-radius: 10px; }
+.k-bw-clip[data-inline] video, .k-bw-clip[data-inline] img { max-height: 65vh; }
+.deck-bw-shot { position: relative; }
+.k-bw-clip-mark, .k-bw-clip-action { position: absolute; inset: 8px auto auto 8px; border-radius: 8px; padding: 4px 8px; color: #fff1e2; background: rgba(10, 6, 4, .88); font: 600 var(--bw-f-s, 1rem)/1.4 var(--k-font-ui); font-variant-numeric: tabular-nums; }
+.k-bw-clip-action { z-index: 1; max-width: calc(100% - 16px); border: 1px solid var(--k-line-hot); padding: 8px 12px; cursor: pointer; }
+/* over the clip with focus too: deck.css makes a focused control `relative`, which put it under the clip, cut off */
+.deck .k-bw-clip .k-bw-clip-action:focus { position: absolute; }
+.k-bw-clip-action:focus-visible { outline: 2px solid currentColor; }

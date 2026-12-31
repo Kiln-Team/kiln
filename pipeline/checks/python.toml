@@ -80,7 +80,7 @@ why      = "the scripts beside lab mods: {name}"
 discover = ["tools/animcook/tests/test_*.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
 src      = ["tools/animcook/**", "tools/kfc/**", "tools/modelcook/**", "docs/kiln/modding/**", "mods/samples/Paperwing/**",
-            "mods/tests/npc-motion-contract/**", "native/services/playeranim/tests/gen_posestack_cases.py", "schema/*", "templates/kiln-body/**"]
+            "mods/tests/npc-motion-contract/**", "native/services/playeranim/tests/gen_posestack_cases.py", "schema/*", "templates/kiln-body/**", "managed/tests/Kiln.Blocks.Tests/Fixtures/furniture/**"]
 needs    = ["python3.14", "git"]
 tier     = "full"
 class    = "pure"
@@ -224,7 +224,7 @@ why      = "reading and writing the game's content files: {name}"
 [check.py-labbot]
 discover = ["tools/labbot/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
-src      = ["tools/labbot/**", "tools/nettest/**"]
+src      = ["tools/labbot/**", "tools/nettest/**", "tools/kfc/**", "tools/pipe/lab/**", "labs/assets.file-blobs/scenario.toml"]
 tier     = "full"
 class    = "pure"
 limit_s  = 900
@@ -236,7 +236,8 @@ why      = "the lab's player: {name}"
 [check.py-mock-admin]
 discover = ["tools/launcher/test_*.py", "!tools/launcher/test_one_library.py"]
 run      = "pipeline/run/python-test.py {path}"
-src      = ["tools/launcher/**"]
+src      = ["tools/launcher/**", "tools/docs-site/api_index.py", "sigdb/symbols/**", "schema/registry/**", "managed/**/PublicAPI.*.txt",
+            "managed/**/*.csproj", "crates/kiln-manage/src/usage_counts/mod.rs", "launcher/src-tauri/usage/names.json"]
 tier     = "full"
 class    = "pure"
 limit_s  = 900
@@ -336,9 +337,10 @@ why      = "comparing registries of two versions: {name}"
 [check.py-registrygen]
 discover = ["tools/registrygen/tests/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
+deps     = ["fetch-last-source"]
 src      = ["tools/registrygen/**", "tools/bootsnap/**", "tools/impact/**", "tools/kfc/**", "docs/kiln/modding/**", "docs/re/*",
             "managed/**", "native/core/**", "native/services/content/**", "regmap/**", "schema/**", "sigdb/**", "tools/check.sh", "tools/sigport/*.py",
-            "native/third_party/nlohmann/**"]
+            "native/third_party/nlohmann/**", "tools/release/lib/*.py"]
 tier     = "full"
 class    = "pure"
 limit_s  = 900
@@ -348,7 +350,7 @@ protects = "the registry generator and its checks"
 why      = "the registry generator and its checks: {name}"
 
 [check.py-release]
-discover = ["tools/release/test_*.py", "!tools/release/test_linux_release.py", "!tools/release/test_release_locks.py"]
+discover = ["tools/release/test_*.py", "tools/package/test_*.py", "!tools/release/test_linux_release.py", "!tools/release/test_release_locks.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
 src      = ["*", "agent/**", "crates/**", "docs/kiln/**", "gpl/**", "launcher/src/**", "launcher/src-tauri/**", "licenses/**",
             "managed/**", "mods/Kiln.Admin/**", "mods/samples/**", "native/CMakeLists.txt", "native/cmake/**", "native/core/**",
@@ -366,7 +368,7 @@ why      = "the release tools: {name}"
 [check.py-release-linux]
 discover = ["tools/release/test_linux_release.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
-src      = ["VERSION", "LICENSE", "tools/**", "launcher/src-tauri/**", "mods/samples/**", "schema/fixtures/save-backup/**"]
+src      = ["VERSION", "LICENSE", "tools/**", "launcher/src-tauri/**", "crates/kiln-mod-updates/src/**", "mods/samples/**", "schema/fixtures/save-backup/**"]
 needs    = ["python3.14", "git", "7z", "7z-with-zstd"]
 tier     = "nightly"
 class    = "pure"

@@ -9,6 +9,21 @@ The SDK supplies the API requirement; `.kiln` adds no manifest field of its own.
 This is a delivery format, not a new manifest or a trust badge. There is no package signing, signature requirement
 or verified mark. Install only mods whose authors you trust: mod code runs in the game's process.
 
+## Size and space in the launcher
+
+From Kiln 1.0, the launcher and command line accept ZIP64 packages up to 64 GiB and individual files up to
+64 GiB. The root manifest can use 4 MiB. The unpacked limit is 128 times the packed size, with a minimum
+allowance of 4,096 MiB and a maximum of 128 GiB. For example, a 4 MiB download can unpack to 700 MiB.
+
+You can also drop a folder, ZIP, 7z or RAR containing a package. The same file and expansion limits apply.
+A folder may hold up to 128 GiB. Kiln reads loose DLLs, ASI files and manifests into memory and limits
+each to 512 MiB. The smaller limit on the package’s root manifest still applies.
+
+When you add a package, Kiln checks each drive for the Library copy, any separate game copy, unpacked files
+and space for another unpacked copy if the mod needs cooking. It allows for rounding per file and keeps
+5% of those bytes plus 256 MiB free. Existing versions already occupy their space. A [release on GitHub](publishing.md)
+must fit GitHub's separate limit of under 2 GiB per file.
+
 ## Layout
 
 ```text
@@ -28,21 +43,34 @@ content stay in the package; the runtime reads its contents without locking the 
 An unreadable or malformed package is reported, not silently installed as another format. Unsafe paths, duplicate
 entry names, encrypted entries, overlapping entries and dishonest expanded sizes are refused. The archive's own
 entry count and declared sizes provide the integrity bounds; there are no arbitrary mod-size or compression-ratio
-caps on direct `.kiln` package installation. When a `.kiln` is wrapped inside a `.zip`, `.7z`, `.rar`, or an extracted
-folder, the launcher accepts up to 64 GiB per file, ZIP64 included (since 0.2.0-dev.33.43). A folder may hold 128 GiB.
-An archive may unpack to 128 times the packed size, with a minimum allowance of 4 GiB and a maximum of 128 GiB.
-Loose DLLs, ASI files, manifests and other files read into memory stay capped at 512 MiB. Kiln checks free space before
-unpacking or copying when it knows the size and the destination volume.
+caps on package installation.
 
-The game and a dedicated server read a whole `.kiln` into memory when they load it, so the package itself must be
-under 2 GiB. The launcher can hold a larger one, save it and put it in a modpack, but this Kiln cannot load it in the game.
+## Large packages
 
-Kiln unpacks a package into `kiln/data/<id>/.kiln-content/<sha256>/` (the profile's data folder when it has its own)
-and reads the files there. Since 0.2.0-dev.33.35 the package's bytes are in memory only while Kiln reads and unpacks
-it, outside the .NET heap, not for as long as the game runs: a large package costs that memory at the start, and again
-when it is updated during a game. The folder is Kiln's. A file changed or removed in it (a DLL and a file up to 1 MiB are
-checked by content, a bigger one by size) is read from the `.kiln` itself, or reported by name when that has changed too,
-and a restart unpacks the package again.
+Since Kiln 1.0, both the game and a dedicated server can open ZIP64 packages around 10 GB, including a single
+file over 2 GB. The host sets no package size limit. Older hosts need packages small enough for one .NET array
+(about 2 GB). Check the limits of your distribution service separately.
+
+Kiln keeps the package and unpacks it into `kiln/data/<id>/.kiln-content/<sha256>/` in the active data folder.
+Allow room for both. During an update, keep room for the old files until the new version loads. At startup,
+the game or server checks only the space needed to unpack one copy, including one allocation unit per file.
+For 10 GiB of expanded files, allow 10 GiB free plus that rounding, in addition to what is already installed.
+A later cook may need extra space. If the files won't fit, the log gives the amount needed and the amount free.
+
+The first start and each update read and check the whole package, then check every file as it is unpacked.
+Kiln reads large packages in pieces of up to 4 MiB per worker. A mod can still allocate memory for assets it uses.
+On later starts, Kiln checks every archive byte up to 512 MiB. For larger archives it checks the headers, both
+ends and a moving sample if the file identity, size, write time and change time still match. When the package
+or its expanded contents exceed 512 MiB, Kiln can use those same details to recognize unchanged unpacked files
+over 4 MiB. Smaller files and DLLs still get full checks. A filesystem without reliable file
+identity gets the full check too. Silent disk damage that leaves this information unchanged can go unnoticed.
+To force a fresh unpack, close the game or server and remove only the affected mod's `.kiln-content` folder
+after making sure you have a working package.
+
+If a replacement at the same path is incomplete, changes during unpacking or runs out of space, Kiln checks the
+previous version's unpacked files. If they still match a successful load recorded by Kiln 1.0, it uses those
+files and reports the problem. This needs the same package path and data folder. Removing a package still
+removes the mod. Keep your own data outside this cache.
 
 `.kiln` is **not** `.kilnpack`. The latter is a Crucible modpack (`application/vnd.kiln.pack+zip`) and opens the
 modpack preview. A `.kiln` is a single mod (`application/vnd.kiln.mod+zip`) and takes the normal mod-install path.
@@ -65,11 +93,13 @@ For managed mods both commands produce:
 
 `KilnPackageOutputPath` chooses the output directory; a relative value is relative to the project, not the shell's
 current directory. `kiln pack --json` returns `package` for the `.kiln` and keeps `zip` for the release ZIP.
+Since 1.0 it also returns `warnings` when a player's cook would change the package's own lists, which the launcher
+refuses at install ([KL512](lint.md#kl512-cook-unlisted)); the package is made all the same.
 Native projects still produce their existing folder-layout ZIP, not a `.kiln`.
 
-Both commands check the free space first: for a managed build, room for the staged files, the `.kiln` and the release
-ZIP, each at the size of the input files. The previous outputs stay until the new archives are ready. Deploying a
-package also needs space for a copy at the destination.
+For a managed build, budget space for the staged files, the `.kiln` and the release ZIP. The SDK estimates both
+archives at the size of the input files before compression. It streams the package into the ZIP and keeps the
+previous outputs until the new archives are ready. Deploying a package also needs space for a copy at the destination.
 
 KilnPack includes the output of the build-time bake, such as `blocks/generated/<id>.json`, after the build finishes.
 `KilnPackExclude` applies to all of it; its default leaves out `assets/cooked/**`. Those are game-derived outputs made on each player's machine, not
@@ -155,7 +185,7 @@ from the profile or server leaves its separate settings and saved data alone.
 To let players install your `.kiln` with one click, put an install link to its https address, such as a GitHub
 release, on your own web pages: `kiln://mod?url=<encoded address>`. The launcher shows the player the site and the
 package's manifest and installs nothing until they agree; the install is the same as dropping the file. GitHub and
-Discord do not make `kiln:` links clickable; an https install page for them comes when the site opens. Format and
+Discord do not make `kiln:` links clickable; an https install page for them is planned. Format and
 checksums: [Install links](../launcher/install-links.md).
 
 ## Read files through `Context.Files`
@@ -180,6 +210,19 @@ After (works in a folder or a `.kiln`):
 ```csharp
 var scaledBytes = Context.Files.ReadAllBytes("blocks/shaper-scaled.json");
 var iconBytes = Context.Files.ReadAllBytes("icons/shaper.png");
+```
+
+For large files, use `Open`. A file larger than `Array.MaxLength` cannot fit in the array returned by
+`ReadAllBytes`. For example, this counts nonzero bytes with one reusable buffer.
+
+```csharp
+using var data = Context.Files.Open("assets/terrain.bin");
+var buffer = new byte[64 * 1024];
+long occupied = 0;
+for (int count; (count = data.Read(buffer)) != 0;)
+    for (int i = 0; i < count; i++)
+        if (buffer[i] != 0) occupied++;
+Context.Log.Info($"Nonzero terrain bytes {occupied}");
 ```
 
 A streaming JSON read avoids making a separate byte array:

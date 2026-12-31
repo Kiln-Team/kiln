@@ -27,6 +27,7 @@ foreach (var p in Players.All)
 | `player.Is(state)` | true or false. False too when it cannot be read |
 | `player.Check(state)` | true, false, or null when it cannot be read here |
 | `player.IsGliding`, `IsAirborne`, `IsGrounded`, `IsJumping`, `IsFalling`, `IsSwimming`, `IsDiving`, `IsUnderwater`, `IsClimbing`, `IsSprinting`, `IsCrouching`, `IsGrappling`, `IsBlocking`, `IsDodging`, `IsAttacking`, `IsCasting`, `IsUsingItem`, `IsSitting`, `IsSleeping`, `IsDead`, `IsInBase`, `IsInShroud`, `IsInCombat` | shortcuts for `Is` |
+| `player.EnemiesNearby`, `player.EnemiesNear(reach)`, `PlayerStates.EnemiesNear(entity, reach)` (since 1.0) | whether an enemy is within 20 m, asleep or awake, and which ones (`NearbyEnemy`: `Entity`, `Position`, `Distance`); null when unknown. A look through the world: not every frame. Which of this, `HasAggro` and `InCombat` to take: [player-states.md](../modding/player-states.md#in-a-fight-noticed-or-only-near) |
 | `player.Snapshot()` | one read of everything: `Is`, `Check`, `Active`, `Action`, `RawValue(source)`, `Health`, `HealthMax`, `Stamina`, `Mana`, `BodyHeat`, `SpecialAbility`, `ShroudResistance` and `ShroudTimeLeft` (the timer the game shows), `Oxygen` and their maximums, `Level`, `Comfort`, `JumpCount`, `WaterDepth`, `CanSwim`, `CanDive` |
 | `player.Health`, `HealthMax`, `Mana`, `ManaMax`, `Stamina`, `StaminaMax`, `ShroudTimeLeft` | null when unknown. Each is a full read: take a `Snapshot()` for several |
 | `player.Equipment` | `[PlayerEquipSlot.Glider]`, `Held`, `HotbarIndex` |
@@ -223,11 +224,14 @@ are host-tested. Live hook execution and joined-client/hosted prediction behavio
 
 ## Holding player actions
 
-A server mod can hold actions for an in-game player during a scripted interaction. Check
+A server mod can hold actions for an in-game player during a scripted interaction or crowd-control effect. Check
 `player.GetActionHoldAvailability(actions)` before starting an interaction that requires a hold. The availability
 result gives the supported subset and a refusal reason. `player.HoldActions(actions)` acquires the full set at
-once. Call both methods in server Pre or Post. Keep the handle with that player's interaction across ticks.
-A `using` block around acquisition alone would release the hold before a joined client could confirm it.
+once and lets any already-running action finish (`PlayerActionHoldInProgress.LetFinish`). Since 1.0.0,
+`player.HoldActionsWith(actions, options)` also lets a mod choose `PlayerActionHoldInProgress.Cut` to interrupt
+an already-running action of the held kind. Call all three methods in server Pre or Post. Keep the handle with
+that player's interaction across ticks. A `using` block around acquisition alone would release the hold before a
+joined client could confirm it.
 
 ```csharp
 // One instance per interaction. Call TryBegin once on the server tick.
@@ -261,23 +265,77 @@ confirmation and stop if installation is lost. Call `Finish()` on completion, ca
 Availability reserves no space. Acquisition can still fail if the player leaves, a gate closes or the server
 reaches its hold limit. Leave the interaction inactive when `TryBegin` returns false.
 
-Movement holds suppress the player's movement axes, jump and speed controls. Glider holds suppress deployment
-and the game's eligibility flag for its prompt. Acquiring a glider hold while already gliding leaves the active
-glide to the game's own rules. Raw input stays readable throughout, including the separate Jump and Glider inputs
-that Space can produce together. Movement axes resume on release. A held Jump or Glider input needs a fresh press
-after release, as does a held Dodge.
+Read back what a handle holds with `hold.Actions` and `hold.InProgress`.
+
+### Supported actions
+
+- **`Movement`** suppresses movement axes, jump and speed controls. Movement axes resume on release; a held Jump
+  needs a fresh press after release.
+- **`Glider`** suppresses deployment and the game's eligibility flag for its prompt. Acquiring a glider hold
+  while already gliding leaves the active glide to the game's own rules. A held Glider input needs a fresh press
+  after release.
+- **`Dodge`** suppresses the stock dodge action before it starts or spends stamina. A held Dodge needs a fresh
+  press after release.
+- **`Building`** guards stock prop and blueprint placement, dismantling and undo before world changes or inventory
+  updates. Placement and contextual dismantling share their controls with other player actions; Kiln suppresses
+  those controls when the game has a building item or dismantle target. Building inputs held across release
+  require a fresh press. Building is available only when all four native action rows are installed.
+- **`Attack`** (since 1.0.0) stops melee swings, unarmed attacks, tool swings (a pickaxe too), bows and weapon
+  special abilities.
+- **`Cast`** (since 1.0.0) stops staff and wand casts.
+- **`Block`** (since 1.0.0) stops blocking and parrying. The game uses the same input to aim with the right mouse
+  button, so aiming a bow or a staff that way can stop too.
+- **`UseItem`** (since 1.0.0) stops using consumables (food, potions, bandages), from the hotbar, quick use or the
+  inventory.
+- **`All`** (since 1.0.0) is all eight actions together.
+
+Bows and staffs sit in the same equipment slot, and so do wands and thrown weapons. For these, Kiln goes by the last
+bow, staff or wand the game handled for that player. Right after a weapon swap, one press can be counted as the
+other kind. A hold on both `Attack` and `Cast` is not affected.
+
+Raw input stays readable throughout, including the separate Jump and Glider inputs that Space can produce together.
+
+### Actions already in progress (`LetFinish` vs `Cut`, since 1.0.0)
+
+Pass `new PlayerActionHoldOptions { InProgress = PlayerActionHoldInProgress.Cut }` to `player.HoldActionsWith`:
+
+```csharp
+using var stun = player.HoldActionsWith(
+    PlayerActions.All,
+    new PlayerActionHoldOptions { InProgress = PlayerActionHoldInProgress.Cut });
+```
+
+- **`LetFinish`** (default, and what `HoldActions` always uses) blocks new actions of the held kind from starting
+  while letting an action that was already running finish naturally.
+- **`Cut`** also ends an action of a held kind that is already running: a swing, cast, block, dodge or item use is
+  cancelled the way the game cancels one, a bow or staff that is drawn or charging is put away, and a glide ends
+  (the player falls). Hit reactions (a stun's own stagger too), death, respawn, jumping, climbing, sitting and
+  interactions are never cut.
+- When multiple mods overlap on the same action bit, `Cut` wins for that bit as long as at least one active hold
+  on that bit asks for `Cut`. Releasing that hold returns the bit to `LetFinish` if another hold still covers it.
+
+### Overlap, lifecycle and client compatibility
 
 Holds from different mods overlap. Releasing one handle, including repeated disposal, releases that handle only.
-The hold also ends on mod unload, player departure or world stop. A joined player's game needs a ready action-hold
-channel and matching local gates. Kiln sends the current aggregate to that player's client for prediction.
-Check `hold.IsInstalled` in server Pre or Post before starting an interaction that depends on the hold.
-It is immediately true on the host and in local lab simulations. A joined game must confirm the current
-projection before it becomes true. If confirmation is lost or the player leaves, it returns false.
-Dodge holds suppress the stock action before it starts or spends stamina. Building holds guard stock prop and
-blueprint placement, dismantling and undo before world edits or inventory changes. Placement and contextual
-dismantling share their controls with other player actions. Kiln suppresses those controls when the game has
-a building item or dismantle target. Building inputs held across release require a fresh press. Building is
-available only when all four native action rows are installed.
+The hold also ends on mod unload, player departure or world stop. Rejoining always starts free.
+
+- **`Movement`, `Glider`, `Dodge` and `Building`** need a ready action-hold channel and matching local gates on a
+  joined player's game. Kiln sends the current aggregate to that player's client for prediction. Check
+  `hold.IsInstalled` in server Pre or Post before starting an interaction that depends on them: it is immediately
+  true on the host and in local lab simulations, and becomes true on a joined game once the client confirms the
+  projection.
+- **`Attack`, `Cast`, `Block` and `UseItem`** are enforced authoritatively on the server. On a 1.0 Kiln client
+  (which advertises both the wider action mask and `"playerHoldsCut": "1"`), Kiln sends the full mask and cut mask
+  over the hold channel so client prediction suppresses new swings, casts, blocks and item uses immediately without
+  starting them on screen. On an older 33.x Kiln client or a vanilla client without Kiln, the server still enforces
+  those holds, so no attack, cast, block or item use takes effect, though the client may briefly predict the start
+  of a swing or cast before reconciling with the server. An older 33.x server talking to a 1.0 client continues to
+  use the original four-action snapshot.
+  A player whose game is still connecting is held by the server at once, and their own game gets the hold as soon as
+  its Kiln is ready.
+
+Static signatures for the 1.0 action gates are verified across pinned server and client builds (including
+27410843 / 27410447) and host-tested with fakes; live in-game client/server execution has not yet been verified.
 
 ## Events
 ```csharp
@@ -313,9 +371,10 @@ public sealed class MyMod : Mod
 | `PlayerActionEndedEvent` | an action finished or was replaced: `Duration`, `Canceled` | no |
 | `PlayerClientActionEvent` | a client sent a versioned command: `Name`, `Payload`, `Version`. Held one step, so the game has not run it yet | **yes** where `CanCancel`: it never runs |
 | `PlayerJumpEvent` | `Type`, `Count`, `IsDoubleJump` | no |
-| `PlayerGlideEvent` | `Started`, `Ended`, `Glider`, `Duration` | no: cancel `ActionGlider` |
-| `PlayerEquipmentChangedEvent` | `Slot`, `Before`, `Now`, `Equipped`. Within 4 steps | no |
+| `PlayerGlideEvent` | `Started`, `Ended`, `Glider` (worn, it flies), `ShownGlider` (the one everybody sees, since 1.0: [worn or shown](visuals.md#worn-or-shown)), `Duration` | no: cancel `ActionGlider` |
+| `PlayerEquipmentChangedEvent` | `Slot`, `Before`, `Now`, `Equipped`. Within 4 steps. Worn only: a cosmetic glider's slot tells with `ExtraEquipmentChangedEvent` | no |
 | `PlayerHotbarChangedEvent` | `Before`, `Now`, `HeldBefore`, `Held`. Within 4 steps | no |
+| `PlayerEnemiesNearbyEvent` (since 1.0) | the first enemy came within 20 m, or the last one is gone: `Nearby`, `Enemies`. Seen within about half a second | no |
 | `PlayerSelectingAmmoEvent` (Kiln.Items, since 0.2.0-dev.33.23) | the player's game chose an arrow, a spell or bait: `Kind`, `Item` (the client's), `ItemName`, `Carried` (the server's count of it), `Previous`. Held one step, before the game equips it ([below](#choosing-ammunition-since-020-dev3323)) | **yes** where `CanCancel`: the slot keeps `Previous` |
 
 All are posted in Pre of the step after the change, on the tick thread. A `PlayerActionEvent` handler also receives `PlayerConsumeEvent`s.
@@ -364,6 +423,8 @@ One scan per tick while a handler subscribes to any of these events, and none ot
 | also `PlayerJumpEvent` | also `DynamicLocomotion`, `PlayerState`, about 0.3 us | 13 to 20 us |
 | also `PlayerStateChangedEvent` or `PlayerClientActionEvent` | also `PlayerInput`, `ActorInput`, about 0.5 us; every 6th tick everything else, about 1 us | 19 to 22 us (p99 about 50 us) |
 
+`PlayerEnemiesNearbyEvent` is not part of that scan: while a handler subscribes to it, one look through the world's entities for one player a step, each player about twice a second.
+
 So about 1.4 us per player per step at most (lab under Wine, 16 spawned characters, no state changing), of a step that takes 16 to 40 ms. Each change adds one event object and its handlers.
 
 While a handler subscribes to `PlayerClientActionEvent`, the hold also reads `PlayerInput` and `ServerConsumedPlayerInput` of each player once per step, right before the programs, and every client action runs one step later.
@@ -410,13 +471,13 @@ Both calls run on the world's thread. A joined client's prediction world has no 
 The sample carries local move (`X` right, `Y` forward), world-space camera forward, held jump, sprint and sneak, and
 since mod API 0.2.80 (0.2.0-dev.33.37) the second button (`PlayerInputButtons.SecondaryButton`): the right mouse button with keyboard and mouse
 (the input of the game's `Block` binding) or the controller's aim trigger, whatever is in the hand. The server picks
-the two by the device the player's own game sent with the sample, so an older client is read the same way. A press the
+the two by the device the player's own game sent with the sample, so a 33.x client is read the same way. A press the
 game has used to cancel an action reads as up until the next press. Check `Fields` before using each value. A
-`Fresh` sample with `Move` present and a zero move vector is neutral. `Stale` means the session has no recent input or has expired. `Unavailable` means the reader or every
-field is unavailable. Stale and unavailable samples carry zero controls. The `players.input` capability and its
-`.move`, `.look`, `.jump`, `.sprint`, `.sneak`, and `.secondary_button` rows describe the build's reader. `InputFields` returns the
-same field support as a mask. `Source` identifies game-replicated input and the dedicated test lab's synthetic
-samples.
+`Fresh` sample with `Move` present and a zero move vector is neutral. `Stale` means the session has no recent input
+or has expired. `Unavailable` means the reader or every field is unavailable. Stale and unavailable samples carry
+zero controls. The `players.input` capability and its `.move`, `.look`, `.jump`, `.sprint`, `.sneak`, and
+`.secondary_button` rows describe the build's reader. `InputFields` returns the same field support as a mask.
+`Source` identifies game-replicated input and the dedicated test lab's synthetic samples.
 
 In Pre, read the latest completed input sample. In Post, a packet accepted during the step can already be visible.
 `SampleStep` is the server step that observed it, `ReadStep` is the step of the read, and `AgeSteps` is their
@@ -543,6 +604,8 @@ With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`)
 | Dedicated server | server world, authoritative | all, for every player | `Players.All` |
 | Host (single player, co-op host) | server world, authoritative | all, for every player | `Players.All` |
 | Joined client | the local player from the prediction world (`Origin == ClientPrediction`), with `HasAggro` and `InCombat` from the copy the server sent (the prediction has no enemies); other players from the replicated `NetworkActor` (`Replicated`): actor flags and the running action only | the local player's, on the main thread; `CanCancel` false | `PlayerStates.Read(Client.LocalPlayer)`. Handlers get a `Player` with only `Entity` set |
+
+`EnemiesNearby` and `EnemiesNear`: any player on a dedicated server and a host. On a joined client its own player and those it has loaded, from the creatures its game has loaded, so it needs no Kiln on the server; `PlayerEnemiesNearbyEvent` comes there for its own player.
 
 `PlayerStateSource.ClientUi` and `Input` come from the client's replicated input, on any side: a modified client can send anything there. Everything else on a server is the server's own simulation.
 

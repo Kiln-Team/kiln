@@ -18,7 +18,12 @@ _Static_assert(KILN_CHAR_EDITOR_MAX_HIDES == 256u && KILN_CHAR_EDITOR_HIDEABLE_G
 _Static_assert(sizeof(KilnCharEditorHiddenTabs) == 24 && offsetof(KilnCharEditorHiddenTabs, tab_mask) == 16,
                "KilnCharEditorHiddenTabs layout");
 _Static_assert(offsetof(KilnCharEditorTab, mod_id) == 72 && sizeof(KilnCharEditorTab) == 176, "additive KilnCharEditorTab");
+_Static_assert(offsetof(KilnCharacterEditorApi, open) == 88 && offsetof(KilnCharacterEditorApi, cancel_open) == 96,
+               "open requests retain their v2 slots");
+_Static_assert(KILN_CHAR_EDITOR_EV_RESET == 8 && KILN_CHAR_EDITOR_OPEN_FRAMES == 30, "barber reset and open timeout");
 _Static_assert(offsetof(KilnCharacterEditorApi, set_tab_order) == 136 &&
+                   offsetof(KilnCharacterEditorApi, remove_tab_order) == 144 &&
+                   offsetof(KilnCharacterEditorApi, get_tab_order) == 152 &&
                    offsetof(KilnCharacterEditorApi, get_slots) == 160 &&
                    offsetof(KilnCharacterEditorApi, set_hidden_tabs) == 168 &&
                    offsetof(KilnCharacterEditorApi, remove_hidden_tabs) == 176 &&

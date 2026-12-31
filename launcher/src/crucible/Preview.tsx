@@ -11,10 +11,12 @@
 // paths the activation names their missing Library folders, and only Copy mode refuses ("not in the library").
 // A pack the player made in Pack Studio here (`own`) leads with "You made this pack: play your profile" (./OwnPack.tsx):
 // Play your profile, Update your profile from the pack when its mods differ from the version shown, Install a copy anyway.
+// A pack may link to mods instead of carrying them (./linked.ts): each stands in the list like the others, one line says
+// how many come from their own pages, one that can't be had is marked with why, an optional one of those is left out, and
+// the main button says what is in the way of installing.
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { CrucibleChecks, CruciblePreview, GameInstall, LibraryRef, PackIndex, PackPreview, ProfileId, GameId } from "../api/commands";
 import { qk, useGame, useGameStatus, useProfiles } from "../api/hooks";
@@ -23,10 +25,13 @@ import { compareVersions } from "../api/updates";
 import { t, useT } from "../i18n";
 import { Banner, Button, Modal, Skeleton, TextInput, Toggle, fmtBytes, runTask, toast, undoAction, useTasks } from "../ui";
 import { checksLine, coverFor, uniqueName } from "./code";
+import { cantWord, downloadFor, linkedBlock, linkedNames, switches, libraryHas } from "./linked";
+import { packAdultLabel, packLinkedLine } from "../modInstall";
 import { missingCount, missingLine, repairLabel } from "./repair";
 export { missingCount, missingLine, repairLabel } from "./repair";
 import { usePlayControl } from "../shell/play";
 import { crk, crucibleError, refreshCrucible, useCrucibleUi, useUpdates, type PreviewSource } from "./state";
+import { KilnOldBanner, kilnOld } from "./KilnOld";
 import { leadsWithOwn } from "./own";
 import { OwnPackBody, OwnPackButtons } from "./OwnPack";
 
@@ -34,6 +39,8 @@ import { OwnPackBody, OwnPackButtons } from "./OwnPack";
 export interface PreviewMod {
   id: string; name: string; version: string; kind: api.ModKind; author: string | null; source: string | null;
   optional: boolean; fresh: boolean; code: boolean; size: number | null;
+  /** The pack links to it instead of carrying it; why it can't be had (null: it can); the site's version it comes from. */
+  linked: boolean; adult: boolean; cant: api.PackCantHave | null; file: string | null;
 }
 /** A pack ready to show, from Crucible or from a file. */
 export interface PreviewModel {
@@ -42,6 +49,8 @@ export interface PreviewModel {
   upvotes: number | null; comments: number | null; cover: string; code: string | null; link: string | null;
   mods: PreviewMod[]; size: number; download: number; fresh: number; present: number;
   optional: Record<string, boolean>; fits: boolean; builds: number[]; current: number | null;
+  /** What the engine says of the linked mods (null: the pack links none). */
+  linked: api.PackLinked | null;
   kiln: { needs: string | null; ok: boolean }; trusted: boolean; uploading: number | null; instance: string | null;
   /** crucible_install's target (the version id); null for a file. */
   target: string | null; changes: string | null;
@@ -59,18 +68,24 @@ export interface PreviewModel {
 
 const has = (list: LibraryRef[], m: { kind: api.ModKind; id: string; version: string }) => list.some((r) => r.kind === m.kind && r.id === m.id && r.version === m.version);
 
-function modsOf(index: PackIndex, missing: LibraryRef[], code: string[]): PreviewMod[] {
-  return index.mods.map((m) => ({
-    id: m.id, name: m.name ?? m.id, version: m.version, kind: m.kind, author: m.credit?.author ?? null, source: m.credit?.source ?? null,
-    optional: m.dep === "optional", fresh: has(missing, m), code: code.includes(m.id), size: m.file?.size ?? null,
-  }));
+function modsOf(index: PackIndex, missing: LibraryRef[], code: string[], survey: api.PackLinked | null): PreviewMod[] {
+  return index.mods.map((m) => {
+    const page = survey?.pages?.find((p) => p.kind === m.kind && p.id === m.id);
+    return {
+      id: m.id, name: m.name ?? m.id, version: m.version, kind: m.kind,
+      // a linked mod's maker and page stand where a carried mod's credit stands; a typed credit stays
+      author: m.credit?.author ?? page?.maker ?? null, source: m.credit?.source ?? page?.page ?? null,
+      optional: m.dep === "optional", fresh: has(missing, m), code: code.includes(m.id), size: m.file?.size ?? m.source?.size ?? null,
+      linked: !!m.source, adult: !!page?.adult, cant: survey?.cant?.find((c) => c.kind === m.kind && c.id === m.id) ?? null, file: m.source?.version ?? null,
+    };
+  });
 }
 
 export function fromCrucible(p: CruciblePreview, target: string): PreviewModel {
   return {
     source: { kind: "crucible", target }, id: p.pack.id, title: p.pack.title || p.index.name, summary: p.pack.summary, creator: p.pack.owner ? { id: p.pack.owner.id, name: p.pack.owner.name } : null,
     version: p.version.version, number: p.version.number, upvotes: p.pack.upvotes, comments: p.pack.comments, cover: coverFor(p.pack.id, p.pack.icon), code: p.pack.code || null,
-    link: p.pack.url || null, mods: modsOf(p.index, p.missing, p.code), size: p.size, download: p.download, fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
+    link: p.pack.url || null, mods: modsOf(p.index, p.missing, p.code, p.linked ?? null), linked: p.linked ?? null, size: p.size, download: p.download, fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
     present: p.present.length, optional: p.optional, fits: p.game.fits, builds: p.game.builds, current: p.game.current, kiln: p.kiln, trusted: p.trusted,
     uploading: null, instance: p.instance, target: p.version.id, changes: p.version.changes, checks: p.version.checks ?? null,
     repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance ? "crucible" : null, own: p.own ?? null,
@@ -85,7 +100,7 @@ export function fromUploading(u: api.CrucibleUploading, target: string): Preview
     version: "", number: null, upvotes: p.upvotes, comments: p.comments, cover: coverFor(p.id, p.icon), code: p.code || null, link: p.url || null,
     mods: [], size: 0, download: 0, fresh: 0, present: 0, optional: {}, fits: true, builds: p.builds, current: null, kiln: { needs: null, ok: true },
     trusted: false, uploading: Math.round(u.uploading.progress * 100), instance: null, target: null, changes: null, checks: null,
-    repair: null, repairFrom: null, own: null,
+    repair: null, repairFrom: null, own: null, linked: null,
   };
 }
 
@@ -103,13 +118,17 @@ export function fromFile(p: PackPreview, path: string, game: GameInstall | null)
   const builds = p.index.game?.builds ?? [];
   const current = game?.buildId ? Number(game.buildId) : null;
   const sizeOf = (r: LibraryRef) => p.index.mods.find((m) => m.id === r.id)?.file?.size ?? 0;
+  // (the linked mods are not in the file: a repair of those alone needs no file)
+  const linkedOnly = !!p.repair?.missing.length && (p.repair.linked ?? 0) === p.repair.missing.length;
   return {
     source: { kind: "file", path }, id: p.index.id, title: p.index.name, summary: p.index.description ?? "", creator: p.index.authors?.[0] ? { id: "", name: p.index.authors[0] } : null,
     version: p.index.version, number: null, upvotes: null, comments: null, cover: coverFor(p.index.id), code: null, link: null,
-    mods: modsOf(p.index, p.missing, p.code), size: p.size, download: p.missing.reduce((s, r) => s + sizeOf(r), 0), fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
+    mods: modsOf(p.index, p.missing, p.code, p.linked ?? null), linked: p.linked ?? null, size: p.size,
+    download: p.missing.reduce((s, r) => s + sizeOf(r), 0) + (p.linked?.download ?? 0), fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
     present: p.present.length, optional: p.optional, fits: !builds.length || current === null || builds.includes(current), builds, current,
-    kiln: { needs: null, ok: true }, trusted: false, uploading: null, instance: p.instance ?? null, target: null, changes: p.index.changes ?? null, checks: null,
-    repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance && p.installedVersion ? "file" : null, own: p.own ?? null,
+    kiln: p.kiln, trusted: false, uploading: null, instance: p.instance ?? null, target: null, changes: p.index.changes ?? null, checks: null,
+    repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance && p.installedVersion ? "file" : p.instance && linkedOnly ? "crucible" : null,
+    own: p.own ?? null,
     // a newer version only: an older file is no update (it loads or repairs as before)
     fileUpdate: p.instance && !p.installedVersion && p.installed && compareVersions(p.index.version, p.installed) === 1 ? p.installed : null,
   };
@@ -142,15 +161,12 @@ export function useFreshRepair(m: PreviewModel | undefined) {
   return { model, refetch: lack.refetch };
 }
 
-/** The Kiln version a pack needs, as a player reads it: "0.2.0-dev.31" for ">=0.2.0-dev.31" (the line says "or newer"). */
-export const neededKiln = (m: PreviewModel) => (m.kiln.needs ?? "").replace(/^[\s>=~^v]+/, "");
-
 /** Why Install can't go now (null: it can): no game, Kiln missing, the game running, Kiln too old, still uploading.
  *  `play` false (Install alone): the game running and Kiln missing from it don't matter, since the install writes only
  *  the data folder (the Library and the new profile; kiln_manage::crucible::install with play false). */
 export function installBlock(m: PreviewModel | undefined, game: GameInstall | null, status: api.GameStatus | undefined, play = true): string | null {
   if (!m) return null;
-  if (!m.kiln.ok) return t("crucible.preview.kilnOld", { version: neededKiln(m) });
+  if (!m.kiln.ok) return kilnOld(m.kiln);
   if (m.uploading != null) return t("crucible.preview.stillUploading", { name: m.creator?.name ?? m.title, pct: m.uploading });
   if (!game) return t("crucible.preview.noGame");
   if (!play) return null;
@@ -243,7 +259,6 @@ export async function repairPack(qc: QueryClient, gameId: GameId | null, profile
 
 export function PreviewModal({ source }: { source: PreviewSource }) {
   const t = useT();
-  const nav = useNavigate();
   const qc = useQueryClient();
   const close = useCrucibleUi((s) => s.closePreview);
   const openUpdate = useCrucibleUi((s) => s.openUpdate);
@@ -281,9 +296,13 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   const checkErrors = checks.data?.findings.filter((f) => f.level === "error") ?? [];
   const fileBlock = source.kind !== "file" ? null : checks.isLoading ? t("crucible.checks.running")
     : checks.error ? t("crucible.checks.couldNot") : checkErrors.length || checks.data?.ok === false ? t("crucible.checks.failedBlock") : null;
+  // linked mods: the switches as the pack goes in (one that can't be had is off), and what of them is in the way
+  const chosen = switches(m?.mods ?? [], optional ?? m?.optional ?? {});
+  const stop = m && !m.instance ? linkedBlock(m.mods, m.linked, chosen) : null;
+  const gone = m && !m.instance ? m.mods.flatMap((x) => (x.optional && x.cant ? [x.cant] : [])) : [];
   // Install and play needs the game closed and Kiln in it; Install alone touches neither (installBlock)
-  const block = installBlock(m, game, status.data) ?? fileBlock;
-  const blockInstall = installBlock(m, game, status.data, false) ?? fileBlock;
+  const block = installBlock(m, game, status.data) ?? fileBlock ?? stop?.text ?? null;
+  const blockInstall = installBlock(m, game, status.data, false) ?? fileBlock ?? stop?.text ?? null;
   const trusted = !!m?.trusted;
   const ticked = !!m && (trust || trusted) && !busy;
   const ok = ticked && !block;
@@ -292,7 +311,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
     if (!m || !(play ? ok : okInstall)) return;
     setBusy(play ? "play" : "install");
     try {
-      const r = await install(m, { optional: optional ?? m.optional, trustAlways: always && !trusted, name: name ?? undefined, play });
+      const r = await install(m, { optional: chosen, trustAlways: always && !trusted, name: name ?? undefined, play });
       close();
       // "Install and play": the instance is loaded now (the task activated it); the start is the Play control's own
       if (play && ctl.canPlay) ctl.play("profile", r.profile.id);
@@ -302,7 +321,10 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   const hint = blockInstall ?? (block && status.data?.running ? t("crucible.preview.runningHint") : block);
   const update = m?.instance ? updates.data?.find((u) => u.profile === m.instance) ?? null : null;
   const optionalMods = m?.mods.filter((x) => x.optional) ?? [];
-  const sizeWord = useMemo(() => (m ? sizeLine(m) : ""), [m]);
+  const sizeWord = m ? sizeLine({ ...m, download: downloadFor(m.download, m.mods, m.linked, chosen) }) : "";
+  // a mod that can't be had is marked in the list, so the list is open
+  const anyCant = !!m?.mods.some((x) => x.cant);
+  useEffect(() => { if (anyCant) setShowMods(true); }, [anyCant]);
   const missing = missingCount(m);
   const repair = async () => {
     if (!m?.instance || !m.repair || !m.repairFrom) return;
@@ -358,7 +380,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   const footer = own ? (
     <>
       <Button variant="ghost" onClick={close} disabled={!!ownBusy}>{t("common.cancel")}</Button>
-      <OwnPackButtons own={own} busy={ownBusy} block={ownBlock} updateBlock={status.data?.running ? t("crucible.err.gameRunning") : null}
+      <OwnPackButtons own={own} busy={ownBusy} block={ownBlock} updateBlock={kilnOld(m?.kiln) ?? (status.data?.running ? t("crucible.err.gameRunning") : null)}
         onPlay={() => void playOwn()} onUpdate={() => void updateOwn()} onCopy={() => setCopy(true)} />
     </>
   ) : (
@@ -379,7 +401,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
               {t("common.install")}
             </Button>
             <Button variant="primary" loading={busy === "play"} disabled={!ok} onClick={() => void go(true)} data-testid="crucible-install" title={block ?? (!(trust || trusted) ? t("crucible.preview.tickFirst") : undefined)}>
-              {t("crucible.preview.installPlay")}
+              {stop ? stop.button : gone.length ? t("crucible.linked.playWithout", { count: gone.length }) : t("crucible.preview.installPlay")}
             </Button>
           </>}
     </>
@@ -407,15 +429,12 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
               <li data-testid="crucible-fit" className={m.fits ? "" : "k-tone-warn"}>{m.fits
                 ? (m.current ? t("crucible.preview.fits", { build: m.current }) : t("crucible.preview.fitsAny"))
                 : t("crucible.preview.otherBuild", { build: m.builds[0] ?? "", current: m.current ?? "" })}</li>
-              {m.uploading == null && <li data-testid="crucible-size">{sizeWord}</li>}
+              {m.uploading == null && stop?.kind !== "cant" && stop?.kind !== "missing" && <li data-testid="crucible-size">{sizeWord}</li>}
+              {m.linked?.fetches && m.linked.count > 0 && <li data-testid="crucible-linked">{packLinkedLine(m.linked.count)}</li>}
               {source.kind === "crucible" && <ChecksFact checks={m.checks} busy={q.isFetching} onRefresh={() => void q.refetch()} />}
               {m.code && <li className="k-muted">{t("crucible.preview.code", { code: m.code })}</li>}
             </ul>
-            {!m.kiln.ok && (
-              <div data-testid="crucible-kiln-old"><Banner tone="err" title={t("crucible.preview.kilnOldTitle")} actions={<Button size="s" onClick={() => { close(); nav("/runtime"); }}>{t("crucible.preview.updateKiln")}</Button>}>
-                {t("crucible.preview.kilnOld", { version: neededKiln(m) })}
-              </Banner></div>
-            )}
+            <KilnOldBanner kiln={m.kiln} onLeave={close} />
             {m.uploading != null && (
               <div data-testid="crucible-uploading"><Banner tone="info" title={t("crucible.preview.uploadingTitle")} actions={!wait ? <Button size="s" onClick={() => setWait(true)}>{t("crucible.preview.wait")}</Button> : undefined}>
                 {wait ? t("crucible.preview.waiting", { name: m.creator?.name ?? m.title, pct: m.uploading }) : t("crucible.preview.stillUploading", { name: m.creator?.name ?? m.title, pct: m.uploading })}
@@ -423,6 +442,13 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
             )}
             {source.kind === "file" && <Checks q={checks} />}
             {own ? <OwnPackBody own={own} version={m.version} hint={ownBlock} /> : <>
+            {stop && (
+              <div data-testid="crucible-linked-stop" data-kind={stop.kind}><Banner tone={stop.kind === "problem" ? "warn" : "err"} title={stop.button}
+                actions={stop.kind === "problem" ? <Button size="s" loading={q.isFetching} onClick={() => void q.refetch()}>{t("common.retry")}</Button> : undefined}>{stop.text}</Banner></div>
+            )}
+            {!stop && gone.length > 0 && (
+              <div data-testid="crucible-linked-gone"><Banner tone="info" title={t("crucible.linked.notAvailable")}>{t("crucible.linked.leftOut", { count: gone.length, names: linkedNames(gone) })}</Banner></div>
+            )}
             {m.own && copy && (
               <p className="kcr-p" data-testid="crucible-own-back"><button type="button" className="k-link" disabled={!!busy} onClick={() => setCopy(false)}>{t("crucible.own.back", { name: m.own.profileName })}</button></p>
             )}
@@ -441,8 +467,9 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
             {optionalMods.length > 0 && !m.instance && (
               <div className="kcr-optional" data-testid="crucible-optional">
                 <span className="kcr-label">{t("crucible.preview.optional")}</span>
-                {optionalMods.map((x) => (
-                  <Toggle key={x.id} checked={!!optional?.[x.id]} onChange={(on) => setOptional((o) => ({ ...(o ?? {}), [x.id]: on }))} label={x.name} />
+                {optionalMods.map((x) => (x.cant
+                  ? <Toggle key={x.id} checked={false} disabled onChange={() => {}} label={x.name} hint={cantWord(x.cant, !!m.linked?.fetches)} />
+                  : <Toggle key={x.id} checked={!!optional?.[x.id]} onChange={(on) => setOptional((o) => ({ ...(o ?? {}), [x.id]: on }))} label={x.name} />
                 ))}
               </div>
             )}
@@ -451,7 +478,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
                 {showMods ? t("crucible.preview.hideMods") : t("crucible.preview.seeMods", { count: m.mods.length })}
               </button>
             )}
-            {showMods && <ModList mods={m.mods} />}
+            {showMods && <ModList mods={m.mods} fetches={!!m.linked?.fetches} />}
             {!m.instance && (
               <div className="kcr-name">
                 <label className="kcr-label" htmlFor="kcr-profile-name">{t("crucible.preview.nameLabel")}</label>
@@ -475,7 +502,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
                     )}
                   </>
                 )}
-                {hint && m.kiln.ok && m.uploading == null && <p className="k-hint" data-testid="crucible-block">{hint}</p>}
+                {hint && hint !== stop?.text && m.kiln.ok && m.uploading == null && <p className="k-hint" data-testid="crucible-block">{hint}</p>}
                 {/* why Install waits, said where the eye is (the disabled buttons' tooltips are out of reach for the keyboard) */}
                 {!hint && !trusted && !trust && <p className="k-hint kcr-tick-hint" data-testid="crucible-tick-first">{t("crucible.preview.tickFirst")}</p>}
               </div>
@@ -526,8 +553,9 @@ function Checks({ q }: { q: { isLoading: boolean; error: unknown; data?: api.Pac
 }
 
 /** The pack's mods with their credits: name and version, by whom, where from, new or already here, code. */
-export function ModList({ mods }: { mods: PreviewMod[] }) {
+export function ModList({ mods, fetches }: { mods: PreviewMod[]; fetches: boolean }) {
   const t = useT();
+  const adult = packAdultLabel();
   return (
     <ul className="kcr-mods" data-testid="crucible-mods">
       {mods.map((x) => (
@@ -537,12 +565,17 @@ export function ModList({ mods }: { mods: PreviewMod[] }) {
             <span className="kcr-mod-sub">
               {x.author ? t("crucible.preview.modBy", { name: x.author }) : KIND_NAME[x.kind]}
               {x.source && <> · <button type="button" className="k-link" data-menu-link={x.source} onClick={() => api.appOpenUrl(x.source!).catch((e) => toast.error(e))}>{hostOf(x.source)}</button></>}
+              {x.cant && <> · <span className="k-tone-warn" data-testid="crucible-mod-why">{cantWord(x.cant, fetches)}
+                {libraryHas(x.cant) ? " · " + libraryHas(x.cant) : ""}</span></>}
             </span>
           </span>
           <span className="kcr-mod-tags">
+            {x.adult && adult.word && <span className="k-pill k-tone-err" data-testid="crucible-mod-adult" title={adult.hint}>{adult.word}</span>}
             {x.code && <span className="k-pill k-tone-warn" title={t("crucible.preview.codeTip")}>{t("crucible.preview.codeTag")}</span>}
             {x.optional && <span className="k-pill">{t("crucible.preview.optionalTag")}</span>}
-            <span className={"k-pill" + (x.fresh ? " k-tone-ember" : "")}>{x.fresh ? (x.size ? fmtBytes(x.size) : t("crucible.preview.newTag")) : t("crucible.preview.inLibrary")}</span>
+            {x.cant
+              ? <span className="k-pill k-tone-warn" data-testid="crucible-mod-cant">{fetches ? t("crucible.linked.notAvailable") : t("crucible.linked.notInLibrary")}</span>
+              : <span className={"k-pill" + (x.fresh ? " k-tone-ember" : "")}>{x.fresh ? (x.size ? fmtBytes(x.size) : t("crucible.preview.newTag")) : t("crucible.preview.inLibrary")}</span>}
           </span>
         </li>
       ))}

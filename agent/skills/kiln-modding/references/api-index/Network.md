@@ -43,7 +43,7 @@
 - `Registry { get; } -> string` — The instance registry of `GateRequestEvent.Ref` (`creatureState`); "" when the ref has no brackets.
 - `Sender { get; } -> NetPeer` — The client that asked.
 - `Source { get; } -> string` — The client mod's own label for the write ("stamina potion").
-- `TargetsSender { get; } -> bool` — The key is the sender's own player entity, or its character.
+- `TargetsSender { get; } -> bool` — The key names the sender's player entity, character or a pet of that character.
 - `Value { get; } -> object?` — The value: a `Boolean`, a `Int64`, a `Double` (time values: seconds), or null (an action, or a list op in...
 
 ## GateRequestKind `0.2.33` — What a client asked for.
@@ -51,6 +51,16 @@ enum: Once, Action
 
 ## GateRequestOp `0.2.33` — How a once write combines with the field's value.
 enum: Set, Add, Mul
+
+## GuardOutcome `1.0.0` — What `SteamGuardRelay.LatchFor` could arrange for a player's Steam account.
+enum: Protected, UnprotectedFailed, UnprotectedVanilla
+
+## HandshakePropertyInfo `1.0.0` — One handshake property as this side keeps it (`Network.HandshakeProperty`): its key, whose it is and, for the mod that set it, the provider.
+- `DisplayName { get; init; } -> string` — Whose key and which, for a player or an admin: "\<holder>: \<key>", the holder being the mod's name (its id when the...
+- `Key { get; init; } -> string` — The key, as given to `Network.SetHandshakeProperty`.
+- `Mine { get; init; } -> bool` — The mod whose code reads it set it (the same mod load; a mod loaded again starts without the old load's keys).
+- `Mod { get; init; } -> string?` — The id of the loaded mod that set it last; null when code that is no mod's did (Kiln itself).
+- `Provider { get; init; } -> Func<string>?` — The provider `Network.SetHandshakeProperty` was given, which the handshake runs each time it is built: only when...
 
 ## `INetMessage<TSelf>` — A message body type with its own codec (Forge: a message class with encode/decode).
 - `Decode(ref NetReader r) -> TSelf` — Reads a message body and builds the message from it.
@@ -82,10 +92,13 @@ enum: Exact, Major, Any
 - `Required { get; } -> bool` — Whether a client lacking this channel counts as lacking the mod in the mod sync check.
 - `SendNear<T>(WorldPosition position, double radius, T message, NetPeer? except = null) -> int` — Server side: sends to Kiln clients whose player is within `radius` metres of `position`.
 - `SendRaw(NetPeer peer, ushort messageId, ReadOnlySpan<byte> body) -> bool` — Sends raw bytes as message `messageId` (for peers using `NetChannel.OnRaw`).
+- `SendsOverHiddenLines { get; } -> bool` `1.0.0` — Client side: `NetChannel.SendToServer` goes over hidden lines to the other players now, because the server cannot...
 - `SendTo<T>(EntityId player, T message) -> bool` — Server side: sends to the player `player`.
 - `SendTo<T>(NetPeer peer, T message) -> bool` — Sends to one peer (server side: a client; client side: `Network.Server`).
 - `SendToAll<T>(T message, NetPeer? except = null) -> int` — Server side: sends to every Kiln client that has this channel.
 - `SendToServer<T>(T message) -> bool` — Client side: sends to the server.
+- `UseHiddenLines() -> NetChannel` `1.0.0` — Asks that this channel reaches the other players' games when the server cannot carry it: a server without Kiln, or...
+- `UsesHiddenLines { get; } -> bool` `1.0.0` — Whether `NetChannel.UseHiddenLines` was called on this channel.
 - `Version { get; } -> string` — The channel's version.
 
 ## NetClientHandshakeEvent — Server: a Kiln client sent its handshake.
@@ -98,7 +111,8 @@ enum: Exact, Major, Any
 ## NetContext — Who sent a message and how to answer.
 - `Channel { get; } -> NetChannel` — The channel the message arrived on.
 - `Direction { get; } -> NetDirection` — Which way the message travelled: `NetDirection.ToServer` when it is handled on the server, `NetDirection.ToClient`...
-- `Player { get; } -> EntityId` — The sending player's entity (server side).
+- `OverHiddenLines { get; } -> bool` `1.0.0` — True when the message came over hidden chat lines (`NetChannel.UseHiddenLines`): another player's game sent it, not...
+- `Player { get; } -> EntityId` — The sending player's entity (server side; on a client only for a message that came over hidden lines...
 - `Reply<T>(T message) -> bool` — Sends `message` back to the sender on the same channel.
 - `Sender { get; } -> NetPeer` — The client (server side) or the server (client side).
 
@@ -112,6 +126,7 @@ enum: ToServer, ToClient, Both
 - `static Available { get; } -> bool` — True when holds work here (`NetEntityHolds.Capability`).
 - `const Capability = "net.entity_hold" -> string` — The capability: holds keep entities out of players' games here.
 - `static Hold(EntityId entity, IReadOnlyCollection<EntityId>? seenBy = null) -> NetHoldResult` — Holds `entity` (and its child entities) back from every player's game except the host's and those of `seenBy`...
+- `static HoldOf(EntityId entity) -> IReadOnlyList<EntityId>?` `1.0.0` — This mod's hold of `entity`: the players its last `NetEntityHolds.Hold` that was in place names (`seenBy`), each...
 - `static IsHeld(EntityId entity) -> bool` — True when some mod holds `entity` back from some players.
 - `static Release(EntityId entity) -> bool` — Lets this mod's hold of `entity` go.
 
@@ -233,6 +248,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `static Config { get; } -> NetworkConfig` — The settings in use (`kiln/config/network.json`).
 - `static ConfigError { get; } -> string?` — The last network.json load error (null when it loaded or is absent).
 - `static Disconnected -> Action<NetPeer>?` — Client: the connection to the server is gone.
+- `static HandshakeProperty(string key) -> HandshakePropertyInfo?` `1.0.0` — The handshake property `Network.SetHandshakeProperty` keeps for `key`: the one this side's handshake sends for that...
 - `static Kick(NetPeer peer, string reason) -> Task<KickResult>` `0.2.2` — Server side: refuses a connection, also one whose player the game has not made yet (from `NetClientHandshakeEvent`...
 - `static PeerOf(EntityId player) -> NetPeer?` — Server side: the peer of a player (null when not connected).
 - `static Peers { get; } -> IReadOnlyList<NetPeer>` — Server side: connected clients (Kiln or vanilla), a snapshot.
@@ -328,6 +344,11 @@ enum: None, Any, Listed
 - `Reason { get; init; } -> string?` — Why not; null when accepted.
 - `Refusal { get; init; } -> SteamMessagesRefusal` — Why not, as a value.
 
+## SteamGuardRelay `1.0.0` — Turns on a player's own achievement guard from the server before a change that could unlock a Steam achievement.
+- `static LatchFor(EntityId player, string reason) -> Task<GuardOutcome>` — Arranges that the player's own client has its achievement guard on.
+- `static LatchForAll(string reason) -> Task<GuardOutcome>` — For a change every player shares (world knowledge): latches this process's own guard (on a client) and asks every...
+- `static Note(GuardOutcome outcome) -> string?` — A one-line note for a command reply when a player is not protected, or null when they are.
+
 ## SteamLeaseResult `0.2.13` — The answer of `SteamMessages.Open`.
 - `SteamLeaseResult(bool Ok, string? Reason, SteamMessagesRefusal Refusal, SteamMessageLease? Lease)`
 - `Lease { get; init; } -> SteamMessageLease?` — The lease; null when refused.
@@ -345,6 +366,8 @@ enum: None, Any, Listed
 
 ## SteamMessageLease `0.2.13` — A lease on an inclusive range of Steam message channels (`SteamMessages.Open`).
 - `Accept(ulong steamId) -> SteamAcceptResult` — Accepts a pending session request of `steamId` by hand (any lease may).
+- `AcceptedIds { get; } -> IReadOnlyList<ulong>` `1.0.0` — The Steam ids this lease's `SteamAcceptMode.Listed` policy names, as the last `SteamMessageLease.SetAcceptPolicy`...
+- `AcceptMode { get; } -> SteamAcceptMode` `1.0.0` — Whom this lease accepts when a Steam user asks for a session: the mode of the last...
 - `AnswersSessions { get; } -> bool` — This lease answers Steam's session requests through its accept policy.
 - `Dispose() -> void` — Closes the lease.
 - `FirstChannel { get; } -> ushort` — The lease's first channel.

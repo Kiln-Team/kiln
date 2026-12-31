@@ -22,7 +22,6 @@ public readonly record struct RideFlight(
     FlightMomentum? Momentum = null);
 
 /// <summary>Who steers a ridden creature. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum RideDrive
 {
     /// <summary>Kiln's seat turns the rider's input into movement. An order of the mod in the same step wins.</summary>
@@ -33,7 +32,6 @@ public enum RideDrive
 }
 
 /// <summary>How a ride ends. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum RideExit
 {
     /// <summary>As <see cref="RideSeats.End(RideSessionId)"/>: on the ground the rider gets off in place; in the air the
@@ -51,7 +49,6 @@ public enum RideExit
 }
 
 /// <summary>Where a moved rider is. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum RideMoveStatus
 {
     /// <summary>Not moved. See the reason.</summary>
@@ -69,13 +66,12 @@ public enum RideMoveStatus
 /// <param name="Status">Whether the move is accepted, on its way or done.</param>
 /// <param name="Reason">Why it was refused, else <see cref="RideReason.None"/>.</param>
 /// <param name="Offset">The last confirmed place.</param>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct RideMove(RideMoveStatus Status, RideReason Reason, AttachmentOffset Offset);
 
 /// <summary>A seat for one driver with an offset in the selected frame.</summary>
 /// <param name="Body">The captured server entity that carries the rider.</param>
 /// <param name="Offset">The rider's position in metres and orientation in the selected frame.</param>
-/// <param name="BoardingRange">The maximum distance in metres from the rider to the body during boarding. Valid values are greater than zero and at most 32.</param>
+/// <param name="BoardingRange">The maximum distance in metres from the rider to the body during boarding. Must be finite and greater than zero; values up to 32 m are tested, and larger values warn once and proceed.</param>
 /// <param name="InheritScale">Whether the rider inherits the body's scale. A root frame requires this to be true. A point frame requires false.</param>
 public readonly record struct RideSeat(
     AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)
@@ -93,7 +89,6 @@ public readonly record struct RideSeat(
     public RideSlot? Slot { get; init; }
 
     /// <summary>Who steers from the first step on. <see cref="RideSeats.SetDrive"/> changes it. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public RideDrive Drive { get; init; } = RideDrive.Seat;
 
     /// <summary>The rider strikes with their weapon as on the ground. Off (the default) they count as falling, as anybody in a
@@ -193,7 +188,8 @@ public enum RideReason
     /// <summary>The captured rider connection ended or changed.</summary>
     Disconnected,
 
-    /// <summary>The mod that owned the seat session unloaded.</summary>
+    /// <summary>The mod that owned the seat session unloaded. Also the refusal of a late call: code of a mod that already
+    /// unloaded (its own thread, a timer or an await) boards, reads and ends nothing.</summary>
     OwnerUnloaded,
 }
 
@@ -210,7 +206,6 @@ public readonly record struct RideSnapshot(
 {
     /// <summary>The control lease of the ride, for <see cref="CreatureControl"/>. Zero before boarding got one and after the
     /// end. Releasing it ends the ride. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public ControlLeaseId Lease { get; init; }
 
     /// <summary>The slot of the body the rider goes with, or null: with its root. Since 0.2.0-dev.33.28.</summary>
@@ -222,26 +217,21 @@ public readonly record struct RideSnapshot(
 
     /// <summary>The rider's confirmed place on the creature, with a <see cref="Slot"/> the one on a creature at rest.
     /// <c>default</c> until the ride is active. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public AttachmentOffset Offset { get; init; }
 
     /// <summary>The newest place asked for with <see cref="RideSeats.Move(RideSessionId, AttachmentOffset)"/>, until the rider is confirmed there; else null.
     /// Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public AttachmentOffset? MovingTo { get; init; }
 
     /// <summary>What is left of a move with a duration, on the server's clock. Zero without one, and while the rider's last
     /// step is being confirmed. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public TimeSpan MoveLeft { get; init; }
 
     /// <summary>Who steers. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public RideDrive Drive { get; init; }
 
     /// <summary>Ground, take-off, air, landing or falling. <see cref="RideSeats.ReadFlight"/> has the details. Since
     /// 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public FlightPhase FlightPhase { get; init; }
 
     /// <summary>The seat has its rider strike as on the ground (<see cref="RideSeat.GroundBlows"/>). Since

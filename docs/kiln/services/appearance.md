@@ -4,9 +4,7 @@ Since 0.2.0-dev.33.17, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) r
 its body type, voice, preset, hairstyle, beard and five colours, and its body shape (size). A mod's own hairstyle or
 beard can be part of the look too: Kiln keeps it in a look layer of its own that travels with the character, so the
 game's save stays a look every game can draw. The body shape lives in the same layer. Mods add named colours, presets and hairstyles and phase 1B
-of their own as blocks ([Mod looks](#mod-looks)). The API is
-experimental (`KILNX037`): opt in with
-`<NoWarn>$(NoWarn);KILNX037</NoWarn>` ([analyzers.md](../modding/analyzers.md#kilnx037)).
+of their own as blocks ([Mod looks](#mod-looks)).
 
 | Part | Where | What |
 |---|---|---|
@@ -18,8 +16,8 @@ experimental (`KILNX037`): opt in with
 | `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs`, `Looks/BodyPhysicsNative.cs` | A character's size: `Height`, `Width`, `Labels`, `Colliders`, `Step`, `Camera`; `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
 | `BodyProportions`, `BoneSize` | `Looks/BodyProportions.cs`, `Looks/ProportionSync.cs` | The length and thickness of parts of the body and of single bones: `BodyShape.Proportions` ([below](#proportions-since-020-dev3334)) |
 | `BoneAdjustment` | `Looks/BoneAdjustment.cs`, `Looks/OwnBoneNames.cs`, `Looks/OwnBoneShapeSync.cs` | What a look changes about bones of mods' own sets: `BodyShape.OwnBones` ([below](#bones-of-mods-sets-since-020-dev3346)) |
-| Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, and `VisualSlot.BodyHead`..`VisualSlot.BodyFeet`: tints of any colour and drawn styles or body parts that don't change the look |
-| Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
+| Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, and `VisualSlot.BodyHead`..`VisualSlot.BodyFeet`: tints of any colour and drawn styles or body parts that don't change the look |
+| Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
 | Creator & barber | [character-editor.md](character-editor.md) | `CharacterEditor`, `EditorTab`, `EditorRow`, `CharacterEditorOpenedEvent` / `FinishedEvent`: native creator/barber tabs, 3D draft preview and live draft edits |
 | Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name, including `parts` and mod styles |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, custom body parts (`/look part`), skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber, a native creator/barber "Looks" tab; a race pack in `blocks/races.json` (`/look races`) |
@@ -35,6 +33,10 @@ if (look is not null)
 `Appearance.Of` is the look as players with Kiln see it: the game's look with Kiln's layer over it. `Appearance.GameLook`
 is what the game's own bytes hold (what players without Kiln see). Both are for the server world (server or host) on the
 tick thread, for players and villagers alike.
+
+On a client, also one joined to a server without Kiln, `Appearance.ClientOf` (since 1.0) is the game's look as that
+player's own game holds it, for the local player or any other it draws: the voice a character speaks with, for one. It has
+none of Kiln's layer, and answers null when the game cannot tell ([Reading a joined client](../modding/client-reads.md)).
 
 Ids are the game's: FNV-1a-32 of the preset's, colour's or voice's GUID, and the item id for a hairstyle or beard. A look
 may name ids the game doesn't have, and Kiln refuses none. `CharacterCatalog` lists the game's own, in the creator's
@@ -69,7 +71,7 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
   other than female or male, or any other unknown id. The bytes keep a value every game draws there: the character's
   current one, or the preset's hairstyle or beard when that is a mod's too. Kiln clients draw the layer's hairstyle, beard
   and body parts through base-layer entries of Kiln's own in the
-  [body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) (using `ApplyWhenEmpty` so empty slots such
+  [body slots](visuals.md#body-slots-since-020-dev3317) (using `ApplyWhenEmpty` so empty slots such
   as `EyeBrow` or a bald head draw too; a mod's `Visuals.Set` override or local preview wins over the base layer, a mod's
   recolour colours the hair and beard, and equipped armour hides custom body parts by the game's normal `hideMask`
   rules). Players without Kiln see the game's style and the preset's parts. Kiln players whose game lacks an
@@ -99,7 +101,7 @@ body part block goes into the layer, and a game hairstyle or beard goes into the
 `DisplayName` values.
 
 Tints of any colour (a blue skin, pink hair) are not part of the look: they are visual overrides on the
-[body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037), held by the mod that sets them.
+[body slots](visuals.md#body-slots-since-020-dev3317), held by the mod that sets them.
 
 ## Events
 
@@ -124,7 +126,7 @@ change being decided (no second event; `Set` returns true unless the change is c
 player's bytes on the server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's.
 Both events run on the server tick thread. An `Appearance.Of` call or edit can process a pending join, carried layer import or barber change before the regular player check. A slot edit then builds on the accepted look.
 
-Since 0.2.0-dev.33.45, `CharacterLookDisplayingEvent` (`[Experimental("KILNX037")]`) runs on the **client** tick thread
+Since 0.2.0-dev.33.45, `CharacterLookDisplayingEvent` runs on the **client** tick thread
 before Kiln draws a character outside a world (currently `CharacterDisplayPlace.CharacterList` in the main menu). Kiln starts
 from the save slot's look overlaid with the character's carried layer (`kiln/data/characters/<id>.json`) or Kiln's last-drawn
 client cache (`kiln/data/looks/drawn.json`, keyed by character id without player names, covering server characters and
@@ -147,7 +149,7 @@ void OnDisplaying(CharacterLookDisplayingEvent e)
 
 ## Body shape
 
-Since 0.2.0-dev.33.18 (phase 1B; `KILNX037`) a character has a size. Like a mod hairstyle, it lives in Kiln's look
+Since 0.2.0-dev.33.18 (phase 1B) a character has a size. Like a mod hairstyle, it lives in Kiln's look
 layer (owner pick 2026-12-18): the game's bytes never hold it, so a save and players without Kiln see the game's size.
 
 ```csharp
@@ -179,7 +181,7 @@ The shape is part of the look:
   the shape out: it is not in the 38 bytes.
 - A player's shape travels with the character in the carried layer, so it comes back when the player joins again; the
   barber keeps it. A villager's shape lasts for the session.
-- The server sends shapes to Kiln clients on `kiln:bodies` ([visuals.md](visuals.md#body-shapes-since-020-dev3318-experimental-kilnx037)).
+- The server sends shapes to Kiln clients on `kiln:bodies` ([visuals.md](visuals.md#body-shapes-since-020-dev3318)).
   Each Kiln client draws them in its own world: the body, its worn equipment and held items, and the label heights. A
   host draws its own world's shapes directly.
 
@@ -211,7 +213,7 @@ tells why a piece is off on a given build.
 
 ### Proportions (since 0.2.0-dev.33.34)
 
-(What else a mod can do to the body: [player-body.md](../modding/player-body.md).) A shape can also change how long and how thick parts of the body are. Experimental (`KILNX037`), and **not yet seen in a
+(What else a mod can do to the body: [player-body.md](../modding/player-body.md).) A shape can also change how long and how thick parts of the body are. **Not yet seen in a
 real game**: what follows is how it is built to look.
 
 ```csharp
@@ -262,7 +264,7 @@ var legs = CharacterBody.Of(player.Entity)?.Proportions?.Legs;               // 
 
 A shape can also move, turn and size the bones of a mod's own [bone set](../modding/character-bones.md#bone-sets): longer ears,
 bigger horns, a tail set lower. It shows **only on models that were cooked with that set**; the game's own models have no such
-bones. Mod API 0.2.86, experimental (`KILNX037`), **not yet seen in a real game**. With a slider in the creator:
+bones. Mod API 0.2.86, **not yet seen in a real game**. With a slider in the creator:
 [player-body.md](../modding/player-body.md#an-ear-slider-and-a-horn-slider-since-020-dev3346).
 
 ```csharp
@@ -346,7 +348,7 @@ Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new Chara
 Colours and presets are server data (`clients: none`): a Kiln client draws a mod's colour from the colour itself, sent with
 the look, and needs no mod. A hair or beard colour runs from `Color` at the root to `Tips`; the game draws hair through a
 gradient image, and Kiln makes none of its own yet, so clients draw it with the gradient of its `Base` (the nearest game
-hair colour without one). Both colours travel with the look ([visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037)),
+hair colour without one). Both colours travel with the look ([visuals.md](visuals.md#body-slots-since-020-dev3317)),
 ready for Kiln-made gradients.
 
 `Unlock` says who may pick it: `always` (the default), `mods` (only a mod gives it: `LookUnlock.ModOnly`),
@@ -409,10 +411,10 @@ nothing.
 
 ## Places and parts
 
-Since 0.2.0-dev.33.34, experimental (`KILNX037`), not yet seen in a real game. A mod can put parts of its own on the
+Since 0.2.0-dev.33.34, not yet seen in a real game. A mod can put parts of its own on the
 character beside the game's 15 body slots, any number of them: a **place** holds one part, a mod makes as many places as
 it wants, and any mod can offer parts for any place. A part is a `BodyPartBlock` that names a `Place` instead of one of
-the game's slots. How to write the blocks and make the models: [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037).
+the game's slots. How to write the blocks and make the models: [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318).
 
 ```csharp
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
@@ -424,6 +426,7 @@ var worn = BodyPlaces.Of(player.Entity);                       // server and cli
 BodyPlaces.Clear(player.Entity, "my-mod:back");
 
 BodyPlaces.TryOn(player.Entity, "my-mod:back", parts[0].Id);   // client: only on this PC, not saved
+var tried = BodyPlaces.TriedOn(player.Entity);                 // client: what is tried on, by place (since 1.0)
 BodyPlaces.EndTryOn(player.Entity);
 var state = BodyPlaces.StateOf(player.Entity, "my-mod:back");  // client: drawn, or why not
 
@@ -432,6 +435,13 @@ BodyRegions.Show(player.Entity, "my-mod:ears");
 var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who asks for it
 ```
 
+- **Undo one try-on.** Since 1.0, `BodyPlaces.EndTryOnAt(player.Entity, "my-mod:back")` removes just your mod's
+  choice for that place. It returns true if there was one. `TryOn` with a null part shows the place empty.
+  Each mod keeps its latest choice per place. The last mod to choose wins, and `TriedOn` shows those visible
+  choices. Undoing a choice or unloading that mod reveals the next one, or what the character wears now.
+  `EndTryOn(player.Entity)` still clears all mods' choices on that character. Changing worlds clears them too.
+  Try-ons stay on this PC. A 1.0 client can undo one place with a 33.x server. A 33.x client keeps its old
+  controls with a 1.0 server. The new behaviour has been tested with a simulated client and still needs a game check.
 - **Saved and sent.** What a character wears is in Kiln's look layer: saved with the character, restored on join and
   respawn, sent to players who have Kiln. The game's own bytes don't change, so players without Kiln, and an older Kiln,
   see the plain character. A layer without places is saved byte for byte as before. The parts of a mod that isn't loaded
@@ -446,6 +456,35 @@ var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who 
   game later reuses its id. [Try-ons and turns](../modding/player-body.md) follow the same rule at a distance.
 - **Capabilities:** `visuals.body_places` (drawing parts) and `visuals.body_regions` (hiding regions). `Capabilities.Why`
   tells why one is off on a given game build. Saving and sending work without them.
+
+### Hide a bow preview while a weapon is in hand
+
+Since 1.0, a client mod can follow [the ranged hand](players.md#the-ranged-hand) on its own
+player and everyone it has loaded. This example gives everyone the same decorative bow.
+Run it once on the client thread when the world and player list are ready, for example in
+a one-time `Client.Tick` handler. The mod supplies the place and part.
+
+```csharp
+if (!Capabilities.Is(Client.RangedWeaponCapability) || !Capabilities.Is(BodyPlaces.Capability)) return;
+if (BodyPlaces.FindPart("my-mod:bow") is not { } bow) return;
+void UpdateBow(EntityId who, RangedWeapon hand)
+{
+    if (!hand.Known || hand.InHand)
+    {
+        if (BodyPlaces.EndTryOnAt(who, "my-mod:back")) Log.Info($"Removed the bow preview for {who}");
+    }
+    else if (!BodyPlaces.TryOn(who, "my-mod:back", bow.Id)) Log.Warn($"Cannot show the bow for {who}");
+}
+Client.RangedWeaponChanged += UpdateBow;
+UpdateBow(Client.LocalPlayer, Client.GetRangedWeapon(Client.LocalPlayer));
+if (Client.TryGetOtherPlayers(out var others))
+    foreach (var p in others)
+        if (p.IsLoaded) UpdateBow(p.Entity, Client.GetRangedWeapon(p.Entity));
+```
+
+This removes only this mod's preview in that place. It leaves equipment and saved looks
+alone. The preview returns on a known empty hand. The event runs before the client builds
+the frame's equipment models. Nobody has timed the visible change in a game yet.
 
 ## Server characters
 

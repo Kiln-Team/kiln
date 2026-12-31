@@ -5,7 +5,7 @@ bones can do. All three work only on models that **you** weighted to those bones
 models have no weights to a new bone, so a slider or a spring of yours never changes a piece of the game's body or armour. To
 change one of those, [replace its model](#replace-one-of-the-games-own-models) with yours.
 
-Since 0.2.0-dev.33.46 (mod API 0.2.86), experimental (`KILNX037`). Nobody has seen any of it in a real game yet, so this page
+Since 0.2.0-dev.33.46 (mod API 0.2.86). Nobody has seen any of it in a real game yet, so this page
 says what *should* happen.
 
 | You want | You write in the bone set |

@@ -3,7 +3,6 @@
 // changes and resets on Kiln's Keys page like every binding, and that fires only while that mod's window has the input
 // (never in play or on the game's screens). Multiple mods' windows can be open together, so their keys still clash on the
 // Keys page. Letters read straight from Dear ImGui (UiDraw.KeyPressed with UiKey.A..Z) are there too, for what the player is not meant to change.
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 
@@ -13,7 +12,6 @@ public sealed partial class KeyBinding
     /// screens has the input (the top Kiln screen is its mod's, or no screen is open and one of its mod's interactive
     /// windows is), never during play or on the game's screens. Keyboard keys only: mouse and controller inputs navigate
     /// the window and cannot be bound to it. Since 0.2.0-dev.32.24.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool WindowOnly { get; internal set; }
 }
 
@@ -34,13 +32,13 @@ public static partial class KeyBindings
     /// if (ui.KeyPressed(_refresh)) Refresh();
     /// ui.HintBar([new UiHint(UiHintAction.Alt, "Refresh", KeyBindings.HintKey(_refresh)), ...]);
     /// </code></example>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly
     public static KeyBinding RegisterWindowKey(string id, string defaultKey, string? description = null, string? category = null)
     {
         var key = KeyChord.Parse(defaultKey);
         if (!WindowKeySupports(key))
             throw new ArgumentException("A window shortcut uses a keyboard key, not a mouse or controller input.", nameof(defaultKey));
-        return RegisterCore(id, key, null, null, description, category, window: true);
+        return RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, key, null, null, description, category, window: true);
     }
 
     /// <summary>Window shortcuts have no delivery path for mouse or controller presses during capture.</summary>
@@ -48,7 +46,6 @@ public static partial class KeyBindings
 
     /// <summary>The keyboard legend of <paramref name="binding"/>'s key for a <see cref="UiHint.Key"/> ("Ctrl+S": its caps),
     /// or null when it is unbound or on a controller (the hint then shows its action's own key).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static string? HintKey(KeyBinding binding)
     {
         ArgumentNullException.ThrowIfNull(binding);
@@ -62,7 +59,6 @@ public sealed unsafe partial class UiDraw
     /// <summary>True once for every press of <paramref name="binding"/>'s key since the last call (<see
     /// cref="KeyBinding.TakePresses"/>): a window key (<see cref="KeyBindings.RegisterWindowKey"/>) read in your draw
     /// callback. Since 0.2.0-dev.32.24.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool KeyPressed(KeyBinding binding)
     {
         ArgumentNullException.ThrowIfNull(binding);

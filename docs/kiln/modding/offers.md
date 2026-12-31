@@ -4,8 +4,9 @@ An offer is the "E" prompt a player sees near an entity. `Kiln.Offers` (in `Kiln
 entity at run time and calls your handler when a player accepts it. It is the C# version of EMF's `offer`,
 `offer_remove`, `spawn_offer` and `offer_active`.
 
-Blocks (`world-blocks.md`, `interact`) give offers to your own props. Use `Offers` for anything else: a prop you
-spawned, an existing world object without an offer, a creature.
+Blocks (`world-blocks.md`, `interact`) give offers to your own props. For a prompt on every piece of a kind the
+game already has (all mirrors), say it once with a [`GameFurnitureBlock`](world-blocks.md#furniture-the-game-already-has).
+Use `Offers` for anything else: a prop you spawned, an existing world object without an offer, a creature.
 
 ## Example
 
@@ -75,14 +76,12 @@ if (Offers.PickOf(player) == creature)
 ```
 
 Kiln measures the skin as the closest point on the body's oriented box. It uses `BodyBlock.VisualBounds`
-when supplied. Otherwise it encloses the active [hit shapes on the body's joints](npc-blocks.md#joint-attached-hit-shapes-since-mod-api-0280),
-falling back to the cooked model bounds.
+when supplied. Otherwise it encloses active joint hit shapes, falling back to the cooked model bounds.
 For game creatures Kiln can read the local targeting bounds in `Enemy01BehaviorState` and use
 an animation slot name as the joint. A box includes the space between the legs. The box follows
 the server's current position, rotation (including pitch and roll) and scale. A joint uses an active
-hit shape's joint transform, then an animation slot on that joint, then its rest position in the model on the
-moving body. Give an animated joint a slot or a hit shape to follow its motion relative to the body. A creature cooked by an older Kiln has only the joints
-with a slot: cook the mod again for the others.
+hit shape's joint transform, then an animation slot on that joint, then its cooked rest position on the
+moving body. Give an animated joint a slot or a hit shape to follow its motion relative to the body.
 Missing geometry or an unavailable picker leaves the game's normal distance in effect and gives a warning.
 
 | Setting | What the game can reach |
@@ -92,10 +91,10 @@ Missing geometry or an unavailable picker leaves the game's normal distance in e
 | `RangeMeters` | A separate limit from the entity position. Allow for both the body's length and the reach. The server keeps its 2 m margin and warns when this would cut the reach short. |
 
 The game still tests the view and chooses among candidates. A host uses the same server geometry
-for both picks. A joined client receives nearby geometry on optional channel `kiln:offer-reach`
+for both picks. A joined 1.0 client receives nearby geometry on optional channel `kiln:offer-reach`
 and can lag behind a moving body. The server decides the press and takes one up to 0.75 m past `Reach`,
-for what a running creature moves meanwhile. A client older than mod API 0.2.80 keeps the ordinary
-local pick on a newer server. A newer client on an older server receives no geometry and keeps the
+for what a running creature moves meanwhile. A client older than mod API 0.2.80 on a newer server
+keeps the ordinary local pick. A 1.0 client on a 33.x server receives no geometry and keeps the
 ordinary pick too. Existing offers keep their distance. Binary checks and tests cover the distance
 calculation. Prompt visibility and timing on a moving creature still need a live multiplayer check.
 

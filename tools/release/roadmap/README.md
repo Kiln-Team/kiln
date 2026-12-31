@@ -6,6 +6,14 @@ there, and the release flow does that for you (below). Edit it here, never in th
 site's copy. Seeded 2026-11-20 from frostdev.io `af9b71e` (the page live that day), replacing the one-off wave script
 that built it before (`/mnt/Dongus/kiln-wave/dev29/out/roadmap-dev30/build.py`).
 
+## From 1.0 on
+
+The plan (releases, features and parts from 1.0 on) is changed in HQ, not here. This file keeps what is released, and one
+`upcoming` entry: the next stable version, because `release.sh` stops without it. A stable version is a build of its own
+with a number of its own, the next one after its last beta (betas 1.0.1 to 1.0.6, then 1.0.7 for everybody), so that a
+player, a report and a mod's requirement can tell them apart. If one more beta comes in between, raise the number here.
+Betas need no entry.
+
 ## In the release flow
 
 | When | What runs | What it does |

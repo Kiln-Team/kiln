@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 RUN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KILN = os.path.dirname(os.path.dirname(RUN))
@@ -261,7 +262,7 @@ class ApiRecord(Step):
         super().setUp()
         os.makedirs(f"{self.t}/upstream")
         self.git("init", "-q", "-b", "main")
-        self.commit({"PublicAPI.Shipped.txt": "#nullable enable\nKiln.A -> int\n", "PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\n", "Mods.cs": 'const string ApiVersion = "0.2.1";\n'})
+        self.commit({"PublicAPI.Shipped.txt": "#nullable enable\nKiln.A -> int\n", "PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\n", "Mods.cs": 'public const string ApiVersion = "0.2.1";\n'})
         self.git("clone", "-q", f"{self.t}/upstream", f"{self.t}/clone", at=self.t)
         self.git("tag", "v0.2.0-dev.1")
         self.private(state=f"{self.t}/state", kiln__repo=f"{self.t}/clone", kiln__remote="origin")
@@ -279,15 +280,37 @@ class ApiRecord(Step):
             self.git("fetch", "-q", "--no-tags", "origin", at=f"{self.t}/clone")
         self.top = self.git("rev-parse", "HEAD")
 
-    def ask(self, says, code=0, name=V):
+    def ask(self, says, code=0, name="0.2.0-dev.3"):
         for more in ((), ("--verify",)):
             self.step("gate-api-record.py", *more, says=says, code=code, PIPE_COMMIT=self.top, KILN_RELEASE_NAME=name)
+
+    def test_stable_uses_the_pinned_package_and_the_named_remote(self):
+        self.git("remote", "rename", "origin", "published", at=f"{self.t}/clone")
+        self.private(state=f"{self.t}/state", kiln__repo=f"{self.t}/clone", kiln__remote="published")
+        self.write("upstream/VERSION", "0.2.0\n")
+        self.write("upstream/schema/registry/ids.lock.json", "{}")
+        self.commit({"Other.cs": "x"}, fetched=False)
+        self.git("tag", "v0.2.0-dev.2")
+        self.commit({"Mods.cs": 'public const string ApiVersion = "1.0.0";\n'}, fetched=False)
+        self.git("fetch", "-q", "--no-tags", "published", at=f"{self.t}/clone")
+        self.ask("one pinned Kiln.Api package", code=1, name="1.0.0")
+        self.write("dep/api-baseline/Kiln.Api.0.2.0-dev.2.nupkg", "not a package")
+        self.ask("the previous full release before 1.0.0: v0.2.0-dev.2", code=1, name="1.0.0")
+        self.write("sdk/dotnet", "#!/bin/sh\necho the SDK of build.dotnet: $DOTNET_ROOT\nexit 1\n")
+        os.chmod(f"{self.t}/sdk/dotnet", 0o755)
+        with zipfile.ZipFile(f"{self.t}/dep/api-baseline/Kiln.Api.0.2.0-dev.2.nupkg", "w") as z:
+            z.writestr("Kiln.Api.nuspec", "<package><metadata><id>Kiln.Api</id><version>0.2.0-dev.2</version></metadata></package>")
+            z.writestr("lib/net10.0/Kiln.Api.dll", "MZ")
+        self.private(state=f"{self.t}/state", kiln__repo=f"{self.t}/clone", kiln__remote="published", build__dotnet=f"{self.t}/sdk")
+        self.ask(f"the SDK of build.dotnet: {self.t}/sdk", code=1, name="1.0.0")
+        self.git("tag", "v1.0.1")
+        self.ask("refusing a rollback", code=1, name="1.0.0")
 
     def test_the_api_only_grows(self):
         new = {"PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\nKiln.C -> int\n"}
         self.commit(new)
         self.ask("new API needs a higher number", code=1)
-        self.commit({"Mods.cs": 'const string ApiVersion = "0.2.2";\n'})
+        self.commit({"Mods.cs": 'public const string ApiVersion = "0.2.2";\n'})
         self.ask("API version 0.2.1 at v0.2.0-dev.1 -> 0.2.2: fine")
         self.git("tag", "v0.2.0-dev.2")          # published, and built once more: held against the release before, not against itself
         self.ask("since v0.2.0-dev.1")

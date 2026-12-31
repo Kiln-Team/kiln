@@ -73,6 +73,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     sed -n '/^struct AttrPair {/,/^ShroudEnv g_shroud_env/p' "$here/../combat.cpp"
     sed -n '/^const AttrPair\* attr_pair_of(/,/^\/\/ ====\+ max health/{ /^\/\/ ====\+ max health/!p; }' "$here/../combat.cpp"
     sed -n '/^KilnResult attr_by(/,/^KilnResult t_attribute_add_by(/p' "$here/../combat.cpp"
+    # combat_side()'s attribute read, the one creatureState.attributes.* reads through
+    sed -n '/^    s\.attr_get = \[\]/,/^    };/{ s/^    s\.attr_get =/const auto combat_side_attr_get =/; p; }' "$here/../combat.cpp"
 } > "$out/shroud_under_test.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" -I"$out" "$here/shroud_test.cpp" -o "$out/shroud-test"
@@ -85,7 +87,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
 # ("heal to full") never wraps
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/heal_math_test.cpp" -o "$out/heal-math-test"
 "$out/heal-math-test"
-# god mode when a player goes (god_table.h): the health floor follows the occupant, mod holds follow the id
+# god mode when a player goes (god_table.h): the mods' god mode on a player id ends at the leave (player ids are reused)
 sed -n '/^bool apply_health_target(/,/^}/p; /^Floors& floors_for(/p; /^void restore_floors(/,/^}/p;
         /^void god_floors(/,/^}/p; /^void KILN_CALL after_roster(/,/^}/p;
         /^KilnResult t_set_invulnerable(/,/^}/p; /^void KILN_CALL god_on_player(/,/^}/p;

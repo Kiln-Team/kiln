@@ -87,7 +87,6 @@ public sealed class ModelPhysicsTests : IDisposable
             Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(bad), "body")).Field);
     }
 
-#pragma warning disable KILNX037  // the four optional fields of 0.2.0-dev.33.34
     // tools/modelcook/tests/test_chains.py hashes the same two requests to the same values
     [Fact]
     public void The_four_fields_a_chain_may_give_are_part_of_the_request_as_the_cook_writes_it()
@@ -243,7 +242,6 @@ public sealed class ModelPhysicsTests : IDisposable
         Assert.Contains("angleLimit and angleLimits", error.Problem, StringComparison.Ordinal);
         Assert.Contains("keep one", error.Problem, StringComparison.Ordinal);
     }
-#pragma warning restore KILNX037
 
     [Fact]
     public void Signed_zero_in_new_chain_fields_matches_the_cooks_json_request()

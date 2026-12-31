@@ -1,0 +1,625 @@
+{
+  "bug": {
+    "action": "버그 신고",
+    "privacy": "모드 소유자와 관리 담당자만 이 신고를 볼 수 있습니다. 로그는 첨부되지 않습니다. 개인 정보는 입력하지 마세요.",
+    "title": "간략한 제목",
+    "version": "모드 버전(선택 사항)",
+    "description": "어떤 일이 있었나요? 재현 단계와 예상 결과를 적어 주세요.",
+    "send": "신고 보내기",
+    "sent": "모드 팀에 신고를 보냈습니다.",
+    "done": "완료",
+    "failed": "전송을 확인할 수 없습니다. 로그인 상태와 모드의 신고 접수 여부를 확인하세요."
+  },
+  "from": "kiln.nexus에서",
+  "row": {
+    "harmful": "해로울 수 있음",
+    "pulled": "kiln.nexus에서 내려감",
+    "newOwner": "kiln.nexus에서 주인 변경",
+    "gone": "kiln.nexus에 더는 없음",
+    "outdated": "새 Kiln 검사 통과 못 함"
+  },
+  "note": {
+    "harmful": "{name} {version}은(는) 해로울 수 있어서 kiln.nexus가 내렸습니다.",
+    "pulled": "kiln.nexus가 {name} {version}을(를) 내렸습니다.",
+    "update": "{to}(으)로 업데이트하세요.",
+    "back": "{to}(으)로 되돌리거나 제거하세요.",
+    "backOnly": "{to}(으)로 되돌리세요.",
+    "far": "다른 컴퓨터에 있는 서버에서는 Kiln이 제거할 수 없습니다. 그 컴퓨터에서 직접 제거하세요.",
+    "remove": "제거하세요.",
+    "stays": "{to} 버전이 나왔지만 지금 버전을 유지하도록 선택한 상태입니다. 받으려면 “{ask}”를 고르세요.",
+    "itself": "Kiln이 알아서 제거하지는 않습니다.",
+    "gone": "kiln.nexus에서 {name}을(를) 더는 제공하지 않습니다. 지금 버전은 그대로 남습니다.",
+    "outdated": "kiln.nexus가 {name} {version}을(를) 더 새로운 Kiln으로 다시 검사했는데 통과하지 못했습니다. 작동하지 않을 수 있습니다.",
+    "newOwner": "kiln.nexus에서 {name}의 주인이 바뀌어 이제 다른 사람이 올립니다. 자동으로 업데이트되지 않습니다.",
+    "with": "{names}와(과) 같은 다운로드에 들어 있었습니다."
+  },
+  "match": {
+    "strip": {
+      "other": "모드 {count}개가 kiln.nexus에 있는 모드로 보입니다."
+    },
+    "open": "보기",
+    "title": "kiln.nexus의 모드",
+    "intro": "kiln.nexus에서 업데이트할 모드를 켜세요. 지금은 아무것도 설치하지 않습니다.",
+    "sameFile": "같은 파일이 kiln.nexus에 있습니다.",
+    "sameName": "같은 이름의 프로젝트가 있습니다. 같은 모드가 아닐 수도 있습니다.",
+    "use": "kiln.nexus에서 {name} 업데이트",
+    "save": "저장",
+    "later": "나중에",
+    "failed": "답을 저장하지 못했습니다",
+    "deck": {
+      "other": "kiln.nexus 모드인가요? {count}개"
+    },
+    "privacy": "업데이트를 확인해도 어떤 모드가 있는지 저희는 알 수 없습니다. 런처는 공개 목록 하나만 내려받습니다."
+  },
+  "choice": {
+    "both": "{name}의 모드 2개 모두에 적용됩니다.",
+    "together": {
+      "other": "{name}의 모드 {count}개 모두에 적용됩니다."
+    }
+  },
+  "owner": {
+    "title": "{name}의 주인이 바뀌었습니다",
+    "body": "이제 kiln.nexus에서 다른 사람이 올립니다. 그 사람을 믿을 때만 업데이트하세요.",
+    "source": "지금 가진 사본을 받은 곳이 아닌 다른 곳에서 업데이트하게 됩니다. 믿을 수 있을 때만 업데이트하세요.",
+    "yes": "새 주인의 버전으로 업데이트",
+    "yesSource": "그곳에서 업데이트",
+    "said": "동의했습니다. 업데이트 버튼을 누르면 반영됩니다.",
+    "look": "업데이트 보기"
+  },
+  "plan": {
+    "beta": "베타입니다. 이 프로젝트에는 아직 정식 버전이 없습니다.",
+    "brings": "{name} {version}도 추가합니다.",
+    "needs": "{by}에 필요한 {name} {version}도 추가합니다.",
+    "leaves": "{name}은(는) 빠집니다. 새 버전에는 없습니다."
+  },
+  "undo": {
+    "returns": "업데이트가 뺐던 것이라 다시 넣습니다: {names}",
+    "takenDown": "{name} {version}은(는) 내려져서 Kiln이 다시 넣지 않습니다. 업데이트하거나 제거하세요.",
+    "takenDownPack": "{name} {version}은(는) 내려져서 Kiln이 되돌리지 않습니다. 팩을 업데이트하거나 모드를 제거하세요."
+  },
+  "server": {
+    "recalled": "서버가 다시 시작하기 전에 이 업데이트가 내려져서 Kiln이 취소했습니다. 서버는 지금 그대로입니다.",
+    "pulled": "이 업데이트는 내려졌습니다. 서버가 다시 시작하기 전에 취소하세요.",
+    "wentDown": "{name} {version}은(는) 내려져서 Kiln이 서버에 다시 넣지 않습니다."
+  },
+  "wait": {
+    "beta": "베타입니다."
+  },
+  "install": {
+    "title": "kiln.nexus에서 설치",
+    "looking": "이 모드를 찾는 중…",
+    "notFound": "Kiln에서 찾을 수 없습니다. 오래된 링크일 수 있습니다.",
+    "unchecked": "이 모드를 확인할 수 없습니다. 아무것도 설치되지 않았습니다.",
+    "tooOld": "이 링크에는 더 새로운 Kiln이 필요합니다. 먼저 Kiln을 업데이트하세요.",
+    "changed": "그사이 내용이 바뀌었습니다. 아직 아무것도 설치되지 않았습니다.",
+    "onHold": "확인 중이라 보류되었습니다.",
+    "takenDown": "내려졌습니다.",
+    "withdrawn": "제작자가 이 버전을 철회했습니다.",
+    "newest": "최신 버전 보기",
+    "anyway": "그래도 설치",
+    "by": "제작: {name}",
+    "version": "버전 {version}",
+    "beta": "베타",
+    "adult": "성인용 콘텐츠",
+    "checks": {
+      "title": "검사에서 확인된 내용",
+      "noCode": "코드 없음: 파일과 데이터만",
+      "incomplete": "일부 검사를 실행하지 못했습니다",
+      "failed": "일부 검사를 통과하지 못했습니다",
+      "nothing": "검사에서 지적된 사항이 없습니다"
+    },
+    "fact": {
+      "network": "네트워크를 사용할 수 있음",
+      "process": "프로그램을 실행함",
+      "registry": "Windows 레지스트리를 읽거나 씀",
+      "native-code": "네이티브 코드 포함",
+      "scripts": "스크립트 포함",
+      "files-outside": "게임 및 Kiln 폴더 밖의 파일을 읽거나 쓸 수 있음",
+      "programs": "프로그램 파일 포함"
+    },
+    "into": "설치 위치",
+    "servers": "서버",
+    "otherServers": "이 서버들의 모드는 각 서버의 페이지에서 추가합니다: {names}",
+    "farServer": "다른 컴퓨터에 있는 서버에는 여기서 {name}을(를) 추가할 수 없습니다. 방법은 그 서버의 모드 페이지에 있습니다.",
+    "unread": "Kiln이 아직 이 서버를 읽지 않았습니다. 서버 페이지를 한 번 연 다음 다시 시도하세요.",
+    "row": {
+      "same": "이미 이 버전이 있습니다.",
+      "inLibrary": "이미 가지고 있습니다.",
+      "newer": "더 새로운 {have} 버전이 있습니다.",
+      "github": "GitHub에서 받은 사본을 교체합니다. 이후 업데이트는 kiln.nexus에서 옵니다.",
+      "nexus": "Nexus Mods에서 받은 사본을 교체합니다. 이후 업데이트는 kiln.nexus에서 옵니다.",
+      "file": "파일로 설치한 사본을 교체합니다. 이후 업데이트는 kiln.nexus에서 옵니다.",
+      "pack": "{pack}에 포함된 모드이며 팩이 업데이트합니다.",
+      "kiln": "Kiln {need}이(가) 필요하지만 이 게임은 {has}입니다.",
+      "kilnServer": "Kiln {need}이(가) 필요하지만 이 서버는 {has}입니다.",
+      "newerKiln": "더 새로운 Kiln이 필요하지만 이 게임은 {has}입니다.",
+      "newerKilnServer": "더 새로운 Kiln이 필요하지만 이 서버는 {has}입니다.",
+      "olderKiln": "이전 버전의 Kiln용이라 Kiln {has}에서는 로드되지 않습니다.",
+      "noKiln": "먼저 Kiln을 설치하세요.",
+      "noKilnServer": "이 서버에는 Kiln이 없습니다."
+    },
+    "newOwner": "이제 다른 사람이 배포합니다. 신뢰할 때만 진행하세요.",
+    "brings": {
+      "other": "모드 {count}개가 들어 있습니다:"
+    },
+    "side": {
+      "both": "게임과 서버",
+      "client": "게임 전용",
+      "server": "서버 전용"
+    },
+    "also": "함께 설치:",
+    "neededBy": "{by}에 필요",
+    "leaves": "더 이상 포함되지 않아 프로필에서 빠집니다: {names}",
+    "leavesServer": "더 이상 포함되지 않아 서버에서 빠집니다: {names}",
+    "players": "참가하는 플레이어에게도 필요할 수 있습니다: {names}",
+    "gameOnly": "이 모드는 게임에서만 작동하므로 서버에 넣을 수 없습니다.",
+    "install": "설치",
+    "addMine": "내 모드에 추가",
+    "addServer": "서버에 추가",
+    "show": "보기",
+    "openPack": "팩 열기",
+    "replace": "교체",
+    "keep": "{version} 유지",
+    "use": "대신 {version} 사용",
+    "installKiln": "Kiln 설치",
+    "updateKiln": "Kiln 업데이트 후 설치",
+    "comesBack": "Kiln이 설치되면 이 창이 다시 열립니다.",
+    "running": "게임이 실행 중입니다. 게임을 닫으면 설치됩니다.",
+    "serverStaged": "서버는 계속 켜져 있습니다. 다음에 다시 시작하면 적용됩니다.",
+    "working": "설치 중…",
+    "done": "{name} 설치됨",
+    "failed": "아무것도 설치되지 않았습니다"
+  },
+  "pack": {
+    "linked.one": "모드 {count}개는 kiln.nexus의 해당 페이지에서 가져옵니다.",
+    "linked.other": "모드 {count}개는 kiln.nexus의 각 페이지에서 가져옵니다.",
+    "why.takenDown": "내려짐",
+    "why.harmful": "해로울 수 있음",
+    "why.withdrawn": "제작자가 철회함",
+    "why.onHold": "보류 중",
+    "why.gone": "더 이상 없음",
+    "why.otherFile": "팩에 적힌 것과 파일이 다름",
+    "unavailable.one": "이 팩에 필요한 모드를 구할 수 없습니다: {list}. 아무것도 바뀌지 않았습니다.",
+    "unavailable.other": "이 팩에 필요한 모드를 구할 수 없습니다: {list}. 아무것도 바뀌지 않았습니다.",
+    "offline.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 합니다. 이 팩을 설치하려면 온라인에 연결하세요.",
+    "offline.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 합니다. 이 팩을 설치하려면 온라인에 연결하세요.",
+    "updateKiln.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하며, 더 새로운 Kiln이 필요합니다. Kiln을 업데이트한 다음 이 팩을 설치하세요.",
+    "updateKiln.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하며, 더 새로운 Kiln이 필요합니다. Kiln을 업데이트한 다음 이 팩을 설치하세요.",
+    "unchecked.one": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 지금은 확인하지 못했습니다. 다시 시도하세요.",
+    "unchecked.other": "모드 {count}개를 아직 kiln.nexus에서 가져와야 하는데, 지금은 확인하지 못했습니다. 다시 시도하세요.",
+    "wrong": "kiln.nexus의 {name} {version} 파일에 팩에 적힌 내용이 없습니다. 아무것도 설치하지 않았습니다.",
+    "studio": {
+      "column": "파일",
+      "inPack": "파일 포함하기",
+      "link": "페이지 링크",
+      "linkAll": "페이지가 있는 모드 모두 링크",
+      "choiceAria": "플레이어가 {name}을(를) 받는 곳",
+      "goesIn": "이 사본은 페이지가 없어서 팩에 들어갑니다.",
+      "leaveOut": "제작자가 이 모드를 팩에 넣지 말아 달라고 요청합니다.",
+      "lookFailed": "어떤 모드에 페이지가 있는지 kiln.nexus에 확인하지 못했습니다. {error}",
+      "changeFailed": "변경하지 못했습니다.",
+      "byPage": "페이지 정보",
+      "needsKiln.one": "플레이어는 Kiln {version} 이상이 필요합니다. 이 팩은 모드 {count}개를 링크합니다.",
+      "needsKiln.other": "플레이어는 Kiln {version} 이상이 필요합니다. 이 팩은 모드 {count}개를 링크합니다.",
+      "carried.one": "{list}은(는) 이제 팩에 들어갑니다. 이 사본에는 링크할 페이지가 없습니다.",
+      "carried.other": "다음은 링크할 페이지가 없어 이제 팩에 들어갑니다: {list}.",
+      "pageNames": "제작자는 페이지에 나와 있습니다.",
+      "typeCredit": "크레딧 추가",
+      "lost.one": "{list}은(는) 더 이상 링크할 수 없어 이제 팩에 들어갑니다. 계속하려면 다시 게시하세요.",
+      "lost.other": "다음은 더 이상 링크할 수 없어 이제 팩에 들어갑니다: {list}. 계속하려면 다시 게시하세요."
+    },
+    "refused": {
+      "title": "kiln.nexus가 팩을 받지 않았습니다",
+      "cant": "다음은 링크할 수 없습니다:",
+      "choice": "다음은 팩에 넣을 수 없습니다:",
+      "off": "지금은 kiln.nexus가 팩 안의 링크를 받지 않습니다.",
+      "putIn.one": "파일을 팩에 넣기",
+      "putIn.other": "파일을 팩에 넣기",
+      "linkInstead.one": "대신 링크하기",
+      "linkInstead.other": "대신 링크하기",
+      "takeOut.one": "팩에서 뺀 뒤 다시 시도하세요.",
+      "takeOut.other": "팩에서 뺀 뒤 다시 시도하세요."
+    },
+    "reason": {
+      "missing": "거기에서 받을 수 없습니다",
+      "unpublished": "아직 게시되지 않았습니다",
+      "withdrawn": "제작자가 철회했습니다",
+      "pulled": "내려졌습니다",
+      "none": "제작자가 팩에 넣지 말아 달라고 요청합니다",
+      "mismatch": "거기 파일은 이것과 다릅니다",
+      "carry": "대신 페이지를 링크하세요",
+      "linkOnly": "링크 전용 팩만 넣을 수 있습니다",
+      "closed": "팩에 넣을 수 없고 링크할 페이지도 없습니다",
+      "neither": "팩에 넣을 수 없고 지금은 링크할 수도 없습니다",
+      "otherCopy": "그 페이지에는 이것과 똑같은 파일이 없습니다"
+    },
+    "down": "{name} {version}은(는) 내려져서 Kiln이 서버에 넣지 않습니다. 아무것도 바뀌지 않았습니다."
+  },
+  "settings": {
+    "statsHint": "Crucible은 팩과 모드별로 하루 설치 수를 집계합니다. 나에 대한 정보는 전혀 보내지 않습니다."
+  },
+  "browse": {
+    "title": "둘러보기",
+    "tabsHint": "“둘러보기” 탭은 처음부터 보입니다. 별도의 Nexus Mods 탭은 처음에는 숨겨져 있습니다.",
+    "tabs": {
+      "aria": "모드 · 모드팩 · 설계도",
+      "mods": "모드",
+      "packs": "모드팩",
+      "blueprints": "설계도"
+    },
+    "blueprints": {
+      "search": "설계도 검색",
+      "all": "모든 태그",
+      "intro": "Crucible에서 Kiln Shaper 작품을 찾아보세요.",
+      "code": "KS 코드 열기",
+      "share": "설계도 공유",
+      "offline": "Crucible을 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
+      "again": "연결을 확인하고 다시 시도하세요.",
+      "empty": "설계도를 찾을 수 없습니다",
+      "cells": "셀 수 {n}",
+      "props": "소품 수 {n}",
+      "owner": "{code} 코드로 공유했지만 삭제 키를 저장하지 못했습니다. 코드를 보관하세요.",
+      "gate": "공개하려면 Kiln Discord에 가입해야 하며, 만든 지 3일 이상 된 Discord 계정에 차단 역할이 없어야 합니다.",
+      "banned": "이 계정은 Crucible에서 공유할 수 없습니다.",
+      "blocked": "Crucible에서 이 파일 또는 이미지를 차단했습니다.",
+      "destination": "저장할 .kschem 파일을 선택하세요.",
+      "file": "8 MiB 이하의 올바른 Kiln Shaper v1 .kschem 파일을 선택하세요.",
+      "picture": "1024 × 1024, 512 KiB 이하의 비인터레이스 8비트 RGB 또는 RGBA PNG를 사용하세요.",
+      "ended": "세션이 변경되었습니다. 다시 로그인하세요.",
+      "changed": "파일이 미리 보기와 일치하지 않습니다. 다시 여세요.",
+      "missing": "코드를 알 수 없거나 설계도를 사용할 수 없습니다.",
+      "quota": "Crucible 저장 공간이 가득 찼습니다. 파일을 삭제하고 다시 시도하세요.",
+      "wait": "{n}초 후 다시 시도하세요.",
+      "badCode": "KS-7H2K-9M3P 형식의 코드나 설계도 링크를 입력하세요.",
+      "save": ".kschem 저장",
+      "site": "Crucible에서 보기 또는 신고",
+      "delete": "Crucible에서 ‘{name}’을 삭제할까요? 코드를 더 이상 사용할 수 없게 됩니다.",
+      "choose": ".kschem 선택",
+      "png": "PNG 선택",
+      "text": "이름은 한 줄로 1~100자, 설명은 일반 텍스트로 최대 2000자까지 입력하세요.",
+      "description": "설명",
+      "anon": "익명으로 공유합니다. 나중에 링크를 삭제하려면 코드와 이 기기의 런처 데이터를 보관하세요.",
+      "unlisted": "코드를 아는 누구나 다운로드할 수 있습니다. 미등록 링크는 1년 동안 다운로드나 수정이 없으면 만료됩니다.",
+      "listed": "누구나 설계도를 검색하고 다운로드할 수 있습니다.",
+      "original": "원본 파일을 공유하므로 파일에 저장된 제작자 및 월드 정보도 포함됩니다.",
+      "tag": {
+        "t-house": "집",
+        "t-castle": "성",
+        "t-tower": "탑",
+        "t-village": "마을",
+        "t-garden": "정원",
+        "t-bridge": "다리",
+        "t-dungeon": "던전",
+        "t-decoration": "장식",
+        "t-terrain": "지형",
+        "t-other": "기타"
+      }
+    },
+    "search": {
+      "mods": "모드 검색",
+      "packs": "모드팩 검색",
+      "clear": "검색어 지우기"
+    },
+    "shape": {
+      "aria": "목록 보기 방식",
+      "grid": "카드",
+      "list": "목록"
+    },
+    "sort": {
+      "label": "정렬 기준",
+      "relevance": "관련도순",
+      "trending": "인기 급상승",
+      "downloads": "다운로드 많은 순",
+      "upvotes": "추천 많은 순",
+      "updated": "최근 업데이트",
+      "new": "최신",
+      "name": "이름"
+    },
+    "more": "더 보기",
+    "moreFailed": "다음 항목을 불러오지 못했습니다. 버튼을 눌러 다시 시도하세요.",
+    "filter": {
+      "title": "필터",
+      "works": "내 Kiln에서 작동",
+      "worksKiln": "Kiln {kiln}",
+      "worksUnknown": "{place}의 Kiln 버전을 알 수 없어서 모든 버전용 모드를 표시합니다.",
+      "worksUnknownNoGame": "게임에서 사용하는 Kiln 버전을 알 수 없어서 모든 버전용 모드를 표시합니다.",
+      "hideHave": "보유한 모드 숨기기",
+      "hideAdult": "성인용 모드 숨기기",
+      "side": "실행 위치",
+      "category": "카테고리",
+      "kind": "모드 종류",
+      "off": "{name} 해제",
+      "clear": "지우기",
+      "done": "완료"
+    },
+    "side": {
+      "client": "내 게임",
+      "server": "서버"
+    },
+    "category": {
+      "qol": "편의성",
+      "building": "건축",
+      "combat": "전투",
+      "creatures": "생물",
+      "companions": "동료",
+      "items": "아이템·전리품",
+      "world": "월드",
+      "ui": "인터페이스",
+      "server": "서버 도구",
+      "library": "라이브러리"
+    },
+    "kind": {
+      "kiln": "Kiln 모드",
+      "native": "네이티브 모드",
+      "plugin": "Kiln 플러그인",
+      "of": "{name} 모드",
+      "server": "{name} 서버 모드"
+    },
+    "kindNeeds": {
+      "native": "게임 안에서 네이티브 코드를 실행합니다",
+      "support": "Kiln의 {name} 지원을 통해 실행됩니다",
+      "xhl": "실행하려면 XHL-Core를 따로 다운로드해야 합니다",
+      "shroudlink": "Kiln의 shroudlink 지원을 통해 서버에서 실행됩니다",
+      "ember": "Kiln이 보관은 하지만 아직 실행할 수는 없습니다. Ember가 모드 인터페이스를 공개하지 않았기 때문입니다"
+    },
+    "nothing": {
+      "words": "“{q}”에 맞는 모드가 없습니다",
+      "filters": "이 필터에 맞는 모드가 없습니다",
+      "have": "조건에 맞는 모드를 모두 보유하고 있습니다. 보려면 “보유한 모드 숨기기”를 끄세요.",
+      "hint": "필터를 줄이거나 다른 단어로 검색해 보세요.",
+      "works": "다른 Kiln용 모드도 보기"
+    },
+    "by": "제작: {name}",
+    "back": "뒤로",
+    "toList": "둘러보기로 가기",
+    "old": "{why}. {when} 기준 정보입니다.",
+    "trouble": {
+      "again": "다시 시도",
+      "offline": {
+        "title": "kiln.nexus에 연결되지 않습니다",
+        "text": "인터넷 연결을 확인하세요. 연결이 없어도 모드와 게임은 작동합니다."
+      },
+      "server": {
+        "title": "kiln.nexus에 문제가 있습니다",
+        "text": "오류 응답을 받았습니다. 몇 분 후에 다시 시도하세요. kiln.nexus 없이도 모드와 게임은 작동합니다."
+      },
+      "closed": {
+        "title": "kiln.nexus는 아직 열리지 않았습니다",
+        "text": "지금은 둘러볼 것이 없습니다. 모드와 게임은 평소처럼 작동합니다."
+      },
+      "wait": {
+        "title": "kiln.nexus가 잠깐 쉬어 달라고 합니다",
+        "text": "한꺼번에 요청이 너무 많았습니다. 지금 다시 시도하세요.",
+        "left": {
+          "other": "한꺼번에 요청이 너무 많았습니다. {count}초 후에 다시 시도할 수 있습니다."
+        }
+      },
+      "odd": {
+        "title": "Kiln이 응답을 읽을 수 없습니다",
+        "text": "kiln.nexus가 이 Kiln이 이해하지 못하는 내용을 보냈습니다. 다시 시도하거나, 더 새로운 Kiln이 있으면 업데이트하세요."
+      },
+      "updateKiln": {
+        "title": "둘러보기에는 더 새로운 Kiln이 필요합니다",
+        "text": "kiln.nexus는 Kiln {min} 이상에서 작동합니다. 여기를 둘러보려면 Kiln을 업데이트하세요."
+      },
+      "notFound": {
+        "title": "없는 페이지입니다",
+        "text": "kiln.nexus에 이 이름의 항목이 없습니다. 이름이 바뀌었을 수 있습니다."
+      },
+      "gone": {
+        "title": "내려진 항목입니다",
+        "text": "kiln.nexus에서 더는 볼 수 없습니다. 이미 보유하고 있다면 내 모드에 그대로 남습니다."
+      }
+    },
+    "adult": {
+      "chip": "성인용",
+      "hint": "제작자가 성인 전용이라고 표시했습니다."
+    },
+    "channel": {
+      "beta": "베타",
+      "alpha": "알파"
+    },
+    "stat": {
+      "downloads": {
+        "other": "다운로드 {n}회"
+      },
+      "upvotes": {
+        "other": "추천 {n}개"
+      },
+      "updated": "{when} 업데이트"
+    },
+    "action": {
+      "current": "현재 프로필 · {name}",
+      "profile": "프로필 · {name}",
+      "disabled": "비활성화됨",
+      "localFile": "로컬 파일",
+      "pack": "팩에 추가",
+      "server": "서버에 추가",
+      "noPacks": "편집할 수 있는 팩이 없습니다. 먼저 Pack Studio에서 팩을 만드세요.",
+      "noServers": "Kiln에서 모드를 추가할 수 있는 서버가 없습니다.",
+      "changes": "현재 프로필인 {name}도 변경됩니다.",
+      "shared": "같은 프로필을 쓰는 다음 팩도 변경됩니다. {names}",
+      "inPack": "{pack}에 {name} 모드가 포함되어 있습니다"
+    },
+    "do": {
+      "install": "설치",
+      "installed": "설치됨",
+      "waiting": "게임 종료 후",
+      "update": "{version} 업데이트",
+      "updateKiln": "Kiln 업데이트",
+      "olderKiln": "이전 Kiln 필요",
+      "unchecked": "확인하지 못함",
+      "going": "설치 중",
+      "goingPct": "설치 중 {pct}%",
+      "goingAria": "{name} 설치 중",
+      "bytes": "{done} / {total}",
+      "cancel": "설치 중지",
+      "aria": "{what}: {name}",
+      "hint": {
+        "install": "{place}에 추가합니다",
+        "add": "이미 다운로드했습니다. {place}에 추가합니다",
+        "elsewhere": {
+          "github": "GitHub에서 받은 사본이 있습니다. 교체하기 전에 Kiln이 먼저 물어봅니다.",
+          "nexus": "Nexus Mods에서 받은 사본이 있습니다. 교체하기 전에 Kiln이 먼저 물어봅니다.",
+          "file": "파일로 설치한 사본이 있습니다. 교체하기 전에 Kiln이 먼저 물어봅니다."
+        },
+        "waiting": "다운로드되었습니다. 게임을 닫으면 설치됩니다.",
+        "pack": "모드팩 {pack}에 포함되어 있습니다",
+        "stays": "선택한 대로 {version}을(를) 유지합니다",
+        "off": "{version}이(가) 있지만 꺼져 있습니다",
+        "installed": "{place}에 {version}이(가) 있습니다",
+        "update": "{place}에 있는 버전은 {version}입니다",
+        "updateKiln": "{version}에는 더 새로운 Kiln이 필요합니다",
+        "olderKiln": "지금 쓰는 Kiln용이 아닙니다. 눌러서 이유를 확인하세요.",
+        "unchecked": "Kiln이 이 모드를 확인하지 못했습니다. 눌러서 다시 확인하세요."
+      }
+    },
+    "place": {
+      "word": "추가할 곳",
+      "pick": "모드를 넣을 곳",
+      "aria": "추가할 곳: {name}. 다른 곳 선택",
+      "profiles": "프로필",
+      "servers": "서버",
+      "inUse": "사용 중",
+      "none": "먼저 프로필을 만드세요",
+      "silent": "{place}이(가) 응답하지 않아서, 무엇이 있는지 Kiln이 알 수 없습니다."
+    },
+    "done": {
+      "server": "{name}이(가) {server}에 있습니다",
+      "asks": "{name}을(를) 다운로드했습니다. {server}에 넣기 전에 확인할 것이 있습니다.",
+      "look": "보기"
+    },
+    "failed": {
+      "install": "{name}이(가) 설치되지 않았습니다"
+    },
+    "mod": {
+      "tabs": "이 페이지의 항목",
+      "tab": {
+        "about": "설명",
+        "pictures": "사진",
+        "versions": "버전",
+        "changes": "변경 내역"
+      },
+      "noVersion": "설치할 수 있는 버전이 아직 없습니다.",
+      "noText": "제작자가 아직 설명을 쓰지 않았습니다.",
+      "aside": "기본 정보",
+      "needs": "필요 항목",
+      "details": "세부 정보",
+      "runsOn": "실행 위치",
+      "version": "버전",
+      "api": "모드 API",
+      "builds": "게임 업데이트",
+      "size": "다운로드",
+      "published": "게시일",
+      "updated": "업데이트",
+      "licence": "라이선스",
+      "makers": "제작자",
+      "links": "링크",
+      "open": "kiln.nexus에서 열기",
+      "report": "신고",
+      "reportHint": "브라우저에서 이 페이지를 열어 신고할 수 있습니다"
+    },
+    "version": {
+      "here": "보유 중",
+      "api": "모드 API {version}",
+      "fits": "내 Kiln에서 작동",
+      "fitsNot": "내 Kiln용이 아님",
+      "fitsUnknown": "맞는지 알 수 없음",
+      "installAria": "{name} {version} 설치"
+    },
+    "older": {
+      "title": "이전 버전 {version}을(를) 설치할까요?",
+      "cancel": "취소",
+      "go": "{version} 설치",
+      "text": "{place}에 {name} {version}을(를) 설치합니다. 최신 버전은 {newest}입니다.",
+      "stay": "이 버전 유지",
+      "stayOn": "직접 바꾸기 전까지 Kiln은 건드리지 않습니다.",
+      "stayOff": "다음 업데이트 때 {newest}(으)로 바뀝니다.",
+      "later": "Kiln이 {name}을(를) {version}에 유지하지 못했습니다. 설치한 뒤 세부 정보에서 “{version} 유지”를 선택하세요."
+    },
+    "change": {
+      "unread": "이 버전의 변경 내용을 불러오지 못했습니다.",
+      "none": "제작자가 이 버전에 대해 아무것도 쓰지 않았습니다."
+    },
+    "need": {
+      "optional": "선택 사항",
+      "not": "함께 사용할 수 없음",
+      "byHand": "직접 받기",
+      "gone": "kiln.nexus에 더는 없음",
+      "along": "함께 설치"
+    },
+    "link": {
+      "homepage": "웹사이트",
+      "source": "소스 코드",
+      "issues": "버그 목록",
+      "wiki": "위키",
+      "discord": "Discord",
+      "donate": "제작자 후원"
+    },
+    "pictures": {
+      "play": "클립 재생",
+      "pause": "클립 일시 정지",
+      "browser": "브라우저에서 클립 열기",
+      "nth": "사진 {n}",
+      "back": "이전 사진",
+      "next": "다음 사진",
+      "of": "{n}/{count}"
+    },
+    "packs": {
+      "size": {
+        "lt10": "모드 10개 미만",
+        "10-30": "모드 10~30개",
+        "30+": "모드 30개 초과"
+      },
+      "sizeTitle": "모드 수",
+      "server": "서버에도 사용 가능",
+      "serverHint": "서버에 필요한 것도 들어 있습니다",
+      "withServer": "서버도 지원",
+      "tags": "태그",
+      "sort": {
+        "top": "추천 많은 순",
+        "installs": "설치 많은 순",
+        "updated": "최근 업데이트",
+        "new": "최신"
+      },
+      "mods": {
+        "other": "모드 {count}개"
+      },
+      "nothing": "이 필터에 맞는 모드팩이 없습니다",
+      "nothingWords": "“{q}”에 맞는 모드팩이 없습니다",
+      "look": "내용 보기",
+      "have": "설치됨",
+      "haveHint": "{name}(이)라는 이름으로 보유 중입니다",
+      "install": "설치",
+      "newProfile": "전용 프로필이 만들어집니다. 다른 프로필은 그대로입니다.",
+      "modsUnread": "모드 목록을 불러오지 못했습니다.",
+      "inside": "구성",
+      "all": {
+        "other": "모드 {count}개 모두 보기"
+      },
+      "putServer": "서버에 넣기",
+      "showProfile": "내 프로필 보기"
+    },
+    "add": {
+      "menu": "모드 추가",
+      "browse": "모드 둘러보기",
+      "browseHint": "여기에서 찾아 설치",
+      "file": "파일에서 추가",
+      "fileHint": "다운로드한 .kiln, .zip, .dll 파일"
+    },
+    "deck": {
+      "search": "검색",
+      "open": "열기",
+      "keyboard": "Steam + X로 키보드를 엽니다.",
+      "andStay": "설치하고 이 버전 유지"
+    },
+    "mine": {
+      "sign": "kiln.nexus에서",
+      "signAria": "{name}은(는) kiln.nexus에서 받은 것입니다. 페이지 열기",
+      "open": "페이지 열기",
+      "versions": "다른 버전",
+      "show": "내 모드에서 보기",
+      "showServer": "서버에서 보기"
+    }
+  }
+}

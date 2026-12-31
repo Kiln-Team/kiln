@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Cosmetics: what the game's five vanity slots show instead of the armour under them. C# records, and the same shape in blocks/*.json ("cosmetics", and "wornLooks" for a look of its own).
 // A WornLook is a part: armor can wear one as well. docs/kiln/modding/cosmetics.md.
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
 
-/// <summary>Which vanity slot it goes in. It shows instead of the armour in that slot, and gives none of its stats.</summary>
+/// <summary>Which slot it goes in. It shows instead of what is worn in that slot, and gives none of its stats.</summary>
 public enum CosmeticSlot
 {
     /// <summary>The head, where a helmet goes.</summary>
@@ -20,6 +19,14 @@ public enum CosmeticSlot
     LowerBody,
     /// <summary>The feet, where boots go.</summary>
     Feet,
+    /// <summary>A glider that is only looked at: its wing opens in place of the worn glider's. The game has no slot for one, so
+    /// Kiln adds it for every player as soon as a mod has such a piece (<c>Visuals.AddGliderSlot</c>). It is no glider: the real
+    /// glider slot refuses it, and without a worn glider nobody glides. Since 1.0.</summary>
+    Glider,
+    /// <summary>A cloak that is only looked at, on the back beside the chest piece. The game has no slot for one, so Kiln adds it
+    /// for every player as soon as a mod has a cloak (<c>Visuals.AddCloakSlot</c>). A cloak with stats is an
+    /// <see cref="ArmorBlock"/> for <see cref="ArmorSlot.Cloak"/>: both go in the same slot. Since 1.0.</summary>
+    Cloak,
 }
 
 /// <summary>A body part or a worn piece a look hides while it is worn. Hidden, it is not drawn; hair and beards also have cuts for a hat or a hood: <see cref="Fit"/>.</summary>
@@ -163,24 +170,31 @@ public static class WornAttach
 }
 
 /// <summary>What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it. A part: inline, from
-/// <see cref="Blocks.Define{T}"/>, or by name. A look with files is drawn by every player's game: the mod needs <c>clients: mod</c>.</summary>
+/// <see cref="Blocks.Define{T}"/>, or by name. A look with models of its own is drawn by every player's game: the mod needs <c>clients: mod</c>. A PNG icon alone does not.</summary>
 public sealed record WornLook : IBlock
 {
     /// <summary>A game item, or an item of this mod, whose whole look this takes: its models, what it hides and how it fits. Anything else you say here wins.</summary>
     public ItemRef? Like { get; init; }
 
     /// <summary>An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest,
-    /// both hands, both knees or both feet. Set <see cref="VfxRef.Slot"/> to choose a single attachment. Since 0.2.0-dev.33.42.</summary>
+    /// both hands, both knees or both feet. Set <see cref="VfxRef.Slot"/> to choose a single attachment. On a cosmetic glider it is on
+    /// the wing while the player glides. Since 1.0.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
 
+    /// <summary>Only for <see cref="CosmeticSlot.Glider"/>: the wing, a skinned model of the mod's own and the graph that moves it, as
+    /// <see cref="VisualBlock.Animated"/> has it on a glider. Without a graph it moves as the game's first glider does. For another
+    /// glider's wing say <see cref="Like"/>. Since 1.0.</summary>
+    [RequiresCapability("blocks.animated_held")]
+    public AnimatedModel? Animated { get; init; }
+
     /// <summary>The model: a glTF in the mod's folder. Skinned on the player's skeleton (<c>kiln skeleton player</c> writes one to weight against), or a plain mesh with <see cref="Attach"/>. A morph target
     /// named <c>Female</c> is the shape on a female body, and so one model is both. Also <c>item:&lt;name&gt;</c>, or the GUID of a model your <c>assets/assets.json</c> serves.</summary>
-    [ClientsModWhen(OwnFile)]
+    [ClientsModWhen(OwnModel)]
     public string? Model { get; init; }
 
     /// <summary>A second file for a female body, instead of a morph target.</summary>
-    [ClientsModWhen(OwnFile)]
+    [ClientsModWhen(OwnModel)]
     public string? Female { get; init; }
 
     /// <summary>Whole models for what the character wears or is: <c>[Fit.Shield] = "models/coat-shield.glb"</c>, <c>[Fit.Female | Fit.Tight] = …</c>. The most specific one that applies is drawn, and
@@ -200,14 +214,12 @@ public sealed record WornLook : IBlock
     public string? Attach { get; init; }
 
     /// <summary>The bone set this model is weighted to, by its block name (<c>boneSets</c>). It is one of the mod that wrote the look: another mod's is refused. Null: the player's bones only. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public string? Bones { get; init; }
 
     /// <summary>Regions of the game's own body (<see cref="BodyRegionBlock"/>) not drawn while this is worn on a body part,
     /// in a place or in one of the game's slots, or as hair or a beard: <c>mod-id:name</c>, or the name of a block of the
-    /// mod that wrote the look. Armor and cosmetics don't hide regions. Since 0.2.0-dev.33.34 (experimental), not yet seen in a
+    /// mod that wrote the look. Armor and cosmetics don't hide regions. Since 0.2.0-dev.33.34, not yet seen in a
     /// real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public IReadOnlyList<string>? HidesRegions { get; init; }
 
     /// <summary>Coarser files of <see cref="Model"/>, from the next level on. Omit to keep the plain model's levels.</summary>
@@ -221,11 +233,12 @@ public sealed record WornLook : IBlock
     /// on an extra look if the plain model has no generated material blocks.</summary>
     public IDictionary<string, string> Materials { get; init => field = value ?? new Dictionary<string, string>(); } = new Dictionary<string, string>();
 
-    /// <summary>The icon: a PNG in the mod's folder, or <c>item:&lt;name&gt;</c>. Null: the game draws the model.</summary>
-    [ClientsModWhen("(?i)\\.png$")]
+    /// <summary>The icon: a PNG in the mod's folder, or <c>item:&lt;name&gt;</c>. Null: <see cref="Like"/>'s, or the starter's. A PNG is never sent to players and
+    /// asks nothing more of them: with <c>clients: kiln</c>, a player who hasn't the mod gets the item with the icon it would have without the PNG.</summary>
     public string? Icon { get; init; }
 
-    internal const string OwnFile = "(?i)\\.(glb|gltf)$";
+    /// <summary>A model of the mod's own: a glTF file, or a GUID in any form <see cref="Guid.TryParse(string, out Guid)"/> takes but the 0x one.</summary>
+    internal const string OwnModel = "(?i)(\\.(glb|gltf)$|^\\s*[{(]?[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}[)}]?\\s*$)";
 }
 
 /// <summary>An armor set's look for a slot: a <see cref="VisualBlock"/> (a game item's look) or a <see cref="WornLook"/>, inline, from <see cref="Blocks.Define{T}"/>, or by name.</summary>
@@ -251,20 +264,21 @@ public sealed class ArmorLook
     public static implicit operator ArmorLook(string name) => new(null, null, name);
 }
 
-/// <summary>A piece for a vanity slot: it shows over what the player wears there, with no stats of its own and none taken away. Made exactly as its recipe says.</summary>
+/// <summary>A piece for a vanity slot, or a glider that is only looked at: it shows over what the player wears there, with no stats of its own and none taken away. Made exactly as its recipe says.</summary>
 public sealed record CosmeticBlock : IBlock, ITweakable
 {
     /// <summary>The piece's name, as players read it in its tooltip. Required.</summary>
     public required string Name { get; init; }
     /// <summary>The piece's description in its tooltip. Null: none.</summary>
     public string? Description { get; init; }
-    /// <summary>The vanity slot it goes in. Required.</summary>
+    /// <summary>The slot it goes in. Required.</summary>
     [JsonConverter(typeof(NamedEnumConverter<CosmeticSlot>))]
     public required CosmeticSlot Slot { get; init; }
-    /// <summary>What it looks like on the body. Required.</summary>
+    /// <summary>What it looks like on the body. Required. A glider's says <see cref="WornLook.Like"/> (another glider) or
+    /// <see cref="WornLook.Animated"/> (a wing of your own), and may have a <see cref="WornLook.Vfx"/> and an <see cref="WornLook.Icon"/>.</summary>
     public required PartRef<WornLook> Look { get; init; }
 
-    /// <summary>Takes the game's dyes. They change what a material has a tint mask for: many of the game's do, and a
+    /// <summary>Takes the game's dyes. A glider takes none. They change what a material has a tint mask for: many of the game's do, and a
     /// material block with <see cref="MaterialBlock.TintMask"/>.</summary>
     public bool Dyes { get; init; }
 
@@ -274,6 +288,10 @@ public sealed record CosmeticBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+    /// <summary>The class the piece is for: Warrior, Mage or Ranger. The game names none for its own vanity pieces, so a piece has one only when you say so. Mods read it with
+    /// <see cref="Items.ClassOf"/>. Null: the class of the game piece this one is made from, which is none. Since 1.0.</summary>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
 
     /// <summary>Game fields this block does not cover, set on the item it makes: <c>Tweak = { { GameFields.Items.MaxStackSize, 5 } }</c>. It wins over what the block sets.</summary>
     [JsonConverter(typeof(ItemTweakConverter))]

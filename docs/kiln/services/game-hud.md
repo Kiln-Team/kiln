@@ -130,6 +130,10 @@ method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CRE
 | 12 `MULTITOOL` | The multi-tool | `multiToolRoot` |
 | 13 `STAMINA_RING` | Floating stamina ring | `floatingResourceWidgetRoot` (since mod API 0.2.80, 0.2.0-dev.33.37) |
 
+A 33.x caller with space for 13 rows gets its original parts and `OK`. With space for 14 it also gets
+the stamina ring. With space for 15 it gets a final hide-only row, `MAP_EDGE` (id 14, name `mapEdge`).
+This row has no scope or layout rectangle. Its only edit is `HIDDEN` with zero offsets and scale 1.
+
 The bars of health, mana and stamina alone, and EMF's lines of mod text, are not parts here.
 
 - **Edits.** `set_part_edits` takes a list of `{id, flags, dx, dy, scale}` and replaces the last list. An empty list clears
@@ -257,14 +261,14 @@ world, unloading the mod or a fault in its tick, scheduled work, event, network,
 also releases its holds. Check `Ui.GameHud.PlayDisplay.Holders` for each owner, reason and expiry.
 
 Kiln keeps its own overlay visible by default so that subtitles and skip hints can stay up.
-`HideKilnOverlay = true` also hides HUD panels and lines, non-interactive windows, everyday toasts
-and markers during play. `Ui.Frame` and `RenderFrameEvent` handlers keep running. Kiln hides their
+`HideKilnOverlay = true` also hides HUD panels and lines, non-interactive windows, everyday toasts,
+markers and speech bubbles during play. `Ui.Frame` and `RenderFrameEvent` handlers keep running. Kiln hides their
 drawing, including `Draw` and `WorldOverMenus`. Interactive windows, confirmations,
 safety notices and the Kiln menu remain available. A mod drawing directly inside the game's play
 display shares that display's opacity.
 
-The hold is local. A client with it can use it on any server, also an older or unmodded one. An older
-client keeps its usual display on a newer server. A mod that wants to start a shot from the server can use an optional
+The hold is local. A 1.0 client can use it on a 33.x server. A 33.x client keeps its usual display
+on a 1.0 server. A mod that wants to start a shot from the server can use an optional
 [network channel](../network.md). Call `_shots.SendTo(player, new Shot(true))` on the server,
 then send `new Shot(false)` to stop. For the host's own screen, call the same local handler directly.
 
@@ -278,9 +282,10 @@ public override void OnLoad() =>
 private void ShowShot(Shot shot)
 {
     _hold?.Dispose();
-    _hold = shot.Start && Ui.GameHud.PlayDisplayAvailable
-        ? Ui.GameHud.HidePlayDisplay(new() { Timeout = TimeSpan.FromSeconds(15), Reason = "intro" })
-        : null;
+    _hold = null;
+    if (!shot.Start) return;
+    try { _hold = Ui.GameHud.HidePlayDisplay(new() { Timeout = TimeSpan.FromSeconds(15), Reason = "intro" }); }
+    catch (KilnUnavailableException) { } // Keep the ordinary HUD on this client.
 }
 public bool StartShot(EntityId player) => _shots?.SendTo(player, new Shot(true)) == true;
 ```
@@ -299,3 +304,32 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Ui.GameHints.Set(id, hint)` / `Remove` / `Clear` → `Ui.GameHints.Get(id)` (new): the calling mod's own entry, or null.
 - `Ui.GameCompass.Set(id, mark)` / `Remove` / `Clear` → `Ui.GameCompass.Get(id)` (new): the calling mod's own mark, or null.
 - `Ui.GameHud.HidePlayDisplay(options?)` → `Ui.GameHud.PlayDisplay` (since mod API 0.2.80, 0.2.0-dev.33.37): `IsHidden`, `KilnOverlayHidden`, `HiddenUntil` and `Holders` (`Owner`, `Until`, `HideKilnOverlay`, `Reason`).
+
+## Inventory signs and map border art
+
+Since 1.0, `Ui.Inventory.SignWhen` takes a short rule on the client UI thread. Return a
+`SlotSign` with a game image reference, corner and tint, or null. Match a template by
+`slot.Item`, an instance by `ClientEntity`, or a location by `InventoryPage` and
+`SlotIndex`. Keep the returned pass and dispose it to stop. The native Play layer uses
+the last completed frame's slots. Signs can trail moving slots by a frame. They skip
+covered slots, stale snapshots and the play hotbar.
+
+`Ui.Inventory.Pointed` follows the mouse or the last focused occupied slot on a pad.
+`OnPointedChanged` receives that slot after a game UI frame, and null on leaving.
+Dispose the registration to stop watching. Set `GameHint.OnItemCard` to include a
+bar hint in the game's additional hint rows while pointing at an item, including the
+item card and chest. The ordinary screen, device and condition filters still apply.
+The game has a fixed bar size. A full bar keeps the game's entries.
+
+Keep a handle from `Ui.GameHud.Hide(GameHudPart.MapEdge)` to hide the world map's
+edge art. The last handle's disposal restores it. This part has no movable rectangle. Layouts,
+presets and `HidePlayDisplay` affect the play HUD and leave the map edge alone.
+It shares the edge check with turned map canvases and leaves their own rules alone.
+These changes are local, including with a 33.x server. Real-game input, alignment,
+card placement and the border still need a client check.
+
+Since 1.0, `Ui.GameHud.Hide(GameHudPart.ShroudMessage)` hides the message under the
+Shroud timer, including the deadly Shroud warning. The timer and oxygen meter keep
+drawing. Read `Seen`, `Drawn` and `IsHidden` with `Ui.GameHud.TryGetPart`. This part
+has no layout rectangle. The last handle to close brings the warning back.
+The change is local and still needs a check in a running client.

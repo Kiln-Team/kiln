@@ -40,7 +40,8 @@ _TMP_RE = re.compile(r"^\.[0-9a-f]{12}\.tmp$")
 _DISABLED = frozenset({"", "0", "off", "false", "no", "none"})
 _SKIP_DIRS = frozenset({"tests", "lab", "samples", "native", "__pycache__", "node_modules"})
 
-# Layouts affect encoding and validation. The game build is also keyed separately.
+# Types whose layouts affect modelcook's encoding or validation (excludes exe_sha256 and type RVAs so unrelated game
+# hotfixes still hit while layout, field, enum, or physics-type changes invalidate).
 CACHE_TYPES = tuple(dict.fromkeys((
     "keen::RenderModel",
     "keen::RenderMaterialResource",
@@ -54,7 +55,7 @@ CACHE_TYPES = tuple(dict.fromkeys((
 MODEL_PARAMS = frozenset({
     "k", "t", "gltf_files", "base", "guid", "mode", "name", "material", "material_map",
     "pixel_sizes", "stem", "subdir", "target", "global_scale", "own_materials", "attach",
-    "physics", "features", "mod", "animated", "sources", "bounds", "shared", "mesh",
+    "physics", "features", "mod", "animated", "sources", "bounds", "shared", "mesh", "shaped_in_pose",
 })
 
 
@@ -149,7 +150,8 @@ def tool_fingerprint():
 
 
 def types_fingerprint(t, memo=None):
-    """SHA-256 of the TypeDb layouts modelcook uses, independent of their addresses."""
+    """SHA-256 of the TypeDb layouts modelcook uses, stripping exe-specific RVA addresses so hotfixes without
+    layout changes still hit the cache."""
     def compute():
         closure = [{k: v for k, v in rec.items() if k != "rva"} for rec in t.closure(CACHE_TYPES)["types"]]
         return hashlib.sha256(json.dumps(closure, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -250,7 +252,7 @@ def _gltf_fingerprint(path, memo):
 
 def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=None, material_map=None,
         pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-        physics=None, features=frozenset(), mod=None, animated=None, bounds=None, memo=None, exe_sha256=None):
+        physics=None, features=frozenset(), mod=None, animated=None, bounds=None, memo=None, shaped_in_pose=False):
     """Cache key for one steps.model(...) invocation -> (sha256_hex, [[gltf_idx, uri, sha256], ...]) or (None, None).
 
     Returns (None, None) whenever an input is missing or invalid so steps.model runs directly and produces the exact
@@ -343,9 +345,6 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
             "bind": bind_hex,
             "parents": list(target.parents) if target.parents is not None else None,
             "source": target.source,
-            "joint_count": target.joint_count,
-            "game_guid": target.game_guid,
-            "game_joints": target.game_joints,
         }
         if target.bone_set is not None:  # a mod's bone set: the model's sidecar says which, its hash included
             # The hash covers the baked settings, so a preset edit only affects models using those settings.
@@ -367,11 +366,10 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
         if target.room is not None:
             target_info["room"] = repr(target.room)
         if global_scale is None:
-            of = target.game_guid or target.guid
             if base_desc.get("hierarchy") == target.guid:
                 scale_info = ["base"]
-            elif k.by_guid(of):
-                sc = memo.once(("scale", of), lambda: S.global_scale_of(k, t, of))
+            elif k.by_guid(target.guid):
+                sc = memo.once(("scale", target.guid), lambda: S.global_scale_of(k, t, target.guid))
                 scale_info = ["game", struct.pack("<f", sc).hex()]
             else:
                 scale_info = ["default"]
@@ -410,8 +408,6 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
     payload = {
         "format": CACHE_FORMAT,
         "kiln": CP.kiln_version(),
-        "tool_id": CP.tool_id(),
-        "game": [k.version, exe_sha256 or t.dump.get("exe_sha256")],
         "platform": sys.platform,
         "tool": tool_fp,
         "types": types_fingerprint(t, memo),
@@ -422,7 +418,7 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
         "name": eff_name,
         "stem": eff_stem,
         "subdir": subdir,
-        "own_materials": own_materials["mod"] if own_materials else None,
+        "own_materials": bool(own_materials),
         "material": material,
         "material_map": sorted(mmap.items()),
         "materials": mat_info,
@@ -436,6 +432,7 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
         "features": sorted(features),
         "mod": mod,
         "animated": animated,
+        "shaped_in_pose": bool(shaped_in_pose),
     }
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     return digest, external_specs
@@ -529,11 +526,6 @@ def _write_atomic(parent, name, data):
     raise OSError(f"no free temporary file name in {parent}")
 
 
-def _metadata_hash(doc):
-    # A corrupt entry can still parse as JSON. Cover the file-to-blob mapping, report and manifest rows too.
-    return hashlib.sha256(json.dumps(doc, separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
 class ModelCache:
     """Content-addressed on-disk cache of cooked models."""
 
@@ -562,11 +554,9 @@ class ModelCache:
             mpath = self._model_path(k)
             raw = _read_file_strict(mpath)
             doc = json.loads(raw.decode("utf-8"))
-            if not isinstance(doc, dict) or doc.pop("metadata_sha256", None) != _metadata_hash(doc):
-                return None
-        except (OSError, ValueError, RecursionError):
+        except (OSError, ValueError):
             return None
-        if doc.get("format") != CACHE_FORMAT or doc.get("key") != k:
+        if not isinstance(doc, dict) or doc.get("format") != CACHE_FORMAT or doc.get("key") != k:
             return None
         file_specs = doc.get("files")
         entries = doc.get("entries")
@@ -631,7 +621,7 @@ class ModelCache:
             return False
         try:
             file_specs = []
-            for rel, data in files.items():
+            for rel, data in sorted(files.items()):
                 sha = digest(data) if digest is not None else hashlib.sha256(data).hexdigest()
                 if written is None or (sha, len(data)) not in written:
                     bdir = _ensure_dir(self.root, "blobs", sha[:2])
@@ -670,7 +660,6 @@ class ModelCache:
                 "report": report,
                 "external": external,
             }
-            payload["metadata_sha256"] = _metadata_hash(payload)
             _write_atomic(mdir, f"{k}.json", json.dumps(payload, separators=(",", ":")).encode("utf-8"))
             return True
         except (OSError, ValueError, TypeError):
@@ -697,7 +686,7 @@ class ModelCache:
         except OSError:
             if lock_fd >= 0:
                 os.close(lock_fd)
-            return
+                lock_fd = -1
         try:
             self._prune_locked(time.time() if now is None else now)
         finally:

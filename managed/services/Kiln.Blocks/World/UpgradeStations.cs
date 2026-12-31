@@ -113,16 +113,21 @@ public static class UpgradeStation
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Offer(EntityId entity, UpgradeAction action, out string reason, OfferOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("UpgradeStation.Offer", System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+        {
+            reason = "the mod has unloaded";
+            return false;
+        }
         ArgumentNullException.ThrowIfNull(action);
         Services.RequireTickThread("UpgradeStation.Offer");
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
         UpgradeStations.Check(action, nameof(action));
         UpgradeStations.Require();
-        var mod = ModContext.CurrentMod;
         var station = UpgradeStations.StationOf(action, mod?.Info.Id, mod?.Info.Id ?? "code", "Upgrade", mod);
-        return Offers.TryAdd(entity, null, OfferVerbs.Use, a => _ = UpgradeStations.Use(a.Player, a.Entity, station), out reason, options);
+        return Offers.TryAddAs(mod, entity, null, OfferVerbs.Use, a => _ = UpgradeStations.Use(a.Player, a.Entity, station), out reason, options);
     }
 }
 
@@ -388,19 +393,16 @@ internal static class UpgradeStations
             Tell(player, "That item is no longer in your inventory.", false);
             return null;
         }
-        // Consume the offer before charging. A repeated pick can already be queued, and the next menu can fail.
+        // A second pick can already be in the inbox, even if sending the next menu fails.
         lock (Gate) Sessions.Remove(player.Value);
         var r = await Run(player, item, ses.S);
+        // Run already sent the result. A later menu failure must not tell the player the upgrade failed.
         try
         {
             if (r != null && ses.World == Lifecycle.ServerSession && CanChoose(player) && Near(player, ses.Station, ses.S.Range))
                 await OpenMenu(player, ses.Station, ses.S);
         }
-        catch (Exception e)
-        {
-            // Run already told the player the outcome, including any payment.
-            BlocksBridge.Log(LogLevel.Warn, $"blocks: upgrade: could not refresh the window for {player}: {e.Message}");
-        }
+        catch (Exception e) { BlocksBridge.Log(LogLevel.Warn, $"blocks: could not refresh the upgrade window for {player}. {e.Message}"); }
         return r;
     }
 
@@ -548,6 +550,7 @@ internal static class UpgradeNet
         ModContext.CurrentMod = null;  // Kiln's own channel, not a mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _channel = Network.Channel(UpgradeStations.ChannelName, UpgradeStations.ChannelVersion, required: false)
                 .Register<UpgradeNotice>(UpgradeNotice.Id, static (m, w) => UpgradeNotice.Encode(m, w),
                     static (ref NetReader r) => UpgradeNotice.Decode(ref r), static (m, _) => { if (!Client.IsHosting) UpgradeWindow.Toast(m); },
@@ -639,7 +642,11 @@ internal static class UpgradeWindow
         {
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own window
-            try { w = Ui.Window("Rarity upgrade", Draw, new UiWindowOptions { Width = 460, AutoResize = true }); }
+            try
+            {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                w = Ui.Window("Rarity upgrade", Draw, new UiWindowOptions { Width = 460, AutoResize = true });
+            }
             finally { ModContext.CurrentMod = outer; }
             lock (Gate) _window = w;
         }

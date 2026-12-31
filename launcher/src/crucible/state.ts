@@ -8,7 +8,8 @@ import * as api from "../api/commands";
 import type { CrucibleShareResult, GameId, KilnError, ProfileId } from "../api/commands";
 import { invalidateGame, qk } from "../api/hooks";
 import { t } from "../i18n";
-import { errorText, fmtBytes } from "../ui/format";
+import { addErrorWords, errorText, fmtBytes } from "../ui/format";
+import { linkedError } from "./linked";
 
 export const crk = {
   status: ["crucible_status"] as const,
@@ -98,7 +99,11 @@ export const useCrucibleUi = create<CrucibleUi>((set) => ({
 /** The share that runs now (or ran last), by profile: it outlives the popover (closing it keeps uploading). */
 export interface ShareRun {
   profileId: ProfileId; taskId: string | null; result: CrucibleShareResult | null; error: KilnError | null; copied: boolean | null; seen: boolean;
-  /** Replacing an anonymous link with a new account-owned link (kept across sign-in retries of this attempt). */
+  /** The mods this profile's pack links to instead of carrying, by kind/id (kept for "Update link"). */
+  link?: string[];
+  /** What the site did not take as a link, while the refusal's button puts one after the other right. */
+  notLinks?: string[];
+  /** Replacing an anonymous link with a new account-owned link (kept across sign-in/fix retries of this attempt). */
   newLink?: boolean;
 }
 export const useShareRun = create<{ runs: Record<string, ShareRun>; set: (r: ShareRun) => void; clear: (pid: string) => void }>((set) => ({
@@ -139,6 +144,9 @@ export function shareLimitOf(e: KilnError | null | undefined): "signIn" | "link"
 export const shareLine = (message: string | null | undefined): string =>
   message === "Crucible is checking the file" ? t("crucible.share.checking") : message ?? t("crucible.share.starting");
 
+// a server's windows and every toast say it in these words too
+addErrorWords(linkedError);
+
 /** Crucible's errors as a player reads them (DESIGN 1.6). `share`: the player was sharing (offline means their own
  *  connection, not a pack to ask a friend for). */
 export function crucibleError(e: unknown, share = false): string {
@@ -154,6 +162,9 @@ export function crucibleError(e: unknown, share = false): string {
     return t(`crucible.share.tooLarge.${why}`, { size: fmtBytes(d.bytes), limit: fmtBytes(d.limitBytes), fileLimit: fmtBytes(fileLimit) });
   }
   if (d.uploadUnconfirmed === true) return t("crucible.share.unconfirmed");
+  // (a pack's linked mods: which, and why, rather than the code's general sentence)
+  const linked = linkedError(k);
+  if (linked) return linked;
   switch (k.code) {
     case "not_found": return t("crucible.err.notFound");
     case "network": return share ? t("crucible.err.offlineShare") : t("crucible.err.offline");

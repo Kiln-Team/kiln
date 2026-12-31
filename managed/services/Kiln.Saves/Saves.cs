@@ -132,6 +132,33 @@ public sealed class WorldSavedEvent : KilnEvent
         : $"save failed ({Reason}, result {Result}{(TimedOut ? ", timed out" : "")})";
 }
 
+/// <summary>Posted once on the server tick thread when Kiln can no longer safely write this world's save.
+/// A single failed write that the game can retry does not raise this event. Read <see cref="Saves.SavingStopped"/>
+/// for a stop that happened before your mod loaded.</summary>
+public sealed class WorldSavingStoppedEvent : KilnEvent
+{
+    internal WorldSavingStoppedEvent(DateTimeOffset since, string reason)
+    {
+        Since = since.ToUniversalTime();
+        Reason = reason;
+    }
+
+    /// <summary>When world saving first stopped, in UTC.</summary>
+    public DateTimeOffset Since { get; }
+
+    /// <summary>Why the world cannot be saved safely.</summary>
+    public string Reason { get; }
+
+    /// <summary>A short label for this warning, never empty.</summary>
+    public string DisplayName => KilnText.T("saves.stopped_title") is { Length: > 0 } title ? title : Reason;
+
+    /// <summary>Kiln supplies the warning's label.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNameSource.Catalog;
+
+    /// <summary>The warning, time and reason for logs.</summary>
+    public override string ToString() => $"{DisplayName} at {Since:u} ({Reason})";
+}
+
 /// <summary>Fired on the tick thread once the server finished loading the world save (Forge's <c>LevelEvent.Load</c>).
 /// <see cref="WorldData"/> is already loaded (it is readable before this, from <c>OnLoad</c> on).</summary>
 /// <remarks>Thread: the tick thread (Pre). Not cancelable. Entities from the save appear over the next seconds;
@@ -301,6 +328,10 @@ public static class Saves
     /// <summary>Last save, interval, counters; null when unavailable.</summary>
     public static SaveStatus? Status => SavesRuntime.Ensure() ? SavesRuntime.ReadStatus() : null;
 
+    /// <summary>The first permanent stop of world saving in this session, or null while no stop is known.
+    /// The last successful world file remains on disk. Further changes to the world will be lost.</summary>
+    public static WorldSavingStoppedEvent? SavingStopped => SavesRuntime.SavingStopped;
+
     /// <summary>The player-storage persistence degradation reason, or null. A failed pending write or a bounded stage
     /// barrier timeout retains pairs in memory and retries on the next save; the next durable save clears this reason.</summary>
     public static string? PlayerStoragePersistenceFailure => SavesRuntime.Store.Storage.Failure;
@@ -324,7 +355,9 @@ public static class Saves
     /// for the next server start: kiln.saves applies it before the game opens its save (the files it replaces are kept
     /// in <c>kiln/backups/_before-restore-&lt;stamp&gt;</c>). Stop the server afterwards (it saves on the way out: that
     /// is fine, the restore replaces it). Returns the backup that will be restored. Throws InvalidOperationException while a
-    /// restore by the launcher or kilnctl that was cut short is still to be put right.</summary>
+    /// restore by the launcher or kilnctl that was cut short is still to be put right. A late call (code of a mod that already
+    /// unloaded: its thread, a timer or an await; or Kiln running a mod's code as it unloads) stages nothing: it gets the
+    /// same checks and the backup that would have been restored, and the staged restore stays as it was (since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     public static BackupInfo RestoreOnNextStart(string name) => SavesBackups.StageRestore(name);
 

@@ -17,8 +17,16 @@
 #           committed type dumps hold none of the registries' resource types, so no row resolves against them here; the
 #           full proof is regmap_check.py --exe against a copy of each game exe (regmap/README.md); views_check.py: regmap/views.json
 #           (the registry views' alias table) is well formed and pins no registry's name; tools/typegen/equip_bonus.py --check:
-#           EquipBonus.g.cs, gear_rows.g.h and the blocks schema's equipBonus enum are what tools/typegen/equip-bonus.json makes
+#           EquipBonus.g.cs, gear_rows.g.h and the blocks schema's equipBonus enum are what tools/typegen/equip-bonus.json makes.
+#           The registry freeze (tools/registrygen/freeze.py): registrygen.py --check also checks Kiln's declared registries
+#           (schema/registry/kiln) and holds the tree to the previous non-beta release tag, KILN_REGISTRY_BASELINE or an
+#           offline export in KILN_REGISTRY_BASELINE_DIR. Only legacy format 1 on 0.x may skip a missing baseline,
+#           so a rewritten ids.lock.json cannot drop an id, a history step or a stable contract; and
+#           tools/registrygen/tests/test_freeze.py's rule tests on fixtures (about a second; python3 and git only);
+#           tools/registrygen/declared_gen.py --check: Kiln's declared registries are compiled in as they are in the schemas
 #   pytests the Python rule tests of tools/replinspect (python3 -m unittest)
+#   usage   tools/launcher/test_usage_names.py (a second): launcher/src-tauri/usage/names.json, the only names the
+#           launcher's usage message may hold, is what tools/launcher/usage_names.py makes from the tree
 #   bundle  tools/release/test_stage_bundle.py: tools/package/stage.sh's sigdb + regmap step run on a minimal stage (no
 #           build, well under a second), judged by kilnctl bundle create's rule: every bundle path in exactly one
 #           component, regmap/common in core only, each side's regmap beside its sigdb, and every side's install
@@ -83,11 +91,9 @@
 #           report carries (the mods' own logs and their .log.old, the overlay start guard, the game's GPU lines, XHL-Core's host
 #           log, which compresses 100:1 and more) with the launcher's own builder, and runs the relay's zip check on its zip with
 #           node, so a file kind the relay would refuse fails here, not as "frostdev.io isn't answering" for players (12-06/12-07)
-#   crates  kiln-manage and kilnctl compile with the features the release builds them with, each alone (`cargo check`): the
-#           library without features, kilnctl. A build of several packages at once turns every package's features on for all
-#           of them, which hides a module that needs a feature it does not ask for (12-23, cook_ahead). About two minutes; no
-#           cargo on this machine = SKIPPED. First tools/launcher/test_one_library.py (a few seconds): the direct and the
-#           Nexus Mods launcher use the same build of the launcher's library, and only the direct one links the self-update
+#   crates  Check the release crates one at a time (`cargo check`) and compare the library features of both launcher programs.
+#           Building packages together unifies features and can hide a missing dependency (12-23, cook_ahead).
+#           About two minutes. Skipped when cargo is unavailable.
 #   native  NEVER RUN HERE, said on its own line so a PASSED is not read as covering them: the native host suites
 #           (native/**/tests/*_test.sh, test-*.sh and the run.sh drivers, a few CPU hours in all; a test-*.sh marked
 #           "kiln-suite: off" is not one of them) and the Rust tests (cargo test; kiln-manage
@@ -150,9 +156,13 @@ done
 # Left out (fail on the untouched tree): none today. Add "<name>" here with the reason when one has to be.
 skip_tests=()
 projects=("${gated[@]}" "$repo/managed/Kiln.Host/Kiln.Host.csproj" "${tests[@]}")
+# A project's path in check.slnx. Git Bash on Windows: the absolute Windows path (C:/...), because with $KILN_OUT on
+# another drive than the repo realpath gives ../../c/Users/... and dotnet reads that as E:\c\Users\... (MSB3202).
+# Elsewhere: relative to the solution, as before.
+slnpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else realpath --relative-to="$work" "$1"; fi; }
 {
   echo '<Solution>'
-  for p in "${projects[@]}"; do echo "  <Project Path=\"$(realpath --relative-to="$work" "$p")\" />"; done
+  for p in "${projects[@]}"; do echo "  <Project Path=\"$(slnpath "$p")\" />"; done
   echo '</Solution>'
 } >"$work/check.slnx"
 
@@ -185,14 +195,19 @@ fi
 
 # registry
 t=$SECONDS
-if python3 -I "$repo/tools/registrygen/registrygen.py" --check >"$work/registry.log" 2>&1 &&
+# the freeze's rule tests log apart: their own registrygen lines must not become the result line's summary
+rm -f "$work/registry-freeze.log"
+if python3 -I "$repo/tools/registrygen/registrygen.py" --check --release-baseline >"$work/registry.log" 2>&1 &&
+   python3 -I "$repo/tools/registrygen/tests/test_freeze.py" >"$work/registry-freeze.log" 2>&1 &&
+   python3 -I "$repo/tools/registrygen/declared_gen.py" --check >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/regmap_check.py" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/views_check.py" --root "$repo" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/typegen/equip_bonus.py" --check >>"$work/registry.log" 2>&1; then
-  result registry OK $((SECONDS - t)) "$(grep '^registrygen: ' "$work/registry.log" | tail -1 | sed 's/^registrygen: //'); regmap routing, record digests, the view alias table and the gear bonus table's outputs checked"
+  result registry OK $((SECONDS - t)) "$(grep '^registrygen: ' "$work/registry.log" | tail -1 | sed 's/^registrygen: //'); the freeze rules, regmap routing, record digests, the view alias table and the gear bonus table's outputs checked"
 else
-  result registry FAILED $((SECONDS - t)) "the registry schemas or the files made from them:"
+  result registry FAILED $((SECONDS - t)) "the registry schemas, the freeze rules or the files made from them:"
   head -40 "$work/registry.log"
+  [ -s "$work/registry-freeze.log" ] && grep -E '^(FAIL|ERROR|Traceback|AssertionError|FAILED)' "$work/registry-freeze.log" | head -20
   failed+=(registry)
 fi
 
@@ -204,6 +219,17 @@ else
   result pytests FAILED $((SECONDS - t)) "tools/replinspect rule tests:"
   grep -E -A8 '^(FAIL|ERROR):' "$work/pytests.log" | head -40
   failed+=(pytests)
+fi
+
+# usage: the list of Kiln's own names the launcher's usage message may hold, made from sigdb, schema/registry and the
+# public API records
+t=$SECONDS
+if python3 -I "$repo/tools/launcher/test_usage_names.py" >"$work/usage.log" 2>&1; then
+  result usage OK $((SECONDS - t)) "launcher/src-tauri/usage/names.json is current"
+else
+  result usage FAILED $((SECONDS - t)) "tools/launcher/test_usage_names.py (a stale list: python3 -I tools/launcher/usage_names.py):"
+  grep -E '^(FAIL|ERROR)|is stale|^  [+-] ' "$work/usage.log" | head -40
+  failed+=(usage)
 fi
 # bundle
 t=$SECONDS
@@ -460,16 +486,16 @@ if ! command -v cargo >/dev/null; then
 else
   t=$SECONDS bad=()
   python3 -I "$repo/tools/launcher/test_one_library.py" >"$work/crates.log" 2>&1 || bad+=("tools/launcher/test_one_library.py")
-  for args in "-p kiln-manage --lib" "-p kilnctl"; do
+  for args in "-p kiln-manage --lib" "-p kiln-mod-updates" "-p kiln-runtime-fetch --example runtime-pack" "-p kilnctl"; do
     read -ra argv <<<"$args"
     (cd "$repo" && cargo check --locked "${argv[@]}") >>"$work/crates.log" 2>&1 || bad+=("cargo check --locked $args")
   done
   if ((${#bad[@]})); then
     grep -E '^(error|AssertionError)' "$work/crates.log" | sort | uniq -c | head -10
-    result crates FAILED $((SECONDS - t)) "does not compile on its own features, or is not one library: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
+    result crates FAILED $((SECONDS - t)) "does not compile on its own features: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
     failed+=(crates)
   else
-    result crates OK $((SECONDS - t)) "kiln-manage without features, kilnctl; one launcher library"
+    result crates OK $((SECONDS - t)) "kiln-manage without features, kiln-mod-updates, runtime-pack, kilnctl, one launcher library"
   fi
 fi
 

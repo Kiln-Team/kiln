@@ -1238,6 +1238,45 @@ fn failed_undo_keeps_originals_in_recovery_staging_on_later_attempts() {
     assert_eq!(std::fs::read(recovery.join("previous/dinput8.dll")).unwrap(), original);
 }
 
+/// A cancel that cannot put everything back is not "canceled, the game is as it was": the launcher starts the game after
+/// that one, and never after this one.
+#[test]
+fn a_cancel_whose_undo_fails_is_a_half_installed_kiln_and_not_a_cancel() {
+    use kiln_manage::task::Progress;
+    struct Cancel { game: PathBuf, block: bool, now: bool }
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            if message == "installed kiln/kiln-core.dll" {
+                self.now = true;
+                if self.block {
+                    // what an antivirus that holds the new file does on Windows: it cannot be taken away
+                    std::fs::remove_file(self.game.join("kiln/kiln-core.dll")).unwrap();
+                    std::fs::create_dir_all(self.game.join("kiln/kiln-core.dll/held")).unwrap();
+                }
+            }
+        }
+        fn canceled(&self) -> bool {
+            self.now
+        }
+    }
+    let t = tmp("cancel-undo");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let half = |e: &kiln_manage::Error| e.detail.as_ref().is_some_and(|d| d["halfInstalled"] == true);
+    for block in [false, true] {
+        let g = t.0.join(format!("game-{block}"));
+        put(&g, "enshrouded.exe", b"MZ");
+        let e = install::install(&dirs, &client(&g), &b, &InstallOptions::default(), &mut Cancel { game: g.clone(), block, now: false }).unwrap_err();
+        if block {
+            assert_eq!((e.code, half(&e)), (ErrorCode::Io, true), "{e}");
+            assert!(e.message.contains("rollback incomplete"), "{e}");
+        } else {
+            assert_eq!((e.code, half(&e)), (ErrorCode::Canceled, false), "{e}");
+            assert!(!g.join("kiln/kiln-core.dll").exists());
+        }
+    }
+}
+
 /// An upgrade that is undone whole leaves no staging folder behind: the folders it made under `previous/` to move the
 /// old files aside are empty again, and an empty folder is no original to keep (it kept the new runtime's copy for good).
 #[test]
@@ -1267,6 +1306,165 @@ fn an_upgrade_undone_whole_leaves_no_staging_folder() {
     let left: Vec<String> = std::fs::read_dir(g.join("kiln")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.starts_with(".staging-")).collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// Stops an install at its new kiln/kiln-core.dll: `Cancel` cancels there and, with `block`, holds that file the way an
+/// antivirus does so the undo cannot take it away; `Kill` is the launcher closed or crashed right there (no undo at all).
+mod stopped {
+    use super::*;
+    use kiln_manage::launch::{self, LaunchMode, LaunchRequest};
+    use kiln_manage::task::Progress;
+
+    pub const AT: &str = "installed kiln/kiln-core.dll";
+
+    pub struct Cancel {
+        pub game: PathBuf,
+        pub block: bool,
+        pub now: bool,
+    }
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            if message == AT {
+                self.now = true;
+                if self.block {
+                    std::fs::remove_file(self.game.join("kiln/kiln-core.dll")).unwrap();
+                    std::fs::create_dir_all(self.game.join("kiln/kiln-core.dll/held")).unwrap();
+                }
+            }
+        }
+        fn canceled(&self) -> bool {
+            self.now
+        }
+    }
+
+    pub struct Kill;
+    impl Progress for Kill {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            if message == AT {
+                panic!("the launcher closed");
+            }
+        }
+    }
+
+    pub fn half(e: &kiln_manage::Error) -> bool {
+        e.detail.as_ref().is_some_and(|d| d["halfInstalled"] == true)
+    }
+
+    /// Kiln `a` installed whole in a fresh game folder, then `b` (another kiln-core.dll) bundled beside it.
+    pub fn updating(t: &Tmp) -> (DataDirs, GameInstall, PathBuf) {
+        let dirs = DataDirs::at(t.0.join("data"));
+        let g = t.0.join("game");
+        put(&g, "enshrouded.exe", b"MZ");
+        let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+        let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+        install::install(&dirs, &client(&g), &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+        (dirs, client(&g), b)
+    }
+
+    /// The update to `b` canceled at its kiln-core.dll, whose undo cannot put the old one back.
+    pub fn half_update(dirs: &DataDirs, inst: &GameInstall, b: &Path) {
+        let e = install::install(dirs, inst, b, &InstallOptions::default(), &mut Cancel { game: inst.path.clone(), block: true, now: false })
+            .unwrap_err();
+        assert!(half(&e), "{e}");
+    }
+
+    /// Each start with Kiln: refused with `detail.halfInstalled`, and nothing is started (no play-once flag is written).
+    pub fn refused(dirs: &DataDirs, inst: &GameInstall) {
+        let flag = || std::fs::read(inst.path.join("kiln/play-once.ini")).ok();
+        let before = flag();
+        for mode in [LaunchMode::Profile, LaunchMode::Once, LaunchMode::NoMods] {
+            let req = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
+            let e = launch::play_with(dirs, inst, &req, Some(&[]), &|_| panic!("started half of one Kiln and half of another ({mode:?})"))
+                .unwrap_err();
+            assert!(half(&e) && e.code == ErrorCode::Refused, "{mode:?}: {e}");
+            assert!(e.message.contains("Repair Kiln"), "{e}");
+        }
+        assert_eq!(flag(), before);
+    }
+
+    /// A start in `mode` that is not refused for a half-installed Kiln (it may still be refused for another reason).
+    pub fn not_refused(dirs: &DataDirs, inst: &GameInstall, mode: LaunchMode) {
+        let req = LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
+        if let Err(e) = launch::play_with(dirs, inst, &req, Some(&[]), &|_| Ok(())) {
+            assert!(!half(&e), "{mode:?}: {e}");
+        }
+    }
+}
+
+/// An update canceled with an old file not put back leaves half of one Kiln and half of another: Play refuses every
+/// start with Kiln, from any page and after a restart (the refusal is the game folder's, not the launcher's memory), and
+/// still lets the game start vanilla. Repair, the install again, ends it.
+#[test]
+fn play_refuses_a_kiln_an_update_left_half_installed_until_repair() {
+    use kiln_manage::launch::LaunchMode;
+    let t = tmp("half-play");
+    let (dirs, inst, b) = stopped::updating(&t);
+    stopped::half_update(&dirs, &inst, &b);
+    stopped::refused(&dirs, &inst);
+    stopped::not_refused(&dirs, &inst, LaunchMode::Vanilla);
+    // the antivirus lets go; Repair goes through
+    std::fs::remove_dir_all(inst.path.join("kiln/kiln-core.dll")).unwrap();
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(inst.path.join("kiln/kiln-core.dll")).unwrap(), b"core b");
+    for mode in [LaunchMode::Profile, LaunchMode::Once, LaunchMode::NoMods] {
+        stopped::not_refused(&dirs, &inst, mode);
+    }
+}
+
+/// A second try that is canceled and undone whole puts the folder back to what it was before that try: half installed,
+/// so Play still refuses, and the cancel says so.
+#[test]
+fn a_canceled_retry_over_a_half_installed_kiln_keeps_play_refused() {
+    let t = tmp("half-retry");
+    let (dirs, inst, b) = stopped::updating(&t);
+    stopped::half_update(&dirs, &inst, &b);
+    std::fs::remove_dir_all(inst.path.join("kiln/kiln-core.dll")).unwrap();
+    let e = install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut stopped::Cancel { game: inst.path.clone(), block: false, now: false })
+        .unwrap_err();
+    assert_eq!((e.code, stopped::half(&e)), (ErrorCode::Canceled, true), "{e}");
+    stopped::refused(&dirs, &inst);
+}
+
+/// The launcher closed or crashed while an update changed the game folder: nothing was undone, and Play refuses until
+/// an install goes through. A cancel that is undone whole, over a folder that was whole, leaves Play as it was.
+#[test]
+fn a_launcher_closed_during_an_install_leaves_play_refused() {
+    use kiln_manage::launch::LaunchMode;
+    let t = tmp("half-kill");
+    let (dirs, inst, b) = stopped::updating(&t);
+    let e = install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut stopped::Cancel { game: inst.path.clone(), block: false, now: false })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{e}");
+    stopped::not_refused(&dirs, &inst, LaunchMode::NoMods);
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut stopped::Kill)
+    }));
+    assert!(killed.is_err());
+    stopped::refused(&dirs, &inst);
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    stopped::not_refused(&dirs, &inst, LaunchMode::NoMods);
+}
+
+/// A receipt written since the stopped install is an install that went through (also one by a launcher older than the
+/// refusal): the refusal is over.
+#[test]
+fn a_receipt_written_since_a_stopped_install_ends_the_refusal() {
+    use kiln_manage::launch::LaunchMode;
+    let t = tmp("half-stale");
+    let (dirs, inst, b) = stopped::updating(&t);
+    stopped::half_update(&dirs, &inst, &b);
+    let mut r = install::read_receipt(&inst.path).unwrap().unwrap();
+    r.installer = Some("an older kiln-launcher".into());
+    kiln_manage::util::write_json_atomic(&inst.path.join("kiln/.install.json"), &r).unwrap();
+    stopped::not_refused(&dirs, &inst, LaunchMode::NoMods);
+}
+
+/// An error whose detail is not an object (a path, a line) keeps it and still says the Kiln is half installed.
+#[test]
+fn half_installed_keeps_a_detail_that_is_not_an_object() {
+    let e = install::half_installed(kiln_manage::Error::new(ErrorCode::Io, "x").with_detail(serde_json::json!("kiln/kiln-core.dll")));
+    let d = e.detail.unwrap();
+    assert_eq!((d["halfInstalled"].clone(), d["detail"].clone()), (serde_json::json!(true), serde_json::json!("kiln/kiln-core.dll")));
 }
 
 #[test]
@@ -3290,17 +3488,66 @@ fn uninstall_says_when_shroudforge_may_not_start_any_more() {
     assert!(report.warnings.iter().any(|w| w.contains("ShroudForge may not start")), "{report:?}");
 }
 
-/// A Kiln proxy at `dinput8.dll` that is not the receipt's (an update that stopped halfway, a build put there by hand) goes
-/// to the backups at the uninstall, also where nothing was there before Kiln: with it the game would still start Kiln.
+/// 1.0 half-installed state (`kiln/.install.changing`) beside ShroudForge 1.8.6+: Repair puts Kiln whole, keeps
+/// ShroudForge beside it, clears the half-installed mark, and never treats ShroudForge's file as a changed Kiln file.
 #[test]
-fn uninstall_leaves_no_other_kiln_proxy_that_starts_kiln() {
-    let t = tmp("newer-proxy-uninstall");
-    let dirs = DataDirs::at(t.0.join("data"));
-    let game = t.0.join("Enshrouded");
-    put(&game, "enshrouded.exe", b"MZ");
-    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
-    let inst = client(&game);
-    install::install(&dirs, &inst, &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+fn half_installed_update_with_shroudforge_beside_repairs_and_clears_mark() {
+    for layout in ["beside", "over-proxy", "starts-kiln"] {
+        let t = tmp(&format!("sf-half-repair-{layout}"));
+        let dirs = DataDirs::at(t.0.join("data"));
+        let game = t.0.join("Enshrouded");
+        put(&game, "enshrouded.exe", b"MZ");
+        let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+        let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+        let inst = client(&game);
+        let loader = sf_loader("1.9.0");
+        put(&game, "dinput8.dll", &loader);
+        sf_manifest(&game, "1.9.0", &loader);
+        install::install(&dirs, &inst, &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+        match layout {
+            "beside" => {}
+            "over-proxy" => put(&game, "dinput8.dll", &loader),
+            "starts-kiln" => {
+                std::fs::rename(game.join("dinput8.dll"), game.join("kiln-loader.dll")).unwrap();
+                std::fs::remove_file(game.join("shroudforge-loader.dll")).unwrap();
+                put(&game, "dinput8.dll", &loader);
+                put(&game, "dinput8-chain.ini", b"[Chain]\r\nkiln-loader.dll\r\n");
+            }
+            _ => unreachable!(),
+        }
+        // Simulate an interrupted update that could not put kiln-core.dll back
+        stopped::half_update(&dirs, &inst, &b);
+        std::fs::remove_dir_all(game.join("kiln/kiln-core.dll")).unwrap();
+        if layout == "starts-kiln" {
+            // Rollback restored ShroudForge + kiln-loader.dll; kiln-core.dll failed to roll back
+            let st = install::status(&dirs, &inst).unwrap();
+            assert!(st.half_installed && st.shroudforge_starts_kiln, "{layout}: {st:?}");
+            assert!(!st.modified.contains(&"dinput8.dll".to_string()), "{layout}: SF file must not count as Kiln's: {:?}", st.modified);
+            assert!(st.repair_blocked.is_none(), "{layout}: {:?}", st.repair_blocked);
+        } else {
+            assert!(install::status(&dirs, &inst).unwrap().half_installed, "{layout}");
+        }
+        stopped::refused(&dirs, &inst);
+
+        let (_, report) = install::install_report(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+        assert!(!report.changed_backed_up.contains(&"dinput8.dll".to_string()), "{layout}: {report:?}");
+        assert!(install::half_refusal(&game).is_none(), "{layout}: half mark cleared");
+        assert_eq!(kiln_manage::pe::classify_proxy(&game.join("dinput8.dll")).unwrap().kind, kiln_manage::pe::ProxyKind::Kiln);
+        assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), loader);
+        assert!(!game.join("kiln-loader.dll").exists());
+        assert_eq!(std::fs::read(game.join("kiln/kiln-core.dll")).unwrap(), b"core b");
+    }
+}
+
+/// An update that stopped halfway leaves the newer files, which differ from the receipt's. Uninstall keeps changed files,
+/// but not Kiln's `dinput8.dll`: with it the game would still start Kiln.
+#[test]
+fn uninstall_after_a_stopped_update_leaves_nothing_that_starts_kiln() {
+    let t = tmp("half-uninstall");
+    let (dirs, inst, b) = stopped::updating(&t);
+    stopped::half_update(&dirs, &inst, &b);
+    let game = inst.path.clone();
     let newer = kiln_proxy("0.2.0-dev+newer");
     put(&game, "dinput8.dll", &newer);
     let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
@@ -3308,5 +3555,55 @@ fn uninstall_leaves_no_other_kiln_proxy_that_starts_kiln() {
     assert!(!report.kept.contains(&"dinput8.dll".to_string()), "{report:?}");
     assert!(in_backups(&game, "dinput8.dll").contains(&newer), "the file is not lost");
     assert!(report.warnings.iter().any(|w| w.contains("so the game doesn't start Kiln any more")), "{report:?}");
-    assert!(install::read_receipt(&game).unwrap().is_none());
+    assert!(install::half_refusal(&game).is_none() && install::read_receipt(&game).unwrap().is_none());
+}
+
+/// Uninstalling a half-installed Kiln beside ShroudForge clears `kiln/.install.changing` and puts ShroudForge back as
+/// `dinput8.dll` (including when ShroudForge was installed after Kiln and a stopped update left newer Kiln bytes at
+/// `dinput8.dll`, or when ShroudForge starts `kiln-loader.dll` and must not count as a changed Kiln file).
+#[test]
+fn uninstall_half_installed_kiln_with_shroudforge_clears_mark_and_restores_shroudforge() {
+    // (a) ShroudForge installed after Kiln + stopped update left a different Kiln proxy at dinput8.dll + corrupt mark
+    {
+        let t = tmp("sf-half-uninstall-after");
+        let (dirs, game, inst, a) = sf_game(&t);
+        go(&dirs, &inst, &a);
+        let loader = sf_loader("1.9.0");
+        put(&game, "shroudforge-loader.dll", &loader);
+        put(&game, "dinput8-chain.ini", b"[Chain]\r\nshroudforge-loader.dll\r\n");
+        sf_manifest(&game, "1.9.0", &loader);
+        // Newer Kiln proxy bytes left by a stopped update, plus an unreadable half-installed mark
+        let newer_kiln = build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 0.2.0-dev+newer\0");
+        put(&game, "dinput8.dll", &newer_kiln);
+        put(&game, "kiln/.install.changing", b"not json");
+        assert!(install::half_refusal(&game).is_some());
+
+        let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+        assert!(install::half_refusal(&game).is_none(), "uninstall must clear the half-installed mark");
+        assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader);
+        assert!(!game.join("shroudforge-loader.dll").exists());
+        assert!(!game.join("dinput8-chain.ini").exists());
+        assert!(!report.kept.contains(&"dinput8.dll".to_string()), "{report:?}");
+        assert!(in_backups(&game, "dinput8.dll").contains(&newer_kiln));
+    }
+    // (b) ShroudForge starts kiln-loader.dll + half-installed mark: ShroudForge stays at dinput8.dll, never counted in kept
+    {
+        let t = tmp("sf-half-uninstall-first");
+        let (dirs, game, inst, a) = sf_game(&t);
+        go(&dirs, &inst, &a);
+        let loader = sf_loader("1.9.0");
+        std::fs::rename(game.join("dinput8.dll"), game.join("kiln-loader.dll")).unwrap();
+        put(&game, "dinput8.dll", &loader);
+        put(&game, "dinput8-chain.ini", b"[Chain]\r\nkiln-loader.dll\r\n");
+        sf_manifest(&game, "1.9.0", &loader);
+        put(&game, "kiln/.install.changing", b"not json");
+        assert!(install::half_refusal(&game).is_some());
+
+        let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+        assert!(install::half_refusal(&game).is_none(), "uninstall must clear the half-installed mark");
+        assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader);
+        assert!(!game.join("kiln-loader.dll").exists());
+        assert!(!game.join("dinput8-chain.ini").exists());
+        assert!(!report.kept.contains(&"dinput8.dll".to_string()), "ShroudForge's file must not count as a kept Kiln file: {report:?}");
+    }
 }

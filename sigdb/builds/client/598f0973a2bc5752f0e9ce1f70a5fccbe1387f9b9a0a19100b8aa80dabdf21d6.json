@@ -37,6 +37,11 @@
       "date": "2026-12-13",
       "evidence": "27234833 hosted server world, static vs 27235125. ColliderVolume signature and physics capture +416 match. Same box, contact buffer and skin bounds. No clearance guarantee. Live behavior pending."
     },
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867dc0 by entry and FrameReady caller. Stack target and result loads at 0x8681d7 identify its call to InnerRender 0xf7df0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
+    },
     "world.entity_incarnation": {
       "level": "static",
       "date": "2026-12-13",
@@ -59,9 +64,9 @@
     }
   },
   "declared": {
-    "symbols": 2332,
-    "constants": 2503,
-    "features": 505
+    "symbols": 2344,
+    "constants": 2520,
+    "features": 509
   },
   "features": {
     "abilities.attributes": true,
@@ -200,6 +205,7 @@
     "gamedata.perk_map_free": true,
     "gamedata.perk_map_layout": true,
     "gamedata.template_clones": true,
+    "gamedata.template_flags": true,
     "gamedata.template_span_layout": true,
     "gameplay.altar_actions": true,
     "gameplay.blueprint_material": true,
@@ -286,6 +292,7 @@
     "markers.game_visibility": true,
     "markers.map_delete": true,
     "markers.map_pin_color": true,
+    "markers.map_pin_size": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
     "models.chain2.readers": true,
@@ -357,6 +364,7 @@
     "render.camera": true,
     "render.capture_world": true,
     "render.gpu_frames": true,
+    "render.primary_frame": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -561,6 +569,7 @@
     "world.programs": true,
     "world.queue": true,
     "world.read_other": true,
+    "world.relevance_range": true,
     "world.rider_fall_guard": true,
     "world.rider_realm": true,
     "world.rider_teleport": true,
@@ -1311,6 +1320,8 @@
     "quests/QuestRewardPaid": "0x420cd5",
     "quests/StaticPlayerFind": "0x1249c00",
     "quests/StaticWorldFind": "0x1249d30",
+    "render/PrimaryFrame": "0x867dc0",
+    "render/PrimaryFrame.PrimaryViewCall": "0x8681d7",
     "render/UploadHeapAlloc": "0xfeacb0",
     "render/client.CameraWritten": "0x3b4108",
     "repl/AckReceive": "0x9ccdb0",
@@ -2036,6 +2047,8 @@
     "world/ReadOther": "0x9b9880",
     "world/RegisterAllPrograms": "0x4b30b0",
     "world/RegisterProgram": "0x9e9ad0",
+    "world/RelevanceAvx2": "0xa2af50",
+    "world/RelevanceScalar": "0xa2ad20",
     "world/ResolveAccess": "0xa090d0",
     "world/ResolveEvents": "0x990f00",
     "world/ResolveSingletons": "0x991260",
@@ -2568,8 +2581,13 @@
     "gamedata/span.inline_cap": "0x53020",
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
+    "gamedata/tinfo.always_relevant": "0xa4",
+    "gamedata/tinfo.far_culling": "0xa5",
+    "gamedata/tinfo.omit_transform": "0xa7",
     "gamedata/tmpl.array": "0x280",
     "gamedata/tmplres.comp_count": "0x14",
+    "gamedata/tmplres.far_culling": "0xa",
+    "gamedata/tmplres.omit_transform": "0xb",
     "gamedata/ts.span_alloc": "0x215388",
     "gamedata/ts.span_arena": "0x215368",
     "gamedata/ts.span_grow": "0x215380",
@@ -2886,12 +2904,14 @@
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
     "markers/entry.label_len": "0x58",
+    "markers/entry.own_pin": "0x88",
     "markers/entry.position": "0x10",
     "markers/entry.size": "0xa0",
     "markers/entry.tag": "0x8",
     "markers/entry.type": "0x30",
     "markers/entry.visibility": "0x34",
     "markers/entry.z": "0x20",
+    "markers/item.size": "0x40",
     "markers/labels.capacity_offset": "0x3c2030",
     "markers/labels.count": "0x3c2028",
     "markers/list.capacity": "0x400",
@@ -4487,6 +4507,14 @@
     "world/layout.offsets": "0x84",
     "world/layout.strides": "0xa84",
     "world/lifetime.emplace_inserted": "0x8",
+    "world/observer.hot_x": "0xc",
+    "world/observer.hot_z": "0x10",
+    "world/observer.normal_radius": "0x18",
+    "world/observer.pos_z": "0x8",
+    "world/observer.slot": "0x14",
+    "world/observer.stride": "0x20",
+    "world/observers.count": "0x204",
+    "world/observers.entries": "0x4",
     "world/programs.count": "0xe18b50",
     "world/programs.max": "0x380",
     "world/programs.names": "0x746360",
@@ -4511,6 +4539,7 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/relmasks.pred_inv": "0x4",
     "world/scene_cell.size": "0x100",
     "world/send_state.factor": "0x125844",
     "world/send_state.player": "0x4",
@@ -4535,6 +4564,7 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
+    "world/track.flags": "0xd",
     "world/world.may_finalize": "0xe19558",
     "worldtables/alloc.alloc": "0x8",
     "worldtables/alloc.free": "0x10",
@@ -5078,6 +5108,20 @@
       },
       "features": {
         "crafting.build_ui": "static"
+      }
+    },
+    "calls": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame caller and player view call resolved offline.",
+      "symbols": {
+        "@render/PrimaryFrameCaller": "static",
+        "render/PrimaryFrame": "static",
+        "render/PrimaryFrame.PrimaryViewCall": "static"
+      },
+      "constants": {},
+      "features": {
+        "render.primary_frame": "static"
       }
     },
     "camera": {
@@ -6656,6 +6700,7 @@
         "@gamedata/RegisterTemplateInfo.comp_count1": "static",
         "@gamedata/RegisterTemplateInfo.comp_count2": "static",
         "@gamedata/RegisterTemplateInfo.fields": "static",
+        "@gamedata/RegisterTemplateInfo.flags": "static",
         "@gamedata/RegisterTemplateInfo.span1": "static",
         "@gamedata/RegisterTemplateInfo.span2": "static",
         "@gamedata/SpanArenaAlloc.fast": "static",
@@ -6689,8 +6734,13 @@
         "gamedata/span.inline_cap": "static",
         "gamedata/tarr.cap": "static",
         "gamedata/tarr.count": "static",
+        "gamedata/tinfo.always_relevant": "static",
+        "gamedata/tinfo.far_culling": "static",
+        "gamedata/tinfo.omit_transform": "static",
         "gamedata/tmpl.array": "static",
         "gamedata/tmplres.comp_count": "static",
+        "gamedata/tmplres.far_culling": "static",
+        "gamedata/tmplres.omit_transform": "static",
         "gamedata/ts.span_alloc": "static",
         "gamedata/ts.span_arena": "static",
         "gamedata/ts.span_grow": "static"
@@ -6701,6 +6751,7 @@
         "gamedata.perk_map_free": "static",
         "gamedata.perk_map_layout": "static",
         "gamedata.template_clones": "static",
+        "gamedata.template_flags": "static",
         "gamedata.template_span_layout": "static"
       }
     },
@@ -7678,11 +7729,13 @@
         "@markers/CanvasItem.draw": "static",
         "@markers/Crosshair.title": "static",
         "@markers/CustomPins.color": "static",
+        "@markers/CustomPins.own": "static",
         "@markers/Entry": "static",
         "@markers/EntryStride": "static",
         "@markers/EntryType": "static",
         "@markers/ListCapacity": "static",
         "@markers/MapIconDraw.color": "static",
+        "@markers/MapIconDraw.size": "static",
         "@markers/MapName.order": "static",
         "markers/Clear": "static",
         "markers/MapIconDraw": "static",
@@ -7697,12 +7750,14 @@
         "markers/entry.label": "static",
         "markers/entry.label_hash": "static",
         "markers/entry.label_len": "static",
+        "markers/entry.own_pin": "static",
         "markers/entry.position": "static",
         "markers/entry.size": "static",
         "markers/entry.tag": "static",
         "markers/entry.type": "static",
         "markers/entry.visibility": "static",
         "markers/entry.z": "static",
+        "markers/item.size": "static",
         "markers/labels.capacity_offset": "static",
         "markers/labels.count": "static",
         "markers/list.capacity": "static",
@@ -7718,6 +7773,7 @@
         "markers.client_map": "static",
         "markers.client_map_steps": "static",
         "markers.map_pin_color": "static",
+        "markers.map_pin_size": "static",
         "markers.map_tooltip_text": "static"
       }
     },
@@ -8493,6 +8549,27 @@
         "players.skill_knowledge": "static",
         "players.skills": "static",
         "players.xp_gained": "static"
+      }
+    },
+    "queries-client-ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "symbols": {
+        "@queries/ClientRay.cast": "static",
+        "@queries/ClientRay.filter": "static",
+        "@queries/ClientRay.reader": "static",
+        "@queries/ClientRay.system": "static",
+        "queries/ClientRayCast": "static",
+        "queries/ClientRayFilter": "static"
+      },
+      "constants": {
+        "queries/ray.lock": "static",
+        "queries/ray.physics": "static",
+        "queries/ray.scene": "static"
+      },
+      "features": {
+        "queries.client_ray": "static"
       }
     },
     "queries-ground": {
@@ -11680,25 +11757,32 @@
         "ui.world_faces.depth": "static"
       }
     },
-    "queries-client-ray": {
+    "world-relevance": {
       "level": "static",
-      "date": "2026-12-29",
-      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "date": "2026-12-24",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "@queries/ClientRay.cast": "static",
-        "@queries/ClientRay.filter": "static",
-        "@queries/ClientRay.reader": "static",
-        "@queries/ClientRay.system": "static",
-        "queries/ClientRayCast": "static",
-        "queries/ClientRayFilter": "static"
+        "@world/ObserverList.radii": "static",
+        "@world/RelevanceScalar.body": "static",
+        "@world/RelevanceScalar.entry": "static",
+        "@world/RelevanceScalar.stride": "static",
+        "world/RelevanceAvx2": "static",
+        "world/RelevanceScalar": "static"
       },
       "constants": {
-        "queries/ray.lock": "static",
-        "queries/ray.physics": "static",
-        "queries/ray.scene": "static"
+        "world/observer.hot_x": "static",
+        "world/observer.hot_z": "static",
+        "world/observer.normal_radius": "static",
+        "world/observer.pos_z": "static",
+        "world/observer.slot": "static",
+        "world/observer.stride": "static",
+        "world/observers.count": "static",
+        "world/observers.entries": "static",
+        "world/relmasks.pred_inv": "static",
+        "world/track.flags": "static"
       },
       "features": {
-        "queries.client_ray": "static"
+        "world.relevance_range": "static"
       }
     }
   }

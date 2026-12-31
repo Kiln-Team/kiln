@@ -251,7 +251,7 @@ pub fn remove(entries: &[String], all_versions: bool, force: bool, settings: boo
         }
     }
     let said = |r: &kiln_manage::library::LibraryRef| format!("{} {} {}", r.kind.as_str(), r.id, r.version);
-    // kiln_manage::proc reads /proc, or Windows' process list: on a Mac it finds nothing, so nothing refuses there
+    // On macOS the Library's write guard needs explicit --game-closed consent.
     if cfg!(target_os = "macos") {
         println!("note     kilnctl can't tell on a Mac whether the game runs: close Enshrouded before you remove a mod");
     }
@@ -344,7 +344,7 @@ pub fn delete(profile: &str) -> Result<i32> {
         }
         let once = g.path.join(kiln_manage::paths::game::PROFILE_ONCE);
         if g.kind == game::GameKind::Client && once.try_exists()?
-            && (playonce::reads_once_profile(&g.path, false, util::now_unix()) || proc::find_exe(&g.path, &g.exe).km()?.is_some())
+            && (playonce::reads_once_profile(&g.path, false, util::now_unix()) || proc::check_game(g).km()?.is_some())
             && util::read_json::<kiln_manage::profile::ProfileFile>(&once).km()?.is_some_and(|f| f.id == p.id)
         {
             active.push(format!("{} (play-once)", g.id));

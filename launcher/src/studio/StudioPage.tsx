@@ -1,15 +1,17 @@
-// Pack Studio (DESIGN 3): the creator's tool for Crucible packs, desktop only (the Deck installs Studio-made packs like any
+// Pack Studio (DESIGN 3): standalone data packs and Crucible packs, desktop only (the Deck installs Studio-made packs like any
 // other). /studio lists the packs and starts a new one from a profile (or empty); /studio/:packId/:tab is one pack with
 // its tabs: Mods, Settings, Data, Load order, Test, Credits, Publish.
 import { lazy, Suspense, useState } from "react";
-import { Navigate, NavLink, useNavigate, useParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { Navigate, NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { ProfileId, Studio } from "../api/commands";
-import { useGame, useProfiles } from "../api/hooks";
+import { qk, useGame, useLibrary, useProfile, useProfiles } from "../api/hooks";
 import { useT } from "../i18n";
 import { Button, ConfirmDanger, EmptyState, Field, Page, PageHeader, Select, Spinner, TextInput, fmtAgo, toast } from "../ui";
 import { useCrucibleStatus } from "../crucible/state";
+import { pairsListed } from "../shell/pairs";
+import { packRows } from "./pairs";
 import COVER from "../assets/crucible/cover-forge.webp";
 import EMPTY from "../assets/crucible/empty.webp";
 import MARK from "../assets/crucible/mark-64.png";
@@ -21,12 +23,24 @@ import TestTab from "./TestTab";
 import CreditsTab from "./CreditsTab";
 import PublishTab from "./PublishTab";
 import "./studio.css";
+import { DatapackShelf } from "./datapack/Shelf";
+
+const DatapackPage = lazy(() => import("./datapack/DatapackPage"));
 
 const DataTab = lazy(() => import("./data/DataTab"));
 
 export default function StudioPage() {
   const status = useCrucibleStatus();
   const { packId, tab } = useParams();
+  const [params] = useSearchParams();
+  const draftKey = !packId && params.get("datapack");
+  // Standalone authoring also opens from the command palette when the build has no Crucible.
+  if (draftKey) return (
+    <Suspense fallback={<Page><Spinner /></Page>}>
+      <CatalogUpkeep />
+      <DatapackPage key={draftKey} draftKey={draftKey} back={status.data?.enabled ? "/studio" : "/studio?datapack=list"} />
+    </Suspense>
+  );
   // a deep link waits for Crucible's status: only a known "off" leaves the Studio
   if (status.isLoading) return <Page><Spinner /></Page>;
   if (status.data?.enabled !== true) return <Navigate to="/" replace />;
@@ -51,10 +65,21 @@ function StudioIndex() {
   const list = useStudioList();
   const [creating, setCreating] = useState(false);
   const packs = list.data ?? [];
+  // a mod and its settings part count as one mod here, as in the pack's own list
+  const lib = useLibrary(null);
+  const profiles = useQueries({ queries: packs.map((p) => ({ queryKey: qk.profile(p.profile), queryFn: () => api.profileGet(p.profile), retry: false })) });
+  const count = (mods: number, i: number) => mods - pairsListed(lib.data, profiles[i]?.data);
   return (
     <Page wide>
-      <PageHeader title={t("studio.title")} sub={t("studio.sub")} meta={<img src={MARK} alt="" width={22} height={22} className="kst-mark" />}
-        actions={<Button variant="primary" onClick={() => setCreating(true)} data-testid="studio-new">{t("studio.new")}</Button>} />
+      <PageHeader title={t("studio.title")} meta={<img src={MARK} alt="" width={22} height={22} className="kst-mark" />} />
+      <DatapackShelf />
+      <div className="kst-row kst-between kdp-packs">
+        <div>
+          <h2 className="kst-h3">{t("studio.match.crucible")}</h2>
+          <p className="kst-p kst-dim">{t("studio.sub")}</p>
+        </div>
+        <Button variant="primary" onClick={() => setCreating(true)} data-testid="studio-new">{t("studio.new")}</Button>
+      </div>
       {creating && <NewPack onClose={() => setCreating(false)} />}
       {list.isLoading ? <Spinner /> : packs.length === 0 && !creating ? (
         <div className="kst-empty" data-testid="studio-empty">
@@ -64,13 +89,13 @@ function StudioIndex() {
         </div>
       ) : (
         <ul className="kst-packs" data-testid="studio-packs">
-          {packs.map((p) => (
+          {packs.map((p, i) => (
             <li key={p.id}>
               <NavLink to={"/studio/" + encodeURIComponent(p.id) + "/mods"} className="kst-pack" data-testid={"studio-pack-" + p.id}>
                 <span className="kst-pack-cover" style={{ backgroundImage: "url(" + COVER + ")" }} aria-hidden />
                 <span className="kst-pack-text">
                   <span className="kst-pack-name">{p.name}</span>
-                  <span className="kst-pack-sub" data-menu-copy={p.version}>{t("studio.packLine", { version: p.version, count: p.mods, ago: fmtAgo(p.updated) })}</span>
+                  <span className="kst-pack-sub" data-menu-copy={p.version}>{t("studio.packLine", { version: p.version, count: count(p.mods, i), ago: fmtAgo(p.updated) })}</span>
                   {p.published && <span className="kst-pack-pub" data-menu-copy={p.published.code ?? undefined}>{p.published.visibility === "public" ? t("studio.state.public") : t("studio.state.link")}{p.published.code ? " · " + p.published.code : ""}</span>}
                 </span>
               </NavLink>
@@ -126,6 +151,8 @@ function StudioPack({ packId, tab }: { packId: string; tab: StudioTab }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [del, setDel] = useState(false);
+  const lib = useLibrary(null);
+  const profile = useProfile(q.data?.source.profile);
   if (q.isLoading) return <Page><Spinner /></Page>;
   if (q.error || !q.data) return <Page><EmptyState title={t("studio.missing")} hint={api.toKilnError(q.error).message} action={<Button onClick={() => nav("/studio")}>{t("studio.back")}</Button>} /></Page>;
   const st: Studio = q.data;
@@ -138,7 +165,7 @@ function StudioPack({ packId, tab }: { packId: string; tab: StudioTab }) {
   return (
     <Page wide>
       <PageHeader title={s.name} meta={<span className="kst-meta" data-testid="studio-state">{state}</span>}
-        sub={st.profileName ? t("studio.packSub", { version: s.version, profile: st.profileName, count: st.mods.length }) : t("studio.profileGone")}
+        sub={st.profileName ? t("studio.packSub", { version: s.version, profile: st.profileName, count: packRows(st.mods, lib.data, profile.data).length }) : t("studio.profileGone")}
         actions={<>
           <Button variant="ghost" onClick={() => nav("/studio")}>{t("studio.allPacks")}</Button>
           <Button variant="ghost" onClick={() => setDel(true)} data-testid="studio-delete">{t("common.delete")}</Button>
@@ -153,7 +180,7 @@ function StudioPack({ packId, tab }: { packId: string; tab: StudioTab }) {
       <div className="kst-body">
         {tab === "mods" && <ModsTab studio={st} gameId={game?.id ?? null} />}
         {tab === "settings" && <SettingsTab studio={st} gameId={game?.id ?? null} />}
-        {tab === "data" && <Suspense fallback={<Spinner />}><DataTab studio={st} gameId={game?.id ?? null} /></Suspense>}
+        {tab === "data" && <Suspense fallback={<Spinner />}><DataTab packId={packId} mods={st.mods} /></Suspense>}
         {tab === "order" && <OrderTab studio={st} />}
         {tab === "test" && <TestTab studio={st} gameId={game?.id ?? null} />}
         {tab === "credits" && <CreditsTab studio={st} />}

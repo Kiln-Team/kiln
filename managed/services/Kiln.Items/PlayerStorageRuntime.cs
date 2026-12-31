@@ -63,19 +63,32 @@ internal static unsafe class PlayerStorageRuntime
         return storage;
     }
 
+    // Tick thread only. Retry a refused deferred registration or replace the list of one of Kiln's own
+    // slots (the cosmetic glider, the cloak) in place.
+    // A failed refresh (including an older DLL refusing the flag) must leave the old registration usable.
+    internal static void RefreshShared(PlayerStorage storage)
+    {
+        if (storage.FullKey is not (CosmeticGliderSlot.StorageKey or CloakSlot.StorageKey) || storage.Mod is not { Alive: true }) return;
+        var t = StorageNative.T;
+        if (t == null) throw ServiceCaps.Unavailable(PlayerStorage.Capability);
+        TakeNative(t, storage, throwing: true, refresh: storage.Handle != 0);
+    }
+
     // kiln.items.storage takes the registration; throwing: the caller's mistakes as exceptions, else noted on the storage
-    private static bool TakeNative(StorageNative.Table* t, PlayerStorage storage, bool throwing)
+    private static bool TakeNative(StorageNative.Table* t, PlayerStorage storage, bool throwing, bool refresh = false)
     {
         uint categories, flags;
         uint[] ids;
         try
         {
-            (categories, flags, ids) = storage.Filter.Compile(storage.Filter.NeedsCatalog ? Items.All : []);
+            (categories, flags, ids) = storage.Filter.Compile(storage.Filter.NeedsCatalog ? Items.All : [],
+                allowNoMatches: storage.FullKey == CloakSlot.StorageKey);
         }
         catch (Exception e) when (!throwing)
         {
             return Refuse(storage, $"its filter: {e.Message}");
         }
+        if (refresh && ids.AsSpan().SequenceEqual(storage.CompiledItems)) return true;
         var key = Encoding.UTF8.GetBytes(storage.FullKey);
         int rc;
         uint handle = 0;
@@ -88,6 +101,7 @@ internal static unsafe class PlayerStorageRuntime
                 Slots = (uint)storage.Slots,
                 Key = new NativeStr { Ptr = pk, Len = (nuint)key.Length },
                 Death = (uint)storage.Death,
+                Flags = refresh ? StorageNative.RefreshGliders : 0,
                 Filter = new StorageNative.Filter
                 {
                     Size = (uint)sizeof(StorageNative.Filter), Categories = categories, Flags = flags, IdCount = (uint)ids.Length,
@@ -100,6 +114,7 @@ internal static unsafe class PlayerStorageRuntime
         {
             storage.CompiledItems = ids;
             storage.Handle = handle;
+            storage.Refusal = null;
             return true;
         }
         var why = rc switch

@@ -31,6 +31,13 @@ public sealed class OldCallShapesTests
                 UiCharacterPreview localPreview = Ui.CreateCharacterPreview(256, 384);
                 var createLocalPreview = Ui.CreateCharacterPreview;
                 Func<int, int, UiCharacterPreview> typedLocalPreview = Ui.CreateCharacterPreview;
+                // Ui.OpenWheel keeps its inferred method group, the empty list and labels with an inferred callback
+                // (a wheel whose entries have entries of their own is Ui.OpenWheelTree).
+                var openWheel = Ui.OpenWheel;
+                UiWheel? noWheel = Ui.OpenWheel([]);
+                UiWheel? noWheelEither = Ui.OpenWheel([], pick => { int index = pick; }, null);
+                UiWheel? wheel = Ui.OpenWheel(["Wolf", "Fox"], pick => { int index = pick; }, new UiWheelOptions { Title = "Pets" });
+                _ = (openWheel, noWheel, noWheelEither, wheel);
                 // a one-overload group has a natural delegate type
                 var destroy = Spawn.Destroy;
                 Func<EntityId, bool> destroy2 = Spawn.Destroy;
@@ -146,6 +153,40 @@ public sealed class OldCallShapesTests
     }
 
     [Fact]
+    public void Ui_OpenWheel_stays_one_method_and_OpenWheelTree_takes_entries_written_in_place()
+    {
+        var errors = Errors("""
+            using System;
+            using System.Collections.Generic;
+            using Kiln;
+
+            static class WheelCallShapes
+            {
+                static void Shapes()
+                {
+                    var labels = Ui.OpenWheel;
+                    var tree = Ui.OpenWheelTree;
+                    UiWheel? a = labels(["Wolf"], null, null);
+                    UiWheel? b = tree([new() { Label = "Wolf" }], null, null);
+                    UiWheel? c = Ui.OpenWheelTree([new() { Label = "Pets", Children = [new() { Label = "Wolf" }] }], pick => { IReadOnlyList<int> path = pick.Path; });
+                    UiWheel? d = Ui.OpenWheelTree([]);
+                    _ = (a, b, c, d);
+                }
+            }
+            """);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+        foreach (var name in new[] { nameof(Ui.OpenWheel), nameof(Ui.OpenWheelTree) })
+            Assert.Single(typeof(Ui).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly), m => m.Name == name);
+    }
+
+    [Fact]
+    public void StationMenus_keeps_its_shipped_method_groups_and_adds_DefineForNpc_and_LayersForNpc()
+    {
+        foreach (var name in new[] { nameof(StationMenus.Define), nameof(StationMenus.Layers), nameof(StationMenus.Find), nameof(StationMenus.DefineForNpc), nameof(StationMenus.LayersForNpc) })
+            Assert.Single(typeof(StationMenus).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly), m => m.Name == name);
+    }
+
+    [Fact]
     public void Dropdown_and_ConfigEntry_keep_their_legacy_call_shapes_alongside_setting_previews()
     {
         var errors = Errors("""
@@ -187,7 +228,7 @@ public sealed class OldCallShapesTests
         foreach (var raw in File.ReadLines(file))
         {
             var line = raw.Trim();
-            // an experimental member's line starts with its diagnostic id ([KILNX002]static Kiln.NativeTaming.PetStep(...)):
+            // an experimental member's line starts with its diagnostic id ([KILNX001]static Kiln.Time.ResetWeather()):
             // it is a shipped overload all the same
             if (line.StartsWith("[KILNX", StringComparison.Ordinal) && line.IndexOf(']') is var close and > 0) line = line[(close + 1)..];
             foreach (var prefix in (string[])["static ", "virtual ", "abstract ", "override ", "const ", "readonly "])
@@ -348,6 +389,49 @@ public sealed class OldCallShapesTests
             }
             """);
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
+
+    [Fact]
+    public void Player_HoldActions_keeps_its_legacy_method_group_and_adds_HoldActionsWith()
+    {
+        var errors = Errors("""
+            using System;
+            using Kiln;
+
+            static class PlayerActionHoldCallShapes
+            {
+                static void Shapes(Player player)
+                {
+                    // Shipped HoldActions keeps its single overload and natural delegate type.
+                    var legacyHold = player.HoldActions;
+                    Func<PlayerActions, PlayerActionHold> typedLegacy = player.HoldActions;
+                    PlayerActionHold h1 = legacyHold(PlayerActions.Movement | PlayerActions.Glider);
+                    _ = typedLegacy(PlayerActions.Attack | PlayerActions.Cast | PlayerActions.Block | PlayerActions.UseItem);
+
+                    // New HoldActionsWith has its own distinct method group and natural delegate type.
+                    var holdWith = player.HoldActionsWith;
+                    Func<PlayerActions, PlayerActionHoldOptions?, PlayerActionHold> typedWith = player.HoldActionsWith;
+                    PlayerActionHold h2 = holdWith(PlayerActions.All, new PlayerActionHoldOptions { InProgress = PlayerActionHoldInProgress.Cut });
+                    PlayerActionHold h3 = player.HoldActionsWith(PlayerActions.Attack);
+                    PlayerActions held = h2.Actions;
+                    PlayerActionHoldInProgress mode = h2.InProgress;
+                    _ = (h1, h2, h3, typedWith, held, mode);
+                }
+            }
+            """);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+
+        var legacyOverloads = typeof(Player)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => m.Name == nameof(Player.HoldActions))
+            .ToArray();
+        Assert.Single(legacyOverloads);
+
+        var withOverloads = typeof(Player)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => m.Name == nameof(Player.HoldActionsWith))
+            .ToArray();
+        Assert.Single(withOverloads);
     }
 
     [Theory]

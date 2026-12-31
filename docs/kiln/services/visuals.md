@@ -1,6 +1,6 @@
 # kiln.visuals / Kiln.Visuals: equipment and glider visual overrides
 
-Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). Since 0.2.0-dev.33.17 five body slots tint a character's skin, eyebrows and eyes and change or colour its hair and beard ([Body slots](#body-slots-since-020-dev3317-experimental-kilnx037)); the character's saved look is [Appearance](appearance.md). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
+Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). Since 0.2.0-dev.33.17 five body slots tint a character's skin, eyebrows and eyes and change or colour its hair and beard ([Body slots](#body-slots-since-020-dev3317)); the character's saved look is [Appearance](appearance.md). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
 
 | Part | Where | What |
 |---|---|---|
@@ -39,6 +39,16 @@ if (Visuals.Available)
 - **Change notifications**: `Visuals.EffectiveChanged` fires on the server tick thread only when the winning server-authoritative override for `(entity, slot)` actually changes (including on `Set`, `Clear`, `ClearAll`, player departure, entity despawn, and mod unload). Lower-priority edits hidden behind a higher-priority winner fire no event and send no network delta.
 - **Vanilla client compatibility**: `MainHand`, `Shield`, and `Glider` spawn server-replicated entities, so both vanilla and Kiln clients see swapped weapons, swapped or hidden shields, and swapped gliders. Armour overrides render on Kiln clients via `kiln:visuals` v1 while vanilla clients continue to see the real equipped or native vanity armour cleanly.
 - **Shield hide and animation stance**: Hiding `VisualSlot.Shield` sets the shield hide bit in `VisualEquipmentMask` without clearing `resolved[Shield].itemInfo`, preserving `SingleAndShield` idle and block stances.
+
+## What a player is seen in (since 1.0)
+
+`Visuals.Seen(player, slot)` answers what a player is seen in right now: the item, the entity that is drawn, and where to play an
+effect on it. `SeenGearChangedEvent` tells when it changes. A mod's look counts before the vanity piece, and the vanity piece
+before the armour. It works on a server for every player and on a client for the own player and those it has near. An open wing is
+an entity of its own with five slots; a weapon and a shield have none, so `AttachTo` names the player and the part of the body
+they hang on. `Empty` (nothing is there) and `Unknown` (it can't be read now) are two answers. Nothing is watched while no mod
+listens. `SeenGear.Is("Armor_T0_Fur_Chest")` says whether it is a certain piece, by name or id, on a server and a client alike;
+`DisplayName` (never empty) and `Name` (the internal one) say what it is called. The page [effects on what a player wears](../modding/worn-effects.md) has the slots, the wing and an example.
 
 ## Villagers and NPCs
 
@@ -80,9 +90,9 @@ if (Visuals.Available)
 
 ## Colours (since 0.2.0-dev.32.35)
 
-Every armour piece, shield and weapon is drawn with three tint colours, the colour combination its dye gives it. A slot
-or an item can now have its own three colours instead. `VisualColors` holds them (`Color0`, `Color1`, `Color2`, each a
-`Kiln.Color`; `VisualColors.All(color)` gives one colour to all three).
+A material can have up to three dye channels. A slot or an item can have its own three colours.
+`VisualColors` holds them (`Color0`, `Color1`, `Color2`, each a `Kiln.Color`). Use `VisualColors.All(color)`
+to give one colour to all three.
 
 ```csharp
 var teal = new VisualColors(new Color(16, 128, 144), new Color(32, 48, 64), new Color(230, 220, 200));
@@ -108,6 +118,58 @@ if (Visuals.ColorsAvailable && Capabilities.Is("saves.instance_data") && Capabil
 }
 ```
 
+### Weapons, shields and dye channels (since 1.0)
+
+`Visuals.ItemDyeChannels(itemId)` reads the item’s visual model, then its equipment entity model
+or icon model if the earlier reference is empty. It counts the distinct channels in both layers
+of all its Pbr materials. A model with no masks returns `0`. Missing model or material data
+returns `null`. Dedicated servers have no stock rendering resources.
+
+| Item | What the current game models support |
+|---|---|
+| Weapons, shields and tools | No dye channels. Use one tint over the whole model. |
+| Armour | Many pieces have three channels. Some have none. Read the count on a client or host. |
+| A mod’s own model | The masks on its material decide which of channels 0, 1 and 2 work. |
+
+On the server tick, give one stack of a weapon a copper tint. Alpha sets the strength.
+Zero leaves the original colour alone, 255 applies the full multiplier. Multiplication can
+darken or colour the original texture. It cannot brighten it.
+
+```csharp
+static void Copper(EntityId player, bool enabled)
+{
+    if (!Capabilities.Is("items.instances") || !Capabilities.Is("saves.instance_data")) return;
+    var item = Items.Held(player);
+    if (item.IsNone) return;
+    if (enabled) Visuals.SetItemTint(item, new Color(245, 135, 80, 180));
+    else Visuals.ClearItemTint(item);
+    Color? saved = Visuals.ItemTint(item);
+}
+```
+
+For a shield, take `Items.Equipped(player, EquipmentSlot.Shield)`. Use the same item reference
+to clear a tint after moving the item. The lookup returns the saved colour, including its strength.
+A new colour replaces the previous one. Clearing the multiplier leaves the dyes in place.
+
+- `Visuals.SetItemDye(item, channel, color)` changes one channel on a host. Other channels keep
+  their stored colours or start white. `ItemDyeResult.NoChannel` leaves the item alone, including
+  when a mask skips a channel. `ModelUnavailable` means Kiln could not read the model here.
+  With a known palette on a dedicated server, use `SetItemColors` to send all three.
+  Read the palette with `ItemColors` and remove it with `ClearItemColors`.
+- The new tint and single-channel calls remember the setting mod. Its colours stop drawing
+  when it unloads and return when it loads again. The existing `SetItemColors` stores a palette
+  independent of the mod. All three calls use the same per-world item data.
+- For a held or sheathed item, the server matches the stack and item type to the separate
+  model entity in the player’s equipment. Each 1.0 client applies the colours to that instance.
+  Identical swords on other players keep their own colours. A higher-priority model colour
+  overrides the item until it clears. The optional `kiln:held_tints` channel needs 1.0 on both
+  ends. A 33.x peer keeps its existing slot colours and sees no new held-item multiplier.
+- The inventory character preview uses the three dye colours on slots with a model and
+  masks. It has no whole-model multiplier for a plain weapon. The per-instance path covers
+  the model entity listed in equipment, excluding separate children of paired weapons,
+  ground pickups and inventory icons. A saved tint returns when that stack is equipped again.
+  The in-game appearance of held masks and sheathed models still needs a client check.
+
 ### Per slot and per item
 
 | | Per slot (`VisualOverride.Colors`, `VisualOverride.Recolor`) | Per item (`Visuals.SetItemColors`) |
@@ -126,7 +188,7 @@ if (Visuals.ColorsAvailable && Capabilities.Is("saves.instance_data") && Capabil
   (`visuals.colors`); without it `Set` and `SetLocalPreview` throw `KilnUnavailableException` for an entry with colours,
   and overrides without colours work as before.
 - `Visuals.Effective(entity, slot)` returns the winning override with its `Colors` (null when it has none).
-- Per-item colours are Kiln's own instance data: owner `kiln:visuals`, key `colors` (the three colours as `Color.Rgba`),
+- Per-item colours are Kiln's own instance data: owner `kiln:visuals`, key `colors` (the dye colours and optional tint as `Color.Rgba`),
   in the same bundles as every mod's item data (`instances/kiln:visuals`, `character-instances/<character>/kiln:visuals`),
   kept, matched, parked and dropped by the [instance data](saves.md) rules. InstanceData's events never name it (as
   the Gate's `kiln:gate`: a Kiln owner, not a mod's data); `/instances` lists it.
@@ -138,13 +200,13 @@ if (Visuals.ColorsAvailable && Capabilities.Is("saves.instance_data") && Capabil
 
 From the top:
 
-1. a local try-on on that client (`SetLocalPreview`, with or without colours);
-2. any mod's override of the slot (`Set`: `Show`, `Hide`, `Recolor`), by priority, then owner id: whatever its priority,
-   it wins over item colours;
-3. the item's colours (`SetItemColors`);
-4. the game: the worn piece with its dye.
+1. A local try-on on that client (`SetLocalPreview`). It never selects the shared wing, even on a host.
+2. A mod's `Set` override (`Show`, `Hide`, `Recolor`), by priority, then owner id.
+3. An extra equipment slot linked with [`SetSlotLook`](#show-an-extra-slots-item-since-10) since 1.0.
+4. The worn item's colours (`SetItemColors`).
+5. The game's worn piece with its dye.
 
-Clearing a layer shows the next. Kiln's item-colour entries use the native base layer
+Clearing a layer shows the next. Kiln's entries for extra slots and item colours use the native base layer
 (`KILN_VISUAL_FLAG_BASE_LAYER`), which every entry without it beats.
 
 ### Kiln clients only
@@ -162,18 +224,16 @@ Clearing a layer shows the next. Kiln's item-colour entries use the native base 
   combination, so only the parts of its texture that take tint colours change. Gold trim or metal that the artists did
   not put in a tint channel keeps its own colour, whatever the colours are; which parts take which colour depends on the
   piece.
-- **The game's previews show the colours when `visuals.colors_preview` is on** (since the next release). The equipment
+- **The game's previews show the colours when `visuals.colors_preview` is on**. The equipment
   screen's character and `UiCharacterPreview` look the slot's dye up again by its id, so a dye copy never reaches them
   (docs/re/building.md 3.2.1); kiln.visuals puts the same colours into the preview's own appearance records instead
   (3.2.2), under the same precedence (try-on, mod override, item colours, dye). Where that capability is off (an unmeasured
   game build, the equipment hook not active) they show the dye, as before. The character in the world is coloured, try-ons
   included.
 - Gliders have no colours.
-- **The held weapon and the shield: not confirmed.** The game draws them as their own entities, spawned from the item's
-  `visualEntity`; that spawn never reads the slot's dye pointer (docs/re/building.md 3.2.1), and whether their colours
-  come from the slot's `RenderEquipment.colors` has not been seen in a game yet. Kiln takes and syncs colour entries
-  for `Shield` and `MainHand`; if they do not show, they cost nothing. Villagers' held items (spawned by
-  `kiln_visuals_entities`) are not coloured.
+- The game spawns separate weapon and shield entities without reading the slot’s dye
+  (docs/re/building.md 3.2.1). Use the per-item calls above for players. The separate
+  weapons that Kiln spawns for villagers do not take those colours.
 
 ### How it works (native)
 
@@ -247,7 +307,7 @@ colour. See [What is not coloured](#what-is-not-coloured).)
 Kiln gives the mechanism only: no cost, no limit on how many items or players have colours, no allowed palette, and no
 rule about who may colour what. A mod that wants a dye cost, an unlock or a palette builds it on top.
 
-## Body slots (since 0.2.0-dev.33.17, experimental KILNX037)
+## Body slots (since 0.2.0-dev.33.17)
 
 Eighteen slots for the character's own body (its colours, hair and beard, and 13 more body parts), beside the equipment
 slots. They layer like the rest (priority, per-mod clear,
@@ -311,7 +371,7 @@ preset the winning entry names. Hairstyle, beard, and the 13 humanoid body-part 
 (`ResolveEquipmentVisuals`) as armour does. RE:
 [character-editor-body.md](../../re/character-editor-body.md) section 2.
 
-## Body shapes (since 0.2.0-dev.33.18, experimental KILNX037)
+## Body shapes (since 0.2.0-dev.33.18)
 
 A character's size ([Appearance, body shape](appearance.md#body-shape)): mods set it with `CharacterBody.Set` or
 `Appearance.Set` on the server; this section is how it is drawn.
@@ -386,6 +446,23 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 - **Auto-clear on unequip**: With `WeaponGlow.ClearOnUnequip` set to `true` (the default), the server automatically clears the glow when the player unequips or switches away from that weapon instance (even to another copy of the same item type). Pass `clearOnUnequip: false` to keep the glow across weapon swaps.
 - **Priority & local preview**: Higher `WeaponGlow.Priority` wins across mods; `Visuals.SetLocalHeldGlowPreview` / `Visuals.ClearLocalHeldGlowPreview` provide client-only preview on the local player; `Visuals.EffectiveHeldGlow` and `Visuals.HeldGlowChanged` expose effective state and changes.
 - See [Held-weapon mesh glow](../modding/held-weapon-glow.md) for a complete elemental enchantment example and client configuration notes.
+
+## Character overlays (since 1.0)
+
+`Visuals.SetOverlay` lays a mod's image over a whole character: body, armour and everything worn and held. The mod's page is [Character overlays](../modding/character-overlay.md); this is how it works.
+
+| Part | Where |
+|---|---|
+| Public types and state, server rules, replication, client image cache | `managed/services/Kiln.Visuals/` (`OverlayLayer.cs`, `VisualsOverlayRuntime.cs`, `VisualsOverlayWire.cs`, `VisualsOverlayHost.cs`, `VisualsOverlayNative.cs`) |
+| Five entries at the end of `kiln.render`'s table (`overlay_image_create`, `overlay_image_destroy`, `overlay_set`, `overlay_clear_owner`, `overlay_status`) | `native/services/ui/overlay.{h,cpp}`: finds each character's model instances and marks them |
+| Images, table pages, bindless slots | `native/services/ui/overlay_store*.{h,cpp}` |
+| The shader block | `native/services/ui/shaders/model_overlay.frag`, linked into the game's four model G-buffer fragment shaders by `overlay_patch.{h,cpp}`, in the held-weapon glow's shader swap (`mesh_glow_shader.cpp`) |
+| Demand | Kiln.Host tells kiln.ui that an installed mod names `OverlayLayer` (private service `kiln.internal.ui.overlay`); a native mod's first overlay call counts the same way if it comes early enough. A later one leaves `kiln/state/character-overlays.wanted`, which counts at the next start; a joined client does the same when its server shows overlays it can't draw |
+
+- **One swap for glow and overlay.** Without a mod that uses overlays, the module handed to the driver and what the patch records on disk are the glow's alone, byte for byte. With one, a shader the overlay linker refuses gets the glow alone; a driver that refuses the combined pipeline gets the game's module, and the next start links the glow alone.
+- **Instances.** An instance names its row in unused top bytes of `albedoTintDefaultColors`, behind the glow's otherwise-zero bits; a fade rewrites the row's table image, not the instances.
+- **Native mods** can call the five `kiln.render` entries directly (`KilnRenderOverlayLayer`, `kiln_render.h`). `overlay_status` answers whether overlays work and why not.
+- Evidence and the shader's inputs: [client rendering](../../re/client-render.md#whole-character-overlay-client-27410447).
 
 ## A thing in the hand for a few seconds
 
@@ -487,6 +564,66 @@ private void Calm(EntityId horse)
   hooked. A change goes over `kiln:visuals_colors` v1 (`required: false`), and a player who joins is sent every coloured
   creature.
 
+## Show an extra slot's item (since 1.0)
+
+The slot still needs a game check.
+
+An [extra equipment slot](../modding/inventory.md#extra-equipment-slots) of your mod can be a cosmetic slot. One call says where its
+item is shown, and Kiln follows the slot from then on: when a player joins, changes the item, empties the slot or leaves.
+
+```csharp
+if (Capabilities.Is("items.storage"))
+{
+    var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+    Visuals.SetSlotLook(circlet, VisualSlot.Head);
+}
+
+// for a glider there is one slot for all mods, Kiln's own
+Visuals.AddGliderSlot();
+```
+
+- Register links on the server. On a client joined to another server, `SetSlotLook` does nothing,
+  `ClearSlotLook` returns false and `AddGliderSlot` returns null. `SlotLookOf`, `SlotLooks` and `GliderSlot` read local
+  registrations. The server sends the winning looks and the player's sheet (`Items.LocalExtraEquipment`).
+- It works for the five armour slots, `Shield`, `MainHand`, `Glider` and `Cloak`. The worn item keeps its stats, and only its look changes.
+- Every `Visuals.Set` of a mod wins over it, whatever its priority. It wins over the colours of the worn item ([precedence](#precedence)).
+  The shown item keeps its own dye and colours.
+- When several extra slots show in the same place, the first one with an item wins, in the order of the character sheet.
+- With nothing worn in that place nothing is shown, unless you pass `VisualOverrideFlags.ApplyWhenEmpty`. Without a worn glider
+  nobody glides, whatever a cosmetic slot holds.
+- A change shows within about half a second. A wing is made when a glide starts, so a new glider shows from the next glide on.
+- The link ends when your mod or the slot's mod unloads, or with `ClearSlotLook`. The item stays in its slot, and what happens to it
+  when a mod goes away is the [extra slots' own rule](player-storage.md#saving-travel-removal-and-trust).
+- Players without Kiln see swapped weapons, shields and gliders of the game too, because the server makes them. Armour shows on Kiln
+  clients only, like every armour override.
+
+`Visuals.AddGliderSlot()` gives every player Kiln's slot for a glider that is only looked at. Call it in `OnLoad` and don't check whether
+another mod did: there is never a second one. It takes any glider, the game's, a mod's or a
+[cosmetic one](../modding/cosmetics.md#a-cosmetic-glider). It stays while any requester is loaded. After the last one unloads,
+Kiln waits 1,800 server steps for a reload, then [tries to return the item](player-storage.md#saving-travel-removal-and-trust).
+If registration has to wait, read `Visuals.GliderSlot` later and check `slot.Status(player).Restored` before using it.
+`Visuals.AddCloakSlot()` is the same for a [cloak](../modding/cosmetics.md#a-cloak), read back with `Visuals.CloakSlot`. Only the mods'
+own cloaks fit. An explicit request opens the slot even before any are defined. Until then it accepts nothing. `VisualSlot.Cloak` is
+Kiln's own. It is drawn beside the chest piece and needs nothing worn in its place. Its overrides have owners and priorities like
+every slot's, and go to clients with the body parts (`kiln:body-parts`). A Kiln 1.0 client with the cloak's mod draws them;
+a 33.x client has no such cloak and draws none.
+
+Mods can't redirect Kiln's links. Players without Kiln have no box. A 33.x client with extra-slot support can use the existing
+sheet protocol with English labels. On a 33.x server there is no shared cosmetic slot.
+
+### Worn or shown
+
+| Ask | Answer |
+|---|---|
+| `Items.Equipped`, `player.Equipment`, `PlayerGlideEvent.Glider` | the **worn** glider: it flies, with its stats |
+| `PlayerGlideEvent.ShownGlider` | the shared wing's item when the start was observed, including the worn one if no override applied. The end event remembers that item. A joined client uses the server look it has received so far |
+| `Visuals.Effective(entity, VisualSlot.Glider)` | the local winner right now, including a try-on, or null for no override. A change in mid-air does not replace the open wing |
+| `Visuals.GliderSlot?.Equipped(player)` | the glider in the cosmetic slot, shown or not |
+| `GliderWing.Of(entity)` | no item: the turn a mod gave the wing |
+
+Two events tell of a change. Worn: `PlayerEquipmentChangedEvent`. Cosmetic: `ExtraEquipmentChangedEvent`, also when a player joins with
+something in the slot.
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
@@ -502,11 +639,14 @@ private void Calm(EntityId horse)
   including `VisualSlot.BodyHead`..`VisualSlot.BodyFeet` with a 32-bit slot mask). A peer gets every frame in the newest
   format it negotiates; peers on older formats receive downgraded frames with unsupported slots omitted.
 - Since 0.2.0-dev.33.18 `Network.Channel("kiln:bodies", "1", required: false)` carries body shapes, apart from the slot
-  frames ([Body shapes](#body-shapes-since-020-dev3318-experimental-kilnx037)).
+  frames ([Body shapes](#body-shapes-since-020-dev3318)).
 - When a Kiln client becomes ready, the server pushes a compact binary full snapshot (chunked when large; a static 4-byte reset frame when empty).
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.
 - On `PlayerLeftEvent` or entity despawn, stale entries are purged automatically and `ClearEntity` is broadcast.
+- Since 1.0 `Network.Channel("kiln:visuals_overlay", "1", required: false)` carries character overlays, server to client:
+  styles (a mod's image path and look, with the file's SHA-256), then each entity's layers, with a full snapshot when a
+  client becomes ready. Images are not sent: a client draws from its own copy of the mod's file.
 - All incoming `kiln:visuals` frames are strictly validated (direction, version, bounds, slots, modes, flags, zero-id checks, and 4-byte transport padding) before any native write; malformed frames are rejected with zero side effects.
 
 ## Capabilities
@@ -530,6 +670,7 @@ private void Calm(EntityId horse)
 | `visuals.body_colliders` | (capability row) | Client and server | Body shapes (KILNX037): server Jolt colliders follow `Colliders` (`visuals.bodyShapeBuilder` BEFORE hook, without writing `CurrentTransform.scale`; hosted clients separate server `ColliderWorld*` via server program wraps) |
 | `visuals.body_step` | (capability row) | Client and server | Body shapes (KILNX037): movement collider width/height (`Colliders`) and step-up height (`Step`) via per-entity `MovementColliderConfig` copy on `rules.resolveActorCollider` (server and client prediction) |
 | `visuals.body_camera` | (capability row) | Client | Body shapes (KILNX037): local player's 3C camera pivot height, local offset and boom distance follow `Camera` (`visuals.cameraEvaluateProfile` AFTER hook). Off on a server (wrong side) |
+| `visuals.overlay` | `Visuals.OverlayCapability` | Client and server | Since 1.0: character overlays (`Visuals.OverlayAvailable`). A server keeps and sends them; a client also draws them, which needs the shader block (row `ui.model_overlay`; its reason says why it is off, such as a restart) |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |
 | `visuals.model_colors` | `Visuals.ModelColorsCapability` | Client and server | Since 0.2.0-dev.33.28: tint and glow of one creature's model (`Visuals.ModelColorsAvailable`). Active on dedicated servers (`kiln:visuals_colors` v1) and on Kiln clients when `ui.model_colors` is active |
 
@@ -539,4 +680,9 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 - `Visuals.SetLocalPreview` / `ClearLocalPreview` / `ClearAllLocalPreview` → `Visuals.Effective(entity, slot)` (the preview is part of the effective look).
 - `Visuals.SetLocalHeldGlowPreview` / `ClearLocalHeldGlowPreview` → `Visuals.EffectiveHeldGlow(entity)`.
+- `Visuals.SetOverlay` / `ClearOverlay` / `ClearOverlays` → `Visuals.OverlayOf(entity, key)`, `Visuals.OverlaysOf(entity)`.
+- `Visuals.SetLocalOverlayPreview` / `ClearLocalOverlayPreview` → `Visuals.LocalOverlayPreview(key)`.
 - `Visuals.SetModelColors` / `ClearModelColors` → `Visuals.ModelColorsOf(entity)`.
+- `Visuals.SetSlotLook` / `ClearSlotLook` → `Visuals.SlotLookOf(slot)`, `Visuals.SlotLooks`.
+- `Visuals.AddGliderSlot` → `Visuals.GliderSlot`.
+- `Visuals.AddCloakSlot` → `Visuals.CloakSlot`.

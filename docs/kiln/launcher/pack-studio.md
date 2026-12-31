@@ -1,6 +1,33 @@
-# Pack Studio (Crucible packs, the creator's side)
+# Pack Studio
 
-Pack Studio is the launcher's tool for making Crucible packs. It is desktop only; the Deck installs Studio-made packs like any other pack. It shows
+## Standalone data packs
+
+In the desktop launcher, open **Studio → New data pack**. You can also find **Standalone data packs** in the
+command palette (Ctrl+K), including when Crucible is off. Enter a name, mod ID, version and author. The suggested ID
+comes from the name and can be changed. **Create draft** saves a local project. No profile, game installation,
+sign-in or publishing step is required.
+
+Use Items, Recipes, Loot, Drops or New items to edit rules, or Raw JSON for other content sections such as
+`registry`. Use **Save** on each edited tab and **Save details** after changing metadata. A dot marks unsaved
+tabs. Reopen a saved draft from **Standalone data packs**. The draft includes incomplete JSON so you can
+repair a file later. **Show problems** gives the location and reason for each finding. Kiln checks the manifest,
+content and registry schemas together and checks game references when it has a local catalog.
+
+**Export .kiln** asks for a folder. Kiln checks the saved revision again, then creates `<id>-<version>.kiln`.
+An existing file requires confirmation. Cancelling either dialog leaves the file alone. **Show in folder**
+selects the exported file. The package contains only a generated `kiln.mod.json` and `content/*.json`.
+It uses Gate 1, mod API 0.2.33 and requires the mod on both players and servers. A file with `gearRules`
+also requests boot processing.
+
+The launcher stores standalone drafts in `<data>/studio/.datapacks/<key>.json`, separately from modpacks.
+**Delete** moves a draft to `<data>/backups/studio/datapacks/`, also one that cannot be read. Exported files stay.
+Kiln refuses to export a token, webhook or password, in a comment too. The draft itself can still be saved.
+Changing the mod ID keeps the draft key. The launcher limits a draft to 128 content files, 4 MiB per file and
+16 MiB for the serialized draft. Content .json files support comments. Remove trailing commas before export.
+
+## Crucible packs
+
+The Deck installs Studio-made packs like any other pack. The desktop launcher shows the modpack tools
 while Crucible is on (crucible_status.enabled, the same switch as every Crucible surface): header **Studio**, routes
 /studio (the packs, New pack) and /studio/<id>/<tab>. The format, instances and updates are in [crucible.md](crucible.md).
 
@@ -31,13 +58,26 @@ in the profile is optional, off, unless the source says otherwise.
 ## Tabs
 | Tab | What | Crate call |
 |---|---|---|
-| Mods | each mod: required / optional on / optional off, runs on players and servers / players / servers, where it comes from (the analysis); Add from my Library, Add file, Remove (the profile) | studio::open, save; library_add_to_profile, profile_save |
+| Mods | each mod: required / optional on / optional off, runs on players and servers / players / servers, where it comes from (the analysis); Add from my Library, Add file, Remove (the profile). A mod and its settings part ([below](#a-mod-and-its-settings-part)) are one row | studio::open, save; library_add_to_profile, profile_save |
 | Settings | "Capture from my current settings": every settings file of the profile (the override allowlist), the keys that differ from the mod's defaults (its .schema/ snapshot; without one, every key and "Whole file"); hotkeys and key bindings are marked personal and left out unless ticked; a key that looks like a secret can never be chosen (the secret scan). With a game whose active profile is the pack's, the game's config is copied back first. Server game settings: taken from one of the launcher's servers (gameSettings only, ticked keys) | studio::capture, set_capture; server_settings_get |
 | Data | the pack layer's editors: Items, Recipes, Loot, Drops, New items ("add" clones), Raw JSON; pickers from the game-data catalog and what the pack's mods (and the layer) add, with the game's art icons; recipe inputs may be "Any of" a category of the game (picked by any of its items; outputs never); "Water from the tank" on recipes (a new recipe's `water`, a change's `waterCharges`: charges a craft), with what the chosen station does with it (its tank and size, no tank, or a crafting menu: src/api/stationWater.ts); a recipe that takes the game's old Water canteen item (hidden since 0.2.0-dev.30.3) gets a note and a "Use tank water instead" button, never a silent rewrite; the live lint after every write | studio::layer_*, pick, categories, fields, layer_lint |
 | Load order | the resolver's order of the Kiln mods (a client hosting its own world), the pack layer forced last, the mods that do not load; the data conflicts of the analysis (later wins) with "Set in the pack" (content/pack.json {section: {selector: {field: value}}}, comments kept) | studio::order, layer_set; analyze |
 | Test | "Test this pack": the source built and installed as "<name> (test)" (pack::install: save backup, activation), the last test instance replaced (a game that has it loaded gets the pack's own profile back first: an active instance cannot be removed); Play starts it; what the game logged in its last boot (conflict lines, errors and warnings) comes back; End the test removes the instance and loads the pack's profile again | studio::test, test_report, test_end |
 | Credits | a row per mod prefilled from the analysis' identification (crucible-checks: Kiln's own list, earlier credits, GitHub, Nexus, the manifest), confirmed or filled by the creator; public packs need an author and an https link for every mod | studio::analyze (modpack::check), set_credits |
 | Publish | version (proposed: the next patch), what changed, game build tested, link only / public (summary, the attestation), the checks of the analysis; Publish; the published versions with "Put on a server"; Save as file | crucible::publish; studio::build |
+
+## A mod and its settings part
+A gameplay mod and the Kiln package that declares [`settingsFor`](../modding/manifest.md#settings-for-a-gameplay-mod-settingsfor)
+it are one row, paired by the Mods list's own rule ([app.md](app.md#the-list-of-every-mod-play): one settings package for
+one mod; never by name). The choice of need and sides goes to both (a settings package whose files name one side keeps
+it), Remove takes both, and both go into the pack. The row's **+ Kiln settings** button opens it: the settings package's
+own choices and **Remove settings only**; a row without it says **Kiln settings off** and offers **Include again**. Add
+from my Library lists the pair once and one tick adds both (not a package the profile opted out of). The pack's mod
+counts and a share's count a pair as one mod. The Credits tab has one row for a pair and writes it to both, unless the
+two are credited differently; the row's **+ Kiln settings** gives the settings package a row of its own. A half (the other missing, or the settings package on with its mod off) keeps its own
+row, with the Mods list's warning. The "You made this pack" dialog counts a pair as one mod; a pair that is only in the
+profile or only in the pack is one line, and where the settings package's own version differs it has its line too
+("Settings · …").
 
 **The game-data catalog.** The pickers, the fields and the lint read the client catalog
 (docs/kiln/modding/catalogs.md); players never run `kiln catalog` for it. Opening Pack Studio asks for it
@@ -88,8 +128,8 @@ kilnctl pack server --modpack-out does. (0.2.0-dev.32.25) The dialog first shows
 (studio_server_pack_plan): the mods that go on, and the launcher's mods the pack leaves out, which come off into the
 launcher's backups, the ones that change skill costs marked. Taking one of those off asks first, with "Keep <mod>, put
 the pack on" as the main choice (it stays; the rest of the pack goes on); adding a mod that changes characters when
-players join, or replacing a copy put there by hand, asks too; a running server is stopped for the install only after
-its own ask (one flow: stop, put on, start). The result toast has Undo for the mods that came off. Servers test through the lab path (a lab server of the launcher).
+players join, or replacing a copy put there by hand, asks too; a version that needs a
+newer Kiln than the server has is not put on; a running server is stopped for the install only after its own ask (one flow: stop, put on, start). The result toast has Undo for the mods that came off. Servers test through the lab path (a lab server of the launcher).
 
 ## kilnctl pack (pack sources)
 | Command | What |

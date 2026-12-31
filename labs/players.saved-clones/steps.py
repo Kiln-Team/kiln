@@ -15,9 +15,9 @@ def _visit(record, start, marker, name, entity):
             continue
         if not ready:
             continue
-        if "labbot: bot " in ln and f"'Lab {name}': joining with kept character (" in ln:
+        if "labbot: bot " in ln and f"'Lab {name}' is its kept character (save version " in ln:
             return rows, kept, True
-        if rows and "labbot: bot " in ln and f"'Lab {name}': kept character v" in ln:
+        if rows and "labbot: bot " in ln and f"'Lab {name}' kept its final save for a saved rejoin: version " in ln:
             kept = True
         m = re.search(r"labbot: captured definitions=(\d+) player=(\d+) records=(\d+) ids=([0-9a-f,]*)", ln)
         if m and int(m.group(2)) == entity:

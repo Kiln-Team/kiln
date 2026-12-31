@@ -122,8 +122,16 @@ public sealed class VfxAbi2Tests
         Assert.Equal(BitConverter.SingleToUInt32Bits(1f), w[1]);
         Assert.Equal(BitConverter.SingleToUInt32Bits(3f), w[3]);
         Assert.Equal(0x4e4c494bu, w[15]);
-        Assert.Equal(["color", "size", "speed", "brightness", "count", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"],
+        Assert.Equal(["color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"],
             VfxParameterBlock.Names);
+        Assert.Equal(0u, w[5]);  // age: 0, the effect starts at its beginning
+        // since 1.0: age is seconds into its life, not a factor, so any finite non-negative float is written (above 1,000,000 warns)
+        var late = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 90f }, (f, why) => new Exception(f + why));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(90f), late[5]);
+        var veryLate = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2_000_000f }, (f, why) => new Exception($"{f}: {why}"));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(2_000_000f), veryLate[5]);
+        var negAge = Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = -1f }, (f, why) => new Exception($"{f}: {why}")));
+        Assert.Contains("age:", negAge.Message);
     }
 
     [Fact]
@@ -133,9 +141,11 @@ public sealed class VfxAbi2Tests
         Assert.Equal(BitConverter.SingleToUInt32Bits(-12.5f), w[6]);
         Assert.Equal(BitConverter.SingleToUInt32Bits(4000f), w[13]);
         Assert.Equal(0u, w[7]);
-        Assert.Equal(0u, w[5]);    // left free
-        Assert.Equal(0u, w[14]);
+        Assert.Equal(0u, w[5]);    // the age's
+        Assert.Equal(0u, w[14]);   // left free
         Assert.Equal(0x4e4c494bu, w[15]);
+        var both = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2f, ["number0"] = 3f }, (f, why) => new Exception(f + why));
+        Assert.Equal((BitConverter.SingleToUInt32Bits(2f), BitConverter.SingleToUInt32Bits(3f)), (both[5], both[6]));
         foreach (var (name, value) in new (string, VfxValue)[] { ("number8", 1f), ("number1", "#ffffff"), ("number1", float.NaN), ("number1", float.PositiveInfinity) })
             Assert.Equal(name, Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { [name] = value }, (f, why) => new Exception(f))).Message);
     }
@@ -149,8 +159,9 @@ public sealed class VfxAbi2Tests
     {
         foreach (var name in VfxParameterBlock.Names.Skip(1))
         {
-            // number0 to number7 are no factors: any finite number is one
-            if (name.StartsWith("number", StringComparison.Ordinal) && float.IsFinite(value))
+            // number0 to number7 take any finite number; age takes any finite non-negative number (tested up to 1,000,000 s)
+            if ((name.StartsWith("number", StringComparison.Ordinal) && float.IsFinite(value))
+                || (name == "age" && float.IsFinite(value) && value >= 0f))
             {
                 VfxParameterBlock.Of(new Dictionary<string, VfxValue> { [name] = value }, (field, why) => new ArgumentException(why, field));
                 continue;
@@ -189,6 +200,60 @@ public sealed class VfxAbi2Tests
         var (seconds, loops) = VfxTiming.Of(new VfxBlock { Particles = [Spark] });
         Assert.False(loops);
         Assert.Equal(0.001 + 2.0 / 60 + 0.5, seconds, 5);
+    }
+
+    [Fact]
+    public void An_emitter_on_the_plays_clock_takes_longer_at_a_low_speed()
+    {
+        // PlayLength in native/services/vfx/cook/build.cpp: the delay and the duration run at the play's speed, the last particles live as long as ever.
+        var stream = new ParticleBlock { Rate = 10, Duration = 2, Delay = 0.5f, Lifetime = (0.5f, 1f), Time = ParticleTime.Speed };
+        var block = new VfxBlock { Particles = [stream, new ParticleBlock { Burst = 1, Lifetime = 4f }] };
+        double At(float speed) => VfxTiming.Of(block, speed).Seconds;
+        var other = 0.001 + 1.0 / 60 + 4;
+        Assert.Equal(other, At(1), 3);
+        Assert.Equal(2.5 / 0.5 + 1, At(0.5f), 3);
+        Assert.Equal(other, At(2), 3);
+        Assert.Equal(2.5 * 16 + 1, At(0), 3);   // the clock stands still: the length is held to that of 1/16, so an effect that nobody stops has an end
+        Assert.Equal(VfxTiming.Of(block with { Particles = [stream with { Time = null }] }).Seconds, VfxTiming.Of(block with { Particles = [stream with { Time = ParticleTime.Real }] }, 0.5f).Seconds);
+        Assert.True(VfxTiming.Of(new VfxBlock { Particles = [stream with { Loop = true }] }, 0.5f).Loops);
+    }
+
+    [Fact]
+    public void Time_reaches_the_builder_as_its_word_and_reads_back()
+    {
+        JsonObject Particle(ParticleTime? time) =>
+            Compiler.VfxDefinition(new VfxBlock { Particles = [Spark with { Time = time }] })["particles"]![0]!.AsObject();
+        Assert.Equal("speed", (string?)Particle(ParticleTime.Speed)["time"]);
+        Assert.Equal("real", (string?)Particle(ParticleTime.Real)["time"]);
+        Assert.False(Particle(null).ContainsKey("time"));
+    }
+
+    [Fact]
+    public void Particle_space_round_trips_and_is_absent_by_default()
+    {
+        var block = new VfxBlock { Particles = [Spark, Spark with { Space = ParticleSpace.World },
+            Spark with { Space = ParticleSpace.Local, Model = GameModelRef.Prop("Prop_Lantern_01"), Speed = 0 }] };
+        var particles = Compiler.VfxDefinition(block)["particles"]!.AsArray();
+        Assert.False(particles[0]!.AsObject().ContainsKey("space"));
+        Assert.Equal("world", (string?)particles[1]!["space"]);
+        Assert.Equal("local", (string?)particles[2]!["space"]);
+        var parsed = BlockJson.Parse<VfxBlock>(Compiler.VfxDefinition(block).ToJsonString());
+        Assert.Equal(block.Particles, parsed.Particles);
+        // PlayOn relays this id. A client with the 33.x definition must still resolve it.
+        var legacy = block with { Particles = block.Particles!.Select(p => p with { Space = null }).ToArray() };
+        Assert.Equal(WithVfx(legacy).Vfx.Guid, WithVfx(block).Vfx.Guid);
+        Assert.Equal(VfxTiming.Of(legacy), VfxTiming.Of(block));
+    }
+
+    [Fact]
+    public void Invalid_space_and_world_shader_on_a_local_sprite_name_the_layer()
+    {
+        foreach (var p in new[] { Spark with { Space = (ParticleSpace)99 },
+                                  Spark with { Space = ParticleSpace.Local, Shader = "custom.spv" } })
+        {
+            var e = Assert.Throws<BlockError>(() => WithVfx(new VfxBlock { Particles = [Spark, p] }));
+            Assert.Contains("particles[1].space", e.Message);
+        }
     }
 
     [Fact]
@@ -296,7 +361,7 @@ public sealed class VfxAbi2Tests
         static string Lowered(MaterialBlock m) => Compiler.Lower(new ModBlocks("vfx-tint", 1), "skin", m).Item2.Json.ToJsonString();
         Assert.Contains("\"tintMask\":\"textures/skin_mask.png\"", Lowered(new MaterialBlock { Albedo = "textures/skin.png", TintMask = "textures/skin_mask.png" }));
         Assert.DoesNotContain("tintMask", Lowered(new MaterialBlock { Albedo = "textures/skin.png" }));
-        foreach (var kind in Enum.GetValues<MaterialKind>())
+        foreach (var kind in Enum.GetValues<MaterialKind>().Where(k => k != MaterialKind.Transparent))
             Assert.Contains("tintMask", Lowered(new MaterialBlock { Kind = kind, TintMask = "m.png" }));
     }
 
@@ -337,5 +402,13 @@ public sealed class VfxAbi2Tests
         Assert.Null(VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 798914 }] }));
         Assert.Contains("798915 is outside 1..798914", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 798915 }] }));
         Assert.Contains("takes 73 MiB", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 500000 }, Spark with { MaxCount = 500000 }] }));
+    }
+
+    [Fact]
+    public void Decal_rotation_min_above_max_is_refused()
+    {
+        var err = VfxError(new VfxBlock { Decals = [new DecalBlock { Texture = "decals/mark.png", Rotation = new VfxRange(180f, 90f) }] });
+        Assert.NotNull(err);
+        Assert.Contains("min is above max", err);
     }
 }

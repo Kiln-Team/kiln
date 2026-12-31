@@ -2,7 +2,7 @@
   "id": "hit-shapes-lab",
   "name": "Hit Shapes Lab Probe",
   "version": "1.0.0",
-  "apiVersion": "0.2.80",
+  "apiVersion": "1.0",
   "entryAssembly": "HitShapesLab.dll",
   "side": "both",
   "clients": "mod",

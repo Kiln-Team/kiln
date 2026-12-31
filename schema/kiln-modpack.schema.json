@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "kiln-modpack.schema.json",
-  "title": "Kiln modpack manifest (kiln-modpack.json at the zip root): format 1 (server modpack) or 2 (Crucible pack)",
-  "description": "Format 1: a server's modpack for its players (docs/kiln/launcher/modpacks.md). Format 2: a Crucible pack, a .kilnpack (docs/kiln/launcher/crucible.md). A launcher refuses a format it does not know and says to update.",
+  "title": "Kiln modpack manifest (kiln-modpack.json at the zip root): format 1 (server modpack), 2 or 3 (Crucible pack)",
+  "description": "Format 1: a server's modpack for its players (docs/kiln/launcher/modpacks.md). Format 2: a Crucible pack, a .kilnpack (docs/kiln/launcher/crucible.md). Format 3: format 2 where a mod may point to a version published on kiln.nexus (mods[].source) instead of carrying its files; written only when at least one does. A launcher refuses a format it does not know and says to update.",
   "type": "object",
   "required": [
     "format"
@@ -10,7 +10,10 @@
   "if": {
     "properties": {
       "format": {
-        "const": 2
+        "enum": [
+          2,
+          3
+        ]
       }
     },
     "required": [
@@ -130,7 +133,7 @@
       "description": "A modpack is a deterministic zip: kiln-modpack.json plus one folder per mod at <kind>/<id>/ (kiln/<id>/, native/<id>/, emf/<id>/) or plugin/<file>.dll. The launcher checks the zip's sha256 (from the server's network.json / last-server.json), then this file, then each mod folder's kdh1 before it imports anything. Contains the mods players need (manifest clients: mod)."
     },
     "format2": {
-      "title": "Format 2: a Crucible pack (.kilnpack)",
+      "title": "Formats 2 and 3: a Crucible pack (.kilnpack)",
       "description": "A .kilnpack is a deterministic zip: kiln-modpack.json, mods/<kind>/<id>/... (plugins mods/plugin/<file>.dll), layer/ (the pack layer, a data-only Kiln mod pack.<id>), overrides/<path>, client-overrides/<path>, server-overrides/<path> (paths relative to the profile's configDir). The launcher checks every mod's and the layer's kdh1 and every override's sha256 before it imports anything. Docs: docs/kiln/launcher/crucible.md.",
       "type": "object",
       "required": [
@@ -146,7 +149,10 @@
           "type": "string"
         },
         "format": {
-          "const": 2
+          "enum": [
+            2,
+            3
+          ]
         },
         "kind": {
           "const": "pack"
@@ -343,7 +349,46 @@
                     ]
                   }
                 }
+              },
+              "source": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "project",
+                  "version",
+                  "sha256",
+                  "size"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "kiln.nexus"
+                  },
+                  "project": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                    "description": "The project's address word, for messages and the page's link only: which mod it is comes from the version."
+                  },
+                  "version": {
+                    "type": "string",
+                    "pattern": "^mv_[a-z0-9]{1,61}$"
+                  },
+                  "sha256": {
+                    "$ref": "common.schema.json#/$defs/sha256"
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10737418240
+                  }
+                },
+                "description": "Format 3: the version on kiln.nexus this mod comes from; sha256 and size are that version's whole file, which may hold more mods than this entry names. The zip holds nothing under path. Never beside file."
               }
+            },
+            "not": {
+              "required": [
+                "file",
+                "source"
+              ]
             }
           }
         },
@@ -480,7 +525,38 @@
           "type": "string"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "if": {
+        "properties": {
+          "format": {
+            "const": 3
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mods": {
+            "contains": {
+              "required": [
+                "source"
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "mods": {
+            "items": {
+              "not": {
+                "required": [
+                  "source"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

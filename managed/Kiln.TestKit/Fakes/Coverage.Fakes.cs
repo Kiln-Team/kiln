@@ -53,7 +53,8 @@ public static partial class Coverage
             "(FakePlayer.Say) reaches Chat.Received, ChatMessageEvent and chat commands at the start of the next step, and one nobody " +
             "consumed is shown to every player; Tell, Broadcast, Say and command replies are shown at once from the step the server " +
             "started, per player (FakePlayer.Chat, KilnHarness.Chat). Offline: the game's inbox (Chat.Diagnostics.LastLine), " +
-            "enableTextChat, the account hash and connection state of a chat player",
+            "enableTextChat, the account hash and connection state of a chat player, hidden lines (HiddenLines.Send answers false, " +
+            "On and OnServer throw)",
             ChatAbi.Service, ChatFake.SendFeature, ChatFake.ReceiveFeature, ChatFake.PlayersFeature);
         Row("Items", CoverageKind.RecordingFake,
             "Kiln.Items' own code on the kit's kiln.items (the v1 table, v8's gear functions and v9's container renames): the items are the ones the test adds " +
@@ -61,7 +62,7 @@ public static partial class Coverage
             "8-slot inventories unless the test says) and per container entity (AddContainer); Give and Take run as one transaction " +
             "at the start of the next step (stacks topped up first, gear one per slot with an item entity, Partial or NoRoom when it " +
             "does not fit, take all or nothing, dry runs), ItemsGivenEvent and ItemsTakenEvent are Kiln.Items'; Read, FindInventories " +
-            "and the catalog read the fake; KilnHarness.Items.Calls records each. Gear: every piece has enhancement slots, a level, " +
+            "and the catalog read the fake (an item's Class: KilnHarness.Items.SetItemClass; a JoinedClient has no item list of a world, as in the game: Items.IdsOf, Is, NameOf and ClassOf know the items there); KilnHarness.Items.Calls records each. Gear: every piece has enhancement slots, a level, " +
             "durability and a stamp (FakeSlot.Ref); GearOf, SetRarity, SetEnhancements and SetLevel run with kiln.items' rules at the " +
             "next step, the shown rarity and level a step later, the gear events are Kiln.Items' (the game's own change: " +
             "KilnHarness.Items.SetGear; perk slots of a type: SetPerkSlots). Rarity upgrades: Items.UpgradeRarity runs Kiln.Items' own " +
@@ -81,6 +82,12 @@ public static partial class Coverage
             "PlayerStorage, a container what the test sets (FakeInventory.Kind; Unknown by default, as an ordinary chest). Offline: the " +
             "game's components (FactoryStation, the bases' crafting stock) are not read",
             [InventoryKindsNative.Service, Items.InventoryKindsCapability]);
+        Row("Container contents", CoverageKind.RecordingFake,
+            "Kiln.Items' ContainerContentsEvent and Items.OnContentsChanged on the kit's kiln.items.received (listen_contents): each " +
+            "container is compared with what it held a step before, one event per container and step with what came and went; a mod's Give " +
+            "or Take carries its mod, FakeInventory.MoveTo the player whose inventory is one side; the test's own hand (Put, Clear) is no " +
+            "change. Offline: what players receive (ItemsReceivedEvent), and the game's own moves, crafting and loot",
+            [ReceivedNative.Service, ItemsFake.ContentsFeature]);
         Row("Combat", CoverageKind.RecordingFake,
             "Kiln.Combat's own code on the kit's kiln.combat (the v1 table): health is what the test gives an entity of the fake world " +
             "or a fake player (KilnHarness.Combat.SetHealth); a mod's Damage or Kill and the game's hit (KilnHarness.Combat.Hit) apply " +
@@ -91,13 +98,13 @@ public static partial class Coverage
             "PlayerGaveUpEvent (KilnHarness.Combat.GiveUp: the respawn's teleport), Players.IsDowned on the fake's dead state; " +
             "SetHealth (0 kills without a killer), Heal up to the maximum, god mode; " +
             "KilnHarness.Combat.Hits records each hit; HitBlockedEvent and AttackParriedEvent for what the test says a guard did " +
-            "(KilnHarness.Combat.Block, Parry; the kit has no guards or stamina of its own). Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
+            "(KilnHarness.Combat.Block, Parry; the kit has no guards or stamina of its own); Combat.BodyMaterial is what the test says (SetBodyMaterial). Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
             "knockback, loot drops, the game's damage formulas and kill credit",
             [CombatAbi.Service, .. CombatFake.Features, .. CombatFake.OfflineRows]);
         Row("Time", CoverageKind.RecordingFake,
             "Kiln.Time's own code on the kit's kiln.time: the day/night clock runs on the harness's virtual time from the first step " +
             "(a new world at 06:00; day 06:00 to 18:00 in KilnHarness.Time.DayLength, 30 min by default, night in NightLength, 12 min), " +
-            "times the speed a mod holds (Time.SetSpeed); Time.State, OfDay, IsDay, Set (forward, or the game's reset), SetCycle, " +
+            "times the speed a mod holds (Time.SetSpeed: a hold for each mod, the newest wins, a release or an unload ends its own; OwnSpeed, SpeedHolder, ReleaseAllSpeed); Time.State, OfDay, IsDay, Set (forward, or the game's reset), SetCycle, " +
             "TimeSetEvent and the day and night events as Kiln.Time polls the clock; KilnHarness.Time.Calls records mods' changes. " +
             "Offline: the weather (its table, layers, choice and reset), the wind (`time.wind`), the sync probe, sleeping, saving the time with the world",
             [TimeAbi.Service, .. TimeFake.Features, .. TimeFake.OfflineRows]);
@@ -127,7 +134,8 @@ public static partial class Coverage
             "kiln.build.materials", BuildMaterials.Capability);
         Row("Game input (Kiln.Client, since 0.2.0-dev.31.30)", CoverageKind.Unavailable,
             "no fake: GameInput reads and writes the local player's resolved actions in a game client's input writer; the kit's " +
-            "harness is a server with no client world, so GameInput.Available is false, IsHeld and WasPressed answer false, HeldItem " +
+            "harness is a server with no client world, so GameInput.Available is false, IsHeld, IsHeldInGame and WasPressed answer " +
+            "false, HeldItem " +
             "is null and OnSample and Repeat throw InvalidOperationException. Kiln.Api.Tests drive the managed side on a fake " +
             "kiln.client.game_input table",
             "kiln.client.game_input", "client.game_input");
@@ -151,16 +159,18 @@ public static partial class Coverage
             "neither, so AltarClasses.UncountedAvailable is false and AltarClasses.Room() answers not Available with the reason, " +
             "without throwing (off the tick thread it says to call it there). Kiln.Rules.Tests drive the room's rules on a fake game",
             "kiln.rules.base_count");
+        Row("Air currents (Kiln.Rules, since 0.2.0-dev.33.37)", CoverageKind.RecordingFake,
+            "KilnHarness.AirStep samples server and prediction at a chosen input clock and step length. AirCurrents.AnnouncedTo answers for any player, and AirCurrents.Clock is the kit's game clock. No game collision or network.",
+            AirCurrents.Capability);
         Row("Sounds and the game's music (Kiln.Audio)", CoverageKind.RecordingFake,
             "opt-in: use using var audio = new FakeAudio() inside the harness. Holds, loads, ordered layers, per-layer volume and " +
             "stop take effect at once; set Missing or Refused to fail a cue. No decoding, real time or playback. Without the fake " +
             "the row stays offline",
             "kiln.audio");
-        Row("Air currents (Kiln.Rules, since 0.2.0-dev.33.37)", CoverageKind.RecordingFake,
-            "KilnHarness.AirStep samples server and prediction at a chosen input clock and step length. " +
-            "AirCurrents.AnnouncedTo answers for any player, and AirCurrents.Clock is the kit's game clock. No game collision " +
-            "or network.",
-            AirCurrents.Capability);
+        Row("Glider turning and diving (Kiln.Rules, since 1.0)", CoverageKind.Unavailable,
+            "PlayerRules presets with GlideTurn round-trip offline. The harness has no glider input hooks, so Rules.Status() " +
+            "returns null. Kiln.Rules.Tests cover merging and client support.",
+            "rules.glide_turn", "rules.glide_dive");
         foreach (var fake in KitFakes.All) fake.AddCoverage(rows);  // dev.28 on: Fakes/<Service>/ (IKitFake)
     }
 }

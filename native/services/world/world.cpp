@@ -18,7 +18,6 @@
 #include "rider_landing.h"
 #include "placement_origins_api.h"
 #include "rider_focus.h"
-#include "../owner_retire.h"
 
 namespace kw {
 
@@ -224,6 +223,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ecs_write_check_pre(tick);
     ecs_writes_drain();  // committed-write events of the steps since the last Pre, after their gates were released
     area_pre();          // kiln.world.area: leases past their time end; the hooks see the live ones
+    travel_pre();        // kiln.world.travel: a hook that could not go in last tick
+    cast_pre();          // its casts: what became of each
+    wait_pre();          // and who waits for their destination to load
     relevance_range_pre();  // kiln.world.relevance: report capability row changes from worker faults
 }
 
@@ -332,8 +334,8 @@ KilnResult KILN_CALL t_status(KilnWorldStatus* out) {
     return KILN_OK;
 }
 
-const KilnWorldTemplateReadApi kTable = {{{
-    {sizeof(KilnWorldTemplateReadApi), KILN_WORLD_VERSION},
+const KilnWorldClientLifetimeApi kTable = {{{{
+    {sizeof(KilnWorldClientLifetimeApi), KILN_WORLD_VERSION},
     &t_register_program,
     &t_program_slot,
     &t_program_info,
@@ -424,7 +426,8 @@ const KilnWorldTemplateReadApi kTable = {{{
     // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
     &t_ecs_compare_exchange_by,
     &t_template_component,
-}, &t_find_bounded}, &t_template_read};
+}, &t_find_bounded}, &t_template_read}, &t_client_incarnation};
+static_assert(offsetof(KilnWorldClientLifetimeApi, client_incarnation) == 688 && sizeof(KilnWorldClientLifetimeApi) == 696);
 static_assert(offsetof(KilnWorldBoundedFindApi, find_bounded) == 672 && sizeof(KilnWorldBoundedFindApi) == 680);
 static_assert(offsetof(KilnWorldTemplateReadApi, template_read) == 680 && sizeof(KilnWorldTemplateReadApi) == 688);
 static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_component) == 664 &&
@@ -441,6 +444,7 @@ static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_com
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (game_programs_pre(KILN_WORLD_CLIENT, tick)) program_budget_observe_world(KILN_WORLD_CLIENT);
     programs_client_pre(tick);
+    travel_pre();
     const bool slots = client_attachment_slots::pre(tick), lead = flight_lead::pre();
     if (slots || lead) {
         if (const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT)) wraps_pre(KILN_WORLD_CLIENT, cw);
@@ -455,6 +459,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     client_attachment_slots::world_event(event);
     flight_lead::world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area
+    travel_world_event(event);  // and every travel grant of its players
     relevance_range_world_event(event);  // clear entity snapshot & template cache for the stopping server world
     if (event && event->event == KILN_WORLD_STOPPING && event->kind < KILN_WORLD_KINDS)
         lifetime_world_stopping(*event);
@@ -520,6 +525,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             in_program_resolve(program_types());
             gate_frame_init();  // the Gate's frame kind (lane G10)
             area_ready();       // kiln.world.area: kiln.types' WorldTransform, the world.keep_area row
+            travel_ready();     // kiln.world.travel: the state names, the world.travel_rules rows
             relevance_range_ready();  // kiln.world.relevance: report world.relevance_range row
         };
     info->id = KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1};
@@ -530,6 +536,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         api->subscribe_world(owner, &on_world_event, nullptr, &events_handle) == KILN_OK;
     lifetime_init(world_events);  // before anything can create entities through Kiln
     area_resolve();
+    travel_resolve();
     relevance_range_resolve();
     ecs_prod_init();
     named_services_init();
@@ -539,8 +546,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!hooked) F.programs = F.teleport = false;
     gate_frame_declare_ai_target();
     wraps_define_row(F.programs);
-    if (F.teleport && !kiln::retire::attach(api, owner, [](KilnOwner gone, void*) { teleport_owner_retiring(gone); }))
-        KW_W("teleport: no owner-retiring observer here; a mod that unloads must cancel its teleports itself");
     if (hooked) {
         // kiln.world's own program: no entity query, no access; pushes teleport records and proves the world runs.
         KilnProgramDesc d{};
@@ -576,6 +581,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) program_budget_register();  // kiln.world.budget: a table of its own (since 0.2.0-dev.29)
     // kiln.world.area: a far area kept loaded (since 0.2.0-dev.32.14)
     if (rc == KILN_OK && area_register(api, owner) != KILN_OK) KW_W("kiln.world.area was not published: World.KeepAreaLoaded is off");
+    // kiln.world.travel: a player's travel rules (since 1.0)
+    if (rc == KILN_OK && travel_register(api, owner) != KILN_OK)
+        KW_W("kiln.world.travel was not published: the travel rules of PlayerRules are off");
     // kiln.world.relevance: per-template horizontal visibility range (since 0.2.0-dev.33.37)
     if (rc == KILN_OK && relevance_range_register(api, owner) != KILN_OK)
         KW_W("kiln.world.relevance was not published: creatures.visibilityRange is off");

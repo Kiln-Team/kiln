@@ -22,6 +22,7 @@
 #include "container_disk.h"
 #include "blob_hash.h"
 #include "kiln_assets_internal.h"
+#include "services/kiln_bodies.h"
 #include "services/kiln_hooks.h"
 #include "../../vfx/cook/contenthash.h"
 #include "texture_types_fixture.h"
@@ -90,7 +91,23 @@ KilnResult KILN_CALL observe_owner(KilnOwner, KilnOwnerRetiringFn fn, void* user
     return KILN_OK;
 }
 const void* g_fake_types = nullptr;  // carry tests: kiln.types (the resources' type maps), else the texture fixture
+// kiln.bodies: who asked for room, "mod|what|first byte of the graph" in order; looked up only once a mod's graph was put
+KilnBodiesApi g_fake_bodies{};
+bool g_bodies_there = false;
+int g_bodies_looked_up = 0;
+std::vector<std::string> g_wants;
+KilnResult KILN_CALL fake_want(KilnStr mod, KilnStr what, const uint8_t graph[16]) {
+    g_wants.push_back(std::string(mod.ptr, mod.len) + "|" + std::string(what.ptr, what.len) + "|" + std::to_string(graph[0]));
+    return KILN_OK;
+}
+
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
+    if (std::string_view(name.ptr, name.len) == KILN_BODIES_SERVICE) {
+        ++g_bodies_looked_up;
+        g_fake_bodies.header = {sizeof g_fake_bodies, KILN_BODIES_VERSION};
+        g_fake_bodies.want = &fake_want;
+        return g_bodies_there ? &g_fake_bodies : nullptr;
+    }
     static const KilnHooksApi hooks = [] {
         KilnHooksApi t{};
         t.header = {sizeof t, KILN_HOOKS_VERSION};
@@ -173,7 +190,7 @@ bool game_vfx_keys(uintptr_t S, std::vector<Key>* out) {
 // The game's own blobs: the content map knows these (offset, container) and the containers are kiln_test_fs files.
 std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, GameBlob> g_fake_game_blobs;
 std::vector<std::string> g_fake_containers;
-int g_fake_lazy_asks = 0, g_fake_resident_asks = 0;  // game_blob_find calls that may / may not ask the game's accessor
+std::atomic<int> g_fake_lazy_asks{0}, g_fake_resident_asks{0};  // game_blob_find calls that may / may not ask the game's accessor
 bool g_fake_copy_faults = false;                      // the game's resident bytes cannot be read (moved, unmapped)
 std::function<void()> g_fake_after_copy;  // carry tests: interleave another scan/publication after the bytes were read
 size_t g_fake_copied = 0;                 // carry tests: bytes of the game's copies read
@@ -1229,10 +1246,10 @@ void skipped_puts() {
     check(put(a, went, "SKIPPED", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && read(went) == none && !new_handle(went),
           "own new: an override after that has nothing to replace (no handle is left from before the skip)");
 
-    // Another owner's skipped put: what is served for the key stays served and read.
-    check(put(b, plain, "SKIPPED", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(b, own, "SKIPPED", KILN_ASSET_PUT_NEW) == KILN_OK, "other owner: its skipped puts are taken");
-    check(new_handle(plain) == h && read(plain) == "EDITED" && data(plain) == "EDITED",
-          "other owner: its skipped override does not hide a mod's new resource from a read or from the game's lookup (read " + read(plain) +
+    // Another owner's override replaces a mod's new resource (replaced_resources); its skipped put hides nothing that is served.
+    check(put(b, plain, "REPLACED", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(b, own, "SKIPPED", KILN_ASSET_PUT_NEW) == KILN_OK, "other owner: its puts are taken");
+    check(new_handle(plain) == h && read(plain) == "REPLACED" && data(plain) == "REPLACED",
+          "other owner: its override of a mod's new resource is served under that one's handle (read " + read(plain) +
               ", handle " + std::to_string(new_handle(plain)) + ")");
     check(read(own) == "OVER-2" && by_handle(0x5c03) == "OVER-2",
           "other owner: its skipped new put does not hide an override (read " + read(own) + ")");
@@ -1247,7 +1264,7 @@ void skipped_puts() {
     set_owner_names(nullptr);
     const KilnResult removed = remove(a, plain);
     check(removed == KILN_OK && read(plain) == none && !new_handle(plain) && is_new(plain),
-          "other owner: the served one removed, the skipped one is still not read (" + read(plain) + "); the key stays known as once new");
+          "other owner: the mod's own removed, the override has nothing to replace (" + read(plain) + "); the key stays known as once new");
 
     for (const KilnOwner o : {a, b, gen1}) op_revert_owner(o);
     for (const Key& k : {present1, present2, own}) g_game.erase(k);
@@ -1345,31 +1362,29 @@ void own_puts() {
               by_handle(h) == "<not served>", "reload: its new resource is served under a handle of its own");
     op_revert_owner(b);
 
-    // Two owners' refused puts beside a good one, in every order, made before and while the service is up.
+    // Two owners' skipped puts beside a good one, in every order, made before and while the service is up.
     struct Who { KilnOwner owner; const char* bytes; bool good; };
     std::vector<Who> who{{a, "GOOD", true}, {b, "BAD-B", false}, {c, "BAD-C", false}};
     std::string wrong;
     std::sort(who.begin(), who.end(), [](const Who& x, const Who& y) { return x.owner < y.owner; });
     do
-        for (const bool up : {true, false})
-            for (const char* game : {static_cast<const char*>(nullptr), "GAME"}) {
-                const Key k = fresh_key(game);
-                const uint32_t fits = game ? KILN_ASSET_PUT_OVERRIDE : KILN_ASSET_PUT_NEW, refused = game ? KILN_ASSET_PUT_NEW : KILN_ASSET_PUT_OVERRIDE;
-                auto puts = [&] {
-                    for (const Who& w : who) put(w.owner, k, w.bytes, w.good ? fits : refused);
-                };
-                if (up) puts();
-                else waiting(puts);
-                bool ok = gets(k) == "GOOD" && read(k) == "GOOD" && listed(k) == 1;
-                remove(b, k);
-                ok = ok && gets(k) == "GOOD" && read(k) == "GOOD";
-                remove(a, k);
-                ok = ok && gets(k) == "<not served>" && read(k) == (game ? "GAME" : none);
-                remove(c, k);
-                if (!ok) wrong += std::string(up ? " up" : " waiting") + (game ? "/game:" : "/absent:") + who[0].bytes + "," + who[1].bytes + "," + who[2].bytes;
-            }
+        for (const bool up : {true, false}) {
+            const Key k = fresh_key("GAME");
+            auto puts = [&] {
+                for (const Who& w : who) put(w.owner, k, w.bytes, w.good ? KILN_ASSET_PUT_OVERRIDE : KILN_ASSET_PUT_NEW);
+            };
+            if (up) puts();
+            else waiting(puts);
+            bool ok = gets(k) == "GOOD" && read(k) == "GOOD" && listed(k) == 1;
+            remove(b, k);
+            ok = ok && gets(k) == "GOOD" && read(k) == "GOOD";
+            remove(a, k);
+            ok = ok && gets(k) == "<not served>" && read(k) == "GAME";
+            remove(c, k);
+            if (!ok) wrong += std::string(up ? " up:" : " waiting:") + who[0].bytes + "," + who[1].bytes + "," + who[2].bytes;
+        }
     while (std::next_permutation(who.begin(), who.end(), [](const Who& x, const Who& y) { return x.owner < y.owner; }));
-    check(wrong.empty(), "owners: refused puts never hide or remove the good one, in any order:" + wrong);
+    check(wrong.empty(), "owners: skipped puts never hide or remove the good one, in any order:" + wrong);
 
     // kiln.log names the mod, the resource and what to do, once per put.
     set_owner_names([](KilnOwner o) {
@@ -1407,6 +1422,212 @@ void own_puts() {
 
     for (const KilnOwner o : {a, b, c}) op_revert_owner(o);
     std::erase_if(g_game, [&](const auto& g) { return g.first.type == t; });
+}
+
+// An override of a resource another mod made is served in its place, as an override of a game resource is: the same handle, the
+// order among overrides unchanged, and only while the mod that made it has it there.
+void replaced_resources() {
+    const uint32_t t = 0x0badf13du;
+    const KilnOwner maker = 221, b = 222, c = 223, again = 224, gen1 = 225, service = 226;
+    // Named as the Gate names them: an owner it does not know is one of Kiln's own, and its puts are layers composed over what it read.
+    set_owner_names([](KilnOwner o) {
+        OwnerNameRec r;
+        r.known = true, r.generation = o == 225 ? 1 : 0, r.mod = o == 221 ? "maker.mod" : o == 222 ? "editor.mod" : "mod" + std::to_string(o);
+        if (o == 226) r.service = true, r.mod = r.label = "kiln.content";
+        return r;
+    });
+    const std::string none = "<result " + std::to_string(KILN_ERR_NOT_FOUND) + ">";
+    uint32_t next = 1;
+    auto fresh_key = [&](const char* game) {
+        char g[40];
+        std::snprintf(g, sizeof g, "5e1bbed0-0000-4000-8000-%012x", next);
+        const Key k = key(g, t);
+        if (game) g_game[k] = {0x5e000u + next, game};
+        ++next;
+        return k;
+    };
+    auto gets = [&](const Key& k) {
+        const auto g = g_game.find(k);
+        return by_handle(g == g_game.end() ? new_handle(k) : g->second.handle);
+    };
+
+    // Every order of a maker and two overriding mods, waiting and while the service is up; beside it the same two overrides of a
+    // game resource, which decide the order.
+    struct Who { KilnOwner owner; const char* bytes; };
+    std::vector<Who> who{{maker, "MADE"}, {b, "BY-B"}, {c, "BY-C"}};
+    std::string wrong;
+    do
+        for (const bool up : {true, false})
+            for (const uint32_t made_as : {uint32_t{KILN_ASSET_PUT_NEW}, 0u}) {
+                const Key k = fresh_key(nullptr), game = fresh_key("GAME");
+                const size_t news = op_resource_new_count(t);
+                if (!up) g_S = 0;
+                for (const Who& w : who) {
+                    put(w.owner, k, w.bytes, w.owner == maker ? made_as : KILN_ASSET_PUT_OVERRIDE);
+                    if (w.owner != maker) put(w.owner, game, w.bytes, KILN_ASSET_PUT_OVERRIDE);
+                }
+                if (!up) g_S = 1, on_resource_system_ready(1);
+                const uint32_t h = new_handle(k);
+                const std::string winner = read(game);  // the order Kiln has for a game resource
+                const KilnOwner win = winner == "BY-B" ? b : c, lose = win == b ? c : b;
+                bool ok = (winner == "BY-B" || winner == "BY-C") && h && read(k) == winner && data(k) == winner && by_handle(h) == winner && is_new(k) &&
+                          listed(k) == 1 && op_resource_new_count(t) == news + 1;
+                remove(win, k), remove(win, game);  // the winner unloads: the other override
+                ok = ok && new_handle(k) == h && read(k) == read(game) && by_handle(h) == read(game);
+                remove(lose, k);  // both unloaded: the maker's own bytes, the handle the game has
+                ok = ok && new_handle(k) == h && read(k) == "MADE" && by_handle(h) == "MADE" && listed(k) == 1;
+                put(win, k, "AGAIN", KILN_ASSET_PUT_OVERRIDE);  // and back
+                ok = ok && new_handle(k) == h && by_handle(h) == "AGAIN";
+                remove(maker, k);  // the maker unloads: nothing is left of it
+                ok = ok && !new_handle(k) && read(k) == none && data(k) == none && by_handle(h) == "<not served>" && !listed(k);
+                put(again, k, "MADE-2", made_as);  // and is loaded again while the override stays
+                ok = ok && new_handle(k) && new_handle(k) != h && gets(k) == "AGAIN" && read(k) == "AGAIN" && by_handle(h) == "<not served>" && listed(k) == 1;
+                remove(win, k);
+                ok = ok && gets(k) == "MADE-2" && read(k) == "MADE-2";
+                remove(again, k), remove(lose, game);
+                if (!ok) wrong += std::string(up ? " up" : " waiting") + (made_as ? "/new:" : "/either:") + who[0].bytes + "," + who[1].bytes + "," + who[2].bytes;
+            }
+    while (std::next_permutation(who.begin(), who.end(), [](const Who& x, const Who& y) { return x.owner < y.owner; }));
+    check(wrong.empty(), "replaced: two overrides, a maker, every order; unload and reload of each:" + wrong);
+
+    // What a reader holds and what it gets next: as for a game resource.
+    const Key k = fresh_key(nullptr);
+    const KilnAssetKey kk = ak(k);
+    put(maker, k, "MADE", KILN_ASSET_PUT_NEW);
+    const uint32_t h = new_handle(k);
+    const void* held = nullptr;
+    size_t held_n = 0;
+    check(op_resource_data(&kk, &held, &held_n) == KILN_OK && held_n == 4, "replaced: the game has read the resource before the override");
+    check(put(b, k, std::string(5000, 'b'), KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(h) == std::string(5000, 'b'),
+          "replaced: its next read by the handle it has gets the override, whatever its size");
+    check(std::string(static_cast<const char*>(held), held_n) == "MADE", "replaced: the bytes it holds are unchanged");
+    check(put(maker, k, "MADE-NEXT", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(h) == std::string(5000, 'b'),
+          "replaced: the maker's own next bytes stay beneath the override");
+    check(put(b, k, "LAYOUT", KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT) == KILN_OK && by_handle(h) == "LAYOUT" && !carry_tracked(k),
+          "replaced: an override that asks to follow the game's copy follows nothing here");
+
+    // What does not fit is skipped or refused, and the resource stays.
+    Key other_type = k, other_part = k;
+    other_type.type = t + 1, other_part.part = 1;
+    remove(b, k);
+    size_t from = g_log.size();
+    check(put(b, other_type, "TYPE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(b, other_part, "PART", KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+              read(other_type) == none && read(other_part) == none && logged(from, key_str(other_type), "skipped") && logged(from, key_str(other_part), "skipped"),
+          "replaced: an override under another type or part is skipped with a reason");
+    check(op_resource_put(b, &kk, nullptr, 8, KILN_ASSET_PUT_OVERRIDE) == KILN_ERR_INVALID_ARGUMENT && read(k) == "MADE-NEXT" && by_handle(h) == "MADE-NEXT",
+          "replaced: one without bytes is refused, and the original is served");
+    const Key pinned = fresh_key(nullptr);
+    put(maker, pinned, "PINNED", KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_PIN);
+    check(put(b, pinned, "NO", KILN_ASSET_PUT_OVERRIDE) == KILN_ERR_UNAVAILABLE && read(pinned) == "PINNED", "replaced: a pinned one is refused");
+
+    // A Kiln service's layer composed over such a resource goes with the copy it was made from, as over a game resource.
+    const Key layered = fresh_key(nullptr);
+    put(maker, layered, "MADE", KILN_ASSET_PUT_NEW), put(b, layered, "BY-B", KILN_ASSET_PUT_OVERRIDE);
+    const uint32_t lh = new_handle(layered);
+    check(read(layered) == "BY-B" && put(service, layered, "BY-B+KILN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "BY-B+KILN",
+          "replaced: a Kiln layer composed over the override is served");
+    remove(b, layered);
+    check(by_handle(lh) == "MADE" && read(layered) == "MADE", "replaced: and goes with the override it was made from");
+    check(put(service, layered, "MADE+KILN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "MADE+KILN",
+          "replaced: composed over the maker's own copy, it is served in its place");
+    from = g_log.size();
+    check(put(b, layered, "BY-B-AGAIN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "BY-B-AGAIN" &&
+              logged(from, "editor.mod", "whole after the changes of Kiln (kiln.content)"),
+          "replaced: an override put after it is served without Kiln's changes, and kiln.log says so");
+    remove(maker, layered);
+    check(read(layered) == none && !new_handle(layered), "replaced: and nothing of it is left when the maker goes");
+
+    // Generations: a new-SDK layer is above an old-SDK one, as for a game resource.
+    const Key by1 = fresh_key(nullptr), over1 = fresh_key(nullptr);
+    put(gen1, by1, "NEW-SDK", KILN_ASSET_PUT_NEW), put(b, by1, "OLD-SDK", KILN_ASSET_PUT_OVERRIDE);
+    put(gen1, over1, "NEW-SDK", KILN_ASSET_PUT_OVERRIDE), put(b, over1, "OLD-SDK", KILN_ASSET_PUT_OVERRIDE), put(maker, over1, "MADE", KILN_ASSET_PUT_NEW);
+    check(read(by1) == "NEW-SDK" && gets(by1) == "NEW-SDK" && read(over1) == "NEW-SDK" && gets(over1) == "NEW-SDK", "replaced: a new-SDK layer stays above an old-SDK one");
+
+    // The game has the key after all: the next put is an override of the game's, under the game's handle.
+    const Key came = fresh_key(nullptr);
+    put(maker, came, "MADE", KILN_ASSET_PUT_NEW), put(b, came, "BY-B", KILN_ASSET_PUT_OVERRIDE);
+    g_game[came] = {0x5eff0, "GAME"};
+    check(put(b, came, "BY-B-2", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(0x5eff0) == "BY-B-2" && read(came) == "BY-B-2",
+          "replaced: once the game has the key, the override is the game's, as today");
+
+    // An owner that replaced another's and then makes the key itself has a resource of its own.
+    const Key both = fresh_key(nullptr);
+    put(maker, both, "MADE", KILN_ASSET_PUT_NEW), put(b, both, "BY-B", KILN_ASSET_PUT_OVERRIDE);
+    const uint32_t mh = new_handle(both);
+    check(put(b, both, "B-NEW", KILN_ASSET_PUT_NEW) == KILN_OK && new_handle(both) != mh && by_handle(mh) == "MADE" && gets(both) == "B-NEW" && listed(both) == 1,
+          "replaced: its own new resource has its own handle, and the key is listed once");
+    remove(maker, both);
+    check(gets(both) == "B-NEW", "replaced: and it stays when the other mod goes");
+
+    // kiln.log: who made it and who replaces it, once.
+    const Key said = fresh_key(nullptr);
+    from = g_log.size();
+    put(maker, said, "MADE", KILN_ASSET_PUT_NEW), put(b, said, "ONE", KILN_ASSET_PUT_OVERRIDE), put(b, said, "TWO", KILN_ASSET_PUT_OVERRIDE);
+    size_t lines = 0;
+    for (size_t i = from; i < g_log.size(); ++i) lines += g_log[i].find(key_str(said)) != std::string::npos;
+    check(lines == 1 && logged(from, key_str(said), "maker.mod") && logged(from, key_str(said), "editor.mod") && !logged(from, key_str(said), "skipped"),
+          "replaced: kiln.log names the resource, who made it and who replaces it, once (" + std::to_string(lines) + ")");
+    const Key early = fresh_key(nullptr);
+    from = g_log.size();
+    put(b, early, "EARLY", KILN_ASSET_PUT_OVERRIDE);
+    check(logged(from, key_str(early), "skipped"), "replaced: an override that comes first says it has nothing to replace yet");
+    from = g_log.size();
+    put(maker, early, "MADE", KILN_ASSET_PUT_NEW);
+    check(logged(from, "maker.mod", "editor.mod") && gets(early) == "EARLY", "replaced: and is served, and said, once the other mod makes it");
+    set_owner_names(nullptr);
+
+    for (const KilnOwner o : {maker, b, c, again, gen1, service}) op_revert_owner(o);
+    std::erase_if(g_game, [&](const auto& g) { return g.first.type == t; });
+}
+
+// A mod that makes, changes and removes a resource and two that override it, on their own threads, with readers beside them: every
+// view a reader gets is whole, and the end is the one the order of puts gives.
+void replaced_from_threads() {
+    const Key k = key("5e2bbed0-0000-4000-8000-000000000001", 0x0badf14du);
+    const KilnAssetKey kk = ak(k);
+    std::atomic<bool> stop{false}, bad{false};
+    std::atomic<uint64_t> served{0};
+    auto version = [](char who, int i) { return std::string(2 + i % 60, who) + char(2 + i % 60); };  // who, as often as its last byte says
+    auto whole = [](const Served* sv) {
+        const uint8_t last = sv->size ? sv->data[sv->size - 1] : 0;
+        return sv->size >= 3 && size_t(last) + 1 == sv->size && sv->data[0] >= 'a' && sv->data[0] <= 'c' && sv->data[0] == sv->data[sv->size - 2];
+    };
+    std::vector<std::thread> readers;
+    for (int i = 0; i < 3; ++i)
+        readers.emplace_back([&] {
+            while (!stop.load(std::memory_order_relaxed)) {
+                ReadGuard g;
+                const ResView* v = g_res.load(kEbrLoad);
+                const Served* sv = v ? v->key(k) : nullptr;
+                if (!sv) continue;
+                const Served* at = v->handle(sv->handle);
+                std::vector<Key> keys;
+                v->new_keys(k.type, &keys);
+                if (!sv->is_new || sv->handle < kSynthBase || !whole(sv) || !at || at->data != sv->data || std::count(keys.begin(), keys.end(), k) != 1)
+                    bad.store(true, std::memory_order_relaxed);
+                served.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    std::vector<std::thread> writers;
+    for (const char who : {'a', 'b', 'c'})
+        writers.emplace_back([&, who] {
+            const KilnOwner owner = 230 + (who - 'a');
+            for (int i = 0; i < 150; ++i) {
+                const std::string bytes = version(who, i);
+                if (op_resource_put(owner, &kk, bytes.data(), bytes.size(), who == 'a' ? KILN_ASSET_PUT_NEW : KILN_ASSET_PUT_OVERRIDE) != KILN_OK) bad = true;
+                if (i % 7 == 6) (void)op_resource_remove(owner, &kk);
+            }
+        });
+    for (auto& w : writers) w.join();
+    op_resource_remove(231, &kk), op_resource_remove(232, &kk), op_resource_remove(230, &kk);
+    put(231, k, version('b', 1), KILN_ASSET_PUT_OVERRIDE), put(230, k, version('a', 1), KILN_ASSET_PUT_NEW), put(232, k, version('c', 1), KILN_ASSET_PUT_OVERRIDE);
+    for (int i = 0; i < 200 && !served.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    stop = true;
+    for (auto& r : readers) r.join();
+    check(!bad && served.load(), "threads: every view of a resource made and overridden on three threads is whole, one resource, one handle");
+    check(read(k) == version('c', 1) && by_handle(new_handle(k)) == version('c', 1), "threads: the last override is served in the end");
+    for (const KilnOwner o : {230, 231, 232}) op_revert_owner(o);
+    check(!new_handle(k), "threads: and nothing is left once they are gone");
 }
 
 // ---- 2026-12-22: a mod's sound over 1 s never played -------------------------------------------------------------------------------
@@ -1606,6 +1827,143 @@ void streamed_sounds(KilnOwner manifest) {
 }  // namespace
 #endif
 
+// Mods' own animation graphs are told to kiln.bodies (store_graphs_tell): each once, also one put before the service was there; taken
+// back at the end of a world once the mod is gone. Without a mod's graph the service is not even looked up.
+void graphs_told() {
+    bool ok;
+    const uint32_t graph_type = type_hash("keen::anim_graph::runtime_graph::AnimationGraphResource2_0", &ok);
+    const Key made = key("000000a1-0000-4000-8000-000000000001", graph_type), more = key("000000a2-0000-4000-8000-000000000002", graph_type),
+              games = key("000000a3-0000-4000-8000-000000000003", graph_type), item = key("000000a4-0000-4000-8000-000000000004", 0x0badf14eu);
+    g_game[games] = {0x5f100u, "GAME-GRAPH"};
+    const KilnOwner a = 241, b = 242;
+    auto as = [](const char* mod, auto&& fn) {
+        RegCtx ctx;
+        ctx.mod = mod;
+        RegScope scope(ctx);
+        return fn();
+    };
+    g_wants.clear();
+    g_bodies_looked_up = 0;
+    check(put(a, item, "X", KILN_ASSET_PUT_NEW) == KILN_OK && g_bodies_looked_up == 0 && g_wants.empty(),
+          "graphs: a mod's other resource asks for nothing");
+    store_world(KILN_WORLD_SERVER, true);
+    store_world(KILN_WORLD_SERVER, false);
+    store_graphs_tell();
+    check(g_bodies_looked_up == 0, "graphs: no mod graph: kiln.bodies is not looked up, at a world's end neither");
+    check(as("mod-a", [&] { return put(a, made, "GRAPH", KILN_ASSET_PUT_NEW); }) == KILN_OK && g_bodies_looked_up == 1 && g_wants.empty(),
+          "graphs: put before kiln.bodies is there: kept");
+    g_bodies_there = true;
+    store_graphs_tell();
+    const std::string told = "mod-a|an animation graph|" + std::to_string(made.g[0]);
+    check(g_wants == std::vector<std::string>{told}, "graphs: told once it is there");
+    store_graphs_tell();
+    check(as("mod-a", [&] { return put(a, made, "GRAPH-2", KILN_ASSET_PUT_NEW); }) == KILN_OK && g_wants.size() == 1, "graphs: put again: not told again");
+    check(as("mod-b", [&] { return put(b, games, "OWN", KILN_ASSET_PUT_OVERRIDE); }) == KILN_OK && g_wants.size() == 2 &&
+              g_wants[1] == "mod-b|an animation graph|" + std::to_string(games.g[0]),
+          "graphs: a mod's own version of a game graph is told too");
+    check(as("mod-b", [&] { return put(b, more, "OWN-2", KILN_ASSET_PUT_NEW); }) == KILN_OK && g_wants.size() == 3, "graphs: and its second one");
+    store_world(KILN_WORLD_SERVER, true);
+    op_revert_owner(b);
+    check(g_wants.size() == 3, "graphs: the mod goes while a world runs: nothing changes in it");
+    store_world(KILN_WORLD_SERVER, false);
+    std::vector<std::string> gone(g_wants.begin() + 3, g_wants.end());
+    std::sort(gone.begin(), gone.end());
+    std::vector<std::string> want{"mod-b||" + std::to_string(games.g[0]), "mod-b||" + std::to_string(more.g[0])};
+    std::sort(want.begin(), want.end());
+    check(gone == want, "graphs: at that world's end its two are taken back, the other mod's stays");
+    op_revert_owner(a);
+    check(g_wants.size() == 6, "graphs: a mod removed between worlds must withdraw before the next world opens");
+    store_graphs_tell();
+    check(g_wants.size() == 6 && g_wants.back() == "mod-a||" + std::to_string(made.g[0]), "graphs: and the last one");
+    g_bodies_there = false;
+}
+
+// Which override came while the worlds that run now were running (store_world, store_resource_late): the game's registries hold what was
+// served before it. A whole resource of a kind they hold is said once per key; any other kind, a new resource and a put with no world
+// running say nothing.
+void late_overrides() {
+    bool ok;
+    const uint32_t held = type_hash("keen::ecs::TemplateResource", &ok), other = 0x0badf14eu;
+    const KilnOwner a = 231, b = 232;
+    uint32_t next = 1;
+    auto fresh_key = [&](uint32_t type, bool game) {
+        char g[40];
+        std::snprintf(g, sizeof g, "1a7e0000-0000-4000-8000-%012x", next);
+        const Key k = key(g, type);
+        if (game) g_game[k] = {0x5f000u + next, "GAME"};
+        ++next;
+        return k;
+    };
+    auto late = [](const Key& k) {
+        const KilnAssetKey q = ak(k);
+        return store_resource_late(&q);
+    };
+    auto said = [&](size_t from, const Key& k) {
+        size_t n = 0;
+        for (size_t i = from; i < g_log.size(); ++i)
+            n += g_log[i].find(key_str(k)) != std::string::npos && g_log[i].find("from the next world on") != std::string::npos;
+        return n;
+    };
+    const Key early = fresh_key(held, true), during = fresh_key(held, true), plain = fresh_key(other, true), made = fresh_key(held, false),
+              nobody = fresh_key(held, true);
+    size_t from = g_log.size();
+    check(put(a, early, "EARLY", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && !late(early) && said(from, early) == 0,
+          "late: an override put while no world runs is not late, and nothing is said");
+    store_world(KILN_WORLD_SERVER, true);
+    check(!late(early) && !late(nobody), "late: a world starts: neither it nor the game's own is late");
+    check(put(a, during, "ONE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(during) && said(from, during) == 1,
+          "late: put while the world runs: late, said once");
+    check(put(a, during, "TWO", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(b, during, "THREE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+              late(during) && said(from, during) == 1,
+          "late: put again, by another mod too: still one line for the resource");
+    check(put(a, plain, "PLAIN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(plain) && said(from, plain) == 0,
+          "late: a kind the game's registries do not hold: late, but not said");
+    check(put(a, made, "MADE", KILN_ASSET_PUT_NEW) == KILN_OK && !late(made) && said(from, made) == 0, "late: a new resource is not");
+    check(put(b, early, "OVER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(early), "late: another mod's over the early one is");
+    check(remove(b, early) == KILN_OK && !late(early), "late: and the early one is not, once that goes");
+    store_world(KILN_WORLD_CLIENT, true);
+    check(late(during), "late: a hosted game's second world is the same run");
+    store_world(KILN_WORLD_SERVER, false);
+    check(late(during), "late: one of the two worlds still runs");
+    store_world(KILN_WORLD_CLIENT, false);
+    check(!late(during), "late: no world runs");
+    store_world(KILN_WORLD_SERVER, true);
+    check(!late(during), "late: the next world reads it from its start");
+    check(put(b, during, "FOUR", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(during), "late: put again while that one runs");
+    store_world(KILN_WORLD_SERVER, true);
+    check(!late(during), "late: a world that starts without a stop of the last one reads it from its start too");
+    store_world(KILN_WORLD_CLIENT, true);
+    check(put(b, during, "FIVE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "late: put in a hosted game");
+    store_world(KILN_WORLD_SERVER, true);
+    check(late(during), "late: one of two worlds starts again: the other still holds what it read");
+    store_world(KILN_WORLD_CLIENT, false);
+    store_world(KILN_WORLD_SERVER, false);
+    check(!late(during), "late: both stopped");
+
+    // Whose a block is: the game's own copy keeps being the resource's under an override, and what Kiln serves is Kiln's.
+    auto data = [](const Key& k) {
+        const KilnAssetKey q = ak(k);
+        const void* p = nullptr;
+        size_t n = 0;
+        return op_resource_data(&q, &p, &n) == KILN_OK ? std::pair<const void*, size_t>{p, n} : std::pair<const void*, size_t>{nullptr, 0};
+    };
+    auto block = [](const Key& k, std::pair<const void*, size_t> b) {
+        const KilnAssetKey q = ak(k);
+        return store_resource_block(&q, b.first, b.second);
+    };
+    const auto own = data(nobody);
+    check(own.first && block(nobody, own) == KILN_ASSETS_BLOCK_GAME, "block: the game's own copy");
+    check(block(nobody, {own.first, own.second + 1}) == KILN_ASSETS_BLOCK_NONE && block(early, own) == KILN_ASSETS_BLOCK_NONE,
+          "block: another size, another resource: not its block");
+    check(put(a, nobody, "MINE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && data(nobody).first != own.first &&
+              block(nobody, data(nobody)) == KILN_ASSETS_BLOCK_KILN,
+          "block: an override is Kiln's");
+    check(block(nobody, own) == KILN_ASSETS_BLOCK_GAME, "block: under it the game's own copy is still the resource's");
+    check(block(made, data(made)) == KILN_ASSETS_BLOCK_KILN, "block: a new resource is Kiln's");
+    op_revert_owner(a), op_revert_owner(b);
+    std::erase_if(g_game, [&](const auto& g) { return g.first.type == other || key_str(g.first).find("1a7e0000-0000") != std::string::npos; });
+}
+
 #ifdef KILN_ASSETS_HOOK_HANDLES
 // hooks.cpp's two lookups by handle (on_data_before, on_key_of_before; cut out by run.sh) over this store, with the SDK's
 // events reduced to what they use. Another loader further down the chain numbers resources of its own: Enshwick's served
@@ -1733,6 +2091,190 @@ void run_release_race_tests() {
     disk::active().store(nullptr);
 }
 
+// A mod's cooked file, in memory (blob_file.h): the store reads it in place of a copy of its own.
+struct FakeFile final : BlobFile {
+    static inline std::atomic<int> open{0};  // files the store (or a running read) still holds
+    std::string bytes;
+    mutable std::atomic<int> reads{0};
+    std::atomic<bool> fails{false};
+    FakeFile(std::string what, std::string b) : BlobFile(std::move(what)), bytes(std::move(b)) { ++open; }
+    ~FakeFile() override { --open; }
+    bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const override {
+        ++reads;
+        if (fails) return *why = "reading it failed (error 23)", false;
+        if (off + n > bytes.size()) return *why = "it is shorter than when the mod loaded", false;
+        std::memcpy(dst, bytes.data() + off, n);
+        return true;
+    }
+};
+std::shared_ptr<FakeFile> file_of(const std::string& what, const std::string& bytes) { return std::make_shared<FakeFile>(what, bytes); }
+// The snapshot's extent of a hash: where the hooks and blob_read find its bytes.
+Extent extent_of(const HashK& h) {
+    ReadGuard g;
+    const ContentSnap* cs = g_content.load();
+    const auto at = cs->entries.find(h);
+    if (at != cs->entries.end())
+        for (const Extent& e : cs->extents)
+            if (e.offset == at->second) return e;
+    return Extent{0, 0, nullptr};
+}
+
+// Blobs a mod's cooked files hold: no copy in memory, read on demand, never other bytes.
+void file_blob_cases(KilnOwner o) {
+    std::puts("-- blobs in a mod's files: no copy, read on demand");
+    const std::string A = "FILE-" + std::string(211, 'a'), B = "FILE-" + std::string(212, 'b'), C = "FILE-" + std::string(213, 'c');
+    const auto read_back = [](const KilnContentHash& c) {
+        std::vector<uint8_t> v(512);
+        size_t n = 0;
+        const KilnResult r = op_blob_read(&c, v.data(), v.size(), &n);
+        return r == KILN_OK ? std::string(v.begin(), v.begin() + n) : "<result " + std::to_string(r) + ">";
+    };
+    KilnContentHash a{}, b{}, c{};
+    auto fa = file_of("mod: assets/cooked/a", A);
+    const auto counted = [] { return nlohmann::json::parse(store_memory_json()).at("cooked").get<uint64_t>(); };
+    const uint64_t counted_before = counted();
+    check(op_blob_add(o, A.data(), A.size(), &a, fa) == KILN_OK && !extent_of(hk(a)).data && extent_of(hk(a)).file == fa,
+          "file.kept: a blob a file holds keeps no copy in memory");
+    const auto report_at = g_log.size();
+    store_blob_report("auto");
+    check(lines_with(report_at, "blobs (auto): mod files 1", "4 workers (drive type unknown)") == 1, "file.report: decision and workers");
+    check(counted() == counted_before, "file.counted: a blob only its file holds counts nothing in the memory line");
+    check(fa->reads == 0 && read_back(a) == A && fa->reads == 1, "file.read: no second read at load, one on demand");
+    fa->bytes[0] = 'x';
+    check(read_back(a) == "x" + A.substr(1), "file.read-now: every read is the file's (no copy kept beside it)");
+    fa->bytes[0] = 'F';
+    {
+        const size_t mark = g_log.size();
+        fa->fails = true;
+        const std::string first = read_back(a), second = read_back(a);
+        fa->fails = false;
+        check(first == "<result " + std::to_string(KILN_ERR_INTERNAL) + ">" && second == first && read_back(a) == A,
+              "file.fails: a read the drive refuses is an error to the caller, and only that read");
+        check(lines_with(mark, "mod: assets/cooked/a cannot be read", "error 23") == 1, "file.fails-said: one line, naming the file");
+        fa->bytes.resize(100);
+        check(read_back(a) == first && lines_with(mark, "mod: assets/cooked/a cannot be read", "shorter") == 1,
+              "file.short: a file cut short is an error, never a part of the blob");
+        fa->bytes = A;
+    }
+    {
+        const uint64_t before = counted();
+        check(op_blob_add(o, B.data(), B.size(), &b) == KILN_OK && extent_of(hk(b)).data &&
+                  !extent_of(hk(b)).file && read_back(b) == B && FakeFile::open == 1,
+              "file.no-handle: the checked bytes stay in memory");
+        check(counted() == before + B.size(), "file.counted-copy: a blob kept in memory counts its size in the memory line");
+    }
+    KilnContentHash again{};
+    check(op_blob_add(o, A.data(), A.size(), &again, file_of("mod: assets/cooked/a", A)) == KILN_OK && extent_of(hk(a)).file == fa &&
+              FakeFile::open == 1,
+          "file.twice: the same bytes named twice keep one file open");
+    // a game blob overridden by a file, then by another file (a hot reload): the first file is let go
+    KilnContentHash game{static_cast<uint32_t>(C.size()), 0xF11E, 0xF11E, 0xF11E};
+    const std::string C2 = "FILE-" + std::string(213, 'd');
+    check(op_blob_override(o, &game, C.data(), C.size(), file_of("mod: old/c", C)) == KILN_OK && read_back(game) == C &&
+              FakeFile::open == 2 && op_blob_override(o, &game, C2.data(), C2.size(), file_of("mod: new/c", C2)) == KILN_OK &&
+              read_back(game) == C2 && FakeFile::open == 2,
+          "file.reload: new bytes of a hash come from the new file and the old one is closed");
+    op_blob_remove(o, &game);
+    check(FakeFile::open == 1 && read_back(a) == A, "file.remove: a removed blob's file is closed");
+    op_revert_owner(o);
+    fa.reset();
+    check(FakeFile::open == 0, "file.unload: an unloaded mod's files are all closed");
+#ifndef KILN_ASSETS_VFX_BASELINE
+    {
+        bool ok;
+        const uint32_t sound_type = type_hash("keen::SoundResource", &ok);
+        const std::string take = take_bytes(70'021, 31);
+        KilnContentHash h{};
+        auto f = file_of("mod: assets/cooked/take", take);
+        const Key k = key("a0000000-0000-4000-8000-000000000021", sound_type);
+        check(op_blob_add(o, take.data(), take.size(), &h, f) == KILN_OK && put(o, k, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK &&
+                  served_hash(k) == game_hash(take) && extent_of(game_hash(take)).file == f && !extent_of(game_hash(take)).data &&
+                  FakeFile::open == 1 && f->reads == 0,
+              "file.sound: the copy under the game's hash reads the blob's own file");
+        store_restore_blob_memory();
+        const auto restored = extent_of(hk(h));
+        check(f->reads == 1 && !restored.file && restored.data && restored.data == extent_of(game_hash(take)).data &&
+              !std::memcmp(restored.data, take.data(), take.size()) && f.use_count() == 1,
+              "file.restore: losing the close hook recovers both sound keys from one held file and one copy");
+        op_revert_owner(o);
+        f.reset();
+        const std::string lost = take_bytes(70'033, 32);
+        auto g = file_of("mod: assets/cooked/lost", lost);
+        const Key k2 = key("a0000000-0000-4000-8000-000000000022", sound_type);
+        check(op_blob_add(o, lost.data(), lost.size(), &h, g) == KILN_OK, "file.sound: registered");
+        g->fails = true;
+        check(put(o, k2, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK && g->reads == 0 &&
+                  served_hash(k2) == game_hash(lost), "file.sound: alias takes the cached hash without disk I/O");
+        op_revert_owner(o);
+    }
+#endif
+    // Windows 11 stages from RAM. A file in the store would be an inconsistent preflight.
+    struct MemFile final : disk::File {
+        std::map<uint64_t, uint8_t> at;
+        bool write_at(uint64_t off, const uint8_t* p, size_t n, uint32_t* err) override {
+            for (size_t i = 0; i < n; ++i) at[off + i] = p[i];
+            return *err = 0, true;
+        }
+        bool read_at(uint64_t off, uint8_t* p, size_t n, uint32_t* err) override {
+            for (size_t i = 0; i < n; ++i) p[i] = at.count(off + i) ? at[off + i] : 0;
+            return *err = 0, true;
+        }
+    };
+    auto fb = file_of("mod: assets/cooked/b", B);
+    check(op_blob_add(o, A.data(), A.size(), &a, file_of("mod: assets/cooked/a", A)) == KILN_OK &&
+              op_blob_add(o, B.data(), B.size(), &b, fb) == KILN_OK && FakeFile::open == 2,
+          "file.admit: two blobs in files before the decision");
+    std::string why;
+    auto* refused = new disk::Container(std::make_unique<MemFile>(), "files-refused.dat");
+    check(!store_disk_admit(refused, &why) && !disk::active().load() && fb->reads == 0 && read_back(a) == A,
+          "file.admit: no mod file may be read under the store lock");
+    op_revert_owner(o);
+    fb.reset();
+    check(op_blob_add(o, A.data(), A.size(), &a) == KILN_OK && op_blob_add(o, B.data(), B.size(), &b) == KILN_OK,
+          "file.admit: stage from the original bytes on a ring start");
+    auto* box = new disk::Container(std::make_unique<MemFile>(), "files.dat");
+    check(store_disk_admit(box, &why) && FakeFile::open == 0 && !extent_of(hk(a)).file && !extent_of(hk(a)).data &&
+              read_back(a) == A && read_back(b) == B,
+          "file.admit: the content file is written from RAM (" + why + ")");
+    check(op_blob_add(o, C.data(), C.size(), &c, file_of("mod: assets/cooked/c", C)) == KILN_OK && FakeFile::open == 0 && read_back(c) == C,
+          "file.admitted: a later blob goes into the content file; its own file is not kept");
+    op_revert_owner(o);
+    disk::active().store(nullptr);
+}
+
+// Mods loaded and unloaded while other threads read their blobs from the files: every read is the blob or "not found".
+// Run under ThreadSanitizer too (--ebr-only).
+void run_file_reload_race_tests() {
+    const KilnOwner o = 9200;
+    const std::string bytes = "FILE-RACE-" + std::string(4111, 'r');
+    KilnContentHash h{};
+    check(op_blob_add(o, bytes.data(), bytes.size(), &h, file_of("mod: race", bytes)) == KILN_OK, "file.race: register");
+    std::atomic<bool> stop{false}, bad{false};
+    std::atomic<uint64_t> reads{0};
+    std::vector<std::thread> readers;
+    for (int t = 0; t < 4; ++t)
+        readers.emplace_back([&] {
+            std::vector<uint8_t> out(8000);
+            while (!stop.load(std::memory_order_relaxed)) {
+                size_t n = 0;
+                const KilnResult r = op_blob_read(&h, out.data(), out.size(), &n);
+                if (r == KILN_OK && (n != bytes.size() || std::memcmp(out.data(), bytes.data(), n) != 0)) bad.store(true);
+                if (r != KILN_OK && r != KILN_ERR_NOT_FOUND) bad.store(true);
+                reads.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    for (int i = 0; i < 200; ++i) {
+        op_blob_remove(o, &h);
+        KilnContentHash again{}; // the same bytes give the same hash: `h` itself stays still for the readers
+        (void)op_blob_add(o, bytes.data(), bytes.size(), &again, file_of("mod: race", bytes));
+    }
+    wait_for([&] { return reads.load() > 100; });
+    stop.store(true);
+    for (auto& t : readers) t.join();
+    op_revert_owner(o);
+    check(!bad.load() && FakeFile::open == 0, "file.race: reads during unload and reload saw whole blobs, and every file was closed");
+}
+
 int main(int argc, char** argv) {
     KilnApi api{};
     api.log = log_line;
@@ -1743,7 +2285,9 @@ int main(int argc, char** argv) {
         g_S = 1;
         on_resource_system_ready(1);
         run_fast_path_and_ebr_tests();
+        replaced_from_threads();
         run_release_race_tests();
+        run_file_reload_race_tests();
         std::printf("%d passed, %d failed\n", g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
@@ -2136,6 +2680,8 @@ int main(int argc, char** argv) {
     std::puts("-- 18: skipped puts");
     skipped_puts();
     own_puts();
+    replaced_resources();
+    replaced_from_threads();
 #ifdef KILN_ASSETS_HOOK_HANDLES
     std::puts("-- 19: handles of other loaders");
     hooked::other_loaders_handles(other_type);
@@ -2512,6 +3058,7 @@ int main(int argc, char** argv) {
         drop_every_blob();
         disk::active().store(nullptr);  // the rest of the process's tests run without it
     }
+    file_blob_cases(192);
 
     // 17. A mod's sound over 1 s (2026-12-22): the game reads its blob and checks it against the resource's hash.
     std::puts("-- 17: long sounds: the blob passes the game's own check");
@@ -2519,8 +3066,11 @@ int main(int argc, char** argv) {
     streamed_sounds(manifest);
 #endif
 
-    // 18. The host's memory line (kiln_assets_internal.h memory, model_mods): the copies Kiln keeps, by mod and by kind.
-    std::puts("-- 18: the copies Kiln keeps, by mod");
+    std::puts("-- 20: overrides put while a world runs, and whose a block is");
+    late_overrides();
+    graphs_told();
+    // 21. The host's memory line (kiln_assets_internal.h memory, model_mods): the copies Kiln keeps, by mod and by kind.
+    std::puts("-- 21: the copies Kiln keeps, by mod");
     {
         set_owner_names([](KilnOwner o) {
             OwnerNameRec r;

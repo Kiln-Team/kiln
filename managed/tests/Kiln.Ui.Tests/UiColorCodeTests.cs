@@ -4,7 +4,6 @@
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // the letter board
 
 namespace Kiln.UiColorCodeT;
 
@@ -242,7 +241,7 @@ public sealed unsafe class UiColorCodeBoxTests : IDisposable
 
         FakeUiTable.Fields.Clear();
         Assert.False(Frame(false));
-        Assert.True(UiLetterBoard.HoldsBack(_ui.FrameNumber));  // B is the board's
+        Assert.True(UiLetterBoard.IsLive);  // B is the board's
         Assert.DoesNotContain(FakeUiTable.Fields, f => f.Capacity == UiColorCode.MaxBytes + 1 && f.Flags != 0);  // it stands in the box's place
 
         board.Clear();

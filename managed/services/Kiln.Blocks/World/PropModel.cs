@@ -148,6 +148,11 @@ public record PropBlock : IBlock, ITweakable
     public bool Provides { get; init; }
     /// <summary>What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects. Furniture has its kind's; this changes what it says.</summary>
     public PartRef<InteractBlock>? OnInteract { get; init; }
+    /// <summary>Places on it where text stands that players or your mod write while the game runs, flat on its surface: a
+    /// sign's board, a chest's label, a grave's lines (<see cref="TextPlace"/>). Kiln keeps the texts with the world and shows
+    /// them to every player with Kiln 1.0. <see cref="InteractBlock.Write"/> lets players type; <see cref="PlacedTexts"/> is
+    /// the same from code. Since 1.0.</summary>
+    public IReadOnlyList<TextPlace>? TextPlaces { get; init; }
     /// <summary>A client-side effect on the placed object. On a timed station the light ignores the crafting
     /// toggle. Use a lamp or torch for a steady glow. For an effect that plays only while crafting, set
     /// <see cref="RunningBlock.Vfx"/> instead. A station has one effect slot shared by <see cref="Light"/>,
@@ -180,7 +185,7 @@ public sealed record StationBlock : PropBlock
     /// must place a visible model. Null chooses a drying rack with <see cref="Processing"/>, otherwise a workbench.</summary>
     public StationKind? Kind { get; init; }
     /// <summary>A workshop of its own, which is what decides which recipes it runs. Null: yes when it works on its own and has <see cref="Processing"/> or <see cref="Recipes"/>. False: it shares its kind's,
-    /// so it runs the game's recipes too, and its own also run at the game's stations of that kind. A bench can have one, but the server doesn't check a player's craft against a bench's workshop: only its menu changes.</summary>
+    /// so it runs the game's recipes too, and its own also run at the game's stations of that kind. A bench can have one: the server takes only crafts whose recipe has the bench's workshop.</summary>
     public bool? OwnWorkshop { get; init; }
     /// <summary>The menu it opens. Null: its kind's.</summary>
     public PartRef<MenuBlock>? Menu { get; init; }
@@ -213,16 +218,18 @@ public sealed record RunningBlock
     public SoundRef? Sound { get; init; }
 }
 
-/// <summary>The crafting menu a station opens. Without <see cref="Tabs"/> that is an existing station's, laid out as it is, and the block's recipes are listed there among the game's
-/// (with a workshop of its own: only the block's). With tabs, a station with a workshop of its own lays its menu out itself.</summary>
+/// <summary>The crafting menu a station or villager opens. Without <see cref="Tabs"/> that is an existing workshop's, laid out as it is, and the block's recipes are listed there among the game's
+/// (with a workshop of its own: only the block's). With tabs, a station or villager with a workshop of its own lays its menu out itself.</summary>
 public sealed record MenuBlock : IBlock
 {
-    /// <summary>The station whose menu it opens. Null: the station's kind. With <see cref="Tabs"/>, the menu whose tabs lend theirs their icons.</summary>
+    /// <summary>The station whose menu it opens. Null: the station's kind (or, on a villager, <see cref="Workshop"/> or the body's workshop). With <see cref="Tabs"/>, the menu whose tabs lend theirs their icons. Not together with <see cref="Workshop"/>.</summary>
     public StationKind? Like { get; init; }
-    /// <summary>The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is <see cref="Like"/>, and sets of recipes named by their
-    /// <see cref="RecipeBlock.MenuKey"/> (this station's list, an item's recipe at it, another mod's as <c>"other-mod:key"</c>). At most 15 tabs. Only a station with a
-    /// workshop of its own takes it: the game's stations keep the game's tabs. A recipe of the station that no tab lists is still made there, but not shown.
-    /// Shown from content ready on, once every recipe it names is in the game; a layer of a mod's own goes over it: <see cref="StationMenus.Define"/>. At least one tab, each with at least one set (an empty set lists nothing).</summary>
+    /// <summary>A game workshop id (<c>"0x…"</c>, such as a <c>GameWorkshops</c> constant) whose menu it borrows tabs and icons from (including NPC workshops such as Fisher <c>"0xc4acc104"</c>). Not together with <see cref="Like"/>. Since 1.0.</summary>
+    public string? Workshop { get; init; }
+    /// <summary>The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is <see cref="Like"/> (or <see cref="Workshop"/>), and sets of recipes named by their
+    /// <see cref="RecipeBlock.MenuKey"/> (this station's list, an item's recipe at it, another mod's as <c>"other-mod:key"</c>). At most 15 tabs. Only a station or villager with a
+    /// workshop of its own takes it: the game's workshops keep the game's tabs. A recipe of the workshop that no tab lists is still made there, but not shown.
+    /// Shown from content ready on, once every recipe it names is in the game; a layer of a mod's own goes over it: <see cref="StationMenus.Define"/> or <see cref="StationMenus.DefineForNpc"/>. At least one tab, each with at least one set (an empty set lists nothing).</summary>
     [RequiresCapability("stationmenus.store")]
     public IReadOnlyList<StationMenuTabBlock>? Tabs { get; init; }
 }

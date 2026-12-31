@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// P/Invoke & function-pointer bindings for native kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h).
+// P/Invoke & function-pointer bindings for native kiln.character_editor v2 (native/core/abi/services/kiln_character_editor.h).
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -47,6 +47,7 @@ internal static unsafe class CharacterEditorNative
     public const uint AvailNativeTabs = 1u << 1;
     public const uint AvailPreview = 1u << 2;
     public const uint AvailImages = 1u << 3;
+    public const uint AvailOpen = 1u << 4;  // v2
     public const uint AvailPresets = 1u << 5;  // v2: mods' presets as tiles
     public const uint AvailPresetsGrow = 1u << 6;  // the first tab makes room for more than its 64 tiles
 
@@ -56,6 +57,7 @@ internal static unsafe class CharacterEditorNative
     public const uint EvCancelled = 3;
     public const uint EvRowAction = 4;
     public const uint EvTabChanged = 5;
+    public const uint EvOpenResult = 6;  // v2: Owner, TabId = the request's id, TabIndex = Open*
     // v2. RowId is the pick (as in EvOpened): MarkPreset and DraftPreset name it, and an answer to an older one is refused.
     public const uint EvPreset = 7;  // TabId = the mod's tile picked, 0: one of the game's while mods' stand beside it
     public const uint EvReset = 8;   // the barber's Reset
@@ -63,6 +65,15 @@ internal static unsafe class CharacterEditorNative
     public const uint TileLocked = 1;
     public const uint TileBaseKnown = 2;  // the running game's data has the base, though its creator doesn't list it
     public const uint DraftHasMore = 1;   // MarkPreset: the barber's Apply is on
+
+    // How an Open request ended (v2). CharacterEditorOpenRefusal has the same numbers.
+    public const uint OpenShown = 0;
+    public const uint OpenNotInWorld = 1;
+    public const uint OpenHudHidden = 2;
+    public const uint OpenOtherScreen = 3;
+    public const uint OpenNotSeen = 4;
+    public const uint OpenBusy = 5;
+    public const uint OpenUnavailable = 6;
 
     public const int MaxOrderEntries = 266;
     public const int MaxSlots = 32;
@@ -293,8 +304,7 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, uint, uint, byte*, uint, int> SupplyImage;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> ReleaseImage;
         public delegate* unmanaged[Cdecl]<EventStruct*, uint, uint*, int> PollEvents;
-        // v2 (0.2.0-dev.33.42): read only through OpenTable, which checks that Header.Size covers them. Open and CancelOpen are
-        // 1.0's rows; no mirror in this release: they answer "unavailable"
+        // v2 (1.0): read only through OpenTable, which checks that Header.Size covers them
         public delegate* unmanaged[Cdecl]<ulong, ulong*, int> Open;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> CancelOpen;
         public delegate* unmanaged[Cdecl]<ulong, PresetTileStruct*, uint, int> SetPresets;

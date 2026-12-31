@@ -15,7 +15,7 @@ Prints one RESULT line:
   - "lost": kept emptied by reset (baseline without repair), base survived both, gamesave emptied.
   - anything else ("no reset seen", "base lost", "lost on restart", ...): failure.
 Use --expect kept (with repair) or --expect lost (without repair) so the exit code enforces the expected answer.
-Restarts the lab server (requires hz1 or the PC; a win1 lab without KILN_LAB_CTL cannot restart from a driver).
+Restarts the lab server (on Linux only: a lab on Windows has no KILN_LAB_CTL to restart it with).
 """
 import argparse
 import json
@@ -40,8 +40,8 @@ a = ap.parse_args()
 
 lab, name = os.environ["KILN_LAB_DIR"], os.environ["KILN_LAB_NAME"]
 if not os.environ.get("KILN_LAB_CTL") and os.name == "nt":
-    raise SystemExit("verify_water_reset.py restarts the lab server, and a win1 lab gives its driver no way to: run it "
-                     "on hz1 or the PC")
+    raise SystemExit("verify_water_reset.py restarts the lab server, and a lab on Windows gives its driver no way to: run "
+                     "it on Linux")
 dbg = os.path.join(lab, "kiln/data/kiln.build")
 klog = os.path.join(lab, "kiln/logs/kiln.log")
 out_dir = os.environ.get("KILN_LAB_OUT", ".")

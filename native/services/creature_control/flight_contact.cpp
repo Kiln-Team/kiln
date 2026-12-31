@@ -411,12 +411,12 @@ Surface surface_of(KilnEntity entity, int voxel) {
 }  // namespace
 
 bool valid_flight_body(const KilnFlightBody& body, bool stepped) {
-    constexpr float reach = 16, thinnest = 0.05f, thickest = 8, highest_step = 8;
+    constexpr float highest_step = 8;
     for (const auto& end : {vec(body.from), vec(body.to)})
         for (const float n : {end.x, end.y, end.z})
-            if (!(std::abs(n) <= reach)) return false;  // not finite fails too
+            if (!std::isfinite(n)) return false;
     if (!(stepped ? body.step_height >= 0 && body.step_height <= highest_step : body.step_height == 0)) return false;
-    return body.radius >= thinnest && body.radius <= thickest;
+    return std::isfinite(body.radius) && body.radius > 0.0f;
 }
 
 void contact_init(const KilnWorldApi* w, bool body_layout, bool contact_layout, bool body_held, bool step_height_held) {

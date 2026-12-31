@@ -103,6 +103,8 @@ void record(VkCommandBuffer cb, VkRenderPass pass, VkExtent2D size) { mesh::reco
 void after_present() {}
 }
 namespace kui::rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 void frame_begin(const Frame&) {}
 bool due() { return false; }
 bool record(const Frame&) { return false; }
@@ -113,6 +115,8 @@ bool due() { return false; }
 bool plan(const kui::faces::Frame&) { return false; }
 bool prepare(const kui::faces::Frame&) { return false; }
 bool samples_depth() { return false; }
+bool probes_due() { return false; }
+bool record_probes(const kui::faces::Frame&) { return false; }
 void record(VkCommandBuffer, VkRenderPass, VkExtent2D) {}
 void device_gone(VkDevice) {}
 void after_present() {}
@@ -220,7 +224,7 @@ void announce_failure() {}
 void tell_overlay() {}
 void graphics_after_present() {}
 void fog_shader_after_present() {}
-bool fog_shader_on() { return false; }
+bool compute_patches_on() { return false; }
 namespace subsurface {  // subsurface_shader.cpp: off
 bool hooks() { return false; }
 void after_present() {}
@@ -228,6 +232,9 @@ void forget_device(VkDevice) {}
 }  // namespace subsurface
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
+bool mesh_glow_swap_on() { return false; }
+bool surface_shader_on() { return false; }
+void surface_shader_after_present() {}
 void set_error(const char*) {}
 bool imgui_ready() { return ImGui::GetCurrentContext(); }
 bool imgui_create(HWND, float) { return true; }

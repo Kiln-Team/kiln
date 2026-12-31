@@ -16,6 +16,8 @@
 //! State in `<data>/crucible/`: `shared.json` (what each profile was shared as), `trust.json` (creators the player
 //! always trusts), `cache/` (archives by sha256, kept for dedupe and re-installs), `packs/` (assembled packs).
 
+#[cfg(feature = "blueprints")]
+pub mod blueprints;
 pub mod dev;
 pub mod links;
 /// Update checks for Library mods with no source of their own: newer versions in Crucible packs, and their install.
@@ -29,7 +31,8 @@ use crate::game::GameInstall;
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::modpack::ModpackSource;
-use crate::modpack::pack::{self, PackIndex, StoredFile};
+use crate::modpack::linked;
+use crate::modpack::pack::{self, KilnFit, PackIndex, StoredFile, kiln_fit, needs_this_kiln};
 use crate::modpack::studio;
 use crate::net::{self, Body, Method, Request, Transport};
 use crate::paths::DataDirs;
@@ -228,6 +231,8 @@ pub enum Target {
     Pack(String),
     /// A version id (pv_...).
     Version(String),
+    /// One mod of the site, not a pack.
+    Mod(String),
 }
 
 /// The share code's alphabet: no look-alikes (0/O, 1/I/L, ...), as Crucible's ids.mjs.
@@ -261,6 +266,9 @@ pub fn parse_target(text: &str) -> Option<Target> {
     }
     if t.starts_with("pv_") && t.len() <= 40 && t[3..].bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Some(Target::Version(t.to_string()));
+    }
+    if let Some(link) = crate::updates::before_hook().and_then(|h| h.mod_link(t)) {
+        return Some(Target::Mod(link));
     }
     let rest = t
         .strip_prefix("kiln://crucible/")
@@ -508,6 +516,7 @@ impl<'a> Crucible<'a> {
                 serde_json::json!({ "pack": pack, "version": version.and_then(|x| x.get("version").cloned()) })
             }
             Target::Version(id) => self.call(Method::Get, &format!("/versions/{id}"), None, self.session.is_some())?,
+            Target::Mod(_) => return Err(err(ErrorCode::NotFound, "That link is to a mod, not a pack. Click it where you found it.")),
         };
         let pack: CruciblePack = serde_json::from_value(v.get("pack").cloned().unwrap_or(Value::Null)).map_err(|_| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))?;
         if pack.id.is_empty() {
@@ -779,6 +788,10 @@ pub struct SharedPack {
     /// Some files were still to upload when the share stopped: the next share sends them.
     #[serde(default)]
     pub pending: bool,
+    /// The mods the player chose to link to instead of putting their files in ([`pack::link_key`]): the next share links
+    /// to them again. One stays here while its copy has no page (then it goes in). An older Kiln leaves this out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -840,6 +853,9 @@ pub struct SharedState {
     pub pending: bool,
     /// Existing account-owned shares still need their Discord sign-in to update.
     pub requires_sign_in: bool,
+    /// The mods the next share links to ([`SharedPack::link`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link: Vec<String>,
 }
 
 fn changes_since(profile: &crate::profile::Profile, ix: &PackIndex) -> ShareChanges {
@@ -869,7 +885,8 @@ pub fn shared(dirs: &DataDirs, pid: &str) -> Result<Option<SharedState>> {
     let Some(rec) = all.profiles.get(pid) else { return Ok(None) };
     let profile = crate::profile::get(dirs, pid)?;
     let c = changes_since(&profile, &rec.index);
-    Ok(Some(SharedState { profile: pid.into(), pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending, requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()) }))
+    Ok(Some(SharedState { profile: pid.into(), pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending,
+        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), link: rec.link.clone() }))
 }
 
 /// A creator the player always trusts.
@@ -929,6 +946,9 @@ pub struct Preview {
     /// version shown ([`studio::own_of`]). The preview leads with playing that profile; installing a copy stays possible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own: Option<studio::OwnPack>,
+    /// What there is to know about the mods the pack links to (None: it links none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<crate::modpack::linked::Survey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -937,26 +957,6 @@ pub struct GameFit {
     pub builds: Vec<u64>,
     pub current: Option<u64>,
     pub fits: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KilnFit {
-    pub needs: Option<String>,
-    pub ok: bool,
-}
-
-fn kiln_fit(ix: &PackIndex) -> KilnFit {
-    kiln_fit_for(ix, crate::version())
-}
-
-fn kiln_fit_for(ix: &PackIndex, kiln: &str) -> KilnFit {
-    // A pack's range compares the actual build. Only mod dependencies treat a dev build as its release.
-    let ok = ix.kiln.as_deref().is_none_or(|r| match (crate::semver::VersionRange::try_parse(r), crate::semver::SemVersion::parse(kiln)) {
-        (Ok(range), Ok(v)) => range.satisfies(&v),
-        _ => true,
-    });
-    KilnFit { needs: ix.kiln.clone(), ok }
 }
 
 fn game_fit(ix: &PackIndex, game: Option<&GameInstall>) -> GameFit {
@@ -1006,16 +1006,21 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
     let mut download = 0u64;
     let mut code = Vec::new();
     // what this game client takes: a server-only mod is neither downloaded nor installed here
-    for m in index.mods.iter().filter(|m| !pack::client_skips(m)) {
+    let clients = || index.mods.iter().filter(|m| !pack::client_skips(m));
+    for m in clients() {
         size = size.saturating_add(part_size(m.file.as_ref()));
         let lr = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+        // a linked mod's file is on its page: there when the Library has it, and taken to hold code when it hasn't
+        let unknown = m.source.is_some() && !pack::library_has_mod(dirs, m);
         if let Some(f) = m.file.as_ref().and_then(|f| lacking.get(&f.sha256)) {
             download = download.saturating_add(f.size);
+            missing.push(lr.clone());
+        } else if unknown {
             missing.push(lr.clone());
         } else {
             present.push(lr.clone());
         }
-        let has_code = match m.kind {
+        let has_code = unknown || match m.kind {
             ModKind::Kiln => crate::library::path_of(dirs, &lr).ok().and_then(|p| crate::manifest::read_kiln(&p).ok()).is_some_and(|k| !k.entry_assembly.is_empty()),
             ModKind::Xhl => false,
             _ => true,
@@ -1024,6 +1029,11 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
             code.push(m.id.clone());
         }
     }
+    // the linked files: each version once, and only what is switched on downloads
+    let on = |m: &pack::PackMod| m.on(&BTreeMap::new());
+    size = size.saturating_add(linked::bytes(clients()));
+    let linked = linked::survey(dirs, &index.name, clients(), &on, &|_| false);
+    download = download.saturating_add(linked.as_ref().map_or(0, |l| l.download));
     if let Some(l) = &index.layer {
         size = size.saturating_add(part_size(l.file.as_ref()));
         let lr = LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() };
@@ -1054,7 +1064,7 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
     let trusted = pack.owner.as_ref().is_some_and(|o| trusted(dirs).iter().any(|t| t.id == o.id));
     // never in the way of the preview: a Studio folder that cannot be read is no pack of the player's
     let own = studio::own_of(dirs, Some(&pack.id), &index).ok().flatten();
-    Ok(Preview { game: game_fit(&index, game), kiln: kiln_fit(&index), pack, version, index, size, download, missing, present, code, optional, instance, repair, trusted, own })
+    Ok(Preview { game: game_fit(&index, game), kiln: kiln_fit(&index), pack, version, index, size, download, missing, present, code, optional, instance, repair, trusted, own, linked })
 }
 
 /// Downloads what the Library lacks of a version and puts the .kilnpack together for this game client
@@ -1138,10 +1148,15 @@ pub struct Thin {
 /// Library lacks (downloaded, [`PARALLEL_DOWNLOADS`] at once). A mod the Library has as imported is left out (no copy of
 /// it, no second hash of its files: the update takes it from the Library, [`pack::update_with`]). `mods: false` (the
 /// screen's plan): no mod at all, only the layer and overrides downloaded; `to_download` says what the update will.
+/// With `mods`, a version that needs a newer Kiln is refused before anything is downloaded; the plan names it instead
+/// ([`pack::UpdatePlan::kiln`]).
 pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool, progress: &mut dyn Progress) -> Result<Thin> {
     progress.stage("download");
     progress.report(Some(0.0), "reading the pack");
     let (ix, raw) = c.index(version_id)?;
+    if mods {
+        needs_this_kiln(&ix)?;
+    }
     let lacking = pack::lacking_cheap(dirs, &ix, &pack::client_skips)?;
     let layer_id = ix.layer.as_ref().map(|l| l.id.clone());
     let is_layer = |id: &str| layer_id.as_deref() == Some(id);
@@ -1334,9 +1349,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
     }
     let previous = game.and_then(|g| crate::profile::active(dirs, g).ok().flatten()).map(|a| a.profile_id);
     let (ix, done, downloaded) = fetch(dirs, c, &req.target, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
-    if !kiln_fit(&ix).ok {
-        return Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", ix.kiln.clone().unwrap_or_default())));
-    }
+    needs_this_kiln(&ix)?;
     let r = pack::install(
         dirs,
         game,
@@ -1354,6 +1367,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
         },
         &mut Scaled { inner: progress, from: 0.6, to: 1.0 },
     )?;
+    let downloaded = downloaded + linked::bytes_of(&ix, &r.imported);
     if req.trust_always
         && let Some(o) = owner.filter(|o| !o.id.is_empty())
     {
@@ -1376,6 +1390,7 @@ pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &s
     if ix.id != s.id || ix.crucible.as_ref().and_then(|x| x.pack.as_deref()) != Some(mine.as_str()) {
         return Err(err(ErrorCode::Refused, "That version belongs to another pack."));
     }
+    needs_this_kiln(&ix)?;
     pack::update_own(dirs, &s.profile, &done.file, Some(&done.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 })
 }
 
@@ -1388,10 +1403,11 @@ pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &s
 pub fn repair(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progress) -> Result<pack::RepairResult> {
     let inst = pack::instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is no Crucible pack")))?;
     let vid = inst.crucible.as_ref().and_then(|x| x.version.clone()).ok_or_else(|| Error::not_found("this pack was not installed from Crucible"))?;
+    let linked = pack::repair_linked(dirs, pid, &mut Scaled { inner: progress, from: 0.0, to: 0.1 })?;
     let parts = pack::repair_parts(dirs, pid)?;
     if parts.lacking.is_empty() {
-        progress.report(Some(1.0), "nothing is missing");
-        return Ok(pack::RepairResult { profile: pid.into(), version: inst.version, imported: Vec::new(), downloaded: 0, left: Vec::new() });
+        progress.report(Some(1.0), if linked.imported.is_empty() { "nothing is missing" } else { "the missing mods are back" });
+        return Ok(linked);
     }
     progress.report(Some(0.0), "reading the pack");
     let (ix, raw) = c.index(&vid)?;
@@ -1417,7 +1433,10 @@ pub fn repair(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progr
     let done = pack::assemble_with(dirs, &ix, &parts.skip(), &archives, &parts.blobs, &out, progress);
     let r = done.and_then(|a| pack::repair_from(dirs, pid, &a.file, Some(&a.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 }));
     let _ = std::fs::remove_file(&out);
-    Ok(pack::RepairResult { downloaded: fetched, ..r? })
+    let mut r = r?;
+    r.downloaded = fetched + linked.downloaded;
+    r.imported.extend(linked.imported.into_iter().filter(|x| !r.imported.contains(x)).collect::<Vec<_>>());
+    Ok(r)
 }
 
 /// An instance whose pack has a newer version on Crucible.
@@ -1433,6 +1452,9 @@ pub struct UpdateAvailable {
     pub by: Option<String>,
     /// What the new version changes in mods (from the signed indexes, nothing downloaded): the banner's counts.
     pub counts: Option<UpdateCounts>,
+    /// Whether the new version runs on this Kiln (None: its index could not be read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln: Option<KilnFit>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1472,7 +1494,9 @@ pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
         let Some(v) = head.version else { continue };
         if v.id != vid {
             let base: Option<PackIndex> = crate::util::read_json(&dirs.profile(&pid).join(pack::INSTANCE_DIR).join("base").join(crate::modpack::MANIFEST)).ok().flatten();
-            let counts = base.zip(c.index(&v.id).ok()).map(|(old, (new, _))| {
+            let new = c.index(&v.id).ok().map(|(new, _)| new);
+            let kiln = new.as_ref().map(kiln_fit);
+            let counts = base.zip(new).map(|(old, new)| {
                 let d = pack::diff(&old, &new);
                 UpdateCounts { added: d.added.len(), updated: d.updated.len(), removed: d.removed.len() }
             });
@@ -1486,6 +1510,7 @@ pub fn updates(dirs: &DataDirs, c: &Crucible) -> Result<Vec<UpdateAvailable>> {
                 to: UpdateTo { version_id: v.id, version: v.version, number: v.number },
                 by,
                 counts,
+                kiln,
             });
         }
     }
@@ -1511,7 +1536,8 @@ pub fn update_plan(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn 
     let planned = same_crucible_pack(&inst, &thin.index)
         .and_then(|_| pack::plan_update_with(dirs, pid, &thin.file.file, Some(&thin.file.sha256), &BTreeMap::new(), &|_| true));
     let _ = std::fs::remove_file(&thin.file.file);
-    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download, plan: planned? })
+    let plan = planned?;
+    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download + plan.linked.as_ref().map_or(0, |l| l.download), plan })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1584,7 +1610,7 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
     let source = ModpackSource::Path { path: file.clone(), sha256: Some(thin.file.sha256.clone()) };
     let mut rest = Scaled { inner: progress, from: 0.6, to: 1.0 };
     if let Some(g) = held {
-        let staged = pack::stage_update(dirs, &req.profile, &file, Some(&thin.file.sha256), &|_| true, &mut rest);
+        let staged = pack::stage_update(dirs, &req.profile, &file, Some(&thin.file.sha256), &|_| true, &req.optional, &mut rest);
         let (ix, imported) = match staged {
             Ok(x) => x,
             Err(e) => {
@@ -1595,10 +1621,11 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
         // the thin pack stays: the next Play applies the update from it and the Library, nothing downloaded
         pack::queue(dirs, &req.profile, &pack::Queued {
             version: ix.version.clone(), source, version_id: Some(req.version_id.clone()), optional: req.optional.clone(), resolve: req.resolve.clone(),
-            all: req.all, drop: req.drop.clone(), queued: crate::util::now_rfc3339(),
+            all: req.all, drop: req.drop.clone(), queued: crate::util::now_rfc3339(), why: None,
         }).inspect_err(|_| { let _ = std::fs::remove_file(&file); })?;
         rest.report(Some(1.0), &format!("{} {} is downloaded: it finishes at your next Play", ix.name, ix.version));
-        return Ok(pack::UpdateOutcome { waiting: Some(pack::Waiting { game: g.id, version: ix.version, imported }), downloaded: thin.downloaded,
+        let downloaded = thin.downloaded + linked::bytes_of(&ix, &imported);
+        return Ok(pack::UpdateOutcome { waiting: Some(pack::Waiting { game: g.id, version: ix.version, imported }), downloaded,
             took_ms: t0.elapsed().as_millis() as u64, ..pack::empty_outcome() });
     }
     let r = pack::update_with(
@@ -1620,7 +1647,8 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
     let r = r?;
     let (activated, not_activated) = pack::activate_loaded(dirs, &req.profile, &mut rest);
     rest.report(Some(1.0), &format!("{} is up to date ({})", r.instance.name, r.instance.version));
-    Ok(pack::UpdateOutcome { updated: Some(r), activated, not_activated, downloaded: thin.downloaded, took_ms: t0.elapsed().as_millis() as u64, ..pack::empty_outcome() })
+    let downloaded = thin.downloaded + linked::bytes_of(&thin.index, &r.imported);
+    Ok(pack::UpdateOutcome { updated: Some(r), activated, not_activated, downloaded, took_ms: t0.elapsed().as_millis() as u64, ..pack::empty_outcome() })
 }
 
 // ================================================================================================= a code onto a server
@@ -1686,6 +1714,10 @@ pub struct ShareRequest {
     /// Settings files to include ("include my settings"; reviewed by the build's allowlist and secret scan).
     #[serde(default)]
     pub overrides: Vec<pack::OverrideSpec>,
+    /// Mods to link to instead of putting their files in, by [`pack::link_key`]. One with no page to link to goes in.
+    /// None: the ones of the last share.
+    #[serde(default)]
+    pub link: Option<Vec<String>>,
     /// Replace an anonymous link with a new account-owned link for the same profile (ignored when no link exists yet or
     /// the current link already belongs to an account).
     #[serde(default)]
@@ -1757,6 +1789,21 @@ impl ShareSource {
     }
 }
 
+/// The versions these mods of a profile are, for a pack that links to them. Without anywhere to ask (a build without the
+/// site) none are: their files go in.
+fn links_for(profile: &crate::profile::Profile, keys: &[String]) -> Result<BTreeMap<String, pack::ModSource>> {
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let Some(site) = linked::current() else { return Ok(BTreeMap::new()) };
+    let refs: Vec<(String, LibraryRef)> = ModKind::ALL.iter()
+        .flat_map(|kind| profile.mods.list(*kind).iter().map(move |m| (pack::link_key(*kind, &m.id), LibraryRef { kind: *kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() })))
+        .filter(|(key, _)| keys.contains(key))
+        .collect();
+    let found = site.find(&refs.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>())?;
+    Ok(refs.into_iter().zip(found).filter_map(|((key, _), source)| source.map(|s| (key, s))).collect())
+}
+
 /// Builds the pack of a share's source and the archives Crucible stores (one per mod, the layer, each override).
 fn prepare(dirs: &DataDirs, src: &ShareSource, title: Option<&str>, rec: Option<&SharedPack>, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareFiles> {
     let out = root(dirs).join("out");
@@ -1781,6 +1828,8 @@ fn prepare(dirs: &DataDirs, src: &ShareSource, title: Option<&str>, rec: Option<
 /// Raises `ix.kiln` to `>=0.2.0-dev.33.43` when any stored archive exceeds 33.42's 512 MiB per-archive cap or all
 /// stored files plus overrides exceed 33.42's 2 GiB pack cap (leaving an already-raised floor untouched).
 fn apply_archive_kiln(ix: &mut PackIndex, total: u64) {
+    // Only the basic floor written by pack::build can need raising. Preserve every stricter requirement.
+    if ix.kiln.as_deref().and_then(|r| r.strip_prefix(">=")) != Some(pack::SMALL_PACK_KILN) { return; }
     let oversized = ix.mods.iter().filter_map(|m| m.file.as_ref())
         .chain(ix.layer.iter().filter_map(|l| l.file.as_ref()))
         .any(|f| f.size > pack::OLD_MAX_FILE);
@@ -1800,7 +1849,8 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
         let cache = root(dirs).join("cache");
         let n = ix.mods.len().max(1);
         let scratch = crate::library::TempDir::scratch(&cache.join("f"), "upload")?;
-        for (i, m) in ix.mods.iter_mut().enumerate() {
+        // a linked mod's files are not the pack's to send
+        for (i, m) in ix.mods.iter_mut().enumerate().filter(|(_, m)| m.source.is_none()) {
             progress.report(Some(0.2 + i as f32 / n as f32 * 0.1), &format!("packing {}", m.name.clone().unwrap_or_else(|| m.id.clone())));
             let tmp = scratch.path().join("mod.zip");
             let lr = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
@@ -1865,25 +1915,15 @@ pub(crate) fn send(c: &Crucible, uploads: &[Upload], files: &ShareFiles, cancele
     Ok(to_send)
 }
 
-/// What a pack says, for a message: one line, not too long, without marks that change the words around it.
-fn said(text: &str) -> String {
-    let line: String = text.chars().take(1280).filter(|c| !crate::manifest::is_join_text_bad(*c)).collect();
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    match line.char_indices().nth(80) {
-        Some((at, _)) => format!("{}…", line[..at].trim_end()),
-        None => line,
-    }
-}
-
 /// The largest file of `ix` that exceeds `limit`, named as the player knows it.
 fn largest_over(ix: &PackIndex, limit: u64) -> Option<(String, u64)> {
     let label = |name: String, version: &str| {
-        let v = said(version);
+        let v = linked::said(version);
         if v.is_empty() { name } else { format!("{name} {v}") }
     };
-    let mods = ix.mods.iter().filter_map(|m| Some((label(m.name.as_deref().map(said).filter(|n| !n.is_empty()).unwrap_or_else(|| said(&m.id)), &m.version), m.file.as_ref()?.size)));
-    let layer = ix.layer.iter().filter_map(|l| Some((label(said(&l.id), &l.version), l.file.as_ref()?.size)));
-    let overrides = ix.overrides.iter().map(|o| (said(&o.path), o.size.unwrap_or(0)));
+    let mods = ix.mods.iter().filter_map(|m| Some((label(linked::name_of(m), &m.version), m.file.as_ref()?.size)));
+    let layer = ix.layer.iter().filter_map(|l| Some((label(linked::said(&l.id), &l.version), l.file.as_ref()?.size)));
+    let overrides = ix.overrides.iter().map(|o| (linked::said(&o.path), o.size.unwrap_or(0)));
     mods.chain(layer).chain(overrides)
         .filter(|(_, size)| *size > limit)
         .reduce(|a, b| if b.1 > a.1 { b } else { a })
@@ -1917,14 +1957,14 @@ fn file_list(ix: &PackIndex) -> Vec<Value> {
 /// their authenticated route. Neither creating an anonymous share nor receiving it needs a Discord session.
 pub fn share(dirs: &DataDirs, c: &Crucible, req: &ShareRequest, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
     let src = ShareSource::of_profile(dirs, req)?;
-    share_source(dirs, c, &src, req.title.as_deref(), req.new_link, game, progress)
+    share_source(dirs, c, src, req.link.as_deref(), req.title.as_deref(), req.new_link, game, progress)
 }
 
 /// (0.2.0-dev.32.37, Pawz) Share a server's pack for its players (crate::server::players_pack): its mods, the client-only
 /// mods picked for players, every setting of those mods and its game settings, as a link-only pack whose code players
 /// install before they join. The same flow as a profile's share (the next share is the pack's next version), kept in
 /// shared.json under `server:<id>`.
-pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::instance::ServerInstance, title: Option<&str>, game: Option<&GameInstall>,
+pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::instance::ServerInstance, title: Option<&str>, link: Option<&[String]>, game: Option<&GameInstall>,
                     progress: &mut dyn Progress) -> Result<ShareResult> {
     let p = crate::server::players_pack::source(dirs, server)?;
     if p.plan.mods.is_empty() && p.plan.layer.is_none() {
@@ -1932,7 +1972,7 @@ pub fn share_server(dirs: &DataDirs, c: &Crucible, server: &crate::server::insta
     }
     let src = ShareSource { key: server_key(&server.id), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request: p.request.clone(),
         settings: Some(p.captured.clone()) };
-    share_source(dirs, c, &src, title, false, game, progress)
+    share_source(dirs, c, src, link, title, false, game, progress)
 }
 
 /// The shared.json key of a server's pack.
@@ -1949,24 +1989,34 @@ pub fn shared_server(dirs: &DataDirs, server: &crate::server::instance::ServerIn
     let src = ShareSource { key: key.clone(), profile: p.profile.clone(), config_dir: p.config_dir.clone(), request: p.request.clone(), settings: Some(p.captured.clone()) };
     let c = src.changes(&rec.index);
     Ok(Some(SharedState { profile: key, pack: rec.pack.clone(), version: rec.version.clone(), changed: (!c.is_empty()).then_some(c), pending: rec.pending,
-        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()) }))
+        requires_sign_in: rec.pack.owner.as_ref().is_none_or(|o| !o.id.is_empty()), link: rec.link.clone() }))
 }
 
+/// `link`: the mods to link to, by [`pack::link_key`]; None: the ones of the last share.
 /// `new_link`: when the stored link was made without an account, create a new account-owned link for the same profile
-/// instead of updating the anonymous one (retiring the old owner key once the service answers).
-fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<&str>, new_link: bool, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
+/// instead of updating the anonymous one (retiring the old owner key once Crucible answers).
+fn share_source(dirs: &DataDirs, c: &Crucible, mut src: ShareSource, link: Option<&[String]>, title: Option<&str>, new_link: bool, game: Option<&GameInstall>, progress: &mut dyn Progress) -> Result<ShareResult> {
     static SHARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = SHARING.lock().map_err(|_| err(ErrorCode::Busy, "Another share stopped unexpectedly. Restart Kiln and try again."))?;
     let mut all = shared_all(dirs);
-    let key = &src.key;
+    let key = &src.key.clone();
     let old = all.profiles.get(key).cloned();
     let was_anonymous = old.as_ref().is_some_and(|r| r.pack.owner.as_ref().is_some_and(|o| o.id.is_empty()));
     let replace = new_link && was_anonymous;
+    let mut link: Vec<String> = link.map(<[String]>::to_vec).or_else(|| old.as_ref().map(|r| r.link.clone())).unwrap_or_default();
+    link.retain(|k| ModKind::ALL.iter().any(|kind| src.profile.mods.list(*kind).iter().any(|m| pack::link_key(*kind, &m.id) == *k)));
     let rec = if replace { None } else { old };
+    // the same profile, unchanged, with files still to send: finish that share, with the links it was taken with
+    let resume = rec.as_ref().filter(|r| r.pending && r.link == link && src.changes(&r.index).is_empty());
     let anonymous = if replace { false } else { rec.as_ref().map(|r| r.pack.owner.as_ref().is_some_and(|o| o.id.is_empty())).unwrap_or(!c.signed_in()) };
     if !anonymous && !c.signed_in() {
         return Err(err(ErrorCode::AuthFailed, "Sign in with Discord to update this account-owned share."));
     }
+    src.request.links = match resume {
+        Some(r) => r.index.mods.iter().filter_map(|m| Some((pack::link_key(m.kind, &m.id), m.source.clone()?))).collect(),
+        None => links_for(&src.profile, &link)?,
+    };
+    let src = &src;
     let mut owner = if anonymous {
         let kept = ownership::load(dirs, &c.ep.api, key)?;
         let kept = kept.filter(|o| o.pack.as_deref() == rec.as_ref().map(|r| r.pack.id.as_str()));
@@ -1988,8 +2038,6 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
     let c = &scoped;
     let prefix = if anonymous { "/anonymous" } else { "" };
     let mut expired_fallback = None;
-    // the same profile, unchanged, with files still to send: finish that share
-    let resume = rec.as_ref().filter(|r| r.pending && src.changes(&r.index).is_empty());
     let (files, answer) = if let Some(r) = resume {
         // the same profile, unchanged, zips to the same archives (they are deterministic): only their paths are needed
         let files = prepare(dirs, src, title, None, game, progress)?;
@@ -2059,7 +2107,7 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
         ownership::save(dirs, &c.ep.api, key, o)?;
     }
     // remember it at once: the link works when the upload finishes, and a stopped upload resumes from here
-    all.profiles.insert(key.clone(), SharedPack { pack: pack_view.clone(), version: answer.version.clone(), index: files.index.clone(), shared: crate::util::now_rfc3339(), pending: !answer.uploads.is_empty() });
+    all.profiles.insert(key.clone(), SharedPack { pack: pack_view.clone(), version: answer.version.clone(), index: files.index.clone(), shared: crate::util::now_rfc3339(), pending: !answer.uploads.is_empty(), link });
     shared_save(dirs, &all)?;
     let to_send = send(c, &answer.uploads, &files, "canceled: the share continues the next time you press Share", progress)?;
     let version = c.call(Method::Get, &format!("/versions/{}", answer.version.id), None, false)
@@ -2078,5 +2126,9 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
 }
 
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-version"))]
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 mod tests;
+#[cfg(feature = "test-version")]
+#[doc(hidden)]
+pub use tests::mod_updates::with_pack_update;

@@ -1,20 +1,5 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
-## TestKit.FakeVoxelAnswer `0.2.3` — What the fake answers a voxel ray: `FakeVoxelAnswer.Clear`, `FakeVoxelAnswer.Hit`, or `FakeVoxelAnswer.Refused` with one of the service's reasons (`NotLoaded`...
-- `static Clear { get; } -> TestKit.FakeVoxelAnswer` — Loaded, and nothing on the segment.
-- `Equals(TestKit.FakeVoxelAnswer other) -> bool`
-- `static Hit(WorldPosition at, uint material = 1, ushort voxel = 65281) -> TestKit.FakeVoxelAnswer` — The first voxel surface is at `at`.
-- `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
-- `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
-- `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.
-
-## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
-- `FakeVoxelRay()`
-- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
-- `From { get; init; } -> WorldPosition` — Where the ray starts.
-- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
-- `To { get; init; } -> WorldPosition` — Where the ray ends.
-
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
@@ -165,6 +150,7 @@
 - `Parry(EntityId parrier, EntityId attacker, int staminaDrain = 0) -> void` `0.2.82` — Somebody parries an attack: `AttackParriedEvent` at the next step, and no hit, as in the game.
 - `Respawn(EntityId entity, int health) -> void` — A dead player (or creature) is alive again with `health`: `PlayerRespawnEvent` at the next step.
 - `Revive(EntityId player, int health, EntityId reviver = default(EntityId)) -> void` `0.2.71` — The game's revive of a dead player, as when a friend has finished holding revive (since 0.2.0-dev.33.23): `health`...
+- `SetBodyMaterial(EntityId player, HitMaterial? material) -> void` `1.0.0` — Says what a player's body is made of (`Combat.BodyMaterial`).
 - `SetHealth(EntityId entity, int current, int max) -> void` — Gives an entity health, as the game's Health component holds it (no event).
 
 ## TestKit.HarnessComponentChanges `0.2.4` — The fake kiln.component_changes of a harness (`KilnHarness.ComponentChanges`): Kiln.World's own consumer of `ComponentChanges.Watch` runs on it.
@@ -245,6 +231,26 @@
 - `Languages { get; } -> IReadOnlyList<string>` — The languages added so far, in order.
 - `Reads { get; } -> int` — How many times Kiln read a table of this harness (a table is read once, then kept).
 
+## TestKit.HarnessGate `1.0.0` — kiln.gate offline: the values of the fields a test uses, what the mod wrote and held.
+- `Get<T>(GateField<T> field, GateKey key) -> T?` — The field's value for `key` (after the writes and holds of the steps so far); null when the test never set it and no...
+- `Holds { get; } -> IReadOnlyList<TestKit.HarnessGateHold>` — The holds in place now, in the order they were taken.
+- `Refuse<T>(GateField<T> field, string? reason) -> void` — Writes and holds of the field are refused with `reason` (a `gate:` token, as kiln.gate gives...
+- `Set<T>(GateField<T> field, GateKey key, T value) -> void` — The value the field holds for `key` now, before any write (the game's): what the mod reads and what a relative write...
+- `Writes { get; } -> IReadOnlyList<TestKit.HarnessGateWrite>` — Every one-time write the mod asked, in order: the field (`registry.field`), the key, the op and the value.
+
+## TestKit.HarnessGateHold `1.0.0` — One hold in place in the kit's kiln.gate.
+- `Field { get; } -> string` — The field, `registry.field`.
+- `Key { get; } -> string` — The key as a ref names it.
+- `Kind { get; } -> GateHoldKind` — The hold's kind.
+- `Max { get; } -> GateValue` — A range's maximum.
+- `Value { get; } -> GateValue` — Its value (a range's minimum).
+
+## TestKit.HarnessGateWrite `1.0.0` — One one-time write a mod asked of the kit's kiln.gate.
+- `Field { get; } -> string` — The field, `registry.field`.
+- `Key { get; } -> string` — The key as a ref names it (`Entity:4711.3`, a Kiln id).
+- `Op { get; } -> GateOp` — The op.
+- `Value { get; } -> GateValue` — The value given.
+
 ## TestKit.HarnessGrapple `0.2.61` — The scripted world of a harness behind `GrappleTargets` (`KilnHarness.Grapple`).
 - `Body(EntityRef body, WorldPosition at, string? joint = null, bool live = true) -> void` `0.2.80` — Script a body root, or its named joint or slot, with identity rotation.
 - `ConnectClient(EntityId player, bool sameMods = true) -> void` — On the authority (hosting or a dedicated server): a client connects as `player`.
@@ -286,6 +292,7 @@
 - `ClearLogs() -> void` — Empties `HarnessInput.Game` and `HarnessInput.Others`.
 - `Down(KeyChord chord, int controller = 0) -> bool` — A new press of `chord`'s key with its modifiers (a "Pad:" chord on `controller`).
 - `Down(uint code, int controller = 0, KeyMods mods = KeyMods.None, Vector2? at = null) -> bool` — A new press of `code` (a key's virtual key, 0x01/0x02 the left/right button, 0x04..0x06 the middle and side buttons...
+- `EndShares(GameInputShareEnd why) -> void` `1.0.0` — Ends input shares (`GameInput.Share`) as the game would for `why`: the focus, the world and death end every share; a...
 - `FocusLost() -> void` — The game window lost the focus: every owner of a key or mouse button hears the end of its presses (KeyOwnEnd.Focus)...
 - `Game { get; } -> IReadOnlyList<string>` — What reached the game, in order: "down 2", "repeat 41", "up 20d@1" (hex codes, "@" a controller other than 0).
 - `HiddenFromGame(uint code, int controller = 0) -> bool` — The game is not told `code` is held although it is: an owned (or nobody's) press it never saw go down.
@@ -293,6 +300,8 @@
 - `Others { get; } -> IReadOnlyList<string>` — What Kiln's other key handlers were given (listeners without KeyListenFlags.Own, key bindings, pointer subscribers)...
 - `PlugDualSense(int controller = 0) -> void` `0.2.61` — A wired DualSense (USB) in controller slot `controller`: `PadInput.Touchpad` says it is available and...
 - `Repeat(uint code, KeyMods mods = KeyMods.None) -> bool` — The auto-repeat of a held key.
+- `SetDualSense(int controller, PadButtons held, Vector2 leftStick = default(Vector2), Vector2 rightStick = default(Vector2), float leftTrigger = 0, float rightTrigger = 0) -> void` `1.0.0` — The game's next read of the wired DualSense at `controller`: `held` buttons (Cross, Circle, Square and Triangle are...
+- `SetGameTrigger(GameTriggerEffect effect, bool enabled = true) -> void` `1.0.0` — Sets the adaptive trigger effect that the game requests, and calls the `PadTriggers.OnGameEffect` handlers at once...
 - `SetPad(int controller, PadButtons held, Vector2 leftStick = default(Vector2), Vector2 rightStick = default(Vector2), float leftTrigger = 0, float rightTrigger = 0) -> void` — The game's next poll of `controller` reads these: `held` buttons, the sticks (-1..1, after the dead zone) and the...
 - `Touch(int controller, bool clicked, float? x = null) -> bool` `0.2.61` — The touchpad of the wired DualSense at `controller` now: pressed down (`clicked`) or not, and a finger at `x` (0 the...
 - `Unplug(int controller) -> void` — The game's next poll of `controller` fails (unplugged): PadInput.Read says not connected.
@@ -310,6 +319,7 @@
 - `PlayerInventories { get; set; } -> int` — How many 8-slot inventories a fake player's inventory gets (default 5, 40 slots): the kit does not model the game's...
 - `SetEquipmentSlotType(ItemId item, EquipmentSlot slot) -> void` `0.2.15` — Sets the equipment type a fake item fits (both ring slots share one type).
 - `SetGear(ItemInstanceRef item, int? enhancements = null, int? unlocked = null, int? level = null, int? durability = null) -> void` `0.2.12` — Changes a piece of gear as if the game had: a player's unlock at the workbench (`unlocked`, with `level` one...
+- `SetItemClass(ItemId item, ItemClass itemClass) -> void` `1.0.0` — Sets the class of a fake item (`ItemInfo.Class`; None without it).
 - `SetPerkSlots(ItemId item, int slots) -> void` `0.2.12` — Says how many of a gear item's five perk slots its type fills (its last filled one + 1; default 5): gear made...
 - `SetUpgradeRolls(params double[] rolls) -> void` `0.2.12` — Names the rolls of the upgrades that follow (`Items.UpgradeRarity`), in order, each 0 (inclusive) to 1 (exclusive)...
 
@@ -346,6 +356,7 @@
 - `HideModel(EntityId entity, bool hidden = true) -> void` — `entity` has no model instance (hidden, not streamed in, a voxel model), or has one again; applies at the next step.
 - `Live { get; } -> IReadOnlyList<TestKit.FakeOutline>` — The requests that have not ended, oldest first.
 - `Of(WorldOutline outline) -> TestKit.FakeOutline?` — The request behind `outline` (null: not this harness's, or it ended before the kit saw it).
+- `OtherTool(int group, bool on = true) -> void` `1.0.0` — Another tool uses one of the game's four highlight groups for tools and mods (as Greeneye's Quick Deposit and Find...
 - `SetState(WorldOutline outline, OutlineState state, OutlineReason reason = OutlineReason.None) -> void` — Pins the state of `outline`'s request (the steps no longer decide it): what `WorldOutline.State` and...
 - `Setting { get; set; } -> TestKit.FakeOutlineSetting` — The player's kiln.json `"ui": {"outlines": ...}`; applies at the next step.
 - `Showing(EntityId entity) -> TestKit.FakeOutline?` — The request whose colour `entity`'s model shows now, or null.
@@ -360,6 +371,14 @@
 - `Of(CharacterKey character) -> IReadOnlyList<PetSnapshot>` — The character's pets, as `Pets.Of` answers on the tick thread.
 - `SetAsleep(PetId pet, bool asleep = true) -> void` `0.2.74` — No player is near the pet's body (false: one is again), as when its owner is far off.
 - `SetRidden(PetId pet, bool ridden = true) -> void` `0.2.74` — A rider takes the pet's body (false: gets off): `PetOrderState.WaitingUnderRide` meanwhile, and the order comes after.
+
+## TestKit.HarnessPlacedTexts `1.0.0` — Placed things with text (`KilnHarness.PlacedTexts`).
+- `HasKiln { get; set; } -> bool` — Whether the players' games have Kiln 1.0, and with it the text window.
+- `MayBuild { get; set; } -> bool` — Whether players may build where the signs stand.
+- `Place(TestKit.ModHandle mod, WorldPosition position, params TextPlace[] places) -> EntityId` — Puts a thing with these text places into the world, as if a block of `mod` had been built there.
+- `Told { get; } -> IReadOnlyList<string>` — What players were told: why they may not write, or what their game lacks.
+- `Type(TestKit.FakePlayer player, string text) -> string?` — The player types into the window that is open for them and confirms.
+- `Windows { get; } -> IReadOnlyList<TestKit.FakeTextWindow>` — The text windows that opened, the oldest first.
 
 ## TestKit.HarnessPlayers `0.2.1` — The players of a harness's server (`KilnHarness.Players`).
 - `All { get; } -> IReadOnlyList<TestKit.FakePlayer>` — The players the test joined that have not left (in game, or joining until the next step).
@@ -398,14 +417,31 @@
 - `Voxels { get; set; } -> Func<TestKit.FakeVoxelRay, TestKit.FakeVoxelAnswer>?` — What a voxel ray answers.
 - `WithoutSpawnTime(EntityId entity) -> void` — Makes `entity` an anchor without a SpawnTime marker (as a saved entity or an item is in the game): a path request...
 
+## TestKit.HarnessRangedWeapons `1.0.0` — Client observations before the next step, including the local player.
+- `HarnessRangedWeapons(TestKit.KilnHarness harness)`
+- `ChangeWorld() -> void` — Start a fresh client world with no players.
+- `Reads { get; } -> int` — Number of single reads and whole roster reads so far.
+- `Remove(EntityId player) -> void` — Unload a player.
+- `Set(EntityId player, RangedWeapon weapon, ulong occupant = 1, uint travel = 0) -> void` — Set a hand now.
+
+## TestKit.HarnessRegistry `1.0.0` — Tests one authoring pass against explicit copied JSON seeds and returns its IR.
+- `Author(TestKit.ModHandle mod, RegistryEntryPoint point = RegistryEntryPoint.GameStart, RegistryPhase phase = RegistryPhase.Alter, RegistryWorld? world = null) -> string?` — Runs the loaded instance's OnRegistry on the harness thread.
+- `Reauthors { get; } -> IReadOnlyList<string>` — The mod ids of every `Kiln.Registry.Registries.Reauthor()` request the loaded mods made, in order (recorded: offline...
+- `Refused { get; } -> string?` — Why Kiln would refuse the call the last `HarnessRegistry.Author` or `HarnessRegistry.RunReauthored` ran, in Kiln's...
+- `RunReauthored(TestKit.ModHandle mod, bool offTick = true, RegistryPhase phase = RegistryPhase.Alter, RegistryWorld? world = null) -> string?` — Runs the loaded instance's WorldLoad pass as Kiln runs one `Registries.Reauthor` asked for (since 0.2.0-dev.32)...
+- `Seed(string registry, string id, string field, string valueJson) -> void` — Seeds a stable field path with a copied JSON value, for example items/game:wood/maxStack/10.
+
 ## TestKit.HarnessRenderTextures `0.2.82` — The render textures of a harness (`KilnHarness.RenderTextures`): Kiln.Ui's own `RenderTexture` runs on them.
 - `All { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — Every texture the mods made, oldest first, ended ones too.
 - `EndDevice() -> void` — The game's graphics device goes away: every texture ends now (`RenderTextureReason.DeviceChanged`).
 - `EndWorld() -> void` — The client world ends (the player leaves the game): every texture ends now (`RenderTextureReason.WorldChanged`).
+- `FinishWorldPicture(RenderTexture texture, int width = 0, int height = 0, Matrix4x4? view = null, Matrix4x4? projection = null) -> bool` `1.0.0` — The game finishes a picture of the world for the meshes that show `texture` (`SceneMesh.SetTexture`)...
 - `Live { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — The textures that have not ended, oldest first.
 - `Of(RenderTexture texture) -> TestKit.FakeRenderTexture?` — The texture behind `texture`, or null: not this harness's, or disposed.
 - `Pixels(RenderTexture texture) -> byte[]` — The pixels `texture` shows now, whether the mod asked for `readBack` or not: width x height x 4 bytes, RGBA, rows...
 - `RefuseNext { get; set; } -> RenderTextureReason` — Refuses the next picture a mod sets, once.
+- `ViewRoom { get; set; } -> ViewRoom` `1.0.0` — What `Render.ViewRoom` answers a mod: nobody asked for a second view, until a test sets it.
+- `Views { get; } -> IReadOnlyList<TestKit.FakeRenderView>` `1.0.0` — The second views of the world that mods have now, oldest first.
 
 ## TestKit.HarnessRepl `0.2.17` — The fake kiln.repl of a harness (`KilnHarness.Repl`): Kiln.Replication's own code runs on it.
 - `AddComponent(TestKit.FakeReplComponent component) -> void` — Adds a component to the world's registry (what Replication.Component reads from the first step, and what a message's...
@@ -424,11 +460,3 @@
 - `StatsCalls { get; } -> IReadOnlyList<(string Owner, bool On)>` — Every stats_enable call that changed or kept a hold, in order: the owner's name (`mod:<id>`-style, as the kit names...
 - `StopWorld() -> void` — The server world stops: every watch still on gets ENDED "world stopped" at the start of the next step; the peers and...
 - `WatchSlots { get; } -> int` — kiln.repl's watch slots in use: live watches, and ended ones not removed yet (a slot is free at the step after its...
-
-## TestKit.HarnessReplNet `0.2.17` — The fixture and recordings behind Kiln.Replication's filters, touches, item remap and game message hooks.
-- `ConfigureItemRemap(IReadOnlyList<TestKit.FakeReplItemSite> sites, IReadOnlyCollection<ItemId> gameItems, IReadOnlyDictionary<ItemId, ItemId> lookAlikes) -> void` — Replaces the item remap fixture.
-- `Connect(uint machine, uint peer, bool vanilla = true) -> NetPeer` — Connects a peer to `KilnHarness.Repl` and gives it an identity for replication callbacks and injection.
-- `DriveMessage(uint peer, GameChannel channel, MessageDirection direction, ReadOnlySpan<byte> bytes) -> byte[]?` — Runs the registered handlers on a scripted game message and returns the resulting bytes, or null if dropped.
-- `Injections { get; } -> IReadOnlyList<(uint Peer, GameChannel Channel, byte[] Bytes)>` — Inject attempts in call order, with copies of the requested bytes, including refused requests.
-- `Touches { get; } -> IReadOnlyList<EntityId>` — Touch requests in call order, including requests for missing entities or entities without a carrier.
-- `ValidateSend { get; set; } -> Func<GameChannel, ReadOnlyMemory<byte>, bool>?` — Supplies the test's verdict for injected bytes and send rewrites.

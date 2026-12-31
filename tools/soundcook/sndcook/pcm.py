@@ -238,13 +238,15 @@ def _probe_wav(path, start, end):
                 break
             cid, size = chdr[:4], struct.unpack_from("<I", chdr, 4)[0]
             if cid == b"ds64" and size >= 24:
-                body = f.read(size)
+                body = f.read(24)
+                f.seek(size - 24, 1)
                 if len(body) >= 24:
                     rf64_data = struct.unpack_from("<Q", body, 8)[0]
                 if size & 1:
                     f.seek(1, 1)
             elif cid == b"fmt " and size >= 16:
-                body = f.read(size)
+                body = f.read(16)
+                f.seek(size - 16, 1)
                 if len(body) >= 16:
                     _, ch, rate, _, align, _ = struct.unpack_from("<HHIIHH", body, 0)
                 if size & 1:
@@ -296,11 +298,12 @@ def _probe_ogg(path, start, end):
             ch = payload[11]
             rate = struct.unpack_from("<I", payload, 12)[0]
             fmt = "ogg-vorbis"
-        elif payload[:8] == b"OpusHead" and len(payload) >= 16:
+        elif payload[:8] == b"\x4f\x70\x75\x73Head" and len(payload) >= 16:
+            # RFC 7845 Ogg audio header (48 kHz granule clock)
             ch = payload[9]
             pre_skip = struct.unpack_from("<H", payload, 10)[0]
             rate = 48000
-            fmt = "ogg-opus"
+            fmt = "ogg-48k"
         else:
             return None
         tail_off = max(0, size - 65536)

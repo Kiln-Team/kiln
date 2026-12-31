@@ -413,6 +413,14 @@ def _source_opts(spec, defaults, what):
     return o
 
 
+def _hash_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _cook_pcm(job, native, cross_check):
     o = job["opts"]
     seed = P.fnv1a64("sound:" + job["name"])
@@ -430,35 +438,19 @@ def _cook_pcm(job, native, cross_check):
     return pcm, qoa, stats, encoder, cross
 
 
-def _skip(j):
-    """A dedicated server without the helper: what Python can't cook is left out, only its length is read."""
-    o = j["opts"]
-    frames, ch, source = P.probe_duration_frames(j["src"], o["start"], o["end"])
-    j["skipped"] = "skipped on a dedicated server: only a game client plays audio (no native sound helper on this server)"
-    j["pcm"] = j["qoa"] = j["encoder"] = j["cross"] = None
-    j["stats"] = {"frames": frames, "channels": {"mono": 1, "stereo": 2}.get(o["channels"], ch), "source": source}
-
-
-def _cooked(jobs, native, cross_check, workers, server_no_native=False):
+def _cooked(jobs, native, cross_check):
     """Yield jobs in order. Only one future per worker can hold a result ahead of the current batch."""
+    workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
     todo, under_way = iter(jobs), collections.deque()
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
         try:
             for j in jobs:
-                # The verifier can be holding the preceding results. Refill only after
-                # it has released that group, keeping at most one sound per worker.
-                if not under_way:
-                    while len(under_way) < workers and (n := next(todo, None)) is not None:
-                        under_way.append(ex.submit(_cook_pcm, n, native, cross_check))
+                while len(under_way) < workers and (n := next(todo, None)) is not None:
+                    under_way.append(ex.submit(_cook_pcm, n, native, cross_check))
                 try:
                     j["pcm"], j["qoa"], j["stats"], j["encoder"], j["cross"] = under_way.popleft().result()
                 except Exception as e:  # noqa: BLE001  (native or Python decode error: say which step)
-                    if not server_no_native:
-                        raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
-                    try:
-                        _skip(j)
-                    except P.PcmError as x:
-                        raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {x}")
+                    raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
                 yield j
         finally:
             for f in under_way:
@@ -626,33 +618,46 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
                          "lang_cues": lang_cues, "subtitles": subs, "base": base}
             rec["voiceovers"].append(name)
 
-    # 2. decode, resample, encode every source (native helper in parallel, or the Python path). On a dedicated server without
-    # the helper, a sound the Python path can't cook (OGG, FLAC, MP3, a WAV that is not 48 kHz) is skipped: no server serves it
-    # 3. make resources in order as batches become ready
+    # A server needs the index and voice-over durations. It never plays the client waveforms.
     server_no_native = game is not None and game.side == "server" and native is None
+    # 2. decode, resample, encode every source (native helper in parallel, or the Python path)
+    # 3. make resources in order as batches become ready
     jobs = list(sounds.values())
+    if server_no_native:
+        for j in jobs:
+            o = j["opts"]
+            try:
+                frames_48k, ch, src_info = P.probe_duration_frames(j["src"], o["start"], o["end"])
+            except P.PcmError as e:
+                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
+            j["skipped"] = "only a game client plays audio"
+            j["stats"] = {"frames": frames_48k, "channels": {"mono": 1, "stereo": 2}.get(o["channels"], ch), "source": src_info}
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}
     spool = None
 
+    def skip(j):
+        j["mode"] = j["mode"] or "new"
+        j["streamed"] = None
+        skipped_files.add(sub / f"{j['name']}.sound.bin")
+        skipped_files.add(sub / f"{j['name']}.qoa")
+        reports[("sound", j["name"])] = {
+            "kind": "sound", "name": j["name"], "guid": j["guid"], "mode": j["mode"], "src": j["src_rel"],
+            "source": j["stats"]["source"], "frames": j["stats"]["frames"], "channels": j["stats"]["channels"],
+            "skipped": j["skipped"], "checks": {}, "warnings": [], "ok": True}
+
     def resource(j):
         nonlocal spool
         frames, ch = j["stats"]["frames"], j["stats"]["channels"]
-        if j.get("skipped"):
-            j["mode"] = j["mode"] or "new"
-            j["streamed"] = None
-            skipped_files.update((sub / f"{j['name']}.sound.bin", sub / f"{j['name']}.qoa"))
-            reports[("sound", j["name"])] = {
-                "kind": "sound", "name": j["name"], "guid": j["guid"], "mode": j["mode"], "src": j["src_rel"],
-                "source": j["stats"]["source"], "frames": frames, "channels": ch,
-                "skipped": j["skipped"], "checks": {}, "warnings": [], "ok": True}
-            return
         if ch not in R.CHANNEL_CONFIG:
             raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
-        desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
-        data = R.encode(t, R.SOUND, desc)
-        checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native, j.get("checked"), j["qoa"])
+        try:
+            desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
+            data = R.encode(t, R.SOUND, desc)
+            checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native, j.get("checked"), j["qoa"])
+        except Exception as exc:
+            raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {exc}") from exc
         if j["opts"].get("warnings"):
             warns = list(j["opts"]["warnings"]) + warns
         if j["cross"] is not None:
@@ -685,18 +690,27 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
             "content_hash": desc["streamedData"]["hash"] if blob is not None else None,
             **info, "checks": checks, "warnings": warns, "ok": all(checks.values())}
 
-    workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
-    with contextlib.closing(_cooked(jobs, native, cross_check, workers, server_no_native)) as cooked:
-        for j in V.checked_sounds(cooked, workers):
+    # Historically all source errors preceded any resource error. Finish reading the source
+    # results in order even after a resource fails, without writing anything to the mod.
+    resource_error = None
+    for j in jobs:
+        if j.get("skipped"):
+            skip(j)
+    # The batch validator can suspend between yields with an open pool. Close both generators even on Ctrl-C.
+    pending = [j for j in jobs if not j.get("skipped")]
+    with (contextlib.closing(_cooked(pending, native, cross_check)) as cooked,
+          contextlib.closing(V.checked_sounds(cooked)) as checked):
+        for j in checked:
             try:
-                resource(j)
-            except RecipeError:
-                raise
-            except Exception as e:
-                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
+                if resource_error is None:
+                    resource(j)
+            except Exception as exc:
+                resource_error = exc
             finally:
                 del j["pcm"], j["qoa"]
                 j.pop("checked", None)
+    if resource_error is not None:
+        raise resource_error
 
     # 4. cues
     by_guid = {j["guid"]: j for j in jobs}
@@ -895,7 +909,8 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
         index["cues"][name] = {"guid": cu["guid"], "mode": cu["mode"], "scene": d["scene"], "playScene": cu["playScene"],
                                "loop": d["loop"],
                                "positional": {"min": d["minDistance"], "max": d["maxDistance"]} if d["hasPosition"] else None,
-                               "volume": round(d["volume"], 6), "durationMs": cu["durationMs"],
+                               "volume": round(d["volume"], 6), "pitch": round(d["pitch"], 6),
+                               "pitchRandomness": round(d["pitchRandomness"], 6), "durationMs": cu["durationMs"],
                                "takes": [e["value"]["sound"] for e in d["entries"]]}
     for name, vo in vos.items():
         langs = {}
@@ -934,9 +949,10 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
     keep_skipped = {c.rel_manifest(f) for f in skipped_files}
     stale = [e for e in man.get("entries", []) if str(e.get("file", "")).startswith(prefix)
              and (e.get("kind"), e.get("file")) not in mine and e.get("file") not in keep_skipped]
-    missing, mismatched, others = CP.compare(man.get("entries", []), entries)
+    missing, mismatched = CP.compare(man.get("entries", []), entries)
     if update_manifest and (missing or mismatched or stale):
-        man["entries"] = [x for x in others if x not in stale] + entries
+        drop = {(e.get("kind"), e.get("file")) for e in stale}
+        man["entries"] = CP.placed([x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop], entries)
         man.setdefault("format", 1)
         CP.write(manifest_file, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched, stale = [], [], []
@@ -953,7 +969,7 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
         rel = c.rel_recipe(j["src"])
         if rel not in seen:
             seen.add(rel)
-            srcs.append({"file": rel, "sha256": sha256(j["src"].read_bytes())})
+            srcs.append({"file": rel, "sha256": _hash_file(j["src"])})
     output_hash = CP.output_hasher()
 
     def digest(data):

@@ -452,6 +452,7 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         std::lock_guard slock(g_strand_sets_mu);
         // Retirement marks the owner before taking this same lock. Admit the pose set,
         // placed-part classification and routes as one operation with respect to retirement.
+        if (!strand_nums.empty() && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
         if (!g_table.set_sets(owner, std::move(sets))) return KILN_ERR_REVOKED;
         if (strand_nums.empty()) g_strand_sets.erase(owner);
         else g_strand_sets[owner] = std::move(strand_nums);

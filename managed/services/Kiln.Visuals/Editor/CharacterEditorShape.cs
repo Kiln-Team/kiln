@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The body shape of the figure in the game's own character preview (0.2.0-dev.33.42; capability visuals.body_preview): the creator, the
+// The body shape of the figure in the game's own character preview (1.0; capability visuals.body_preview): the creator, the
 // barber, the inventory and character pages. Native lays one shape over the figure while the game updates that preview
 // (preview_shape.cpp); which one it is right now is decided here, and native hears of it only when it changes:
 //   1. what a mod shows with CharacterEditor.SetPreviewShape (the one set last)
@@ -53,6 +53,7 @@ internal static class CharacterEditorShape
     internal static void Set(BodyShape? shape, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreviewShape";
+        if (!ModContext.TryCaller(api, callerAssembly, out _)) return;
         CharacterEditorRuntime.RequireClientSide(api);
         CharacterEditorRuntime.EnsureStarted();
         long screen;
@@ -62,11 +63,10 @@ internal static class CharacterEditorShape
         var owner = CharacterEditorRuntime.RequireOwner(api, callerAssembly, out var mod);
         if (shape is not null && !CharacterEditorRuntime.Host.PreviewShapeAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.PreviewShapeCapability, "the game's character preview can't show a body shape here");
-        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-        CharacterEditorRuntime.WatchMod(mod);
+        if (CharacterEditorRuntime.Unloaded(api, mod) || !CharacterEditorRuntime.WatchMod(mod)) return;
         lock (Gate)
         {
-            if (mod is { Alive: false } || screen != _screen) return;
+            if (mod is { Gone: true } || screen != _screen) return;
             Given.RemoveAll(g => g.Owner == owner);
             if (shape is not null) Given.Add((owner, shape));
         }

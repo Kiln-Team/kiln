@@ -49,7 +49,7 @@ fn kiln_run(name: &str, extra: &[&str]) -> (serde_json::Value, bool, Duration) {
     (answer, out.status.success(), t0.elapsed())
 }
 
-const BOOT: &str = "[I 12:00:00.000] [kiln] Kiln 0.2.0-dev.33.45 starting (pid 4)\n";
+const BOOT: &str = "[I 12:00:00.000] [kiln] Kiln 1.0.2-beta.1 starting (pid 4)\n";
 const SUMMARY: &str = "[W 12:00:01.000] [host] mods: 2 loaded, 1 failed, 0 skipped; load order: a, b\n";
 const STARTED: &str = "[I 12:00:02.000] [host] lifecycle: server started (step 1, game-log)\n";
 

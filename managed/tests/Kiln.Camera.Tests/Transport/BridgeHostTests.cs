@@ -50,9 +50,12 @@ internal sealed class FakeLocal : ICameraLocalNative
 {
     public ulong Caps = CameraWireAbi.RemoteParts;
     public int Rc;
+    public int? EndRc;
     public readonly List<(string Op, ulong Owner, ulong Lease, CameraWireRequest? Request, nint Key)> Calls = [];
     public readonly List<ulong> Owners = [];
-    private ulong _lease = 100, _owner = 1000;
+    // Owners far above the TestKit backend's (1001, 1002, ...): LocalEndpoint records these in
+    // CameraBridgeStartup.RemoteOwners for the whole process, and a harness mod's lease must not read FromServer.
+    private ulong _lease = 100, _owner = 0x7F00_0000_0000_0000;
 
     public ulong LocalCaps() => Caps;
 
@@ -78,7 +81,7 @@ internal sealed class FakeLocal : ICameraLocalNative
     public int End(ulong owner, ulong lease, nint key)
     {
         Calls.Add(("end", owner, lease, null, key));
-        return Rc;
+        return EndRc ?? Rc;
     }
 
     public readonly List<(ulong Owner, ulong Lease, WireKick Kick)> Kicks = [];
@@ -271,6 +274,58 @@ public sealed class BridgeHostTests
         Assert.True(Assert.Single(_results).Ok);
     }
 
+    // And for a turn that goes on while the player looks around: with 0.2.0-dev.33.46 or 1.0.3 the guest sees the same turn, which waits
+    // for the mouse there, and the mod is told Ok; before those it sees none.
+    [Theory]
+    [InlineData(CameraWireAbi.RemoteParts, "all of it")]
+    [InlineData(CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurnWhileLooking, "the turn")]
+    [InlineData(CameraWireAbi.RemoteParts & ~(CameraWireAbi.CapLocalTurnWhileLooking | CameraWireAbi.CapLocalTurn), "no turn")]
+    public void A_guest_with_an_older_Kiln_gets_the_turn_without_its_share(ulong clientCaps, string gets)
+    {
+        var p = NewPair(clientCaps: clientCaps);
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Requests.Looking(), _results.Add);
+        p.Pump();
+        var want = gets switch { "all of it" => Requests.Looking(), "the turn" => Requests.Turn(), _ => Requests.Orbit() };
+        Assert.True(Assert.Single(p.ClientLocal.Calls).Request!.SameAs(want));
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        Assert.True(Assert.Single(_results).Ok);
+    }
+
+    // The same bit says that the client takes a pitch of more than 85. An older one refuses the whole request over it, so the server
+    // sends it 85, on Apply and on Update, and the mod is told Ok.
+    [Theory]
+    [InlineData(CameraWireAbi.RemoteParts, 120f, 120f)]
+    [InlineData(CameraWireAbi.RemoteParts, -170f, -170f)]
+    [InlineData(CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurnWhileLooking, 120f, 85f)]
+    [InlineData(CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurnWhileLooking, -150f, -85f)]
+    [InlineData(CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurnWhileLooking, -85f, -85f)]
+    [InlineData(CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTurnWhileLooking, 40.5f, 40.5f)]
+    public void The_server_sends_an_older_client_no_more_pitch_than_it_takes(ulong clientCaps, float asked, float sent)
+    {
+        var p = NewPair(clientCaps: clientCaps);
+        ulong revision = 0;
+        foreach (var (op, pitch) in new[] { (TransportOp.Apply, asked), (TransportOp.UpdatePreserve, -asked), (TransportOp.UpdateRestart, asked) })
+        {
+            p.Server.Submit(11, op, 7, ++revision, Guest, Requests.Turn() with { TurnPitch = pitch }, _results.Add);
+            p.Pump();
+            Answer(p.Client, p.ClientLocal, from: p.ClientLocal.Calls.Count - 1);
+            p.Pump(2);
+            Assert.True(_results[^1].Ok && _results.Count == (int)revision, $"{op}: {_results[^1].Reason} {_results[^1].Diagnostic}");
+        }
+        // the rest of the turn is as it was asked for
+        Assert.Equal([sent, -sent, sent], p.ClientLocal.Calls.Select(c => c.Request!.TurnPitch));
+        Assert.All(p.ClientLocal.Calls, c => Assert.True(c.Request!.SameAs(Requests.Turn() with { TurnPitch = c.Request.TurnPitch })));
+        // and in the bytes that left the server, which 0.2.0-dev.33.46 and 1.0.3 check before anything else
+        var bodies = p.ServerNet.Sent.Where(m => m.Id is CameraMessage.Apply or CameraMessage.Update).ToArray();
+        Assert.True(bodies.Length >= 3);
+        foreach (var (_, id, body) in bodies)
+        {
+            Assert.True(CameraWire.TryMutation(id, body, CameraWireAbi.MaxBody, 256, out var read));
+            Assert.Equal(Math.Abs(sent), Math.Abs(read!.Request!.TurnPitch));
+        }
+    }
+
     [Fact]
     public void The_hosts_own_player_gets_a_camera_that_moves_and_tilts()
     {
@@ -298,6 +353,7 @@ public sealed class BridgeHostTests
     [InlineData("tremble")]
     [InlineData("turn")]
     [InlineData("turn back")]
+    [InlineData("turn while looking")]
     [InlineData("all")]
     public void What_a_mod_asks_of_a_moving_camera_is_what_the_players_native_camera_gets(string what)
     {
@@ -311,6 +367,7 @@ public sealed class BridgeHostTests
             "tremble" => plain with { BySpeed = trembles, TrembleHz = 12 },
             "turn" => plain with { Turn = new CameraTurn { YawDegrees = 30, PitchDegrees = -60, DegreesPerSecond = 40, RestsFor = TimeSpan.FromMilliseconds(800) } },
             "turn back" => plain with { Turn = new CameraTurn { DegreesPerSecond = 60 } },   // to nothing, at a rate of its own
+            "turn while looking" => plain with { Turn = new CameraTurn { YawDegrees = 30, WhileLooking = 0.4f } },
             _ => plain with { Turn = new CameraTurn { PitchDegrees = 20 }, BySpeed = [.. rows, new(60, 3, 20) { TrembleMetres = 0.1f }], Lead = new CameraLead(), Tilt = new CameraTilt { DegreesPerTurnRate = -0.1f } },
         };
 
@@ -370,6 +427,8 @@ public sealed class BridgeHostTests
     [InlineData("tilt without a profile")]
     [InlineData("turn without a profile")]
     [InlineData("a turn of a heading camera")]
+    [InlineData("a share of no turn")]
+    [InlineData("a share that is no number")]
     [InlineData("a lead that is no number")]
     [InlineData("a tremble without end")]
     public void A_moving_camera_with_wrong_parts_or_numbers_never_leaves_the_server(string what)
@@ -381,6 +440,8 @@ public sealed class BridgeHostTests
             "tilt without a profile" => Requests.Tilt() with { Parts = CameraWireAbi.PartMotion | CameraWireAbi.PartTilt },
             "turn without a profile" => Requests.Turn() with { Parts = CameraWireAbi.PartMotion | CameraWireAbi.PartTurn },
             "a turn of a heading camera" => Requests.Turn() with { RotationMode = CameraWireAbi.FollowHeading },
+            "a share of no turn" => Requests.Looking() with { Parts = Requests.Looking().Parts & ~CameraWireAbi.PartTurn },
+            "a share that is no number" => Requests.Looking() with { TurnWhileLooking = float.NaN },
             "a lead that is no number" => Requests.Motion() with { LeadSeconds = float.NaN },
             _ => Requests.Tilt() with { TrembleHz = float.PositiveInfinity },
         }, _results.Add);
@@ -388,7 +449,7 @@ public sealed class BridgeHostTests
         Assert.Equal((false, CameraReasons.MalformedRemote), (Assert.Single(_results).Ok, _results[0].Reason));
         Assert.DoesNotContain(p.ServerNet.Sent, s => s.Id == CameraMessage.Apply);
         Assert.Empty(p.ClientLocal.Calls);
-        Assert.Throws<ArgumentException>(() => p.Server.Submit(11, TransportOp.Apply, 8, 1, Guest, Requests.Tilt() with { Parts = Requests.Tilt().Parts | 256 }, _results.Add));   // a part no Kiln knows
+        Assert.Throws<ArgumentException>(() => p.Server.Submit(11, TransportOp.Apply, 8, 1, Guest, Requests.Tilt() with { Parts = Requests.Tilt().Parts | 512 }, _results.Add));   // a part no Kiln knows
     }
 
     // 0.2.0-dev.33.28: Camera.Kick on a server's lease, on a guest's client and on the host's own.
@@ -474,6 +535,8 @@ public sealed class BridgeHostTests
         p.Pump();
         Assert.Equal(2, p.ClientLocal.Owners.Distinct().Count());
         Assert.NotEqual(p.ClientLocal.Calls[0].Owner, p.ClientLocal.Calls[1].Owner);
+        // both are a remote author's: Camera.InfoOf reads their leases FromServer
+        Assert.All(p.ClientLocal.Calls.Take(2), c => Assert.True(CameraBridgeStartup.RemoteOwners.ContainsKey(c.Owner)));
         // the endpoint alone: a client never makes more than 32 native owners, whatever tokens a server sends
         var local = new FakeLocal();
         var endpoint = new LocalEndpoint(local);
@@ -482,6 +545,320 @@ public sealed class BridgeHostTests
             if (endpoint.Start(new RemoteRequest(CameraMessage.Apply, t, 1000 + t, 1, t, 0, Lens())) == CameraReasons.ResourceBusy) refused++;
         Assert.Equal(LocalEndpoint.MaxOwners, local.Owners.Count);
         Assert.Equal(8, refused);
+    }
+
+    [Fact]
+    public void An_aim_update_waits_for_its_native_deadline_result_instead_of_abandoning_the_revision()
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.Server.Submit(11, TransportOp.UpdateRestart, 7, 2, Guest,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        p.Pump();
+        _now += ClientBinding.FrameDeadlineMs;  // managed clock reached 1 s just before the native result
+        p.Pump(2);
+        Assert.Single(_results);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 75);
+        p.Pump(2);
+        Assert.Equal((true, 2ul, 75ul), (_results[1].Ok, _results[1].Revision, _results[1].Frame));
+        Assert.Equal(2ul, p.Client.ClientBinding!.ActiveRevision);
+    }
+
+    [Fact]
+    public void Aim_to_visual_update_also_needs_the_native_result_at_the_deadline()
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.Server.Submit(11, TransportOp.UpdateRestart, 7, 2, Guest, Lens(), _results.Add);
+        p.Pump();
+        _now += ClientBinding.FrameDeadlineMs;
+        p.Pump(2);
+        Assert.Single(_results);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 76);
+        p.Pump(2);
+        Assert.Equal((true, 2ul, 76ul), (_results[1].Ok, _results[1].Revision, _results[1].Frame));
+        Assert.Equal(2ul, p.Client.ClientBinding!.ActiveRevision);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData((int)CameraMessage.Ack)]
+    [InlineData((int)CameraMessage.Ended)]
+    public void Aim_supersession_retires_the_old_route_even_when_one_reply_is_lost(int lost)
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, aim, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        Assert.True(Assert.Single(_results).Ok);
+        var previous = Assert.Single(p.ClientLocal.Calls);
+        p.ClientNet.Deliver = (_, id, body) =>
+        {
+            if (id != lost) p.Server.OnRaw(p.PeerKey, true, id, body);
+        };
+        p.Server.Submit(12, TransportOp.Apply, 8, 1, Guest, aim with { Priority = 100 }, _results.Add);
+        p.Pump();
+        p.Client.LocalChanged(previous.Lease, 3, CameraEndReasons.Superseded, CameraReasons.None, 42);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 42);
+        p.Pump(2);
+        Assert.Equal(8ul, p.Client.ClientBinding!.ActiveLease);
+        Assert.Equal(1, p.Server.RouteCount);
+        var ended = Assert.Single(_ended);
+        Assert.Equal((7ul, CameraEndReasons.Superseded), (ended.Lease, ended.EndReason));
+        Assert.Equal(lost == (int)CameraMessage.Ack ? 1 : 2, _results.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_end_before_the_retried_ACK_retires_the_confirmed_revision_once(bool update)
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        if (update)
+        {
+            p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+            p.Pump();
+            Answer(p.Client, p.ClientLocal);
+            p.Pump(2);
+        }
+        var revision = update ? 2ul : 1ul;
+        p.Server.Submit(11, update ? TransportOp.UpdateRestart : TransportOp.Apply, 7, revision, Guest, aim, _results.Add);
+        p.Pump();
+        p.UpLost = true;
+        Answer(p.Client, p.ClientLocal, frame: 42, from: _results.Count);
+        p.Pump(2);
+        p.UpLost = false;
+        Assert.True(CameraWire.TryAck(p.ClientNet.Sent.Last(m => m.Id == CameraMessage.Ack).Body, out var ack));
+        var h = ack.Header with { RequestId = 0 };
+        foreach (var stale in new[] { h with { OwnerToken = h.OwnerToken + 1 }, h with { Serial = h.Serial + 1 },
+            h with { Revision = h.Revision + 1 }, h with { Lease = h.Lease + 1 } })
+            p.Server.OnRaw(p.PeerKey, true, (ushort)CameraMessage.Ended,
+                CameraWire.Ended(new EndedMessage(stale, CameraEndReasons.Expired, 0, 0)));
+        p.Client.LocalChanged(p.ClientLocal.Calls[^1].Lease, 3, CameraEndReasons.TargetLost, CameraReasons.TargetUnavailable, 43);
+        p.Pump(2);
+        Assert.Empty(_ended); // Ended alone cannot prove the frame or interrupt the previous revision.
+        Assert.Equal(update ? 1 : 0, _results.Count);
+        p.ClientNet.Deliver = (_, id, body) =>
+        {
+            if (id == (ushort)CameraMessage.Ack) p.Server.OnRaw(p.PeerKey, true, id, body);
+        };
+        _now += ServerBinding.RetryIntervalMs;
+        p.Pump(2);
+        Assert.Equal((true, revision, 42ul), (_results[^1].Ok, _results[^1].Revision, _results[^1].Frame));
+        Assert.Equal(0, p.Server.RouteCount);
+        Assert.Equal(new RemoteEnded(7, revision, CameraEndReasons.TargetLost, CameraReasons.TargetUnavailable, 43), Assert.Single(_ended));
+        var ended = p.ClientNet.Sent.Last(m => m.Id == CameraMessage.Ended);
+        p.Server.OnRaw(p.PeerKey, true, (ushort)ended.Id, ended.Body);
+        p.Pump();
+        Assert.Single(_ended);
+    }
+
+    [Fact]
+    public void Aim_withdrawal_after_a_lost_handover_releases_the_new_holder()
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, aim, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.UpLost = true; // both the end of 7 and the ACK for 8 are lost
+        p.Server.Submit(12, TransportOp.Apply, 8, 1, Guest, aim with { Priority = 100 }, _results.Add);
+        p.Pump();
+        p.Client.LocalChanged(p.ClientLocal.Calls[0].Lease, 3, CameraEndReasons.Superseded, 0, 42);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 42);
+        _now += ServerBinding.HeartbeatIntervalMs;
+        p.Pump(2);
+        Assert.Equal(8ul, p.Client.ClientBinding!.ActiveLease); // still waiting for its ACK
+        p.ServerNet.Deliver = (_, id, body) =>
+        {
+            if (id != (ushort)CameraMessage.End) p.Client.OnRaw(p.LinkKey, false, id, body);
+        };
+        p.UpLost = false;
+        p.Server.Submit(12, TransportOp.End, 8, 1, Guest, null, _results.Add);
+        _now += ServerBinding.HeartbeatIntervalMs;
+        p.Pump(2); // the heartbeat now covers the lost End and names the already superseded 7
+        Assert.Equal(0ul, p.Client.ClientBinding.ActiveLease);
+        Assert.Equal(("end", p.ClientLocal.Calls[1].Lease), (p.ClientLocal.Calls[^1].Op, p.ClientLocal.Calls[^1].Lease));
+        Assert.Equal(7ul, Assert.Single(_ended).Lease); // the client repeated the missing end notice
+        Assert.Equal(0, p.Server.RouteCount);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Aim_withdrawn_in_the_host_queue_never_starts_on_resume(bool update, bool timeout)
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        if (update)
+        {
+            host.Submit(11, TransportOp.Apply, 7, 1, Host, Lens(60000), _results.Add);
+            host.ClientPump();
+            Answer(host, local);
+            host.ClientPump();
+            host.ServerPump();
+        }
+        var before = local.Calls.Count;
+        host.Submit(11, update ? TransportOp.UpdateRestart : TransportOp.Apply, 7, update ? 2ul : 1ul, Host,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        if (timeout) _now += HostSelfRoute.AnswerDeadlineMs;
+        else host.Submit(11, TransportOp.End, 7, 1, Host, null, _results.Add);
+        host.ServerPump();
+        local.EndRc = 5; // a full native queue cannot undo a stale start immediately
+        host.ClientPump();
+        Assert.DoesNotContain(local.Calls.Skip(before), c => c.Op != "end");
+        if (update) Assert.Equal(("end", local.Calls[0].Lease), (local.Calls[^1].Op, local.Calls[^1].Lease));
+        local.EndRc = 0;
+        host.ClientPump();
+        Answer(host, local, from: before);
+        host.ClientPump();
+        host.ServerPump();
+        Assert.Equal(0, host.RouteCount);
+        Assert.Equal(timeout ? CameraReasons.TransportTimeout : CameraReasons.Cancelled, _results[before].Reason);
+    }
+
+    [Fact]
+    public void Aim_is_released_on_the_client_when_the_host_server_world_changes_first()
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        host.ClientPump();
+        var applied = Assert.Single(local.Calls);
+        Answer(host, local);
+        host.ClientPump();
+        host.ServerPump();
+        Assert.True(Assert.Single(_results).Ok);
+        net.ServerWorld++;
+        host.ClientPump(); // do not wait for a server tick to release the old local input
+        Assert.Equal(("end", applied.Lease), (local.Calls[^1].Op, local.Calls[^1].Lease));
+        host.ServerPump();
+        host.ClientPump();
+        Assert.Equal(2, local.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_cleanup_retries_a_full_native_end_queue_even_after_disconnect(bool disconnect)
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        p.Pump();
+        var applied = Assert.Single(p.ClientLocal.Calls);
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.ClientLocal.Rc = 5; // KILN_ERR_BUFFER_TOO_SMALL from Core::end
+        if (disconnect) p.ClientNet.Link = null;
+        else p.Server.Submit(11, TransportOp.End, 7, 1, 0, null, _results.Add);
+        p.Pump();
+        Assert.Equal(2, p.ClientLocal.Calls.Count);
+        p.ClientLocal.Rc = 0;
+        p.Pump(2);
+        Assert.Equal(3, p.ClientLocal.Calls.Count);
+        Assert.All(p.ClientLocal.Calls.Skip(1), c => Assert.Equal(("end", applied.Owner, applied.Lease), (c.Op, c.Owner, c.Lease)));
+        Answer(p.Client, p.ClientLocal, from: 2);
+        p.Pump(2);
+        Assert.Equal(0ul, p.Client.ClientBinding?.ActiveLease ?? 0);
+        Assert.Equal(3, p.ClientLocal.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData(10u, 2u, 2u)]
+    [InlineData(Host, 3u, 2u)]
+    [InlineData(Host, 2u, 3u)]
+    public void Queued_aim_does_not_follow_a_replacement_host_player_or_world(uint player, uint client, uint server)
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, aim, _results.Add);
+        net.LocalPlayer = player;
+        net.ClientWorld = client;
+        net.ServerWorld = server;
+        host.ClientPump();  // the first step of the new client can run before the server sees the change
+        host.ServerPump();
+        Assert.Empty(local.Calls);
+        Assert.False(Assert.Single(_results).Ok);
+        Assert.Equal(0, host.RouteCount);
+        host.Submit(11, TransportOp.Apply, 8, 1, player, aim, _results.Add);
+        host.ClientPump();
+        Assert.Equal(aim, Assert.Single(local.Calls).Request);
+    }
+
+    [Fact]
+    public void Aim_cannot_be_refused_by_an_old_bindings_retried_End()
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, aim, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.ClientLocal.EndRc = 5;  // full queue
+        p.Server.Submit(11, TransportOp.End, 7, 1, 0, null, _results.Add);
+        p.Pump();
+        Assert.True(CameraWire.TryHeaderOnly(p.ServerNet.Sent.Last(m => m.Id == CameraMessage.End).Body, CameraWireAbi.MaxBody, out var end));
+        Assert.True(CameraWire.TryWelcome(p.ServerNet.Sent.Last(m => m.Id == CameraMessage.Welcome).Body, out var w));
+        var b = p.Client.ClientBinding!.Binding with { Token = w.Token + 1 };
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Welcome, CameraWire.Welcome(w with { Token = b.Token }));
+        var h = new WireHeader(b, 1, 8, 1, end.Serial, 1);
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Apply, CameraWire.Mutation(CameraMessage.Apply, h, 0, aim, CameraWireAbi.MaxBody)!);
+        p.ClientLocal.EndRc = 2;  // old local lease is gone on retry
+        p.Client.ClientPump();
+        Assert.Equal("apply", p.ClientLocal.Calls[^1].Op);
+        Assert.Single(p.ClientNet.Sent, m => m.Id == CameraMessage.Ack);  // only the first Apply
+        Answer(p.Client, p.ClientLocal, frame: 43, from: p.ClientLocal.Calls.Count - 1);
+        p.Client.ClientPump();
+        Assert.Equal(8ul, p.Client.ClientBinding.ActiveLease);
+    }
+
+    [Fact]
+    public void A_new_binding_cannot_confirm_aim_from_the_previous_bindings_queued_frame()
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal, frame: 42);
+        // A replacement Welcome, then serial one again in that binding, before ClientPump drains the old done.
+        Assert.True(CameraWire.TryWelcome(p.ServerNet.Sent.Last(m => m.Id == CameraMessage.Welcome).Body, out var w));
+        var b = p.Client.ClientBinding!.Binding with { Token = w.Token + 1 };
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Welcome, CameraWire.Welcome(w with { Token = b.Token }));
+        var h = new WireHeader(b, 1, 8, 1, 1, 1);
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Client.OnRaw(p.LinkKey, false, (ushort)CameraMessage.Apply, CameraWire.Mutation(CameraMessage.Apply, h, 0, aim, CameraWireAbi.MaxBody)!);
+        p.Client.ClientPump();
+        Assert.Contains(p.ClientLocal.Calls, c => c.Op == "end" && c.Lease == p.ClientLocal.Calls[0].Lease);
+        Assert.Equal(CameraWireAbi.AimToo, p.ClientLocal.Calls[^1].Request!.InputPolicy);
+        Assert.Equal(0ul, p.Client.ClientBinding.ActiveLease);
+        Assert.DoesNotContain(p.ClientNet.Sent, m => m.Id == CameraMessage.Ack);
+        Answer(p.Client, p.ClientLocal, frame: 43, from: p.ClientLocal.Calls.Count - 1);
+        p.Client.ClientPump();
+        Assert.Equal(8ul, p.Client.ClientBinding.ActiveLease);
+        Assert.True(CameraWire.TryAck(Assert.Single(p.ClientNet.Sent, m => m.Id == CameraMessage.Ack).Body, out var ack));
+        Assert.Equal((h, 43ul), (ack.Header, ack.Frame));
     }
 
     [Fact]

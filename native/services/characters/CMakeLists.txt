@@ -1,1 +1,1 @@
-kiln_service(characters characters.cpp server_transport.cpp character_editor_core.cpp character_editor.cpp tile_picture.cpp gradient_room.cpp creator_options.cpp)
+kiln_service(characters characters.cpp server_transport.cpp character_editor_core.cpp character_editor.cpp tile_picture.cpp gradient_room.cpp creator_options.cpp local_character.cpp client_players.cpp ranged.cpp)

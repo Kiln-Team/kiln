@@ -156,7 +156,8 @@ internal static class CharacterEditorParts
                 else items[slot] = item;
             }
 
-        var rows = (own.Draw?.Parts ?? []).Where(_ => kept).ToDictionary(r => r.Place);
+        // What a mod's model holds in its hand is no part of the look.
+        var rows = (own.Draw?.Parts ?? []).Where(r => kept || r.Rigid is not null).ToDictionary(r => r.Place);
         // A staged part takes the place even if it cannot supply a row yet, just as on Apply.
         if (rows.Count != 0 && layer?.Places is { } places)
             foreach (var (place, part) in places)

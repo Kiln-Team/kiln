@@ -432,6 +432,11 @@ pub(crate) async fn start_game(
         // (0.2.0-dev.31.13) no second start while one is pending (Steam asked, no game yet; or another launch_play in
         // here now): held until this start's own steps are done
         let _claim = claim(&id, now_ms())?;
+        // neither the check nor the pass that updates mods by itself holds up Play
+        super::updates::stop_automatic();
+        if let Some(u) = crate::program::get().mod_updates {
+            u.stop_automatic();
+        }
         // the start's own steps: the profile is checked now, Steam is asked when the opener runs
         track(&id, |t| t.begin("profile", now_ms()));
         let dirs = dirs()?;
@@ -452,16 +457,37 @@ pub(crate) async fn start_game(
         // (0.2.0-dev.32.3) a start handed to Steam or started directly is counted (crate::game_start); with_starter
         // calls neither under KILN_LAUNCH_DRY_RUN, and a refused start or one stopped at its warnings never gets here
         let kind = g.kind;
-        let count = || crate::game_start::count();
-        let open = |uri: &str| count_if_started(kind, kiln_manage::launch::desktop_open(uri), &count);
+        let count = crate::game_start::count;
+        // (1.0) how the start went out: such a game's end sends the usage counts (crate::usage_counts)
+        let went = std::cell::RefCell::new(None);
+        let open = |uri: &str| {
+            let at = std::time::SystemTime::now();
+            let r = kiln_manage::launch::desktop_open(uri);
+            went.replace(r.is_ok().then_some((at, crate::usage_counts::By::Steam)));
+            count_if_started(kind, r, &count)
+        };
         let spawn = |c: &kiln_manage::direct::DirectCommand, log: &Path| {
-            count_if_started(kind, kiln_manage::direct::spawn(c, Some(log)).map(|_| ()), &count)
+            // (a start whose mark could not be made has none to be told by)
+            let mark = kiln_manage::playonce::new_nonce().unwrap_or_default();
+            let mut c = c.clone();
+            c.env.push((crate::usage_counts::MARK.into(), mark.clone()));
+            let at = std::time::SystemTime::now();
+            let r = kiln_manage::direct::spawn(&c, Some(log));
+            went.replace(r.as_ref().ok().filter(|_| !mark.is_empty()).map(|&pid| (at, crate::usage_counts::By::Direct { pid, mark })));
+            count_if_started(kind, r.map(|_| ()), &count)
         };
         let r = with_starter(&id, direct.as_ref().map(|c| (c, log.as_path())), dry_run(), &open,
             &spawn, &crate::commands::app::launcher_log, |starter| run(&dirs, &g, starter));
         match &r {
             // the start's mod set, as the launch record has it
             Ok(res) => {
+                use kiln_manage::launch::LaunchMode;
+                // a start without mods has nothing to count, and a game that follows it is not its own
+                if let Some((asked, by)) = went.take()
+                    && matches!(res.mode, LaunchMode::Profile | LaunchMode::Once)
+                {
+                    crate::usage_counts::asked(&id, crate::usage_counts::Start { asked, by, nonce: res.nonce.clone() });
+                }
                 // the active profile written again before the start (profile::refresh_active): what it kept and noted
                 if let Some(a) = &res.activation {
                     crate::commands::app::launcher_log("profile", &format!("{} written again before the start ({})", a.profile_id, g.path.display()));
@@ -634,6 +660,12 @@ pub(crate) fn refuse_pending(game_id: &str, now: i64) -> Result<(), Error> {
         return Err(already_starting());
     }
     Ok(())
+}
+
+/// This launcher is starting `game_id`: a start is pending ([`refuse_pending`]), so its mods may be read before its
+/// process can be seen (the installing of mod updates leaves such a game alone).
+pub fn busy_starting(game_id: &str) -> bool {
+    refuse_pending(game_id, now_ms()).is_err()
 }
 
 /// A launch_play's hold on its game ([`claim`]): let go when it is dropped (the start's own steps done, whatever came).
@@ -821,7 +853,7 @@ pub async fn launch_state(game_id: String) -> Result<BootState, Error> {
         let log = boot.as_ref().and_then(|b| log_errors(&g.path, b));
         let library = dirs().ok().map(|d| d.library().join(kiln_manage::manifest::ModKind::Greeneye.as_str()));
         let failed = kiln_manage::start_failures::last_start(&g, boot.as_ref(), mods.as_ref(), native.as_ref(), library.as_deref());
-        observe_stop(&g, kiln_manage::proc::find_game(&g).ok().flatten().map(|p| p.pid));
+        if let Ok(found) = kiln_manage::proc::find_game(&g) { observe_stop(&g, found.map(|p| p.pid)); }
         let stopped_start = STOPS.lock().unwrap_or_else(|e| e.into_inner()).get(&game_id).and_then(|s| s.result.clone());
         let capabilities = boot.as_ref().filter(|_| !stale).and_then(|b| kiln_manage::state::read_capabilities_for(&g.path, b));
         let boot_current = boot.as_ref().is_some_and(|_| !stale);
@@ -845,6 +877,33 @@ pub async fn launch_health_log(game_id: String) -> Result<Option<HealthLog>, Err
         let g = crate::state::game(&game_id)?;
         let boot = kiln_manage::stopped_start::boot_state(&g.path);
         Ok(boot.as_ref().and_then(|b| health_log(&g.path, b)))
+    })
+    .await
+}
+
+/// The folder of a target whose crash-skip list is on this PC: None for a remote or rented server.
+fn crash_skip_dir(target: &crate::commands::logs::LogTarget) -> Result<Option<std::path::PathBuf>, Error> {
+    use crate::commands::logs::LogTarget;
+    Ok(match target {
+        LogTarget::Game(id) => Some(crate::state::game(id)?.path),
+        LogTarget::Server(id) => kiln_manage::server::instance::get(id)?.dir,
+    })
+}
+
+/// `launch_crash_skips` (1.0): the mods Kiln's crash guard leaves out of this game's or server's starts, because the
+/// game stopped while their start code was running (`kiln_manage::crash_skips`).
+#[tauri::command]
+pub async fn launch_crash_skips(target: crate::commands::logs::LogTarget) -> Result<Vec<kiln_manage::crash_skips::CrashSkip>, Error> {
+    blocking(move || Ok(crash_skip_dir(&target)?.map(|dir| kiln_manage::crash_skips::list(&dir)).unwrap_or_default())).await
+}
+
+/// `launch_try_again` (1.0): takes one mod off that list, so the next start of the game starts it. False when it is not
+/// on it (any more).
+#[tauri::command]
+pub async fn launch_try_again(target: crate::commands::logs::LogTarget, side: String, kind: String, id: String) -> Result<bool, Error> {
+    blocking(move || match crash_skip_dir(&target)? {
+        Some(dir) => kiln_manage::crash_skips::try_again(&dir, &side, &kind, &id),
+        None => Ok(false),
     })
     .await
 }

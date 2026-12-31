@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Mods' character presets as tiles in the first tab of the game's own creator and barber (0.2.0-dev.33.42;
-// CharacterPresetBlock.InCreator, capability ui.character_editor.presets). Native puts the tiles after the game's and hears
-// here which there are, with which lock and picture, and which one is the draft's.
+// Mods' character presets as tiles in the first tab of the game's own creator and barber (1.0; CharacterPresetBlock.InCreator,
+// capability ui.character_editor.presets). Native puts the tiles after the game's and hears here which there are, with which
+// lock and picture, and which one is the draft's.
 //
 // THE RULE: an id the game doesn't know draws no body, on every client and in the save. A tile carries its BASE's id, for the
 // game it is that preset; a mod's id is only ever a key between native and this file, and goes into Kiln's look layer
@@ -11,8 +11,8 @@
 //   - the creator: every preset that asks; no character is there yet to ask a rule about, so any rule but Always locks it
 //   - the barber in a world this game hosts: the rule is asked on the server tick, about the player
 //   - the barber on a joined server: only what that server says it has (message 6 of kiln:character_editor), with its answer
-//     to the rule. An older or missing Kiln there can't keep the choice (CharacterEditor.KeepsWholeDraft): no tile. The
-//     game's page has no place to say why one is locked.
+//     to the rule. A server without Kiln 1.0 can't keep the choice (CharacterEditor.KeepsWholeDraft): no tile. The game's page
+//     has no place to say why one is locked.
 // A preset asks for nothing: no list, no question, nothing sent.
 using System.Buffers.Binary;
 using System.Security.Cryptography;

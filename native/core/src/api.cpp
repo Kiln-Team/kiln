@@ -21,6 +21,8 @@
 #include "image.h"
 #include "launch.h"
 #include "log.h"
+#include "native_mods.h"
+#include "native_reload.h"
 #include "packs.h"
 #include "profile.h"
 #include "progress.h"
@@ -28,6 +30,7 @@
 #include "progress_state.h"
 #include "registry.h"
 #include "sigdb.h"
+#include "start_guard.h"
 #include "config.h"
 #include "compat.h"
 #include "core_version.h"
@@ -35,6 +38,8 @@
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_native_reload.h"
+#include "services/kiln_start_guard.h"
 #include "services/service.h"
 #include "tasks_host.h"
 #include "boot_internal.h"
@@ -45,7 +50,10 @@
 #include "services/kiln_limits.h"
 #include "mod_values_host.h"
 #include "gate_internal.h"  // KILN_GATE_INTERNAL_SERVICE: the core's own in-core table (services/gate_service.cpp)
+#include "entry.h"  // KILN_ENTRY_INTERNAL_SERVICE: one call before the game's entry point (entry.cpp)
+#include "client_aim_internal.h"  // KILN_CLIENT_AIM_INTERNAL_SERVICE: kiln.client's input camera (services/client.cpp)
 #include "services/game_functions_host.h"
+#include "ui_values_host.h"  // KILN_UI_VALUES_HOST_SERVICE: Kiln.Ui's disposer for localUi.provider (services/ui_values.cpp)
 
 // kiln.caps, the capability registry (services/caps.cpp)
 namespace kiln::caps {
@@ -225,9 +233,20 @@ struct Published {
     KilnOwner owner;
     std::string name;
     const void* table;
+    bool issued = false;
 };
 std::mutex g_published_mutex;
 std::vector<Published> g_published;
+
+// A native reload is single-flight. During it both owners' names are reserved
+// in g_published. No consumer may acquire a table until we know who survived.
+struct PublicationSwap {
+    KilnOwner previous = 0, candidate = 0;
+    bool sealed = false;
+    std::vector<Published> notifications;
+    bool reserved(KilnOwner owner) const { return owner && (owner == previous || owner == candidate); }
+};
+PublicationSwap g_swap;  // under g_published_mutex
 
 // Kiln-internal tables (docs/kiln/services/README.md "Kiln-internal tables"): a name under "kiln.internal." is
 // published and resolved only through the KilnApi the service loader hands the DLLs of kiln/services (Kiln's own, same
@@ -272,6 +291,66 @@ void service_owner_add(KilnOwner owner) {
     std::lock_guard lock(g_published_mutex);
     g_service_owners.push_back(owner);
 }
+
+bool reserve_services(KilnOwner owner, std::string& why) {
+    std::lock_guard lock(g_published_mutex);
+    if (!owner || g_swap.previous ||
+        std::find(g_service_owners.begin(), g_service_owners.end(), owner) != g_service_owners.end()) {
+        why = "cannot reserve this owner's services for reload";
+        return false;
+    }
+    for (const auto& p : g_published) {
+        if (p.owner == owner && p.issued) {
+            why = "a caller already obtained a service table. Please restart to replace " + p.name;
+            return false;
+        }
+    }
+    g_swap.previous = owner;
+    return true;
+}
+
+void stage_services(KilnOwner owner) {
+    std::lock_guard lock(g_published_mutex);
+    g_swap.candidate = owner;
+}
+
+bool validate_services(std::string& why) {
+    std::lock_guard lock(g_published_mutex);
+    if (!reg::owner_alive(g_swap.candidate)) {
+        why = "the replacement owner was revoked during init";
+        return false;
+    }
+    // Copy the pending announcements before the irreversible part. A missing
+    // replacement must roll back even if the DLL ignored a registration error.
+    for (const auto& p : g_published) {
+        if (p.owner == g_swap.candidate) g_swap.notifications.push_back(p);
+        if (p.owner == g_swap.previous &&
+            std::none_of(g_published.begin(), g_published.end(), [&](const Published& other) {
+                return other.owner == g_swap.candidate && other.name == p.name;
+            })) {
+            why = "init did not republish service " + p.name;
+            return false;
+        }
+    }
+    g_swap.sealed = true;
+    return true;
+}
+
+void finish_services(bool commit) {
+    std::vector<Published> announce;
+    {
+        std::lock_guard lock(g_published_mutex);
+        const KilnOwner remove = commit ? g_swap.previous : g_swap.candidate;
+        if (remove) std::erase_if(g_published, [remove](const Published& p) { return p.owner == remove; });
+        if (commit) announce.swap(g_swap.notifications);
+        g_swap = {};
+    }
+    // Capabilities subscribers can look up their new table immediately.
+    for (const auto& p : announce)
+        caps::service_published(p.owner, p.name, static_cast<const KilnServiceHeader*>(p.table)->version);
+}
+
+constexpr native_reload::ServiceReload kServiceReload{reserve_services, stage_services, validate_services, finish_services};
 
 // load_one's choice for a kiln/services DLL: a service owner (and the services' KilnApi) only for a DLL of this very
 // build; every other DLL loads with the plugins' KilnApi and no internal access. `why` says which case refused.
@@ -321,6 +400,14 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // name. Opt-in lazy WaitWorldJobs / Post demand gating for server-world Post subscribers.
     if (sv(name) == KILN_TICK_POST_INTERNAL_SERVICE)
         return min_version <= KILN_TICK_POST_INTERNAL_VERSION ? tick::tick_post_internal_table() : nullptr;
+    // kiln.internal.client.aim (client_aim_internal.h): the core's own, for Kiln's services only (kiln.camera's AimToo);
+    // nobody publishes the name. The local player's input camera at kiln.client's one input observation.
+    if (sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE)
+        return min_version <= KILN_CLIENT_AIM_INTERNAL_VERSION ? client_aim::internal_table() : nullptr;
+    // kiln.internal.entry (entry_internal.h): the core's own, for Kiln's services only; nobody publishes the name. One call
+    // right before the game's own code runs.
+    if (sv(name) == KILN_ENTRY_INTERNAL_SERVICE)
+        return min_version <= KILN_ENTRY_INTERNAL_VERSION ? entry::internal_table() : nullptr;
     // kiln.internal.limits (limits_internal.h): the core's own, for Kiln's services only; nobody publishes the name.
     if (sv(name) == KILN_LIMITS_INTERNAL_SERVICE)
         return min_version <= KILN_LIMITS_INTERNAL_VERSION ? limits::internal_table() : nullptr;
@@ -334,16 +421,24 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // kiln.launch too (launch.h): the loaders read the frozen ShroudForge backend in their early phase, and in safe idle
     // it says why there is none. Only the core's own table: nobody publishes the name (register_published).
     if (sv(name) == KILN_LAUNCH_SERVICE) return min_version <= KILN_LAUNCH_VERSION ? launch::table() : nullptr;
+    // kiln.start_guard too: early native mods and plugins write their mods' starts down, before hooks are decided.
+    if (sv(name) == KILN_START_GUARD_SERVICE) return min_version <= KILN_START_GUARD_VERSION ? start_guard::table() : nullptr;
+    // kiln.native.reload: live read and hot reload for native mods (available in safe idle for status reads too).
+    if (sv(name) == KILN_NATIVE_RELOAD_SERVICE)
+        return min_version <= KILN_NATIVE_RELOAD_VERSION ? native_mods::reload_table() : nullptr;
     // kiln.hooks is the one service early plugins may use before hooks are decided (hooks::serve_early; its `available`
     // flag says whether it is on, and boot clears it again in safe idle).
     // Only the core's own table, never a published one of the same name.
     if (!g_hooks) return sv(name) == KILN_HOOKS_SERVICE ? svc::find(sv(name), min_version) : nullptr;
     if (const void* t = svc::find(sv(name), min_version)) return t;
     std::lock_guard lock(g_published_mutex);
-    for (const auto& p : g_published) {
+    for (auto& p : g_published) {
         if (p.name != sv(name)) continue;
+        if (g_swap.reserved(p.owner)) return nullptr;
         const auto* h = static_cast<const KilnServiceHeader*>(p.table);
-        return h->version >= min_version && reg::owner_alive(p.owner) ? p.table : nullptr;
+        if (h->version < min_version || !reg::owner_alive(p.owner)) return nullptr;
+        p.issued = true;  // serialized with reserve_services, including the first successful lookup
+        return p.table;
     }
     return nullptr;
 }
@@ -354,14 +449,14 @@ const void* KILN_CALL api_service_services(KilnStr name, uint32_t min_version) {
 }
 
 // The core's own tables for the managed host (api_service_managed_host): the task lease table, the mod-values
-// backend and (since 0.2.0-dev.32.17) the tick-stats note of its slowest handler. Nobody publishes these names, not
-// even a Kiln service.
+// backend, (since 0.2.0-dev.32.17) the tick-stats note of its slowest handler and (v1-gate-local) kiln.ui.values' Gate
+// disposer binding (ui_values_host.h). Nobody publishes these names, not even a Kiln service.
 constexpr std::string_view kLibraryObservationsService = "kiln.internal.library.observations";
 constexpr std::string_view kGameFunctionsHostService = "kiln.internal.game_functions.host";
 bool managed_host_name(std::string_view name) {
     return name == KILN_TASKS_HOST_SERVICE || name == KILN_MOD_VALUES_BACKEND_SERVICE ||
            name == KILN_TICKSTATS_HOST_SERVICE || name == KILN_BOOT_INTERNAL_SERVICE ||
-           name == kLibraryObservationsService || name == kGameFunctionsHostService;
+           name == kLibraryObservationsService || name == kGameFunctionsHostService || name == KILN_UI_VALUES_HOST_SERVICE;
 }
 
 // Registration is split like lookup. The owner is whatever the caller passes (owner IDs are small sequential integers),
@@ -371,14 +466,16 @@ bool managed_host_name(std::string_view name) {
 KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, bool services) {
     if (!table || !name.ptr || name.len == 0) return KILN_ERR_INVALID_ARGUMENT;
     // The managed host's tables (the task lease table, the mod-values backend, the tick-stats note), kiln.launch,
-    // kiln.internal.boot.author, kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners,
-    // kiln.internal.tickstats and kiln.internal.gate (the Gate's binder table, an in-core service:
+    // kiln.internal.boot.author, kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats, kiln.internal.tick.post,
+    // kiln.internal.client.aim, kiln.internal.entry and kiln.internal.gate (the Gate's binder table, an in-core service:
     // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == boot_svc::author_service ||
-        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
+        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE || sv(name) == KILN_START_GUARD_SERVICE ||
+        sv(name) == KILN_NATIVE_RELOAD_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
-        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_LIMITS_INTERNAL_SERVICE ||
+        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE ||
+        sv(name) == KILN_ENTRY_INTERNAL_SERVICE || sv(name) == KILN_LIMITS_INTERNAL_SERVICE ||
         sv(name) == KILN_LIMITS_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
@@ -395,9 +492,14 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
                    static_cast<int>(name.len), name.ptr, reg::owner_name(owner).c_str());
             return KILN_ERR_INVALID_ARGUMENT;
         }
+        const bool staging = owner && owner == g_swap.candidate;
+        if ((owner && owner == g_swap.previous) || (staging && g_swap.sealed) || !reg::owner_alive(owner))
+            return KILN_ERR_REVOKED;
         for (const auto& p : g_published)
-            if (p.name == sv(name)) return KILN_ERR_INVALID_ARGUMENT;
+            if (p.name == sv(name) && !(staging && p.owner == g_swap.previous))
+                return KILN_ERR_INVALID_ARGUMENT;
         g_published.push_back({owner, std::string(sv(name)), table});
+        if (staging) return KILN_OK;  // advertise only after commit
     }
     KLOG_I("service %.*s v%u published by %s", static_cast<int>(name.len), name.ptr, h->version,
            reg::owner_name(owner).c_str());
@@ -416,15 +518,18 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // The managed host's KilnApi gets the core's private host tables below, plus these published tables of this build.
 // Only Kiln services can publish them. The host has no internal publication rights.
 // kiln-content accepts the registry stage's load order (native/services/content/include/kiln_registry_host.h).
-// kiln-ui shares its HUD panel registry with Kiln.Ui.
+// kiln-ui shares its HUD panel registry with Kiln.Ui, and hears from Kiln.Host that a mod uses character overlays.
 // kiln-world receives creature visual requests from Kiln.Blocks (native/services/world/creature_visual.h).
 // The host passes the calling mod's owner to that table, which checks it again in the server program.
+// kiln-creature-control hands Kiln.Taming the held refunds the world's load brought (kiln.internal.pets.state, 1.0).
 // kiln-visuals receives Kiln.Visuals' body physics and camera factors (kiln.internal.body_physics).
+// kiln-content composes Kiln.Api's field edits with its data rules (kiln.internal.resource_rules).
 // Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
 // Every applied-number read must still see the very same live service. Its
-// table has process lifetime and a published name cannot be rebound. Reuse only
+// table has process lifetime. Internal services never participate in native
+// replacement and a successful lookup also pins the publisher. Reuse only
 // a successful lookup while no owner has retired (like the call owner cache).
 // Read the revision before lookup so a concurrent withdrawal cannot stamp an
 // old answer with the new revision. Never cache absence during startup.
@@ -446,12 +551,25 @@ const void* number_reader(KilnStr name, uint32_t min_version) {
 
 constexpr std::string_view kCreatureVisualsHostService = "kiln.internal.creature_visuals";
 constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
+// kiln-ui takes Kiln.Host's word that an installed mod uses character overlays (GameplayBuildDemand.DemandOverlays), before
+// the game makes its shaders (since 1.0). Without it here the host gets null and no overlay is ever drawn.
+constexpr std::string_view kOverlayHostService = "kiln.internal.ui.overlay";
+// kiln-characters and kiln-time take Kiln.Host's word which reads of the game client an installed mod uses
+// (services/client_reads_internal.h, GameplayBuildDemand.DemandClientReads, since 1.0): without them those reads start with
+// a mod's first call, too late for the character picked in the main menu.
+constexpr std::string_view kClientReadsCharactersService = "kiln.internal.client_reads.characters";
+constexpr std::string_view kClientReadsTimeService = "kiln.internal.client_reads.time";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
+// kiln-creature-control's petState binder hands Kiln.Taming the held refunds its world's load brought (1.0, R2-4 F3;
+// services/creature_control/kiln_pets_state_internal.h).
+constexpr std::string_view kPetsStateHostService = "kiln.internal.pets.state";
 // kiln-visuals takes Kiln.Visuals' body physics and camera factors (abi/services/kiln_body_physics.h, since
 // 0.2.0-dev.33.18; the host view resolves it since bug-body-scale-3319: before, every Kiln.Visuals lookup got null and
 // colliders, step height and camera stayed the game's).
 constexpr std::string_view kBodyPhysicsService = "kiln.internal.body_physics";
+// services/content/include/kiln_resource_rules.h (since 1.0): without it Kiln.Api's Overrides copy the served bytes as before.
+constexpr std::string_view kResourceRulesService = "kiln.internal.resource_rules";
 // kiln-gameplay's exact box check, for Kiln.Build's water and site checks (services/gameplay/include/kiln_zone_box.h,
 // since 0.2.0-dev.33.26).
 constexpr std::string_view kZoneBoxService = "kiln.internal.zone_box";
@@ -469,6 +587,9 @@ constexpr std::string_view kFootLeadService = "kiln.internal.foot_lead";
 // kiln-world says where a body's slots are drawn on a player's own game, for Kiln.Vfx's Vfx.ScreenSlotOf
 // (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
+// kiln-rules' unified layered player-rules store, shared by Kiln.Rules and kiln-players' playerState Gate binder
+// (services/rules/kiln_rules_internal.h, since mod API 0.2.80).
+constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
 // kiln-visuals says in words why a creature's changed model isn't showing, for Kiln.Visuals' log line
 // (abi/services/kiln_creature_model.h, since 0.2.0-dev.33.31).
 constexpr std::string_view kCreatureModelService = "kiln.internal.creature_model";
@@ -477,19 +598,21 @@ constexpr std::string_view kCreatureModelService = "kiln.internal.creature_model
 constexpr std::string_view kBoneLayerService = "kiln.internal.bone_layer";
 // kiln-visuals makes, fills and draws the extra poses of mods' own bones (abi/services/kiln_own_bones.h, since 0.2.0-dev.33.34).
 constexpr std::string_view kOwnBonesService = "kiln.internal.own_bones";
+// kiln-players tells Kiln.Network what the server holds in a player's step, for that player's own game
+// (services/players/step_holds_link.h, since 1.0): without it a joined player's game never hears of those holds.
+constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_link";
 // kiln-world takes Kiln.Host's word that a mod boards riders (services/world/kiln_world_rides_internal.h).
 constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
 // kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
 constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
+// kiln.ui's letters as pictures (services/ui/glyphs_internal.h, since 1.0): Kiln.Ui puts them on things in the world.
+constexpr std::string_view kUiGlyphsService = "kiln.internal.ui.glyphs";
 // kiln-gameplay measures a creature's prompt from its skin or a joint, with the geometry Kiln.Gameplay hands it
 // (services/gameplay/offer_reach.cpp, since mod API 0.2.80): without it every OfferOptions.Reach keeps the game's own distance.
 constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
-// kiln-rules says how far a glider's step is and on which clock, for Kiln.Rules' air currents
-// (services/rules/kiln_rules_internal.h, since mod API 0.2.80): without it no player is ever lifted.
-constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
-// kiln-skills says whose skill tree gave levels back at a join, for the line Kiln.Skills tells that player
-// (services/skills/kiln_skills_internal.h, since 0.2.0-dev.33.45).
-constexpr std::string_view kSkillsInternalService = "kiln.internal.skills";
+// kiln-items keeps items out of containers that do not take them (services/items/containers_internal.h, since 1.0): without it
+// here Kiln.Blocks could set no filter and every container would take everything.
+constexpr std::string_view kContainersService = "kiln.internal.containers";
 // Kiln.Content reads authoritative budgets and drains refusal diagnostics. Keep
 // the published table private to Kiln services and the managed host.
 constexpr std::string_view kBuffRoomService = "kiln.internal.buff_room";
@@ -509,14 +632,20 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
     if (sv(name) == kGameFunctionsHostService)
         return g_hooks && min_version <= 1 ? gate::game_functions::dynamic_host_table() : nullptr;
     if (sv(name) == kRegistryNumbersService) return number_reader(name, min_version);
+    // kiln.internal.ui.values.host (ui_values_host.h): Kiln.Ui binds its disposer for localUi.provider; the core's own
+    // table, a client's only (NULL on a server and in safe idle)
+    if (sv(name) == KILN_UI_VALUES_HOST_SERVICE)
+        return g_hooks && min_version <= KILN_UI_VALUES_HOST_VERSION ? uivalues::host_table() : nullptr;
     if (sv(name) == kRegistryHostService ||
-        sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
-        sv(name) == kCreatureVisualsHostService || sv(name) == kBodyPhysicsService || sv(name) == kZoneBoxService ||
-        sv(name) == kAssetsInternalService || sv(name) == kRiderViewService || sv(name) == kFlightLeadService ||
-        sv(name) == kFootLeadService || sv(name) == kDrawnSlotsService || sv(name) == kCreatureModelService || sv(name) == kBoneLayerService ||
-        sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
-        sv(name) == kOfferReachService || sv(name) == kRulesInternalService || sv(name) == kSkillsInternalService ||
-        sv(name) == kBuffRoomService ||
+        sv(name) == kHudPanelsHostService || sv(name) == kOverlayHostService || sv(name) == kPlayerHoldsLinkService ||
+        sv(name) == kClientReadsCharactersService || sv(name) == kClientReadsTimeService ||
+        sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
+        sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
+        sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kFootLeadService || sv(name) == kDrawnSlotsService ||
+        sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
+        sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
+        sv(name) == kUiGlyphsService ||
+        sv(name) == kOfferReachService || sv(name) == kBuffRoomService || sv(name) == kContainersService ||
         sv(name) == kSpellEquipmentService || sv(name) == kBuildRemovedPropsService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
@@ -603,6 +732,10 @@ KilnResult KILN_CALL api_run_idle(KilnOwner owner, KilnTaskFn fn, void* user) {
     return tick::run_idle(owner, fn, user);
 }
 
+KilnResult KILN_CALL api_engine_host(KilnStr engine, KilnEngineHostInfo* out) {
+    return native_mods::engine_host(sv(engine), out);
+}
+
 KilnResult KILN_CALL api_subscribe_world(KilnOwner owner, KilnWorldEventFn fn, void* user, KilnHandle* out) {
     if (!g_hooks) return KILN_ERR_UNAVAILABLE;
     return tick::subscribe_world(owner, fn, user, out);
@@ -647,6 +780,7 @@ const KilnApi g_api = {
     &api_subscribe_world,
     &api_session,
     &api_run_idle,  // since 0.2.0-dev.32.24
+    &api_engine_host,  // since 1.0.0
 };
 
 const KilnApi g_service_api = services_api_from(g_api);
@@ -932,6 +1066,8 @@ void KILN_CALL run_ready(void* p) {
 
 const std::vector<PluginRecord>& plugin_records() { return g_plugin_records; }
 
+const native_reload::ServiceReload& native_service_reload() { return kServiceReload; }
+
 bool service_owner(KilnOwner owner) {
     if (!owner) return false;
     std::lock_guard lock(g_published_mutex);
@@ -957,6 +1093,7 @@ std::vector<std::string> published_services() {
     std::vector<std::string> out;
     std::lock_guard lock(g_published_mutex);
     for (const auto& p : g_published) {
+        if (p.owner && p.owner == g_swap.candidate) continue;
         const auto* h = static_cast<const KilnServiceHeader*>(p.table);
         if (reg::owner_alive(p.owner)) out.push_back(p.name + "@" + std::to_string(h->version));
     }
@@ -1025,7 +1162,7 @@ void load_plugins() {
 // caught (crash report) and one that blocks is given up after its limit, and the next one runs either way. Nothing
 // else is torn down (no FreeLibrary, no owner revoke, no hook removed): the process is ending.
 //
-// Kiln's own exit steps come first, on every platform (on native Windows they are all the link does by default):
+// Kiln's own exit steps come first, on every platform:
 // kiln.tasks refuses new tasks and seals its owners, Kiln's own services' handlers run (kiln.engine closes its write
 // gate for good), then the task pool parks (no body or done starts any more; a bounded wait for the running ones), and
 // only then the plugins' handlers, last loaded first.

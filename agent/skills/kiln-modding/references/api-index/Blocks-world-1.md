@@ -1,4 +1,4 @@
-# Blocks (Kiln.Blocks): world, part 1 of 2
+# Blocks (Kiln.Blocks): world, part 1 of 3
 
 ## BaseAltar `0.2.6` — One flame altar of a base: its entity (this session) and its own id (the GUID the game keeps in the save with the altar; it never changes).
 - `BaseAltar()`
@@ -168,6 +168,40 @@ enum: None, Wood, Stone, Metal
 - `Category { get; init; } -> uint` — The ingredient category's id.
 - `Index { get; init; } -> int` — The option's index in the category (`IngredientCategory.Options`).
 
+## ClientAltar `1.0.0` — A flame altar as a game client's map knows it.
+- `ClientAltar(EntityId Entity, WorldPosition Position, bool IsPreferredSpawn, string? Name)`
+- `DisplayName { get; } -> string` — What to show: `ClientAltar.Name`, or "Flame Altar at 120, -340" by its place on the ground.
+- `Entity { get; init; } -> EntityId` — The altar's entity; none when the client's list names none.
+- `IsPreferredSpawn { get; init; } -> bool` — It is the player's preferred spawn altar.
+- `Name { get; init; } -> string?` — The name a player gave it with the Rename button; null when it has none, or when this client cannot read it (the...
+- `Position { get; init; } -> WorldPosition` — Where it stands.
+
+## ClientBase `1.0.0` — A base as a game client knows it.
+- `ClientBase(WorldPosition Min, WorldPosition Max, IReadOnlyList<EntityId> CraftingStorage, bool PlayerInside)`
+- `CraftingStorage { get; init; } -> IReadOnlyList<EntityId>` — The containers the base's flame altar lists for crafting from storage, as entities of the client's world...
+- `DisplayName { get; } -> string` — What to show: "Base at 120, -340", by the middle of the box on the ground.
+- `InBox(WorldPosition p) -> bool` — Whether `p` lies in the base's box.
+- `Max { get; init; } -> WorldPosition` — The opposite corner.
+- `Min { get; init; } -> WorldPosition` — The corner of the base's box with the smallest coordinates.
+- `PlayerInside { get; init; } -> bool` — The local player stands in the box.
+
+## ClientBases `1.0.0` — The bases this game client knows, hosting or joined, without Kiln or the mod on the server.
+- `const Capability = "bases.client" -> string` — The capability row: a game client's bases can be read on this game build.
+- `static Standing(out ClientBase? base) -> ClientBaseState` — The base the local player stands in, with `base` set when the answer is `ClientBaseState.Inside`.
+- `static TryGetAll(out IReadOnlyList<ClientBase> bases) -> bool` — Every base the client knows.
+
+## ClientBaseState `1.0.0` — Whether the local player stands in a base (`ClientBases.Standing`).
+enum: Unknown, Outside, Inside
+
+## ClientPlaces `1.0.0` — Places a game client knows: the player's graves, the flame altars and whether a chest has been looted, hosting or joined, without Kiln or the mod on the server.
+- `const Capability = "places.client" -> string` — The capability row: a game client's graves and altars can be read on this game build.
+- `static IsChestLooted(EntityId chest) -> bool?` — Whether a chest of the world has been looted, as this client knows it: true when the game says it is empty, false...
+- `static OpenAltarRename(EntityId altar) -> bool` — Ask the game to open its own rename window for this Flame Altar.
+- `static RenamingAltar { get; } -> EntityId` — The altar whose rename window this service has requested or is showing, or None.
+- `static TryGetAltars(out IReadOnlyList<ClientAltar> altars) -> bool` — Every flame altar the client's altar list has, with the preferred spawn altar marked.
+- `static TryGetGraves(out IReadOnlyList<WorldPosition> graves) -> bool` — Where the player's graves are, as the game's map has them (where the body lies, to be picked up).
+- `static TryGetTrackedQuest(out uint questId) -> bool` — The quest the player has set as tracked in the journal (the one the game's map follows), as the game numbers it; 0...
+
 ## ClientStationInfo `0.2.22` — One production station as the game client's own station cache has it (`ClientStations`).
 - `ClientStationInfo(EntityId Station, uint Workshop, uint SelectedRecipe, BaseId Base, WorldPosition Position, StationState State, StationNeeds Needs, IReadOnlyList<CategoryChoice> SelectedChoices, bool UseAllOptions, int CraftsLoaded, int Water, int WaterMax, bool NeedsEnergy, TimeSpan? CraftDuration, TimeSpan? CraftRemaining, TimeSpan? Remaining, float? Progress, IReadOnlyList<StationStack>? Outputs, ulong Step)`
 - `Base { get; init; } -> BaseId` — The base the client grouped it under.
@@ -227,12 +261,73 @@ enum: Outputs, Leftovers, All
 enum: Hearth, Bed, Chair, Table, Bench, Throne, Bathtub, Sink, Toilet, Shower, Carpet, Illumination, Flame, Trophy, Stool, Kitchen, Wellness
 
 ## ContainerBlock — Something that holds items, as the game's chests do.
+- `Accepts { get; init; } -> ItemSelector?` `1.0.0` — The items players may put in (`"game:*_food_*"`, `ItemSelector.Where("category", "food")`), by hand or with one of...
 - `AreaDeposit { get; init; } -> bool?` `0.2.54` — True: quick-stack area deposits into base storage can deposit into this container (also enables...
 - `CraftingStock { get; init; } -> bool?` `0.2.54` — True: the container counts as its base's crafting stock (linked storage: stations and crafting from base storage...
 - `DefaultLoot { get; init; } -> PartRef<LootTableBlock>?` — What it holds when it is placed: a `LootTableBlock` of this mod by name (`"other-mod:name"` for another's), or one...
 - `Lid { get; init; } -> LidBlock?` — How its lid moves.
+- `Looks { get; init; } -> IReadOnlyList<ContainerLook>?` `1.0.0` — What it looks like by what is in it: the first look whose conditions are met shows, to every player; when none is...
 - `Slots { get; init; } -> int?` — Inventory slots: 8, 16, 24 and so on up to 128, because the game counts them in rows of 8.
+- `StockUpgrade { get; init; } -> ContainerUpgrade?` `1.0.0` — What players pay, in the same window, to make this one container their base's crafting stock, as a Magic chest is.
+- `Upgrade { get; init; } -> ContainerUpgrade?` `1.0.0` — Another container of a mod that players can make of this one, with the upgrade button of the game's storage window...
 - `WindowTitle { get; init; } -> string?` `0.2.54` — A title for the chest's screen (in place of the game's "Storage Chest"), given as the container's name: opt-in.
+
+## ContainerChange `1.0.0` — What became of a change to a placed container.
+- `ContainerChange(bool Ok, bool Kept, string Message)`
+- `Kept { get; init; } -> bool` — It is kept with the world and there again after a restart, while the mod that set it is loaded.
+- `Message { get; init; } -> string` — What happened, or why nothing did.
+- `Ok { get; init; } -> bool` — The change holds now (a filter within a moment: its items are looked up first).
+
+## ContainerLook `1.0.0` — One look of a container by its contents (`ContainerBlock.Looks`): a model, and when it shows.
+- `FullAtLeast { get; init; } -> double?` — At least this share of its slots holds something: 0.5 is half of them, 1 all.
+- `FullAtMost { get; init; } -> double?` — At most this share of its slots holds something: 0 is an empty container.
+- `Holds { get; init; } -> ItemSelector?` — It holds at least one of these items (`"game:*_food_*"`, `ItemSelector.Where("category", "food")`).
+- `Model { get; init; } -> string` — The model: a .glb or .gltf in the mod's folder (`kiln cook` finds it in blocks/*.json), `item:<name>` for the model...
+
+## ContainerRefusedEvent `1.0.0` — A player tried to put items into a container that does not take them (`ContainerBlock.Accepts`, `Containers.SetAccepts`).
+- `Container { get; } -> EntityId` — The container that did not take them.
+- `Involves(EntityId entity) -> bool` — True when `entity` is the container or the player.
+- `Item { get; } -> ItemId` — The item, or the first of them.
+- `Kinds { get; } -> int` — How many different items this one try left out.
+- `Player { get; } -> EntityId` — The player who tried; `EntityId.None` when the game names none.
+
+## Containers `1.0.0` — One placed container's own settings, whatever put it there: a mod's block, the game's chest, a piece of furniture with storage.
+- `static Accepts(EntityId container, ItemId item) -> bool` — Whether players may put the item into the container: what a mod asks before it puts one in itself.
+- `static FiltersAvailable { get; } -> bool` — True when filters work here.
+- `static Of(EntityId container) -> ContainerSettings?` — What the container is set to; null when it is no container in this world.
+- `static SetAccepts(EntityId container, ItemSelector? accepts) -> ContainerChange` — Which items players may put into this one container.
+- `static SetAreaDeposit(EntityId container, bool? on) -> ContainerChange` — Whether a Quick Stack Station's deposit into the base puts items into this one container.
+- `static SetCraftingStock(EntityId container, bool? on) -> ContainerChange` — Makes this one container its base's crafting stock, as a Magic chest is, or takes it out; its neighbours of the same...
+
+## ContainerSettings `1.0.0` — What one placed container is set to, whichever way it was set.
+- `ContainerSettings(EntityId Container, ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit, ContainerUpgrade? Upgrade, ContainerUpgrade? StockUpgrade)`
+- `Accepts { get; init; } -> ItemSelector?` — The items players may put in; null: every item.
+- `AreaDeposit { get; init; } -> bool?` — This one container's own area deposit setting; null: as its kind.
+- `Container { get; init; } -> EntityId` — The container.
+- `CraftingStock { get; init; } -> bool?` — This one container's own crafting stock setting; null: it is what its kind is.
+- `OwnAccepts { get; init; } -> bool` — True: this one container was given `Accepts`.
+- `StockUpgrade { get; init; } -> ContainerUpgrade?` — What its storage window asks for making it crafting stock now (`ContainerBlock.StockUpgrade`); null: not offered...
+- `Upgrade { get; init; } -> ContainerUpgrade?` — The other container its storage window offers to make of it now (`ContainerBlock.Upgrade`), with the cost; null: none.
+
+## ContainerUpgrade `1.0.0` — What a container is made into from its storage window, and what that costs (`ContainerBlock.Upgrade`, `ContainerBlock.StockUpgrade`).
+- `Needs { get; init; } -> IDictionary<ItemRef, int>` — What it costs.
+- `To { get; init; } -> ItemRef?` — The `ContainerBlock` it becomes: one of this mod's by name, `"other-mod:name"`, or the handle `Blocks.Define` returned.
+
+## ContainerUpgradedEvent `1.0.0` — A player upgraded a container from its storage window (`ContainerBlock.Upgrade`, `ContainerBlock.StockUpgrade`).
+- `Before { get; } -> EntityId` — The container that was upgraded.
+- `Container { get; } -> EntityId` — The container that stands there now, with the items of the one before.
+- `CraftingStock { get; } -> bool` — True: it became crafting stock.
+- `Involves(EntityId entity) -> bool` — True when `entity` is the container, the one before it or the player.
+- `Player { get; } -> EntityId` — The player who upgraded it; `EntityId.None` when the game names none.
+
+## ContainerUpgradeRefusal `1.0.0` — Why Kiln refused an upgrade of a placed container.
+enum: Unknown, NotOffered, NoBase, AlreadyStock, Unavailable, UnsafePages, Busy
+
+## ContainerUpgradeRefusedEvent `1.0.0` — Kiln refused an upgrade in the storage window.
+- `Container { get; } -> EntityId` — The container at the time of the request.
+- `Involves(EntityId entity) -> bool` — Whether this is the player or the container involved in the refusal.
+- `Player { get; } -> EntityId` — The player who tried the upgrade, or `EntityId.None` if unknown.
+- `Reason { get; } -> ContainerUpgradeRefusal` — Why the upgrade did not go through.
 
 ## Crafting `0.2.15` — Player crafting sources for station, NPC and inventory crafting.
 - `static AddSource(EntityId player, EntityId container, CraftSourceOptions? options = null) -> CraftSourceHandle` — Registers a container for this player, in any base or none.
@@ -319,209 +414,3 @@ enum: UpTo, Add
 - `UseLinkedSources { get; init; } -> bool` `0.2.21` — Also take from `FillOptions.Player`'s linked crafting sources registered with `CraftSourceOptions.Fills`, in any...
 - `UseStationOutputs { get; init; } -> bool` `0.2.9` — Also take, last, from the finished items of the base's stations that are opted in as crafting stock...
 - `Water { get; init; } -> bool` — Pour the recipe's water from the base's water sources (default true).
-
-## FillPlan `0.2.6` — What a fill would do now (`Stations.Plan`).
-- `FillPlan(StationActionStatus Status, EntityId Station, uint Recipe, int CraftsLoaded, int CraftsAffordable, int CraftsPlanned, IReadOnlyList<FillInput> Inputs, string Message)`
-- `CraftsAffordable { get; init; } -> int` — More crafts the base's stock covers (after the reserves; with the opted-in stations' outputs, since 0.2.0-dev.29.17).
-- `CraftsLoaded { get; init; } -> int` — Complete crafts the station holds now.
-- `CraftsPlanned { get; init; } -> int` — More crafts a fill with these options would ask the game for.
-- `Inputs { get; init; } -> IReadOnlyList<FillInput>` — The resolved inputs (category choices applied).
-- `LimitedBy { get; init; } -> FillLimit` — What keeps the fill below what was asked.
-- `Message { get; init; } -> string` — Why, when nothing (or less than asked) would go in.
-- `Ok { get; } -> bool` — True when something went in: `FillPlan.Status` is Done or Partial.
-- `Reason { get; } -> string?` — Why nothing (or less than asked) would go in: the message, else the status; null when `FillPlan.Ok`.
-- `Recipe { get; init; } -> uint` — The recipe.
-- `ShortItem { get; init; } -> ItemId?` — The item short (`FillLimit.Stock`, `FillLimit.Reserve`); null otherwise.
-- `Station { get; init; } -> EntityId` — The station.
-- `Status { get; init; } -> StationActionStatus` — Done when `FillPlan.CraftsPlanned` crafts would go in; Partial when fewer than asked; otherwise why none would.
-- `UseAllOptions { get; init; } -> bool` — The station has "use all ingredient options" on: its cycles may consume other options of a category than the one a...
-- `WaterHave { get; init; } -> int` — Water in the station now (units).
-- `WaterPerCraft { get; init; } -> int` — Water one craft needs (Fuel units, 64 per charge by default); 0 when the recipe needs none or the options pour none.
-- `WaterStock { get; init; } -> int` — Water in the base's water sources (units).
-
-## GameShape `0.2.44` — One of the game's building or terrain shapes, as a `ScaledShapeBlock` names it.
-- `GameShape(string Id, string DebugName, Guid Item, uint ItemId, int SizeX, int SizeY, int SizeZ, int Cells, bool Terrain)`
-- `Cells { get; init; } -> int` — What a placement of it fills in the open: its cells, or for a terrain shape its fill in whole cells.
-- `DebugName { get; init; } -> string` — Its item's debug name.
-- `DisplayName { get; } -> string` — The name players read for it (the item's own, else a readable form of its debug name).
-- `Id { get; init; } -> string` — Its Kiln id: `game:` and its item's debug name in lower case (with `~` and its GUID's first 8 hex digits when two...
-- `Item { get; init; } -> Guid` — Its item's GUID.
-- `ItemId { get; init; } -> uint` — Its item's id.
-- `PreviewCells { get; } -> int` — The cells of its box: what its ghost under the cursor holds.
-- `SizeX { get; init; } -> int` — Cells across (half a metre each).
-- `SizeY { get; init; } -> int` — Cells up.
-- `SizeZ { get; init; } -> int` — Cells deep.
-- `Terrain { get; init; } -> bool` — A terrain shape (fill bytes, the terrain materials), not a building one.
-- `WhyNotScale(int scale) -> string?` — Why it can't be made `scale` times bigger, or null when it can: a scale outside 2..4, a side past 32 cells, a box...
-
-## Hardness — How hard a material is: which column of a tool's or an explosion's damage applies to it.
-enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
-
-## IngredientCategory `0.2.6` — An ingredient category of the game's recipes ("any wood"): its options in the game's order.
-- `IngredientCategory(uint Id, IReadOnlyList<IngredientOption> Options)`
-- `Id { get; init; } -> uint` — The category's id, as `CategoryChoice.Category` names it.
-- `Options { get; init; } -> IReadOnlyList<IngredientOption>` — Its options, in the game's order.
-
-## IngredientOption `0.2.6` — One option of an ingredient category: an item, and how many of it count as one (the game's scaling: a craft needs `ceil(count x Scaling)` of it).
-- `IngredientOption()`
-- `IngredientOption(ItemId Item, float Scaling)`
-- `Item { get; init; } -> ItemId` — The item.
-- `Scaling { get; init; } -> float` — How many of it count as one: a craft needs `ceil(count x Scaling)` of it.
-
-## InteractBlock — What happens when a player uses a placed thing.
-- `Effects { get; init; } -> IReadOnlyList<EffectRef>?` — What happens to the player once the game has accepted the use.
-- `OnRefused { get; init; } -> IReadOnlyList<EffectRef>?` — What happens to the player when `InteractBlock.Requires` refuses them.
-- `Plays { get; init; } -> InteractPlay?` — What the player plays when they use it: one of the game's (`InteractPlay.Sit`, `InteractPlay.Sleep`, ...), or a...
-- `Prompt { get; init; } -> string?` — A prompt of your own instead: the same text in every language.
-- `Requires { get; init; } -> RequiresBlock?` — What it takes to use it.
-- `Toggle { get; init; } -> ToggleBlock?` — Two states, and each use flips it: the game's toggle, as a door's.
-- `Upgrade { get; init; } -> UpgradeAction?` `0.2.12` — The use raises an item's rarity by one step of a rarity upgrade rule (`RarityUpgradeBlock`), on the server once the...
-- `Verb { get; init; } -> InteractVerb?` — The prompt's word: one of the game's (`InteractVerb.Open`, `InteractVerb.Sit`, ...), so every language has it.
-
-## InteractPlay — What a player plays when they use something: one of the game's sequences, or any sequence by GUID (`new InteractPlay("mine", guid)`; in JSON the GUID).
-- `InteractPlay(string Key, Guid Sequence)`
-- `static readonly Chest -> InteractPlay` — Opens a chest and its inventory screen: `Interaction_InventoryUi_StorageChest`.
-- `static readonly Drink -> InteractPlay` — `Interaction_Drink_from_Container`, a well's.
-- `Id { get; } -> uint` — The game's id of the sequence: FNV-1a of its GUID.
-- `static readonly Inventory -> InteractPlay` — Opens the inventory screen: `Interaction_InventoryUi`.
-- `Key { get; init; } -> string` — The name JSON uses for it, such as `"sit"`.
-- `static readonly Read -> InteractPlay` — `Interaction_Read_Lore`.
-- `Sequence { get; init; } -> Guid` — The GUID of the sequence that plays.
-- `static readonly Sit -> InteractPlay` — Sits down on the spot the seat says: `Interaction_Sit`.
-- `static readonly Sleep -> InteractPlay` — Lies down and sleeps, the game's rest: `Interaction_Sleep`.
-- `static readonly Talk -> InteractPlay` — `Interaction_Talk`.
-- `static readonly Toggle -> InteractPlay` — A hand on it: `Interaction_Toggle`, a door's.
-
-## InteractVerb — A prompt's word: the game's own, so every language has it.
-- `InteractVerb(string Key, uint Id, string? Reference = null)`
-- `static readonly Activate -> InteractVerb` — The game's `activate` prompt.
-- `static readonly Close -> InteractVerb` — The game's `close` prompt.
-- `static readonly Collect -> InteractVerb` — The game's `collect` prompt.
-- `static readonly Craft -> InteractVerb` — The game's `craft` prompt.
-- `static readonly Deactivate -> InteractVerb` — The game's `deactivate` prompt.
-- `static readonly Drink -> InteractVerb` — The game's `drink` prompt.
-- `static readonly Flip -> InteractVerb` — The game's `flip` prompt.
-- `static readonly Harvest -> InteractVerb` — The game's `harvest` prompt.
-- `Id { get; init; } -> uint` — The game's loca tag.
-- `static readonly Inspect -> InteractVerb` — The game's `inspect` prompt.
-- `Key { get; init; } -> string` — The name JSON uses for it, such as `"open"`.
-- `static readonly Open -> InteractVerb` — The game's `open` prompt.
-- `static readonly Read -> InteractVerb` — The game's `read` prompt.
-- `Reference { get; init; } -> string?` — The game's GUID of the word, or null where the game keeps none.
-- `static readonly Search -> InteractVerb` — The game's `search` prompt.
-- `static readonly Sit -> InteractVerb` — The game's `sit` prompt.
-- `static readonly Sleep -> InteractVerb` — The game's `sleep` prompt.
-- `static readonly Talk -> InteractVerb` — The game's `talk` prompt.
-- `static readonly Use -> InteractVerb` — The game's `use` prompt.
-
-## LidBlock — A container's lid: the game's toggle animation, which the container's use flips.
-- `Graph { get; init; } -> Guid?` — The animation graph that moves it, by GUID: a game graph (`kiln catalog graphs` lists them, with their states) or...
-- `Moves { get; init; } -> bool` — False: nothing moves (a barrel, a pile of sacks, a model of yours with no lid): the toggle animation is taken off.
-- `static readonly Open -> Guid` — The state the game's lids and doors play while open.
-- `OpenState { get; init; } -> Guid?` — The graph's state while the lid is open, by GUID.
-- `static readonly Shut -> Guid` — The state the game's lids and doors play while shut.
-- `ShutState { get; init; } -> Guid?` — The graph's state while the lid is shut, by GUID.
-
-## LootChestEntry `0.2.44` — One stack a `LootChestPolicy` can give (the fields of a `LootEntry`, by the game's item id).
-- `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
-- `CountMax { get; init; } -> int?` — How many, at most.
-- `CountMin { get; init; } -> int` — How many, at least.
-- `Item { get; init; } -> ItemId` — The item (`Items.Lookup(name).Id`).
-- `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked.
-
-## LootChestFilledEvent `0.2.44` — A loot chest's fill went in.
-- `Chest { get; } -> EntityId` — The chest.
-- `Fills { get; } -> int` — The chest's fills so far, this one included.
-- `Lost { get; } -> int` — How many items did not fit, saturated at Int32.MaxValue.
-- `Stacks { get; } -> IReadOnlyList<LootStack>` — The stacks the fill gave (by the game's item names), as rolled.
-
-## LootChestInfo `0.2.44` — A loot chest as Kiln keeps it: its policy and where it stands.
-- `Active { get; } -> bool` — True while the policy applies: the mod that set it is loaded.
-- `Chest { get; } -> EntityId` — The chest.
-- `DisplayName { get; } -> string` — The chest's name as players see it (never null or empty).
-- `EmptySince { get; } -> DateTimeOffset?` — When the chest was seen empty, which started its refill timer; null when it is not counting.
-- `Filling { get; } -> bool` — True while a fill is being given into the chest.
-- `Fills { get; } -> int` — How many fills went in since the policy was set.
-- `LastFill { get; } -> DateTimeOffset?` — When the last fill went in; null when never.
-- `Locked { get; } -> bool` — True while its lock is shut (a policy with a lock that is not paid, or locked again).
-- `LockItemDisplayName { get; } -> string` — The name of the lock's item as players see it; empty without a lock.
-- `Owner { get; } -> string` — The id of the mod that set the policy ("" when no mod did).
-- `Policy { get; } -> LootChestPolicy` — Its policy.
-- `RefillDue { get; } -> DateTimeOffset?` — When the next fill is due; null when none is (not empty yet, or no refill).
-- `UnlockedAt { get; } -> DateTimeOffset?` — When the lock was last opened; null when never.
-- `UnlockedBy { get; } -> ulong` — The SteamID64 of the player who paid the lock last (0: nobody, or an admin's unlock).
-- `Unlocking { get; } -> bool` — True while a player's payment for the lock is being committed.
-- `Unlocks { get; } -> int` — How many times the lock was paid since the policy was set.
-
-## LootChestLock `0.2.44` — A loot chest's lock: the item and amount a player pays to open it.
-- `Amount { get; init; } -> int` — How many it takes per unlock, 1..65535: all of them in one take, or none.
-- `Hint { get; init; } -> string?` — What a player whose press it refuses is told (without a Kiln-side length limit).
-- `Item { get; init; } -> ItemId` — The item the lock takes (a key, a lockpick, any item).
-- `Mode { get; init; } -> LootChestLockMode` — Once open, open for good; or locked again whenever the chest is refilled.
-
-## LootChestLockMode `0.2.44` — When a paid lock locks again.
-enum: OneShot, Repeating
-
-## LootChestPolicy `0.2.44` — What a loot chest holds, when it fills again, and its lock.
-- `Entries { get; init; } -> IReadOnlyList<LootChestEntry>?` — The loot, written here: entries, rolled as a loot table's are (`LootChestPolicy.Rolls`, `LootChestPolicy.Pick`).
-- `GearLevel { get; init; } -> int` — The level gear is given at, 1..255; 0: the item's own lowest.
-- `Lock { get; init; } -> LootChestLock?` — The lock, or null for none.
-- `MaxRarity { get; init; } -> ItemRarity?` — The rarest rarity gear comes out at: each piece of gear in a fill gets a rarity drawn evenly from Common up to this one.
-- `Pick { get; init; } -> LootPick` — With `LootChestPolicy.Entries`: what one roll does (every entry its own chance, or one by weight).
-- `RefillSeconds { get; init; } -> int` — Seconds from the moment the chest is seen empty to its next fill, nonnegative; 0: it is filled once and never again.
-- `Rolls { get; init; } -> int` — With `LootChestPolicy.Entries`: how many times they roll, at least 1.
-- `Slots { get; init; } -> int` — At most this many stacks go in per fill, picked at random from what rolled (0: all of them).
-- `Table { get; init; } -> string?` — The loot, as a loot table block of a mod: `"mod:name"` (a `LootTableHandle`'s `ToString()`).
-
-## LootChestRefusedEvent `0.2.44` — A loot chest's lock refused a player's press: they hold too few of its item, or the take found too few.
-- `Chest { get; } -> EntityId` — The chest.
-- `Have { get; } -> int` — How many the player held when Kiln looked.
-- `Item { get; } -> ItemId` — The lock's item.
-- `Need { get; } -> int` — How many the lock takes.
-- `Player { get; } -> EntityId` — The player.
-
-## LootChestResult `0.2.44` — The answer of a `LootChests` call.
-- `Chest { get; } -> EntityId` — The chest.
-- `Ok { get; } -> bool` — True when it happened.
-- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
-- `Status { get; } -> LootChestStatus` — How it went.
-
-## LootChests `0.2.44` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
-- `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
-- `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
-- `const Capability = "world.loot_chests" -> string` — The capability: policies, fills and refills (kiln.items gives into a chest and Kiln can see what it committed...
-- `static Clear(EntityId chest) -> LootChestResult` — Takes the policy off the chest: it is an ordinary chest again (what it holds stays, a lock is gone).
-- `static ClearPolicy(EntityId chest, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Clear`, recorded in Build's history as `LootChests.SetPolicy` records: undo puts the policy back, with...
-- `static Get(EntityId chest) -> LootChestInfo?` — The chest's policy and state; null when it has none.
-- `static LocksAvailable { get; } -> bool` — True when a policy may have a lock here (`LootChests.LocksCapability`).
-- `const LocksCapability = "world.loot_chests.locks" -> string` — The capability of the lock: kiln.gameplay holds a locked chest shut on the server (object protection, the...
-- `static RefillNow(EntityId chest) -> LootChestResult` — Fills the chest at the next check (within a second) whatever its timer says, adding to what it holds.
-- `static Set(EntityId chest, LootChestPolicy policy) -> LootChestResult` — Makes `chest` a loot chest with `policy`, replacing the policy it had (its fill count, timer and lock state start...
-- `static SetLocked(EntityId chest, bool locked) -> LootChestResult` — Locks or unlocks the chest's lock without a payment (an admin's reset).
-- `static SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Set`, recorded in Build's history: pass a `BuildTransaction`'s `BuildTransaction.Options` to make the...
-- `static Waiting { get; } -> int` — Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts (a chest...
-
-## LootChestStatus `0.2.44` — Why a loot chest call did not happen.
-enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
-
-## LootChestUnlockedEvent `0.2.44` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
-- `Amount { get; } -> int` — How many were taken.
-- `Chest { get; } -> EntityId` — The chest.
-- `Item { get; } -> ItemId` — The item taken.
-- `Player { get; } -> EntityId` — The player who paid.
-
-## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
-- `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
-- `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.
-- `Materials { get; } -> IReadOnlyList<Guid>` — Affected material GUIDs, copied at observation.
-- `NewHash { get; } -> string` — The committed table hash; unchanged for a deferred definition.
-- `OldHash { get; } -> string` — The previously observed table hash.
-
-## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
-- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
-- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
-- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
-
-## MenuBlock — The crafting menu a station opens.
-- `Like { get; init; } -> StationKind?` — The station whose menu it opens.
-- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like`, and sets of...

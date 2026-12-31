@@ -18,6 +18,19 @@ python3 -I "$here/gradient_room_sigdb_test.py"
 # Creator and barber option-list room anchors (creator.options, LIMITS.md row 4; all 7 clients + 6 servers when present).
 python3 -I "$here/creator_options_sigdb_test.py"
 flags=(-std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all)
+# The local character a game client plays (local_character_core.h), on a fake memory.
+g++ "${flags[@]}" "$here/local_character_test.cpp" -o "$out/local_character"
+"$out/local_character"
+# The players a game client knows of (client_players_core.h) on a fake memory, and its anchors on the client exes.
+g++ "${flags[@]}" "$here/client_players_test.cpp" -o "$out/client_players"
+"$out/client_players"
+python3 -I "$here/characters_client_sigdb_test.py"
+# When both reads begin: nothing of the game is followed before their first user (the built files, on a fake core and Gate).
+g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -I"$here/.." -I"$here/../../../core/abi" "$here/client_reads_start_test.cpp" -o "$out/client_reads_start"
+"$out/client_reads_start"
+g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -I"$here/.." -I"$here/../../../core/abi" "$here/ranged_test.cpp" -o "$out/ranged"
+"$out/ranged"
+python3 -I "$here/ranged_sigdb_test.py"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/server_transport_test.cpp" "$here/../server_transport.cpp" -o "$out/transport"
 # kiln::RawHook intentionally retains each continuation until process exit (kiln_hook.hpp).
 ASAN_OPTIONS=detect_leaks=0 "$out/transport"
@@ -29,6 +42,9 @@ g++ "${flags[@]}" -isystem "$here/../../../third_party" "$here/tile_picture_test
 # Character editor C11 ABI & host core tests (ASan/UBSan + TSan).
 gcc -std=c11 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$here/character_editor_abi_test.c" -o "$out/char_editor_abi"
 "$out/char_editor_abi"
+g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -isystem "$here/../../../third_party" -I"$here/../../../core/abi" "$here/character_editor_open_test.cpp" "$here/../character_editor_core.cpp" "$here/../tile_picture.cpp" -o "$out/char_editor_open"
+"$out/char_editor_open"
+"$out/char_editor_open" shutdown
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core"
 ASAN_OPTIONS=detect_leaks=0 "$out/char_editor_core"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread -fno-sanitize-recover=all -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core_tsan"

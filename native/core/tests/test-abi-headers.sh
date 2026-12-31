@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Compile-only: kiln_world.h and kiln_abilities.h together in both orders (C11 and C++20), and each alone (C++):
+# Header checks and a runtime check of the native sample against the old context.
+# kiln_world.h and kiln_abilities.h together in both orders (C11 and C++20), and each alone (C++):
 # each header's program-info struct has its own name (KilnWorldProgramInfo, KilnImpactProgramInfo), KilnProgramInfo stays
 # an alias of the first one's. Also the layouts of kiln_tasks.h, tasks_host.h, kiln_items_storage.h, kiln_launch.h, launch_internal.h,
 # kiln_hooks.h, kiln_client.h, kiln_eml_startup.h, kiln_net.h and kiln_build.h, and the Kiln-internal hooks_protect_internal.h. Output: $KILN_OUT/core-tests (KILN_OUT
@@ -13,6 +14,19 @@ cc=${CC:-$(command -v clang || command -v gcc)}
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 inc=(-I"$here/../abi")
 n=0
+"$cxx" -std=c++20 -Wall -Wextra -Werror "${inc[@]}" \
+    "$here/abi_headers/native_context.cpp" -o "$out/native-context"
+"$out/native-context"; n=$((n + 1))
+(
+  cd "$here/../../.."
+  if grep -nE 'sizeof[[:space:]]*\([[:space:]]*KilnNativeContext[[:space:]]*\)' \
+      docs/kiln/{native-mods,modding/native-asi}.md templates/kiln-native/mod.cpp \
+      native/samples/native-{mod,raw,wrap-call}/mod.cpp native/samples/native-test/test.cpp \
+      mods/samples/NativeGlidePush/mod.cpp mods/tests/{gate-priority-test/kit,station-native-test/mod}.cpp; then
+    echo "Use the native context v1 prefix in mods and examples" >&2
+    exit 1
+  fi
+)
 for f in world_first.c abilities_first.c; do
     "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" "$here/abi_headers/$f"; n=$((n + 1))
 done
@@ -44,6 +58,9 @@ if [[ $("$cc" --version) == *clang* ]]; then
   "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -x c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
       "$here/abi_headers/map_layers.c"; n=$((n + 1))
 fi
+# Both mirrors depend on the clip prefix and the level view tail.
+"$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" "$here/../../services/camera/abi_asserts.h"; n=$((n + 1))
+"$cxx" -x c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" "$here/../../services/camera/abi_asserts.h"; n=$((n + 1))
 # kiln.launch v1 (Kiln-internal, not in the SDK's headers): its layout asserts as C11 and C++20
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_launch.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_launch.h -x c++ /dev/null; n=$((n + 1))
@@ -51,6 +68,38 @@ fi
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include launch_internal.h /dev/null; n=$((n + 1))
 # ...and kiln.internal.owners (src/owners_internal.h, C++ only: Kiln-internal, like launch_internal.h)
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include owners_internal.h /dev/null; n=$((n + 1))
+# kiln_native.h and kiln.native.reload (since 1.0.0): v1 prefix stays 128 bytes; hot-reload tail appends at 128
+native_probe='#include <stddef.h>
+#include "kiln_native.h"
+#include "services/kiln_native_reload.h"
+bool accepts_v1(const KilnNativeContext* ctx) { return KILN_NATIVE_CONTEXT_HAS_V1(ctx); }
+#ifdef __cplusplus
+#define NAT_ASSERT static_assert
+#else
+#define NAT_ASSERT _Static_assert
+#endif
+NAT_ASSERT(KILN_NATIVE_CONTEXT_V1_SIZE == 128 && offsetof(KilnNativeContext, generation) == 128, "KilnNativeContext v1 prefix stays 128 bytes");
+NAT_ASSERT(offsetof(KilnNativeContext, reload_enabled) == 132 && offsetof(KilnNativeContext, token) == 136 && offsetof(KilnNativeContext, enter) == 144 && offsetof(KilnNativeContext, leave) == 152 && offsetof(KilnNativeContext, safe_point) == 160 && offsetof(KilnNativeContext, keep) == 168 && sizeof(KilnNativeContext) == 176, "KilnNativeContext hot-reload tail");
+NAT_ASSERT(sizeof(KilnNativeReloadInfo) == 368 && offsetof(KilnNativeReloadInfo, retained_image_bytes) == 24 && offsetof(KilnNativeReloadInfo, id) == 40 && offsetof(KilnNativeReloadInfo, last_answer) == 105, "KilnNativeReloadInfo layout");
+NAT_ASSERT(sizeof(KilnNativeReloadApi) == 56 && offsetof(KilnNativeReloadApi, count) == 8 && offsetof(KilnNativeReloadApi, poll_triggers) == 40 && offsetof(KilnNativeReloadApi, trigger_folder) == 48, "KilnNativeReloadApi layout");'
+printf '%s\n' "$native_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
+printf '%s\n' "$native_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
+if [[ $("$cc" --version) == *clang* ]]; then
+  printf '%s\n' "$native_probe" | "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
+  printf '%s\n' "$native_probe" | "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -x c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
+fi
+# kiln_api.h: KilnApi.engine_host appended at 224 (232 bytes) and KilnEngineHostInfo (40 bytes), as C11 and C++20
+api_probe='#include <stddef.h>
+#include "kiln_api.h"
+#ifdef __cplusplus
+#define API_ASSERT static_assert
+#else
+#define API_ASSERT _Static_assert
+#endif
+API_ASSERT(sizeof(KilnEngineHostInfo) == 40 && offsetof(KilnEngineHostInfo, size) == 0 && offsetof(KilnEngineHostInfo, phase) == 4 && offsetof(KilnEngineHostInfo, id) == 8 && offsetof(KilnEngineHostInfo, name) == 24, "KilnEngineHostInfo layout");
+API_ASSERT(offsetof(KilnApi, run_idle) == 216 && offsetof(KilnApi, engine_host) == 224 && sizeof(KilnApi) == 232, "KilnApi engine_host appended at 224");'
+printf '%s\n' "$api_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
+printf '%s\n' "$api_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # kiln.hooks: the appended members' offsets and the table's size, as C11 and C++20
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_hooks.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_hooks.h -x c++ /dev/null; n=$((n + 1))
@@ -113,8 +162,8 @@ printf '%s\n' "$ni_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-onl
 # kiln.render v9 (0.2.0-dev.32.28, outline-box-skip): KILN_RENDER_OUTLINE_NO_SHAPES is the next free outline flag bit (append
 # only: PULSE 1, THROUGH_WALLS 2, NO_SHAPES 4); no member is added, so the table stays 312 bytes and only the version says an
 # older core (which refuses unknown flags) is not talking. Members appended since without a version bump: scene surfaces at
-# 312 (0.2.0-dev.33.3), the held-weapon mesh glow at 352 (0.2.0-dev.33.10), model colours at 424
-# (0.2.0-dev.33.28) and a mod's own pictures on render textures at 456 (0.2.0-dev.33.42). As C11 and C++20
+# 312 (0.2.0-dev.33.3), the held-weapon mesh glow at 352 (0.2.0-dev.33.10), character overlays at 384 (1.0), model colours at 424
+# (0.2.0-dev.33.28) and a mod's own pictures on render textures at 456 (1.0). As C11 and C++20
 render_probe='#include <stddef.h>
 #include "services/kiln_render.h"
 #ifdef __cplusplus
@@ -126,11 +175,21 @@ RENDER_ASSERT(KILN_RENDER_OUTLINE_PULSE == 1 && KILN_RENDER_OUTLINE_THROUGH_WALL
 RENDER_ASSERT(sizeof(KilnRenderOutline) == 24 && offsetof(KilnRenderOutline, flags) == 12, "the outline request record is unchanged");
 RENDER_ASSERT(KILN_RENDER_VERSION == 9 && offsetof(KilnRenderApi, gpu_frames) == 304, "v9 adds no table member");
 RENDER_ASSERT(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344, "scene surfaces are appended at 312 (0.2.0-dev.33.3)");
+RENDER_ASSERT(sizeof(KilnRenderSurface) == 128 && sizeof(KilnRenderLitSurface) == 136 && offsetof(KilnRenderSurfaceInfo, reserved) == 20 && sizeof(KilnRenderSurfaceInfo) == 160, "surface lighting keeps the 33.x prefix");
 RENDER_ASSERT(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376, "the held-weapon mesh glow is appended at 352 (0.2.0-dev.33.10)");
-RENDER_ASSERT(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 && offsetof(KilnRenderApi, model_colors_status) + sizeof(void*) == 456, "model colours are appended at 424 (0.2.0-dev.33.28), after five slots kept for 1.0");
-RENDER_ASSERT(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_reads) == 472 && sizeof(KilnRenderApi) == 480 && sizeof(KilnRenderTextureReads) == 24, "pictures of a mod on a texture are appended at 456 (0.2.0-dev.33.42): 480 bytes");'
+RENDER_ASSERT(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, overlay_status) == 416, "character overlays are appended at 384 (1.0)");
+RENDER_ASSERT(sizeof(KilnRenderOverlayLayer) == 64 && offsetof(KilnRenderOverlayLayer, start_ms) == 48 && sizeof(KilnRenderOverlayStatus) == 192 && KILN_RENDER_OVERLAY_FADE == 1u, "overlay records");
+RENDER_ASSERT(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 && offsetof(KilnRenderApi, model_colors_status) + sizeof(void*) == 456, "model colours are appended at 424 (0.2.0-dev.33.28)");
+RENDER_ASSERT(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_reads) == 472 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536 && offsetof(KilnRenderApi, terrain_watch) == 544 && offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && sizeof(KilnRenderPhoto) == 48 && sizeof(KilnRenderTextureReads) == 24, "pictures of a mod on a texture are appended at 456 (1.0) with probes, frame watches, meshes, photos and terrain");
+RENDER_ASSERT(KILN_RENDER_OUTLINE_COPY == 8 && offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_color) == 576 && offsetof(KilnRenderApi, outline_colors) == 584 && offsetof(KilnRenderApi, outline_copy) == 592, "outline colours and copies are appended at 568 (1.0)");
+RENDER_ASSERT(offsetof(KilnRenderApi, view_room) == 600 && sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, detail) == 56 && offsetof(KilnRenderViews, terrain_bytes) == 256, "the room for a second view is appended at 600 (1.0)");
+RENDER_ASSERT(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 && offsetof(KilnRenderMeshTexture, detail) == 176 && sizeof(KilnRenderWork) == 208 && offsetof(KilnRenderWork, pairs) == 200 && offsetof(KilnRenderWork, gpu_ns) == 16 && offsetof(KilnRenderWork, view_frame) == 56 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderApi, mesh_texture) == 608 && offsetof(KilnRenderApi, mesh_texture_read) == 616 && offsetof(KilnRenderApi, work_read) == 624 && offsetof(KilnRenderApi, work_read) + sizeof(void*) == 632, "pictures on meshes and the cost of a frame are appended at 608 (1.0): 632 bytes");
+RENDER_ASSERT(sizeof(KilnRenderView) == 256 && offsetof(KilnRenderView, content) == 232 && sizeof(KilnRenderViewState) == 464 && offsetof(KilnRenderViewState, content) == 360 && offsetof(KilnRenderApi, view_set) == 632 && offsetof(KilnRenderApi, view_read) == 640 && sizeof(KilnRenderApi) == 648, "second views are appended at 632 (1.0): 648 bytes");
+RENDER_ASSERT(sizeof(KilnRenderOutlineColor) == 24 && sizeof(KilnRenderOutlineColors) == 184 && sizeof(KilnRenderOutlineCopy) == 176 && KILN_RENDER_COPY_OFF == 6, "outline colour and copy records");'
 printf '%s\n' "$render_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
 printf '%s\n' "$render_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
+# ...and kiln.internal.entry (src/entry_internal.h, C++ only: Kiln-internal)
+"$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include entry_internal.h /dev/null; n=$((n + 1))
 # ...and kiln.internal.hooks (src/hooks_protect_internal.h, C++ only: Kiln-internal, like launch_internal.h)
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include hooks_protect_internal.h /dev/null; n=$((n + 1))
 # ...and kiln.limits v1 (abi/services/kiln_limits.h as C11/C++20 and Windows x64) + kiln.internal.limits v1 (src/limits_internal.h, C++20)
@@ -203,9 +262,14 @@ cmp -s "$here/../abi/services/kiln_visuals.h" "$pub/services/kiln_visuals.h" ||
   { echo "abi headers: FAIL the SDK's kiln_visuals.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
 check_view kiln_preview.h '' \
-  'KILN_TEST_ASSERT(KILN_PREVIEW_VERSION == 2, "kiln.preview v2"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, status) == 48 && offsetof(KilnPreviewApi, status) + sizeof(void*) == 56, "v1 prefix stays 56 bytes"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, set_rotation) == 56 && offsetof(KilnPreviewApi, create_entity) == 64 && sizeof(KilnPreviewApi) == 72, "v2 rotation and optional entity tail");'
+  'KILN_TEST_ASSERT(KILN_PREVIEW_VERSION == 2, "kiln.preview v2"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, status) == 48 && offsetof(KilnPreviewApi, status) + sizeof(void*) == 56, "v1 prefix stays 56 bytes"); KILN_TEST_ASSERT(offsetof(KilnPreviewApi, set_rotation) == 56 && offsetof(KilnPreviewApi, create_entity) == 64 && offsetof(KilnPreviewApi, local_silhouette) == 72 && sizeof(KilnPreviewApi) == 80, "v2 rotation, entity and optional silhouette tail");'
 cmp -s "$here/../abi/services/kiln_preview.h" "$pub/services/kiln_preview.h" ||
   { echo "abi headers: FAIL the SDK's kiln_preview.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
+n=$((n + 1))
+check_view kiln_profile.h '' \
+  'KILN_TEST_ASSERT(KILN_PROFILE_VERSION == 1 && KILN_PROFILE_API_V1_SIZE == 88, "kiln.profile v1 prefix stays 88 bytes"); KILN_TEST_ASSERT(offsetof(KilnProfileApi, json) == 80 && offsetof(KilnProfileApi, known_mods) == 88 && sizeof(KilnProfileApi) == 96, "known_mods appended at 88");'
+cmp -s "$here/../abi/services/kiln_profile.h" "$pub/services/kiln_profile.h" ||
+  { echo "abi headers: FAIL the SDK's kiln_profile.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
 # no ABI header has a kiln-internal block (the SDK would strip it from every header the same way; a new one needs its SDK
 # view check here)
@@ -214,4 +278,4 @@ if grep -l -E 'kiln-internal (begin|end)' "$here/../abi"/*.h "$here/../abi"/serv
 fi
 n=$((n + 1))
 rm -rf "$pub"
-echo "abi headers: PASS $n checks (kiln_world.h and kiln_abilities.h together in both orders, C and C++; each alone; kiln_tasks.h, tasks_host.h; kiln_registry.h, kiln_registry_host.h; kiln_items_storage.h as C and C++, Windows x64; kiln_launch.h, launch_internal.h; kiln_hooks.h, hooks_protect_internal.h; kiln_eml_startup.h run as C and C++, Windows x64 layout; kiln_build.h as C11 and C++20; kiln_native_image.h as C11 and C++20; kiln_render.h's outline flags and v9 table as C11 and C++20; kiln_client.h, kiln_net.h, kiln_visuals.h and kiln_preview.h whole in the core's view and the SDK's)"
+echo "abi headers: PASS $n checks (kiln_world.h and kiln_abilities.h together in both orders, C and C++; each alone; kiln_tasks.h, tasks_host.h; kiln_registry.h, kiln_registry_host.h; kiln_items_storage.h as C and C++, Windows x64; kiln_launch.h, launch_internal.h; kiln_hooks.h, hooks_protect_internal.h; entry_internal.h; kiln_eml_startup.h run as C and C++, Windows x64 layout; kiln_build.h as C11 and C++20; kiln_native_image.h as C11 and C++20; kiln_render.h's outline flags and v9 table as C11 and C++20; kiln_client.h, kiln_net.h, kiln_visuals.h and kiln_preview.h whole in the core's view and the SDK's)"

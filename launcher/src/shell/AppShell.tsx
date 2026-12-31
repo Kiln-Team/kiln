@@ -23,6 +23,7 @@ import { BetaMark, ChannelSwitchDialog } from "./ChannelSwitch";
 import { RouteErrorBoundary } from "./ErrorBoundary";
 import { DataFolderNotice } from "./DataFolderGate";
 import { OwnFilesNotice } from "./OwnFilesNotice";
+import { nexusName, usePageHere } from "../modInstall";
 import { NAV_MAIN, NAV_SIDE, navFor } from "./nav";
 import { headerTabs } from "./navTabs";
 import { DropAnywhere, ModpackDropOffer, useAddMods } from "./drop";
@@ -238,7 +239,7 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
     ] },
     { id: "kiln", label: t("newLook.toolsGroups.kiln"), items: [
       { to: "/runtime", title: t("nav.runtime"), desc: t("newLook.toolsDesc.runtime"), icon: <Layers /> },
-      ...(nexusEnabled ? [{ to: "/catalog", title: t("nav.catalog"), desc: t("newLook.toolsDesc.catalog"), icon: <BookOpen /> }] : []),
+      ...(nexusEnabled ? [{ to: "/catalog", title: nexusName() ?? t("nav.catalog"), desc: t("newLook.toolsDesc.catalog"), icon: <BookOpen /> }] : []),
       ...(community ? [{ to: "/community", title: t("community.nav"), desc: t("newLook.toolsDesc.community"), icon: <Users />, extra: <NavCount /> }] : []),
     ] },
     { id: "profiles", label: t("newLook.toolsGroups.profiles"), items: [
@@ -318,6 +319,7 @@ function Header({ isPlay, ctl, newLook, fire, festive }: { isPlay: boolean; ctl:
   const nav = useRef<HTMLElement>(null);
   const active = navFor(loc.pathname);
   const nexusEnabled = useNexusEnabled();
+  const pageHere = usePageHere();
   const community = useShown();
   const crucible = useCrucibleOn();
   const settings = useSettings();
@@ -327,7 +329,7 @@ function Header({ isPlay, ctl, newLook, fire, festive }: { isPlay: boolean; ctl:
   // the player's tabs (Settings > General > Tabs: shell/navTabs.ts), and the open page's own while it is open
   const rawMain = headerTabs(NAV_MAIN, {
     choices: settings.data?.navTabs,
-    available: (id) => (nexusEnabled || id !== "catalog") && (community || id !== "community") && (crucible || id !== "studio"),
+    available: (id) => pageHere(id) && (nexusEnabled || id !== "catalog") && (community || id !== "community") && (crucible || id !== "studio"),
     active: active?.id,
     calling: community && unread > 0 ? ["community"] : undefined,
   });

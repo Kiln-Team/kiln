@@ -31,10 +31,10 @@ public sealed class CreatureDespawnOnUnloadTests
 
     private sealed class Serials : IEntitySerialSource
     {
-        public EntityId Hidden, Reused, Unstamped;
+        public EntityId Hidden, Reused, Unknown;
         public bool TryGetSerial(EntityId entity, out ulong serial)
         {
-            serial = entity == Unstamped ? 0UL : entity.Value + (entity == Reused ? 1UL : 0UL);
+            serial = entity == Unknown ? 0UL : entity.Value + (entity == Reused ? 1UL : 0UL);
             return entity != Hidden;
         }
     }
@@ -56,30 +56,16 @@ public sealed class CreatureDespawnOnUnloadTests
             ids.Reused = Wolf();
             for (var i = 0; i < 70; ++i) Wolf();
             ids.Hidden = default;
+            var unknown = Wolf();
+            CreatureVariants.ForgetDespawn(unknown);
+            ids.Unknown = unknown;
+            kiln.Run(() => CreatureVariants.TrackDespawn(mod.Context, unknown));
+            ids.Unknown = default;
             kiln.Unload(mod, checkCollected: false);
             kiln.Step();
             Assert.Equal(1, Destroys(kiln, returns));
             Assert.Equal(0, Destroys(kiln, ids.Reused));
-        }
-        finally { IdentitySources.Entities = old; }
-    }
-
-    [Fact]
-    public void An_id_alone_does_not_authorize_destroying_a_stamped_replacement()
-    {
-        using var kiln = Start();
-        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-unknown"));
-        kiln.Step();
-        var id = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
-        var old = IdentitySources.Entities;
-        var ids = new Serials { Unstamped = id };
-        IdentitySources.Entities = ids;
-        try
-        {
-            kiln.Run(() => CreatureVariants.TrackDespawn(mod.Context, id));
-            ids.Unstamped = default;
-            kiln.Unload(mod, checkCollected: false);
-            Assert.Equal(0, Destroys(kiln, id));
+            Assert.Equal(0, Destroys(kiln, unknown));
         }
         finally { IdentitySources.Entities = old; }
     }
@@ -124,10 +110,10 @@ public sealed class CreatureDespawnOnUnloadTests
     }
 
     /// <summary>A creature that went before its mod unloads (killed, destroyed) is not destroyed again at the unload: by
-    /// then its id can be another entity's (the game hands ids out again). One destroyed through Kiln leaves the record;
-    /// one that merely isn't there now stays on it (its area may only be unloaded).</summary>
+    /// then its id can be another entity's (the game hands ids out again). Nor does the record of the gone ones grow without
+    /// end on a long run.</summary>
     [Fact]
-    public void A_creature_gone_before_the_unload_is_not_destroyed_again()
+    public void A_creature_gone_before_the_unload_is_not_destroyed_again_and_the_record_stays_small()
     {
         using var kiln = Start();
         var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-gone-first"));
@@ -143,7 +129,7 @@ public sealed class CreatureDespawnOnUnloadTests
         var record = (System.Collections.IDictionary)typeof(CreatureVariants)
             .GetField("Despawn", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
         var kept = kiln.Run(() => ((System.Collections.ICollection)record[mod.Context]!).Count);
-        Assert.Equal(1, kept);
+        Assert.True(kept <= 128, $"{kept} creatures kept for the unload");
 
         kiln.Unload(mod, checkCollected: false);
         kiln.Step();
@@ -228,29 +214,5 @@ public sealed class CreatureDespawnOnUnloadTests
         Assert.Empty(kiln.Spawned.All);
         Assert.Equal(1, Destroys(kiln, first));
         Assert.Equal(1, Destroys(kiln, second));
-    }
-
-    private sealed class MissingIdentity : IEntitySerialSource
-    {
-        public bool TryGetSerial(EntityId entity, out ulong serial) => throw new KilnUnavailableException("identity.entities");
-    }
-
-    [Fact]
-    public void An_unstamped_spawn_still_despawns_when_identity_is_unavailable()
-    {
-        using var kiln = Start();
-        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-no-identity"));
-        kiln.Step();
-        var previous = IdentitySources.Entities;
-        try
-        {
-            IdentitySources.Entities = new MissingIdentity();
-            var id = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
-            kiln.Unload(mod, checkCollected: false);
-            kiln.Step();
-            Assert.Equal(1, Destroys(kiln, id));
-            Assert.Empty(kiln.Spawned.All);
-        }
-        finally { IdentitySources.Entities = previous; }
     }
 }

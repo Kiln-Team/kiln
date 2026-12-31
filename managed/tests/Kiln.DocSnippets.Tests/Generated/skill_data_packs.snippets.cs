@@ -13,7 +13,7 @@ namespace DocSnippets.skill_data_packs_1
     {
         public async Task Run()
         {
-#line 133 "agent/skills/kiln-modding/references/data-packs.md"
+#line 134 "agent/skills/kiln-modding/references/data-packs.md"
 if (!Capabilities.Is("kiln.gamedata") || !Capabilities.Is("abilities.buffs") ||
     !Capabilities.Is("abilities.buff_list")) return;
 if (Content.Buffs.Get("MyMod_Frostbite") is not { } buff) return;

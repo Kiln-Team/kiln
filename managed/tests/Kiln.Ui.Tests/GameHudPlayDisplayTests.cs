@@ -3,7 +3,6 @@
 // zero overhead when unused, multi-mod refcounting, dispose, timeout, mod unload, mod throw (Events, ClientEvents,
 // RenderDispatch, UiModCalls), return to main menu, menus/dialogs/pause/chat/death visibility, HideKilnOverlay opt-in,
 // readback in the same terms, older core table safety, and late calls. No game.
-#pragma warning disable KILNX033
 using Kiln;
 using Kiln.FakeUi;
 using Xunit;
@@ -350,6 +349,27 @@ public sealed unsafe class GameHudPlayDisplayTests : IDisposable
         GameHudPlayHide.Tick(InGame);
         Assert.False(Ui.GameHud.PlayDisplay.IsHidden);
         Assert.Equal((false, false), FakeGameHud.LastPlayHidden);
+    }
+
+    [Fact]
+    public void Play_display_and_map_edge_holds_are_independent()
+    {
+        Owner("film");
+        using var play = Ui.GameHud.HidePlayDisplay();
+        GameHudPlayHide.Tick(InGame);
+        Assert.Equal((true, false), FakeGameHud.LastPlayHidden);
+        Assert.Empty(FakeGameHud.Current);
+        Assert.Equal(0, FakeGameHud.PartsCalls);
+        Owner("map");
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        GameHudParts.Tick(InGame);
+        Assert.Equal(14u, Assert.Single(FakeGameHud.Current).Id);
+        Assert.Single(Ui.GameHud.PlayDisplay.Holders);
+        play.Dispose();
+        GameHudPlayHide.Tick(InGame);
+        GameHudParts.Tick(InGame);
+        Assert.Equal((false, false), FakeGameHud.LastPlayHidden);
+        Assert.Equal(14u, Assert.Single(FakeGameHud.Current).Id);
     }
 
     [Fact]

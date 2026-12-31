@@ -3,6 +3,26 @@
 ## AmmoKinds `0.2.16` — Kinds of ammunition: the game's lists of what a weapon or tool in hand uses (an arrow, a spell, bait, a building material), for `StorageFilter.Ammunition` (Arrow and...
 enum: None `0.2.71`, Arrow, Spell, FishingBait `0.2.71`, TerrainMaterial `0.2.71`, BuildingMaterial `0.2.71`, RoofMaterial `0.2.71`, OvergrowthMaterial `0.2.71`
 
+## AreaDepositedEvent `1.0.0` — One completed area deposit, after the game commits, including when nothing fit.
+- `Involves(EntityId entity) -> bool`
+- `Player { get; } -> EntityId` — The player whose bags were stacked.
+- `Result { get; } -> AreaDepositResult` — What moved and what stayed.
+- `Target { get; } -> DepositTarget` — The base the deposit went to.
+
+## AreaDepositResult `1.0.0` — The committed amounts, or an empty list for a refusal or a request that did not run.
+- `Entries { get; } -> IReadOnlyList<DepositEntry>` — What moved and what stayed.
+- `Outcome { get; } -> DepositOutcome` — Whether the deposit was made.
+
+## ChestAccessAnswer `1.0.0` — What `Items.MayAccessChest` found.
+enum: Unknown, Allowed, NotStorage, Locked, NoGroupRight
+
+## ChestAccessCheck `1.0.0` — A server tick's answer about one chest.
+- `Allowed { get; } -> bool` — True only when all requested checks passed.
+- `Answer { get; } -> ChestAccessAnswer` — The answer to test in code.
+- `Chest { get; } -> EntityRef` — On success the storage owner for `Items.MoveChestItem`, otherwise `EntityRef.None`.
+- `DisplayName { get; } -> string` — The answer in words.
+- `Reason { get; } -> string` — The reason in words.
+
 ## ClientEquip `0.2.52` — One queued client equip (`ClientItems.Equip`).
 - `Cancel() -> bool` — Cancels the equip while it is still queued.
 - `From { get; } -> SlotId` — The source slot asked to equip.
@@ -108,6 +128,19 @@ enum: One, Half, All, CustomAmount, Destroy
 - `Item { get; init; } -> ItemId` — The item type.
 - `Source { get; init; } -> SlotId` — Its inventory slot.
 
+## ContainerContentsEvent `1.0.0` — The contents of a container changed: what came in and what went out, whatever did it.
+- `Came { get; } -> IReadOnlyList<ItemCount>` — What came in, one entry per item.
+- `Container { get; } -> EntityId` — The container (the chest itself, never one of its inventory pages).
+- `Incomplete { get; } -> bool` — Counts may be incomplete when a transaction or container exceeds 512 entries, a discarded stack could not be counted...
+- `Involves(EntityId entity) -> bool` — Whether `entity` is the container or the player.
+- `Mod { get; } -> string?` — The id of the mod whose Kiln calls alone made the change, "kiln" for Kiln's own work; null when the game had a part...
+- `NetOf(ItemId item) -> int` — How many of `item` there are more than before (below 0: fewer).
+- `Player { get; } -> EntityId` — The player who did it, where the game says so: the one whose inventory the items came from or went to, or who...
+- `SeveralPlayers { get; } -> bool` — More than one player changed it in the same step; `ContainerContentsEvent.Player` is none then.
+- `Step { get; } -> ulong` — The sim step it changed in.
+- `Template { get; } -> Guid?` — The template of the container (its kind; a container block has its own), read when first asked, on the tick thread...
+- `Went { get; } -> IReadOnlyList<ItemCount>` — What went out, one entry per item.
+
 ## CostDisposition `0.2.33` — How a committed cost compares with what was asked.
 enum: None, Exact, WearWaivedByWorld, ModifiedByOtherMod, Partial
 
@@ -142,6 +175,28 @@ enum: None, StaleSelection, NotAStack, NotGear, WouldBreak, Broken, GameRefused,
 
 ## CostState `0.2.33` — Where a cost ended.
 enum: Refused, Committed, Uncertain
+
+## DepositEntry `1.0.0` — One item at one destination, or an amount left in the bags with its reason.
+- `Chest { get; } -> EntityId` — None means this amount stayed with the player.
+- `Count { get; } -> int` — How many of the item moved or stayed.
+- `DisplayName { get; } -> string` — The item's name for players.
+- `Item { get; } -> ItemId` — The item.
+- `Reason { get; } -> DepositReason` — Why this amount moved or stayed.
+
+## DepositOptions `1.0.0` — Limit a deposit to the first MaxChests eligible chests.
+- `MaxChests { get; init; } -> int` — The most chests to try.
+
+## DepositOutcome `1.0.0` — Committed (possibly zero items), rolled back, or unable to run in the player's own pass.
+enum: Done, Refused, NotRun
+
+## DepositReason `1.0.0` — Why this amount moved or stayed.
+enum: Moved, Kept, NoMatch, NoRoom, Protected
+
+## DepositTarget `1.0.0` — The base the player stands in, named by its index or by a Quick Stack Station there.
+- `BaseIndex { get; } -> int` — The base index, or -1 when the station chooses the base.
+- `static ForBase(int index) -> DepositTarget` — The base with this index, zero or higher.
+- `static ForStation(EntityId station) -> DepositTarget` — The base this Quick Stack Station stands in.
+- `Station { get; } -> EntityId` — The station, or None for a base index.
 
 ## DurabilityRule `0.2.12` — What happens to an item's durability when its rarity, enhancements or level change.
 enum: KeepRatio, Keep, Repair
@@ -303,6 +358,7 @@ enum: None, DryRun, InPlace `0.2.51`
 - `DisplayName { get; } -> string` — The name on the character sheet, never null.
 - `Equip(EntityId player, InventorySlot from) -> Task<MoveResult>` — Moves one item from the character's backpack into this empty slot.
 - `Equipped(EntityId player) -> InventorySlot?` — The actual item in this character's slot, or null for empty or unavailable.
+- `EquipWorn(EntityId player, EquipmentSlot worn) -> Task<MoveResult>` `1.0.0` — Takes what the character wears in one of the game's own slots into this empty slot: for a mod whose piece used to go...
 - `FullId { get; } -> string` — The mod id and slot id separated by a colon.
 - `Group { get; } -> string` — The section on the character sheet.
 - `Icon { get; } -> ItemId` — The item icon shown when empty.
@@ -319,6 +375,44 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Icon { get; } -> ItemId` — The item icon shown when empty.
 - `Item { get; } -> ItemId` — The equipped item, or ItemId.None.
 - `Level { get; } -> int` — The equipped item's level, zero when unknown.
+
+## FishCaughtEvent `1.0.0` — A player's catch is about to be handed out: change `FishCaughtEvent.Count`, or cancel so that nothing is handed out.
+- `BaseCount { get; } -> int` — The game's own count: 1.
+- `Count { get; set; } -> int` — How many the player gets: the registry value and the rules applied, then yours.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; } -> ItemId` — The item caught.
+- `Kind { get; } -> FishingCatch` — A fish, a boot, or treasure.
+- `Player { get; } -> EntityId` — Who caught it.
+- `SpawnTable { get; } -> Guid` — The spawn table the catch was rolled from (the `game:table_*` entries of the `fishing` registry are these tables)...
+
+## Fishing `1.0.0` — How many items a catch gives.
+- `static Available { get; } -> bool` — True when catch rules and `FishCaughtEvent` work here: kiln.items found the game's catch handout on this build, can...
+- `static CatchRules() -> IReadOnlyList<FishingRuleInfo>` — Every catch rule in effect, of every mod.
+- `static SetCatchRule(FishingRule rule) -> FishingCatchRule` — Sets a rule for how many items a catch gives.
+
+## FishingCatch `1.0.0` — What a catch is, as the game tells its catch templates apart.
+enum: Other, Fish, Boot, Treasure
+
+## FishingCatches `1.0.0` — The catches a `FishingRule` is for.
+enum: None, Fish, Boot, Treasure, Other, All
+
+## FishingCatchRule `1.0.0` — A catch rule that is set.
+- `Dispose() -> void` — Takes the rule away.
+- `Rule { get; } -> FishingRule` — What the rule does.
+
+## FishingRule `1.0.0` — How many items a catch hands out.
+- `FishingRule(double Factor = 1, FishingCatches Catches = FishingCatches.Fish, int Add = 0, int? Count = null, EntityId Player = default(EntityId), ItemId Item = default(ItemId))`
+- `Add { get; init; } -> int` — Added after the factor; may be negative.
+- `Catches { get; init; } -> FishingCatches` — Which catches: fish only unless said otherwise.
+- `Count { get; init; } -> int?` — The count itself, whatever the factors say.
+- `Factor { get; init; } -> double` — Multiplies the count: 3 is three fish per catch.
+- `Item { get; init; } -> ItemId` — Only catches of this item.
+- `Player { get; init; } -> EntityId` — Only this player's catches.
+
+## FishingRuleInfo `1.0.0` — One rule in effect, of any mod.
+- `FishingRuleInfo(FishingRule Rule, string ModId)`
+- `ModId { get; init; } -> string` — Whose it is; "kiln" when no loaded mod's.
+- `Rule { get; init; } -> FishingRule` — What it does.
 
 ## FuelChange — One container a water write changed.
 - `FuelChange()`
@@ -369,6 +463,59 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Ok { get; } -> bool` — True when `FuelResult.Status` is `ItemsStatus.Done`, also when nothing needed a change.
 - `Status { get; init; } -> ItemsStatus` — How it ended; see the type's summary.
 - `Steps { get; init; } -> int` — How many sim steps passed between the request and the write.
+
+## GameItemCatalog `1.0.0` — The items this game knows, from its own data: the game's items and mods' new items with their names in the player's language, categories and ids, on the host, in the...
+- `static All { get; } -> IReadOnlyList<GameItemEntry>` — Every item, sorted by category (the game's order; none last) and then by name in the player's language; empty until...
+- `static Get(ItemId id) -> GameItemEntry?` — The item with this id, or null (not an item of this game, or the list is not made yet).
+- `static Named { get; } -> IReadOnlyList<GameItemEntry>` — The items with a real name (`GameItemEntry.Named`): what a picker offers.
+- `static Ready { get; } -> bool` — The list is made (the game's data was read).
+- `static Revision { get; } -> long` — Counts up each time the list is made again (another text language, the texts read): a cached filter of yours is out...
+- `static Search(string? search, ItemCategory? category = null) -> IReadOnlyList<GameItemEntry>` — The named items (`GameItemCatalog.Named`) that match `search` (`GameItemEntry.Matches`), in the list's order...
+
+## GameItemEntry `1.0.0` — An item of `GameItemCatalog`: the game's own or a mod's new item, as this game knows it.
+- `GameItemEntry(ItemId Id, string DisplayName, string? EnglishName, ItemCategory? Category, string? DebugName, bool Named)`
+- `Category { get; init; } -> ItemCategory?` — Its category, or null when neither the world nor the shipped catalog has one (a mod's new item on a joined client).
+- `DebugName { get; init; } -> string?` — The game's debug name ("Material_T1_Wood_Logs") where Kiln knows it, or null.
+- `DisplayName { get; init; } -> string` — The item's name for players, never null or empty, including when initialized or copied with an empty name: in that...
+- `EnglishName { get; init; } -> string?` — The English name Kiln ships for it, or null (a mod's new item; an item the game has no text for).
+- `Id { get; init; } -> ItemId` — The item's id.
+- `Matches(string? search) -> bool` — Whether every word of `search` (split at spaces; case and accents ignored) is in the item's name, its English name...
+- `Named { get; init; } -> bool` — The name is a real one (the game's, Kiln's English, a mod's), not one made from the debug name: the items a player...
+
+## Gathering `1.0.0` — Fresh rewards from gathering: who gets what, and when.
+- `static Available { get; } -> bool` — True when `Gathering.OnReward` works here: kiln.items found every place on this build where the game hands a fresh...
+- `static OnReward(Action<GatherReward> handler, int priority = 0) -> IDisposable` — Calls `handler` for every fresh reward, once, after the game's own bonuses and before the items go into the bag or...
+
+## GatherLine `1.0.0` — One item of a `GatherReward`.
+- `Added { get; } -> bool` — True when a mod added this line.
+- `Amount { get; set; } -> int` — How many.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it; "Nothing" when `GatherLine.Item` is none.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `GatherLine.DisplayName` comes from.
+- `GameAmount { get; } -> int` — The game's own amount here, its bonuses included, whatever other handlers did; 0 for an added line.
+- `GameItem { get; } -> ItemId` — The game's own item here, whatever other handlers did; none for an added line.
+- `Item { get; set; } -> ItemId` — The item.
+- `Level { get; } -> int` — The level the game rolled for it (`GatherSource.Breakable`); 0 otherwise.
+
+## GatherReward `1.0.0` — A fresh reward that is about to be delivered (`Gathering.OnReward`): a plant taken, one blow on a tree or a rock, one dig, one broken object.
+- `Add(ItemId item, int amount) -> GatherLine` — One more item.
+- `Causer { get; } -> EntityId` — The entity that did it: the player, a bomb, a trap, a creature; none when the game does not say.
+- `Clear() -> void` — Takes every line out: nothing is given.
+- `DisplayName { get; } -> string` — The name of what was gathered from, as `TemplateInfo.DisplayName` gives it; a word for the source when it has no...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `GatherReward.DisplayName` comes from.
+- `Entity { get; } -> EntityId` — What was gathered from; none for `GatherSource.Terrain`.
+- `Id { get; } -> ulong` — This reward's number, never used twice while the server runs.
+- `Last { get; } -> bool` — True when this used it up: the tree falls, the rock is gone, the plant is taken.
+- `Lines { get; } -> IReadOnlyList<GatherLine>` — What is delivered: the game's lines as the handlers before yours left them.
+- `Planted { get; } -> bool?` — Whether a player planted it (a crop on a farm) or it grew there by itself; null when that is not known and for...
+- `Player { get; } -> EntityId` — The player who did it, also through a bomb they threw; none when nobody did, a creature or a trap did, or the game...
+- `Position { get; } -> WorldPosition?` — Where it was gathered (metres); null when it could not be read.
+- `Remove(GatherLine line) -> bool` — Takes a line out: that part is not given.
+- `Source { get; } -> GatherSource` — What gave it.
+- `Template { get; } -> Guid` — The template of `GatherReward.Entity`: the kind of plant, tree, rock or barrel (`Spawn.Template` has its name).
+- `ToBag { get; } -> bool` — True when it goes into an inventory at once; false when it is laid on the ground.
+
+## GatherSource `1.0.0` — What gave a fresh reward.
+enum: None, Plant, Node, Terrain, Breakable, Regrowth, Fishing
 
 ## Gear — Gear parameters for `Items.Give`.
 - `Gear()`
@@ -431,36 +578,3 @@ enum: Code, Upgrade, Game
 - `Slots { get; init; } -> IReadOnlyList<EquipmentSlotChange>` — The equipment slots a commit changed (a copy).
 - `Status { get; init; } -> GearLayoutStatus` — The outcome.
 - `Ticket { get; init; } -> ulong` — kiln.items' ticket (0 when refused before it was queued).
-
-## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
-- `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
-- `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
-- `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
-- `static Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot is empty now and gets `incoming` from `source`.
-- `Incoming { get; init; } -> ItemInstanceRef` — The item the slot holds afterwards (with its kiln.items stamp), or none.
-- `static Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; it gets `incoming` from `source`.
-- `ReturnTo { get; init; } -> SlotId` — Where `Worn` goes: empty now, or the `Source` of an item this layout equips (its replacement's own cell, say).
-- `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
-- `Source { get; init; } -> SlotId` — Where `Incoming` is now.
-- `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
-
-## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
-enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
-
-## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
-- `From { get; } -> ItemRarity` — The rarity before.
-- `To { get; } -> ItemRarity` — The rarity now.
-
-## GearResult `0.2.12` — The result of a gear write.
-- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
-- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
-- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
-- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
-- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
-- `Item { get; init; } -> ItemInstanceRef` — The item.
-- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
-- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
-- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
-- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
-- `Status { get; init; } -> GearStatus` — The outcome.
-- `Steps { get; init; } -> int` — Sim steps between the call and the write.

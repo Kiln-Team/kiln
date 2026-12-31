@@ -1,6 +1,6 @@
 # Planned creature legs on the game client
 
-Since 0.2.0-dev.33.43 (mod API 0.2.83), experimental. The author entry is
+Since 0.2.0-dev.33.43 (mod API 0.2.83). The author entry is
 [Legs that plan their steps](../kiln/modding/animations.md#legs-that-plan-their-steps).
 The client feature is `creatures.leg_solver`. Its only write is the rotation array of the last pose on the
 evaluator's stack, just before the slot builder. A mod can opt in for a template that has an ordinary cooked

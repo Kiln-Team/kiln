@@ -574,4 +574,29 @@ public sealed class FurnitureVisualTests
 
         Assert.Empty(mod.Warnings);
     }
+    // visual.animated brings a model and a graph that go together (FurnitureMotion): visual.model is only the ghost and the icon then, and the
+    // template stays the whole game chest or door.
+    [Theory]
+    [InlineData("item:" + Cabinet, "none")]
+    [InlineData("4c1a0d55-7d0e-4a55-9b55-0f6a1b0e9c11", "none")]
+    [InlineData("item:" + MagicChest, null)]
+    public void A_picture_model_beside_an_animated_look_leaves_the_animation_and_shows_as_the_ghost(string model, string? ghost)
+    {
+        var mod = Ledger("moving-look");
+        var look = new VisualBlock { Animated = new AnimatedModel { Model = "body", Graph = "swing" }, Model = model };
+        var shows = model.StartsWith("item:", StringComparison.Ordinal) ? model + ".iconModel" : model;
+
+        var (_, chest, _) = Compiler.Lower(mod, "chest", new ContainerBlock { Name = "Chest", Visual = look });
+        Assert.Empty(Removed(chest.Json));
+        Assert.Null(chest.Json["templates"]![0]!["fields"]!["ModelResource.model"]);
+        Assert.Equal(shows, CursorModel(chest.Json));
+        Assert.Equal(ghost, CursorSkinned(chest.Json));
+
+        var (_, door, _) = Compiler.Lower(mod, "door", new DoorBlock { Name = "Door", Visual = look });
+        Assert.Empty(Removed(door.Json));
+        Assert.Equal(shows, CursorModel(door.Json));
+        Assert.Equal("none", CursorSkinned(door.Json));   // no chest is skinned as a door
+
+        Assert.Empty(mod.Warnings);
+    }
 }

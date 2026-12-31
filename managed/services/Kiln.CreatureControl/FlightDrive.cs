@@ -22,7 +22,6 @@ public enum FlightPhase
     /// Ends in <see cref="Grounded"/> or <see cref="Airborne"/>. Only <see cref="CreatureControl.ReadFlight"/>, a ride and
     /// <see cref="FlightPhaseChangedEvent"/> report it; <see cref="CreatureControl.InspectFlight"/> goes on saying
     /// <see cref="LostAuthority"/> here. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     Falling = 6,
     /// <summary>The server is not moving this body now, for example because no player is near enough for its world area to
     /// be active. The flight stays in force within Kiln's readiness wait (30 s before ending with
@@ -31,7 +30,6 @@ public enum FlightPhase
     /// <see cref="FlightPhaseChangedEvent"/> report it; <see cref="CreatureControl.InspectFlight"/> keeps reporting the
     /// underlying phase. A mod made for mod API 0.2.79 or earlier reads that underlying phase everywhere but in the event,
     /// with <see cref="FlightResult.NotReady"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     Suspended = 7,
 }
 
@@ -90,20 +88,24 @@ public static unsafe partial class CreatureControl
     /// <remarks>The caller must own this exact active <see cref="ControlRole.PetFollow"/> transition. A <see cref="ControlRole.Ridden"/>
     /// transition qualifies where <c>creature_control.flight.ridden</c> is available (players can fly on a creature). The profile holds until the body
     /// is on the ground again; the next start may bring another (since 0.2.0-dev.33.28, before for the whole transition). The native
-    /// transition finishes before steering begins. This operation controls the creature alone.</remarks>
+    /// transition finishes before steering begins. This operation controls the creature alone. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile)
         => StartFlightCore(authority, profile, null);
 
-    /// <summary>Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.</summary>
+    /// <summary>Starts scripted hover with the creature's own run speed (its template's, whatever a top speed or speed factor
+    /// made of the body's) and the declared acceleration multiplier.</summary>
     /// <remarks>Limits are sampled at each start from the ground. The multiplier scales the template acceleration. The horizontal speed and acceleration are capped
-    /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m.</remarks>
+    /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState StartFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.StartFlight", out _)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.StartFlight");
         return Capabilities.Is(Caps.FlightProfiles) ? StartFlightCore(authority, null, null) : UnavailableFlight();
     }
@@ -111,7 +113,8 @@ public static unsafe partial class CreatureControl
     /// <summary>Starts a scripted flight using bounded turns and release-to-coast momentum.</summary>
     /// <remarks>The controller starts from the creature's measured velocity. The chosen mode remains in effect
     /// until the body is on the ground again; the next start may choose another (since 0.2.0-dev.33.28, before only a new lease
-    /// transition). While a flight runs, a start in another mode answers <see cref="FlightResult.NotReady"/>.</remarks>
+    /// transition). While a flight runs, a start in another mode answers <see cref="FlightResult.NotReady"/>. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum momentum)
@@ -121,14 +124,16 @@ public static unsafe partial class CreatureControl
         return StartFlightCore(authority, profile, momentum);
     }
 
-    /// <summary>Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.</summary>
+    /// <summary>Starts scripted momentum flight with the creature's own run speed (as <see cref="StartFlight(ControlLeaseSnapshot)"/>) and the declared momentum profile.</summary>
     /// <remarks>Each start from the ground samples acceleration, deceleration and turn rate together.
-    /// Subsequent pack edits apply to the next one.</remarks>
+    /// Subsequent pack edits apply to the next one. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.StartMomentumFlight", out _)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.StartMomentumFlight");
         return Capabilities.Is(Caps.FlightProfiles)
             ? StartFlightCore(authority, null, null, momentumDefaults: true) : UnavailableFlight();
@@ -140,7 +145,11 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         var profile = explicitProfile.GetValueOrDefault();
         if (explicitProfile.HasValue) RequireProfile(profile, "profile");
-        Services.RequireTickThread(momentum.HasValue || momentumDefaults ? "CreatureControl.StartMomentumFlight" : "CreatureControl.StartFlight");
+        var api = momentum.HasValue || momentumDefaults ? "CreatureControl.StartMomentumFlight" : "CreatureControl.StartFlight";
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing, before the tick check
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return LateFlight();
+        Services.RequireTickThread(api);
+        if (ModContext.LateCall(api, mod)) return LateFlight();  // the unloading instance's own call: checked as before, then asks nothing
 
         var table = FlightTable();
         if (table == null || table->Start == null || table->Drive == null || table->Inspect == null)
@@ -159,7 +168,7 @@ public static unsafe partial class CreatureControl
         };
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(table->Start(OwnerOfCaller(), &key, explicitProfile.HasValue || momentumDefaults ? &request : null, &state), "CreatureControl.StartFlight");
+        Check(table->Start(OwnerOf(mod), &key, explicitProfile.HasValue || momentumDefaults ? &request : null, &state), "CreatureControl.StartFlight");
         return ConvertFlight(in state);
     }
 
@@ -168,7 +177,8 @@ public static unsafe partial class CreatureControl
     /// <param name="move">World X/Z direction of length at most one and vertical input between -1 and +1.</param>
     /// <param name="look">World facing. Zero preserves the prior facing request.</param>
     /// <remarks>Input expires after the next server step without a refresh. In hover, expired input decelerates toward
-    /// a stationary position. Physics may first consume the next command in the following step.</remarks>
+    /// a stationary position. Physics may first consume the next command in the following step. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightResult DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look)
@@ -176,7 +186,10 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!FiniteFlightVector(move) || !FiniteFlightVector(look))
             throw new ArgumentException("flight directions must be finite");
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) drives nothing, before the tick check
+        if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlight", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlight");
+        if (ModContext.LateCall("CreatureControl.DriveFlight", mod)) return FlightResult.NoAuthority;
 
         var table = FlightTable();
         if (table == null || table->Drive == null) return FlightResult.Unavailable;
@@ -185,23 +198,26 @@ public static unsafe partial class CreatureControl
             Size = (uint)sizeof(CreatureControlNative.FlightCommand), Authority = FlightKey(authority), Move = move, Look = look,
         };
         uint result;
-        Check(table->Drive(OwnerOfCaller(), &request, &result), "CreatureControl.DriveFlight");
+        Check(table->Drive(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlight");
         return (FlightResult)result;
     }
 
-    /// <summary>Reads the flight phase for a transition owned by the caller.</summary>
+    /// <summary>Reads the flight phase for a transition owned by the caller. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</summary>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState InspectFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.InspectFlight", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.InspectFlight");
+        if (ModContext.LateCall("CreatureControl.InspectFlight", mod)) return LateFlight();
         var table = FlightTable();
         if (table == null || table->Inspect == null) return UnavailableFlight();
         var key = FlightKey(authority);
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(table->Inspect(OwnerOfCaller(), &key, &state), "CreatureControl.InspectFlight");
+        Check(table->Inspect(OwnerOf(mod), &key, &state), "CreatureControl.InspectFlight");
         return ConvertFlight(in state);
     }
 
@@ -210,7 +226,8 @@ public static unsafe partial class CreatureControl
     /// <param name="site">The intended standing surface at its centre, in world metres. Approach within 3 m
     /// horizontally and 32 m above the site before requesting landing.</param>
     /// <remarks>Keep the lease while the approach runs. The controller revalidates support and body space before
-    /// stopping native flight and verifies supported contact before reporting Grounded.</remarks>
+    /// stopping native flight and verifies supported contact before reporting Grounded. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site)
@@ -218,7 +235,9 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!double.IsFinite(site.X) || !double.IsFinite(site.Y) || !double.IsFinite(site.Z))
             throw new ArgumentException("landing coordinates must be finite", nameof(site));
+        if (!ModContext.TryCallerOrRetired("CreatureControl.LandFlight", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.LandFlight");
+        if (ModContext.LateCall("CreatureControl.LandFlight", mod)) return LateFlight();
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < sizeof(CreatureControlNative.LandingTable)) return UnavailableFlight();
         var landing = (CreatureControlNative.LandingTable*)table;
@@ -227,15 +246,16 @@ public static unsafe partial class CreatureControl
         var request = new CreatureControlNative.FlightSite { X = site.X, Y = site.Y, Z = site.Z };
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(landing->Land(OwnerOfCaller(), &key, &request, &state), "CreatureControl.LandFlight");
+        Check(landing->Land(OwnerOf(mod), &key, &request, &state), "CreatureControl.LandFlight");
         return ConvertFlight(in state);
     }
 
-    // ---- players' flight (0.2.0-dev.33.28, experimental) ----
+    // ---- players' flight (0.2.0-dev.33.28) ----
 
     /// <summary>Takes off into hover flight with the creature's own limits, or breaks off a landing and flies on: an empty
     /// <see cref="FlightTakeOff"/>. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState TakeOff(ControlLeaseSnapshot authority) => TakeOff(authority, default);
@@ -246,20 +266,23 @@ public static unsafe partial class CreatureControl
     /// it changes nothing: mode and limits hold until the body is on the ground again, and another mode answers
     /// <see cref="FlightResult.NotReady"/>. During a landing a take-off breaks it off, whatever mode it names, and the flight
     /// goes on in its own mode. A lease of yours that is still Pending, because nobody is near the creature for example, answers
-    /// <see cref="FlightResult.NotReady"/> too: ask again with its Active snapshot.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <see cref="FlightResult.NotReady"/> too: ask again with its Active snapshot. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState TakeOff(ControlLeaseSnapshot authority, FlightTakeOff takeOff)
     {
         ArgumentNullException.ThrowIfNull(authority);
         var request = TakeOffRequest(takeOff);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.TakeOff", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.TakeOff");
+        if (ModContext.LateCall("CreatureControl.TakeOff", mod)) return LateFlight();
+        if (takeOff.Body is { } body) WarnBody(body, mod);
         var table = PlayerFlight(Entry.TakeOff);
         if (table == null || table->TakeOff == null) return UnavailableFlight();
         var key = FlightKey(authority);
         var state = EmptyState();
-        Check(table->TakeOff(OwnerOfCaller(), &key, &request, &state), "CreatureControl.TakeOff");
+        Check(table->TakeOff(OwnerOf(mod), &key, &request, &state), "CreatureControl.TakeOff");
         return ConvertFlight(in state);
     }
 
@@ -271,12 +294,11 @@ public static unsafe partial class CreatureControl
     /// <see cref="FlightResult.Accepted"/> so existing callers keep driving without dropping their flight and resume at their
     /// commanded velocity on the first ready step; inspect
     /// <see cref="CreatureControl.ReadFlight"/> (which reports <see cref="FlightPhase.Suspended"/>,
-    /// <see cref="FlightResult.NotReady"/> and zero velocity) or <see cref="FlightPhaseChangedEvent"/> to detect it (since
-    /// mod API 0.2.80). Only at the side of the world Kiln stops a flying body in
-    /// every mode, 1 m before the edge, because the game deletes a creature that leaves it: the body slides along there as along
-    /// a wall. The game's own countdown for a player outside the world starts only past the edge itself, so a rider never sees
-    /// it there.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <see cref="FlightResult.NotReady"/> and zero velocity) or <see cref="FlightPhaseChangedEvent"/> to detect suspension.
+    /// Only at the side of the world Kiln stops a flying body in
+    /// every mode, 1 m before the edge, because the game deletes a creature that leaves it: the body slides along there as along a wall. The game's own
+    /// countdown for a player outside the world starts only past the edge itself, so a rider never sees it there. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightResult DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity)
@@ -286,8 +308,8 @@ public static unsafe partial class CreatureControl
             throw new ArgumentException("the flight velocity and look must be finite", nameof(velocity));
         if (velocity.Attitude is { } given && !UnitRotation(given))
             throw new ArgumentException("the flight attitude must be a finite quaternion of length 1", nameof(velocity));
-        if (velocity.Pivot is { } point && !NearFeet(point))
-            throw new ArgumentException("the pivot of a flight attitude must be within 16 m of the creature's feet on each axis", nameof(velocity));
+        if (velocity.Pivot is { } point && !FiniteFlightVector(point))
+            throw new ArgumentException("the pivot of a flight attitude must be finite", nameof(velocity));
         if (velocity.Place is { } goal)
         {
             if (!double.IsFinite(goal.X) || !double.IsFinite(goal.Y) || !double.IsFinite(goal.Z))
@@ -297,7 +319,11 @@ public static unsafe partial class CreatureControl
             if (velocity.MaxMetresPerSecond is { } speed && !(speed > 0))
                 throw new ArgumentException("the greatest speed of a flight order must be above zero", nameof(velocity));
         }
+        if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlightVelocity", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlightVelocity");
+        if (ModContext.LateCall("CreatureControl.DriveFlightVelocity", mod)) return FlightResult.NoAuthority;
+        if (velocity.Pivot is { } far && !NearFeet(far))
+            WarnFarPivot(far, mod);
         var table = PlayerFlight(Entry.DriveVelocity);
         if (table == null || table->DriveVelocity == null) return FlightResult.Unavailable;
         var request = new CreatureControlNative.FlightVelocityCommand
@@ -324,7 +350,7 @@ public static unsafe partial class CreatureControl
         }
         if (velocity.StayOnGround) request.Flags |= CreatureControlNative.VelocityOnGround;
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
-        var rc = table->DriveVelocity(OwnerOfCaller(), &request, &result);
+        var rc = table->DriveVelocity(OwnerOf(mod), &request, &result);
         // Everything else of the order was checked above: a service from before mod API 0.2.80 refuses the flag alone.
         if (rc == CreatureControlNative.InvalidArgument && velocity.StayOnGround) return FlightResult.Unavailable;
         Check(rc, "CreatureControl.DriveFlightVelocity");
@@ -334,25 +360,28 @@ public static unsafe partial class CreatureControl
     /// <summary>Everything about the flight that can be read. Costs no query: Kiln refreshes the readings itself. Since
     /// 0.2.0-dev.33.28.</summary>
     /// <remarks>A lease of yours that is still Pending reads nothing yet: <see cref="FlightReading.Step"/> is zero, and
-    /// <see cref="FlightReading.Result"/> and <see cref="FlightReading.TakeOff"/> are <see cref="FlightResult.NotReady"/>.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <see cref="FlightReading.Result"/> and <see cref="FlightReading.TakeOff"/> are <see cref="FlightResult.NotReady"/>.
+    /// A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightReading ReadFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.ReadFlight", out var mod)) return NoAuthorityReading();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.ReadFlight");
+        if (ModContext.LateCall("CreatureControl.ReadFlight", mod)) return NoAuthorityReading();
         var table = PlayerFlight(Entry.ReadFlight);
         if (table == null || table->ReadFlight == null) return UnavailableReading();
         var key = FlightKey(authority);
         var reply = EmptyReading();
-        Check(table->ReadFlight(OwnerOfCaller(), &key, &reply), "CreatureControl.ReadFlight");
-        return AsKnownTo(ModContext.CurrentMod, ConvertReading(in reply), authority);
+        Check(table->ReadFlight(OwnerOf(mod), &key, &reply), "CreatureControl.ReadFlight");
+        return AsKnownTo(mod, ConvertReading(in reply), authority);
     }
 
     // The same reading for Kiln's own code that follows a flight in every step (the ride seats, the gait driver): under the
     // lease's own owner, without garbage, and never a throw. Default (step 0) where nothing can be read: a ride on the ground
-    // needs no flight service. lookOnly: the mod may know only the older calls, so its flight keeps their rules. Tick thread.
+    // needs no flight service. lookOnly: Kiln follows a mod's flight for itself, so no landing answer is prepared for it. Tick thread.
     internal static FlightReading FlightOf(ulong owner, ControlLeaseSnapshot authority, bool lookOnly = false)
     {
         var table = PlayerFlight(Entry.ReadFlight);
@@ -386,7 +415,7 @@ public static unsafe partial class CreatureControl
         var key = FlightKey(authority);
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        return table->Inspect(mod is { Owner: not 0 } m ? m.Owner : OwnerOfCaller(), &key, &state) == CreatureControlNative.Ok && state.Phase == (uint)FlightPhase.Landing
+        return table->Inspect(OwnerOf(mod), &key, &state) == CreatureControlNative.Ok && state.Phase == (uint)FlightPhase.Landing
             ? FlightPhase.Landing : FlightPhase.Airborne;
     }
 
@@ -398,15 +427,16 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Whether a landing right below would be accepted, and why not. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>For a flight started with <c>StartFlight</c> the first answer is <see cref="LandingRefusal.Pending"/>: Kiln
-    /// looks from the first check, landing or <see cref="ReadFlight"/> on.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// looks from the first check, landing or <see cref="ReadFlight"/> on. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="LandingRefusal.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck CheckLanding(ControlLeaseSnapshot authority) =>
         Landing("CreatureControl.CheckLanding", authority, null, start: false);
 
     /// <summary>Whether a landing at the given place, in the given way, would be accepted, and why not. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="LandingRefusal.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing) =>
@@ -414,15 +444,15 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Starts a landing on the ground right below and says why not when it can't: an empty
     /// <see cref="FlightLanding"/>. Since 0.2.0-dev.33.28.</summary>
-    /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun. A late call (code of the mod after it unloaded:
+    /// from a thread, a timer or an await) asks nothing and answers <see cref="LandingRefusal.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck Land(ControlLeaseSnapshot authority) => Land(authority, default);
 
     /// <summary>Starts a landing at the given place, in the given way, and says why not when it can't. Since 0.2.0-dev.33.28.</summary>
-    /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun. A late call (code of the mod after it unloaded:
+    /// from a thread, a timer or an await) asks nothing and answers <see cref="LandingRefusal.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck Land(ControlLeaseSnapshot authority, FlightLanding landing) =>
@@ -430,18 +460,21 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Breaks a landing off; the creature flies on. Once the engine has taken over the touchdown it does nothing and
     /// answers <see cref="FlightResult.NotReady"/>. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static FlightState CancelLanding(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.CancelLanding", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.CancelLanding");
+        if (ModContext.LateCall("CreatureControl.CancelLanding", mod)) return LateFlight();
         var table = PlayerFlight(Entry.CancelLanding);
         if (table == null || table->CancelLanding == null) return UnavailableFlight();
         var key = FlightKey(authority);
         var state = EmptyState();
-        Check(table->CancelLanding(OwnerOfCaller(), &key, &state), "CreatureControl.CancelLanding");
+        Check(table->CancelLanding(OwnerOf(mod), &key, &state), "CreatureControl.CancelLanding");
         var flight = ConvertFlight(in state);
         // The service says Accepted, still landing, once the engine has the touchdown: nothing was broken off.
         return flight is { Phase: FlightPhase.Landing, Result: FlightResult.Accepted }
@@ -452,14 +485,16 @@ public static unsafe partial class CreatureControl
     {
         ArgumentNullException.ThrowIfNull(authority);
         var request = landing is { } wanted ? LandingRequest(wanted) : default;
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return NoAuthorityLanding();  // a late call, before the tick check
         Services.RequireTickThread(api);
+        if (ModContext.LateCall(api, mod)) return NoAuthorityLanding();
         var table = PlayerFlight(start ? Entry.Land : Entry.CheckLanding);
         if (table == null || (start ? table->Land : table->CheckLanding) == null) return UnavailableLanding();
         var key = FlightKey(authority);
         var reply = new CreatureControlNative.LandingCheckReply { Size = (uint)sizeof(CreatureControlNative.LandingCheckReply) };
         var argument = landing.HasValue ? &request : null;
-        var rc = start ? table->Land(OwnerOfCaller(), &key, argument, &reply)
-                       : table->CheckLanding(OwnerOfCaller(), &key, argument, &reply);
+        var rc = start ? table->Land(OwnerOf(mod), &key, argument, &reply)
+                       : table->CheckLanding(OwnerOf(mod), &key, argument, &reply);
         Check(rc, api);
         return ConvertLanding(in reply);
     }
@@ -523,15 +558,38 @@ public static unsafe partial class CreatureControl
 
     private static bool Positive(float v) => v > 0 && float.IsFinite(v);
 
-    // As the service takes it: a NaN or infinite part fails the comparisons.
+    // As the service takes it: a NaN, infinite, or non-positive radius fails.
     private static void RequireBody(in FlightBody b, string name)
     {
-        if (!(NearFeet(b.From) && NearFeet(b.To) && b.Radius is >= 0.05f and <= 8))
+        if (!(FiniteFlightVector(b.From) && FiniteFlightVector(b.To) && float.IsFinite(b.Radius) && b.Radius > 0))
             throw new ArgumentOutOfRangeException(name,
-                "a flight body's ends must be within 16 m of the creature's feet on each axis, and its radius 0.05 to 8 m");
+                "a flight body's ends must be finite and its radius finite and above zero");
         if (b.StepHeight is { } height && height is not (>= 0 and <= 8))
             throw new ArgumentOutOfRangeException(name,
                 "a flight body's step height must be 0 to 8 m, or null for the creature's own");
+    }
+
+    // Methods of their own: a lambda in the drive calls would cost an allocation in every one of them, warning or not.
+    private static void WarnFarPivot(Vector3 at, ModContext? mod) =>
+        SoftLimits.WarnOnce("CreatureControl.DriveFlightVelocity.Pivot",
+            () => $"CreatureControl.DriveFlightVelocity: pivot ({at.X:G}, {at.Y:G}, {at.Z:G}) m is outside the tested ±16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
+            mod);
+
+    private static void WarnFarPivot(float metres, ModContext? mod) =>
+        SoftLimits.WarnOnce("CreatureControl.DriveGround.Pivot",
+            () => $"CreatureControl.DriveGround: pivot {metres:G} m is outside the tested -16..16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
+            mod);
+
+    private static void WarnBody(FlightBody b, ModContext? mod)
+    {
+        if (!NearFeet(b.From) || !NearFeet(b.To))
+            SoftLimits.WarnOnce("CreatureControl.TakeOff.BodyEnds",
+                () => $"CreatureControl.TakeOff: FlightBody ends ({b.From}, {b.To}) exceed the tested ±16 m range; a large capsule can slow sweeps or catch distant obstacles",
+                mod);
+        if (b.Radius is < 0.05f or > 8f)
+            SoftLimits.WarnOnce("CreatureControl.TakeOff.BodyRadius",
+                () => $"CreatureControl.TakeOff: FlightBody radius {b.Radius:G} m is outside the tested 0.05..8 m range; thin capsules may tunnel through thin geometry and huge ones slow sweeps",
+                mod);
     }
 
     private static bool NearFeet(Vector3 v) => MathF.Abs(v.X) <= 16 && MathF.Abs(v.Y) <= 16 && MathF.Abs(v.Z) <= 16;
@@ -714,7 +772,7 @@ public static unsafe partial class CreatureControl
     // the lease still waits (a ride that is boarding): as the service says it for a Pending lease
     internal static FlightReading WaitingReading() => new() { Result = FlightResult.NotReady, TakeOff = FlightResult.NotReady };
 
-    // no such lease, or not the caller's
+    // no such lease, not the caller's, or a late call (code of a mod that already unloaded)
     internal static FlightReading NoAuthorityReading() => new()
     {
         Phase = FlightPhase.LostAuthority,
@@ -728,6 +786,9 @@ public static unsafe partial class CreatureControl
                state.Clearance >= 0 ? state.Clearance : null);
 
     private static FlightState UnavailableFlight() => new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
+
+    // a late call's answer (code of a mod that already unloaded): its snapshot authorizes nothing any more
+    private static FlightState LateFlight() => new(FlightPhase.Grounded, FlightResult.NoAuthority, 0, default, null);
 
     private static bool FiniteFlightVector(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 

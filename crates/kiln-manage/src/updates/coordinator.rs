@@ -64,7 +64,8 @@ pub struct CheckOptions {
     pub offline: bool,
     /// Ask again although a recent answer is remembered. Never gets around a provider's request limit.
     pub refresh: bool,
-    /// The daily background check: a source answered within the last day is not asked again.
+    /// A check nobody started: a source answered within the last day is not asked again, except GitHub about the mods that
+    /// update by themselves (`GithubProvider::by_themselves`).
     pub automatic: bool,
     /// Unix seconds.
     pub now: i64,
@@ -90,6 +91,12 @@ pub trait UpdateProvider {
     /// a provider that looks for such mods answers (Crucible's packs, `crate::crucible::mod_updates`); the others,
     /// by default, find nothing. A mod with a source of its own is never handed here.
     fn check_unsourced(&self, targets: &[Target], opts: &CheckOptions, progress: &mut dyn Progress) -> Result<Vec<Option<ModUpdateStatus>>> {
+        let _ = (opts, progress);
+        Ok(vec![None; targets.len()])
+    }
+    /// The mods this provider knows as its own, whatever their manifests say (what was installed from it). Asked of
+    /// every mod before sources are resolved: a claimed one is not handed to another provider. None for the others.
+    fn claim(&self, targets: &[Target], opts: &CheckOptions, progress: &mut dyn Progress) -> Result<Vec<Option<ModUpdateStatus>>> {
         let _ = (opts, progress);
         Ok(vec![None; targets.len()])
     }
@@ -125,7 +132,8 @@ fn is_generated_manifest(root: &crate::jsonc::Node) -> bool {
 /// for a linked or non-directory folder, a linked, non-regular or larger than `max_bytes` file, text that is no JSON
 /// object, and a manifest Kiln synthesized ([`is_generated_manifest`]), which is never the author's word. Shared by the
 /// update check (`updates`) and foreign_overlap (`kilnSharedFunctions` and the DLL a Greeneye mod.json names, #343).
-pub(crate) fn authored_manifest(folder: &std::path::Path, file: &str, max_bytes: u64) -> Option<(Vec<u8>, crate::jsonc::Node)> {
+#[doc(hidden)]
+pub fn authored_manifest(folder: &std::path::Path, file: &str, max_bytes: u64) -> Option<(Vec<u8>, crate::jsonc::Node)> {
     use std::io::Read;
     let dir_meta = std::fs::symlink_metadata(folder).ok()?;
     if !dir_meta.is_dir() || dir_meta.file_type().is_symlink() || crate::hash::is_reparse_point(&dir_meta) {
@@ -149,7 +157,8 @@ pub(crate) fn authored_manifest(folder: &std::path::Path, file: &str, max_bytes:
     Some((bytes, root))
 }
 
-fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
+#[doc(hidden)]
+pub fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
     let file = match kind {
         ModKind::Kiln => crate::manifest::KILN_MANIFEST,
         ModKind::Native => crate::manifest::NATIVE_MANIFEST,
@@ -161,7 +170,8 @@ fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
     crate::manifest::parse_updates(&root).0
 }
 
-fn package_sha256(dirs: &DataDirs, r: &LibraryRef, folder: &std::path::Path) -> Option<String> {
+#[doc(hidden)]
+pub fn package_sha256(dirs: &DataDirs, r: &LibraryRef, folder: &std::path::Path) -> Option<String> {
     if r.kind != ModKind::Kiln {
         return None;
     }
@@ -273,10 +283,28 @@ pub fn check_targets(dirs: &DataDirs, targets: Vec<Target>, providers: &[&dyn Up
     // Installs made before receipts existed. A catalog file that cannot be read costs those mods their receipt, not
     // the check.
     let _ = receipt::migrate_nexus_installs(dirs);
+    let mut claimed: Vec<Option<ModUpdateStatus>> = vec![None; targets.len()];
+    for provider in providers {
+        let got = provider.claim(&targets, opts, progress)?;
+        if got.len() != targets.len() {
+            return Err(Error::new(ErrorCode::Internal, format!("the {} provider answered for {} of {} mods", provider.provider().as_str(), got.len(), targets.len())));
+        }
+        for ((slot, t), s) in claimed.iter_mut().zip(&targets).zip(got) {
+            let ok = |s: &ModUpdateStatus| s.is_consistent() && s.library_ref == t.library_ref
+                && s.source.as_ref().is_some_and(|x| x.provider == provider.provider());
+            if slot.is_none() {
+                *slot = s.filter(ok);
+            }
+        }
+    }
     // (resolution, whether the mod has never had a source accepted either): only those are handed to check_unsourced
     let resolved: Vec<(Resolution, bool)> = receipt::update(dirs, |file| {
         let mut changed = false;
-        let all = targets.iter().map(|t| {
+        let all = targets.iter().zip(&claimed).map(|(t, claim)| {
+            // a claimed mod's source is its claimant's: no other is accepted for it
+            if claim.is_some() {
+                return (Resolution::Unsupported, false);
+            }
             let r = resolve(file, t, opts.now, &mut changed);
             let sourceless = matches!(r, Resolution::Unsupported) && file.source(t.library_ref.kind, &t.library_ref.id).is_none();
             (r, sourceless)
@@ -287,7 +315,11 @@ pub fn check_targets(dirs: &DataDirs, targets: Vec<Target>, providers: &[&dyn Up
     let mut statuses: Vec<Option<ModUpdateStatus>> = Vec::with_capacity(resolved.len());
     let mut items: Vec<(usize, CheckItem)> = Vec::new();
     let mut sourceless: Vec<usize> = Vec::new();
-    for (i, (t, (r, none))) in targets.iter().zip(resolved).enumerate() {
+    for (i, ((t, (r, none)), claim)) in targets.iter().zip(resolved).zip(claimed).enumerate() {
+        if claim.is_some() {
+            statuses.push(claim);
+            continue;
+        }
         if none {
             sourceless.push(i);
         }

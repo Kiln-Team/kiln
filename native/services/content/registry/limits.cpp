@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// UI texture budget from The Worst Map Mod, Copyright (c) 2026 Greeneye0.
 // gate: binder definitions (the hooks registry's back-end: the limits kind's layers answer the game through these hooks)
 // kiln.content registry stage: the limits registry's back-end (limits.h).
 #include "limits.h"
@@ -12,6 +13,7 @@
 #include <set>
 
 #include "compose.h"
+#include "scene_views.h"
 
 namespace kc::registry::limits {
 
@@ -46,6 +48,32 @@ uint32_t bits_of(float f) {
     return b;
 }
 
+// kiln-game-value: sigdb limits/UiTextureBudget. Verify the complete original instruction including the immediate.
+constexpr uint8_t kBudgetCode[] = {0x48, 0xc7, 0x85, 0xa8, 0, 0, 0, 0, 0, 0, 8};
+constexpr size_t kImmediate = sizeof kBudgetCode - sizeof(uint32_t);
+bool budget_site(uintptr_t* out, std::string* why) {
+    uintptr_t addr = 0;
+    uint8_t current[sizeof kBudgetCode]{};
+    if (!g_env.fn_address || !g_env.fn_address("limits/UiTextureBudget", &addr) || !addr || !g_env.read ||
+        !g_env.read(addr, current, sizeof current) || std::memcmp(current, kBudgetCode, sizeof current))
+        return *why = "the client's original UI picture budget was not found", false;
+    *out = addr + kImmediate;
+    return true;
+}
+
+bool bodies_value(const std::string& name) { return name == "animatedBodyMemory" || name == "animatedBodies"; }
+
+// Both values of kiln.bodies as they are after `name` = `value` (under g_mu); one that is the game's own asks for nothing.
+bool ask_bodies(const std::string& name, double value, double game, std::string* why) {
+    const auto now = [&](const char* n) -> uint64_t {
+        if (name == n) return value > game ? static_cast<uint64_t>(value) : 0;
+        const auto t = g_taken.find(n);
+        return t != g_taken.end() && t->second.have && t->second.value > t->second.game ? static_cast<uint64_t>(t->second.value) : 0;
+    };
+    if (!g_env.ask_bodies) return *why = "kiln.bodies is not here", false;
+    return g_env.ask_bodies(now("animatedBodyMemory"), static_cast<uint32_t>(now("animatedBodies")), why);
+}
+
 // The game's value of a hook value from its code (under g_mu), read once and kept.
 bool read_game_value(const std::string& name, double* out, std::string* why);
 bool game_value(const std::string& name, double* out, std::string* why) {
@@ -55,6 +83,25 @@ bool game_value(const std::string& name, double* out, std::string* why) {
     return true;
 }
 bool read_game_value(const std::string& name, double* out, std::string* why) {
+    if (name == "sceneViews") {
+        if (!g_env.draws || !g_env.draws()) return *why = "a server draws nothing: a second view is for the game client", false;
+        return *out = 0, true;
+    }
+    if (name == "uiTextureBytes") {
+        uintptr_t at = 0;
+        if (!budget_site(&at, why)) return false;
+        uint32_t base = 0;
+        std::memcpy(&base, kBudgetCode + kImmediate, sizeof base);
+        return *out = base, true;
+    }
+    if (bodies_value(name)) {
+        int64_t v = 0;
+        const char* at = name == "animatedBodies" ? "build/bodies.count" : g_env.client ? "build/bodies.client_heap" : "build/bodies.server_heap";
+        if (!g_env.feature || !g_env.feature("qualified/build.body_store_dynamic") ||
+            (g_env.client && !g_env.feature("qualified/build.body_store_display")) || !g_env.constant || !g_env.constant(at, &v) || v <= 0)
+            return *why = "Kiln has not measured this game build's animated bodies", false;
+        return *out = static_cast<double>(v), true;
+    }
     if (name == "altarCap") {
         uintptr_t fn = 0;
         int64_t cap = 0, table = 0, registry = 0;
@@ -151,8 +198,23 @@ bool base_value(const std::string& name, json* out, std::string* why) {
     std::lock_guard lk(g_mu);
     double v = 0;
     if (!game_value(name, &v, why)) return false;
-    *out = name == "altarCap" ? json(static_cast<int64_t>(v)) : json(v);
+    *out = name == "giftRange" ? json(v) : json(static_cast<int64_t>(v));
     return true;
+}
+
+// An older build can refuse the field before a BootResource exists. Only an actual edit may publish
+// the unavailable reason. Merely enumerating the base values must leave kiln.bodies asleep.
+void explain_body_refusals(std::vector<Refusal>& refused) {
+    for (auto& row : refused) {
+        if (row.registry != "limits" || !bodies_value(row.field)) continue;
+        std::lock_guard lk(g_mu);
+        double game = 0;
+        std::string why;
+        if (game_value(row.field, &game, &why)) continue;
+        std::string reason;
+        if (g_env.ask_bodies && !g_env.ask_bodies(0, 0, &reason) && !reason.empty()) why = reason;
+        if (!why.empty() && row.reason.find(why) == std::string::npos) row.reason += " (" + why + ")";
+    }
 }
 
 Answers answers() {
@@ -176,11 +238,15 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         if (!known(name)) why = "Kiln has no hook for this field on this build";
         else if (!game_value(name, &game, &why)) {}
         if (!why.empty()) {
+            if (bodies_value(name) && g_env.ask_bodies) {
+                std::string reason;
+                if (!g_env.ask_bodies(0, 0, &reason) && !reason.empty()) why = reason;
+            }
             o.why = why;
             outcomes->push_back(std::move(o));
             continue;
         }
-        const Value base = name == "altarCap" ? Value::integer(static_cast<int64_t>(game)) : Value::number(game);
+        const Value base = name == "giftRange" ? Value::number(game) : Value::integer(static_cast<int64_t>(game));
         Value v;
         if (!evaluate(f.rows, base, f.spec, &v, &o.why)) {
             outcomes->push_back(std::move(o));
@@ -192,7 +258,43 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
             continue;
         }
         const bool differs = v.as_double() != game;
-        if (differs && !ensure_hook(name, &why)) {
+        if (name == "uiTextureBytes") {
+            // MOV r/m64, imm32 sign-extends. Never overwrite another writer or repatch on reload.
+            uintptr_t at = 0;
+            const double bytes = v.as_double();
+            if (bytes < game || bytes > INT32_MAX || std::trunc(bytes) != bytes)
+                why = "the UI picture budget must fit a positive signed 32-bit byte count and cannot shrink";
+            else if (g_hooked.count(name)) {
+                if (g_taken.at(name).value != bytes) why = "the UI picture budget was already set at startup";
+            } else if (differs && budget_site(&at, &why)) {
+                if (!g_env.patch_budget || !g_env.patch_budget(at, static_cast<uint32_t>(bytes)))
+                    why = "kiln.hooks refused the UI picture budget at startup";
+                else g_hooked.insert(name);
+            }
+            if (!why.empty()) {
+                o.why = why;
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+        } else if (name == "sceneViews") {
+            if (!scene_views::taken(static_cast<int64_t>(v.as_double()), &o.why)) {
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+        } else if (bodies_value(name)) {
+            // Smaller than the game's own is the game's own: a server's 44 MiB and a player's 25 share one field.
+            const bool more = v.as_double() > game;
+            if ((more || g_hooked.count(name)) && !ask_bodies(name, v.as_double(), game, &why)) {
+                o.why = "no more room for animated bodies: " + why;
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            if (more) {
+                g_hooked.insert(name);
+                log(1, "registry: limits." + name + " = " + v.text_of() + " exceeds the game's " + base.text_of() +
+                           ". This increase has not been tested in a running game.");
+            } else g_hooked.erase(name);
+        } else if (differs && !ensure_hook(name, &why)) {
             o.why = "Kiln's hook of the game's code could not go in (" + why + ")";
             outcomes->push_back(std::move(o));
             continue;
@@ -202,7 +304,11 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         o.written = v;
         ++taken;
         notes->push_back("registry: limits." + field_of(name) + " = " + v.text_of() +
-                         (differs ? " (Kiln's hook answers the game's check with it; the game's own is " + base.text_of() + ")"
+                         (differs && name == "uiTextureBytes" ? " (client startup budget in bytes)" :
+                          differs && name == "sceneViews" ? " (requested at startup, see Render.ViewRoom for available space)" :
+                          bodies_value(name) ? (v.as_double() > game ? " (worlds made from now on grow when they need it; the game's own is " + base.text_of() + ")"
+                                                                     : " (not more than the game's own " + base.text_of() + ": nothing changes)") :
+                          differs ? " (Kiln's hook answers the game's check with it; the game's own is " + base.text_of() + ")"
                                   : " (the game's own: no hook)"));
         outcomes->push_back(std::move(o));
     }
@@ -251,6 +357,9 @@ std::vector<std::string> altar_notes(const std::vector<stage::BootOutcome>& outc
 }
 
 bool probe_set(const std::string& name, double value, std::string* why) {
+    if (name == "uiTextureBytes") return *why = "the game's UI heap is allocated only at startup", false;
+    if (name == "sceneViews") return *why = "room for a second view is made only at startup", false;
+    if (bodies_value(name)) return *why = "a world's animated bodies are made only when it starts", false;
     std::lock_guard lk(g_mu);
     double game = 0;
     if (!known(name) || !game_value(name, &game, why)) return false;
@@ -351,7 +460,7 @@ std::map<std::string, std::pair<double, double>> answering() {
     std::lock_guard lk(g_mu);
     std::map<std::string, std::pair<double, double>> out;
     for (const auto& [name, t] : g_taken)
-        if (t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
+        if (name != "uiTextureBytes" && name != "sceneViews" && !bodies_value(name) && t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
     return out;
 }
 

@@ -32,8 +32,15 @@ A placement saved by an older version of your mod (the centre) is converted to t
 the size Kiln saved with it. The file still holds the centre too, so going back to an older Kiln keeps the window where it
 was. `MoveTo` and `Resize` still win over everything.
 
-Inside `UiKit.BeginBody` (a scrolling inspector body), `ui.WindowRect` measures the body, not the window: read it before
-`BeginBody` when you size or place things by the window.
+Inside `UiKit.BeginBody` (a scrolling inspector body) or any child region, `ui.WindowRect` measures that region, not the
+window. `ui.OuterWindowRect` (since 1.0) is the window around it.
+
+## The player's saved layouts (since 1.0)
+
+`Ui.Layouts` is for the layouts a player saves under a name: every window and HUD piece at once, to call up again or to
+share as a short text. Your windows are in them by themselves, when they have `RememberPlacement` and the player moved them,
+and so are your `Hud.Panel`s. Keep a panel's id and a window's `PlacementId` the same from version to version: a saved
+layout finds them by it. The calls and two examples: [ui.md](../ui.md#layouts-from-a-mod).
 
 ## Cleanup
 
@@ -47,5 +54,5 @@ screen's recipe rows (the planned `MarkWhen` of `Ui.Crafting`) are not in this v
 game keeps that data on a joined client, or which row of the recipe list is which recipe. Use `ClientTime` and
 client-world queries on a joined client today, and `Ui.Crafting.Current.Recipe` with `Ui.Crafting.AddPanel` beside a
 crafting screen. The local player's own journal and knowledge can be read since 0.2.0-dev.33.17 with
-`LocalJournal.Watch` (experimental, `KILNX002`; [quests](../services/quests.md)). Details:
+`LocalJournal.Watch` ([quests](../services/quests.md)). Details:
 [services/ui-layout-and-client-views.md](../services/ui-layout-and-client-views.md#not-in-this-version).

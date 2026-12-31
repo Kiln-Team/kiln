@@ -60,11 +60,14 @@ launcher downloads, checks and installs it into a profile. Formats: [contracts.m
 3. **Install** (`modpack_install(gameId, {source: {url, sha256}, consent: true, allowHttp?, activate?})`, a task):
    - `consent` must be true (else `consent_required`; the Tauri command checks it again, and `allowHttp` needs the
      setting);
-   - download with ureq (rustls) into `<data>/modpacks/downloads/<sha256>.zip`: https only unless allowed, at most 64 GiB (checking free space when the download size and destination volume are known),
+   - download with ureq (rustls) into `<data>/modpacks/downloads/<sha256>.zip`: https only unless allowed, at most 128 GiB,
      the sha256 computed while streaming (mismatch: `hash_mismatch`, nothing kept), cancelable, progress in
      `kiln://task`; a cached download with the right sha256 is reused;
-   - ZIP import allows 64 GiB per file including the server ZIP itself, 10,000 entries and 32 levels.
-     Unpacked files may use 128 times the packed size, with a minimum allowance of 4 GiB and a maximum of 128 GiB.
+   - The server ZIP can be up to 128 GiB. Each file inside can be up to 64 GiB.
+     The ZIP can contain up to 10,000 entries and 32 levels.
+     Unpacked files may use 128 times the packed size, with a minimum allowance of 4,096 MiB and a maximum of 128 GiB.
+     Kiln checks free space on the download drive using the reported length or the bytes received so far.
+     A failed download or pack build leaves the previous file in place.
    - `verify`: the zip's sha256, `kiln-modpack.json` (format 1, ids, paths `<kind>/<id>` or `plugin/<file>.dll`, no
      duplicates), every entry inside a listed mod, no symlink entries, no absolute or `..` paths, each mod's kdh1
      recomputed from the zip's entries (a Kiln mod's identity). A Kiln mod with entries under `assets/cooked/` is

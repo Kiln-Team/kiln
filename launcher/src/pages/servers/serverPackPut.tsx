@@ -3,10 +3,12 @@
 // (taking off a mod that changes skill costs, adding one that changes characters, replacing a copy put there by hand,
 // stopping a running server) before the backend changes anything; the result toast has Undo for the mods that came off.
 import type { QueryClient } from "@tanstack/react-query";
-import type { PackServerInstallPlan, PackServerInstallResult, ServerExactOptions, TaskId } from "../../api/commands";
+import { useNavigate } from "react-router-dom";
+import { toKilnError, type PackServerInstallPlan, type PackServerInstallResult, type ServerExactOptions, type TaskId } from "../../api/commands";
 import { confirm } from "../../admin/ui";
+import { kilnOld, kilnOldIn } from "../../crucible/KilnOld";
 import { t, useT } from "../../i18n";
-import { Banner, runTask, toast, undoAction } from "../../ui";
+import { Banner, Button, runTask, toast, undoAction } from "../../ui";
 import { EffectBadges, askFirst } from "./ServerModsPanes";
 import { LeftOutBanner } from "./ServerModsDrop";
 import { entryKey as addEntryKey, leftOutOf, type LeftOutPart } from "./serverAddMods";
@@ -14,9 +16,32 @@ import { askOf, joinAsk } from "./serverModsModel";
 import { undoRemoval } from "./serverModsFlows";
 import { runFlow } from "./serverActions";
 import { stepStart, stepStop } from "./serverFlows";
+import { linkedNames } from "../../crucible/linked";
 
-/** What goes on and comes off the server, what is left out, the skill-cost warning and the running note (`testid` prefixes the parts). */
-export function PackPlanPreview({ plan: p, testid }: { plan: PackServerInstallPlan; testid: string }) {
+/** The pack needs a newer Kiln than the server is known to have: the backend refuses it, so Put on the server stays off. */
+export const serverKilnOld = (p: PackServerInstallPlan | null | undefined): boolean => p?.kiln.ok === false;
+
+/** The Kiln the pack needs and the one the server has, when they don't fit or that is not known. Update Kiln opens the
+ *  server's page, which has its Kiln update. */
+function ServerKilnNote({ kiln, blocked, server, onLeave, testid }: { kiln: PackServerInstallPlan["kiln"]; blocked?: boolean; server: string; onLeave: () => void; testid: string }) {
+  const t = useT();
+  const nav = useNavigate();
+  if (kiln.ok) return null;
+  const needs = kilnOld({ needs: kiln.needs, ok: false });
+  const has = !kiln.has ? t("studio.serverPack.kilnNone") : kiln.ok === null ? t("studio.serverPack.kilnUnknown") : t("studio.serverPack.kilnHas", { version: kiln.has.split("+")[0] });
+  const text = needs + " " + has;
+  if (kiln.ok === null) return <p className={"k-hint" + (blocked ? " k-tone-err" : "")} role={blocked ? "alert" : undefined} data-testid={testid + "-kiln-unknown"}>{text}</p>;
+  return (
+    <div data-testid={testid + "-kiln-old"}>
+      <Banner tone="err" title={t("crucible.preview.kilnOldTitle")}
+        actions={<Button size="s" onClick={() => { onLeave(); nav(`/servers/${encodeURIComponent(server)}/overview`); }}>{t("crucible.preview.updateKiln")}</Button>}>{text}</Banner>
+    </div>
+  );
+}
+
+/** What goes on and comes off the server, the Kiln it needs, the skill-cost warning and the running note (`testid`
+ *  prefixes the parts; `kilnBlocked`: the pack waits although the server's Kiln is not known). */
+export function PackPlanPreview({ plan: p, kilnBlocked, server, onLeave, testid }: { plan: PackServerInstallPlan; kilnBlocked?: boolean; server: string; onLeave: () => void; testid: string }) {
   const t = useT();
   const warned = p.remove.filter((m) => m.effects?.skillCosts?.length);
   const leftOut: LeftOutPart[] = [
@@ -27,6 +52,7 @@ export function PackPlanPreview({ plan: p, testid }: { plan: PackServerInstallPl
   ];
   return (
     <div className="k-stack" style={{ gap: 8, marginTop: 8 }} data-testid={testid + "-preview"}>
+      <ServerKilnNote kiln={p.kiln} blocked={kilnBlocked} server={server} onLeave={onLeave} testid={testid} />
       {p.add.length > 0 && (
         <div data-testid={testid + "-on"}>
           <h4 className="kst-h3">{t("studio.serverPack.goesOn")}</h4>
@@ -46,6 +72,7 @@ export function PackPlanPreview({ plan: p, testid }: { plan: PackServerInstallPl
       )}
       <LeftOutBanner title={t("studio.serverPack.leftOutTitle", { count: leftOut.length })} parts={leftOut} testid={testid + "-left-out"} />
       {warned.length > 0 && <Banner tone="warn" title={t("servers.mods.ask.costsTitle", { name: warned.map((m) => m.name || m.id).join(", ") })}>{t("servers.mods.ask.costsText")}</Banner>}
+      {p.gone && p.gone.length > 0 && <p className="k-hint" data-testid={testid + "-gone"}>{t("crucible.linked.serverLeftOut", { names: linkedNames(p.gone) })}</p>}
       {p.running && <Banner tone="info" title={t("studio.serverPack.runningTitle")}>{t("studio.serverPack.running")}</Banner>}
     </div>
   );
@@ -86,7 +113,7 @@ export async function putPack(o: PutPackOptions): Promise<boolean> {
   const p = o.plan;
   const answers: ServerExactOptions = {};
   if (p) {
-    // taking off a mod that changes skill costs resets the talent trees bought at its prices: keeping it is the main choice
+    // taking off a mod that changes skill costs costs players the levels they bought at its prices: keeping it is the main choice
     const costs = p.remove.filter((m) => m.effects?.skillCosts?.length);
     if (costs.length) {
       const names = costs.map((m) => m.name || m.id).join(", ");
@@ -132,7 +159,8 @@ export async function putPack(o: PutPackOptions): Promise<boolean> {
     o.close();
     return true;
   } catch (e) {
-    toast.error(e, o.failed);
+    const old = kilnOldIn(e);
+    toast.error(old ? { ...toKilnError(e), message: old } : e, o.failed);
     return false;
   } finally {
     void o.qc.invalidateQueries({ queryKey: ["server_mods", o.server.id] });

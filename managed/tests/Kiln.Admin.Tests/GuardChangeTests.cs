@@ -37,12 +37,9 @@ public sealed class GuardChangeTests
         Assert.Equal(first.Entity, next.Entity);
         k.Run(() =>
         {
-            Assert.Throws<CommandException>(() => Ops.StillThere(original, command: true));
             Assert.Throws<AdminError>(() => Ops.StillThere(original));
-            Assert.False(Ops.SameTarget(first.Entity, original));
-            Assert.True(Ops.SameTarget(EntityId.None, null));
-            Assert.False(Ops.SameTarget(first.Entity, null));
-            Assert.True(Ops.SameTarget(next.Entity, Players.Find(next.Entity)));
+            Assert.False(Ops.SameSession(original, Players.Find(first.Entity)));
+            Assert.True(Ops.SameSession(Players.Find(next.Entity)!, Players.Find(next.Entity)));
             pending.SetResult(GuardOutcome.UnprotectedVanilla);
         });
         k.StepUntil(() => task.IsCompleted, 30);

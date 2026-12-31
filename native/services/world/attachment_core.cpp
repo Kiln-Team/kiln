@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <limits>
 #include <optional>
 #include <set>
@@ -11,9 +13,12 @@
 namespace kw::attachments {
 namespace {
 
-constexpr size_t kMaxLinks = 1024;
-constexpr size_t kMaxWatches = 256;
+constexpr size_t kTestedLinks = 1024;
+constexpr size_t kTestedWatches = 256;
 constexpr unsigned kAttempts = 8;
+constexpr uint32_t kWarnFarOffset = 0;   // kiln-game-value: not a game value: Kiln's own warning key
+constexpr uint32_t kWarnManyLinks = 1;   // kiln-game-value: not a game value: Kiln's own warning key
+constexpr uint32_t kWarnManyWatches = 2; // kiln-game-value: not a game value: Kiln's own warning key
 // The game's return home teleports about a second after it began.
 constexpr uint32_t kReturnClocks = 120;
 
@@ -95,9 +100,21 @@ Lifecycle::Row* Lifecycle::child_row(KilnEntity child) {
 
 Lifecycle::Row* Lifecycle::row_for(KilnHandle handle) {
     if (!handle) return nullptr;
-    for (auto& [_, row] : rows_)
-        if (row.current.state.handle == handle || row.pending.state.handle == handle) return &row;
-    return nullptr;
+    const auto it = by_handle_.find(handle);
+    if (it == by_handle_.end()) return nullptr;
+    Row* row = child_row(it->second);
+    return row && (row->current.state.handle == handle || row->pending.state.handle == handle) ? row : nullptr;
+}
+
+void Lifecycle::warn_once(KilnOwner owner, uint32_t kind, const char* fmt, ...) {
+    const uint64_t key = (owner << 3) | (kind & 7u);
+    if (!warned_.insert(key).second) return;
+    char buf[384];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, args);
+    va_end(args);
+    game_.warn(buf);
 }
 
 bool Lifecycle::unchanged(KilnEntity child, KilnHandle handle, uint64_t revision) {
@@ -207,7 +224,6 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
     if (old && old->current.state.owner != owner) return answer(KILN_ATTACH_NOT_OWNER);
     if (old && (old->current.state.state != KILN_ATTACH_ACTIVE || old->pending.state.handle))
         return answer(KILN_ATTACH_BUSY);
-    if (!old && rows_.size() >= kMaxLinks) return answer(KILN_ATTACH_BUSY);
     bool player = false;
     AdmittedRider rider{};
     if (const auto reason = validate(request, old, &player, rider)) return answer(reason);
@@ -227,7 +243,6 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
     if (!game_.owner_alive(owner)) return answer(KILN_ATTACH_NOT_OWNER);
     if (!unchanged(request.child.entity, old_id, old_revision)) return answer(KILN_ATTACH_STALE);
     old = child_row(request.child.entity);
-    if (!old && rows_.size() >= kMaxLinks) return answer(KILN_ATTACH_BUSY);
     if (const auto reason = validate(request, old, &player, rider)) return answer(reason);
 
     Link link{proposal, encode(request)};
@@ -237,12 +252,25 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
             link.safety->begin(owner, handle, &request, &link.guard) != KILN_OK || !link.guard)
             return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     }
-    std::lock_guard lock(graph_mutex_);
-    Row& row = rows_[request.child.entity];
-    if (old) row.pending = link;
-    else row.current = link;
-    row.tries = 0;
-    ++row.revision;
+    size_t count = 0;
+    {
+        std::lock_guard lock(graph_mutex_);
+        Row& row = rows_[request.child.entity];
+        if (old) row.pending = link;
+        else row.current = link;
+        by_handle_[handle] = request.child.entity;
+        row.tries = 0;
+        ++row.revision;
+        count = rows_.size();
+    }
+    if (!old && count > kTestedLinks)
+        warn_once(owner, kWarnManyLinks,
+                  "attachments: %zu active links exceed the tested count of %zu. Kiln checks each distinct body every step.",
+                  count, kTestedLinks);
+    if (far_offset(request.offset))
+        warn_once(owner, kWarnFarOffset,
+                  "attachments: offset (%.6g, %.6g, %.6g) m exceeds the tested +-1,000,000 m range; far offsets may lose float32 precision or place the child outside loaded areas",
+                  request.offset.position[0], request.offset.position[1], request.offset.position[2]);
     return proposal;
 }
 
@@ -265,10 +293,16 @@ State Lifecycle::update(KilnOwner owner, KilnHandle handle, const Offset& offset
         return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
     next.state.state = KILN_ATTACH_PENDING;
     next.bytes = encode(next.state.relation);
-    std::lock_guard lock(graph_mutex_);
-    row->pending = next;
-    row->tries = 0;
-    ++row->revision;
+    {
+        std::lock_guard lock(graph_mutex_);
+        row->pending = next;
+        row->tries = 0;
+        ++row->revision;
+    }
+    if (far_offset(offset))
+        warn_once(owner, kWarnFarOffset,
+                  "attachments: offset (%.6g, %.6g, %.6g) m exceeds the tested +-1,000,000 m range; far offsets may lose float32 precision or place the child outside loaded areas",
+                  offset.position[0], offset.position[1], offset.position[2]);
     return next.state;
 }
 
@@ -399,7 +433,7 @@ void Lifecycle::terminal(Link& link, uint32_t reason, std::vector<State>& events
     state.reason = reason;
     terminal_[state.handle] = state;
     terminal_order_.push_back(state.handle);
-    if (terminal_order_.size() > kMaxLinks) {
+    if (terminal_order_.size() > kTestedLinks) {
         terminal_.erase(terminal_order_.front());
         terminal_order_.pop_front();
     }
@@ -469,7 +503,10 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         const Body child = step.inspect(child_key);
         std::vector<State> ended;
         const auto finish_pending = [&](uint32_t reason) {
-            if (pending.state.handle && pending.state.handle != current.state.handle) terminal(pending, reason, ended);
+            if (pending.state.handle && pending.state.handle != current.state.handle) {
+                by_handle_.erase(pending.state.handle);
+                terminal(pending, reason, ended);
+            }
             pending = {};
         };
         const auto emit_ended = [&] {
@@ -484,7 +521,10 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         if (row.submitted && pending.state.handle && current.state.state != KILN_ATTACH_ENDING &&
             matches(child, pending.bytes, pending.state.relation)) {
             const bool changed_handle = pending.state.handle != current.state.handle;
-            if (changed_handle) terminal(current, KILN_ATTACH_REPLACED, ended);
+            if (changed_handle) {
+                by_handle_.erase(current.state.handle);
+                terminal(current, KILN_ATTACH_REPLACED, ended);
+            }
             current = pending;
             current.state.state = KILN_ATTACH_ACTIVE;
             ++current.confirmed;
@@ -571,6 +611,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                 child.component(point) != Component::Unknown && !own) ||
                 (!row.submitted && !row.installed)) {
                 finish_pending(current.state.reason);
+                by_handle_.erase(current.state.handle);
                 terminal(current, current.state.reason, ended);
                 emit_ended();
                 it = rows_.erase(it);
@@ -622,6 +663,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
 
 void Lifecycle::world_stopping() {
     seated_.clear();
+    warned_.clear();
     if (idle()) return;
     std::vector<State> ended;
     for (auto& [_, row] : rows_) {
@@ -631,6 +673,7 @@ void Lifecycle::world_stopping() {
         terminal(row.current, KILN_ATTACH_WORLD_ENDED, ended);
     }
     rows_.clear();
+    by_handle_.clear();
     for (const State& state : ended) notify(KILN_ATTACH_FINAL_END, state);
 }
 
@@ -658,9 +701,12 @@ bool Lifecycle::can_execute(const Work& work) {
 KilnHandle Lifecycle::watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user) {
     if (!game_.owner_alive(owner) || !callback) return 0;
     std::erase_if(watches_, [&](const auto& entry) { return !game_.owner_alive(entry.second.owner); });
-    if (watches_.size() >= kMaxWatches) return 0;
     const auto id = next_++;
     watches_.emplace(id, Watch{owner, callback, user});
+    if (watches_.size() > kTestedWatches)
+        warn_once(owner, kWarnManyWatches,
+                  "attachments: %zu watches exceeds the tested %zu; every attachment event invokes all registered watches",
+                  watches_.size(), kTestedWatches);
     return id;
 }
 

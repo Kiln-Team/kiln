@@ -13,7 +13,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 
@@ -28,7 +27,6 @@ namespace Kiln;
 /// <param name="DebugName">The game's debug name ("Material_T1_Wood_Logs") where Kiln knows it, or null.</param>
 /// <param name="Named">The name is a real one (the game's, Kiln's English, a mod's), not one made from the debug name: the
 /// items a player knows. <see cref="GameItemCatalog.Named"/> lists these.</param>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed record GameItemEntry(ItemId Id, string DisplayName, string? EnglishName, ItemCategory? Category, string? DebugName, bool Named)
 {
     private readonly string? _displayName = DisplayName;
@@ -53,7 +51,6 @@ public sealed record GameItemEntry(ItemId Id, string DisplayName, string? Englis
 /// UiKit's <c>UiItemPicker</c> draws one. Empty until the game's data is read (a few seconds after the game starts;
 /// <see cref="Ready"/>); any thread, never waits. Since 0.2.0-dev.32.24.
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public static class GameItemCatalog
 {
     private sealed record Built(GameItemEntry[] All, GameItemEntry[] Named, Dictionary<uint, GameItemEntry> ById, string Language,
@@ -205,6 +202,12 @@ public static class GameItemCatalog
 
     private static bool Has(string? text, string word) =>
         text is not null && CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, word, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
+    /// <summary>The test kit: its items changed, so the list is made again at the next ask.</summary>
+    internal static void Invalidate()
+    {
+        lock (Gate) _built = null;
+    }
 
     /// <summary>Forgets the list (tests).</summary>
     internal static void ResetForTests()

@@ -36,14 +36,15 @@ internal static class BootLowering
 
     static BootLowering() => BootGeneration.Activated = Activate;
 
-    /// <summary>One author's staged definitions -> the collectors' documents. Request: {"id", "clients", "dir", "staged": [{"kind", "key",
-    /// "json"}]}. Answer: {"ok", "reason"?, "docs": {"assets": [...], "content": [...], "skills": [...]}, "definitions": ["kind/key"],
+    /// <summary>One author's staged definitions -> the collectors' documents. Request: {"id", "clients", "dir", "builtFor", "staged":
+    /// [{"kind", "key", "json"}]}. Answer: {"ok", "reason"?, "docs": {"assets": [...], "content": [...], "skills": [...]}, "definitions": ["kind/key"],
     /// "issues": [{"kind", "key", "code", "reason"}]}. A definition that does not compile refuses the author (ok false, its reason).</summary>
     internal static string LowerOwner(string request)
     {
         var req = JsonNode.Parse(request)!.AsObject();
         var id = (string)req["id"]!;
-        var mod = new ModBlocks(id, 0) { ManifestClients = (string?)req["clients"], BootDirectory = (string?)req["dir"] };
+        var mod = new ModBlocks(id, 0) { ManifestClients = (string?)req["clients"], BootDirectory = (string?)req["dir"],
+            BootBuiltFor = Version.TryParse((string?)req["builtFor"], out var builtFor) ? builtFor : null };
         var shadow = DataFileNames(mod.BootDirectory);
         _dataFiles = shadow;
         var sink = new BootSink();
@@ -95,6 +96,23 @@ internal static class BootLowering
                         sink.Patch(BootDefinitions.VillagerCombatKey(key), JsonNode.Parse((string)s["json"]!)!.AsObject());
                     }
                     catch (JsonException e)
+                    {
+                        return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {e.Message}" }.ToJsonString();
+                    }
+                    definitions.Add($"{kind}/{key}");
+                    continue;
+                }
+                // gameTree (1.0, kiln#389): staged in skills/*.json "gameTree" format; lowered directly to kiln.skills' collector
+                if (kind == BootDefinitions.GameTree)
+                {
+                    try
+                    {
+                        var gt = GameTreeBlock.FromJson((string)s["json"]!);
+                        if (gt.Problem() is { } problem)
+                            return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {problem}" }.ToJsonString();
+                        sink.SkillsDocument(key, gt.ToSkillsDocument(mod.BootDirectory));
+                    }
+                    catch (Exception e) when (e is JsonException or ArgumentException)
                     {
                         return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {e.Message}" }.ToJsonString();
                     }
@@ -251,6 +269,9 @@ internal static class BootLowering
         public void Skills(string key, JsonObject node) =>
             _skills.Add(new JsonObject { ["key"] = key, ["document"] = new JsonObject { ["nodes"] = new JsonArray(node.DeepClone()) } });
 
+        public void SkillsDocument(string key, JsonObject document) =>
+            _skills.Add(new JsonObject { ["key"] = key, ["document"] = document.DeepClone() });
+
         public void Patch(string key, JsonObject document) => _patches.Add(new JsonObject { ["key"] = key, ["document"] = document.DeepClone() });
 
         private JsonObject Doc(JsonObject document) => new() { ["key"] = Next(), ["document"] = document };
@@ -331,9 +352,9 @@ internal static class BootLowering
                     done.Add($"{s.Kind}/{s.Key}");  // written by native collectors at boot: nothing to define at runtime
                     continue;
                 }
-                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.BaseRules or BootDefinitions.VillagerCombat)
+                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.BaseRules or BootDefinitions.VillagerCombat or BootDefinitions.GameTree)
                 {
-                    done.Add($"{s.Kind}/{s.Key}");  // written by kiln.content when the game's resources came up: nothing to define
+                    done.Add($"{s.Kind}/{s.Key}");  // written by native collectors at boot: nothing to define at runtime
                     continue;
                 }
                 try

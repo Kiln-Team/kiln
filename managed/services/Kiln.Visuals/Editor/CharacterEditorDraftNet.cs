@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// A barber draft on a server the player only joined (0.2.0-dev.33.42), over the channel kiln:character_editor v1 (CharacterEditorOpenNet
-// has the channel). The game's half of a draft goes to the server as the game sends it; what the game
+// A barber draft on a server the player only joined (1.0), over the channel kiln:character_editor v1 (CharacterEditorOpenNet
+// has the channel and messages 1 and 2). The game's half of a draft goes to the server as the game sends it; what the game
 // has no place for (a shape, custom parts, a mod's preset, styles and colours) goes here. Nothing is sent for a player no mod
-// drafts for, and nothing to a server without the channel (33.41 and older).
+// drafts for, and nothing to a server without the channel (33.x).
 // Messages (integers little-endian):
 //   3 client -> server  news:    u64 opening (which barber visit, rising), u8 what (1 opened, 2 a draft is staged, 3 none is)
 //   4 client -> server  draft:   u64 opening, 44 bytes the game's customization setup as finished, str the layer (JSON; a draft with a
@@ -123,13 +123,13 @@ internal static class CharacterEditorDraftNet
 
     internal static NetChannel Register(NetChannel channel) => channel
         .Register<EditorBarberNews>(3, EditorBarberNews.Encode, static (ref NetReader r) => EditorBarberNews.Decode(ref r),
-            static (m, ctx) => OnNews(ctx.Sender, m), NetDirection.ToServer)
+            static (m, ctx) => { if (!ctx.OverHiddenLines) OnNews(ctx.Sender, m); }, NetDirection.ToServer)
         .Register<EditorBarberDraft>(4, EditorBarberDraft.Encode, static (ref NetReader r) => EditorBarberDraft.Decode(ref r),
-            static (m, ctx) => OnDraft(ctx.Sender, m), NetDirection.ToServer)
+            static (m, ctx) => { if (!ctx.OverHiddenLines) OnDraft(ctx.Sender, m); }, NetDirection.ToServer)
         .Register<EditorOwnSize>(5, EditorOwnSize.Encode, static (ref NetReader r) => EditorOwnSize.Decode(ref r),
-            static (m, ctx) => OnOwnSize(ctx.Sender, m), NetDirection.ToClient)
+            static (m, ctx) => { if (!ctx.OverHiddenLines) OnOwnSize(ctx.Sender, m); }, NetDirection.ToClient)
         .Register<EditorPresetTiles>(6, EditorPresetTiles.Encode, static (ref NetReader r) => EditorPresetTiles.Decode(ref r),
-            static (m, ctx) => CharacterEditorPresets.OnTiles(ctx.Sender, m), NetDirection.ToClient);
+            static (m, ctx) => { if (!ctx.OverHiddenLines) CharacterEditorPresets.OnTiles(ctx.Sender, m); }, NetDirection.ToClient);
 
     // ---- Joined client ----
 
@@ -433,7 +433,7 @@ internal static class CharacterEditorDraftNet
                 }
                 catch (ArgumentException e) { Log(LogLevel.Warn, $"player {player.Value}: couldn't send the body size: {e.Message}"); }
             }
-            else if (CharacterEditorOpenNet.Now() - since < OwedMs) continue;  // still joining; or its Kiln is older
+            else if (CharacterEditorOpenNet.Now() - since < OwedMs) continue;  // still joining; or it has no Kiln 1.0
             Owed.Remove(player);
         }
     }

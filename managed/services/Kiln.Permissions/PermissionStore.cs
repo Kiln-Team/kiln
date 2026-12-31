@@ -118,20 +118,22 @@ internal static class PermissionStore
         bool changed;
         lock (Lock)
         {
-            if (_displaced is { } copy && !RestoreOriginal(copy)) return;
             var first = !_loaded;
             _loaded = true;
             var serverGroups = ReadServerGroups(out var serverChanged);
             var model = _model;
             var fileChanged = false;
-            _stamp = StampOf(FilePath);
-            if (!File.Exists(FilePath))
+            // A stranded original blocks creating or editing permissions.json, but the server
+            // can still revoke a group while the path is unavailable.
+            var ready = _displaced is not { } copy || RestoreOriginal(copy);
+            _stamp = ready ? StampOf(FilePath) : default;
+            if (ready && !File.Exists(FilePath))
             {
                 _readFailing = false;
                 if (first || _lastText is not null)
                 {
                     var defaults = PermissionModel.Default();
-                    if (Write(defaults))
+                    if (Write(defaults, null, null))
                     {
                         Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
                         model = defaults;
@@ -146,7 +148,7 @@ internal static class PermissionStore
                     }
                 }
             }
-            else
+            else if (ready)
             {
                 string? text = null;
                 try
@@ -199,7 +201,7 @@ internal static class PermissionStore
     public static void Edit(Action<PermissionModel> edit, string what)
     {
         Game.AssertTickThread();
-        // Re-read on an explicit edit. A hand edit can have the same size and timestamp as the previous file.
+        // Read the text before every explicit edit. An editor can preserve both the length and the time.
         Load("file");
         PermissionModel before;
         lock (Lock) before = _model;
@@ -213,31 +215,12 @@ internal static class PermissionStore
                 Backend.Current.Log(0, LogLevel.Warn, $"permissions: the rules changed during {what}. Please try again.");
                 return;
             }
-            // Leave an unreadable, newer, or unprotected hand edit intact. The change still applies in memory.
-            if (_readFailing) written = false;
-            else if (_badText is { } bad)
-                written = SameOnDisk(bad) && KeepBroken(out var backedUp) && Write(m, _lastText, bad, backedUp);
-            else
-                written = Write(m, _lastText, _lastText, null);
+            written = !_readFailing && Write(m, _lastText, _badText);
             _model = m;
         }
         if (written) Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
-        else Backend.Current.Log(0, LogLevel.Warn, $"permissions: {what} (in memory only, may be lost on reload of {FilePath})");
+        else Backend.Current.Log(0, LogLevel.Warn, $"permissions: {what} applies only until the rules are reloaded. Could not save {FilePath}.");
         PostChanged("api");
-    }
-
-    private static bool SameOnDisk(string expected)
-    {
-        try
-        {
-            if (ReadTextOf(FilePath) == expected) return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Backend.Current.Log(0, LogLevel.Error, $"permissions: cannot write {FilePath} without reading it first: {e.Message}");
-        }
-        _stamp = default;
-        return false;
     }
 
     private static void PostChanged(string reason)
@@ -470,45 +453,23 @@ internal static class PermissionStore
         return sb.ToString();
     }
 
-    // Lock held. Copy the original bytes, including any damaged encoding. Never replace an earlier recovery copy.
-    private static bool KeepBroken(out byte[]? backedUp)
-    {
-        backedUp = null;
-        var name = FilePath + ".broken";
-        var copy = name;
-        try
-        {
-            for (var n = 2; File.Exists(copy); n++) copy = $"{name}.{n}";
-            File.Copy(FilePath, copy, overwrite: false);
-            backedUp = File.ReadAllBytes(copy);
-            Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept the invalid hand edit of {FilePath} in {copy}");
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Backend.Current.Log(0, LogLevel.Warn, $"permissions: cannot keep the invalid hand edit in {copy}. Leaving {FilePath} alone: {e.Message}");
-            return false;
-        }
-    }
-
     // File.Replace kept the bytes it actually replaced. Remove the copy only if those are the rules
-    // we edited (or already backed up). Keep a save that arrived after the last disk check, without
-    // overwriting an earlier recovery copy.
-    private static void KeepEdit(string copy, string? source, byte[]? backedUp)
+    // we edited. Keep a mistake or a save that arrived during the edit, without overwriting an older copy.
+    private static void KeepEdit(string copy, string? source)
     {
         try
         {
-            if (backedUp is not null ? File.ReadAllBytes(copy).AsSpan().SequenceEqual(backedUp)
-                : source is not null && File.ReadAllText(copy) == source)
+            if (source is not null && File.ReadAllText(copy) == source)
             {
                 File.Delete(copy);
                 return;
             }
             var first = FilePath + ".broken";
-            var dest = first;
-            for (var n = 2; File.Exists(dest) || Directory.Exists(dest); n++) dest = $"{first}.{n}";
-            File.Move(copy, dest);
-            copy = dest;
+            if (!File.Exists(first) && !Directory.Exists(first))
+            {
+                File.Move(copy, first);
+                copy = first;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // leave the unique copy in place
         Backend.Current.Log(0, LogLevel.Warn, $"permissions: kept a separate copy of the previous file in {copy}. Check it for edits that could not be applied.");
@@ -536,7 +497,7 @@ internal static class PermissionStore
     }
 
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
-    private static bool Write(PermissionModel m, string? source = null, string? expected = null, byte[]? backedUp = null)
+    private static bool Write(PermissionModel m, string? source, string? broken)
     {
         var text = ConfigComments.Keep(Format(m), source, null, out var problem);
         if (problem is not null && !_commentsLost)
@@ -549,7 +510,7 @@ internal static class PermissionStore
         {
             Directory.CreateDirectory(KilnPaths.Config);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            if (expected is not null)
+            if ((broken ?? source) is { } expected)
             {
                 // Leave a save made while the mod supplied its rules in place for the next poll.
                 if (ReadTextOf(FilePath) != expected)
@@ -564,7 +525,7 @@ internal static class PermissionStore
                     if (File.Exists(copy) || (e.HResult & 0xffff) == 1177) RestoreOriginal(copy);
                     throw;
                 }
-                KeepEdit(copy, problem is null && backedUp is null ? source : null, problem is null ? backedUp : null);
+                KeepEdit(copy, problem is null && broken is null ? source : null);
             }
             else File.Move(tmp, FilePath);
             _lastText = text;

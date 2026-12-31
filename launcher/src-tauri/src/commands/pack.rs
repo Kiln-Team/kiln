@@ -8,6 +8,7 @@ use crate::state::{blocking, dirs, game};
 use kiln_manage::modpack::ModpackSource;
 use kiln_manage::modpack::layers;
 use kiln_manage::modpack::pack::{self, BuildRequest, BuiltPack, Instance, PackDiff, PackIndex, PackPreview, UninstallResult, UpdatePlan};
+use kiln_manage::paths::DataDirs;
 use kiln_manage::profile::Profile;
 use kiln_manage::{Error, ErrorCode};
 use std::collections::BTreeMap;
@@ -22,11 +23,25 @@ fn local(source: &ModpackSource) -> Result<(PathBuf, Option<String>), Error> {
     }
 }
 
+/// Runs one piece of work on packs with where their linked mods can be had from, on this very thread. `quick`: at Play.
+/// Whatever reads, installs, updates, repairs or puts a pack or its mods somewhere runs in it; Pack Studio's test and its
+/// saved file don't: both are made from the maker's own Library, and nothing may be fetched for them.
+pub fn with_sources<T>(dirs: &DataDirs, quick: bool, f: impl FnOnce() -> T) -> T {
+    let Some(u) = crate::program::get().mod_updates else { return f() };
+    let mut work = Some(f);
+    let mut result = None;
+    u.with_sources(dirs, quick, &mut || {
+        result = Some(work.take().expect("a pack operation runs only once")());
+    });
+    result.expect("the pack operation must run")
+}
+
 #[tauri::command]
 pub async fn pack_inspect(source: ModpackSource) -> Result<PackPreview, Error> {
     blocking(move || {
         let (p, sha) = local(&source)?;
-        pack::inspect(&dirs()?, &p, sha.as_deref())
+        let d = dirs()?;
+        with_sources(&d, false, || pack::inspect(&d, &p, sha.as_deref()))
     })
     .await
 }
@@ -44,7 +59,9 @@ pub async fn pack_install_to(sink: &Sink, game_id: Option<String>, request: pack
     }
     local(&request.source)?;
     let (d, g) = blocking(move || Ok((dirs()?, game_id.as_deref().map(game).transpose()?))).await?;
-    Ok(spawn_task_to(sink, "pack_install", "Installing a pack".into(), move |p| to_value(pack::install(&d, g.as_ref(), &request, p)?)))
+    Ok(spawn_task_to(sink, "pack_install", "Installing a pack".into(), move |p| {
+        to_value(with_sources(&d, false, || pack::install(&d, g.as_ref(), &request, p))?)
+    }))
 }
 
 #[tauri::command]
@@ -68,7 +85,8 @@ pub async fn pack_lacking(profile_id: String) -> Result<pack::Lacking, Error> {
 pub async fn pack_update_plan(profile_id: String, source: ModpackSource, optional: Option<BTreeMap<String, bool>>) -> Result<UpdatePlan, Error> {
     blocking(move || {
         let (p, sha) = local(&source)?;
-        pack::plan_update(&dirs()?, &profile_id, &p, sha.as_deref(), &optional.unwrap_or_default())
+        let d = dirs()?;
+        with_sources(&d, false, || pack::plan_update(&d, &profile_id, &p, sha.as_deref(), &optional.unwrap_or_default()))
     })
     .await
 }
@@ -83,7 +101,7 @@ pub async fn pack_update(app: AppHandle, request: pack::UpdateRequest) -> Result
     // the launcher's Update (never a start): with the game closed the update and the profile written into the game;
     // while the game runs with the profile, the new mods into the Library and the update queued for the next Play
     Ok(spawn_task(&app, "pack_update", "Updating a pack".into(), move |p| {
-        let r = pack::update_now(&d, &request, &mut game_runs, p)?;
+        let r = with_sources(&d, false, || pack::update_now(&d, &request, &mut game_runs, p))?;
         log_outcome(&request.profile, &r);
         to_value(r)
     }))
@@ -91,7 +109,7 @@ pub async fn pack_update(app: AppHandle, request: pack::UpdateRequest) -> Result
 
 /// Whether a game's process runs (the update's "the game holds the profile" check).
 pub(crate) fn game_runs(g: &kiln_manage::game::GameInstall) -> Result<bool, Error> {
-    Ok(kiln_manage::proc::find_game(g)?.is_some())
+    Ok(kiln_manage::proc::check_game(g)?.is_some())
 }
 
 /// The launcher log's line for an update.
@@ -127,7 +145,7 @@ pub async fn pack_apply_queued(app: AppHandle, game_id: String) -> Result<TaskId
             if !pack::games_of(&d, &pid)?.iter().any(|g| g.id == game_id) {
                 continue;
             }
-            let r = pack::apply_queued(&d, &pid, &mut game_runs, p)?;
+            let r = with_sources(&d, true, || pack::apply_queued(&d, &pid, &mut game_runs, p))?;
             log_outcome(&pid, &r);
             out.push(r);
         }
@@ -137,7 +155,14 @@ pub async fn pack_apply_queued(app: AppHandle, game_id: String) -> Result<TaskId
 
 #[tauri::command]
 pub async fn pack_undo(profile_id: String) -> Result<Profile, Error> {
-    blocking(move || pack::undo(&dirs()?, &profile_id)).await
+    blocking(move || {
+        let dirs = dirs()?;
+        match crate::program::get().mod_updates {
+            Some(u) => u.undo_pack(&dirs, &profile_id),
+            None => pack::undo(&dirs, &profile_id),
+        }
+    })
+    .await
 }
 
 #[tauri::command]

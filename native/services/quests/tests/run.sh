@@ -3,6 +3,6 @@
 # these as a step of its own (pipeline/checks/native.toml). A new test goes into a part, not here.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-for part in packs_test host_test share_test summon_room_test summon_staff_test local_journal_test; do
+for part in packs_test host_test share_test summon_room_test summon_staff_test local_journal_test local_npc_dialogue_test; do
     "$here/$part.sh"
 done

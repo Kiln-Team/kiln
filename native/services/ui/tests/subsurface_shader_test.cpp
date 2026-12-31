@@ -107,6 +107,11 @@ VkResult compute(VkDevice, VkPipelineCache, uint32_t n, const VkComputePipelineC
 }
 VkResult graphics(VkDevice, VkPipelineCache, uint32_t n, const VkGraphicsPipelineCreateInfo* infos,
                   const VkAllocationCallbacks*, VkPipeline* out) {
+    if (n == 2 && (infos[0].flags & VK_PIPELINE_CREATE_EARLY_RETURN_ON_FAILURE_BIT)) {
+        assert(tag(infos[0].pStages[0].module) == other);
+        assert(!out[0] && !out[1]);
+        return VK_ERROR_UNKNOWN;  // only the unrelated first pipeline was attempted
+    }
     if (n == 2) assert(infos[1].pStages[0].module == infos[0].pStages[0].module);
     return pipeline(n, infos[0].pStages[0].module, out);
 }
@@ -371,6 +376,21 @@ const Case cases[]{
         build(m, true);
         assert(pipes.back() == glow && tag(make(model)) == glow);
     }},
+    {"unattempted-mark", [] {
+        start();
+        VkPipelineShaderStageCreateInfo stages[2]{};
+        stages[0].module = make(other);
+        stages[1].module = make(model);
+        assert(tag(stages[1].module) == combined);
+        VkGraphicsPipelineCreateInfo infos[2]{};
+        infos[0].flags = VK_PIPELINE_CREATE_EARLY_RETURN_ON_FAILURE_BIT;
+        for (unsigned i = 0; i < 2; ++i) infos[i].stageCount = 1, infos[i].pStages = &stages[i];
+        VkPipeline out[2]{};
+        assert(mesh_glow_create_graphics_pipelines(models, device, {}, 2, infos, nullptr, out) == VK_ERROR_UNKNOWN);
+        assert(!fs::exists(root / disabled) && !fs::exists(root / "mesh-glow-patch.off"));
+        build(stages[1].module, true);
+        assert(pipes.back() == combined);
+    }},
     {"both-pipelines", [] {
         deny_pipes = {combined, glow};
         start();
@@ -490,6 +510,8 @@ const Case cases[]{
 
 namespace kui {
 const KilnApi* g_api = nullptr;
+bool vk_install() { return true; }
+uint64_t vk_presents() { return 0; }
 void logf(int, const char* fmt, ...) {
     if (std::strstr(fmt, "light under the skin")) ++lines;
 }

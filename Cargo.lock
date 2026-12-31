@@ -2634,7 +2634,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-cli"
-version = "0.2.0-dev"
+version = "1.0.4-dev"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2656,10 +2656,11 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher"
-version = "0.2.0-dev"
+version = "1.0.4-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
+ "kiln-launcher-runtime",
  "kiln-launcher-update",
  "kiln-manage",
  "kiln-stamp",
@@ -2674,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher-lib"
-version = "0.2.0-dev"
+version = "1.0.4-dev"
 dependencies = [
  "arboard",
  "bytes",
@@ -2704,12 +2705,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "kiln-launcher-update"
-version = "0.2.0-dev"
+name = "kiln-launcher-runtime"
+version = "1.0.4-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
  "kiln-manage",
+ "kiln-runtime-fetch",
+ "serde_json",
+ "tauri",
+]
+
+[[package]]
+name = "kiln-launcher-update"
+version = "1.0.4-dev"
+dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-manage",
+ "kiln-mod-updates",
  "serde",
  "serde_json",
  "tauri",
@@ -2718,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-manage"
-version = "0.2.0-dev"
+version = "1.0.4-dev"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -2765,12 +2779,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-mod-updates"
+version = "1.0.4-dev"
+dependencies = [
+ "base64 0.23.1",
+ "kiln-manage",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "unicode-normalization",
+ "zip",
+]
+
+[[package]]
+name = "kiln-runtime-fetch"
+version = "1.0.4-dev"
+dependencies = [
+ "kiln-manage",
+ "kiln-stamp",
+ "serde",
+ "serde_json",
+ "tar",
+ "zip",
+ "zstd",
+]
+
+[[package]]
 name = "kiln-stamp"
-version = "0.2.0-dev"
+version = "1.0.4-dev"
 
 [[package]]
 name = "kilnctl"
-version = "0.2.0-dev"
+version = "1.0.4-dev"
 dependencies = [
  "anyhow",
  "clap",

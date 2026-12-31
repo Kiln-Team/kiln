@@ -20,6 +20,9 @@ import { cancelStep, elapsed, useServerFlow, useServerFlows, type Flow } from ".
 import { startStep, startTrack, startView } from "./startProgress";
 import { hasKiln, runnerLabel, sk, useDeployDialog, useServer, useServerStatus, type ServerModX } from "./serverApi";
 import { ServerFolder } from "./ServerFolder";
+import { ServerJoin } from "./ServerJoin";
+import { DuplicateServer, canDuplicate, useDuplicate } from "./DuplicateServer";
+import { CrashSkipNotice } from "../../shell/CrashSkipNotice";
 import { kilnUpdateFor, shortKiln } from "./kilnUpdate";
 import { alwaysLocal, offerHere, webPanelLines, webPanelOf } from "./webPanel";
 import { useT } from "../../i18n";
@@ -84,13 +87,16 @@ function Starting({ id, flow, panel }: { id: string; flow: Flow | undefined; pan
   const cook = st.data?.cook;
   const cookSince = cook?.sinceMs;
   const cooking = cookSince != null || task?.stage === "cooking" || step?.stages?.some((s) => s.id === "cooking");
-  const track = startTrack({ cooking, runner: s?.runner ?? "kilnctl", remote, onWindows: WIN, restart: flow?.kind === "restart" });
+  const stages = step?.stages?.map((s) => s.id) ?? [];
+  const inServer = (cookSince != null && st.data?.pid != null) ||
+    (stages.includes("process") && stages.lastIndexOf("cooking") > stages.indexOf("process"));
+  const track = startTrack({ cooking, inServer, runner: s?.runner ?? "kilnctl", remote, onWindows: WIN, restart: flow?.kind === "restart" });
   const last = st.data?.lastStartS ?? null;
-  // started outside the launcher (kilnctl, another launcher): only "loading the world" is known
+  // A cook reported by the server is visible even when another program started it.
   const v = startView(flow, task, now, { track, cookSince, lastStartS: last, uptimeS: st.data?.uptimeS });
   const at = track.indexOf(v.stage);
   const stopping = v.stage === "stopping";
-  const took = now - v.since;
+  const took = Math.max(0, now - v.since);
   const newest = step?.lines[step.lines.length - 1]?.text;
   const name = s?.name ?? id;
   const label = (x: string) => t(`servers.overview.stage.${x}`);
@@ -197,6 +203,8 @@ function Steady({ id, panel }: { id: string; panel: ReactNode }) {
         </Banner>
       )}
       {panel}
+      {/* (1.0) the mods this server's starts skip after a crash, each with Try again */}
+      {!remote && <CrashSkipNotice target={{ server: id }} />}
       {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
       {!noKiln && <BuildPackNote pack={featureRead(st).data?.pack} />}
       {/* the only keyed child here: a second sibling keyed by the id keeps stale copies of it in the page */}
@@ -224,7 +232,13 @@ function Steady({ id, panel }: { id: string; panel: ReactNode }) {
         </div>
       </dl>
       {/* (0.2.0-dev.32.25) where the server's files are */}
-      <div className="k-sov-folder"><ServerFolder server={s} /></div>
+      <div className="k-sov-folder"><ServerFolder server={s} />
+        {/* (1.0.0) a second server from this one, to try mods on; it may run */}
+        {s && canDuplicate(s) && <Button size="s" variant="ghost" disabled={busy} onClick={() => useDuplicate.getState().open(s)} data-testid="server-duplicate">{t("servers.duplicate.menu")}</Button>}
+      </div>
+      <DuplicateServer />
+      {/* (1.0.0) what players type to join: a server on this PC */}
+      {s && !remote && s.dir && <ServerJoin id={id} running={running} />}
       <nav className="k-slinks" aria-label={t("servers.overview.sections")}>
         <NavLink className="k-slink" to={`${base}/console`}><b>{t("shell.serverNav.console")}</b><span>{running ? t("servers.overview.link.consoleLive") : t("servers.overview.link.consoleLast")}</span></NavLink>
         <NavLink className="k-slink" to={`${base}/admin/players`}><b>{t("shell.serverNav.players")}</b><span>{players != null ? t("servers.head.online", { count: players }) : t("servers.overview.link.playersOff")}</span></NavLink>

@@ -36,10 +36,12 @@ int main() {
     void* first = site + 24;
     void* other = site + 25;
     memcpy(site + 16, &first, sizeof first);
+    s->chained = true;
     unreadable = site + 16;
-    assert(ReadDestination(site, s->saved) == nullptr);
+    assert(LedTo(*s) == nullptr);
     unreadable = nullptr;
-    assert(ReadDestination(site, s->saved) == first);
+    assert(LedTo(*s) == first);
+    s->chained = false;
     s->base = first;
     memcpy(site + 16, &other, sizeof other);
     assert(Place(std::move(s)) == nullptr && g_slots.empty());

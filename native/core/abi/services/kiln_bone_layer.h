@@ -45,7 +45,7 @@ enum {
     KILN_BONE_STATUS_TAPPED = 1u << 2,      /* the pose tap is in */
     KILN_BONE_STATUS_HOOKED = 1u << 3,      /* the matrices hook is in */
     KILN_BONE_STATUS_FAULTED = 1u << 4,     /* a read or write in the game faulted: nothing is drawn any more */
-    KILN_BONE_STATUS_PREVIEW = 1u << 5,     /* visuals.body_preview is available (since 0.2.0-dev.33.42) */
+    KILN_BONE_STATUS_PREVIEW = 1u << 5,     /* visuals.body_preview is available (since 1.0) */
 };
 
 /* One .kbclip file's bytes (tools/modelcook/cook/clips.py; read by native/services/visuals/bone_clip_core.h). */
@@ -128,15 +128,15 @@ typedef struct KilnBoneLayerApi {
     KilnResult (KILN_CALL* proportions)(KilnOwner owner, uint32_t entity, const KilnBoneSizeRow* rows, uint32_t count,
                                         uint32_t row_size);
     KilnResult (KILN_CALL* status)(KilnBoneStatus* out);
-    /* 1.0's row; no managed mirror in this release: copies nothing and always returns 0. There it copies a watched player's
-     * complete render pose: room for capacity 4x4 matrices, the number copied, zero while waiting. */
+    /* Since 1.0. Client-side local outline only. Copy a watched player's complete render pose.
+     * matrices has room for capacity 4x4 matrices. Returns the number copied, zero while waiting.
+     * With matrices NULL, stop that watch. Other bone readers are independent. */
     uint32_t (KILN_CALL* silhouette)(uint32_t entity, double* position, float* rotation, float* scale,
                                      float* matrices, uint32_t capacity);
-    /* Since 0.2.0-dev.33.42 (mod API 0.2.82). The shape of the figure in the game's own character preview: the barber's, the
-     * character creator's and the inventory's, which are one preview at a time. height: the whole figure's size about its
-     * feet, over 0, up to 1000. rows: as for proportions. The last call wins and leaves with its owner; height 1 and count 0
-     * take the shape away, and with it everything Kiln has in that preview. Kiln's own previews are not touched. Needs no
-     * world: it works in the main menu. */
+    /* Since 0.2.0-dev.33.42. The shape of the figure in the game's own character preview: the barber's, the character creator's and the
+     * inventory's, which are one preview at a time. height: the whole figure's size about its feet, over 0, up to 1000. rows:
+     * as for proportions. The last call wins and leaves with its owner; height 1 and count 0 take the shape away, and with
+     * it everything Kiln has in that preview. Kiln's own previews are not touched. Needs no world: it works in the main menu. */
     KilnResult (KILN_CALL* preview)(KilnOwner owner, float height, const KilnBoneSizeRow* rows, uint32_t count,
                                     uint32_t row_size);
     /* Since 0.2.0-dev.33.45. Body shape for one main-menu character-selection save slot (u16 slot id from

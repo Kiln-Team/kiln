@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import {
   Activity, Anvil, BellOff, BookOpen, Boxes, Cog, Compass, CopyPlus, DatabaseBackup, Eraser, FilePlus, FileText, Flame, FolderOpen,
-  Gamepad2, Gem, Hammer, HardDrive, History, Layers, Play, RefreshCw, ScanSearch, Search, Send, Server, ShieldAlert, Sparkles,
+  Gamepad2, Gem, Hammer, HardDrive, History, Layers, LayoutGrid, Play, RefreshCw, ScanSearch, Search, Send, Server, ShieldAlert, Sparkles,
   Stethoscope, ToggleLeft, ToggleRight, Users, UsersRound, Wrench,
 } from "lucide-react";
 import * as api from "../api/commands";
@@ -17,6 +17,7 @@ import type { ProfileSummary } from "../api/commands";
 import { invalidateGame, qk, showActive, useActiveProfile, useGame, useLibrary, useNexusEnabled, useProfiles, useSettings } from "../api/hooks";
 import { useT } from "../i18n";
 import { GROUPS, sectionTitle } from "../pages/settings/model";
+import { morePages, nexusName, usePageHere } from "../modInstall";
 import { openSendReport, useShown as useCommunityShown } from "../community/state";
 import { useCrucibleOn } from "../crucible/state";
 import { Button, toast } from "../ui";
@@ -124,6 +125,8 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
   const mods = useMods(game ?? null);
   const settings = useSettings();
   const nexus = useNexusEnabled();
+  const pageHere = usePageHere();
+  const browse = pageHere("browse");
   const community = useCommunityShown();
   const crucible = useCrucibleOn();
   const newLook = useNewLook();
@@ -369,6 +372,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
     addPage("saves", t("nav.saves"), t("saves.title"), "/saves", <HardDrive />, "worlds characters backups archive");
     addPage("editor", t("nav.editor"), t("nav.editor"), "/editor", <Wrench />, "save editor inventory gear skills");
     addPage("servers", t("nav.servers"), t("nav.servers"), "/servers", <Server />, "dedicated admin console map");
+    addPage("datapacks", t("studio.datapack.title"), t("studio.datapack.lead"), "/studio?datapack=list", <Boxes />, "data pack datapack .kiln");
     if (crucible) addPage("studio", t("studio.nav"), t("studio.nav"), "/studio", <Boxes />, "pack studio crucible modpack");
     addPage("doctor", t("nav.doctor"), t("newLook.toolsDesc.health"), "/doctor", <Stethoscope />, "diagnostics repair fix health");
     addPage("logs", t("nav.logs"), t("newLook.toolsDesc.logs"), "/logs", <FileText />, "crash report kiln.log ticks");
@@ -376,7 +380,9 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
     addPage("conflicts", t("nav.conflicts"), t("newLook.toolsDesc.conflicts"), "/conflicts", <ShieldAlert />, "registry gates hooks");
     addPage("order", t("mods.tabs.order"), t("newLook.toolsDesc.order"), "/mods/order", <Activity />, "load order boot phase");
     addPage("engines", t("mods.tabs.engines"), t("newLook.toolsDesc.engines"), "/mods/engines", <Compass />, "emf eml shroudforge xhl greeneye");
-    if (nexus) addPage("catalog", t("nav.catalog"), t("newLook.toolsDesc.catalog"), "/catalog", <BookOpen />, "nexus browse download");
+    if (nexus) addPage("catalog", nexusName() ?? t("nav.catalog"), t("newLook.toolsDesc.catalog"), "/catalog", <BookOpen />, "nexus browse download");
+    // (pages only some builds have, ../modInstall)
+    for (const p of morePages().filter((x) => pageHere(x.id))) addPage(p.id, p.label, p.label, p.to, <LayoutGrid />, "mods modpacks install download");
     if (community) addPage("community", t("community.nav"), t("newLook.toolsDesc.community"), "/community", <Users />, "discord support news");
     addPage("settings", t("nav.settings"), t("nav.settings"), "/settings", <Cog />, "preferences options config");
     addPage("about", t("nav.about"), t("about.tagline"), "/about", <Sparkles />, "version credits licenses");
@@ -448,8 +454,12 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
       });
     }
 
-    // Installed library mods: open the mod on Play, its row picked and its inspector open
+    // Installed library mods: open the mod on Play, its row picked and its inspector open. A settings part is in its
+    // mod's entry (the Mods list's pairing), found by either's name or id.
     for (const m of lib.data ?? []) {
+      const key = `${m.kind}/${m.id}`;
+      if (mods.rows.some((r) => r.key === key && r.pairedInto)) continue;
+      const part = mods.rows.find((r) => r.pairedInto === key);
       const name = m.name || m.id;
       items.push({
         id: `mod:${m.kind}:${m.id}`,
@@ -459,7 +469,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
         showSub: true,
         desc: m.versions[0]?.version ? `v${m.versions[0].version}` : m.id,
         badge: badge.mod,
-        keywords: `mod ${m.id} ${m.kind}`,
+        keywords: `mod ${m.id} ${m.kind}` + (part ? ` ${part.id} ${part.name}` : ""),
         icon: <ModIcon kind={m.kind} entry={iconRef(m.kind, m, null)} />,
         run: () => go(`/?filter=${encodeURIComponent(name)}&inspect=${encodeURIComponent(`${m.kind}/${m.id}`)}`),
       });
@@ -505,7 +515,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
     }
 
     return items;
-  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.paired, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, browse, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.paired, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recentGroup = t("newLook.palette.groupRecent");
   // (33.12 Round 4 E2) a forge secret, typed exactly (in English or the player's language): never in the empty list, never

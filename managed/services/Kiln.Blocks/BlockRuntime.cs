@@ -156,6 +156,12 @@ internal static class BlockRuntime
         }
     }
 
+    /// <summary>The equipment pass runs from now on (a worn cloak's programs: CloakRuntime.cs).</summary>
+    internal static void EnsureTick()
+    {
+        lock (Gate) _tick ??= BlocksBridge.AddTick("kiln blocks", OnTick);
+    }
+
     /// <summary>The weapons as they are, in a copy the equipment pass keeps until one is added or taken away.</summary>
     internal static IReadOnlyDictionary<uint, (Guid Program, string Name)> WeaponsNow()
     {
@@ -616,6 +622,7 @@ internal static class BlockRuntime
     {
         if (step % 6 != 2 || !Spawn.WorldRunning) return;
         CheckProgramWorld(Lifecycle.ServerSession);
+        CloakRuntime.Pump();
         var weapons = WeaponsNow();
         if (weapons.Count == 0 && Running.Count == 0) return;
         var seen = SeenWeapons;
@@ -638,7 +645,11 @@ internal static class BlockRuntime
                 if (!Running.ContainsKey(key) && Starting.Add(key)) _ = Start(actor, key, w.Program, w.Name);
             }
         }
-        Sweep(Running, seen, Alive, static e => Spawn.DestroyIfAlive(e));
+        Sweep(Running, seen, Alive, e =>
+        {
+            // A missing incarnation may leave IsAlive true. Destruction requires a positive match.
+            if (RefOf(e.Id) == e) Spawn.Destroy(e.Id);
+        });
     }
 
     /// <summary>The programs of weapons no longer held go, the live ones destroyed (never an entity that has the id now);
@@ -676,6 +687,7 @@ internal static class BlockRuntime
         _programWorld = session;
         Starting.Clear();
         Running.Clear();
+        CloakRuntime.ResetWorld();
     }
 
     private static bool Alive(EntityRef r)

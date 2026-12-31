@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "programs": {
+    "land": {
+      "flags": ["system", "hostOnly"],
+      "eventsOut": ["StopFlyingEvent"]
+    }
+  }
+}

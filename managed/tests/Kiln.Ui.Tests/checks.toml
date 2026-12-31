@@ -19,6 +19,7 @@ reads = [
     "schema/examples/state-graphics.json",
     "schema/examples/vendor-receipt.json",
     "schema/fixtures/mod-icons/**",
+    "schema/fixtures/mod-pairs.json",
     "schema/fixtures/sfi/**",
     "schema/fixtures/shroudforge/**",
     "tools/ui-preview/game_glyphs.json",

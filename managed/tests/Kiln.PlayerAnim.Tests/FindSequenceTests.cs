@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// ActorAnimations.FindSequence reads back what DefineSequence
+// Kiln 1.0, contract section 5 ("every do has a get"): ActorAnimations.FindSequence reads back what DefineSequence
 // declared (state, duration) and whether the game serves the sequence (kiln.playeranim's sequence_asset, as Play asks it).
 using System.Reflection;
 using System.Runtime.CompilerServices;

@@ -14,7 +14,6 @@
 #include "../combat_internal.h"
 #include "../guard_events.h"
 #include "services/kiln_world.h"
-#include "../../world/kiln_world_slots_internal.h"
 
 namespace kc {
 Engine E;
@@ -275,7 +274,7 @@ int main() {
     api.register_program = [](KilnOwner owner, const KilnProgramDesc* d, KilnHandle* out) -> KilnResult {
         ++calls;
         CHECK(owner == g_owner && d->each == &guard_each);
-        CHECK(d->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
+        CHECK(d->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS));
         if (full) return KILN_ERR_UNAVAILABLE;
         hit_slot = parry_slot = -1;
         for (uint32_t i = 0; i < d->events_in.count; ++i) {

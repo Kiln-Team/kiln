@@ -102,19 +102,40 @@ what it says.
   cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
   cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
   Kiln or cook-tool version. Without a game, as on a build server, only the recipe's own check decides, so the cooked
-  files that came with the mod stay. `--force`: every recipe, after a game update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+  files that came with the mod stay. `--force`: every recipe, after a game update; `--no-cache`: skip the local per-model
+  cache (`KILN_MODEL_CACHE=0`). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
   system. `--check` works without a zstd decoder, as do sound and animation steps
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.
-- **Dedicated servers** started by the launcher or `kilnctl` cook due mods automatically before the game runs.
-  The cook reads the server's profile and allowed drop-ins, skips disabled and client-only mods and uses the same
-  tools, identities and receipts as a manual server cook. An unchanged failure warns without repeating the work.
-  To retry after a fix, or when starting the server executable directly, stop it and use
-  `kiln cook <server>/kiln/mods/<mod> --game <server> --force` (use `<mod>.kiln` for a package).
-  See [Mods on the server](../dedicated-servers.md#mods-on-the-server).
+- **A dedicated server (since 1.0)** checks recipes before plugins load. The server pack includes Python
+  in `kiln/cooktools/python.zip`. Only a due cook needs Python. Kiln checks the archive's SHA-256 before
+  unpacking a private copy for that start. The server cooks a working copy of each mod, checks receipts
+  and publishes one mod at a time. If interrupted during replacement, Kiln restores that mod's old files
+  on the next start. A finished mod stays current. For failures and hosts that block starting programs,
+  see [dedicated servers](../dedicated-servers.md#mods-on-the-server).
+
+  All settings in `kiln/config/cook.json` are optional. Set `"enabled": false` to disable automatic cooking.
+  To use your own Python 3.10 or newer with zstd, set an absolute path in `KILN_PYTHON` or `"python"`.
+  Kiln checks those first, then `kiln/python/`, an existing `kiln/cook/python.zip`, the shipped archive,
+  a previously downloaded copy and system `PATH` outside the game and mod folders. Only `"download": true`
+  allows a last attempt to fetch the pinned zip from python.org.
+
+  By default the whole cook has no time limit. A tool silent for `quietTimeoutSeconds` (default 300) stops.
+  A positive `timeoutSeconds` limits the whole run. Interrupted cooks retry on restart. The server shares
+  cook slots with the launcher. `maxJobs` limits concurrent mods. Large animation recipes can use spare
+  slots for additional Python processes within the same memory budget. A Windows job limits each mod's
+  cook to 2 GiB by default where supported. Use `memoryLimitMb` to change this. Kiln also checks free memory.
+  For local starts, the launcher or `kilnctl` checks the server's mods before starting the game.
+  It can use compiled tools. The server skips work that is already current. If you have a server
+  `cook.json` or Kiln needs to restore an interrupted cook, the 1.0 server handles the cook itself.
+- **Manual cooking** is optional on 1.0. With the server stopped, run
+  `kiln cook <server>/kiln/mods/<mod> --game <server>` with the SDK command above. For a package, use
+  `<id>.kiln` in place of `<mod>`. Kiln puts the results in the server's unpacked copy and leaves the
+  package unchanged. Add `--force` to retry after a fix. On 33.x, use the updated launcher or `kilnctl`
+  or cook by hand after mod or game updates.
 
 The cook tools run by hand (`python3 tools/modelcook/modelcook.py ...`) write no receipt: what they make is for a
 development server with `"cooked": "any"`, or is cooked again through Kiln.
@@ -124,30 +145,34 @@ development server with `"cooked": "any"`, or is cooked again through Kiln.
 A mod with many model steps or many clips cooks them faster since 0.2.0-dev.33.28, and nothing about what is written
 changes: the cooked files, `assets/assets.json`, the report and the error of a failing step are the same.
 
-- **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
+- **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"shapedInPose"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
-  the first.
-- **Unchanged models are kept in a local cache across cooks.** A cook can reuse a model when its sources,
-  materials, options, skeleton, platform, tools and game build still match. It prints how many it reused.
-  The cache usually lives in `%LOCALAPPDATA%\Kiln\model-cache` on Windows or `~/.cache/kiln/model-cache` on Linux.
-  When set, `KILN_DATA_DIR` or `KILN_OUT` takes precedence. Set `KILN_MODEL_CACHE` to choose a folder or
-  `KILN_MODEL_CACHE_MB` to change the 1024 MiB limit. Older entries are removed first.
-  Use `kiln cook --force --no-cache` to cook every step from scratch, or set `KILN_MODEL_CACHE=0` to disable the cache.
-- **Kiln packs model vertices and indices in compiled code.** Since 0.2.0-dev.33.42 (mod API 0.2.82) this includes models
-  with bone chains, their own or a bone set's, and models with blend shapes. If the helper fails, the cook logs the
-  fallback and finishes those models in Python.
-- **Python makes the whole model** when it has cloth, more than four bones per vertex (`JOINTS_1`), sparse accessors other
-  than those of blend shapes, more than 1,000,000 vertices in all its levels, or more than 4,000,000 when each blend shape
-  counts its vertices again. That takes many times as long, so keep cloth in a small model of its own, and export with at
-  most four bones per vertex.
-- **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
-  model helpers, and the clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
+  the first. Looks that make different parts transparent (a block of `"kind": "transparent"`) have a mesh each.
+- **Unchanged models are kept in a local cache across cooks.** When one model or clip of a mod changes, models whose
+  source files, materials, options, skeleton, tool version, Kiln version, platform and game layouts still match are
+  copied from the cache instead of cooked again, with the same bytes as a full cook. The cache lives outside the mod
+  folder (`%LOCALAPPDATA%\Kiln\model-cache` on Windows, `~/.cache/kiln/model-cache` on Linux, or under
+  `KILN_DATA_DIR` / `KILN_OUT`), prints `modelcook: N of M model(s) from cache` when hits are reused, and prunes its
+  oldest entries automatically above 1024 MiB (`KILN_MODEL_CACHE_MB`). Pass `--no-cache` to `kiln cook` or
+  `modelcook.py`, or set `KILN_MODEL_CACHE=0`, to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
+- **Kiln makes rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
+  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Since 0.2.0-dev.33.42 this includes
+  models with bone chains, their own or a bone set's, and models with blend shapes. Since 1.0 it includes
+  models with `"shapedInPose"` too. If a
+  batch fails or takes more than two minutes, the log says so in one line and Python repeats the work. There is no
+  extra program to install. A dedicated server still uses Python.
+- **Python makes the whole model** when it has cloth, a transparent surface, more than four bones per vertex
+  (`JOINTS_1`), sparse accessors other than those of blend shapes, more than 1,000,000 vertices in all its levels, or
+  more than 4,000,000 when each blend shape counts its vertices again.
+  That takes many times as long, so keep cloth in a small model of its own, and export with at most four bones per
+  vertex.
+- **Different meshes are made side by side.** Every cook running for this user (parallel mod cooks,
+  model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
   when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
-  Play waits. Memory is checked before every new helper, helpers yield between pieces when another cook waits or when
-  background free memory drops below reserve. Small mods skip the Python worker pool. In a container its own limits count, not the
-  machine's. If a helper cannot be started, the cook makes the models one after the other; one that dies, or does not
-  answer for four minutes, leaves its models to the cook.
+  Play waits. Kiln checks free memory before adding workers and returns their places after each batch.
+  In a container its own limits count. When running on its own, Python can also share the work among helper
+  processes. It takes over from a missing helper or one that stops answering for four minutes.
 - **Kiln checks sounds in batches.** Each batch holds at most one decoded sound per worker. Streamed tracks wait
   in a temporary file until the output paths have passed their checks. If the compiled check fails, the cook logs
   the fallback and verifies the remaining sounds in Python.
@@ -173,12 +198,22 @@ While it works, a cook with several models or clips prints a line before each: `
 ## For authors
 
 - Ship the recipe, the sources and the manifest the cook writes (`assets/assets.json`, with `--update-manifest`, which
-  `kiln build` and `kiln cook` pass). Never ship `assets/cooked`: `kiln pack` leaves it out. You can list a cooked file under
-  a second id beside the cook's own entry: later cooks leave that entry alone.
+  `kiln build` and `kiln cook` pass). Never ship `assets/cooked`: `kiln pack` leaves it out.
+- **Client-only assets on dedicated servers (since 1.0):** `model` (non-body), `worn`, `region`, `boneSet`, `boneClip`,
+  `icon`, `texture`, `sound`, and `cue` entries are skipped on dedicated servers without refusing the mod (`kiln.assets`
+  skips `RenderModel`, `RenderMaterialResource`, `RenderTextureResource`, `UiTextureResource`, `SoundResource`,
+  `SoundContainerResource`, and blobs used only by them). Non-48 kHz WAV, FLAC, OGG, and MP3 sources cook cleanly on
+  servers without `kiln-soundcook.exe` (skipping client-only `.sound.bin`/`.qoa`/`.cue.bin` while still writing
+  `audio.json` and any `voiceover` `.vo.bin`, with WAV/FLAC/OGG duration probed for narration). Pure mod-authored
+  binaries that contain no game data can be placed outside `assets/cooked/` (for example `assets/prebuilt/`) and listed
+  in `assets/assets.json` (which works under `"cooked": "local"` too).
+- A file of your own for the same resource goes after the cook's entry in `assets/assets.json`: the later entry wins, the
+  cook keeps that order, and `kiln lint` names the second entry (KL309). You can also list a cooked file under a
+  second id beside the cook's own entry: later cooks leave that entry alone.
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to
   your game's `kiln/mods` copies files your cook made, which are this machine's. Deploying to a server copies files
   cooked from your client: the server warns about them (`"warn"`) or does not load them (`"local"`), and `kiln deploy`
-  says so, until a managed start cooks the mod or you run `kiln cook <deployed folder> --game <server>`.
+  says so, until the server cooks the mod or you run `kiln cook <deployed folder> --game <server>`.
 - **A common mistake: a recipe that only cooks on your PC.** A step names a source file (`"gltf": "local/heavy.gltf"`,
   a texture, a sound) that is on your machine but not in what you ship: it lies outside the mod folder, in a folder your
   pack leaves out, or it was never built from your art files. Your own cook finds it, so the mod looks finished. On

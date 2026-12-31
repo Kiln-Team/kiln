@@ -1,0 +1,10 @@
+{
+  "id": "mixed-effects",
+  "name": "Mixed effects",
+  "version": "1.0.0",
+  "apiVersion": "1.0",
+  "entryAssembly": "MixedEffects.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT"
+}

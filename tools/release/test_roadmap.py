@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -65,6 +66,23 @@ class LiveSource(unittest.TestCase):
         text = LIVE_SOURCE.read_text(encoding="utf-8")
         self.assertEqual(roadmap.dump(json.loads(text)), text)
         roadmap.validate(json.loads(text))
+
+
+class FinalZeroApi(unittest.TestCase):
+    """Kiln 1.x loads a mod that asks for a bare 0.x mod API up to the recorded last one (Kiln.Host's ApiRequirement.cs, semver.rs and
+    this fixture, which their own tests keep equal). A 0.x release that raises the API has to raise that number here too."""
+
+    def test_the_last_zero_api_is_not_older_than_any_0x_release_here(self):
+        root = HERE.parent.parent
+        final = json.loads((root / "schema/fixtures/semver/api-requirement.json").read_text(encoding="utf-8"))["finalZeroApi"]
+        if final is None:
+            self.skipTest("the mod API is still 0.x")
+        number = lambda v: tuple(map(int, v.split(".")))
+        apis = {f.stem: tomllib.loads(f.read_text(encoding="utf-8")).get("api", "") for f in (root / "docs/kiln/release-notes").glob("0.*.toml")}
+        newest = max((v for v in apis if apis[v].startswith("0.")), key=lambda v: number(apis[v]))
+        self.assertGreaterEqual(number(final), number(apis[newest]),
+                                f"{newest} has mod API {apis[newest]}: Kiln 1.x would refuse its mods until ApiRequirement.FinalZeroApi, "
+                                "semver.rs FINAL_ZERO_API and api-requirement.json name it")
 
 
 class Format(unittest.TestCase):
@@ -792,6 +810,18 @@ class MonorepoDeploy(unittest.TestCase):
         self.assertEqual(self.deploy(fake), 0)
         self.assertFalse([c for c in fake.calls if "commit" in c], "nothing new to commit")
         self.assertIn(["bash", "ops/deploy.sh"], fake.calls)
+
+    def test_an_undeployed_refresh_of_the_plans_copy_goes_live_with_a_release(self):
+        fake = self.fake(self.behind("site/" + roadmap.PLAN_FILE + "\n"))
+        self.assertEqual(self.deploy(fake), 0)
+        commit = next(c for c in fake.calls if "commit" in c)
+        self.assertNotIn(roadmap.PLAN_FILE, " ".join(commit), "the release writes its own file only")
+        self.assertIn(["bash", "ops/deploy.sh"], fake.calls)
+        # a build that changes the copy still stops: only a person refreshes it
+        (self.site / roadmap.SITE_FILE).write_bytes(SOURCE.read_bytes())
+        status = iter([(0, ""), (0, f" M site/{roadmap.PLAN_FILE}\n")])
+        with self.assertRaisesRegex(roadmap.RoadmapError, "kilnRoadmapPlan"):
+            self.deploy(self.fake({("git", "status", "--porcelain"): (0, lambda: next(status)[1])}))
 
     def test_a_failed_deploy_names_the_site_in_its_retry(self):
         with self.assertRaisesRegex(roadmap.RoadmapError, "Retry: KILN_SITE_ORIGIN=https://site.example "

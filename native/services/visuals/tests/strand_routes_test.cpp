@@ -559,6 +559,7 @@ int run_tests() {
     const kop::Uuid m_rejected = make_guid(0x11110002u, 16);
     const kop::Uuid m_long_mod = make_guid(0x11110002u, 17);
     const kop::Uuid m_ref_only = make_guid(0x11110002u, 18);
+    const kop::Uuid m_over_new = make_guid(0x11110002u, 19);
 
     uint32_t next_h = 200;
     for (const kop::Uuid* g : {&m_game, &m_mod_strand, &m_mod_other, &m_two_mods_gen, &m_comp_game, &m_comp_other,
@@ -611,6 +612,13 @@ int run_tests() {
         put_over(kStrandModOwner, m_skipped_plus_mod, "strandmod", "SM2");
     }
     {
+        // an override of a resource another mod makes stands above it, also when it came first
+        put_over(kStrandModOwner, m_over_new, "strandmod", "OV");
+        const KilnAssetKey ak = asset_key(m_over_new);
+        ka::RegScope sc({"resource", "manifest", "file:made.rm", "othermod", "", ""});
+        CHECK(ka::op_resource_put(kOtherModOwner, &ak, "MADE", 4, KILN_ASSET_PUT_NEW) == KILN_OK);
+    }
+    {
         const KilnAssetKey ak = asset_key(m_skipped_plus_comp);
         CHECK(ka::op_resource_put(kOtherModOwner, &ak, "SK", 2, KILN_ASSET_PUT_NEW) == KILN_OK);
         compose_visuals(m_skipped_plus_comp, "SC+V");
@@ -646,6 +654,7 @@ int run_tests() {
     check_owner_parity(m_rejected, kss::SourceOwnerKind::Unknown);
     check_owner_parity(m_long_mod, kss::SourceOwnerKind::Mod, g_long_mod_name);
     check_owner_parity(m_ref_only, kss::SourceOwnerKind::Game);
+    check_owner_parity(m_over_new, kss::SourceOwnerKind::Mod, "strandmod");
 
     // 3) Wire strand sets for all cases and verify route_snapshot + rebuild triggering.
     std::vector<kst::Route> strand_routes;

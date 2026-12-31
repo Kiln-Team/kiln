@@ -4,7 +4,6 @@
 // because the profile lists the same id). Such a loose kiln/mods copy can be moved, intact, into kiln/backups.
 using System.Text.Json;
 
-#pragma warning disable KILNX033
 namespace Kiln;
 
 internal static class DuplicateInstalls
@@ -129,13 +128,19 @@ internal sealed partial class PageMods
         var lines = new List<(string, GameTextStyle, float, UiToken)>
         {
             (KilnText.T("modspage.detail.duplicate"), GameTextStyle.UiControl, 0, UiToken.Ink),
-            (KilnText.T(row.Mod.State == ModRunState.Loaded ? "modspage.detail.loaded_copy" : "modspage.detail.profile_copy",
-                ("path", row.Mod.Folder ?? "")), GameTextStyle.UiSecondary, 18, UiToken.Sub),
         };
-        foreach (var other in row.Duplicates)
-            lines.Add((KilnText.T("modspage.detail.skipped_copy", ("path", other.Folder ?? "")), GameTextStyle.UiSecondary, 18, UiToken.Sub));
-        if (row.Mod.ExtraGameFolder is { } extra)
-            lines.Add((KilnText.T("modspage.detail.folder_copy", ("path", extra)), GameTextStyle.UiSecondary, 18, UiToken.Sub));
+        // for each part of the row that has another copy: the one in use, then the others
+        foreach (var main in row.Mod.Parts())
+        {
+            var others = row.Duplicates.Where(o => o.Engine == main.Engine && o.Id == main.Id).ToList();
+            if (others.Count == 0 && main.ExtraGameFolder is null) continue;
+            lines.Add((KilnText.T(main.State == ModRunState.Loaded ? "modspage.detail.loaded_copy" : "modspage.detail.profile_copy",
+                ("path", main.Folder ?? "")), GameTextStyle.UiSecondary, 18, UiToken.Sub));
+            foreach (var other in others)
+                lines.Add((KilnText.T("modspage.detail.skipped_copy", ("path", other.Folder ?? "")), GameTextStyle.UiSecondary, 18, UiToken.Sub));
+            if (main.ExtraGameFolder is { } extra)
+                lines.Add((KilnText.T("modspage.detail.folder_copy", ("path", extra)), GameTextStyle.UiSecondary, 18, UiToken.Sub));
+        }
         lines.Add((KilnText.T("modspage.detail.review_duplicate"), GameTextStyle.UiSecondary, 18, UiToken.Sub));
         Box(ui, width, UiToken.Warn, lines, 0);
         if (_archiving is { IsCompleted: false }) return;
@@ -148,7 +153,8 @@ internal sealed partial class PageMods
                 var ask = new ConfirmQuestion(KilnText.T("modspage.detail.remove_duplicate"),
                     KilnText.T("modspage.detail.archive_question", ("path", copy.Folder!)),
                     KilnText.T("modspage.detail.archive_keep"), KilnText.T("modspage.detail.archive"));
-                var loadedFolder = row.Mod.State == ModRunState.Loaded ? row.Mod.Folder : null;
+                var winner = row.Mod.Parts().FirstOrDefault(p => p.Engine == copy.Engine && p.Id == copy.Id) ?? row.Mod;
+                var loadedFolder = winner.State == ModRunState.Loaded ? winner.Folder : null;
                 ConfirmPanel.Ask(ask, yes =>
                 {
                     if (!yes || _archiving is { IsCompleted: false }) return;

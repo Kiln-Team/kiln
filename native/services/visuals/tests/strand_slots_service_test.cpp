@@ -95,6 +95,7 @@ static const void* g_thickness_file = nullptr;
 static const uint8_t* g_thickness_flags = nullptr;
 static bool g_big_head = false;  // the character's head is twice as long and as thick
 namespace kbl {
+bool joint_matrix(const void*, uint32_t, uint32_t, float*) { return false; }
 bool entity_thickness(uint32_t, float[102]) { return false; }
 bool entity_sizes(uint32_t, Sizes* out) { return g_big_head && out->set(kHead, 2.f, 2.f); }
 void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, const uint8_t* own_flags, std::shared_ptr<const void> file, uint64_t) {

@@ -55,6 +55,19 @@ pub fn server_create_to(sink: &Sink, spec: ServerSpec) -> TaskId {
     spawn_task_to(sink, "server_create", format!("Creating server {}", spec.name), move |p| to_value(instance::create(&spec, p)?))
 }
 
+/// (1.0.0) What a copy of a server on this PC takes, with a free id, folder and port for it. Nothing changes.
+#[tauri::command]
+pub async fn server_duplicate_plan(server_id: String) -> Result<kiln_manage::server::duplicate::DuplicatePlan, Error> {
+    blocking(move || kiln_manage::server::duplicate::plan(&instance::get(&server_id)?, &instance::list()?)).await
+}
+
+/// (1.0.0) Duplicates a server on this PC (kiln_manage::server::duplicate). Task result: Duplicated.
+#[tauri::command]
+pub async fn server_duplicate(app: AppHandle, spec: kiln_manage::server::duplicate::DuplicateSpec) -> Result<TaskId, Error> {
+    let title = format!("Duplicating {} as {}", spec.from, spec.name);
+    Ok(spawn_task_to(&Sink::from(&app), "server_duplicate", title, move |p| to_value(kiln_manage::server::duplicate::duplicate(&dirs()?, &spec, p)?)))
+}
+
 #[tauri::command]
 pub async fn server_import(dir: String, name: String) -> Result<ServerInstance, Error> {
     blocking(move || instance::import(std::path::Path::new(&dir), &name)).await
@@ -161,6 +174,7 @@ pub fn server_update_to(sink: &Sink, server_id: String) -> TaskId {
             return Err(Error::new(ErrorCode::Unsupported, "Steam updates this server itself."));
         }
         let _operation = kiln_manage::server::run::lock_operation(inst.local_dir()?)?;
+        kiln_manage::server::run::check_local(&inst)?;
         if !matches!(kiln_manage::server::adopt::identify(&inst), kiln_manage::server::adopt::Found::Stopped) {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before updating it."));
         }
@@ -179,7 +193,7 @@ pub async fn server_deploy(app: AppHandle, server_id: String, version: String) -
 pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>, title: String) -> TaskId {
     spawn_task_to(sink, "server_deploy", title, move |p| {
         let inst = instance::get(&server_id)?;
-        if kiln_manage::server::run::pid(&inst).is_some() {
+        if kiln_manage::server::run::pid_for_change(&inst)?.is_some() {
             return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
         }
         let d = dirs()?;
@@ -187,7 +201,7 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
         // (0.2.0-dev.33.1) `detail.page` "runtime": the Runtime tab may be hidden, so the page that shows the error
         // offers a way there (ServerActivity, the new-server wizard)
         let runtime = || serde_json::json!({ "page": "runtime" });
-        let mut bundles = kiln_manage::bundle::list(&d)?.into_iter()
+        let mut bundles = crate::pair::bundles(&d)?.into_iter()
             .filter(|b| b.sides.contains(&kiln_manage::manifest::RunSide::Server));
         let bundle = match version {
             Some(version) => bundles
@@ -202,7 +216,13 @@ pub fn server_deploy_to(sink: &Sink, server_id: String, version: Option<String>,
         if game.kind != kiln_manage::game::GameKind::Server {
             return Err(Error::invalid(format!("{} is a client folder. Choose a server folder containing enshrouded_server.exe.", game.path.display())));
         }
-        let opts = kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() };
+        // the launcher's own runtime may have to be downloaded first; the server may have been started meanwhile
+        let chosen = crate::pair::ready(&d, &bundle.version, p)?;
+        if chosen.fetched && kiln_manage::server::run::pid_for_change(&inst)?.is_some() {
+            return Err(Error::new(ErrorCode::Conflict, "Stop the server before installing Kiln."));
+        }
+        let (bundle, p) = (&chosen.bundle, &mut chosen.rest(p));
+        let opts = chosen.options(kiln_manage::install::InstallOptions { installer: Some(format!("kiln-launcher {}", env!("CARGO_PKG_VERSION"))), ..Default::default() });
         let (receipt, report) = kiln_manage::install::install_report(&d, &game, &bundle.file, &opts, p)?;
         // (0.2.0-dev.32.17) as runtime_install: "done" only when the folder says so afterwards (its receipt and every
         // file of it); a player's server said "done" over a folder that then started without Kiln (lane win-deploy)
@@ -243,7 +263,9 @@ pub async fn server_mods_sync(app: AppHandle, server_id: String, mods: Vec<Libra
 pub fn server_mods_sync_to(sink: &Sink, server_id: String, mods: Vec<LibraryRef>, answers: Option<kiln_manage::server::manage::ExactOptions>) -> TaskId {
     spawn_task_to(sink, "server_mods_sync", format!("Syncing mods to {server_id}"), move |p| {
         let inst = instance::get(&server_id)?;
-        to_value(kiln_manage::server::manage::exact(&dirs()?, &inst, &mods, &answers.clone().unwrap_or_default(), p)?)
+        let d = dirs()?;
+        // (asks about the mods that came from a pack's link before they go on the server)
+        to_value(super::pack::with_sources(&d, false, || kiln_manage::server::manage::exact(&d, &inst, &mods, &answers.clone().unwrap_or_default(), p))?)
     })
 }
 
@@ -261,7 +283,8 @@ pub async fn server_mods_plan(app: AppHandle, server_id: String, paths: Vec<Stri
     let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
     Ok(spawn_task(&app, "server_mods_plan", title, move |p| {
         let inst = instance::get(&server_id)?;
-        to_value(kiln_manage::server::add::plan_paths(&dirs()?, &inst, &paths, p)?)
+        let d = dirs()?;
+        to_value(super::pack::with_sources(&d, false, || kiln_manage::server::add::plan_paths(&d, &inst, &paths, p))?)
     }))
 }
 
@@ -279,7 +302,8 @@ pub async fn server_mods_add(app: AppHandle, server_id: String, entries: Vec<Lib
 pub fn server_mods_add_to(sink: &Sink, server_id: String, entries: Vec<LibraryRef>, options: Option<kiln_manage::server::add::AddOptions>) -> TaskId {
     spawn_task_to(sink, "server_mods_add", format!("Adding mods to {server_id}"), move |p| {
         let inst = instance::get(&server_id)?;
-        to_value(kiln_manage::server::add::add_with(&dirs()?, &inst, &entries, options.unwrap_or_default(), p)?)
+        let d = dirs()?;
+        to_value(super::pack::with_sources(&d, false, || kiln_manage::server::add::add_with(&d, &inst, &entries, options.unwrap_or_default(), p))?)
     })
 }
 
@@ -397,6 +421,12 @@ pub async fn server_world_reset(app: AppHandle, server_id: String) -> Result<Tas
     Ok(spawn_task(&app, "server_world_reset", format!("Resetting the world of {server_id}"), move |p| {
         to_value(kiln_manage::server::reset::reset_world(&instance::get(&server_id)?, p)?)
     }))
+}
+
+/// (1.0.0) "Join at" on a local server's page (kiln_manage::server::join): its addresses on this PC and the UDP port.
+#[tauri::command]
+pub async fn server_join(server_id: String) -> Result<kiln_manage::server::join::ServerJoin, Error> {
+    blocking(move || kiln_manage::server::join::read(&instance::get(&server_id)?)).await
 }
 
 #[tauri::command]

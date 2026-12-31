@@ -18,7 +18,7 @@ Tags: **[dis]** disassembly, **[dec]** decompile, **[refl]** reflection, **[cap]
 | Read | the `ecs::VoxelGrid` singleton's published interface, slot `read(Request*, wrapper)` |
 | Write | the engine's block writer `0x83fa70(VoxelWorld*, Span*, dims, origin)`, which commits 8x8x8 blocks through the store commit `0x83f6e0`, the sink shared by the building and terraforming kernels; it tracks changes per peer (replication). |
 | Streaming | a dedicated server keeps only tiles near bases (and players) resident. Reading a cell touches its tile's chunk resource and the resource system loads it within ~1-3 s; an unloaded tile reads only the store's edited blocks (generated terrain reads as air). |
-| Saved? | **only inside base build zones**: the save writes one terrain blob per region of a list built from BuildZoneSystem's base zones, and in the running world the 30-minute SceneChunk reset (§20) clears terrain, building blocks, and water outside bases back to generated world too (the game's rule). Kiln appends its own regions to the save list (hook on `0x932a40`) and (since 0.2.0-dev.33.43) spares kept 16 m chunks in `SceneChunkReset`'s `VoxelWorldReset` call (`build.voxel_reset_keep`, §20) and water reset (`build.water_reset_keep`, `docs/re/world.md`). |
+| Saved? | **only inside base build zones**: the save writes one terrain blob per region of a list built from BuildZoneSystem's base zones, and in the running world the 30-minute SceneChunk reset (§21) clears terrain, building blocks, and water outside bases back to generated world too (the game's rule). Kiln appends its own regions to the save list (hook on `0x932a40`) and (since 0.2.0-dev.33.43) spares kept 16 m chunks in `SceneChunkReset`'s `VoxelWorldReset` call (`build.voxel_reset_keep`, §21) and water reset (`build.water_reset_keep`, `docs/re/world.md`). |
 | Props | the building helper `0x2248e0` spawns the template with CurrentTransform, DisableRandomLootOnDestroy (1 byte) and UsedItem (4 bytes, when an item is known). Kiln spawns the same components through the core's SpawnWrapper. |
 | Bases | `BuildZoneSystem` list 0: `{data, count, capacity, grow}`, entries of 0x48 bytes. |
 
@@ -118,7 +118,8 @@ column (3800, 1430) = a player's house:       column (3024, 1552) = an empty pla
 - **[rt]** a pillar written on the plateau (790 m from the base) was gone after a SIGINT restart; the same write inside
   the base zone's corner (3836, 797, 1470) was back. That is the game's own rule: terrain outside bases resets.
 - Kiln keeps the 16 m chunks its writes touch (unless `KILN_BUILD_F_TRANSIENT`) in
-  `kiln/data/kiln.build/regions/<world GUID>.json` (world GUID from kiln.saves) and its hook on `0x932a40` appends greedy-merged boxes after the game's own
+  `kiln/data/kiln.build/regions/<world GUID>.json` (world GUID from kiln.saves; `chunks` lists them all, which is what
+  0.2.0-dev.33.x reads, and since 1.0.2 `owners` behind it lists them again by the mods that keep them) and its hook on `0x932a40` appends greedy-merged boxes after the game's own
   entries (`BaseId = "KILNBILD" + index`), growing the array with the game's grow callback. **[rt]**
   `save regions: the game's save now writes 1 Kiln box(es) (4 chunk(s)) after its 1 base region(s)` and the plateau
   pillar survived the restart (`column (3024, 1552)` identical before and after).
@@ -216,6 +217,21 @@ sigdb `sigdb/symbols/server.d/build.json` (the client composes it), checked by
   and bits from sigdb; `Build.CheckPlacement` computes the boxes from the item's data and maps the bits to
   `PlacementZones`, refusing per `checkInhibitBuild`. Not covered: the Shroud bit, the slope (a client's cursor), what the
   cursor checks for a player (reach, permission, materials, enemies, occupancy), and items with a radius placement.
+
+**The Shroud and the altar limit in the cursor's checks** (read on server 27410843, the main checks at `0x9fce0`,
+for `Build.CheckAltarPlacement`; [dis], not run in a game):
+
+- The item's `checkInhibitBuild` value picks the tests, as said above: 2 (`Strict`) samples the Shroud and both zone
+  lists, 1 (`Lenient`) the zones around NPCs only, 0 neither.
+- The Shroud is sampled at the cursor's transform position (the three `i64` at its start) with the function
+  `Queries.ShroudAt` uses (`queries/FogSample`, `0xa5a760`). Data not loaded sets no bit.
+- "Free" (leaf `0xa5a730`): `w[0] - w[17]` above every one of `w[1]` to `w[16]`. Otherwise bit `0x4`, except where
+  `w[17]` is 1 (within 0.001) and `0x95c000(BuildZoneSystem, Flame level)` holds: the level is at least the byte at
+  `[[system + 0x90] + 0x89]`. Kiln does not read that byte, so a cleared spot is "not known".
+- The altar limit, for an item with `requiresAltarSlot`: `0x40` when the world's altar count (server progress `+0x1c`)
+  is at least `0x94f7b0(BuildZoneSystem, Flame level)` (`+0x14`), what `Build.BaseLimits` reads.
+- Slope (`InvalidSurfaceNormal`) is set by the client's cursor only (docs/re/client.md, "The cursor's verdict"): a
+  server has nothing of the game's to call for it.
 
 ### Whole-stroke building-tool guard (since 0.2.0-dev.30.5)
 
@@ -575,15 +591,9 @@ build zones `ecs+0x15f8a68` from `0x941d30`, `0x69ce20` playable area `ecs+0x15f
   entities by kind and flags (`0x20be40`, [inferred] the journal's `basesInfo*` beds and animals) and C `0x3bf7f0`,
   which assigns each factory to the base area containing it ("[factory_info] couldn't find base for factory", "found
   outside base, but list is full"; lookup `0x46fd00`). The grouping has 16 area slots of 0x130 bytes
-  (`+0x30`..`+0x1330`, the zone array right after them), merges only zones with index < 16, seeds a new area with
-  `0x2072e0` / C `0x46eb30` without a bound check, and builds its mask as `(1 << (n & 31)) - 1`. However, `+0x1330` is
-  a `SmallDynamicArray<AABB32, 16>` whose constructor (`0x205900` / C `0x46d190`) sets `capacity = 16` and
-  `allocator = 0` (never set afterwards): when more than 16 base zones exist, `0x60d8f0` / C `0x971a60` calls `grow`
-  (`0xad820` / C `0xff160` -> `resize` `0xba230` / C `0x111440`) with `allowFail = 1`, which returns `false` cleanly
-  without mutating the array, so collection stops at 16 zones and `0x2072e0` / C `0x46eb30` can seed at most 16 areas
-  (`+0x30`..`+0x132f`) and never writes into `+0x1330`. Extra zones beyond the first 16 are silently left out of base
-  grouping rather than overwriting `+0x1330` (guarded across all 13 builds by
-  `native/services/build/tests/base_areas_cap_sigdb_test.py`).
+  (`+0x30`..`+0x1330`, the zone span right after them), merges only zones with index < 16, seeds a new area with
+  `0x2072e0` without a bound check, and builds its mask as `(1 << (n & 31)) - 1`. The game never has more than 16
+  bases; with more zones the areas are wrong, and a 17th area would be written over the zone span.
 
 **The serializer's rule** (S `0x83d200` via `0x83db00`, C `0x10b89b0` via `0x10b92b0`, the same code) **[dec, dis]**:
 for each level-6 key of the store map (x/y/z i16 cells, multiples of 32) the chunk box is `key * 0.5` m to `+ 16` m, and
@@ -594,7 +604,7 @@ record's bounds is written as byte 0, its cells dropped (`0x83d962`). The loader
 for each record with no bounds) skips a 0 block (C `0x10acaf1`): those cells stay as the world generates them, and a
 block another record saved keeps that record's cells. So a 16 m chunk only partly inside every record is saved only in
 part, and blocks two records save between them are saved. There is no other terrain list in the save: a block outside
-every record regrows on reload (and in the running world during the 30-minute SceneChunk reset, §20).
+every record regrows on reload (and in the running world during the 30-minute SceneChunk reset, §21).
 
 **The writer keeps at most 4,096 chunks per record** **[dis, lab]** (lab, 2026-11-23: a counter on the writer's
 candidate step, S `0x83d42f`). The voxel writer collects a record's stored chunks into a scratch array of 4,096 keys
@@ -1209,7 +1219,46 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
 | Server `27235125` | `0x85a680` | `0x85c140` | `0x840a90` | `0x839970` |
 | Server `27410843` | `0x85a7d0` | `0x85c300` | `0x840ba0` | `0x8399d0` |
 
-## 20. The 30-minute SceneChunk reset of terrain and building blocks (since 0.2.0-dev.33.43)
+## 20. The heap of animated bodies (1.0)
+
+Client 27410447 (RVAs without a prefix), server 27410843 (`S:`). Everything here is read from the code **[dis]**; sizes are worked
+out, nothing was measured in a running game.
+
+- **One heap a world, of a fixed size.** `AnimationGraph_Server` `0x2c00000` (44 MiB; a dedicated server `S:0x237a80`, a hosting
+  player's game `0x4a21b0`), `AnimationGraph_Client` `0x1900000` (25 MiB, `0x84adb5`) and `AnimationGraph_Prediction` `0x1000000`
+  (16 MiB, `0x84adea`). The two of a player are made when their game enters a world and destroyed when it leaves. Making a heap
+  writes only TLSF's headers, so the part nobody uses takes address space and commit, not RAM.
+- **One function makes the store in it** (`build/AnimatedBodiesCreate`, `0x926dd0`; `S:0x75f120`), called from `0x4a220b`,
+  `0x853ea8` and `0x853ed3` (`S:0x237adb`). Its parameters: the heap at +0, the number of places at +0x28 (u64: `0x800`, 8 for the
+  prediction), the type at +0x31 (0 server, 1 client, 2 editor, 3 prediction). The 0x110-byte system is followed by records of 4,048 bytes a place: 8,290,304
+  for 2,048. A record keeps its animation graph's GUID at +0x550. Places are numbered in 16 bits.
+- **What a body takes:** `docs/re/models.md`, "What an instance takes of the heap": about 596,000 bytes for a player. That makes
+  (46,137,344 - 8,290,304) / 596,000 = 63 in a server's world and (26,214,400 - 8,290,304) / 596,000 = 30 on a player's screen.
+  With 480 mod states it is 45 and 21, with 2,000 it is 27 and 12. The prediction's 16 MiB hold 28, and it has 8 places.
+- **Full.** The heap's flags are 6: an allocation that may fail answers null, with no other heap behind it. The set-up of a body
+  (`0x94be40`) then answers 3, and `0x94de80` takes the body off the active list for good: it stands still. Without a free place
+  the body gets id 0 and isn't animated either. Small lists grow through `0x88d1a0`, which ends the game when it gets null.
+- **What fills up after it.** The 2,048 places. Then, on a client only, the pool of skin matrices on the graphics card: `0x7fffe0`
+  bytes in 8,192 blocks (`0x1742a0`), 48 bytes a joint of each skinned model, so about 1,700 models with 102 joints; a model
+  without room is skipped. The scene's poses are kept in chunks that grow.
+- **Creation.** The caller's stack holds the parameters. Display and prediction reuse the block with different counts.
+  The record initializer at `0x94ab60` (`S:0x783e80`) gets its capacity from the count. The call site ignores failure.
+  The 16-bit free list ends at `0xffff`. The last usable index is `0xfffe`. The prediction store passes through
+  `0x8540ce` and `0x3ab280` to the serialized list reader. Its count stays eight.
+- **Allocation failures.** The pose and node calls at `0x94c6df` and `0x94c74d` check for null. The auxiliary
+  allocations at `0x9275f1` and `0x92769b` can fail while setup still returns success. AllowNull alone does not
+  establish that a body can live without the block. A fatal wrapper can end the game even with free memory.
+- **Kiln (`build.body_store_dynamic`, `native/services/build/body_store.{h,cpp}`, 1.0).** For a matching heap, the
+  before hook installs the shared vtable from §18. Before increasing the count it tries a padded array allocation and
+  returns the block. The after hook restores the count even during unwind. If creation succeeds, Kiln records the system
+  and slot list until the first structural free. The store destructor runs before TLSF destruction. The latter can be
+  delayed. The shared destroy hook drains pins and returns extra pools. The game's TLSF destroy helper at `0x4c2770`
+  (`S:0x24e230`) returns without traversing them. A live job racing shutdown still needs a lab check.
+- **Older builds stay off.** The patterns are found there too, but the heap's contents were only read on these two:
+  the features carry a `qualification` for them (`sigdb/symbols/{server,client}.d/body-store.json`,
+  `tests/body_store_sigdb_test.py`).
+
+## 21. The 30-minute SceneChunk reset of terrain and building blocks (since 0.2.0-dev.33.43)
 
 **[read]** A scene must have loaded this session (`[chunk + 0xad]` set at `S:0x6cc5d9` on server `27410843`).
 Unload stamps `+0xa8` at `S:0x6cc465`. After 1,800 seconds of running simulation time (`S:0x6cc054`), the scan
@@ -1220,7 +1269,7 @@ blocks and water outside a base disappeared and stayed gone after restart. The b
 - **Four steps inside `SceneChunkReset` (`S:0x68dd20`, `C:0x9f4c10`):**
   1. Clears entity-state / destroyed-object bitmaps on the SceneChunk (`[chunk + 0x98]`, `+0x38`, `+0x50 = 0`,
      `+0x54++`) so destroyed trees, baked props, loot, and creatures come back at the reset (note: over a restart before
-     a reset, the game's save keeps `+0x98` so destroyed placements stay gone until the 30-minute reset; see §21 for
+     a reset, the game's save keeps `+0x98` so destroyed placements stay gone until the 30-minute reset; see §22 for
      mod-removed baked props).
   2. Resets player-hammer snapping/placement overlay boxes in `[world + 0x480]` via `S:0x68d090`, skipping boxes in
      `[scene_mgr + 0x3268]`.
@@ -1266,7 +1315,7 @@ blocks and water outside a base disappeared and stayed gone after restart. The b
   - Separate sigdb feature from `build.water_reset_keep`: if missing on a build, only this part turns off with one log
     line at start.
   - The terrain repair leaves player actions and creature respawns to the game. Kiln handles default removals of
-    baked props separately with `build.prop_reset_keep` (§21).
+    baked props separately with `build.prop_reset_keep` (§22).
   - An area reset can clear unprotected transient cells early. If this restores `cur == before`, on the next
     start `tj::decide` (`transient_journal.cpp`) retires the entry without overwriting anything. `Kiln.Build`'s `JournalReversal.Step` (`Journal.cs`) checks `now == after` before restoring voxels, so
     undoing an unkept edit after regrowth does not write old cells into regrown ground (for water, undoing a prior
@@ -1287,7 +1336,7 @@ blocks and water outside a base disappeared and stayed gone after restart. The b
 | Server `27235125` | `0x68e0e8` | `0x8536d0` | `0x853150` |
 | Server `27410843` | `0x68e148` | `0x853820` | `0x8532a0` |
 
-## 21. Mod-removed baked world props across 30-minute SceneChunk resets (since 0.2.0-dev.33.43)
+## 22. Mod-removed baked world props across 30-minute SceneChunk resets (since 0.2.0-dev.33.43)
 
 **[dis, static; all 11 pinned builds; not seen in a game].** When a mod removes a baked world placement (natural tree,
 bush, boulder, baked chest/prop — entity ID with bit 31 set: `[31]=1`, `[30:20]=cell 0..2047`, `[19:18]=load gen 0..3`,

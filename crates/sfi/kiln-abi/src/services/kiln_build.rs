@@ -63,6 +63,9 @@ pub const KILN_BUILD_GEO_VISIBLE: i32 = 8;
 pub const KILN_BUILD_GEO_VISIBLE_KNOWN: i32 = 4;
 pub const KILN_BUILD_KEPT_BASE_KNOWN: i32 = 1;
 pub const KILN_BUILD_KEPT_IN_BASE: i32 = 2;
+pub const KILN_BUILD_LOOT_FRESH: u32 = 2;
+pub const KILN_BUILD_LOOT_NONE: u32 = 1;
+pub const KILN_BUILD_LOOT_TEMPLATE: u32 = 0;
 pub const KILN_BUILD_OP_ADD: i32 = 2;
 pub const KILN_BUILD_OP_DIG: i32 = 1;
 pub const KILN_BUILD_OP_FLATTEN: i32 = 3;
@@ -84,6 +87,7 @@ pub const KILN_BUILD_PROP_SAVED: i32 = 4;
 pub const KILN_BUILD_PROVENANCE_NATURAL: i32 = 1;
 pub const KILN_BUILD_PROVENANCE_PLAYER: i32 = 0;
 pub const KILN_BUILD_PROVENANCE_UNKNOWN: i32 = -1;
+pub const KILN_BUILD_RELEASE_EVERY_MOD: i32 = 1;
 pub const KILN_BUILD_R_BASE: i32 = 8;
 pub const KILN_BUILD_R_CHANGED: i32 = 1;
 pub const KILN_BUILD_R_DRY_RUN: i32 = 32;
@@ -176,6 +180,8 @@ pub struct KilnBuildProp {
     pub origin_mod: KilnStr,
     pub scale: f32,
     pub reserved: u32,
+    pub loot: u32,
+    pub loot_node: u32,
 }
 
 #[repr(C)]
@@ -443,4 +449,6 @@ pub struct KilnBuildApi {
     pub props_overlapping: Option<unsafe extern "C" fn(*const KilnBuildOverlapQuery, *mut KilnBuildPropGeometry, usize, *mut KilnBuildOverlapResult) -> KilnResult>,
     pub prop_collider_bounds: Option<unsafe extern "C" fn(KilnEntity, *mut KilnBuildPropGeometry) -> KilnResult>,
     pub voxel_store_stats: Option<unsafe extern "C" fn(*mut KilnBuildVoxelStoreStats) -> KilnResult>,
+    pub keep_for: Option<unsafe extern "C" fn(KilnStr, *const i32, *const u32) -> KilnResult>,
+    pub release_for: Option<unsafe extern "C" fn(KilnStr, u32, *const i32, *const u32, *mut u64, *mut u64) -> KilnResult>,
 }

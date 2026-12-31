@@ -250,6 +250,61 @@ void tool_wear_case() {
     }
     g_stage_extra = {};
 }
+// A new item inherits every field of its like item, also one that no first value can be written to. Such a field once refused the
+// whole item (a map, a tool wear, a restart list: each new field of the schema could), so this goes through all of them. A value a
+// mod gives a restart field of its new item is refused alone.
+void every_field_case() {
+    world(); g_files.clear(); stage({});
+    RegistryLive in = *g.in;
+    const auto* items = in.schema->registry("items");
+    auto proven = std::make_shared<registry::map::RegMap>(*in.regmap);
+    size_t restart = 0, given = 0;
+    for (const auto& [field, spec] : items->fields) {
+        if (field.find('[') != std::string::npos) continue;
+        proven->build.rows["items." + field] = registry::map::BuildRow::Ok;
+        for (auto& e : in.base.registries["items"])
+            if (e.id == "game:material_t1_wood_logs" && !e.fields.count(field)) e.fields[field] = registry::Value::of_list({}), ++given;
+        if (!spec.read_only && spec.applies == registry::Applies::Restart) ++restart;
+    }
+    in.regmap = proven;
+    expect(given > 0 && restart > 0, "setup: the like item has a value of every field, restart ones too");
+    in.added_guid = [](const auto&, const auto&) { return "12345678-1234-5678-9123-123456789abc"; };
+    in.pin_definition = [](const auto&, const auto&, auto*) { return true; };
+    in.define_entry = [](const auto&, const auto&, auto*) { return true; };
+    auto prepared = [&](const char* fields, const char* alter) {
+        RegistryLive x = in;
+        registry::ModInput m; m.id = "a";
+        auto read = [&](const std::string& text) {
+            registry::Batch b; std::vector<registry::Refusal> refusals; std::string why;
+            expect(registry::parse_batch(registry::json::parse(text), *x.schema, &b, &refusals, &why) && refusals.empty(), ("setup: the edits read: " + why).c_str());
+            m.batches.push_back(b);
+        };
+        read(std::string(R"({"ir":1,"mod":"a","stage":"add","edits":[{"registry":"items","entry":"add","id":"a:logs","like":"game:material_t1_wood_logs")") + fields + "}]}");
+        if (*alter) read(std::string(R"({"ir":1,"mod":"a","stage":"alter","edits":[)") + alter + "]}");
+        x.mods = {m};
+        x.result = registry::compose(*x.schema, x.base, {}, x.mods);
+        registry_entries_prepare(&x);
+        return x;
+    };
+    auto refused = [](const RegistryLive& x, const char* field) {
+        return std::count_if(x.result.refused.begin(), x.result.refused.end(), [&](const auto& r) { return r.field == field && r.id == "a:logs"; });
+    };
+    const auto plain = prepared("", "");
+    const auto body = plain.entry_bodies.find({"items", "a:logs"});
+    expect(body != plain.entry_bodies.end() && plain.result.refused.empty(), "an item like one with a value of every field is made, nothing refused");
+    if (body == plain.entry_bodies.end()) return;
+    for (const auto& [field, value] : body->second.at("registryFields").items())
+        expect(takes_first_value(*items->field(field)), ("a first value the initializer takes: " + field).c_str());
+    const char* boosts = R"([{"item":"game:material_t1_wood_logs","weightFactor":2}])";
+    const auto own = prepared((std::string(R"(,"fields":{"maxStack":7,"fishingBait.boosts":)") + boosts + "}").c_str(), "");
+    expect(own.entry_bodies.count({"items", "a:logs"}) && own.entry_bodies.at({"items", "a:logs"}).at("registryFields").at("maxStack") == 7,
+           "an add with a value of a restart field is made, with its other values");
+    expect(refused(own, "fishingBait.boosts") == 1 && refused(own, "maxStack") == 0, "that value alone is refused, once");
+    const auto later = prepared("", (std::string(R"({"registry":"items","select":"a:logs","field":"fishingBait.boosts","list":{"replace":)") + boosts + "}}").c_str());
+    expect(later.entry_bodies.count({"items", "a:logs"}) && refused(later, "fishingBait.boosts") == 1 &&
+               !later.result.fields.count({"items", "a:logs", "fishingBait.boosts"}),
+           "a later edit of it is refused by name, not dropped without a word");
+}
 void declared_case() {
     world(); g_files.clear(); stage({});
     RegistryLive in = *g.in;
@@ -296,6 +351,7 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "drop") drop_case();
     if (which == "all" || which == "declared") declared_case();  // review-gate-g13 R9, R10
     if (which == "all" || which == "toolwear") tool_wear_case();  // review-gate-g11b
+    if (which == "all" || which == "everyfield") every_field_case();
     std::printf("registry-entry-review: %d checks, %d failed\n", review_checks, review_failures);
     return review_failures ? 1 : 0;
 }

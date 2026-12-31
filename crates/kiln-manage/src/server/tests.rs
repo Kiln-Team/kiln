@@ -143,6 +143,28 @@ fn a_start_moves_rights_an_older_kiln_wrote_before_the_game_reads_the_file() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// An install stopped in the server's folder and could not put every file back (or the launcher closed meanwhile): the
+/// server is not started with half of one Kiln and half of another. The way out is said: Kiln installed on the server
+/// again from its own page (the Runtime page's Repair is the game's folder), or kilnctl's deploy for a kilnctl instance.
+#[test]
+fn a_start_refuses_a_half_installed_kiln() {
+    let root = scratch("start-half");
+    let mut instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.clone().unwrap();
+    std::fs::create_dir_all(dir.join("kiln")).unwrap();
+    std::fs::write(dir.join(crate::install::CHANGING), r#"{"receipt":null}"#).unwrap();
+    let start = |instance: &ServerInstance| run::start_via(None, instance, &mut crate::task::NoProgress,
+        &mut |_, _, _, _| panic!("started a half-installed Kiln")).unwrap_err();
+    let e = start(&instance);
+    assert_eq!((e.code, e.detail.as_ref().map(|d| d["halfInstalled"].clone())), (ErrorCode::Refused, Some(true.into())), "{e}");
+    assert!(e.message.contains("Install Kiln") && e.message.contains("Update Kiln") && !e.message.contains("Runtime page")
+        && !e.message.contains("kilnctl"), "{e}");
+    instance.kilnctl = Some("srv".into());
+    let e = start(&instance);
+    assert!(e.message.contains("kilnctl deploy srv --bundle"), "{e}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_wine_start_has_the_wine_stage_and_kilns_line_ends_the_wait() {
     let root = scratch("start-wine");
@@ -271,6 +293,38 @@ impl Drop for Cleanup {
 #[cfg(target_os = "linux")]
 fn record_file(instance: &ServerInstance) -> PathBuf {
     crate::util::state_dir().join(format!("{}.run.proc.json", instance.id))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cancel_during_an_in_server_cook_stops_the_started_process() {
+    use crate::start_progress::{PROGRESS_JSON, fmt_ms, unix_ms};
+    struct Cancel(bool);
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn stage(&mut self, id: &str) { self.0 |= id == "cooking"; }
+        fn canceled(&self) -> bool { self.0 }
+    }
+    let root = scratch("cancel-server-cook");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let mut server = None;
+    let result = run::start_via(None, &instance, &mut Cancel(false), &mut |instance, logs, _, progress| {
+        let child = FakeServer::start(&dir);
+        let started = fmt_ms(unix_ms(std::time::SystemTime::now()));
+        let doc = serde_json::json!({"format":1, "pid":child.pid(), "started":started, "atMs":0,
+            "side":"server", "state":"booting", "steps":[{"id":"services","ms":0,"detail":"cook: 1/2 sample"}]});
+        let path = dir.join(PROGRESS_JSON);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, doc.to_string()).unwrap();
+        server = Some(child);
+        let start = Instant::now();
+        run::await_start(instance, logs, &root.join("cap.log"), start, "started", progress,
+            &mut || (start.elapsed() > Duration::from_secs(5)).then(|| "missed cook".into()))
+    });
+    assert_eq!(result.unwrap_err().code, ErrorCode::Canceled);
+    assert!(!crate::proc::alive(server.as_ref().unwrap().pid()));
 }
 
 /// The launcher starts a server (a supervised start: its run registered first), the launcher is gone (its memory with
@@ -598,6 +652,20 @@ fn which_server_starts_run_without_kilns_mods() {
     fake_kiln(&dir, true, "ask");
     std::fs::remove_file(dir.join("kiln/kiln-core.dll")).unwrap();
     assert_eq!(super::backup::without_mods(&dir), Some(WithoutMods::Vanilla));
+    // ShroudForge replacing dinput8.dll without starting Kiln runs without Kiln's mods; starting kiln-loader.dll does not
+    fake_kiln(&dir, true, "ask");
+    let sf = crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0");
+    let kiln_proxy = crate::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 1.0.2\0");
+    std::fs::write(dir.join(crate::install::PROXY), &sf).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), Some(WithoutMods::Vanilla), "ShroudForge without kiln-loader.dll");
+    std::fs::write(dir.join(crate::shroudforge::CHAINED_KILN), &kiln_proxy).unwrap();
+    std::fs::write(dir.join(crate::paths::game::EMF_CHAIN), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
+    assert_eq!(super::backup::without_mods(&dir), None, "ShroudForge chaining kiln-loader.dll starts Kiln");
+    // another loader at dinput8.dll may start Kiln itself
+    fake_kiln(&dir, true, "ask");
+    let emf = crate::pe::build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b"EMF loader");
+    std::fs::write(dir.join(crate::install::PROXY), emf).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), None, "another loader counts as before");
     std::fs::remove_dir_all(root).unwrap();
 }
 

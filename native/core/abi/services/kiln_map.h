@@ -332,7 +332,14 @@ typedef struct KilnMapFogExtent {
 /* KilnMapLayerDesc.fog */
 enum { KILN_MAP_LAYER_BELOW_FOG = 0u, KILN_MAP_LAYER_ABOVE_FOG = 1u };
 /* KilnMapLayerDesc.flags */
-enum { KILN_MAP_LAYER_HIDDEN = 1u };     /* off: not drawn, callback not called */
+enum {
+    KILN_MAP_LAYER_HIDDEN = 1u,         /* off: not drawn, callback not called */
+    KILN_MAP_LAYER_HIDE_TERRAIN = 2u,   /* since 1.0 (header.size >= KILN_MAP_V7_SIZE; an older core gives it no meaning):
+                                           while the layer is visible the world map draws no terrain picture under it, so a
+                                           mod can show a dungeon's own map. Markers, the explored map's layer and other
+                                           mods' layers stay. look_info(0).available says whether this build can
+                                           (KILN_MAP_LOOK_TERRAIN) */
+};
 /* layer_draw_tile's *tile */
 enum { KILN_MAP_TILE_DRAWN = 1u, KILN_MAP_TILE_PENDING = 2u, KILN_MAP_TILE_MISSING = 3u };
 /* layer_supply's *status and *why (the same numbers as C#'s MapSupplyStatus / MapSupplyReason) */
@@ -405,7 +412,31 @@ typedef struct KilnMapLayerInfo {
  * cursor, CENTER. Along an axis where the view is wider than the bounds, the bounds show centred. Zoom is not limited.
  * A limit lasts for the client world it was set in (one set with no world loaded: the next world entered); in another
  * world it is gone. Feature map.pan_bounds. */
-#define KILN_MAP_V5_SIZE 216u            /* sizeof(KilnMapApi) with the canvas and pan slots */
+#define KILN_MAP_V5_SIZE 216u            /* the table with the canvas and pan slots */
+
+/* ---- since 1.0: a pan limit read back (pan_limit_info); check header.size >= KILN_MAP_V6_SIZE (the version stays 4) ----
+ * What pan_limit set, by the same handle: its owner and bounds while it lasts. */
+#define KILN_MAP_V6_SIZE 224u            /* sizeof(KilnMapApi) with pan_limit_info */
+
+/* ---- since 1.0 (kiln#453): the map held, a marker pointed at, the selected marker, the hover card, looks, filters and
+ * player arrows; check header.size >= KILN_MAP_V7_SIZE (the version stays 4) ----
+ * A hold (feature map.hold): the open world map neither moves nor zooms, sets no pin and opens no marker menu from the
+ * mouse or the pad while it lasts, so a mod can drag something over it. A menu of the map that is open already stays the
+ * game's. A point (feature map.select): the map shows its hover card for one marker as if the cursor were on it, while the
+ * cursor is on no other. Both need the map open and end when it closes, when another map screen opens, when the client's
+ * world changes, when their owner retires, and with hold_remove. A hold left active without a mouse button down
+ * expires after 30 seconds. After the last hold, the map waits for the mouse buttons to come up and for
+ * KILN_MAP_HOLD_TAIL map frames so that the release of the drag's button clicks nothing.
+ * A look (features map.fog_look, map.arrow_tint): the colour and opacity of the layer over the unexplored area and the
+ * tint of the player arrows, on the world map only (never on a map canvas), until look_remove or its owner retires; as a
+ * map layer it does not end with a world. Each part of a look on its own: the newest look that sets it shows.
+ * Nothing is hooked before the first use of each. */
+#define KILN_MAP_V7_SIZE 312u            /* sizeof(KilnMapApi) with these slots */
+#define KILN_MAP_HOLD_TAIL 4u
+#define KILN_MAP_CARD_TITLE 160u
+#define KILN_MAP_CARD_TEXT 512u
+#define KILN_MAP_FILTERS 40u             /* rows the game's filter list has room for */
+#define KILN_MAP_PLAYERS 128u            /* arrows players() reads at most */
 
 /* KilnMapCanvasDesc.flags */
 enum {
@@ -421,12 +452,17 @@ enum {
                                           diameter on a larger one (within half a step); a frame ring over the edge
                                           hides them. An older core refuses the flag (INVALID_ARGUMENT). */
 };
+/* KilnMapCanvasInfo.flags of canvas 0 (the service), since 1.0 */
+enum {
+    KILN_MAP_CANVAS_CAN_ROTATE = 0x100u /* this game build can turn a canvas (KilnMapCanvasDesc.rotation) */
+};
 #define KILN_MAP_CANVAS_ROUND_PIECES 25u /* 1 inscribed rectangle + 4 caps of up to 6 strips */
 #define KILN_MAP_CANVAS_ROUND_EDGE 4.0f  /* UI units: no strip of a cap is deeper than this, unless 6 strips do not cover it */
 /* KilnMapCanvasInfo.state (canvas_info) */
 enum {
     KILN_MAP_CANVAS_OFF = 0u,      /* not drawn and will not be: reason says why (feature off, faulted, a server) */
-    KILN_MAP_CANVAS_WAITING = 1u,  /* will draw once the game shows the play HUD (no world, another screen, map not ready) */
+    KILN_MAP_CANVAS_WAITING = 1u,  /* will draw once the game shows the play HUD (no world, another screen, map not ready),
+                                    * or once the frame's draw limit has room for it (why says which) */
     KILN_MAP_CANVAS_DRAWN = 2u,    /* terrain submitted in the last UI frame (frame, visible, units_per_metre set) */
     KILN_MAP_CANVAS_SKIPPED = 3u,  /* hidden by its flags, or its rectangle is outside the UI canvas */
 };
@@ -435,7 +471,16 @@ enum {
     KILN_MAP_CANVAS_WHY_NONE = 0u, KILN_MAP_CANVAS_WHY_UNAVAILABLE = 1u, KILN_MAP_CANVAS_WHY_NO_FRAME = 2u,
     KILN_MAP_CANVAS_WHY_NOT_PLAYING = 3u, KILN_MAP_CANVAS_WHY_SCREEN = 4u, KILN_MAP_CANVAS_WHY_HIDDEN = 5u,
     KILN_MAP_CANVAS_WHY_MAP_NOT_READY = 6u, KILN_MAP_CANVAS_WHY_FAULTED = 7u, KILN_MAP_CANVAS_WHY_OFF_SCREEN = 8u,
-    KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS = 9u
+    KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS = 9u,
+    /* since 1.0: the game can clip only so much in one frame, so all canvases share one limit, and this one did not fit
+     * whole (or ran out part way). Every owner's first canvas is asked before any owner's second. Before 1.0 the answer
+     * was MAP_NOT_READY with the limit in the reason text. */
+    KILN_MAP_CANVAS_WHY_DRAW_LIMIT = 10u,
+    /* since 1.0: the canvas asks to be turned (rotation not 0) and this game build cannot turn one; it is not drawn
+     * (state SKIPPED). canvas_info(0).flags says so before (KILN_MAP_CANVAS_CAN_ROTATE). */
+    KILN_MAP_CANVAS_WHY_NO_ROTATION = 11u
+    /* 64 and up are left free (Kiln.Map's managed MapCanvasStatus has its own values there, since 1.0); native reasons
+     * stay below */
 };
 
 typedef struct KilnMapCanvasDesc {      /* all of it is copied; change it with canvas_update */
@@ -445,7 +490,12 @@ typedef struct KilnMapCanvasDesc {      /* all of it is copied; change it with c
     KilnMapWorldBounds world;           /* 24  the world to show, metres (x east, z north; finite, max > min) */
     float clip_x, clip_y;               /* 56  where on the HUD: the game's UI units (KilnMapView's clip_* units), */
     float clip_width, clip_height;      /* 64  top-left corner and size (finite, > 0) */
-    uint32_t reserved[2];               /* 72  0 */
+    float rotation;                     /* 72  since 1.0: the compass bearing at the top, degrees clockwise from north
+                                               (0: north up; any finite value). The picture turns about the rectangle's
+                                               centre; the rectangle, the scale and the world's centre stay. Not finite is
+                                               INVALID_ARGUMENT. The frame art past the map's edges is not drawn on a turned
+                                               canvas. 0.x cores refuse a nonzero value */
+    uint32_t reserved;                  /* 76  0 */
 } KilnMapCanvasDesc;                    /* 80 bytes */
 
 typedef struct KilnMapCanvasInfo {
@@ -483,6 +533,137 @@ typedef struct KilnMapPanInfo {
     uint64_t moves;                     /*  56  of them, frames it moved the map */
     char reason[KILN_MAP_REASON];       /*  64  why state is OFF ("" otherwise); UTF-8, NUL-terminated */
 } KilnMapPanInfo;                       /* 224 bytes */
+
+/* KilnMapPanLimitInfo.flags (since 1.0) */
+enum {
+    KILN_MAP_PAN_LIMIT_NEXT_WORLD = 1u, /* set with no client world loaded: it acts from the next world entered */
+};
+
+/* One pan limit read back (since 1.0; pan_limit_info). */
+typedef struct KilnMapPanLimitInfo {
+    uint32_t size;                      /*   0  set by the caller: sizeof(KilnMapPanLimitInfo) */
+    uint32_t flags;                     /*   4  KILN_MAP_PAN_LIMIT_* */
+    KilnOwner owner;                    /*   8  the owner that set it */
+    KilnMapWorldBounds bounds;          /*  16  its bounds, as pan_limit took them (the map keeps to the intersection of
+                                         *      every live limit: pan_info) */
+} KilnMapPanLimitInfo;                  /*  48 bytes */
+
+/* KilnMapMarker.flags (since 1.0) */
+enum {
+    KILN_MAP_MARKER_FOUND = 1u, /* there is one: the fields below are set */
+    KILN_MAP_MARKER_PLACE = 2u, /* not a marker: the free place on the map a click chose */
+};
+/* One entry of the game's marker lists, copied. The names as in KilnMapView's hover fields. */
+typedef struct KilnMapMarker {
+    uint32_t flags;                     /*   0  KILN_MAP_MARKER_* */
+    uint32_t type;                      /*   4  its marker type's hash */
+    uint32_t marker;                    /*   8  its marker id, 0 none */
+    uint32_t name;                      /*  12  its name's text id, 0 none */
+    double x, y, z;                     /*  16  world metres, y up */
+} KilnMapMarker;                        /*  40 bytes */
+
+/* Which marker: the nearest one to (x, z) within radius that has the type and the marker id (0: any). For select only,
+ * radius 0 with type 0 and marker 0 means the free place (x, z) itself, not a marker. */
+typedef struct KilnMapPick {
+    uint32_t size;                      /*   0  sizeof(KilnMapPick) */
+    uint32_t type;                      /*   4  0: any */
+    uint32_t marker;                    /*   8  0: any */
+    float radius;                       /*  12  metres, 0 < radius <= 1000; select: 0 a free place */
+    double x, z;                        /*  16  world metres */
+} KilnMapPick;                          /*  32 bytes */
+
+enum { /* KilnMapHoldInfo.kind */
+    KILN_MAP_HOLD_INPUT = 1u, /* the map held */
+    KILN_MAP_HOLD_POINT = 2u, /* a marker pointed at */
+};
+enum { /* KilnMapHoldInfo.state */
+    KILN_MAP_HOLD_OFF = 0u,    /* not on this build, or a fault turned it off: reason says why */
+    KILN_MAP_HOLD_NONE = 1u,   /* nothing holds the map now */
+    KILN_MAP_HOLD_ACTIVE = 2u, /* it is held / the card shows a marker a mod pointed at */
+    KILN_MAP_HOLD_WAITING = 3u /* a hold or point is there and does not act: the first map frame has not come, a menu of
+                                  the map is open, another marker is under the cursor, or the marker is not on the map */
+};
+typedef struct KilnMapHoldInfo {
+    uint32_t size;                      /*   0  set by the caller: sizeof(KilnMapHoldInfo) */
+    uint32_t kind;                      /*   4  KILN_MAP_HOLD_* kind; hold_info(0): set by the caller to the one asked */
+    uint32_t state;                     /*   8  KILN_MAP_HOLD_* state */
+    uint32_t holds;                     /*  12  holds (points) alive, every owner's */
+    KilnOwner owner;                    /*  16  this one's owner; handle 0: the newest one's, 0 none */
+    uint64_t frames;                    /*  24  map frames it acted in; handle 0: since the game started */
+    KilnMapPick pick;                   /*  32  a point's marker as asked for (size 0: a hold) */
+    char reason[KILN_MAP_REASON];       /*  64  why state is OFF, else "" */
+} KilnMapHoldInfo;                      /* 224 bytes */
+
+enum { /* KilnMapSelection.menu: the map's own menu that is open */
+    KILN_MAP_MENU_NONE = 0u,
+    KILN_MAP_MENU_MARKERS = 1u, /* its list of markers to choose from */
+    KILN_MAP_MENU_FILTERS = 2u,
+    KILN_MAP_MENU_MARKER = 3u,  /* the selected marker's or place's own menu */
+    KILN_MAP_MENU_PIN = 4u,     /* the pin editor */
+};
+typedef struct KilnMapSelection {
+    uint32_t size;                      /*   0  set by the caller: sizeof(KilnMapSelection) */
+    uint32_t menu;                      /*   4  KILN_MAP_MENU_* */
+    KilnMapMarker selected;             /*   8  flags 0: none */
+} KilnMapSelection;                     /*  48 bytes */
+
+typedef struct KilnMapCard {
+    uint32_t size;                      /*   0  set by the caller: sizeof(KilnMapCard) */
+    uint32_t reserved;                  /*   4  0 */
+    KilnMapMarker marker;               /*   8  the marker the card is about, flags 0: no card in the last frame */
+    char title[KILN_MAP_CARD_TITLE];    /*  48  UTF-8, NUL-terminated, cut at a whole character */
+    char text[KILN_MAP_CARD_TEXT];      /* 208  the line(s) under it, "" none */
+} KilnMapCard;                          /* 720 bytes */
+
+/* KilnMapLook.flags and KilnMapLookInfo.available */
+enum {
+    KILN_MAP_LOOK_FOG_COLOUR = 1u,
+    KILN_MAP_LOOK_FOG_OPACITY = 2u,
+    KILN_MAP_LOOK_OWN_ARROW = 4u,
+    KILN_MAP_LOOK_OTHER_ARROWS = 8u,
+    KILN_MAP_LOOK_TERRAIN = 16u, /* available only: KILN_MAP_LAYER_HIDE_TERRAIN works here */
+};
+typedef struct KilnMapLook {
+    uint32_t size;                      /*   0  sizeof(KilnMapLook) */
+    uint32_t flags;                     /*   4  the parts it sets, KILN_MAP_LOOK_*, at least one */
+    float fog_red, fog_green, fog_blue; /*   8  the unexplored area's colour, 0..1 (the game's: a dark grey) */
+    float fog_opacity;                  /*  20  0 (the whole map shows) .. 1 (the game's) */
+    uint32_t own_arrow;                 /*  24  this player's arrow: red in the low byte, then green, blue, alpha; the
+                                                game's picture times this colour (0xffffffff: the game's look) */
+    uint32_t other_arrows;              /*  28  the other players' arrows */
+} KilnMapLook;                          /*  32 bytes */
+typedef struct KilnMapLookInfo {
+    uint32_t size;                      /*   0  set by the caller: sizeof(KilnMapLookInfo) */
+    uint32_t available;                 /*   4  the parts that work on this build now, KILN_MAP_LOOK_* */
+    uint32_t looks;                     /*   8  looks alive, every owner's */
+    uint32_t reserved;                  /*  12  0 */
+    KilnOwner owner;                    /*  16  this look's owner; handle 0: 0 */
+    KilnOwner showing[4];               /*  24  whose value shows, per part in flag order, 0: the game's */
+    KilnMapLook look;                   /*  56  the look as set; handle 0: what shows (flags: the parts mods set; the
+                                                others hold the game's own values) */
+    char reason[KILN_MAP_REASON];       /*  88  why a part is not available, else "" */
+} KilnMapLookInfo;                      /* 248 bytes */
+
+/* One row of the map's marker filters. A type without a row is always on. */
+typedef struct KilnMapFilter {
+    uint32_t type;                      /*   0  the marker type's hash */
+    uint8_t category;                   /*   4  the group of the filter menu it is in, the game's number */
+    uint8_t on;                         /*   5  1: shown */
+    uint16_t reserved;                  /*   6  0 */
+} KilnMapFilter;                        /*   8 bytes */
+
+/* KilnMapPlayer.flags */
+enum {
+    KILN_MAP_PLAYER_OWN = 1u,       /* this player */
+    KILN_MAP_PLAYER_AT_MARKER = 2u, /* not where the player is: the small arrow the game draws beside a marker the player
+                                       is counted at; x, y, z are the marker's */
+};
+typedef struct KilnMapPlayer {
+    uint32_t flags;                     /*   0  KILN_MAP_PLAYER_* */
+    float offset_x, offset_y;           /*   4  AT_MARKER: beside the marker, UI units, y down; else 0 */
+    uint32_t reserved;                  /*  12  0 */
+    double x, y, z;                     /*  16  world metres, y up */
+} KilnMapPlayer;                        /*  40 bytes */
 
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
@@ -638,6 +819,56 @@ typedef struct KilnMapApi {
     KilnResult(KILN_CALL* pan_limit_remove)(KilnHandle limit);
     /* The limits in force. INVALID_ARGUMENT: out NULL or out->size below 224. Any thread. */
     KilnResult(KILN_CALL* pan_info)(KilnMapPanInfo* out);
+
+    /* ---- since 1.0 (check header.size >= KILN_MAP_V6_SIZE) ---- */
+    /* One pan limit as kiln.map holds it now: its owner, bounds and flags. Any thread: it takes the pan limits' lock only
+     * and copies. OK: *out filled (out->size kept). NOT_FOUND: no such limit now: unknown, ended with pan_limit_remove,
+     * its owner retired or is retiring, or it belonged to a world the player has left for another (the read drops a past
+     * world's limits first, as pan_limit_remove does). INVALID_ARGUMENT: limit 0, out NULL or out->size below 48. */
+    KilnResult(KILN_CALL* pan_limit_info)(KilnHandle limit, KilnMapPanLimitInfo* out);
+
+    /* ---- since 1.0 (check header.size >= KILN_MAP_V7_SIZE) ---- */
+    /* Holds the open world map for `owner` (pick NULL), or points it at the marker `pick` names. OK: *out; it acts from the
+     * next map frame. INVALID_ARGUMENT: owner 0, out NULL, a pick with a wrong size, a position or radius that is not
+     * finite or out of range. NOT_FOUND: the map is not open (or the first map frame after Kiln's hooks went in has not
+     * come yet). UNAVAILABLE: a server, or map.hold / map.select off (hold_info(0) says why). REVOKED: the owner is
+     * retiring. A marker that is not on the map (yet) is no error: the point waits for it. Any thread. */
+    KilnResult(KILN_CALL* hold)(KilnOwner owner, const KilnMapPick* pick, KilnHandle* out);
+    /* Ends a hold or point. NOT_FOUND: unknown, or it ended already. Any thread. */
+    KilnResult(KILN_CALL* hold_remove)(KilnHandle hold);
+    /* One hold or point (NOT_FOUND once it ended), or with handle 0 what applies now for out->kind.
+     * INVALID_ARGUMENT: out NULL, out->size below 224, handle 0 with an unknown kind. Any thread. */
+    KilnResult(KILN_CALL* hold_info)(KilnHandle hold, KilnMapHoldInfo* out);
+    /* The marker (or free place) whose menu the map shows and which of its menus is open, read now from the open map.
+     * NOT_FOUND: the map is not open. UNAVAILABLE: a server or map.select off. WRONG_THREAD: not the thread of the game's
+     * UI frames. INVALID_ARGUMENT: out NULL or out->size below 48. */
+    KilnResult(KILN_CALL* selected)(KilnMapSelection* out);
+    /* Selects the marker or the free place `pick` names, as a click on it does: the map opens its menu in the next frame.
+     * pick NULL: selects nothing and closes that menu. *why (may be NULL): KILN_MAP_WHY_NOT_OPEN, KILN_MAP_WHY_NOT_SEEN (no
+     * such marker on the map, or a place outside it) or KILN_MAP_WHY_BUSY (its filters, its marker list or the pin editor is open), all with NOT_FOUND;
+     * KILN_MAP_WHY_UNAVAILABLE with UNAVAILABLE. Else as `selected` and `hold`. */
+    KilnResult(KILN_CALL* select)(KilnOwner owner, const KilnMapPick* pick, uint32_t* why);
+    /* The texts of the map's hover card in the last completed map frame, in the player's language (a name a
+     * mod gave the marker included). The first call asks for them: from the next frame on they are copied. OK with marker.flags 0: no card.
+     * UNAVAILABLE: a server or map.card off. INVALID_ARGUMENT: out NULL or out->size below 720. Any thread. */
+    KilnResult(KILN_CALL* card)(KilnMapCard* out);
+    /* Adds a look for `owner`. INVALID_ARGUMENT: owner 0, look or out NULL, size too small, no or unknown flags, a set part
+     * that is not finite or outside 0..1. UNAVAILABLE: a server, or no part it sets works here (a part that does not work
+     * is left out when another does: look_info(0).available). REVOKED: the owner is retiring. Any thread. */
+    KilnResult(KILN_CALL* look_set)(KilnOwner owner, const KilnMapLook* look, KilnHandle* out);
+    /* Takes a look away: the next newest one or the game's shows from the next frame. NOT_FOUND: unknown. Any thread. */
+    KilnResult(KILN_CALL* look_remove)(KilnHandle look);
+    /* A look as set, or with handle 0 what shows now. NOT_FOUND: unknown. INVALID_ARGUMENT: out NULL or out->size below
+     * 248. Any thread. */
+    KilnResult(KILN_CALL* look_info)(KilnHandle look, KilnMapLookInfo* out);
+    /* The map's marker filters as they stand (at most KILN_MAP_FILTERS). *count: how many there are; `cap` rows at most
+     * are written to out (out NULL with cap 0: only the count). NOT_FOUND: no client world. UNAVAILABLE: a server or
+     * map.filters off. WRONG_THREAD: not the thread of the game's UI frames. BUFFER_TOO_SMALL: cap below *count, cap rows
+     * written. */
+    KilnResult(KILN_CALL* filters)(KilnMapFilter* out, uint32_t cap, uint32_t* count);
+    /* The player arrows the world map draws, built now by the game's own function (also with the map closed). As
+     * filters; map.players, KILN_MAP_PLAYERS. */
+    KilnResult(KILN_CALL* players)(KilnMapPlayer* out, uint32_t cap, uint32_t* count);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -666,11 +897,30 @@ static_assert(sizeof(KilnMapLayerInfo) == 344 && offsetof(KilnMapLayerInfo, gpu_
 static_assert(offsetof(KilnMapApi, fog_extent) == 88 && offsetof(KilnMapApi, layer_create) == 96 &&
               offsetof(KilnMapApi, layer_info) == 152 && offsetof(KilnMapApi, canvas_create) == KILN_MAP_V4_SIZE,
               "KilnMapApi v4 (160 bytes), then the v5 tail");
-static_assert(sizeof(KilnMapApi) == KILN_MAP_V5_SIZE && offsetof(KilnMapApi, canvas_info) == 184 &&
-              offsetof(KilnMapApi, pan_limit) == 192 && offsetof(KilnMapApi, pan_info) == 208, "KilnMapApi v5");
+static_assert(offsetof(KilnMapApi, canvas_info) == 184 && offsetof(KilnMapApi, pan_limit) == 192 &&
+              offsetof(KilnMapApi, pan_info) == 208 && offsetof(KilnMapApi, pan_limit_info) == KILN_MAP_V5_SIZE,
+              "KilnMapApi v5 (216 bytes), then 1.0's pan_limit_info");
+static_assert(offsetof(KilnMapApi, hold) == KILN_MAP_V6_SIZE && offsetof(KilnMapApi, selected) == 248 &&
+              offsetof(KilnMapApi, card) == 264 && offsetof(KilnMapApi, look_set) == 272 &&
+              offsetof(KilnMapApi, filters) == 296 && offsetof(KilnMapApi, players) == 304, "KilnMapApi v7 slots");
+static_assert(sizeof(KilnMapApi) == KILN_MAP_V7_SIZE, "KilnMapApi ends after players (managed mirror: Kiln.Map/MapHoldNative.cs)");
+static_assert(sizeof(KilnMapMarker) == 40 && offsetof(KilnMapMarker, x) == 16 && sizeof(KilnMapPick) == 32 &&
+              offsetof(KilnMapPick, radius) == 12 && offsetof(KilnMapPick, x) == 16, "marker, pick");
+static_assert(sizeof(KilnMapHoldInfo) == 224 && offsetof(KilnMapHoldInfo, owner) == 16 &&
+              offsetof(KilnMapHoldInfo, pick) == 32 && offsetof(KilnMapHoldInfo, reason) == 64, "hold info");
+static_assert(sizeof(KilnMapSelection) == 48 && offsetof(KilnMapSelection, selected) == 8, "selection");
+static_assert(sizeof(KilnMapCard) == 720 && offsetof(KilnMapCard, title) == 48 && offsetof(KilnMapCard, text) == 208, "card");
+static_assert(sizeof(KilnMapLook) == 32 && offsetof(KilnMapLook, own_arrow) == 24 && sizeof(KilnMapLookInfo) == 248 &&
+              offsetof(KilnMapLookInfo, showing) == 24 && offsetof(KilnMapLookInfo, look) == 56 &&
+              offsetof(KilnMapLookInfo, reason) == 88, "look");
+static_assert(sizeof(KilnMapFilter) == 8 && offsetof(KilnMapFilter, on) == 5 && sizeof(KilnMapPlayer) == 40 &&
+              offsetof(KilnMapPlayer, x) == 16, "filter, player");
+static_assert(sizeof(KilnMapPanLimitInfo) == 48 && offsetof(KilnMapPanLimitInfo, owner) == 8 &&
+              offsetof(KilnMapPanLimitInfo, bounds) == 16, "pan limit info");
 static_assert(sizeof(KilnMapCanvasDesc) == 80 && offsetof(KilnMapCanvasDesc, display_name) == 8 &&
               offsetof(KilnMapCanvasDesc, world) == 24 && offsetof(KilnMapCanvasDesc, clip_x) == 56 &&
-              offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, reserved) == 72, "canvas desc");
+              offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, rotation) == 72 &&
+              offsetof(KilnMapCanvasDesc, reserved) == 76, "canvas desc");
 static_assert(sizeof(KilnMapCanvasInfo) == 400 && offsetof(KilnMapCanvasInfo, frame) == 16 &&
               offsetof(KilnMapCanvasInfo, visible) == 40 && offsetof(KilnMapCanvasInfo, clip_x) == 72 &&
               offsetof(KilnMapCanvasInfo, units_per_metre) == 88 && offsetof(KilnMapCanvasInfo, canvases) == 108 &&

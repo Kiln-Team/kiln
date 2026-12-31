@@ -84,13 +84,15 @@ public sealed class ModFiles
         return parent?.Read(normalizedPath[(slash + 1)..]) ?? throw new FileNotFoundException("no mod file", normalizedPath);
     }
 
-    /// <summary>Reads a file into a new byte array. The same path rules as <see cref="Open"/> apply.</summary>
+    /// <summary>Reads a file into a new byte array. For files larger than <see cref="Array.MaxLength"/>, use <see cref="Open"/>.</summary>
     public byte[] ReadAllBytes(string path)
     {
         path = Relative(path);
         Stream stream;
         try
         {
+            if (Recorded is { } recorded && recorded(path).Size > Array.MaxLength)
+                throw new IOException("File is too large for a byte array. Use Open to read it in pieces.");
             stream = OpenCore(path);
         }
         catch (FileNotFoundException)
@@ -101,9 +103,18 @@ public sealed class ModFiles
         byte[] bytes;
         using (stream)
         {
-            using var output = new MemoryStream();
-            stream.CopyTo(output);
-            bytes = output.ToArray();
+            if (stream.CanSeek)
+            {
+                if (stream.Length > Array.MaxLength) throw new IOException("File is too large for a byte array. Use Open to read it in pieces.");
+                bytes = GC.AllocateUninitializedArray<byte>((int)stream.Length);
+                stream.ReadExactly(bytes);
+            }
+            else
+            {
+                using var output = new MemoryStream();
+                stream.CopyTo(output);
+                bytes = output.ToArray();
+            }
         }
         _observer?.OnReadAllBytes(path, this, bytes);
         return bytes;

@@ -26,12 +26,18 @@ public sealed class CookMeshPackingTests : IDisposable
         File.WriteAllText(path, text);
     }
 
-    private Dictionary<string, string> Pack(string exclude, string? folders = null)
+    private Dictionary<string, string> Pack(string exclude, string? manifestJson = null, string? folders = null)
     {
         var modFolders = folders is null ? "" : $"<KilnModFolders>{folders}</KilnModFolders>";
         foreach (var name in new[] { "Kiln.Api", "Kiln.Sdk" })
             Write($"managed/{name}/{name}.csproj",
                 """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
+        var copyManifest = "";
+        if (manifestJson is not null)
+        {
+            Write("mod/kiln.mod.json", manifestJson);
+            copyManifest = """<Copy SourceFiles="kiln.mod.json" DestinationFolder="$(OutDir)" />""";
+        }
         Write("mod/Mod.csproj", $"""
             <Project>
               <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
@@ -49,6 +55,7 @@ public sealed class CookMeshPackingTests : IDisposable
               <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
               <Import Project="{Path.Combine(AppContext.BaseDirectory, "Kiln.Mod.targets")}" />
               <Target Name="KilnManifest">
+                {copyManifest}
                 <PropertyGroup>
                   <KilnResolvedModId>pack-stub</KilnResolvedModId>
                   <KilnResolvedModVersion>1.2.3</KilnResolvedModVersion>
@@ -82,10 +89,19 @@ public sealed class CookMeshPackingTests : IDisposable
         ] }
         """;
 
+    private const string Looks = """
+        { "format": 1, "entries": [
+          { "kind": "resource", "type": "keen::RenderModel", "file": "cooked/a-look-90f17e2b.bin", "patch": [ { "offset": 272, "blob": "cooked/a.blob" } ] }
+        ] }
+        """;
+
     private void Mod()
     {
         Write("mod/assets/assets.json", Shared);
         foreach (var f in new[] { "a.bin", "a.blob", "b.bin", "c.bin", "c.blob" }) Write($"mod/assets/cooked/{f}", f);
+        Write("mod/assets/cooked/looks.v1.json", Looks);
+        Write("mod/assets/cooked/a-look-90f17e2b.bin", "blue");
+        Write("mod/assets/cooked/a-look-90f17e2b.model.json", "{}");
         Write("mod/assets/data/shared.blob", "s");
         Write("mod/assets/data/d.bin", "d");
     }
@@ -96,7 +112,7 @@ public sealed class CookMeshPackingTests : IDisposable
         Mod();
         File.SetAttributes(Path.Combine(_root, "mod/assets/assets.json"), FileAttributes.ReadOnly);  // some source control does this
         var files = Pack("assets/cooked/**");
-        Assert.DoesNotContain("assets/cooked/a.blob", files.Keys);
+        Assert.DoesNotContain(files.Keys, f => f.StartsWith("assets/cooked/", StringComparison.Ordinal));
         var entries = JsonNode.Parse(files["assets/assets.json"])!["entries"]!.AsArray();
         var lines = entries.Select(e => $"{(string?)e!["kind"]} {(string?)e["file"]} {(string?)e["patch"]?[0]?["blob"]}".Trim()).ToArray();
         Assert.Equal(new[]
@@ -150,5 +166,77 @@ public sealed class CookMeshPackingTests : IDisposable
         Assert.Equal(Shared, files["assets/assets.json"]);
         Assert.Contains("assets/cooked/a.blob", files.Keys);
         Assert.DoesNotContain("assets/cooked/b.blob", files.Keys);
+        Assert.Equal(Looks, files["assets/cooked/looks.v1.json"]);
+        Assert.Equal("blue", files["assets/cooked/a-look-90f17e2b.bin"]);
+        Assert.Equal("{}", files["assets/cooked/a-look-90f17e2b.model.json"]);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">=0.2.0-dev.33.28"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":"0.2.0-dev.33.28"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":"[0.2.0-dev.33.28,)"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":"0.2.0-dev.33.28 - 1.0"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">=0.2.0-dev.33.29"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">=1.0.0-beta.1"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":"1.0"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">=1.0"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":"^1.0"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2.74","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":">0.2.73","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"[0.2.74,)","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2.74 - 1.0","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"1.0","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"1.0.0","entryAssembly":"PackStub.dll"}""")]
+    public void A_package_requiring_33_28_or_newer_keeps_one_blob_for_the_looks(string manifestJson)
+    {
+        Mod();
+        var files = Pack("assets/cooked/**", manifestJson);
+        Assert.DoesNotContain("assets/cooked/a.blob", files.Keys);
+        Assert.Equal(Shared, files["assets/assets.json"]);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2.73","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2.0-dev.33.28","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2.74 || 0.2.70","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"*","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">=0.2"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":"=0.2.0"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":"*"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":""}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">=0.2.0-dev.33.27"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">0.2.0-dev.33.27"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":">=0.2.0-dev.33.28 || >=0.2.0-dev.33.20"}}""")]
+    [InlineData("""{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll","dependencies":{"kiln":{"version":">=0.2.0-dev.33.28","optional":true}}}""")]
+    [InlineData("""{"id":"pack-stub","name":"\uD800","version":"1.2.3","apiVersion":"1.0","entryAssembly":"PackStub.dll"}""")]
+    [InlineData("""{ not valid json""")]
+    public void A_package_admitting_older_kiln_still_names_a_blob_per_model(string manifestJson)
+    {
+        Mod();
+        var files = Pack("assets/cooked/**", manifestJson);
+        Assert.DoesNotContain("assets/cooked/a.blob", files.Keys);
+        var entries = JsonNode.Parse(files["assets/assets.json"])!["entries"]!.AsArray();
+        var lines = entries.Select(e => $"{(string?)e!["kind"]} {(string?)e["file"]} {(string?)e["patch"]?[0]?["blob"]}".Trim()).ToArray();
+        Assert.Contains("blob cooked/b.blob", lines);
+        Assert.Contains("resource cooked/b.bin cooked/b.blob", lines);
+    }
+
+    [Fact]
+    public void An_already_published_manifest_with_separate_blobs_stays_unchanged()
+    {
+        const string separate = """
+            { "format": 1, "entries": [
+              { "kind": "blob", "file": "cooked/a.blob" },
+              { "kind": "resource", "guid": "a", "type": "keen::RenderModel", "part": 0, "file": "cooked/a.bin", "mode": "new", "patch": [ { "offset": 4, "blob": "cooked/a.blob" } ] },
+              { "kind": "blob", "file": "cooked/b.blob" },
+              { "kind": "resource", "guid": "b", "type": "keen::RenderModel", "part": 0, "file": "cooked/b.bin", "mode": "new", "patch": [ { "offset": 4, "blob": "cooked/b.blob" } ] }
+            ] }
+            """;
+        Write("mod/assets/assets.json", separate);
+        var files = Pack("assets/cooked/**", """{"id":"pack-stub","version":"1.2.3","apiVersion":"0.2","entryAssembly":"PackStub.dll"}""");
+        Assert.Equal(separate, files["assets/assets.json"]);
     }
 }

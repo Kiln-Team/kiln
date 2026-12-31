@@ -394,10 +394,34 @@ Check `header.size >= offsetof(KilnUiApi, hud_hidden) + sizeof(void*)` and the p
   line at start and behaves as before). Any thread; one atomic load.
 - Managed: `UiNative.TableHudHidden` (1152 bytes) / `UiNative.HudHidden()`, read once per overlay frame in
   `HudPanels.PlanFrame` and exposed to mods through `RenderFrameEvent.HudHidden` (with `PlayHudShown` false). Also read
-  by `kiln.markers` (`surfaces.cpp`) and `kiln-emf` (`api_game.cpp`); `kiln.map` (`ui_map_canvas.cpp`) reads the same
+  by `kiln.markers`, `kiln-emf` and the creature speech bubbles in `kiln.npcspeech`. The map service reads the same
   three optional constants directly so play-HUD map canvases hide while menu canvases stay visible.
 - Tests: `native/services/ui/tests/hud_hidden_host_test.cpp`, `native/services/ui/tests/hud_hidden_sigdb_test.py`,
   `native/core/tests/ui_map_canvas_test.inc`, and `managed/tests/Kiln.Ui.Tests/HideHudTests.cs`.
+
+In 1.0 the next three slots are `table_sort_specs` at byte 1152, `wheel_open_tree` at 1160 and `wheel_rings_shown`
+at 1168. Check the size through the end of each slot and its pointer before using it.
+
+## Struck-through text: text_strike (since 1.0)
+
+One slot after `wheel_rings_shown`, a size-guarded tail: `text_strike` at byte 1176; the table is 1184 bytes. Check
+`header.size >= offsetof(KilnUiApi, text_strike) + sizeof(void*)` and the pointer. `KILN_UI_VERSION` stays 7.
+
+- `void text_strike(bool on)`: inside a draw callback, `true` begins struck-through text on this thread and `false` ends it.
+  Calls nest, and a `false` with none open does nothing. While one is open, kiln.ui's `text`, `text_colored`,
+  `text_wrapped`, `text_disabled`, `draw_text` and `draw_text_in`, kiln.ui.theme's `text` and kiln.render's `text` and
+  `game_text` draw a bar over each line, where Dear ImGui lays the line out, in that pass's colour (a shadow or outline has
+  its own). Spaces at a line's end are not struck, widgets' labels are not struck, and measuring is unchanged. A draw
+  scope's end ends what was opened inside it, and the frame's end everything.
+- Tests: `native/services/ui/tests/text_strike_test.cpp` (`run-text-strike.sh`), `StrikethroughTests` (Kiln.Ui.Tests).
+
+## The window around a region: outer_window_rect (since 1.0)
+
+After `text_strike`, a size-guarded tail: `outer_window_rect` at byte 1184; the table is 1192 bytes.
+
+- `void outer_window_rect(float* x, float* y, float* width, float* height)`: the window being drawn, in overlay pixels; inside
+  a child region (`begin_child`, a scrolling table) the window that holds it, where `window_rect` gives the region. A popup is
+  its own window. Zeros outside a draw callback. `UiDraw.OuterWindowRect`.
 
 ## The overlay's drawing off: kiln.json and a session that turned it off (0.2.0-dev.29.18)
 
@@ -433,7 +457,12 @@ No table change. Player side: [ui.md](../ui.md#frame-generation-mods-and-drawing
 `outline_info`, `outline_remove`, `outline_clear`, `outline_status`; the version is 2. A reader checks
 `header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)`. They outline an entity's model with the
 game's highlight groups Group1 and Group2, which Kiln colours itself. Managed: `Ui.World.Outline`, `WorldOutline`,
-`OutlineOptions` (Kiln.Ui). Capability `ui.world_outline`. Usage and the C table: [../render.md](../render.md#outlines-since-020-dev303);
+`OutlineOptions` (Kiln.Ui). Since 1.0 the table goes on after `camera_photo` with `outline_set_color`, `outline_color`,
+`outline_colors` and `outline_copy` (up to byte 600), and Group3 and Group4 are used too while no other tool has them.
+Then come `view_room` (600, [the room for a second view](../render.md#room-for-a-second-view-since-10)) and, from 608 on, `mesh_texture`,
+`mesh_texture_read`, `work_read` ([what a frame costs](../render.md#what-a-frame-costs-since-10)), `view_set` (632) and `view_read`
+(640, [a second view of the world](../render.md#a-second-view-of-the-world-since-10)): 648 bytes in all.
+Capability `ui.world_outline`. Usage and the C table: [../render.md](../render.md#outlines-since-020-dev303);
 RE: [../../re/client-render.md](../../re/client-render.md#highlight-groups-outlines).
 
 ## kiln.ui.ammo: the HUD's ammunition and spell lists (0.2.0-dev.30.6)

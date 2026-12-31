@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The handle of a left-out block (LeftOut.cs) has the ids and the name the block has when it is there, for every kind that
 // has such a handle: a mod that keeps an id, compares one or sends one is right with and without the block, and no id is 0.
-#pragma warning disable KILNX037  // characters' own looks are experimental
 using Kiln;
 using Xunit;
 
@@ -89,6 +88,7 @@ public sealed class LeftOutIdentityTests : IDisposable
         S("key", new KeyBindingBlock { Key = "F8", Was = "old", Does = new UiAction { Toast = "x" } }),
         S("rarity-roll", new RarityRollBlock { Items = ["Weapon_*"], Weights = new Dictionary<Rarity, double> { [Rarity.Common] = 1 } }),
         S("rarity-upgrade", new RarityUpgradeBlock { Items = ["Weapon_*"], Steps = { [Rarity.Uncommon] = new UpgradeStep() }, Max = Rarity.Uncommon }),
+        S("furniture", new GameFurnitureBlock { Pieces = ["*Mirror*"], Sits = new SpotBlock() }),
     ];
 
     public sealed record Made(BlockHandle Real, BlockHandle? Out, Type Kind);

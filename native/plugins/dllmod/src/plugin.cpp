@@ -29,6 +29,7 @@
 #include "../../compat/compat.h"
 #include "../../compat/game_functions_compat.h"
 #include "../../compat/gate_owner.h"
+#include "../../compat/start_guard.h"
 #include "kiln_hook.hpp"
 #include "package.h"
 #include "session.h"
@@ -257,7 +258,7 @@ std::string loader_listed() {
 std::string loader_native_module() {
     std::vector<fs::path> folders;
     bool dropins = true;
-    if (const auto* prof = H.service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1)) {
+    if (const auto* prof = H.service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1, KILN_PROFILE_API_V1_SIZE)) {
         const uint32_t mode = prof->mode();
         if (mode == KILN_PROFILE_NO_MODS || mode == KILN_PROFILE_INVALID) return {};
         dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_NATIVE)) != 0;
@@ -319,6 +320,7 @@ void add_folder(const fs::path& folder, const std::string& id, bool enabled, con
             H.logf(KILN_LOG_INFO, "%s: also listed before, the first entry is used (%s skipped)", m.package.c_str(), path_utf8(dll).c_str());
             continue;
         }
+        // Report problems in the menu without keeping a file open there. Session checks the current DLL again at load.
         kcompat::CheckedDll checked;
         if (m.package.empty()) {
             m.status = "rejected";
@@ -511,6 +513,11 @@ void KILN_CALL on_ready(void*) {
         else H.mod_log(level, mod, text);
     };
     g_session.settings = &settings_for;
+    g_session.mark_start = [](const std::string& id, const std::string& name, const fs::path& dll, std::string* skipped) {
+        auto mark = std::make_shared<kcompat::StartGuard>(H, kKind, id, name, std::vector<fs::path>{dll});
+        *skipped = mark->reason();
+        return std::shared_ptr<void>(std::move(mark));
+    };
 
     // find
     const kcompat::EnginePlan plan = kcompat::plan_engine(H, kKind);
@@ -588,8 +595,21 @@ void KILN_CALL on_ready(void*) {
         return;
     }
 
+    // the crash guard: a mod it skips says so now; the world start below stays refused for it
+    bool held = false;
+    for (auto& m : g_session.mods) {
+        if (m.status != "waiting") continue;
+        std::string skipped;
+        g_session.mark_start(m.id, m.name.empty() ? m.id : m.name, m.dll, &skipped);  // the returned mark ends at once
+        if (skipped.empty()) continue;
+        m.status = "skipped";
+        m.reason = skipped;
+        m.crash_skipped = true;
+        held = true;
+        H.mod_log(KILN_LOG_WARN, m.id, m.reason + "; a world start is refused until it may start or is switched off");
+    }
     // 3. nothing to run: nothing is hooked
-    if (!any) {
+    if (!any && !held) {
         set_status("idle", "");
         write_status();
         return;

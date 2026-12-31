@@ -4,6 +4,7 @@
 // A profile's list also says which files belong to mods that are not installed (0.2.0-dev.31.30, `orphaned`): they sit in
 // their own group, "Not installed: kept for when you add it back", read-only (their mod is not there to read a change), each
 // with a Clear (and a Clear all for the group) that moves the files into the settings backups after a confirmation.
+// "Open config folder" (kiln#349) shows the folder the files are in, also when it holds none yet.
 // A Kiln mod's settings show in the mod's own words where its locales/ has them (kiln#505, config_texts, shell/settingsWords.ts):
 // names, descriptions, options and section captions in the launcher's language, and a config's caption as its title in the
 // list, the file name under it. Without texts, as before.
@@ -20,6 +21,18 @@ import { settingsNotes } from "../shell/removeMod";
 import { Badge, Banner, Button, Card, EmptyState, IconButton, Segmented, SchemaForm, Skeleton, TextArea, TextInput, errorText, fmtAgo, toast, type SectionFolds } from "../ui";
 import { useMarkUnsaved } from "../shell/unsaved";
 import { useLeaveGuard } from "../shell/leaveGuard";
+
+/** "Open config folder" (kiln#349): it names only whose configs, and the backend works out the folder and refuses one that
+ *  is not on this PC (config_open_folder); a refusal says what failed, then why (as the server's Open folder does). Above
+ *  the list here; in the head of a running server's Configs page (ServerConfigsPage, review of kiln#390). */
+export function ConfigFolderButton({ target, className }: { target: ConfigTarget; className?: string }) {
+  const t = useT();
+  return (
+    <Button size="s" className={className} onClick={() => void api.configOpenFolder(target).catch((e) => toast.error(e, t("servers.folder.openFailed")))}>
+      {t("configEditor.openFolder")}
+    </Button>
+  );
+}
 
 /** A config's settings texts (kiln#505): only a Kiln mod's file with a snapshot has any. They are display only, so a refusal
  *  is not shown (the form keeps the code's words) and not tried again. */
@@ -68,7 +81,9 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
 
   if (files.isLoading) return <Skeleton lines={4} />;
   if (files.error) return <EmptyState icon={<FileCog />} title={t("configEditor.unavailable")} hint={errorText(files.error)} />;
-  if (!list.length) return <EmptyState icon={<FileCog />} title={t("configEditor.empty")} hint={t("configEditor.emptyHint")} />;
+  // the list's width (240 px): a long translation takes two lines
+  const openFolder = <ConfigFolderButton target={target} className="k-config-folder" />;
+  if (!list.length) return <EmptyState icon={<FileCog />} title={t("configEditor.empty")} hint={t("configEditor.emptyHint")} action={openFolder} />;
   const row = (f: ConfigFileInfo) => (
     <div key={f.file} role="option" aria-selected={sel === f.file} tabIndex={0} className={"k-list-item clickable" + (sel === f.file ? " selected" : "") + (f.orphaned ? " k-config-orphan" : "")}
       onClick={() => setPicked(f.file)} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setPicked(f.file); }} style={{ padding: "9px 12px" }}>
@@ -101,18 +116,21 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
         </div>
       )}
       <div className="k-grid" style={{ gridTemplateColumns: "240px minmax(0, 1fr)" }}>
-        <Card flush>
-          <div className="k-list" role="listbox" aria-label={t("configEditor.files")}>
-            {installed.map(row)}
-            {orphaned.length > 0 && (
-              <div role="presentation" className="k-config-orphan-head">
-                <span className="k-item-sub">{t("configEditor.orphans.group")}</span>
-                {canClear && <Button size="s" variant="ghost" disabled={clear.isPending} onClick={() => setConfirm(orphaned.map((f) => f.file))}>{t("configEditor.orphans.clearAll")}</Button>}
-              </div>
-            )}
-            {orphaned.map(row)}
-          </div>
-        </Card>
+        <div className="k-stack" style={{ gap: 8, alignContent: "start" }}>
+          {openFolder}
+          <Card flush>
+            <div className="k-list" role="listbox" aria-label={t("configEditor.files")}>
+              {installed.map(row)}
+              {orphaned.length > 0 && (
+                <div role="presentation" className="k-config-orphan-head">
+                  <span className="k-item-sub">{t("configEditor.orphans.group")}</span>
+                  {canClear && <Button size="s" variant="ghost" disabled={clear.isPending} onClick={() => setConfirm(orphaned.map((f) => f.file))}>{t("configEditor.orphans.clearAll")}</Button>}
+                </div>
+              )}
+              {orphaned.map(row)}
+            </div>
+          </Card>
+        </div>
         {sel && <ConfigFile key={sel} target={target} file={sel} folds={folds.current} readOnly={readOnly} orphan={!!selected?.orphaned} name={selected ? configName(selected) : sel}
           onClear={canClear ? () => setConfirm([sel]) : undefined} />}
       </div>

@@ -64,25 +64,28 @@ if (!r.Ok) c.Reply($"not equipped: {r.Reason}");                                
   `CharacterKey`.
   `ItemInstanceRef(EntityRef Entity, ItemId Item)` (not Kiln.Blocks' `ItemRef`). `ItemId` moved to Kiln.Api (old builds
   load unchanged). Tick thread, from the first tick, not in `OnLoad`. Sources: players, item entities, every entity
-  kiln.spawn can inspect. An entity loaded from the save with no `SpawnTime` has serial 0 (`HasSerial` false): its
-  `IsAlive` only says the id exists. Test `IsNone`, not `== None`. Refs ran on a test server; player refs with
-  simulated players only.
+  kiln.spawn can inspect. An entity they leave unstamped (a prop, station or NPC the save loaded: no `SpawnTime`; a
+  prop placed while the world runs has one) gets kiln.world's incarnation since 1.0 (`world.entity_incarnation`): its `IsAlive` turns false once the id
+  is another entity's, in another world, or the entity was made again (an area unloaded and loaded back). Serial 0
+  (`HasSerial` false: `IsAlive` only says the id exists) remains without that row, for an entity from before Kiln's
+  hooks or one the ledger forgot, and when the ledger stayed busy at `Of`; `IsAlive` on an incarnation ref the ledger
+  cannot answer now says "the id exists" (but false in another world session). Neither throws or waits for the ledger.
+  `GateKey.Of(EntityRef)` keys an incarnation ref as `e:<id>`, as before. Test `IsNone`, not `== None`. Refs ran on a
+  test server; player refs with simulated players only.
 - **Side and thread markers:** `[ServerOnly]`, `[ClientOnly]`, `[AnyThread]`, `[RenderThread]`, `[WorkerThread]`
   beside `[TickThreadOnly]`. Markers, read by the analyzers; dev.27+ the services' members carry them.
 - **API version:** `Mods.RuntimeApiVersion` is the running Kiln's mod API (0.2.81 on 0.2.0-dev.33.40; the table in
   [versions.md](versions.md)). `Mods.ApiVersion` is obsolete: a const, copied into your mod at build time. Release
   builds carry their full version (`0.2.0-dev.33.40`). Declare the lowest mod API the mod needs in `apiVersion`: a bare
   version admits that API or later in the same major version. A member new in 33.28 needs `"apiVersion": "0.2.74"` ([manifest.md](manifest.md)).
-- **`[Experimental]` ids:** `KILNX001` lab and test members (hidden; a build error unless the project adds it to
-  `NoWarn`), `KILNX002` API not yet proven in a real client; `KILNX031` registries, `KILNX032` the Gate, `KILNX033` the
-  game-look UI (UiKit, widget set, menu sections), `KILNX034` spell combat preview details, `KILNX037` character looks (33.17+),
-  body and editor (33.18+), `KILNX038`
-  creature flight (33.28+). Each needs its own opt-in, such as
-  `<NoWarn>$(NoWarn);KILNX033</NoWarn>`, and none is covered by the additive-API promise.
-  Since mod API 0.2.64 (33.8), `GameFunctions` and community libraries no longer need `KILNX035` or `KILNX036`.
-  The task-thread world reads and writes (`WorldConcurrent` and its types) first shipped in dev.29.18 under
-  `KILNX003`. Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental). No opt-in is needed now.
-  dev.28's `KILNX028` (capacity types) is not needed from dev.29 on.
+- **`[Experimental]` ids:** only `KILNX001` (lab and test members; hidden, a build error unless a lab or test project
+  adds `<NoWarn>$(NoWarn);KILNX001</NoWarn>`, outside the additive-API promise) is active in 1.0.0. Every other id is
+  retired and never reused: `KILNX002` (SteamGuard, `NativeTaming.PlaceBait`, map pins and marker rules), `KILNX031`
+  (registries), `KILNX032` (the Gate), `KILNX033` (game-look UI), `KILNX034` (spell preview numbers), `KILNX037`
+  (character looks, body and editor), `KILNX038` (flying on a creature and follow camera) and `KILNX039`
+  (planned creature legs) are normal API since 1.0.0.
+  `KILNX035` and `KILNX036` retired in 0.2.64 (33.8), `KILNX003` in 0.2.16 (dev.30.7), and `KILNX028` in dev.29.
+  Existing `NoWarn` entries for retired ids are harmless and can go.
 
 ## The mod
 ```csharp
@@ -141,15 +144,15 @@ look a type up here before you guess its entry.
 | `Camera` | `Camera`, `CameraLease`, `CameraBlend` (leases on the camera) |
 | `Chat` | `Chat`, `Commands`, `Arg`, `Selectors` |
 | `Client` | `Client`, `BuildingInput`, `SteamGuard`, `GameInput`, `Crosshair` |
-| `Combat` | `Combat`, `Attributes`, `ActionSpeed`, `WeaponCategory`, `DamageCalculation`, `DamageVector`, `DamageAmounts`, `DamageType`, `GameComboSpeed`, `PlayerHostility`, `EntityHurtEvent`, `EntityDamagedEvent`, `EntityHealEvent`, `PendingHitEvent` |
+| `Combat` | `Combat`, `Attributes`, `ActionSpeed`, `WeaponCategory`, `DamageCalculation`, `DamageVector`, `DamageAmounts`, `DamageType`, `GameComboSpeed`, `PlayerHostility`, `EntityHurtEvent`, `EntityDamagedEvent`, `EntityHealEvent`, `PendingHitEvent`; since 1.0 `HitBlockedEvent`, `AttackParriedEvent`, `HitMaterial` (`Combat.BodyMaterial`) |
 | `Content` | `Content`, `Texts`, `ItemDefinition`, `RecipeDefinition`, `ContentEntry`, `GearStats`, `CraftingGroups`, `CraftingGroupRef`, `GameDataClone`, `GameDataArrayGrow` (dev.32.30) |
 | `CreatureControl` | `CreatureControl` |
 | `Creatures` | `Creatures`, `CreatureVariants`, `Arsenals`, `Villagers`; the plain members of `Is` and `Act`, `Animals`, `VillagerCombat`, `VillagerAttacks` |
 | `Game` | `Ecs`: a typed struct for each game component and event (generated per game build; Kiln.Game) |
 | `Gameplay` | `Gameplay`, `Offers`, `RideSeats`, `GrappleAnchors` |
-| `Gate` | `Gate`, `GateField<T>`, `GateTransaction`, `GateActions`; experimental (`KILNX032`) |
+| `Gate` | `Gate`, `GateField<T>`, `GateTransaction`, `GateActions` |
 | `Hooks` | `Hooks`, `Symbols`, `Memory`, `OriginalCode`, `Keep`; `GameFunctions` (32.36+), `LibraryGameAdapter` (33.8+) |
-| `Items` | `Items`, `Gear`, `ItemInfo`, `ItemRarity`, `ItemCategory`, `EquipmentSlot`, `InventorySlot`, `GearState`, `GearResult`, `RarityUpgradeRule`, `UpgradeResult`, `EquipOptions`, `PlayerStorageAmmoOptions`; since dev.32 `ItemCosts`, `ItemSelection`, `CostReceipt` |
+| `Items` | `Items`, `Gear`, `ItemInfo`, `ItemRarity`, `ItemCategory`, `EquipmentSlot`, `InventorySlot`, `GearState`, `GearResult`, `RarityUpgradeRule`, `UpgradeResult`, `EquipOptions`, `PlayerStorageAmmoOptions`; since dev.32 `ItemCosts`, `ItemSelection`, `CostReceipt`; since 1.0 `ItemClass` (`ItemInfo.Class`) |
 | `Map` | `Map`, `MapMenu`, `MapActions`, `MapGameMenu`, `MapFog`, `MapGameMarkers` |
 | `Markers` | `Markers`, `MarkerIcon`, `MarkerAnchor` (map markers, the compass, world labels) |
 | `ModValues` | `ModValues`, `ModValueDefinition`, `ModValueKey` (per-character counters and currencies) |
@@ -160,7 +163,7 @@ look a type up here before you guess its entry.
 | `Players` | `Players`, `Player`, `PlayerStates`, `Bans`, `PlayerCharacters` |
 | `Queries` | `Queries`, `Blink`, `Crops`, `Doors` |
 | `Quests` | `Quests`, `WorldProgress`, `Knowledge`, `Dialogues`, `Journal`, `NativeQuests`, `QuestInput` |
-| `Registry` | `Registries`, `RegistryViews`, `RegistrySchema`, `RegistryStage`, the entry types; experimental (`KILNX031`): [api-registry.md](api-registry.md). `Mod.OnRegistry`, `RegistryContext` and `RegistryEntryPoints` are Kiln.Api |
+| `Registry` | `Registries`, `RegistryViews`, `RegistrySchema`, `RegistryStage`, the entry types: [api-registry.md](api-registry.md). `Mod.OnRegistry`, `RegistryContext` and `RegistryEntryPoints` are Kiln.Api |
 | `Rules` | `Rules`, `NoClip`, `Creative`, `AirCurrents`, `ProtectedTeleport` |
 | `Saves` | `Saves`, `WorldData`, `PlayerData`, `EntityData`, `InstanceData`, `CharacterData`, `OwnedEntityRecords`, `ServerCharacters` |
 | `Settings` | `Settings` |
@@ -172,10 +175,10 @@ look a type up here before you guess its entry.
 | `Terrain` | `Terrain` |
 | `Time` | `Time` |
 | `Tools` | `TerrainToolAction`, `TerrainToolMode`, `ToolMaterials`, `ToolMaterialSnapshot` |
-| `Ui` | `Ui` (`Ui.Menus`, `Ui.Screens`, `Ui.Crafting`, `Ui.Inventory`, `Ui.Tooltip`, `Ui.Values`, `Ui.World`, `Ui.DamageNumbers`, `Ui.EnemyBars`), `DamageNumberEvent`, `DamageNumberSnapshot` (dev.32.30), `EnemyBarKind`, `EnemyBarSnapshot` (dev.32.34), `UiCharacterPreview`, `Render`, `Hud`, `KeyBindings`, `KeyInput`, `KeyChord`, `UiText`, `UiDraw`, `StatusLines`, `Color`, `SlotMark`, `ToolInput` (dev.32.16); experimental (`KILNX033`): `UiKit`, `ModIcons`, `UiGameArt`, `UiGameLook` |
+| `Ui` | `Ui` (`Ui.Menus`, `Ui.Screens`, `Ui.Crafting`, `Ui.Inventory`, `Ui.Tooltip`, `Ui.Values`, `Ui.World`, `Ui.DamageNumbers`, `Ui.EnemyBars`), `DamageNumberEvent`, `DamageNumberSnapshot` (dev.32.30), `EnemyBarKind`, `EnemyBarSnapshot` (dev.32.34), `UiCharacterPreview`, `Render`, `Hud`, `KeyBindings`, `KeyInput`, `KeyChord`, `UiText`, `UiDraw`, `StatusLines`, `Color`, `SlotMark`, `ToolInput` (dev.32.16), `UiKit`, `ModIcons`, `UiGameArt`, `UiGameLook` |
 | `Vfx` | `Vfx`, `ScreenEffects`, `NightLight` |
-| `Visuals` | `Visuals`, `VisualSlot`, `VisualOverride`, `VisualOverrideFlags` (dev.32.30), `CreatureAttachments`, `CreatureModels`; `Appearance`, `CharacterBody`, `CharacterEditor` (`KILNX037`) |
-| `World` | `World`, `WorldConcurrent`, `ComponentChanges`, `Teleport`, `Nearby`, `Attachments` |
+| `Visuals` | `Visuals`, `VisualSlot`, `VisualOverride`, `VisualOverrideFlags` (dev.32.30), `CreatureAttachments`, `CreatureModels`; `Appearance`, `CharacterBody`, `CharacterEditor`; since 1.0 `SeenGear`, `SeenGearState`, `SeenGearChangedEvent` |
+| `World` | `World`, `WorldConcurrent`, `ComponentChanges`, `Teleport`, `Nearby`, `Attachments`, `CreatureVisibilityRange`, `VisibilityRangeSource`, `RelevanceRangeStatus` (since 1.0) |
 | `Testing` | namespace `Kiln.Testing`: `KilnTestAttribute`, `Assert`, `Tests`, `ClientCheckAttribute`, `ClientChecks`; `Kiln.TestKit` (offline tests) is a package of its own ([testing.md](testing.md)) |
 
 `Eml` (EML hash and data helpers) is also a service name. `DevTools`, `Replication` and `Example` are Kiln's own and a

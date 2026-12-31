@@ -699,7 +699,6 @@ KilnResult KILN_CALL system_release_owner(KilnOwner owner) {
     (void)publish_system_switches();
     return KILN_OK;
 }
-void guard_step(uint32_t kind);  // the profiler's own cost, judged once a step (below)
 void finish_retirement(KilnOwner owner) {
     release_system_hooks(owner);
     std::lock_guard lock(g_sys_mu);
@@ -715,6 +714,7 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::defer<&finish_retirement>(g_api, g_owner, owner);
 }
 
+void guard_step(uint32_t kind);  // the profiler's own cost, judged once a step (below)
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     g_have_step = true;
     guard_step(KILN_WORLD_SERVER);

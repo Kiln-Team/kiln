@@ -1,8 +1,8 @@
-# Kiln modpack manifest (kiln-modpack.json at the zip root): format 1 (server modpack) or 2 (Crucible pack)
+# Kiln modpack manifest (kiln-modpack.json at the zip root): format 1 (server modpack), 2 or 3 (Crucible pack)
 
 <!-- Generated from schema/kiln-modpack.schema.json by kiln_manage::lint::docs (cargo test -p kiln-manage --test lint with KILN_LINT_WRITE=1). Do not edit. -->
 
-Format 1: a server's modpack for its players (docs/kiln/launcher/modpacks.md). Format 2: a Crucible pack, a .kilnpack (docs/kiln/launcher/crucible.md). A launcher refuses a format it does not know and says to update.
+Format 1: a server's modpack for its players (docs/kiln/launcher/modpacks.md). Format 2: a Crucible pack, a .kilnpack (docs/kiln/launcher/crucible.md). Format 3: format 2 where a mod may point to a version published on kiln.nexus (mods[].source) instead of carrying its files; written only when at least one does. A launcher refuses a format it does not know and says to update.
 
 - Files: `**/kiln-modpack.json`
 - JSON: comments **not allowed**, trailing commas **not allowed**
@@ -39,7 +39,7 @@ A .kilnpack is a deterministic zip: kiln-modpack.json, mods/<kind>/<id>/... (plu
 | `crucible` | object |  | Filled in by Crucible's signed index. |
 | `description` | string |  |  |
 | `dropins` | array of `common.schema.json kind` |  | Drop-in folders the instance loads (default none). |
-| `format` | `2` | yes |  |
+| `format` | `2` \| `3` | yes |  |
 | `game` | object |  | Steam build ids the pack was made for (a yellow note when the player's differs). |
 | `id` |  | yes | The pack's id; its layer is pack.<id>. |
 | `kiln` | `common.schema.json range` |  | Kiln versions the pack needs. |

@@ -304,15 +304,15 @@ if (_found is { State: OutlineState.Waiting, Reason: OutlineReason.NoModel }) Hu
 |---|---|
 | `Color` | the colour; alpha must be above 0. Default `Ui.World.DefaultOutlineColor`, gold (255, 196, 64) |
 | `Pulse` | the colour breathes (1.2 s period, 40 % to 100 % brightness) |
-| `Priority` | among mods' outlines on the same entity: the highest wins; on a tie, the newest. When more than two colours are in use, the colours of the highest-priority outlines keep the two groups |
+| `Priority` | among mods' outlines on the same entity: the highest wins; on a tie, the newest. When more colours are in use than can show at once, the colours of the highest-priority outlines keep a highlight group of their own |
 | `Duration` | null (the default): until disposed. Otherwise above zero and at most `uint.MaxValue` ms (`ArgumentOutOfRangeException`) |
 | `ThroughWalls` | (0.2.0-dev.30.5, mod API 0.2.14) also seen through walls: Kiln draws its own screen-space silhouette on its UI layer every frame, projected with the camera world labels use, as a soft halo, a soft fill and an edge in `Color`, breathing with `Pulse`, ending with the outline. Its shape is `Silhouette`'s. Row `ui.world_outline.through_walls` (`Ui.World.ThroughWallsAvailable`); asking while it is off throws `KilnUnavailableException` with that row's reason. Only a `Shown` outline draws a silhouette; suppression and priority follow the normal outline |
-| `Silhouette` | (since 0.2.0-dev.32.13) the through-walls silhouette's shape; no effect without `ThroughWalls`. `SilhouetteShape.Auto` (the default): the hull of the entity's own model, placed, turned and scaled as the game draws it, and the box while that shape is not known (being read, a model Kiln cannot read, or the row `ui.world_outline.mesh` off). `Box`: always the box, about 1.2 m wide and high at the entity's position (the look before 0.2.0-dev.32.13); since 0.2.0-dev.32.28 Kiln also tells kiln.render not to read the entity's model for the request (`KILN_RENDER_OUTLINE_NO_SHAPES`, on a kiln.render v9 or later), so a Box silhouette costs no model reads each client step. `Mesh`: only the model's shape, nothing while it is not known; asking for it while `Ui.World.MeshSilhouettesAvailable` is false throws `KilnUnavailableException` with the row's reason |
+| `Silhouette` | (since 0.2.0-dev.32.13) the through-walls silhouette's shape; no effect without `ThroughWalls`. `SilhouetteShape.Auto` (the default): the hull of the entity's own model, placed, turned and scaled as the game draws it, and the box while that shape is not known (being read, a model Kiln cannot read, or the row `ui.world_outline.mesh` off). `Box`: always the box, about 1.2 m wide and high at the entity's position (the look before 0.2.0-dev.32.13); since 0.2.0-dev.32.28 Kiln also tells kiln.render not to read the entity's model for the request (`KILN_RENDER_OUTLINE_NO_SHAPES`, on a kiln.render v9 or later), so a Box silhouette costs no model reads each client step. `Mesh`: only the model's shape, nothing while it is not known; asking for it while `Ui.World.MeshSilhouettesAvailable` is false throws `KilnUnavailableException` with the row's reason. `Live` (since 1.0): the model itself, moving as the entity moves ([below](#a-creatures-living-shape-through-walls-since-10)) |
 | `GlowIntensity` | (since 0.2.0-dev.32.13) how strongly the silhouette glows: its halo, fill and edge at this share of `Color`'s alpha. Above 0 and at most 1 (`ArgumentOutOfRangeException`), default 1. The game's highlight on the model is not changed |
 
 ### States
-`WorldOutline.State` and `Reason` ask kiln.render at each read. `Active` is `State != Ended`. `ColorShared`: a
-third colour is in use and this one shows with the nearest other colour.
+`WorldOutline.State` and `Reason` ask kiln.render at each read. `Active` is `State != Ended`. `ColorShared`: more
+colours are in use than can show at once, and this one shows with the nearest other colour (`ShownColor`, since 1.0).
 
 | State | Reasons |
 |---|---|
@@ -324,11 +324,12 @@ third colour is in use and this one shows with the nearest other colour.
 A waiting outline takes over when the reason goes away (the winner ends, the model streams in, the cursor moves on).
 
 `WorldOutline.SilhouetteShown` (since 0.2.0-dev.32.13) is the through-walls silhouette the latest overlay frame drew:
-`Mesh`, `Box`, or null for none. `SilhouetteReason` says why it was not drawn as asked: `None` (it was), `NotThroughWalls`,
+`Mesh`, `Box`, `Live` (since 1.0), or null for none. `SilhouetteReason` says why it was not drawn as asked: `None` (it was), `NotThroughWalls`,
 `OutlineNotShown` (the outline waits, the game's highlight shows, or it ended), `ShapePending` (the model's shape is being
 read: a client step or a few frames; `Auto` shows the box meanwhile), `NoMeshShape` (Kiln cannot read this model's shape;
 `Auto` shows the box), `MeshUnavailable` (the row `ui.world_outline.mesh` is off; `Auto` shows the box) or `NotInView`
-(the camera or the position is not known, or the shape is behind the camera or off the screen).
+(the camera or the position is not known, or the shape is behind the camera or off the screen). For `Live` there are
+three more (since 1.0): `CreatureDead`, `LiveUnavailable` and `NoLiveRoom`.
 ```csharp
 // Find-style: a found chest pulses gold, seen through walls in its own shape
 var found = Ui.World.Outline(chest, new OutlineOptions
@@ -339,11 +340,170 @@ var found = Ui.World.Outline(chest, new OutlineOptions
 });
 ```
 
+### Another colour while it runs (since 1.0)
+`WorldOutline.SetColor(color, pulse)` gives a running outline another colour, every frame if you like. The outline stays
+on: the same handle, the same place among the others, no gap, and nothing is allocated. The silhouette through walls
+takes the colour too. Two outlines that shared a colour go apart when one of them changes. It shows from the next client
+step. `Color` and `Pulse` say what the outline asks for now, `ShownColor` what its model shows (null while it doesn't
+show); `Options` keeps what you asked with. `SetColor` answers false when the outline has ended.
+
+This mod marks a creature through walls. It turns from amber to red as the creature's health drops:
+```csharp
+public sealed class HuntersEye : Mod
+{
+    private static readonly Color Amber = Color.FromRgba(0xFFB020FF), Red = Color.FromRgba(0xFF2A1AFF);
+    private WorldOutline? _mark;
+
+    // on the client, for the creature your mod picked
+    public void Mark(EntityId creature)
+    {
+        _mark?.Dispose();
+        _mark = null;
+        if (!Ui.World.OutlinesAvailable) return;          // a server, an older Kiln, a game build without it
+        _mark = Ui.World.Outline(creature, new OutlineOptions
+        {
+            Color = Amber,
+            ThroughWalls = Ui.World.ThroughWallsAvailable,
+            Silhouette = SilhouetteShape.Live,            // it walks behind the wall as it does in front of it
+        });
+    }
+
+    // whenever its health changes, or every frame: 1 = unhurt, 0 = nearly dead
+    public void Health(float share)
+    {
+        var t = Math.Clamp(share, 0f, 1f);
+        _mark?.SetColor(new Color(Mix(Red.R, Amber.R, t), Mix(Red.G, Amber.G, t), Mix(Red.B, Amber.B, t)), pulse: share < 0.25f);
+    }
+
+    private static byte Mix(byte low, byte high, float t) => (byte)(low + (high - low) * t);
+}
+```
+
+### A creature's living shape through walls (since 1.0)
+`Silhouette = SilhouetteShape.Live` with `ThroughWalls` draws the entity's own model through the walls, in the same
+movement: arms, legs and head, not a hull. The game draws the model a second time, bound to the same animation, in the
+outline's highlight group. Kiln shrinks this copy toward the camera so that it covers the same pixels but stands in front
+of the walls.
+- **The copy goes** when the creature dies (the outline stays while the body does: `CreatureDead`), when it loses or
+  changes its model, when the outline ends or doesn't show, when your mod unloads and when the player leaves the world.
+- **For a few creatures, not for a crowd.** The graphics card draws each copy like one more creature. At most 32 are there
+  at once, of all mods together; the next one is drawn as `Auto` (`NoLiveRoom`) until one goes.
+- **Where a copy can't be,** the silhouette is drawn as `Auto` (`LiveUnavailable`): `Ui.World.LiveSilhouettesAvailable` is
+  false, or the game made no copy of this model. Nothing throws.
+- **Only the creature's own model.** What is a model of its own, a held weapon for example, isn't copied. Nothing is added
+  while the creature is behind the camera or nearer to it than the player.
+- Not yet seen in a running game: how the copy looks close to a wall, whether it throws a small shadow, and what many cost.
+
+### The shape of something that isn't there (since 1.0)
+`Ui.World.ShapeOutline(model, position, options)` shows a model's shape at a place, through walls, also when the game
+draws nothing there: a chest too far away to be loaded, the creature that will spawn, a building part before it is placed.
+Kiln draws it over the picture, like the silhouette above.
+
+What you see is the outer edge of the model's points as if a rubber band were put around them (their convex hull). A chest
+or a pillar keeps its shape; a creature becomes one rounded shape, with no gap between its legs or under its wings. For a
+creature that is there, `SilhouetteShape.Live` above shows the real one.
+```csharp
+if (Ui.World.ShapeOutlinesAvailable)
+{
+    var ghost = Ui.World.ShapeOutline(GameModelRef.Item(chest), place, new ShapeOutlineOptions
+    {
+        Color = Color.Green, Pulse = true, Duration = TimeSpan.FromMinutes(1),
+    });
+    ghost.MoveTo(place with { Y = place.Y + 1 }, scale: 1.5f);    // every frame if you like; SetColor too
+    if (ghost.State == ShapeOutlineState.NoModel) Log.Info("this item has no model");
+}
+```
+- `model` is an item, a template or a model GUID (`GameModelRef.Item`, `Prop`, `Model`). An item shows its icon's model,
+  and a creature stands in the pose its model was made in.
+- `ShapeOutlineOptions`: `Color`, `Pulse`, `Rotation`, `Scale`, `GlowIntensity`, and `Duration` (null = until you dispose
+  it). The handle's `Position`, `Rotation`, `Scale`, `Color` and `Pulse` read back what is set.
+- `State`: `Reading` (its model is being looked up or read), `Shown`, `NotInView`, `NoModel`, `NoShape` (the model can't
+  be read), `SwitchedOff` (the player's setting is `off`), `Unavailable`, and when it is over `Removed`, `WorldEnded`,
+  `Expired` or `ModUnloaded`. `Active` is false from then on. `Ui.World.ClearShapeOutlines()` takes all of your mod's away.
+- One worker reads models, with up to eight reads in progress or queued in total. Further models wait for a place.
+  Model heads larger than 64 KiB give `NoShape`. Outside a world or on a dedicated server a shape ends at once
+  (`WorldEnded`). Calls from a retiring mod return an ended shape (`ModUnloaded`).
+- On the client, if `ui.world_outline.shape` (`Ui.World.ShapeOutlinesAvailable`) is off, `ShapeOutline` throws
+  `KilnUnavailableException` with the reason. At most 1024 shapes for each mod.
+- Not yet seen in a running game.
+
+### Try it in your own world (since 1.0)
+A whole mod for a world you host yourself: `/seek` marks the creatures around you through walls, the nearest four in a
+colour each, and turns every mark from its colour to red as the creature loses health. `/seek ghost` shows the shape of
+the nearest one where you stand. Outlines are drawn in the game this code runs in, so the command only answers the player
+at this PC: a friend who joined your world would otherwise mark your screen, not theirs. For friends and on a dedicated
+server, the server half sends the ids to each player's own game, and that one draws.
+```csharp
+public sealed class SeekMod : Mod
+{
+    private static readonly Color[] Colors = [new(255, 176, 32), new(70, 255, 110), new(60, 140, 255), new(220, 90, 255)];
+    private readonly List<(EntityId Creature, Color Color, WorldOutline Mark)> _marks = [];
+
+    public override void OnLoad() => Context.Tick.Pre += OnTick;
+
+    [Command("seek", Description = "marks the creatures around you through walls (/seek ghost: a shape where you stand)")]
+    private void Seek(CommandContext c)
+    {
+        if (!Game.IsHostPlayer(c.Source.Player)) throw new CommandException("only the player who hosts this world can use /seek");
+        if (!Ui.World.OutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.OutlineCapability));
+        if (!World.Available || World.Position(c.Source.Player) is not { } at) throw new CommandException("your position is unknown");
+        var near = Creatures.Near(at, 60);
+        if (near.Count == 0) throw new CommandException("no creature within 60 metres");
+
+        if (c.Count > 0 && c.Args[0] == "ghost")
+        {
+            if (!Ui.World.ShapeOutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.ShapeOutlineCapability));
+            if (Creatures.Of(near[0]).Template is not { } template) throw new CommandException("its template is unknown");
+            Ui.World.ShapeOutline(GameModelRef.Prop(template.Name), at,
+                new ShapeOutlineOptions { Color = Color.Cyan, Pulse = true, Duration = TimeSpan.FromSeconds(30) });
+            return;
+        }
+
+        Ui.World.ClearOutlines();
+        _marks.Clear();
+        foreach (var creature in near.Take(Colors.Length))
+        {
+            var color = Colors[_marks.Count];
+            _marks.Add((creature, color, Ui.World.Outline(creature, new OutlineOptions
+            {
+                Color = color, Duration = TimeSpan.FromMinutes(2),
+                ThroughWalls = Ui.World.ThroughWallsAvailable, Silhouette = SilhouetteShape.Live,
+            })));
+        }
+        var colors = Ui.World.OutlineColors;
+        c.Reply($"{_marks.Count} marked; {colors.Room} colours can show at once {colors.Reason}");
+    }
+
+    private void OnTick(in TickInfo tick)
+    {
+        if (_marks.Count == 0 || !Combat.Available) return;
+        foreach (var (creature, color, mark) in _marks)
+        {
+            if (!mark.Active || !Combat.TryGetHealth(creature, out var health) || health.Max <= 0) continue;
+            var t = Math.Clamp((float)health.Current / health.Max, 0f, 1f);
+            mark.SetColor(new Color(Mix(255, color.R, t), Mix(40, color.G, t), Mix(30, color.B, t)), pulse: t < 0.25f);
+        }
+    }
+
+    private static byte Mix(byte low, byte high, float t) => (byte)(low + (high - low) * t);
+}
+```
+
 ### Limits
-- **Two colours at once.** Kiln uses two of the game's highlight groups, Group1 and Group2, and colours them itself.
-  Each distinct (colour, pulse) pair in use takes one; a third pair shares the group whose colour is nearest
-  (`ColorShared`). Group3 and Group4 stay free for other tools. Which groups the game uses:
-  [../re/client-render.md](../re/client-render.md#highlight-groups-outlines).
+- **Up to four colours at once (since 1.0; two before).** Kiln colours the game's highlight groups Group1 and Group2, and
+  since 1.0 Group3 and Group4 while no other tool uses them. Those are the names in the game's own list, where three
+  other colours come first: Group1 is the game's group 4, Group2 its 5, Group3 its 6 and Group4 its 7. Each distinct (colour, pulse) pair in use takes one; one pair
+  more shares the group whose colour is nearest (`ColorShared`). When Kiln sees another tool take a group, the tool
+  keeps its colour and Kiln's outlines move to a free group or share. That goes for the first two as well: a tool may light
+  creatures with them in colours of its own. Its creatures then keep those colours and your outlines keep yours, with one
+  colour fewer for each group the tool lights something in, until about a second or two after the last one goes out. With no
+  group left, your outlines wait: their state is `GameHighlight`, they have no `ShownColor`, and `Room` is 0. Kiln notices
+  such a tool whether it starts before or after your first outline. A highlight on an unrelated model that predates
+  the watch can be missed if the tool never sets it again or changes the colour conversion.
+  `Ui.World.OutlineColors` reads how many can show now (`Room`), how many do
+  (`Used`), how many the mods ask for (`Wanted`), how many groups other tools have (`TakenByOthers`, looked at while more
+  than two colours are asked for, or while another tool colours the first two groups itself) and why there are never more than two (`Reason`, "" when there are four). Row `ui.world_outline.colors`; while it is
+  off there are two. Which groups the game uses: [../re/client-render.md](../re/client-render.md#highlight-groups-outlines).
 - **The game's highlight wins** over every mod outline, unless the player's kiln.json says
   `"ui": {"outlines": "mods-first"}`. `"off"` turns mod outlines off: requests are accepted and wait
   (`SwitchedOff`). The default is `"game-first"` ([client.md](client.md#kilnjson-per-side)). Another tool's highlight
@@ -390,7 +550,8 @@ var found = Ui.World.Outline(chest, new OutlineOptions
 - **Client only.** On a dedicated server `OutlinesAvailable` is false. Nothing is installed for a player whose mods
   never ask: the first request puts kiln.render's hooks in, and they pass the game's colours through again once no
   request is left.
-- Tests: the test kit fakes kiln.render's outlines ([modding/unit-tests.md](modding/unit-tests.md#outlines)).
+- Tests: the test kit fakes kiln.render's outlines, living copies and shapes included
+  ([modding/unit-tests.md](modding/unit-tests.md#outlines)).
 
 ### C table
 Appended to `kiln.render` in v2; check `header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)`.
@@ -398,13 +559,17 @@ Every function works on any thread.
 
 | Function | What |
 |---|---|
-| `outline(owner, entity, opts, out)` | a new request; `opts` is `KilnRenderOutline` (`size`, `rgba` 0xRRGGBBAA, `priority`, `flags` `KILN_RENDER_OUTLINE_PULSE`, `_THROUGH_WALLS` (v3 and later) and `_NO_SHAPES` (v9 and later, since 0.2.0-dev.32.28: with `THROUGH_WALLS`, no model shape is read for the request; check `header.version >= 9`, an older core refuses the flag), `duration_ms` 0 = until removed, `reserved` 0). `KILN_ERR_UNAVAILABLE` (a server, the feature off, the mechanism failed), `KILN_ERR_INVALID_ARGUMENT`, `KILN_ERR_BUFFER_TOO_SMALL` (1024 live requests per owner) |
-| `outline_info(handle, out)` | `KilnRenderOutlineInfo`: `state` (`KILN_RENDER_OUTLINE_WAITING`, `_SHOWN`, `_GAME`, `_ENDED`), `reason`, `entity`, `group` (4 or 5, 0 when none), `merged`. Also after the request ended, until the owner's next `outline_clear` |
+| `outline(owner, entity, opts, out)` | a new request; `opts` is `KilnRenderOutline` (`size`, `rgba` 0xRRGGBBAA, `priority`, `flags` `KILN_RENDER_OUTLINE_PULSE`, `_THROUGH_WALLS` (v3 and later) and `_NO_SHAPES` (v9 and later, since 0.2.0-dev.32.28: with `THROUGH_WALLS`, no model shape is read for the request; check `header.version >= 9`, an older core refuses the flag) and `_COPY` (1.0, with `THROUGH_WALLS`: the living shape; check the table's size through `outline_copy`), `duration_ms` 0 = until removed, `reserved` 0). `KILN_ERR_UNAVAILABLE` (a server, the feature off, the mechanism failed), `KILN_ERR_INVALID_ARGUMENT`, `KILN_ERR_BUFFER_TOO_SMALL` (1024 live requests per owner) |
+| `outline_info(handle, out)` | `KilnRenderOutlineInfo`: `state` (`KILN_RENDER_OUTLINE_WAITING`, `_SHOWN`, `_GAME`, `_ENDED`), `reason`, `entity`, `group` (4 to 7, 0 when none; 4 or 5 before 1.0), `merged`. Also after the request ended, until the owner's next `outline_clear` |
 | `outline_remove(handle)` | ends one request |
 | `outline_clear(owner)` | ends every request of the owner; call it when your plugin unloads |
 | `outline_status(out)` | `KilnRenderOutlineStatus`: available, hooks in, the player's setting, counts, and `detail` (why it is off, in words) |
 | `outline_shape(handle, out, head, cap)` | (v5, since 0.2.0-dev.32.13; check `header.size >= offsetof(KilnRenderApi, outline_shape_status) + sizeof(void*)`) a shown `THROUGH_WALLS` request's model shape: `KilnRenderOutlineShape` `state` (`KILN_RENDER_SHAPE_OK`, `_NONE`, `_OFF`, `_UNREADABLE`), the client `step`, the instance's `position` (metres), `rotation` (x y z w) and `scale`, `model_key` (changes with the instance's model) and `head_bytes`. With `head` non-NULL it also copies the model head: the `keen::RenderModel` as the game holds it, through the end of its root, `meshes` and `lods` (read it with kiln.types); `KILN_ERR_BUFFER_TOO_SMALL` when `cap` is short. Call it with `head` NULL per frame and read the head again when `model_key` changes |
 | `outline_shape_status(out)` | `KilnRenderShapeStatus`: `available`, the shapes read at the latest step, heads copied, and `detail` (why shapes are off) |
+| `outline_set_color(handle, rgba, pulse)` | (1.0, like the next three; check `header.size >= offsetof(KilnRenderApi, outline_copy) + sizeof(void*)`) another colour for a running request; `KILN_ERR_INVALID_ARGUMENT` for alpha 0, `KILN_ERR_NOT_FOUND` when it has ended |
+| `outline_color(handle, out)` | `KilnRenderOutlineColor`: the colour and pulse it asks for, and what its model shows now |
+| `outline_colors(out)` | `KilnRenderOutlineColors`: `room`, `used`, `wanted`, `taken` and `detail`, as `Ui.World.OutlineColors` |
+| `outline_copy(handle, out)` | `KilnRenderOutlineCopy`: what became of the living copy of a request with `KILN_RENDER_OUTLINE_COPY` (with `_THROUGH_WALLS` only): `KILN_RENDER_COPY_NONE`, `_SHOWN`, `_WAITING`, `_NO_ROOM`, `_DEAD`, `_REFUSED`, `_OFF`; `copies`, `max_copies` and `detail`. Handle 0 reads the counts |
 ```c
 const KilnRenderApi* r = api->service(S(KILN_RENDER_SERVICE), 1);
 if (r && r->header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)) {
@@ -500,6 +665,233 @@ if (clock.Available && tile.LastUse != 0 ? clock.IsFinished(tile.LastUse) : tile
   gpu_frames_test.cpp` (the reads' order under a moving writer, every refusal), `managed/tests/Kiln.Ui.Tests/
   GpuFramesTests.cs`. Not yet tried in a real game.
 
+## Room for a second view (since 1.0)
+The game draws the world once for the player, and it sizes its renderer for that while it starts. A second view of the world,
+drawn from another place at the same time, needs room that can only be made then. So a mod asks **before** the start, in a
+content file (`content/<name>.json`):
+
+```json
+{
+  "registry": {
+    "alter": [
+      { "registry": "limits", "select": { "id": "game:limits" }, "field": "sceneViews", "op": { "min": 1 } }
+    ]
+  }
+}
+```
+
+Kiln reads this field just before the game's own code runs. Use a client or both-sides mod. Enabled mods count in load
+order, and `min` lets several mods share one place. An edit in `OnRegistry` always arrives too late. Move it to a content
+file before restarting. `Requested` keeps the startup value and `NextStart` shows the later request if Kiln sees one.
+If a positive request was already present at startup, the status continues to describe the room actually available.
+
+`Render.ViewRoom` returns a snapshot on any thread. It and its `DisplayName` are never null. Before the client is ready,
+on a dedicated server, or if the startup check failed, expect `Off` with `Unsupported`. The log explains startup failures.
+
+| `State` | `Reason` | what it means |
+|---|---|---|
+| `None` | `None` | no mod asked: the game started as it always does |
+| `None` | `NeedsRestart` | the first request arrived too late for this launch |
+| `Waiting` | `NoWorld` | the game started with room for it; no world yet |
+| `Ready` | `None` | a second view can be made in this world now, or there is one |
+| `Off` | `Scenes` | no scene is available for another view |
+| `Off` | `TaskQueues` | too few of the game's task queues are free in this world (a view takes 5; a world you host yourself uses more) |
+| `Off` | `DrawLimit` | the game draws no further view in one frame |
+| `Off` | `GraphicsCard` | a second view hung this graphics card with the upscaler in use (below) |
+| `Off` | `SwitchedOff` | the player's setting: `graphics.secondView` in [kiln.json](graphics.md) |
+| `Off` | `Memory` | Windows reports less than the estimated image cost plus 512 MiB of available commit space |
+| `Off` | `Unsupported`, `Layout` | Kiln doesn't know this build of the game well enough, or this is a server |
+
+A view itself has three more reasons: `Texture`, `GraphicsLost` and `Failed` ([below](#a-second-view-of-the-world-since-10)).
+
+`Room` includes `Views`, the views being created, shown or released. Check both before asking for another.
+Zero for `Scenes`, `TaskQueues` or `ViewsPerFrame` means unknown. The initial scene estimate can fall when a world loads.
+`FogRoom` is false until Kiln has seen enough fog tiles. A snapshot does not reserve a place or guarantee enough memory.
+
+**What the room costs, also when no view is ever opened:**
+
+| what | the game's own | with a request | cost |
+|---|---|---|---|
+| task queues | 32 | 48 | about 8 KiB for 16 more queue records, plus the scheduler's working memory |
+| tiles of the volumetric fog, for every view together | 24 x 24 x 16 = 9,216 | 32 x 32 x 16 = 16,384 | graphics memory; the size of a tile is not known |
+| scenes of the renderer | 2, often 32 with previews | at least 4, rounded up to a power of two | more scene and effects storage if previews have not already provided it |
+| views drawn per frame | one more than the smaller of the two settings | one more than the scene count | 88 bytes per added scheduler entry |
+| Kiln's extra hooks | none | 5 plus a renderer callback shared with previews | startup and world changes |
+
+Every client checks the active mod folders once at startup, even if nobody asks. Kiln reads manifests for mods with content
+and looks for the field in their top-level `content/*.json` files. Other assets stay closed. A file over 16 MiB, more than
+64 MiB of manifests or 64 MiB of content, a scan over 750 ms, or an unreadable request leaves the renderer unchanged and
+produces a warning. The normal content stage still runs. With no request there are no extra renderer hooks or frame reads.
+Once reserved, the space lasts until exit.
+
+**Memory while a view is there.** The renderer has one pool of a fixed size, and the game's own two scenes nearly fill it. Two things
+are different from the moment a second view is prepared until the game has given back the last of it:
+
+| what | without Kiln | with a second view |
+|---|---|---|
+| the terrain of the second view | does not fit; the view would show the player's, coarse and smeared | whole pages from Windows, for this one tree only. `TerrainBytes` says how much |
+| a request of the game's own that finds the pool full and says it may fail | comes back empty: cloth, flames or effects are missing, in the player's picture too | is made once more and may use the game's general memory. `MovedBytes`, `MovedRequests` |
+| the same, over 64 MiB, without enough commit space, or if the block would push outstanding borrowed memory above 1 GiB | comes back empty | stays empty and counts towards `FailedRequests` |
+
+Workers count too. While a view holds memory, Kiln checks the pool on each allocation. A retry can fail even after a
+successful memory check. If another thread has the pool locked when the retry succeeds, Kiln gives the block back immediately.
+`MovedBytes` and `MovedRequests` are totals since startup. `TerrainBytes` is current. The game still handles its own mandatory
+allocations, which can stop the game on exhaustion. Kiln never repeats a request the graphics card refused.
+
+- **More than one.** `{ "min": 2 }` asks for two and logs a warning. Each needs five free task queues and a scene.
+  Fog tiles are shared. Multiple second views still need testing in the game.
+- **Radeon RX 7900 XTX with FSR 3.** The first frame of a second view hung this card (reported on November 10, 2026). Kiln makes no
+  second view while the game upscales with FSR 3 on it. With another upscaler it does. A player who wants to try it anyway sets
+  `graphics.secondView` to `"on"`.
+- **Order.** Kiln restores the queue and fog settings after the game reads them. The renderer keeps its new scene and draw
+  settings. A higher existing value stays in place.
+- C: `kiln.render` `view_room(KilnRenderViews*)` (check `header.size >= offsetof(KilnRenderApi, view_room) + sizeof(void*)`).
+- Capability `render.scene_views` tells you whether the client code was found. As with other limits, Kiln also needs a
+  verified registry row for this exact build. A new client can have the capability and still report `Unsupported` until its
+  registry map is verified. Client 27410447 has both.
+- Sources: `native/services/ui/view_reserve.h` (what is decided), `view_room.cpp` (the game's side), `scene_ledger.h` (one count
+  of the renderer's scenes with the character previews), `scene_memory.h` and `scene_memory.cpp` (memory while a view is there),
+  `native/services/content/registry/scene_views.h` (the number before the start), sigdb `client.d/render-view.json`. Tests:
+  `native/services/ui/tests/view_reserve_test.cpp`, `scene_memory_test.cpp`, `view_reserve_sigdb_test.py`,
+  `managed/tests/Kiln.Ui.Tests/ViewRoomTests.cs`. Not yet tried in a real game. The numbers come from Town Portals 2.0.14
+  (MIT, Copyright (c) 2026 GreeneyeDS).
+
+## A second view of the world (since 1.0)
+`Render.CreateView` has the game's own renderer draw another place while the player plays on: its terrain, buildings, sky and
+light, with settings of its own. The picture goes into a [render texture](#render-textures-since-020-dev3214), so it can hang on a
+model ([`SceneMesh.SetTexture`](modding/scene-textures-and-surfaces.md#show-the-world-on-your-model)) or in a panel
+(`RenderTexture.Image`). A mod asks for [room](#room-for-a-second-view-since-10) first. An example is in
+[Look into another place](modding/scene-textures-and-surfaces.md#look-into-another-place-since-10).
+
+```csharp
+// a view from `eye` along `look`, 1024 x 768, drawn in every third frame of the game
+RenderView view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, Every = 3 });
+pane.SetTexture(view.Texture);
+```
+
+| member | what it does |
+|---|---|
+| `Render.CreateView(position, rotation, options)` | a view along a camera's own +Z |
+| `Render.CreateView(eye, opening, options)`, `LookThrough` | a view through four corners: every point of the picture belongs on the opening, however the eye stands to it |
+| `Move`, `LookThrough` | the next drawing is from there. More than 8 m at once is another place, not a movement; `cut` says so for less |
+| `Update(options)`, `Options` | new settings while it runs |
+| `Hidden` | keeps the view and does nothing for it. Hide it whenever the player can't see its picture |
+| `Read()` | how far it is, what is in the way, and the pose, lens and size of its last drawing |
+| `ReadCost()` | graphics time beside the whole frame, plus processor time and counts for objects, plants and actors |
+| `Dispose()` | ends the view and its texture. A mod's unload does it too |
+
+`CreateView` never returns null, and nothing about it throws but a setting out of its range. `Read().State` goes from `Waiting`
+through `Making` and `Loading` to `Live`. See `Reason` and `Detail` for why a view waits or ends. These include the reasons in `Render.ViewRoom`.
+
+| `Reason` | what it means |
+|---|---|
+| `Memory` | larger settings need more memory than is free. The last picture stays while Kiln checks once a second. You can lower the settings while it waits |
+| `Texture` | the view's texture ended, or it shows a picture the mod put there. Kiln makes no scene for a picture nobody sees |
+| `GraphicsLost` | the graphics card stopped answering. Nothing more is drawn until the game starts anew |
+| `Failed` | after a refusal, Kiln tries again after 1, 2, 4 ... 64 seconds. If a call into the game faults, all second views become `Ended` until the game restarts. `Detail` names the call |
+
+**What is in the picture.** The terrain as the players built and dug it, buildings on it, the sky with sun, moon and weather,
+grass and snow. Kiln also brings in furniture, props, placed pieces, plant visibility and the poses of players,
+villagers and creatures. The player's own game must have the place loaded. Particle effects, flames and light added by
+mods are still absent.
+
+**The settings** (`RenderViewOptions`). The view never inherits the player's own.
+
+| setting | from Kiln | range | what it does to the time |
+|---|---|---|---|
+| `Every` | 3 | 1..600 | one drawing in this many of the game's frames; nothing at all in the others |
+| `BudgetMilliseconds` | 1.5 | 0.05..1000 | average graphics time for each of the game's frames. Above it the drawing gets smaller, then rarer, then the picture stands still for up to a second at a time |
+| `Scale` | 1 | 0.01..1 | the largest part of the texture's width and height that is drawn, never under 256 x 256 pixels |
+| `Fixed` | off | | keeps `Every` and `Scale` as they are, whatever that costs |
+| `RenderViewContent.Objects` | on | on or off | copy nearby objects and update plant visibility in matching loaded areas |
+| `RenderViewContent.Actors` | on | on or off | copy players, villagers and creatures and update their poses in turn |
+| `RenderViewContent.LocalPlayer` | on | on or off | include the local player even if hidden from their own camera. When off, actors wait until Kiln identifies that player |
+| `RenderViewContent.MaxObjects`, `ObjectRange` | 256, 160 m | positive | how many objects to keep and how far away to look for new ones. Plant areas count separately |
+| `RenderViewContent.MaxActors`, `ActorRange` | 96, 120 m | positive | how many actors to keep and how far away to look for new ones |
+| `RenderViewContent.MaxActorParts` | 24 | positive | more parts cost more per pose. Kiln leaves larger actors out whole |
+| `Quality.Features` | `Standard` | | what is drawn at all: shadows, fog, ambient occlusion, grass, moving grass, contact shadows, snow. Off: bloom, water, reflections, bounced light, the world's distance field |
+| `Quality.ShadowMaps`, `ShadowSize` | 3, 512 | 1..6, 256..4096 | each shadow map draws the terrain once more |
+| `Quality.Fog`, `Reflections`, `Water` | `Low` | `Low`..`Ultra` | the game's own steps |
+| `Quality.Occlusion`, `OcclusionScale` | 0, 0.5 | 0..2, 0.25..1 | ambient occlusion |
+| `Quality.FinestDetail`, `FineDetail`, `CoarseDetail` | 16, 64, 96 m | 1..10000 | how far the terrain keeps its fine shape |
+
+- **Content fills in over several drawings.** Kiln adds nearby models first. Objects and actors already in the picture
+  can stay up to 20 m beyond their respective ranges to avoid flicker at the edge. Lowering the object limit can take
+  several drawings to remove the most distant copies. Kiln checks plant visibility again half a second after each pass.
+  Turning off objects stops these checks. The game can still draw its own vegetation.
+- **Each drawing aims for 0.3 ms of processor time for objects and plants together and 0.3 ms for actors.** Finishing
+  a new actor, checking that copies are safe to draw and removing stale copies can take longer. Higher limits can cost
+  more time and memory. Kiln warns once and accepts them up to the room in the game's own tables.
+- **Actors take turns.** When time runs short, an actor can be both `Shown` and `Waiting` for a new pose. Kiln drops a
+  deferred pose older than half a second. An actor that changes just before recording can cost the view a drawing.
+  After three such cancellations, Kiln draws without actors, reports `Pose` in `Actors.Reasons` and tries again after
+  half a second.
+- **Read the counts** from `view.ReadCost().Objects`, `Plants` and `Actors`. Each gives `Processor` time, `Shown` in the scene
+  before the lens culls it, `Waiting` for later drawings, `Omitted`, `Failed`, `Removed`, `Scanned` and combined `Reasons`.
+  Plants count matching areas in the last completed pass. A search marked `Scanning` can still find more. `Budget` means
+  work ran out of time, `Missing` means the game lacks a required function or field. `ContentFrame` dates these counts,
+  even before `Ready` says graphics timings are available. Compare it to `Frame` before adding up costs.
+- **Even steps.** The game draws the player's far shadows in every second frame. With three or more shadow maps an even `Every`
+  would put the view onto the same frames again and again, so Kiln moves a drawing by one frame now and then.
+- **What takes the view anew.** Water: the scene is made again, some seconds without new pictures. Every other setting is taken
+  while it runs, with a cut in the picture. `Read().Features` says what is in use, `TimesMade` counts the scenes.
+- **The picture always fills the texture**, also when Kiln draws it smaller. `Read().UsedWidth` and `UsedHeight` say how many
+  pixels were drawn.
+- **A picture is a little old.** It is copied after the drawing and shown from the next frame on. `Read().AgeFrames` counts the frames
+  since, and `Position`, `Rotation`, `FieldOfViewDegrees` and `LensShift` belong to that drawing, not to the last `Move`.
+- **Its terrain needs time.** The first picture comes once the terrain around the eye is fine, or after twenty seconds with what
+  is there. A hidden view gives its scene back when the player's own terrain has to wait for it, and is made again when shown.
+- **Bounced light and the world's distance field.** Graphics cards have hung with them in a second view (reported on the Radeon
+  RX 7900 XTX). They are a mod's to switch on; Kiln writes a warning to the log the first time.
+- **Several views.** Kiln takes as many as there is room for and draws at most one in a frame. One is what this was made for.
+- **Read it without the mod.** The registry rows `localRender.views.open` and `localRender.views.live` count the views of every
+  mod on this client.
+- C: `kiln.render` `view_set(owner, handle, const KilnRenderView*, out)` at 632 and `view_read(owner, handle,
+  KilnRenderViewState*)` at 640 (check `header.size`). `view_set` with handle 0 makes one. `view_read` with no state ends one.
+- Capability `render.second_view` (`Render.SecondViewsAvailable`): the client's code was found. It needs `render.scene_views`,
+  `render.frame_stages` and `render.terrain_region`. The copies use `render.view_objects`, `render.view_plants` and
+  `render.view_actors` in `client.d/view-content.json`. The native settings and counts follow the original 232 and 360 bytes.
+- Sources: `native/services/ui/second_view_core.h` (what is done when), `second_view_scene.h` (the game's records),
+  `second_view_lens.h`, `second_view_pace.h`, `second_view.cpp` (the calls), sigdb `client.d/second-view.json`. Tests:
+  `native/services/ui/tests/second_view_test.cpp`, `second_view_scene_test.cpp`, `second_view_glue_test.cpp`,
+  `second_view_sigdb_test.py`, `managed/tests/Kiln.Ui.Tests/RenderViewTests.cs`. Not yet tried in a real game: what a view costs
+  is calculated so far. Much of what the game has to be asked for comes from Town Portals 2.0.14 (MIT, Copyright (c) 2026
+  GreeneyeDS).
+
+## What a frame costs (since 1.0)
+`Render.ReadFrameCost()` reports the sum of the game's timed graphics command lists for one finished frame and Kiln's
+processor time in the renderer. The graphics sum excludes separate compute queues. Lists can overlap, so use a frame
+profiler for elapsed frame time. A mod can log both measurements while showing a live picture or model.
+
+```csharp
+// once a second or in every frame, while you look at the numbers
+var cost = Render.ReadFrameCost();
+if (cost.Ready)
+    Log.Info($"frame {cost.Frame}: graphics {cost.Graphics?.TotalMilliseconds:F2} ms, Kiln {cost.KilnTotal.TotalMilliseconds:F3} ms");
+else
+    Log.Info(cost.Detail);
+```
+
+- **One frame, all numbers.** Everything in a `FrameCost` is of the frame `Frame`, two or three frames back, because the
+  graphics card has to finish it first. The same `Frame` again means the same measurement.
+- **Kiln's parts** (`KilnTotal` is their sum): `Pictures` hands over pictures of the world, `Copies` records their copies,
+  `Meshes` draws mods' models, `Views` runs second views without the game's own drawing of them.
+- **Null means not known.** `Graphics` is null when the game's counter reaches its limit of 256 stamped lists,
+  when a stamp is missing, or when this game build does not name its stamps (capability
+  `render.work_time`). Kiln's processor time still comes then. `Detail` says why.
+- **How full the counter is.** `CommandLists` is the number of stamped lists of the frame. A second view and water add some.
+  The game has room for 256. Above 128 its own frame time, which steers its dynamic resolution, is wrong already.
+- **One view's part.** `RenderView.ReadCost()` gives `Graphics` and `CommandLists` of the view's last measured drawing with the
+  number of its frame, and the newest finished frame as `WholeFrame`. Both are of one frame only when the numbers are the same.
+- **Free while nobody asks.** The first call starts the measuring and answers not `Ready`. It ends about two seconds after
+  the last call. Kiln never waits for the graphics card and puts nothing into the game's command lists.
+- C: `kiln.render` `work_read(KilnHandle view, KilnRenderWork*)`, at 624 (check `header.size`). `view` 0 is the whole frame
+  alone; a second view's handle adds that view's own share.
+- Sources: `native/services/ui/work_time.cpp`, `work_time_core.h`; sigdb `client.d/frame-stamps.json`; the game's code:
+  [re/client-upscale.md](../re/client-upscale.md#the-frames-time-stamps-client-27410447). Tests:
+  `native/services/ui/tests/work_time_test.cpp`, `managed/tests/Kiln.Ui.Tests/MeshTextureTests.cs`. Not yet tried in a real
+  game.
+
 ## Kiln-owned native images (internal, kiln#184)
 Kiln's map layers (kiln.map v4) draw their tiles as the game's own UI images. kiln-ui keeps those
 images for them through `kiln.ui.native_image`, a Kiln-internal table (`native/core/abi/services/kiln_native_image.h`):
@@ -536,6 +928,24 @@ capability row:
   `native_images_map_test.cpp` (kiln.map's layers over these real images: a layer's tiles, ready or pending),
   `native_images_sigdb_test.py`. Not yet tried in a real game.
 
+## Voxel shading under a camera cut (since 1.0)
+
+When the [local camera cuts a roof away](services/camera.md#look-into-a-dungeon-since-10),
+the game's voxel shaders can pick the coarsest texture for a wall, floor or lava surface.
+Kiln recognises the two neighbouring rays used to choose texture detail and corrects them
+when depth zero points behind the camera. The ordinary view keeps the game's depth zero.
+
+The game compiles these shaders at startup, before a mod can ask for a cut. This runs whenever
+the overlay's Vulkan hooks are on, including with `ui.fogPatch` off. Kiln checks the module
+at the driver call. A pair already corrected by another loader passes through unchanged.
+Kiln leaves a partial pair or an unfamiliar shader alone. It never edits the game's files.
+
+The compute patches share the driver fallback and the files below. The crash marker lists each
+module currently compiling, including simultaneous variants. If the driver refuses Kiln's copy,
+Kiln retries with the input module. Without the hooks or a recognised, working pair, `camera.local_cut`
+still works and its note explains the possible loss of texture detail. Check the picture on a real
+client before relying on it for a map.
+
 ## The fog shader patch (kiln#203)
 A cooked light (`kiln_light`, a `light` in a VFX block) can say how much of the game's volumetric fog it lights: `fog` from 0 to
 1 ([modding/vfx.md](modding/vfx.md#lights-and-fog)). The game has no such switch: its fog pass adds every visible point light's
@@ -552,15 +962,15 @@ shader runs. There is no installer for the patch alone. The hooks are installed 
 `vk.cpp`, which a later change could call by itself.
 
 **Switch.** `"ui": {"fogPatch": false}` in `kiln.json`, or `KILN_FOG_PATCH=0` (`KILN_FOG_PATCH=1` turns it on over `kiln.json`; the
-variable wins). On by default, read once at start ([client.md](client.md)). With it off nothing is hooked for the patch and the game
-makes its shader as it always did.
+variable wins). On by default, read once at start ([client.md](client.md)). With it off the game keeps its own fog shader.
+The shared compute hooks still check for voxel shaders while the overlay is on.
 
 ### What it finds
 `native/services/ui/fog_patch.{h,cpp}` is plain C++ with no Windows or Vulkan headers and no data about any one game build. It reads
 a SPIR-V module's words and looks for the shape of that loop:
 - **Which module.** A compute shader with one entry point `cs_main`, a 3D storage image, and the int32 constants 52 (a light's size)
-  and 44 (the offset of `flags`). That test (`candidate`) reads the header and the part before the first function and is all that
-  runs for each of the game's other shaders.
+  and 44 (the offset of `flags`). That test (`candidate`) reads the header and the part before the first function.
+  The voxel matcher shares this pass and considers compute modules between 30,000 and 400,000 bytes.
 - **The flags word F.** An `OpLoad` of a `uint` from `lights[0][(i * 52 + 44) >> 2]`, a runtime array in a StorageBuffer.
 - **The sum S.** An `OpFAdd` of a float3 whose operands are a loop-header `OpPhi` and the radiance R, with S one of that phi's
   incoming values. The loop header must dominate F's block, F's block must dominate S's block (F earlier when in the same block),
@@ -611,10 +1021,10 @@ Every line starts `ui: fog patch: `.
 - `a fog-volume shader (N B) was left as the game made it: <why>`, and the same with `it is on kiln/state/fog-patch.off (delete the file
   to try again)`.
 - `the driver refused the patched fog shader (<VkResult>): the game's own is used, and stays so for this shader`
-- `the game ended while its patched fog shader was being compiled last time: that shader stays as the game made it (delete
+- `the game ended while its patched fog shader was being compiled last time: the active shaders stay as the game made them (delete
   kiln/state/fog-patch.off to try again)`
-- `kiln/state/fog-patch.trying cannot be written: the game's own fog shader is used for this start`
-- `more than 16 fog-volume shaders: the others stay as the game made them`
+- `kiln/state/fog-patch.trying cannot be written or a parallel compile failed: using the original shader`
+- `more than 48 compute patch candidates: the others stay as the game made them`
 - `the fog shader's light loop was not found on this game build: mod lights' "fog" has no effect (vanilla fog)`
 
 ### Tests

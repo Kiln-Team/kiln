@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // What a bone set of a loaded mod says of the bones that follow the body, can be adjusted or swing on a spring (0.2.0-dev.33.46):
 // BoneSetInfo gives it back, Kiln.Blocks fills it (BoneRig.cs).
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,7 +14,6 @@ namespace Kiln;
 /// <param name="Linear">Starting, stopping and changing direction on level ground, 0 to 10.</param>
 /// <param name="Vertical">Up and down: a jump, a landing, a step, 0 to 10.</param>
 /// <param name="Angular">Turning of the bone it hangs on: a turn of the body, a shake of the head, 0 to 10.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [JsonConverter(typeof(SpringInertiaConverter))]
 public readonly record struct SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1)
 {
@@ -72,7 +70,6 @@ internal sealed class SpringInertiaConverter : JsonConverter<SpringInertia>
 
 /// <summary>A spring on a bone of a loaded mod's set (<see cref="BoneSetInfo.Springs"/>), with every number as the set has it: what the mod
 /// left out has its default here. Since 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record SpringInfo
 {
     internal SpringInfo() { }

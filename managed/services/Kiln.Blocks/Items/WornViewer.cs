@@ -153,14 +153,18 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         EndWorld();
     }
 
-    // 33.x has no remote player list on a joined client. Only bodies in this client's world will open.
-    internal static ReadOnlySpan<EntityId> JoinedPlayers(EntityId local, Span<EntityId> players)
+    // The client roster has at most 16 entries. Keep the local player first even if the roster is not ready.
+    internal static ReadOnlySpan<EntityId> JoinedPlayers(EntityId local, IReadOnlyList<ClientPlayer> others, Span<EntityId> ids)
     {
-        var count = 0;
-        if (!local.IsNone) players[count++] = local;
-        for (var id = 1u; id <= 16; id++)
-            if (id != local.Value) players[count++] = new EntityId(id);
-        return players[..count];
+        int count = 0;
+        if (!local.IsNone) ids[count++] = local;
+        for (var i = 0; i < others.Count; i++)
+        {
+            var player = others[i];
+            if (player.IsLoaded && !player.Entity.IsNone && !ids[..count].Contains(player.Entity))
+                ids[count++] = player.Entity;
+        }
+        return ids[..count];
     }
 
     public void Read(ulong owner, ulong step, Dictionary<(EntityId, CosmeticSlot), uint> visible)
@@ -193,7 +197,8 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         }
         else
         {
-            foreach (var who in JoinedPlayers(local, stackalloc EntityId[17])) Visit(who);
+            Client.TryGetOtherPlayers(out var others);
+            foreach (var who in JoinedPlayers(local, others, stackalloc EntityId[others.Count + 1])) Visit(who);
         }
         foreach (var id in _bodies.Keys)
             if (!_seen.Contains(id))
@@ -231,6 +236,8 @@ internal sealed class WornViewer : IWornViewer, IDisposable
                 if (watched && haveSlots && flags != null)
                     _equipment[who] = new(slots, shown, step + 64);
             }
+            // Kiln draws a cloak beside the game's worn pieces: hiding those leaves it.
+            if (Visuals.Effective(who, VisualSlot.Cloak) is { Hidden: false, Item: { IsNone: false } cloak }) visible[(who, CosmeticSlot.Cloak)] = cloak.Value;
             if (shown == PlayerGearSlots.None) return;
             var read = WorldConcurrent.ReadBytesForService(owner, body.Value, "Equipment", _bytes);
             var hasVisuals = read.Status == ReadStatus.Ok && read.Written == layout.Size;

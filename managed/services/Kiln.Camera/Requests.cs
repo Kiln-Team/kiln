@@ -36,7 +36,48 @@ internal static class CameraRequests
         if (request.Profile is not null) r.Parts |= CameraNative.PartProfile;
         if (request.Shake is not null) r.Parts |= CameraNative.PartShake;
         if (request.Lens is not null) r.Parts |= CameraNative.PartLens;
-        if (r.Parts == 0) throw Bad("the request has no part (Mode, Path, Profile, Lens or Shake)");
+        if (request.NearPlane.HasValue || request.FarPlane.HasValue)
+        {
+            if (endpoint != CameraEndpoint.Local) throw Bad("clip planes belong to the local camera only");
+            if (request.NearPlane is not { } near || request.FarPlane is not { } far ||
+                !float.IsFinite(near) || !float.IsFinite(far) || near <= 0 || far <= near)
+                throw Bad("clip planes need finite distances with 0 < NearPlane < FarPlane");
+            r.Parts |= CameraNative.PartClip;
+            r.NearPlane = near;
+            r.FarPlane = far;
+        }
+        if (request.CutAbove.HasValue || request.CutSlope.HasValue || request.DetailCenter.HasValue || request.DetailRadius.HasValue)
+        {
+            if (endpoint != CameraEndpoint.Local) throw Bad("CutAbove, CutSlope, DetailCenter and DetailRadius belong to the local camera only");
+            if (request.CutAbove is { } cut)
+            {
+                if (!float.IsFinite(cut)) throw Bad("CutAbove needs a finite world height");
+                r.Parts |= CameraNative.PartCut;
+                r.CutAbove = cut;
+            }
+            if (request.CutSlope is { } slope)
+            {
+                if (!request.CutAbove.HasValue || !double.IsFinite(slope.PointX) || !double.IsFinite(slope.PointZ) ||
+                    !float.IsFinite(slope.RiseX) || !float.IsFinite(slope.RiseZ))
+                    throw Bad("CutSlope needs CutAbove, a finite point and two finite rises");
+                r.Parts |= CameraNative.PartSlope;
+                (r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) = slope;
+            }
+            if (request.DetailCenter is { } centre)
+            {
+                CheckPosition(centre, "DetailCenter", api);
+                r.Parts |= CameraNative.PartDetail;
+                (r.DetailX, r.DetailY, r.DetailZ) = (centre.X, centre.Y, centre.Z);
+            }
+            if (request.DetailRadius is { } radius)
+            {
+                if (!request.DetailCenter.HasValue || !float.IsFinite(radius) || radius <= 0)
+                    throw Bad("DetailRadius needs a DetailCenter and a positive finite distance");
+                r.Parts |= CameraNative.PartRadius;
+                r.DetailRadius = radius;
+            }
+        }
+        if (r.Parts == 0) throw Bad("the request has no camera settings");
         if (!Enum.IsDefined(request.InputPolicy)) throw Bad($"InputPolicy {request.InputPolicy} is not a policy");
         r.InputPolicy = (uint)request.InputPolicy;
         if (request.Priority is < -1000 or > 1000) throw Bad($"Priority {request.Priority} is not -1000 to 1000");
@@ -62,7 +103,7 @@ internal static class CameraRequests
             return new CameraBuilt(r, []);
         }
 
-        if (request.InputPolicy == CameraInputPolicy.StockMode) throw Bad("InputPolicy.StockMode is for a Mode lock; a visual part is VisualOnly");
+        if (request.InputPolicy == CameraInputPolicy.StockMode) throw Bad("InputPolicy.StockMode is for a Mode lock; a visual part is VisualOnly or AimToo");
         if (request.Path is not null && request.Profile is not null) throw Bad("Path and Profile exclude each other");
 
         CameraNative.Key[] keys = [];
@@ -107,6 +148,7 @@ internal static class CameraRequests
             r.Motion = Motion(profile, api);
             r.Tilt = Tilt(profile, api);
             r.Turn = Turn(profile, api);
+            r.TurnWhileLooking = profile.Turn?.WhileLooking ?? 0f;
             if (!float.IsFinite(profile.Distance) || profile.Distance < 0f) throw Bad($"Profile.Distance {profile.Distance} is not a finite distance of 0 metres or more");
             var o = profile.OffsetLocal;
             if (!float.IsFinite(o.X) || !float.IsFinite(o.Y) || !float.IsFinite(o.Z)) throw Bad("Profile.OffsetLocal is not a finite vector");
@@ -129,6 +171,98 @@ internal static class CameraRequests
             r.Shake = new CameraNative.Shake { Amplitude = shake.AmplitudeMetres, Frequency = shake.FrequencyHz, FalloffMs = falloff, Seed = shake.Seed };
         }
         return new CameraBuilt(r, keys);
+    }
+
+    /// <summary>The inverse of <see cref="Build"/>: a request as kiln.camera keeps it (lease_info, since 1.0) as the public
+    /// record. Whole milliseconds; a zero blend is null; a keyed lens stays on the keys (no <see cref="CameraOverride.Lens"/>);
+    /// an identity profile rotation and a closer with the default numbers are null (the record's own defaults), as are a tilt and a lead that
+    /// do nothing. <paramref name="keys"/> are the path's keys.</summary>
+    public static CameraOverride ToOverride(in CameraNative.Request r, ReadOnlySpan<CameraNative.Key> keys)
+    {
+        var duration = TimeSpan.FromMilliseconds(r.DurationMs);
+        var policy = (CameraInputPolicy)r.InputPolicy;
+        if ((r.Parts & CameraNative.PartMode) != 0)
+            return new CameraOverride(Mode: new CameraModeRequest((CameraMode)r.CameraId, (CameraTransitionOverride)r.Transition), Duration: duration,
+                Priority: r.Priority, InputPolicy: policy);
+
+        var lens = (r.Parts & CameraNative.PartLens) != 0;
+        var keyedLens = lens && r.LensSource == CameraNative.LensKeys;
+        CameraPath? path = null;
+        if ((r.Parts & CameraNative.PartPath) != 0)
+        {
+            var list = new CameraKey[keys.Length];
+            for (var i = 0; i < keys.Length; i++)
+            {
+                var k = keys[i];
+                list[i] = new CameraKey(TimeSpan.FromMilliseconds(k.AtMs),
+                    new CameraPose(new WorldPosition(k.Pose.X, k.Pose.Y, k.Pose.Z), new Quaternion(k.Pose.Qx, k.Pose.Qy, k.Pose.Qz, k.Pose.Qw)),
+                    keyedLens ? k.FovDegrees : null);
+            }
+            path = new CameraPath(list);
+        }
+        CameraProfile? profile = null;
+        if ((r.Parts & CameraNative.PartProfile) != 0)
+        {
+            var p = r.Profile;
+            var q = new Quaternion(p.Qx, p.Qy, p.Qz, p.Qw);
+            profile = new CameraProfile(new EntityId(p.Follow), p.Distance, new Vector3(p.OffsetX, p.OffsetY, p.OffsetZ), p.OffsetWorldY,
+                (CameraRotationMode)p.RotationMode, q == Quaternion.Identity ? null : q, (CameraCollisionPolicy)p.Collision)
+            {
+                Closer = p.Collision == (uint)CameraCollisionPolicy.Closer ? CloserOf(r.Closer) : null,
+                Tilt = r.Tilt.MostDegrees == 0f ? null : new CameraTilt
+                {
+                    DegreesPerTurnRate = r.Tilt.DegreesPerTurnRate, MostDegrees = r.Tilt.MostDegrees, Ease = TimeSpan.FromMilliseconds(r.Tilt.EaseMs),
+                },
+                Turn = r.Turn.DegreesPerSecond == 0f ? null : new CameraTurn
+                {
+                    YawDegrees = r.Turn.YawDegrees, PitchDegrees = r.Turn.PitchDegrees, DegreesPerSecond = r.Turn.DegreesPerSecond,
+                    RestsFor = TimeSpan.FromMilliseconds(r.Turn.RestsMs), WhileLooking = r.TurnWhileLooking,
+                },
+            };
+            profile = Moving(profile, r.Motion);
+        }
+        var shake = (r.Parts & CameraNative.PartShake) != 0
+            ? new CameraShake(r.Shake.Amplitude, r.Shake.Frequency, TimeSpan.FromMilliseconds(r.Shake.FalloffMs), r.Shake.Seed)
+            : null;
+        var blend = r.BlendInMs == 0 && r.BlendOutMs == 0 ? null : new CameraBlend(TimeSpan.FromMilliseconds(r.BlendInMs), TimeSpan.FromMilliseconds(r.BlendOutMs));
+        return new CameraOverride(Profile: profile, Path: path, Lens: lens && !keyedLens ? new CameraLens(r.FovDegrees) : null, Shake: shake,
+            Duration: duration, Priority: r.Priority, Blend: blend, InputPolicy: policy)
+        {
+            CutAbove = (r.Parts & CameraNative.PartCut) != 0 ? r.CutAbove : null,
+            CutSlope = (r.Parts & CameraNative.PartSlope) != 0 ? new CameraCutSlope(r.CutPointX, r.CutPointZ, r.CutRiseX, r.CutRiseZ) : null,
+            DetailCenter = (r.Parts & CameraNative.PartDetail) != 0 ? new WorldPosition(r.DetailX, r.DetailY, r.DetailZ) : null,
+            DetailRadius = (r.Parts & CameraNative.PartRadius) != 0 ? r.DetailRadius : null,
+            NearPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.NearPlane : null,
+            FarPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.FarPlane : null,
+        };
+    }
+
+    // The inverse of Motion: what has no part in the request (no rows, nothing that trembles, no lead) reads as the record's default.
+    private static CameraProfile Moving(CameraProfile profile, in CameraNative.Motion m)
+    {
+        if (m.LeadSeconds != 0f && m.LeadMostMetres != 0f)
+            profile = profile with { Lead = new CameraLead { Seconds = m.LeadSeconds, MostMetres = m.LeadMostMetres, Ease = TimeSpan.FromMilliseconds(m.LeadEaseMs) } };
+        if (m.SpeedRowCount == 0) return profile;
+        var rows = new CameraSpeedRow[Math.Min(m.SpeedRowCount, CameraNative.MaxSpeedRows)];
+        var trembles = false;
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var row = m.Rows[i];
+            rows[i] = new CameraSpeedRow(row.Speed, row.Metres, row.Degrees) { TrembleMetres = row.TrembleMetres };
+            trembles |= row.TrembleMetres != 0f;
+        }
+        profile = profile with { BySpeed = rows, SpeedEase = TimeSpan.FromMilliseconds(m.SpeedEaseMs) };
+        return trembles ? profile with { TrembleHz = m.TrembleHz } : profile;
+    }
+
+    private static CameraCloser? CloserOf(in CameraNative.Closer c)
+    {
+        var closer = new CameraCloser
+        {
+            BallMetres = c.BallMetres, LeastMetres = c.LeastMetres,
+            In = TimeSpan.FromMilliseconds(c.InMs), Out = TimeSpan.FromMilliseconds(c.OutMs),
+        };
+        return closer == new CameraCloser() ? null : closer;
     }
 
     private static CameraNative.Closer Closer(CameraCloser closer, string api)
@@ -192,10 +326,11 @@ internal static class CameraRequests
         if (profile.RotationMode != CameraRotationMode.FreeOrbit)
             throw Bad($"Profile.Turn needs RotationMode.FreeOrbit, not {profile.RotationMode}: it turns the player's own view further");
         if (!(turn.YawDegrees is >= -180f and <= 180f)) throw Bad($"Profile.Turn.YawDegrees {turn.YawDegrees} is not -180 to 180 degrees");
-        if (!(turn.PitchDegrees is >= -85f and <= 85f)) throw Bad($"Profile.Turn.PitchDegrees {turn.PitchDegrees} is not -85 to 85 degrees");
+        if (!(turn.PitchDegrees is >= -170f and <= 170f)) throw Bad($"Profile.Turn.PitchDegrees {turn.PitchDegrees} is not -170 to 170 degrees");
         if (!(turn.DegreesPerSecond is >= 5f and <= 90f)) throw Bad($"Profile.Turn.DegreesPerSecond {turn.DegreesPerSecond} is not 5 to 90 degrees a second");
         var rests = Millis(turn.RestsFor, "Profile.Turn.RestsFor", api);
         if (rests > 5000) throw Bad($"Profile.Turn.RestsFor {turn.RestsFor} is not 0 to 5 s");
+        if (!(turn.WhileLooking is >= 0f and <= 1f)) throw Bad($"Profile.Turn.WhileLooking {turn.WhileLooking} is not 0 to 1");
         return new CameraNative.Turn { YawDegrees = turn.YawDegrees, PitchDegrees = turn.PitchDegrees, DegreesPerSecond = turn.DegreesPerSecond, RestsMs = rests };
     }
 
@@ -238,11 +373,16 @@ internal static class CameraRequests
         return new Quaternion((float)(q.X / n), (float)(q.Y / n), (float)(q.Z / n), (float)(q.W / n));
     }
 
+    private static void CheckPosition(WorldPosition p, string what, string api)
+    {
+        if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z) || Math.Abs(p.X) > MaxMetres || Math.Abs(p.Y) > MaxMetres || Math.Abs(p.Z) > MaxMetres)
+            throw new ArgumentException($"{api}: {what}'s position {p} is not a finite point within 1,000,000 metres", "request");
+    }
+
     private static CameraNative.Pose Pose(CameraPose pose, string what, string api)
     {
         var p = pose.Position;
-        if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z) || Math.Abs(p.X) > MaxMetres || Math.Abs(p.Y) > MaxMetres || Math.Abs(p.Z) > MaxMetres)
-            throw new ArgumentException($"{api}: {what}'s position {p} is not a finite point within 1,000,000 metres", "request");
+        CheckPosition(p, what, api);
         var q = Unit(pose.Rotation, $"{what}'s rotation", api);
         return new CameraNative.Pose { X = p.X, Y = p.Y, Z = p.Z, Qx = q.X, Qy = q.Y, Qz = q.Z, Qw = q.W };
     }

@@ -47,6 +47,7 @@ internal static class DefinitionsExport
                 _standIns = taken;
             }
             (_seen, _readAt) = (now, step);
+            GemForgeRecipes.Read(json);  // recipes at the Gem Forge came or went
             if (same) return;
             var file = FilePath;
             var text = new StringBuilder(json.Length + 96)

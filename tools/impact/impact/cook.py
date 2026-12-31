@@ -187,9 +187,9 @@ def run(path, g, update_manifest=False):
     except CP.Refused as e:
         raise RecipeError(f"{p}: {e}") from e
     m = json.loads(man.read_text()) if man.exists() else {"format": 1, "entries": []}
-    missing, mismatched, others = CP.compare(m.get("entries", []), entries)
+    missing, mismatched = CP.compare(m.get("entries", []), entries)
     if update_manifest and (missing or mismatched):
-        m["entries"] = others + entries
+        m["entries"] = CP.placed(m.get("entries", []), entries)
         CP.write(man, (json.dumps(m, indent=2) + "\n").encode())
         missing, mismatched = [], []
     ok = all(s["ok"] for s in steps) and not missing and not mismatched
@@ -204,6 +204,10 @@ def run(path, g, update_manifest=False):
         "manifest": {"file": CP.named(man), "missing": missing, "mismatched": mismatched},
         "steps": steps,
     }
+    if v := CP.kiln_version():
+        report["kiln"] = v
+    if tid := CP.tool_id():
+        report["tool_id"] = tid
     report = CP.private(report, p, CP.game_dir_of(g.kfc.path))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:

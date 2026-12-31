@@ -39,6 +39,20 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     public static readonly System.Collections.Concurrent.ConcurrentQueue<SavesIoNative.Sample> IoSamples = new();
     private IoApi* _io;
 
+    /// <summary>kiln.internal.saves.loading v1 (saves_loading_internal.h), with <c>loading: true</c>.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LoadingApi
+    {
+        public uint Size, Version, LayoutSize, Reserved;
+        public delegate* unmanaged[Cdecl]<ulong, int> Begin;
+        public delegate* unmanaged[Cdecl]<ulong, void> Done;
+    }
+
+    private LoadingApi* _loading;
+    /// <summary>The events the game's load took and finished; <see cref="WindowOpen"/> false: the load read on.</summary>
+    public static readonly List<ulong> Taken = [], Finished = [];
+    public static bool WindowOpen = true;
+
     private static readonly FieldInfo TableField = typeof(SavesNative).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly FieldInfo LookedField = typeof(SavesNative).GetField("_looked", BindingFlags.Static | BindingFlags.NonPublic)!;
     private static long _issued, _done, _progressCalls;
@@ -56,6 +70,8 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     /// <summary>The newest staging the pump handed its writer, and the newest the writer has on disk.</summary>
     public static ulong Issued => (ulong)Interlocked.Read(ref _issued);
     public static ulong Done => (ulong)Interlocked.Read(ref _done);
+    // Finish logs on the same thread just after it reports this ticket, outside the Drain lock.
+    [ThreadStatic] internal static ulong CompletedOnThread;
     public static long ProgressCalls => Interlocked.Read(ref _progressCalls);
 
     /// <param name="barrier">The build has the stage barrier (the world write hook is on): KILN_SAVES_CAN_STAGE_BARRIER.</param>
@@ -65,7 +81,10 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     /// <param name="hosted">The game owns a local or Steam save folder.</param>
     /// <param name="requests">Accept queued save requests for the runtime lifecycle tests.</param>
     /// <param name="load">Report the game's load events.</param>
-    public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false, bool hosted = false, bool requests = false, bool load = true)
+    /// <param name="loading">The table has gate_table and hands over kiln.internal.saves.loading.</param>
+    /// <param name="furniture">The table has gate_table and hands over kiln.internal.saves.furniture.</param>
+    public FakeSavesTable(bool barrier = true, bool appended = true, bool io = false, bool hosted = false, bool requests = false, bool load = true,
+        bool loading = false, bool furniture = false)
     {
         HostedSaveFolders.OtherRoots = static () => [];
         _oldTable = TableField.GetValue(null);
@@ -78,8 +97,36 @@ internal sealed unsafe class FakeSavesTable : IDisposable
         _features = SavesNative.CanRequest | SavesNative.CanWrite | (load ? SavesNative.CanLoad : 0u) | SavesNative.CanSnapshotStage |
                     (barrier ? StageBarrierFeature : 0u) | (hosted ? SavesNative.ClientHosted : 0u);
         _table = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));
-        _table->Size = (uint)(sizeof(Table) - sizeof(nint) * (io ? 0 : appended ? 1 : 2));
+        _table->Size = (uint)(sizeof(Table) - sizeof(nint) * (io || loading || furniture ? 0 : appended ? 1 : 2));
         IoSamples.Clear();
+        Taken.Clear();
+        Finished.Clear();
+        WindowOpen = true;
+        if (loading)
+        {
+            _loading = (LoadingApi*)NativeMemory.AllocZeroed((nuint)sizeof(LoadingApi));
+            _loading->Size = _loading->LayoutSize = (uint)sizeof(LoadingApi);
+            _loading->Version = SavesLoadingNative.Version;
+            _loading->Begin = &LoadingBegin;
+            _loading->Done = &LoadingDone;
+            _loadingTable = _loading;
+            _table->GateTable = &GateTableOf;
+        }
+        if (furniture)
+        {
+            _furniture = (SavesFurnitureNative.Api*)NativeMemory.AllocZeroed((nuint)sizeof(SavesFurnitureNative.Api));
+            _furniture->Header.Size = _furniture->LayoutSize = (uint)sizeof(SavesFurnitureNative.Api);
+            _furniture->Header.Version = SavesFurnitureNative.Version;
+            _furniture->Set = &FurnitureSet;
+            _furniture->Track = &FurnitureTrack;
+            _furniture->ReadStatus = &FurnitureStatus;
+            _furniture->Why = &FurnitureReason;
+            _furnitureTable = _furniture;
+            Furniture.Clear();
+            FurnitureTracked.Clear();
+            FurnitureWhy = "";
+            _table->GateTable = &GateTableOf;
+        }
         if (io)
         {
             _io = (IoApi*)NativeMemory.AllocZeroed((nuint)sizeof(IoApi));
@@ -113,13 +160,88 @@ internal sealed unsafe class FakeSavesTable : IDisposable
             _ioTable = null;
             NativeMemory.Free(_io);
         }
+        if (_loading != null)
+        {
+            _loadingTable = null;
+            NativeMemory.Free(_loading);
+        }
+        if (_furniture != null)
+        {
+            _furnitureTable = null;
+            NativeMemory.Free(_furniture);
+        }
     }
 
     private static IoApi* _ioTable;
+    private static LoadingApi* _loadingTable;
+    private static SavesFurnitureNative.Api* _furnitureTable;
+    private SavesFurnitureNative.Api* _furniture;
+
+    /// <summary>What kiln.internal.saves.furniture was told (with <c>furniture: true</c>): the pieces in words, the first one's template and the first box, the
+    /// pieces it watches. <see cref="FurnitureWhy"/>: it refuses all, for that reason.</summary>
+    public static readonly List<string> Furniture = [];
+    public static (Guid Template, Guid Box, int Slots) FurnitureBox;
+    public static readonly HashSet<uint> FurnitureTracked = [];
+    public static string FurnitureWhy = "";
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FurnitureSet(SavesFurnitureNative.Piece* pieces, uint count, SavesFurnitureNative.Box* boxes, uint boxCount)
+    {
+        if (FurnitureWhy.Length > 0) return SavesNative.Unavailable;
+        Furniture.Clear();
+        for (var i = 0; i < count; i++)
+        {
+            var p = pieces[i];
+            var parts = Enumerable.Range(0, (int)p.PartCount).Select(k => $"{p.Parts[k].Kind}:{Convert.ToHexString(new ReadOnlySpan<byte>(p.Parts[k].Bytes, (int)p.Parts[k].Size))}");
+            Furniture.Add($"{p.Item} {p.Slots} {p.Setup}.{p.SlotsAt} {p.State}.{p.EmptyAt} {(p.Title != 0 ? "name" : "-")} parts {string.Join(' ', parts)}");
+        }
+        if (count > 0 && boxCount > 0) FurnitureBox = (pieces[0].Template, boxes[0].Template, (int)boxes[0].Slots);
+        return SavesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FurnitureTrack(uint entity, uint on)
+    {
+        if (on != 0 && FurnitureWhy.Length != 0) return SavesNative.Unavailable;
+        _ = on != 0 ? FurnitureTracked.Add(entity) : FurnitureTracked.Remove(entity);
+        return SavesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FurnitureStatus(SavesFurnitureNative.Status* s)
+    {
+        *s = new SavesFurnitureNative.Status { Size = s->Size, State = FurnitureWhy.Length > 0 ? 2u : 1u, Boxed = 2, Returned = 3, Stayed = 4, Refused = 5, Kept = 6 };
+        return SavesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nuint FurnitureReason(byte* to, nuint room)
+    {
+        var text = System.Text.Encoding.UTF8.GetBytes(FurnitureWhy);
+        text.AsSpan(0, (int)Math.Min(room, (nuint)text.Length)).CopyTo(new Span<byte>(to, (int)room));
+        return (nuint)text.Length;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void* GateTableOf(NativeStr name, uint minVersion) =>
-        System.Text.Encoding.UTF8.GetString(name.Ptr, (int)name.Len) == SavesIoNative.Name && minVersion <= SavesIoNative.Version ? _ioTable : null;
+        System.Text.Encoding.UTF8.GetString(name.Ptr, (int)name.Len) switch
+        {
+            SavesIoNative.Name when minVersion <= SavesIoNative.Version => _ioTable,
+            SavesLoadingNative.Name when minVersion <= SavesLoadingNative.Version => _loadingTable,
+            SavesFurnitureNative.Name when minVersion <= SavesFurnitureNative.Version => _furnitureTable,
+            _ => null,
+        };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int LoadingBegin(ulong seq)
+    {
+        if (!WindowOpen) return 0;
+        Taken.Add(seq);
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void LoadingDone(ulong seq) => Finished.Add(seq);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Report(SavesIoNative.Sample* s)
@@ -192,7 +314,11 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     {
         Interlocked.Increment(ref _progressCalls);
         if (issued != 0) Max(ref _issued, (long)issued);
-        if (done != 0) Max(ref _done, (long)done);
+        if (done != 0)
+        {
+            CompletedOnThread = done;
+            Max(ref _done, (long)done);
+        }
         return SavesNative.Ok;
     }
 

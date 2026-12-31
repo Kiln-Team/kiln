@@ -1244,4 +1244,9 @@ fn check_native_paths(mode: PathMode) {
     assert!(play.activation.unwrap().warnings.contains(message), "also on Play with an unchanged profile");
     assert_eq!(profile::read_game_profile(&game).unwrap().unwrap(), file);
     assert_eq!(profile::write_once(&dirs, &p.id, &inst).unwrap().path_mode, Some(mode));
+    let once = LaunchRequest { mode: LaunchMode::Once, ..req };
+    let result = launch::play_with(&dirs, &inst, &once, Some(&[]), &|_| Ok(())).unwrap();
+    assert!(result.activation.is_none());
+    assert_eq!(serde_json::to_value(result).unwrap()["onceWarnings"], serde_json::json!([message]));
+    assert_eq!(profile::read_game_profile(&game).unwrap().unwrap(), file);
 }

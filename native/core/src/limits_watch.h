@@ -34,7 +34,7 @@ public:
 struct WatchHost {
     const KilnLimitsInternalApi* api = nullptr;  // null: log lines only
     KilnOwner owner = 0;
-    void (*warn)(const char* line) = nullptr;
+    void (*warn)(const char* line) = nullptr;  // null: only counted now, a line that is due comes with a later count
 };
 
 // kiln.internal.limits as a service sees it; null when this core has none.
@@ -52,6 +52,7 @@ struct WatchSample {
     uint64_t kiln_used = 0;  // Kiln's part of `used`
     uint64_t peak = 0;       // the game's own highest count, when it keeps one
     uint64_t lost = 0;       // what the table is known to have refused in this world
+    uint64_t stock_capacity = 0;  // 0: same as capacity (set when the table can be larger than stock)
 };
 
 // "<what> is 96% full (42 of 44 MiB). <near_full>" and "<what> is full (44 of 44 MiB). <full>"; null: no such line.
@@ -81,15 +82,16 @@ public:
         if (world != scope_.generation) {
             finish(host);
             scope_.generation = world;
-            ended_ = full_ = said_near_ = said_full_ = reported_ = reported_full_ = false;
-            peak_ = reported_peak_ = reported_lost_ = 0;
+            ended_ = ever_lost_ = full_ = said_near_ = said_full_ = reported_ = reported_full_ = false;
+            peak_ = reported_peak_ = reported_lost_ = reported_capacity_ = 0;
         }
         last_ = s;
         peak_ = std::max({peak_, s.used, s.peak});
-        full_ = full_ || s.lost || peak_ >= s.capacity;
+        ever_lost_ = ever_lost_ || s.lost;
+        full_ = ever_lost_ || peak_ >= s.capacity;
         say(host);
 
-        const bool news = !reported_ || peak_ != reported_peak_ || s.lost > reported_lost_;
+        const bool news = !reported_ || peak_ != reported_peak_ || s.lost > reported_lost_ || s.capacity != reported_capacity_;
         const bool due = !reported_ || (full_ && !reported_full_) || now_ms - reported_ms_ >= kWatchReportMs;
         if (!may_report || !news || !due) return false;
         reported_ms_ = now_ms;
@@ -107,11 +109,12 @@ private:
     void finish(const WatchHost& host) {
         if (!scope_.generation || ended_) return;
         ended_ = true;
-        if (peak_ != reported_peak_ || last_.lost > reported_lost_) report(host);
+        if (peak_ != reported_peak_ || last_.lost > reported_lost_ || last_.capacity != reported_capacity_) report(host);
         if (reported_ && host.api) (void)host.api->end(host.owner, KilnStr{key_, std::strlen(key_)}, &scope_);
     }
 
     void say(const WatchHost& host) {
+        if (!host.warn) return;
         const uint64_t percent = peak_ * 100 / last_.capacity;
         const char* effect = nullptr;
         if (full_ && !said_full_) {
@@ -121,7 +124,7 @@ private:
             said_near_ = true;
             effect = text_.near_full;
         }
-        if (!effect || !host.warn) return;
+        if (!effect) return;
         const auto peak = static_cast<unsigned long long>(peak_ / text_.scale);
         const auto capacity = static_cast<unsigned long long>(last_.capacity / text_.scale);
         char line[512];
@@ -148,7 +151,8 @@ private:
         o.scope = scope_;
         o.readiness = KILN_CAPACITY_NOT_READY;
         o.refusal_code = refused ? KILN_LIMIT_REFUSAL_EXCEEDS_MAX : KILN_LIMIT_REFUSAL_NONE;
-        o.stock_capacity = o.effective_capacity = last_.capacity;
+        o.stock_capacity = last_.stock_capacity ? last_.stock_capacity : last_.capacity;
+        o.effective_capacity = last_.capacity;
         o.kiln_used = std::min(last_.kiln_used, last_.used);
         o.game_used = last_.used - o.kiln_used;
         o.peak_used = peak_;
@@ -159,6 +163,7 @@ private:
         reported_full_ = full_;
         reported_peak_ = peak_;
         reported_lost_ = std::max(reported_lost_, last_.lost);
+        reported_capacity_ = last_.capacity;
     }
 
     const char* const key_;
@@ -166,8 +171,9 @@ private:
     KilnLimitScope scope_;
     const WatchText text_;
     WatchSample last_{};
-    uint64_t peak_ = 0, reported_peak_ = 0, reported_lost_ = 0, reported_ms_ = 0;
-    bool ended_ = false, full_ = false, said_near_ = false, said_full_ = false, reported_ = false, reported_full_ = false;
+    uint64_t peak_ = 0, reported_peak_ = 0, reported_lost_ = 0, reported_capacity_ = 0, reported_ms_ = 0;
+    bool ended_ = false, ever_lost_ = false, full_ = false, said_near_ = false, said_full_ = false, reported_ = false,
+         reported_full_ = false;
 };
 
 }  // namespace kiln::limits

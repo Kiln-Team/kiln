@@ -28,9 +28,9 @@ int main() {
     if (offsetof(KilnQueriesApi, ray_usage) != 216 || offsetof(KilnQueriesApi, colliders_by) != 224 ||
         offsetof(KilnQueriesApi, entities_with_by) != 232 ||
         sizeof(KilnQueryRayUse) != 32 || sizeof(KilnQueryRayUsage) != 64) {
-        std::puts("FAIL: the 0.2.80 slots (ray_usage, 1.0's place for colliders_by, entities_with_by) were not appended after water_lake_set"); ++failed;
+        std::puts("FAIL: the 1.0 slots (ray_usage, colliders_by, entities_with_by) were not appended after water_lake_set"); ++failed;
     }
-    if (offsetof(KilnQueriesApi, client_rays) != 240 || sizeof(KilnQueriesApi) != 248 ||
+    if (offsetof(KilnQueriesApi, client_rays) != 240 || offsetof(KilnQueriesApi, shroud_patches) != 248 || sizeof(KilnQueriesApi) != 256 ||
         sizeof(KilnQueryClientRayResult) != 88 || offsetof(KilnQueryClientRayResult, distance) != 80) {
         std::puts("FAIL: the client ray ABI changed"); ++failed;
     }

@@ -135,6 +135,8 @@ fn deps_of(m: &LMod) -> HashSet<String> {
 
 pub(crate) fn run(l: &mut Linter) {
     let schema_errors: HashSet<String> = l.diags.iter().filter(|d| d.severity == Severity::Error && (d.code.starts_with("KL0") || d.code.starts_with("KL1"))).map(|d| d.file.clone()).collect();
+    // where those errors are, for a rule that asks which definitions are valid
+    let schema_spans: Vec<(String, Span)> = l.diags.iter().filter(|d| d.severity == Severity::Error && schema_errors.contains(&d.file)).map(|d| (d.file.clone(), d.span)).collect();
     let mut out = Out { diags: vec![], mods: &l.mods, vfx_copies: vfx_copies(&l.mods) };
     let cat = l.catalog.as_ref();
     let defs = Defs::collect(&l.mods);
@@ -167,6 +169,7 @@ pub(crate) fn run(l: &mut Linter) {
         loot_slots_cap(&mut out, m);
         quests(&mut out, m);
         blocks(&mut out, m, &code, cat);
+        resource_ids(&mut out, m, &schema_spans);
         ui_rows(&mut out, m);
         run_bindings(&mut out, m);
         leech_places(&mut out, m);
@@ -407,6 +410,9 @@ impl Defs {
     }
 }
 
+/// The sections of blocks/*.json whose blocks are an item "<mod>.<name>" (a terrain material when it is placeable, a terrain brush once a tool has it).
+const ITEM_SECTIONS: [&str; 21] = ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "scaledShapes", "hair", "beards", "bodyParts", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes"];
+
 /// The item debug names emitted by Kiln.Blocks' Compiler, Items/Draft and Tools/ToolCompiler. Display names and Was
 /// do not change these names: Was keeps the GUID, but the current block key is still the item's debug name.
 fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
@@ -426,11 +432,11 @@ fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
     let mut names = Vec::new();
     for (mi, m) in mods.iter().enumerate() {
         let Some(id) = m.id.as_deref() else { continue };
-        // A block key defined twice is the blocks rule's KL305 (the later block replaces the earlier): one item, one finding.
+        // A block key defined twice is the blocks rule's KL305 (which_stays says what it comes to): one item, one finding.
         let mut keys = HashSet::new();
         for f in m.files.iter().filter(|f| f.kind == "blocks") {
             let Some(root) = &f.root else { continue };
-            for section in ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "hair", "beards", "bodyParts", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes", "abilities"] {
+            for section in ITEM_SECTIONS.into_iter().chain(["abilities"]) {
                 for b in root.get(section).and_then(Node::as_object).into_iter().flatten() {
                     if b.value.as_object().is_none() { continue; }
                     if section == "terrainMaterials" && b.value.get("placeable").and_then(Node::as_bool) != Some(true) { continue; }
@@ -664,7 +670,7 @@ fn recipe_water(out: &mut Out, m: &LMod, cat: Option<&Catalog>) {
             let station = rec.str_of("station").unwrap_or("");
             let ws = if station.starts_with("0x") || station.starts_with("0X") {
                 parse_id(station)
-            } else if station.is_empty() || station.eq_ignore_ascii_case("hand") || station.eq_ignore_ascii_case("player") || station.starts_with("workshop:") {
+            } else if station.is_empty() || station.eq_ignore_ascii_case("hand") || station.eq_ignore_ascii_case("gem-forge") || station.eq_ignore_ascii_case("player") || station.starts_with("workshop:") {
                 if station.is_empty() { rec.str_of("base").and_then(workshop_of) } else { None }
             } else {
                 workshop_of(station)
@@ -1043,7 +1049,7 @@ fn classify(value: &str, forms: &[String], section: &str, defs: &Defs) -> (Strin
     if section == "languages" || has("lang") {
         return ("languages".into(), if value == "*" { Form::Skip } else { Form::Lang(value.to_ascii_lowercase().replace('_', "-")) });
     }
-    if matches!(value, "none" | "hand" | "*" | "add") {
+    if matches!(value, "none" | "hand" | "*" | "add") || (section == "recipes" && value.eq_ignore_ascii_case("gem-forge")) {
         return (sec, Form::Skip);
     }
     for (prefix, target) in [("item:", "items"), ("like:", "items"), ("template:", "templates")] {
@@ -1528,6 +1534,8 @@ struct Contents {
     /// A node added to the game's own skill tree (every client must build the same tree).
     game_nodes: Option<(String, Span)>,
     native_journal: Option<(String, Span)>,
+    /// A guide in the game's journal: it has no chat form a player without the mod could read.
+    guide: Option<(String, Span)>,
     voice_asset: Option<(String, Span)>,
     /// A Kiln talent tree (vanilla players still reach it through /talents).
     talent_tree: Option<(String, Span)>,
@@ -1536,12 +1544,17 @@ struct Contents {
     /// A VFX only the mod's own files can give a client: a block of the `vfx` section, or a `vfx` field that names one.
     new_vfx: Option<(String, Span, &'static str)>,
     client_assets: Option<(String, Span, String)>,
-    png_icon: bool,
+    /// The PNG icon of an item: optional, so it asks nothing of players' games, but only a game with the mod draws it.
+    item_icon: Option<(String, Span)>,
     anything: bool,
 }
 
+/// The fields of blocks/*.json that hold an item's look, and the sections whose blocks are one (Kiln.Sdk's DataClients has the same lists).
+const ITEM_LOOK_FIELDS: [&str; 7] = ["visual", "look", "head", "chest", "arms", "legs", "feet"];
+const ITEM_LOOK_SECTIONS: [&str; 2] = ["looks", "wornLooks"];
+
 fn contents(m: &LMod) -> Contents {
-    let mut c = Contents { definition: None, game_nodes: None, native_journal: None, voice_asset: None, talent_tree: None, block_talents: None, new_vfx: None, client_assets: None, png_icon: false, anything: false };
+    let mut c = Contents { definition: None, game_nodes: None, native_journal: None, guide: None, voice_asset: None, talent_tree: None, block_talents: None, new_vfx: None, client_assets: None, item_icon: None, anything: false };
     for f in &m.files {
         if matches!(f.kind.as_str(), "content" | "assets" | "cook") {
             c.anything = true;
@@ -1556,6 +1569,12 @@ fn contents(m: &LMod) -> Contents {
             }
         }
         let Some(r) = &f.root else { continue };
+        if matches!(f.kind.as_str(), "blocks" | "quests")
+            && c.guide.is_none()
+            && let Some(g) = r.get("guides").and_then(Node::as_object).and_then(|o| o.first())
+        {
+            c.guide = Some((f.display.clone(), g.key_span));
+        }
         match f.kind.as_str() {
             "blocks" => {
                 c.anything = true;
@@ -1607,8 +1626,9 @@ fn contents(m: &LMod) -> Contents {
                         c.definition = Some((f.display.clone(), b.key_span, what.to_string()));
                     }
                 }
-                // what only the players' game can hold: a look's PNG icon or a model of the mod's own (Kiln.Blocks refuses these below clients "mod")
-                fn own_look(n: &Node, out: &mut Option<(Span, &'static str)>) {
+                // what only the players' game can hold: a model of the mod's own, or a status's or a perk's PNG icon (Kiln.Blocks refuses these below
+                // clients "mod"). `item_look`: the object is an item's look, whose PNG icon is optional: a game without the file draws the item's other icon
+                fn own_look(n: &Node, item_look: bool, out: &mut Option<(Span, &'static str)>, item_icon: &mut Option<Span>) {
                     if out.is_some() {
                         return;
                     }
@@ -1620,7 +1640,13 @@ fn contents(m: &LMod) -> Contents {
                             }
                             let text = mm.value.as_str().unwrap_or("");
                             if mm.key == "icon" && text.to_ascii_lowercase().ends_with(".png") {
-                                *out = Some((mm.value.span, "a PNG item icon"));
+                                if item_look {
+                                    item_icon.get_or_insert(mm.value.span);
+                                } else {
+                                    out.get_or_insert((mm.value.span, "a PNG icon that isn't an item's"));
+                                }
+                            } else if mm.key == "animated" && ["model", "graph"].iter().any(|k| mm.value.str_of(k).is_some_and(|s| !s.is_empty())) {
+                                out.get_or_insert((mm.value.span, "a model of the mod's own"));
                             } else if mm.key == "model" && text.len() == 36 && text.bytes().filter(|b| *b == b'-').count() == 4 {
                                 *out = Some((mm.value.span, "a model of the mod's own"));
                             } else if matches!(mm.key.as_str(), "model" | "female") && { let t = text.to_ascii_lowercase(); t.ends_with(".glb") || t.ends_with(".gltf") } {
@@ -1628,22 +1654,26 @@ fn contents(m: &LMod) -> Contents {
                             } else if mm.key == "sound" && !text.is_empty() && !is_guid(text) && !text.contains(':') {
                                 *out = Some((mm.value.span, "a sound of the mod's own"));
                             } else {
-                                own_look(&mm.value, out);
+                                own_look(&mm.value, ITEM_LOOK_FIELDS.contains(&mm.key.as_str()), out, item_icon);
                             }
                         }
                     } else if let Some(a) = n.as_array() {
                         for x in a {
-                            own_look(x, out);
+                            own_look(x, item_look, out, item_icon);
                         }
                     }
                 }
-                let mut look = None;
-                own_look(r, &mut look);
-                if let Some((span, what)) = look {
-                    c.png_icon = true;
-                    if c.client_assets.is_none() {
-                        c.client_assets = Some((f.display.clone(), span, what.into()));
+                let (mut look, mut icon) = (None, None);
+                for s in r.as_object().into_iter().flatten().filter(|s| s.key != "vfx") {
+                    for b in s.value.as_object().into_iter().flatten() {
+                        own_look(&b.value, ITEM_LOOK_SECTIONS.contains(&s.key.as_str()), &mut look, &mut icon);
                     }
+                }
+                if let Some(span) = icon {
+                    c.item_icon.get_or_insert((f.display.clone(), span));
+                }
+                if let Some((span, what)) = look {
+                    c.client_assets.get_or_insert((f.display.clone(), span, what.into()));
                 }
                 // a hidden region's shape is made on each player's PC from their own game files: every player needs the mod
                 if c.client_assets.is_none()
@@ -1665,17 +1695,14 @@ fn contents(m: &LMod) -> Contents {
             "content" => {
                 for it in r.pointer("/items/add").and_then(Node::as_array).into_iter().flatten() {
                     if let Some(icon) = it.get("icon").filter(|i| i.as_str().is_some_and(|s| s.to_ascii_lowercase().ends_with(".png"))) {
-                        c.png_icon = true;
-                        if c.client_assets.is_none() {
-                            c.client_assets = Some((f.display.clone(), icon.span, "a PNG item icon".into()));
-                        }
+                        c.item_icon.get_or_insert((f.display.clone(), icon.span));
                     }
                 }
             }
             "cook" if r.str_of("tool") != Some("impact") => {
                 for s in r.get("steps").and_then(Node::as_array).into_iter().flatten() {
                     let what = match s.str_of("op") {
-                        Some("model") => "a cooked 3D model",
+                        Some("model" | "worn") => "a cooked 3D model",
                         Some("sound") | Some("cue") => "cooked sounds (heard only on clients)",
                         Some("voiceover") => "cooked voice-overs (heard only on clients)",
                         _ => continue,
@@ -1787,7 +1814,7 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
         && clients != "mod"
     {
         let why = if clients == "kiln" {
-            "the server does not send assets (PNG icons, textures, models): Kiln clients without the mod show the base's look"
+            "the server does not send assets (textures, models, sounds, the PNG icon of a status or a perk): Kiln clients without the mod go without them"
         } else {
             "players without the mod never see them"
         };
@@ -1809,8 +1836,22 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
         }
         out.push(d);
     }
+    // an item's PNG icon needs nothing, but nobody who joins sees it from a server-side mod
+    if side == "server"
+        && c.client_assets.is_none()
+        && let Some((file, span)) = &c.item_icon
+    {
+        let sat = root.member("side").map(|x| x.value.span).unwrap_or(at);
+        let mut d = Diagnostic::new(&mf.display, codes::SIDE_ASSETS, sat, "a PNG item icon is drawn from the mod's own files, but side \"server\" mods do not load on a joined client (only when a player hosts): players who join see the item's other icon (the item its look is like, or its base). Use side \"both\" for players who install the mod to see the PNG, with \"clients\": \"kiln\" if the others may still join").with_related(file, *span, "here");
+        if root.member("side").is_some() {
+            d.fixes.push(Fix::new("Set \"side\": \"both\"", vec![TextEdit::new(&mf.display, sat, "\"both\"")]));
+        } else if let Some(fx) = insert_member_fix(mf, "side", "both") {
+            d.fixes.push(fx);
+        }
+        out.push(d);
+    }
     // (kiln.skills reads gameTree natively for every mod in the load order, on any side: not a contradiction there)
-    if side == "server" && clients == "mod" && explicit && c.client_assets.is_none() && c.game_nodes.is_none() {
+    if side == "server" && clients == "mod" && explicit && c.client_assets.is_none() && c.item_icon.is_none() && c.game_nodes.is_none() {
         out.push(Diagnostic::new(&mf.display, codes::SIDE_CLIENTS, at, "\"clients\": \"mod\" makes players install this mod, but a side \"server\" mod never loads on a joined client: did you mean side \"both\", or \"clients\": \"kiln\" / \"none\"?"));
     }
     if let Some((file, span)) = &c.native_journal
@@ -1819,6 +1860,18 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
         // the client rebuilds its journal, knowledge and templates at boot from the mod's own files: no server sends them
         let mut d = Diagnostic::new(&mf.display, codes::CLIENTS_QUESTS, at, &format!(
             "this mod has a quest in the game's journal (the default), dialogue in the game's NPC menu or an NPC clone but says {how}: a client builds them at boot from the mod's files, so a player without those sees nothing; declare \"clients\": \"mod\" and side \"both\" (servers then refuse players without it). For a mod vanilla clients join, every quest says \"journal\": \"chat\" and every dialogue \"native\": false"
+        ))
+        .with_related(file, *span, "here");
+        if let Some(fx) = if explicit { Some(Fix::new("Set \"clients\": \"mod\"", vec![TextEdit::new(&mf.display, at, "\"mod\"")])) } else { insert_member_fix(mf, "clients", "mod") } {
+            d.fixes.push(fx);
+        }
+        out.push(d);
+    }
+    if let Some((file, span)) = &c.guide
+        && clients != "mod"
+    {
+        let mut d = Diagnostic::new(&mf.display, codes::CLIENTS_QUESTS, at, &format!(
+            "this mod has a guide in the game's journal but says {how}: a client builds its pages at boot from the mod's files, so a player without those sees nothing; declare \"clients\": \"mod\" and side \"both\" (servers then refuse players without it)"
         ))
         .with_related(file, *span, "here");
         if let Some(fx) = if explicit { Some(Fix::new("Set \"clients\": \"mod\"", vec![TextEdit::new(&mf.display, at, "\"mod\"")])) } else { insert_member_fix(mf, "clients", "mod") } {
@@ -2134,9 +2187,110 @@ fn assets(out: &mut Out, m: &LMod, f: &LFile, cat: Option<&Catalog>) {
 
 // --------------------------------------------------------------------------------------------- cook ----
 
+// Only a required manifest dependency can supply a custom state. deps_of also includes
+// optional dependencies and load-order hints, which do not guarantee the state owner.
+struct StateOwners<'a> {
+    own: Option<&'a str>,
+    required: HashSet<&'a str>,
+}
+
+impl<'a> StateOwners<'a> {
+    fn new(m: &'a LMod, recipe_mod: Option<&'a str>) -> Self {
+        let mut required = HashSet::new();
+        let deps = manifest_root(m).and_then(|r| r.get("dependencies"));
+        let needed = |n: &Node| n.get("optional").and_then(Node::as_bool) != Some(true);
+        for entry in deps.and_then(Node::as_object).into_iter().flatten() {
+            if needed(&entry.value) { required.insert(entry.key.as_str()); }
+        }
+        for entry in deps.and_then(Node::as_array).into_iter().flatten() {
+            if needed(entry) && let Some(id) = entry.str_of("id") { required.insert(id); }
+        }
+        required.remove("kiln");
+        Self { own: recipe_mod.or(m.id.as_deref()), required }
+    }
+
+    fn check(&self, name: &str, span: Span, missing: &mut Vec<(String, Span)>) {
+        let Some((owner, local)) = name.split_once(':') else { return };
+        if owner.is_empty() || local.is_empty() || owner.trim() != owner || local.trim() != local {
+            missing.push((format!("state \"{name}\": write \"name\" or \"mod-id:name\""), span));
+        } else if self.own.is_some_and(|id| id != owner) && !self.required.contains(owner) {
+            missing.push((format!("state \"{name}\": mod \"{owner}\" is not a required dependency in kiln.mod.json"), span));
+        }
+    }
+
+    fn reference(&self, value: Option<&Node>, missing: &mut Vec<(String, Span)>) {
+        if let Some(n) = value && let Some(name) = n.as_str() { self.check(name, n.span, missing); }
+    }
+
+    fn graph(&self, graph: &Node, recipe: bool, missing: &mut Vec<(String, Span)>) {
+        let states = graph.get("states");
+        let explicit = |n: &Node| recipe && (n.get("engine").is_some() || n.get("id").is_some());
+        let reference = |n: Option<&Node>, missing: &mut Vec<_>| {
+            if let Some(name) = n.and_then(Node::as_str) && !states.and_then(|s| s.get(name)).is_some_and(explicit) {
+                self.reference(n, missing);
+            }
+        };
+        for state in states.and_then(Node::as_object).into_iter().flatten() {
+            if !explicit(&state.value) { self.check(&state.key, state.key_span, missing); }
+            reference(state.value.get("then"), missing);
+        }
+        for addition in graph.get("add").and_then(Node::as_object).into_iter().flatten() {
+            self.check(&addition.key, addition.key_span, missing);
+        }
+        reference(graph.get("entry"), missing);
+        for field in graph.as_object().into_iter().flatten() {
+            if matches!(field.key.as_str(), "idle" | "walk" | "run" | "sprint" | "idleCombat" | "fall" | "idleSneak" | "sneak" | "dead" | "stun" | "stagger") {
+                reference(field.value.get("then"), missing);
+            }
+        }
+        for layer in graph.get("layers").and_then(Node::as_array).into_iter().flatten() {
+            for key in layer.get("states").and_then(Node::as_object).into_iter().flatten() {
+                if !states.and_then(|s| s.get(&key.key)).is_some_and(explicit) { self.check(&key.key, key.key_span, missing); }
+            }
+        }
+        for gait in graph.get("gaits").and_then(Node::as_array).into_iter().flatten() {
+            reference(gait.get("state"), missing);
+        }
+        for role in graph.get("flightRoles").and_then(Node::as_object).into_iter().flatten() {
+            if role.key != "looks" { reference(Some(&role.value), missing); }
+        }
+        for off in graph.get("feet").and_then(|f| f.get("off")).and_then(Node::as_array).into_iter().flatten() {
+            reference(Some(off), missing);
+        }
+    }
+
+    fn actors(&self, doc: &Node, missing: &mut Vec<(String, Span)>) {
+        let behaviour = |b: &Node, missing: &mut Vec<_>| {
+            for attack in b.get("attacks").and_then(Node::as_array).into_iter().flatten() {
+                self.reference(attack.get("plays"), missing);
+            }
+        };
+        let motions = |m: &Node, missing: &mut Vec<_>| {
+            self.reference(m.get("optionalFallback"), missing);
+            for binding in m.get("bindings").and_then(Node::as_array).into_iter().flatten() {
+                self.reference(binding.get("state"), missing);
+            }
+        };
+        for section in ["attacks", "behaviours", "npcMotions", "creatures", "npcs"] {
+            for block in doc.get(section).and_then(Node::as_object).into_iter().flatten() {
+                match section {
+                    "attacks" => self.reference(block.value.get("plays"), missing),
+                    "behaviours" => behaviour(&block.value, missing),
+                    "npcMotions" => motions(&block.value, missing),
+                    _ => {
+                        if let Some(b) = block.value.get("behaviour") { behaviour(b, missing); }
+                        if let Some(m) = block.value.get("motions") { motions(m, missing); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn cook(out: &mut Out, m: &LMod, f: &LFile) {
     let Some(r) = &f.root else { return };
     let file_tool = r.str_of("tool").unwrap_or("modelcook");
+    let owners = StateOwners::new(m, r.str_of("mod"));
     let impact = file_tool == "impact";
     let inputs: HashMap<&str, &str> = r.get("inputs").and_then(Node::as_object).into_iter().flatten().map(|x| (x.key.as_str(), x.value.str_of("type").unwrap_or(if impact { "keen::ImpactProgram" } else { "" }))).collect();
     let mut stems: HashMap<&str, Span> = HashMap::new();
@@ -2179,6 +2333,13 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
         }
         let mut refs = Vec::new();
         if tool == "animcook" {
+            if op == "graph" {
+                let mut missing = vec![];
+                owners.graph(s, true, &mut missing);
+                for (message, span) in missing {
+                    out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message).severity(Severity::Error));
+                }
+            }
             // Animation and joint names may begin with '@'; only resource references name recipe inputs.
             for key in ["skeleton", "guid"] {
                 if let Some(n) = s.get(key) { at_refs(n, &mut refs); }
@@ -2301,9 +2462,9 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
             match &served {
                 Some(set) if !set.contains(&bin) => {
                     let rel = pathdiff(&bin, manifest_path.parent().unwrap_or(Path::new(".")));
-                    out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {rel}, which {} does not list: kiln.assets will not serve it (cook with --update-manifest)", display_rel(&manifest_path, &m.root))));
+                    out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {rel}, which {} does not list: kiln.assets will not serve it, and a .kiln whose cook at install adds it is refused (cook with --update-manifest, then pack)", display_rel(&manifest_path, &m.root))));
                 }
-                None => out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {stem}.bin, but there is no {} to serve it", display_rel(&manifest_path, &m.root)))),
+                None => out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {stem}.bin, but there is no {} to serve it, and a .kiln whose cook at install writes one is refused", display_rel(&manifest_path, &m.root)))),
                 _ => {}
             }
         }
@@ -2343,7 +2504,10 @@ fn natives(out: &mut Out, m: &LMod, f: &LFile) {
             out.push(Diagnostic::new(&f.display, codes::NATIVE_HASH, a.span, &format!("argc {argc} but {} args are listed", args.len())));
         }
         // Keep in sync with kKilnOwnedNatives in kiln.abilities' natives_core.h.
-        if let Some(kiln) = ["kiln.AimPoint", "kiln.Summon", "kiln.ZoneGround", "kiln.ZoneLine", "kiln.MaxHealthShare"].into_iter().find(|k| *k != name && fnv1a(k.as_bytes()) == want) {
+        if let Some(kiln) = ["kiln.AimPoint", "kiln.Summon", "kiln.ZoneGround", "kiln.ZoneLine", "kiln.MaxHealthShare", "kiln.HasMovement", "kiln.AreaProps", "kiln.AreaPropNext"]
+            .into_iter()
+            .find(|k| *k != name && fnv1a(k.as_bytes()) == want)
+        {
             out.push(Diagnostic::new(&f.display, codes::NATIVE_HASH, name_node.span, &format!(
                 "FNV-1a(\"{name}\") = 0x{want:08x} matches the reserved hash of {kiln}. Rename the mod native before registering it."
             )));
@@ -2562,8 +2726,8 @@ fn perk_values(out: &mut Out, m: &LMod) {
 /// References inside a mod's quests/*.json files: what Kiln.Quests would refuse or never find. Ids with a ':' name another
 /// mod's entry and are not checked; C# definitions are invisible here, so these are warnings.
 fn quests(out: &mut Out, m: &LMod) {
-    // quests/*.json, and the quest, dialogue and NPC blocks of blocks/*.json (the same keys: a block's rewards are a bundle, and no key here reads them)
-    let files: Vec<&LFile> = m.files.iter().filter(|f| f.kind == "quests" || (f.kind == "blocks" && ["quests", "dialogues", "npcs"].iter().any(|k| f.root.as_ref().is_some_and(|r| r.get(k).is_some())))).collect();
+    // quests/*.json, and the quest, dialogue, guide and NPC blocks of blocks/*.json (the same keys: a block's rewards are a bundle, and no key here reads them)
+    let files: Vec<&LFile> = m.files.iter().filter(|f| f.kind == "quests" || (f.kind == "blocks" && ["quests", "dialogues", "npcs", "guides"].iter().any(|k| f.root.as_ref().is_some_and(|r| r.get(k).is_some())))).collect();
     if files.is_empty() {
         return;
     }
@@ -2574,10 +2738,11 @@ fn quests(out: &mut Out, m: &LMod) {
     let (mut npcs, mut dialogues): (Vec<String>, Vec<String>) = (vec![], vec![]);
     let mut seen: HashMap<(&'static str, String), (String, Span)> = HashMap::new();
     for f in &files {
-        for (kind, key) in [("quest", "quests"), ("NPC", "npcs"), ("dialogue", "dialogues")] {
-            for (id, span) in section(f, key) {
+        for (kind, key) in [("quest", "quests"), ("NPC", "npcs"), ("dialogue", "dialogues"), ("guide", "guides")] {
+            for b in f.root.as_ref().and_then(|r| r.get(key)).and_then(Node::as_object).into_iter().flatten() {
+                let (id, span) = (b.key.clone(), b.key_span);
                 if let Some((file, first)) = seen.get(&(kind, id.clone())) {
-                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, span, &format!("{kind} \"{id}\" is defined twice in this mod (the later one replaces the earlier)")).with_related(file, *first, "first here"));
+                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, span, &format!("{kind} \"{id}\" is defined twice in this mod ({})", which_stays(kind, &b.value, *file == f.display))).with_related(file, *first, "first here"));
                 } else {
                     seen.insert((kind, id), (f.display.clone(), span));
                 }
@@ -2672,6 +2837,17 @@ fn quests(out: &mut Out, m: &LMod) {
                 }
             }
         }
+        for g in r.get("guides").and_then(Node::as_object).into_iter().flatten() {
+            let mut page_seen: HashMap<&str, Span> = HashMap::new();
+            for idn in g.value.get("pages").and_then(Node::as_array).into_iter().flatten().filter_map(|p| p.get("id")) {
+                let Some(id) = idn.as_str() else { continue };
+                if let Some(first) = page_seen.get(id) {
+                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, idn.span, &format!("guide {}: page \"{id}\" twice (Kiln refuses the guide)", g.key)).severity(Severity::Error).with_related(&f.display, *first, "first here"));
+                } else {
+                    page_seen.insert(id, idn.span);
+                }
+            }
+        }
         for d in r.get("dialogues").and_then(Node::as_object).into_iter().flatten() {
             let nodes: Vec<&str> = d.value.get("nodes").and_then(Node::as_object).into_iter().flatten().map(|m| m.key.as_str()).collect();
             let start = d.value.get("start");
@@ -2704,6 +2880,94 @@ fn quests(out: &mut Out, m: &LMod) {
                 "talk" if v.as_str().is_some() => refer(out, f, v, "dialogue", &dialogue_ids),
                 _ => {}
             });
+        }
+    }
+}
+
+/// What a block, quest, NPC or dialogue defined twice under one name comes to. Kiln.Blocks and Kiln.Quests keep the later one. What the game's start
+/// builds comes from the first one, of most kinds the first valid one: cook_mods (native/services/vfx/cook/pack.cpp), the world tables (native/services/worldtables/worldtables.cpp) and
+/// the quest journal (native/services/quests/questpack.cpp). Of two in one file every reader keeps the later.
+fn which_stays(kind: &str, block: &Node, one_file: bool) -> &'static str {
+    match kind {
+        _ if one_file => "the later one replaces the earlier",
+        "material" | "vfx" => "the game's start builds only the first valid one",
+        "material tweak" | "building material" | "terrain material" | "blueprint" | "scaled shape" => "the game's start takes the first valid one, the rest of Kiln the last",
+        "strength" | "surface" | "building material pool" | "tool material pool" => "the game's start takes the first one, the rest of Kiln the last",
+        "quest" | "NPC" | "guide" => "the game's journal and conversations take the first one, the rest of Kiln the last",
+        "prop" | "station" | "container" | "door" | "bed" | "seat" if block.get("provides").and_then(Node::as_bool) == Some(true) => "the game's crafting takes the first valid one, the rest of Kiln the last",
+        _ => "the later one replaces the earlier",
+    }
+}
+
+/// What a block puts in the game under its own name that a block of another kind can put there too: (the thing, its name). The game has one of a name, so of
+/// two blocks one loses its own: the later replaces the earlier or is refused as a name that is taken, whatever "was" or "identity" say. Kiln.Blocks: every item
+/// Draft and Tools/ToolCompiler, the spell in Compiler.cs, LowerDelivery and Abilities/AbilityCompiler. Only a key binding goes by the name it had ("was").
+fn shared_names<'a>(section: &str, key: &'a str, block: &'a Node, brush_in_tool: bool) -> Vec<(&'static str, &'a str)> {
+    let field = |n: Option<&'a Node>, k: &str| n.and_then(|n| n.get(k)).filter(|v| v.kind() != "null");
+    let (own, spell, ability) = (Some(block), section == "spells", section == "abilities");
+    let item = match section {
+        "terrainMaterials" => block.get("placeable").and_then(Node::as_bool) == Some(true),
+        "terrainBrushes" => brush_in_tool,
+        _ => ITEM_SECTIONS.contains(&section),
+    };
+    let delivery = field(if section == "items" { field(own, "ammo") } else { own.filter(|_| spell || ability) }, "delivery");
+    let cast = field(own.filter(|_| spell || ability), "cast");
+    let motion = field(cast, "animation");
+    let (flies, placed) = match delivery.and_then(|d| d.str_of("type")) {
+        Some("projectile") => (true, false),
+        // an ability's effects on the caster alone are placed only with something to show
+        Some("self") | None if ability => (false, motion.is_some() || field(delivery, "vfx").is_some() || field(delivery, "tweak").and_then(Node::as_object).is_some_and(|t| !t.is_empty())),
+        Some("game") | None => (false, false),
+        Some(_) => (false, true),
+    };
+    let sequence = if spell {
+        let channel = (flies || placed) && block.str_of("like").is_some_and(|l| l.to_ascii_lowercase().contains("_channel"));
+        channel || ["channel", "releaseAt", "vfx"].iter().any(|k| field(cast, k).is_some()) || field(cast, "charges").and_then(Node::as_f64) == Some(0.0) || ["animation", "hitAt"].iter().any(|k| field(motion, k).is_some())
+    } else {
+        ability && motion.is_some()
+    };
+    let binding = section == "keyBindings" || ability && field(own, "key").is_some();
+    [("item", item, key), ("projectile", flies, key), ("placed delivery", placed, key), ("cast sequence", sequence, key), ("key binding", binding, block.str_of("was").unwrap_or(key))]
+        .into_iter()
+        .filter(|x| x.1)
+        .map(|x| (x.0, x.2))
+        .collect()
+}
+
+/// Two materials or two VFX of a mod with one id: the game's start refuses the second (cook_mods in native/services/vfx/cook/pack.cpp). A material's id is
+/// that of the game material it replaces, else it follows from its name or the one it had. A definition that is refused anyway takes no id.
+fn resource_ids(out: &mut Out, m: &LMod, schema_errors: &[(String, Span)]) {
+    let mut files: Vec<&LFile> = m.files.iter().filter(|f| f.kind == "blocks").collect();
+    // the start reads neither from a file of another format, and the schema takes 1.0 for 1 (supported_format in pack.cpp)
+    files.retain(|f| {
+        let format = f.root.as_ref().and_then(|r| r.get("format"));
+        if let Some(n) = format.filter(|n| n.as_f64() == Some(1.0) && n.kind() != "integer")
+            && ["materials", "vfx"].iter().any(|s| f.root.as_ref().is_some_and(|r| r.get(s).is_some()))
+        {
+            out.push(Diagnostic::new(&f.display, codes::FORMAT_VERSION, n.span, "format is written 1: the game's start refuses this file's materials and VFX"));
+        }
+        format.is_none_or(|n| n.as_f64() == Some(1.0) && n.kind() == "integer")
+    });
+    for (section, kind) in [("materials", "material"), ("vfx", "vfx")] {
+        let mut names: HashSet<&str> = HashSet::new();
+        let mut ids: HashMap<(bool, String), (&str, &str, Span)> = HashMap::new();
+        for f in &files {
+            let blocks = f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).unwrap_or_default();
+            let last: HashMap<&str, Span> = blocks.iter().map(|b| (b.key.as_str(), b.key_span)).collect();
+            for b in blocks.iter().filter(|b| last[b.key.as_str()] == b.key_span) {
+                let refused = schema_errors.iter().any(|(file, at)| *file == f.display && b.key_span.start <= at.start && at.end <= b.value.span.end);
+                if refused || !names.insert(b.key.as_str()) {
+                    continue;
+                }
+                let replaces = b.value.str_of("replaces").filter(|_| section == "materials");
+                let id = replaces.map_or_else(|| (false, b.value.str_of("was").unwrap_or(&b.key).to_string()), |g| (true, g.to_ascii_lowercase()));
+                let Some((other, file, first)) = ids.get(&id) else {
+                    ids.insert(id, (b.key.as_str(), f.display.as_str(), b.key_span));
+                    continue;
+                };
+                let why = if replaces.is_some() { format!("replaces the same game material as \"{other}\"") } else { format!("has the id of \"{other}\" (check \"was\")") };
+                out.push(Diagnostic::new(&f.display, codes::DUPLICATE_GUID, b.key_span, &format!("{kind} \"{}\" {why}: the game's start refuses the second one", b.key)).with_related(file, *first, "first here"));
+            }
         }
     }
 }
@@ -2821,7 +3085,7 @@ fn has_item(kind: &str) -> bool {
 
 /// Blocks whose `visual.like` leads back to themselves. Kiln.Blocks compiles the block a look names first, meets the one it
 /// began with and refuses them all, so this is an error whatever the mod's code does.
-fn look_circles(out: &mut Out, m: &LMod, files: &[&LFile], sections: &[(&str, &str)], known: &HashMap<String, (&'static str, String, Span)>, looks: &HashMap<&str, &Node>) {
+fn look_circles(out: &mut Out, m: &LMod, files: &[&LFile], sections: &[(&str, &str)], known: &HashMap<String, &'static str>, looks: &HashMap<&str, &Node>) {
     // a block of this mod, as Kiln.Blocks takes its name: "bench", "<mod>:bench", or its item's "<mod>.bench"
     let own = |name: &str| {
         let rest = m.id.as_deref().and_then(|id| name.strip_prefix(id)).and_then(|r| r.strip_prefix([':', '.']));
@@ -2887,30 +3151,41 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("perks", "perk"), ("abilities", "ability"), ("talents", "talent"), ("talentTrees", "talent tree"), ("triggers", "trigger"),
         ("creatures", "creature"), ("npcs", "NPC"), ("bodies", "body"), ("animations", "animation"), ("ais", "AI"), ("behaviours", "behaviour"), ("attacks", "attack"), ("rules", "rule"),
         ("lootTables", "loot table"), ("recipes", "recipe"),
-        ("quests", "quest"), ("dialogues", "dialogue"), ("knowledge", "tracked item or recipe"),
+        ("quests", "quest"), ("dialogues", "dialogue"), ("knowledge", "tracked item or recipe"), ("guides", "guide"),
         ("windows", "window"), ("hudLines", "HUD line"), ("keyBindings", "key binding"),
         ("routines", "routine"), ("npcMotions", "NPC motion"), ("pets", "pet"), ("tamings", "taming"),
-        ("affixes", "affix"), ("affixPools", "affix pool"), ("rarityRolls", "rarity roll"), ("rarityUpgrades", "rarity upgrade"),
+        ("affixes", "affix"), ("affixPools", "affix pool"), ("rarityRolls", "rarity roll"), ("rarityUpgrades", "rarity upgrade"), ("gameFurniture", "game furniture"),
         ("characterColors", "character colour"), ("characterPresets", "character preset"),
         ("buildingMaterialPools", "building material pool"),
         ("buildingTools", "building tool"), ("terrainBrushes", "terrain brush"), ("toolMaterialPools", "tool material pool"),
     ];
-    let mut known: HashMap<String, (&'static str, String, Span)> = HashMap::new();
+    // every block by its name: its kind, where it is, and what it puts in the game under that name
+    type Named<'a> = (&'static str, &'a str, Span, Vec<(&'static str, &'a str)>);
+    let mut named: HashMap<&str, Vec<Named>> = HashMap::new();
+    let tools = files.iter().filter_map(|f| f.root.as_ref()?.get("buildingTools")?.as_object()).flatten();
+    let brushes: HashSet<&str> = tools.filter_map(|t| t.value.get("brushes")?.as_array()).flatten().filter_map(Node::as_str).map(|b| b.rsplit(':').next().unwrap_or(b)).collect();
     for f in &files {
         for &(key, kind) in SECTIONS {
             for b in f.root.as_ref().and_then(|r| r.get(key)).and_then(Node::as_object).into_iter().flatten() {
-                if let Some((other, file, first)) = known.get(&b.key) {
-                    // an affix or an affix pool shares its name with no other kind of block: Kiln.Blocks refuses that, it does not replace
-                    let affix = |k: &str| matches!(k, "affix" | "affix pool");
-                    let message = if *other != kind && (affix(other) || affix(kind)) {
-                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: an affix or an affix pool shares its name with no other block of its mod, so Kiln.Blocks keeps the one it compiles first and refuses the other", b.key, a_or_an(other), a_or_an(kind))
-                    } else {
-                        format!("block \"{}\" is defined twice in this mod (the later one replaces the earlier)", b.key)
-                    };
-                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, b.key_span, &message).with_related(file, *first, "first here"));
+                let puts = shared_names(key, &b.key, &b.value, brushes.contains(b.key.as_str()));
+                let earlier = named.entry(&b.key).or_default();
+                // an affix or an affix pool shares its name with no other kind of block: Kiln.Blocks refuses that, it does not replace
+                let affix = |k: &str| matches!(k, "affix" | "affix pool");
+                let twice = |other: &str, what: &str| format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: {what}", b.key, a_or_an(other), a_or_an(kind));
+                let found = if let Some(e) = earlier.iter().find(|e| e.0 == kind) {
+                    Some((e, Severity::Error, format!("{kind} \"{}\" is defined twice in this mod ({})", b.key, which_stays(kind, &b.value, e.1 == f.display))))
+                } else if let Some(e) = earlier.iter().find(|e| affix(e.0) || affix(kind)) {
+                    Some((e, Severity::Error, twice(e.0, "an affix or an affix pool shares its name with no other block of its mod, so Kiln.Blocks keeps the one it compiles first and refuses the other")))
+                } else if let Some((e, what)) = earlier.iter().find_map(|e| Some((e, puts.iter().find(|p| e.3.contains(p))?.0))) {
+                    Some((e, Severity::Error, twice(e.0, &format!("both make the {what} of that name, so only one of them is in the game"))))
                 } else {
-                    known.insert(b.key.clone(), (kind, f.display.clone(), b.key_span));
+                    // two things in the game, but Kiln.Blocks keeps one handle per name
+                    earlier.first().map(|e| (e, Severity::Warning, twice(e.0, "the name alone means only one of them")))
+                };
+                if let Some((e, severity, message)) = found {
+                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, b.key_span, &message).severity(severity).with_related(e.1, e.2, "first here"));
                 }
+                earlier.push((kind, &f.display, b.key_span, puts));
             }
         }
     }
@@ -2919,6 +3194,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             check_look_set(out, &f.display, look, m.id.as_deref(), &at);
         }
     }
+    let known: HashMap<String, &'static str> = named.iter().map(|(name, blocks)| (name.to_string(), blocks[0].0)).collect();
     // the spells with an eternal twin: "<mod>.<spell>-eternal" is an item only for them
     let eternal: HashSet<String> = files
         .iter()
@@ -2946,7 +3222,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             "slot" => (&["armor slot"], "an armor slot", &["head", "chest", "arms", "legs", "feet", "ring"]),
             "set" => (&["armor set"], "an armor set", &["warrior", "mage", "ranger"]),
             "look" => (&["worn look"], "a worn look", &[]),
-            "station" => (&["station"], "a station", &["hand"]),
+            "station" => (&["station", "NPC"], "a station or NPC", &["hand", "gem-forge"]),
             "placement" => (&["placement"], "a placement", &[]),
             "comfort" => (&["comfort"], "a comfort", &[]),
             "processing" => (&["processing"], "a processing", &[]),
@@ -3210,6 +3486,21 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     quest_items(s, &mut item_names);
                 }
             }
+            // the item whose icon a guide's page shows: the journal is built before the game's item names are there, so no game item by name
+            for g in r.get("guides").and_then(Node::as_object).into_iter().flatten() {
+                for icon in g.value.get("pages").and_then(Node::as_array).into_iter().flatten().filter_map(|p| p.get("itemIcon")) {
+                    let Some(name) = icon.as_str() else { continue };
+                    if name.contains(':') || name.starts_with("0x") || is_guid(name) || code.mentions(name) {
+                        continue;
+                    }
+                    let takes = "\"itemIcon\" takes an item block, an item's \"0x...\" id or its GUID, and no game item's name (Kiln.Blocks refuses the guide at load)";
+                    match known.get(name) {
+                        Some(kind) if SECTIONS.iter().any(|(s, k)| k == kind && ITEM_SECTIONS.contains(s)) => {}
+                        Some(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, icon.span, &format!("\"{name}\" is {} {other} block; {takes}", a_or_an(other)))),
+                        None => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, icon.span, &format!("no item block \"{name}\" in this mod's blocks/*.json or code; {takes}"))),
+                    }
+                }
+            }
             // the "looks" section's entries are looks: their "like" is an item too
             for look in r.get("looks").and_then(Node::as_object).into_iter().flatten() {
                 items(&look.value, "visual", &mut item_names);
@@ -3230,7 +3521,10 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         if let Some(r) = &f.root {
             let mut found = vec![];
             graphs(r, &mut found);
+            let owners = StateOwners::new(m, None);
+            owners.actors(r, &mut missing);
             for graph in found {
+                owners.graph(graph, false, &mut missing);
                 clip_states(graph, &mut states, &mut missing);
             }
         }
@@ -3257,7 +3551,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             // a look that takes premades only (a delivery's, a status's): any other name is the wrong kind, a block of the mod or not
             if matches!(kinds.first(), Some(&"projectile look") | Some(&"status look")) {
                 let message = match known.get(&name) {
-                    Some((other, ..)) => format!("\"{name}\" is {} {other} block; this look takes {what} (Kiln.Blocks refuses it at load)", a_or_an(other)),
+                    Some(other) => format!("\"{name}\" is {} {other} block; this look takes {what} (Kiln.Blocks refuses it at load)", a_or_an(other)),
                     None => format!("\"{name}\" is no premade: this look takes {what} (Kiln.Blocks refuses it at load)"),
                 };
                 out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message).severity(sure));
@@ -3266,7 +3560,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             match known.get(&name) {
                 None if kinds.contains(&"vfx") => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no vfx block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\", one of the game's \"game:{name}\"")).severity(sure)),
                 None => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no {} block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\"", kinds[0])).severity(sure)),
-                Some((other, ..)) if !kinds.contains(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes {what}", a_or_an(other))).severity(sure)),
+                Some(other) if !kinds.contains(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes {what}", a_or_an(other))).severity(sure)),
                 _ => {}
             }
         }
@@ -3303,7 +3597,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             let id = m.id.as_deref()?;
             let rest = name.strip_prefix(id)?.strip_prefix('.')?;
             match known.get(rest) {
-                Some((kind, ..)) if has_item(kind) => Some(rest.to_string()),
+                Some(kind) if has_item(kind) => Some(rest.to_string()),
                 _ => rest.strip_suffix("-eternal").filter(|spell| eternal.contains(*spell)).map(str::to_string),
             }
         };
@@ -3312,7 +3606,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 continue;
             }
             match known.get(&name) {
-                Some((other, ..)) if !has_item(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes an item", a_or_an(other)))),
+                Some(other) if !has_item(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes an item", a_or_an(other)))),
                 Some(_) => {}
                 None => {
                     if game.is_some_and(|g| !g.names.contains(&name)) {
@@ -3385,11 +3679,22 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     None => visual,
                 };
                 let Some(model) = look.get("model").filter(|x| x.as_str().is_some_and(is_guid)) else { continue };
-                let carried = hand_less && look.get("carry").is_some();
-                if carried || look.get("vfx").is_some() || look.get("animated").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                if look.get("animated").is_some() {
                     continue;
                 }
                 let span = if visual.as_str().is_some() { visual.span } else { model.span };
+                // An effect on a wing never promotes a rigid ground model to a skinned wing.
+                if item.get("tool").and_then(|t| t.get("harvests")).and_then(Node::as_str) == Some("glider") {
+                    if item.get("tweak").is_none_or(|t| t.get("equipment.placedEntity").is_none()) {
+                        out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
+                            "block \"{}\": its model shows lying on the ground only, not as the wing: a wing is a skinned model. Name one in \"animated\": {{ \"model\": ... }}", b.key)));
+                    }
+                    continue;
+                }
+                let carried = hand_less && look.get("carry").is_some();
+                if carried || look.get("vfx").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                    continue;
+                }
                 let why = if hand_less {
                     format!("the game holds {noun} in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly)")
                 } else {
@@ -3399,9 +3704,11 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     "block \"{}\": its model shows lying on the ground only, not in the hand: {why}, or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
             }
         }
-        // KL317. Round only counts ContainerBlock.Slots can read. The schema reports decimals and overflow.
-        for b in f.root.as_ref().and_then(|r| r.get("containers")).and_then(Node::as_object).into_iter().flatten() {
-            let Some(slots) = b.value.get("slots") else { continue };
+        // KL317. Round only counts ContainerBlock.Slots and FurnitureStorage.Slots can read. The schema reports decimals and overflow.
+        let section = |name: &str| f.root.as_ref().and_then(|r| r.get(name)).and_then(Node::as_object).into_iter().flatten();
+        let holders = section("containers").map(|b| (b, Some(&b.value))).chain(section("gameFurniture").map(|b| (b, b.value.get("holds"))));
+        for (b, holds) in holders {
+            let Some(slots) = holds.and_then(|h| h.get("slots")) else { continue };
             let super::json::Value::Number(_, raw) = &slots.value else { continue };
             let Ok(asked) = raw.parse::<i32>() else { continue };
             let gets = (asked.clamp(1, 128) + 7) / 8 * 8;
@@ -3966,8 +4273,9 @@ fn vfx_copies(mods: &[LMod]) -> HashMap<String, &str> {
 }
 
 /// The play settings every VFX block takes (`VfxParameterBlock.Names` in Kiln.Blocks).
-const KILN_VFX_PARAMETERS: [&str; 13] =
-    ["color", "size", "speed", "brightness", "count", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"];
+const KILN_VFX_PARAMETERS: [&str; 14] = [
+    "color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7",
+];
 
 /// One `vfx` field of a blocks file: "burst", "other-mod:burst", "game:<name>", a GUID, or { "name": ..., "parameters": ... }.
 struct VfxUse<'a> {
@@ -4382,7 +4690,7 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                     // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
-                            out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {} and number0 to number7", u.name, mm.key, KILN_VFX_PARAMETERS[..5].join(", "))).severity(Severity::Error));
+                            out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {} and number0 to number7", u.name, mm.key, KILN_VFX_PARAMETERS[..6].join(", "))).severity(Severity::Error));
                         }
                     }
                 }

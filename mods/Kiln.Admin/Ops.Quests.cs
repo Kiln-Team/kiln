@@ -77,7 +77,7 @@ internal static partial class Ops
             var q = Quests.Find(id) ?? throw new AdminError($"no quest \"{id}\"");
             // Even a player quest can grant world knowledge or chain another quest; start/fail actions can reward too.
             // Conservatively latch every online recipient before any admin-driven transition.
-            var player = h.Entity.IsNone ? null : Players.Find(h.Entity);
+            var player = WaitingPlayer(h.Entity);
             var guard = await SteamGuardRelay.LatchForAll("admin bridge modquest_set");
             await TickThread();
             if (player is not null) StillThere(player);
@@ -104,7 +104,7 @@ internal static partial class Ops
             var name = req["signal"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new AdminError("signal is required");
             var amount = req["amount"] is JsonValue a && a.TryGetValue<double>(out var d) && d == Math.Floor(d) && d is >= 1 and <= 1_000_000 ? (int)d : 1;
             QuestHolder? target = req["target"] is null ? null : QuestTarget(req);
-            var player = target is { Entity.IsNone: false } h ? Players.Find(h.Entity) : null;
+            var player = WaitingPlayer(target?.Entity ?? EntityId.None);
             var guard = await SteamGuardRelay.LatchForAll("admin bridge modquest_signal");
             await TickThread();
             if (player is not null) StillThere(player);

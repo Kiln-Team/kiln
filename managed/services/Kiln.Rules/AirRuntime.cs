@@ -108,8 +108,7 @@ internal static unsafe partial class AirRuntime
         if (mod != null)
         {
             handle.Detach = () => mod.Retiring -= handle.Dispose;
-            mod.Retiring += handle.Dispose;
-            if (!mod.Alive) End(handle);  // it unloaded on another thread meanwhile
+            if (!mod.TryOnRetiring(handle.Dispose)) End(handle);
         }
         return handle;
     }

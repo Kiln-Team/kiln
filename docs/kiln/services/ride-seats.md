@@ -102,7 +102,9 @@ player's own game for blows.
 
 The host can use the locally loaded mod. A joined player needs a ready Kiln connection with the same
 mod ID and version. This applies to root and point seats. Pass the player from the server's accepted
-offer to `RideSeats.Board`. Kiln checks the current distance against `BoardingRange` while boarding.
+offer to `RideSeats.Board`. Kiln checks the current distance against `BoardingRange` while boarding
+(above 32 m warns once and checks the requested distance; more than 256 concurrent rides also warn once and grow,
+[limits](../modding/limits.md#known-to-work-and-above-it)).
 
 The server binds the ride to the in-game player record, connection, machine and join step. If the
 player dies, leaves or is replaced, the ride ends. A respawn or reconnect inherits neither protection
@@ -168,8 +170,7 @@ Not yet seen in a real game: any of this section, the camera, aiming and held it
 
 ## Flying on a creature (since 0.2.0-dev.33.28)
 
-This API is new in 0.2.0-dev.33.28 (mod API 0.2.74) and experimental ([KILNX038](../modding/analyzers.md#kilnx038)): a
-project that calls it opts in with `<NoWarn>$(NoWarn);KILNX038</NoWarn>`, and it can still change.
+This API is new in 0.2.0-dev.33.28 (mod API 0.2.74).
 
 A ride keeps one seat, one control lease and one session ID from boarding to getting off. Whether the creature is on the
 ground or in the air is the flight phase of that lease, and the seat follows it. The creature needs the engine's flight
@@ -432,6 +433,8 @@ private static string LeadNow()
   ends, and for a third of a second after each contact; after a teleport it starts from nothing. If a flight doesn't follow
   the keys, the lean is gone after about one answer.
 - **Changing it.** At any time, in the air too, and as often as you like. It always eases over `Ease` (0.3 s) and never jumps.
+  An `Ease` below 0.1 s counts as 0.1 s. Values outside the tested lead ranges warn once and run as asked (non-finite,
+  negative or `ViewForFullBank <= 0` stay refused, [limits](../modding/limits.md#known-to-work-and-above-it)).
 - **`Turn` is 0, and is best left there.** In some of its states the game's own camera goes after the way the rider faces,
   and the rider's view steers. A turn shown early can then steer the flight by itself. With a camera of the mod's own
   that doesn't happen.
@@ -570,12 +573,9 @@ water or a stone floor. It never searches for ground or moves the rider on a vol
 `Exiting` means removal is in progress. Kiln releases the action hold when removal is confirmed. In the air,
 `End(ride)` lands first; see [above](#what-happens-to-a-rider-and-a-creature-in-the-air).
 
-On the ground the drop from the seat is protected: Kiln holds the rider's velocity, so they sink slowly and take no fall
-damage. That ends when Kiln sees them standing, when the game has had them on the ground for a quarter second, or after
-five seconds. A longer fall can still hurt. Ordinary damage still applies.
-
-`EndAs(ride, RideExit.SafeFall)` (since 0.2.0-dev.33.28) lets go of them at once, on the ground too: they walk or fall as the
-game has it, without fall damage until they stand, swim, climb or hang on a hook, for at most 150 seconds.
+Since 1.0 a rider who has got off can walk in the next step: Kiln stops holding their velocity and only keeps their fall
+harmless. That protection ends when Kiln sees them standing, when the game has had them on the ground, in water, climbing
+or on a hook for a quarter second, or after 150 seconds. Ordinary damage still applies.
 
 **Ending where the rider stands.** `End` keeps the rider still until it sees them stand, and right beside the creature
 that can take until the quarter second is over. A mod that has walked its rider down to a place it has checked itself ends
@@ -607,7 +607,7 @@ from it and does the same; `Teleport.To` works there too.
 
 If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over while the
 creature is on the ground, Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases
-the rider in place, with the same five seconds of protection. A later forced end cannot turn a voluntary dismount into a teleport. When the lease ends
+the rider in place, protected. A later forced end cannot turn a voluntary dismount into a teleport. When the lease ends
 the creature can resume its usual behavior, including attacking. A mod that wants a friendly mount must manage that
 behavior.
 
@@ -653,4 +653,5 @@ This works with a root and with a root that follows a `RideSlot`. A server point
 `RideSeats.Inspect(ride).EaseIn` gives the request. Its `Arrival` gives the rider's last report, including `Easing`,
 `Progress` from 0 to 1 and `State`. A joined player's answer arrives late and in tenths. For the picture here, even
 as a spectator, call `Attachments.ScreenArrival(falling)`. See [the curves and fallbacks](attachments.md#easing-in).
+Beyond `MaxDistance`, 16 m by default, the rider sits at once. [How to choose it](attachments.md#easing-in) for a fast creature.
 Nobody has checked a catch, the camera or held items in a running game yet.

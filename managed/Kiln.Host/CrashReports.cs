@@ -47,12 +47,7 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             }
             sb.Append("\n-- Last kiln.log lines --\n");
             foreach (var line in logFile is null ? [] : Tail(logFile, 60)) sb.Append(line).Append('\n');
-            var path = Place(sb.ToString(), name);
-            if (path is null)
-            {
-                Warn($"crash report ({kind}) could not be written: every name of its millisecond is taken");
-                return null;
-            }
+            var path = Place(name, sb.ToString());
             try { Prune(); }
             catch (Exception e) { Warn($"could not remove old crash reports: {e.Message}"); }
             return path;
@@ -118,37 +113,31 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
         }
     }
 
-    // File.Move(overwrite: false) alone can race on Unix. Claim each candidate with an exclusive
-    // create and keep its scratch name occupied until the complete report takes its final name.
-    internal static string? Place(string text, string name)
+    // Reserve the name before writing. On Linux two concurrent File.Move calls with overwrite off can both
+    // succeed at the same path. Only the writer that created this name's .tmp can publish its .txt.
+    internal static string Place(string name, string text)
     {
-        for (var i = 1; i <= MaxPerRun; i++)
+        for (var i = 1; ; i++)
         {
             var path = i == 1 ? name + ".txt" : $"{name}-{i}.txt";
             if (File.Exists(path)) continue;
             var tmp = path + ".tmp";
-            FileStream claim;
-            try { claim = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+            FileStream stream;
+            try { stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
             catch (IOException) when (File.Exists(tmp) || File.Exists(path)) { continue; }
-
-            var moved = false;
+            var published = false;
             try
             {
-                using (claim)
-                {
-                    // A prior writer may have moved its scratch file just before our create.
-                    if (File.Exists(path)) continue;
-                    using var writer = new StreamWriter(claim);
-                    writer.Write(text);
-                }
+                using (stream)
+                using (var writer = new StreamWriter(stream)) writer.Write(text);
+                // A writer may have finished between the first check and our reservation.
+                if (File.Exists(path)) continue;
                 File.Move(tmp, path, overwrite: false);
-                moved = true;
+                published = true;
                 return path;
             }
-            catch (IOException) when (File.Exists(path)) { }
-            finally { if (!moved) File.Delete(tmp); }
+            finally { if (!published) File.Delete(tmp); }
         }
-        return null;
     }
 
     private void Prune()

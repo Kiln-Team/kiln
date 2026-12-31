@@ -112,6 +112,9 @@ and serves it pinned. Capability `anim.villager_states`; the table's appended `v
 - The neighbours a state may be `like` are a fixed list (the modder's guide has it); anything else is refused by name.
 - Cost: the merge takes 50 to 90 ms of a boot when a mod has states (lab, a loaded machine: mean 80 ms, worst 167 ms
   over ten boots), nothing when none has.
+- Every state costs memory in each player's body. Since 1.0 the service tells `kiln.bodies` how many states a mod brings (a
+  villager merge and `kiln.assets`' animation graphs too), and Kiln then adds room when the game's own is full:
+  [Room for animated bodies](../modding/animations.md#room-for-animated-bodies-since-10). C#: `AnimatedBodies`.
 
 ## Server actor animation
 
@@ -137,7 +140,7 @@ private AnimationLease? Rear(EntityId horse)
 ```
 
 Since mod API 0.2.80 (0.2.0-dev.33.37) `ActorAnimations.FindSequence(mod, name)` reads a declaration back: `ActorSequenceInfo {Mod, Name, State,
-Duration, Timed, Part, Served, Reason, DisplayName}`, the state and duration as `DefineSequence` took them, or null when the mod
+Duration, Served, Reason, DisplayName}`, the state and duration as `DefineSequence` took them, or null when the mod
 declared no such sequence in this process (a refused declaration is not kept; a later declaration of the name that
 differs from the first is refused, so the first answers). Kiln keeps what `DefineSequence` staged, the
 first declaration of a name as kiln.playeranim does, for the whole process, past the mod's unload. `Served` is the
@@ -181,8 +184,8 @@ Since 0.2.0-dev.33.28 `ActorAnimations` also sets and reads the numbers a creatu
 ([the same look again](../modding/animations.md#the-same-look-again)).
 On a game client, `ShowGraphInput`, `HideGraphInput` and `ScreenGraphOf` give a number to this screen's copy of a
 creature's graph only, and read what it is doing ([what this screen shows](../modding/animations.md#what-this-screen-shows)).
-Since mod API 0.2.80 (0.2.0-dev.33.37) `TimeOf` (server) and `ScreenTimeOf` (client) say how far into its clip a
-creature is, from 0 to 1 ([where in its clip a creature is](../modding/animations.md#where-in-its-clip-a-creature-is)).
+Since mod API 0.2.80 (0.2.0-dev.33.37) `TimeOf` (server) and `ScreenTimeOf` (client) say how far into its clip a creature is, from 0 to 1
+([where in its clip a creature is](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
 ## Looping player poses
 

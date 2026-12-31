@@ -70,7 +70,8 @@ static uint32_t input_probe_xinput(bool wired) {
     return arrived;
 }
 static uint32_t input_xinput_connected_mask() { return g_polled | g_probed; }
-static bool steam_overlay() { return false; }
+static bool g_steam = false;
+static bool steam_overlay() { return g_steam; }
 static void dualsense_devices_changed() {}
 static void rumble_pad_connected(uint32_t) {}
 static void input_pad_moved(uint32_t) {}
@@ -103,6 +104,8 @@ static Hid g_hid;
 static WinTransport* g_transport = nullptr;
 static HANDLE g_wake = nullptr, g_thread = nullptr;
 static std::atomic<int> g_state{0};
+static std::atomic<bool> g_wanted{false};
+constexpr const char* kBluetoothHid = "KBT";
 static std::string g_why;
 static std::mutex g_focus_mu;
 static bool g_foreground = true;
@@ -112,6 +115,7 @@ static ds::Manager* g_mgr = nullptr;
 #include "dualsense_attached.inc"
 #include "dualsense_scan.inc"
 #include "dualsense_start.inc"
+#include "dualsense_place.inc"
 
 static void reset() {
     if (g_mgr) g_mgr->shutdown();
@@ -121,6 +125,7 @@ static void reset() {
     g_transport = nullptr;
     g_wake = g_thread = nullptr;
     g_state = 0;
+    g_wanted = g_steam = false;
     g_exit = false;
     g_why.clear();
     g_rows.clear();
@@ -151,13 +156,13 @@ int main() {
     {
         g_wine = true;
         dualsense_attached();
-        CHECK(g_rows.size() == 2 && g_rows[0].second.state == KILN_CAP_UNAVAILABLE &&
+        CHECK(g_rows.size() == 3 && g_rows[0].second.state == KILN_CAP_UNAVAILABLE &&
               g_rows[0].second.text.find("Wine") != std::string::npos);
         g_rows.clear();
         CHECK(!dualsense_start());
         CHECK(g_state == 2 && g_loads == 0 && g_threads == 0 && g_events == 0 && !g_mgr && g_probes == 0);
-        CHECK(g_rows.size() == 2 && g_rows[1].first == "ui.pad_touch" && g_rows[1].second.state == KILN_CAP_UNAVAILABLE &&
-              g_rows[1].second.reason == KILN_CAP_REASON_SERVICE_MISSING && g_rows[1].second.text.find("Wine") != std::string::npos);
+        CHECK(g_rows.size() == 3 && g_rows[2].first == "ui.pad_touch" && g_rows[2].second.state == KILN_CAP_UNAVAILABLE &&
+              g_rows[2].second.reason == KILN_CAP_REASON_SERVICE_MISSING && g_rows[2].second.text.find("Wine") != std::string::npos);
         CHECK(!dualsense_start() && g_loads == 0);  // decided once
         g_wine = false;
         reset();
@@ -166,7 +171,7 @@ int main() {
     // polled stays invisible to Kiln, exactly as before this backend.
     {
         dualsense_attached();
-        CHECK(g_rows.size() == 2 && g_rows[0].second.state == KILN_CAP_PENDING);
+        CHECK(g_rows.size() == 3 && g_rows[0].second.state == KILN_CAP_PENDING);
         CHECK(dualsense_start() && g_state == 1 && g_threads == 1 && g_mgr);
         g_probe_answer = 1;  // an XInput pad the game has not polled yet
         g_probed = 1;        // and a stale mask from an earlier scan with a DualSense
@@ -189,6 +194,40 @@ int main() {
         g_exit = false;
         scan_thread(nullptr);
         CHECK(g_mgr->open_ports() == 0 && g_probed == 0);
+        reset();
+    }
+    // The game reads a DualSense: that alone starts the scan, on the UI thread, and the scan says which slot is its.
+    {
+        const std::string p = "\\\\?\\hid#vid_054c&pid_0ce6#wired";
+        g_devices = {usb(p)};
+        dualsense_after_frame();
+        CHECK(g_state == 0);  // nobody reads one: no scan
+        CHECK(dualsense_place("\\\\?\\hid#" + std::string(kBluetoothHid) + "#x", -1, 0) == ds::Manager::kNotServed && !g_wanted);
+        CHECK(dualsense_place(p, -1, 0) == ds::Manager::kNoPlace && g_state == 0 && g_loads == 0);  // not on this thread
+        dualsense_after_frame();
+        CHECK(g_state == 1 && g_threads == 1 && dualsense_place(p, -1, 0) == ds::Manager::kNoPlace);  // no scan yet
+        g_polled = 1;
+        scan_thread(nullptr);
+        CHECK(dualsense_place(p, -1, 0) == 1);
+        g_steam = true;  // Steam's overlay came: its XInput pad may be this DualSense, also before the next scan
+        CHECK(dualsense_place(p, 1, 0) == ds::Manager::kNoPlace);
+        g_steam = false;
+        CHECK(dualsense_place(p, 1, 0) == 1);
+        reset();
+    }
+    // No scan here (Wine/Proton): the slot it has, else the lowest one nobody has; none while Steam may present it.
+    {
+        g_state = 2;
+        CHECK(dualsense_place("p", -1, 0) == 0 && dualsense_place("p", -1, 0b0001) == 1 && dualsense_place("p", 2, 0) == 2);
+        g_polled = 0b0001;
+        CHECK(dualsense_place("p", 0, 0) == 1 && dualsense_place("p", -1, 0b0110) == 3);
+        CHECK(dualsense_place("p", -1, 0b1110) == ds::Manager::kNoPlace);
+        g_steam = true;
+        CHECK(dualsense_place("p", 1, 0) == ds::Manager::kNoPlace);
+        g_polled = 0;  // the overlay alone is no reason
+        CHECK(dualsense_place("p", 1, 0) == 1);
+        g_state = 3;  // after the exit
+        CHECK(dualsense_place("p", 1, 0) == ds::Manager::kNoPlace);
         reset();
     }
     std::printf("dualsense_start_test: %d checks, %d failed\n", g_checks, g_fails);

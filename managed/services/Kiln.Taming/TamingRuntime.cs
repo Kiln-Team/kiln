@@ -65,21 +65,21 @@ internal sealed class GameTamingWorld : ITamingWorld
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or KilnUnavailableException) { return 0; }
     }
 
-    /// <summary>Use the session only when its serial and any known person agree. Otherwise look up the
-    /// person independently of the old slot. A bare entity has only its slot to go by.</summary>
+    /// <summary>The player a ref names: the one in its session entity's slot while that is the same session (its serial)
+    /// or, for a ref without one, the same person; else the person wherever they are. Never whoever has the slot now: a
+    /// kept ref of a player who left would act for the next player in the slot (they would pay, their character get the pet).</summary>
     internal static Player? NamedPlayer(PlayerRef player, Func<EntityId, Player?> bySlot, Func<PlayerRef, Player?> byPerson,
         Func<Player, ulong> serialOf, Func<Player, Guid> characterOf)
     {
-        if (player.Entity.IsNone) return byPerson(player);
         var knowsPerson = player.SteamId != 0 || player.HasCharacter;
-        if (bySlot(player.Entity.Id) is { InGame: true } p)
+        if (!player.Entity.IsNone && bySlot(player.Entity.Id) is { InGame: true } p)
         {
+            // Entity serials belong to one world. A later world can reuse one for a different person.
             var samePerson = !knowsPerson || (player.SteamId != 0 && p.SteamId != 0
-                ? player.SteamId == p.SteamId
-                : player.HasCharacter && characterOf(p) == player.CharacterId);
+                ? player.SteamId == p.SteamId : player.HasCharacter && characterOf(p) == player.CharacterId);
             if (samePerson && (!player.Entity.HasSerial || serialOf(p) == player.Entity.Serial)) return p;
         }
-        return knowsPerson ? byPerson(player with { Entity = EntityRef.None }) : null;
+        return knowsPerson && byPerson(player with { Entity = EntityRef.None }) is { InGame: true } found ? found : null;
     }
 
     public TamingOwner? Returned(PlayerRef person)
@@ -164,7 +164,9 @@ internal sealed class GameTamingCosts : ITamingCosts
 internal static class TamingRuntime
 {
     private static TamingEngine? _engine;
-    private static readonly HashSet<string> Watched = new(StringComparer.Ordinal);
+    // the loaded instances whose unload removes their definitions (instances, not ids: a late call of an unloaded
+    // instance must neither take a reload's watch nor leave its id watched for good)
+    private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
     internal static TamingEngine Engine
     {
@@ -199,6 +201,7 @@ internal static class TamingRuntime
         Epoch = () => world.WorldEpoch,
         Mods = () => Current?.DefinitionMods ?? [],
         Read = mod => TamingGate.Read(mod),
+        Saved = mod => TamingGate.Saved(mod),
         Write = (mod, json) => Contexts.TryGetValue(mod, out var ctx) && TamingGate.Write(ctx, mod, json),
     };
 
@@ -206,17 +209,37 @@ internal static class TamingRuntime
     internal static TamingEngine? Current => Volatile.Read(ref _engine);
 
     /// <summary>A mod's definition; its definitions go when it unloads (their running attempts fail DefinitionGone).</summary>
-    internal static TamingDefinitionResult Define(TamingDefinition d, string mod)
+    internal static TamingDefinitionResult Define(TamingDefinition d, string mod, ModContext? ctx)
     {
+        if (ctx is not null && ctx.Info.Id != mod) ctx = null;
+        if (ctx is not null && !Watch(ctx, mod)) return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
         var r = Engine.Define(d, mod);
-        if (ModContext.CurrentMod is { } c0 && c0.Info.Id == mod) Contexts[TamingGateStore.ModOf(d.Id)] = c0;
-        if (ModContext.CurrentMod is { } ctx && ctx.Info.Id == mod && Watched.Add(mod))
-            ctx.Retiring += () =>
-            {
-                Watched.Remove(mod);
-                _engine?.RemoveMod(mod);
-            };
+        if (ctx is null) return r;
+        Contexts[TamingGateStore.ModOf(d.Id)] = ctx;
+        // it unloaded meanwhile (its unload's removal may have run before the definition was in): nothing of it stays
+        if (ctx.Gone)
+        {
+            _engine?.RemoveMod(mod);
+            return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
+        }
         return r;
+    }
+
+    // The instance's unload removes its mod's definitions. False when it is gone (check and subscription under the lock).
+    private static bool Watch(ModContext ctx, string mod)
+    {
+        lock (Watched)
+        {
+            if (Watched.Contains(ctx)) return true;
+            if (!ctx.TryOnRetiring(() =>
+                {
+                    lock (Watched) Watched.Remove(ctx);
+                    _engine?.RemoveMod(mod);
+                }))
+                return false;
+            Watched.Add(ctx);
+            return true;
+        }
     }
 
     /// <summary>The service tick (every step).</summary>
@@ -256,6 +279,6 @@ internal static class TamingRuntime
     internal static void Reset()
     {
         _engine = null;
-        Watched.Clear();
+        lock (Watched) Watched.Clear();
     }
 }

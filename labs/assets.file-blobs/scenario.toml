@@ -1,0 +1,29 @@
+schema = 1
+id = "assets.file-blobs"
+about = "The game streams its own terrain through Kiln's mod files before and after a reload and stops cleanly"
+level = "server"
+touches = ["native/services/assets/**", "tools/labbot/verify_file_blobs.py", "mods/tests/terrain-tile-test/**"]
+limit_s = 600
+
+[server]
+new = true
+mods = ["terrain-tile-test"]
+config = { "kiln/kiln.json" = { server = { policy = "any" }, log_level = "debug", assets = { blobs = "disk" } } }
+
+[[step]]
+do = "old_driver"
+run = ["python3", "-I", "tools/labbot/verify_file_blobs.py"]
+within_s = 560
+start = false
+
+[[control]]
+id = "Both starts reached the running world"
+expect = 'count("world.running") == 2'
+
+[[fact]]
+id = "Both servers exited normally when asked to stop"
+expect = """count("server.ended", "code == 0 and how == 'stop'") == 2"""
+
+[[fact]]
+id = "The first file matched the original terrain and a fresh file supplied changed cells after reload"
+expect = "driver()"

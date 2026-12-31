@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Which body parts the figure in the game's character preview wears (0.2.0-dev.33.42): the staged draft's or a previewed look's over the
+// Which body parts the figure in the game's character preview wears (1.0): the staged draft's or a previewed look's over the
 // character's own, by the rules of Apply; the character's own on its own pages; and that native hears nothing as long as
 // nobody has a mod's part.
 using System.Runtime.InteropServices;

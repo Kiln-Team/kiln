@@ -175,10 +175,10 @@
         "KilnCreaturesApi.graph_screen_time_get"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/anim-time.json#creatures.animation_time",
+        "sigdb/symbols/server.d/anim-time.json#symbols",
         "native/services/creatures/anim_time.cpp#read_build",
         "native/services/creatures/anim_time.cpp#read_time",
-        "native/services/creatures/anim_time.h#Walk",
+        "native/services/creatures/anim_time.h#Walk::down",
         "native/services/creatures/anim_time.h#time_of",
         "native/services/creatures/record_read.h#record_of"
       ],
@@ -542,7 +542,9 @@
       "producer": "kiln.creatures",
       "class": 1,
       "api": [
-        "Creatures"
+        "Creatures",
+        "Creatures.MakeNoise",
+        "CreatureRef.LastNoise"
       ],
       "evidence": [
         "native/services/creatures/creatures.cpp#resolve"

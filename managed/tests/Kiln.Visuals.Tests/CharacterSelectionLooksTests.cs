@@ -3,6 +3,7 @@
 // (DrawnLookCache), CharacterLookDisplayingEvent, body-colour preview arming, and local Ui.CreateCharacterPreview
 // arming (since 0.2.0-dev.33.45).
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace VisualsTests;
@@ -500,6 +501,11 @@ public sealed class CharacterSelectionLooksTests : IDisposable
             ModContext.CurrentMod = other;
             Assert.True(first.TryGetCarried<string>("private", out var own));
             Assert.Equal("other", own);
+            ModContext.CurrentMod = null;
+            LateCalls.LateCall(other, () => Assert.True(first.TryGetCarried<string>("private", out _)),
+                LateCallShapes.OnTick, refused: static _ => false);
+            LateCalls.LateCall(other, () => Assert.False(first.TryGetCarried<string>("private", out _)),
+                LateCallShapes.NullUnderFlow, refused: static _ => false);
             Assert.Equal("{}", File.ReadAllText(path));
         }
         finally

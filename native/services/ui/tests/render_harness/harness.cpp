@@ -92,6 +92,10 @@ KilnResult KILN_CALL outline_clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_shape(KilnHandle, KilnRenderOutlineShape*, void*, uint32_t) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_set_color(KilnHandle, uint32_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_color(KilnHandle, KilnRenderOutlineColor*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_copy(KilnHandle, KilnRenderOutlineCopy*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
@@ -101,6 +105,8 @@ bool preview_texture(KilnHandle, uint64_t*) { return false; }
 // kiln.render's render textures are the overlay's Vulkan glue (render_texture.cpp): none exist here, so a texture's image
 // draws as its empty place and the table's members are stand-ins
 namespace rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 bool texture_sample(KilnHandle, uint64_t*) { return false; }
 KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }
@@ -133,13 +139,49 @@ KilnResult KILN_CALL info(KilnHandle, KilnRenderSurfaceInfo*) { return KILN_ERR_
 KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderSurfaceStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL probe_read(KilnOwner, KilnHandle, KilnRenderProbe*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace scene
+// kiln.render's frame watches and world meshes read the game's own frame (frame_stages.cpp, mesh_draw.cpp, 1.0): there is
+// none here, and the table's members are stand-ins
+namespace stages {
+KilnResult KILN_CALL watch(KilnOwner, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KILN_ERR_NOT_FOUND; }
+void retire(KilnOwner) {}
+void invalidate(uint32_t) {}
+}  // namespace stages
+namespace work_time { KilnResult KILN_CALL read(KilnHandle, KilnRenderWork*) { return KILN_ERR_UNAVAILABLE; } }  // work_time.cpp (1.0): the same
+namespace wview { KilnResult KILN_CALL query(KilnRenderViews*) { return KILN_ERR_UNAVAILABLE; } }  // view_room.cpp (1.0): the same
+namespace wview {  // second_view.cpp (1.0): the same
+KilnResult KILN_CALL view_set(KilnOwner, KilnHandle, const KilnRenderView*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL view_read(KilnOwner, KilnHandle, KilnRenderViewState*) { return KILN_ERR_UNAVAILABLE; }
+void views_retire(KilnOwner) {}
+}
+namespace region {
+KilnResult KILN_CALL request(KilnOwner, KilnHandle, const KilnTerrainRequest*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnTerrainSnapshot*, uint8_t*, size_t) { return KILN_ERR_NOT_FOUND; }
+void retire(KilnOwner) {}
+}
+namespace mesh {
+KilnResult KILN_CALL submit(KilnOwner, KilnHandle, const KilnRenderMesh*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderMeshState*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL material(KilnOwner, KilnHandle, KilnRenderMaterial*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL texture(KilnOwner, KilnHandle, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL texture_read(KilnOwner, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
+}  // namespace mesh
 namespace mglow {
 KilnResult KILN_CALL set(KilnOwner, const KilnRenderGlow*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL clear(KilnOwner, KilnEntity) { return KILN_OK; }
 KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderGlowStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace mglow
+namespace overlay {
+KilnResult KILN_CALL image_create(KilnOwner, const void*, size_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL image_destroy(KilnOwner, uint64_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL set(KilnOwner, KilnEntity, const KilnRenderOverlayLayer*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderOverlayStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace overlay
 namespace mcolor {
 KilnResult KILN_CALL set(KilnOwner, const KilnRenderModelColors*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL clear(KilnOwner, KilnEntity, uint32_t) { return KILN_OK; }

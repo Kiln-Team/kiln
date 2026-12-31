@@ -1,9 +1,21 @@
 # Greeneye Loader mods on Kiln (kiln-greeneye)
 
-Kiln loads unmodified mods for **Greeneye Loader** 1.2.2 (MIT, [Greeneye0/greeneye-loader-enshrouded](https://github.com/Greeneye0/greeneye-loader-enshrouded))
+Kiln loads unmodified mods for **Greeneye Loader** 1.2.4 (API 3; MIT, [Greeneye0/greeneye-loader-enshrouded](https://github.com/Greeneye0/greeneye-loader-enshrouded))
 through `kiln/plugins/kiln-greeneye.dll`: The Worst Map Mod, Find, Quick Deposit, Town Portals, Embervale Teleport,
-Hollow Halls Progression. You do not need Greeneye's `dbgcore.dll`. Greeneye Loader does not start under Wine or
-Proton; on Kiln its mods do.
+Hollow Halls Progression. You do not need Greeneye's `dbgcore.dll`. Under Wine or Proton Greeneye Loader starts only
+since its 1.2.4, and only renamed to `dinput8.dll`; on Kiln its mods need neither.
+
+## When a native mod hosts Greeneye mods
+
+A native mod in your profile may declare `"hosts": ["greeneye"]` in its `native.json` to take over running Greeneye
+mods in place of `kiln-greeneye`. When such a native mod is enabled and runs on this side, `kiln-greeneye` steps aside
+cleanly without starting any Greeneye mods or claiming the loader lock, the launcher leaves `<game>/greeneye/` free of
+Kiln's copies (keeping any settings or files your mods wrote in `kiln/kept-mod-files/`), and the Engines page, in-game
+Mods page, support report and Kiln Doctor show your Greeneye mods' status from `kiln/state/greeneye.json` under the
+host mod's name. If that host mod fails to start, Greeneye mods do not run in that session and Kiln reports which mod
+failed and why; switching the host mod off restores Kiln's normal Greeneye handling on the next profile activation.
+Only a host mod of phase `early` that fails before `kiln-greeneye` had its turn is different: Kiln then runs the
+Greeneye mods itself. Not tried in the real game yet.
 
 ## Install a mod
 
@@ -58,7 +70,9 @@ copy is kept under `kiln/profiles/`.
 `kiln/logs/kiln.log` has one line per mod, for example
 `[greeneye] Find 1.4 (folder): started (active generation 1 (31 ms, 12 finds in 8 ms))`: how long its start took, and how
 much of that `host->find` took to look for its signatures in the game's code. The lines a mod sends through `host->log` appear
-as `[greeneye:<id>] ...`, and in `kiln/logs/greeneye-loader.log` (the file Greeneye's bug reports ask for). Many mods
+as `[greeneye:<id>] ...`, and in `kiln/logs/greeneye-loader.log` (the file Greeneye's bug reports ask for). Since 1.0 that
+file keeps its last 10 to 20 MB, as Greeneye Loader's own `loader.log` does: at 10 MB it becomes
+`greeneye-loader.old.log`, in place of the one before. Many mods
 write their own log in their folder instead (The Worst Map Mod's `unlock_map_markers.log` says which code sites it
 found and patched): the launcher's support report (Logs > Save report) carries each Greeneye mod's `*.log` and
 `*.status` files and Greeneye Loader's `greeneye/loader.log`. `kiln/state/greeneye.json` has the engine's `status`
@@ -102,7 +116,7 @@ Exactly Greeneye Loader's rules, read from the same `mod.json` fields with the s
 | `name`, `version` | shown in the log | the id, `?` |
 | `dll` | the DLL to load | `<id>.dll` |
 | `side` | `client`, `server` or `both`: a mod for the other side is skipped | `client` |
-| `api` | the API the mod needs: above 2 is refused | `1` |
+| `api` | the API the mod needs: above 3 is refused | `1` |
 | `enabled` | `false` skips the mod | `true` |
 
 One difference: Kiln reads the DLL's export table from the file first and refuses a DLL without `GreeneyeModStart`
@@ -111,6 +125,17 @@ without symlinks or junctions; file and directory handles stabilize validation a
 
 The mods start in `on_ready`, before the game's entry point, the moment Greeneye Loader starts them when it loads as
 `dbgcore.dll`.
+
+**The list of patched places (since 1.0).** After the mods started, `<game>/greeneye/hooks.txt` lists every place in
+the game's code that was patched for a Greeneye mod, in the format of Greeneye Loader 1.2.4's own list: the place
+(`exe+0x...`), `hook` or `call`, the number of bytes, and the mod. `<< patched before us` marks a place another mod, a
+tool or Kiln itself had patched first (the hook goes behind it), with the DLL that patch leads to when it can be told
+(`goes into creative.dll`). kiln.log says the same in one line. Places a hot reload hooked later are not listed. Not
+written while `kiln-greeneye` steps aside for another loader.
+
+**A mod that crashes the game while it starts** is skipped by
+[Kiln's crash guard](../modding/lifecycle.md#a-mod-that-crashes-the-start-since-10), with **Try again** in the launcher and
+on the Mods page. Greeneye Loader's own list of such mods (`greeneye/crashguard.txt`) is not read.
 
 ## Update checks (`updates` in `mod.json`)
 
@@ -214,14 +239,16 @@ atomically creates the expected named claim first runs the mods; the other stays
 
 ## API coverage
 
-GreeneyeHost API 2 has 9 functions, 8 data fields and 2 entry points a mod exports. **All 19 are implemented.** The
+GreeneyeHost API 3 has 9 functions, 9 data fields and 2 entry points a mod exports. **All 20 are implemented.** API 3
+(loader 1.2.4) adds only `loader`, so a mod that asks for API 2 runs unchanged. The
 hook owner (hooks, leases, generations, reloads) is Greeneye Loader's own code, ported (`native/plugins/greeneye/src/hot.cpp`),
 so Greeneye mods chain onto each other and onto Creative Mode's hooks as they do under Greeneye Loader. A hook at a
 function's start joins Kiln's own detour chain as a link ([below](#kilns-hook-chain)). "Tested" names the check in `native/plugins/compat/tests/run.py` (host) or the lab run.
 
 | Greeneye API | Kiln implementation | Kiln C# equivalent | Status / tested |
 |---|---|---|---|
-| `size`, `apiVersion` (2) | filled as Greeneye Loader 1.2.2 | - | full; host `api_version` |
+| `size`, `apiVersion` (3) | filled as Greeneye Loader 1.2.4 | - | full; host `api_version` |
+| `loader` (API 3) | the loader's name, `kiln-greeneye 1.0.0 (Kiln)`; a mod reads it through the header's `LoaderName`. Kiln also sets the environment variable `GREENEYE_LOADER` to `1.2.4 as kiln-greeneye`, so a copy of Greeneye Loader that arrives later says who runs the mods | - | full; host `loader_name`, `loader_env` |
 | `side` (1 client, 2 server) | from Kiln's side | `ModInfo.Side` | full; host `side=1`, `side=2`; lab `side=2` |
 | `modDir`, `gameDir` (trailing `\`) | the mod's folder (Kiln's copy in `greeneye\<id>\`, a folder in `greeneye\`, or a Library entry: see Install), the game folder | `ModInfo.Directory` | full; host `mod_dir_slash`, `game_dir_slash` |
 | `log(line)` | `[greeneye:<id>]` in kiln.log + `greeneye-loader.log` (one log function per mod, so lines carry the mod's id) | `ModContext.Log` | full; host, lab |
@@ -230,7 +257,7 @@ function's start joins Kiln's own detour chain as a link ([below](#kilns-hook-ch
 | `find(pattern, module)` | unique match in the exe file's relocated `.text`, checked against the loaded image's headers and code section, with other live code changes kept; when the plugin cannot read the exe itself, Kiln's verified view of the same file (kiln.hooks `read_original`, the code sigdb scans; since 0.2.0-dev.31.26); if neither is available, the previous live snapshot and lookup behind hook jumps; `module` may be null or the main executable handle | **new** `OriginalCode.FindUnique` / `TryFindUnique` (reads the exe file: before every hook) | full; Linux host `native/plugins/greeneye/tests/run.sh` (short and interior patches, ambiguity, fallback); Windows host `find`, `find_wildcard`, `find_ambiguous`, `find_other_module_null`, `find_after_hook`; lab: found the game's chat-log function behind Kiln's own detour |
 | `read(p, out, n)` | the code `find` matches (since 0.2.0-dev.31.26, kiln#157): live bytes with every Greeneye slot's saved bytes laid back and, while `find`'s code is the exe file's, the file's bytes under every other recognised hook (a jump to outside the image with the nops behind it, or a call sent outside the image: Kiln's own detours, hosted ShroudForge's, other loaders'), also one written after the first `find`; a byte another mod changed in place stays the live one, as in `find` | **new** `OriginalCode.Read` (the file: before every hook) | full; Linux host `read-*` scenarios (a redirected call, a jump with nops, a later hook, an in-place patch beside a hook, a dense place); Windows host `read_before_hooks`, `read_original`; lab `lab_read` |
 | `hook(target, detour, len, prologue, n)` | ported: 12..32 bytes. At a function's start (the exe's exception table says so) it is a **link in Kiln's hook chain** ([below](#kilns-hook-chain)): the mod's original is the rest of the chain, then the game's function. Anywhere else, or when the chain cannot take it, Greeneye's own `mov rax; jmp rax` to a thunk, a trampoline that runs the original or the given prologue, chained onto an existing `mov rax`, `jmp rel32` or `jmp [rip]` | `Hooks.Detour` (Kiln's detour chain) | full; host `hook` (+1000), `short_hook_refused` declines the start; `greeneye-chain-test`, compat `greeneye_*` |
-| `redirectCall(call, detour)` | ported: points one `call rel32` at a thunk near it | `Hooks.Mid` at the call site | full; host `redirect_call` (+100) |
+| `redirectCall(call, detour)` | Kiln's [named call](#kilns-hook-chain) or Greeneye's own jump | `GameFunctions.NamedCallWrappers(name)` lists the wrappers | full, host `redirect_call` (+100) and `greeneye-chain-test` |
 | `poll()` | ported safe point | - | full; host `poll_returns` |
 | `keep(key, size)` | ported: zeroed block per key for the process life (shared across mods, as upstream) | **new** `Keep.Block` / `Keep.Span<T>` | full; host `keep_same_block` (zeroed, then the same block after a reload) |
 | `GreeneyeModStart(host)` export | called once per generation under a fault guard | `Mod.OnLoad` | full; host, lab |
@@ -267,22 +294,24 @@ line from Kiln.Chat. The same holds for every other Kiln site that tells calls o
   mod links: a mod's detour runs before Kiln's own links (priority 0) and a newer mod's before an older one's, across
   engines. A mod that hooks one function twice runs its second hook first. Its owner is the mod's Gate sub-owner
   `greeneye:<id>` (label `greeneye:<id>`; the loader's own safe point is `greeneye:loader`), so `state/hooks.json` lists it there, `code_state` answers `MANAGED`, and Kiln logs no "hooked over" line for it.
+- **Redirected calls.** When Kiln knows a call by name, `redirectCall` joins Kiln's chain for that call so Greeneye and
+  Kiln mods can both use it. If the call has no name or Kiln cannot wrap it, Greeneye keeps its own jump and logs why.
 - **Order with Kiln.** A mod that hooks first and a Kiln service that hooks later (and the other way round) give the same
   chain: the mod's link, then Kiln's (a Kiln link that asks to run first, at a priority above 1, still does). Before,
   Kiln chained over the mod's jump and ran first.
 - **What stays Greeneye's own jump** (the mod works as before; the per-mod line in `kiln.log` says how many and why,
   `N hook(s) in Kiln's hook chain, M with Greeneye's own jump (why)`): a `hook()` at an address inside a function; a
   `prologue` that is not the game's bytes (a deliberate rewrite that Kiln's relocation would drop; kiln.log names the mod
-  and the place once); `redirectCall`; a function `kiln.hooks` does not take (the code is protected, the registry has no
+  and the place once); a function `kiln.hooks` does not take (the code is protected, the registry has no
   free target slot, or only the last 128 are left: those are kept for Kiln's own hooks, and a function that has a Kiln
   detour already still takes a link). Where such a jump goes over a Kiln detour that was there first, Kiln's links on the
   function still see the mod's address as `caller()`; the stack walk (`kiln::game_caller`, `kiln_call_site.hpp`) is what
   the Kiln sites that use it fall back to. A Kiln hook placed after the jump chains over it and runs first, as before.
   A mod whose Kiln owner was revoked is refused the hook (its start is declined).
-- **Reloads** are unchanged. The link's entry is the slot's thunk, and a swap only stores the thunk's destination. A place a
+- **Reloads.** The link's entry is the slot's thunk, and a swap only stores the thunk's destination. A place a
   new generation hooks for the first time is a link from the start, passing straight through until the swap makes it call
-  the new detour; a generation that does not start has its new links revoked. Links are never removed otherwise: Greeneye
-  has no unhook, and a generation's trampoline stays valid for as long as a thread may hold it.
+  the new detour. A generation that does not start has its new links revoked. A named call dropped on reload passes
+  through and leaves the chain. A generation's trampoline stays valid for as long as a thread may hold it.
 - **What a mod may assume about its trampoline.** It can be called from the moment `hook()` returns, on any thread, for the
   life of the process, and runs the rest of the chain and then the game's function, once per call. It is a jump stub, not a
   copy of the function's first bytes: do not read, copy or patch its bytes. `len` and `prologue` are not used when the hook
@@ -322,7 +351,7 @@ exports `kiln_greeneye_bridge` (`native/core/abi/kiln_greeneye.h`). The mod hand
 gets back the Kiln API (`KilnApi`, the table Kiln's own plugins get, whose `service` finds every Kiln service) and a
 Kiln owner of its own generation, named `greeneye:<mod id>`. So Kiln calls that belong to an owner (render textures,
 world faces and the like) are the mod's, and they end with the generation that made them (below). GreeneyeHost itself
-does not change: it stays Greeneye Loader's API 2, and under Greeneye's own loader there is no `kiln-greeneye.dll`, so
+does not change: it is Greeneye Loader's own table (API 3), and under Greeneye's own loader there is no `kiln-greeneye.dll`, so
 the lookup finds nothing and the mod keeps its own path.
 
 ```c
@@ -400,8 +429,8 @@ start, the old one keeps running and keeps its owner; only the failed one's owne
   (`KILN_ERR_REVOKED`): `kiln.hooks` installs and patches, tick subscriptions, `kiln.ui` frame callbacks, keys, input
   and menu entries, `kiln.render` frame demand and outlines, render textures and world faces. A mod that asks the
   bridge again in its new generation, with that generation's token, gets the new owner and works as before.
-- What it does not touch: the mod's hook sites (they stay written for every generation, and kiln.gate keeps recording
-  them under the mod's Gate sub-owner `greeneye:<id>` for the life of the process), its DLL (no generation is ever
+- What it does not touch: the mod's hook sites (the [swap](#kilns-hook-chain) manages them under the mod's Gate
+  sub-owner `greeneye:<id>` across generations), its DLL (no generation is ever
   unloaded, so a callback already running finishes safely), `host->keep` blocks, and threads the mod started itself
   (stop them in `GreeneyeHot.prepare`; their Kiln calls with the old owner are refused). The owner's name stays
   `greeneye:<mod id>`, so kiln.gate, logs and saved data see the same mod. After a reload, values it wrote once through
@@ -462,7 +491,7 @@ Greeneye mods are client mods. The Worst Map Mod (Nexus mod 220) is the first on
 1. With Kiln installed and no Greeneye `dbgcore.dll` next to `enshrouded.exe`, add the mod's zip in the launcher
    (Library > Add mods), switch it on in the active profile and press Play.
 2. `<game>/greeneye/unlock-map-markers/` holds the mod (and `.kiln-library.json`); `kiln/profile.json` names that
-   folder. `kiln.log` shows `[greeneye] kiln-greeneye 1.0.0 (GreeneyeHost API 2, as Greeneye Loader 1.2.2) on the client`
+   folder. `kiln.log` shows `[greeneye] kiln-greeneye 1.0.0 (GreeneyeHost API 3, as Greeneye Loader 1.2.4) on the client`
    and `The Worst Map Mod 1.3.x (profile): started (active generation 1 ...)`; `greeneye.json` says `running`.
 3. `greeneye/unlock-map-markers/unlock_map_markers.log` has `Resolved ...` for its four patch sites and
    `All 4 map marker unlock patches + MapKeyPanel hooks are ACTIVE.`; `UnlockMapMarkers.status` says `state=active`.

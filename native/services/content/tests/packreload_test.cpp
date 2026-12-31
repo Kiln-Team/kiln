@@ -34,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -168,6 +169,7 @@ bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t to) {
     return true;
 }
 void* near_alloc(uintptr_t, size_t) { return nullptr; }
+void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t) { return nullptr; }
 uint32_t fnv1a(const void* p, size_t n) {
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
@@ -381,6 +383,15 @@ QuietPoint::QuietPoint(uintptr_t) : prev_(0) {}
 QuietPoint::~QuietPoint() {}
 void buffs_sync() {}  // the model has no copy of the effects' table
 }  // namespace gd
+// resource_rules.cpp (field edits composed with the data rules) has its own test, resource_rules_test.sh: here no resource is
+// edited, so content.cpp's world hooks into it do nothing and no table is published.
+namespace rr {
+const KilnResourceRulesApi* table() { return nullptr; }
+void world_begin() {}
+void world_end(bool) {}
+void world_over() {}
+void exit_begins() {}
+}  // namespace rr
 #endif
 bool nc_is_new(uint32_t, uint32_t) { return false; }
 void nc_drops_table(const Entry&) {}
@@ -409,6 +420,8 @@ KilnResult KILN_CALL nc_offer_texts_api(KilnStr) { return KILN_ERR_UNAVAILABLE; 
 KilnResult KILN_CALL nc_game_item_text_api(uint32_t, uint32_t, KilnStr, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_export_game_texts_api(char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t, KilnStr) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL nc_item_definition_version_api(uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }  // since 1.0
+KilnResult KILN_CALL nc_item_definitions_api(uint32_t, uint64_t, char*, size_t, size_t*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 bool is_kitbash_key(const Schema&, const std::string&) { return false; }
 void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&, KitbashOut*, uintptr_t) {}
 std::string ref_text(const uint8_t*) { return "none"; }
@@ -1094,6 +1107,86 @@ void gate_packs() {
     fs::remove_all(g_root);
 }
 
+// limits.sceneViews is read before the game's own code runs (registry/scene_views.h): of all content files only those that name
+// the field are parsed, and each gives what registry_sections gives for the same file.
+void sections_naming_a_field() {
+    setup();
+    const std::string ask = R"("registry": {"alter": [{"registry": "limits", "select": {"id": "game:limits"}, "field": "sceneViews", "op": {"min": 1}}]})";
+    std::string escaped = ask;
+    escaped.replace(escaped.find("sceneViews"), 10, "\\u0073ceneViews");
+    manifest("old", "old", "1.0.0");
+    pack("old", "asks.json", "{" + ask + "}");
+    pack("old", "escaped.json", "{" + escaped + "}");
+    pack("old", "other.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "maxStack", "op": 5}]}})");
+    pack("old", "names.json", R"({"format": 1, "comment": "sceneViews", "items": {"Wood": {"maxStackSize": 100}}})");  // names it, asks nothing
+    pack("old", "broken.json", R"({"registry": "sceneViews)");
+    write(mod_dir("gatemod") / "kiln.mod.json", R"({"id": "gatemod", "name": "gatemod", "version": "2.0.0", "gate": 1})");
+    pack("gatemod", "good.json", R"({"format": 1, )" + ask + "}");
+    pack("gatemod", "bad.json", R"({"format": 2, )" + ask + "}");  // not a pack Kiln knows: the stage takes nothing of it either
+    std::string sig;
+    auto files = discover_packs(&sig);
+    bool broken = false;
+    try {
+        registry_sections_naming(files, "sceneViews", registry_schema());
+    } catch (const std::exception&) {
+        broken = true;
+    }
+    check(broken, "broken scene request leaves startup unchanged");
+    std::erase_if(files, [](const auto& f) { return f.rel.ends_with("/broken.json"); });
+    const auto named = registry_sections_naming(files, "sceneViews", registry_schema());
+    std::set<std::string> got;
+    for (const RegistrySection& s : named) got.insert(s.mod + "/" + s.source);  // what is in them is lowered elsewhere (registry_stage_test.cpp)
+    std::string list;
+    for (const std::string& f : got) list += f + " ";
+    check(list == "gatemod/content/good.json old/content/asks.json old/content/escaped.json ", "naming: only the files that ask: " + list);
+    const auto all = registry_sections(files, registry_schema());
+    for (const RegistrySection& s : named)
+        check(std::any_of(all.begin(), all.end(), [&](const RegistrySection& x) { return x.mod == s.mod && x.source == s.source; }),
+              "naming: the stage reads the same file too: " + s.source);
+    check(std::none_of(all.begin(), all.end(), [](const RegistrySection& x) { return x.source == "content/bad.json"; }),
+          "naming: what is no pack gives the stage nothing");
+    check(registry_sections_naming({}, "sceneViews", registry_schema()).empty(), "naming: no mods, nothing read");
+    auto changed = *std::find_if(files.begin(), files.end(), [](const auto& f) { return f.rel.ends_with("/asks.json"); });
+    ++changed.size;
+    bool rejected = false;
+    try {
+        registry_sections_naming({changed}, "sceneViews", registry_schema());
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    check(rejected, "an early scan whose file changed must not settle a partial request");
+    fs::remove_all(g_root);
+    setup();
+    for (int i = 0; i < 60; ++i) {
+        const std::string id = "client" + std::to_string(i);
+        write(mod_dir(id) / "kiln.mod.json", "{\"id\":\"" + id + "\",\"side\":\"both\",\"gate\":1}");
+        pack(id, "data.json", i ? R"({"format":1})" : R"({"format":1,)" + ask + "}");
+    }
+    manifest("server-only", "server-only", "1");
+    pack("server-only", "bad.json", "sceneViews");
+    write(mod_dir("disabled") / ".disabled", "");
+    write(mod_dir("disabled") / "kiln.mod.json", "broken");
+    pack("disabled", "bad.json", "sceneViews");
+    const auto large = mod_dir("client1") / "content" / "huge.bin";
+    auto scan = [&](const char* title) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto packs = discover_start_packs();
+        const auto sections = registry_sections_naming(packs, "sceneViews", registry_schema());
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        std::printf("early scan %s: %lld us\n", title, static_cast<long long>(elapsed.count()));
+        check(packs.size() == 60 && sections.size() == 1 && !packs_generation("client0"), "startup snapshot ignores disabled and server mods and leaves live generations alone");
+    };
+    scan("60 mods");
+    write(large, "");
+    fs::resize_file(large, 10ull << 30); // sparse on the host
+    scan("60 mods including a 10 GiB asset");
+    fs::rename(large, large.parent_path() / "huge.json");
+    rejected = false;
+    try { scan("oversize JSON"); } catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "10 GiB JSON is rejected before allocation");
+    fs::remove_all(g_root);
+}
+
 // pack-own-items (32.11, Flamebound Ledger 0.8.x): a Gate mod's rule naming an item it adds itself (here in another of its files)
 // stays a data pack rule of the old path, said in the pack's report and kiln.log: the stage would read the debug name as
 // game:<lower case>, which no entry is (the item is a registry entry only from the world's begin). Its rule of a game item is
@@ -1453,6 +1546,7 @@ int main() {
     modified_follows_registry_layers();
     pack_own_ids();
     gate_packs();
+    sections_naming_a_field();
     gate_own_adds();
     gate_invalid_own_adds();
     gate_discovery_spellings();

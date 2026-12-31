@@ -581,17 +581,27 @@ class Compiler:
         leaves = [self.leaf(k, v) for k, v in states.items()]
         self.leaves, self.entry = {lf["name"]: lf for lf in leaves}, entry  # a layer with "states" reads them
         top, nested = self.base_machine(leaves, entry)
+        top = self.with_layers(top)
+        if self.make_legs:  # after everything is mixed: clips and layers say where each joint stands in the body
+            top = self.n.character_to_local("legs.local", top)
+        return self.finish(top, entry, nested, spec.get("slots") or {})
+
+    def with_layers(self, top):
         seen = set()
-        for ls in spec.get("layers") or []:
+        for ls in self.spec.get("layers") or []:
+            if not isinstance(ls, dict):
+                raise self.err(f"layers: a layer is an object with a \"name\", not {ls!r}")
             if ls.get("name") in seen:
                 raise self.err(f"two layers are named {ls['name']!r}: give each a name of its own (a block's \"hit\" makes the layer \"hit\")")
             seen.add(ls.get("name"))
             top = self.layer(top, ls)
-        if self.make_legs:  # after everything is mixed: clips and layers say where each joint stands in the body
-            top = self.n.character_to_local("legs.local", top)
+        return top
+
+    def finish(self, top, entry, nested, slot_joints):
+        """The resource around a compiled pose, and what its sidecar says. `slot_joints`: {slot: joint name}."""
         root = self.n.pose("pose.root", top)
         slots = {}
-        for slot, joint in (spec.get("slots") or {}).items():
+        for slot, joint in slot_joints.items():
             if slot not in SLOTS:
                 raise self.err(f"slot {slot!r} (known: {', '.join(SLOTS[:16])}, Generic00..19)")
             if joint not in self.skeleton.index:

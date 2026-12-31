@@ -27,7 +27,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// OS exclusive lock held by `kiln-prepass.exe` (and checked by `kiln-shroudforge` `prepass_guard.h`).
@@ -97,12 +97,27 @@ impl Drop for RuntimeHold {
     }
 }
 
+/// Lock guard over the active pre-start pass runtime versions.
+/// Held across runtime cleanup deletion (`pair.rs`) so no new `RuntimeHold` can claim a version being removed.
+pub struct ActiveRuntimeVersionsGuard(MutexGuard<'static, Vec<String>>);
+
+impl ActiveRuntimeVersionsGuard {
+    pub fn versions(&self) -> Vec<String> {
+        let mut versions = self.0.clone();
+        versions.sort();
+        versions.dedup();
+        versions
+    }
+}
+
+/// Locks the active pre-start pass runtime versions until the returned guard is dropped.
+pub fn lock_active_runtime_versions() -> ActiveRuntimeVersionsGuard {
+    ActiveRuntimeVersionsGuard(ACTIVE_VERSIONS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Kiln runtime versions currently in use by a running pre-start pass (sorted and deduplicated).
 pub fn active_runtime_versions() -> Vec<String> {
-    let mut versions = ACTIVE_VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    versions.sort();
-    versions.dedup();
-    versions
+    lock_active_runtime_versions().versions()
 }
 
 // ---------------------------------------------------------------- progress & record types
@@ -1038,8 +1053,8 @@ pub enum AfterCooks {
 
 fn any_game_running_in_folder(install: &GameInstall) -> bool {
     let mut finder = crate::proc::Finder::default();
-    finder.find(&install.path, crate::game::CLIENT_EXE).is_ok_and(|p| p.is_some())
-        || finder.find(&install.path, crate::game::SERVER_EXE).is_ok_and(|p| p.is_some())
+    finder.find(&install.path, crate::game::CLIENT_EXE).map_or_else(|e| crate::proc::table_unavailable(&e), |p| p.is_some())
+        || finder.find(&install.path, crate::game::SERVER_EXE).map_or_else(|e| crate::proc::table_unavailable(&e), |p| p.is_some())
 }
 
 /// Runs the pre-start ShroudForge pass for `cook_ahead` once all due mod cooks finish.
@@ -1076,7 +1091,7 @@ pub fn run_after_cooks(
         }
         if !started.get() && looked.get().elapsed() >= Duration::from_secs(1) {
             looked.set(Instant::now());
-            started.set(game_runs().unwrap_or(false) || any_game_running_in_folder(install));
+            started.set(game_runs().unwrap_or_else(|e| crate::proc::table_unavailable(&e)) || any_game_running_in_folder(install));
         }
         started.get()
     };
@@ -1337,4 +1352,10 @@ mod win_job {
             Ok(())
         }
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_defers_background_work() {
+    crate::proc::without_table(|g| assert!(any_game_running_in_folder(g)));
 }

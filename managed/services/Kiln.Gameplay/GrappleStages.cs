@@ -99,26 +99,25 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
 
     internal bool Ready()
     {
-        if (_wraps.Count == 0) Install();
+        if (_wraps.Count == 0) RideSeats.AsKiln(Install);
         _ready = _wraps.Count == 3 && _wraps.All(w => w.State == WrapState.Active);
         return _ready;
     }
 
-    private void Install()
+    private bool Install()
     {
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;  // Kiln's own: no mod's unload takes the stages along
         try
         {
             Add("hook_shot_update").BeforeEach(Before).AfterEach(After);
             Add("hook_shot_enter_exit").BeforeEach(Enter);
             Add("player_update_hookshot_targeting").AfterEach(Offer);
+            return true;
         }
         catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException)
         {
             Dispose();
+            return false;
         }
-        finally { ModContext.CurrentMod = previous; }
 
         ProgramWrap Add(string program)
         {

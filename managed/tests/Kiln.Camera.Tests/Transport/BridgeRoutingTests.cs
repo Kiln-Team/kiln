@@ -49,6 +49,21 @@ public sealed class BridgeRoutingTests
     }
 
     [Fact]
+    public void AimToo_also_needs_the_recipients_aim_bit()
+    {
+        const ulong pose = CameraWireAbi.CapLocalPose;
+        var noAim = CameraBridge.DecideRoute(CameraWireAbi.PartPath, true, false, CameraBridgePeer.Ready, pose, CameraWireAbi.AimToo);
+        Assert.Equal((CameraBridgeRoute.Refused, CameraReasons.ClientCapability), (noAim.Route, noAim.Reason));
+        var aim = CameraBridge.DecideRoute(CameraWireAbi.PartPath, true, false, CameraBridgePeer.Ready, pose | CameraWireAbi.CapLocalAim, CameraWireAbi.AimToo);
+        Assert.Equal((CameraBridgeRoute.Remote, CameraReasons.None, pose | CameraWireAbi.CapLocalAim), (aim.Route, aim.Reason, aim.RequiredParts));
+        Assert.Equal(CameraBridgeRoute.Remote, CameraBridge.DecideRoute(CameraWireAbi.PartPath, true, false, CameraBridgePeer.Ready, pose).Route);
+        // the host's own player: the local endpoint judges the row (camera.local_aim), not a handshake
+        var self = CameraBridge.DecideRoute(CameraWireAbi.PartPath, true, true, CameraBridgePeer.Unavailable, 0, CameraWireAbi.AimToo);
+        Assert.Equal((CameraBridgeRoute.HostSelf, pose | CameraWireAbi.CapLocalAim), (self.Route, self.RequiredParts));
+        Assert.Equal(CameraWireAbi.CapLocalAim, CameraWireAbi.RemoteParts & CameraWireAbi.CapLocalAim);   // a bit peers negotiate
+    }
+
+    [Fact]
     public void Combinations_require_all_parts_and_a_lens_alone_needs_no_pose()
     {
         var combined = CameraBridge.DecideRoute(CameraWireAbi.PartPath | CameraWireAbi.PartLens, true, false,
@@ -64,6 +79,7 @@ public sealed class BridgeRoutingTests
     [InlineData(CameraWireAbi.PartMotion, 0ul)]
     [InlineData(CameraWireAbi.PartTilt, 0ul)]
     [InlineData(CameraWireAbi.PartTurn, 0ul)]
+    [InlineData(CameraWireAbi.PartTurn | CameraWireAbi.PartTurnWhileLooking, 0ul)]
     [InlineData(CameraWireAbi.PartMotion | CameraWireAbi.PartTilt, 0ul)]
     [InlineData(CameraWireAbi.PartProfile | CameraWireAbi.PartTurn, CameraWireAbi.CapLocalProfile)]
     [InlineData(CameraWireAbi.PartProfile | CameraWireAbi.PartMotion | CameraWireAbi.PartTilt, CameraWireAbi.CapLocalProfile)]

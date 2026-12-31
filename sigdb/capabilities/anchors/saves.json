@@ -3,11 +3,20 @@
   "area": "saves",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/saves.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.ReportCarried": [
-      "internal static void ReportCarried"
+    "managed/services/Kiln.Saves/CarriedStore.cs#CarriedStore.Stage": [
+      "internal void Stage(uint generation"
     ],
-    "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedReason": [
-      "internal const string CarriedReason"
+    "managed/services/Kiln.Saves/CarriedSync.cs#CarriedSync.EnsureStarted": [
+      "_channel = Network.Channel(ChannelName"
+    ],
+    "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.CarriedNow": [
+      "? CarriedNow()"
+    ],
+    "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedCapability": [
+      "internal const string CarriedCapability"
+    ],
+    "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedRefusal": [
+      "internal static string? CarriedRefusal"
     ],
     "managed/services/Kiln.Saves/PlayerStorageNative.cs#PlayerStorageNative.Attach": [
       "internal static bool"
@@ -17,6 +26,36 @@
     ],
     "managed/services/Kiln.Saves/PlayerStorageStore.cs#PlayerStorageStore.ReportCapability": [
       "internal void ReportCapability"
+    ],
+    "native/services/saves/furniture.cpp#arm": [
+      "std::string arm() {"
+    ],
+    "native/services/saves/furniture.cpp#broke": [
+      "void broke(uint32_t reason"
+    ],
+    "native/services/saves/furniture.cpp#layout": [
+      "std::string layout()"
+    ],
+    "native/services/saves/furniture.cpp#on_create": [
+      "void KILN_CALL on_create"
+    ],
+    "native/services/saves/furniture.cpp#on_result": [
+      "void KILN_CALL on_result"
+    ],
+    "native/services/saves/furniture.cpp#window": [
+      "std::string window(const"
+    ],
+    "native/services/saves/furniture.cpp#write": [
+      "bool write(Write& ev"
+    ],
+    "native/services/saves/furniture_record.h#comes_back": [
+      "inline std::optional<Back"
+    ],
+    "native/services/saves/furniture_record.h#write_as_box": [
+      "inline bool write_as_box"
+    ],
+    "native/services/saves/furniture_record.h#write_piece": [
+      "template <class Game"
     ],
     "native/services/saves/saves.cpp#apply_staged_restore": [
       "void apply_staged_restore"

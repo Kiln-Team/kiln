@@ -2,7 +2,6 @@
 // Kiln's one reader (Kiln.Api RegistryReads, dev.32 round 3 G3) and Items.Get/ItemInfo on it: the items registry's result of
 // every field a writer changed (registry.json's rows), read again at each registry generation; a field no row names keeps
 // the game's value, so a mod set without changes reads exactly what it read before (the old mods' guard).
-#pragma warning disable KILNX031 // RegistryReadyPhase (Kiln.Host's ready relay) is evaluation API: Kiln's own test may use it
 using System.Text.Json.Nodes;
 using Kiln;
 using Kiln.TestKit;
@@ -288,6 +287,8 @@ public sealed class RegistryReadsTests : IDisposable
         var none = ItemCatalog.RegistryIds([a, b], plain);
         Assert.Empty(none);  // which of the two holds game:twin is the registry's ids table's: neither takes the row
         Assert.Equal(5, ItemCatalog.WithRegistry(a, rows.Entry("items", "game:twin~bbbbbbbb")!).MaxStack);
-        Assert.Equal(a, ItemCatalog.WithRegistry(a, new Dictionary<string, JsonNode?> { ["rarity"] = "mythic", ["maxStack"] = "x" }));
+        Assert.Equal(a, ItemCatalog.WithRegistry(a, new Dictionary<string, JsonNode?> { ["rarity"] = "mythic", ["maxStack"] = "x", ["itemClass"] = "bard" }));
+        Assert.Equal(ItemClass.Ranger, ItemCatalog.WithRegistry(a, new Dictionary<string, JsonNode?> { ["itemClass"] = "ranger" }).Class);
+        Assert.Equal(ItemClass.None, ItemCatalog.WithRegistry(a with { Class = ItemClass.Mage }, new Dictionary<string, JsonNode?> { ["itemClass"] = "none" }).Class);
     }
 }

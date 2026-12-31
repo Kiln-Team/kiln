@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -48,11 +50,16 @@ struct Mod {
     std::string reason;
     Values settings;            // what Configure was given
     std::string settings_from;  // where those values came from
+    bool crash_skipped = false;  // the crash guard skips it (status "skipped")
 };
 
 // Where a mod's settings come from when a world starts: false with the reason when they cannot be used.
 using SettingsSource = std::function<bool(const Mod& mod, const std::string& world_id, Values* values, std::string* from,
                                           std::string* error)>;
+// The crash guard around one package's load and start (kiln.start_guard; plugin.cpp): *skipped says why it must not start,
+// else the start is written down while the returned object lives. Unset: no guard.
+using StartMark = std::function<std::shared_ptr<void>(const std::string& id, const std::string& name,
+                                                      const std::filesystem::path& dll, std::string* skipped)>;
 // A log line: level (1 error .. 5 trace, as KILN_LOG_*), the mod's id (empty for the host's own lines) and the text.
 using LogSink = std::function<void(int level, const std::string& mod, const std::string& text)>;
 
@@ -61,6 +68,7 @@ public:
     std::vector<Mod> mods;
     LogSink log;
     SettingsSource settings;
+    StartMark mark_start;
 
     // A local world is starting (on the game's thread, before the game's own start runs). True: let it start. False:
     // the world must not start, *why says why (a mod that cannot run, a mod that failed, another world's mods resident).
@@ -74,6 +82,7 @@ public:
 
 private:
     mutable std::mutex mu_;
+    std::set<std::filesystem::path> warned_links_;
     bool committed_ = false;  // every package loaded and started for world_
     bool tainted_ = false;    // a start failed part way: packages may be resident half started
     bool resident_ = false;

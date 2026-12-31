@@ -1,5 +1,19 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
+## ProjectileBlock — A projectile: it flies, and where it stops `ProjectileBlock.OnImpact` happens.
+- `Count { get; init; } -> int` `0.2.56` — How many fly at each shot, fanned out by `ProjectileBlock.Spread` around the aim: a staff spell's, a wand attack's...
+- `Gravity { get; init; } -> float` — 0 flies straight, 1 falls like a thrown stone.
+- `Homing { get; init; } -> HomingBlock?` — It turns toward what it was aimed at.
+- `Look { get; init; } -> ProjectileLook` — What the projectile and its impact look and sound like.
+- `OnHit { get; init; } -> IReadOnlyList<EffectRef>?` — What happens to the creature it strikes, if it struck one.
+- `OnImpact { get; init; } -> IReadOnlyList<EffectRef>?` — What happens at the place it stops.
+- `Pierce { get; init; } -> int` — How many creatures it flies through, each struck once (`ProjectileBlock.OnHit` on each), before the next one stops it.
+- `Range { get; init; } -> float` — Metres before it fizzles.
+- `Speed { get; init; } -> float` — Metres per second.
+- `Spread { get; init; } -> float` `0.2.56` — Degrees between the extra ones (`ProjectileBlock.Count`): the first turns by +Spread, the second by -Spread, the...
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the template it flies as...
+- `Vfx { get; init; } -> VfxRef?` — A VFX on the projectile while it flies, in place of the `ProjectileBlock.Look`'s.
+
 ## ProjectileLook — What a projectile and its impact look and sound like.
 - `ProjectileLook(string Key, string Projectile, string Impact, string HandItem)`
 - `static readonly Fireball -> ProjectileLook` — The Fireball staff spell's projectile, impact and hand item.
@@ -8,6 +22,12 @@
 - `Impact { get; init; } -> string` — The game's own template that plays where it stops, by name.
 - `Key { get; init; } -> string` — The name JSON gives this look (`"ice-bolt"`, `"fireball"`).
 - `Projectile { get; init; } -> string` — The game's own projectile template it flies as, by name.
+
+## PropTargetNames `1.0.0` — Plain-English display names for `PropTargets`.
+- `static DisplayName(this PropTargets targets) -> string` — Plain-English label for `targets` (never null or empty).
+
+## PropTargets `1.0.0` — Which destructible props an area effect also hits in addition to creatures (since 1.0).
+enum: None, Props, PropsAndPlants
 
 ## `ResolvedBlock<T>` `0.2.3` — What a `BlockRef` stands for: the identity of the block, copied.
 - `GameName { get; init; } -> string` — The debug name the block has in the game: what `Content.Items.Get`, `Items.Give` and data packs take.
@@ -285,6 +305,7 @@ enum: Points, Share, Resist
 - `Description { get; init; } -> string?` — What the status does, as players read it.
 - `Icon { get; init; } -> string?` — The icon, when it is not the look's: a `GameBuffs` constant, whose icon it takes, or a PNG in the mod's folder...
 - `Invisible { get; init; } -> bool` `0.2.56` — A player who has it is invisible while it lasts: the game's own invisibility (`Players.SetInvisible`), so every...
+- `InvisibleOutline { get; init; } -> string?` `1.0.0` — With `StatusBlock.Invisible`, outline the player on their own screen only.
 - `Kind { get; init; } -> StatusKind` — Whether it is a buff or a debuff: the slot it takes in the buff bar, and the look it gets when `StatusBlock.Look`...
 - `Look { get; init; } -> StatusLook?` — What it looks like: its icon and body effect.
 - `Modifies { get; init; } -> IDictionary<Stat, double>` — Stats changed on whoever has it, for as long as they have it: `Modifies = { [Stat.MoveSpeed] = -0.5 }` is half speed.
@@ -299,6 +320,7 @@ enum: Points, Share, Resist
 - `Shelter { get; init; } -> bool` `0.2.56` — A player who has it is no one's target while it lasts: `Combat.Shelter` (enemies lose track of them and pick another...
 - `StunDiminish { get; init; } -> StunDiminish?` `0.2.56` — With `StatusBlock.Controls` = stun: each stun a creature gets within `StunDiminish.Window` seconds of its earlier...
 - `StunImmune { get; init; } -> StunImmunity` `0.2.56` — With `StatusBlock.Controls` = stun: who shrugs it off.
+- `StunPlayers { get; init; } -> bool?` `1.0.0` — With `StatusBlock.Controls` = stun: whether the stun also holds a player's actions.
 - `Tags { get; init; } -> IReadOnlyList<BuffTag>?` `0.2.56` — What kind of status it is (`BuffTag`: `"poison"`, `"frost"`, a mod's own): what `BuffTags.Of` answers for it, and...
 - `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `0.2.71` — Texts per language, shown in the buff bar in each player's game language...
 - `TickEvery { get; init; } -> double` — Seconds between runs of `StatusBlock.OnTick`.

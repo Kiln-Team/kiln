@@ -39,7 +39,8 @@ bool read_heap(Read&& read, uintptr_t alloc, const HeapLayout& l, std::string_vi
     if (a.total_capacity_bytes < size || a.used_bytes > a.total_capacity_bytes || a.peak_used_bytes > a.total_capacity_bytes)
         return false;
     // What the game had to take from its shared fallback heap instead is what this heap refused.
-    *out = {a.total_capacity_bytes, a.used_bytes, 0, a.peak_used_bytes, a.fallback_used_bytes};
+    // stock_capacity stays the game's own size while capacity carries the real size (which 1.0's body_store can grow).
+    *out = {a.total_capacity_bytes, a.used_bytes, 0, a.peak_used_bytes, a.fallback_used_bytes, size};
     return true;
 }
 

@@ -79,6 +79,11 @@ pub struct LauncherSettings {
     /// stay as they are.
     #[serde(default = "yes")]
     pub back_up_saves: bool,
+    /// (1.0) "Warn before Play when memory is short" (Settings > Game & Kiln > Games): shows a note beside Play when
+    /// free RAM, Windows commit limit, or free graphics memory is at least 1 GB short of the last session's peak plus
+    /// the profile's mods. Off: stays quiet ("Don't show again"); the profile breakdown still shows.
+    #[serde(default = "yes")]
+    pub memory_notice: bool,
     /// Check for launcher updates at the start and every 6 hours (Settings, Updates). Replaces the unused
     /// `checkUpdates`, which old files may still carry (ignored).
     #[serde(default = "yes")]
@@ -88,6 +93,10 @@ pub struct LauncherSettings {
     /// dev.29 reads "beta" as absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<String>,
+    /// The first launcher with a stable release looked at the stored channel (channel_move.rs): a "dev" stored before 1.0
+    /// was its "Release". Left out while not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release_channel_moved: bool,
     /// The fire on Play (WebGL). Off: the plain Play button (Settings, Appearance).
     #[serde(default = "yes")]
     pub animated_fire: bool,
@@ -148,6 +157,11 @@ pub struct LauncherSettings {
     /// (`POST /versions/<id>/installed`, no account, once per network a day on the service's side). On by default.
     #[serde(default = "yes")]
     pub crucible_stats: bool,
+    /// (1.0) "Send which Kiln features are in my mods' code" (Settings): after a game ends, one short message to
+    /// frostdev.io with Kiln's own names in the loaded mods' code (crate::usage_counts). On by default; off: nothing is
+    /// made or sent, and it stays off when this file loses the choice (crate::usage_counts::keep_choice).
+    #[serde(default = "yes")]
+    pub usage_counts: bool,
     /// (dev.30) The folder each kind of file dialog was last used in ("supportReport", "addMods"...; crate::dialog_folder).
     /// Written only by `app_dialog_remember`: a settings save keeps the file's. Left out while empty.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -196,8 +210,10 @@ impl Default for LauncherSettings {
             allow_http_modpacks: false,
             saves_keep: 10,
             back_up_saves: true,
+            memory_notice: true,
             update_check: true,
             update_channel: None,
+            release_channel_moved: false,
             animated_fire: true,
             new_look: None,
             hearth_motion: None,
@@ -212,6 +228,7 @@ impl Default for LauncherSettings {
             language: None,
             preview: Vec::new(),
             crucible_stats: true,
+            usage_counts: true,
             dialog_folders: Default::default(),
             steamcmd_path: None,
             tray_on_close: false,
@@ -434,7 +451,8 @@ pub fn spawn_task_to(
         let _writing = (!alone).then(crate::state::writing);
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if !alone && let Some(e) = crate::snapshot::startup::refusal() { return Err(e); }
-            work(&mut p)
+            if p.task.kind == "mod_updates_auto" { work(&mut p) }
+            else { crate::process_check::interactive(|| work(&mut p)) }
         }))
             .unwrap_or_else(|_| Err(Error::new(ErrorCode::Internal, "the task panicked (a bug; see launcher.log)")));
         drop(_writing);
@@ -539,6 +557,19 @@ pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
     let r = start(&running);
     drop(map);
     r
+}
+
+/// Whether a task runs, other than one of `kind`. The background cook is left out, as in [`begin_alone`].
+pub fn busy_besides(kind: &str) -> bool {
+    let beside = |k: &str| k == kind || k == kiln_manage::cook_ahead::TASK_KIND;
+    TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && !beside(&e.task.kind))
+}
+
+/// Asks every running task of `kind` to stop (Play does not wait for the pass that updates mods by itself).
+pub fn cancel_tasks(kind: &str) {
+    for e in TASKS.lock().unwrap().values().filter(|e| !finished(e.task.state) && e.task.kind == kind) {
+        e.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Kinds of tasks that are queued or running right now (including the background cook), for deciding whether an
@@ -740,7 +771,10 @@ pub async fn save_settings(settings: LauncherSettings) -> Result<LauncherSetting
         let dirs = crate::state::dirs()?;
         let write = crate::state::settings_write();
         // the dialogs' folders are app_dialog_remember's: a page's settings may be older than the file's
-        settings.dialog_folders = crate::state::read_settings().map(|s| s.dialog_folders).unwrap_or_default();
+        let file = crate::state::read_settings().ok();
+        crate::usage_counts::keep_choice(&dirs.root, &mut settings, file.is_some())?;
+        crate::channel_move::keep_moved(&mut settings, file.as_ref(), crate::channel_move::STABLE_RELEASED);
+        settings.dialog_folders = file.map(|s| s.dialog_folders).unwrap_or_default();
         kiln_manage::util::write_json_atomic(&dirs.settings(), &settings)?;
         drop(write);
         crate::supervise::apply_steamcmd(settings.steamcmd_path.as_deref());
@@ -834,6 +868,17 @@ pub fn read_locales(dir: &std::path::Path) -> LocaleFiles {
 #[tauri::command]
 pub async fn app_locales() -> Result<LocaleFiles, Error> {
     crate::state::blocking(|| Ok(read_locales(&crate::state::dirs()?.root.join("locales")))).await
+}
+
+/// `app_usage_last` (1.0): the last usage counts this launcher sent, exactly as sent; None when it sent none, or while
+/// the switch is off (crate::usage_counts).
+#[tauri::command]
+pub async fn app_usage_last() -> Result<Option<String>, Error> {
+    crate::state::blocking(|| {
+        let on = crate::state::read_settings().is_ok_and(|s| s.usage_counts);
+        Ok(crate::usage_counts::last(&crate::state::dirs()?.root).filter(|_| on))
+    })
+    .await
 }
 
 /// "Open folder", "Show in folder": opens a folder, or shows a file selected in its folder. `path` relative (a found
@@ -1749,6 +1794,37 @@ pub fn restart_env() -> tauri::Env {
     env
 }
 
+#[cfg(all(test, windows))]
+mod swap_tests {
+    /// An import over a folder that cannot be moved (here a file of it is open without delete sharing, as a reader may
+    /// hold a map tile) fails and leaves the folder whole: it lost the files a removal reached before it stopped.
+    #[test]
+    fn an_import_over_a_folder_in_use_leaves_it_whole() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("kiln-launcher-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (to, tmp) = (d.join("data"), d.join("data.tmp-import"));
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::create_dir_all(&tmp).unwrap();
+        let names: Vec<String> = (0..20).map(|i| format!("tile-{i:02}.json")).collect();
+        for n in &names {
+            std::fs::write(to.join(n), b"old").unwrap();
+            std::fs::write(tmp.join(n), b"new").unwrap();
+        }
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(to.join("tile-10.json")).unwrap(); // FILE_SHARE_READ
+        assert!(super::swap_in_dir(&tmp, &to).is_err());
+        drop(held);
+        let left: Vec<&String> = names.iter().filter(|n| std::fs::read(to.join(n)).ok().as_deref() != Some(b"old".as_slice())).collect();
+        assert!(left.is_empty(), "files of the old folder lost or changed: {left:?}");
+        // and once nothing holds it, the new copy goes in and nothing of the old one stays beside it
+        assert!(super::swap_in_dir(&tmp, &to).is_ok());
+        assert_eq!(std::fs::read(to.join("tile-10.json")).unwrap(), b"new");
+        let beside: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(beside, [std::ffi::OsString::from("data")]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
 #[cfg(test)]
 mod restart_tests {
     use super::*;
@@ -1780,37 +1856,6 @@ mod restart_tests {
         env.args_os = args(&["kiln-launcher", "--kept-by-the-builder"]);
         let app = tauri::test::mock_builder().manage(env).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
         assert_eq!(app.env().args_os, args(&["kiln-launcher", "--kept-by-the-builder"]));
-    }
-}
-
-#[cfg(all(test, windows))]
-mod swap_tests {
-    /// An import over a folder that cannot be moved (here a file of it is open without delete sharing, as a reader may
-    /// hold a map tile) fails and leaves the folder whole: it lost the files a removal reached before it stopped.
-    #[test]
-    fn an_import_over_a_folder_in_use_leaves_it_whole() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let d = std::env::temp_dir().join(format!("kiln-launcher-swap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        let (to, tmp) = (d.join("data"), d.join("data.tmp-import"));
-        std::fs::create_dir_all(&to).unwrap();
-        std::fs::create_dir_all(&tmp).unwrap();
-        let names: Vec<String> = (0..20).map(|i| format!("tile-{i:02}.json")).collect();
-        for n in &names {
-            std::fs::write(to.join(n), b"old").unwrap();
-            std::fs::write(tmp.join(n), b"new").unwrap();
-        }
-        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(to.join("tile-10.json")).unwrap(); // FILE_SHARE_READ
-        assert!(super::swap_in_dir(&tmp, &to).is_err());
-        drop(held);
-        let left: Vec<&String> = names.iter().filter(|n| std::fs::read(to.join(n)).ok().as_deref() != Some(b"old".as_slice())).collect();
-        assert!(left.is_empty(), "files of the old folder lost or changed: {left:?}");
-        // and once nothing holds it, the new copy goes in and nothing of the old one stays beside it
-        assert!(super::swap_in_dir(&tmp, &to).is_ok());
-        assert_eq!(std::fs::read(to.join("tile-10.json")).unwrap(), b"new");
-        let beside: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
-        assert_eq!(beside, [std::ffi::OsString::from("data")]);
-        let _ = std::fs::remove_dir_all(&d);
     }
 }
 

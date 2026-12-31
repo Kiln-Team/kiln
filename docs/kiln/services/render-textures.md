@@ -15,6 +15,14 @@ seconds. Since 0.2.0-dev.33.42 also for picture frames, posters, signs and slide
 World captures (the world's picture before the HUD) and surfaces in the world that terrain and characters can cover are in
 [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) (since 0.2.0-dev.33.3).
 
+Since 1.0, [a camera photo](../modding/scene-textures-and-surfaces.md#take-a-photo-with-your-camera-settings-since-10)
+can also record which local lease, revision and rendered camera drew the image.
+For native callers, check that the v9 table includes `camera_photo` and that
+the pointer is present. Set the sizes of the request, its `capture` and the
+result. A null request reads. To cancel, set `KILN_RENDER_CAPTURE_STOP` in
+`capture.flags` and give the request generation. A zero picture frame means
+the texture has no camera stamp.
+
 Built after GreeneyeDS' [Town Portals](https://github.com/Greeneye0/town-portals-enshrouded) 2.0.4 (MIT, repository
 `town-portals-enshrouded`): its snapshot of a portal's far side (taken on the GPU, kept as a picture, drawn in the
 portal's shape over the world) is the use this API serves. Kiln's code is its own: no game memory, hook or function is
@@ -79,7 +87,7 @@ The picture the game presents: its 3D view with the game's HUD and menus, and Ki
 backdrop behind Kiln's menus when they show (`Covered` tells). Never Kiln's own overlay: its windows, HUD lines and
 render-event drawings. So a capture shows the world as the player saw it at that frame, from the player's own camera.
 A mod that wants the far side of a portal captures it while the player is there (on arrival, when the portal is placed)
-and keeps the texture; it cannot move the camera to take the picture (see [Not here](#not-here)).
+and keeps the texture; it cannot move the camera to take the picture (see [Pictures in the world](#pictures-in-the-world)).
 
 A texture keeps the swapchain's pixel format and encoding (8-bit sRGB, HDR10 or scRGB), so it draws back as it was
 captured. If the game's picture format changes (the player switches HDR on or off), the texture goes back to `Waiting`
@@ -246,22 +254,16 @@ if (r && r->header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void
 r->texture_clear(owner);
 ```
 
-## Not here
-- **A second camera** (the world drawn from another place: a live view through a portal). Town Portals does this by
-  driving the game's own renderer: it moves the game's camera for a few frames behind a loading screen and, for its live
-  view, renders a second camera inside the game's frame. That depends on the renderer's internal functions, its graphics
-  lock and its render memory, found per client build. Kiln would need those as sigdb symbols checked on every supported
-  build, which this release did not do. A capture here is always the player's own view.
-- **A runtime texture on a game model or material slot**, and **a portal shader or material hook**: Town Portals draws
-  its portal with its own shaders in a pass it adds to the game's frame.
+## Pictures in the world
 
-Two things this page's calls don't do have calls of their own since 0.2.0-dev.33.3, in
-[scene textures and surfaces](scene-textures-and-surfaces.md): `CaptureWorld` and `CaptureWorldEvery` take the world without
-the game's HUD, and `Render.DrawSurface` draws a texture in the world so that walls and terrain hide it. The world images of
-this page (`image_quad`) lie over the game's picture, with no depth.
+`CaptureWorld` copies the player's view before the HUD. For a picture that a wall or player can hide, use
+[`Render.DrawSurface`](scene-textures-and-surfaces.md). Since 1.0 you can measure the wall's relief with
+`Render.ProbeSurface` and dim the picture with a small world capture through `SurfacePass.LightFrom`.
+The picture stays on a rectangle. A capture here has no second camera, and the rectangle cannot replace
+the material on a decal or model. The game shares texture slots between materials and can free them on reload.
 
 ## Not yet verified
-Host tests, and one run in the game: an 8-bit SDR capture with `READBACK` and `texture_read` ran in the native Windows
+The Vulkan test uses synthetic scene colour and depth. An 8-bit SDR capture with `READBACK` and `texture_read` ran in the native Windows
 client, game build 1317040 (the devbridge `screenshot`). Not checked in the game: HDR pictures, the capability's changes at
 runtime, Wine and Proton, `WorldDraw.Image`, and the cost per frame.
 

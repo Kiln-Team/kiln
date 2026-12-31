@@ -353,6 +353,8 @@ internal static unsafe class VisualsNative
     }
 
     public const uint CreatureModelsReplace = 1, CreatureModelsDrop = 2;
+    /// <summary>KILN_VISUALS_CREATURE_MODELS_FIXED (since 1.0.0): the rows are placed pieces, a table of their own.</summary>
+    public const uint CreatureModelsFixed = 4;
 
     /// <summary>The table with creature models (appended at 136 in 0.2.0-dev.33.28; the version stays 2).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -401,6 +403,32 @@ internal static unsafe class VisualsNative
     public struct PlacedPartData
     {
         public uint Place, Item, Flags, Color0, Color1, Color2;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct RigidPartData
+    {
+        internal PlacedPartData Part;
+        internal GuidBytes Model;
+        internal uint Joint;
+        internal System.Numerics.Vector3 Offset;
+        internal System.Numerics.Quaternion Rotation;
+        internal float Scale;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct WingData
+    {
+        internal uint Player;
+        internal GuidBytes Template;
+        internal System.Numerics.Quaternion Rotation;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableWings
+    {
+        internal TablePlaced Placed;
+        internal delegate* unmanaged[Cdecl]<ulong, WingData*, uint, int> Wings;
     }
 
     /// <summary>KilnVisualsPlacedPartState (32 bytes).</summary>
@@ -621,7 +649,7 @@ internal static unsafe class VisualsNative
 
     public static VisualOverride? FromNative(in OverrideEntry raw, in ColorsData colors)
     {
-        if (raw.Slot >= SlotCount) return null;
+        if (raw.Slot >= VisualsRuntime.ManagedSlotCount) return null;
         var slot = (VisualSlot)raw.Slot;
         var publicFlags = (VisualOverrideFlags)(raw.Flags & PublicFlagsMask);
         var dye = (raw.Flags & FlagOverrideDye) != 0 && raw.DyeItemId != 0 ? new ItemId(raw.DyeItemId) : (ItemId?)null;

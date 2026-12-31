@@ -569,6 +569,10 @@ pub struct GateReport {
     pub evidence: Vec<String>,
 }
 
+/// The loader resolves these lower-case module names through Windows, never a package sibling.
+pub fn api_set(module: &str) -> bool {
+    module.starts_with("api-") || module.starts_with("ext-")
+}
 fn basename(name: &str) -> String {
     let name = name
         .rsplit(['/', '\\'])
@@ -710,7 +714,7 @@ pub fn gate(entry: &str, images: &[Image<'_>], policy: &Policy<'_>) -> GateRepor
                 Some((dir, _)) => format!("{dir}/{module}"),
                 None => module.clone(),
             };
-            if inventory.contains_key(&sibling) {
+            if !api_set(&module) && inventory.contains_key(&sibling) {
                 pending.push_back(sibling);
             } else if !policy
                 .system_modules

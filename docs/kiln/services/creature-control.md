@@ -113,9 +113,11 @@ same id with another request is `RequestConflict`, an id at or below one already
 `notices` gives the owner's lease changes in order (1024 per owner; a full queue drops and sets `needs_resync`: query
 every lease you hold). Ceilings: 256 bodies, 1024 open leases and a request queue of 1024 per step, refused before
 anything is allocated. When 256 bodies are bound or 1024 leases are open, the log says who holds how many (at most once a
-minute). The table has 2048 places for open and ended leases together. An ended one is no reason to refuse a new one: when
-every place is taken, the oldest ended lease of the owner that has the most of them makes room. So a mod that starts and
-ends leases in a loop loses its own old answers, not another mod's, and an open lease is never touched.
+minute). When one of Kiln's own services is refused, a second line says for which mods it holds its leases.
+
+The table has 2048 places for open and ended leases together. An ended one is no reason to refuse a new one: when every
+place is taken, the oldest ended lease of the owner that has the most of them makes room. So a mod that starts and ends
+leases in a loop loses its own old answers, not another mod's, and an open lease is never touched.
 
 The native `drive_ground` table member and managed `CreatureControl.DriveGround` feed a current input lease. Kiln checks
 that its ground program has a greater engine registration ID than the broker program and declares a conflicting
@@ -145,7 +147,8 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk, Run and Sprint use the body's
 spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 0.2.0-dev.33.28 a creature with a rider runs
 exactly as fast as ordered too; before, the game's push away from its own rider could make it up to 2 m/s slower or faster.
-Packs edit these defaults
+To change one creature's speed while it is in the world, set its
+[`TopSpeed`](creatures.md#a-creatures-top-speed-and-its-feet-since-mod-api-0280) (since mod API 0.2.80). Packs edit these defaults
 through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
 new spawns take the resolved values. A body already in the world keeps the speed it spawned with, including
 when it takes a new input lease. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
@@ -186,7 +189,7 @@ if (CreatureControl.DriveGround(authority, command) == GroundDriveResult.JumpUna
 ### Turn about the hind legs (since 0.2.0-dev.33.28)
 
 The game turns every body about its feet, the point `CurrentTransform` names. `Pivot` names another point: metres ahead of
-them, negative behind, within 16 m. That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
+them, negative behind (tested within ±16 m; further finite offsets warn once, [limits](../modding/limits.md#known-to-work-and-above-it)). That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
 
 ```csharp
 using System.Numerics;
@@ -240,9 +243,7 @@ that it can track each creature's lifetime before every server step. Since 0.2.0
 Since 0.2.0-dev.33.28 [controlled landing](#controlled-landing) is available too.
 
 `TakeOff`, `DriveFlightVelocity`, `ReadFlight`, `CheckLanding`, `Land`, `CancelLanding`, their types and
-`FlightPhaseChangedEvent` are new in 0.2.0-dev.33.28 (mod API 0.2.74) and experimental
-([KILNX038](../modding/analyzers.md#kilnx038)). A flight that only uses the calls from before goes on as it did: after a fall
-or a time-out it needs a fresh lease transition, where one that uses a new call recovers by itself.
+`FlightPhaseChangedEvent` are new in 0.2.0-dev.33.28 (mod API 0.2.74).
 
 Scripted flight requires an active `PetFollow` lease, or the lease of a ride, on a body with the native `Flying` template
 and runtime flight state. A creature of a mod gets that data from its animation's
@@ -364,6 +365,10 @@ itself: the phase, the measured and the commanded velocity, the height over the 
 `Ground`, or `None` within 250 m), the mode and limits in force, whether it could land right below and why not, and
 whether it could take off here. An empty or refused answer never says yes. A creature that flies again after its flight is
 over reads `Airborne` with `NotStarted`; the next `TakeOff` takes it over.
+
+**Is the server still moving it?** Read the phase: since 1.0 it is `FlightPhase.Suspended`, with both velocities zero,
+while the server holds the creature in place because the ground around it isn't loaded. The flight is still yours and
+goes on by itself ([when that happens](#what-a-flying-creature-collides-with)).
 
 `Height` is measured to terrain and to what players have built. The game's own props aren't seen: over a wooden bridge of the
 game it is the height above the ground below the bridge. It is straight down from the body's feet, as they are at the start of
@@ -544,11 +549,13 @@ have to stand there first, and your ground orders count again at once.
 
 **A creature that isn't ready for gameplay keeps its flight.** The game takes that word back (and marks its movement
 collider not ready for the world) while the terrain or the scene around the creature isn't loaded horizontally around any
-player — for example when every player is far away along the ground (height alone does not unload it). The server holds
+player — the server loads and unloads 256 m world cells based on their four corners (a cell unloads once all four
+corners are over 258 m from every player, so suspension starts between about 258 m and about 620 m horizontally depending
+on where the creature stands in its cell; height alone does not unload it). The server holds
 the creature in place then. The flight stays in force: `ReadFlight` reports `FlightPhase.Suspended`,
 `FlightResult.NotReady` and zero `Velocity` / `CommandedVelocity` (and `FlightPhaseChangedEvent` fires
 `Airborne` → `Suspended`), while `DriveFlightVelocity` still returns `FlightResult.Accepted` (accepting each step's
-order so a mod made before mod API 0.2.80 does not drop its flight and resumes at its commanded velocity on the first ready
+order so 0.2.0-dev.33.28–33.31 callers do not drop their flight and resume at their commanded velocity on the first ready
 step) and `InspectFlight` keeps reporting the underlying phase. A mod made for mod API 0.2.79 or earlier can't know
 `Suspended`: `ReadFlight` and its rides go on telling it `Airborne` or `Landing` there, with `NotReady`; only the event says
 `Suspended` to every mod. It goes on by itself once the server moves the body again. After
@@ -556,13 +563,6 @@ step) and `InspectFlight` keeps reporting the underlying phase. A mod made for m
 
 **kiln.log says why a flight ended by itself.** One line when it turns to `LostAuthority`, `TimedOut` or `Falling`, or waits and
 goes on, with the reason, the speed, the height and the place.
-
-**A flight that uses only the older calls keeps their rules** (`StartFlight`, `StartMomentumFlight`, `DriveFlight`,
-`InspectFlight`, `LandFlight`), whatever other mods on the server do. Knocked out of the air it is over: `LostAuthority`, also in
-the event, until there is a new lease. A take-off that timed out isn't tried again under the same lease, and a body that
-flew already is stopped in its first step under Kiln. The first `TakeOff`, `DriveFlightVelocity`, `ReadFlight`,
-`CheckLanding` or `Land` of your mod on a flight moves that flight to the newer rules on this page. Listening to the event
-does not. A flight on a ride always has the newer ones.
 
 #### Flying without a rider
 
@@ -668,8 +668,10 @@ seen it in a running game yet.
 ### Movement profiles
 
 `StartFlight(authority)` selects `kiln:hover` and `StartMomentumFlight(authority)` selects `kiln:momentum` in the
-[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's spawned
-run speed and native flight acceleration. They sample the registry when a new flight transition starts.
+[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's own run
+speed and native flight acceleration. They sample the registry when a new flight transition starts. Since 1.0 the run
+speed is the creature's template's: a slowed or hurried body, by a `TopSpeed`, a `SpeedFactor` or a mod's own write,
+takes off with the same limits as any other of its kind.
 
 ```json
 {
@@ -684,14 +686,16 @@ run speed and native flight acceleration. They sample the registry when a new fl
 }
 ```
 
-| Field | Range and default | Mode |
+| Field | Tested range and default | Mode |
 |---|---|---|
 | `accelerationMultiplier` | 0.1–4, default 1. Scales acceleration within 0.5–60 m/s². | Hover and momentum |
 | `deceleration` | 0.1–60 m/s², default 4 | Momentum |
 | `turnRate` | 5–720 degrees/s, default 90 | Momentum |
 
-A flight that takes its limits from the registry is held to 60 m/s horizontal speed, 4 m/s vertical speed and 24 m of
-ascent clearance. A caller's own `FlightProfile` and `FlightMomentum` take any finite value above zero, and
+Any positive finite number is accepted in `kiln:movementProfiles`; values outside the tested ranges warn once, as do
+`WaitActive` outside 0.01–10 s, `FlightBody` outside ±16 m or radius 0.05–8 m, and `Pivot` beyond ±16 m
+([limits](../modding/limits.md#known-to-work-and-above-it)). A flight that takes its limits from the registry is held to 60 m/s horizontal speed, 4 m/s vertical speed and 24 m of
+ascent clearance (warning once when a creature's speed or scaled acceleration hits the fallback clamp). A caller's own `FlightProfile` and `FlightMomentum` take any finite value above zero, and
 `CeilingMetres` also `float.PositiveInfinity` for none (since 0.2.0-dev.33.28). Normal pack precedence applies.
 A later absolute edit wins and an invalid field edit is refused with its entry and field. If the edited pack cannot be
 parsed, the pack loader keeps its last readable version. Removing an override exposes the next valid layer for future

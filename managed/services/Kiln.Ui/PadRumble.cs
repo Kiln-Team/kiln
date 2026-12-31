@@ -105,8 +105,8 @@ public static class PadBackends
 /// <item>Kiln requests a stop while the game window is in the background, when it closes or when Kiln shuts down.
 /// Effects keep their time and resume on focus if still live. Crash cleanup is best effort. A busy or disconnected
 /// controller may miss the stop.</item>
-/// <item>Kiln normally queues writes on the thread pool. If Windows cannot create the work item, the caller performs
-/// the write and may wait for the device. <see cref="State"/> shows what was written last.</item>
+/// <item>Kiln queues writes on the thread pool. If Windows cannot queue a write, Kiln logs it and tries again on
+/// the next change. <see cref="State"/> shows what was written last.</item>
 /// <item>The player's "Controller rumble" setting (Settings, Kiln; off by default, as in the game on PC) is Kiln's own
 /// mapping of the game's vibration sounds (<c>Audio.OnGamepadVibration</c> in Kiln.Audio); it does not gate a mod's
 /// effects. <see cref="GameRumble"/> reads it.</item>
@@ -157,11 +157,13 @@ public static unsafe class PadRumble
     /// <param name="duration">How long, in whole milliseconds (a part of one counts as one); <see cref="TimeSpan.Zero"/>:
     /// until <see cref="Stop"/> (not with <paramref name="fade"/>).</param>
     /// <param name="fade">Both motors fall linearly from the strengths given to 0 over <paramref name="duration"/>.</param>
-    /// <returns>The effect, or the default handle where rumble is not available or Kiln refused it (the mod is unloading).</returns>
+    /// <returns>The effect, or the default handle where rumble is not available or Kiln refused it (the mod is unloading). A
+    /// late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) plays nothing and gets the
+    /// default handle (since 1.0).</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3 or
     /// <see cref="ActiveController"/>; <paramref name="duration"/> is negative; a strength is not a number.</exception>
     /// <exception cref="ArgumentException"><paramref name="fade"/> with a zero <paramref name="duration"/>.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static RumbleHandle Play(int controller, float low, float high, TimeSpan duration, bool fade = false)
     {
         if (controller != ActiveController)
@@ -185,7 +187,10 @@ public static unsafe class PadRumble
             Flags = fade ? UiNative.RumbleFade : 0,
         };
         var handle = 0UL;
-        var mod = UiModCalls.Caller ?? ModAttribution.Calling("PadRumble.Play", Assembly.GetCallingAssembly());
+        var calling = Assembly.GetCallingAssembly();
+        if (!UiModCalls.TryThreadsMod("PadRumble.Play", out var mod)) return default;  // a late call plays nothing, not even as Kiln's own
+        mod ??= ModAttribution.Calling("PadRumble.Play", calling);
+        if (UiModCalls.Late("PadRumble.Play", mod)) return default;
         if (mod is not null && !Watch(mod)) return default;
         var rc = UiNative.Input->RumblePlay(UiModCalls.OwnerId(mod), &r, &handle);
         if (rc != UiNative.Ok) return default;
@@ -206,12 +211,16 @@ public static unsafe class PadRumble
         return UiNative.Input->RumbleStop(effect.Value) == UiNative.Ok;
     }
 
-    /// <summary>Ends every effect the calling mod plays; how many. Any thread.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    /// <summary>Ends every effect the calling mod plays; how many. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// ends nothing, not even Kiln's own effects, and answers 0 (since 1.0). Any thread.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static int StopAll()
     {
         if (!UiNative.InputHasRumble) return 0;
-        var mod = UiModCalls.Caller ?? ModAttribution.Calling("PadRumble.StopAll", Assembly.GetCallingAssembly());
+        var calling = Assembly.GetCallingAssembly();
+        if (!ModContext.TryCaller("PadRumble.StopAll", out var mod)) return 0;
+        mod ??= ModAttribution.Calling("PadRumble.StopAll", calling);
+        if (ModContext.LateCall("PadRumble.StopAll", mod)) return 0;
         return (int)UiNative.Input->RumbleStopOwner(UiModCalls.OwnerId(mod));
     }
 
@@ -296,18 +305,25 @@ public static unsafe class PadRumble
 
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>Stop the calling mod's effects on retirement, including effects started off the tick thread.</summary>
-    private static bool Watch(ModContext mod)
+    /// <summary>Makes the rumble and trigger effects of this mod end when it unloads, whatever thread started them. False: the
+    /// mod is already unloading.</summary>
+    internal static bool Watch(ModContext mod)
     {
         if (mod.Unloading || !mod.Alive) return false;
         lock (Watched)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
-                {
-                    if (UiNative.InputHasRumble) UiNative.Input->RumbleStopOwner(mod.Owner);
-                    lock (Watched) Watched.Remove(mod);
-                };
+            // a mod that is gone gets no subscription (it would never run): its caller plays nothing
+            if (!Watched.Contains(mod))
+            {
+                if (!mod.TryOnRetiring(() =>
+                    {
+                        if (UiNative.InputHasRumble) UiNative.Input->RumbleStopOwner(mod.Owner);
+                        if (UiNative.InputHasTriggers) UiNative.Input->TriggerStopOwner(mod.Owner);
+                        lock (Watched) Watched.Remove(mod);
+                    }))
+                    return false;
+                Watched.Add(mod);
+            }
             if (mod.Alive && !mod.Unloading) return true;
             if (!mod.Alive) Watched.Remove(mod);  // retirement may have already taken its callback snapshot
             return false;

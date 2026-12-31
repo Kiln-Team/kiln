@@ -47,7 +47,7 @@ public sealed class ConfigLocksWireTests
     }
 
     [Theory]
-    [InlineData(1300, 20)]  // more configs than a client before 0.2.0-dev.33.45 reads of one message
+    [InlineData(1300, 20)]  // more configs than a client before 1.0.2 reads of one message
     [InlineData(200, 5000)] // more bytes than one message holds
     public void Synced_configs_over_one_message_go_out_in_parts(int count, int bytes)
     {

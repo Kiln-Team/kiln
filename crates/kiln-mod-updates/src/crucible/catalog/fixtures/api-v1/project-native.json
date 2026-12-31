@@ -1,0 +1,123 @@
+{
+  "id": "prj_qtkjdncrhfbo3smxigyl4czu7h",
+  "slug": "fogline-compass",
+  "url": "https://kiln.nexus/mods/fogline-compass",
+  "title": "Fogline Compass",
+  "summary": "A compass strip with markers for your own pins.",
+  "icon": "https://cdn.frostdev.io/im/051c27b8b33332e1889a3865b9a6951c8cb6f89ea36c81484172ea8c6afcbcea",
+  "cover": {
+    "thumb": "https://cdn.frostdev.io/im/c1b7f97d87c79ebf948fcce40ce7d10d29e643d05a38f7d0be03ca27c4ad10ad",
+    "width": 1920,
+    "height": 1080
+  },
+  "owner": {
+    "id": "10000000000000001",
+    "name": "Emberline",
+    "avatarUrl": null
+  },
+  "team": null,
+  "kinds": [
+    {
+      "id": "native",
+      "label": "Native mod",
+      "needs": "Runs native code inside the game"
+    }
+  ],
+  "sides": [
+    "client"
+  ],
+  "categories": [
+    "ui"
+  ],
+  "adult": false,
+  "downloads": 5933,
+  "published": "2026-11-07T12:00:00.000Z",
+  "updated": "2026-12-13T09:30:00.000Z",
+  "latest": {
+    "id": "mv_23qlmslj4yimep4f3rnn4t5xeo",
+    "version": "1.2.0",
+    "channel": "release",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "compat": {
+      "state": "verified"
+    }
+  },
+  "upvotes": 8,
+  "comments": 4,
+  "lang": "en",
+  "body": "## Fogline Compass\n\nA compass strip with markers for your own pins.\n\n- Works in single player and on servers.\n- Settings in the Kiln menu.\n\n**Thanks** to everyone who tested.",
+  "images": [
+    {
+      "id": "img_q3zreavldxfcjxpyv3wstjsfpa",
+      "url": "https://cdn.frostdev.io/im/a5c61cf09cd3f1dd750f6e45061cbed75be69c775cdf1258bbc9d0c1ae69c337",
+      "thumb": "https://cdn.frostdev.io/im/c1b7f97d87c79ebf948fcce40ce7d10d29e643d05a38f7d0be03ca27c4ad10ad",
+      "width": 1920,
+      "height": 1080,
+      "caption": "In the hall at night"
+    },
+    {
+      "id": "img_4ceak2hqtywrge2lhtzcsvm25v",
+      "url": "https://cdn.frostdev.io/im/dfb5c42d34ef142367f8a1b9edaa5156138e03164a941ec7c4c0e1cddbafc2fe",
+      "thumb": "https://cdn.frostdev.io/im/5bc4660a54c499d45c69552a2df9a2446017d6c9c88efbd76ac7f2653ef3f033",
+      "width": 1920,
+      "height": 1080,
+      "caption": null
+    }
+  ],
+  "banner": null,
+  "links": {
+    "source": "https://example.org/source",
+    "issues": "https://example.org/issues",
+    "wiki": null,
+    "discord": null,
+    "donate": null,
+    "homepage": null
+  },
+  "licence": {
+    "spdx": "MIT",
+    "name": "MIT",
+    "url": null
+  },
+  "members": [
+    {
+      "user": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "role": "owner",
+      "credit": "code"
+    },
+    {
+      "user": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "role": "maintainer",
+      "credit": "art"
+    }
+  ],
+  "latestRelease": {
+    "id": "mv_23qlmslj4yimep4f3rnn4t5xeo",
+    "version": "1.2.0",
+    "channel": "release",
+    "published": "2026-12-13T09:30:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "client",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-12T21:12:30.000Z"
+    }
+  },
+  "latestBeta": null,
+  "created": "2026-11-06T12:00:00.000Z"
+}

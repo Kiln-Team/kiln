@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Appearance (KILNX037): the split between the game's CharacterSetup and Kiln's look overlay, the overlay carried with the
+// Appearance: the split between the game's CharacterSetup and Kiln's look overlay, the overlay carried with the
 // character and drawn through kiln.visuals, and CharacterLookChanging / Changed at a join, at the barber and on Set.
 using Kiln;
 using Xunit;
@@ -1160,7 +1160,7 @@ public sealed class AppearanceTests : IDisposable
     /// <summary>The host's own player opens the barber (CharacterEditor on this host, with the editor's test host).</summary>
     private static CharacterEditorTests.FakeEditorHost OpenHostedBarber(CharacterLook look)
     {
-        // the host applies a queued draft only for its own player, connection, character and world (as PresetPartsTests' hosts)
+        // 1.0: the host applies a queued draft only for its own player, connection, character and world (as PresetPartsTests' hosts)
         var editor = new CharacterEditorTests.FakeEditorHost
         {
             IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, ApplyOnHost = true,
@@ -1190,7 +1190,7 @@ public sealed class AppearanceTests : IDisposable
     /// then CharacterEditorRuntime's service tick).</summary>
     private static bool HandOver(CharacterEditorTests.FakeEditorHost editor)
     {
-        CharacterEditorRuntime.OnServiceTick(default);  // the finished draft is handed over (and applied) on the service tick
+        CharacterEditorRuntime.OnServiceTick(default);  // 1.0: the finished draft is handed over (and applied) on the service tick
         Assert.Single(editor.AppliedBarberOverlays);
         return editor.LastBarberApply == true;
     }
@@ -1217,7 +1217,7 @@ public sealed class AppearanceTests : IDisposable
 
     /// <summary>The ways a tile the player picked reaches the host in a mod's draft: copied from CurrentLook (alone, with a
     /// part, through a second copy), or picked in the game's list after the mod drafted. The game's half comes before the
-    /// hand-over or after the draft is decided. (More in PresetPartsTests' draft-without-a-preset tests.)</summary>
+    /// hand-over or after the draft is decided. (1.0's own cases are PresetPartsTests' draft-without-a-preset tests.)</summary>
     public static TheoryData<string, bool, bool, bool> PickedTiles()
     {
         var data = new TheoryData<string, bool, bool, bool>();
@@ -1273,7 +1273,7 @@ public sealed class AppearanceTests : IDisposable
             Assert.Equal(new LookItemRef(Locked), Current().Part(slot));
             // A mod that sets the style itself gives it: that is the mod's choice, not the player's pick.
             if (grant) CharacterEditor.SetDraft(Current().WithPart(slot, new(Locked)));
-            // the game's half and the draft are one decision, made when both are in: one Barber change in all.
+            // 1.0: the game's half and the draft are one decision, made when both are in: one Barber change in all.
             _changing.Clear();
             Finish(editor);
             if (gameFirst) GameHalf(editor);
@@ -1323,8 +1323,8 @@ public sealed class AppearanceTests : IDisposable
             Finish(editor);
             if (gameFirst)
             {
-                // (StagedBarberGame): the game's half waits for the draft, so Braid stays on until the one decision.
-                // (Before 33.42 the game's half is its own change and shows the locked style's game style first.)
+                // 1.0 (StagedBarberGame): the game's half waits for the draft, so Braid stays on until the one decision.
+                // (On 33.x the game's half is its own change and shows the locked style's game style first.)
                 GameHalf(editor);
                 Assert.Equal(new LookItemRef(ModLooksTests.Braid), Appearance.Of(P)!.Hair);
             }
@@ -1391,5 +1391,17 @@ public sealed class AppearanceTests : IDisposable
             Assert.DoesNotContain(_host.Logs, l => l.Contains("put back", StringComparison.Ordinal));
         }
         finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Fact]
+    public void A_look_this_game_cannot_read_is_unknown_never_a_made_up_one()
+    {
+        var look = Preset().Look;
+        Assert.Equal(look, Appearance.Seen(true, Component(look)));
+        Assert.Equal(look.Voice, Appearance.Seen(true, Component(look))!.Voice);
+        Assert.Null(Appearance.Seen(false, Component(look)));                       // not here, or not read
+        Assert.Null(Appearance.Seen(true, new byte[CharacterLook.ComponentSize]));  // not set up yet
+        Assert.Null(Appearance.Seen(true, new byte[8]));
+        Assert.Null(Appearance.ClientOf(default));
     }
 }

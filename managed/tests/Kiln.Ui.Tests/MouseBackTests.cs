@@ -11,7 +11,6 @@ using System.Runtime.InteropServices;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033
 
 namespace Kiln.MouseBackTests;
 
@@ -307,8 +306,10 @@ public sealed unsafe class MouseBackTests : IDisposable
         // Mouse4 arrives on the window thread BEFORE Frame N+1's Tick runs: it must bind Mouse4 (not cancel/Back).
         Assert.True(SendKey(0x05));
         SendKey(0x05, down: false);
-        Assert.Equal("Mouse4", binding.Key.ToString());
+        Assert.Equal("F2", binding.Key.ToString());  // asked first
         Assert.False(page.Capture.Armed);
+        page.Answer(true);
+        Assert.Equal("Mouse4", binding.Key.ToString());
 
         // On Frame N+1 Tick, _holdFrames started by StartCapture still calls ctx.HoldKeys() so ShellKeys never backs out.
         page.Tick(ctx);
@@ -354,6 +355,7 @@ public sealed unsafe class MouseBackTests : IDisposable
         Remapping.SetValue(null, binding.Id);
         Assert.True(SendKey(0x05));
         SendKey(0x05, down: false);
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Mouse4", binding.Key.ToString());
         Assert.Null(Remapping.GetValue(null));
     }
@@ -691,6 +693,7 @@ public sealed unsafe class MouseBackTests : IDisposable
             page.StartCapture(action, KeyDevice.Keyboard);
             Assert.True(SendKey(0x06));
             SendKey(0x06, down: false);
+            page.Answer(true);
             Assert.Equal("Mouse5", binding.Key.ToString());
             var keyCtx = new ShellPageContext(new ShellNav());
             page.Tick(keyCtx);

@@ -15,7 +15,7 @@ namespace DocSnippets.docs_services_pets_2
     {
         public async Task Run()
         {
-#line 178 "docs/kiln/services/pets.md"
+#line 181 "docs/kiln/services/pets.md"
 
 
 if (!Capabilities.Is(Pets.RecordsCapability)) return;   // records are kept on the server only
@@ -42,7 +42,7 @@ namespace DocSnippets.docs_services_pets_3
     {
         public async Task Run()
         {
-#line 258 "docs/kiln/services/pets.md"
+#line 261 "docs/kiln/services/pets.md"
 if (!Capabilities.Is(Pets.RecordsCapability)) return;
 if (!Capabilities.Is(Pets.SummonCapability)) return;
 // a wild horse the owner has just won over: it stays where it is and is theirs
@@ -70,7 +70,7 @@ namespace DocSnippets.docs_services_pets_4
     {
         public async Task Run()
         {
-#line 314 "docs/kiln/services/pets.md"
+#line 317 "docs/kiln/services/pets.md"
 if (!Capabilities.Is(Pets.SummonCapability)) return;
 PetResult r = await Pets.SetFree(player, pet, PetRequest.New());
 if (!r.Ok) Log.Info($"not set free: {r.Reason}");
@@ -86,12 +86,27 @@ namespace DocSnippets.docs_services_pets_5
     {
         public async Task Run()
         {
-#line 391 "docs/kiln/services/pets.md"
+#line 394 "docs/kiln/services/pets.md"
 Events.On<PetOrderStateChangedEvent>(e =>
 {
     if (e.Change.After.OrderState == PetOrderState.CarriedOut) Log.Info($"{e.Change.After.DisplayName} does what it was told");
 });
 #line default
         }
+    }
+}
+
+namespace DocSnippets.docs_services_pets_8
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 855 "docs/kiln/services/pets.md"
+[Subscribe]
+private void OnRequest(GateRequestEvent e)
+{
+    if (e.Registry == "petState" && e.Kind == GateRequestKind.Action && e.Field == "summon" && e.TargetsSender)
+        e.Accept();
+}
+#line default
     }
 }

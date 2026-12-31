@@ -29,11 +29,11 @@ A part is a block of its own. Write it inline, define it once and share the hand
 
 | Part | Fields | Premades |
 |---|---|---|
-| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts), `Carry` (how it is carried, since 0.2.0-dev.33.28) | |
+| `VisualBlock` | `Like` (an item's whole look), `Model`, `Icon`, `Dropped` (the model it lies on the ground as; unset: a `Model` of your own lies there as itself, since dev.27, and an `item:` model or `Like` as that item does), `Tint`, `Vfx`, `Animated` (a held model with moving parts; on a glider, [its wing](#a-gliders-wing); on a container or a door, its [lid or swing](world-blocks.md#a-lid-and-a-door-of-your-own)), `Carry` (how it is carried, since 0.2.0-dev.33.28) | |
 | `WeaponStats` | `Level`, `Power`, `Rarity`, `Damage`, `Block`, `StaminaCost`; since 0.2.0-dev.32.37 `Bonus`, `Overcharge`, `DrawTime`, `ChargeTime`, `FireTime`, `ArrowSpeed`, `ParryPower`, `AttackSpeed`, `ExtraArrows` ([Weapon numbers](#weapon-numbers)) | |
 | `ArmorStats` | `Level`, `Rarity`, `Physical`, `Magical`, `Resist`, `Bonus` | |
 | `WeaponClass` | `Visual`, `Stats`, `Perks`; in JSON `like` | `Sword`, `Axe`, `Mace`, `Greatsword`, `Greataxe`, `Hammer`, `Daggers`, `Bow`, `Staff`, `Shield`, `Wand` |
-| `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring` |
+| `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring`; since 1.0 `Cloak` ([a cloak](cosmetics.md#a-cloak)) |
 | `ArmorSet` | a look per slot: a `VisualBlock` or a `WornLook` | `Warrior`, `Mage`, `Ranger` |
 | `WornLook` | a model on the body and an optional [effect on the wearer](cosmetics.md#an-effect-on-the-wearer) with `Vfx` since 0.2.0-dev.33.42 | |
 | `OnHitBlock` | `Effects`, `Vfx` | |
@@ -97,9 +97,48 @@ Visual = new VisualBlock { Model = emberModel, Animated = new AnimatedModel { Mo
 - Kiln makes a template of the item's own, `<mod>.<item>.moving`, from one of the game's staffs (a skinned model with a graph already), with the model, the graph and the look's `Vfx` on the model's root at its `Offset` (no `Vfx`: none, not the staff's), and the item holds it. The look's rigid `Model` is set on the item as for any look (a weapon's `equipment.equipmentEntityModelSetup.model`) and is the stand-in below; the icon and the model lying on the ground are the look's `Icon` and `Dropped` as for any look; without `Dropped`, a rigid `Model` of the mod's own lies on the ground as itself (dev.27), and with neither, the class's own (read back in the lab before dev.27: `iconModel` stays the starter's). The rigid `.held` template above is not made.
 - The hand is the class's own: when content is ready Kiln reads the slot of the visual template of the item's starter (a sword's right hand, a hammer's or a bow's left, a shield's arm) and puts the template there. A starter held in no hand is reported by block, and the model then stays in the staff's right hand.
 - **Daggers** have a parent copied from the game's dual daggers and a moving child in each hand, `<mod>.<item>.moving.r` and `.moving.l`. `LeftModel` and `LeftGraph` are the left one's. If omitted, the left hand uses `Model` and `Graph` too. Both children take the look's `Vfx` unless its slot selects one hand. Kiln reads which child goes in which hand from the starter's pair when content is ready. `LeftModel` on any other class is refused.
-- It is for what a player holds (a weapon, a wand, a tool), and asks `clients: mod`. A prop, a station or a piece of furniture refuses it (`visual.animated`). Refused by field: a model without a graph or a graph without a model, a name that is no GUID and no cook step's name, a left half without the other part, an animated look on something not held.
+- This is what it does for what a player holds (a weapon, a wand, a tool), and it asks `clients: mod`. On a container or a door it is the lid that opens or the door that swings: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). On a glider it is [the wing](#a-gliders-wing), which needs no graph. A prop, a station, a bed or a seat refuses it (`visual.animated`). Refused by field: a model without a graph or a graph without a model, a name that is no GUID and no cook step's name, a left half without the other part, an animated look on something not held.
 - Every machine has the template under the same GUID, cooked or not, and the item always holds it: a server spawns the held entity from it. Where the moving model or its graph is not served on that machine (not cooked there), the template stands in with the look's rigid model (with none, the `Like` item's or the class's own) and no graph of its own, so that player sees the rigid weapon in the same hand with the same VFX: see [models.md](models.md), "On a dedicated server". Each machine keeps its own model and graph for this template, the content sync leaving those two fields out; the rest of it (the hand, the VFX) syncs as any clone's.
 - Not seen in a game yet: that the template moves in the hand, in the class's hand, with its VFX where the offset says, and for daggers one in each hand.
+
+### A glider's wing
+
+Since 1.0. A glider is never held: while a player glides, the game spawns the wing the item names, a skinned model with the animation graph that poses it. `VisualBlock.Animated` gives a glider block a wing model of your own:
+
+```csharp
+Blocks.Define("drake-glider", new ItemBlock
+{
+    Name = "Drake Glider",
+    Tool = new ToolBlock { Harvests = ToolClass.Glider },
+    // "drake_wing": the model step of assets/cook.json; "item:" shows the game's own glider on the ground
+    Visual = new VisualBlock { Model = "item:Tool_Glider_T3", Animated = new AnimatedModel { Model = "drake_wing" } },
+});
+```
+```jsonc
+"items": { "drake-glider": { "name": "Drake Glider", "tool": { "harvests": "glider" }, "visual": { "animated": { "model": "drake_wing" } } } }
+```
+
+What each part of the look does on a glider:
+
+| Field | On a glider |
+|---|---|
+| `Animated.Model` | The wing, in flight. Kiln copies the starter's wing (`Tool_Glider_T1`'s) as `<mod>.<item>.wing`, puts your model on it and points the item's `equipment.placedEntity` at the copy. Flight, trail and sounds stay the starter's |
+| `Animated.Graph` | May be left out: the starter's graph poses your model. Give one only with a skeleton of your own ([animations.md](animations.md)) |
+| `Like` | Another glider, of the game or a block of yours: its icon, its model on the ground and its wing. Something that is no glider gives the first two, and a warning says that the wing stays the starter's. Beside `Animated`, `Like` gives the icon and the model on the ground only |
+| `Model`, `Dropped`, `Icon` | As on any item: what lies on the ground, and the icon. `Model` never changes the wing; without `Animated` a warning says so ([KL316](lint.md#kl316-look-ground-only) says it before you start the game) |
+| `Vfx` | An effect at the wing's root, with its `Offset`. With `Like` alone the copy keeps the chosen game wing's streaks and sound. With `Animated` it uses the starter's wing and your model |
+
+**Cook the wing on the glider's own skeleton.** The game poses a model only if its skeleton is the one the graph moves. `kiln skeleton glider` writes the bones as they stand in flight, with the player in place, to model on; [models.md](models.md#a-gliders-wing) goes from there to the cook step. When content is ready on a player's game, Kiln compares the two and warns with the skeleton to use. It never refuses the block.
+
+- `Animated` asks for `clients: mod`, as every model of your own does: a player without the mod is refused at join. `Like` and `Vfx` ask no more than the item itself.
+- A dedicated server has no models and needs none. Its copy keeps the starter's wing, and it says nothing about it. A player's game on which the model isn't cooked shows the starter's wing. The content sync leaves each machine its own model and graph.
+- `tweak` wins, as everywhere: a block that sets `equipment.placedEntity` itself keeps that wing.
+- `GliderWing.Set` ([a player's body](player-body.md#turn-a-glider)) and `VisualOverride.Show(VisualSlot.Glider, item)` use the wing the item names, so they work with yours.
+- If the mod is removed, the item becomes a stand-in like any other item of a mod. The wing exists only in flight, so nothing of it is in the save.
+- For a wing that players show over the glider they wear, without stats of its own, make a [cosmetic glider](cosmetics.md#a-cosmetic-glider).
+- To read it back: `Content.ItemData.Get("<mod>.<item>")` has `equipment.placedEntity`, and `Content.Templates.Get("<mod>.<item>.wing")` has `ModelResource.model`. The `wing` entry in the block report says what was made.
+- The wing's program draws its streaks. There is no setting to change or disable them independently.
+- Seen in a real game (0.2.0-dev.33.39) by the player who flies: a skinned wing of a mod's own on a copy of the first glider's wing, moving with the flight. The copy a block makes by itself and another player's view still need a game check.
 
 ## Blocks
 | Block | Fields |
@@ -111,6 +150,20 @@ Visual = new VisualBlock { Model = emberModel, Animated = new AnimatedModel { Mo
 | `StationBlock` | `Kind`, `Visual`, `Recipe`, `Loot`, and more: [world-blocks.md](world-blocks.md) |
 
 All take `Name`, `Description` and `Was` (the name before a rename: ids come from the oldest name, so saves keep it).
+
+### The class of an item (since Kiln 1.0)
+
+`WeaponBlock`, `WandBlock`, `ArmorBlock` and `CosmeticBlock` take `ItemClass` (JSON `"itemClass"`): `none`, `warrior`, `mage` or
+`ranger`. It says whose item it is, and mods read it as `Items.ClassOf(id)`. The game uses it for item lists and what the
+screen shows; it changes no number and stops nobody from using the item. A weapon's `Class` is something else, the kind of weapon.
+
+```json
+{ "armor": { "ember-robe": { "name": "Ember Robe", "slot": "chest", "itemClass": "mage" } } }
+```
+
+Left out, the item keeps the class of the game item it is made from. For a cosmetic that is always none, because the game names no
+class for its vanity pieces. A 0.2.0-dev.33.x Kiln refuses `"itemClass"` in JSON as an unknown
+field, so state it only in a mod that needs Kiln 1.0.
 
 An item's kind follows from what you fill in: `Tool` makes a tool, `Ammo` an arrow, `Feeds` food, `Heals` or `OnUse` a potion, anything else a material. Say `Kind` to be explicit; a field the kind has no use for is an error. A water container is always named: `ItemKind.WateringCan` or `ItemKind.WaterPouch` (`"watering-can"`, `"water-pouch"`). The kinds are these premades only: an item that starts from a game item you choose is `Content.Items.Register`'s ([content.md](../services/content.md), "New items and recipes").
 
@@ -124,7 +177,7 @@ An item's kind follows from what you fill in: `Tool` makes a tool, `Ammo` an arr
 | `Axe` (`wood`), `Pickaxe` (`stone`) | The game's axe and pickaxe | `Power` (wood, stone damage; the rest scales along), `StaminaCost`, `BreaksInto` |
 | `Rake` (`rake`) | Flattens the ground where it aims, in a base | `Power` (flattening strength: the game's rakes 500, 1000), `Range` (metres, the box the cursor shows too; 3), `StaminaCost`, `BreaksInto` |
 | `Sieve` (`sieve`) | The game's mining sieve | `Power` (stone damage), `StaminaCost`, `BreaksInto` |
-| `Glider` (`glider`), `GrapplingHook` (`grappling-hook`) | In their own slots | `StaminaCost`; a hook's `Range` (13.5) |
+| `Glider` (`glider`), `GrapplingHook` (`grappling-hook`) | In their own slots; a glider can have [a wing of your own](#a-gliders-wing) | `StaminaCost`; a hook's `Range` (13.5) |
 | `FishingRod` (`fishing-rod`) | The game's simple rod | `Fishing` (`Strength` 1, `Endurance` 30, the tooltip's numbers) |
 | `Torch` (`torch`) | Held, it lights and burns down | `Durability` (seconds it burns while held, the tooltip's Duration: 600), `BreaksInto` |
 
@@ -270,11 +323,11 @@ A bonus applies at the next equip or hotbar switch; a revert, the mod's unload o
 | Tooltip rows | The list is written from what the block says, so a starter's rows don't show. |
 | Stack sizes | The kind's own, unless you say. A tool or a water container has an item entity and does not stack. |
 | A water container's water | Lives in the item's own entity, made from a template every can of the game shares (`Pide_Fuel_Watering_Can`). `Holds` clones that template with its `FuelSetup.maxFuelCharges` and points the new item at the clone, so the game's cans keep 100. |
-| `clients` | `kiln` for all of this. A PNG icon or a model of your own needs `mod`, and a block that needs more than the manifest says is refused at load. |
+| `clients` | `kiln` for all of this, with a PNG icon of your own too (since 1.0): a player without the mod sees the icon of the item in `Like`, else of the game item the block starts from ([blocks.md](blocks.md#a-png-icon-of-your-own)). A model of your own needs `mod`, and a block that needs more than the manifest says is refused at load. |
 
 Kiln checks the numbers these formulas use against the game's `keen::BalancingTable` when content is ready, and warns if an update changed them.
 
-`Loot.Rolled` opts out of the crafted-item rule, for loot gear that scales with its area. It refuses a recipe, whose tooltip would then be wrong.
+`item.Loot.Rolled` opts out of the crafted-item rule, for loot gear that scales with its area. It refuses a recipe, whose tooltip would then be wrong.
 
 ## Loot tables
 A loot table is a list of what can drop. A creature names it in `Drops`, and code can roll it.
@@ -312,7 +365,7 @@ Blocks.Define("ember-scavenger", new CreatureBlock { Body = Bodies.Vukah, Drops 
 - **For code**, the handle rolls it: `cache.Roll(random)` gives the stacks and touches nothing; `await cache.Drop(position)` drops them as pickups; `await cache.Give(chest)` puts them into an inventory through `Items.Give`. A seeded `Random` makes a roll repeat.
 - **The world's Loot Amount** setting does not scale it.
 - **Pickups** are the game's generic pickup (`Spawn.Item`), and the game does not save them. The lab reads them back on the server; how they look and fall in a player's game is not checked yet.
-- **The game's own tables.** To put an item into a table the game already has, use `Loot.Tables` on the item (`DropPlace`: a table GUID or glob, or `DropsLike`, every table that drops that item). Up to 0.2.0-dev.19 `DropPlace` was called `LootTableBlock`: C# that still writes `new LootTableBlock { DropsLike = ... }` there stops at build with error CS0619 saying so. The JSON (`loot.tables`) did not change.
+- **The game's own tables.** To put an item into a table the game already has, use `item.Loot.Tables` on the item (`DropPlace`: a table GUID or glob, or `DropsLike`, every table that drops that item). Up to 0.2.0-dev.19 `DropPlace` was called `LootTableBlock`: C# that still writes `new LootTableBlock { DropsLike = ... }` there stops at build with error CS0619 saying so. The JSON (`loot.tables`) did not change.
 - **Mistakes.** An empty table, `Pick = One` with every weight 0 (or weights too large to add up), a chance outside 0 to 1, a `countMax` under `countMin`, a block that is no item or no table: refused at load, by block and field. An item name that is nobody's is said once content is ready: `block loottable x, entries[1].item: this game build's data has no item named "No_Such_Item" (game build 26430625; a newer or older game build may have it)` (`drops.entries[1].item` in a table written in a creature). The rest of the table still rolls.
 - **`clients`.** A table asks nothing of players' games. The items in it ask what they ask.
 
@@ -425,7 +478,7 @@ Blocks.Define("ember-charcoal", new RecipeBlock
   "recipes": { "ember-charcoal": { "output": "Material_T1_Charcoal", "makes": 2, "station": "0x4da88f73",
       "needs": { "ember-shard": 2, "Material_T1_Wood_Logs": 1 } } } }
 ```
-The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), or a station block of this mod, by name or handle. A workshop of a station of your own needs `Seconds`, as for any recipe. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
+The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), `"gem-forge"` (`Stations.GemForge`, since 1.0: [the game's Gem Forges](../services/stations.md#recipes-at-the-gem-forge-since-10)), a station block, or (since 1.0) a villager block ([npc-blocks.md](npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10)) by name or handle. A timed station with a workshop of its own needs `Seconds`; crafting at a manual bench or villager is instant. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
 
 - A game recipe for the same item stays. This is another one, registered beside it (read back from the game's recipe registry; the workbench screen in a player's game is not checked yet).
 - `clients` is `kiln`: Kiln clients get the recipe from the server.
@@ -449,12 +502,22 @@ Blocks.Define("make-staff", new RecipeBlock
     "menuGroup": "0xbddd74e6/8c91ca52-be38-468c-ae74-bc6a5ffab28e" } }
 ```
 - The tab's workshop is the recipe's station: a tab of another menu is refused by field (`"hand"` is workshop `0x00000000`, `CraftingGroups.Hand`). A
-  station of your own has a menu of its own, without the game's tabs, so its recipes refuse `MenuGroup`.
+  station of your own has a menu of its own, without the game's tabs, so its recipes refuse `MenuGroup`. The Gem Forge's menu has the Workbench's tabs (`CraftingGroups.Workbench`).
 - When a player's game has no such tab (a game update moved it), the recipe is listed where Kiln would put it, and its definition says why in its
   warnings (`NewContent.Definitions`) and in kiln.log.
 
 ### A recipe players unlock (since 0.2.0-dev.33.28)
-A recipe is in every player's menu. With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
+By default (`Unlock = "always"`) a recipe follows the game's rule for recipes without a requirement: a player's menu lists it once their game
+counts one of its ingredients as known, which for most raw materials means having picked one up. Other choices:
+
+| `"unlock"` | The player's menu lists it |
+|---|---|
+| `"always"` (the default) | once their game knows one of the ingredients (see above) |
+| `"start"` (since 1.0) | from the start, whatever they have picked up |
+| `"knowledge:<name>"` | once they have that knowledge |
+| `"pickup:<item>"`, `"pickup:a,b"` (since 1.0) | once they have picked up that item, or any of them |
+
+With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
 the game's own recipes have, so the menu follows it the way it follows theirs. The knowledge is one the mod's `quests/*.json` declares under
 `"knowledge"`; give it with `Knowledge.Grant(player, "my-mod:horn_made")` or a quest's or a dialogue's action.
 
@@ -479,6 +542,12 @@ Blocks.Define("make-war-saddle", new RecipeBlock
   it opens the recipe for everyone.
 - `clients` is `mod` for a knowledge of the mod's own: every player's game builds the knowledge from the mod.
 - A name that no quests file declares is reported when content is ready: nobody gets that recipe.
+
+**Pickups (since 1.0).** `Unlock = "pickup:Material_T1_Stone"` (or `"pickup:Material_T1_Stone,Material_T1_Twigs"`; your own items by their
+block names too) lists the recipe for a player who has picked up one of those items at least once. It is the game's own record of what a
+character has found, so it counts items found before the mod was installed, and it stays after the item is gone from the bag. With several
+items the player's game looks for the one they have, a moment after the first pickup of it. An item of your own counts from the start of the
+game after the one that first registered it (Kiln writes the game's record for it at start).
 
 ### Ids of another loader (since 0.2.0-dev.30.5, mod API 0.2.14)
 An item or recipe takes its GUID from the mod id and the block's name. A mod that takes over items another loader made keeps that loader's GUID
@@ -705,7 +774,7 @@ A client receiving server content checks the generation's registration and anima
 - The jump attack's follow-up to the plunge, and every other slot's follow-ups, stay the game's unless a move's `FollowUps` routes them ([Follow-ups](#follow-ups)): by themselves only the primary and heavy chains are linked to each other.
 - A move whose only change could not be made (a name that cannot be looked up) still plays its clone, which is the class's sequence unchanged.
 - A second cast of a mod's wand state started before the first has ended continues its clip rather than restarting it (player-anim's limit, [animations.md](animations.md) "Limits").
-- Capabilities: `blocks.weapon_moves` (moves, and `animation` and `hitAt` on a wand's moves and a spell's cast) needs kiln.gamedata; `blocks.animated_held` (`VisualBlock.Animated`) needs kiln.gamedata and kiln.assets. Item blocks report both rows when the first of them compiles: a row a managed service registers exists only after the service is first used, so a manifest's `features` cannot require it; check `Capabilities.Is` at run time.
+- Capabilities: `blocks.weapon_moves` (moves, and `animation` and `hitAt` on a wand's moves and a spell's cast) needs kiln.gamedata; `blocks.animated_held` (`VisualBlock.Animated` on what a player holds) and `blocks.animated_furniture` (the same on a chest or a door) need kiln.gamedata and kiln.assets. Item blocks report these rows when the first of them compiles: a row a managed service registers exists only after the service is first used, so a manifest's `features` cannot require it; check `Capabilities.Is` at run time.
 
 ## Mistakes
 A wrong block registers nothing, and the message names the block and the field. The file's other blocks still load.

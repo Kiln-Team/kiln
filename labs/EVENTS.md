@@ -53,7 +53,7 @@ What to know when a scenario counts events:
 | `world.saved` | `revision` | agent, log | the world file was written |
 | `mark` | `name` | agent, runner | a scenario's own mark (`do = "mark"`) |
 | `fault` | `mod`, `text` | agent, log | Kiln caught a fault. The runner counts them for every scenario |
-| `server.ended` | `code` | runner | the server's process is gone |
+| `server.ended` | `code`, `how` | runner | the process exited on request (`stop`), on its own (`itself`), after a timeout (`forced`) or by request to kill it (`kill`) |
 | `driver.ended` | `code`, `file`, `ran`, `fault` | runner | the program of `old_driver` is over; `file` has what it printed, `fault` what the machine did wrong meanwhile |
 
 `hit.done` does not depend on Kiln's own hit events: it is there to notice when those are lost. The agent reads it from the game's

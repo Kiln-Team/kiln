@@ -1,0 +1,42 @@
+/* kiln.nexus's pieces in the mod list and the update windows (beside ../style.css). */
+.k-site-row.warn > span, .k-site-deck.warn > .deck-note { color: var(--k-warn, var(--k-gold-400)); }
+.k-site-note { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 100%; }
+.k-site-note > p { margin: 0; }
+.k-site-note.warn { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--k-warn, var(--k-gold-400)) 45%, transparent); border-radius: 8px; }
+.k-site-owner { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-block: 4px; }
+.k-site-owner > p { margin: 0; }
+/* beside the open panel a row is narrow: it keeps the words, the panel has the buttons (as ../style.css does) */
+.k-mods.has-detail .k-mod-note .k-site-row .k-link, .k-mods.has-detail .k-mod-note > .k-site-row.warn ~ .k-mi-offer { display: none; }
+
+/* The window of a mod's link (InstallWindow.tsx). */
+.k-mi-install { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.k-mi-install p, .k-mi-install h3, .k-mi-install section { margin: 0; }
+/* what the site says of the mod, apart from what Kiln says: nothing in it draws outside it */
+.k-mi-install-card { display: flex; gap: 12px; align-items: flex-start; flex-shrink: 0; min-width: 0; padding: 12px; overflow: clip; border: 1px solid var(--k-line); border-radius: var(--k-radius-m); }
+.k-mi-install-name { font-size: 18px; line-height: 1.3; font-weight: 600; color: var(--k-text-0); }
+.deck .k-mi-install-name { font-size: 1.5rem; }
+.k-mi-picture { width: 72px; height: 72px; flex: none; object-fit: cover; border-radius: 8px; }
+.k-mi-about { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.k-mi-facts { margin: 4px 0 0; padding-inline-start: 18px; }
+.k-mi-says { font-weight: 600; }
+.k-mi-row { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.k-mi-targets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.k-mi-target { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 12px; border: 1px solid var(--k-line); border-radius: 999px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.k-mi-target.on { border-color: var(--k-gold-400); color: var(--k-gold-400); }
+.k-mi-target:disabled { cursor: default; opacity: .7; }
+.k-mi-install .k-mi-servers { flex-basis: 100%; margin-top: 4px; }
+/* "Stay on this version": words like the window's own, no heading (the new look sets every label in small capitals) */
+.k-mi-stay .k-toggle .k-toggle-text .k-label { font-family: inherit; font-size: inherit; font-weight: 500; line-height: inherit; letter-spacing: 0; text-transform: none; font-variant-caps: normal; }
+/* (as wide as the window: "up" from any button finds it) */
+.deck .k-mi-stay .k-toggle { display: flex; gap: 1rem; min-height: 3rem; }
+/* (takes no room: it lies over the last line that shows) */
+.k-mi-end { position: absolute; bottom: 0; width: 1px; height: 1px; }
+.k-mi-more { position: sticky; bottom: 4px; align-self: center; height: 0; margin-top: -10px; pointer-events: none; opacity: 0; transition: opacity .15s; }
+.k-mi-more.on { opacity: 1; }
+.k-mi-more > svg { display: block; box-sizing: border-box; width: 28px; height: 28px; padding: 4px; transform: translateY(-100%); border: 1px solid var(--k-line-strong); border-radius: 50%; background: var(--k-bg-2); color: var(--k-gold-400); }
+.deck .k-mi-more { margin-top: -1rem; }
+.deck .k-mi-more > svg { width: 2.25rem; height: 2.25rem; }
+.deck .k-mi-target { min-height: 3rem; padding: .25rem 1.25rem; }
+.deck .k-mi-targets { gap: .75rem; }
+.deck-dialog.k-mi-deck.full { width: 100%; max-width: 100%; height: 100%; max-height: 100%; }
+.deck-dialog.k-mi-deck.full .deck-dialog-body { flex: 1 1 auto; min-height: 0; }

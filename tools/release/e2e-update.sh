@@ -285,7 +285,7 @@ beta_scenario() {
   wait_log "$log" "Kiln Launcher $NEW \(pid [0-9]+, Appimage, updates in place\), channel dev," 60
   wait_log "$log" "automatic check \(dev\): up to date" 40
   # Settings > Updates > Channel: Beta (test builds); the dialog's Switch now
-  js "$R" "location.hash = '#/settings';"
+  js "$R" "location.hash = '#/settings/online';"
   sleep 3
   js "$R" "(()=>{const s=document.getElementById('st-upd-channel');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'beta');s.dispatchEvent(new Event('change',{bubbles:true}));})();"
   sleep 2

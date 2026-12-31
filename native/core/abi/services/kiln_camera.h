@@ -3,8 +3,9 @@
  *
  * Three endpoints, each with its own lease domain:
  *  - SERVER_MODE: the server locks a player's stock camera mode for a time. It reaches vanilla clients. Server world.
- *  - LOCAL_VISUAL: a render-only camera for the local player of this client (a path, a follow profile, a lens, a
- *    shake). The player's input camera and aim are never moved. Client world.
+ *  - LOCAL_VISUAL: a visual camera for the local player of this client (a path, a follow profile, a lens, a
+ *    shake). With VISUAL_ONLY the player's input camera and aim are never moved; with AIM_TOO the pose a frame showed
+ *    goes on to the local player's input camera as well (camera.local_aim). Client world.
  *  - REMOTE_VISUAL: the same visual request, sent by the server to a player whose client runs Kiln, through the
  *    transport bridge (bind_transport). Server world.
  *
@@ -28,6 +29,7 @@
  * table is ever called from the render thread. Strings in a result or change are borrowed for the callback.
  *
  * No game pointer crosses this table. The table grows only at its end; check header.size before a later slot.
+ * Since 1.0 (no version bump): lease_info and leases_of (at 88 and 96) read a live lease back.
  */
 #ifndef KILN_CAMERA_H
 #define KILN_CAMERA_H
@@ -44,9 +46,16 @@ typedef uint64_t KilnCameraLease; /* 0 = none. Never reused in a process */
 /* KilnCameraRequest.endpoint */
 enum { KILN_CAMERA_SERVER_MODE = 1, KILN_CAMERA_LOCAL_VISUAL = 2, KILN_CAMERA_REMOTE_VISUAL = 3 };
 /* KilnCameraRequest.parts. MODE stands alone; PATH and PROFILE exclude each other; LENS and SHAKE combine freely. */
-enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16 };
-/* KilnCameraRequest.input_policy. MODE needs STOCK_MODE, a visual part VISUAL_ONLY; AIM_TOO is reserved and refused
- * (KILN_CAMERA_REASON_INPUT_POLICY). */
+enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16, KILN_CAMERA_CLIP = 32,
+       KILN_CAMERA_CUT_ABOVE = 64, KILN_CAMERA_DETAIL_CENTRE = 128, KILN_CAMERA_DETAIL_RADIUS = 256,
+       KILN_CAMERA_CUT_SLOPE = 512 };
+/* KilnCameraRequest.input_policy. MODE needs STOCK_MODE (AIM_TOO there is refused KILN_CAMERA_REASON_INPUT_POLICY: the
+ * stock mode moves the game's own aim already). A visual request takes VISUAL_ONLY (the input camera stays the game's)
+ * or AIM_TOO (since 1.0: the position and rotation a confirmed frame showed become the local player's input camera,
+ * requiring KILN_CAMERA_CAP_LOCAL_AIM on the player's client; without what only sways the picture: a tilt's lean, a
+ * profile's tremble and a kick's push). For a pose, APPLIED and UPDATED also require matching
+ * bytes in the local input at that step's InputMessageCopy. A lens alone needs only frame confirmation. Neither
+ * confirms transmission, server acceptance, prediction or a hit. */
 enum { KILN_CAMERA_VISUAL_ONLY = 0, KILN_CAMERA_STOCK_MODE = 1, KILN_CAMERA_AIM_TOO = 2 };
 /* KilnCameraRequest.lens_source */
 enum { KILN_CAMERA_LENS_NONE = 0, KILN_CAMERA_LENS_CONSTANT = 1, KILN_CAMERA_LENS_KEYS = 2 };
@@ -127,13 +136,17 @@ enum { KILN_CAMERA_MAY_HAVE_APPLIED = 1, KILN_CAMERA_ALREADY_ENDED = 2 };
 #define KILN_CAMERA_CAP_RENDERED_SNAPSHOT (UINT64_C(1) << 5)
 #define KILN_CAMERA_CAP_REMOTE            (UINT64_C(1) << 6)
 #define KILN_CAMERA_CAP_RESOURCE_PROFILE  (UINT64_C(1) << 7) /* reserved: never set by v1 */
-/* bit 8 belongs to 1.0 (KILN_CAMERA_CAP_LOCAL_AIM) */
+#define KILN_CAMERA_CAP_LOCAL_AIM         (UINT64_C(1) << 8) /* AIM_TOO: the shown pose to the input camera (since 1.0) */
 #define KILN_CAMERA_CAP_LOCAL_CLOSER      (UINT64_C(1) << 9) /* COLLISION_CLOSER (since 0.2.0-dev.33.28) */
 #define KILN_CAMERA_CAP_LOCAL_MOTION      (UINT64_C(1) << 10) /* KilnCameraRequest.motion (since 0.2.0-dev.33.28) */
 #define KILN_CAMERA_CAP_LOCAL_KICK        (UINT64_C(1) << 11) /* kick() (since 0.2.0-dev.33.28) */
+#define KILN_CAMERA_CAP_LOCAL_CUT        (UINT64_C(1) << 13) /* local horizontal cut (since 1.0) */
+#define KILN_CAMERA_CAP_LOCAL_DETAIL     (UINT64_C(1) << 14) /* brick and terrain focus together (since 1.0) */
 #define KILN_CAMERA_CAP_LOCAL_TILT        (UINT64_C(1) << 12) /* KilnCameraRequest.tilt and the rows' tremble (since 0.2.0-dev.33.28) */
 /* bits 13 and 14 belong to 1.0 (KILN_CAMERA_CAP_LOCAL_CUT, KILN_CAMERA_CAP_LOCAL_DETAIL) */
 #define KILN_CAMERA_CAP_LOCAL_TURN        (UINT64_C(1) << 15) /* KilnCameraRequest.turn (since 0.2.0-dev.33.46) */
+#define KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING (UINT64_C(1) << 16) /* KilnCameraRequest.turn_while_looking, and more than
+                                                                        KILN_CAMERA_TURN_MOST_PITCH asked for (since 1.0.4) */
 
 #define KILN_CAMERA_MAX_KEYS 256u
 #define KILN_CAMERA_MAX_DURATION_MS 120000u
@@ -215,18 +228,19 @@ typedef struct KilnCameraTilt {
 
 /* PROFILE with FREE_ORBIT: the view turns this much further than the player's own: yaw about the world's up (positive: to the
  * right, toward +X from +Z), pitch about the view's right (positive: up). The horizon stays level, and the player's pitch and
- * the turn's together stay within KILN_CAMERA_TURN_MOST_PITCH degrees up or down. It goes there at most degrees_per_second
- * fast, softly at both ends, once the player has left the view alone for rests_ms, and stands still while they turn it. Yaw
- * goes the short way round. An update goes on from where the turn is and how fast it goes; one without a turn leads it back to
- * nothing with the rate and the rest it had. Only the picture turns. All zero (degrees_per_second 0): none. Needs
- * KILN_CAMERA_CAP_LOCAL_TURN. */
-#define KILN_CAMERA_TURN_MOST_PITCH 85.0f
+ * the turn's together stay within KILN_CAMERA_TURN_MOST_PITCH degrees up or down, whatever is asked. It goes there at most
+ * degrees_per_second fast, softly at both ends, once the player has left the view alone for rests_ms, and stands still while
+ * they turn it (KilnCameraRequest.turn_while_looking: or goes on slower). Yaw goes the short way round. An update goes on from
+ * where the turn is and how fast it goes; one without a turn leads it back to nothing with the rate, the rest and the share of
+ * the rate it had. Only the picture turns. All zero (degrees_per_second 0): none. Needs KILN_CAMERA_CAP_LOCAL_TURN. */
+#define KILN_CAMERA_TURN_MOST_PITCH 85.0f        /* that is shown */
+#define KILN_CAMERA_TURN_MOST_ASKED_PITCH 170.0f /* that may be asked for (since 1.0.4; before, no more than is shown) */
 #define KILN_CAMERA_TURN_LEAST_RATE 5.0f
 #define KILN_CAMERA_TURN_MOST_RATE 90.0f
 #define KILN_CAMERA_TURN_MOST_REST_MS 5000u
 typedef struct KilnCameraTurn {
     float yaw_degrees;        /* -180 to 180 */
-    float pitch_degrees;      /* -KILN_CAMERA_TURN_MOST_PITCH to KILN_CAMERA_TURN_MOST_PITCH */
+    float pitch_degrees;      /* -KILN_CAMERA_TURN_MOST_ASKED_PITCH to KILN_CAMERA_TURN_MOST_ASKED_PITCH */
     float degrees_per_second; /* KILN_CAMERA_TURN_LEAST_RATE to KILN_CAMERA_TURN_MOST_RATE; 0: no turn, and the rest 0 too */
     uint32_t rests_ms;        /* 0 to KILN_CAMERA_TURN_MOST_REST_MS */
 } KilnCameraTurn;
@@ -256,9 +270,24 @@ typedef struct KilnCameraRequest {
     KilnCameraCloser closer; /* PROFILE with COLLISION_CLOSER */
     KilnCameraMotion motion; /* PROFILE */
     KilnCameraTilt tilt;     /* PROFILE */
+    /* Since 1.0. CLIP requires LOCAL_VISUAL and finite 0 < near_plane < far_plane, metres.
+     * Applies for every frame of this lease, independently of the field of view. */
+    float near_plane, far_plane;
+    /* Since 1.0, LOCAL_VISUAL only. CUT_ABOVE replaces the near plane above this world Y.
+     * DETAIL_CENTRE moves both terrain foci. DETAIL_RADIUS requires a centre and positive metres. */
+    float cut_above, detail_radius;
+    double detail_centre[3];
+    /* CUT_SLOPE requires CUT_ABOVE. The cut passes through (cut_point_x, cut_above, cut_point_z)
+     * and rises cut_rise_x metres per metre east and cut_rise_z per metre south. Omit for a level cut. */
+    double cut_point_x, cut_point_z;
+    float cut_rise_x, cut_rise_z;
     /* ---- since 0.2.0-dev.33.46 ---- */
-    uint8_t reserved_v1_0[64]; /* the places of what 1.0 has here; not read */
-    KilnCameraTurn turn;       /* PROFILE with FREE_ORBIT */
+    KilnCameraTurn turn; /* PROFILE with FREE_ORBIT */
+    /* ---- since 1.0.4 (a smaller `size`: 0) ---- */
+    float turn_while_looking; /* with turn: 0 to 1, the share of its degrees_per_second at which it goes on while the player turns
+                                 the view and until rests_ms are over, added to what the player does. 0: it stands still then.
+                                 Without it (or KILN_CAMERA_CAP_LOCAL_TURN_WHILE_LOOKING on the client) the turn works as with 0 */
+    uint32_t reserved2;       /* 0 */
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {
@@ -303,6 +332,8 @@ enum { KILN_CAMERA_LEASE_UPDATE_PENDING = 1 };
 /* One live lease read back (lease_info, since 1.0). Values only: read again for a newer state.
  * state PENDING: accepted, its apply not decided yet (`done` still waits); ACTIVE: applied, in force; ENDING: end() was
  * called and the camera is being let go (a blend out). */
+#define KILN_CAMERA_LEASE_INFO_V1_BYTES 496u
+#define KILN_CAMERA_LEASE_INFO_CLIP_BYTES 504u
 typedef struct KilnCameraLeaseInfo {
     uint32_t size;             /* set to sizeof(KilnCameraLeaseInfo) before the call; left as it is */
     uint32_t state;            /* KILN_CAMERA_LEASE_* */
@@ -377,7 +408,6 @@ typedef struct KilnCameraApi {
                                            uint32_t end_reason, uint32_t reason_code, KilnStr reason);
 
     /* ---- since 1.0 (appended; check header.size >= offsetof(KilnCameraApi, leases_of) + sizeof(void*)) ----
-     * In 0.2.0-dev.33.28 both answer KILN_ERR_UNAVAILABLE: they come with 1.0, and only their places are kept.
      * The reads of apply, update and end: any owner's lease, any thread. Each takes the lease model's lock only and calls
      * nothing (no backend, no callback). A lease whose owner is retiring is not live from the moment it retires, also
      * before its world's next Pre ends it.

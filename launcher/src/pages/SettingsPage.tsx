@@ -13,6 +13,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import * as api from "../api/commands";
 import { qk, useAppInfo, useDistribution, useGame, useGameSel, useNexusEnabled, useSettings } from "../api/hooks";
 import { useCrucibleOn } from "../crucible/state";
+import { useAutomaticSettings } from "../modInstall";
 import { useLanguage, useT } from "../i18n";
 import { RouteErrorBoundary } from "../shell/ErrorBoundary";
 import { Banner, CardLevel, Kbd, Page, Select, WellInput, errorText } from "../ui";
@@ -37,6 +38,33 @@ const FLUSH_MS = 2000;
 const CONTROL = ["input", "select", "textarea", "button", "[tabindex]:not([tabindex='-1'])"]
   .flatMap((c) => [`.k-st-ctl ${c}:not([disabled])`, `.k-sform-control ${c}:not([disabled])`]).join(", ");
 
+/** The page's name, on one line: a long one ("Einstellungen", "Configurações") is set smaller until the list's column
+ * holds it, rather than broken inside the word. */
+function PageName({ text }: { text: string }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.fontSize = "";
+      const room = el.clientWidth, need = el.scrollWidth;
+      if (need > room) el.style.fontSize = `${Math.floor((parseFloat(getComputedStyle(el).fontSize) * room) / need)}px`;
+    };
+    fit();
+    // again when what it is measured with changes: the window, the look or the language, a font that arrives later
+    const root = new MutationObserver(fit);
+    root.observe(document.documentElement, { attributes: true, attributeFilter: ["data-look", "lang"] });
+    window.addEventListener("resize", fit);
+    document.fonts?.addEventListener("loadingdone", fit);
+    return () => {
+      root.disconnect();
+      window.removeEventListener("resize", fit);
+      document.fonts?.removeEventListener("loadingdone", fit);
+    };
+  }, [text]);
+  return <h1 ref={ref} className="k-page-title k-st-pagename">{text}</h1>;
+}
+
 /** After a jump the keyboard goes where the eyes go: the row's control (a screen reader reads its name and help), else the
  *  row itself, the group's heading or the section's title (focusable for this, not in the Tab order). */
 function focusJump(el: HTMLElement) {
@@ -58,13 +86,14 @@ function useSettingsCtx(): SettingsCtx {
   const dist = useDistribution();
   const nexus = useNexusEnabled();
   const crucible = useCrucibleOn();
+  const site = useAutomaticSettings().data?.site === true;
   const { game } = useGame();
   const doc = useQuery({ queryKey: qk.kilnJson(game?.id ?? ""), queryFn: () => api.configKilnRead(game!.id), enabled: !!game });
   const festive = useFestiveSwitch().offered;
   return useMemo(() => ({
-    info: info.data, settings: settings.data, dist, nexus, crucible, tauri: api.isTauri(), client: game?.kind === "client",
+    info: info.data, settings: settings.data, dist, nexus, crucible, site, tauri: api.isTauri(), client: game?.kind === "client",
     schema: doc.data?.schema, values: doc.data?.values, festive,
-  }), [info.data, settings.data, dist, nexus, crucible, game?.kind, doc.data, festive]);
+  }), [info.data, settings.data, dist, nexus, crucible, site, game?.kind, doc.data, festive]);
 }
 
 export default function SettingsPage() {
@@ -228,7 +257,7 @@ export default function SettingsPage() {
       <SettingsViewProvider value={view}>
         <div className="k-st">
           <aside className="k-st-rail">
-            <h1 className="k-page-title k-st-pagename">{t("settings.title")}</h1>
+            <PageName text={t("settings.title")} />
             <WellInput ref={box} label={t("settings.search.label")} value={q} compact
               onChange={(e) => setQ(e.target.value)} onClear={() => setQ("")} clearLabel={t("settings.search.clear")}
               note={q ? undefined : <Kbd>{t("settings.search.key")}</Kbd>}

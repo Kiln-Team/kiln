@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_sounds_3
     {
         public async Task Run()
         {
-#line 315 "docs/kiln/modding/sounds.md"
+#line 313 "docs/kiln/modding/sounds.md"
 var beat = SoundId.Named(Context, "beat");
 var strings = SoundId.Named(Context, "strings");
 var metal = SoundId.Named(Context, "metal");

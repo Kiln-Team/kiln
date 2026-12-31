@@ -119,6 +119,7 @@ internal sealed class BuffWatch
     {
         if (Interlocked.Exchange(ref _hooked, 1) == 1) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {
@@ -181,6 +182,7 @@ internal sealed class BuffWatch
     {
         if (Interlocked.Exchange(ref _stopHooked, 1) == 1) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try { Events.On<ServerStoppingEvent>(_ => WorldStopping()); }
         finally { ModContext.CurrentMod = outer; }

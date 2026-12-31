@@ -206,9 +206,7 @@ python3 tools/soundcook/soundcook.py recipe mods/MySounds/assets/cook.json --che
   `$KILN_OUT/soundcook/bin/`, or built there on first use with `cc` (`tools/soundcook/native/build.sh`). For Windows:
   `build.sh --windows` (clang-cl + xwin, as `native/build.sh`).
 - **Without a C compiler.** The pure-Python path cooks 48 kHz WAV only, slower, to the same bytes. `--no-native`
-  forces it. For a dedicated server (`--game` its folder) it skips the other sounds and their cues, which only a game client
-  plays, and still writes `audio.json` and the voice-overs (since 0.2.0-dev.33.45: before, the cook failed). An MP3 narration
-  still fails there: its length can't be read.
+  forces it.
 - **`--cross-check`** also encodes every sound with tools/kfc's Python reference and compares the bytes.
 - **`--update-manifest`** writes the matching `assets.json` entries and drops stale entries under `cooked/sound/`.
   Without it a mismatch fails the cook.

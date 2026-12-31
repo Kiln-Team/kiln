@@ -2,10 +2,10 @@
 """The launcher's library (launcher/src-tauri/src) is one build for the direct and the Nexus Mods program.
 
 Cargo compiles a crate once for each set of features the crates under it have. What only the direct program links (the
-self-update) may therefore turn on no feature of a crate the library uses too: the library would be compiled a second time
-for the Nexus Mods program. launcher/src-tauri/src/Cargo.toml asks for such features itself; this test names the missing
-ones. It also holds the two rules of the split: the Nexus Mods program has nothing of the self-update, and the library
-does not depend on it. Reads Cargo's own answer (cargo tree, cargo metadata), compiles nothing.
+self-update, mod updates and runtime download) must leave the library's dependencies unchanged. Otherwise Cargo builds it twice
+for the two programs. launcher/src-tauri/src/Cargo.toml asks for shared features itself. This test names the missing
+ones. It also holds the two rules of the split: the Nexus Mods program omits those crates and the library
+does not depend on them. Reads Cargo's own answer (cargo tree, cargo metadata), compiles nothing.
 
   python3 -I tools/launcher/test_one_library.py        (needs cargo and the crates of Cargo.lock)
 """
@@ -18,7 +18,7 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TARGETS = ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc")
-UPDATE_ONLY = {"kiln-launcher-update", "tauri-plugin-updater"}
+UPDATE_ONLY = {"kiln-launcher-update", "tauri-plugin-updater", "kiln-mod-updates", "kiln-launcher-runtime", "kiln-runtime-fetch"}
 
 
 def graph(package, target, *features):
@@ -100,6 +100,8 @@ class OneLibrary(unittest.TestCase):
                 direct, nexus = programs(target)
                 library = graph("kiln-launcher-lib", target, "--all-features")
                 self.assertLessEqual(UPDATE_ONLY, names(direct))
+                [updates] = [c for c in direct if c.startswith("kiln-mod-updates ")]
+                self.assertIn("catalog", updates.split("[")[1].rstrip("]").split(","))
                 self.assertFalse(UPDATE_ONLY & names(nexus), "the Nexus Mods program links the self-update")
                 self.assertFalse(UPDATE_ONLY & names(library), "the launcher's library links the self-update: every program would have it")
 

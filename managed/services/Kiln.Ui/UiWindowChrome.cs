@@ -8,7 +8,6 @@
 // game's own UI scale (the default), or the display's DPI rule as before.
 using System.Runtime.InteropServices;
 
-#pragma warning disable KILNX033 // Kiln's own use of the redesign's experimental surface (UiWindowOptions.Backdrop)
 
 namespace Kiln;
 
@@ -102,12 +101,17 @@ internal static unsafe class ChromeNative
     public const uint HudPlaced = 1, HudHidden = 2;
 
     // Keep Find() on the original v1 prefix. Check each appended pointer against the actual table size before reading it.
+    public static readonly uint ToastsAvoidingMinSize = (uint)Marshal.OffsetOf<Extended>(nameof(Extended.ToastsAvoiding)) + (uint)sizeof(nint);
+    public static readonly uint HudLayoutMinSize = (uint)Marshal.OffsetOf<Extended>(nameof(Extended.HudLayout)) + (uint)sizeof(nint);
+    public static readonly uint HudLayoutAvoidingMinSize = (uint)sizeof(Extended);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Extended
     {
         public Table Base;
         public delegate* unmanaged[Cdecl]<Toast*, uint, UiRect*, uint, uint> ToastsAvoiding;
         public delegate* unmanaged[Cdecl]<uint, Line*, uint, HudLayout*, void> HudLayout;
+        public delegate* unmanaged[Cdecl]<uint, Line*, uint, HudLayout*, UiRect*, uint, void> HudLayoutAvoiding;
     }
 
     private static Lazy<nint> _table = new(Find);
@@ -318,6 +322,7 @@ internal static unsafe class UiWindowChrome
         ModContext.CurrentMod = null;  // Kiln's own config, not the mod whose tick happened to start it
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _config = Config.Find(ConfigName + "-client") as ModConfig<GameLookSettings> ??
                       Config.Register<GameLookSettings>(ConfigKind.Client, ConfigName);
         }

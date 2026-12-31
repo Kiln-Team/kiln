@@ -63,10 +63,11 @@ export function Modal({ open, onClose, title, children, footer, width, locked, a
     const first = box.current?.querySelector<HTMLElement>("[data-autofocus]") ?? box.current?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
     const key = (e: KeyboardEvent) => {
-      // (every open dialog hears it: one key closes one dialog, the one on top)
-      const top = [...document.querySelectorAll(".k-modal-backdrop")].at(-1)?.contains(box.current) ?? true;
+      if (e.key !== "Escape" && e.key !== "Tab") return;
+      // Dialogs can open over dialogs. Only the top one owns Escape and Tab.
+      if (box.current?.parentElement !== Array.from(document.querySelectorAll(".k-modal-backdrop")).at(-1)) return;
       // a filter box with text in the dialog empties itself first (ui/Form.tsx WellInput onClear)
-      if (e.key === "Escape" && !locked && top && !escClearsFilter(e)) { e.stopPropagation(); close.current(); }
+      if (e.key === "Escape" && !locked && !escClearsFilter(e)) { e.stopPropagation(); close.current(); }
       if (e.key === "Tab" && box.current) {
         const items = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
         if (!items.length) return;

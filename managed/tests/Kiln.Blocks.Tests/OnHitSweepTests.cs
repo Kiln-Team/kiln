@@ -27,6 +27,14 @@ public sealed class OnHitSweepTests
     }
 
     [Fact]
+    public void A_program_without_a_serial_is_never_destroyed_by_slot_alone()
+    {
+        var running = new Dictionary<(uint, uint), EntityRef> { [PutAway] = new(new EntityId(5000), 0) };
+        BlockRuntime.Sweep(running, new HashSet<(uint, uint)>(), _ => true, _ => Assert.Fail("unverified entity destroyed"));
+        Assert.Empty(running);
+    }
+
+    [Fact]
     public void Only_live_programs_of_weapons_put_away_are_destroyed_and_gone_ones_are_forgotten()
     {
         var live = new EntityRef(new EntityId(5000), 7);
@@ -45,16 +53,6 @@ public sealed class OnHitSweepTests
     }
 
     [Fact]
-    public void An_unstamped_program_is_forgotten_without_destroying_whatever_has_the_id_now()
-    {
-        var running = new Dictionary<(uint, uint), EntityRef> { [PutAway] = new(new EntityId(5000), 0) };
-        var destroyed = new List<EntityRef>();
-        BlockRuntime.Sweep(running, new HashSet<(uint, uint)>(), _ => true, destroyed.Add);
-        Assert.Empty(destroyed);
-        Assert.Empty(running);
-    }
-
-    [Fact]
     public void A_steady_sweep_does_not_allocate_a_snapshot_on_each_pass()
     {
         var running = new Dictionary<(uint, uint), EntityRef>();
@@ -67,6 +65,20 @@ public sealed class OnHitSweepTests
         var cost = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(0, cost);
         Assert.Equal(500, running.Count);
+    }
+
+    [Fact]
+    public void A_destroy_callback_can_restart_another_program_during_the_sweep()
+    {
+        var first = new EntityRef(new EntityId(5000), 7);
+        var second = new EntityRef(new EntityId(5001), 8);
+        var replacement = new EntityRef(new EntityId(5002), 9);
+        var running = new Dictionary<(uint, uint), EntityRef> { [PutAway] = first, [PutAwayGone] = second };
+        BlockRuntime.Sweep(running, new HashSet<(uint, uint)>(), _ => true, e =>
+        {
+            if (e == first) running[PutAwayGone] = replacement;
+        });
+        Assert.Equal(replacement, running[PutAwayGone]);
     }
 
     [Fact]

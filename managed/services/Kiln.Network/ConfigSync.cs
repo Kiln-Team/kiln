@@ -61,7 +61,11 @@ public sealed class SyncSettings
             {
                 var prev = ModContext.CurrentMod;
                 ModContext.CurrentMod = null;  // Kiln's own config, not the calling mod's
-                try { _file = Config.Find("sync") as ModConfig<SyncSettings> ?? Config.Register<SyncSettings>(ConfigKind.Common, "sync"); }
+                try
+                {
+                    using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                    _file = Config.Find("sync") as ModConfig<SyncSettings> ?? Config.Register<SyncSettings>(ConfigKind.Common, "sync");
+                }
                 finally { ModContext.CurrentMod = prev; }
                 return _file.Value;
             }
@@ -116,7 +120,7 @@ public static class ConfigSync
     public const string ChannelVersion = "1";
     internal const ushort Format = 1;
     private const ushort MsgState = 0, MsgAck = 1, MsgLocks = 2;
-    /// <summary>The most configs one message holds: all that a client older than 0.2.0-dev.33.45 reads of one.</summary>
+    /// <summary>The most configs one message holds: all that a client older than 1.0.2 reads of one.</summary>
     internal const int MaxConfigs = 512;
     /// <summary>What a LOCKS part keeps free of the channel's message limit (header, framing).</summary>
     internal const int PartMargin = 1024;
@@ -140,7 +144,7 @@ public static class ConfigSync
         {
             var format = r.UInt16();
             var id = r.UInt32();
-            // every config the server sent (one older than 0.2.0-dev.33.45 puts any number into a STATE, and a client kept the first
+            // every config the server sent (one older than 1.0.2 puts any number into a STATE, and a client kept the first
             // 512 without a word). The channel's message limit bounds them: a count over what is there is a NetFormatException
             var n = r.VarUInt();
             var items = new List<Item>((int)Math.Min(n, MaxConfigs));
@@ -303,6 +307,7 @@ public static class ConfigSync
     internal static void Start()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a (gone) mod's late call
         try
         {
             var prev = ModContext.CurrentMod;

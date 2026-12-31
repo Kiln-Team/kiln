@@ -17,7 +17,7 @@ namespace kc::hitshape {
 inline constexpr uint32_t kMinCombatEventSize = static_cast<uint32_t>(offsetof(KilnCombatEvent, direction));
 // Maximum plausible KilnCombatEvent size (matches managed Kiln.Combat upper bound; rejects uninitialized stack fills).
 inline constexpr uint32_t kMaxCombatEventSize = 65536u;
-// Legacy 0.2.0-dev.32.37..33.27 KilnCombatEvent size (used when a drop_claim caller before mod API 0.2.80 passes size == 0).
+// Legacy 0.2.0-dev.32.37..33.27 KilnCombatEvent size (used when a pre-1.0 drop_claim caller passes size == 0).
 inline constexpr uint32_t kLegacyDropClaimEventSize = static_cast<uint32_t>(offsetof(KilnCombatEvent, material_a));
 
 // Validates a caller-supplied KilnCombatEvent output buffer size (0 = legacy 32.37 drop_claim caller).
@@ -25,7 +25,7 @@ inline bool valid_event_out_size(uint32_t caller_size) {
     return caller_size == 0 || (caller_size >= kMinCombatEventSize && caller_size <= kMaxCombatEventSize);
 }
 
-// Copies `src` into a caller-supplied buffer of size `caller_size` without overflowing the smaller structs of earlier releases.
+// Copies `src` into a caller-supplied buffer of size `caller_size` without overflowing smaller pre-1.0 structs.
 // Writes the actual copied byte count to `dst->size`. Returns false if `dst` is null or `caller_size` is invalid.
 inline bool copy_event_out(KilnCombatEvent* dst, uint32_t caller_size, const KilnCombatEvent& src) {
     if (!dst || !valid_event_out_size(caller_size)) return false;

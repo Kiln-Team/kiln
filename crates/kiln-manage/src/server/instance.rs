@@ -314,7 +314,7 @@ pub(crate) fn resumable(existing: &ServerInstance, spec: &ServerSpec) -> Result<
         let at = existing.dir.as_deref().map(|d| d.display().to_string()).unwrap_or_default();
         return Err(Error::new(ErrorCode::AlreadyExists, format!("a server '{id}' exists in {at}; trying again finishes one in the same folder only")));
     }
-    if let Some(p) = super::run::pid(existing) {
+    if let Some(p) = super::run::pid_for_change(existing)? {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running (pid {p})")));
     }
     Ok(())
@@ -417,6 +417,61 @@ fn create_platform(spec: &ServerSpec, resuming: bool, progress: &mut dyn Progres
     Ok(s)
 }
 
+/// Lists the finished copy of `src` in `dir` (duplicate.rs, its last step): a kilnctl instance on Linux with the first
+/// one's Wine, policy, stop time and environment (never its control port or prefix, and no variable that is a secret), a
+/// launcher record on Windows.
+#[cfg(all(unix, feature = "server"))]
+pub(super) fn register_copy(src: &ServerInstance, id: &str, name: &str, dir: &Path, port: u16) -> Result<ServerInstance> {
+    let home = crate::util::home();
+    let own = src.kilnctl_instance().ok();
+    let wine = match own.as_ref().map(|i| i.wine.clone()) {
+        Some(w) if w != WineSpec::GeLatest => w,
+        // pinned now, as a new server's is
+        _ => crate::wine::ge_installs(&home).into_iter().next().map(|(n, _)| WineSpec::Ge(n)).ok_or_else(|| Error::new(ErrorCode::Unsupported, "no GE-Proton installed"))?,
+    };
+    let source = own.as_ref().map(|i| i.kiln.source.clone()).unwrap_or_else(compiled_source);
+    let build = own.as_ref().map(|i| i.kiln.build.clone()).unwrap_or_else(|| source.join("native/build"));
+    let mut text = render(&InitSpec {
+        name: id,
+        dir,
+        prefix: &crate::util::with_suffix(dir, ".pfx"),
+        wine: &wine,
+        port,
+        backup_dir: &crate::util::with_suffix(dir, ".backups"),
+        source: &source,
+        build: &build,
+        policy: own.as_ref().map_or_else(|| policy_of(dir), |i| i.kiln.policy),
+        samples: own.as_ref().is_some_and(|i| i.kiln.samples),
+    });
+    if let Some(i) = &own {
+        text = text.replacen("\nstop_timeout = 90\n", &format!("\nstop_timeout = {}\n", i.stop_timeout.as_secs()), 1);
+        for (k, v) in i.env.iter().filter(|(k, v)| crate::modpack::pack::secret_key(k).is_none() && crate::modpack::pack::secret_shape(v).is_none()) {
+            text.push_str(&format!("{} = {}\n", q(k), q(v)));
+        }
+    }
+    let file = instance_file(id);
+    let inst = parse(id, &file, &text, &home)?;
+    std::fs::create_dir_all(instances_dir())?;
+    // a file of that name nobody could read is not in the list, and it is somebody's
+    let mut new = std::fs::File::options().write(true).create_new(true).open(&file).map_err(crate::util::io_at(&file, "creating"))?;
+    if let Err(e) = std::io::Write::write_all(&mut new, text.as_bytes()) {
+        let _ = std::fs::remove_file(&file);
+        return Err(crate::util::io_at(&file, "writing")(e));
+    }
+    debug_assert_eq!(display_name(dir, id), name);
+    Ok(from_kilnctl(&inst))
+}
+
+#[cfg(not(all(unix, feature = "server")))]
+pub(super) fn register_copy(_src: &ServerInstance, id: &str, name: &str, dir: &Path, _port: u16) -> Result<ServerInstance> {
+    if !cfg!(windows) {
+        return Err(Error::new(ErrorCode::Unsupported, "kiln-manage was built without the server feature"));
+    }
+    let s = windows_instance(id, name, dir);
+    save_record(&s)?;
+    Ok(s)
+}
+
 /// A server folder run as a Windows server (the exe started directly): a launcher record, or `kilnctl supervise`.
 pub fn windows_instance(id: &str, name: &str, dir: &Path) -> ServerInstance {
     let q = query_port_of(dir);
@@ -451,8 +506,17 @@ fn reflink_copy(src: &Path, dst: &Path) -> Result<()> {
     if d.starts_with(&src) || src.starts_with(&d) {
         return Err(Error::invalid("source and target overlap"));
     }
-    const SKIP: &[&str] = &["kiln", "savegame", "logs", "dinput8.dll", "enshrouded_server.json", "backup", "shroudforge"];
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(&src)?.flatten().filter(|e| !SKIP.contains(&e.file_name().to_string_lossy().as_ref())).map(|e| e.path()).collect();
+    const SKIP: &[&str] = &[
+        "kiln", "savegame", "logs", "dinput8.dll", "dinput8-chain.ini",
+        "shroudforge-loader.dll", "kiln-loader.dll", "enshrouded_server.json", "backup", "shroudforge",
+    ];
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&src)?.flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            !SKIP.iter().any(|s| s.eq_ignore_ascii_case(&name))
+        })
+        .map(|e| e.path())
+        .collect();
     entries.sort();
     let st = crate::hostenv::command("cp").args(["-a", "--reflink=always"]).args(&entries).arg(dst).status()?;
     if !st.success() {
@@ -669,6 +733,7 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
         }
         super::control_record::forget_files(id)?;
     }
+    super::run::check_local(&s)?;
     if super::run::status(&s).map(|st| st.pid.is_some()).unwrap_or(false) {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running; stop it first")));
     }

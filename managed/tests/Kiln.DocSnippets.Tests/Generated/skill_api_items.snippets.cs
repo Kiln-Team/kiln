@@ -13,7 +13,7 @@ namespace DocSnippets.skill_api_items_5
     {
         public async Task Run()
         {
-#line 267 "agent/skills/kiln-modding/references/api-items.md"
+#line 273 "agent/skills/kiln-modding/references/api-items.md"
 if (!Capabilities.Is("items.costs.exact")) return;
 var twigs = Items.Lookup("Material_T1_Twigs")!.Id;
 var sel = ItemCosts.Choose(EntityRef.Of(player), twigs, 3);                              // the first plain stack that can pay; null: none
@@ -37,7 +37,7 @@ namespace DocSnippets.skill_api_items_6
     }
     public sealed partial class Snippet : Mod
     {
-#line 302 "agent/skills/kiln-modding/references/api-items.md"
+#line 308 "agent/skills/kiln-modding/references/api-items.md"
 private ExtraEquipmentSlot? _charm;
 
 public override void OnLoad()

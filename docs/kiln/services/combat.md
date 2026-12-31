@@ -85,7 +85,7 @@ Host tests: `tests/reflected_test.cpp`, `tests/sampler_test.cpp` (`hands_by_name
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls
-are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`. God mode on a player (`SetInvulnerable`) stays with that player's number until your mod ends it, also when somebody else gets the number: end it at `Players.Left`. Since 0.2.0-dev.33.39 `kiln.log` warns when a player joins with god mode still held.
+are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`. God mode on a player (`SetInvulnerable`) ends when the player leaves (since 1.0.0). Before, it stayed with the player's number, also when somebody else got it: end it at `Players.Left` when your mod runs on an older Kiln too.
 
 ```csharp
 using Kiln;
@@ -96,7 +96,7 @@ int added = Combat.Heal(entity, 25);             // silent, up to max; fires Ent
 HitResult r = await Combat.Damage(target, 30, attacker, new DamageOptions { Reaction = HitReaction.Medium });
 HitResult p = await Combat.DamageOfKind(target, 20, DamageType.Poison, attacker);  // the game's own poison hit (since 0.2.0-dev.33.23)
 HitResult k = await Combat.Kill(target, attacker);   // a killing blow of exactly its health; credit to attacker
-Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads)
+Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads or the player leaves)
 Combat.SetInvulnerable(player, false);
 ```
 
@@ -177,9 +177,7 @@ Combat.SetInvulnerable(player, false);
   (Kiln.Abilities, since 0.2.0-dev.32.17: [abilities.md](abilities.md) "Harvesting"). `Damage` is unchanged.
 - God mode: damage hits are dropped before they apply (no reaction either); health lost any other way (fall damage,
   drowning) is restored at the next Pre, before the game's death check; `SetHealth` cannot take a god entity below 1.
-  Healing still works. Several mods may hold it. It ends when the last one lets go or unloads.
-  Player ids can be reused. A hold on an id survives a leave in the same world. Kiln warns at the next join
-  and starts tracking the new occupant's own health. For protection limited to one visit, release it in `Players.Left`.
+  Healing still works. Several mods may hold it. It ends when the last one lets go or unloads, or when the player leaves.
 
 ### Attributes: stamina, mana, body heat, oxygen (and health)
 
@@ -304,7 +302,7 @@ using Kiln;
 
 MaxHealthResult r = Combat.RaiseMaxHealth(wolf, 400);   // at least 400; never lowers a stronger creature
 // r.Max 400, r.Natural 92 (what the game makes of it), r.Bonus 308 (Kiln's share), r.Current (keeps its share)
-if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
+if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity, ModUnloaded
 MaxHealthResult now = Combat.GetMaxHealth(wolf);        // Max, Natural, Bonus, Target (highest), OwnTarget (yours)
 Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back to the next raise or its own maximum
 ```
@@ -330,6 +328,8 @@ Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back
   refused (`NoIdentity`; try again later), and while a raised creature's identity cannot be checked Kiln writes nothing.
 - **Not for players** (`MaxHealthRefusal.Player`): their health is saved and recomputed by the game's player programs.
   `GetMaxHealth` reads a player's numbers.
+- **Not for a mod that has unloaded** (`MaxHealthRefusal.ModUnloaded`, since 1.0): a raise or a release by code that
+  outlived its mod (a thread, a timer, an await) changes nothing.
 - Server only, tick thread, never from inside a world program's step (`InvalidOperationException` elsewhere). Capability
   `combat.max_health`: off on an older Kiln runtime, on a game build whose attribute data has no `Health_Max_Adder` that
   adds straight to the maximum (then kiln.log says `max health: off: <why>`), or when neither kiln.world's entity reads nor
@@ -513,6 +513,8 @@ waits for them, and to change a hit there is `EntityHurtEvent`.
 - Kiln keeps up to 256 distinct blocked hits and 128 parries per step. It logs the first time it drops events of each kind.
 - `Combat.Status.Blocks` and `.Parries`, and the capabilities `combat.blocks` and `combat.parries`, say whether this version of
   the game can be read. If not, the events don't come, and everything else goes on.
+- `Combat.BodyMaterial(player)` reads what a player's body is made of when something hits it, without a hit: plate, chain mail,
+  leather or cloth. Null when it can't be read now.
 - Not yet seen with a real client: both events in a real fight.
 
 ### Healing received (since 0.2.0-dev.32.37)

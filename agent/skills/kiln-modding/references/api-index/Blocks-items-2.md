@@ -1,5 +1,55 @@
 # Blocks (Kiln.Blocks): items, part 2 of 2
 
+## ItemConfigs `0.2.63` — Equipment bonuses in the same units as an item block, on a single stamped copy.
+Extension members (C# 14): call them on the receiver (`GearState.X`, `Items.X`), not on `ItemConfigs`.
+- `GearState.BonusOverride(EquipBonus bonus) -> double?` — The explicit choice in the bonus's units, or null for an inherited or unread value.
+- `Items.SetBonus(ItemInstanceRef item, EquipBonus bonus, double? value) -> Task<GearResult>` — Set an absolute equipment bonus on a single copy.
+- `Items.SetBonuses(ItemInstanceRef item, IReadOnlyDictionary<EquipBonus, double?> changes) -> Task<GearResult>` — Patch several game bonuses in one confirmed write.
+
+## ItemKind — What sort of item it is: one of these, each checked for the fields it uses.
+- `static readonly Ammo -> ItemKind` — An arrow, which adds to the bow that shoots it.
+- `static readonly Consumable -> ItemKind` — A potion or other consumable, used by whoever holds it.
+- `static readonly Food -> ItemKind` — Food: eating it gives a status (`ItemBlock.Feeds`).
+- `Key { get; } -> string` — How JSON names it.
+- `static readonly Material -> ItemKind` — Something to craft with or keep: the default when nothing else fits.
+- `Starter { get; } -> string` — The game item it starts from.
+- `static readonly Tool -> ItemKind` — A tool: what it harvests says what it does.
+- `static readonly WateringCan -> ItemKind` — The game's watering can: filled at a lake or a well, poured on crops and soil.
+- `static readonly WaterPouch -> ItemKind` — The game's water pouch: filled at a lake or a well, a sip at a time to drink.
+
+## ItemPerksApi `0.2.57` — Named perk choices on one existing item.
+Extension members (C# 14): call them on the receiver (`Items.X`, `PerkSlot.X`), not on `ItemPerksApi`.
+- `PerkSlot.Perk { get; } -> PerkRef?`
+- `Items.SetPerk(ItemInstanceRef item, int slot, PerkRef? perk) -> Task<GearResult>` — Change one perk of this gear copy and keep it through saves.
+- `Items.SetPerks(ItemInstanceRef item, IReadOnlyList<PerkRef?> perks) -> Task<GearResult>` — Change several perks on one gear copy in a single write.
+- `Items.SetPerkValue(ItemInstanceRef item, int slot, PerkRef perk, double value) -> Task<GearResult>` `0.2.63` — Give one copy a game perk with its own numeric effect and game tooltip value.
+- `PerkSlot.ValueOverride { get; } -> float?` `0.2.63`
+- `PerkSlot.ValueSource { get; } -> PerkRef?` `0.2.63`
+
+## ItemSource `0.2.12` — Which creations of an item a `RarityRollBlock` rolls.
+enum: None, Craft, Loot, Give
+
+## LookRef `1.0.0` — A look a preset or a hairstyle names: one of the game's ("Preset 07", "Hair Colour 12", "Pony Bun", "VC_Hair_04_01_pixie") or a mod's block (a handle, its block name...
+- `LookRef()`
+- `LookRef(string Value)`
+- `static implicit operator LookRef(BlockHandle handle) -> LookRef` — The block a handle names (`mod:name`).
+- `static implicit operator LookRef(string value) -> LookRef` — A look by name.
+- `Value { get; init; } -> string` — The name as written.
+
+## LootBlock — Where it can be found, besides being made.
+- `Like { get; init; } -> ItemRef?` — It is rolled in chests and world pickups where this item is, with its chances.
+- `Rolled { get; init; } -> bool` — Gear only: a roll gives it a level and rarity of its own, rather than the one fixed level and rarity.
+- `StackMax { get; init; } -> int?` — The most in the stack a roll gives.
+- `StackMin { get; init; } -> int?` — The fewest in the stack a roll gives.
+- `Tables { get; init; } -> IReadOnlyList<DropPlace>?` — The game's own drop tables it goes into: what enemies and fixed chests hold.
+
+## LootEntry — One stack a `LootTableBlock` can give.
+- `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
+- `CountMax { get; init; } -> int?` — How many, at most.
+- `CountMin { get; init; } -> int` — How many, at least.
+- `Item { get; init; } -> ItemRef` — A `GameItems` constant, or an item of this mod by its block name (or `"other-mod:name"`).
+- `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked, among the table's.
+
 ## LootPick — What one roll of a `LootTableBlock` does.
 enum: Each, One
 
@@ -72,7 +122,11 @@ enum: Primary, Heavy, Block, Parried
 
 ## OnHitBlock — What an item does to what its wearer hits.
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each hit does.
+- `Targets { get; init; } -> TriggerTargets` `1.0.0` — Which targets count: everything (`TriggerTargets.All`, the default), creatures and players only...
 - `Vfx { get; init; } -> VfxRef?` — A VFX where a hit lands, as an effect with only a `EffectBlock.Vfx` would show it.
+
+## PartGradient `1.0.0` — Which of the character's colours a part in a place takes a gradient from, as the game's own hair and beards have one (`BodyPartBlock.Gradient`).
+enum: None, Hair, Beard
 
 ## `PartRef<T>` — A part of a block: inline, from `Blocks.Define`, a premade's key, or a block's name.
 - `static implicit operator PartRef<T>(BlockHandle<T> handle) -> PartRef<T>` — The part that `Blocks.Define` returned.
@@ -117,16 +171,38 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `Output { get; init; } -> ItemRef?` — What it makes: in a station's `StationBlock.Recipes`, and in a recipe block of its own, where it is needed.
 - `Seconds { get; init; } -> double?` — Seconds at a timed station.
 - `Sheltered { get; init; } -> bool?` — A player crafts it only under a roof, the game's rule for most bench recipes.
-- `Station { get; init; } -> StationRef` — `Stations.Hand`, a `GameWorkshops` constant, or a `StationBlock` of this mod.
+- `Station { get; init; } -> StationRef` — `Stations.Hand`, `Stations.GemForge` (since 1.0), a `GameWorkshops` constant, a `StationBlock`, or a villager...
 - `TrackCrafted { get; init; } -> bool` `0.2.14` — Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a `KnowledgeBlock` with...
 - `Unlock { get; init; } -> string?` `0.2.74` — Who has it in the crafting menu.
 
-## StationRef — Where a recipe is crafted: `"hand"`, a workshop's `"0x..."` id, or a station block by handle or name.
+## RegionVolume `1.0.0` — One ellipsoid of a `BodyRegionBlock`.
+- `Center { get; init; } -> IReadOnlyList<double>` — The middle, in metres: x, y (up), z (forward).
+- `Mirror { get; init; } -> bool` — Also the same volume on the other side of the body (x mirrored).
+- `Radii { get; init; } -> IReadOnlyList<double>` — The half widths along x, y and z, in metres, each above 0.
+
+## SpringBlock `1.0.0` — A spring on one bone of a set (`BoneSetBlock.Springs`): the bone stays behind when the body moves, swings back and settles.
+- `Bone { get; init; } -> string` — The bone it moves, as the glTF file names it.
+- `Damping { get; init; } -> double` — How soon it settles, 0.05 to 4: below 1 it swings past its place, at 1 and above it does not.
+- `Drag { get; init; } -> double` — How much the air holds it back, per second, 0 to 50.
+- `GravityScale { get; init; } -> double` — How much of the game's gravity pulls at it when the body leans, -10 to 10: 0 none, below 0 it lifts.
+- `Inertia { get; init; } -> SpringInertia` — How much of the body's movement it takes up, each 0 to 10.
+- `MaxOffset { get; init; } -> Vector3` — How far it may go to the character's left (x), up (y) and forward (z), in metres, each 0 to 1.
+- `MaxSquash { get; init; } -> double` — The most it stretches or squashes the bone, as a share of its size, 0 to 0.5.
+- `MaxTilt { get; init; } -> double` — The most it turns the bone, in degrees, 0 to 90.
+- `MinOffset { get; init; } -> Vector3` — How far it may go to the character's right (x), down (y) and back (z), in metres, each -1 to 0.
+- `ScaleWithBoneSize { get; init; } -> bool` — Whether its way and its limits grow with the size the character's look gives the bone.
+- `Squash { get; init; } -> double` — Share of its size it stretches the bone per centimetre (0.01 m, although the limits are in metres) it is above its...
+- `Stiffness { get; init; } -> double` — How stiff it is, in radians a second, 0.5 to 200: a bone that is let go swings about `Stiffness / 6.28` times a second.
+- `Tilt { get; init; } -> double` — Degrees it turns the bone per centimetre (0.01 m, although the limits are in metres) it is off its place, 0 to 90: 2...
+- `Wind { get; init; } -> double` — How much of the wind moves it, 0 to 10.
+
+## StationRef — Where a recipe is crafted: `"hand"`, `"gem-forge"`, a workshop's `"0x..."` id, a station block, or a villager block by handle or name.
 - `StationRef()`
 - `StationRef(string Value)`
+- `static implicit operator StationRef(BlockHandle<NpcBlock> handle) -> StationRef` `1.0.0` — The villager that `Blocks.Define` returned.
 - `static implicit operator StationRef(BlockHandle<StationBlock> handle) -> StationRef` — The station that `Blocks.Define` returned.
 - `static implicit operator StationRef(string value) -> StationRef` — A place by name: `"hand"` (`Stations.Hand`), a workshop's `"0x..."` id or a `GameWorkshops` constant, or a station...
-- `Value { get; init; } -> string` — The place as written: `"hand"`, a workshop's `"0x..."` id, or a station block's name.
+- `Value { get; init; } -> string` — The place as written: `"hand"`, `"gem-forge"`, a workshop's `"0x..."` id, or a station or villager block's name.
 
 ## Stations — Placed stations that work on their own (kilns, smelters, looms, grinders, seed beds: every entity with the game's `FactoryStation`), on the server, on the tick thread.
 - `static All() -> IReadOnlyList<EntityId>` `0.2.6` — Every production station of the world (a scan at most every 32 steps).
@@ -141,6 +217,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `const EventsCapability = "stations.events" -> string` `0.2.6` — The station events (sigdb feature).
 - `static Fill(EntityId station, FillOptions? options = null) -> Task<StationResult>` `0.2.6` — Fills a station from its base's crafting-stock chests with the game's own "fill from chests": every input topped up...
 - `const FillCapability = "stations.fill" -> string` `0.2.6` — `Stations.Fill` (sigdb feature).
+- `const GemForge = "gem-forge" -> string` `1.0.0` — The game's Gem Forges, all of them: those in the world, the ones players place, both sizes.
 - `const Hand = "hand" -> string` — The player's own crafting menu.
 - `static InBase(BaseId id) -> IReadOnlyList<EntityId>` `0.2.6` — The production stations standing in a base; empty when no base has this id now (the game rebuilds its bases every...
 - `static IsOutputSource(EntityId station) -> bool` `0.2.9` — Whether the station is opted in as crafting stock now (`Stations.SetOutputSource`).
@@ -166,6 +243,36 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static Stop(EntityId station, StopWhen when = StopWhen.Now) -> Task<StationResult>` `0.2.6` — Stops a station as its stop button does.
 - `const TimeLeftCapability = "stations.time_left" -> string` `0.2.56` — A cycle's time: `Stations.SetTimeLeft` (sigdb feature: the game's own end of a cycle, its pause and its resume on...
 - `static WorkshopName(uint workshop) -> string?` `0.2.7` — A workshop's name for players (since 0.2.0-dev.29.15): the name of the item that places its station ("Charcoal...
+
+## StrandBlock `1.0.0` — A strand of own bones driven by Kiln's own hair and strand solver (`BoneSetBlock.Strands`): runs from `StrandBlock.RootJoint` to `StrandBlock.TipJoint` along one...
+- `BendStiffness { get; init; } -> StrandCurve?` — Restoring angular frequency in rad/s, [0, 32] (warns below 2).
+- `Cohesion { get; init; } -> StrandCurve?` — Fraction blended toward nearby strands, [0, 1].
+- `Colliders { get; init; } -> StrandColliders?` — Collision mode: null (preset's body-shape choice), `StrandColliders.Body` (all body shapes), `StrandColliders.None`...
+- `Damping { get; init; } -> StrandCurve?` — Angular velocity decay in 1/s, [0, 30] (warns below 1).
+- `GravityScale { get; init; } -> StrandCurve?` — Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises.
+- `Inertia { get; init; } -> StrandCurve?` — Multiplier on acceleration response, [0, 10].
+- `Lag { get; init; } -> StrandCurve?` — Response gain, [0, 3].
+- `Preset { get; init; } -> string?` — Starting preset from `strand_presets.json` (`hair`, `sideLock`, `layeredHair`, `crownFront`, `crownBack`, `bob`...
+- `Radius { get; init; } -> StrandCurve?` — Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m).
+- `RootJoint { get; init; } -> string` — The first bone of the strand, as the glTF file names it.
+- `TipJoint { get; init; } -> string` — The last bone of the strand, below `StrandBlock.RootJoint` along one branch.
+- `Wind { get; init; } -> StrandCurve?` — Ambient wind multiplier, [0, 10].
+
+## StrandColliders `1.0.0` — What a strand collides against: all of Kiln's built-in body shapes (`StrandColliders.Body`), nothing (`StrandColliders.None`), or a custom list of spheres and...
+- `static Body { get; } -> StrandColliders` — All of Kiln's built-in body shapes (restores any shapes a preset leaves out).
+- `Custom { get; } -> IReadOnlyList<ClothColliderBlock>` — Custom spheres and capsules on any bone of the player or the bone set.
+- `static None { get; } -> StrandColliders` — No collision shapes.
+- `static Of(IReadOnlyList<ClothColliderBlock> colliders) -> StrandColliders` — A custom list of spheres and capsules (up to 32 distinct colliders across a bone set, or 16 when any strand uses the...
+- `static Of(params ClothColliderBlock[] colliders) -> StrandColliders` — A custom list of spheres and capsules (up to 32 distinct colliders across a bone set, or 16 when any strand uses the...
+- `UsesBody { get; } -> bool` — True when the strand explicitly requests all of Kiln's built-in body shapes.
+
+## StrandCurve `1.0.0` — A strand setting that may stay uniform along the lock or vary from root through middle to tip.
+- `StrandCurve(double Root, double Middle, double Tip)`
+- `StrandCurve(double all)` — A uniform curve with the same value at root, middle and tip.
+- `static implicit operator StrandCurve(double all) -> StrandCurve` — A single number expands to the same value at root, middle and tip.
+- `Middle { get; init; } -> double` — Value at the middle of the strand.
+- `Root { get; init; } -> double` — Value at the strand's root bone.
+- `Tip { get; init; } -> double` — Value at the strand's tip bone.
 
 ## ToolBlock — What a tool does: what it is for, and how well.
 - `BreaksInto { get; init; } -> ItemRef?` — What it becomes when its durability runs out, as the game's torch becomes a burnt one: a game item or an item of...
@@ -201,10 +308,10 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 enum: Harvest, Flatten, Glide, Hook, Fish, Light
 
 ## VisualBlock — What an item looks like.
-- `Animated { get; init; } -> AnimatedModel?` — A model with moving parts for the hand: a skinned model of the mod's own and the graph that plays its clip.
+- `Animated { get; init; } -> AnimatedModel?` — A model with moving parts: a skinned model of the mod's own and the graph that moves it.
 - `Carry { get; init; } -> CarryStyle?` `0.2.74` — How the item is carried: the pose a player takes with it, as with the game's weapons of that family (...
 - `Dropped { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose model this item shows lying on the ground.
-- `Icon { get; init; } -> string?` — The icon alone: `item:<name>`, or a PNG in the mod's folder (then `clients: mod`).
+- `Icon { get; init; } -> string?` — The icon alone: `item:<name>`, or a PNG in the mod's folder.
 - `Like { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection...
 - `Model { get; init; } -> string?` — The model alone: `item:<name>`, or the GUID of a model your `assets/assets.json` serves (then `clients: mod`).
 - `Tint { get; init; } -> string?` — `#rrggbb`: the colour of the parts the game lets you tint.
@@ -220,6 +327,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 - `Class { get; init; } -> PartRef<WeaponClass>?` — How it is held: a class of weapon.
 - `Description { get; init; } -> string?` — The wand's description in its tooltip.
 - `Heavy { get; init; } -> WandAttack?` — The heavy attack.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The wand's name, as players read it in its tooltip.
 - `OnHit { get; init; } -> HitsRef?` — What every hit its wielder lands does to the target, while it is in hand, with no unlock.
@@ -252,6 +360,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 ## WeaponBlock — A weapon that is exactly what its recipe tooltip shows (the crafted-item rule is built in).
 - `Class { get; init; } -> PartRef<WeaponClass>` — How it is held and swung: `WeaponClass.Sword`, or your own.
 - `Description { get; init; } -> string?` — The weapon's description in its tooltip.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Moves { get; init; } -> WeaponMoves?` — What its attack slots play: its own motions, timing and chains, slot by slot.
 - `Name { get; init; } -> string` — The weapon's name, as players read it in its tooltip.
@@ -335,10 +444,13 @@ enum: Primary, Heavy, HeavyAir, DodgeAttack, JumpAttack, PlungeAttack, Block, Pa
 - `const Pelvis = "Pelvis" -> string` — The pelvis.
 
 ## WornLook — What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.
+- `Animated { get; init; } -> AnimatedModel?` `1.0.0` — Only for `CosmeticSlot.Glider`: the wing, a skinned model of the mod's own and the graph that moves it, as...
 - `Attach { get; init; } -> string?` — A rigid model: a mesh with no skin, on this slot (`WornAttach`) or `j<index>`.
+- `Bones { get; init; } -> string?` `1.0.0` — The bone set this model is weighted to, by its block name (`boneSets`).
 - `Female { get; init; } -> string?` — A second file for a female body, instead of a morph target.
 - `Fits { get; init; } -> Fit?` — What it makes the rest of the character do: `Fit.Hood` gives hair its hood cut.
 - `Hides { get; init; } -> IReadOnlyList<BodyPart>?` — What is not drawn while this is worn.
+- `HidesRegions { get; init; } -> IReadOnlyList<string>?` `1.0.0` — Regions of the game's own body (`BodyRegionBlock`) not drawn while this is worn on a body part, in a place or in one...
 - `Icon { get; init; } -> string?` — The icon: a PNG in the mod's folder, or `item:<name>`.
 - `Like { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose whole look this takes: its models, what it hides and how it fits.
 - `Lods { get; init; } -> IReadOnlyList<string>?` — Coarser files of `WornLook.Model`, from the next level on.

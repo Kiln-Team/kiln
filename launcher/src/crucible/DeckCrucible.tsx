@@ -16,12 +16,15 @@ import { QrCode } from "../community/parts";
 import { DeckSignIn } from "../community/SignIn";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
 import { anyChange, checksLine, codeInput, countsOf, crucibleTarget } from "./code";
-import { installBlock, neededKiln, openCrucible, sizeLine, useInstallPack, usePreview, type PreviewModel } from "./Preview";
-import { ShareConfirm, changeWords, startShare, useProfileShare } from "./Share";
+import { installBlock, openCrucible, sizeLine, useInstallPack, usePreview, type PreviewModel } from "./Preview";
+import { ShareConfirm, changeWords, deckShare, fixShare, startShare, useProfileShare, useShareRefusal } from "./Share";
 import { useCrucibleLinks } from "./Host";
 import { DeckExportDialog } from "./DeckExport";
+import { kilnOld } from "./KilnOld";
 import { crk, crucibleError, refreshCrucible, shareLimitOf, shareLine, useCrucibleStatus, useCrucibleUi, useShareRun, useStatusFollowsSignIn } from "./state";
 import { leadsWithOwn, ownDiffLines, ownSummary } from "./own";
+import { cantWord, downloadFor, linkedBlock, linkedNames, switches, type LinkedBlock } from "./linked";
+import { packAdultLabel, PackRefusalBanner, packLinkedLine, packRefusalFix } from "../modInstall";
 import "./crucible.css";
 
 export function DeckShareDialog({ profileId, profileName, onClose }: { profileId: ProfileId; profileName: string; onClose: () => void }) {
@@ -33,6 +36,9 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   const task = useTasks((s) => (run?.taskId ? s.tasks[run.taskId] : undefined));
   const [signIn, setSignIn] = useState<false | "share" | "newLink">(false);
   const [exporting, setExporting] = useState(false);
+  const refusal = useShareRefusal(profileId);
+  const fix = refusal && packRefusalFix(refusal);
+  useEffect(() => { deckShare.open = true; return () => { deckShare.open = false; }; }, []);
   if (exporting) return <DeckExportDialog profileId={profileId} profileName={profileName} onClose={() => setExporting(false)} />;
   const signedIn = !!status.data?.signedIn;
   const s = shared.data;
@@ -57,7 +63,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   } else if (needsSignIn && (!pack || pending || run?.error?.code === "auth_failed")) {
     body = <p className="deck-line" data-testid="deck-crucible-signin">{t("crucible.share.signInText")}</p>;
   } else if (run?.error && run.error.code !== "auth_failed") {
-    body = <p className="deck-line" data-testid="deck-crucible-error"><Word tone="err">{crucibleError(run.error, true)}</Word></p>;
+    body = refusal ? <div className="deck-list"><PackRefusalBanner refusal={refusal} bare /></div> : <p className="deck-line" data-testid="deck-crucible-error"><Word tone="err">{crucibleError(run.error, true)}</Word></p>;
   } else if (pending) {
     body = <div className="deck-list">
       <p className="deck-line">{t("crucible.share.unconfirmed")}</p>
@@ -81,12 +87,13 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
     : confirm ? <DeckButton primary onClick={() => void startShare(qc, profileId)} id="crucible-share-confirm" autoFocus>{t("crucible.share.confirmShare")}</DeckButton>
     : run?.error && run.error.code !== "auth_failed" && limit === "link"
       ? (signedIn
-        ? <DeckButton primary id="crucible-new-link" autoFocus onClick={() => void startShare(qc, profileId, true)}>{t("crucible.share.newLink")}</DeckButton>
+        ? <DeckButton primary id="crucible-new-link" autoFocus onClick={() => void startShare(qc, profileId, undefined, true)}>{t("crucible.share.newLink")}</DeckButton>
         : <DeckButton primary id="crucible-signin" autoFocus onClick={() => setSignIn("newLink")}>{t("crucible.share.signIn")}</DeckButton>)
     : (needsSignIn && (changed || !pack || pending || run?.error?.code === "auth_failed")) || limit === "signIn"
       ? <DeckButton primary onClick={() => setSignIn(run?.error?.code === "auth_failed" && run.newLink ? "newLink" : "share")}>{t("crucible.share.signIn")}</DeckButton>
-    : run?.error && run.error.code !== "auth_failed" ? <DeckButton primary onClick={() => void startShare(qc, profileId, !!run.newLink)}>{t("common.retry")}</DeckButton>
-    : changed ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("crucible.share.updateLink")}</DeckButton>
+    : run?.error && fix ? <DeckButton primary id="crucible-share-fix" autoFocus onClick={() => fixShare(qc, profileId, fix)}>{fix.label}</DeckButton>
+    : run?.error && run.error.code !== "auth_failed" ? <DeckButton primary onClick={() => void startShare(qc, profileId, undefined, !!run.newLink)}>{t("common.retry")}</DeckButton>
+    : changed ? <DeckButton primary id="crucible-share-update" onClick={() => void startShare(qc, profileId)}>{t("crucible.share.updateLink")}</DeckButton>
     : pending ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</DeckButton>
     : <DeckButton primary onClick={onClose}>{t("common.ok")}</DeckButton>;
   return (
@@ -97,7 +104,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
       </>}>
         {body}
       </Dialog>
-      {signIn && <DeckSignIn onClose={() => setSignIn(false)} onDone={() => { const next = signIn === "newLink"; setSignIn(false); void qc.invalidateQueries({ queryKey: crk.status }).then(() => startShare(qc, profileId, next)); }} />}
+      {signIn && <DeckSignIn onClose={() => setSignIn(false)} onDone={() => { const next = signIn === "newLink"; setSignIn(false); void qc.invalidateQueries({ queryKey: crk.status }).then(() => startShare(qc, profileId, undefined, next)); }} />}
     </>
   );
 }
@@ -149,13 +156,18 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
   const ctl = usePlayControl();
   const [copy, setCopy] = useState(false);
   useEffect(() => { if (m && !optional) setOptional({ ...m.optional }); }, [m, optional]);
-  const block = installBlock(m, game, status.data);
+  // linked mods: as on the desktop (./Preview.tsx)
+  const chosen = switches(m?.mods ?? [], optional ?? m?.optional ?? {});
+  const stop = m && !m.instance ? linkedBlock(m.mods, m.linked, chosen) : null;
+  const gone = m && !m.instance ? m.mods.flatMap((x) => (x.optional && x.cant ? [x.cant] : [])) : [];
+  const installWord = stop ? stop.button : gone.length ? t("crucible.linked.playWithout", { count: gone.length }) : t("crucible.preview.installPlay");
+  const block = installBlock(m, game, status.data) ?? stop?.text ?? null;
   const ready = !!m && (trust || m.trusted) && !block && !m.instance && !busy;
   const go = async () => {
     if (!m) return;
     if (!ready) { setNote(block ?? (m.instance ? t("crucible.preview.have") : t("crucible.preview.tickFirst"))); return; }
     setBusy(true);
-    try { const r = await install(m, { optional: optional ?? m.optional, trustAlways: always && !m.trusted }, true); setDone({ name: r.profile.name, undo: r.undo }); }
+    try { const r = await install(m, { optional: chosen, trustAlways: always && !m.trusted }, true); setDone({ name: r.profile.name, undo: r.undo }); }
     catch (e) { setNote(crucibleError(e)); }
     finally { setBusy(false); }
   };
@@ -217,13 +229,16 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
       buttons={<>
         <DeckButton onClick={onClose}>{t("common.cancel")}</DeckButton>
         <button type="button" className={"deck-btn primary" + (ready ? "" : " kcr-deck-wait")} aria-disabled={!ready || undefined} data-deck-autofocus="" data-deck-id="crucible-install"
-          data-deck-a={t("crucible.preview.installPlay")} onClick={() => void go()} data-testid="deck-crucible-install">{busy ? t("crucible.deck.installing") : t("crucible.preview.installPlay")}</button>
+          data-deck-a={installWord} onClick={() => void go()} data-testid="deck-crucible-install">{busy ? t("crucible.deck.installing") : installWord}</button>
       </>}>
       <div className="deck-scroll deck-list" data-testid="deck-crucible-preview">
-        {q.isLoading ? <p className="deck-line">{t("crucible.deck.loading")}</p> : q.error ? <p className="deck-line"><Word tone="err">{crucibleError(q.error)}</Word></p> : m && <DeckPreviewBody m={m} />}
+        {q.isLoading ? <p className="deck-line">{t("crucible.deck.loading")}</p> : q.error ? <p className="deck-line"><Word tone="err">{crucibleError(q.error)}</Word></p> : m && <DeckPreviewBody m={m} chosen={chosen} stop={stop} gone={gone} />}
+        {stop?.kind === "problem" && <Row id="crucible-retry" title={t("common.retry")} sub={stop.button} onClick={() => void q.refetch()} />}
         {m && m.uploading != null && !wait && <Row id="crucible-wait" title={t("crucible.preview.wait")} sub={t("crucible.preview.stillUploading", { name: m.creator?.name ?? m.title, pct: m.uploading })} onClick={() => setWait(true)} />}
-        {m && m.mods.filter((x) => x.optional).map((x) => (
-          <Row key={x.id} id={"opt-" + x.id} title={x.name} sub={t("crucible.preview.optionalTag")} lit={!!optional?.[x.id]} a={optional?.[x.id] ? t("crucible.deck.turnOff") : t("crucible.deck.turnOn")}
+        {m && m.mods.filter((x) => x.optional).map((x) => (x.cant
+          // (it stays on the list, with why, and cannot be switched on)
+          ? <Row key={x.id} id={"opt-" + x.id} title={x.name} sub={cantWord(x.cant, !!m.linked?.fetches)} lit={false} dim onClick={() => {}} />
+          : <Row key={x.id} id={"opt-" + x.id} title={x.name} sub={t("crucible.preview.optionalTag")} lit={!!optional?.[x.id]} a={optional?.[x.id] ? t("crucible.deck.turnOff") : t("crucible.deck.turnOn")}
             onClick={() => setOptional((o) => ({ ...(o ?? {}), [x.id]: !o?.[x.id] }))} />
         ))}
         {m && !m.instance && (
@@ -245,21 +260,25 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
   );
 }
 
-function DeckPreviewBody({ m }: { m: PreviewModel }) {
+function DeckPreviewBody({ m, chosen, stop, gone }: { m: PreviewModel; chosen: Record<string, boolean>; stop: LinkedBlock | null; gone: api.PackCantHave[] }) {
   const t = useT();
   const checks = checksLine(m.checks);
+  const adult = packAdultLabel().word;
   return (
     <>
       <p className="deck-line">{m.creator ? t("crucible.preview.by", { name: m.creator.name }) : t("crucible.preview.fromFile")}{m.version && " · v" + m.version}{m.upvotes != null && " · ▲ " + m.upvotes}</p>
       <p className="deck-line"><Word tone={m.fits ? "ok" : "warn"}>{m.fits ? (m.current ? t("crucible.preview.fits", { build: m.current }) : t("crucible.preview.fitsAny")) : t("crucible.preview.otherBuild", { build: m.builds[0] ?? "", current: m.current ?? "" })}</Word></p>
-      {!m.kiln.ok && <p className="deck-line"><Word tone="err">{t("crucible.preview.kilnOld", { version: neededKiln(m) })}</Word></p>}
-      {m.uploading == null && <p className="deck-line">{sizeLine(m)}</p>}
+      {!m.kiln.ok && <p className="deck-line"><Word tone="err">{kilnOld(m.kiln)}</Word></p>}
+      {m.uploading == null && stop?.kind !== "cant" && stop?.kind !== "missing" && <p className="deck-line">{sizeLine({ ...m, download: downloadFor(m.download, m.mods, m.linked, chosen) })}</p>}
+      {m.linked?.fetches && m.linked.count > 0 && <p className="deck-line" data-testid="deck-crucible-linked">{packLinkedLine(m.linked.count)}</p>}
+      {stop && <p className="deck-line" role="alert" data-testid="deck-crucible-linked-stop"><Word tone={stop.kind === "problem" ? "warn" : "err"}>{stop.text}</Word></p>}
+      {!stop && gone.length > 0 && <p className="deck-line" data-testid="deck-crucible-linked-gone"><Word tone="warn">{t("crucible.linked.leftOut", { count: gone.length, names: linkedNames(gone) })}</Word></p>}
       {checks && <p className="deck-line" data-testid="deck-crucible-checks"><Word tone={checks.kind === "problems" ? "err" : checks.kind === "warnings" ? "warn" : checks.kind === "passed" ? "ok" : "idle"}>
         {checks.kind === "passed" ? t("crucible.checks.passed") : checks.kind === "warnings" ? t("crucible.checks.lineWarnings", { count: checks.count })
           : checks.kind === "problems" ? t("crucible.checks.lineProblems", { count: checks.count }) : checks.kind === "pending" ? t("crucible.checks.pending") : t("crucible.checks.lineFailed")}
       </Word></p>}
       <p className="deck-note">{m.instance ? t("crucible.preview.have") : t("crucible.preview.ownProfile")}</p>
-      {m.mods.length > 0 && <p className="deck-note">{m.mods.map((x) => x.name + (x.author ? " (" + x.author + ")" : "")).join(", ")}</p>}
+      {m.mods.length > 0 && <p className="deck-note">{m.mods.map((x) => x.name + (x.author ? " (" + x.author + ")" : "") + (x.adult && adult ? " · " + adult : "") + (x.cant ? ": " + cantWord(x.cant, !!m.linked?.fetches) : "")).join(", ")}</p>}
     </>
   );
 }

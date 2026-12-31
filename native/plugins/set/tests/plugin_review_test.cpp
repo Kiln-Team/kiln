@@ -20,6 +20,7 @@ void setSystemsAvailable(bool) {} void bindKiln(const KilnApi*, KilnOwner) {}
 void configure(const std::string&, Sink) {} int tested_builds = 0; void setGameBuild(uint32_t, bool tested) { tested_builds += tested; }
 std::vector<ModReport> reports; void (*reported)() = nullptr;
 std::vector<ModReport> modReports() { return reports; } void onModsReported(void (*fn)()) { reported = fn; }
+void setStartMark(StartMark) {}  // the crash guard around init.lua (lua_runtime_test)
 std::function<void()> on_queue;  // a slow disk for the console thread's look
 std::vector<std::string> commands;
 void queue(std::string s) { if (on_queue) on_queue(); if (throw_queue) throw std::runtime_error("queue failed"); commands.push_back(s); ++queued; }

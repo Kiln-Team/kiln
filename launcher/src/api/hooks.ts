@@ -19,6 +19,8 @@ export const qk = {
   startSetup: (g: GameId) => ["game_start_get", g] as const,
   launchState: (g: GameId) => ["launch_state", g] as const,
   runtimeList: ["runtime_list"] as const,
+  /** Below runtimeList: whatever reads the list again reads this again too. */
+  runtimeOld: ["runtime_list", "old"] as const,
   runtimeStatus: (g: GameId) => ["runtime_status", g] as const,
   profiles: ["profile_list"] as const,
   profile: (p: ProfileId) => ["profile_get", p] as const,
@@ -36,6 +38,7 @@ export const qk = {
   saveSlots: (g: GameId) => ["saves_slots", g] as const,
   /** Under `saves`: whatever refetches the save files refetches this too. */
   saveOldCopies: (g: GameId) => ["saves_list", g, "old"] as const,
+  backupSlots: (g: GameId, b: string) => ["saves_backup_slots", g, b] as const,
   saveArchives: (g: GameId) => ["saves_archives", g] as const,
   saveArchiveSlots: (g: GameId, a: string) => ["saves_archive_slots", g, a] as const,
   profileSaves: (g: GameId) => ["saves_profile_status", g] as const,
@@ -46,6 +49,7 @@ export const qk = {
   lastServer: (g: GameId) => ["last_server_get", g] as const,
   dataFolder: ["data_folder_get"] as const,
   dataFolderSize: ["data_folder_size"] as const,
+  memoryNotice: (g: GameId | null, p: ProfileId | null = null) => ["memory_notice_get", g, p] as const,
 };
 
 // ---------------------------------------------------------------- selected game (persisted)
@@ -234,7 +238,7 @@ export function invalidateGame(qc: QueryClient, g: GameId, opts?: { skipStatus?:
     ...(opts?.skipStatus ? [] : [qk.gameStatus(g)]),
     qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles,
     qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.voxelEnvelope(g), qk.backups(g),
-    ["cook_plan", g], ["launch_progress", g],
+    ["cook_plan", g], ["launch_progress", g], ["launch_crash_skips", { game: g }], ["memory_notice_get", g],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
   // Drop cached archive slot occupancy immediately on activation/save changes so RestoreArchiveModal
@@ -253,6 +257,7 @@ function invalidateBootFiles(qc: QueryClient, g: GameId, skipStatus: boolean) {
     qk.launchState(g),
     qk.runtimeStatus(g),
     ["launch_progress", g],
+    ["launch_crash_skips", { game: g }],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
 }

@@ -33,7 +33,7 @@ sfi = ["kiln-manage/sfi-scan"]
 embed-resource = "3"
 
 [dependencies]
-kiln-manage = { path = "../../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client"] }
+kiln-manage = { path = "../../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client", "blueprints"] }
 # tray-icon: the tray icon and "Keep running in the tray when closed" (tray.rs; Linux loads libayatana-appindicator3
 # at run time, the AppImage and the deb bring it, tray.rs checks it loads before making the icon)
 tauri = { version = "2.12", features = ["tray-icon"] }
@@ -60,7 +60,7 @@ http-body-util = "0.1"
 bytes = "1"
 # One build of this library for both programs: Cargo compiles a crate once for each set of features its dependencies have,
 # and the self-update's own dependencies turn on more of the crates above than the library needs. So the library asks for
-# the same (futures-channel's and rustix' defaults, "io" and hyper's "client" features); nothing of it is used, so nothing
+# the same (kiln-manage's "blueprints", futures-channel's and rustix' defaults, "io" and hyper's "client" features); nothing of it is used, so nothing
 # of it is in the program. tools/launcher/test_one_library.py compares both programs.
 futures-channel = "0.3"
 

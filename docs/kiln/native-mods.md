@@ -25,16 +25,64 @@ Ultimate ASI Loader when Kiln is not installed: [modding/native-asi.md](modding/
   "dlls": ["creative.dll", "lib/creative-ui.dll"],   // required: relative paths, loaded in this order
   "phase": "early",                      // early (default) | boot | world | dllmain
   "init": "kiln_native_init",            // optional export of dlls[0]; null = a plain DLL mod
+  "reload": false,                       // (1.0) opt-in hot reload (requires init; not allowed with phase dllmain)
   "requires": ["fps-unlock"],            // must be present and load first, else this mod fails
   "after": [], "before": [],             // ordering only, when present
   "incompatible": ["creative-legacy"],   // or {"id": "<range>"}
   "enabled": true,                       // default switch; the player's state and the profile override it
   "kiln": ">=0.2.0-dev",                 // Kiln versions it works with
   "builds": [],                          // exe sha256s it was made for; others load with the note "untested build"
-  "gate": 1                              // (0.2.0-dev.32) built for the Gate: generation 1, see below
+  "gate": 1,                             // (0.2.0-dev.32) built for the Gate: generation 1, see below
+  "hosts": ["greeneye"]                  // (1.0) optional: engines this native mod hosts instead of Kiln's plugin
 }
 ```
 Unknown keys are kept and logged as a warning.
+
+`hosts` (since 1.0): a list of engine names (`^[a-z][a-z0-9-]{0,31}$`, unique) that this native mod hosts in place of
+Kiln's own compatibility plugin. Only `"greeneye"` has an effect in 1.0; any other name is kept with one plain note and
+no refusal. Example:
+```json
+{
+  "format": 1,
+  "id": "my-greeneye-host",
+  "name": "My Greeneye Host",
+  "version": "1.0.0",
+  "side": "client",
+  "dlls": ["my-greeneye-host.dll"],
+  "phase": "boot",
+  "init": "kiln_native_init",
+  "hosts": ["greeneye"]
+}
+```
+A `"hosts"` entry counts only when the mod will actually run on this side: enabled (profile, `<configDir>/native.json`,
+default and no `.disabled` file), right side, its DLLs and those of every mod it requires present on disk, `kiln`
+range satisfied, and not refused by `native.policy`, a compat `disable` rule, a missing requirement, an
+incompatibility or a load-order cycle. Kiln decides
+this right after discovery, before plugins' `on_ready`. If two qualifying mods declare the same engine, the first in
+load order hosts and the second gets a plain note naming the first.
+
+Plugins and native mods can query the chosen host through `KilnApi.engine_host` (appended to `KilnApi`, check
+`api->size >= offsetof(KilnApi, engine_host) + sizeof(api->engine_host)`):
+```c
+KilnEngineHostInfo host = { sizeof(KilnEngineHostInfo), 0, { NULL, 0 }, { NULL, 0 } };
+if (api->size >= offsetof(KilnApi, engine_host) + sizeof(api->engine_host) &&
+    api->engine_host &&
+    api->engine_host((KilnStr){ "greeneye", 8 }, &host) == KILN_OK) {
+    /* host.id, host.name (strings live for the process), host.phase */
+}
+```
+When a qualifying native mod hosts `"greeneye"`, `kiln-greeneye` steps aside before taking the process-wide Greeneye
+loader claim, starts no mods, does not hot-reload, keeps `kiln_greeneye_bridge` reachable, and writes an early
+`kiln/state/greeneye.json` marking each enabled mod stepped aside for the host (without overwriting it at exit). The
+host mod then writes its own format-1 `kiln/state/greeneye.json`, with its own `"plugin"` id and with `"pid"` and
+`"updatedUnixMs"` (Unix time in ms), so that no later start takes the file for its own. If the host mod itself fails to
+load or initialize after `kiln-greeneye` stepped aside (phase `boot` or later), Greeneye mods do not run in that start:
+Kiln logs `greeneye: <mod> was to host them and failed: <why>` and writes that failure into `kiln/state/greeneye.json`
+(`"hostFailed": true`). A host of phase `early` that fails before `kiln-greeneye` has had its turn is no host:
+`engine_host` answers `KILN_ERR_NOT_FOUND` and `kiln-greeneye` runs the mods as without it. The launcher and `kilnctl`
+decide by the same rules (`schema/fixtures/native-hosts/cases.json`), skip copying Greeneye mods into
+`<game>/greeneye/<id>/` while a host is active (removing Kiln's earlier copies while keeping player-written files), and
+restore normal placement when the host is switched off again. Not tried in the real game yet.
 
 `gate` (0 or 1, since 0.2.0-dev.32): the Gate's generation of the mod, which Kiln declares for its owner (kiln.gate
 `declare_generation`). 1: built for the Gate: its kiln.hooks `write_owned` is the Gate's raw write (queued for the Gate's
@@ -75,12 +123,18 @@ FreeLibrary** on a native mod.
 #include "kiln_native.h"
 
 __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (ctx->size < sizeof(KilnNativeContext)) return KILN_NATIVE_INIT_UNSUPPORTED;  /* older core */
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     ctx->api->log(ctx->owner, KILN_LOG_INFO, (KilnStr){"hello", 5});
     if (ctx->hooks_enabled) { /* services: ctx->api->service("kiln.players", 1), subscribe_tick, ... */ }
     return KILN_NATIVE_INIT_OK;  /* or _FAILED (state failed), _UNSUPPORTED (state unsupported, not an error) */
 }
 ```
+Use `KILN_NATIVE_CONTEXT_HAS_V1(ctx)` for the original fields. It checks the pointer, the
+`KILN_NATIVE_CONTEXT_V1_SIZE` minimum (128 bytes), ABI version and API pointer. Check each
+later field with `KILN_NATIVE_CONTEXT_HAS(ctx, field)`. Comparing the size against the entire
+1.0 structure rejects a valid 33.x context. If a rebuilt mod returns `UNSUPPORTED` (2) on 33.x
+without logging why, check that guard first. The older core cannot tell which check failed.
+
 `init` runs once, right after `dlls[0]` loads (the other DLLs load after it), on the thread of its phase. The context
 (and its strings) lives for the process:
 - `api`: the same `KilnApi` as plugins get. `owner`: owner `native:<id>` of everything you register; it is revoked
@@ -93,6 +147,16 @@ __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ct
 - `config_dir`: `<configDir>/native/<id>` and `data_dir`: `<dataDir>/<id>`, both created before init.
 - `phase`, `side`, `hooks_enabled`, `play_once`.
 - `api->service(KilnStr{"kiln.profile", 12}, 1)` answers in every phase, safe idle included.
+- `api->service(KilnStr{"kiln.gate.functions", 19}, 1)` (`services/kiln_gate_functions.h`, typed C++ headers in
+  `game_functions/<area>.g.h`) lets native mods and their `bind_foreign` sub-owners call, subscribe to and tap every
+  listed game function whose `modes`, side, thread and capability allow it, across all stability tiers; `wrap` puts a
+  native function with the game's own signature around an entry
+  ([hooks](services/hooks.md#wrap-a-function-one-native-hook-that-calls-the-game-in-the-middle)). Stability is
+  informational: **advanced** is kept through 1.x like the rest of the API; **service** sits under Kiln's own services
+  (its order, arguments or entry may change in any release, and cancelling or overriding it can break the Kiln feature
+  that uses it); **internal** is a scope anchor or untried function (may change or go in any release). The 1.0 promise
+  covers only **advanced**. Kiln logs one info line per mod and function on first use of a `service` or `internal` entry
+  and records it in `state/hooks.json`.
 Sample: `native/samples/native-mod/` (phase boot). Template for tests: `native/samples/native-test/`.
 
 **A `__try` around plain memory needs one more step with clang-cl.** `kiln_plugin` builds C++ with `/EHsc`, and
@@ -113,15 +177,97 @@ still compiles as an alias of the struct of whichever of the two headers comes f
 building; in a file with both, the old name means the first header's struct. `native/core/tests/test-abi-headers.sh`
 compiles both orders (C and C++).
 
+## Hot reload (`"reload": true`, since 1.0)
+
+Set `"reload": true` in `native.json` and name an `"init"` export. Phase `dllmain` cannot opt in.
+With the key absent or false, Kiln loads the original files, keeps the existing hook path and answers
+`RestartRequired`. The tail of `KilnNativeContext` follows the original 128 bytes. Check
+`KILN_NATIVE_CONTEXT_HAS(ctx, keep)` before using it on an older core. Reload is local to this process.
+A 33.x client or server on the other side receives no new messages and keeps its own version of the mod.
+
+### Start a reload and read the result
+
+- Run `kiln reload <id>` (or `kiln reload` inside the project), use `Kiln.Mods.ReloadAsync(id)`, or put
+  `reload <id>` or `reload-test <id> <n>` in `kiln/control/<name>.cmd`. The control folder gets a `.result.json` reply.
+- Create an empty `reload` file in the mod folder. Kiln.Host's existing control poller claims the file and writes
+  `hotload.status` there: one line, `ok: <answer>` or `refused (<code>): <answer>`. The codes are `declined`, `busy`,
+  `world-loading`, `player-joining`, `load-failed`, `init-failed`, `not-reloadable` and `not-found`, and with
+  Kiln.Host also `no-world` (no world is stepping), `debugger-attached` and `error`. Without a managed host, a native
+  mod can explicitly offer `ctx->safe_point()` outside a lease at server Pre or joined client Pre. This checks for
+  triggers at most once a second and can run a swap synchronously.
+- The native `kiln.native.reload` v1 service offers `count`, `get`, `find` and `trigger_folder` on any thread.
+  Call `reload` or `poll_triggers` at server Pre or joined client Pre. A direct request from another thread
+  gets busy. Reload also refuses while another swap is running, a world is loading, a player is joining or the
+  caller holds a lease. Check the answer before retrying.
+- Read `kiln/state/native.json` for `reload`, `generation`, `reloads`, `attempts`, `retainedCopies`,
+  `retainedImageBytes`, `lastResult` and `lastAnswer`. Generation numbers can skip after an unsuccessful attempt.
+
+### What happens during a swap
+
+1. Starting with generation 1, Kiln copies each DLL to `.hot/<stem>.<pid>.<generation>.dll` beside the
+   original, so you can overwrite the original. Kiln loads the copies and looks up the first DLL's init export
+   before disturbing the running mod. A missing file, load failure or missing init leaves it running. Keep
+   `DllMain` free of registrations and other side effects. Windows can run it even on a later decline.
+2. Kiln stops admitting new calls to the old generation and gives active leases a 50 ms retry budget to finish.
+   If a call is still busy, Kiln restores admission and refuses before touching mod state. No gate is held
+   while calling a mod or removing a hook.
+3. The optional old export `kiln_mod_prepare(char* reason, size_t reason_cap)` may decline by returning nonzero
+   with a UTF-8 reason. Kiln logs it, shows it to the caller and reopens the old generation. Leave the mod
+   usable on decline. To proceed, stop your own workers, flush state and return zero.
+4. Kiln pauses the owner's hooks, wrapped calls, patches, queued work, tick, world, log and game-function
+   subscriptions, and network and player handlers. The new DLL runs init with a fresh owner. Register
+   everything with that owner. Other mods on the same function keep running. A new patch group that
+   reuses the old generation's bytes waits to turn on until commit. Never wait for it inside init.
+5. If init fails or faults, Kiln revokes the new owner, restores the old registrations and calls the old
+   optional `kiln_mod_resume(const char* reason)`. Restart your workers there. Changes to shared memory,
+   files or other external state made by init cannot be undone by Kiln.
+6. On success, Kiln retires the old owner and activates the replacement. The optional
+   `kiln_mod_ready(const KilnNativeContext* ctx)` runs once the generation is active, including on first load.
+   A fault in ready is logged after activation.
+
+**Memory cost.** Every successfully loaded copy stays mapped until process exit, including copies loaded
+before a refusal or failed start. A late call can still reach the DLL. Each such copy adds its PE
+`SizeOfImage` to `retainedImageBytes` (service field `retained_image_bytes`). This measures mapped image
+size. Private allocations, kept blocks and disk copies cost extra. Restart the process to release the mappings.
+
+### Publishing a service
+
+Register each public table in init with `ctx->api->register_service(ctx->owner, ...)`. Its address
+and functions must stay valid for the process. Once any successful `service` lookup has returned
+one of this owner's tables, Kiln declines reload before loading the next DLL or calling prepare.
+Even the publisher's own lookup counts. A caller can keep the pointer and the API has no release
+operation. Keeping the old DLL mapped cannot preserve the state its functions use. Restart to change
+that publisher. The reload reply and `lastAnswer` name the service. A failed version check does not count.
+
+If no caller has obtained a table, Kiln reserves the names for the swap. Lookup returns null for
+them and for any new registrations until the swap finishes. The replacement must register every
+previous name in init. On success the new tables become visible together before ready. On failure
+Kiln discards the replacement's tables and restores the old ones before resume. Other owners cannot
+take a reserved name. Kiln's internal service tables do not participate in reload.
+
+### Protect mod state
+
+Bracket every callback and any worker access to generation state with `kiln::NativeLease lease(ctx);`
+or `enter(ctx->token)` and `leave()`. Pair every enter with leave on the same thread, **even when enter
+returns false**. When refused, skip the mod's work and forward a detour to the next function. Old snapshots
+can still call you. A thread already inside a lease can enter the same generation again while Kiln closes
+admission. Nested calls share the lock up to 64 levels. Another generation or a job on another thread
+cannot borrow that lease. During closure the job gets false immediately. Signal completion even on refusal
+so a caller waiting for the job can continue. Never hold a lease while waiting for a swap. With reload off
+the token, enter, leave and safe point are null.
+
+`keep(key, size, &ptr, &actual)` allocates zeroed process-lifetime memory shared by UTF-8 key. Prefix keys
+with your mod id. The first positive size wins. Size zero queries the block and returns `KILN_ERR_NOT_FOUND`
+if absent. A different positive size returns `KILN_NATIVE_ERR_SIZE_MISMATCH` (200), a null pointer and the
+original size. Synchronize concurrent access yourself.
+
 ## At exit: `on_unload` (plugins only, not native mods)
 A native mod gets no call at exit. A plugin (`kiln_plugin_main`, `kiln_api.h`) may set `KilnPluginInfo.on_unload`:
 Kiln calls it once when the game process exits normally with code 0, at the process's exit call: after the game saved,
 closed its worlds and returned from main, before Windows ends the other threads and before any `DLL_PROCESS_DETACH`.
-- **Where it is on:** under Wine (Linux servers, Proton, the Steam Deck). On native Windows a plugin's is off by default
-  (as of 0.2.0-dev.32.9), because it has not been proven there; the exit link still runs Kiln's own exit steps there (the task
-  pool parks, the engine's gate closes). `"unloadAtExit"` in `kiln/kiln.json` decides: `"auto"` (default, the rule
-  above), `"on"`, `"off"` (no exit link anywhere, Kiln's own steps included). kiln.log's `unload:` line at boot says
-  which and why.
+- On Windows, Wine and Proton, `"unloadAtExit"` in `kiln/kiln.json` defaults to `"auto"`. Both `"auto"` and `"on"` run the
+  handlers after the task pool parks. `"off"` skips the entire exit link, including Kiln's own steps. The `unload:` line
+  in kiln.log records the choice at startup.
 - **Proven:** a dedicated server stopped with Ctrl-C, SIGINT or by the launcher (lab). The client's normal quit is
   expected to call it too, but its exit code is not yet confirmed to be 0: not run in a client.
 - **Order and thread:** Kiln's own exit steps first: Kiln's own services, then the task pool parks (no task body or

@@ -2,6 +2,7 @@
 // Players' flight (0.2.0-dev.33.28), managed Kiln.CreatureControl: take-off, velocity orders, readings, landing checks and the phase
 // event, over a stub of the 200-byte table. The rule these pin: an empty answer never says yes. The native behaviour is
 // native/services/creature_control/tests.
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -534,7 +535,9 @@ public sealed unsafe class PlayerFlightTests
 
             _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = new Vector3(-16, 16, 16) });
             Assert.Equal(new Vector3(-16, 16, 16), _stub.LastVelocity.Pivot);
-            foreach (var bad in new[] { new Vector3(0, 16.01f, 0), new Vector3(float.NaN, 0, 0), new Vector3(0, 0, float.NegativeInfinity) })
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = new Vector3(0, 16.01f, 0) });
+            Assert.Equal(new Vector3(0, 16.01f, 0), _stub.LastVelocity.Pivot);
+            foreach (var bad in new[] { new Vector3(float.NaN, 0, 0), new Vector3(0, 0, float.NegativeInfinity) })
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = bad }));
         });
     });
@@ -719,7 +722,7 @@ public sealed unsafe class PlayerFlightTests
         var (drive, read) = kiln.Run(() => (
             CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(new(20, 0, 0), Vector3.UnitX)),
             CreatureControl.ReadFlight(Authority)));
-        // Callers made before mod API 0.2.80 compare DriveFlightVelocity with Accepted; suspension is surfaced on ReadFlight.
+        // Old-style 0.2.0-dev.33.28-33.30 callers compare DriveFlightVelocity with Accepted; suspension is surfaced on ReadFlight.
         Assert.Equal(FlightResult.Accepted, drive);
         Assert.Equal(FlightPhase.Suspended, read.Phase);
         Assert.Equal(FlightResult.NotReady, read.Result);
@@ -983,8 +986,8 @@ public sealed unsafe class PlayerFlightTests
             var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
             foreach (var wrong in new[]
             {
-                default, body with { Radius = 0.04f }, body with { Radius = 8.1f }, body with { Radius = float.NaN },
-                body with { From = new(0, 16.1f, 0) }, body with { From = new(float.NaN, 0, 0) }, body with { To = new(0, 0, float.NegativeInfinity) },
+                default, body with { Radius = -0.1f }, body with { Radius = float.NaN }, body with { Radius = float.PositiveInfinity },
+                body with { From = new(float.NaN, 0, 0) }, body with { To = new(0, 0, float.NegativeInfinity) },
             })
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = wrong }));
             Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(new(float.NaN, 0, 0), default)));
@@ -999,6 +1002,17 @@ public sealed unsafe class PlayerFlightTests
             Assert.Throws<ArgumentException>(() => CreatureControl.Land(Authority, new FlightLanding { Style = (LandingStyle)3 }));
         });
         Assert.Equal(0, _stub.Total);
+        // FlightBody values beyond the tested bounds (±16 m ends, 0.05..8 m radius) pass through with a warning (W17).
+        kiln.Run(() =>
+        {
+            var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
+            foreach (var wide in new[] { body with { Radius = 0.04f }, body with { Radius = 8.1f }, body with { From = new(0, 16.1f, 0) } })
+            {
+                Assert.Equal(FlightResult.Accepted, CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = wide }).Result);
+                Assert.Equal(wide.Radius, _stub.LastTakeOff.Body.Radius);
+                Assert.Equal(wide.From, _stub.LastTakeOff.Body.From);
+            }
+        });
     });
 
     [Fact]
@@ -1024,6 +1038,45 @@ public sealed unsafe class PlayerFlightTests
         worker.Start();
         worker.Join();
         Assert.Null(failure);
+        Assert.Equal(0, _stub.Total);
+    });
+
+    private static readonly (string Name, Func<string> Call)[] Members =
+    [
+        ("take off", () => $"{CreatureControl.TakeOff(Authority).Result}"),
+        ("take off so", () => $"{CreatureControl.TakeOff(Authority, default).Result}"),
+        ("drive", () => $"{CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX))}"),
+        ("read", () =>
+        {
+            var r = CreatureControl.ReadFlight(Authority);
+            return $"{r.Phase} {r.Result} {r.TakeOff} {r.Landing.Refusal} {r.Landing.WaterChecked} {r.Attitude is null}";
+        }),
+        ("check", () => Text(CreatureControl.CheckLanding(Authority))),
+        ("check at", () => Text(CreatureControl.CheckLanding(Authority, default(FlightLanding)))),
+        ("land", () => Text(CreatureControl.Land(Authority))),
+        ("land at", () => Text(CreatureControl.Land(Authority, default))),
+        ("cancel", () => $"{CreatureControl.CancelLanding(Authority).Result}"),
+    ];
+
+    private static string Text(LandingCheck c) => $"{c.Refusal} {c.Ok} {c.WaterChecked}";
+
+    private static readonly string[] Refused =
+    [
+        "NoAuthority", "NoAuthority", "NoAuthority", "LostAuthority NoAuthority NoAuthority NoAuthority False True",
+        "NoAuthority False False", "NoAuthority False False", "NoAuthority False False", "NoAuthority False False", "NoAuthority",
+    ];
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_asks_nothing_and_is_refused() => OnStub(kiln =>
+    {
+        var old = HostAccess.CreateContext(new ModInfo("flight-late", "Flight late", "1", ""), Backend.Current.OwnerCreate("flight-late"), "");
+        var answers = new ConcurrentQueue<string>();
+        kiln.Run(() =>
+        {
+            foreach (var (_, call) in Members)
+                LateCalls.LateCall(old, () => answers.Enqueue(call()), () => _stub.Total, LateCallShapes.NullUnderFlow);
+        });
+        Assert.Equal(Refused, answers);
         Assert.Equal(0, _stub.Total);
     });
 
@@ -1143,5 +1196,57 @@ public sealed unsafe class PlayerFlightTests
         _stub.NextState = State(FlightPhase.Landing, FlightResult.Accepted);  // what the service says once the stop is sent
         var state = kiln.Run(() => CreatureControl.CancelLanding(Authority));
         Assert.Equal((FlightPhase.Landing, FlightResult.NotReady), (state.Phase, state.Result));
+    });
+
+    [Fact]
+    public void Stale_landing_broken_is_not_re_reported_across_Airborne_Suspended_Airborne_while_Landing_Suspended_Airborne_keeps_it() => OnBroker((kiln, read) =>
+    {
+        var seen = new List<FlightPhaseChangedEvent>();
+        using var sub = kiln.Run(() => Events.On<FlightPhaseChangedEvent>(seen.Add));
+        _ = Leased(kiln);
+        kiln.Step(3);
+
+        // 1. Landing breaks off over water -> reported once as Landing -> Airborne (Water).
+        read(FlightPhase.Airborne, LandingRefusal.Pending);
+        read(FlightPhase.Landing, LandingRefusal.Pending);
+        read(FlightPhase.Airborne, LandingRefusal.Water);
+        // 2. Later while Airborne, native still retains f->broken = Water across Suspended -> Airborne:
+        //    must NOT re-report Water as a fresh broken landing!
+        read(FlightPhase.Suspended, LandingRefusal.Pending);
+        read(FlightPhase.Airborne, LandingRefusal.Water);
+        // 3. Entering Suspended directly from Landing and breaking off on resume: MUST report Blocked!
+        read(FlightPhase.Landing, LandingRefusal.Pending);
+        read(FlightPhase.Suspended, LandingRefusal.Pending);
+        read(FlightPhase.Airborne, LandingRefusal.Blocked);
+
+        var none = LandingRefusal.None;
+        Assert.Equal(new (FlightPhase, FlightPhase, LandingRefusal)[]
+        {
+            (FlightPhase.Airborne, FlightPhase.Landing, none),
+            (FlightPhase.Landing, FlightPhase.Airborne, LandingRefusal.Water),
+            (FlightPhase.Airborne, FlightPhase.Suspended, none),
+            (FlightPhase.Suspended, FlightPhase.Airborne, none),
+            (FlightPhase.Airborne, FlightPhase.Landing, none),
+            (FlightPhase.Landing, FlightPhase.Suspended, none),
+            (FlightPhase.Suspended, FlightPhase.Airborne, LandingRefusal.Blocked),
+        }, seen.Select(e => (e.Before, e.After, e.Refusal)));
+    });
+
+    [Fact]
+    public void The_retired_instance_keeps_its_tick_check_and_then_asks_nothing() => OnStub(kiln =>
+    {
+        var old = HostAccess.CreateContext(new ModInfo("flight-retired", "Flight retired", "1", ""), Backend.Current.OwnerCreate("flight-retired"), "");
+        kiln.Run(() => old.Retire());
+        var onTick = kiln.Run(() =>
+        {
+            var answers = new List<string>();
+            foreach (var (_, call) in Members)
+                LateCalls.LateCall(old, () => answers.Add(call()), () => _stub.Total, LateCallShapes.OnTick);
+            return answers;
+        });
+        Assert.Equal(Refused, onTick);
+        foreach (var (_, call) in Members)
+            LateCalls.LateCall(old, () => Assert.Throws<InvalidOperationException>(() => call()), () => _stub.Total, LateCallShapes.DeadOnWorker);
+        Assert.Equal(0, _stub.Total);
     });
 }

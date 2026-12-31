@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031
 using Kiln.Registry;
 using Xunit;
 
@@ -33,10 +32,13 @@ public sealed class GameFunctionsFakeTests
             Assert.Null(kiln.As(modA, () => Registries.GameFunctions.Find("engine.internal")));
             Assert.Equal("Apply Damage", kiln.As(modA, () => Registries.GameFunctions.Find("combat.applyDamage"))!.DisplayName);
 
-            // Kiln.Hooks GameFunctions refuses Service/Internal and accepts Advanced.
-            var refused = kiln.As(modA, () => GameFunctions.Observe("ui.frame", (ref GameFunctionCall _) => { }));
-            Assert.False(refused.Ok);
-            Assert.Contains("stability denied", refused.Reason, StringComparison.OrdinalIgnoreCase);
+            // Kiln.Hooks GameFunctions accepts Service, Internal, and Advanced entries when modes allow.
+            var svcSub = kiln.As(modA, () => GameFunctions.Observe("ui.frame", (ref GameFunctionCall _) => { }));
+            Assert.True(svcSub.Ok, svcSub.Reason);
+            var intSub = kiln.As(modA, () => GameFunctions.Observe("engine.internal", (ref GameFunctionCall _) => { }));
+            Assert.True(intSub.Ok, intSub.Reason);
+            svcSub.Handle!.Remove();
+            intSub.Handle!.Remove();
 
             var phases = new List<string>();
             var rBefore = kiln.As(modA, () => GameFunctions.Before("combat.applyDamage", (ref GameFunctionCall c) =>

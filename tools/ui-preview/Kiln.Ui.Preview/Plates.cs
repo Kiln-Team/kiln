@@ -105,6 +105,15 @@ internal static unsafe class Plates
 
     private static nint Export(string name) => NativeLibrary.GetExport(Lib, name);
 
+    internal static bool Focused(string id)
+    {
+        var focus = (delegate* unmanaged[Cdecl]<byte*, int>)Export("kiln_preview_focused");
+        fixed (byte* p = System.Text.Encoding.UTF8.GetBytes(id + "\0")) return focus(p) != 0;
+    }
+
+    /// <summary>What <see cref="Ui.MenuOpen"/> answers from now on (the shim says open until told otherwise).</summary>
+    public static void MenuStatus(bool open) => ((delegate* unmanaged[Cdecl]<int, void>)Export("kiln_preview_menu_status"))(open ? 1 : 0);
+
     /// <summary>The theme's game data, before kiln_preview_open: game_ui_data.py's folder, or null for the placeholders.</summary>
     public static void Prepare(nint lib, string? themeData)
     {

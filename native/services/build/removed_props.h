@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (kiln.build: mod-removed baked world props stay gone across 30-minute SceneChunk resets)
 // Pure, host-testable core for Kiln's per-world removed-props store and SceneChunkLoadStep verification/bit-setting
-// logic (docs/re/build.md §21). Free of Windows and game headers so Linux ASan+UBSan host tests compile it directly.
+// logic (docs/re/build.md §22). Free of Windows and game headers so Linux ASan+UBSan host tests compile it directly.
 //
 // Engine facts verified across all 11 pinned builds (26430253..27410843 / 26430625..27410447):
 //   - Baked scene entity IDs have bit 31 set:

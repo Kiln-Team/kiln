@@ -104,6 +104,13 @@ enum: Server, Prediction
 - `Player { get; } -> PlayerRef` — The player that was kicked (or was to be).
 - `Reason { get; } -> string?` — Why not; null when `KickResult.Ok`.
 
+## NearbyEnemy `1.0.0` — An enemy near a player (`PlayerStates.EnemiesNear`).
+- `NearbyEnemy()`
+- `NearbyEnemy(EntityId Entity, WorldPosition Position, double Distance)`
+- `Distance { get; init; } -> double` — Metres from the player to it, in a straight line.
+- `Entity { get; init; } -> EntityId` — The creature.
+- `Position { get; init; } -> WorldPosition` — Where it stands, in metres.
+
 ## Player — A player as kiln.players saw them at the last server-world step.
 - `AccountId { get; init; } -> ulong` — The game's account id for the player; 0 when unknown.
 - `Aim { get; } -> PlayerAim?` `0.2.2` — Where the player's camera is and where it looks (`PlayerStates.AimOf`); null before the player's client sent a camera.
@@ -114,6 +121,9 @@ enum: Server, Prediction
 - `CharacterId { get; } -> Guid` — The game's id of the character this player plays (`keen::CharacterId`: a GUID in the header of `character<N>.ksd`...
 - `Check(PlayerStateId state) -> bool?` — True or false, or null when this state cannot be read here.
 - `CurrentAction { get; } -> PlayerAction?` — The action the player runs now: null when none.
+- `EndUpdraft() -> bool` `1.0.0` — Ends the updraft lifting this player (`PlayerStates.EndUpdraft`).
+- `EnemiesNear(double reach = 20) -> IReadOnlyList<NearbyEnemy>?` `1.0.0` — The enemies near this player, nearest first (`PlayerStates.EnemiesNear`).
+- `EnemiesNearby { get; } -> bool?` `1.0.0` — Whether an enemy is within `PlayerStates.EnemiesNearbyReach` metres of the player, asleep or awake...
 - `Entity { get; init; } -> EntityId` — The player's entity (1..16 on this build: slot + 1).
 - `Equipment { get; } -> PlayerEquipment?` — What the player wears and holds.
 - `static explicit operator PlayerRef(Player player) -> PlayerRef` — This player as a `PlayerRef`: the Steam id, the character id and, while the player is in game, the session entity...
@@ -124,8 +134,10 @@ enum: Server, Prediction
 - `HealthMax { get; } -> int?` — The player's maximum health; null when it cannot be read.
 - `HeldItem { get; } -> PlayerItem` — The item in hand.
 - `HideGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Hides all gear slots in `slots` for this live player session.
-- `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them.
+- `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them, letting already-running actions finish.
+- `HoldActionsWith(PlayerActions actions, PlayerActionHoldOptions? options = null) -> PlayerActionHold` `1.0.0` — Holds all requested actions with options controlling already-running actions (`PlayerActionHoldInProgress.LetFinish`...
 - `InGame { get; } -> bool` — The player is logged in: `Player.State` is `PlayerState.InGame`.
+- `InUpdraft { get; } -> bool` `1.0.0` — `PlayerStates.InUpdraft` of this player.
 - `Is(PlayerStateId state) -> bool` — True when the player is in this state; false when not, or when it cannot be read (see `Player.Check`).
 - `IsAdmin { get; init; } -> bool` — The game's own admin bit (it gates the admin client's actions).
 - `IsAdminKnown { get; init; } -> bool` — True when `Player.IsAdmin` was read from the game.
@@ -209,7 +221,9 @@ enum: Server, Prediction
 - `Trigger { get; } -> PlayerStateId` — What started it: `PlayerStateId.ActionPrimary`, `PlayerStateId.ActionEvade`, `PlayerStateId.ActionGlider`, ...
 
 ## PlayerActionHold `0.2.58` — A hold owned by the mod that acquired it.
+- `Actions { get; } -> PlayerActions` `1.0.0` — The actions this handle holds.
 - `Dispose() -> void` — Releases this hold once.
+- `InProgress { get; } -> PlayerActionHoldInProgress` `1.0.0` — Whether this handle lets already-running held actions finish or cuts them right away.
 - `IsInstalled { get; } -> bool` — Whether this live hold is installed on the local game or confirmed by its current joined client.
 
 ## PlayerActionHoldAvailability `0.2.58` — The action gates available to a player and the actions held by any mod.
@@ -219,8 +233,14 @@ enum: Server, Prediction
 - `Held { get; init; } -> PlayerActions` — The aggregate of actions currently held for this connection by any mod.
 - `Reason { get; init; } -> string` — Why a requested gate is unavailable, or an empty string when every requested gate is available.
 
+## PlayerActionHoldInProgress `1.0.0` — What a player action hold does when the player is already running one of the held actions.
+enum: LetFinish, Cut
+
+## PlayerActionHoldOptions `1.0.0` — Options for `Player.HoldActionsWith`.
+- `InProgress { get; init; } -> PlayerActionHoldInProgress` — What to do when a held action is already running at acquisition.
+
 ## PlayerActions `0.2.58` — Player actions that Kiln can hold independently when their game gates are qualified.
-enum: None, Movement, Glider, Dodge, Building
+enum: None, Movement, Glider, Dodge, Building, Attack `1.0.0`, Cast `1.0.0`, Block `1.0.0`, UseItem `1.0.0`, All `1.0.0`
 
 ## PlayerAim `0.2.2` — Where a player's camera is and where it looks, as the player's client last sent it.
 - `PlayerAim(WorldPosition Origin, Vector3 Direction, Quaternion Rotation, float Distance, float FieldOfView, PlayerStateOrigin Source)`
@@ -360,6 +380,13 @@ enum: None, Movement, Glider, Dodge, Building
 - `WandDamage { get; } -> AttributeRow` — Wand damage, a factor.
 - `WetDurationReduction { get; } -> AttributeRow` — Wet duration reduction, in seconds.
 
+## PlayerAutoCollect `1.0.0` — A player's "auto-collect loose loot" option as the server applies it (`PlayerStates.AutoCollectOf`).
+- `PlayerAutoCollect()`
+- `PlayerAutoCollect(bool On, bool Held)`
+- `DisplayName { get; } -> string` — A short English text: "Auto-collect: on", "Auto-collect: off (set by a mod)".
+- `Held { get; init; } -> bool` — A mod decides it (`PlayerStates.SetAutoCollect`): the player's own menu option is not in effect.
+- `On { get; init; } -> bool` — The server collects loose loot for this player.
+
 ## PlayerBannedEvent `0.2.2` — An entry was added to Kiln's ban list (`Bans.Add`).
 - `Ban { get; } -> BanEntry` — The new entry.
 
@@ -423,6 +450,11 @@ enum: None, Movement, Glider, Dodge, Building
 
 ## PlayerConsumeKind — What a consumable does, by the game's own sequence for it.
 enum: Other, Food, Drink, Potion, Bandage, Scroll
+
+## PlayerEnemiesNearbyEvent `1.0.0` — Enemies came near a player, or the last one is gone (`Player.EnemiesNearby`).
+- `Enemies { get; } -> IReadOnlyList<NearbyEnemy>` — The enemies near the player at this look, nearest first; empty when there are none any more.
+- `Nearby { get; } -> bool` — True: there are enemies near the player now.
+- `Player { get; } -> Player` — The player.
 
 ## PlayerEquipment — What a player wears and holds at one moment.
 - `Held { get; } -> PlayerItem` — What is in the player's hand: what the running action uses, else the selected action bar slot.
@@ -493,8 +525,9 @@ enum: Written, Unchanged, StaleSession, NoComponent, OutOfRange, Refused, Faulte
 ## PlayerGlideEvent — A player started or stopped gliding.
 - `Duration { get; } -> TimeSpan` — How long the glide lasted (wall time); zero at the start.
 - `Ended { get; } -> bool` — The glide ended (`PlayerGlideEvent.Started` is false).
-- `Glider { get; } -> PlayerItem` — The glider in the player's equipment slot.
+- `Glider { get; } -> PlayerItem` — The glider in the player's equipment slot: the one that flies, with its stats.
 - `Player { get; } -> Player` — The player who started or stopped gliding.
+- `ShownGlider { get; } -> PlayerItem` `1.0.0` — The glider everybody sees: `PlayerGlideEvent.Glider`, unless a cosmetic glider or a mod's `Visuals.Set` shows...
 - `Started { get; } -> bool` — True: the glide started.
 
 ## PlayerHotbarChangedEvent — The selected action bar slot or the item in hand changed: seen within 4 steps.

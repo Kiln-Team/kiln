@@ -493,13 +493,16 @@ typedef struct KilnCombatApi {
      * once at the first handling part of a propagation chain. Registration order; later handlers see previous changes.
      * Owner 0 or null callback/output is INVALID_ARGUMENT; missing qualified seam is UNAVAILABLE (combat.before_hit).
      * Unsubscribe/release_owner stop admission and wait for in-flight callbacks before returning; only own handles.
+     * So the callback must return, and neither may be called while you hold a lock the callback takes. Inside a
+     * callback both answer KILN_ERR_WRONG_THREAD and change nothing.
      * A callback fault rolls back that callback's changes and disables only that subscription. No listener-count cap.
      * Existing native protections (retired roots, pets, shelter, villagers, god mode) run on the final changes and
      * take priority: they may still drop/clamp a modified hit. Environment damage is not part of this entity-hit seam. */
     KilnResult(KILN_CALL* hit_subscribe)(KilnOwner owner, KilnInlineHitFn callback, void* user, KilnHandle* subscription);
     KilnResult(KILN_CALL* hit_unsubscribe)(KilnOwner owner, KilnHandle subscription);
     /* Environment observations: multicast, owner-scoped and independent of set_listener and hit_subscribe.
-     * Subscribe/remove: any thread outside worker callbacks; status: any thread. Removal/release_owner drains admitted callbacks.
+     * Subscribe/remove: any thread outside worker callbacks; status: any thread. Removal/release_owner drains admitted
+     * callbacks: the same rules as hit_unsubscribe's above.
      * Callback: environment program's worker, AFTER its health change; observe only, never call tick-only APIs.
      * A callback fault disables only that subscription. No subscription-count cap. Subscriptions may be made before
      * worlds; wraps arm when the four named server programs are known. status returns currently active kind bits
@@ -514,8 +517,8 @@ typedef struct KilnCombatApi {
      * A player is about to open `container` (Kiln.Combat calls it from kiln.gameplay's interaction event, in Pre, before
      * the game handles the open). Most enemy loot containers fill on that first open, so a drop of a watched corpse
      * (DROPS interest) that no scan has reported yet is claimed here: set `out->size = sizeof(*out)` before calling; at
-     * most `out->size` bytes are written (`out->size == 0` writes the 0.2.0-dev.32.37 144-byte prefix for
-     * callers before mod API 0.2.80; smaller non-zero sizes return INVALID_ARGUMENT), and `out->size` is updated to the byte count written.
+     * most `out->size` bytes are written (`out->size == 0` writes the 0.2.0-dev.32.37 144-byte prefix for pre-1.0
+     * callers; smaller non-zero sizes return INVALID_ARGUMENT), and `out->size` is updated to the byte count written.
      * It is the DROPS event as a scan would report it (target the corpse, part the container, attacker the killer), and
      * no scan reports it again. The caller delivers it; destroying a canceled one is the caller's. NOT_FOUND: not a drop
      * of a watched corpse, or reported already. UNAVAILABLE: no world. WRONG_THREAD: not the tick thread. */

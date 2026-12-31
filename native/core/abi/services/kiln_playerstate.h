@@ -288,6 +288,18 @@ typedef struct KilnPlayerStateStatus {
     char detail[160];    /* what did not resolve */
 } KilnPlayerStateStatus;
 
+/* auto_collect's answer and set_auto_collect's modes (since 1.0) */
+enum { KILN_AUTO_COLLECT_ON = 0x01u, KILN_AUTO_COLLECT_HELD = 0x02u };
+enum { KILN_AUTO_COLLECT_MODE_OWN = 0, KILN_AUTO_COLLECT_MODE_OFF = 1, KILN_AUTO_COLLECT_MODE_ON = 2 };
+
+/* A creature enemies_near found (since 1.0). */
+typedef struct KilnNearEnemy {
+    KilnEntity entity;
+    uint32_t faction;  /* keen::FactionType */
+    KilnVec3 position; /* metres: its origin, at its feet */
+    double distance;   /* metres from the player's origin to it, in a straight line */
+} KilnNearEnemy;
+
 typedef struct KilnPlayerStateApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnPlayerStateStatus* out);
@@ -406,6 +418,38 @@ typedef struct KilnPlayerStateApi {
      * connection (else KILN_ERR_NOT_FOUND, as for a player who is not in game). */
     KilnResult(KILN_CALL* release_gear_visibility)(KilnOwner owner, KilnEntity entity,
                                                    const KilnPlayerInputSession* session, uint32_t mask);
+    /* ---- since 1.0: check header.size ----
+     * The player's own game option "auto-collect loose loot" (PlayerSettingFlags.AutoCollectLooseLoot), which the client
+     * sends with its input and the server's area-loot step reads. Server world thread, outside a program.
+     * auto_collect: *out = KILN_AUTO_COLLECT_ON when the server collects for this player, plus KILN_AUTO_COLLECT_HELD
+     * when set_auto_collect decides it.
+     * set_auto_collect: KILN_AUTO_COLLECT_MODE_OFF / _ON holds the option in the server's copy of the player's settings
+     * until _OWN, the player leaving, the world stopping or the calling owner unloading; the player's own menu and saved
+     * settings are not touched. The last call decides. A non-NULL session must match the live connection.
+     * Both: KILN_ERR_NOT_FOUND for a player who is not in game; KILN_ERR_UNAVAILABLE when this game build lacks the
+     * setting (set also when Kiln could not place its hold point). */
+    KilnResult(KILN_CALL* auto_collect)(KilnEntity entity, uint32_t* out);
+    KilnResult(KILN_CALL* set_auto_collect)(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session,
+                                            uint32_t mode);
+    /* ---- since 1.0: check header.size ----
+     * The glider's updraft on a player. Server world thread, outside a program.
+     * *action = 1 while the actor runs the updraft's action; *lifts = how many of the updraft's upward pushes are waiting
+     * or running on the character (those the game keeps alive while it hang glides and that go straight up).
+     * end != 0 also ends it: the action stops as the game ends one whose keep-alive failed, and those pushes are taken
+     * away. The speed the character already has stays. The player's own game follows what the server says.
+     * KILN_ERR_NOT_FOUND: no such actor. KILN_ERR_UNAVAILABLE: this build lacks a part it needs. */
+    KilnResult(KILN_CALL* updraft)(KilnEntity entity, uint32_t end, uint32_t* lifts, uint32_t* action);
+    /* ---- since 1.0: check header.size ----
+     * The creatures the game's building cursor calls "enemies nearby", around a player instead of the cursor: the
+     * template has Enemy01BehaviorState (every enemy with the game's enemy brain, no game animals and no villagers), the
+     * faction is hostile to players, and the origin is less than `reach` metres away along each axis (a box; the game's
+     * own reach is 20). Asleep or awake, seen or not. In no particular order.
+     * Threads as scan(): the server world's thread (any player), the client world's (its own player and those it has
+     * loaded, from the creatures it has loaded). One walk over the world's entities per call: not for every frame.
+     * *count = how many there are; KILN_ERR_BUFFER_TOO_SMALL: more than `capacity`, the first `capacity` are written.
+     * KILN_ERR_NOT_FOUND: no such entity here. KILN_ERR_UNAVAILABLE: this build lacks a part it needs, or no answer now. */
+    KilnResult(KILN_CALL* enemies_near)(KilnEntity player, double reach, KilnNearEnemy* out, uint32_t capacity,
+                                        uint32_t* count);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus

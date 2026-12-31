@@ -140,6 +140,8 @@ internal static class ContainerRuntime
     internal static void CheckUpgrade(ContainerActionEvent e, Func<EntityId, Guid?> templateOf)
     {
         if (e.Canceled || e.Action != ContainerActionKind.Upgrade || templateOf(e.Container) is not { } template) return;
+        // Its own upgrades pass here: kiln-items lets only the block's offers through (container_upgrade.cpp), before anything is paid.
+        if (ContainerUpgrades.HasOffers(template)) return;
         lock (Gate)
             if (KeptChests.ContainsKey(template)) e.Cancel();
     }
@@ -203,6 +205,18 @@ internal static class ContainerRuntime
     /// <summary>The key of a container in the record: its template and where it stands (1/16 m cells: a prop never moves, and a position read back from a save is the same to far less).</summary>
     internal static string Spot(Guid template, WorldPosition at) =>
         $"{template:N}/{(long)Math.Round(at.X * 16)}/{(long)Math.Round(at.Y * 16)}/{(long)Math.Round(at.Z * 16)}";
+
+    /// <summary>A container of this template that comes to stand here brings its items with it (an upgrade): it gets no first fill.</summary>
+    internal static void MarkFilled(Guid template, WorldPosition at)
+    {
+        if (!Book(out var book)) return;
+        var spot = Spot(template, at);
+        book.Filled.TryAdd(spot, 0);
+        // The first-fill search can run earlier in this tick. Retract its roll before Pump submits a give.
+        if (Active.TryGetValue(spot, out var work) && work.Transaction != null) return;
+        Active.Remove(spot);
+        book.Pending.Remove(spot);
+    }
 
     private static void OnTick(ulong step)
     {

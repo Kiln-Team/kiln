@@ -101,9 +101,8 @@ public sealed unsafe class StartProgressTests : ModsFixture
         InstallLibSet();
         var modDir = Path.Combine(ModsDir, "sample-lib");
         var blocksDir = Path.Combine(modDir, "blocks");
-        Directory.CreateDirectory(Path.Combine(blocksDir, "nested"));
+        Directory.CreateDirectory(blocksDir);
         File.WriteAllText(Path.Combine(blocksDir, "README.txt"), "not a block json");
-        File.WriteAllText(Path.Combine(blocksDir, "nested", "ignored.json"), """{"format":1}""");
 
         var t = FakeTable((uint)sizeof(StartProgress.Table));
         try

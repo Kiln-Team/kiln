@@ -597,6 +597,29 @@ void recorded_items_cap() {
 }
 
 void item_rows_expanded() {
+    // A guide available from the start publishes a journal without rebuilding GameKnowledgeResource.
+    // An item with an existing player object must still get its discovery row, exactly once.
+    {
+        Store s;
+        Guid journal{};
+        CHECK(parse_guid(kGuidJournal, &journal));
+        s.layers.push_back({50, journal, kTypeJournal, Bytes(layout().journal_size)});
+        s.items_original = items_of(kItemRowCap);
+        auto backend = s.backend();
+        int calls = 0;
+        backend.game.item_row_max = [&](uint32_t rows, const auto& mods, std::string*) {
+            ++calls;
+            CHECK(rows == kItemRowCap && mods.size() == 1 && mods[0].first == "book" && mods[0].second == 1);
+            return kItemRowCapExpanded;
+        };
+        auto mod = items_mod("book", {kVanillaPlayer, kVanillaPlayer});
+        mod.documents = {ojson::parse(R"({"guides":{"first":{"title":"Book","kind":"tutorial","unlock":"start",
+            "pages":[{"id":"intro","text":"Welcome"}]}}})")};
+        const auto pack = compile_pack({mod}, backend.game);
+        CHECK(pack.ok && pack.errors.empty() && !pack.res_journal.empty() && pack.res_knowledge.empty());
+        CHECK(calls == 1 && common_row(pack.res_items, kVanillaPlayer));
+    }
+
     // 1. <= 5,000 total rows: item_row_max is NEVER called (zero patches, zero limits prepares, zero extra bytes).
     {
         Store s;

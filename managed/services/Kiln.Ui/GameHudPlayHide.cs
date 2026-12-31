@@ -26,7 +26,6 @@ internal static unsafe class GameHudPlayHide
     }
 
     private static readonly object Gate = new();
-    private static readonly IDisposable Nothing = new UiEngine.Handle(static () => { });
     private static readonly List<Hold> Holds = [];
     private static volatile int _prepared;  // 0 not tried, 1 ready, -1 failed
     private static volatile bool _active, _hideOverlay;
@@ -64,7 +63,7 @@ internal static unsafe class GameHudPlayHide
 
     internal static IDisposable Hide(ModContext? mod, PlayDisplayHoldOptions? options)
     {
-        if (mod is { Unloading: true } or { Alive: false }) return Nothing;
+        if (mod is { Unloading: true } or { Alive: false }) return UiModCalls.Nothing();
         if (!Available(out var why)) throw new KilnUnavailableException(Ui.GameHud.PlayDisplayCapability, why);
         long? expires = null;
         DateTimeOffset? until = null;
@@ -83,7 +82,7 @@ internal static unsafe class GameHudPlayHide
         SubscribeTick();  // No orphan if the subscription fails.
         lock (Gate)
         {
-            if (_prepared < 0 || !handle.Live(Clock(), Generation())) return Nothing;
+            if (_prepared < 0 || !handle.Live(Clock(), Generation())) return UiModCalls.Nothing();
             TickRequests++;
             if (!_watching && AssemblyLoadContext.GetLoadContext(typeof(GameHudPlayHide).Assembly) is { } context)
             {

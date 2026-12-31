@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Mods' presets as tiles in the game's own creator and barber (0.2.0-dev.33.42). Above all the rule: whatever the player
-// picks, a preset of a mod's is never in the bytes the game keeps, sends or saves. Then which tiles there are, when one is
-// locked, which one is marked, and what is kept: a new character, the barber of an own world, the barber on a joined server.
+// Mods' presets as tiles in the game's own creator and barber (1.0). Above all the rule: whatever the player picks, a preset of
+// a mod's is never in the bytes the game keeps, sends or saves. Then which tiles there are, when one is locked, which one is
+// marked, and what is kept: a new character, the barber of an own world, the barber on a joined server.
 using System.Buffers.Binary;
 using Kiln;
 using Xunit;
@@ -158,7 +158,7 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         Frame();
     }
 
-    /// <summary>A client on a server with this Kiln; both halves are this process.</summary>
+    /// <summary>A client on a server with Kiln 1.0; both halves are this process.</summary>
     private void Join()
     {
         (_host.LocalPlayer, _host.ClientWorldSession, _server) = (P, 1, CharacterEditorOpenTests.Peer(uint.MaxValue));
@@ -498,54 +498,6 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         Assert.NotEqual(new CharacterPresetRef(Fox), Worn.Preset);   // its rule said no
     }
 
-    // ---- the saves of other releases ----
-
-    // Every release since 0.2.0-dev.33.34 reads and writes these words.
-    private static string SavedFox(string parts) => $"{{\"Body\":null,\"Preset\":{Fox},\"Voice\":0,\"Hair\":0,\"Beard\":0,\"HairColor\":0," +
-        $"\"BeardColor\":0,\"Skin\":0,\"EyeBrows\":0,\"Eyes\":0{parts}}}";
-    private static string Saved(LookOverlayValue v) => System.Text.Json.JsonSerializer.Serialize(v);
-
-    [Fact]
-    public void A_picked_face_saves_the_same_words_as_one_set_by_code()
-    {
-        var words = SavedFox($",\"Parts\":{{\"Head\":{Head}}}");
-        Give(Fox);
-        Creator();
-        Pick(Fox);
-        Close(true);
-        Assert.Equal(words, Saved(Assert.Single(_host.SavedOverlays).Overlay));
-
-        Host();
-        Assert.True(Appearance.Set(P, Worn.WithPreset(new(Fox))));
-        Assert.Equal(words, Saved(_looks.Store[Key]));
-        Assert.True(Appearance.Set(P, Worn.WithPreset(Game(1).Id)));
-        Barber(_looks.GameLook(P.Value));
-        Pick(Fox);
-        Close(true);
-        Tick();
-        Assert.Equal(words, Saved(_looks.Store[Key]));
-
-        Barber(_looks.GameLook(P.Value));   // and one of the game's own over it leaves no word
-        PickGame(1);
-        Close(true);
-        Tick();
-        Assert.False(_looks.Store.TryGetValue(Key, out var left) && !left.IsEmpty);
-    }
-
-    [Fact]
-    public void A_look_an_older_kiln_saved_stays_as_it_was()
-    {
-        Give(Fox);
-        var game = Start.WithPreset(Game(1).Id);
-        foreach (var parts in new[] { "", $",\"Parts\":{{\"Head\":{Head}}}" })
-        {
-            var read = System.Text.Json.JsonSerializer.Deserialize<LookOverlayValue>(SavedFox(parts))!;
-            var look = read.Over(game);
-            Assert.Equal((new CharacterPresetRef(Fox), parts.Length != 0), (look.Preset, look.Parts.ContainsKey(BodyPartSlot.Head)));   // no part it didn't have
-            Assert.Equal(SavedFox(parts), Saved(read));
-        }
-    }
-
     // ---- a mod that reloads or goes ----
 
     [Fact]
@@ -844,5 +796,50 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         Frame();
         Assert.Equal(new byte[] { 0x89, 1 }, Assert.Single(_host.Images).Value.Rgba);
         Assert.NotEqual(0ul, Assert.Single(_host.Tiles).Image);
+    }
+
+    private static string SavedFox(string parts) => $"{{\"Body\":null,\"Preset\":{Fox},\"Voice\":0,\"Hair\":0,\"Beard\":0,\"HairColor\":0," +
+        $"\"BeardColor\":0,\"Skin\":0,\"EyeBrows\":0,\"Eyes\":0{parts}}}";
+    private static string Saved(LookOverlayValue v) => System.Text.Json.JsonSerializer.Serialize(v);
+
+    [Fact]
+    public void A_picked_face_saves_the_same_words_as_one_set_by_code()
+    {
+        var words = SavedFox($",\"Parts\":{{\"Head\":{Head}}}");
+        Give(Fox);
+        Creator();
+        Pick(Fox);
+        Close(true);
+        Assert.Equal(words, Saved(Assert.Single(_host.SavedOverlays).Overlay));
+
+        Host();
+        Assert.True(Appearance.Set(P, Worn.WithPreset(new(Fox))));
+        Assert.Equal(words, Saved(_looks.Store[Key]));
+        Assert.True(Appearance.Set(P, Worn.WithPreset(Game(1).Id)));
+        Barber(_looks.GameLook(P.Value));
+        Pick(Fox);
+        Close(true);
+        Tick();
+        Assert.Equal(words, Saved(_looks.Store[Key]));
+
+        Barber(_looks.GameLook(P.Value));   // and one of the game's own over it leaves no word
+        PickGame(1);
+        Close(true);
+        Tick();
+        Assert.False(_looks.Store.TryGetValue(Key, out var left) && !left.IsEmpty);
+    }
+
+    [Fact]
+    public void A_look_an_older_kiln_saved_stays_as_it_was()
+    {
+        Give(Fox);
+        var game = Start.WithPreset(Game(1).Id);
+        foreach (var parts in new[] { "", $",\"Parts\":{{\"Head\":{Head}}}" })
+        {
+            var read = System.Text.Json.JsonSerializer.Deserialize<LookOverlayValue>(SavedFox(parts))!;
+            var look = read.Over(game);
+            Assert.Equal((new CharacterPresetRef(Fox), parts.Length != 0), (look.Preset, look.Parts.ContainsKey(BodyPartSlot.Head)));   // no part it didn't have
+            Assert.Equal(SavedFox(parts), Saved(read));
+        }
     }
 }

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace TerrainTests;
 
-// Since 0.2.0-dev.33.45: for some ticks after the cells under it were cut the game's add takes nothing, so a redo that has cut cells
+// Since 1.0: for some ticks after the cells under it were cut the game's add takes nothing, so a redo that has cut cells
 // waits before it adds water, and asks again.
 public sealed partial class WaterTests
 {

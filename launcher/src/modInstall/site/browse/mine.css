@@ -1,0 +1,11 @@
+/* On the Mods lists (./Mine.tsx): the sign of a mod from the site, its name as a link, and where it is from. */
+.k-site-from { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -3px 2px -3px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--k-text-2); vertical-align: middle; cursor: pointer; }
+.k-site-from svg { width: 15px; height: 15px; }
+.k-site-from:hover { color: var(--k-ember-300); }
+.k-site-from:focus-visible, .k-site-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: -2px; }
+.k-site-name { max-width: 100%; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; text-decoration: underline; text-decoration-color: var(--k-line-hot); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.k-site-name:hover { color: var(--k-ember-300); }
+.k-site-name:focus-visible { outline-offset: 2px; }
+.k-site-home { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; color: var(--k-text-2); }
+.k-site-home > span { display: inline-flex; align-items: center; gap: 7px; }
+.k-site-home svg { width: 15px; height: 15px; }

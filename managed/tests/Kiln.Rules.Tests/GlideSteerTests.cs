@@ -98,8 +98,8 @@ public sealed unsafe class GlideSteerTests
         Assert.Contains("steer limit 70", part.ToString());
         var native = RulesNative.Of(part);
         Assert.Equal(70f, native.GlideSteerLimit);
-        Assert.Equal(100, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.32.16 appended the tool radii, 0.2.0-dev.33.23 the flight's vertical speeds
-        Assert.Equal(280, Marshal.SizeOf<RulesNative.Status>());  // 0.2.0-dev.32.16 appended the tool counters
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.32.16 appended the tool radii, 0.2.0-dev.33.23 the flight's vertical speeds, 1.0 the air jumps, updrafts and glide turn back
+        Assert.Equal(288, Marshal.SizeOf<RulesNative.Status>());  // 0.2.0-dev.32.16 appended the tool counters, 1.0 hooks2
         Assert.Equal(52, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideSteerLimit)));
         Assert.Equal(248, (int)Marshal.OffsetOf<RulesNative.Status>(nameof(RulesNative.Status.GlideSteered)));
     }
@@ -212,10 +212,13 @@ public sealed unsafe class GlideSteerTests
     private static readonly string ChannelName = (string)typeof(RulesNet).Assembly.GetType("Kiln.Rules")!
         .GetField("ChannelName")!.GetRawConstantValue()!;
 
+    private const ulong ManagedOwner = 0xA001;
     private static int _frames, _sets;
     private static uint _setFlags;
     private static float _setLimit;
     private static float _setSpeed, _setSprint;  // since 0.2.0-dev.33.23: the flight's vertical speeds kiln.rules was given
+    private static float _setTurn, _setTurnBack;  // since 1.0: GlideTurn values kiln.rules was given
+    private static uint _setOptions;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int NetOk() => 0;
@@ -228,13 +231,17 @@ public sealed unsafe class GlideSteerTests
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int RulesSet(uint entity, RulesNative.Player* p)
+    private static int RulesSet(ulong owner, uint entity, RulesNative.Player* p)
     {
+        if (owner != ManagedOwner) return -1;
         _sets++;
         _setFlags = p == null ? 0 : p->Flags;
         _setLimit = p == null ? 0 : p->GlideSteerLimit;
         _setSpeed = p == null ? RulesNativePart.DefaultFlightVerticalSpeed : p->FlightVerticalSpeed;
         _setSprint = p == null ? RulesNativePart.DefaultFlightVerticalSprint : p->FlightVerticalSprint;
+        _setTurn = p == null ? 0 : p->GlideTurn;
+        _setTurnBack = p == null ? 0 : p->GlideTurnBack;
+        _setOptions = p == null ? 0 : p->GlideOptions;
         return 0;
     }
 
@@ -247,8 +254,9 @@ public sealed unsafe class GlideSteerTests
         private readonly FieldInfo _netTable = NetNativeType.GetField("_table", StaticPrivate)!;
         private readonly FieldInfo _snapshot = NetEngineType.GetField("_serverSnapshot", StaticPrivate)!;
         private readonly FieldInfo _rulesTable = typeof(RulesNative).GetField("_t", StaticPrivate)!;
+        private readonly FieldInfo _rulesOwner = typeof(RulesNative).GetField("_managedOwner", StaticPrivate)!;
         private readonly FieldInfo _rulesChannel = typeof(RulesNet).GetField("_channel", StaticPrivate)!;
-        private readonly object? _netBefore, _snapshotBefore, _rulesBefore, _channelBefore;
+        private readonly object? _netBefore, _snapshotBefore, _rulesBefore, _ownerBefore, _channelBefore;
         private readonly nint* _net;
         private readonly RulesNative.Table* _rules;
         private readonly NetChannel _channel;
@@ -264,16 +272,19 @@ public sealed unsafe class GlideSteerTests
             _net = (nint*)NativeMemory.AllocZeroed((nuint)size);
             for (var i = 0; i < size / sizeof(nint); i++) _net[i] = (nint)(delegate* unmanaged[Cdecl]<int>)&NetOk;
             _net[Marshal.OffsetOf(table, "Send") / sizeof(nint)] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, uint, int>)&NetSend;
-            _rules = (RulesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(RulesNative.Table));
-            _rules->Set = &RulesSet;
+            _rules = (RulesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(RulesNative.LandingTable));
+            _rules->Header.Size = (uint)sizeof(RulesNative.LandingTable);
+            ((RulesNative.LandingTable*)_rules)->SetBy = &RulesSet;
             _netBefore = _netTable.GetValue(null);
             _snapshotBefore = _snapshot.GetValue(null);
             _rulesBefore = _rulesTable.GetValue(null);
+            _ownerBefore = _rulesOwner.GetValue(null);
             _channelBefore = _rulesChannel.GetValue(null);
             _channel = Network.Channel(ChannelName, RulesNet.ChannelVersion, required: false)
                 .Register<RulesNet.RulesMsg>(0, static (m, w) => RulesNet.WriteRules(m, w), static (ref NetReader r) => RulesNet.ReadRules(ref r));
             _netTable.SetValue(null, Pointer.Box(_net, _netTable.FieldType));
             _rulesTable.SetValue(null, Pointer.Box(_rules, _rulesTable.FieldType));
+            _rulesOwner.SetValue(null, ManagedOwner);
             _rulesChannel.SetValue(null, _channel);
             _snapshot.SetValue(null, Array.Empty<NetPeer>());
             _state = Activator.CreateInstance(PlayerStateType, player)!;
@@ -286,7 +297,7 @@ public sealed unsafe class GlideSteerTests
             var p = Peer(id);
             typeof(NetPeer).GetProperty(nameof(NetPeer.Player))!.SetValue(p, _player);
             ((Dictionary<string, string>)typeof(NetPeer).GetField("Declared", InstancePrivate)!.GetValue(p)!)[ChannelName] = RulesNet.ChannelVersion;
-            NetEngineType.GetMethod("RemapServerChannels", StaticPrivate)!.Invoke(null, [p, true]);
+            RulesNetTests.DeliverTable(p);
             Assert.True(p.HasChannel(ChannelName));
             _snapshot.SetValue(null, new[] { p });
             _peers.Add(p);
@@ -303,7 +314,7 @@ public sealed unsafe class GlideSteerTests
         /// <summary>One tick of RulesRuntime for the player: the server world's hooks, then the player's game.</summary>
         public void Tick()
         {
-            typeof(RulesRuntime).GetMethod("PushNative", StaticPrivate)!.Invoke(null, [_state]);
+            typeof(RulesRuntime).GetMethod("PushNative", StaticPrivate)!.Invoke(null, [_state, 0UL]);
             typeof(RulesRuntime).GetMethod("SyncClient", StaticPrivate)!.Invoke(null, [_state]);
         }
 
@@ -315,6 +326,7 @@ public sealed unsafe class GlideSteerTests
             foreach (var p in _peers) RulesNet.ClientHooksOf(p, 0);
             _rulesChannel.SetValue(null, _channelBefore);
             _rulesTable.SetValue(null, _rulesBefore);
+            _rulesOwner.SetValue(null, _ownerBefore);
             _snapshot.SetValue(null, _snapshotBefore);
             _netTable.SetValue(null, _netBefore);
             _channel.Dispose();
@@ -458,6 +470,44 @@ public sealed unsafe class GlideSteerTests
         RulesNet.ClientHooksOf(b, 0);  // a client build without the hook says so
         server.Tick();
         Both(held, "a game reporting no steering hook");
+    }
+
+    [Fact]
+    public void GlideTurnAndDiveWaitForThePlayersGameToConfirmEachHook()
+    {
+        var desired = Combine(new PlayerRules { GlideTurn = new() { Factor = 2, FactorWhileBack = 3, DiveOnHeldForward = true } });
+        using var server = new DedicatedServer(P, desired);
+        void Both(float turn, float back, uint options, string when)
+        {
+            server.Tick();
+            Assert.True((turn, back, options) == (server.ServerWorld.GlideTurn, server.ServerWorld.GlideTurnBack, server.ServerWorld.GlideOptions),
+                $"server world {when}: {server.ServerWorld}");
+            Assert.True((turn, back, options) == (_setTurn, _setTurnBack, _setOptions),
+                $"kiln.rules {when}: turn={_setTurn}, back={_setTurnBack}, opt=0x{_setOptions:x}");
+            Assert.True((turn, back, options) == (server.TheirGame.GlideTurn, server.TheirGame.GlideTurnBack, server.TheirGame.GlideOptions),
+                $"their game {when}: {server.TheirGame}");
+            Assert.Equal(0u, server.ServerWorld.Flags & RulesNative.GlideSteer);
+        }
+
+        // An older Kiln (33.x: sends HookGlideSteer, neither GlideTurn nor GlideDive) gets neither on either side
+        var old = server.Connect(305);
+        RulesNet.ClientHooksOf(old, RulesNative.HookGlideSteer);
+        Both(0, 0, 0, "before the peer confirms glide turn or dive");
+
+        // Confirming FeatureGlideTurn alone enables plain and back turn factors without GlideSteer or DiveOnHeldForward
+        RulesNet.ClientHooksOf(old, 0, RulesNet.FeatureGlideTurn);
+        Both(2, 3, RulesNative.GlideTurnSet | RulesNative.GlideTurnBackSet, "after confirming glide turn only");
+
+        // Confirming FeatureGlideDive as well enables held-forward dive too
+        RulesNet.ClientHooksOf(old, 0, RulesNet.FeatureGlideTurn | RulesNet.FeatureGlideDive);
+        Both(2, 3, RulesNative.GlideTurnSet | RulesNative.GlideTurnBackSet | RulesNative.GlideDiveOnHeld, "after confirming both hooks");
+
+        // Reconnect: a fresh peer starts stripped until it confirms again
+        server.Drop(old);
+        var next = server.Connect(305);
+        Both(0, 0, 0, "after a reconnect before confirmation");
+        RulesNet.ClientHooksOf(next, 0, RulesNet.FeatureGlideDive);
+        Both(0, 0, RulesNative.GlideDiveOnHeld, "after reconnect confirming dive only");
     }
 
     [Fact]

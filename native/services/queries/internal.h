@@ -64,6 +64,9 @@ void ground_world_closed();  // any thread: the server world stops
 KilnResult KILN_CALL t_playable_bounds(KilnQueryPlayableBounds* out);
 KilnResult KILN_CALL t_shroud_sample(KilnOwner owner, const KilnQueryShroudRequest* request, KilnQueryShroudResult* out);
 
+void shroud_closed(uint32_t kind, uint32_t session);
+KilnResult KILN_CALL t_shroud_patches(uint32_t, uint32_t, const uint32_t*, const uint8_t*, uint32_t, uint8_t*);
+
 // Client Before/After only. cells.cpp checks the tiles and lends the singleton for this step.
 void client_ray_ready();
 bool client_cells_enabled();
@@ -78,6 +81,8 @@ void cells_ready();                   // on_ready: the capability row
 void cells_world_closed(uint32_t kind);  // any thread: a world of this kind stops
 KilnResult KILN_CALL t_cells_ground(KilnOwner owner, const KilnQueryGroundRequest* request, KilnQueryGroundResult* out);
 KilnResult KILN_CALL t_cells_cast(KilnOwner owner, const KilnQueryCastRequest* request, KilnQueryCastResult* out);
+KilnResult KILN_CALL t_cells_box(KilnOwner owner, const KilnQueryBoxRequest* request, uint16_t* cells, uint32_t capacity,
+                                 KilnQueryBoxResult* out);  // since 1.0
 
 KilnResult KILN_CALL t_path_submit_ex(KilnOwner, const KilnQueryPathRequestEx*, KilnQueryPathAdmissionEx*);
 KilnResult KILN_CALL t_path_poll_ex(KilnOwner, KilnQueryPathUpdate*, KilnQueryPathPlan*, KilnQueryPathStep*, uint32_t, uint32_t*);

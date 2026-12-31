@@ -9,7 +9,7 @@ the game.
 | Kind of shader | What it gives a mod | Feasible | Status (2026-11-07) |
 |---|---|---|---|
 | **Particle compute module** (level D, `ShaderBlock`) | Its own per-particle code: motion, forces, spawn placement, colour, size, rotation. Drawn by the game's own sprite shaders | **Yes** | Built (0.2.0-dev.16) as *hooks*: a verified hook module linked into Kiln's sprite at start (§1); CPU and GPU harness, not yet seen in the game |
-| **Transparent surface shader, one slot** (E1) | A model drawn with a mod's own fragment code, unlit, 10 parameters from its material | **Yes, not built** | Design and plan below (job M, ~2–3 sessions) |
+| **Transparent surface shader, one slot** (E1) | A model drawn with a mod's own fragment code, unlit, 16 constants from its material | **Yes** | Built (1.0): material, model, one linked module a start, grafted by kiln.ui into the game's Grid shader (§3); host and headless GPU tests, not yet seen in a game client |
 | Many transparent / particle pixel shaders (E2) | A pixel look per sprite or per material | Yes, at more cost | Plan in `docs/kiln/vfx-plan.md` (L) |
 | Opaque surface shaders (F1/F2) | Any model's G-buffer code, vertex displacement | Yes, with a large blast radius | Plan in `docs/kiln/vfx-plan.md` (L–XL) |
 
@@ -67,9 +67,22 @@ timeout, lists and state intact).
 - Materials don't name shaders. `RenderEffectId` (11 values) and the flags pick among fixed pipelines in `renderer/renderer.gpc` (132 raster
   pipelines; code blob 7,727,772 B, stored uncompressed in `enshrouded_053.dat` (container flags 0)). Model draws are GPU-driven
   through `RenderMeshDrawData2.pipelineBits` = `effectId | AlphaTested << 8 | DoubleSided << 9 | DisableShadows << 10 | HashedAlpha << 11` and a
-  C++ table read by `Culling2_Instanced` (`docs/re/vfx.md` §5.3). The table's contents weren't read **[hyp]** for which effect id reaches which pipeline.
+  C++ table read by `Culling2_Instanced` (`docs/re/vfx.md` §5.3).
+- **The table (client 27410447) [x64] [spv].** The renderer builds a 4,096-entry `g_pipelineLut` (set 1 b3, stride 4) when GPU culling starts
+  (`0xae7e0`, uploaded by `0xb1d30`), indexed by `pipelineBits` (+256 for one conditional), six bits per pass type:
+  `batch = (lut[bits] >> (6 * passType)) & 63`, pass types depth 0, G-buffer 1, shadow 2, debug 3, transparent 4 (`GpuCulling2PassType`;
+  pass id 2 `Main_Transparent` maps to type 4 at `0xaf530`). The key is computed from the **model's** material entry (`0xe2d0d`):
+  `effect | ((((materialFlags & 0x0e) << 3) | (materialFlags & 0x80)) << 4)`. Read values: `lut[1] = 1 | 1 << 6 | 1 << 12` (plain Pbr: depth,
+  G-buffer, shadow), `lut[6] = 1 << 24` (Grid, no flags: transparent batch 1 and nothing else), `lut[8] = 0` (effect Transparent: no batch).
+  Only raster 131 `GridRfx_Transparent_GpuCulling2_Instanced` names a transparent GpuCulling2 pipeline, so effect Grid with no flags is the one
+  pair a model draw sends to a transparent pass. That this draw binds raster 131 is a strong inference from the table and the SPIR-V, not seen
+  in a running game.
 - Vanilla resources use 3 of the 11 effect ids (Pbr 3,403, TerraformingCursor 48, SkyTexture 7). The material loader still has tables for
-  **Grid, VfxGrid, Gizmo** (128 slots each, `0x103678`), and Grid materials are made by code (the building grid).
+  **Grid, VfxGrid, Gizmo** (128 slots each, `0x103678`), and Grid materials are made by code (the building grid). Client 27410447: six
+  24-byte entries `{effect, Type*, capacity}` at `0x104dd8…0x104ef2`, Pbr 4,096, effects 5, 6, 7, 9 and 10 128 each, **none for 8**
+  (Transparent). A material whose table is absent, whose layout hash differs or whose pool is empty is left in state 4 (`0xd2cdb`): its models
+  don't draw. The archive has no static Grid material (kfc 1326332); the TerraformingCursor ones show the shipped shape of a non-Pbr material
+  with data only (44 bytes, no images, no texture feedback).
 
 ### The Grid slot (E1's candidate) **[spv] [data]**
 `GridRfx_Transparent_GpuCulling2_Instanced`: cull none, no depth write, targets `R16G16B16A16_sfloat` + `R8_unorm`, premultiplied blend as the
@@ -77,11 +90,12 @@ other transparent passes.
 
 | | Size | Interface |
 |---|---|---|
-| `vs_main` | 7,232 B, range 7,415,592 | set 0 b3, set 1 b11, set 2 b1–b3 (instances, culled lists); outputs loc 0 flat `uint` (material index), loc 1 `float2` (UV) |
-| `fs_main` | **4,852 B**, range 7,422,824, checksum non-zero | inputs loc 0 flat `uint`, loc 1 `float2`; output loc 0 `float4`; reads `g_rfxMaterials` set 2 b0, stride **40** = `GridRfxRenderMaterial` {`axisSize` f32, `lineSize` f32, `color0` float4, `color1` float4} |
+| `vs_main` | 7,280 B, start 7,523,192 (client 27410447; 7,232 B at 7,415,592 in an older build), SHA-256 `2e67e37a…` | set 0 b3, set 1 b11, set 2 b1–b3 (instances, culled lists); vertex positions fetched as **four half floats** (format P, stride 8, local metres; no normal, UV, skin or `positionScale`/`positionOffset`); outputs loc 0 flat `uint` (material index), loc 1 `float2` = the transformed position's **world X/Z** (not a UV) |
+| `fs_main` | **4,852 B**, start 7,530,472 (client 27410447), SHA-256 `276e61e5…`, checksum non-zero | inputs loc 0 flat `uint`, loc 1 `float2`; output loc 0 `float4`; reads `g_rfxMaterials` set 2 b0, stride **40** = `GridRfxRenderMaterial` {`axisSize` f32, `lineSize` f32, `color0` float4, `color1` float4}. Derivative-antialiased lines: a 1 m grid in `color0`, a 5 m grid in `color1`, axis lines at world x = 0 and z = 0 in fixed colours; line width from `(1.00001 - lineSize) * 100`; composite alpha ≤ 0.01 is killed. Capabilities `Shader`, `SignedZeroInfNanPreserve`, `SPV_KHR_float_controls`, SPIR-V 1.5 |
 
-So a model whose material has effect Grid would be drawn by this pipeline, and the fragment shader sees exactly its UV and ten floats of its
-material. Replacing that one 4,852-byte module gives "a transparent, unlit surface with your own pixel code and ten parameters", with no other
+So a model whose material has effect Grid, no flags, and position-only half-float meshes is drawn by this pipeline, and the fragment shader sees
+the world X/Z of each pixel and ten floats of its material. A Grid material on a model cooked with the usual packed 21-bit positions would have them
+read as half floats: the material and its meshes have to change together (tools/modelcook does, for kind `transparent`). Replacing that one 4,852-byte module gives "a transparent, unlit surface with your own pixel code and ten parameters", with no other
 pipeline touched. No light, no scene depth, no time: those would need bindings the module doesn't declare (set 0's global constants are bound for
 the vertex stage and could be added; their layout is `GlobalDescriptorSetLayout`, unread).
 
@@ -94,27 +108,58 @@ the vertex stage and could be added; their layout is `GlobalDescriptorSetLayout`
 Either way a bad module is a fatal compile ("Error compiling gpc pipeline", `0xabcd10`), so the same kind of checks as §1 run first: entry
 `fs_main`, fragment, the exact interface above (locations, types, set 2 b0 with stride 40, nothing else), capabilities within the game's.
 
-## 3. Design for E1 (not built)
-- **Block:** `MaterialBlock { Shader = "shaders/build/glow.spv", Constants = [...] }`, kind `transparent`, so a material is the unit a model
-  already names. The builder writes a `RenderMaterialResource` with effect Grid, `GridRfxRenderMaterial` data from up to 10 constants, no
-  textures. `material.cpp`'s `build_material` is the one place that sets `Effect Pbr` today; the schema already reserves `shader`.
-- **Kit:** `kiln_surface.hlsl`: the fragment interface above, `KILN_SURFACE(float2 uv, KilnSurfaceParams p) -> float4`, built by
-  a hook function like the particle kit's, linked into a Kiln-owned `fs_main` by the same verifier and linker (`spvlink.cpp`).
-- **One shader per game:** there is one Grid pipeline, so one surface module per mod set. With several mods, each mod's function is linked into
-  one module that switches on a constant in the material (an id word): that is E2's linker in small, and the reason E1 stops at one slot.
-- **Substitution:** way B in `native/services/vfx/surface.cpp`, through a callback kiln.ui would expose for shader-module creation (a request to
-  the `render` owner, like `subscribe_pre_overlay`); off unless a mod asks.
-- **The model side:** modelcook writes `renderEffectId` Grid and no flags for a material of kind `transparent` (models' owner: an existing field).
-- **Fallback:** no match on this build, a check failing, or the switch off: the material is built as a plain Pbr material from its `fallback`
-  colour, so the model still draws.
+## 3. Design for E1 (built; proved on the host and a headless GPU, not yet seen in the game)
+- **Block (built):** `MaterialBlock { Kind = MaterialKind.Transparent, Shader = "surfaces/build/veil.spv", ShaderConstants = [...] }`, so a material
+  is the unit a model already names. `build_surface_material` writes a `RenderMaterialResource` with effect Grid, no flags,
+  `GridRfxRenderMaterial` data and no textures. The record is the stock pattern's (axisSize 0.5, lineSize 0.9, the tint premultiplied at alpha
+  0.5 and 0.75) with a per-start **tag** in the low 8 mantissa bits of each size (16 bits, 65,535 materials a start), which is how one surface
+  module tells the materials apart. The constants stay with the hook, not in the record.
+- **Kit (built):** `kiln_surface.hlsl` + `kiln_surface_main.hlsl` (ABI `KILN_SURFACE_ABI`, stamp `kiln-vfx-surface-<n>`):
+  `float4 KILN_SURFACE(KilnSurface s)` with world X/Z, its per-pixel footprint (Kiln's `fwidth`, taken before any divergence), the linear
+  tint and 16 constants; it returns straight linear RGBA. `kiln-vfxcook surface build` compiles it (glslangValidator -Od) into a module of
+  that one function, which the particle path's `Verifier` checks unchanged (memory, time and shape).
+- **One module per start (built):** there is one Grid pipeline, so one surface module per mod set. `link_surface_module` takes Kiln's
+  `kiln_surface_linkable.spv`, writes the bodies of `kiln_surface_case` and `kiln_surface_call` as switches over the start's tags (one case per
+  material: its whole 10-word record, tint and constants as constants), adds one copy of the link point per distinct hook file and links each
+  hook into its copy with the particle path's `Linker` (loop caps, clamped indices, a trampoline that resets the counter). Its
+  `kiln_surface_dispatch(w0, w1, w2, worldXZ, footprint, out color)` draws only when all ten record words equal a case's, so the building
+  grid's records and any changed record miss; then it drops non-finite colours, bounds alpha and RGB and premultiplies once. The cook writes
+  the module into `CookResult.surface_module`, which boot.cpp publishes to `native/services/vfx/surface.cpp` (never served as a blob). Tests:
+  `tools/vfxcook/tests/test_surface.py` (spvsim, spirv-val).
+- **Substitution (built): way B, as a graft, not a swap.** kiln.ui's `vkCreateShaderModule` layer (`native/services/ui/surface_shader.cpp`, on
+  the same engine as the mesh glow patch, `shader_swap.h`) reads only the head of each module: a fragment entry point and a runtime array of
+  stride 40. It hands such a candidate to kiln.vfx through the private table `kiln.internal.vfx.surface`. kiln.vfx answers `not_grid`, refused
+  (with why) or the grafted words (`graft_grid_surface` in `cook/spvlink.cpp`), and nothing else is asked about that module again. The graft
+  finds the Grid shape by interface and use, never by size or a hash: flat uint at location 0, vec2 at location 1, vec4 out at location 0, the
+  set 2 binding 0 record array, one load of the record and of X/Z in the first block, one store of the colour. It keeps every instruction of the
+  game's shader and its ids. It adds the module's functions behind new ids, calls `kiln_surface_dispatch` right after those loads, and turns
+  each later use of the colour (the alpha test and the store) into `OpSelect(hit, hook colour, game colour)`. A record without a hook
+  takes the game's colour unchanged, so it draws bit for bit as before. Refused shapes: another store count, a loop, an older SPIR-V than the
+  module's, a capability the game's shader lacks, and anything not matched exactly. `kiln-vfxcook surface graft` runs the same code offline.
+  The game's 4,852-byte shader (C-27410447) takes it: 14 functions, `spirv-val` passes.
+- **Qualification (built):** the row `vfx.surface_transparent` (kiln.vfx) is pending until kiln.ui reports that the driver built the Grid
+  pipeline with the grafted module (`RUNS`). It goes off for the session on the first `OFF` kiln.ui reports (policy: the switch; faulted: a
+  refusal, the crash marker, an unwritable marker). kiln.ui keeps the fog patch's four layers: the structural match, the game's module
+  again on a driver refusal (recorded in `kiln/state/surface-patch.off` by size, hash and the grafted result's hash, so a new set of hooks is tried
+  again), the crash marker `surface-patch.trying`, and `"ui": {"surfacePatch": false}` / `KILN_SURFACE_PATCH`. A lost device or a handle the
+  driver reuses forgets the module. Tests: `native/services/ui/tests/surface_shader_test.cpp` (18 cases against a fake driver and a fake
+  kiln.vfx table); the game's own shader grafted and drawn headless with Kiln's records and hooks: `tools/vfxcook/tests/grid_gpu.py`.
+- **The model side (built):** modelcook writes `renderEffectId` Grid and no flags for a material of kind `transparent`, and position-only half
+  meshes (P/8/none, finite, w = 1, 8-byte aligned) for every primitive that uses one, in every LOD; rigid models only.
+- **Fallback:** no match on this build, a refused graft, a hook failing its checks (or mods' shaders turned off: a warning, never a refusal of the
+  material; the owner's choice, 2026-12-20), the driver refusing the grafted shader, or the switch off: the stock fragment shader runs on the
+  same record and draws its grid in the material's tint. A Pbr fallback is not possible: the model's meshes for that material are P format,
+  which the Pbr pipelines don't read.
+- **Gate (built):** a separate layout fingerprint (`surface_layouts()`: the Grid record, the model, mesh and draw records, the effect, vertex
+  format, quantization and pass-type enums) turns transparent materials off alone when a game update changes one.
 
 ### Plan with sizes
 | Step | Job | Evidence it needs |
 |---|---|---|
 | 1. RE: which pipeline index `pipelineBits` 6 reaches (the C++ table read by `Culling2_Instanced`), and whether a Grid material on a cooked model draws at all | S, offline + 1 client session (an agent's, booked through the coordinator) | A Grid material on a test model shows the game's own grid pattern |
-| 2. RE: does the game create raster pipelines through `vkCreateShaderModule` or maintenance5's chained create info | S, offline disassembly of the pipeline creation job | The call sites of the two (compute: answered in §5; raster still open) |
-| 3. kiln.ui: a shader-module callback (owner `render`) | S | kiln.ui's tests |
-| 4. `surface.cpp`: match, check, substitute; `kiln_surface.hlsl`; build tool stage | M | Harness: the substituted module draws in a headless Vulkan pipeline with the game's `vs_main` (as `tools/vfxcook/tests/material_gpu.py` does for G-buffer) |
+| 2. RE: does the game create raster pipelines through `vkCreateShaderModule` or maintenance5's chained create info | S, offline disassembly of the pipeline creation job | Still open for raster (compute: §5). kiln.ui's patch, like the mesh glow patch, sees only `vkCreateShaderModule`: if the Grid pass came through chained create info, the row stays pending, kiln.log says the game made no Grid shader, and the stock grid draws |
+| 3. kiln.ui: the shader-module layer (done: `surface_shader.cpp` on `shader_swap.h`, shared with the mesh glow patch) | S | kiln.ui's tests (done) |
+| 4. `surface.cpp`: the graft, the row; `kiln_surface.hlsl`; build tool stage (done) | M | Harness (done): the grafted game shader draws headless behind a vertex stage of the test's own (`grid_gpu.py`); with the game's `vs_main`, not yet |
 | 5. Builder, schema, C#, modelcook field, sample, checklist | S–M | Lab: built and served; client: the model shows the mod's pattern |
 
 This is a feasibility plan. Its trust boundary would be the particle path's: mods supply verified hook functions, Kiln owns the entry point and every resource access.
@@ -174,7 +219,56 @@ storage image `g_outputAmbientAndPointLightRadiance`), and its light loop is the
 from `g_lightData` at byte +44 of a 52-byte record, an `OpFAdd` of the loop's running sum and the light's radiance. The rest of the
 reading, with the passes that read `flags`, is [vfx.md](vfx.md) §3.3.
 
-## 6. Light under the skin **[spv] [data]**
+## 6. The two voxel texture rays under a camera cut (since 1.0) **[spv]**
+
+Client 27410447, read offline. The Worst Map Mod 1.5.0 and Town Portals 2.0.14 identified a
+loss of texture detail when a plane cuts through a room. In `renderer/bricks/brick_renderer.gpc`
+each of eight indirect fill passes has two variants. Two more variants count materials. All use
+the same pair of neighbouring rays. The material count variants read the depth in an earlier
+block and split the matrix rows during the first neighbour calculation. The depth must dominate
+both uses. The fill variants already have the rows split. See `native/services/ui/brick_patch.h`.
+
+**Which value is used where.** The pixel's Z comes from component zero of an image fetch.
+Each neighbour pairs X and Y extracted from the same offset screen coordinate with a zero Z.
+Four dot products followed by translations give homogeneous W and the three numerators.
+The reciprocal of W scales the XYZ vector. The only consumer of each such vector is Normalize.
+Its direction enters a dot product with the surface normal and a scale by the inferred intersection
+distance. The difference between the intersection and the original pixel position supplies texture
+gradients. The surface calculation clamps a dot product on one side. Reversing the ray can therefore
+change the intersection and pick a coarse mip. Nothing in the correction changes the pixel position,
+the fetched value itself, the surface normal or the depth buffer.
+
+**Why keep zero for an ordinary view.** For a camera-centred perspective and a fixed pixel, XYZ
+before the divide is proportional to the geometric direction and independent of depth. In ordinary
+reversed depth, W at zero equals the reciprocal far distance. W at the fetched depth is an interpolation
+toward the reciprocal near distance. Both directions agree mathematically when W is positive. Floating
+point division followed by normalization can round differently, which matters at a texture boundary.
+Kiln computes W at zero from the neighbour's actual matrix row. It selects the pixel depth only when
+W is strictly negative and the fetched depth is positive. Ordinary views, depth zero (including sky),
+W equal to zero, unordered comparisons and a near pixel in an ordinary view retain the exact original
+operand. This also preserves all downstream uses in ordinary projection. Kiln does not undo another
+loader's prior substitution.
+
+In the host calculation in `native/services/camera/tests/level_test.cpp`, 486 ordinary comparisons
+include depths 0 and 1, near distances from 0.01 to 2 m and far distances from 100 to 100,000 m.
+Unconditionally substituting the depth changed a unit direction by up to 1.91e-7 in Euclidean
+distance. Keeping zero gave zero difference. In 12 samples at 23 and 40 m above level and inclined
+floors, the original neighbour pointed backward and the corrected unit direction was within 3.52e-8
+of the geometric ray. These are host measurements. Driver rounding, the image under each upscaler,
+and black frames during a cut still need a live client check.
+
+**Startup work.** The offline inventory has 74 containers and 1,502 module references
+(28.8 MB), of which 1,144 are distinct. Counting every reference once, the shared fog/voxel
+prefilter traverses about 5.4 MB of headers and declaration spans. It copies and checks
+180 potential voxel modules (11.65 MB). With duplicates removed those figures are 5.0 MB
+and 164 modules (11.11 MB). These are spans and copy sizes, not a timing or a count of
+physical memory reads. Hashing and matching run on the copies. Only 18 distinct voxel
+modules fit, 1,315,296 bytes in total. Each rewritten module adds 85 words and 16 IDs.
+All 18 validate with Vulkan 1.3 scalar block layout. The game can load fewer variants
+on a given start.
+
+
+## 7. Light under the skin **[spv] [data]**
 
 The four `Model_GBuffer_*GpuCulling2*` fragment modules write the picture read by the two variants of
 `DeferredLighting`. The survey of 1,144 shader modules found no writer or reader of marker bit 128. Terrain

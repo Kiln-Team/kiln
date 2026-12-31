@@ -213,11 +213,12 @@ export function removalAsk(mods: ServerMod[]): ModsAsk {
   };
 }
 
-/** The asks of an add, from its check (server_mods_check's items). */
-export function addAsk(items: ServerAddItem[]): ModsAsk {
+/** The asks of an add, from its check (server_mods_check's items). `asked`: what the player said yes to already, where a
+ *  copy put there by hand is replaced. */
+export function addAsk(items: ServerAddItem[], asked: LibraryRef[] = []): ModsAsk {
   const go = items.filter((i) => i.action === "new" || i.action === "update");
   return {
-    byHand: go.filter((i) => i.byHand).map((i) => i.name),
+    byHand: go.filter((i) => i.byHand && !asked.some((r) => r.kind === i.entry.kind && r.id === i.entry.id)).map((i) => i.name),
     skillCosts: [],
     changesCharacters: go.filter((i) => i.effects?.changesCharacters).map((i) => joinAsk(i.entry.id, i.name, i.effects!)),
   };
@@ -256,7 +257,7 @@ export async function oneAtATime<T>(id: string, f: () => Promise<T>, busy: () =>
 export const askEmpty = (a: ModsAsk | null) => !a || (!a.byHand.length && !a.skillCosts.length && !a.changesCharacters.length);
 
 /** "Match a profile": a removal starts ticked unless the mod is a server-only one (profiles rarely list Kilnwarden) or
- *  changes skill costs (players' trees reset at their next join: owner's server, 12-06); an add starts ticked unless it
+ *  changes skill costs (players lose the levels they can't pay for any more at their next join); an add starts ticked unless it
  *  changes characters when players join. The player ticks the rest. */
 export const removalDefault = (m: MatchRemoval) => !m.serverOnly && !m.effects?.skillCosts?.length;
 export const addDefault = (i: ServerAddItem) => !i.effects?.changesCharacters;

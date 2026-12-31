@@ -27,6 +27,7 @@
 //! | [`winpath`] | host <-> game path translation (Z:, copy mode) |
 //! | [`bundle`] | runtime bundles (`kiln-runtime.json`) |
 //! | [`install`] | install / upgrade / uninstall / rollback, receipts (`.install.json`) |
+//! | [`runtime_cleanup`] | "Remove old runtimes": which of the launcher's runtime zips have to stay and why, and removing what the player ticked |
 //! | [`blocked`] | a DLL or exe the install could not write because Windows refused it (an antivirus, another program): `detail.blocked`, the report's finding from launcher.log |
 //! | [`chain`] | `kiln/chain.ini`, `kiln/chain/once.ini` |
 //! | [`compat`] | closed DLL mods: compat rules, the last session's hooks.json overlaps, chain.ini [late] plans |
@@ -83,9 +84,10 @@
 //! | [`buildpacks`] | data-only build packs (since 0.2.0-dev.32.15): read the index on frostdev.io, install a game build's pack (`zip`), remove withdrawn ones |
 //! | [`publish`] | `kiln publish`: the artifact policy and audit of a mod zip (`zip`) |
 //! | [`release_binding`] | `kiln-release.json`: which mod, version and zip a release holds |
-//! | [`updates`] | update checks for installed mods: source receipts, one status per mod from every provider; a notice and a link, never a download |
+//! | [`updates`] | update checks for installed mods: source receipts, one status per mod from every provider (a check only reads); installing what it found lives in `kiln-mod-updates` |
 //! | [`vendor`] | vendor upscaler files the player asks the launcher for (AMD FSR, Intel XeSS): the shipped manifest with its pins and licences, downloads checked by size and SHA-256, `<game>/kiln/vendor/`, removal |
 //! | [`community`] | the launcher's optional Discord features: the relay client, the session key, sign-in, the public post of a report, known problems, testers, Rich Presence |
+//! | [`usage_counts`] | after a game, which of Kiln's own hooks, game functions, registries, events and API areas the loaded mods' code names: the only words of the launcher's usage message |
 
 pub mod error;
 pub mod task;
@@ -101,6 +103,7 @@ pub mod direct;
 pub mod start_progress;
 pub mod stopped_start;
 pub mod start_failures;
+pub mod crash_skips;
 pub mod paths;
 pub mod data_folder;
 pub mod data_folder_move;
@@ -124,6 +127,9 @@ pub mod emf_content;
 pub mod foreign_overlap;
 pub mod install;
 pub mod runtime_parts;
+pub mod runtime_cleanup;
+#[doc(hidden)]
+pub mod runtime_notes;
 pub mod blocked;
 pub mod archive;
 pub mod library;
@@ -165,6 +171,7 @@ pub mod game_files;
 pub mod restore_data;
 pub mod found;
 pub mod mod_folder;
+pub mod native_hosts;
 pub mod own_loaders;
 pub mod shroudforge;
 pub mod sf_startup;
@@ -193,6 +200,7 @@ pub mod control;
 pub mod jsonc;
 pub mod limits;
 pub mod logs;
+pub mod memory_notice;
 pub mod registry_restart;
 pub mod report;
 pub mod doctor;
@@ -241,7 +249,9 @@ pub mod lint;
 // the online catalog on Nexus Mods (network calls need feature `http`)
 pub mod nexus;
 pub mod net;
-// the free space of the disk a download or copy goes to
+// what the launcher sends after a game: which of Kiln's own names the loaded mods use
+pub mod usage_counts;
+// one file whose size and SHA-256 are known beforehand, fetched into a folder (vendor files, the launcher's runtime)
 pub mod fetch;
 // data-only build packs: fetch, check, install, withdraw (the network part needs feature `http` for a real transport)
 pub mod buildpacks;
@@ -262,6 +272,31 @@ pub use error::{Error, ErrorCode, Result};
 
 pub mod buildinfo;
 pub use buildinfo::version;
+
+/// Internal helpers re-exported for `kiln-mod-updates` (the direct launcher's mod-update installer crate).
+#[doc(hidden)]
+pub mod for_updates {
+    pub use crate::mod_size::{file_size, room, SITE_FILE};
+    pub use crate::durable::{flush_contents, rename_dir};
+    pub use crate::hash::{dir_records, sha256_file_with};
+    pub use crate::kept::{copies_of, library_space, not_settings, prepare_undo, PlacedCopy};
+    pub use crate::library::{records, with_import_hints, ImportHints};
+    pub use crate::logs::launcher_note;
+    pub use crate::manifest::decode_text;
+    pub use crate::mod_package::payload;
+    pub use crate::mod_settings::KILN_OWN;
+    pub use crate::nexus::install::{fetch_checked as nexus_fetch_checked, record as nexus_record, Downloaded as NexusDownloaded};
+    pub use crate::profile::{native_as_manifest, resolve_against, running_process_with};
+    pub use crate::quick::import_is_link;
+    pub use crate::server::control::record_package;
+    pub use crate::server::manage::kiln_owned;
+    pub use crate::updates::coordinator::{authored, authored_manifest};
+    pub use crate::updates::github::API_VERSION as GITHUB_API_VERSION;
+    pub use crate::updates::github_select::{asks_newer_kiln, asks_older_kiln, compatibility_for_kind};
+    pub use crate::updates::lock as updates_lock;
+    pub use crate::updates::receipt::capture_github;
+    pub use crate::util::{copy_atomic_exclusive, LockedFile};
+}
 
 /// Steam app ids.
 pub const CLIENT_APP_ID: u32 = 1203620;

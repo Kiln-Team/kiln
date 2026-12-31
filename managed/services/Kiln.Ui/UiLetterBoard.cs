@@ -5,17 +5,14 @@
 // main action. A key adds its character at once (the game's textEnter sound), Delete takes the last one (textDelete).
 // Controller shortcuts as on the platforms' own keyboards: X / Square deletes, Y / Triangle adds a space, LT switches
 // capitals, Start / Options submits, B / Circle cancels. A keyboard can type into the text directly; Enter there submits.
-// Experimental (KILNX033) while the redesign lands.
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 
-#pragma warning disable KILNX033 // this file defines experimental surface and uses the game-look sounds and keys
 
 namespace Kiln;
 
 /// <summary>What <see cref="UiLetterBoard.Draw"/> saw this frame.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiLetterBoardResult
 {
     /// <summary>Nothing happened.</summary>
@@ -47,7 +44,6 @@ public enum UiLetterBoardResult
 /// <see cref="UiKey.Escape"/> and <see cref="UiKey.GamepadB"/> everywhere else, in the frame the board cancels too, Escape
 /// does not close the <see cref="UiScreen"/> it is on, and Kiln's menu takes no Back for that press. The next press is the
 /// window's again.</para></summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiLetterBoard
 {
     private const string Keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?";
@@ -97,7 +93,6 @@ public sealed class UiLetterBoard
     /// <see cref="UiLetterBoardResult.Submitted"/> or <see cref="UiLetterBoardResult.Cancelled"/> (or been
     /// <see cref="Close"/>d) since. While it is open and drawn each frame, it has Escape and B (see the class). Since
     /// 0.2.0-dev.32.24.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool IsOpen
     {
         get => _isOpen;
@@ -106,7 +101,6 @@ public sealed class UiLetterBoard
 
     /// <summary>Closes the board without an answer (your window closed it another way): Escape and B are the window's
     /// again from the next press. Since 0.2.0-dev.32.24.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void Close()
     {
         IsOpen = false;
@@ -127,6 +121,16 @@ public sealed class UiLetterBoard
     /// for them to everyone but the board.</summary>
     internal static bool HoldsBack(ulong frame) =>
         _backFrame == frame || (_live is { IsOpen: true } && frame >= _liveFrame && frame - _liveFrame <= 1 && Volatile.Read(ref _liveTick) != 0);
+
+    /// <summary>An open letter board was drawn recently (window thread: blocks screen-level close keys without taking Escape).</summary>
+    internal static bool IsLive
+    {
+        get
+        {
+            var tick = Volatile.Read(ref _liveTick);
+            return tick != 0 && Volatile.Read(ref _live) is { IsOpen: true } && Environment.TickCount64 - tick < LiveMs;
+        }
+    }
 
     /// <summary>Escape on the window thread (UiEngine.Key, before it closes the top screen): true when an open board was
     /// drawn in the last half second, so the press is the board's (kiln.ui still hands it to Dear ImGui, where the board
@@ -190,10 +194,19 @@ public sealed class UiLetterBoard
         bool typed = false, deleted = false, toggled = false;
         var frame = ui.FrameNumber;
         IsOpen = true;
-        _liveFrame = frame;
-        Volatile.Write(ref _live, this);
-        Volatile.Write(ref _liveTick, Math.Max(1, Environment.TickCount64));
-        UiWidgets.Note(frame, WidgetsNative.Active);  // the Kiln menu's Back waits while the board is up (UiWidgets.HeldBack)
+        if (ui.HiddenFrame)
+        {
+            // Keep measuring the board without reserving Back or replaying a queued Escape on its return.
+            if (ReferenceEquals(_live, this)) Volatile.Write(ref _liveTick, 0);
+            Interlocked.CompareExchange(ref _escapeFor, null, this);
+        }
+        else
+        {
+            _liveFrame = frame;
+            Volatile.Write(ref _live, this);
+            Volatile.Write(ref _liveTick, Math.Max(1, Environment.TickCount64));
+            UiWidgets.Note(frame, WidgetsNative.Active);
+        }
         using var scope = ui.Id("kiln.letterboard");
 
         // the text: a keyboard types straight into it, and Enter there submits
@@ -213,7 +226,7 @@ public sealed class UiLetterBoard
         for (var i = 0; i < Keys.Length; i++)
         {
             if (i % Columns != 0) ui.SameLine(0, gap);
-            if (_focusFirst && i == 0)
+            if (_focusFirst && i == 0 && !ui.HiddenFrame)
             {
                 ui.FocusKeyboardHere();
                 _focusFirst = false;
@@ -236,6 +249,8 @@ public sealed class UiLetterBoard
         if (ui.Button(KilnText.T("letterboard.clear") + "##kiln.letterboard.clear") && Clear()) deleted = true;
         ui.SameLine(0, gap);
         if (ui.Button((submitLabel ?? "") + "##kiln.letterboard.submit")) submitted = true;
+
+        if (ui.HiddenFrame) return UiLetterBoardResult.None;
 
         // the controller's shortcuts, taken from ImGui's own navigation while the board is drawn
         if (ui.KeyPressed(UiKey.GamepadX, repeat: true, claim: true) && Backspace()) deleted = true;

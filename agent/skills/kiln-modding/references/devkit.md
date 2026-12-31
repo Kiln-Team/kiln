@@ -16,7 +16,7 @@ Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [kiln](https://frostdev.
 | `kiln updates check [--offline] [--refresh]` | dev.28+: newer versions of installed mods, from their `updates` |
 | `kiln blocks list [--mod ID]`, `kiln blocks show NAME [--programs]` | what a server's blocks became, and what went wrong |
 | `kiln boot-snapshot --game DIR [--force]` | dev.28+: the game-data snapshot `OnBoot` reads (the launcher makes it at Play) |
-| `kiln vfx info <name\|guid>`, `kiln skeleton player OUT.glb` | one game VFX from the catalog; the player's skeleton to weight a worn model against |
+| `kiln vfx info <name\|guid>`, `kiln skeleton player OUT.glb`, `kiln skeleton glider OUT.glb` (1.0+) | one game VFX from the catalog; the player's skeleton to weight a worn model against; a glider's bones in flight with the player in place, to shape a wing on (cook it with `"shapedInPose": true`) |
 | `kiln run [--server S] [--stop\|--restart\|--status] [--wait N]` | starts a launcher or kilnctl server; follows the log until up |
 | `kiln reload [ID]`, `kiln test [ID] [FILTER] [--exact NAME]` | through the control folder |
 | `kiln refresh-metadata <ID>\|--all` | dev.33.7+: a server re-reads mods' names, texts and icons without reloading code |
@@ -61,11 +61,10 @@ KL6xx licences. Findings can carry `fixes`.
 | KILN170 to KILN174 (dev.29+) | an `[ImpactNative]` method the generator cannot make (KILN174: no `Abilities`) | static, typed parameters, own name |
 | KILN180 to KILN182 (dev.29+) | a typed-hook descriptor it cannot use, no `Hooks` service, a sigdb file that is not JSON | fix the descriptor |
 
-Experimental ids are errors until the project opts in with `NoWarn`: `KILNX001` lab members (never in a mod players
-install), `KILNX002` not proven in a client (`SteamGuard`), `KILNX031` registries, `KILNX032` the Gate and `KILNX033`
-the game-look UI, widget set and UiKit. For each API you use, add its id: `<NoWarn>$(NoWarn);KILNX033</NoWarn>`, for example.
-Experimental APIs are outside the additive promise. `KILNX003` for `WorldConcurrent` is retired:
-Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental).
+Experimental ids are errors until the project opts in with `NoWarn`. In 1.0.0 only `KILNX001` (lab and test members,
+never in a mod players install) is active; add `<NoWarn>$(NoWarn);KILNX001</NoWarn>` in a lab or test project.
+All other ids (`KILNX002`, `KILNX003`, `KILNX028`, `KILNX031` to `KILNX039`) are retired and need no opt-in (existing
+`NoWarn` entries for them are harmless). Experimental APIs are outside the additive promise.
 
 KILN001-004 are manifest checks. Build steps: KILN020/021 the layout stamp (`Game`); dev.27+ KILN030 a warning of the
 `"writes"` step or the bake, KILN031 an unreadable input, KILN032 a bake that failed or timed out (names `KilnBake=false`; dev.28+ also an

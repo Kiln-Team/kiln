@@ -489,6 +489,17 @@ void cook_tests() {
         CHECK(e.r.errors.empty() && e.r.blocks.size() == 1 && e.models.second == 0 && !has(e.r.warnings, "next start"));  // a server: quiet
         CHECK(e.meshes.second == 0 && array(e.vfx, 0x4c).second == 0 && u32(e.data, KE_BLOCK_SIZE + KMP_MODEL) == KMP_NO_MODEL);
     }
+    // The local layer keeps following its attachment while the client is still learning the model.
+    {
+        for (const bool learned : {false, true}) {
+            const Cooked c = cook(learned ? R"({"particles":[{"burst":1,"space":"local","model":"item:43981"}]})"
+                                          : R"({"particles":[{"burst":1,"space":"local","model":"prop:Unseen"}]})", known);
+            CHECK(c.r.errors.empty() && c.r.blocks.size() == 1);
+            CHECK(c.models.second == learned && c.meshes.second == !learned);
+            const char* module = learned ? "kiln_model_local" : "kiln_sprite_local";
+            CHECK(std::any_of(c.r.blobs.begin(), c.r.blobs.end(), [&](const auto& b) { return b.what == module; }));
+        }
+    }
     // "spinAxis" on a quad that doesn't face the camera (33.28): the flag and the axis behind the sprite's block. A particle
     // that doesn't say it gets the block it always got.
     {
@@ -755,7 +766,7 @@ void cook_tests() {
         const Cooked two = cook(R"({"particles":[{"burst":1,"maxCount":500000},{"burst":1,"maxCount":500000}]})", known);
         CHECK(has(two.r.errors, "takes 73 MiB") && two.r.blocks.empty());
 
-        // a caller of build_vfx that never ran parse_block is held to the 64 entries too
+        // Direct build_vfx callers bypassing parse_block must still enforce the 64-entry cap.
         kvb::VfxDef direct;
         direct.name = "direct";
         direct.particles.resize(33);
@@ -764,7 +775,7 @@ void cook_tests() {
         std::string why;
         CHECK(!kvb::build_vfx(direct, "m", [](const kvb::ParticleDef&) { return guid(1); },
                               [](const kvb::ParticleDef&) { return guid(2); }, &built, &why));
-        CHECK(why.find("at most 64") != std::string::npos);
+        CHECK(why.find("64") != std::string::npos);
     }
     // A number that is only untried is used as written, and one the shaders cut says so
     {

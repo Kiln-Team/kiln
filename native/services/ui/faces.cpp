@@ -3,7 +3,7 @@
 // plan; this file owns their Vulkan side on the overlay's device and draws them in the overlay's render pass, before
 // ImGui's draw lists (vk.cpp draw()): one instanced draw per batch (six vertices a face, the faces in a host-visible
 // buffer written once per faces_set), alpha blended, no depth attachment. A batch tested against the scene depth reads
-// Kiln's copy of the game's depth (an R32 float storage image of the game's render size) in its fragment shader.
+// Kiln's R32 float copy of the game's depth with a nearest sampler and that copy's sub-pixel jitter.
 // The depth copies: faces_depth.cpp's command in the game's command buffer calls copy_depth on the game's render thread,
 // which records a compute copy of the game's depth into the oldest of three images (never the one the overlay reads). The
 // overlay takes the newest copy recorded before this present began, from the last two frames (a frame's copy is submitted
@@ -152,7 +152,7 @@ struct Fns {
     }
 };
 
-// An R32 float storage image (a depth copy, or the stand-in a frame without depth binds) and the faces' set for it.
+// An R32 float image for storage and sampling (depth copy or stand-in) and its combined image sampler set.
 struct Image {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -306,7 +306,8 @@ bool make_image(Gpu* g, uint32_t w, uint32_t h, Image* out) {
     ci.arrayLayers = 1;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+               VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     bool ok = f.vkCreateImage(g->device, &ci, nullptr, &i.image) == VK_SUCCESS;
@@ -695,6 +696,8 @@ void follow_size_locked(Gpu* g, uint64_t presents) {
 // The depth copy this frame reads: the newest recorded before this present began, from the last two frames.
 struct Pick {
     bool ok = false;
+    VkImage image = VK_NULL_HANDLE;
+    uint64_t presents = 0;
     VkDescriptorSet set = VK_NULL_HANDLE;
     float near_plane = 0, far_plane = 0, w = 0, h = 0;
     float jitter_x = 0, jitter_y = 0;
@@ -715,6 +718,8 @@ Pick pick_locked(Gpu* g, uint64_t presents) {
     const Slot& s = g->ring[best];
     p.ok = true;
     p.set = s.img.read;
+    p.image = s.img.image;
+    p.presents = s.presents;
     p.near_plane = s.near_plane, p.far_plane = s.far_plane;
     p.w = static_cast<float>(s.img.width), p.h = static_cast<float>(s.img.height);
     p.jitter_x = s.jitter_x, p.jitter_y = s.jitter_y;
@@ -1013,6 +1018,8 @@ bool surface_depth(const Frame& f, SurfaceDepth* out) {
         if (!r.marker && f.presents >= r.after) r.marker = f.serial;
     if (!pick.ok) return false;
     out->set = pick.set;
+    out->image = pick.image;
+    out->presents = pick.presents;
     out->near_plane = pick.near_plane, out->far_plane = pick.far_plane;
     out->w = pick.w, out->h = pick.h;
     out->jitter_x = pick.jitter_x, out->jitter_y = pick.jitter_y;
@@ -1105,7 +1112,8 @@ bool copy_depth(VkCommandBuffer cb, VkImageView game_view, const kfaces::DepthFr
     w[1].pImageInfo = &dst;
     f.vkUpdateDescriptorSets(g->device, 2, w, 0, nullptr);
     // earlier reads of the slot (the overlay's faces, earlier on the queue) -> this copy writes it (contents discarded)
-    image_barrier(f, cb, s.img.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+    image_barrier(f, cb, s.img.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
     f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g->copy_pipe);
     f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g->copy_pl, 0, 1, &set, 0, nullptr);

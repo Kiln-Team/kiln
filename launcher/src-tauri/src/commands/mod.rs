@@ -12,6 +12,7 @@ pub mod config;
 // Settings' ShroudForge card
 pub mod sfi_backend;
 pub mod launch;
+pub mod memory;
 pub mod logs;
 pub mod registry;
 pub mod saves;
@@ -43,6 +44,7 @@ pub mod community;
 pub mod pack;
 pub mod crucible;
 pub mod datapack;
+pub mod datapack_studio;
 /// "Install with Kiln" links for one .kiln mod (kiln_manage::install_link).
 pub mod mod_link;
 pub mod studio;
@@ -85,6 +87,8 @@ pub const NAMES: &[&str] = &[
     "game_start_set",
     "runtime_list",
     "runtime_import",
+    "runtime_old",
+    "runtime_remove_old",
     "runtime_status",
     "runtime_install",
     "runtime_uninstall",
@@ -117,6 +121,7 @@ pub const NAMES: &[&str] = &[
     "library_rollback",
     "library_replace_dll",
     "config_list",
+    "config_open_folder",
     "config_read",
     "config_texts",
     "config_set",
@@ -133,6 +138,8 @@ pub const NAMES: &[&str] = &[
     "launch_progress",
     "launch_end",
     "launch_health_log",
+    "launch_crash_skips",
+    "launch_try_again",
     "logs_list",
     "logs_read",
     "logs_follow",
@@ -150,6 +157,7 @@ pub const NAMES: &[&str] = &[
     "saves_delete",
     "saves_slots",
     "saves_old_copies",
+    "saves_backup_slots",
     "saves_archives",
     "saves_archive",
     "saves_archive_slots",
@@ -179,6 +187,8 @@ pub const NAMES: &[&str] = &[
     "server_list",
     "server_get",
     "server_create",
+    "server_duplicate_plan",
+    "server_duplicate",
     "server_import",
     "server_remove",
     "server_status",
@@ -235,6 +245,7 @@ pub const NAMES: &[&str] = &[
     "server_backup_restore",
     "server_world_reset",
     "server_query",
+    "server_join",
     "server_modpack_status",
     "server_modpack_build",
     "server_modpack_publish",
@@ -352,8 +363,33 @@ pub const NAMES: &[&str] = &[
     "app_render_stall",
     "updates_check",
     "updates_crucible_install",
+    "mod_updates_rows",
+    "mod_updates_plan",
+    "mod_updates_update", "mod_updates_switch",
+    "mod_updates_apply_queued",
+    "mod_updates_cancel",
+    "mod_updates_history",
+    "mod_updates_undo_preview",
+    "mod_updates_undo",
+    "mod_updates_settings",
+    "mod_updates_set",
+    "mod_updates_told",
+    "mod_updates_manage",
+    "mod_updates_auto",
+    "mod_updates_news",
+    "mod_updates_match",
+    "mod_install_links",
+    "mod_install_look",
+    "mod_install_picture",
+    "mod_install_view",
+    "mod_install_start",
+    "mod_install_added",
+    "mod_install_close",
+    "mod_install_restart",
+    "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_check", "mod_updates_server_written", "mod_updates_server_went_back",
     "app_desktop_set",
     "app_locales",
+    "app_usage_last",
     "app_sandbox_set",
     "app_dialog_default",
     "app_dialog_remember",
@@ -440,6 +476,12 @@ pub const NAMES: &[&str] = &[
     "mod_link_fetch",
     "mod_link_ready",
     "mod_link_discard",
+    "datapack_drafts",
+    "datapack_open",
+    "datapack_save",
+    "datapack_delete",
+    "datapack_pick",
+    "datapack_export",
     "studio_list",
     "studio_create",
     "studio_get",
@@ -469,6 +511,8 @@ pub const NAMES: &[&str] = &[
     "studio_publish_check",
     "studio_publish",
     "studio_set_visibility",
+    "studio_links",
+    "studio_link_set",
     "studio_server_pack",
     "studio_server_pack_plan",
     "launch_prepare",
@@ -485,6 +529,8 @@ pub const NAMES: &[&str] = &[
     "mcp_status",
     "mcp_rotate",
     "mcp_confirm_answer",
+    "memory_notice_get",
+    "memory_notice_ack",
 ];
 
 #[cfg(test)]
@@ -502,9 +548,21 @@ mod tests {
     fn handler_list_matches_names() {
         let lib = include_str!("../lib.rs");
         let start = lib.find("generate_handler![").expect("generate_handler! in lib.rs");
-        let block = &lib[start..start + lib[start..].find(']').unwrap()];
+        let block = &lib[start..start + lib[start..].find("])").unwrap()];
         let registered: Vec<&str> = block.split("commands::").skip(1).filter_map(|s| s.split("::").nth(1))
             .map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap()).collect();
-        assert_eq!(registered, super::NAMES);
+        let lib_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| !n.starts_with("mod_updates_") && !n.starts_with("mod_install_")).collect();
+        assert_eq!(registered, lib_names);
+
+        let mu = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/selfupdate/mod_updates.rs")).unwrap();
+        let mu_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| n.starts_with("mod_updates_") || n.starts_with("mod_install_")).collect();
+        let c_start = mu.find("const COMMANDS: &[&str] = &[").expect("COMMANDS in selfupdate/mod_updates.rs");
+        let c_block = &mu[c_start..c_start + mu[c_start..].find("];").unwrap()];
+        let listed: Vec<&str> = c_block.split('"').skip(1).step_by(2).collect();
+        assert_eq!(listed, mu_names);
+        let h_start = mu.find("generate_handler![").expect("generate_handler! in selfupdate/mod_updates.rs");
+        let h_block = &mu[h_start + "generate_handler![".len()..h_start + mu[h_start..].find("],").unwrap()];
+        let handled: Vec<&str> = h_block.split(',').map(|s| s.trim().trim_start_matches("mod_install::")).filter(|s| !s.is_empty()).collect();
+        assert_eq!(handled, mu_names);
     }
 }

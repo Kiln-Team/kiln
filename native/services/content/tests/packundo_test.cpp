@@ -521,6 +521,8 @@ void recipe_census() {
         {"guid":"11111111-0000-4000-8000-000000000006","name":17,"station":"hand"},
         {"guid":"11111111-0000-4000-8000-000000000008","name":"Two","station":"hand","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000009","name":"Station","station":"workshop:22222222-0000-4000-8000-000000000002","menu":"0x42","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000010","name":"Forge","station":"gem-forge","unlockedBy":"knowledge:gem","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000011","name":"Invalid","station":"hand","unlockedBy":"knowledge:npc:x","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000007","name":"Hand","station":"player","inputs":["a"],"outputs":["b"]}
     ]}})";
     uint8_t guid[16]{};
@@ -531,9 +533,13 @@ void recipe_census() {
     std::vector<kc::recipe_room::WorkshopInfo> workshops;
     kc::nc_recipe_census({pack}, names, ids, recipes, workshops);
     std::filesystem::remove(pack.path);
-    check(workshops.size() == 1 && workshops.front().workshop_id == names.at("station") && workshops.front().ignore_in_journal_ui,
-          "only the final custom workshop reserves room for a station menu");
-    check(recipes.size() == 5 && names.at("one") == 0x42 && names.at("two") == 29 &&
+    kc::guid_parse(kc::gem_forge::kWorkshop + 9, guid);
+    check(names.contains("forge") && names.at("forge") == kc::fnv1a(guid, 16) && !names.contains("invalid"),
+          "the census lowers gem-forge and checks knowledge names just like nc_define");
+    check(workshops.size() == 2 && std::all_of(workshops.begin(), workshops.end(), [&](const auto& w) {
+              return w.ignore_in_journal_ui && (w.workshop_id == names.at("station") || w.workshop_id == names.at("forge"));
+          }), "only the final custom workshops reserve room for station menus");
+    check(recipes.size() == 6 && names.at("one") == 0x42 && names.at("two") == 29 &&
           names.at("three") == 29 && names.at("hand") == 0 && !names.contains("taken"),
           "recipes.add counts a moved GUID once, follows recipe and workshop selectors, and skips invalid or occupied IDs");
 }

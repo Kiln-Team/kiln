@@ -53,6 +53,9 @@ internal interface IJournalItems
     /// read. Asked only when <see cref="Read"/> cannot read a prop's items.</summary>
     bool? HoldsItems(Guid template);
 
+    /// <summary>Storage can be added to a placed entity even when its template has none.</summary>
+    bool? LiveInventory(EntityId entity) => false;
+
     /// <summary>What the item in <paramref name="slot"/> is (its item entity's values), or null when it cannot be read.</summary>
     JournalGear? Gear(InventorySlot slot);
 
@@ -82,7 +85,11 @@ internal static class JournalItems
     /// <summary>The items service; tests replace it.</summary>
     internal static IJournalItems IO = new GameJournalItems();
 
-    /// <summary>What a restore did: the reasons it fell short, and what the container held right after (null: not known).</summary>
+    // Only used after an inventory read failed. A plain template alone says nothing about
+    // storage added by GameFurnitureBlock while the world was running.
+    internal static bool NoInventory(PlacedProp prop) => IO.HoldsItems(prop.Template) == false && IO.LiveInventory(prop.Entity) == false;
+
+    /// <summary>Why a restore fell short, what the container held right after (null when unknown) and its serial at restore.</summary>
     internal sealed record Outcome(IReadOnlyList<string> Why, string? After, ulong Serial = 0);
 
     /// <summary>The items <paramref name="prop"/> holds, read before it is removed; null when it has no inventory.</summary>
@@ -92,9 +99,7 @@ internal static class JournalItems
         try { c = IO.Read(prop.Entity); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
         {
-            // A prop whose template has no inventory (game data) held nothing (a rock, a tree): nothing to keep, so its
-            // undo is complete and its redo is not held up. Any other is named (its items, if it held any, are not kept).
-            return IO.HoldsItems(prop.Template) == false ? null : new([], e.Message);
+            return NoInventory(prop) ? null : new([], e.Message);
         }
         if (c is null || !c.Initialized) return null;
         var stacks = new List<JournalStack>();
@@ -175,24 +180,34 @@ internal static class JournalItems
         // (an endless timeout never would, and whatever later had the id with an inventory got the stacks).
         var session = Lifecycle.ServerSession;
         var serial = io.Serial(container);
+        var seen = serial != 0;
         bool Gone()
         {
             if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle) return true;
             if (serial != 0) return !io.IsCurrent(container, serial);
-            // Its stamp can arrive after placement. Remember the first one we see.
+            // Placement can precede the world transform. While Build still sees the new prop,
+            // wait for its first identity before handing it any stacks.
             serial = io.Serial(container);
-            return serial == 0 && !io.IsCurrent(container, 0);
+            if (serial == 0)
+            {
+                // Even when no identity service can answer, the placed prop itself must still exist.
+                if (Build.Prop(container) is null) return true;
+                if (!io.IsCurrent(container, 0)) return seen;
+            }
+            seen = true;
+            return false;
+        }
+        Outcome Lost()
+        {
+            why.Add(items.Stacks.Count == 0 ? $"{name} was gone before its inventory was ready"
+                : $"{name} was gone, so its remaining items were not put back");
+            return new(why, null);  // redo must never remove a replacement, even an empty one
         }
         while (true)
         {
-            if (Gone())
-            {
-                why.Add(items.Stacks.Count == 0 ? $"{name} was gone before its inventory was set up"
-                    : $"{name} was gone before its inventory was set up, so its items were not put back");
-                return new(why, null);  // redo must never remove a replacement, even an empty one
-            }
+            if (Gone()) return Lost();
             InventoryContents? read;
-            try { read = io.Read(container); }
+            try { read = seen ? io.Read(container) : null; }
             catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
             {
                 why.Add($"the items of {name} could not be put back ({e.Message})");
@@ -212,11 +227,7 @@ internal static class JournalItems
         foreach (var (s, task) in gives)
         {
             var r = await Settle(io, task);
-            if (Gone())
-            {
-                why.Add($"{name} was gone while its items were being put back");
-                return new(why, null);
-            }
+            if (Gone()) return Lost();
             if (r.Given < s.Count) why.Add($"{s.Count - r.Given} x {s.Name} could not be put back into {name} ({r.Why ?? "no room"})");
             else if (r.Why is { } note) why.Add($"{s.Name} was put back into {name} {note}");
             if (r.Given == 0) continue;
@@ -260,11 +271,7 @@ internal static class JournalItems
                 after.Add(Gem(io, container, new JournalStack(-1, 0, g.Gem, 1, g.GemLevel, null, true, null, null, "a gem"), s.Name, name, why));
         }
         foreach (var t in after) await t;
-        if (Gone())
-        {
-            why.Add($"{name} was gone, so its items were not put back");
-            return new(why, null);
-        }
+        if (Gone()) return Lost();
         string? fingerprint;
         try { fingerprint = Fingerprint(io.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { fingerprint = null; }
@@ -322,6 +329,15 @@ internal sealed class GameJournalItems : IJournalItems
 {
     public InventoryContents? Read(EntityId entity) => Items.Read(entity);
 
+    public bool? LiveInventory(EntityId entity)
+    {
+        try { return World.Has(entity, "InventorySetup"); }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
     public ulong Serial(EntityId entity)
     {
         try { return EntityRef.Of(entity).Serial; }
@@ -330,15 +346,10 @@ internal sealed class GameJournalItems : IJournalItems
 
     public bool IsCurrent(EntityId entity, ulong serial)
     {
-        try
+        try { return new EntityRef(entity, serial).IsAlive; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
         {
-            // A newly placed prop can be known to Build before its serial is available.
-            if (serial == 0) return Build.Prop(entity) is not null;
-            return new EntityRef(entity, serial).IsAlive;
-        }
-        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or BuildException)
-        {
-            return serial == 0;  // no identity source on this build
+            return serial == 0 && Build.Prop(entity) is not null;
         }
     }
 
@@ -390,8 +401,8 @@ internal sealed class GameJournalItems : IJournalItems
                 g.HasDurability, g.Durability, g.DurabilityMax, g.Dye, 0, g.Unlocked);
             var like = await Answer(AsKiln(() => ItemSockets.GiveLike(container, state, s.Rarity, slot)));
             if (like.Status is not (ItemsStatus.Unavailable or ItemsStatus.Invalid)) return Map(like, null);
-            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle || !IsCurrent(container, serial))
-                return new JournalGive(0, EntityId.None, "the container was gone");
+            if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle ||
+                !IsCurrent(container, serial)) return new JournalGive(0, EntityId.None, "the container is gone");
         }
         // no item entity values (unreadable) or no way to make them again here: its level and rarity
         var gear = new Gear(s.Level is >= 1 and <= 255 ? s.Level : null, s.Rarity);

@@ -247,6 +247,9 @@
     "native/services/content/include/kiln_registry_host.h": [
       "#define KILN_REGISTRY_HOST_SERVICE"
     ],
+    "native/services/content/include/kiln_scene_views.h#KILN_SCENE_VIEWS_SERVICE": [
+      "#define KILN_SCENE_VIEWS_SERVICE"
+    ],
     "native/services/content/loot_roll.cpp#body": [
       "void* job = *reinterpret_cast",
       "auto& levels = *reinterpret_cast",
@@ -422,6 +425,12 @@
     "native/services/content/registry/regmap.cpp#load_dir": [
       "if (load_common(json"
     ],
+    "native/services/content/registry/scene_views.cpp#settle": [
+      "Numbers settle(const"
+    ],
+    "native/services/content/registry/stage_service.cpp#compose_scene_views": [
+      "bool compose_scene_views"
+    ],
     "native/services/content/registry_live.cpp#fog_client_event": [
       "void fog_client_event"
     ],
@@ -451,11 +460,11 @@
     "native/services/content/store.cpp#set_field": [
       "KilnResult set_field"
     ],
-    "native/services/content/template_flags.cpp#arm_impl": [
-      "bool arm_impl(const KilnApi"
+    "native/services/content/template_flags.cpp": [
+      "auto& rs = runtime_state"
     ],
     "native/services/content/template_flags.h#Manager::sync_world": [
-      "if (!world || !changes"
+      "size_t sync_world(uintptr_t"
     ],
     "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers": [
       "def qualified_consumers"
@@ -566,6 +575,9 @@
     "sigdb/symbols/client.d/fog-live.json#render.fog_live": [
       "\"render.fog_live\": {"
     ],
+    "sigdb/symbols/client.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry": [
+      "\"pattern\": \"48 69 4B"
+    ],
     "sigdb/symbols/client.d/gamedata.json#@gamedata/RegisterTemplateInfo.span1": [
       "\"@gamedata/RegisterTemplateInfo.span1\":"
     ],
@@ -574,9 +586,6 @@
     ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
-    ],
-    "sigdb/symbols/client.d/gamedata.json#gamedata.template_flags": [
-      "\"gamedata.template_flags"
     ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"
@@ -590,6 +599,9 @@
     "sigdb/symbols/server.d/buff-slots.json#gamedata.buff_slots_layout": [
       "\"gamedata.buff_slots_layout"
     ],
+    "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry": [
+      "\"pattern\": \"48 69 4B"
+    ],
     "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.span1": [
       "\"@gamedata/RegisterTemplateInfo.span1\":"
     ],
@@ -598,9 +610,6 @@
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.sequence_map_layout": [
       "\"gamedata.sequence_map_layout"
-    ],
-    "sigdb/symbols/server.d/gamedata.json#gamedata.template_flags": [
-      "\"gamedata.template_flags"
     ],
     "sigdb/symbols/server.d/gamedata.json#gamedata.template_records": [
       "\"gamedata.template_records"

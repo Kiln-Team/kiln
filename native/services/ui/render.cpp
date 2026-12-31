@@ -21,6 +21,7 @@
 #include "imgui_internal.h" // the same UTF-8 decoder as AddText, including malformed input's fallback glyph
 #include "render_math.h"
 #include "font_metrics.h"
+#include "text_strike.h"
 #include "text_style.h"
 #include "theme.h"
 #include "text_glyphs.h"
@@ -30,10 +31,17 @@
 #include "render_texture.h"
 #include "faces.h"
 #include "gpu_frames.h"
+#include "frame_stages.h"
+#include "terrain_region.h"
+#include "mesh_draw.h"
 #include "scene_surface.h"
 #include "mesh_glow.h"
 #include "model_colors.h"
+#include "overlay.h"
+#include "second_view.h"
+#include "view_room.h"
 #include "ui.h"
+#include "work_time.h"
 
 namespace kui {
 std::atomic<uint32_t> g_render_demand{0};
@@ -87,6 +95,8 @@ bool g_visual_valid = false;
 std::atomic<uint64_t> g_cam_frames{0}, g_cam_ms{0};
 std::atomic<uint64_t> g_visual_frames{0}, g_visual_ms{0};
 std::atomic<uint64_t> g_client_world{0};
+std::atomic<uint64_t> g_camera_generation{0};  // world addresses can be reused
+uintptr_t g_frame_renderer = 0;  // last valid VisualFrameReady in this session, guarded by g_cam_mu
 std::atomic<uint64_t> g_draws{0};
 std::atomic<bool> g_cam_on{false}, g_visual_on{false}, g_visual_faulted{false};
 kiln::gate::functions::Subscription& cam_sub() {
@@ -179,6 +189,7 @@ bool finite_visual(const VisualPose& p, const VisualData& d) {
 // renderer (rsi). Captures the live client world's rendered camera, stamped with vk_presents() before this frame's
 // present increments it. Read only.
 void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_frameReady::Event& ev) {
+    const auto generation = g_camera_generation.load(std::memory_order_acquire);
     const uint64_t live = g_client_world.load(std::memory_order_acquire);
     if (!ev.renderer || !live || g_visual_faulted.load(std::memory_order_acquire)) return;
     const auto* renderer = static_cast<const uint8_t*>(ev.renderer);
@@ -207,7 +218,8 @@ void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_f
     d.presents = vk_presents();
     {
         std::lock_guard lk(g_cam_mu);
-        if (g_client_world.load(std::memory_order_acquire) != live) return;
+        if (g_client_world.load(std::memory_order_acquire) != live || generation != g_camera_generation.load()) return;
+        g_frame_renderer = reinterpret_cast<uintptr_t>(renderer);
         g_visual = d;
         g_visual_valid = true;
         g_visual_frames.fetch_add(1, std::memory_order_relaxed);
@@ -221,14 +233,17 @@ void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_f
 
 void KILN_CALL on_camera_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
-    if (e->event == KILN_WORLD_STARTED) {
-        g_visual_faulted.store(false, std::memory_order_release);
-        g_client_world.store(static_cast<uint64_t>(e->world), std::memory_order_release);
-    } else if (e->event == KILN_WORLD_STOPPING) {
-        g_client_world.store(0, std::memory_order_release);
-        std::lock_guard lk(g_cam_mu);
-        g_visual_valid = false;
-    }
+    // Models and watches end with the world they were made in, never at a start: a mod told of the new world before
+    // this handler has already made its own for it.
+    if (e->event != KILN_WORLD_STARTED) stages::invalidate(KILN_RENDER_STAGES_NO_FRAME);
+    if (e->event != KILN_WORLD_STARTED && e->event != KILN_WORLD_STOPPING) return;
+    std::lock_guard lk(g_cam_mu);
+    g_frame_renderer = 0;
+    g_visual_valid = false;
+    const bool started = e->event == KILN_WORLD_STARTED;
+    if (started) g_visual_faulted.store(false, std::memory_order_release);
+    g_client_world.store(started ? static_cast<uint64_t>(e->world) : 0, std::memory_order_release);
+    g_camera_generation.fetch_add(1, std::memory_order_release);
 }
 
 // Main thread, after the client wrote ClientPlayerInput.camera: clientGame (rbp) = the client game,
@@ -459,13 +474,16 @@ void KILN_CALL t_text(float x, float y, uint32_t rgba, float size, uint32_t flag
     x = std::floor(x);
     y = std::floor(y);
     const ImU32 shade = IM_COL32(0, 0, 0, (rgba & 0xFF) * 3 / 4);
+    const auto pass = [&](float dx, float dy, ImU32 color) {  // the text, with its own bar when struck
+        d->AddText(font, fs, ImVec2(x + dx, y + dy), color, s.ptr, s.ptr + s.len);
+        if (striking()) strike_lines(d, font, fs, ImVec2(x + dx, y + dy), color, s.ptr, s.ptr + s.len, 0.0f);
+    };
     if (flags & KILN_RENDER_TEXT_OUTLINE) {
-        for (const ImVec2 o : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1)})
-            d->AddText(font, fs, ImVec2(x + o.x, y + o.y), shade, s.ptr, s.ptr + s.len);
+        for (const ImVec2 o : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1)}) pass(o.x, o.y, shade);
     } else if (flags & KILN_RENDER_TEXT_SHADOW) {
-        d->AddText(font, fs, ImVec2(x + 1, y + 1), shade, s.ptr, s.ptr + s.len);
+        pass(1, 1, shade);
     }
-    d->AddText(font, fs, ImVec2(x, y), col(rgba), s.ptr, s.ptr + s.len);
+    pass(0, 0, col(rgba));
 }
 
 // ImGui rounds a requested bake size to an integer: sub-half-pixel text becomes a zero-size bake, while very large
@@ -497,7 +515,7 @@ KilnResult KILN_CALL t_text_styled(uint32_t id, float x, float y, const char* te
     const size_t len = std::strlen(text);
     if (!len) return KILN_OK;
     ImDrawList* d = dl();
-    if (!d || styled_text(d, id, x, y, text, len, size_units, flags, nullptr, nullptr) != KILN_OK)
+    if (!d || styled_text(d, id, x, y, text, len, size_units, flags, nullptr, nullptr, striking()) != KILN_OK)
         t_text(x, y, 0xffffffffu, size_units, 0, {text, len});
     return KILN_OK;
 }
@@ -553,17 +571,31 @@ const KilnRenderApi kTable = {
     &kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status,
     // 0.2.0-dev.33.10, appended without a version bump: held-weapon mesh glow (mesh_glow.cpp, kiln#325)
     &kui::mglow::set, &kui::mglow::clear, &kui::mglow::clear_owner, &kui::mglow::status,
-    {},  // 384..424: 1.0's character overlays
+    // 1.0, appended without a version bump: whole-character overlays (overlay.cpp)
+    &kui::overlay::image_create, &kui::overlay::image_destroy, &kui::overlay::set, &kui::overlay::clear_owner,
+    &kui::overlay::status,
     // 0.2.0-dev.33.28: colours and glow of one entity's model (model_colors.cpp)
     &kui::mcolor::set, &kui::mcolor::clear, &kui::mcolor::clear_owner, &kui::mcolor::status,
     // 1.0, appended without a version bump: a mod's own picture on a texture (render_texture.cpp, #440)
     &kui::rtex::set_pixels, &kui::rtex::set_png, &kui::rtex::reads,
+    &kui::scene::probe, &kui::scene::probe_read,
+    &kui::stages::watch, &kui::stages::read,
+    &kui::mesh::submit, &kui::mesh::read, &kui::mesh::material,
+    &kui::rtex::texture_photo,
+    &kui::region::request, &kui::region::read,
+    &kui::rtex::camera_photo,
+    &kui::outline_set_color, &kui::outline_color, &kui::outline_colors, &kui::outline_copy,  // 1.0: outline.cpp
+    &kui::wview::query,  // room for a second view of the world (view_room.cpp)
+    &kui::mesh::texture, &kui::mesh::texture_read, &kui::work_time::read,  // 1.0: mesh_draw.cpp, work_time.cpp
+    &kui::wview::view_set, &kui::wview::view_read,  // 1.0: a second view of the world (second_view.cpp)
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 480 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
-              offsetof(KilnRenderApi, glow_set) == 352 &&
+static_assert(sizeof(kTable) == 648 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+              offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
               offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
-              "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), model colours (33.28) and the pixel upload (33.42): 480 bytes");
+              "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
+              "pixel upload, surface probes, frame watches, meshes, materials, photos, terrain, outline colours and copies, the room for "
+              "a second view, pictures on meshes, the cost of a frame and second views (1.0): 648 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -600,6 +632,25 @@ bool visual_layout_ok(VisualLayout* out) {
 }  // namespace
 
 namespace kui {
+
+bool render_frame_camera(double eye[3], double forward[3], double* distance) {
+    // Serialize the whole guarded read with world retirement, including address reuse.
+    std::lock_guard lk(g_cam_mu);
+    const auto* renderer = reinterpret_cast<const uint8_t*>(g_frame_renderer);
+    const uint64_t live = g_client_world.load(std::memory_order_acquire);
+    uint64_t world = 0;
+    VisualPose pose{};
+    VisualData d{};
+    if (!renderer || !live || g_visual_faulted.load(std::memory_order_acquire) || !read_visual_world(renderer, &world) ||
+        world != live || !read_visual_cam(renderer, &pose, &d) || !finite_visual(pose, d)) return false;
+    const float norm = std::sqrt(pose.rot[0] * pose.rot[0] + pose.rot[1] * pose.rot[1] + pose.rot[2] * pose.rot[2] + pose.rot[3] * pose.rot[3]);
+    const float rot[4] = {pose.rot[0] / norm, pose.rot[1] / norm, pose.rot[2] / norm, pose.rot[3] / norm};
+    const double ahead[3] = {0, 0, 1};
+    for (int i = 0; i < 3; ++i) eye[i] = static_cast<double>(pose.pos[i]) * kFixed;
+    krender::quat_rotate(rot, ahead, forward);
+    *distance = g_cam_on && g_cam_frames.load(std::memory_order_relaxed) ? g_cam.distance : 0.0;
+    return true;
+}
 
 bool render_install() {
     namespace gf = kiln::gate::functions;
@@ -649,11 +700,30 @@ bool render_install() {
     return g_cam_on || g_visual_on;
 }
 
+// Struck-through styled text: one bar per line of the plan's glyphs (blanks at a line's end left out), in the pass's colour.
+static void strike_plan(ImDrawList* d, ImFont* font, const textstyle::Plan& plan, const textstyle::Pass& pass) {
+    const StrikeBar bar = strike_bar(font, plan.pixels);
+    const float bake = text_bake_pixels(plan.pixels);
+    for (size_t i = 0; i < plan.glyphs.size();) {
+        const textstyle::Glyph& first = plan.glyphs[i];
+        const textstyle::Glyph* last = nullptr;
+        for (; i < plan.glyphs.size() && plan.glyphs[i].y == first.y; ++i)
+            if (const char c = plan.text[plan.glyphs[i].at]; c != ' ' && c != '\t') last = &plan.glyphs[i];
+        if (!last) continue;
+        const char* begin = plan.text.data() + last->at;
+        const float advance = font->CalcTextSizeA(bake, FLT_MAX, 0.0f, begin, begin + last->bytes).x * (plan.pixels / bake);
+        const float x0 = std::trunc(pass.x + first.x), x1 = pass.x + last->x + advance;
+        const float y0 = std::trunc(pass.y + first.y) + bar.top;
+        if (std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0))
+            d->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + bar.thick), col(pass.color));
+    }
+}
+
 // A kiln.render text style on `d` (null: measured only): the game's styles (style.cpp's cache) and Kiln's game-look type
 // scale (KILN_TEXT_STYLE_UI_*, resolved by kiln.ui.theme). KILN_ERR_NOT_FOUND: NONE, unknown or not available (the caller
 // draws its plain text). t_text_styled and kiln.ui.theme's text draw with it.
 KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char* text, size_t len, float size_units,
-                       uint32_t flags, float* w, float* h) {
+                       uint32_t flags, float* w, float* h, bool strike) {
     if (w) *w = 0;
     if (h) *h = 0;
     if (!text || !len) return KILN_OK;
@@ -696,6 +766,7 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
                 const char* begin = plan.text.data() + glyph.at;
                 styled_glyph(d, font, plan.pixels, ImVec2(pass.x + glyph.x, pass.y + glyph.y), col(pass.color), begin, glyph.bytes);
             }
+            if (strike) strike_plan(d, font, plan, pass);
         }
     }
     if (w) *w = plan.width;
@@ -707,12 +778,16 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
 const void* render_table() { return &kTable; }
 
 void render_owner_retired(KilnOwner owner) {
+    wview::views_retire(owner);
+    region::retire(owner);
+    stages::retire(owner);
     {
         std::lock_guard lk(g_mu);
         if (std::erase_if(g_holders, [&](const Holder& x) { return owner && x.owner == owner; }))
             g_render_demand.store(demand_locked(), std::memory_order_relaxed);
     }
     mglow::clear_owner(owner);
+    overlay::clear_owner(owner);
     mcolor::clear_owner(owner);
 }
 bool render_camera(krender::Camera* out) { return out && math_camera(out); }

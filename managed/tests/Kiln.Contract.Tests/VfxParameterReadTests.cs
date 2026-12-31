@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -67,6 +68,25 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         return VfxNative.Ok;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetParam(uint h, uint hash, uint type, void* data, nuint size) =>
+        hash == VfxParam.Fnv1a("age") && type == VfxLayouts.TypeFloat ? VfxNative.InvalidArgument : VfxNative.Ok;  // as kiln.vfx on a running effect
+
+    [Fact]
+    public void Setting_age_on_a_running_effect_says_to_give_it_at_the_start()
+    {
+        Reader()->Move.Budget.V1.SetParam = &FakeSetParam;
+        var h = new VfxHandle(Local);
+        Vfx.Set(h, "brightness", 2f);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("give it at the start"));
+        Vfx.Set(h, "age", 3f);
+        Vfx.Set(h, "age", 4f);
+        var said = Backend.Lines.Where(l => l.Contains("give it at the start")).ToList();
+        Assert.Single(said);  // once per mod
+        Assert.Contains("writer", said[0]);
+        Assert.Contains("\"age\"", said[0]);
+    }
+
     public VfxParameterReadTests()
     {
         Values.Clear();
@@ -74,6 +94,7 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         Reads.Clear();
         _blockCalls = 0;
         Swap(typeof(VfxRelay), nameof(VfxRelay.NowOverride), 1000.0);
+        VfxRelay.ForgetRecords();  // since 1.0 a stopped effect's record stays (Vfx.Info reads it stopped): each test starts with none
         // no kiln.client: a dedicated server, unless a test serves kiln.vfx as a game client's
         var client = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
         Swap(typeof(Client), "_table", Pointer.Box(null, client.FieldType));
@@ -107,7 +128,7 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         Assert.Equal(144, (int)Marshal.OffsetOf<VfxNative.ReadTable>(nameof(VfxNative.ReadTable.GetParam)));
         Assert.Equal(152, (int)Marshal.OffsetOf<VfxNative.ReadTable>(nameof(VfxNative.ReadTable.GetBlock)));
         Assert.Equal(160, sizeof(VfxNative.ReadTable));
-        Assert.Equal(144, sizeof(VfxNative.MoveTable));  // what a kiln.vfx of 0.2.0-dev.32.12 to 33.27 covers: no reads
+        Assert.Equal(144, sizeof(VfxNative.MoveTable));  // what a kiln.vfx of 0.2.0-dev.32.12 to 33.x covers: no reads
     }
 
     [Fact]
@@ -354,14 +375,14 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
     public void A_server_keeps_at_least_the_newest_effects_it_cannot_see_end()
     {
         NoVfx();
-        Assert.Equal(16384, VfxRelay.KeepUnended);
+        Assert.Equal(16384, VfxRelay.KeepNewest);
         var p = new VfxParams().Set("Duration", 1f);
         var handles = new List<VfxHandle>();
-        for (var i = 0; i <= 2 * VfxRelay.KeepUnended; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));
+        for (var i = 0; i <= 2 * VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));
         Assert.False(Vfx.TryGet(handles[0], "Duration", out float _));  // past twice the bound the oldest went
         Assert.True(Vfx.TryGet(handles[^1], "Duration", out float _));
-        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepUnended], "Duration", out float _));  // the newest 16,384 are kept
-        Assert.True(VfxRelay.Recorded <= 2 * VfxRelay.KeepUnended);
+        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepNewest], "Duration", out float _));  // the newest 16,384 are kept
+        Assert.True(VfxRelay.Recorded <= 2 * VfxRelay.KeepNewest);
         foreach (var h in handles) Vfx.Stop(h);
         Assert.False(Vfx.TryGet(handles[^1], "Duration", out float _));
     }
@@ -412,71 +433,6 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ClientStateMirror
-    {
-        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
-        public ulong ClientSteps, ServerSteps;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ClientTableMirror
-    {
-        public ServiceHeader Header;
-        public delegate* unmanaged[Cdecl]<ClientStateMirror*, int> State;
-        public nint SubscribeTick, Unsubscribe, Post;
-        public delegate* unmanaged[Cdecl]<byte> OnClientThread;
-        public nint ClientWorld;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeHostingState(ClientStateMirror* s)
-    {
-        s->Side = 1;  // a game client
-        s->Session = (uint)ClientState.Hosting;
-        s->LocalPlayer = 0x77;
-        s->Flags = 1;  // the local player is known
-        return 0;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte FakeServerThread() => 0;  // the server world's code
-
-    [Fact]
-    public void A_hosts_own_copies_of_effects_that_ended_are_not_kept()
-    {
-        // each relayed effect a hosting client plays itself was noted by token and forgotten only by a stop: every spark of a
-        // long session stayed
-        var t = Alloc<VfxNative.Table>();
-        t->Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.Table), Version = 1 };
-        t->GetStatus = &FakePlayStatus;
-        t->Play = &FakePlay;
-        t->State = &FakeState;
-        Swap(typeof(VfxNative), "_table", Box(t));
-        var c = Alloc<ClientTableMirror>();
-        c->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
-        c->State = &FakeHostingState;
-        c->OnClientThread = &FakeServerThread;
-        var client = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Swap(typeof(Client), "_table", Pointer.Box(c, client.FieldType));
-        Swap(typeof(VfxRelay), "_hostPruneAt", VfxRelay.HostLocalPruneAt);
-        var own = (Dictionary<uint, VfxHandle>)typeof(VfxRelay).GetField("HostLocal", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        own.Clear();
-        _nextHandle = 0;
-        _liveFrom = 2001;  // the first 2,000 ended, the last 1,000 still play
-        try
-        {
-            for (var i = 0; i < 3000; i++) Vfx.PlayAt(Fx, Here);
-            Assert.Equal(3000u, _nextHandle);
-            Assert.InRange(VfxRelay.HostLocalCount, 1000, VfxRelay.HostLocalPruneAt);
-            Assert.Equal(1000, own.Values.Count(h => h.Value >= _liveFrom));  // what still plays can still be stopped and set
-        }
-        finally
-        {
-            own.Clear();
-        }
-    }
-
     [Fact]
     public void A_server_forgets_what_ran_out_before_it_forgets_a_loop()
     {
@@ -493,13 +449,32 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
             last = VfxRelay.Recorded;
             loops.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));
         } while (VfxRelay.Recorded > last);  // until the play past twice the bound prunes
-        Assert.True(loops.Count > VfxRelay.KeepUnended);
+        Assert.True(loops.Count > VfxRelay.KeepNewest);
         VfxRelay.NowOverride = 1000;  // back before their end: a record the prune had kept would read again
         Assert.All(shots, s => Assert.False(Vfx.TryGet(s, "Duration", out float _)));  // what ran out went
         Assert.False(Vfx.TryGet(loops[0], "Duration", out float _));                     // then the oldest loops
         Assert.True(Vfx.TryGet(loops[^1], "Duration", out float _));
-        Assert.True(Vfx.TryGet(loops[^VfxRelay.KeepUnended], "Duration", out float _));
+        Assert.True(Vfx.TryGet(loops[^VfxRelay.KeepNewest], "Duration", out float _));
         foreach (var h in shots.Concat(loops)) Vfx.Stop(h);
+    }
+
+    [Fact]
+    public void A_server_bounds_effects_with_a_long_lifetime_too()
+    {
+        NoVfx();
+        var p = new VfxParams().Set("Duration", 1f);
+        var hour = TimeSpan.FromHours(1);
+        var handles = new List<VfxHandle>();
+        for (var i = 0; i <= 2 * VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: hour));
+        // none ran out: the prune still keeps only the newest, so the record never grows past twice the bound and the next
+        // plays do not scan it again
+        Assert.True(VfxRelay.Recorded <= VfxRelay.KeepNewest);
+        Assert.False(Vfx.TryGet(handles[0], "Duration", out float _));
+        Assert.True(Vfx.TryGet(handles[^1], "Duration", out float _));
+        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepNewest], "Duration", out float _));
+        for (var i = 0; i < VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: hour));
+        Assert.True(VfxRelay.Recorded <= 2 * VfxRelay.KeepNewest);
+        foreach (var h in handles) Vfx.Stop(h);
     }
 
     [Fact]
@@ -521,7 +496,7 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
     }
 
     [Fact]
-    public void A_mod_that_unloads_on_a_dedicated_server_drops_its_records_and_its_late_calls_read_false()
+    public void A_mod_that_unloads_on_a_dedicated_server_ends_its_records_and_its_late_calls_read_false()
     {
         NoVfx();
         var other = HostAccess.CreateContext(new ModInfo("reader", "Reader", "1.0.0", "."), 78, ".");
@@ -531,53 +506,65 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         HostAccess.Current = other;
         var kept = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
         HostAccess.Current = Mod;
-        var before = VfxRelay.Recorded;
         Mod.Retire();  // a dedicated server: only the relay watched the mod
-        Assert.Equal(before - 2, VfxRelay.Recorded);  // its loop and its one-shot, at once
         Assert.False(Vfx.TryGet(loop, "Duration", out float _));  // its late calls: false, no throw
         Assert.Null(Vfx.ParametersOf(loop));
         HostAccess.Current = other;
-        Assert.False(Vfx.TryGet(loop, "Duration", out float _));  // gone for every reader
+        Assert.False(Vfx.TryGet(loop, "Duration", out float _));  // gone for every reader: its loop and its one-shot, at once
         Assert.False(Vfx.TryGet(shot, "Duration", out float _));
+        Assert.Equal(VfxState.Stopped, Vfx.State(loop));  // since 1.0 the record stays, ended (Vfx.Info), and lets go of the mod
+        Assert.Equal(VfxState.Stopped, Vfx.State(shot));
         Assert.True(Vfx.TryGet(kept, "Duration", out float d));  // another mod's stays
         Assert.Equal(2f, d);
         Vfx.Stop(kept);
         HostAccess.Current = Mod;
     }
 
-    private static System.Collections.IDictionary Loops =>
-        (System.Collections.IDictionary)typeof(VfxRelay).GetField("Loops", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-
-    // A late call (the mod's leftover timer): no unload is left to stop its loop on the clients, and Loops kept the gone mod.
     [Fact]
-    public void A_late_relayed_play_of_an_unloaded_mod_relays_nothing_and_stores_nothing_on_it()
+    public void A_relayed_play_watches_a_live_mod_once_and_never_subscribes_on_a_mod_that_is_gone()
     {
         NoVfx();
+        var p = new VfxParams().Set("Duration", 2f);
         var before = Mod.RetiringHandlers;
-        Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
-        Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        var one = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
+        var two = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
         Assert.Equal(before + 1, Mod.RetiringHandlers);  // a live mod: watched once, its loops stop when it unloads
         Mod.Retire();
-        var (recorded, loops) = (VfxRelay.Recorded, Loops.Count);
-        foreach (var play in new Func<VfxHandle>[]
-                 {
-                     () => Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped), () => Vfx.PlayAt(Fx, Here),
-                     () => Vfx.PlayFor(new EntityId(7), Fx, Here, lifetime: Vfx.UntilStopped),
-                 })
-            Assert.True(play().IsNone);
-        Assert.Equal((recorded, loops), (VfxRelay.Recorded, Loops.Count));
-        VfxCore.Owner();  // a client's own play asks for this
         Assert.Equal(0, Mod.RetiringHandlers);
+        // a late call (the mod's leftover timer) on a dedicated server: no cleanup is stored on the retired mod (it would never run),
+        // and (fresh look) it relays nothing: no unload is left to stop its loop on the clients, and Loops would keep the gone mod
+        var (recorded, loops) = (VfxRelay.Recorded, LoopCount());
+        var late = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
+        Assert.True(late.IsNone);
+        Assert.Equal(0, Mod.RetiringHandlers);
+        Assert.Equal((recorded, loops), (VfxRelay.Recorded, LoopCount()));
+        foreach (var h in new[] { one, two }) Vfx.Stop(h);
     }
 
-    // Before, a Stop off the tick thread forgot the loop and then threw, so the mod's unload no longer stopped it on the
-    // clients that still play it.
+    private static int LoopCount() =>
+        ((System.Collections.ICollection)typeof(VfxRelay).GetField("Loops", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!).Count;
+
+    // Fresh look (v1-fresh-look-5b): each of the three relayed plays, as each shape of a late call (the dead mod on the tick, on a
+    // worker, or only its flow on a worker): nothing relayed, recorded or watched.
+    [Fact]
+    public void A_late_relayed_play_of_an_unloaded_mod_relays_nothing_in_any_shape()
+    {
+        NoVfx();
+        foreach (var play in new Func<VfxHandle>[]
+                 {
+                     () => Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped), () => Vfx.PlayFor(new EntityId(7), Fx, Here, lifetime: Vfx.UntilStopped),
+                 })
+            LateCalls.LateCall(Mod, () => Assert.True(play().IsNone), () => (VfxRelay.Recorded, LoopCount(), VfxRelay.Sent));
+    }
+
+    // Fresh look: Stop, Set and Move throw off the tick thread before anything changes, as Kiln.Audio's Stop and the screen
+    // relay's. Before, a Stop forgot the loop first, so the mod's unload no longer stopped it on the clients that still play it.
     [Fact]
     public void A_relayed_stop_that_throws_off_the_tick_thread_leaves_the_loop_to_the_unloads_stop()
     {
         NoVfx();
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
         var h = Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
-        Swap(typeof(VfxRelay), "_channel", new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 0));
         Backend.TickThread = false;
         try
         {
@@ -588,10 +575,52 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         {
             Backend.TickThread = true;
         }
-        Assert.True(Loops.Contains(h.Value));
-        Swap(typeof(VfxRelay), "_channel", null);
         Mod.Retire();
-        Assert.False(Loops.Contains(h.Value));
+        Assert.Equal(1, VfxRelay.QueuedStops);  // the clients still play it: the unload stops it
+        VfxRelay.Flush();
+        Assert.Equal(0, VfxRelay.QueuedStops);
+    }
+
+    // Fresh look: a server that stops unloads its mods in its last step, and no tick sends the paced stops after it: on the tick
+    // thread they go out in the unload's call (as Kiln.Audio's).
+    [Fact]
+    public void When_the_server_stops_an_unloading_mods_loop_stops_go_out_at_once()
+    {
+        NoVfx();
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        for (var i = 0; i < VfxRelay.StopsPerTick + 10; i++) Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+        Mod.Retire();
+        Assert.Equal(0, VfxRelay.QueuedStops);
+    }
+
+    // Review (v1-vfx-review): an unloading mod's stops are Kiln's own burst, as Kiln.Audio's. They go out from the next server tick, at
+    // most StopsPerTick a tick (kiln.net's queue of refused frames holds 8192 for every client together), and the unload's cleanup
+    // never throws, also off the tick thread (before, each stop needed the tick thread there and threw, and the loops played on).
+    [Fact]
+    public void An_unloading_mod_stops_its_relayed_loops_a_bounded_number_a_tick_also_off_the_tick_thread()
+    {
+        NoVfx();
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        var p = new VfxParams().Set("Duration", 2f);
+        var loops = Enumerable.Range(0, VfxRelay.StopsPerTick + 10).Select(_ => Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped)).ToList();
+        var shot = Vfx.PlayAt(Fx, Here, parameters: p);  // ends by itself: its record goes, no stop
+        Backend.TickThread = false;
+        try
+        {
+            Mod.Retire();  // Kiln's cleanup off the tick thread: no throw, and nothing goes out in the unload's own call
+        }
+        finally
+        {
+            Backend.TickThread = true;
+        }
+        Assert.All(loops, h => Assert.False(Vfx.TryGet(h, "Duration", out float _)));
+        Assert.False(Vfx.TryGet(shot, "Duration", out float _));
+        Assert.Equal(loops.Count, VfxRelay.QueuedStops);  // one stop for each loop, none for the one-shot
+        VfxRelay.Flush();
+        Assert.Equal(10, VfxRelay.QueuedStops);  // StopsPerTick in one tick
+        VfxRelay.Flush();
+        Assert.Equal(0, VfxRelay.QueuedStops);
     }
 
     [Fact]

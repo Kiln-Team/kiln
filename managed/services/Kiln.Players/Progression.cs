@@ -79,7 +79,7 @@ public enum ProgressionOp
 /// <param name="HasPoints">The skill point totals are valid.</param>
 /// <param name="HasKnowledge">The givable skill points are valid.</param>
 /// <param name="AtLevelCap">The player is at the level cap: the game discards new experience.</param>
-/// <param name="OverBudget">The unlocked nodes cost more than the player has (<paramref name="SkillPointsSpent"/> is above <paramref name="SkillPointsTotal"/>): at the player's next join Kiln gives back levels until the rest is paid for (since 0.2.0-dev.33.45; before, the game reset the whole tree).</param>
+/// <param name="OverBudget">The unlocked nodes cost more than the player has (<paramref name="SkillPointsSpent"/> is above <paramref name="SkillPointsTotal"/>): at the player's next join Kiln gives back levels until the rest is paid for (since 1.0.0; before, the game reset the whole tree).</param>
 /// <param name="IsSnapshot">The values come from the last snapshot (read from another thread than the tick thread), not live. <paramref name="Step"/> says when.</param>
 /// <param name="Step">The server-world step of the read.</param>
 public sealed record ProgressionSnapshot(
@@ -101,7 +101,9 @@ public sealed record ProgressionSnapshot(
 /// <param name="Id">The node's id (the game's SkillNodeId, an FNV-1a hash of its editor GUID).</param>
 /// <param name="Type">What kind of node it is.</param>
 /// <param name="LevelIndex">The node's level index in the game's skill tree data.</param>
-/// <param name="ClassAlignment">The class the node belongs to, as the game's ClassType: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.</param>
+/// <param name="ClassAlignment">The class the node belongs to, as the game's ClassType: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.
+/// An item's class (<c>ItemInfo.Class</c>, <c>ItemClass</c> in Kiln.Items) counts from 1: use
+/// <c>ItemClassNames.FromSkillNode(node.ClassAlignment)</c>, never a cast.</param>
 /// <param name="Incoming">How many links lead into the node.</param>
 /// <param name="Outgoing">How many links lead out of the node.</param>
 /// <param name="Index">The node's position in the skill tree resource.</param>
@@ -503,8 +505,12 @@ public static unsafe class Progression
     }
 
     // a KilnUnavailableException is a NotSupportedException: a catch written before dev.27 still catches it
-    private static Table* Require(string api) =>
-        T != null ? T : throw PlayersCaps.Off(PlayersCaps.Progression, $"Progression.{api}: kiln.progression is unavailable on this server");
+    private static Table* Require(string api)
+    {
+        if (T != null) return T;
+        LookAgain();  // a miss remembered from before the table came: asked once more, so the first call after it works
+        return T != null ? T : throw PlayersCaps.Off(PlayersCaps.Progression, $"Progression.{api}: kiln.progression is unavailable on this server");
+    }
 
     /// <summary>The table is here (the rows; no lookup after the first).</summary>
     internal static bool TableHere => T != null;

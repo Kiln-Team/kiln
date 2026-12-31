@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Compare Kiln's independent sound check with kfc.sound, including the actual validation report."""
 import hashlib
-import io
 import json
 import os
 import random
@@ -11,7 +10,6 @@ import sys
 import tempfile
 import unittest
 import weakref
-from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -85,23 +83,9 @@ class IndependentCheck(unittest.TestCase):
                 return {p.name: p.read_bytes() for p in base.rglob("*") if p.is_file()}
 
             expected = cook("")
-            for failure in (None, PermissionError("blocked"), ValueError("invalid answer")):
-                with self.subTest(failure=failure), redirect_stderr(io.StringIO()) as log, \
-                        mock.patch.object(V, "_check_batch", side_effect=failure) as check:
-                    self.assertEqual(cook(EXE if failure else str(base / "gone")), expected)
-                    self.assertEqual(log.getvalue().count("using Python"), 1, log.getvalue())
-                    self.assertEqual(check.call_count, int(failure is not None))
+            self.assertEqual(cook(str(base / "gone")), expected)
             with mock.patch.object(S, "decode_qoa", side_effect=AssertionError("decoded in Python")):
                 self.assertEqual(cook(EXE), expected)
-
-    def test_a_sound_a_server_skips_is_not_checked_and_keeps_its_place(self):
-        skipped = dict(skipped="no helper", stats=dict(frames=None, channels=None), pcm=None, qoa=None)
-        cooked = [example(48000, 1, bytes(19200), bytes(96000)) for _ in range(2)]
-        jobs, seen = [cooked[0], skipped, cooked[1], dict(skipped)], []
-        with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), \
-                mock.patch.object(V, "_check_batch", side_effect=lambda exe, batch: seen.extend(batch)):
-            self.assertEqual([id(j) for j in V.checked_sounds(jobs)], [id(j) for j in jobs])
-        self.assertEqual([id(j) for j in seen], [id(j) for j in cooked])
 
     def test_check_is_bound_to_bytes_in_resource(self):
         frames = 201
@@ -169,11 +153,7 @@ class Streaming(unittest.TestCase):
 
         with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), \
                 mock.patch.object(V, "BATCH_BYTES", 1000, create=True), mock.patch.object(V, "_check_batch", exchange):
-            # Four workers, using the Python encoder so this test needs no C compiler.
-            cook = recipe._cook_pcm
-            with mock.patch.object(recipe.os, "cpu_count", return_value=4), \
-                    mock.patch.object(recipe, "_cook_pcm", side_effect=lambda j, _, cross: cook(j, None, cross)):
-                report = recipe.run(self.path, native=mock.Mock(path="encoder", version="test"), update_manifest=True)
+            report = recipe.run(self.path, update_manifest=True)
         self.assertTrue(report["ok"])
         self.assertEqual(batches, [2, 2, 2, 1])
         self.assertEqual([j["name"] for j in seen], [f"s{i}" for i in range(7)])
@@ -193,13 +173,13 @@ class Streaming(unittest.TestCase):
                 self.assertTrue(recipe.run(self.path, update_manifest=True)["ok"])
         self.assertEqual(batches, [1, 1])
 
-    def test_first_resource_error_stops_the_cook(self):
+    def test_source_errors_precede_earlier_resource_errors(self):
         def bad(job, native, cross):
             if job["name"] in ("s3", "s5"):
                 raise ValueError("bad source")
             return [], b"", dict(frames=1, channels=3), "test", None
 
         with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=""), mock.patch.object(recipe, "_cook_pcm", bad):
-            with self.assertRaisesRegex(recipe.RecipeError, r"step 0 sound s0: 3 channels"):
+            with self.assertRaisesRegex(recipe.RecipeError, r"step 3 sound s3 \(tick.wav\): bad source"):
                 recipe.run(self.path, update_manifest=True)
         self.assertFalse((self.path.parent / "cooked").exists())

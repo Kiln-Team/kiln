@@ -40,7 +40,7 @@ bytes and the same sha256):
 | `name`, `version` | 1-128 characters; SemVer |
 | `created`, `authors`, `description`, `changes` | metadata; `changes` is the creator's words for this version |
 | `game.builds` | Steam build ids it was made for (a yellow note when the player's differs) |
-| `kiln`, `api` | version ranges of Kiln and of the Kiln API (a build writes `>=0.2.0-dev`, or `>=0.2.0-dev.33.43` when the pack exceeds 0.2.0-dev.33.42's size limits, and `>=<this API>`) |
+| `kiln`, `api` | version ranges of Kiln and of the Kiln API. A build asks only for what the pack needs (since 1.0): `>=0.2.0-dev` and the highest 0.2 API its mods name when all of them also run on 0.2 (`>=0.2.0-dev.33.43` when the pack exceeds 33.42's size limits, below), else this Kiln's release line (`>=1.0.0-beta`) and API. A mod needs 1.x by its `apiVersion`, its `kiln` range or a native mod's `hosts`; a pack with its own data layer always asks for the Kiln that made it. The range says who can use the pack, not which Kiln made it |
 | `crucible` | `{pack, version, slug, code}`, filled in by Crucible's signed index; absent in a local build |
 | `mods[]` | `{kind, id, version, name?, path, hash, dep, default?, env?, file?, credit?}`: `path` `mods/<kind>/<id>` (plugin `mods/plugin/<file>.dll`), `hash` kdh1 (a Kiln mod's identity; sha256 for a plugin), `dep` `required` or `optional` with `default` on/off, `env` `{client, server}` each `required\|optional\|unsupported` (absent: required on both), `file` `{sha256, size, url}` where Crucible stores the archive, `credit` `{author, source (https), match}` |
 | `layer` | `{id: "pack.<id>", version: <pack version>, path: "layer", hash: kdh1, file?}` |
@@ -59,9 +59,14 @@ No kiln.json in packs and no client world settings (decided).
   entries one file on Windows or macOS (NFC + Unicode lower case: `A.json`/`a.json`, `Ä`/`ä`), no dot entries (kdh1
   skips them, so no hash would cover one; the build never packs them), no Windows device names (`aux`, `nul.json`,
   `COM1`); at most 50 000 entries (counted from the zip's end records before its table is built, as the pack check
-  does, so a file that claims millions is refused without reading them; 33.19), 64 GiB a file and 128 GiB a pack.
-  The unpacked limit is 128 times the packed size, with a minimum allowance of 4 GiB and a maximum of 128 GiB.
-  ZIP64 is supported. Overrides may use 64 KiB each and 1 MiB together. What Crucible takes is less: "Sizes" below;
+  does, so a file that claims millions is refused without reading them; 33.19), 64 GiB a file and 128 GiB for a local pack.
+  The unpacked limit is 128 times the packed size, with a minimum allowance of 4,096 MiB and a maximum of 128 GiB.
+  ZIP64 is supported. Overrides may use 64 KiB each and 1 MiB together. Signed in, you can share up to 4 GiB.
+  Without an account the limit is 512 MiB per pack and 256 MiB per file. A link made without an account keeps those limits.
+  Save as file uses the local limits.
+- If the site is still checking a multipart upload, the launcher repeats the completion request every ten seconds
+  for up to ten minutes. You can cancel. Until the site confirms the upload, the launcher hides the link and code.
+  Retry sends only the files the site still needs for that version.
 - each mod's and the layer's kdh1 recomputed from the entries; each override's sha256 (and size when given); a Kiln mod carrying cook
   outputs (`assets/cooked/`) is refused (they are made on each machine);
 - JSON and INI overrides must parse.
@@ -144,6 +149,10 @@ updates, with the value it left), theirs = the new file, mine = the profile, its
 - **Mods**: the new version's set. Mods the player added are kept ("yours"), after the layer. The player's switch on a
   mod the installed version had is kept ("your switch"); a new optional mod takes the request's choice, else its
   default. Mods that leave the pack leave the profile and stay in the Library. The layer is replaced.
+- **A mod the player took over** ("Manage it myself", `instance.json` `managed`): the update leaves it as the profile
+  has it. A 33.x launcher does not know the list: its next pack update rewrites `instance.json` without it and puts the
+  pack's version back. The newer version stays in the Library and the mod's data is not touched; to have it again, pick
+  it with **Use <version>** and, back on a newer launcher, choose **Manage it myself** again.
 - **The player layer** stays and still loads last: a fresh Library entry whose manifest names the new mods to load
   after. `plan.local {id, files, fields, overlaps[]}`: each field the new pack layer sets too, `{key, section, target,
   field, pack, base?, mine, file, changed}` ("your change still wins"); `UpdateRequest.drop` lists keys to let go of
@@ -205,7 +214,8 @@ launcher; a fake in tests); Crucible's asks after the download, which may take m
   profile into the game. Refused while the game runs. A failure leaves the version the player had and the start goes
   on with a toast; a conflict new since keeps the update queued, one that can never apply (its file gone or no longer
   the one pinned, a mod it leaves out gone from the Library) is dropped with "open the pack's update and press Update
-  again". An update that stands (from the queue or a later Update) removes the queue entry and a thin pack Crucible put
+  again". One that needs a newer Kiln than the launcher brings by then (it may be another launcher than the one that
+  fetched it) is dropped too: the toast names the Kiln it needs. An update that stands (from the queue or a later Update) removes the queue entry and a thin pack Crucible put
   together for it; so does uninstalling the instance.
 - `UpdateOutcome {updated?: UpdateResult, waiting?, activated[], notActivated[], downloaded, tookMs}`.
 - **Progress per step** (`Task.stage`): `download`, `check`, `import`, `apply`, `game`; the launcher's update screen shows
@@ -337,6 +347,12 @@ a Crucible code" ([servers.md](servers.md)) takes a code, a share link or a kiln
   moving mods. If a file changes before Kiln writes it, the install stops. On a failed write, Kiln puts back the
   settings it wrote and the mods it took off. It keeps later edits and tells you if a file could not be restored.
   The pack's own mods stay on the server. You can try the install again.
+- The Kiln versions the pack asks for are held against the server's own Kiln, not the launcher's (`pack::ServerKilnFit`,
+  in the plan and again in `pack::install_server`, so `kilnctl pack server` and Pack Studio's "Put on a server" have it
+  too). A pack that needs a newer one is refused before anything changes; the dialog names both versions, and **Update
+  Kiln** opens the server's page. A server without Kiln, or whose version can't be told (a core put over the installed
+  one), takes the pack as before, and the dialog says that it is not known. In that case a pack that needs a newer Kiln
+  than the launcher's still waits.
 - The dialog waits (Put on the server disabled) until "I trust {creator}'s pack" is ticked, while Crucible's checks
   found problems, and (review) when the pack needs a newer Kiln than this one, as Got a code?'s Install does.
 `install_server` reads only what it uses (`read_partial`), so the server pack without client-only mods passes every
@@ -354,7 +370,7 @@ holds; Crucible runs it in a sandbox without network (crucible repo, `src/worker
 | Check | Level | Code |
 |---|---|---|
 | index rules, zip safety (no symlinks, absolute or `..` paths, dot entries, device names, case twins, every entry in a listed part), kdh1 of every mod and the layer, override sha256/size, cooked files | error | `index`, `zip`, `refused`, `hash`, `format` |
-| sizes: 64 GiB a file, 128 GiB a pack, 50 000 entries (read from the zip's end record before its table is built), up to 128 GiB unpacked under the rule above, 64 KiB an override, 1 MiB of overrides | error | `size`, `zip`, `refused` |
+| sizes: 64 GiB a file, 128 GiB a local pack, 50 000 entries (read from the zip's end record before its table is built), up to 128 GiB unpacked under the rule above, 64 KiB an override, 1 MiB of overrides | error | `size`, `zip`, `refused` |
 | stored form: every named file present with the index's size and sha256, sha256 values that are hex (never a path) | error | `missing-file`, `size`, `hash`, `index` |
 | blocklist: sha256 of the archives, overrides and the pack, kdh1 of every mod and the layer (`--blocklist`) | error | `blocked` |
 | secret scan of the overrides, server settings and the layer's settings-like files (the build's rules) | error | `secret` |
@@ -397,12 +413,12 @@ Tauri commands (launcher/src-tauri/src/commands/pack.rs; the network side is "Th
 
 | Command | Arguments | Returns | Crate call |
 |---|---|---|---|
-| `pack_inspect` | `{source: {path, sha256?} \| {url, sha256}}` | `PackPreview {index, sha256, size, missing[], present[], code[], optional{id: bool}, instance?, repair?, installedVersion, installed?}` (`installed`: the instance's version; a file of another version offers Update) | `pack::inspect` (download first for a URL) |
+| `pack_inspect` | `{source: {path, sha256?} \| {url, sha256}}` | `PackPreview {index, sha256, size, missing[], present[], code[], optional{id: bool}, instance?, repair?, installedVersion, installed?, kiln{needs?, ok}}` (`installed`: the instance's version; a file of another version offers Update) | `pack::inspect` (download first for a URL) |
 | `pack_install` (task) | `gameId, InstallRequest {source, consent, allowHttp?, name?, optional{id: bool}, activate?}` | `InstallResult {profile, instance, imported[], overrides[], backup?, activation?}` | `pack::install` |
 | `pack_instance` | `profileId` | `Instance \| null` | `pack::instance` |
 | `pack_instances` | | `[profileId, Instance][]` | `pack::instances` |
 | `pack_lacking` | `profileId` | `Lacking {version, missing[], names[], download}` | `pack::lacking_of` (read-only) |
-| `pack_update_plan` | `profileId, source, optional?` | `UpdatePlan {profile, pack, from, to, changes?, mods{added, updated, removed, yours, keptSwitches}, layer{from, to, changed}, files[{path, side, mode, taken[], kept[], conflicts[{key, base, pack, mine}]}], conflicts}` | `pack::plan_update` |
+| `pack_update_plan` | `profileId, source, optional?` | `UpdatePlan {profile, pack, from, to, changes?, mods{added, updated, removed, yours, keptSwitches}, layer{from, to, changed}, files[{path, side, mode, taken[], kept[], conflicts[{key, base, pack, mine}]}], conflicts, kiln{needs?, ok}}` | `pack::plan_update` |
 | `pack_update` (task) | `UpdateRequest {profile, source, consent, allowHttp?, optional?, resolve{"path#key": "pack"\|"mine"}, all?, drop?[]}` | `UpdateOutcome` (0.2.0-dev.32.25; was `UpdateResult`); error `conflict` with the plan in `detail` | `pack::update_now` |
 | `pack_queued` | | `[profileId, Queued][]` (updates waiting for the game to close) | `pack::queued` |
 | `pack_apply_queued` (task) | `gameId` | `UpdateOutcome[]` (the queued updates of the profiles loaded on that game); refused while it runs | `pack::apply_queued` |
@@ -495,19 +511,22 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   signed headers, or multipart parts with their ETags), `POST /uploads/<id>/complete`. `<data>/crucible/shared.json`
   remembers the pack per profile (the "Pack changed" pill: mods added, updated or switched, removed); a share stopped
   midway is finished by the next press (`POST /uploads` for the same files).
-- **Sizes** (33.43): Save as file has only the pack's own limits. A share says what is too large before a file is sent, as
-  `refused` with `detail {shareLimit, bytes, limitBytes, fileLimitBytes?, file?: {name, bytes}}`: `signIn` (without an
-  account Crucible takes packs up to 512 MiB with files up to 256 MiB; the panel offers the sign-in), `link` (a link made
-  without an account keeps those limits; the panel offers the sign-in, then "Make a new link", which sends `newLink: true`:
-  a new link of the account for the same profile, the old link stays as it is for friends who have it), `pack` (over
-  4 GiB, or over what the service answers) and `file` (the service's limit a file). The service's 422 `bad-index` about a size is read into the same detail, and never leads to a new pack. A pack over
-  0.2.0-dev.33.42's limits (512 MiB a file, stored archive or packaged entry, 2 GiB packed, or 4 GiB unpacked) asks for
-  Kiln `>=0.2.0-dev.33.43` instead of `>=0.2.0-dev`.
-  Since 0.2.0-dev.33.47 `file` names the largest file over the limit without an account, and the message speaks of it.
-- **Large files** (33.43): a file sent in parts is put together and read whole by the service before `complete` answers.
-  A timeout, 502, 504 or 409 `incomplete` there is asked again every 10 s for at most 10 minutes ("Crucible is checking
-  the file"; Cancel works); any 2xx is the end. After that: `busy` with `detail {uploadUnconfirmed: true}`, and the next
-  press sends only what is still missing.
+- **Share limits (33.43).** Before sending a file, the launcher reports a size refusal as `refused` with
+  `detail {shareLimit, bytes, limitBytes, fileLimitBytes?, file?: {name, bytes}}`. For `signIn` and `link`, when a file
+  is over the anonymous per-file limit, `detail.file` names the largest such file (as the player knows it, with its byte
+  size) and the message speaks of that file rather than the pack total. A `shareLimit` of `signIn` offers sign-in to
+  raise the anonymous limit. A value of `link` means the link itself carries that limit: the share UI offers Discord
+  sign-in (when signed out) or "Make a new link" (when signed in), calling `ShareRequest.newLink: true` to create a new
+  account-owned link for the same profile (carrying over its linked mods) and retiring the old link's owner key once
+  Crucible answers while leaving the old link untouched for friends who have it. The service can also set limits on the
+  whole pack (`pack`) and on one file (`file`). A 422 `bad-index` response about size produces the same detail and never
+  starts another pack.
+- **Reader version (33.43).** A pack that exceeds any 33.42 limit (512 MiB per file, stored archive or packaged
+  entry, 2 GiB packed or 4 GiB unpacked) requires at least `>=0.2.0-dev.33.43`. A higher requirement from a mod or
+  layer stays in place.
+- **Multipart completion (33.43).** The service assembles and reads the whole file before `complete` answers.
+  The launcher retries on a timeout, 502, 504 or 409 `incomplete` and stops on any 2xx. If the ten minutes expire
+  without confirmation, it returns `busy` with `detail {uploadUnconfirmed: true}`.
 - **Updates**: `GET /packs/<id>/head` per Crucible instance (cached 5 minutes in the launcher). (0.2.0-dev.32.25) The
   update screen (`update_plan`) downloads the index, the layer and the overrides only (`fetch_update(.., mods: false)`:
   a thin `<vid>.<uuid>.plan.kilnpack`, removed after) and plans with `pack::plan_update_with` (mods may be absent); its

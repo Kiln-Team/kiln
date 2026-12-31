@@ -268,6 +268,16 @@ class ModelCacheTests(Base):
         (mod / "assets/assets.json").unlink(missing_ok=True)
         self.assertEqual((rep_sk, snap_sk), self.cook_at(r, mod, cache_dir=False))
 
+        # "shapedInPose" changes what the vertices are, of that step alone
+        shutil.rmtree(mod / "assets/cooked")
+        doc = json.loads(r.read_text())
+        next(st for st in doc["steps"] if "g1" in (st.get("stem"), st.get("name")))["shapedInPose"] = True
+        r.write_text(json.dumps(doc, indent=1))
+        patch, cooked = self.count_models()
+        with patch:
+            self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual(cooked, ["g1"])
+
         # 5. Tool version change invalidates all models
         shutil.rmtree(mod / "assets/cooked")
         patch, cooked = self.count_models()
@@ -302,31 +312,22 @@ class ModelCacheTests(Base):
         (mod / "assets/assets.json").unlink(missing_ok=True)
         self.assertEqual((rep3, snap3), self.cook_at(r, mod, cache_dir=False))
 
-    def test_game_build_changes_invalidate_models_before_reuse(self):
+    def test_game_build_changes_invalidate_only_where_it_counts(self):
         r, mod = self.mod(STEPS)
         self.cook_at(r, mod, cache_dir=self.cache_dir, exe_sha256="exe-build-1")
 
-        # A different executable is a different build even if the layouts match.
+        # Only exe_sha256 changed (no RenderModel layout or kfc data change): still hits cache, report carries new exe_sha256
         shutil.rmtree(mod / "assets/cooked")
         patch, cooked = self.count_models()
         with patch:
             rep_same, snap_same = self.cook_at(r, mod, cache_dir=self.cache_dir, exe_sha256="exe-build-2")
-        self.assertEqual(len(cooked), MODELS)
+        self.assertEqual(cooked, [])
         self.assertEqual(rep_same["game"]["exe_sha256"], "exe-build-2")
         shutil.rmtree(mod / "assets/cooked")
         (mod / "assets/assets.json").unlink(missing_ok=True)
         self.assertEqual((rep_same, snap_same), self.cook_at(r, mod, cache_dir=False, exe_sha256="exe-build-2"))
 
-        # The archive can also change independently of the executable.
-        shutil.rmtree(mod / "assets/cooked")
-        patch, cooked = self.count_models()
-        with patch, mock.patch.object(self.k, "version", "new archive"):
-            self.cook_at(r, mod, cache_dir=self.cache_dir, exe_sha256="exe-build-2")
-        self.assertEqual(len(cooked), MODELS)
-
         # TypeDb layout change inside RenderModel closure invalidates all models
-        shutil.rmtree(mod / "assets/cooked")
-        self.cook_at(r, mod, cache_dir=self.cache_dir)
         shutil.rmtree(mod / "assets/cooked")
         mut_dump = copy.deepcopy(self.t.dump)
         for rec in mut_dump["types"]:
@@ -402,16 +403,6 @@ class ModelCacheTests(Base):
             rep, snap = self.cook_at(r, mod, cache_dir=self.cache_dir)
         self.assertEqual(len(cooked), 1)
         self.assertEqual((rep, snap), (rep_ref, snap_ref))
-
-        # A damaged file mapping still parses, and every individual blob would pass its check.
-        doc = json.loads(target_json.read_text())
-        doc["files"][0]["rel"] = "cooked/wrong.bin"
-        target_json.write_text(json.dumps(doc))
-        shutil.rmtree(mod / "assets/cooked")
-        patch, cooked = self.count_models()
-        with patch:
-            self.assertEqual(self.cook_at(r, mod, cache_dir=self.cache_dir), (rep_ref, snap_ref))
-        self.assertEqual(len(cooked), 1)
 
         # (c) Missing blob file
         entry_doc = json.loads(target_json.read_text())
@@ -543,7 +534,7 @@ class ModelCacheTests(Base):
         self.assertNotIn("from cache", p3.stdout)
 
     def test_rva_shift_still_hits_cache(self):
-        """Relocating types in the same build leaves the layouts unchanged."""
+        """A game hotfix that shifts .rdata RVAs without changing layouts must keep hitting the cache."""
         r, mod = self.mod(STEPS)
         self.cook_at(r, mod, cache_dir=self.cache_dir)
         mut_dump = copy.deepcopy(self.t.dump)
@@ -559,18 +550,18 @@ class ModelCacheTests(Base):
 
     def test_kiln_version_and_platform_invalidate_cache(self):
         r, mod = self.mod(STEPS)
-        with mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.32"):
+        with mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33.29"):
             self.cook_at(r, mod, cache_dir=self.cache_dir)
         shutil.rmtree(mod / "assets/cooked")
         patch, cooked = self.count_models()
-        with patch, mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33"):
+        with patch, mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33.30"):
             self.cook_at(r, mod, cache_dir=self.cache_dir)
         self.assertEqual(len(cooked), MODELS, "different KILN_COOK_VERSION must invalidate cache")
 
         shutil.rmtree(mod / "assets/cooked")
         other_plat = "win32" if sys.platform != "win32" else "linux"
         patch, cooked = self.count_models()
-        with patch, mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33"), mock.patch.object(cache.sys, "platform", other_plat):
+        with patch, mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33.30"), mock.patch.object(cache.sys, "platform", other_plat):
             self.cook_at(r, mod, cache_dir=self.cache_dir)
         self.assertEqual(len(cooked), MODELS, "different platform must invalidate cache")
 

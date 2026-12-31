@@ -44,6 +44,7 @@ if not valid_oauth:
 marker = "KILN-LAUNCHER-DISTRIBUTION:" + sys.argv[2] + ":self-update=" + ("1" if sys.argv[2] == "direct" else "0")
 sys.exit(0 if r["ok"] is True and all(c["ok"] is True for c in r["checks"])
     and sys.argv[2] in ("direct", "nexus") and r.get("distribution") == sys.argv[2] and r.get("buildMarker") == marker
+    and r.get("runtimeMarker") == "KILN-LAUNCHER-RUNTIME:" + ("fetch" if sys.argv[2] == "direct" else "carried")
     and sys.argv[3] != "" and r.get("kiln") == sys.argv[3]
     and r.get("releaseBuild") is True and valid_oauth else 1)' "$1" "$2" "${3?ck_report: which version?}"
 }
@@ -60,7 +61,18 @@ check_appimage() { # [AppImage folder-name distribution]: default the direct bui
   code=$?
   set -e
   kill "$xvfb" 2>/dev/null || true
-  ck_report "$ck/$name/selftest.json" "$dist" "$version" && ((code == 0))
+  ck_report "$ck/$name/selftest.json" "$dist" "$version" && ((code == 0)) && ck_media "$app" "$ck/$name"
+}
+
+ck_media() { # AppImage FOLDER: it carries every GStreamer plugin its page needs for clips (tools/launcher/appimage-media.sh), and libvpx
+  local p
+  source "$here/../launcher/appimage-media.sh"
+  (cd "$2" && rm -rf squashfs-root && "$1" --appimage-extract 'usr/lib/gstreamer-1.0/*' && "$1" --appimage-extract 'usr/lib/libvpx.so*') >/dev/null
+  for p in "${appimage_media_plugins[@]}"; do
+    [[ -f $2/squashfs-root/usr/lib/gstreamer-1.0/libgst$p.so ]] || { echo "the AppImage lacks GStreamer's plugin $p"; return 1; }
+  done
+  compgen -G "$2/squashfs-root/usr/lib/libvpx.so*" >/dev/null || { echo "the AppImage lacks libvpx"; return 1; }
+  rm -rf "$2/squashfs-root"
 }
 
 ck_pfx=wine-pfx
@@ -96,21 +108,33 @@ check_nsis() { # [setup prefix-name distribution]: default the direct build in $
 }
 
 # The Nexus Mods build has none of the self-update: no update feed, no updater key, no updater plugin in its AppImage
-# (unpacked), its deb, the exe inside its setup and the exe the setup installed under Wine; no .sig in nexus/. The
-# direct build has all of it (the same scan, the other way round).
+# (unpacked), its deb, the exe inside its setup and the exe the setup installed under Wine; no .sig in nexus/. It
+# carries this release's runtime and nothing that downloads one. The direct build has all of it (the same scan, the
+# other way round): it holds this release's runtime pin and no runtime.
 check_nexus_updater() {
   local files=("$out/nexus/linux/$A" "$out/nexus/linux/$D") installed
   [[ -n $nexus_setup ]] && files+=("$out/nexus/windows/$S")
   installed=$(find "$ck/wine-pfx-nexus/drive_c" -iname kiln-launcher.exe -path '*Kiln*' 2>/dev/null | head -1)
   [[ -n $installed ]] && files+=("$installed")
   [[ -z $nexus_setup || -n $installed ]] || { echo "no installed Nexus kiln-launcher.exe (the Wine install check failed)"; return 1; }
-  python3 "$lib/release.py" updater --absent --pubkey "$ck/embedded.pub" --no-sig "$out/nexus" --tmp "$ck" "${files[@]}"
+  python3 "$lib/release.py" updater --absent --pubkey "$ck/embedded.pub" --runtime "$out/runtime/kiln-runtime-$version.zip" \
+    --no-sig "$out/nexus" --tmp "$ck" "${files[@]}"
 }
 
 check_direct_updater() {
   local files=("$out/linux/$A" "$out/linux/$D")
   [[ -n $setup ]] && files+=("$out/windows/$S")
-  python3 "$lib/release.py" updater --present --pubkey "$ck/embedded.pub" --tmp "$ck" "${files[@]}"
+  [[ -n $rpm ]] && files+=("$out/linux/$R")
+  python3 "$lib/release.py" updater --present --pubkey "$ck/embedded.pub" --runtime-pin "$runtime_pin" --tmp "$ck" "${files[@]}"
+}
+
+# What the direct launchers download (kiln_runtime_fetch::runtime_pack): the pin baked into them names this folder's zip and
+# .tar.zst and where they are published, and the .tar.zst gives the zip back byte for byte. Checked by the tool that
+# made it and, knowing nothing of it, by lib/runtimepack.py.
+check_runtime_pack() {
+  local f=$out/runtime/kiln-runtime-$version
+  "$linux_bin/runtime-pack" check --pin "$runtime_pin" --zip "$f.zip" --pack "$f.tar.zst" || return
+  python3 -I "$lib/runtimepack.py" check --pin "$runtime_pin" --zip "$f.zip" --pack "$f.tar.zst" --release "$name" --version "$version"
 }
 
 check_wine_cli() {
@@ -146,6 +170,11 @@ check_server_pack() {
   python3 "$lib/serverpack.py" check "$out/runtime/kiln-server-$version.zip" --runtime "$out/runtime/kiln-runtime-$version.zip" \
     --readme "$here/templates/KILN-SERVER-README.txt" --version "$version" --epoch "$SOURCE_DATE_EPOCH" || return
   local u
+  # A missing component would otherwise make two equally incomplete archives compare equal.
+  for u in kiln-runtime kiln-server; do
+    unzip -p "$out/runtime/$u-$version.zip" kiln/cooktools/python.zip | cmp - "$src/.cache/python-win-x64/python.zip" \
+      || { echo "$u lacks the verified server Python archive"; return 1; }
+  done
   for u in kiln@.service kiln-backup@.service kiln-backup@.timer kiln-control@.service; do
     cmp "$src/runner/systemd/$u" "$out/runtime/$u" || { echo "runtime/$u missing or not the source's"; return 1; }
   done
@@ -383,12 +412,24 @@ run_checks() {
   check "deb control and files (dpkg-deb -I/-c equivalent)" python3 "$lib/release.py" deb "$out/linux/$D" --version "$version" --need usr/bin/kiln-launcher
   if ((${nexus_build:-1})); then
     check "Nexus deb control and files" python3 "$lib/release.py" deb "$out/nexus/linux/$D" --version "$version" --need usr/bin/kiln-launcher
-    check "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe" \
+    check "the Nexus builds carry the runtime and hold none of the self-update or the runtime's download (update feeds, updater key, updater plugin; no .sig; no pin): AppImage, deb, setup, installed exe" \
       check_nexus_updater
   else
     check "a test build has no Nexus Mods build and no dev or stable manifest" check_beta_folder
   fi
-  check "the direct builds still hold their self-update (feeds, updater key, plugin)" check_direct_updater
+  # a test build with an SDK of its own (release.sh): nothing takes the release's number. The private words are
+  # publish.sh's to refuse (the beta can still go out without its sdk/), so here a hit warns
+  if [[ -n ${beta_sdk:-} ]] && ((!${launcher_only:-0})); then
+    check "the test build's SDK and runtime are ${name} (packages, templates, examples, build stamps; lib/beta_sdk.py)" \
+      python3 -I "$lib/beta_sdk.py" versions "$out" --name "$name"
+    if python3 -I "$lib/beta_sdk.py" words "$out" --repo "$repo" >>"$log" 2>&1; then
+      results+=("PASS  the test build's SDK holds no word of the private list")
+    else
+      results+=("WARN  the private list: publish.sh --sdk-site will refuse this SDK (see $log)")
+    fi
+  fi
+  check "the direct builds hold their self-update (feeds, updater key, plugin) and this release's runtime pin, and no runtime" check_direct_updater
+  check "the runtime's download (.tar.zst) is the pinned one and gives the runtime zip back, byte for byte" check_runtime_pack
   [[ -n $rpm ]] && check "rpm contains usr/bin/kiln-launcher" check_rpm
   check "kilnctl bundle verify on the runtime zip" "$out/runtime/kilnctl" bundle verify "$out/runtime/kiln-runtime-$version.zip"
   check "the runtime manifest lists every plugin DLL (native/plugins/*, kiln-eml, ShroudForge runtime, Enshwick loader), default on both sides" \
@@ -402,7 +443,7 @@ run_checks() {
     check "sdk/kiln finds and verifies its library-check companion (in sdk/ and unpacked from kiln-library-check-$version.zip)" check_library_check
   fi
   check "sdk/kiln-mcp-data loads in kiln mcp and answers kiln_api ActionSpeed and kiln_versions (no network)" check_mcp_bundle
-  check "kiln cooks a made-up game with the cook tools it carries (no checkout), soundcook's helper included" check_cook_shipped
+  check "kiln cooks a made-up game with the tools it carries, including soundcook, and its compiled helper matches Python for models with several looks" check_cook_shipped
   check "server pack: only the server components, the runtime's files, no .exe, rebuilt byte-identically; systemd units" \
     check_server_pack
   # every Linux ELF (the AppImage's own files, the deb's, the rpm's, kilnctl, kiln) must run on glibc $glibc_max: the

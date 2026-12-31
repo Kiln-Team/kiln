@@ -2,6 +2,7 @@ import { BuildFeatures } from "../components/BuildFeatures";
 import { featureRead, partialMode } from "../shell/partialMode";
 import { StoppedStartNotice } from "../shell/StoppedStartNotice";
 import { ModStartNotice } from "../shell/ModStartNotice";
+import { CrashSkipNotice } from "../shell/CrashSkipNotice";
 import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailures";
 // / Play: in front of the stage. The game's name, one live sentence (how many mods are on, over every kind, and only the
 // exceptions a player must know), "Just once" (vanilla, without mods), the list of every mod with a switch
@@ -29,10 +30,12 @@ import { inTheWayWords, proxyName } from "../shell/kilnInTheWay";
 import { glimmerProps } from "../ui/motion";
 import { hearthPlayProps, type KilnArchHandle } from "../ui/KilnArch";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
+import { halfInstalled } from "../shell/runtimeFiles";
 import { updateGame } from "../shell/runtimeChange";
 import { applyKey, autoTried, gameBehind, type GameBehind } from "../shell/updateApply";
 import { isDefaultProfile, useMods } from "../shell/useMods";
 import { checkNow, countAvailableUpdates, useModUpdates } from "../shell/modUpdates";
+import { useModInstall } from "../modInstall";
 import { useDoctorAttention } from "../shell/doctorAttention";
 import { healthIssues, issueLine, lastBootText, type HealthIssue, type HealthRow } from "../shell/modHealth";
 import { savesSwap, swapQuestion, swapResult, type SavesSwap } from "../shell/profileSwap";
@@ -50,6 +53,7 @@ import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
 import { ArchText, Banner, Button, Field, KeyValue, KilnArch, Menu, Modal, PathPicker, PlayGlyph, StepTrack, TaskProgress, errorText, toast, type MenuItem } from "../ui";
 import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
+import { PlayMemoryNote, PlayMemoryStat } from "../components/MemoryNotice";
 import { PreferSystem32Notice, clearPreferSystem32Dismissed } from "../components/PreferSystem32Banner";
 import { NewLookWelcome } from "../components/NewLookWelcome";
 import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
@@ -294,8 +298,10 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     return [list[0], list[1], list[activeIdx]];
   }, [list, mods.profileId]);
 
-  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data) : 0,
-    [newLook, modUpdates.data, mods.rows]);
+  const installs = useModInstall(game, mods);
+  // what the list offers: this count opens the list filtered to those
+  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data, installs?.offered) : 0,
+    [newLook, modUpdates.data, mods.rows, installs]);
   const doctorFindings = useDoctorAttention(newLook ? game.id : null);
   const buildView = rt?.installed ? {
     ...partialMode(fresh ? boot : null, fresh ? run.data?.capabilities : null, install.data?.build),
@@ -368,6 +374,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             {/* "Kiln has a new look." once, for a player who never chose a look (renders nothing for anyone else) */}
             <NewLookWelcome />
             <StoppedStartNotice ctl={ctl} />
+            <CrashSkipNotice target={{ game: game.id }} />
             <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
               state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
             {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}
@@ -451,6 +458,10 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 </div>
               </div>
 
+              {rt?.installed && !ctl.running && !starting && (
+                <PlayMemoryNote gameId={game.id} profileId={mods.profileId ?? null} />
+              )}
+
               {s?.otherFolderProfile ? (
                 <Link className="k-d6-profiles-warn" to="/settings#profiles" title={otherFolderTitle(s.otherFolderProfile)}>
                   {otherFolderProfile()}
@@ -533,6 +544,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     <span className="k-d6-stat-val k-d6-stat-gold">{t("common.open")} <ArrowRight size={14} aria-hidden /></span>
                   </button>
                 )}
+
+                {rt?.installed && <PlayMemoryStat gameId={game.id} profileId={mods.profileId ?? null} variant="d6" />}
               </div>}
             </section>
 
@@ -590,6 +603,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           )}
         </div>
         <StoppedStartNotice ctl={ctl} />
+        <CrashSkipNotice target={{ game: game.id }} />
         <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
           state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
         {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}
@@ -640,6 +654,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           </div>
         )}
         {buildView && <BuildFeatures key={game.id} view={buildView} />}
+        {rt?.installed && !ctl.running && !starting && (
+          <div style={{ width: "100%", maxWidth: 680 }}>
+            <PlayMemoryNote gameId={game.id} profileId={mods.profileId ?? null} />
+          </div>
+        )}
         {showList && !ctl.timeline && <MainList game={game} mods={mods} running={ctl.running} />}
         <dl className="k-hero-facts">
           <div>
@@ -653,6 +672,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             <button type="button" className="k-link" style={{ color: "var(--k-err)" }} title={problems.detail} aria-label={t("play.lastBootOpen", { text: lastBoot })} onClick={() => nav("/logs?show=health")}>{lastBoot}</button>
           ) : <span title={lastBoot}>{lastBoot}</span>}</dd></div>
         </dl>
+        {rt?.installed && <PlayMemoryStat gameId={game.id} profileId={mods.profileId ?? null} variant="classic" />}
       </section>
       {crucible && <ShareDock game={game} profileId={rt?.installed ? mods.profileId : null} profileName={cur?.name ?? mods.profileId ?? ""} />}
 
@@ -857,6 +877,15 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
           {has ? rich("play.banner.stillHas", { version: <span className="k-mono">{has}</span> }) : t("play.banner.notInGame")}
         </RuntimeFailure>
       </Banner>,
+    );
+  }
+  // an install stopped and could not put every file back, or the launcher closed during one (InstallState.halfInstalled):
+  // said from the game's own state as well, so also after a restart, before Play is pressed (Play refuses it)
+  if (s?.runtime.halfInstalled && change?.state !== "running" && !(change?.state === "failed" && halfInstalled(change.error))) {
+    out.push(
+      <Banner key="half" tone="err" title={t("runtime.repair")} actions={
+        <Button size="s" onClick={() => nav(`/runtime?${new URLSearchParams({ repair: "1", game: game.id })}`)}>{t("runtime.repair")}</Button>
+      }><span data-testid="play-half-status">{t("shell.runtimeHalf")}</span></Banner>,
     );
   }
   if (s?.steamUpdating) out.push(<Banner key="upd" tone="warn" title={t("play.banner.updating")}>{t("play.banner.steamUpdating")}</Banner>);

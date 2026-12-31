@@ -7,7 +7,8 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-/// <summary>A character's state in one tree, as stored in carried character data ("talents:&lt;tree id&gt;").</summary>
+/// <summary>A character's state in one tree, as stored in carried character data ("talents:&lt;tree id&gt;").
+/// <see cref="Skills.State(string, TalentHolder)"/> gives a copy of it: writing into one changes nothing.</summary>
 public sealed class TalentTreeState
 {
     /// <summary>node id -> level (1..MaxLevel); absent = locked.</summary>
@@ -21,6 +22,11 @@ public sealed class TalentTreeState
     public int LastGameTotal { get; set; }
     /// <summary>+1 per change.</summary>
     public long Revision { get; set; }
+
+    internal TalentTreeState Copy() => new()
+    {
+        Levels = new(Levels, Levels.Comparer), Granted = Granted, LastLevel = LastLevel, LastGameTotal = LastGameTotal, Revision = Revision,
+    };
 }
 
 /// <summary>A character's points in one tree.</summary>
@@ -71,7 +77,16 @@ public static partial class Skills
     internal sealed class ActiveNode
     {
         public int Level;
+        public Entry? Source;
+        public ulong HolderSerial;
         public readonly List<ActiveEffect> Effects = new();
+
+        public bool Matches(Entry tree, ulong serial)
+        {
+            if (Source is not null && Source != tree) return false;
+            if (HolderSerial == 0) HolderSerial = serial;
+            return serial == 0 || HolderSerial == serial;
+        }
     }
 
     internal static readonly object Gate = new();
@@ -97,8 +112,8 @@ public static partial class Skills
         if (first) return false;
         Active.Clear();
         Ephemeral.Clear();
-        SteamOf.Clear();
         ForgetInGameHolders();
+        SteamOf.Clear();
         BudgetPending.Clear();
         return true;
     }
@@ -124,31 +139,47 @@ public static partial class Skills
 
     /// <summary>Registers a tree as the calling mod's (it goes away when the mod unloads; players' states stay in
     /// that mod's player data). Call it on both sides (OnLoad of a side "both" mod): the server runs it, a client
-    /// draws it. Re-registering an id replaces the tree.</summary>
+    /// draws it. Re-registering an id replaces the tree. A late call (code of a mod that already unloaded: its own thread, a
+    /// timer or an await that resumed after it) registers nothing and returns <paramref name="tree"/>.</summary>
     public static TalentTree Register(TalentTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
         Validate(tree);
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("Skills.Register", out var mod)) return tree;
         tree.Directory ??= mod is null ? null : ModFiles.ContentDirectory(mod.Info.Directory);
-        Entry e;
+        var e = new Entry { Tree = tree, Owner = mod };
+        Entry? old;
         lock (Gate)
         {
-            if (Registry.TryGetValue(tree.Id, out var old)) Unregister(old, "replaced");
-            e = new Entry { Tree = tree, Owner = mod };
+            Registry.TryGetValue(tree.Id, out old);
             Registry[tree.Id] = e;
         }
+        // Closing a screen and removing effects can both call mod code, even another registration.
+        if (old is not null) Detach(old, "replaced");
+        lock (Gate)
+            if (Registry.GetValueOrDefault(tree.Id) != e) return tree;
         Start();
-        if (mod is not null) SkillsInternals.OnRetiring(mod, () => Unregister(e, "its mod unloaded"));
+        // a mod that went gone after the late check above never runs its Retiring: take the tree back at once
+        if (mod is not null && !SkillsInternals.TryOnRetiring(mod, () => Unregister(e, "its mod unloaded")))
+        {
+            Unregister(e, "its mod unloaded");
+            return tree;
+        }
         TalentUi.Attach(e);
+        bool replaced;
+        lock (Gate) replaced = Registry.GetValueOrDefault(tree.Id) != e;
+        if (replaced) { TalentUi.Detach(e); return tree; }
         SkillsInternals.Info($"tree {tree.Id} registered ({tree.Nodes.Count} nodes, points {tree.Points}, owner {mod?.Info.Id ?? "kiln"})");
         return tree;
     }
 
     /// <summary>Loads the "trees" of every skills/*.json in <paramref name="modDirectory"/> (default: the calling mod's
-    /// folder) and registers them as the calling mod's. Returns the trees; errors are logged.</summary>
+    /// folder) and registers them as the calling mod's. Returns the trees; errors are logged. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) reads and registers nothing and returns
+    /// an empty list.</summary>
     public static IReadOnlyList<TalentTree> LoadTrees(string? modDirectory = null) =>
-        LoadTreesOf(modDirectory ?? SkillsInternals.CurrentMod?.Info.Directory ?? throw new ArgumentException("no mod directory"), false);
+        !SkillsInternals.TryCaller("Skills.LoadTrees", out var mod) ? []
+            : LoadTreesOf(modDirectory ?? mod?.Info.Directory ?? throw new ArgumentException("no mod directory"), false);
 
     /// <summary>Starts Kiln.Skills' channel, /talents and its tick (Kiln does this at its first service tick).</summary>
     public static void EnsureStarted() => Start();
@@ -168,12 +199,31 @@ public static partial class Skills
                     CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
                     AllowTrailingCommas = true,
                 });
+                if (j is JsonObject doc)
+                {
+                    var cond = SkillsFileConditions.Evaluate(doc, Mods.Known, Mods.Side);
+                    var rel = "skills/" + Path.GetFileName(f);
+                    if (!cond.Valid)
+                    {
+                        SkillsInternals.Warn($"{rel}: skipped (invalid condition: {cond.Summary})");
+                        continue;
+                    }
+                    if (!cond.Matched)
+                    {
+                        SkillsInternals.Info($"{rel}: skipped ({cond.Summary})");
+                        continue;
+                    }
+                }
                 if (j?["trees"] is not JsonArray a) continue;
+                var added = 0;
                 foreach (var t in a.OfType<JsonObject>())
                 {
                     if (skipRegistered && t["id"]?.GetValue<string>() is { } tid && Find(tid) is not null) continue;
                     list.Add(Register(TalentJson.Tree(t, dir)));
+                    added++;
                 }
+                if (added > 0)
+                    SkillsInternals.Info($"skills/{Path.GetFileName(f)}: loaded {added} talent tree(s)");
             }
             catch (Exception ex)
             {
@@ -205,14 +255,21 @@ public static partial class Skills
     private static void Unregister(Entry e, string why)
     {
         lock (Gate)
-            if (Registry.TryGetValue(e.Tree.Id, out var cur) && cur == e)
-                Registry.Remove(e.Tree.Id);
+        {
+            if (Registry.GetValueOrDefault(e.Tree.Id) != e) return;
+            Registry.Remove(e.Tree.Id);
+        }
+        Detach(e, why);
+    }
+
+    private static void Detach(Entry e, string why)
+    {
         TalentUi.Detach(e);
         if (Game.IsTickThread)
         {
-            if (TalentNet.ServerSide) NewWorld(Lifecycle.ServerSession);
+            NewWorld(Lifecycle.ServerSession);
             foreach (var key in Active.Keys.Where(k => k.Tree == e.Tree.Id).ToArray())
-                RemoveNode(e, key);
+                if (Active.GetValueOrDefault(key)?.Source is not { } source || source == e) RemoveNode(e, key);
         }
         SkillsInternals.Info($"tree {e.Tree.Id} unregistered ({why})");
     }
@@ -262,7 +319,6 @@ public static partial class Skills
                 }
                 foreach (var gone in GameTree.TakeStrips())
                     if (Events.HasSubscribers<GameNodesRefundedEvent>()) Events.Post(gone);
-                LoginNotice.Tick();
                 try
                 {
                     GameTreeGate.Tick();  // kiln#236: clients without Kiln while the tree moves the game's indices
@@ -281,6 +337,8 @@ public static partial class Skills
                 SkillsInternals.Warn($"game tree gate: {ex.Message}");
             }
             TalentNet.Start();
+            GameNodeUnlockingHost.Start();
+            GameSkillPoolsRuntime.Start();
             TalentCommands.Start();
             try
             {
@@ -301,6 +359,7 @@ public static partial class Skills
 
     private static TalentHolder HolderOf(EntityId player, out bool known)
     {
+        if (Game.IsTickThread) NewWorld(Lifecycle.ServerSession);
         var p = Players.Available ? Players.Find(player) : null;
         known = p is not null;
         if (p is null) return new TalentHolder(SteamOf.GetValueOrDefault(player.Value), player);
@@ -412,8 +471,7 @@ public static partial class Skills
 
     internal static TalentTreeState StateOf(Entry e, TalentHolder h)
     {
-        // A read or a spend may precede the next maintenance pass.
-        if (TalentNet.ServerSide) NewWorld(Lifecycle.ServerSession);
+        NewWorld(Lifecycle.ServerSession);
         if (h.SteamId == 0 && h.Character.IsNone)
         {
             // no character and no Steam id (a lab entity, a player kiln.players does not know): session only, while the id
@@ -424,9 +482,14 @@ public static partial class Skills
                 Ephemeral[key] = en = (new TalentTreeState(), serial);
             else if (serial != 0 && en.Serial != serial)
             {
-                var replaced = en.Serial != 0;
-                Ephemeral[key] = en = (replaced ? new TalentTreeState() : en.State, serial);
-                if (replaced) DropHolderEffects(e, h.Entity.Value);
+                if (en.Serial == 0) Ephemeral[key] = (en.State, serial);
+                else
+                {
+                    Ephemeral[key] = en = (new TalentTreeState(), serial);
+                    BudgetPending.Remove(key);
+                    foreach (var k in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == h.Entity.Value).ToArray())
+                        RemoveNode(e, k);
+                }
             }
             return en.State;
         }
@@ -525,12 +588,20 @@ public static partial class Skills
         SkillsInternals.Warn($"{e.Tree.Id}: imported state of {h} costs {pts.Spent} of {pts.Total} points: reset for free, as the game does at login");
     }
 
-    /// <summary>A character's state in a tree (live object; the player need not be online). Tick thread.</summary>
+    /// <summary>A character's state in a tree as it is now (the player need not be online). A copy since 1.0: writing into it
+    /// changes nothing, and it does not follow later changes. Change a state with
+    /// <see cref="Unlock(string, string, TalentHolder, bool)"/>, <see cref="Lock(string, string, TalentHolder, bool)"/>,
+    /// <see cref="Respec(string, TalentHolder, bool)"/> and <see cref="Grant(string, TalentHolder, int)"/>. Tick
+    /// thread.</summary>
+    /// <remarks>Each call copies every level the character has in the tree. For one node ask
+    /// <see cref="LevelOf(string, string, TalentHolder)"/> or <see cref="Has(EntityId, string, string)"/>, for the points
+    /// <see cref="Points(string, TalentHolder)"/>: they copy nothing. A mod that needs the whole state each step keeps the copy
+    /// and asks again after a <see cref="TalentChangedEvent"/>.</remarks>
     [TickThreadOnly]
     public static TalentTreeState State(string tree, TalentHolder holder)
     {
         Game.AssertTickThread();
-        return StateOf(Need(tree), holder);
+        return StateOf(Need(tree), holder).Copy();
     }
 
     /// <summary>A character's state in a tree, for a player in game: <see cref="State(string, TalentHolder)"/> with
@@ -741,13 +812,14 @@ public static partial class Skills
         if (h.Entity.IsNone) return;  // offline: applied at the next join
         if (TalentNet.ServerSide) NewWorld(Lifecycle.ServerSession);
         var key = (h.Entity.Value, e.Tree.Id, n.Id);
+        var serial = level > 0 && n.Effects.Count > 0 ? SerialOf(h.Entity) : 0;
         if (Active.TryGetValue(key, out var cur))
         {
-            if (cur.Level == level) return;
+            if (cur.Level == level && cur.Matches(e, serial)) return;
             RemoveNode(e, key);
         }
         if (level <= 0 || n.Effects.Count == 0) return;
-        var a = new ActiveNode { Level = level };
+        var a = new ActiveNode { Level = level, Source = e, HolderSerial = serial };
         foreach (var eff in n.Effects)
         {
             var ae = new ActiveEffect { Effect = eff };
@@ -766,7 +838,12 @@ public static partial class Skills
 
     private static bool ImpactAlive(ActiveEffect ae)
     {
-        if (ae.ImpactSerial == 0) return World.Exists(ae.Impact);
+        if (ae.ImpactSerial == 0)
+        {
+            if (!World.Exists(ae.Impact)) return false;
+            ae.ImpactSerial = SerialOf(ae.Impact);
+            return true;
+        }
         try { return new EntityRef(ae.Impact, ae.ImpactSerial).IsAlive; }
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return World.Exists(ae.Impact); }
     }
@@ -846,15 +923,10 @@ public static partial class Skills
         }
     }
 
-    private static void DropHolderEffects(Entry e, uint entity)
-    {
-        foreach (var key in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == entity).ToArray())
-            RemoveNode(e, key);
-    }
-
     private static void RemoveNode(Entry e, (uint Entity, string Tree, string Node) key)
     {
         if (!Active.Remove(key, out var a)) return;
+        e = a.Source ?? e;
         foreach (var ae in a.Effects)
         {
             try
@@ -888,15 +960,7 @@ public static partial class Skills
             RemoveNode(e, key);
             SteamOf.Remove(key.Entity);
         }
-        // holders kiln.players does not know that are gone, or whose id another entity has: their state and effects go
-        foreach (var (key, en) in Ephemeral.Where(kv => kv.Key.Tree == e.Tree.Id).ToArray())
-        {
-            var id = new EntityId(key.Entity);
-            if (!World.Available) break;
-            if (World.Exists(id) && (en.Serial == 0 || SerialOf(id) is var serialNow && (serialNow == 0 || serialNow == en.Serial))) continue;
-            Ephemeral.Remove(key);
-            DropHolderEffects(e, key.Entity);
-        }
+        MaintainEphemeral(e, World.Exists);
         BudgetPending.RemoveWhere(k => k.Tree == e.Tree.Id && !present.Contains(k.Entity));
         ForgetAbsentInGameHolders(present);
         foreach (var p in Players.All)
@@ -914,11 +978,12 @@ public static partial class Skills
                 continue;
             }
             if (BudgetPending.Contains((e.Tree.Id, p.Entity.Value))) CheckBudget(e, h, s);
+            ulong? serial = null;
             foreach (var n in e.Tree.Nodes)
             {
                 var lv = s.Levels.GetValueOrDefault(n.Id);
                 var key = (p.Entity.Value, e.Tree.Id, n.Id);
-                if (!Active.TryGetValue(key, out var a) || a.Level != lv)
+                if (!Active.TryGetValue(key, out var a) || a.Level != lv || !a.Matches(e, serial ??= SerialOf(p.Entity)))
                 {
                     if (lv > 0 || a is not null) ApplyLevel(e, h, n, lv);
                     continue;
@@ -947,11 +1012,33 @@ public static partial class Skills
         }
     }
 
+    internal static void MaintainEphemeral(Entry e, Func<EntityId, bool> exists)
+    {
+        foreach (var (key, en) in Ephemeral.Where(kv => kv.Key.Tree == e.Tree.Id).ToArray())
+        {
+            var id = new EntityId(key.Entity);
+            // A missing transform may just mean the area unloaded. Keep the state until a
+            // different holder is known or this world ends.
+            if (!exists(id)) continue;
+            var serial = SerialOf(id);
+            if (serial == 0 || serial == en.Serial) continue;
+            if (en.Serial == 0)
+            {
+                Ephemeral[key] = (en.State, serial);
+                continue;
+            }
+            Ephemeral.Remove(key);
+            BudgetPending.Remove(key);
+            foreach (var k in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == key.Entity).ToArray()) RemoveNode(e, k);
+        }
+    }
+
     /// <summary>The effects running for a player now (diagnostics): tree/node -> level and effect entities.</summary>
     [TickThreadOnly]
     public static IReadOnlyList<(string Tree, string Node, int Level, IReadOnlyList<EntityId> Entities)> ActiveEffects(EntityId player)
     {
         Game.AssertTickThread();
+        NewWorld(Lifecycle.ServerSession);
         return Active.Where(kv => kv.Key.Entity == player.Value)
             .Select(kv => (kv.Key.Tree, kv.Key.Node, kv.Value.Level,
                 (IReadOnlyList<EntityId>)kv.Value.Effects.Where(x => !x.Impact.IsNone).Select(x => x.Impact).ToArray()))

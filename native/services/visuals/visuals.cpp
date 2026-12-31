@@ -697,7 +697,7 @@ void on_appearance_prefix_after(gf::preview::appearancePrefix::AfterEvent& ev) {
         return;
     }
     t_preview_epoch = 0;
-    (void)kvis::apply_preview_colors(g_layout, kLiveMemOps, reinterpret_cast<uintptr_t>(ev.out), ev.selections);
+    (void)kvis::apply_preview_colors(g_store, g_layout, kLiveMemOps, reinterpret_cast<uintptr_t>(ev.out), ev.selections);
 }
 
 void on_resolve_spawn_entity_mid(gf::visuals::resolveSpawnEntity::tap_resolveMid::ModifyEvent& ev) {
@@ -1129,9 +1129,6 @@ KilnResult KILN_CALL api_selection_figure(KilnOwner owner, const KilnVisualsSele
     return rc;
 }
 
-// 1.0's row (its player models): not in this release.
-KilnResult KILN_CALL wings_later(KilnOwner, const KilnVisualsWing*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
-
 const KilnVisualsFigureApi kVisualsTable = {{{
     {sizeof(KilnVisualsFigureApi), KILN_VISUALS_VERSION},
     &api_set,
@@ -1156,7 +1153,7 @@ const KilnVisualsFigureApi kVisualsTable = {{{
     &api_placed_part_defs,  // parts in mods' places: body_places.cpp
     &api_placed_parts,
     &kpl::placed_part_state,
-}, &wings_later}, &api_figure, &api_selection_figure};
+}, &kpl::wings}, &api_figure, &api_selection_figure};
 
 uint32_t hair_gradient_color_override(uint32_t entity, bool beard) {
     if (!entity || !g_layout.hair_colors_valid || g_store.hair_color_entities() == 0) return 0;

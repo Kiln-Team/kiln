@@ -21,7 +21,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   longer counted). A SummonBlock's summons are in
   group `"<mod>:<block>"`. A summon a mod spawns itself can also carry the game's own link, `DespawnLink`
   `{parentEntityId, despawnOnDeath}`, through `SpawnOptions.Components`. Guide: `docs/kiln/services/abilities.md` "Summons".
-- World: positions are `WorldPosition` in metres; teleport and entity reads (`Teleport.To` moves without the game's travel spell or cast animation: play a show first if wanted); dev.27+ `World.Query` gives entity sets.
+- World: positions are `WorldPosition` in metres; teleport and entity reads (`Teleport.To` moves at once, without the game's travel animation; the cast that plays it is new in 1.0: [below](#teleports-and-fast-travel-10)); dev.27+ `World.Query` gives entity sets.
   Writes: [below](#tracked-world-writes-dev27). dev.28+ voxel rays, ground, line of sight, paths (Kiln.Queries), terrain
   overlays (Kiln.Terrain) and `World.SetTransformScale`: [gameplay.md](gameplay.md). Reads from a Kiln task:
   `WorldConcurrent` ([tasks.md](tasks.md)).
@@ -33,15 +33,22 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   one per player, radius 1-256 m; past them a refusal (`TooMany`, `OwnerLimit`, `PlayerTaken`, `PlayerSlot`,
   `NoParts`, `NoWorld`), not an exception. Guard `World.KeepAreaAvailable` (`world.keep_area`); `World.KeepAreaParts`.
   Page `docs/kiln/services/world.md` (Keeping a far area).
-- From how far away a creature is sent (since mod API 0.2.80 (0.2.0-dev.33.37), server only; players need nothing): `visibilityRange` in the
-  `creatures` registry or `CreatureBlock.VisibilityRange`, in metres; the registry's value counts first, `0` is the game's
-  own rule (100 m, 200 m with `farCulling`, everywhere with `alwaysRelevant`). Read back:
-  `World.GetTemplateVisibilityRange(guid)` (any thread), `World.GetEntityVisibilityRange(entity)` (tick thread,
-  `CreatureVisibilityRange`: `EffectiveMeters`, `CustomMeters`, `Source`, `DisplayName`), `CreatureRef.VisibilityRange`,
-  `CreatureRef.VisibilityRangeInfo`, `World.RelevanceRangeStatus`. Guard `World.RelevanceRangeAvailable`
-  (`world.relevance_range`). No upper limit: one warning per mod above 400 m, one per world from 50 such creatures or 400
-  creatures × players. It keeps no creature alive: the game still unloads areas 258 to 620 m from every player, and AI and
-  flight pause there. Page `docs/kiln/services/world.md` (Per-template visibility range), `docs/kiln/modding/limits.md`.
+- Per-template creature visibility range (since 1.0, server only, works with unmodified and older clients): configure
+  in metres via the `creatures` registry (`visibilityRange`) or `CreatureBlock.VisibilityRange` (0 = game's own rule:
+  100 m normal, 200 m with `farCulling`, infinite with `alwaysRelevant`; registry wins over block; hooks install lazily
+  on the first non-zero value and unsubscribe when the last custom range is removed). Read back with
+  `World.GetTemplateVisibilityRange(guid)` (any thread), `World.GetEntityVisibilityRange(entity)` (tick thread →
+  `CreatureVisibilityRange` with `EffectiveMeters`, `CustomMeters`, `Source`, `DisplayName`),
+  `CreatureRef.VisibilityRange` / `CreatureRef.VisibilityRangeInfo`, and `World.RelevanceRangeStatus`. Guard
+  `World.RelevanceRangeAvailable` (`world.relevance_range`). No upper limit of Kiln's own: values above 400 m warn once
+  per owner and ≥50 live custom creatures or ≥400 creature × player pairs warn once per world, while running as asked.
+  Does not keep entities alive past the game's own limits (scene-placed creatures still unload when all four corners of
+  their 256 m cell pass 258 m — roughly 258–620 m depending on position in the cell — and
+  `ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; `World.KeepAreaLoaded` without a player
+  keeps scene cells/despawn only, not voxel readiness/flight; dynamically spawned creatures survive cell unloads but
+  sleep once their 256 m cell unloads, ~258–620 m; fog fades around 350 m; 50 far creatures × 16 players can use ~1.2–3.8 MB/s server upload and
+  ~1.5–4 ms/frame client CPU). Page `docs/kiln/services/world.md` (Per-template visibility range) and
+  `docs/kiln/modding/limits.md`.
 - Protected teleport (dev.32.17+, Kiln.Rules, server, tick thread): `ProtectedTeleport.To(player, target, options?)` →
   `ProtectedTrip` (`Phase`, `Recovering`, `Cancel()`, `await Completion` → `ProtectedTeleportResult`: `Ok`, `Outcome`,
   `Reason`). Protects first (one rule set of your mod for that player: FallSpeed 0, NoGlider, NoFallDamage), moves with
@@ -67,7 +74,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
 - Combat (dev.20+): `Attributes.Get(entity, GameAttribute.Stamina)` and `Set` / `Add` (also Mana, BodyHeat, Oxygen);
   check `Available`/read results. These use the game attribute path, on the tick thread.
 - Combat: `Combat.GetHealth`, `SetHealth`, `Heal`, `await Combat.Damage(target, n, attacker)`, `Kill`,
-  `SetInvulnerable` (end it on `Players.Left` too: it stays with the player number, and another player can get it); `EntityHurtEvent` (cancel, change `Amount`), `EntityDamagedEvent`, `EntityHealEvent`, `EntityDeathEvent`,
+  `SetInvulnerable` (ends when the player leaves, since 1.0.0; before, end it on `Players.Left` yourself); `EntityHurtEvent` (cancel, change `Amount`), `EntityDamagedEvent`, `EntityHealEvent`, `EntityDeathEvent`,
   ... The parts of a hit, attack speed, player against player, sheltering, summon ownership, and hit cause:
   [Damage and attack speed](#damage-and-attack-speed-dev3130-dev329) and
   [Summon ownership, hit cause, and unheld combat events](#summon-ownership-hit-cause-and-unheld-combat-events-dev3230).
@@ -138,7 +145,7 @@ granting them again, including [a mod's own saved buffs](api-content.md) since 3
 
 ### Ride a creature (dev.33.21+)
 Players ride a mod's mount on a seat: `KilnServices` `Gameplay;World`, `"clients": "mod"` (a joined rider needs the mod).
-The seat steers the mount by the rider's own movement. Flying on it is 33.28+, experimental `KILNX038`; pace clips
+The seat steers the mount by the rider's own movement. Flying on it is 33.28+; pace clips
 (`StartGaits(ride)` on your creature's `CreatureHandle`),
 saddle motion and direct driving (`CreatureControl.DriveGround`) are in
 `docs/kiln/modding/controlled-creatures.md` and `docs/kiln/services/ride-seats.md`.
@@ -159,6 +166,18 @@ A rider gets off with one press; `RideSeats.End(ride.Id)` ends a ride from code.
 **A tamed pet as a mount** ([api-pets.md](api-pets.md)): its body is `Pets.Get(petId)?.Body` (an `EntityRef`: capture that
 one; `Offers.TryAdd` takes its `Id`). The ride pauses the pet's following and fighting, which start again after it; an order
 given during the ride waits.
+
+## Teleports and fast travel (1.0+)
+Kiln.World. Server or host only. Page `docs/kiln/services/world.md`. Not yet seen in a running game.
+- `Teleport.Cast(player, target, options)` makes the player do the game's own travel action (cast, can be interrupted,
+  then arrives); works for a player without Kiln. The returned `TeleportCast` has `State`, `End`, `Reason`, `Refused`,
+  `Completion`, `SetTarget`, `Cancel`. Guard `Teleport.CanCast`. `TeleportCastEvent` reports every step, the game's own
+  travels included (`Cast.FromGame`).
+- `TeleportOptions.WaitForGround` (also on `TeleportCastOptions`): moved only once the destination is loaded on the
+  server; `GroundWait` (default 10 s) and `OnGroundTimeout` (`Stay` or `Land`). Guard `Teleport.CanWaitForGround`,
+  without it the teleport is refused. `TeleportOptions.Exact`: exactly on the target, no ground search.
+- `Teleport.CanTravel(player)`: would the game let this player travel now, and what is in the way.
+- Rules that let the game's travel start where it refuses: [api-events.md](api-events.md) (`TravelFromShroud` ...).
 
 ## Damage and attack speed (dev.31.30+, dev.32.9)
 Kiln.Combat. Server or host only; read the page `docs/kiln/services/combat.md` ("Damage calculation", "Usage costs and

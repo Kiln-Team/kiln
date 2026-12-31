@@ -366,11 +366,9 @@ public sealed record FeetBlock
 {
     /// <summary>Omitted or game keeps the generic solver. Planned opts into Kiln's client leg planner.
     /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX039")]
     public string? Mode { get; init; }
     /// <summary>Plans keyed by the exact last joint of each chain. Read at load in planned mode.
     /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX039")]
     public IReadOnlyDictionary<string, LegPlanBlock>? Plans { get; init; }
 
     /// <summary>Each leg: its joints from the one the solver starts with down to the foot, <c>["thigh_L", "shin_L", "toe_L"]</c>.</summary>
@@ -513,7 +511,12 @@ public sealed partial record AIBlock : INpcBlock, IPremade
     /// <summary>Within this distance a target it sees is engaged at once (<c>combatCommitmentSetup.gain.inRange.range</c>; the game's 0 is its
     /// combat distances + 0.5 m).</summary>
     public double? Aggro { get; init; }
-    /// <summary>How far from home it chases before it goes back.</summary>
+    /// <summary>How far from its home it chases a target, in metres (the game's <c>EnemySettings.maxTargetDistanceToHomeZone</c>). It leaves a
+    /// target farther out alone: it moves about near its home until the target comes back within the leash or is lost. 0: no limit. Not set:
+    /// what its spawner gives it, which is no limit for most of the game's creatures. Home is where it spawned, or
+    /// <see cref="CreatureRef.Home"/>. Where its walk home ends is another setting, <c>Tune["homeZoneSetup.radius"]</c>. A villager with
+    /// <c>combat</c> has it in his orders' fights: from the post of a <c>Hold</c> (the shorter of this and the order's own leash) or an alarmed
+    /// <c>Watch</c>, from the player on an <c>Escort</c>; an <c>Attack</c> has none.</summary>
     public double? Leash { get; init; }
     /// <summary>Its side: who it fights. Equal factions are friends, as are the players' side.</summary>
     public Faction? Faction { get; init; }
@@ -534,7 +537,6 @@ public sealed partial record AIBlock : INpcBlock, IPremade
     public IDictionary<string, string>? Tune { get; init; }
     /// <summary>How it flies: for a creature of yours that can fly, with <c>flightRoles</c> in its animation or a flying creature as its
     /// <see cref="Template"/>. A value of <see cref="Tune"/> for the same field wins.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public FlightBlock? Flight { get; init; }
 
     // the premades JSON names by key (ItemParts.Part reads this field)
@@ -542,7 +544,6 @@ public sealed partial record AIBlock : INpcBlock, IPremade
 }
 
 /// <summary>How a creature of yours flies (<see cref="AIBlock.Flight"/>). A field left out keeps what the body has.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public sealed record FlightBlock
 {
     /// <summary>How fast Kiln's hover and momentum flight change speed, in m/s². 40 for a body that gets its flight data from Kiln, else the
@@ -563,7 +564,7 @@ public static class AIs
     public static readonly AIBlock Vukah = new() { Key = "vukah", Template = "Enemy_Vukah_Melee" };
     /// <summary>The scavenger melee fighter.</summary>
     public static readonly AIBlock Scavenger = new() { Key = "scavenger", Template = "Enemy_Scavenger_Melee01" };
-    /// <summary>A heavy fighter: the Vukah's AI, slower to turn away, holding its ground longer.</summary>
+    /// <summary>A heavy fighter: the Vukah's AI that holds its ground: it chases no farther than 40 m from its home (<see cref="AIBlock.Leash"/>).</summary>
     public static readonly AIBlock Heavy = Vukah with { Key = "heavy", Leash = 40 };
     /// <summary>One that stands where it is put and never starts a fight: guards, townsfolk.</summary>
     public static readonly AIBlock Still = Vukah with { Key = "still", Moves = false, Fights = false };
@@ -792,7 +793,7 @@ public sealed record CreatureBlock : INpcBlock
     /// the server keeps this creature's template replicated. Unset or 0 leaves the game's own rule (100 m normal,
     /// 200 m with <c>farCulling</c>, infinite with <c>alwaysRelevant</c>). Works with older and unmodified clients
     /// (adds no client requirement). Kiln imposes no upper limit of its own; values above 400 m warn once and run as
-    /// asked (see <c>docs/kiln/modding/limits.md</c> for area sleep around 242–258 m, volumetric fog around 350 m, and
+    /// asked (see <c>docs/kiln/modding/limits.md</c> for 256 m cell unload around 258–620 m, volumetric fog around 350 m, and
     /// per-creature/per-player cost). A <c>creatures.visibilityRange</c> registry edit overrides this value.</summary>
     [RequiresCapability("world.relevance_range")]
     public double? VisibilityRange { get; init; }
@@ -832,6 +833,29 @@ public sealed record RosterBlock
     public string? Description { get; init; }
     /// <summary>How far it wanders from where it is placed.</summary>
     public double? RoamingRange { get; init; }
+    /// <summary>Gives this villager a crafting workshop of its own: its own workshop id and menu (listing only its recipes),
+    /// its roster entry (<c>NpcResource.workshopId</c> / <c>workshopLabel</c>), and the cloned template's <c>CraftingInteraction</c>.
+    /// Recipes target the villager by handle or block name (<see cref="RecipeBlock.Station"/>), and <see cref="NpcBlock.Vendor"/>
+    /// wares use this workshop by default. The base villager (such as the Fisher) stays untouched. Not together with
+    /// <see cref="Workshop"/>. Since 1.0.</summary>
+    public bool? OwnWorkshop { get; init; }
+    /// <summary>An existing game workshop's <c>"0x…"</c> id (such as a <c>GameWorkshops</c> constant) for this villager to share,
+    /// instead of its body's default workshop. Not together with <see cref="OwnWorkshop"/> <c>true</c>. Since 1.0.</summary>
+    public string? Workshop { get; init; }
+    /// <summary>The villager's profession / workshop label (such as <c>"Baker"</c>, or one text per language:
+    /// <c>{ "en": "Baker", "de": "Bäcker" }</c>), shown in the crafting menu, Survivors list, Summoning Staff tooltip, and
+    /// "craftsman missing" recipe requirement text. Null: with <see cref="OwnWorkshop"/>, falls back to the villager's own name
+    /// so it does not inherit the base body's label; otherwise keeps the base body's label. Since 1.0.</summary>
+    [JsonConverter(typeof(StationMenuTextConverter))]
+    public UiText? Profession { get; init; }
+    /// <summary>The crafting menu for a villager with <see cref="OwnWorkshop"/>: tabs borrowed from a game workshop
+    /// (<see cref="MenuBlock.Like"/> or <see cref="MenuBlock.Workshop"/>; default: the body's workshop) or the mod's own
+    /// (<see cref="MenuBlock.Tabs"/>). Requires <see cref="OwnWorkshop"/> <c>true</c>. Since 1.0.</summary>
+    public PartRef<MenuBlock>? Menu { get; init; }
+    /// <summary>The preview model shown under the cursor while placing this villager with its summon tool
+    /// (<c>equipment.cursorModel</c>): <c>"item:&lt;name&gt;"</c> (copies that item's placement preview),
+    /// <c>"item:&lt;name&gt;.&lt;field&gt;"</c>, a model GUID, or a <c>.glb</c>/<c>.gltf</c> file in the mod's folder. Since 1.0.</summary>
+    public string? PreviewModel { get; init; }
 }
 
 /// <summary>Where an NPC is put: next to the first player, or at a spot.</summary>
@@ -865,7 +889,7 @@ public sealed record NpcBlock : INpcBlock
     public string? Was { get; init; }
     /// <summary>The body, as a block or the name of one defined once: a game NPC's (<see cref="Bodies.Villager"/>, <see cref="Bodies.Fisher"/>), or an authored roster body (a <see cref="BodyBlock.Model"/> of this mod on the Fisher chassis, with <see cref="Animation"/> and <see cref="Motions"/>), which needs the <c>blocks.npc_body</c> capability.</summary>
     public required PartRef<BodyBlock> Body { get; init; }
-    /// <summary>Give this clone a combat body at startup. Needs a game villager on the player's skeleton,
+    /// <summary>Give this clone a combat body at startup. Needs a supported game villager,
     /// <c>boot: true</c>, <c>side: both</c> and <c>clients: mod</c>. The villager stays a civilian until ordered.
     /// A definition from code takes effect at the next start. See <see cref="NpcCombat"/>.</summary>
     public NpcCombat? Combat { get; init; }
@@ -873,9 +897,26 @@ public sealed record NpcBlock : INpcBlock
     public PartRef<AnimationBlock>? Animation { get; init; }
     /// <summary>The authored graph states for this roster body's sit, sleep, dialogue and navigation motions. Required with <see cref="BodyBlock.Model"/>.</summary>
     public PartRef<NpcMotionsBlock>? Motions { get; init; }
-    /// <summary>A villager keeps the game's AI. Use <see cref="Combat"/> for a villager that can fight.</summary>
+    /// <summary>How he behaves, as <see cref="AIBlock"/> says it for a creature. Every villager takes his <see cref="AIBlock.Faction"/>,
+    /// <see cref="AIBlock.Moves"/>, how far from home he wanders (<see cref="AIBlock.Roam"/>), the features Move, Roaming and Interact, and
+    /// <see cref="AIBlock.Tune"/> for the fields of his own components. Senses, targets, fleeing and the rest of a fighter need
+    /// <see cref="Combat"/>; without it they are an error that names the field.
+    /// With <see cref="Combat"/> it tunes the enemy brain of his combat body: values and feature switches apply when the server finds
+    /// that body, and a field a fight order also writes waits while his order holds it. His faction and <see cref="AIBlock.PickTarget"/>
+    /// apply while he fights. An explicit Attack order owns the target. The template is his brain's (<see cref="NpcCombat.Brain"/>). A motion
+    /// his graph does not have is named in kiln.log until <see cref="AIBlock.Tune"/> gives it a sequence of his.
+    /// Talk, work, sleep and routine stay his either way. Only the server runs it.
+    /// See docs/kiln/modding/npc-blocks.md, "AI and behaviour for a villager".</summary>
     public PartRef<AIBlock>? AI { get; init; }
-    /// <summary>A villager keeps the game's behaviour. Use <see cref="Combat"/> for a villager that can fight.</summary>
+    /// <summary>Decides for him. Without <see cref="Combat"/> a <see cref="BehaviourBlock.Brain"/> drives him whenever nothing else wants
+    /// him: a talk, a command, a Follow, a Stay or a WalkTo goes first, and a new brain starts afterwards. He has no attacks, rules or
+    /// phases then: those are an error that names the field, as a brain together with <see cref="Routine"/> is.
+    /// With <see cref="Combat"/> it decides while he fights: the brain drives him (moves, faces, attacks) from the moment a
+    /// fight order is ready and his movement lease is active. Losing either ends its control. <see cref="BehaviourBlock.PickAttack"/>
+    /// can name one of <see cref="BehaviourBlock.Attacks"/> when the game's brain asks for a move. Its attacks, rules and
+    /// phases go on the arsenal of his fight order, after his fight style's moves, and its rules run while he fights. Only the server runs it.
+    /// An attack without a <see cref="AttackBlock.Sequence"/> plays a game state of his graph. A template is refused:
+    /// his arsenal starts from his fight style's moves.</summary>
     public PartRef<BehaviourBlock>? Behaviour { get; init; }
     /// <summary>What it says: a dialogue (<c>Dialogues.Define</c>), or the handle of a <see cref="DialogueBlock"/>: <c>Talk = Blocks.Define("tobin-talk", new DialogueBlock { ... })</c>.</summary>
     [JsonIgnore]

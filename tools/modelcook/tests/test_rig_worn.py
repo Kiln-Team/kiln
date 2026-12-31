@@ -116,8 +116,12 @@ class FourSlots(unittest.TestCase):
                     at_rest = k["female_rest"] if female else k["bind"]
                     _, a, _ = TS._lbs_vertices(self.types, files[f"models_{file}.bin"], files[f"models_{file}.blob"], TB.player_value())
                     _, b, _ = TS._lbs_vertices(self.types, files[f"{stem}.bin"], files[f"{stem}.blob"], skeleton, None, at_rest)
-                    self.assertEqual(len(a), len(b))
-                    self.assertLess(max(map(math.dist, a, b)), 1e-4)
+                    # at rest a level can have the finer one's vertices, bones and all, and then has no second copy of them: fewer vertices, the same places
+                    self.assertLessEqual(len(a), len(b))
+                    for these, those in ((a, b), (b, a)):
+                        self.assertLess(max(min(math.dist(p, q) for q in those) for p in these), 1e-4)
+                    if len(a) == len(b):
+                        self.assertLess(max(map(math.dist, a, b)), 1e-4)
                     if not own:
                         self.assertEqual(self.model(mod, stem)["boundingBox"], self.model(mod, f"models_{file}")["boundingBox"])
         # her chest is where her bones are

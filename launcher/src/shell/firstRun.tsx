@@ -11,6 +11,7 @@ import type { GameInstall, RuntimeBundle } from "../api/commands";
 import { invalidateGame, qk, useActiveProfile, useGame, useGames, useGameStatus, useRuntimeChanges } from "../api/hooks";
 import { Button, Modal, toast } from "../ui";
 import { installBundle } from "./runtimeChange";
+import { DownloadSize, useRuntimeDownload } from "./runtimeDownload";
 import { notifyActivation } from "./notices";
 import { shroudforgeInPlace } from "./shroudforge";
 import { t, useT } from "../i18n";
@@ -88,13 +89,14 @@ export const useInstallPrompt = create<InstallPrompt>((set) => ({
   close: () => set({ open: false }),
 }));
 
-/** What Play's Install Kiln needs: the bundle it puts in (the newest for a client: the one the launcher ships), whether
- *  an install runs, and whether the game has a ShroudForge that can't run beside Kiln (that switch stays on Runtime: it
- *  is typed). `replaced`: ShroudForge took the place of an installed Kiln's dinput8.dll. */
+/** What Play's Install Kiln needs: the bundle it puts in (the newest for a client: the one the launcher ships or
+ *  downloads), whether an install runs, and whether the game has a ShroudForge that can't run beside Kiln (that switch
+ *  stays on Runtime: it is typed). `replaced`: ShroudForge took the place of an installed Kiln's dinput8.dll. */
 export function useKilnInstall(game: GameInstall | null) {
   const status = useGameStatus(game?.id);
   const bundles = useQuery({ queryKey: qk.runtimeList, queryFn: api.runtimeList, enabled: !!game });
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
+  useRuntimeDownload();
   const list = bundles.data ?? [];
   const bundle: RuntimeBundle | null = list.find((b) => b.sides.includes("client")) ?? null;
   const inPlace = shroudforgeInPlace(status.data?.runtime);
@@ -152,7 +154,7 @@ export function InstallKilnModal({ onAdd }: { onAdd: (paths: string[], game: Gam
         <><Button variant="ghost" onClick={cancel}>{t("common.cancel")}</Button><Button onClick={() => { cancel(); nav("/runtime"); }}>{t("nav.runtime")}</Button></>
       )}>
       {k.loading ? null : k.bundle ? (
-        <span className="k-mono k-muted">{k.bundle.version}</span>
+        <><span className="k-mono k-muted">{k.bundle.version}</span><DownloadSize bundle={k.bundle} /></>
       ) : <span>{t("shell.firstRun.noRuntime")}</span>}
       {running && <span className="k-hint">{t("shell.drop.closeGame")}</span>}
     </Modal>

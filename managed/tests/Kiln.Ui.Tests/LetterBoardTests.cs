@@ -4,7 +4,6 @@
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // the experimental board under test
 
 namespace Kiln.LetterBoardTests;
 
@@ -247,6 +246,29 @@ public sealed class LetterBoardTests : IDisposable
         _ui.Frame.Number = 12;
         Assert.True(_ui.KeyPressed(UiKey.GamepadB));
         Assert.True(_ui.KeyPressed(UiKey.Escape));
+    }
+
+    [Fact]
+    public void Hidden_board_releases_back_and_ignores_shortcuts_without_closing()
+    {
+        var board = new UiLetterBoard();
+        _ui.Frame.Number = 15;
+        board.Draw(_ui, "Go");
+        Assert.True(UiLetterBoard.KeyBack());
+        _ui.Frame.Number++;
+        _ui.HiddenFrame = true;
+        FakeUiTable.Pressed.Add(UiKey.GamepadB);
+        FakeUiTable.Pressed.Add(UiKey.GamepadY);
+        Assert.Equal(UiLetterBoardResult.None, board.Draw(_ui, "Go"));
+        Assert.Empty(board.Text);
+        Assert.True(board.IsOpen);
+        Assert.False(UiLetterBoard.KeyBack());
+        Assert.True(_ui.KeyPressed(UiKey.GamepadB));
+        FakeUiTable.Pressed.Clear();
+        _ui.HiddenFrame = false;
+        _ui.Frame.Number++;
+        Assert.Equal(UiLetterBoardResult.None, board.Draw(_ui, "Go"));
+        Assert.True(UiLetterBoard.IsLive);
     }
 
     [Fact]

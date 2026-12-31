@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_animations_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 486 "docs/kiln/modding/animations.md"
+#line 493 "docs/kiln/modding/animations.md"
 public static LayerBlock Legs { get; } = new()
 {
     Name = "legs", Mode = "override", Bones = ["leg_r"],
@@ -24,7 +24,7 @@ namespace DocSnippets.docs_modding_animations_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 612 "docs/kiln/modding/animations.md"
+#line 619 "docs/kiln/modding/animations.md"
 public static FeetBlock ForHorse(FeetBlock feet) => feet with
 {
     LeadSeconds = 0.10,
@@ -50,8 +50,7 @@ namespace DocSnippets.docs_modding_animations_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 727 "docs/kiln/modding/animations.md"
-#pragma warning disable KILNX039
+#line 734 "docs/kiln/modding/animations.md"
 public static FeetBlock PlannedLeg() => new()
 {
     Mode = "planned", Legs = [["base", "knee", "tip"]],
@@ -78,14 +77,13 @@ public int ReadLandings(EntityId creature)
     if (!Capabilities.Is("creatures.leg_solver")) return 0;
     return CreatureFeet.Landings(creature, _legs);
 }
-#pragma warning restore KILNX039
 #line default
     }
 }
 
 namespace DocSnippets.docs_modding_animations_4
 {
-#line 896 "docs/kiln/modding/animations.md"
+#line 901 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -131,7 +129,7 @@ public sealed class Leaning : Mod
 
 namespace DocSnippets.docs_modding_animations_5
 {
-#line 971 "docs/kiln/modding/animations.md"
+#line 976 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -210,7 +208,7 @@ public sealed class Watching : Mod
 
 namespace DocSnippets.docs_modding_animations_6
 {
-#line 1062 "docs/kiln/modding/animations.md"
+#line 1067 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -221,7 +219,7 @@ public static class Beats
 
 namespace DocSnippets.docs_modding_animations_7
 {
-#line 1091 "docs/kiln/modding/animations.md"
+#line 1096 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.
@@ -244,7 +242,7 @@ public static class Shivers
 
 namespace DocSnippets.docs_modding_animations_8
 {
-#line 1136 "docs/kiln/modding/animations.md"
+#line 1141 "docs/kiln/modding/animations.md"
 public sealed class Paddling : Mod
 {
     // The swim state's GUID, from your cooked/<name>.graph.json: states["swim"].guid.
@@ -278,7 +276,7 @@ namespace DocSnippets.docs_modding_animations_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 1250 "docs/kiln/modding/animations.md"
+#line 1255 "docs/kiln/modding/animations.md"
 // The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
 private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
 
@@ -301,7 +299,7 @@ public AnimationLease? Throw(EntityId creature)
 
 namespace DocSnippets.docs_modding_animations_10
 {
-#line 1496 "docs/kiln/modding/animations.md"
+#line 1505 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";
@@ -325,4 +323,30 @@ public sealed class VillagerMovesMod : Mod
     }
 }
 #line default
+}
+
+namespace DocSnippets.docs_modding_animations_11
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 1768 "docs/kiln/modding/animations.md"
+[Command("bodies", Description = "Room for animated bodies on this server")]
+public void Bodies(CommandContext ctx)
+{
+    if (AnimatedBodies.Read(WorldKind.Server) is not { } store)
+    {
+        ctx.Reply(AnimatedBodies.Room == AnimatedBodyRoom.Off
+            ? $"Kiln adds no room here: {AnimatedBodies.OffReason}"
+            : "No watched server store is open");
+        return;
+    }
+    ctx.Reply($"{store.Bodies} of {store.Places} bodies, {store.UsedBytes >> 20} of {store.RoomBytes >> 20} MiB " +
+              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} failed requests");
+    foreach (var kind in AnimatedBodies.Kinds(WorldKind.Server))
+        ctx.Reply($"{kind.Count} on graph {kind.Graph}: {kind.BytesEach >> 10} KiB each");
+    foreach (var source in AnimatedBodies.Sources())
+        ctx.Reply($"{source.Mod} brings {source.What}");
+}
+#line default
+    }
 }

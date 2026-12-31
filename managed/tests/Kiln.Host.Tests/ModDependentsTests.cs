@@ -87,6 +87,22 @@ public sealed class ProbingDependentsBaseMod : Kiln.Mod
     }
 }
 
+public sealed class CookedPackBaseMod : Kiln.Mod
+{
+    public const string Asset = "assets/cooked/test.bin";
+
+    public override void OnBoot(BootContext boot)
+    {
+        foreach (var pack in Context.Dependents)
+        {
+            using var input = pack.Files.Open(Asset);
+            if (input.ReadByte() != 'a') throw new InvalidDataException("unexpected cooked file");
+        }
+        var staged = BootDefinitions.For(boot).Define("combined", new StatusBlock { Name = "Combined", Seconds = 2 });
+        if (!staged.Ok) throw new InvalidOperationException(staged.Reason);
+    }
+}
+
 /// <summary>Plain runtime mod (not a boot mod) for testing runtime load/reload/unload of dependents.</summary>
 public sealed class RuntimeBaseMod : Kiln.Mod;
 
@@ -694,6 +710,58 @@ public sealed class ModDependentsTests : ModsFixture
             AppDomain.CurrentDomain.GetData(ExtensionBaseMod.LoadKey) as string[]);
     }
 
+    [Fact]
+    public void A_same_size_edit_to_a_large_unpacked_boot_input_is_seen_on_disk()
+    {
+        var dir = InstallBase(typeof(CookedPackBaseMod));
+        WriteDataPackage("pack.kiln", PackManifest("pack", "Pack", "1.0.0"),
+            (CookedPackBaseMod.Asset, new string('a', ModPackage.Block + 1)));
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        RunBootPhase(host, mods);
+        var manifest = Manifest.Read(dir);
+        Assert.Null(mods.BootLoadRefusal(manifest, dir));
+        var files = mods.CurrentProcessSelected().Single(c => c.Manifest.Id == "pack").Files;
+        var path = Path.Combine(files.PhysicalDirectory, CookedPackBaseMod.Asset);
+        var time = File.GetLastWriteTimeUtc(path);
+        File.SetAttributes(path, FileAttributes.Normal);
+        using (var file = File.OpenWrite(path)) file.WriteByte((byte)'b');
+        File.SetLastWriteTimeUtc(path, time);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        var reason = mods.BootLoadRefusal(manifest, dir);
+        Assert.StartsWith("RestartRequiredBoot:", reason);
+        Assert.Contains("pack/" + CookedPackBaseMod.Asset + " changed", reason);
+    }
+
+    [Fact]
+    public void A_replaced_disk_backed_pack_reports_once_and_keeps_only_the_accepted_tree_in_the_index()
+    {
+        InstallBase(typeof(CookedPackBaseMod));
+        var manifest = PackManifest("pack", "Pack", "1.0.0");
+        var path = WriteDataPackage("pack.kiln", manifest, (CookedPackBaseMod.Asset, new string('a', ModPackage.Block + 1)));
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        RunBootPhase(host, mods);
+        mods.LoadAll();
+        var files = Assert.Single(mods.Find("example-base")!.ModContext.Dependents).Files;
+        Assert.True(File.Exists(Path.Combine(files.PhysicalDirectory, CookedPackBaseMod.Asset)));
+        WriteDataPackage("pack.kiln", manifest, (CookedPackBaseMod.Asset, new string('b', ModPackage.Block + 1)));
+        for (var i = 0; i < 2; i++)
+        {
+            Changes(mods)[path] = System.Diagnostics.Stopwatch.GetTimestamp() - System.Diagnostics.Stopwatch.Frequency;
+            mods.ProcessRequests();
+        }
+        var line = Assert.Single(host.Lines, l => l.Contains("RestartRequiredBoot:"));
+        Assert.Contains("pack/" + CookedPackBaseMod.Asset + " changed", line);
+        Assert.Same(files, mods.Find("pack")!.ModContext.Files);
+        using var stream = files.Open(CookedPackBaseMod.Asset);
+        Assert.Equal((int)'a', stream.ReadByte());
+        var file = ModFilesIndex.PathFor(Path.Combine(Root, "state"), Environment.ProcessId);
+        using var index = JsonDocument.Parse(File.ReadAllText(file));
+        var row = Assert.Single(index.RootElement.GetProperty("mods").EnumerateArray(), m => m.GetProperty("id").GetString() == "pack");
+        Assert.Equal(files.PhysicalDirectory, row.GetProperty("directory").GetString());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -705,7 +773,8 @@ public sealed class ModDependentsTests : ModsFixture
         RunBootPhase(host, mods);
         mods.LoadAll();
         var manifest = PackManifest("pack", "Pack", "1.0.0");
-        var path = archive ? WriteDataPackage("pack.kiln", manifest) : WriteDataFolder("pack", manifest);
+        var path = archive ? WriteDataPackage("pack.kiln", manifest, (CookedPackBaseMod.Asset, new string('a', ModPackage.Block + 1)))
+                           : WriteDataFolder("pack", manifest, (CookedPackBaseMod.Asset, "data"));
         Assert.False(mods.TryLoad(path, out var error));
         Assert.StartsWith("RestartRequiredBoot:", error);
         var file = ModFilesIndex.PathFor(Path.Combine(Root, "state"), Environment.ProcessId);

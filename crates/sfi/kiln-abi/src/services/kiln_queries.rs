@@ -26,8 +26,10 @@ pub const KILN_QUERIES_CELLS_SERVICE: &[u8] = b"kiln.queries.cells\0";
 pub const KILN_QUERIES_CELLS_VERSION: u32 = 1;
 pub const KILN_QUERIES_SERVICE: &[u8] = b"kiln.queries\0";
 pub const KILN_QUERIES_VERSION: u32 = 1;
+pub const KILN_QUERY_BOX_MAX_SIDE: u32 = 128;
 pub const KILN_QUERY_CAST_MAX_HALF: f64 = 4.0;
 pub const KILN_QUERY_CAST_MAX_LENGTH: f64 = 64.0;
+pub const KILN_QUERY_COLLIDER_MAX_EXTENT: f64 = 256.0;
 pub const KILN_QUERY_COVERAGE_MAX_CELLS: u32 = 6400;
 pub const KILN_QUERY_PATH_MAX_DISTANCE: f64 = 200.0;
 pub const KILN_QUERY_PATH_MAX_POINTS: u32 = 4096;
@@ -461,6 +463,7 @@ pub struct KilnQueriesApi {
     pub colliders_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub entities_with_by: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub client_rays: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryRayRequest, u32, u32, KilnEntity, u32, *mut KilnQueryClientRayResult) -> KilnResult>,
+    pub shroud_patches: Option<unsafe extern "C" fn(u32, u32, *const u32, *const u8, u32, *mut u8) -> KilnResult>,
 }
 
 #[repr(C)]
@@ -514,8 +517,29 @@ pub struct KilnQueryCastResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryBoxRequest {
+    pub size: u32,
+    pub world: u32,
+    pub from: KilnVec3,
+    pub cells: [u32; 3],
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryBoxResult {
+    pub size: u32,
+    pub ok: u32,
+    pub reason: KilnStr,
+    pub origin: KilnVec3,
+    pub cell: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesCellsApi {
     pub header: KilnServiceHeader,
     pub ground: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryGroundRequest, *mut KilnQueryGroundResult) -> KilnResult>,
     pub cast: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryCastRequest, *mut KilnQueryCastResult) -> KilnResult>,
+    pub r#box: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryBoxRequest, *mut u16, u32, *mut KilnQueryBoxResult) -> KilnResult>,
 }

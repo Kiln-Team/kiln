@@ -22,6 +22,7 @@
     <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
     <!-- villager combat's rules on the kit's fake game side (Kiln.TestKit's Fakes/VillagerCombat, since 0.2.0-dev.31.33) -->
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <!-- Kiln.Pets' follower goes by the guards' in-the-air rule (CatchUpAir) -->
     <InternalsVisibleTo Include="Kiln.Pets" />
   </ItemGroup>
@@ -37,6 +38,8 @@
     <ProjectReference Include="../Kiln.Content/Kiln.Content.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Time/Kiln.Time.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Combat/Kiln.Combat.csproj" Private="false" />
+    <!-- a move order holds a lease of the creature it walks (MovingGame.cs) -->
+    <ProjectReference Include="../Kiln.CreatureControl/Kiln.CreatureControl.csproj" Private="false" />
     <!-- since 0.2.0-dev.33.28: CreatureRef.Model (kiln.visuals draws it) -->
     <ProjectReference Include="../Kiln.Visuals/Kiln.Visuals.csproj" Private="false" />
   </ItemGroup>

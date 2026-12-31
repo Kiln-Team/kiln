@@ -4,6 +4,7 @@
 #   <server>/kiln/kiln-core.dll     native core
 #   <server>/kiln/sigdb/            symbol definitions + verified build records + engine/server profiles
 #   <server>/kiln/regmap/           Kiln's registries mapped onto the game (common rows + the server build records)
+#   <server>/kiln/cooktools/       server cook tools and the pinned Python archive
 #   <server>/kiln/dotnet/           private .NET runtime (win-x64)
 #   <server>/kiln/host/             Kiln.Host + Kiln.Api (+ the services, Kiln.Game, and game/<side>-<sha12>/Kiln.Game.dll
 #                                   per verified game build: tools/typegen/build-game.sh)
@@ -68,6 +69,10 @@ fi
 
 out=${KILN_OUT:-$repo/native/build}
 export KILN_OUT=$out
+# Fetch at deployment on a fresh checkout. The server itself needs no network access.
+if [[ ! -f $repo/.cache/python-win-x64/python.zip ]]; then
+  "$repo/tools/package/fetch-python.sh" >&2 || echo "deploy: could not fetch the pinned Python for server cooks" >&2
+fi
 warn() { echo "deploy: WARNING: $*" >&2; }
 if ((build)) && [[ ${KILN_BUILD_FROM:-} == pipe ]]; then
   (to=$(realpath -m -- "$out") && cd "$repo" && tools/pipe/pipe get runtime --to "$to") || { echo "deploy: pipe get runtime failed (see above); without KILN_BUILD_FROM=pipe the build is made here" >&2; exit 1; }
@@ -142,31 +147,8 @@ mkdir -p "$k"/{sigdb/builds/server,host,mods,plugins,services,logs,control,data}
 # kiln.labbot reads: the top level, then the "server" section's). Any other server (tools/live/live.sh deploys the live
 # server with the default ask) never gets them, and an earlier deploy's copy is removed. Release bundles never
 # carry them (tools/package/stage.sh).
-lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test lab-agent hit-listener tools-test aitarget-lab damage-lab atkspeed-test modattr-lab)
-effective_policy=$(python3 - "$k/kiln.json" "$policy" <<'PY'
-import json, sys
-path, given = sys.argv[1:]
-try:
-    cfg = json.load(open(path))
-except FileNotFoundError:
-    cfg = {}  # this deploy writes it: the policy given, else ask
-except (OSError, ValueError):
-    cfg = None
-if not isinstance(cfg, dict):
-    print("unreadable")
-else:
-    top = given or cfg.get("policy") or "ask"
-    if not given and top == "verified-only":
-        top = "ask"
-    server = cfg.get("server")
-    if given:
-        print(given)
-    elif isinstance(server, dict) and isinstance(server.get("policy"), str):
-        print(server["policy"])
-    else:
-        print(top)
-PY
-)
+lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test lab-agent hit-listener tools-test aitarget-lab damage-lab atkspeed-test modattr-lab carried-lab-test routines-travel-test tool-materials-test)
+effective_policy=$(python3 -I "$repo/tools/package/kiln_json.py" policy "$k/kiln.json" "$policy")  # kiln.json as Kiln reads it (comments allowed)
 lab=0
 [[ $effective_policy == any ]] && lab=1
 install -m 644 "$bin/dinput8.dll" "$server/dinput8.dll"
@@ -191,7 +173,7 @@ if [[ -s $bin/plugins/kiln-emf.dll && -s $bin/emf-lua/lua.dll && -s $bin/emf-lua
   install -m 644 "$repo/licenses/EMF-LICENSE.txt" "$el/EMF-LICENSE.txt"
   install -m 644 "$repo/native/plugins/emf/lua/third_party/lua/LICENSE.txt" "$el/Lua-LICENSE.txt"
   cat > "$el/SOURCE.txt" <<'EOF'
-EMF's Lua host 1.43.0 (MIT), built from source in Kiln (native/plugins/emf/lua).
+EMF's Lua host 1.45.0 (MIT), built from source in Kiln (native/plugins/emf/lua): 1.43.0 and Kiln's own additions.
 Upstream origin: https://github.com/matenm/emf-enshrouded/tree/v0.6.23/mods/lua and src/lua_host (commit 32f0ac9).
 Lua 5.4.9 (MIT): native/plugins/emf/lua/third_party/lua.
 EOF
@@ -218,6 +200,7 @@ fi
 
 install -m 644 "$repo/native/core/compat-rules.json" "$k/compat-rules.json"  # Kiln's shipped compat rules, as the bundle's core
 rm -rf "$k/locales" && mkdir -p "$k/locales" && install -m 644 "$repo"/runtime/locales/*.json "$k/locales/"  # Kiln's texts, as the bundle's core
+python3 -I "$repo/tools/package/stage-cooktools.py" "$repo" "$k/cooktools" >/dev/null  # server cook tools (matches bundle component cooktools)
 install -m 644 "$repo/sigdb/symbols/server.json" "$k/sigdb/server.json"
 rm -rf "$k/sigdb/server.d" && mkdir -p "$k/sigdb/server.d"
 cp "$repo"/sigdb/symbols/server.d/*.json "$k/sigdb/server.d/" 2>/dev/null || true
@@ -275,19 +258,7 @@ PY
   done
 done
 if [[ -n $policy && -f $k/kiln.json ]]; then  # change only the policy key, keep other edits
-  python3 - "$k/kiln.json" "$policy" <<'PY'
-import json, sys
-path, policy = sys.argv[1:]
-cfg = json.load(open(path))
-server = cfg.get("server")
-if policy == "verified-only" or (isinstance(server, dict) and "policy" in server):
-    if not isinstance(server, dict):
-        server = cfg["server"] = {}
-    server["policy"] = policy
-else:
-    cfg["policy"] = policy
-json.dump(cfg, open(path, "w"), indent=2)
-PY
+  python3 -I "$repo/tools/package/kiln_json.py" set "$k/kiln.json" policy "$policy"
 elif [[ $policy == verified-only ]]; then
   printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask",\n  "server": { "policy": "verified-only" }\n}\n' > "$k/kiln.json"
 elif [[ -n $policy ]]; then
@@ -296,13 +267,7 @@ elif [[ ! -f $k/kiln.json ]]; then
   printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask"\n}\n' > "$k/kiln.json"
 fi
 if [[ -n $cooked ]]; then
-  python3 - "$k/kiln.json" "$cooked" <<'PY'  # "cooked": change only that key, keep other edits
-import json, sys
-path, cooked = sys.argv[1:]
-cfg = json.load(open(path))
-cfg["cooked"] = cooked
-json.dump(cfg, open(path, "w"), indent=2)
-PY
+  python3 -I "$repo/tools/package/kiln_json.py" set "$k/kiln.json" cooked "$cooked"  # change only that key, keep other edits
 fi
 # The game data Mod.OnBoot reads (tools/bootsnap, docs/kiln/modding/boot-snapshot.md): made once per game build into
 # kiln/data/boot-gamedata (about a minute and about 300 MB the first time, under a second after), before the server's

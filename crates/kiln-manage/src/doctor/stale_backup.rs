@@ -190,14 +190,14 @@ pub(super) fn confirmed_loaders(input: &ScanInput<'_>, roots: &[SteamRoot]) -> V
         }
     }
 
-    // 3. EMF's dinput8-chain.ini ([Chain], [EMF], or before any section; same encoding/comment rules as the proxy).
+    // 3. Shared dinput8-chain.ini ([Chain], [Kiln], [EMF], or before any section; same encoding/comment rules as the proxy).
     if let Ok(Some(path)) = game_file(game, crate::paths::game::EMF_CHAIN)
         && let Ok(Some(bytes)) = read_bounded(&path, crate::chain::MAX_BYTES as u64)
     {
         let text = crate::chain::decode(&bytes);
         for line in crate::chain::lines(&text) {
             let crate::chain::IniLine::Text(section, raw) = line else { continue };
-            if section.is_some_and(|s| s != "chain" && s != "emf") {
+            if !crate::chain::shared_section(section.as_deref()) {
                 continue;
             }
             let value = crate::chain::shared_chain_value(raw);

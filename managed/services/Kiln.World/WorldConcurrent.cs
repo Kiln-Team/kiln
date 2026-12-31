@@ -376,6 +376,24 @@ public static unsafe partial class WorldConcurrent
         return info.Status <= EcsReadConstants.Unsupported ? (ReadStatus)info.Status : StatusOf(rc, "WorldConcurrent.Validate");
     }
 
+    // For the reads of a joined client (Appearance.ClientOf, ClientPlaces.IsChestLooted): a Client.Tick handler and
+    // Client.Post run on the client world's own thread, which is not the tick the public members ask for, so a mod there
+    // reads the client world as well. True with into filled: the entity is here and its component has exactly that size.
+    internal static bool TryReadClient(string api, EntityId id, string component, Span<byte> into)
+    {
+        var owner = Caller(api, clientThread: true);
+        var opened = OpenForService(owner, id, WorldKind.Client);
+        if (!opened.IsOk) return false;
+        var r = RefOf(opened.Value);
+        var t = Members();
+        if (t == null) return false;
+        fixed (byte* p = into)
+        {
+            var (status, required) = Copy(t, owner, &r, Hash(component), p, (uint)into.Length, false);
+            return status == ReadStatus.Ok && required == into.Length;
+        }
+    }
+
     /// <summary>The first <c>sizeof(T)</c> bytes of the entity's <paramref name="component"/> (the whole component is
     /// copied and verified). <see cref="ReadStatus.SizeMismatch"/> when the component is smaller than <c>T</c>.</summary>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <c>default</c>, or no component name.</exception>
@@ -510,11 +528,16 @@ public static unsafe partial class WorldConcurrent
     /// <exception cref="ArgumentException">A <c>default</c> query, or a <see cref="EntityQuery.Center"/> that is not finite
     /// or has no finite radius above 0.</exception>
     /// <exception cref="InvalidOperationException">Not inside a Kiln task or on the tick.</exception>
-    public static ConcurrentQueryResult Query(in EntityQuery query, Span<ConcurrentEntity> into) => Query(query, into, true);
+    public static ConcurrentQueryResult Query(in EntityQuery query, Span<ConcurrentEntity> into) =>
+        QueryForService(Caller("WorldConcurrent.Query"), query, into);
 
-    private static ConcurrentQueryResult Query(in EntityQuery query, Span<ConcurrentEntity> into, bool firstTry)
+    /// <summary><see cref="Query(in EntityQuery, Span{ConcurrentEntity})"/> for a Kiln service under its own owner (since 1.0: an
+    /// open wing, <c>Visuals.Seen</c>).</summary>
+    internal static ConcurrentQueryResult QueryForService(ulong owner, in EntityQuery query, Span<ConcurrentEntity> into) =>
+        Query(owner, query, into, true);
+
+    private static ConcurrentQueryResult Query(ulong owner, in EntityQuery query, Span<ConcurrentEntity> into, bool firstTry)
     {
-        var owner = Caller("WorldConcurrent.Query");
         if (query.Hashes is not { Length: > 0 } hashes) throw new ArgumentException("a default EntityQuery: use new EntityQuery(world, components)", nameof(query));
         if ((uint)query.World > 2) throw new ArgumentException($"{query.World} is not a world kind", nameof(query));
         if (query.Center is { } centre && (!(query.Radius > 0) || !double.IsFinite(query.Radius * query.Radius) ||
@@ -554,7 +577,7 @@ public static unsafe partial class WorldConcurrent
                     // a query ref from before a reload would still hold after it.
                     EcsObjectRefNative scratch;
                     _ = t->EntityOpen(owner, owner, (uint)WorldKind.Prediction, 0, 1, &scratch);
-                    return Query(query, into, false);
+                    return Query(owner, query, into, false);
                 }
                 for (var i = 0; i < count; i++) into[i] = new ConcurrentEntity(o[i]);
                 return new(ReadStatus.Ok, count, count);
@@ -581,6 +604,20 @@ public static unsafe partial class WorldConcurrent
         var guid = stackalloc byte[16];
         var rc = t->TemplateUuid(owner, &r, guid);
         return rc == Ok ? new(ReadStatus.Ok, new Guid(new ReadOnlySpan<byte>(guid, 16))) : new(StatusOf(rc, "WorldConcurrent.Template"), default);
+    }
+
+    /// <summary>Whether <paramref name="entity"/> has the per-entity component <paramref name="componentHash"/>, read from
+    /// any thread under a Kiln service's own owner (since 1.0: <c>kiln.HasMovement</c> for hit and kill trigger target
+    /// filtering). Zero-capacity snapshot: copies nothing, answers <see cref="ReadStatus.Ok"/> when present and
+    /// <see cref="ReadStatus.Absent"/> when not.</summary>
+    internal static ReadStatus HasForService(ulong owner, ConcurrentEntity entity, uint componentHash)
+    {
+        var r = RefOf(entity);
+        var t = Members();
+        if (t == null) return ReadStatus.Unavailable;
+        uint required = 0;
+        var rc = t->Snapshot(owner, &r, componentHash, null, 0, &required);
+        return rc is Ok or BufferTooSmall ? ReadStatus.Ok : StatusOf(rc, "WorldConcurrent.Has");
     }
 
     /// <summary>The fallback in one line: when the reads work here (<see cref="IsAvailable"/>) <paramref name="offTick"/>
@@ -680,10 +717,10 @@ public static unsafe partial class WorldConcurrent
     private static ReadStatus QuietOnTick(uint worldKind) => worldKind == (uint)WorldKind.Server ? ReadStatus.Busy : ReadStatus.Unsupported;
 
     // The owner the read is for: the task's, or the mod's on the tick. Everything else is refused.
-    private static ulong Caller(string api)
+    private static ulong Caller(string api, bool clientThread = false)
     {
         if (TaskExecutionScope.Current is { } run) return run.OwnerId;
-        if (Backend.Current.IsTickThread)
+        if (Backend.Current.IsTickThread || (clientThread && TaskBackend.Current is { OnClientMainThread: true }))
         {
             if (ModContext.CurrentMod is { } mod) return mod.Owner;
             throw new InvalidOperationException($"{api} needs a mod: call it from a mod's code on the tick, or inside a Kiln task");

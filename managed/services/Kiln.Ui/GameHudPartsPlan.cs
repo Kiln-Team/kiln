@@ -7,19 +7,22 @@ namespace Kiln;
 
 internal static class GameHudPartsPlan
 {
+    internal static bool IsPlayPart(GameHudPart part) => (uint)part < GameHudNative.PlayPartCount;
+
     internal const float MoveMax = 4000, ScaleMin = 0.5f, ScaleMax = 2;
     // The canvas height of UI units: the parts' space is a 1080-high canvas (kiln_ui_gamehud.h).
     internal const float CanvasHeight = 1080;
 
     private static readonly string[] Names =
-        ["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool", "stamina_ring"];
+        ["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool", "stamina_ring", "mapEdge", "shroudMessage"];
     // Each part's name in Kiln's language: Kiln's own texts (runtime/locales/en.json "gamehud.part", KilnText), English
     // where a translation lacks it.
     private static readonly string[] TitleKeys =
     [
         "gamehud.part.vitals", "gamehud.part.buffs", "gamehud.part.hotbar", "gamehud.part.compass", "gamehud.part.shroud",
         "gamehud.part.quests", "gamehud.part.oxygen", "gamehud.part.loot", "gamehud.part.boss", "gamehud.part.crosshair",
-        "gamehud.part.chat", "gamehud.part.notifications", "gamehud.part.multitool", "gamehud.part.stamina_ring",
+        "gamehud.part.chat", "gamehud.part.notifications", "gamehud.part.multitool", "gamehud.part.stamina_ring", "gamehud.part.map_edge",
+        "gamehud.part.shroud_message",
     ];
 
     internal static string Name(GameHudPart part) => (uint)part < (uint)Names.Length ? Names[(int)part] : "";
@@ -142,7 +145,7 @@ internal static class GameHudPartsPlan
     /// inner part is relative to the game's own place inside its outer part: with no layout of its own it follows the outer part.</summary>
     internal static Result?[] Plan(IReadOnlyList<Input> inputs, float spaceW, float spaceH)
     {
-        var results = new Result?[GameHudNative.PartCount];
+        var results = new Result?[GameHudNative.PlayPartCount];
         Plan(inputs, spaceW, spaceH, results);
         return results;
     }
@@ -156,6 +159,7 @@ internal static class GameHudPartsPlan
             for (var n = 0; n < inputs.Count; n++)
             {
                 var input = inputs[n];
+                if (!IsPlayPart(input.Part)) continue;
                 var parent = ParentOf(input.Part);
                 if ((parent != null) != (pass == 1)) continue;
                 var under = Parent.None;
@@ -175,12 +179,25 @@ internal static class GameHudPartsPlan
     // The layout of a game part is the difference from the game's own place: OffsetX and OffsetY move the part (UI units), then
     // the scale happens about kiln-core's pivot at the moved place. Nothing in it depends on the display or on where the game
     // puts the part, so a saved layout holds on another aspect ratio, UI scale or game update. The anchor is not used.
+    // A layout from a wider display can name a place that is off this one: a part whose centre would leave the screen is put
+    // back inside, whole (Ui.Layouts; what the editor makes never leaves it).
     private static Result PlanOne(Input input, Parent under, float spaceW, float spaceH)
     {
+        var r = At(input, input.Layout, under, spaceW, spaceH);
+        if (!SpaceUsable(spaceW, spaceH)) return r;
+        float cx = r.Screen.X + r.Screen.Width / 2, cy = r.Screen.Y + r.Screen.Height / 2;
+        if (cx >= 0 && cx <= spaceW && cy >= 0 && cy <= spaceH) return r;
+        var x = Math.Clamp(r.Screen.X, 0, Math.Max(0, spaceW - r.Screen.Width));
+        var y = Math.Clamp(r.Screen.Y, 0, Math.Max(0, spaceH - r.Screen.Height));
+        return At(input, MoveTo(input.Game, input.Layout, input.Options.Resizable, under, spaceW, spaceH, x, y), under, spaceW, spaceH);
+    }
+
+    private static Result At(Input input, HudPanelLayout layout, Parent under, float spaceW, float spaceH)
+    {
         var game = input.Game;
-        var dx = Math.Clamp(input.Layout.OffsetX, -MoveMax, MoveMax);
-        var dy = Math.Clamp(input.Layout.OffsetY, -MoveMax, MoveMax);
-        var s = input.Options.Resizable ? Math.Clamp(input.Layout.Scale, ScaleMin, ScaleMax) : 1;
+        var dx = Math.Clamp(layout.OffsetX, -MoveMax, MoveMax);
+        var dy = Math.Clamp(layout.OffsetY, -MoveMax, MoveMax);
+        var s = input.Options.Resizable ? Math.Clamp(layout.Scale, ScaleMin, ScaleMax) : 1;
         var place = new UiRect(game.X + dx, game.Y + dy, game.Width, game.Height);
         var own = Forward(place, s, under.ShiftX, under.ShiftY, spaceW, spaceH);
         var screen = under.Apply(own with { X = own.X + under.ShiftX, Y = own.Y + under.ShiftY });

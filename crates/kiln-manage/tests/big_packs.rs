@@ -90,10 +90,10 @@ fn a_pack_with_a_mod_over_512_mib_goes_all_the_way() {
     let out = t.0.join("out");
     let p = creator(&a, &t.0, "1.0.0", 520);
     let v1 = pack::build(&a, &request(&p, "1.0.0"), &out, &mut NoProgress).unwrap();
-    let api = format!(">={}", kiln_manage::profile::KILN_API);
+    let api = ">=0.2.0";
     assert!(v1.size > 520 << 20);
     assert_eq!(v1.index.kiln.as_deref(), Some(">=0.2.0-dev.33.43"));
-    assert_eq!(v1.index.api.as_deref(), Some(api.as_str()));
+    assert_eq!(v1.index.api.as_deref(), Some(api));
     assert_eq!(pack::verify(&v1.file, Some(&v1.sha256)).unwrap(), v1.index);
     assert_eq!(names(&out), [v1.file.file_name().unwrap().to_str().unwrap()]);
 
@@ -105,7 +105,7 @@ fn a_pack_with_a_mod_over_512_mib_goes_all_the_way() {
     let p = creator(&a, &t.0, "1.1.0", 530);
     let v2 = pack::build(&a, &request(&p, "1.1.0"), &out, &mut NoProgress).unwrap();
     assert_eq!(v2.index.kiln.as_deref(), Some(">=0.2.0-dev.33.43"));
-    assert_eq!(v2.index.api.as_deref(), Some(api.as_str()));
+    assert_eq!(v2.index.api.as_deref(), Some(api));
     let up = UpdateRequest { profile: got.profile.id.clone(), source: source(&v2), consent: true, allow_http: false, optional: BTreeMap::new(),
         resolve: BTreeMap::new(), all: None, drop: vec![] };
     let r = pack::update(&b, &up, &mut NoProgress).unwrap();
@@ -222,7 +222,7 @@ fn a_save_that_is_cancelled_or_has_no_room_keeps_the_earlier_pack() {
     let p = creator(&dirs, &t.0, "1.0.0", 24);
     let first = pack::build(&dirs, &request(&p, "1.0.0"), &out, &mut NoProgress).unwrap();
     assert_eq!(first.index.kiln.as_deref(), Some(">=0.2.0-dev"));
-    assert_eq!(first.index.api.as_deref(), Some(format!(">={}", kiln_manage::profile::KILN_API).as_str()));
+    assert_eq!(first.index.api.as_deref(), Some(">=0.2.0"));
     let before = names(&out);
     let same = || {
         assert_eq!(names(&out), before);
@@ -336,6 +336,13 @@ fn pack_review_rejects_duplicate_parts_before_raw_copy() {
     part.size = bytes.len() as u64;
     let archives = BTreeMap::from([(part.sha256.clone(), path)]);
     ix.mods[0].file = Some(part);
+    // The standalone checker also rebuilds stored packs by raw copy.
+    use kiln_manage::modpack::check::{self, Input};
+    let index = t.0.join("index.json");
+    std::fs::write(&index, serde_json::to_vec(&ix).unwrap()).unwrap();
+    std::fs::write(t.0.join(hash::sha256_hex(&bytes)), &bytes).unwrap();
+    let report = check::check(Input::Stored { index: &index, files: &t.0 }, &Default::default()).unwrap();
+    assert!(report.findings.iter().any(|f| f.message.contains("duplicate")), "{:?}", report.findings);
     let out = t.0.join("restored.kilnpack");
     std::fs::write(&out, b"previous").unwrap();
     let dest = DataDirs { root: t.0.join("reader") };
@@ -343,4 +350,25 @@ fn pack_review_rejects_duplicate_parts_before_raw_copy() {
     let error = result.unwrap_err();
     assert!(error.message.contains("duplicate"), "{error}");
     assert_eq!(std::fs::read(out).unwrap(), b"previous");
+}
+
+#[test]
+fn layer_preview_requires_a_complete_entry_and_bounds_loose_files() {
+    use kiln_manage::modpack::layers;
+    let t = tmp("layer-size");
+    let path = t.0.join("layer.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    w.start_file("layer/content/a.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(b"{}").unwrap();
+    drop(w.finish().unwrap());
+    assert_eq!(pack::layer_files_in(&path).unwrap().len(), 1);
+    let mut bytes = std::fs::read(&path).unwrap();
+    let central = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[central + 24..central + 28].copy_from_slice(&3u32.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    assert!(pack::layer_files_in(&path).is_err());
+
+    std::fs::create_dir(t.0.join("content")).unwrap();
+    std::fs::File::create(t.0.join("content/a.json")).unwrap().set_len(layers::MAX_LOCAL_FILE as u64 + 1).unwrap();
+    assert!(layers::content_files(&t.0).is_err());
 }

@@ -254,7 +254,6 @@ fn kiln_cook_cooks_again_what_no_receipt_of_the_game_lists() {
     assert_eq!((code, out.trim()), (0, format!("{r}: up to date").as_str()));
     let _ = std::fs::remove_dir_all(&root);
 }
-
 /// When a recipe's top tool has no steps of its own (empty steps, or every step belongs to a dispatched tool), a
 /// second plain `kiln cook` does nothing — even when the target game has `kiln/` and checks receipts. A changed file,
 /// option, tool, missing receipt or newer Kiln floor still cooks.
@@ -334,11 +333,11 @@ fn kiln_cook_skips_second_cook_when_top_tool_has_no_steps() {
     let (code, out, _) = run(&root, &["--json"], &mod_dir);
     assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": false }] })));
 
-    // Changed Kiln (the receipt predates the minimum recorded by the mod) still cooks once, then stays current.
-    std::fs::write(mod_dir.join("kiln.mod.json"), r#"{ "id": "dispatched", "name": "Dispatched", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "dependencies": { "kiln": ">=0.2.0-dev.33" } }"#).unwrap();
+    // Changed Kiln (mod requires >=0.2.0-dev.33.28, receipt claims an older Kiln) still cooks once, then stays current.
+    std::fs::write(mod_dir.join("kiln.mod.json"), r#"{ "id": "dispatched", "name": "Dispatched", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "dependencies": { "kiln": ">=0.2.0-dev.33.28" } }"#).unwrap();
     for entry in std::fs::read_dir(&receipts).unwrap().flatten() {
         let mut rec: Value = serde_json::from_slice(&std::fs::read(entry.path()).unwrap()).unwrap();
-        rec["kiln"] = json!("0.2.0-dev.32");
+        rec["kiln"] = json!("0.2.0-dev.33.27");
         std::fs::write(entry.path(), serde_json::to_string_pretty(&rec).unwrap()).unwrap();
     }
     let (code, out, _) = run(&root, &["--check"], &mod_dir);
@@ -443,14 +442,14 @@ fn kiln_cook_never_skips_when_dependencies_or_state_change() {
     // 3. Another Kiln version (even when kiln.mod.json has no dependencies.kiln, and the receipt file hashes are intact) still cooks.
     let report_path = sword.join("assets/cooked/cook-report.json");
     let mut rep_doc: Value = serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
-    rep_doc["kiln"] = json!("0.2.0-dev.32");
+    rep_doc["kiln"] = json!("0.2.0-dev.33.27");
     let new_rep_bytes = serde_json::to_vec_pretty(&rep_doc).unwrap();
     std::fs::write(&report_path, &new_rep_bytes).unwrap();
     let new_rep_sha = kiln_manage::hash::sha256_hex(&new_rep_bytes);
     let receipts = root.join("client/kiln/state/cook-receipts");
     for entry in std::fs::read_dir(&receipts).unwrap().flatten() {
         let mut rec: Value = serde_json::from_slice(&std::fs::read(entry.path()).unwrap()).unwrap();
-        rec["kiln"] = json!("0.2.0-dev.32");
+        rec["kiln"] = json!("0.2.0-dev.33.27");
         if rec["files"].get("cooked/cook-report.json").is_some() {
             rec["files"]["cooked/cook-report.json"] = json!(new_rep_sha);
         }

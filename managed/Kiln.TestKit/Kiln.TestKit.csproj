@@ -9,8 +9,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>false</IsPackable>
-    <!-- its capacity fake uses 17b's groundwork types ([Experimental("KILNX028")]) -->
-    <NoWarn>$(NoWarn);KILNX028;KILNX037</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Kiln.Api/Kiln.Api.csproj" />
@@ -77,5 +75,7 @@
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <!-- Kiln.Pets' tests put a body to sleep on the broker's fake (FarOrderTests) -->
     <InternalsVisibleTo Include="Kiln.Pets.Tests" />
+    <!-- Kiln.Queries' tests trigger broad-phase scratch truncation on QueriesFakeState -->
+    <InternalsVisibleTo Include="Kiln.Queries.Tests" />
   </ItemGroup>
 </Project>

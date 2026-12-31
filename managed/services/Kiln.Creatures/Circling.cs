@@ -56,21 +56,7 @@ public sealed record CircleOrder
     /// <summary>What the order does, in plain English (never null or empty).</summary>
     public string DisplayName => Around.IsNone
         ? string.Create(CultureInfo.InvariantCulture, $"Circle round ({Center.X:0.#}, {Center.Y:0.#}, {Center.Z:0.#})")
-        : $"Circle round {NameOf(Around)}";
-
-    // The entity's name: kiln.spawn's name of it (its template's), else one made from its id. Never throws.
-    private static string NameOf(EntityId target)
-    {
-        try
-        {
-            if (Spawn.Inspect(target) is { } info) return info.DisplayName;
-        }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException or SpawnException)
-        {
-            // kiln.spawn is off or refused: named from the id below
-        }
-        return DisplayNames.Derived(null, $"entity_{target.Value:x8}");
-    }
+        : $"Circle round {ControlledTargetInfo.NameOf(Around).Item1}";
 
     /// <summary>A circle round a place.</summary>
     /// <param name="center">The place.</param>
@@ -175,7 +161,7 @@ internal static unsafe class CircleNative
     {
         Creatures.RequireTick(api);
         var t = T;
-        if (t == null) throw new KilnUnavailableException("kiln.creatures", $"{api}: this kiln.creatures has no circle orders (needs 0.2.0-dev.33.42)");
+        if (t == null) throw new KilnUnavailableException("kiln.creatures", $"{api}: this kiln.creatures has no circle orders (needs 1.0)");
         return t;
     }
 }
@@ -185,8 +171,8 @@ public readonly unsafe partial struct CreatureRef
     /// <summary>Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon
     /// and other flyers have in their AI. It keeps its AI, its animations and, unless
     /// <see cref="CircleOrder.HoldFire"/>, its attacks, so players with and without Kiln see it. A flyer on the ground takes
-    /// off first. The newest order on a creature wins, and the mod whose order it replaced reads it from
-    /// <see cref="CircleState.Mine"/>. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
+    /// off first. The newest circle wins. The previous mod can check
+    /// <see cref="CircleState.Mine"/>. A circle also replaces this mod's move. Another mod's move blocks it. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
     /// <see cref="Reset"/>, the mod's unload, the creature's death, or when its area unloads; it is not saved. A creature
     /// with no enemy AI, a dead one, one whose AI is off and one another driver holds are refused with the reason. Server
     /// world, tick thread. Since 0.2.0-dev.33.42.</summary>
@@ -203,8 +189,13 @@ public readonly unsafe partial struct CreatureRef
     public CircleResult Circle(CircleOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
+        if (Creatures.IsLate(_owner, "CreatureRef.Circle", () => Creatures.RequireTick("CreatureRef.Circle")))
+            return new CircleResult(false, "the mod has unloaded");  // a late call: nothing
         var t = CircleNative.Require("CreatureRef.Circle");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.Circle");
+        if (MovingGame.Moves.Changing(Entity)) return new CircleResult(false, "its waypoint is changing");
+        var move = MovingGame.Moves.Of(Entity);
+        if (move is not null && move.Owner != o) return new CircleResult(false, "another mod is moving it");
         var n = new CircleNative.Order
         {
             Size = (uint)sizeof(CircleNative.Order),
@@ -223,6 +214,7 @@ public readonly unsafe partial struct CreatureRef
         var why = reason.ToString();
         if (rc == CreaturesNative.Unavailable) return new CircleResult(false, why.Length > 0 ? why : "it cannot circle");
         Creatures.Check(rc, why.Length > 0 ? $"entity {Entity}: circle: {why}" : $"entity {Entity}: circle");
+        if (move is not null) MovingGame.Moves.Cancel(move);
         Creatures.Changed(Entity, "Circle");
         return new CircleResult(true, null);
     }
@@ -252,6 +244,7 @@ public readonly unsafe partial struct CreatureRef
     [RequiresCapability("kiln.creatures")]
     public bool StopCircling()
     {
+        if (Creatures.IsLate(_owner, "CreatureRef.StopCircling", () => Creatures.RequireTick("CreatureRef.StopCircling"))) return false;
         var t = CircleNative.Require("CreatureRef.StopCircling");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.StopCircling");
         var rc = t->Stop(o.Native, Entity.Value);

@@ -12,6 +12,7 @@ static_assert(std::string_view(kiln::animation::service).starts_with("kiln.inter
 static_assert(sizeof(KilnPaTarget) == 32 && offsetof(KilnPaTarget, player_session) == 24);
 #include <iostream>
 #include <map>
+#include <thread>
 
 using namespace kpa;
 namespace {
@@ -56,7 +57,28 @@ KilnResult KILN_CALL boot_owner_state(KilnStr mod, KilnBootOwnerStateV1* out) {
     }
     return KILN_OK;
 }
+// kiln.bodies: "mod|what|graph" of every request for more room
+KilnBodiesApi bodies_api{};
+std::vector<std::string> wants;
+int bodies_looked_up = 0;
+bool bodies_called_locked = false;
+KilnResult KILN_CALL body_want(KilnStr mod, KilnStr what, const uint8_t graph[16]) {
+    std::thread probe([] {
+        if (std::unique_lock lock(kpa::g_mu, std::try_to_lock); !lock) bodies_called_locked = true;
+    });
+    probe.join();
+    Guid g;
+    std::memcpy(g.b.data(), graph, 16);
+    wants.push_back(std::string(mod.ptr, mod.len) + "|" + std::string(what.ptr, what.len) + "|" + g.text());
+    return KILN_OK;
+}
 const void* service(KilnStr name, uint32_t) {
+    if (std::string_view(name.ptr, name.len) == KILN_BODIES_SERVICE) {
+        ++bodies_looked_up;
+        bodies_api.header = {sizeof bodies_api, KILN_BODIES_VERSION};
+        bodies_api.want = &body_want;
+        return &bodies_api;
+    }
     const std::string_view n(name.ptr, name.len);
     if (n == "kiln.assets") return &assets;
     if (n == KILN_ASSETS_INTERNAL_SERVICE) return internals.registry_entry ? &internals : nullptr;
@@ -86,9 +108,11 @@ uint32_t side() { return KILN_SIDE_SERVER; }
 // serving the synthetic villager and player graphs of gen_villager_cases.py, the bundled layouts as the types.
 std::map<std::string, std::pair<uint32_t, std::string>> rows;  // reported: name -> (state, text)
 bool body_row = false;
+std::string body_names;
 KilnResult caps_find(KilnStr name, KilnCapRow* out) {
     if (std::string_view(name.ptr, name.len) != "villagers.combat.body" || !body_row) return KILN_ERR_NOT_FOUND;
     out->state = KILN_CAP_AVAILABLE;
+    out->text = {body_names.data(),body_names.size()};
     out->reason = KILN_CAP_REASON_NONE;
     return KILN_OK;
 }
@@ -119,11 +143,24 @@ std::string guid_of(const KilnAssetKey* k) {
     std::memcpy(g.b.data(), k->guid, 16);
     return g.text();
 }
+Bytes slurp(const std::string& p);
+std::string rig_dir;
+size_t dependencies = 0;
+bool fail_clip = false, skip_clip = false;
+std::string served_key;
+Bytes crafter_put, served_clip, original_crafter;
 KilnResult res_read(const KilnAssetKey* k, void* buf, size_t cap, size_t* n) {
     ++reads;
     // the villager graph as served: what a put that was taken left there, else the game's
     const Bytes* b = guid_of(k) == kVillagerGraph ? (puts && put_rc == KILN_OK && !put_bytes.empty() ? &put_bytes : &villager_bin)
                      : guid_of(k) == kPlayerGraph ? &player_bin : nullptr;
+    Bytes from_file;
+    if (!original_crafter.empty() && guid_of(k) == kc::villagercombat::Blacksmith.graph) b = &original_crafter;
+    if (!b && !rig_dir.empty()) {
+        const auto key = guid_of(k) + "-" + std::to_string(k->type);
+        from_file = key == served_key ? served_clip : slurp(rig_dir + "/" + key);
+        if (!from_file.empty()) b = &from_file;
+    }
     if (!b && clip_type && k->type == clip_type && !clip_bin.empty() && !unserved.contains(guid_of(k))) b = &clip_bin;
     if (!b) return KILN_ERR_NOT_FOUND;
     *n = b->size();
@@ -137,6 +174,20 @@ KilnResult res_put(KilnOwner, const KilnAssetKey* k, const void* data, size_t le
         if (flags != (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN)) return KILN_ERR_INVALID_ARGUMENT;
         if (player_put_rc == KILN_OK) player_put.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + len);
         return player_put_rc;
+    }
+    if (!rig_dir.empty() && guid_of(k) != kVillagerGraph) {
+        if (flags == (KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_PIN) && crafter_put.empty()) {
+            ++dependencies;
+            if (dependencies == 3 && fail_clip) return KILN_ERR_INVALID_ARGUMENT;
+            if (dependencies == 3 && skip_clip) return KILN_OK;
+            served_key = guid_of(k) + "-" + std::to_string(k->type);
+            served_clip.assign(static_cast<const uint8_t*>(data),static_cast<const uint8_t*>(data)+len);
+            return KILN_OK;
+        }
+        if (guid_of(k) != kc::villagercombat::Blacksmith.graph || flags != (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN))
+            return KILN_ERR_INVALID_ARGUMENT;
+        crafter_put.assign(static_cast<const uint8_t*>(data),static_cast<const uint8_t*>(data)+len);
+        return KILN_OK;
     }
     ++puts;
     if (guid_of(k) != kVillagerGraph) return KILN_ERR_INVALID_ARGUMENT;
@@ -223,6 +274,78 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
         std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
         all = all && ok;
     };
+    // Exercise publication even on a runner with no game archives. The asset
+    // service may accept NEW and silently keep a different copy of the key.
+    {
+        Guid graph;
+        Guid::parse(kc::villagercombat::Blacksmith.graph,&graph);
+        rig_dir = cases;
+        original_crafter = {1,2};
+        CrafterMerge sample;
+        sample.graph = {9,8};
+        for (uint8_t i : {1,2,3}) {
+            Guid id{};
+            id.b[0] = i;
+            sample.assets.push_back({id,fnv1a(kJointAnim),{i}});
+        }
+        auto refused = [&](const Bytes& original, const char* reason) {
+            dependencies = 0;
+            try { publish_crafter(graph,original,sample); }
+            catch (const std::runtime_error& e) {
+                return std::string_view(e.what()).find(reason) != std::string_view::npos &&
+                       dependencies == 3 && crafter_put.empty();
+            }
+            return false;
+        };
+        skip_clip = true;
+        say(refused(original_crafter,"did not serve"), "skip a private put and retain the original graph");
+        skip_clip = false;
+        say(refused({0,1},"changed during"), "retain a newer graph written during conversion");
+        dependencies = 0;
+        publish_crafter(graph,original_crafter,sample);
+        say(dependencies == 3 && crafter_put == sample.graph, "publish only after all private resources are readable");
+        original_crafter.clear();
+        served_key.clear();
+        served_clip.clear();
+        crafter_put.clear();
+        rig_dir.clear();
+        dependencies = 0;
+    }
+    if (std::ifstream(cases + "/combat")) {
+        auto game_graph = [&](const std::string& guid) { return slurp(cases + "/" + guid + "-" + std::to_string(fnv1a(kGraphType))); };
+        const auto save_v = villager_bin, save_p = player_bin;
+        rig_dir = cases;
+        villager_bin = game_graph(kVillagerGraph);
+        player_bin = game_graph(kPlayerGraph);
+        body_row = true;
+        body_names = "1 villager template(s) get a combat body: game:npc_workshop_blacksmith01";
+        fail_clip = true;
+        villager_start();
+        say(dependencies == 3 && crafter_put.empty() && put_bytes == slurp(cases + "/combat"),
+            "a refused dependency leaves the original crafter graph and other villagers intact");
+        std::string failed = g_vcrafters;
+        fail_clip = false;
+        skip_clip = true;
+        dependencies = 0;
+        villager_start();
+        say(dependencies == 3 && crafter_put.empty(), "a skipped private put cannot leave an incomplete graph");
+        skip_clip = false;
+        dependencies = 0;
+        villager_start();
+        say(dependencies > 200 && !crafter_put.empty() && crafter_put == slurp(cases + "/" + kc::villagercombat::Blacksmith.graph) &&
+            t_villager_crafter_hash().len == 16 && failed != g_vcrafters && t_villager_legacy_hash().len == 16,
+            "publish the blacksmith graph last with its own join fingerprint");
+        body_names = "1 villager template(s) get a combat body: game:base_npc";
+        dependencies = 0;
+        crafter_put.clear();
+        villager_start();
+        say(dependencies == 0 && crafter_put.empty() && t_villager_crafter_hash().len == 0,
+            "another villager does not opt in the blacksmith");
+        body_names.clear();
+        rig_dir.clear();
+        villager_bin = save_v;
+        player_bin = save_p;
+    }
     // no bodies in this start: nothing read, nothing put, untouched and available
     body_row = false;
     villager_start();
@@ -1635,7 +1758,13 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
 
     // A: the state in player-states.json (the path the Python reference checks byte for byte).
     write_mod("b", lunge_file.c_str());
+    wants.clear();
     player_start([] { boot_owner_states.erase("b"); });  // a file-only mod, no boot author
+    say(wants == std::vector<std::string>{"b|1 player state|" + player_graph_guid().text()},
+        "graph fixture: a mod's live state asks for room for bodies on the player graph");
+    say(!bodies_called_locked, "graph fixture: kiln.bodies can read player state while handling want");
+    wants.clear();
+    bodies_looked_up = 0;
     const Bytes from_file = player_put;
     const std::string file_hash = g_hash;
     say(g_state == KILN_PA_MERGED && player_puts == 1 && !from_file.empty() && lookup("b", "lunge").status == KILN_PA_LIVE,
@@ -1643,6 +1772,7 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     player_start([] { boot_owner_states["b"].second = KILN_BOOT_STATE_EXCLUDED_CALLBACK; });
     say(g_state == KILN_PA_UNTOUCHED && player_puts == 0 && lookup("b", "lunge").status == 99 && !g_watched.contains("b"),
         "graph fixture: even a failure before the first declaration excludes that author's file");
+    say(wants.empty() && bodies_looked_up == 0, "graph fixture: no state in the graph: kiln.bodies is not even looked up");
     static KilnProfileApi profile{};
     static uint32_t mode;
     profile.header = {sizeof profile, KILN_PROFILE_VERSION};

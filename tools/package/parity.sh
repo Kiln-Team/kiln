@@ -24,7 +24,7 @@ rm -rf "$work"
 mkdir -p "$work/deploy" "$work/bundle"
 for d in deploy bundle; do printf 'MZ fake server exe for the parity test\n' > "$work/$d/enshrouded_server.exe"; done
 args=(--no-build --policy verified-only)
-components=core,sigdb-server
+components=core,sigdb-server,cooktools
 ((samples)) && { args+=(--samples); components+=,samples; }
 [[ -f $KILN_OUT/mods/kiln-admin/kiln.mod.json ]] && components+=,admin
 [[ -f $KILN_OUT/cmake/bin/plugins/kiln-emf.dll ]] && components+=,emf
@@ -34,6 +34,8 @@ components=core,sigdb-server
 [[ -f $KILN_OUT/enshwick-runtime/enshwick.dll ]] && components+=,enshwick
 "$repo/tools/deploy-server.sh" "$work/deploy" "${args[@]}" >/dev/null
 KILN_DATA_DIR=$work/data "$kilnctl" bundle install "$zip" --dir "$work/bundle" --components "$components" >/dev/null
+cmp "$repo/.cache/python-win-x64/python.zip" "$work/bundle/kiln/cooktools/python.zip" \
+  || { echo "parity: the server bundle needs the pinned Python archive" >&2; exit 1; }
 if diff -r -x .install.json -x backups -x 'kiln-labbot.*' "$work/deploy" "$work/bundle"; then
   n=$(cd "$work/bundle" && find . -type f -not -name .install.json | wc -l)
   echo "parity: ok ($n files; components $components; diff -r against tools/deploy-server.sh ${args[*]})"

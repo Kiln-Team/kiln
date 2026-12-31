@@ -147,11 +147,10 @@ public sealed class GrappleAnchor : IDisposable
     public string DisplayName => $"Grapple point {Id} at {Position}";
 
     /// <summary>Moves a free point. False for another mod, an attached or an ended point.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
     public bool Move(WorldPosition position)
     {
-        if (Owner is not { } owner || GrappleAnchors.Caller("GrappleAnchor.Move", Assembly.GetCallingAssembly()) != owner ||
-            !Entity.IsNone || owner.Unloading) return false;
+        if (Owner is not { } owner || !ModContext.TryCallerOrRetired("GrappleAnchor.Move", out var mod) ||
+            owner != mod || !Entity.IsNone || owner.Unloading) return false;
         Services.RequireTickThread("GrappleAnchor.Move");
         GrappleAnchors.Check(position);
         Position = position;
@@ -159,10 +158,9 @@ public sealed class GrappleAnchor : IDisposable
     }
 
     /// <summary>Ends this mod's point and releases everyone on it. Safe to repeat.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
     public void Dispose()
     {
-        if (Owner is not { } owner || GrappleAnchors.Caller("GrappleAnchor.Dispose", Assembly.GetCallingAssembly()) != owner) return;
+        if (Owner is not { } owner || !ModContext.TryCallerOrRetired("GrappleAnchor.Dispose", out var mod) || mod != owner) return;
         Services.RequireTickThread("GrappleAnchor.Dispose");
         GrappleAnchors.End(this, GrappleChangeKind.Removed);
     }
@@ -208,34 +206,34 @@ public static class GrappleAnchors
     internal static IAnchorWorld World = new LiveAnchorWorld();
 
     /// <summary>Adds a free point. Move it with the returned handle. The handler runs as your mod.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GrappleAnchor Add(WorldPosition position, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) =>
         Create(Assembly.GetCallingAssembly(), default, position, changed, options ?? new(), false);
 
     /// <summary>Follows a captured entity, a joint or a slot. Throws if the body has no current identity, or the joint or the
     /// slot's name cannot be found. A slot the body's animation has not placed yet is no error: read
     /// <see cref="GrappleAnchor.Live"/>.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GrappleAnchor Attach(EntityRef entity, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) =>
         Create(Assembly.GetCallingAssembly(), entity, default, changed, options ?? new(), true);
 
     /// <summary>A snapshot of your mod's active points, oldest first.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<GrappleAnchor> Own()
     {
-        if (Caller("GrappleAnchors.Own", Assembly.GetCallingAssembly()) is not { } mod) return [];
+        if (!ModContext.TryReader("GrappleAnchors.Own", Assembly.GetCallingAssembly(), out var mod) || mod is null) return [];
         Services.RequireTickThread("GrappleAnchors.Own");
         return Points.Where(a => a.Owner == mod).ToArray();
     }
 
     /// <summary>Whether this session's game supports moving points. Does not test equipment, aim or stamina.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool CanUse(EntityId player)
     {
+        if (!ModContext.TryReader("GrappleAnchors.CanUse", Assembly.GetCallingAssembly(), out _)) return false;
         Services.RequireTickThread("GrappleAnchors.CanUse");
         return player.IsPlayer && World.Session(player) != 0;
     }
-
-    internal static ModContext? Caller(string api, Assembly caller) => ModContext.CurrentMod ?? ModAttribution.Calling(api, caller);
 
     internal static bool Valid(WorldPosition p) => Fits(p.X) && Fits(p.Y) && Fits(p.Z);
     private static bool Fits(double x) => x >= int.MinValue && x < -(double)int.MinValue;
@@ -255,11 +253,12 @@ public static class GrappleAnchors
     private static GrappleAnchor Create(Assembly caller, EntityRef body, WorldPosition point, Action<GrappleChange> changed,
         GrappleAnchorOptions options, bool attach)
     {
-        ArgumentNullException.ThrowIfNull(changed);
+        if (!ModContext.TryCallerOrRetired(attach ? "GrappleAnchors.Attach" : "GrappleAnchors.Add", caller, out var owner, changed))
+            return new(0, null, body, point, options, null, null);
         Services.RequireTickThread("GrappleAnchors");
-        var owner = ModContext.CurrentMod ?? ModContext.OwnerOf(changed) ?? Caller(attach ? "GrappleAnchors.Attach" : "GrappleAnchors.Add", caller);
         if (owner is not { Alive: true, Unloading: false } || !Lifecycle.IsServerRunning)
             throw new InvalidOperationException("A grapple point needs a live mod and server world.");
+        ArgumentNullException.ThrowIfNull(changed);
         if (!double.IsFinite(options.Range) || options.Range <= 0 || options.Lifetime <= TimeSpan.Zero ||
             !double.IsFinite(options.ArrivalDistance) || options.ArrivalDistance <= 0 ||
             !float.IsFinite(options.Offset.X) || !float.IsFinite(options.Offset.Y) || !float.IsFinite(options.Offset.Z) ||

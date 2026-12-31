@@ -11,11 +11,11 @@
 //     growArrays still copies the last element; non-empty variant list with explicit {"count", "type"} preserves existing
 //     elements and appends zeroed typed elements; count==0 with non-zero rel; refusals for empty variant without type,
 //     unrelated type, unknown type, type on non-variant list, non-zero-init-safe struct, bad counts/keys).
-//  4. A placeholder perk taken over by its mod: written again in place, its spare room left alone.
+//  4. Clones whose resource another mod overrides, over several worlds of one process: the game's registries, the registry entry and the
+//     definition's fields on the same bytes; a placeholder's rebuild only in Kiln's own block, with its spare room left alone.
 //  5. "addEvents" on a sequence clone: events copied whole (strings too) from the base and from another sequence, in time order, with
 //     their own "fields"; the clone's "fields" paths still count the base's events; every copy of an event with an "eventGuid" has its own;
 //     "extend" grows the length; what is refused and what each refusal says.
-//  6. A sequence clone without "addEvents" is its base's bytes, its GUID and the spare room; one whose resource another mod overrides.
 #include <windows.h>
 
 #include <algorithm>
@@ -80,7 +80,6 @@ struct AssetKeyCmp {
 };
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>, AssetKeyCmp> game_res;
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::unique_ptr<std::vector<uint8_t>>, AssetKeyCmp> served_res;
-
 // Another mod's overrides: kiln.assets serves one in place of the resource made for its key, once that one is there.
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>, AssetKeyCmp> override_res;
 
@@ -92,6 +91,7 @@ std::map<KilnOwner, std::string> owner_labels = {
     {2, "gamedata definitions"},
     {10, "pack mod_a"},
     {11, "mod mod_a"},
+    {30, "kiln.gamedata placeholders"},
 };
 
 // The world's template infos, GUID -> data. RegisterTemplateInfo with force 0 leaves a GUID it has as it is (docs/re/gamedata.md).
@@ -193,6 +193,7 @@ TType t_jolt_setup, t_jolt_arr, t_collider_res_data, t_collider_res_arr, t_colli
 TType t_unsafe_kind, t_unsafe_struct, t_unsafe_arr, t_tag_list_comp;
 TType t_perk, t_sub_sequence, t_sub_sequence_arr, t_sequence;
 TType t_time, t_event, t_event_var, t_event_arr, t_hit_event, t_sfx_event;
+TType t_scale_comp, t_vfx_offset, t_vfx_comp;
 
 void reg_type(TType& t) { all_types.push_back(&t); }
 
@@ -319,6 +320,15 @@ void init_types() {
     t_tag_list_comp.hash = kc::fnv1a(t_tag_list_comp.name), t_tag_list_comp.inner_rec = rec(t_comp_base);
     t_tag_list_comp.fields = {{"ids", rec(t_u32_arr), 0}, {"unsafeItems", rec(t_unsafe_arr), 8}};
 
+    t_scale_comp.name = "keen::ecs::ScaleComponent", t_scale_comp.brief = "ScaleComponent", t_scale_comp.kind = K_STRUCT, t_scale_comp.size = 4,
+    t_scale_comp.hash = kc::fnv1a(t_scale_comp.name), t_scale_comp.inner_rec = rec(t_comp_base);
+    t_scale_comp.fields = {{"uniformScale", rec(t_f32), 0}};
+    t_vfx_offset.name = "keen::ecs::Offset", t_vfx_offset.brief = "Offset", t_vfx_offset.kind = K_STRUCT, t_vfx_offset.size = 28, t_vfx_offset.hash = kc::fnv1a(t_vfx_offset.name);
+    t_vfx_offset.fields = {{"worldOffset", rec(t_vec3), 0}, {"orientationOffset", rec(t_quat), 12}};
+    t_vfx_comp.name = "keen::ecs::VfxComponent", t_vfx_comp.brief = "VfxComponent", t_vfx_comp.kind = K_STRUCT, t_vfx_comp.size = 28,
+    t_vfx_comp.hash = kc::fnv1a(t_vfx_comp.name), t_vfx_comp.inner_rec = rec(t_comp_base);
+    t_vfx_comp.fields = {{"attachmentOffset", rec(t_vfx_offset), 0}};
+
     t_perk.name = "keen::Perk", t_perk.brief = "Perk", t_perk.kind = K_STRUCT, t_perk.size = 16, t_perk.hash = kc::fnv1a(t_perk.name);
     t_perk.fields = {{"debugName", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}, {"isSet", rec(t_bool), 12}};
     t_sub_sequence.name = "keen::actor::ActorSubSequenceResource", t_sub_sequence.brief = "ActorSubSequenceResource", t_sub_sequence.kind = K_STRUCT,
@@ -353,7 +363,8 @@ void init_types() {
                      &t_collider_res_data, &t_collider_res_arr, &t_collider_comp,
                      &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp,
                      &t_perk, &t_sub_sequence, &t_sub_sequence_arr, &t_sequence,
-                     &t_time, &t_event, &t_event_var, &t_event_arr, &t_hit_event, &t_sfx_event})
+                     &t_time, &t_event, &t_event_var, &t_event_arr, &t_hit_event, &t_sfx_event,
+                     &t_scale_comp, &t_vfx_offset, &t_vfx_comp})
         reg_type(*t);
 }
 
@@ -1331,6 +1342,9 @@ void test_copy_components() {
     }, &rc);
     check(rc != KILN_OK && bad_donor.value("error", "").find("No_Such_Template") != std::string::npos,
           "copyComponents refuses unknown donor template");
+    check(std::count_if(kc::g_warned.begin(), kc::g_warned.end(), [](const std::string& line) {
+              return line.find("clone Bad_Donor is not made:") != std::string::npos && line.find("No_Such_Template") != std::string::npos;
+          }) == 1, "a refused template copy logs its name and reason once");
 
     const auto bad_missing = define_tmpl({
         {"guid", "20000000-0000-4000-8000-000000000011"}, {"name", "Bad_MissingComp"}, {"base", "Base_Bare"},
@@ -1807,6 +1821,117 @@ void test_forward_template_refs() {
     check(cleared, "Seq_Seedling warnings cleared after forward reference resolved");
 }
 
+// The component types of a registered clone, in its order.
+std::vector<std::string> component_briefs(const GEntry& e) {
+    uintptr_t data = 0;
+    uint32_t count = 0;
+    std::vector<std::string> out;
+    if (!blob_array(e.addr + 8, &data, &count)) return out;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t h = 0, sz = 0;
+        uintptr_t p = 0;
+        const TType* t = blob_variant(data + i * 12, &h, &p, &sz) ? type_hash(h) : nullptr;
+        out.push_back(t ? t->brief : "?");
+    }
+    return out;
+}
+
+// A stand-in for a placed thing of a missing mod: the recorded components on the game's base, under the thing's own GUID.
+void test_missing_thing_stand_in() {
+    const std::vector<std::string> recorded = {"CurrentTransform", "TagListComponent"};
+    const auto stand_in = [&](const char* guid, const char* name) {
+        return kc::gjson({{"guid", guid}, {"name", name}, {"base", "Base_WithDestr"},
+                          {"placeholder", {{"mod", "gone"}, {"components", recorded}}}});
+    };
+    const auto own = [](const char* guid, const char* name) {
+        return kc::gjson({{"guid", guid}, {"name", name}, {"base", "Base_WithDestr"}});
+    };
+    const auto define_as = [](KilnOwner owner, const kc::gjson& def) {
+        std::string rep;
+        clones_define(owner, KILN_GD_TEMPLATES, def.dump(), false, "test", &rep);
+        return kc::gjson::parse(rep, nullptr, false);
+    };
+    const auto entry = [](const char* guid) {
+        uint8_t g[16];
+        kc::guid_parse(guid, g);
+        return greg(KILN_GD_TEMPLATES).get(kc::fnv1a(g, 16));
+    };
+
+    const char* gone = "80000000-0000-4000-8000-000000000001";
+    kc::gjson r = define_as(30, stand_in(gone, "gone.chest"));
+    check(r.value("ok", false) && r.value("state", "") == "placeholder", "a stand-in registers: " + r.dump());
+    check(entry(gone) && component_briefs(*entry(gone)) == recorded, "with exactly the recorded components, none of the base's others");
+    check(r["entry"]["definition"].value("removeComponents", kc::gjson::array()) == kc::gjson({"Destructible"}),
+          "and its definition says so for clients: " + r.dump());
+
+    // the mod comes back while the game runs: what stands there was built from the stand-in, which stays
+    r = define_as(11, own(gone, "gone.chest"));
+    check(r.value("ok", false) && r.value("state", "") == "placeholder", "a later definition waits for the next start: " + r.dump());
+    check(entry(gone) && component_briefs(*entry(gone)) == recorded, "nothing is swapped under what stands in the world");
+
+    // a definition its mod's error refused is not in the game: the stand-in takes its place
+    const char* refused = "80000000-0000-4000-8000-000000000002";
+    kc::gjson bad = own(refused, "gone.refused");
+    bad["addComponents"] = {"NoSuchComponent"};
+    r = define_as(11, bad);
+    check(!r.value("ok", true), "setup: the mod's definition is refused");
+    r = define_as(30, stand_in(refused, "gone.refused"));
+    check(r.value("ok", false) && r.value("state", "") == "placeholder" && entry(refused) && component_briefs(*entry(refused)) == recorded,
+          "a refused definition counts as missing: " + r.dump());
+
+    // one the mod defines itself needs none
+    const char* there = "80000000-0000-4000-8000-000000000003";
+    define_as(11, own(there, "here.chest"));
+    r = define_as(30, stand_in(there, "here.chest"));
+    check(r.value("state", "") == "defined" && entry(there) && component_briefs(*entry(there)).size() == 2 &&
+          component_briefs(*entry(there))[1] == "Destructible", "the mod's own stays as it is: " + r.dump());
+
+    // the last places of the template table are left to mods that are loaded
+    const uint64_t count = fake::tstorage.count;
+    fake::tstorage.count = fake::tstorage.cap - kStandInReserve;
+    const char* full = "80000000-0000-4000-8000-000000000004";
+    r = define_as(30, stand_in(full, "gone.full"));
+    check(!r.value("ok", true) && r.value("error", "").find("kept for mods that are loaded") != std::string::npos,
+          "no stand-in takes a reserved place: " + r.dump());
+    r = define_as(11, own("80000000-0000-4000-8000-000000000005", "here.late"));
+    check(r.value("ok", false), "a loaded mod's definition does: " + r.dump());
+    // the room is kept for just this: the refused stand-in is not in the game, so nothing keeps its own mod out
+    kc::gjson late = own(full, "gone.full");
+    late["base"] = "Base_Bare";  // (the mod may build it on another template than the record says)
+    r = define_as(11, late);
+    check(r.value("ok", false) && r.value("state", "") == "restored" && entry(full) &&
+          component_briefs(*entry(full)) == std::vector<std::string>{"CurrentTransform"}, "so does the refused stand-in's own mod: " + r.dump());
+
+    // a table with no place at all refuses the mod's own, and the stand-in for it with it: the mod's definition stays, so the
+    // next place (a world loaded again has the larger table) is for that one
+    const char* waits = "80000000-0000-4000-8000-000000000008";
+    fake::tstorage.count = fake::tstorage.cap;
+    r = define_as(11, own(waits, "here.waits"));
+    check(!r.value("ok", true) && r.value("error", "").find("table is full") != std::string::npos, "setup: a full table refuses it: " + r.dump());
+    r = define_as(30, stand_in(waits, "here.waits"));
+    check(!r.value("ok", true) && r.value("error", "").find("kept for mods that are loaded") != std::string::npos,
+          "and the stand-in for it: " + r.dump());
+    fake::tstorage.count = count;
+    r = define_as(11, own(waits, "here.waits"));
+    check(r.value("ok", false) && r.value("state", "") == "unchanged" && entry(waits) && component_briefs(*entry(waits)).size() == 2,
+          "the stand-in did not take the place of the mod's definition: " + r.dump());
+
+    // a component the base has not got starts as zeros: a scale and a rotation of zeros would show nothing
+    const char* scaled = "80000000-0000-4000-8000-000000000006";
+    kc::gjson with = stand_in(scaled, "gone.scaled");
+    with["placeholder"]["components"] = {"CurrentTransform", "ScaleComponent", "VfxComponent"};
+    r = define_as(30, with);
+    float scale = 0, w = 0, x = 1;
+    check(r.value("ok", false) && entry(scaled) && read_field(*entry(scaled), "ScaleComponent.uniformScale", &scale) && scale == 1 &&
+          read_field(*entry(scaled), "VfxComponent.attachmentOffset.orientationOffset.w", &w) && w == 1 &&
+          read_field(*entry(scaled), "VfxComponent.attachmentOffset.orientationOffset.x", &x) && x == 0,
+          "an added component has a scale of 1 and no rotation: " + r.dump());
+    check(r["entry"]["definition"].value("fields", kc::gjson::object()).value("ScaleComponent.uniformScale", 0) == 1, "clients get the same: " + r.dump());
+    const char* plain = "80000000-0000-4000-8000-000000000007";
+    r = define_as(30, stand_in(plain, "gone.plain"));
+    check(r.value("ok", false) && !r["entry"]["definition"].contains("fields"), "one without them gets no fields of Kiln's: " + r.dump());
+}
+
 void test_blocks_owner_base_resolution_and_remove_components() {
     // Register blocks:<mod> and blocks:<mod>:kind:<plan> owners (matching Kiln.Blocks BlockJson / KindApply).
     fake::owner_labels[20] = "blocks:living-larder";
@@ -1925,105 +2050,6 @@ void test_blocks_owner_base_resolution_and_remove_components() {
     }
 }
 
-// A mod that comes back takes its perk over from the placeholder: the record is written again in the block the game has.
-void test_placeholder_taken_over() {
-    std::printf("-- test_placeholder_taken_over\n");
-    const auto key = [](const char* guid) {
-        std::array<uint8_t, 16> g{};
-        kc::guid_parse(guid, g.data());
-        return std::make_pair(g, fake::t_perk.hash);
-    };
-    const char *base = "10000000-0000-4000-8000-000000000021", *plain = "70000000-0000-4000-8000-000000000011";
-    fake::game_res[key(base)] = fake::make_perk("Base_Perk", 1);
-    fake::perk_map = std::make_unique<fake::GameMap>();
-    g_perk_maps.push_back({fake::world_ptr, fake::perk_map->at()});
-    GRegistry& P = greg(KILN_GD_PERKS);
-    P.section = KILN_GD_PERKS, P.type = &fake::t_perk, P.available = true;
-    GEntry e;
-    e.name = "Base_Perk", e.id = kc::fnv1a(key(base).first.data(), 16), e.addr = reinterpret_cast<uintptr_t>(fake::game_res.at(key(base)).data());
-    kc::guid_parse(base, e.guid);
-    P.add(std::move(e));
-
-    std::string rep;
-    const auto define = [&](bool placeholder) {
-        kc::gjson def = {{"guid", plain}, {"name", "Perk_Gone_A"}, {"base", "Base_Perk"}};
-        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
-        return clones_define(10, KILN_GD_PERKS, def.dump(), false, "content/test.json", &rep);
-    };
-    const auto is_set = [&] {
-        uint8_t v = 0xff;
-        kc::rd(fake::perk_map->find(kc::fnv1a(key(plain).first.data(), 16)) + 12, &v, 1);
-        return v;
-    };
-    check(define(true) == KILN_OK && is_set() == 0, "setup: a placeholder " + rep);
-    std::vector<uint8_t>& block = *fake::served_res.at(key(plain));
-    block[block.size() - kCloneRoom + 64] = 0xAB;  // a list near memory placed in the spare room
-    check(define(false) == KILN_OK && is_set() == 1, "the mod's record is back " + rep);
-    check(block[block.size() - kCloneRoom + 64] == 0xAB, "and what near memory placed in the block's spare room is still there");
-}
-
-KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error = nullptr);
-
-// The mod is there and the world refused its perk (a mistake in its pack): what names the perk still finds a stand-in, and the
-// mod's own takes it back once it is right. With no stand-in possible either, the listing keeps the mod's own reason.
-void test_placeholder_for_a_refused_perk() {
-    std::printf("-- test_placeholder_for_a_refused_perk\n");
-    const char* guid = "70000000-0000-4000-8000-000000000015";
-    const auto define = [&](const char* name, const char* base, bool placeholder, std::string* error) {
-        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", base}};
-        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
-        return define_any(KILN_GD_PERKS, def, error);
-    };
-    const auto entry = [&] {
-        for (const auto& row : kc::gjson::parse(kc::gd::clones_json()))
-            if (row.value("guid", "") == guid) return row;
-        return kc::gjson::object();
-    };
-    uint8_t g[16];
-    kc::guid_parse(guid, g);
-    const uint32_t id = kc::fnv1a(g, 16);
-    std::string error;
-    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && error.find("unknown base perk") != std::string::npos,
-          "setup: the world refuses the mod's perk: " + error);
-    check(fake::perk_map->find(id) == 0, "setup: the game has no perk under its id");
-    check(define("Perk_Refused", "No_Such_Perk", true, &error) != KILN_OK && !entry().value("placeholder", true) &&
-              entry().value("state", "") == "error" && entry().value("error", "").find("unknown base perk") != std::string::npos,
-          "a stand-in the world refuses as well leaves the mod's definition listed with its reason: " + entry().dump());
-    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && fake::perk_map->find(id) != 0, "a stand-in takes its place " + error);
-    check(entry().value("placeholder", false) && entry().value("state", "") == "registered", "and is listed as one: " + entry().dump());
-    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && fake::perk_map->find(id) != 0 && entry().value("placeholder", false),
-          "the same mistake again leaves the stand-in: " + error);
-    check(define("Perk_Refused", "Base_Perk", false, &error) == KILN_OK && !entry().value("placeholder", true) &&
-              entry().value("state", "") == "registered" && fake::perk_map->find(id) != 0,
-          "the mod's own takes its id back once it is right: " + error + entry().dump());
-    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && !entry().value("placeholder", true), "and needs no stand-in then");
-}
-
-// Two mods' perks whose GUIDs have one hash, which is the id in the game's list: the first stays there, the second is refused
-// with both names, and what is defined after it still loads. The first defined again is still its own.
-void test_perk_id_of_another() {
-    std::printf("-- test_perk_id_of_another\n");
-    const char *first = "0a78e813-b3c8-0447-b41f-976c9df27190", *second = "a2033f18-a558-a186-76fa-a20008fe3de0";
-    uint8_t a[16], b[16];
-    kc::guid_parse(first, a), kc::guid_parse(second, b);
-    const uint32_t id = kc::fnv1a(a, 16);
-    check(id == kc::fnv1a(b, 16), "setup: one hash for the two GUIDs");
-    std::string rep;
-    const auto define = [&](KilnOwner owner, const char* guid, const char* name) {
-        return clones_define(owner, KILN_GD_PERKS, kc::gjson({{"guid", guid}, {"name", name}, {"base", "Base_Perk"}}).dump(), false,
-                             "content/test.json", &rep);
-    };
-    check(define(10, first, "Perk_First") == KILN_OK, "setup: the first perk " + rep);
-    const uintptr_t held = fake::perk_map->find(id);
-    check(held != 0, "setup: the game's list has it");
-    check(define(11, second, "Perk_Second") != KILN_OK && rep.find("perk Perk_Second (") != std::string::npos &&
-              rep.find("already perk Perk_First's (") != std::string::npos,
-          "the second is refused and both are named: " + rep);
-    check(fake::perk_map->find(id) == held, "the first is still the one in the game's list");
-    check(define(11, "70000000-0000-4000-8000-000000000031", "Perk_Third") == KILN_OK, "the mod's next perk loads " + rep);
-    check(define(10, first, "Perk_First") == KILN_OK && fake::perk_map->find(id) == held, "the first defined again is its own " + rep);
-}
-
 void test_span_arena_runtime_clone_refusal() {
     std::printf("-- test_span_arena_runtime_clone_refusal (#272)\n");
     const uint64_t reg_before = fake::tstorage.count;
@@ -2051,17 +2077,42 @@ void test_span_arena_runtime_clone_refusal() {
     check(fake::tstorage.count == reg_before + 1, "RegisterTemplateInfo runs once headroom is restored");
 }
 
+// A mod's override of a clone's resource, put before the clone is made: the clone is what that mod serves, and its block, which has
+// no spare room of Kiln's at its end, is not handed out as free memory.
+void test_clone_with_an_override_waiting() {
+    std::printf("-- test_clone_with_an_override_waiting\n");
+    const char* guid = "60000000-0000-4000-8000-000000000009";
+    std::array<uint8_t, 16> g{};
+    kc::guid_parse(guid, g.data());
+    auto& over = fake::override_res[{g, fake::t_template.hash}] = fake::make_template("By_Another_Mod", {{&fake::t_current_transform, {}, nullptr}});
+    const std::vector<uint8_t> before = over;
+    check(over.size() < kCloneRoom, "setup: the override is smaller than a clone's spare room");
+    fake::last_near_room_addr = 0, fake::last_near_room_size = 0;
+    KilnResult rc = KILN_OK;
+    const auto r = define_tmpl({{"guid", guid}, {"name", "Clone_Overridden"}, {"base", "Base_Bare"}}, &rc);
+    const GEntry* e = greg(KILN_GD_TEMPLATES).lookup("Clone_Overridden");
+    check(rc == KILN_OK && r.value("ok", false) && e && e->addr == reinterpret_cast<uintptr_t>(over.data()), "the clone is the other mod's override: " + r.dump());
+    check(!fake::last_near_room_addr && !fake::last_near_room_size && over == before, "and nothing of that override's block is free room");
+}
+
+// ---- several worlds of one process ----------------------------------------------------------------------------------------------------
 using ResKey = std::pair<std::array<uint8_t, 16>, uint32_t>;
 ResKey res_key(const char* guid, const TType& t) {
     ResKey k{{}, t.hash};
     kc::guid_parse(guid, k.first.data());
     return k;
 }
-KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error) {
-    std::string rep;
-    const KilnResult rc = clones_define(10, section, def.dump(), false, "content/test.json", &rep);
-    if (error) *error = kc::gjson::parse(rep, nullptr, false).value("error", "");
-    return rc;
+uint32_t id_of(const char* guid) { return kc::fnv1a(res_key(guid, fake::t_perk).first.data(), 16); }
+uintptr_t served_at(const char* guid, const TType& t) { return res_data(res_key(guid, t).first.data(), t.hash); }
+
+// Another mod's override comes and goes. kiln.assets frees no bytes it served, so the ones that went stay readable.
+void drop_override(const char* guid, const TType& t) {
+    static std::vector<decltype(fake::override_res)::node_type> gone;
+    if (auto n = fake::override_res.extract(res_key(guid, t))) gone.push_back(std::move(n));
+}
+std::vector<uint8_t>& put_override(const char* guid, const TType& t, std::vector<uint8_t> bytes) {
+    drop_override(guid, t);
+    return fake::override_res[res_key(guid, t)] = std::move(bytes);
 }
 
 // The world ends (every changed byte goes back, content.cpp world_reset) and the next one begins: the game's own start reads what is served
@@ -2110,6 +2161,233 @@ void register_all() {
     std::lock_guard l1(kc::store_mutex());
     std::lock_guard lock(g_mu);
     for (Def& d : g_defs) register_def(d, fake::world_ptr);
+}
+
+struct Subject {
+    uint32_t section;
+    const char *guid, *name;
+};
+const TType& resource_of(const Subject& s) {
+    return s.section == KILN_GD_TEMPLATES ? fake::t_template : s.section == KILN_GD_PERKS ? fake::t_perk : fake::t_sequence;
+}
+uintptr_t game_has(const Subject& s) {
+    if (s.section == KILN_GD_PERKS) return fake::perk_map->find(id_of(s.guid));
+    if (s.section == KILN_GD_SEQUENCES) return fake::sequence_map->find(id_of(s.guid));
+    const auto it = fake::infos.find(res_key(s.guid, fake::t_template).first);
+    return it == fake::infos.end() ? 0 : it->second;
+}
+// The value the definition sets, read from the bytes the game has.
+uint32_t game_value(const Subject& s) {
+    uintptr_t at = game_has(s);
+    uint32_t v = 0, n = 0;
+    if (!at) return 0;
+    if (s.section == KILN_GD_TEMPLATES) {
+        GEntry e;
+        e.addr = at;
+        return read_field(e, "Destructible.maxHealth", &v) ? v : 0;
+    }
+    if (s.section == KILN_GD_SEQUENCES && !blob_array(at + 16, &at, &n)) return 0;
+    return kc::rd(at + 8, &v, 4) ? v : 0;
+}
+void check_in_game(const Subject& s, const std::string& when) {
+    const std::string who = std::string(s.name) + ", " + when + ": ";
+    const auto d = find_def(res_key(s.guid, resource_of(s)).first.data());
+    check(d != g_defs.end() && d->state == "registered", who + "registered" + (d != g_defs.end() ? " (" + d->problem + ")" : ""));
+    check(game_has(s) == served_at(s.guid, resource_of(s)), who + "the game has the bytes kiln.assets serves");
+    check(d != g_defs.end() && d->data == game_has(s), who + "and Kiln knows them as the clone's");
+    check(game_value(s) == 7, who + "the definition's value is in the bytes the game has, not " + std::to_string(game_value(s)));
+    check(greg(s.section).lookup(s.name) == greg(s.section).get(id_of(s.guid)), who + "found by its name");
+}
+
+KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error = nullptr) {
+    std::string rep;
+    const KilnResult rc = clones_define(10, section, def.dump(), false, "content/test.json", &rep);
+    if (error) *error = kc::gjson::parse(rep, nullptr, false).value("error", "");
+    return rc;
+}
+std::vector<uint8_t> other_mods(const Subject& s) {
+    if (s.section == KILN_GD_PERKS) return fake::make_perk("By_Another_Mod", 3);
+    if (s.section == KILN_GD_SEQUENCES) return fake::make_sequence(s.guid, "By_Another_Mod", 3);
+    return fake::make_template("By_Another_Mod", {{&fake::t_current_transform, {}, nullptr}, {&fake::t_destructible, {}, nullptr}});
+}
+
+const char* kBasePerkGuid = "10000000-0000-4000-8000-000000000021";
+const char* kBaseSequenceGuid = "10000000-0000-4000-8000-000000000022";
+
+// A host's second world in one process, after another mod's override of a clone came or went: the game gets the bytes that are served now, with
+// the definition's fields in them.
+void test_overrides_between_worlds() {
+    std::printf("-- test_overrides_between_worlds\n");
+    fake::game_res[res_key(kBasePerkGuid, fake::t_perk)] = fake::make_perk("Base_Perk", 1);
+    fake::game_res[res_key(kBaseSequenceGuid, fake::t_sequence)] = fake::make_sequence(kBaseSequenceGuid, "Base_Sequence", 1);
+    next_world_listed(), register_all();
+
+    const Subject later[] = {{KILN_GD_TEMPLATES, "70000000-0000-4000-8000-000000000001", "Later_Template"},
+                             {KILN_GD_PERKS, "70000000-0000-4000-8000-000000000002", "Later_Perk"},
+                             {KILN_GD_SEQUENCES, "70000000-0000-4000-8000-000000000003", "Later_Sequence"}};
+    const Subject waiting[] = {{KILN_GD_TEMPLATES, "70000000-0000-4000-8000-000000000004", "Waiting_Template"},
+                               {KILN_GD_PERKS, "70000000-0000-4000-8000-000000000005", "Waiting_Perk"},
+                               {KILN_GD_SEQUENCES, "70000000-0000-4000-8000-000000000006", "Waiting_Sequence"}};
+    for (const Subject& s : waiting) put_override(s.guid, resource_of(s), other_mods(s));
+    const auto define = [](const Subject& s) {
+        const char* base = s.section == KILN_GD_TEMPLATES ? "Base_WithDestr" : s.section == KILN_GD_PERKS ? "Base_Perk" : "Base_Sequence";
+        const char* field = s.section == KILN_GD_TEMPLATES ? "Destructible.maxHealth" : "power";
+        std::string error;
+        const KilnResult rc = define_any(s.section, {{"guid", s.guid}, {"name", s.name}, {"base", base}, {"fields", {{field, 7}}}}, &error);
+        check(rc == KILN_OK, std::string("setup: ") + s.name + " " + error);
+        check_in_game(s, "first world");
+    };
+    for (const Subject& s : later) define(s);
+    for (const Subject& s : waiting) define(s);
+
+    for (const Subject& s : later) put_override(s.guid, resource_of(s), other_mods(s));
+    for (const Subject& s : waiting) drop_override(s.guid, resource_of(s));
+    next_world_listed(), register_all();
+    for (const Subject& s : later) check_in_game(s, "an override came before the second world");
+    for (const Subject& s : waiting) check_in_game(s, "its override went before the second world");
+
+    for (const Subject& s : later) drop_override(s.guid, resource_of(s));
+    next_world_listed(), register_all();
+    for (const Subject& s : later) check_in_game(s, "the override went before the third world");
+
+    // A hosted client's step between the listing and the clone's turn gives its world the earlier bytes; the next step the new ones.
+    const Subject& s = later[2];
+    put_override(s.guid, resource_of(s), other_mods(s));
+    next_world_listed();
+    fake::GameMap client;
+    const uintptr_t client_world = 2;
+    g_seq_maps.push_back({client_world, client.at()});
+    Def& d = *find_def(res_key(s.guid, fake::t_sequence).first.data());
+    check(ensure_seq(d, client_world), "setup: the client's step before the clone's turn");
+    register_all();
+    check(ensure_seq(d, client_world) && client.find(id_of(s.guid)) == served_at(s.guid, fake::t_sequence), "the hosted client has the bytes that are served");
+
+    // The same step when the override that went had another sequence's GUID in its bytes (a copied file): what the client holds
+    // was served for this sequence, so it is no other sequence with this id.
+    put_override(s.guid, resource_of(s), fake::make_sequence(kBaseSequenceGuid, "By_Another_Mod", 3));
+    next_world_listed(), register_all();
+    drop_override(s.guid, resource_of(s));
+    next_world_listed();
+    fake::GameMap next_client;
+    std::erase_if(g_seq_maps, [&](const IdMap& m) { return m.world == client_world; });
+    g_seq_maps.push_back({client_world, next_client.at()});
+    check(ensure_seq(d, client_world), "setup: the client's step before the clone's turn, with the override that went");
+    register_all();
+    check(ensure_seq(d, client_world) && next_client.find(id_of(s.guid)) == served_at(s.guid, fake::t_sequence),
+          "the hosted client has the sequence's own bytes again: " + d.problem);
+    std::erase_if(g_seq_maps, [&](const IdMap& m) { return m.world == client_world; });
+}
+
+// A mod that comes back takes its perk over from the placeholder: the record is written again in Kiln's own block, never in another mod's.
+// The mod is there and the world refused its perk (a mistake in its pack): what names the perk still finds a stand-in, and the
+// mod's own takes it back once it is right. With no stand-in possible either, the listing keeps the mod's own reason.
+void test_placeholder_for_a_refused_perk() {
+    std::printf("-- test_placeholder_for_a_refused_perk\n");
+    const char* guid = "70000000-0000-4000-8000-000000000015";
+    const auto define = [&](const char* name, const char* base, bool placeholder, std::string* error) {
+        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", base}};
+        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
+        return define_any(KILN_GD_PERKS, def, error);
+    };
+    const auto entry = [&] {
+        for (const auto& row : kc::gjson::parse(clones_json()))
+            if (row.value("guid", "") == guid) return row;
+        return kc::gjson::object();
+    };
+    uint8_t g[16];
+    kc::guid_parse(guid, g);
+    const uint32_t id = kc::fnv1a(g, 16);
+    std::string error;
+    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && error.find("unknown base perk") != std::string::npos,
+          "setup: the world refuses the mod's perk: " + error);
+    check(fake::perk_map->find(id) == 0, "setup: the game has no perk under its id");
+    check(define("Perk_Refused", "No_Such_Perk", true, &error) != KILN_OK && !entry().value("placeholder", true) &&
+              entry().value("state", "") == "error" && entry().value("error", "").find("unknown base perk") != std::string::npos,
+          "a stand-in the world refuses as well leaves the mod's definition listed with its reason: " + entry().dump());
+    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && fake::perk_map->find(id) != 0, "a stand-in takes its place " + error);
+    check(entry().value("placeholder", false) && entry().value("state", "") == "registered", "and is listed as one: " + entry().dump());
+    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && fake::perk_map->find(id) != 0 && entry().value("placeholder", false),
+          "the same mistake again leaves the stand-in: " + error);
+    check(define("Perk_Refused", "Base_Perk", false, &error) == KILN_OK && !entry().value("placeholder", true) &&
+              entry().value("state", "") == "registered" && fake::perk_map->find(id) != 0,
+          "the mod's own takes its id back once it is right: " + error + entry().dump());
+    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && !entry().value("placeholder", true), "and needs no stand-in then");
+}
+
+void test_placeholder_taken_over() {
+    std::printf("-- test_placeholder_taken_over\n");
+    const auto define = [](const char* guid, const char* name, bool placeholder, std::string* error) {
+        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", "Base_Perk"}};
+        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
+        return define_any(KILN_GD_PERKS, def, error);
+    };
+    const auto is_set = [](const char* guid) {
+        uint8_t v = 0xff;
+        kc::rd(game_has({KILN_GD_PERKS, guid, ""}) + 12, &v, 1);
+        return v;
+    };
+    std::string error;
+
+    const char* plain = "70000000-0000-4000-8000-000000000011";
+    check(define(plain, "Perk_Gone_A", true, &error) == KILN_OK && is_set(plain) == 0, "setup: a placeholder " + error);
+    std::vector<uint8_t>& block = *fake::served_res.at(res_key(plain, fake::t_perk));
+    block[block.size() - kCloneRoom + 64] = 0xAB;  // a list near memory placed in the spare room
+    check(define(plain, "Perk_Gone_A", false, &error) == KILN_OK && is_set(plain) == 1, "the mod's record is back " + error);
+    check(block[block.size() - kCloneRoom + 64] == 0xAB, "and what near memory placed in the block's spare room is still there");
+
+    const char* overridden = "70000000-0000-4000-8000-000000000012";
+    check(define(overridden, "Perk_Gone_B", true, &error) == KILN_OK && is_set(overridden) == 0, "setup: a second placeholder " + error);
+    const auto& came = put_override(overridden, fake::t_perk, fake::make_perk("By_Another_Mod", 3));
+    const std::vector<uint8_t> came_before = came;
+    check(define(overridden, "Perk_Gone_B", false, &error) == KILN_OK && is_set(overridden) == 1,
+          "the mod's record is back in the block the game has, with an override served since " + error);
+    check(came == came_before, "and that override is as its mod put it");
+
+    // The other mod's override is a changed dump of such a record, so it has the size of the rebuilt one.
+    std::vector<uint8_t> dump = block;
+    dump[8] = 3;
+    const char* followed = "70000000-0000-4000-8000-000000000014";
+    check(define(followed, "Perk_Gone_D", true, &error) == KILN_OK && is_set(followed) == 0, "setup: a third placeholder " + error);
+    const auto& next = put_override(followed, fake::t_perk, dump);
+    next_world_listed(), register_all();
+    check(game_has({KILN_GD_PERKS, followed, ""}) == reinterpret_cast<uintptr_t>(next.data()), "setup: the next world has the override");
+    check(define(followed, "Perk_Gone_D", false, &error) == KILN_OK && next == dump, "a mod that is back then leaves the override as it is " + error);
+    drop_override(followed, fake::t_perk);
+    next_world_listed(), register_all();
+    check(is_set(followed) == 1, "and has its own record once the override is gone");
+
+    const char* waited = "70000000-0000-4000-8000-000000000013";
+    const auto& over = put_override(waited, fake::t_perk, dump);
+    check(define(waited, "Perk_Gone_C", true, &error) == KILN_OK && game_has({KILN_GD_PERKS, waited, ""}) == reinterpret_cast<uintptr_t>(over.data()),
+          "setup: a placeholder whose override waited " + error);
+    const KilnResult rc = define(waited, "Perk_Gone_C", false, &error);
+    check(over == dump, "the other mod's bytes are not written over");
+    check(rc != KILN_OK && error.find("restart the server") != std::string::npos, "and the answer says what helps: " + error);
+}
+
+// Two mods' perks whose GUIDs have one hash, which is the id in the game's list: the first stays there, the second is refused
+// with both names, and what is defined after it still loads. The first defined again is still its own.
+void test_perk_id_of_another() {
+    std::printf("-- test_perk_id_of_another\n");
+    const char *first = "0a78e813-b3c8-0447-b41f-976c9df27190", *second = "a2033f18-a558-a186-76fa-a20008fe3de0";
+    uint8_t a[16], b[16];
+    kc::guid_parse(first, a), kc::guid_parse(second, b);
+    const uint32_t id = kc::fnv1a(a, 16);
+    check(id == kc::fnv1a(b, 16), "setup: one hash for the two GUIDs");
+    std::string rep;
+    const auto define = [&](KilnOwner owner, const char* guid, const char* name) {
+        return clones_define(owner, KILN_GD_PERKS, kc::gjson({{"guid", guid}, {"name", name}, {"base", "Base_Perk"}}).dump(), false,
+                             "content/test.json", &rep);
+    };
+    check(define(10, first, "Perk_First") == KILN_OK, "setup: the first perk " + rep);
+    const uintptr_t held = fake::perk_map->find(id);
+    check(held != 0, "setup: the game's list has it");
+    check(define(11, second, "Perk_Second") != KILN_OK && rep.find("perk Perk_Second (") != std::string::npos &&
+              rep.find("already perk Perk_First's (") != std::string::npos,
+          "the second is refused and both are named: " + rep);
+    check(fake::perk_map->find(id) == held, "the first is still the one in the game's list");
+    check(define(11, "70000000-0000-4000-8000-000000000031", "Perk_Third") == KILN_OK, "the mod's next perk loads " + rep);
+    check(define(10, first, "Perk_First") == KILN_OK && fake::perk_map->find(id) == held, "the first defined again is its own " + rep);
 }
 
 // "stripCombatColliders": true clears only the Combat bit from combinedFlags.isA and dataArray[*].flags.isA across
@@ -2213,7 +2491,7 @@ void test_strip_combat_colliders() {
         return cnt;
     };
 
-    // Provide ready kiln.world (write_other), kiln.spawn (components), and kiln.creatures tables for positive cases.
+    // Provide ready kiln.world (write_other), kiln.spawn (components), and 1.0 kiln.creatures tables for positive cases.
     static KilnWorldApi s_world_ok{};
     s_world_ok.header = {sizeof(KilnWorldApi), 1};
     s_world_ok.capabilities = []() -> uint32_t { return KILN_WORLD_CAP_WRITE_OTHER; };
@@ -2313,7 +2591,7 @@ void test_strip_combat_colliders() {
         check(read_u8_field(kFallbackGuid, pfx + ".dataArray[0].enabled") == 1u, "fallback combat shape stays enabled");
     }
 
-    // 3. When kiln.world is absent, lacks KILN_WORLD_CAP_WRITE_OTHER, or kiln.creatures is absent / older without the
+    // 3. When kiln.world is absent, lacks KILN_WORLD_CAP_WRITE_OTHER, or kiln.creatures is absent / older without 1.0
     // hit_shapes rows, stripCombatColliders must keep parent root Combat colliders intact.
     kc::g_fake_api.service = prev_svc;  // both kiln.world and kiln.creatures absent on server
     const char* kNoServicesGuid = "70000000-0000-4000-8000-000000000096";
@@ -2349,7 +2627,7 @@ void test_strip_combat_colliders() {
     };
     const char* kOldCreaturesGuid = "70000000-0000-4000-8000-000000000095";
     check(define_any(KILN_GD_TEMPLATES, {{"guid", kOldCreaturesGuid}, {"name", "OldCreatures_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
-          "define clone when kiln.creatures lacks the hit shapes rows: " + err);
+          "define clone when kiln.creatures lacks 1.0 hit shapes rows: " + err);
     check(read_u32_field(kOldCreaturesGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
           "old kiln.creatures table keeps root Combat colliders");
 
@@ -2777,10 +3055,13 @@ int main() {
     test_empty_grow_arrays();
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
+    test_missing_thing_stand_in();
+    test_span_arena_runtime_clone_refusal();
+    test_clone_with_an_override_waiting();
+    test_overrides_between_worlds();
     test_placeholder_taken_over();
     test_placeholder_for_a_refused_perk();
     test_perk_id_of_another();
-    test_span_arena_runtime_clone_refusal();
     test_strip_combat_colliders();
     test_added_events();
     test_event_numbers_after_a_move();

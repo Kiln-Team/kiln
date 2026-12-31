@@ -318,8 +318,10 @@ public static unsafe class UnlimitedFlightScenario
         {
             _hooks = hooks; _host = host.Value; _session = host.IsNone ? (uint)ClientState.DedicatedServer : (uint)state;
             _serverFlags = _localFlags = _sentFlags = 0;
-            var rules = (RulesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(RulesNative.Table));
-            rules->Set = &Set; rules->Clear = &Clear; rules->GetStatus = &Status; rules->SetLocal = &Local;
+            var rules = (RulesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(RulesNative.LandingTable));
+            rules->Header.Size = (uint)sizeof(RulesNative.LandingTable);
+            ((RulesNative.LandingTable*)rules)->SetBy = &Set;
+            rules->Clear = &Clear; rules->GetStatus = &Status; rules->SetLocal = &Local;
             Replace(typeof(RulesNative), "_t", rules);
             var client = (nint*)NativeMemory.AllocZeroed(256);
             for (var i = 1; i < 8; i++) client[i] = (nint)(delegate* unmanaged[Cdecl]<int>)&NetOk;
@@ -352,7 +354,7 @@ public static unsafe class UnlimitedFlightScenario
             if (channel)
             {
                 ((Dictionary<string, string>)typeof(NetPeer).GetField("Declared", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(p)!)[RulesApi.ChannelName] = RulesNet.ChannelVersion;
-                _engine.GetMethod("RemapServerChannels", PrivateStatic)!.Invoke(null, [p, true]);
+                RulesNetTests.DeliverTable(p);
             }
             _engine.GetField("_serverSnapshot", PrivateStatic)!.SetValue(null, new[] { p });
             _peers.Add(p);
@@ -376,7 +378,7 @@ public static unsafe class UnlimitedFlightScenario
             return 0;
         }
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-        private static int Set(uint entity, RulesNative.Player* p) { _serverFlags = p == null ? 0 : p->Flags; return 0; }
+        private static int Set(ulong owner, uint entity, RulesNative.Player* p) { _serverFlags = p == null ? 0 : p->Flags; return 0; }
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static void Clear() { }
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

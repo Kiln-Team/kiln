@@ -5,7 +5,6 @@
 // "# Show raw ID" reveals the record's place and the registry's own sentence. The rail's number is how many records
 // overlap. The report is read on a worker (kiln.registry report_json, else kiln/state/registry.json), at most every few
 // seconds. Without kiln.ui.widgets today's note shows instead. Render thread only (apart from the worker's read).
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 
@@ -57,7 +56,7 @@ internal sealed class PageConflicts : IKilnPage
         _readAt = now;
         // the mods' names now (the catalog's snapshot is the render thread's), for the worker
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).Mods) names.TryAdd(m.Id, m.Name);
+        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).AllParts()) names.TryAdd(m.Id, m.Name);
         ThreadPool.UnsafeQueueUserWorkItem(_ =>
         {
             try

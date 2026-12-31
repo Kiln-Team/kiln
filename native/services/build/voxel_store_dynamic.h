@@ -54,28 +54,30 @@ inline constexpr uint32_t kVanillaEnvelopeChunks = 30000u;
 inline constexpr uint32_t kVanillaEnvelopeEarlyChunks = 25000u;
 inline constexpr uint64_t kVanillaEnvelopePhysicalBytes = 32ULL * kMiB;
 
-// A hosted game holds six tracked stores at once (server and client, Solid and Fog, plus since 0.2.0-dev.33.17 the
-// server's water heap and the host's own water display heap), and a world switch can hold the next world's six before
-// the last world's close frees theirs. The first 20 places are always there and a 21st store adds 20 more (SlotTable). A
-// store past the last place is left at its stock size. A lookup stops at its own slot (taken lowest first), so unused
-// slots cost the hot path nothing.
+// A hosted game holds up to nine tracked stores at once (server and client, Solid and Fog, plus since 0.2.0-dev.33.17 the
+// server's water heap and the host's own water display heap; since 1.0 up to three heaps of animated bodies when a mod
+// needs them), and a world switch can hold the next world's nine before the last world's close frees theirs. The first 20
+// places are always there and a 21st store adds 20 more (SlotTable). A store past the last place is left at its stock size.
+// A lookup stops at its own slot (taken lowest first), so unused slots cost the hot path nothing.
 inline constexpr size_t kTrackedInstancesStep = 20;
 inline constexpr size_t kMaxTrackedInstances = 1000;
 
 // Which grown heap an allocator is. Solid and Fog are the world state's two VoxelStores, told apart by their stock
 // terraformingSize (store_kind_for, stock_size). Water is the water simulation's own TLSF heap "WaterData_Server"
 // (0.2.0-dev.33.17, water_store_dynamic.h): not a VoxelStore; its stock size comes from sigdb (build/water.heap_size), and
-// its alloc, free, meter and log lines are water_store_dynamic.cpp's. The HUD Voxels meter, the stats API and the
+// its alloc, free, meter and log lines are water_store_dynamic.cpp's. Bodies is a world's heap of animated bodies (since
+// 1.0, body_store.h), the same way with body_store.cpp. The HUD Voxels meter, the stats API and the
 // vanilla-client envelope read Solid only.
 enum class StoreKind : uint8_t {
     Solid = 0,
     Fog = 1,
     Water = 2,
+    Bodies = 3,
 };
 
 // The kind's name in kiln.log lines.
 inline const char* store_kind_label(StoreKind kind) noexcept {
-    return kind == StoreKind::Water ? "Water" : kind == StoreKind::Fog ? "Fog" : "Solid";
+    return kind == StoreKind::Bodies ? "Bodies" : kind == StoreKind::Water ? "Water" : kind == StoreKind::Fog ? "Fog" : "Solid";
 }
 
 // The kind of a VoxelStore made with this terraformingSize; false for any other store (left alone).
@@ -91,9 +93,9 @@ inline bool store_kind_for(uint64_t terraforming_size, StoreKind& out) noexcept 
     return false;
 }
 
-// A VoxelStore kind's stock size; 0 for Water (sigdb's build/water.heap_size is its own).
+// A VoxelStore kind's stock size; 0 for Water and Bodies (sigdb has theirs).
 inline uint64_t stock_size(StoreKind kind) noexcept {
-    return kind == StoreKind::Water ? 0ULL : kind == StoreKind::Fog ? kVanillaFogSize : kVanillaSolidSize;
+    return kind == StoreKind::Fog ? kVanillaFogSize : kind == StoreKind::Solid ? kVanillaSolidSize : 0ULL;
 }
 
 enum class StoreSide : uint8_t {
@@ -446,6 +448,20 @@ struct WaterSlotNotes {
     std::atomic<float> last_kiln_ratio{0.f};  // what Kiln answered
 };
 
+// What body_store.cpp needs of an animated-body heap, beside the engine's state (since 1.0). Reset when the slot closes
+// (body_store_closing).
+struct BodySlotNotes {
+    std::atomic<void*> system{nullptr};  // the game's store object, once it is made
+    std::atomic<void*> slots{nullptr};
+    std::mutex records;  // only for readers and the first structural free
+    std::atomic<uint64_t> asked{0};
+    std::atomic<unsigned> events{0};
+    std::atomic<uint8_t> world{0};
+    std::atomic<uint32_t> order{0};      // the newest of two stores of one world (a world switch)
+    std::atomic<bool> near_full_said{false};
+    std::atomic<uint32_t> refused{0};
+};
+
 // Portable per-instance state + lock-ordered multi-pool TLSF operations.
 // Strict total lock order across the entire module: registry_mu -> slot.grow_mu -> [self + tlsf_spinlock].
 struct InstanceSlot {
@@ -494,6 +510,7 @@ struct InstanceSlot {
     std::atomic<bool> logged_vanilla_exceeded{false};
     uint64_t last_exhausted_log_ms = 0;
     WaterSlotNotes water;
+    BodySlotNotes bodies;
 
     ~InstanceSlot() noexcept {
         ExtraPoolNode* cur = extra_pools_head;

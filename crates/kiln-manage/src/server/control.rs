@@ -151,7 +151,7 @@ fn engine_running_with(mut find: impl FnMut(&str) -> Result<bool>) -> Result<boo
 }
 
 pub(super) fn engine_running(server: &Path) -> Result<bool> {
-    engine_running_with(|exe| crate::proc::find_exe(server, exe).map(|p| p.is_some()))
+    engine_running_with(|exe| crate::proc::check_exe(server, exe).map(|p| p.is_some()))
 }
 
 pub(super) fn root(server: &Path, kind: ModKind) -> Result<PathBuf> {
@@ -235,6 +235,22 @@ pub(super) fn folder_wins(server: &Path, id: &str) -> bool {
 pub(super) fn package_owner<'a>(copies: &'a EngineCopies, path: &Path) -> Option<&'a LibraryRef> {
     let c = copies.get(path)?;
     (c.library.kind == ModKind::Kiln && package_file(path) && crate::hash::sha256_file(path).is_ok_and(|(h, _)| h == c.payload)).then_some(&c.library)
+}
+
+/// Records the package of `library` among the server's mods as the launcher's copy: a staged update put it there.
+/// Nothing is recorded when the file there is not that package.
+#[doc(hidden)]
+pub fn record_package(dirs: &DataDirs, server: &Path, library: &LibraryRef) -> Result<()> {
+    let rec = crate::library::record(dirs, library)?;
+    let Some(name) = crate::mod_package::payload(&rec) else { return Ok(()) };
+    let (target, _) = package_target(server, name)?;
+    let payload = crate::hash::sha256_file(&crate::library::path_of(dirs, library)?.join(name))?.0;
+    if !target.is_file() || crate::hash::sha256_file(&target)?.0 != payload {
+        return Ok(());
+    }
+    let mut copies = engine_copies(server)?;
+    copies.insert(target, EngineCopy { library: library.clone(), payload, files: None });
+    save_engine_copies(server, &copies)
 }
 
 pub(super) fn read_marker(dir: &Path) -> Option<SourceMarker> {
@@ -481,7 +497,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
     let is_rented = instance.runner == super::instance::ServerRunner::Rented;
     let _lock = server_library_lock(&server)?;
     let mut copies = engine_copies(&server)?;
-    let engine_busy = server_running || super::run::pid(instance).is_some() || engine_running(&server)?;
+    let engine_busy = server_running || super::run::pid_for_change(instance)?.is_some() || engine_running(&server)?;
     // Engine plugins read files directly and have no safe managed hot-reload protocol.
     if mods.iter().any(|r| is_server_engine(r.kind)) || (exact && copies.values().any(|c| is_server_engine(c.library.kind))) {
         refuse_running_engine(engine_busy)?;
@@ -873,7 +889,7 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
         return Err(Error::new(ErrorCode::Refused, format!("{rel} is part of Kiln: it is updated and removed with Kiln")));
     }
     if is_server_engine(kind) {
-        refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
+        refuse_running_engine(super::run::pid_for_change(instance)?.is_some() || engine_running(&server)?)?;
         if kind == ModKind::Emf { guard_emf(kind, owned_engine(&server, &d, kind, &copies)?, folder)?; }
     }
     let (id, player) = match read_marker(&d) {
@@ -1231,7 +1247,7 @@ pub fn set_enabled(instance: &ServerInstance, folder: &str, enabled: bool) -> Re
             server,
             folder,
             enabled,
-            super::run::pid(instance).is_some(),
+            super::run::pid_for_change(instance)?.is_some(),
             instance.runner != super::instance::ServerRunner::Rented,
         );
     };
@@ -1377,4 +1393,13 @@ mod tests {
         assert!(server.join("kiln/eml/mods/stacks/mod.json").is_file(), "EML mod must not move while server runs");
         assert!(!server.join("mods/stacks").exists());
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = engine_running(&g.path).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

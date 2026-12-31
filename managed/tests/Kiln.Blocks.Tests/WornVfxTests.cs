@@ -79,12 +79,17 @@ public sealed class WornVfxTests
     [InlineData(8u)]
     [InlineData(16u)]
     [InlineData(27u)]
-    public void A_joined_client_tries_every_player_id_once_and_its_own_first(uint local)
+    public void A_joined_client_tries_every_loaded_player_once_and_its_own_first(uint local)
     {
-        var ids = WornViewer.JoinedPlayers(new EntityId(local), stackalloc EntityId[17]).ToArray();
+        var others = Enumerable.Range(1, 16).Select(id => new ClientPlayer(new EntityId((uint)id), "", true, null)).ToArray();
+        var ids = WornViewer.JoinedPlayers(new EntityId(local), others, stackalloc EntityId[17]).ToArray();
         Assert.Equal(local > 16 ? 17 : 16, ids.Length);
         if (local != 0) Assert.Equal(new EntityId(local), ids[0]);
         for (uint id = 1; id <= 16; id++) Assert.Single(ids, who => who.Value == id);
+
+        ClientPlayer[] far = [new(new EntityId(92), "", false, null), new(new EntityId(85), "", true, null)];
+        Assert.Equal(new EntityId(85), WornViewer.JoinedPlayers(new EntityId(local), far, stackalloc EntityId[3])[^1]);
+        Assert.DoesNotContain(new EntityId(92), WornViewer.JoinedPlayers(new EntityId(local), far, stackalloc EntityId[3]).ToArray());
     }
 
     [Fact]
@@ -92,8 +97,8 @@ public sealed class WornVfxTests
     {
         using var viewer = new Viewer();
         var mod = Mod();
-        var players = WornViewer.JoinedPlayers(Other, stackalloc EntityId[17]);
-        foreach (var place in Enum.GetValues<CosmeticSlot>())
+        var players = Enumerable.Range(1, 16).Select(id => new EntityId((uint)id)).ToArray();
+        foreach (var place in Enum.GetValues<CosmeticSlot>().Where(p => p != CosmeticSlot.Glider))   // a glider's effect is on its wing (GliderWingTests)
         {
             var item = viewer.Commit(mod, $"piece{(int)place}", Piece(place, "glow"));
             foreach (var wearer in players)
@@ -106,11 +111,14 @@ public sealed class WornVfxTests
         for (ulong i = 0; i < 100; i++) viewer.Tick(13 + 6 * i);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(102, viewer.Reads);
-        Assert.Equal(16 * 8, viewer.Plays.Count);
+        // Head, chest, both hands, knees and feet, plus a separate chest effect for the cloak.
+        Assert.Equal(16 * 9, viewer.Plays.Count);
+        foreach (var wearer in players)
+            Assert.Equal(2, viewer.Plays.Count(p => p.Who == wearer && p.Slot == Slot.Chest));
         Assert.Empty(viewer.Stops);
         Assert.Equal(0, allocated);
         WornVfx.Forget(mod);
-        Assert.Equal(16 * 8, viewer.Stops.Distinct().Count());
+        Assert.Equal(16 * 9, viewer.Stops.Distinct().Count());
         Assert.Null(viewer.Tick);
     }
 
@@ -201,17 +209,17 @@ public sealed class WornVfxTests
     {
         using var viewer = new Viewer();
         var mod = Mod();
-        foreach (var place in Enum.GetValues<CosmeticSlot>())
+        foreach (var place in Enum.GetValues<CosmeticSlot>().Where(p => p != CosmeticSlot.Glider))   // a glider's effect is on its wing (GliderWingTests)
             viewer.Visible[(Other, place)] = viewer.Commit(mod, $"gear_{(int)place}", Piece(place, "glow"));
         Assert.Equal(1, viewer.Watches);
         viewer.Tick!(1);
         viewer.Tick(2);
-        Assert.Equal([Slot.Head, Slot.Chest, Slot.HandL, Slot.HandR, Slot.KneeL, Slot.KneeR, Slot.FootL, Slot.FootR],
+        Assert.Equal([Slot.Head, Slot.Chest, Slot.HandL, Slot.HandR, Slot.KneeL, Slot.KneeR, Slot.FootL, Slot.FootR, Slot.Chest],
             viewer.Plays.Select(p => p.Slot));
         Assert.All(viewer.Plays, p => Assert.Equal(Other, p.Who));
         viewer.Visible.Clear();
         viewer.Tick(3);
-        Assert.Equal(8, viewer.Stops.Distinct().Count());
+        Assert.Equal(9, viewer.Stops.Distinct().Count());
     }
 
     [Fact]

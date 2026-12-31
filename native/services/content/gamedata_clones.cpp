@@ -137,9 +137,10 @@ struct Def {
     std::vector<std::string> warnings;
     std::vector<std::string> parse_notes;
     std::string room_note;    // a warning: perks: past the game's own perk room (0.2.0-dev.33); buffs: lists still the base's for want of room (33.33)
-    uintptr_t data = 0;       // the clone's live bytes (kiln.assets' copy; buffs: its record in Kiln's collection)
+    uintptr_t data = 0;       // the clone's live bytes (what kiln.assets served when this world began; buffs: its record in Kiln's collection)
     uintptr_t own = 0;        // the block Kiln made for it, own_size bytes: not `data` while another mod's override is served in its place
     size_t own_size = 0;
+    std::set<uintptr_t> was;  // what `data` was before (follow_served). kiln.assets frees no bytes it served
     std::set<uintptr_t> worlds;
     std::vector<AddedEvent> added;            // sequences: the events "addEvents" put in
     std::string added_shape;                  // what of "addEvents" the bytes were built from (added_shape_of)
@@ -153,7 +154,8 @@ struct Def {
     bool keeps = false;       // only while this world needs the refused buff in character saves
     std::shared_ptr<const Def> refused_buff;  // retry the mod's definition, not this world's stand-in, in the next world
     bool starts_on_ground = false;  // templates: "startsOnGround", a new body with Flying starts in NotFlying (ground_start.h)
-    bool strip_combat_colliders = false;  // templates: "stripCombatColliders", clears Combat flag from root ColliderResourceComponent shapes
+    bool strip_combat_colliders = false;  // templates: "stripCombatColliders", clears Combat flag from root ColliderResourceComponent shapes (v1-hit-shapes)
+    bool stand_in_told = false;  // templates: the log said once that the stand-in stays for this run
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
     std::string mod;          // the owning mod ("pack <mod>" / "mod <mod>" owners; placeholders: the recorded mod)
     uint32_t slot = UINT32_MAX;  // buffs: the record index in Kiln's collection
@@ -786,6 +788,11 @@ void apply_fields(Def& d, const GEntry& e) {
     notes();
 }
 
+// Template places a stand-in never takes: mods that define templates only after the world is read (on a timer, in a
+// WorldLoadedEvent handler, in a reloaded pack) still find room. The game's own table has about 550 free places.
+constexpr uint64_t kStandInReserve = 64;
+static_assert(kStandInReserve <= template_room::kSpare, "stand-ins that find no place must bring the larger table at the next load");
+
 // Tells RegisterTemplateInfo's detour (ground_start.h) what the definition says now. Only for a clone whose resource Kiln serves:
 // a definition may name a game template's GUID, which register_template refuses only once a world is there, and a mark made before
 // that would change the game's own creature. The mark outlives the mod, as the clone does: the next world registers it by itself.
@@ -794,37 +801,57 @@ void note_ground_start(const Def& d) {
 }
 
 // Why the world's template table takes no new template; empty: it takes one, or `guid` is in it already (a clone the game's
-// own loop registered into this world, gamedata_template_room.h), or the table cannot be read (ensure_info says that).
-std::string table_full(uintptr_t world, const uint8_t* guid) {
+// own loop registered into this world, gamedata_template_room.h), or the table cannot be read (has_template_room says that).
+// `keep`: the last places this template leaves free.
+std::string table_full(uintptr_t world, const uint8_t* guid, uint64_t keep = 0) {
     uintptr_t storage = 0;
     uint64_t count = 0, cap = 0;
     if (!rdv(world + static_cast<uintptr_t>(g_storage), storage) || !storage || !rdv(storage + g_tarr + g_tcount, count) ||
-        !rdv(storage + g_tarr + g_tcap, cap) || count + 1 <= cap)
+        !rdv(storage + g_tarr + g_tcap, cap) || count + 1 + keep <= cap)
         return {};
     const auto holds = template_room::bridge().holds.load(std::memory_order_acquire);
     if (holds && holds(storage, guid)) return {};
     const auto reason = template_room::bridge().full_reason.load(std::memory_order_acquire);
     return "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")" +
+           (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "") +
            (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string()) + (reason ? reason(storage) : std::string());
+}
+
+// The last places a definition leaves free (a joined client takes every stand-in its server has: the server kept the room).
+uint64_t places_kept(bool placeholder, KilnOwner owner) {
+    return placeholder && owner_label(owner) != "server sync" ? kStandInReserve : 0;
+}
+
+// d can't be made: the reason goes into its state and, when it is a new one, into the log. A mod that defines in OnLoad hears nothing
+// back (no world is there yet), so the log is where its author looks.
+void refuse(Def& d, std::string why) {
+    if (d.problem != why || d.state == "waiting") LOGW("gamedata: clone %s is not made: %s", d.name.c_str(), why.c_str());
+    d.state = "error", d.problem = std::move(why);
+}
+
+// Whether the world's template table has a place for the clone. false + d.state "error" when it has not.
+bool has_template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
+    if (!rdv(world + static_cast<uintptr_t>(g_storage), *storage) || !*storage || !rdv(*storage + g_tarr + g_tcap, *cap)) {
+        refuse(d, "the world's template storage is not readable");
+        return false;
+    }
+    if (std::string full = table_full(world, d.guid, places_kept(d.placeholder, d.owner)); !full.empty()) {
+        refuse(d, std::move(full));
+        return false;
+    }
+    return true;
 }
 
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
         uintptr_t storage = 0;
-        uint64_t count = 0, cap = 0;
+        uint64_t cap = 0;
         const uintptr_t holder = world + static_cast<uintptr_t>(g_storage);
-        if (!rdv(holder, storage) || !storage || !rdv(storage + g_tarr + g_tcount, count) || !rdv(storage + g_tarr + g_tcap, cap)) {
-            d.state = "error", d.problem = "the world's template storage is not readable";
-            return false;
-        }
-        if (std::string full = table_full(world, d.guid); !full.empty()) {
-            d.state = "error", d.problem = std::move(full);
-            return false;
-        }
+        if (!has_template_room(d, world, &storage, &cap)) return false;
         std::string span_err;
         if (!span_arena::prepare_for_runtime_clone(holder, d.data, &span_err)) {
-            d.state = "error", d.problem = span_err.empty() ? "the world's template span arena is full" : std::move(span_err);
+            refuse(d, span_err.empty() ? "the world's template span arena is full" : std::move(span_err));
             return false;
         }
         uintptr_t info = 0;
@@ -833,7 +860,7 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             info = call_register(holder, reinterpret_cast<const void*>(d.data), d.guid);
         }
         if (!info) {
-            d.state = "error", d.problem = "the game did not register the template (RegisterTemplateInfo returned nothing)";
+            refuse(d, "the game did not register the template (RegisterTemplateInfo returned nothing)");
             return false;
         }
         // The detour did this already (AlreadyApplied), unless its hook is not in: the clone then gets it here at least.
@@ -1020,13 +1047,13 @@ std::string id_taken(const Def& d, const uint8_t holder[16]) {
            "): an id is a hash of the GUID, so one of the two needs another GUID";
 }
 // The map holds another sequence's resource under d's id: a put would replace it, the game's or a mod's. An earlier resource
-// of d's own GUID (the sequence defined again) is d's to replace, and so is one that cannot be read: nothing says it is
-// another's. *holder: the other GUID.
+// of d's own GUID (the sequence defined again) is d's to replace, also another mod's override that was served for it and names
+// another GUID inside, and so is one that cannot be read: nothing says it is another's. *holder: the other GUID.
 bool sequence_id_held(uintptr_t map, const Def& d, uint8_t holder[16]) {
     MapView m;
     if (!map_view(map, &m)) return false;  // map_put says so
     const uint64_t held = map_get_guarded(m, fnv1a(d.guid, 16));
-    if (!held || held == d.data) return false;
+    if (!held || held == d.data || d.was.count(held)) return false;
     const TType* st = type_named("keen::actor::ActorSequenceResource");
     const TField* rf = st ? st->field("resourceId") : nullptr;
     return rd(held + (rf ? rf->offset : 0), holder, 16) && std::memcmp(holder, d.guid, 16) != 0;
@@ -1045,17 +1072,9 @@ std::string store_clash(const Def& d, const GRegistry& R) {
 bool refuse_clash(Def& d, const GRegistry& R) {
     std::string taken = store_clash(d, R);
     if (taken.empty()) return false;
-    if (d.problem != taken) LOGW("gamedata: %s", taken.c_str());
-    d.state = "error", d.problem = std::move(taken);
+    refuse(d, std::move(taken));
     return true;
 }
-// d can't be made: the reason goes into its state and, when it is a new one, into the log. A mod that defines in OnLoad hears nothing
-// back (no world is there yet), so the log is where its author looks.
-void refuse(Def& d, std::string why) {
-    if (d.problem != why || d.state == "waiting") LOGW("gamedata: clone %s is not made: %s", d.name.c_str(), why.c_str());
-    d.state = "error", d.problem = std::move(why);
-}
-
 // The sequence room ("id map room" below): room for `need` more ids in `world`'s sequence map. false: *err says why, and
 // *wait that only the moment is wrong (not Kiln's Pre of that world: clones_tick tries again).
 bool seq_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* err, bool* wait);
@@ -1101,6 +1120,7 @@ bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     }
     if (!put) {
         const std::string users = full && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
+        // one line per world and reason (refuse() compares with the last world's)
         if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s%s", d.name.c_str(), wname(world), err.c_str(), users.c_str());
         outcome.reason = err;
         // A full map that cannot grow stays full; a taken id stays taken; a missing reflected type cannot appear in this
@@ -1154,6 +1174,16 @@ bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vecto
         near_alloc_add(d.data + n - kCloneRoom, kCloneRoom);
     }
     return true;
+}
+
+// A clone of an earlier world, in the world that begins: kiln.assets may serve other bytes for it by now (another mod's override came,
+// changed or went between the worlds). The game's registries must get the bytes the registry entry and the rules have. A world that
+// was given the earlier ones (a hosted client's step between two turns of clones_world_ready) is given these at its next try.
+void follow_served(Def& d, uintptr_t now) {
+    if (!now || now == d.data) return;
+    if (d.data) d.was.insert(d.data);
+    d.data = now;
+    d.worlds.clear();
 }
 
 bool assets_ok(const KilnAssetsApi* A) {
@@ -1542,8 +1572,7 @@ void register_sequence(Def& d, uintptr_t world) {
         // A new world may list a different override or uncover the clone put in an earlier world.
         uint64_t n = 0;
         if (const auto now = res_data(d.guid, st->hash, &n); now && now != d.data) {
-            d.data = now;
-            d.worlds.clear();
+            follow_served(d, now);
             if (!d.own && n == d.own_size && n >= kCloneRoom && serves_clone(A, &key, d)) {
                 d.own = now;
                 near_alloc_add(now + n - kCloneRoom, kCloneRoom);
@@ -1754,6 +1783,56 @@ bool remove_components(const Def& d, const TType* type, std::vector<uint8_t>* by
     }
     const uint32_t left = static_cast<uint32_t>(k);
     std::memcpy(bytes->data() + cf->offset + 4, &left, 4);
+    return true;
+}
+
+// A stand-in for a placed thing of a mod that is missing ("placeholder": {"components": [...]}, made by Kiln.Content from
+// its record of the save): exactly those components, so each part of a saved entity has its place. Written into the
+// definition as "removeComponents" / "addComponents", so clients get the same from the content sync.
+bool shape_stand_in(Def& d, const TType* type, const std::vector<uint8_t>& bytes, std::string* err) {
+    if (!d.placeholder) return true;
+    const auto ph = d.body.find("placeholder");
+    if (ph == d.body.end() || !ph->contains("components")) return true;
+    const gjson want = (*ph)["components"];
+    const TField* cf = type->field("components");
+    if (!want.is_array() || want.empty() || !cf) {
+        *err = "\"placeholder\": the recorded component list is empty";
+        return false;
+    }
+    int32_t rel = 0;
+    uint32_t count = 0;
+    std::memcpy(&rel, bytes.data() + cf->offset, 4);
+    std::memcpy(&count, bytes.data() + cf->offset + 4, 4);
+    const size_t list_at = static_cast<size_t>(static_cast<int64_t>(cf->offset) + rel);
+    if (list_at + count * 12ull > bytes.size()) {
+        *err = "the base's component list is not readable";
+        return false;
+    }
+    gjson drop = gjson::array();
+    std::set<std::string> has;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t h = 0;
+        std::memcpy(&h, bytes.data() + list_at + i * 12ull, 4);
+        const TType* t = type_hash(h);
+        if (!t) {
+            *err = "the base has a component this build does not name";
+            return false;
+        }
+        has.insert(t->brief);
+        if (std::none_of(want.begin(), want.end(), [&](const gjson& w) { return w == t->brief; })) drop.push_back(t->brief);
+    }
+    // A component the base has not got starts as zeros, and in these a zero shows nothing: a scale of 0, a rotation of zeros
+    // (Kiln.Blocks sets the same where it adds them).
+    static constexpr std::pair<const char*, const char*> kOnes[] = {{"ScaleComponent", "ScaleComponent.uniformScale"},
+                                                                    {"VfxComponent", "VfxComponent.attachmentOffset.orientationOffset.w"}};
+    for (const auto& [component, path] : kOnes)
+        if (!has.count(component) && !d.fields.contains(path) &&
+            std::any_of(want.begin(), want.end(), [c = std::string(component)](const gjson& w) { return w == c; }))
+            d.fields[path] = 1, d.body["fields"][path] = 1;
+    d.body["removeComponents"] = std::move(drop);
+    d.body["addComponents"] = want;
+    d.export_body = 0;
+    ++g_export_changes;
     return true;
 }
 
@@ -2303,7 +2382,7 @@ bool hit_shapes_ready_for_strip(std::string* why) {
         if (c) {
             if (c->header.size < offsetof(KilnCreaturesApi, hit_shapes_status) + sizeof(c->hit_shapes_status) ||
                 !c->hit_shapes_bind || !c->hit_shapes_status) {
-                if (why) *why = "kiln.creatures has no hit shapes";
+                if (why) *why = "kiln.creatures does not expose the 1.0 hit shapes table";
                 return false;
             }
         } else if (server) {
@@ -2474,12 +2553,12 @@ bool strip_combat_colliders(const Def& d, const TType* type, std::vector<uint8_t
 void register_template(Def& d, uintptr_t world) {
     GRegistry& T = greg(KILN_GD_TEMPLATES);
     if (!g_templates || !T.type) {
-        d.state = "error", d.problem = "template clones are not available on this build (gamedata.template_clones)";
+        refuse(d, "template clones are not available on this build (gamedata.template_clones)");
         return;
     }
     const KilnAssetsApi* A = assets_api();
     if (!assets_ok(A)) {
-        d.state = "error", d.problem = "template clones need kiln.assets (new resources)";
+        refuse(d, "template clones need kiln.assets (new resources)");
         return;
     }
     const uint32_t id = fnv1a(d.guid, 16);
@@ -2487,13 +2566,15 @@ void register_template(Def& d, uintptr_t world) {
         // kiln.assets still serves the clone Kiln built earlier in this process (an earlier world, e.g. a hosted game
         // before a join): the registry listed it with the game's resources. Ours, not the game's.
         if (!d.data) {
-            d.state = "error", d.problem = "the GUID is a game template's";
+            refuse(d, "the GUID is a game template's");
             return;
         }
         g->clone = true;
+        T.rename(id, d.name);  // an override's bytes can hold another name
+        follow_served(d, g->addr);
     }
     if (const GEntry* n = T.lookup(d.name); n && std::memcmp(n->guid, d.guid, 16) != 0) {
-        d.state = "error", d.problem = "the name " + d.name + " is taken (" + guid_text(n->guid) + ")";
+        refuse(d, "the name " + d.name + " is taken (" + guid_text(n->guid) + ")");
         return;
     }
     const bool by_item = d.base.rfind("item:", 0) == 0;
@@ -2514,6 +2595,13 @@ void register_template(Def& d, uintptr_t world) {
     KilnAssetKey key{};
     std::memcpy(key.guid, d.guid, 16);
     key.type = T.type->hash;
+    if (d.placeholder && !d.data) {
+        // a stand-in without a place leaves no resource behind: its own mod may still define it (define_parsed keeps a
+        // stand-in that has one)
+        uintptr_t storage = 0;
+        uint64_t cap = 0;
+        if (!has_template_room(d, world, &storage, &cap)) return;
+    }
     if (!d.data) {
         // already served (an earlier world of this process)?
         const void* p = nullptr;
@@ -2524,7 +2612,7 @@ void register_template(Def& d, uintptr_t world) {
             // A resource once served is registered by the game's own loop into every later world: with no place for it in
             // this one it is not served at all, so that loop never gets more than a table holds (gamedata_template_room.h).
             if (std::string full = table_full(world, d.guid); !full.empty()) {
-                d.state = "error", d.problem = std::move(full);
+                refuse(d, std::move(full));
                 if (const auto held = template_room::bridge().held_back.load(std::memory_order_acquire)) held(d.mod);
                 return;
             }
@@ -2534,6 +2622,7 @@ void register_template(Def& d, uintptr_t world) {
             {
                 PhaseTimer bt(PH_BUILD_BYTES);
                 built = build_bytes(d, *base, T.type, "name", &bytes, &err) &&
+                        shape_stand_in(d, T.type, bytes, &err) &&
                         remove_components(d, T.type, &bytes, &err) &&
                         add_components(d, T.type, &bytes, &err) &&
                         copy_components(d, T.type, &bytes, &copy_wait, &err) &&
@@ -2545,13 +2634,10 @@ void register_template(Def& d, uintptr_t world) {
                 d.state = "waiting", d.problem = err;
                 return;
             }
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
-                d.state = "error", d.problem = "kiln.assets refused the new resource";
+            if (!put_clone(A, &key, bytes, d)) {
+                refuse(d, "kiln.assets refused the new resource");
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
-            d.data = reinterpret_cast<uintptr_t>(p);
         }
     }
     note_ground_start(d);
@@ -3097,6 +3183,8 @@ void register_perk(Def& d, uintptr_t world) {
             return;
         }
         g->clone = true;
+        P.rename(id, d.name);
+        follow_served(d, g->addr);
     }
     if (const GEntry* n = P.lookup(d.name); n && std::memcmp(n->guid, d.guid, 16) != 0) {
         d.state = "error", d.problem = "the name " + d.name + " is taken (" + guid_text(n->guid) + ")";
@@ -3120,23 +3208,20 @@ void register_perk(Def& d, uintptr_t world) {
             return;
         }
         dress(d, P.type, bytes.data(), bytes.size());
-        if (d.data) {  // a placeholder taken over: the registry keeps the pointer, so the bytes change in place
-            if (A->resource_data(&key, &p, &n) != KILN_OK || reinterpret_cast<uintptr_t>(p) != d.data || n != bytes.size()) {
+        if (d.data) {  // a placeholder taken over: the registry keeps the pointer, so the bytes change in place. Only in Kiln's own block
+            if (!d.own || d.own_size != bytes.size()) {
                 d.state = "error", d.problem = "the placeholder's resource cannot be rebuilt in place (restart the server)";
                 return;
             }
             // without the spare room: lists are in it, this clone's and those of others near it
-            std::memcpy(reinterpret_cast<void*>(d.data), bytes.data(), bytes.size() - kCloneRoom);
+            std::memcpy(reinterpret_cast<void*>(d.own), bytes.data(), bytes.size() - kCloneRoom);
         } else if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);  // an earlier world of this process
         } else {
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
-            d.data = reinterpret_cast<uintptr_t>(p);
         }
         d.rebuild = false;
     }
@@ -4360,7 +4445,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
                 continue;
             }
             if (d.worlds.count(cw)) d.problem.clear();  // in the client world now: an earlier refusal's reason is stale
-            else if (d.state == "error" && d.problem != before)
+            else if (d.section == KILN_GD_PERKS && d.state == "error" && d.problem != before)
                 LOGW("gamedata: %s %s in the client world: %s", section_name(d.section), d.name.c_str(), d.problem.c_str());
             d.state = "registered";
         }
@@ -5276,12 +5361,34 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (d.placeholder && !it->placeholder && !it->orphan && !refused_def) {
+        // a template its mod refused is not in the game: a stand-in takes its place
+        const bool refused = section == KILN_GD_TEMPLATES && it->state == "error" && !it->data;
+        if (d.placeholder && !it->placeholder && !it->orphan && !refused && !refused_def) {
             // the clone is defined (its mod is here): no placeholder needed
             r["ok"] = true;
             r["state"] = "defined";
             r["id"] = fnv1a(it->guid, 16);
             r["warning"] = "defined by " + owner_label(it->owner) + ": no placeholder needed";
+            *report = r.dump();
+            return KILN_OK;
+        }
+        if (refused && d.placeholder && !it->placeholder && !it->orphan) {
+            // No place for the stand-in either (it needs more of them than the mod's own): the mod's definition stays, and the
+            // next world, whose table is larger, takes that one and not the stand-in.
+            const uintptr_t w = active_world();
+            if (w && g_api->on_world_thread(active_kind()) && res_ready())
+                if (const std::string full = table_full(w, d.guid, places_kept(true, owner)); !full.empty()) return fail(full);
+        }
+        if (section == KILN_GD_TEMPLATES && it->placeholder && !d.placeholder && it->data) {
+            // What stands in the world was built from the stand-in, and a template is not swapped under it: the stand-in stays
+            // for this run of the game, and the next start has the mod's own before the world is read.
+            if (!std::exchange(it->stand_in_told, true))
+                LOGW("gamedata: templates %s is defined again (%s), but a stand-in for it is in the game: the stand-in stays until "
+                     "the next start", it->name.c_str(), owner_label(owner).c_str());
+            r["ok"] = true;
+            r["state"] = "placeholder";
+            r["id"] = fnv1a(it->guid, 16);
+            r["warning"] = "a stand-in for it is in the game: the definition applies from the next start";
             *report = r.dump();
             return KILN_OK;
         }

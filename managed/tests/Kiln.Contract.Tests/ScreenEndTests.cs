@@ -30,7 +30,7 @@ public sealed unsafe class ScreenEndTests : FakeTableTest
         var previous = table.GetValue(null);
         var tokens = (IDictionary)typeof(ScreenRelay).GetField("Tokens", flags)!.GetValue(null)!;
         var type = tokens.GetType().GetGenericArguments()[1];
-        var sent = Activator.CreateInstance(type, new object?[] { null, null })!;
+        var sent = Activator.CreateInstance(type, new object?[] { null, null, 1f })!;
         type.GetField("Host")!.SetValue(sent, new ScreenHandle(123));
         const uint token = ScreenRelay.RemoteBit | 123;
         try

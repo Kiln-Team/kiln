@@ -67,7 +67,7 @@ internal interface IVisualsHost
 internal static unsafe partial class VisualsRuntime
 {
     private readonly record struct ServerEntryVal(byte Mode, byte SyncFlags, uint ItemId, uint DyeItemId, int Priority,
-        bool BaseLayer = false, VisualsNative.ColorsData Colors = default);
+        bool BaseLayer = false, VisualsNative.ColorsData Colors = default, bool Missing = false);
 
     private readonly record struct EffectiveSlot(
         bool Active,
@@ -99,8 +99,8 @@ internal static unsafe partial class VisualsRuntime
 
     private sealed class EntitySlots
     {
-        public readonly EffectiveSlot[] Slots = new EffectiveSlot[VisualsNative.SlotCount];
-        public uint Mask;                 // bit per VisualSlot (13 slots since 0.2.0-dev.33.17, 26 since 0.2.0-dev.33.18)
+        public readonly EffectiveSlot[] Slots = new EffectiveSlot[ManagedSlotCount];
+        public uint Mask;                 // bit per VisualSlot; VisualSlot.Cloak is the only one native and kiln:visuals don't have
         public bool SeenAlive;
         public uint Generation;           // the entity's incarnation when first seen alive; 0: not known
     }
@@ -277,6 +277,7 @@ internal static unsafe partial class VisualsRuntime
     private static readonly object StateLock = new();
 
     private static IVisualsHost _host = LiveVisualsHost.Instance;
+    internal static IVisualsHost ModelHost => _host;
     private static bool _started;
     private static int _startGeneration = -1;
     private static NetChannel? _channel;
@@ -305,6 +306,7 @@ internal static unsafe partial class VisualsRuntime
     private static readonly Dictionary<ulong, HashSet<(uint EntityId, int Slot)>> OwnerSlots = new();
     private static readonly Dictionary<uint, EntitySlots> ServerEntities = new();
     private static uint _lastServerWorldSession;
+    private static int _serverStandIns;
     private static ulong _despawnPollCounter;
 
     // Client local preview layer: owner -> active slot bitmask on _previewEntityId, plus pending entries queued while
@@ -331,6 +333,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static bool IsEquipmentAvailable() => _host.EquipmentAvailable;
     internal static bool IsGliderAvailable() => _host.GliderAvailable;
+    internal static bool JoinedClient => _host.IsClient && _host.InGame && !_host.IsHosting;
     internal static bool IsBodyAvailable() => _host.BodyAvailable;
     internal static bool IsBodyPartsAvailable() => _host.BodyPartsAvailable;
     internal static bool IsSyncAvailable() => _host.SyncAvailable;
@@ -388,6 +391,7 @@ internal static unsafe partial class VisualsRuntime
         {
             _serverTickSub?.Dispose();
             _serverTickSub = ServiceTick.Add("kiln visuals", OnServiceTick);
+            PlayerStateWatch.ShownGlider = ShownGlider;
 
             _serverStoppingSub?.Dispose();
             _serverStoppingSub = Events.On<ServerStoppingEvent>(_ => OnServerStopping());
@@ -438,13 +442,23 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"attachment sync unavailable ({ex.Message})"); }
                 try { OpenGlowChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held-glow sync unavailable ({ex.Message})"); }
+                try { VisualsOverlayRuntime.OpenChannel(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"overlay sync unavailable ({ex.Message})"); }
+                try { InvisibleOutlines.Open(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"local outline sync unavailable ({ex.Message})"); }
+                try { CharacterEditorOpenNet.OpenChannel(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"opening the barber screen from the server is unavailable ({ex.Message})"); }
+                try { HeldTints.Open(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held item tint sync unavailable ({ex.Message})"); }
+                try { PlayerModels.Open(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"player model sync unavailable ({ex.Message})"); }
                 try { OpenModelColorsChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"model colour sync unavailable ({ex.Message})"); }
-                try { CharacterEditorOpenNet.OpenChannel(); }
-                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"barber drafts on a joined server unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 BodyPartSync.EnsureStarted();    // kiln:body-parts (33.34), the same
                 CreatureModelSync.EnsureStarted();  // kiln:models (33.28), the same
+                PropModelSync.Sync.EnsureStarted(); // kiln:prop-models (1.0.0), the same
+                PropModelLayers.EnsureStarted();    // what mods chose, kept beside the save
                 BoneSync.EnsureStarted();           // kiln:bones (33.34), the same
                 ProportionSync.EnsureStarted();     // kiln:body-proportions (33.34), the same
                 OwnBoneShapeSync.EnsureStarted();   // kiln:own-bone-shapes (33.46), the same
@@ -493,10 +507,12 @@ internal static unsafe partial class VisualsRuntime
             ResetAttachmentsLocked();
 
             SlotOwners.Clear();
+            _serverStandIns = StandInItems.Version;
             OwnerSlots.Clear();
             ServerEntities.Clear();
             PreviewOwnerMasks.Clear();
             PendingPreviews.Clear();
+            PendingCloaks.Clear();
             SyncedClientEntities.Clear();
             SyncedItems.Clear();
             _syncedStandIns = StandInItems.Version;
@@ -519,13 +535,22 @@ internal static unsafe partial class VisualsRuntime
             _host = host ?? LiveVisualsHost.Instance;
         }
         BodyPlacesClient.Reset();
+        PlayerModels.Reset();
         lock (TargetGate) _targetOwner = 0;
         VisualsItemColors.Reset();
+        SlotLooksRuntime.Reset();
+        GliderSlots.Reset();
+        CloakSlots.Reset();
+        BodyPartSync.ForgetCloaks();
         AppearanceRuntime.Reset();
         BoneRuntime.Reset();
         ResetGlows();
-        ResetModelColors();
+        VisualsOverlayRuntime.Reset();
+        InvisibleOutlines.StopServer();
         CharacterEditorOpenNet.Reset();
+        HeldTints.Stop();
+        SeenGearWatch.Reset();
+        ResetModelColors();
     }
 
     // ---- EffectiveChanged subscription ----
@@ -537,9 +562,13 @@ internal static unsafe partial class VisualsRuntime
         var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ?? ModAttribution.Calling("Visuals.EffectiveChanged", callerAssembly);
         if (mod is { Alive: false })
             throw new InvalidOperationException("the mod is unloading");
-        WatchMod(mod);
+        // a boot author after its OnBoot, or a mod that went since the check above: nothing is added (and never kept)
+        if (Unloaded("Visuals.EffectiveChanged", mod) || !WatchMod(mod)) return;
         lock (StateLock)
+        {
+            if (mod is { Gone: true }) return;
             _effectiveChanged = [.. _effectiveChanged, new ChangedHandler(handler, mod)];
+        }
     }
 
     internal static void RemoveEffectiveChanged(Action<EntityId, VisualSlot>? handler)
@@ -564,6 +593,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void Set(EntityId entity, VisualOverride entry)
     {
         const string api = "Visuals.Set";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
@@ -578,6 +608,33 @@ internal static unsafe partial class VisualsRuntime
         SetCore(owner, null, entity, entry, api, extraFlags);
     }
 
+    /// <summary>The glider a player is seen with in place of the worn one, or null: what kiln.visuals puts at the start of a
+    /// glide (Store::apply_glider_spawn): the winning entry of the glider slot, when its item has a wing. The try-on of this
+    /// client is left out, as the wing is the server's. For <c>PlayerGlideEvent.ShownGlider</c>.</summary>
+    private static uint? ShownGlider(EntityId player)
+    {
+        if (ServerGlider(player) is not { } item) return null;
+        return PlayerModels.HasWing(item) ? item.Value : null;
+    }
+
+    // The host's server shares the native table with its local previews. If a preview won the local
+    // read, use the server's winner underneath (on a remote client, the last one sent by that server).
+    internal static ItemId? ServerGlider(EntityId player)
+    {
+        if (!_host.GliderAvailable ||
+            _host.NativeGetEffective(player.Value, (uint)VisualSlot.Glider, out var entry, out _) != VisualsNative.Ok) return null;
+        if ((entry.Flags & VisualsNative.FlagLocalPreview) == 0)
+            return entry.Mode == VisualsNative.ModeItem && entry.ItemId != 0 ? new ItemId(entry.ItemId) : null;
+        lock (StateLock)
+        {
+            if (JoinedClient)
+                return SyncedItems.TryGetValue((player.Value, (uint)VisualSlot.Glider), out var glider) && !glider.Missing
+                    ? new ItemId(glider.Entry.ItemId) : null;
+            var winner = ServerEntities.GetValueOrDefault(player.Value)?.Slots[(int)VisualSlot.Glider];
+            return winner is { Mode: (byte)VisualsNative.ModeItem, ItemId: > 0 } w ? new ItemId(w.ItemId) : null;
+        }
+    }
+
     /// <summary>Clears Kiln's own server entry (see <see cref="SetOwned"/>).</summary>
     internal static void ClearOwned(ulong owner, EntityId entity, VisualSlot slot, string api)
     {
@@ -587,14 +644,15 @@ internal static unsafe partial class VisualsRuntime
 
     // A mod can dress a replacement before the next despawn poll. Clear the old owners first,
     // before the native write, so the purge cannot erase the new entry.
-    private static void PurgeReplacedOverride(EntityId entity)
+    private static bool PurgeReplacedOverride(EntityId entity)
     {
         uint previous;
         lock (StateLock) previous = ServerEntities.GetValueOrDefault(entity.Value)?.Generation ?? 0;
-        if (previous == 0 || !_host.WorldAvailable) return;
+        if (previous == 0 || !_host.WorldAvailable) return false;
         var current = _host.Generation(entity);
-        if (current == 0 || current == previous) return;
+        if (current == 0 || current == previous) return false;
         PurgeEntity(entity);
+        return true;
     }
 
     private static void SetCore(ulong owner, ModContext? mod, EntityId entity, VisualOverride entry, string api, uint extraFlags)
@@ -610,21 +668,25 @@ internal static unsafe partial class VisualsRuntime
 
         RequireSlotCapability(entry.Slot, nativeEntry.Mode);
         if (NeedsColors(in nativeEntry)) RequireColors();
-        PurgeReplacedOverride(entity);
-        // The purge calls EffectiveChanged handlers, which can retire this owner.
-        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (Unloaded(api, mod)) return;
+        if (PurgeReplacedOverride(entity) && Unloaded(api, mod)) return;
 
-        var rc = _host.NativeSet(owner, in nativeEntry, in colors);
-        CheckNativeResult(rc, entry.Slot, api);
+        var missing = MissingGear(in nativeEntry);
+        if (entry.Slot != VisualSlot.Cloak)
+        {
+            var shown = missing ? WithoutStandIn(nativeEntry) : nativeEntry;
+            var rc = _host.NativeSet(owner, in shown, in colors);
+            CheckNativeResult(rc, entry.Slot, api);
+        }
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         VisualsWireChange? delta = null;
         var entityEmptied = false;
 
         lock (StateLock)
         {
-            ApplyServerEntryLocked(owner, in nativeEntry, in colors, out var before, out var after, out entityEmptied);
+            ApplyServerEntryLocked(owner, in nativeEntry, in colors, missing, out var before, out var after, out entityEmptied);
             if (!before.SameEffective(in after))
                 changedEvents = [(entity, entry.Slot)];
             if (!before.SameWire(in after) && !entityEmptied)
@@ -642,6 +704,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void SetBatch(EntityId entity, ReadOnlySpan<VisualOverride> entries)
     {
         const string api = "Visuals.Set";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
@@ -668,19 +731,25 @@ internal static unsafe partial class VisualsRuntime
 
         needs.Require();
         if (needsColors) RequireColors();
-        if (hasAnyNonClear) PurgeReplacedOverride(entity);
-        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (Unloaded(api, mod)) return;
+        if (hasAnyNonClear && PurgeReplacedOverride(entity) && Unloaded(api, mod)) return;
 
-        if (hasAnyNonClear || _host.NativeAvailable)
+        // Store the requests, but withdraw a missing glider from native in the same atomic batch.
+        VisualsNative.OverrideEntry[]? filtered = null;
+        for (var i = 0; i < nativeBatch.Length; i++)
+            if (MissingGear(in nativeBatch[i]))
+                (filtered ??= [.. nativeBatch])[i] = WithoutStandIn(nativeBatch[i]);
+        var (forNative, forNativeColors) = WithoutCloak(filtered ?? nativeBatch, batchColors);
+        if (forNative.Length != 0 && (hasAnyNonClear || _host.NativeAvailable))
         {
-            var rc = _host.NativeSetBatch(owner, nativeBatch, needsColors ? batchColors : default);
+            var rc = _host.NativeSetBatch(owner, forNative, needsColors ? forNativeColors : default);
             if (hasAnyNonClear)
                 CheckNativeResult(rc, needs.ReportSlot, api);
             else if (rc == VisualsNative.ErrRevoked)
                 throw new InvalidOperationException("the mod is unloading");
         }
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         List<VisualsWireChange>? deltas = null;
         var entityEmptied = false;
@@ -689,7 +758,7 @@ internal static unsafe partial class VisualsRuntime
         {
             // Snapshot effective state of every touched slot before applying batch in order.
             uint touchedMask = 0;
-            Span<EffectiveSlot> beforeSlots = stackalloc EffectiveSlot[VisualsNative.SlotCount];
+            Span<EffectiveSlot> beforeSlots = stackalloc EffectiveSlot[ManagedSlotCount];
             ServerEntities.TryGetValue(entity.Value, out var existing);
             var hadEntityBefore = existing is not null;
 
@@ -701,10 +770,11 @@ internal static unsafe partial class VisualsRuntime
                     touchedMask |= 1u << s;
                     beforeSlots[s] = existing is not null ? existing.Slots[s] : default;
                 }
-                StoreRawServerEntryLocked(owner, in nativeBatch[i], in batchColors[i]);
+                StoreRawServerEntryLocked(owner, in nativeBatch[i], in batchColors[i],
+                    filtered is not null && filtered[i].Mode != nativeBatch[i].Mode);
             }
 
-            for (var s = 0; s < VisualsNative.SlotCount; s++)
+            for (var s = 0; s < ManagedSlotCount; s++)
             {
                 if ((touchedMask & (1u << s)) == 0) continue;
                 var after = RecomputeSlotWinnerLocked(entity.Value, s, out _);
@@ -735,6 +805,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void Clear(EntityId entity, VisualSlot slot)
     {
         const string api = "Visuals.Clear";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
@@ -748,14 +819,15 @@ internal static unsafe partial class VisualsRuntime
 
     private static void ClearSlotCore(ulong owner, ModContext? mod, EntityId entity, VisualSlot slot, string api)
     {
-        if (_host.NativeAvailable)
+        if (Unloaded(api, mod)) return;
+        if (_host.NativeAvailable && slot != VisualSlot.Cloak)
         {
             var rc = _host.NativeClearSlot(owner, entity.Value, (uint)slot, VisualsNative.FlagNone);
             if (rc == VisualsNative.ErrRevoked)
                 throw new InvalidOperationException("the mod is unloading");
         }
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         VisualsWireChange? delta = null;
         var entityEmptied = false;
@@ -783,11 +855,13 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClearAll(EntityId entity)
     {
         const string api = "Visuals.ClearAll";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
         if (entity.IsNone)
             throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
+        if (Unloaded(api, mod)) return;
 
         if (_host.NativeAvailable)
         {
@@ -796,7 +870,7 @@ internal static unsafe partial class VisualsRuntime
                 throw new InvalidOperationException("the mod is unloading");
         }
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
         List<(EntityId Entity, VisualSlot Slot)>? changedEvents = null;
         List<VisualsWireChange>? deltas = null;
         var entityEmptied = false;
@@ -806,9 +880,9 @@ internal static unsafe partial class VisualsRuntime
             if (!OwnerSlots.TryGetValue(owner, out var owned) || owned.Count == 0)
                 return;
 
-            Span<int> affected = stackalloc int[VisualsNative.SlotCount];
+            Span<int> affected = stackalloc int[ManagedSlotCount];
             var affectedCount = 0;
-            for (var s = 0; s < VisualsNative.SlotCount; s++)
+            for (var s = 0; s < ManagedSlotCount; s++)
             {
                 if (RemoveRawServerEntryLocked(owner, entity.Value, s))
                     affected[affectedCount++] = s;
@@ -884,6 +958,7 @@ internal static unsafe partial class VisualsRuntime
         if (!Enum.IsDefined(slot))
             throw new ArgumentException($"Visuals.Effective: slot {(int)slot} is not a valid VisualSlot", nameof(slot));
         if (entity.IsNone) return null;
+        if (slot == VisualSlot.Cloak) return EffectiveCloak(entity);
         if (!_host.NativeAvailable) return null;
         var rc = _host.NativeGetEffective(entity.Value, (uint)slot, out var raw, out var colors);
         return rc == VisualsNative.Ok ? VisualsNative.FromNative(in raw, in colors) : null;
@@ -894,6 +969,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void SetLocalPreview(VisualOverride entry, Assembly callerAssembly)
     {
         const string api = "Visuals.SetLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
@@ -905,7 +981,7 @@ internal static unsafe partial class VisualsRuntime
             // Validate flags even on Clear so invalid flag bits fail consistently.
             if (((uint)entry.Flags & ~VisualsNative.PublicFlagsMask) != 0)
                 throw new ArgumentException($"{api}: flags 0x{(uint)entry.Flags:x} contain unsupported VisualOverrideFlags bits", nameof(entry));
-            ClearLocalPreviewCore(owner, mod, entry.Slot);
+            ClearLocalPreviewCore(owner, mod, entry.Slot, api);
             return;
         }
 
@@ -913,8 +989,15 @@ internal static unsafe partial class VisualsRuntime
         var placeholder = VisualsNative.ToNative(new EntityId(1), entry, localPreview: true, api, out var placeholderColors);
         RequireSlotCapability(entry.Slot, placeholder.Mode);
         if (NeedsColors(in placeholder)) RequireColors();
+        RefuseRetiredPendingPreview(mod);
+        if (Unloaded(api, mod)) return;
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
+        if (entry.Slot == VisualSlot.Cloak)
+        {
+            PreviewCloak(owner, mod, entry);
+            return;
+        }
         if (CharacterEditorRuntime.IsBodySlot(entry.Slot))
             CharacterEditorRuntime.SyncVisualsLocalPreview(owner, entry);
         lock (StateLock)
@@ -945,6 +1028,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void SetLocalPreviewBatch(ReadOnlySpan<VisualOverride> entries, Assembly callerAssembly)
     {
         const string api = "Visuals.SetLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
@@ -968,8 +1052,11 @@ internal static unsafe partial class VisualsRuntime
 
         needs.Require();
         if (needsColors) RequireColors();
+        RefuseRetiredPendingPreview(mod);
+        if (Unloaded(api, mod)) return;
 
-        WatchMod(mod);
+        if (!WatchMod(mod)) return;
+        if (TakeCloakPreviews(owner, mod, ref entries, ref validated, ref validatedColors) && entries.IsEmpty) return;
         for (var i = 0; i < entries.Length; i++)
         {
             if (CharacterEditorRuntime.IsBodySlot(entries[i].Slot))
@@ -1026,21 +1113,38 @@ internal static unsafe partial class VisualsRuntime
         }
     }
 
+    /// <summary>33.23's one managed refusal of a retired mod's preview, for its own call before it does nothing: with a world
+    /// up and no local character yet, the preview would be kept for later, which a mod that is unloading could not ask for.
+    /// Reads only, as the session sync it stands in for also decides "no world".</summary>
+    private static void RefuseRetiredPendingPreview(ModContext? mod)
+    {
+        if (mod is not { Alive: false }) return;
+        var worldActive = _host.InGame || LocalPlayerOverride is { IsNone: false };
+        if (worldActive && _host.LocalPlayer.IsNone)
+            throw new InvalidOperationException("the mod is unloading");
+    }
+
     internal static void ClearLocalPreview(VisualSlot slot, Assembly callerAssembly)
     {
         const string api = "Visuals.ClearLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (!Enum.IsDefined(slot))
             throw new ArgumentException($"{api}: slot {(int)slot} is not a valid VisualSlot", nameof(slot));
 
-        ClearLocalPreviewCore(owner, mod, slot);
+        ClearLocalPreviewCore(owner, mod, slot, api);
     }
 
-    private static void ClearLocalPreviewCore(ulong owner, ModContext? mod, VisualSlot slot)
+    private static void ClearLocalPreviewCore(ulong owner, ModContext? mod, VisualSlot slot, string api)
     {
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
+        if (slot == VisualSlot.Cloak)
+        {
+            EndCloakPreview(owner, mod);
+            return;
+        }
         if (CharacterEditorRuntime.IsBodySlot(slot))
             CharacterEditorRuntime.SyncVisualsLocalPreviewClearSlot(owner, slot);
         lock (StateLock)
@@ -1077,11 +1181,13 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClearAllLocalPreview(Assembly callerAssembly)
     {
         const string api = "Visuals.ClearAllLocalPreview";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
         var owner = RequireOwner(api, callerAssembly, out var mod);
 
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
+        EndCloakPreview(owner, mod);
         CharacterEditorRuntime.SyncVisualsLocalPreviewClearOwner(owner);
         lock (StateLock)
         {
@@ -1229,17 +1335,18 @@ internal static unsafe partial class VisualsRuntime
                 snapshot = new List<VisualsWireEntity>(ServerEntities.Count);
                 foreach (var (entityId, es) in ServerEntities)
                 {
-                    if (es.Mask == 0) continue;
-                    var count = System.Numerics.BitOperations.PopCount(es.Mask);
+                    var mask = es.Mask & NativeMask;   // a cloak goes with kiln:body-parts
+                    if (mask == 0) continue;
+                    var count = System.Numerics.BitOperations.PopCount(mask);
                     var slots = new VisualsWireSlot[count];
                     var idx = 0;
                     for (var s = 0; s < VisualsNative.SlotCount; s++)
                     {
-                        if ((es.Mask & (1u << s)) == 0) continue;
+                        if ((mask & (1u << s)) == 0) continue;
                         var eff = es.Slots[s];
                         slots[idx++] = new VisualsWireSlot((byte)s, eff.Mode, eff.SyncFlags, eff.ItemId, eff.DyeItemId, eff.Colors);
                     }
-                    snapshot.Add(new VisualsWireEntity(entityId, es.Mask, slots));
+                    snapshot.Add(new VisualsWireEntity(entityId, mask, slots));
                 }
                 snapshot.Sort(static (a, b) => a.EntityId.CompareTo(b.EntityId));
             }
@@ -1253,6 +1360,7 @@ internal static unsafe partial class VisualsRuntime
 
     private static void OnRawNetworkMessage(NetContext ctx, ushort messageId, ReadOnlySpan<byte> body) =>
         OnWireMessage(ctx.Direction == NetDirection.ToServer || !ctx.Sender.IsServer, messageId, body);
+
 
     internal static bool OnWireMessage(bool toServer, ushort messageId, ReadOnlySpan<byte> body)
     {
@@ -1424,6 +1532,9 @@ internal static unsafe partial class VisualsRuntime
         MarkVisualBoundary(ReplNetNative.TrackDestroyed, e.Player.Entity.Value);
         PurgeEntity(e.Player.Entity);
         PurgeGlowEntity(e.Player.Entity);
+        VisualsOverlayRuntime.Purge(e.Player.Entity);
+        InvisibleOutlines.Purge(e.Player.Entity);
+        PlayerModels.Purge(e.Player.Entity);
     }
 
     internal static void PurgeEntity(EntityId entity)
@@ -1451,7 +1562,7 @@ internal static unsafe partial class VisualsRuntime
                 actuallyPurged.Add(entityId);
 
                 HashSet<ulong>? entityOwners = null;
-                for (var s = 0; s < VisualsNative.SlotCount; s++)
+                for (var s = 0; s < ManagedSlotCount; s++)
                 {
                     if (es.Slots[s].Active)
                     {
@@ -1490,7 +1601,10 @@ internal static unsafe partial class VisualsRuntime
                 _host.NativeClearEntity(owner, entityId, VisualsNative.FlagNone);
         }
         if (actuallyPurged is { Count: > 0 })
+        {
             VisualsItemColors.Forget(actuallyPurged);
+            SlotLooksRuntime.Forget(actuallyPurged);
+        }
 
         if (broadcast && actuallyPurged is { Count: > 0 })
             BroadcastClearEntities(CollectionsMarshal.AsSpan(actuallyPurged));
@@ -1505,7 +1619,16 @@ internal static unsafe partial class VisualsRuntime
         BoneRuntime.FigureTick();
         ServerPump();
         if (!_host.IsClient || _host.IsHosting)
+        {
+            if (Game.IsTickThread)
+            {
+                GliderSlots.Pump();
+                CloakSlots.Pump();
+            }
             VisualsItemColors.Pump(_host.ServerWorldSession);
+            SlotLooksRuntime.Pump(_host.ServerWorldSession);
+            HeldTints.Send();
+        }
         // A joined client sees session zero. Retire a previous host even if the stop event was unavailable.
         AppearanceRuntime.Pump(_host.ServerWorldSession);
         if (_host.IsClient || HasClientTrackingState())
@@ -1516,8 +1639,9 @@ internal static unsafe partial class VisualsRuntime
     private static bool HasClientTrackingState()
     {
         lock (StateLock)
-            return PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0 || SyncedClientEntities.Count > 0 ||
-                   HasAttachmentClientStateLocked() || HasGlowClientStateLocked() || HasModelColorsClientStateLocked();
+            return PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0 || PendingCloaks.Count > 0 || SyncedClientEntities.Count > 0 ||
+                   HasAttachmentClientStateLocked() || HasGlowClientStateLocked() || HasModelColorsClientStateLocked() ||
+                   VisualsOverlayRuntime.HasClientState();
     }
 
     internal static void ServerPump()
@@ -1542,7 +1666,12 @@ internal static unsafe partial class VisualsRuntime
 
         PumpAttachments();
         PumpGlows();
+        VisualsOverlayRuntime.ServerPump();
+        InvisibleOutlines.Pump(serverSession);
+        PlayerModels.Pump(serverSession);
         PumpModelColors();
+        if (allOnSessionReset is null && serverSession != 0 && !JoinedClient)
+            FollowServerGear();
 
         lock (StateLock)
         {
@@ -1588,6 +1717,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void OnServerStopping()
     {
         CreatureModelSync.ServerStopping();
+        PropModelSync.Sync.ServerStopping();
         List<uint>? all = null;
         lock (StateLock)
         {
@@ -1598,8 +1728,12 @@ internal static unsafe partial class VisualsRuntime
         if (all is not null)
             PurgeEntities(all, broadcast: false);
         OnGlowServerStopping();
-        OnModelColorsServerStopping();
+        VisualsOverlayRuntime.OnServerStopping();
+        InvisibleOutlines.StopServer();
         CharacterEditorOpenNet.OnServerStopping();
+        PlayerModels.StopServer();
+        HeldTints.Stop();
+        OnModelColorsServerStopping();
         // A host can join a remote world next, with no more server ticks to retire its physics rows.
         AppearanceRuntime.Pump(0);
     }
@@ -1611,6 +1745,9 @@ internal static unsafe partial class VisualsRuntime
         {
             PurgeEntity(e.Peer.Player);
             PurgeGlowEntity(e.Peer.Player);
+            VisualsOverlayRuntime.Purge(e.Peer.Player);
+            InvisibleOutlines.Purge(e.Peer.Player);
+            PlayerModels.Purge(e.Peer.Player);
         }
     }
 
@@ -1619,10 +1756,15 @@ internal static unsafe partial class VisualsRuntime
     internal static void OnClientDisconnected()
     {
         CharacterEditorDraftNet.OnClientDisconnected();
+        CharacterEditorOpening.OnClientDisconnected();
         lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();
         OnGlowClientDisconnected();
+        VisualsOverlayRuntime.OnClientDisconnected();
+        InvisibleOutlines.Disconnect();
+        PlayerModels.Disconnect();
+        HeldTints.Disconnect();
         OnModelColorsClientDisconnected();
     }
 
@@ -1632,7 +1774,11 @@ internal static unsafe partial class VisualsRuntime
     {
         PumpLocalVisuals();
         PumpGlowClient();
+        VisualsOverlayRuntime.ClientPump();
+        InvisibleOutlines.ClientPump();
+        HeldTints.ClientPump();
         PumpModelColorsClient();
+        PumpCloakPreviews();
         lock (StateLock)
         {
             PumpAttachmentClientLocked();
@@ -1712,6 +1858,7 @@ internal static unsafe partial class VisualsRuntime
     private static void ClearAllClientLocalPreviewsLocked()
     {
         PendingPreviews.Clear();
+        PendingCloaks.Clear();
         var previewEntity = _previewEntityId;
         List<ulong>? owners = null;
         if (PreviewOwnerMasks.Count > 0)
@@ -1726,15 +1873,24 @@ internal static unsafe partial class VisualsRuntime
         }
     }
 
-    private static void WatchMod(ModContext? mod)
+    /// <summary>The mod's cleanup at its unload, subscribed once. False for a mod that is already gone (nothing is kept for
+    /// it, and the caller backs out): a cleanup subscribed on it would never run, and the set would hold it for good.</summary>
+    private static bool WatchMod(ModContext? mod)
     {
-        if (mod is null) return;
+        if (mod is null) return true;
         lock (StateLock)
         {
-            if (!WatchedMods.Add(mod)) return;
+            if (WatchedMods.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => OnModUnloaded(mod))) return false;
+            WatchedMods.Add(mod);
+            return true;
         }
-        mod.Retiring += () => OnModUnloaded(mod);
     }
+
+    /// <summary>A late call since 1.0 (code of a mod that unloaded, and Kiln running the retired instance's code as it
+    /// unloads): asked after every check 0.2.0-dev.33.23 made, it does nothing and is logged once. Kiln's own entries pass no
+    /// mod and are never late, whatever thread they run on.</summary>
+    private static bool Unloaded(string api, ModContext? mod) => mod is not null && ModContext.LateCall(api, mod);
 
     internal static void OnModUnloaded(ModContext mod)
     {
@@ -1765,6 +1921,7 @@ internal static unsafe partial class VisualsRuntime
 
         lock (StateLock)
         {
+            PendingCloaks.Remove(owner);
             RemovePendingPreviewsForOwnerLocked(owner);
             if (PreviewOwnerMasks.Remove(owner) && PreviewOwnerMasks.Count == 0)
             {
@@ -1848,16 +2005,85 @@ internal static unsafe partial class VisualsRuntime
 
     // ---- Helpers ----
 
+    private static bool MissingGear(in VisualsNative.OverrideEntry e) =>
+        e.Slot is (uint)VisualSlot.Glider or (uint)VisualSlot.Cloak && e.Mode == VisualsNative.ModeItem && StandInItems.Has(e.ItemId);
+
+    // Direct mod overrides can outlive a definition. Keep the owner's request and priority, but
+    // only send drawable winners. Never restore a request after a clear, unload or entity reuse.
+    private static void FollowServerGear()
+    {
+        var version = StandInItems.Version;
+        if (version == _serverStandIns) return;
+        List<(uint EntityId, int Slot)>? changes = null;
+        lock (StateLock)
+        {
+            _serverStandIns = version;
+            foreach (var (key, owners) in SlotOwners)
+            {
+                if (key.Slot is not (CloakIndex or (int)VisualSlot.Glider)) continue;
+                foreach (var val in owners.Values)
+                {
+                    if (val.Mode != VisualsNative.ModeItem || val.Missing == StandInItems.Has(val.ItemId)) continue;
+                    (changes ??= []).Add(key);
+                    break;
+                }
+            }
+        }
+        if (changes is null) return;
+        foreach (var (id, slot) in changes)
+        {
+            var entity = new EntityId(id);
+            if (PurgeReplacedOverride(entity)) continue;
+            List<(ulong Owner, ServerEntryVal Val)> stale = [];
+            lock (StateLock)
+            {
+                if (!SlotOwners.TryGetValue((id, slot), out var owners)) continue;
+                foreach (var (owner, val) in owners)
+                    if (val.Mode == VisualsNative.ModeItem && val.Missing != StandInItems.Has(val.ItemId)) stale.Add((owner, val));
+            }
+            // Native first and outside the lock, like Set and Clear: it may take a hook off and wait for a call that is
+            // still in it. An owner that is going away is refused there.
+            if (slot == (int)VisualSlot.Glider)
+            {
+                for (var i = stale.Count - 1; i >= 0; i--)
+                {
+                    var val = stale[i].Val;
+                    var raw = new VisualsNative.OverrideEntry
+                    {
+                        Size = (uint)sizeof(VisualsNative.OverrideEntry), EntityId = id, Slot = (uint)slot,
+                        Mode = val.Mode, ItemId = val.ItemId, DyeItemId = val.DyeItemId, Priority = val.Priority,
+                        Flags = val.SyncFlags | (val.BaseLayer ? VisualsNative.FlagBaseLayer : 0),
+                    };
+                    if (!val.Missing) raw = WithoutStandIn(raw);
+                    if (_host.NativeSet(stale[i].Owner, in raw, val.Colors) == VisualsNative.Ok) continue;
+                    _serverStandIns = unchecked(version - 1); // retry on the next tick
+                    stale.RemoveAt(i);
+                }
+            }
+            EffectiveSlot before, after;
+            lock (StateLock)
+            {
+                if (!SlotOwners.TryGetValue((id, slot), out var owners)) continue;
+                before = ServerEntities[id].Slots[slot];
+                foreach (var (owner, val) in stale)
+                    if (owners.TryGetValue(owner, out var now) && now == val) owners[owner] = val with { Missing = !val.Missing };
+                after = RecomputeSlotWinnerLocked(id, slot, out _);
+            }
+            if (!before.SameWire(in after)) BroadcastDeltas([ToWireChange(id, (byte)slot, in after)]);
+            if (!before.SameEffective(in after)) RaiseEffectiveChanged([(entity, (VisualSlot)slot)]);
+        }
+    }
+
     private static void ApplyServerEntryLocked(ulong owner, in VisualsNative.OverrideEntry ne, in VisualsNative.ColorsData colors,
-        out EffectiveSlot before, out EffectiveSlot after, out bool entityEmptied)
+        bool missing, out EffectiveSlot before, out EffectiveSlot after, out bool entityEmptied)
     {
         var slot = (int)ne.Slot;
         before = ServerEntities.TryGetValue(ne.EntityId, out var existing) ? existing.Slots[slot] : default;
-        StoreRawServerEntryLocked(owner, in ne, in colors);
+        StoreRawServerEntryLocked(owner, in ne, in colors, missing);
         after = RecomputeSlotWinnerLocked(ne.EntityId, slot, out entityEmptied);
     }
 
-    private static void StoreRawServerEntryLocked(ulong owner, in VisualsNative.OverrideEntry ne, in VisualsNative.ColorsData colors)
+    private static void StoreRawServerEntryLocked(ulong owner, in VisualsNative.OverrideEntry ne, in VisualsNative.ColorsData colors, bool missing)
     {
         var key = (ne.EntityId, (int)ne.Slot);
         if (ne.Mode == VisualsNative.ModeNone)
@@ -1869,7 +2095,7 @@ internal static unsafe partial class VisualsRuntime
         var syncFlags = (byte)(ne.Flags & VisualsNative.SyncFlagsMaskV2);
         var hasColors = (ne.Flags & VisualsNative.FlagColors) != 0;
         var val = new ServerEntryVal((byte)ne.Mode, syncFlags, ne.ItemId, ne.DyeItemId, ne.Priority,
-            (ne.Flags & VisualsNative.FlagBaseLayer) != 0, hasColors ? colors with { Reserved = 0 } : default);
+            (ne.Flags & VisualsNative.FlagBaseLayer) != 0, hasColors ? colors with { Reserved = 0 } : default, missing);
         if (!SlotOwners.TryGetValue(key, out var byOwner))
             SlotOwners[key] = byOwner = new Dictionary<ulong, ServerEntryVal>(2);
         byOwner[owner] = val;
@@ -1909,12 +2135,14 @@ internal static unsafe partial class VisualsRuntime
             ServerEntryVal bestVal = default;
             // Hair and beard (since 0.2.0-dev.33.17) layer their style and colour apart, as native kiln.visuals does: the best
             // entry with an item or hiding gives the style, the best entry with colours the colour.
-            var styleSlot = VisualsNative.IsBodyStyleSlot((uint)slot);
+            // A cloak too: a mod can give the worn cloak other colours without naming it.
+            var styleSlot = VisualsNative.IsBodyStyleSlot((uint)slot) || slot == CloakIndex;
             bool hasStyle = false, hasColor = false;
             ulong styleOwner = 0, colorOwner = 0;
             ServerEntryVal styleVal = default, colorVal = default;
             foreach (var (owner, val) in byOwner)
             {
+                if (val.Missing) continue;
                 if (!hasBest || WinsOver(owner, val.Priority, val.BaseLayer, bestOwner, bestVal.Priority, bestVal.BaseLayer))
                 {
                     hasBest = true;
@@ -1937,6 +2165,10 @@ internal static unsafe partial class VisualsRuntime
                     colorVal = val;
                 }
             }
+            // a mod's own cloak doesn't take the colours of the one below it
+            if (slot == CloakIndex && hasStyle && hasColor && colorOwner != styleOwner &&
+                !WinsOver(colorOwner, colorVal.Priority, colorVal.BaseLayer, styleOwner, styleVal.Priority, styleVal.BaseLayer))
+                hasColor = false;
             if (hasStyle)
             {
                 (bestOwner, bestVal) = (styleOwner, styleVal);
@@ -1959,7 +2191,10 @@ internal static unsafe partial class VisualsRuntime
             }
         }
 
-        if (winner.Active)
+        // A waiting item owns no visible bit. Keep the incarnation for purge and owner cleanup
+        // even when the last visible slot is cleared before the item's definition arrives.
+        if (winner.Active || SlotOwners.ContainsKey((entityId, CloakIndex)) ||
+            SlotOwners.ContainsKey((entityId, (int)VisualSlot.Glider)))
         {
             if (!ServerEntities.TryGetValue(entityId, out var es))
             {
@@ -1972,7 +2207,8 @@ internal static unsafe partial class VisualsRuntime
                 ServerEntities[entityId] = es;
             }
             es.Slots[slot] = winner;
-            es.Mask |= 1u << slot;
+            if (winner.Active) es.Mask |= 1u << slot;
+            else es.Mask &= ~(1u << slot);
         }
         else if (ServerEntities.TryGetValue(entityId, out var es))
         {
@@ -1998,6 +2234,12 @@ internal static unsafe partial class VisualsRuntime
 
     private static void BroadcastDeltas(IReadOnlyList<VisualsWireChange> deltas)
     {
+        for (var i = 0; i < deltas.Count; i++)
+            if (deltas[i].Slot == CloakIndex)
+            {
+                deltas = [.. deltas.Where(static d => d.Slot != CloakIndex)];   // it goes with kiln:body-parts (DrawCloak)
+                break;
+            }
         if (deltas.Count == 0) return;
         foreach (var version in WireVersions)
         {
@@ -2021,13 +2263,16 @@ internal static unsafe partial class VisualsRuntime
     }
 
     private static bool NeedsColors(in VisualsNative.OverrideEntry e) =>
-        (e.Flags & VisualsNative.FlagColors) != 0 || e.Mode == VisualsNative.ModeKeep;
+        e.Slot != CloakIndex && ((e.Flags & VisualsNative.FlagColors) != 0 || e.Mode == VisualsNative.ModeKeep);
 
     private static void RequireColors() => VisualsCaps.Require(VisualsCaps.Colors);
 
     private static void RaiseEffectiveChanged(List<(EntityId Entity, VisualSlot Slot)>? changes)
     {
         if (changes is null || changes.Count == 0) return;
+        for (var i = 0; i < changes.Count; i++)
+            if (changes[i].Slot == VisualSlot.Cloak) DrawCloak(changes[i].Entity);
+        SeenGearWatch.Hurry();
         ChangedHandler[] handlers;
         lock (StateLock) handlers = _effectiveChanged;
         if (handlers.Length == 0) return;
@@ -2113,13 +2358,13 @@ internal static unsafe partial class VisualsRuntime
     }
 
     /// <summary>The capability an entry of <paramref name="mode"/> on <paramref name="slot"/> needs beyond colours: gliders
-    /// theirs, equipment slots visuals.equipment, a hair or beard item or hiding visuals.body, the 13 humanoid body-part slots
+    /// theirs, a cloak none (each client draws it if it can), equipment slots visuals.equipment, a hair or beard item or hiding visuals.body, the 13 humanoid body-part slots
     /// visuals.body_parts; null for body colours (only <see cref="VisualsCaps.Colors"/>, checked apart).</summary>
     private static string? SlotCapability(VisualSlot slot, uint mode)
     {
         var s = (uint)slot;
         if (slot == VisualSlot.Glider) return VisualsCaps.Glider;
-        if (VisualsNative.IsBodyColorSlot(s)) return null;
+        if (slot == VisualSlot.Cloak || VisualsNative.IsBodyColorSlot(s)) return null;
         if (VisualsNative.IsBodyStyleSlot(s))
             return mode is VisualsNative.ModeItem or VisualsNative.ModeHide ? VisualsCaps.Body : null;
         if (VisualsNative.IsBodyPartSlot(s)) return VisualsCaps.BodyParts;

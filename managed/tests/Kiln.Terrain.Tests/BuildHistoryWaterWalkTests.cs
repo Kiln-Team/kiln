@@ -6,7 +6,7 @@ using Xunit;
 
 namespace TerrainTests;
 
-// The walk at the end of a reversal's water (since 0.2.0-dev.33.45), where it could take or give water that is not the entry's:
+// The walk at the end of a reversal's water (since 1.0), where it could take or give water that is not the entry's:
 // what it moved is used up, also after a stop or an exception, and it stays between the levels the water stood at.
 // Actors 96311-96330.
 public sealed partial class WaterTests
@@ -82,6 +82,33 @@ public sealed partial class WaterTests
             Assert.Equal(held / 256.0, next.Result.WaterRestored);
         });
         Assert.True(poured > 0);
+    }
+
+    [Fact]
+    public async Task An_exception_out_of_a_write_of_the_walk_moves_nothing_twice()
+    {
+        using var kiln = Start(out var f);
+        const string owner = "player:96312";
+        var poured = await RunningFill(kiln, f, 96312);
+        foreach (var (x, z) in Basin) f.Wet[new(x, Floor + 3, z)] = 20;  // others' water since
+        Level(f, Basin);
+        var others = Total(f) - poured;
+        var entry = Newest(owner);
+        f.AfterRemove = () =>
+        {
+            if (!Walking(entry.Reversal)) return;
+            f.AfterRemove = null;
+            throw new InvalidOperationException("injected");
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => kiln.Run(() => Build.Undo(owner)));
+        var undo = (await kiln.Run(() => Build.Undo(owner)))!;
+        Assert.True(undo.Complete, undo.Reason);
+        Assert.Equal(others, Total(f));
+        var redo = (await kiln.Run(() => Build.Redo(owner)))!;
+        Assert.True(redo.Complete, redo.Reason);
+        // the part the exception hid too (the level itself was recorded in whole units, which can cost a fraction of a cell)
+        Assert.InRange(Total(f), poured + others - 255, poured + others);
+        Assert.Equal((poured + others - Total(f)) / 256.0, redo.WaterMissing);
     }
 
     [Fact]
@@ -162,16 +189,121 @@ public sealed partial class WaterTests
         Assert.True(filled.Ok, filled.Reason);
         // what was poured ran off elsewhere, and a stream falls into the first column from now on
         for (var y = Floor + 2; y < Floor + 7; y++) foreach (var (x, z) in row) f.Wet[new(x, y, z)] = 0;
-        var undo = kiln.Run(() =>
-        {
-            var reversal = new JournalReversal(Newest("player:96320"));
-            f.SampleRefusal = _ => { if (Walking(reversal)) f.Wet[new(64, Floor + 6, 64)] = 40; return null; };
-            for (var i = 0; !reversal.Done; i++) { Assert.True(i < 5000, "it never ended"); reversal.Step(8192); }
-            return reversal.Result;
-        });
+        var entry = Newest("player:96320");
+        f.SampleRefusal = _ => { if (Walking(entry.Reversal)) f.Wet[new(64, Floor + 6, 64)] = 40; return null; };
+        var undo = (await kiln.Run(() => Build.Undo("player:96320")))!;
         Assert.All(row, c => Assert.Equal((256, 256), (f.Wet[new(c.X, Floor, c.Z)], f.Wet[new(c.X, Floor + 1, c.Z)])));
         Assert.True(undo.WaterRestored > 0);
     }
+
+    // A base round all of the test's water, so that every write is asked about.
+    private static void BaseRound() => FakeBuildTable.WaterBases = [new(new(777), new(32, 52, 32), new(20, 20, 20), false)];
+
+    [Fact]
+    public async Task A_roof_a_permission_builds_while_it_is_asked_gets_no_water_on_it()
+    {
+        using var kiln = Start(out var f);
+        var row = Enumerable.Range(64, 5).Select(x => (X: x, Z: 64)).ToArray();
+        Full(f, row);
+        var box = new CellBox(64, Floor, 64, 5, 2, 1);
+        await Drain(kiln, f, 96321, box, row, 1);
+        BaseRound();
+        f.Solids = true;
+        var entry = Newest("player:96321");
+        var held = -1L;  // in and above the roof's cells
+        long High() => f.Wet.Where(w => w.Key.Y > Floor).Sum(w => (long)w.Value);
+        var options = new BuildHistoryOptions
+        {
+            BasePermission = _ =>
+            {
+                if (held >= 0 || !Walking(entry.Reversal)) return true;
+                held = High();
+                Build.Write(box with { Y = Floor + 1, SizeY = 1 }, Enumerable.Repeat(Voxel.Of(3), 5).ToArray(), new() { Journal = false });
+                return true;
+            },
+        };
+        var undo = (await kiln.Run(() => Build.UndoWith("player:96321", null, options)))!;
+        Assert.True(held >= 0, "the walk was never asked about");
+        Assert.Equal(held, High());
+        Assert.False(undo.Complete);
+    }
+
+    [Fact]
+    public async Task A_column_a_permission_changed_is_looked_at_again()
+    {
+        using var kiln = Start(out var f);
+        await kiln.Run(() => Water.Fill(Box, new() { Actor = new(96322) }));
+        f.Wet.Clear();  // it ran off, and some comes back at the end
+        BaseRound();
+        var entry = Newest("player:96322");
+        bool back = false, changed = false;
+        f.SampleRefusal = _ => { if (!back && Walking(entry.Reversal)) { back = true; f.Wet[Box.Min] = 200; } return null; };
+        var options = new BuildHistoryOptions
+        {
+            BasePermission = _ => { if (!changed && Walking(entry.Reversal)) { changed = true; f.Wet[Box.Min] = 150; } return true; },
+        };
+        var undo = (await kiln.Run(() => Build.UndoWith("player:96322", null, options)))!;
+        Assert.True(changed);
+        Assert.Equal(0, Total(f));
+        Assert.Equal(150 / 256.0, undo.WaterRestored);
+    }
+
+    // At every step: what the entry has left to give, what the record says and what the water did agree, and the next run
+    // takes or pours exactly the rest it can.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stop_at_any_step_leaves_credits_and_record_that_match_the_water(bool fill)
+    {
+        using var kiln = Start(out var f);
+        var row = Enumerable.Range(64, 5).Select(x => (X: x, Z: 64)).ToArray();
+        var box = new CellBox(64, Floor, 64, 5, 2, 1);
+        var actor = fill ? 96323u : 96324u;
+        var steps = 1;
+        for (var stop = 0; stop < steps; stop++)
+        {
+            f.Wet.Clear(); f.ColumnRemove = fill;
+            if (fill)
+            {
+                f.Waiting = () => Level(f, row);
+                Assert.True((await kiln.Run(() => Water.Fill(box, new() { Actor = new(actor), ColumnsPerStep = 1 }))).Ok);
+                Level(f, row);
+            }
+            else { Full(f, row); await Drain(kiln, f, actor, box, row, 1); }
+            var entry = Newest($"player:{actor}");
+            var start = Total(f);
+            var recorded = Credits(entry);
+            kiln.Run(() =>
+            {
+                var first = new JournalReversal(entry);
+                var n = 0;
+                for (; n < stop && !first.Done; n++) Step(first, n);
+                Check(first, start);
+                var second = new JournalReversal(entry);
+                var from = Total(f);
+                for (n = 0; !second.Done; n++) { Assert.True(n < 5000, "it never ended"); Step(second, n); }
+                Check(second, from);
+                if (stop == 0) steps = n + 1;
+                // all of it, but for the level's own whole units (1 %, as for a complete result)
+                Assert.True(Math.Abs(Total(f) - (fill ? 0 : 5 * 512)) <= 25, $"stopped after {stop} steps: {Total(f)} units in the end");
+            });
+
+            void Step(JournalReversal r, int n)
+            {
+                r.Step(8192);
+                if (n % 3 == 2) Level(f, row);
+            }
+            void Check(JournalReversal r, long before)
+            {
+                Assert.Equal(recorded, Credits(entry) + Math.Abs(Total(f) - start));
+                Assert.Equal(Total(f) - before, r.Partial()?.Water.Sum(p => p.Credits.Sum(c => (long)c)) ?? 0);
+                Assert.Equal(Math.Abs(Total(f) - before) / 256.0, r.Result.WaterRestored);
+            }
+        }
+        Assert.InRange(steps, 20, 500);
+    }
+
+    private static long Credits(JournalEntry entry) => entry.Water.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c)));
 
     [Theory]
     [InlineData(false)]
@@ -201,4 +333,19 @@ public sealed partial class WaterTests
         }
     }
 
+    [Fact]
+    public async Task A_permission_that_changes_the_water_it_is_asked_about_is_seen()
+    {
+        using var kiln = Start(out var f);
+        var cell = Box with { SizeY = 1 };
+        f.Wet[Box.Min] = 256;
+        await kiln.Run(() => Water.Clear(cell, new() { Actor = new(96319) }));
+        FakeBuildTable.WaterBases = [new(new(777), new(32, 52, 32), new(4, 4, 4), false)];
+        var asked = 0;
+        var options = new BuildHistoryOptions { BasePermission = _ => { if (++asked == 2) f.Wet[Box.Min] = 200; return true; } };
+        var undo = (await kiln.Run(() => Build.UndoWith("player:96319", null, options)))!;
+        Assert.Equal(2, asked);
+        Assert.Equal(256, Total(f));  // not 256 on top of the 200
+        Assert.Equal(56 / 256.0, undo.WaterRestored);
+    }
 }

@@ -52,20 +52,32 @@ internal static partial class Ops
             var guard = await SteamGuardRelay.LatchFor(p.Entity, "admin bridge players_progression_set");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
             StillThere(p);
-            // Each game operation can take several steps. Recheck before the next write or snapshot.
-            Player Current()
+            if (req["level"] is not null)
             {
-                if (!SameSession(p, Players.Find(p.Entity)))
-                    throw new AdminError($"{p.Name} left during the change. Earlier steps may have applied.");
-                return p;
+                steps.Add(await Run(Progression.SetLevel(p.Entity, ProgInt(req, "level", 1, 1000))));
+                if (!Game.IsTickThread) await TickThread();
+                StillThere(p, started: true);
             }
-            if (req["level"] is not null) steps.Add(await Run(Progression.SetLevel(Current().Entity, ProgInt(req, "level", 1, 1000))));
             if (req["experience"] is not null)
-                steps.Add(await Run(Progression.SetExperience(Current().Entity, (uint)ProgInt(req, "experience", 0, 100_000_000))));
-            if (req["skillPoints"] is not null) steps.Add(await Run(Progression.GiveSkillPoints(Current().Entity, ProgInt(req, "skillPoints", 1, 1000))));
-            if (req["respec"] is JsonValue rv && rv.TryGetValue<bool>(out var respec) && respec) steps.Add(await Run(Progression.Respec(Current().Entity)));
+            {
+                steps.Add(await Run(Progression.SetExperience(p.Entity, (uint)ProgInt(req, "experience", 0, 100_000_000))));
+                if (!Game.IsTickThread) await TickThread();
+                StillThere(p, started: true);
+            }
+            if (req["skillPoints"] is not null)
+            {
+                steps.Add(await Run(Progression.GiveSkillPoints(p.Entity, ProgInt(req, "skillPoints", 1, 1000))));
+                if (!Game.IsTickThread) await TickThread();
+                StillThere(p, started: true);
+            }
+            if (req["respec"] is JsonValue rv && rv.TryGetValue<bool>(out var respec) && respec)
+            {
+                steps.Add(await Run(Progression.Respec(p.Entity)));
+                if (!Game.IsTickThread) await TickThread();
+                StillThere(p, started: true);
+            }
             if (steps.Count == 0) throw new AdminError("give level, experience, skillPoints or respec");
-            return Guarded(new JsonObject { ["steps"] = steps, ["progression"] = ProgJson(Current()) }, guard);
+            return Guarded(new JsonObject { ["steps"] = steps, ["progression"] = ProgJson(p) }, guard);
         });
         // {entity, amount, source?}
         bridge.RegisterAsync("give_xp", async req =>
@@ -132,6 +144,8 @@ internal static partial class Ops
         return true;
     }
 
+    // The bridge's answer carries the achievement guard's outcome for the affected player(s): "Protected",
+    // "UnprotectedFailed" or "UnprotectedVanilla", plus a plain note when not protected.
     /// <summary>Whether <paramref name="now"/> is still the session <paramref name="before"/> was: the next player in a slot
     /// is another (its handle and join step), as is the same player rejoined. Pure.</summary>
     internal static bool SameSession(Player before, Player? now) =>
@@ -139,18 +153,20 @@ internal static partial class Ops
         now.Handle == before.Handle && now.JoinedStep == before.JoinedStep &&
         (before.SteamId == 0 || now.SteamId == 0 || before.SteamId == now.SteamId);
 
+    private static Player? WaitingPlayer(EntityId target) =>
+        target.IsNone ? null : Players.Find(target) is { InGame: true } p ? p
+        : throw new AdminError("That player is no longer in the world.");
+
     /// <summary>After a wait (the Steam guard's latch, up to 3 s): the change is for the player asked about, never for whoever
     /// has the slot by now.</summary>
-    internal static void StillThere(Player before, bool command = false)
+    internal static void StillThere(Player before, bool started = false)
     {
-        if (SameSession(before, Players.Find(before.Entity))) return;
-        var message = $"{before.Name} left while the change waited for their game: nothing changed";
-        if (command) throw new CommandException(message);
-        throw new AdminError(message);
+        if (!SameSession(before, Players.Find(before.Entity)))
+            throw new AdminError(started
+                ? $"{before.Name} left during the change. Check what already changed before trying again."
+                : $"{before.Name} left while the change waited for their game. Nothing changed.");
     }
 
-    // The bridge's answer carries the achievement guard's outcome for the affected player(s): "Protected",
-    // "UnprotectedFailed" or "UnprotectedVanilla", plus a plain note when not protected.
     internal static JsonNode? Guarded(JsonNode? result, GuardOutcome guard)
     {
         if (result is JsonObject o)
@@ -244,6 +260,13 @@ internal static partial class Ops
 /// <summary>Admin chat commands for character progression (permission level Admin; nodes kiln-admin.command.*).</summary>
 internal sealed class ProgressionCommands
 {
+    private static bool StillThere(CommandContext c, Player player)
+    {
+        if (Ops.SameSession(player, Players.Find(player.Entity))) return true;
+        c.Reply($"{player.Name} left while the change waited for their game. Nothing changed.");
+        return false;
+    }
+
     private static string Line(Player p) => Progression.Get(p.Entity) is { } s ? $"{p.Name}: {s}" : $"{p.Name}: no progression data";
 
     [Command("level", Description = "shows or sets a player's level", Permission = CommandPermission.Admin)]
@@ -257,7 +280,7 @@ internal sealed class ProgressionCommands
         c.Reply($"{player.Name}: setting level {level}...");
         var guard = await SteamGuardRelay.LatchFor(player.Entity, "admin level");
         await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
-        Ops.StillThere(player, command: true);
+        if (!StillThere(c, player)) return;
         var r = await Progression.SetLevel(player.Entity, level);
         var note = SteamGuardRelay.Note(guard);
         c.Reply(r.Ok ? $"{player.Name} is level {r.After?.Level}{(r.Reason.Length > 0 ? $" ({r.Reason})" : "")}{(note is null ? "" : $" — {note}")}" : $"{player.Name}: {r.Reason}");
@@ -269,7 +292,7 @@ internal sealed class ProgressionCommands
         c.Reply($"{player.Name}: granting {amount} experience...");
         var guard = await SteamGuardRelay.LatchFor(player.Entity, "admin xp");
         await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
-        Ops.StillThere(player, command: true);
+        if (!StillThere(c, player)) return;
         var r = await Progression.AddExperience(player.Entity, (uint)amount, ExperienceSource.Quest);
         var note = SteamGuardRelay.Note(guard);
         c.Reply(r.Ok ? $"gave {player.Name} {r.Applied} experience: {r.After}{(note is null ? "" : $" — {note}")}" : $"{player.Name}: {r.Reason}");
@@ -289,7 +312,7 @@ internal sealed class ProgressionCommands
         c.Reply($"{player.Name}: giving {amount} skill point(s)...");
         var guard = await SteamGuardRelay.LatchFor(player.Entity, "admin skillpoints");
         await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
-        Ops.StillThere(player, command: true);
+        if (!StillThere(c, player)) return;
         var r = await Progression.GiveSkillPoints(player.Entity, amount);
         var note = SteamGuardRelay.Note(guard);
         c.Reply(r.Ok ? $"gave {player.Name} {r.Applied} skill point(s): {r.After?.SkillPoints} unspent{(r.Reason.Length > 0 ? $" ({r.Reason})" : "")}{(note is null ? "" : $" — {note}")}"
@@ -313,7 +336,7 @@ internal sealed class ProgressionCommands
                 c.Reply($"{player.Name}: respec...");
                 var gs = await SteamGuardRelay.LatchFor(player.Entity, "admin skill respec");
                 await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
-                Ops.StillThere(player, command: true);
+                if (!StillThere(c, player)) return;
                 var rs = await Progression.Respec(player.Entity);
                 var notes = SteamGuardRelay.Note(gs);
                 c.Reply(rs.Ok ? $"{player.Name}: {rs.Applied} node(s) reset, {rs.After?.SkillPoints} unspent points{(notes is null ? "" : $" — {notes}")}" : $"{player.Name}: {rs.Reason}");
@@ -324,7 +347,7 @@ internal sealed class ProgressionCommands
                 c.Reply($"{player.Name}: {action} {Ops.NodeName(n2.Id)}...");
                 var g = await SteamGuardRelay.LatchFor(player.Entity, $"admin skill {action}");
                 await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
-                Ops.StillThere(player, command: true);
+                if (!StillThere(c, player)) return;
                 var r = action.Equals("unlock", StringComparison.OrdinalIgnoreCase)
                     ? await Progression.Unlock(player.Entity, n2.Id, forced)
                     : await Progression.Lock(player.Entity, n2.Id, forced);

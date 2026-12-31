@@ -8,17 +8,23 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
 
+#include "dinput_pad.h"
+#include "input_share.h"
 #include "kiln_api.h"
 #include "overlay_mode.h"
 #include "pregame_diag.h"
+#include "services/kiln_client.h"
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_activity.h"
 #include "services/kiln_ui_input.h"
 #include "services/kiln_ui_widgets.h"
+#include "trigger_mix.h"
 
 namespace kui {
 
@@ -192,6 +198,18 @@ inline bool capturing() {
     return overlay_draws() && (menu_open_in_overlay() || g_page_capture.load(std::memory_order_relaxed) ||
            g_interactive.load(std::memory_order_relaxed) > 0 || wheel_active());
 }
+// What kiln.ui.input's shares take now (input_share.cpp sets it; 0 without a share).
+extern std::atomic<uint32_t> g_share_mode;
+constexpr uint32_t kShareMouse = 1;    // the mouse is a panel's, in play: as for a Kiln screen, the keys aside
+constexpr uint32_t kShareHover = 2;    // a panel on a screen with the game's cursor: clicks over Kiln panels are Kiln's
+constexpr uint32_t kSharePad = 4;      // the whole controller is a panel's
+constexpr uint32_t kShareFilters = 8;  // a stick, a trigger or the mouse's look is filtered
+// The mouse is Kiln's (a Kiln screen or a panel share): its motion, buttons and wheel stay from the game, Kiln's cursor.
+inline bool mouse_captured() {
+    return capturing() || ((g_share_mode.load(std::memory_order_relaxed) & kShareMouse) != 0 && overlay_draws());
+}
+// The game sees an idle controller (a Kiln screen or a whole-pad share).
+inline bool pad_captured() { return capturing() || (g_share_mode.load(std::memory_order_relaxed) & kSharePad) != 0; }
 // Something to draw this frame. The native fallback menu counts too.
 extern std::atomic<uint32_t> g_render_demand;  // kiln.render acquire_frames handles (render.cpp)
 extern std::atomic<uint32_t> g_footer_demand;  // Kiln's mark next to its line in the main menu's footer (menu_footer.cpp)
@@ -205,7 +223,7 @@ inline bool texture_capture_due() {
     return due != UINT64_MAX && now_ms() >= due;
 }
 inline bool want_draw() {
-    return overlay_draws() && (capturing() || g_demand.load(std::memory_order_relaxed) > 0 || g_render_demand.load(std::memory_order_relaxed) > 0 ||
+    return overlay_draws() && (mouse_captured() || g_demand.load(std::memory_order_relaxed) > 0 || g_render_demand.load(std::memory_order_relaxed) > 0 ||
                                     g_footer_demand.load(std::memory_order_relaxed) > 0 || g_graphics_demand.load(std::memory_order_relaxed) > 0 ||
                                     g_chat_completion_demand.load(std::memory_order_relaxed) > 0 ||
                                     g_chat_click_demand.load(std::memory_order_relaxed) > 0 || texture_capture_due() ||
@@ -228,6 +246,8 @@ KilnResult chat_search_io(KilnUiChatSearch* io); // internal Ctrl+R search snaps
 int chat_env_switch(const char* name);            // an environment switch: 1 or 0, else -1 (chat_input_probe.cpp)
 bool chat_kiln_json_option(const char* key, bool fallback);  // kiln.json "ui": {key: bool}, read now (chat_setting.h)
 long long chat_kiln_json_number(const char* key, long long fallback);  // kiln.json "ui": {key: integer}, read now
+class LiveSetting;  // chat_setting.h: a switch that may be asked for every frame
+bool chat_kiln_json_live(LiveSetting& setting);  // its value, read again when kiln.json changed; any thread
 // The chat field with typing focus after this UI frame (1 HUD, 2 Social) and its rectangle in overlay pixels; false: none.
 // Game's UI thread, after chat_input_frame_end (chat_click.cpp).
 bool chat_field_focus(uint32_t* field, float px[4]);
@@ -367,7 +387,9 @@ uint32_t own_hidden_mk();                       // MK_* bits of such mouse butto
 uint32_t own_pad_owned(uint32_t controller);    // a controller's owned buttons (KilnUiPadState.owned bits)
 void own_focus_lost();                          // window thread
 void own_world_poll();                          // the game's UI thread, each frame (game.cpp)
+bool client_state(KilnClientState* out);        // any thread; false: kiln.client is not registered, or it failed
 const KilnUiInputApi* input_table();
+const KilnUiActivityApi* activity_table();  // activity.cpp
 // input.cpp: the pad view for kiln.ui.input pad_state (any thread)
 KilnResult input_pad_state(uint32_t controller, KilnUiPadState* out);
 // input.cpp (kiln#251 rumble): the controller the player last moved (KILN_UI_PAD_ACTIVE; a connected one when that one is
@@ -382,8 +404,21 @@ uint32_t rumble_stop_owner(KilnOwner owner);
 KilnResult rumble_state(uint32_t controller, KilnUiRumbleState* out);
 KilnResult rumble_set_game(uint32_t on, float strength);
 uint32_t rumble_game(float* strength);
-void rumble_owner_retired(KilnOwner owner);  // owner_retire.cpp
-void rumble_exit();                          // ui.cpp on_unload: every motor stops (waits for the writes)
+// kiln_ui_input.h trigger_play .. (kiln#401): a wired DualSense's adaptive triggers, sent with the motors. Any thread.
+KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out);
+KilnResult trigger_get(KilnHandle handle, KilnUiTrigger* out);
+KilnResult trigger_stop(KilnHandle h);
+uint32_t trigger_stop_owner(KilnOwner owner);
+KilnResult trigger_state(uint32_t controller, KilnUiTriggerState* out);
+void trigger_world_changed(uint32_t generation);  // retire held and waiting effects from the previous world
+// game_triggers.cpp (kiln_ui_input.h game_trigger_listen .., kiln#401): the adaptive trigger effect the game requests
+KilnResult game_trigger_listen(KilnOwner owner, KilnHandle* out);
+KilnResult game_trigger_unlisten(KilnHandle h);
+KilnResult game_trigger_read(uint64_t after, KilnUiGameTrigger* out, uint32_t item_size, uint32_t cap, uint32_t* written);
+void game_triggers_owner_retired(KilnOwner owner);  // owner_retire.cpp
+void game_triggers_after_frame();                   // own_world_poll, UI thread, each frame
+void rumble_owner_retired(KilnOwner owner);  // owner_retire.cpp: its rumble and trigger effects end
+void rumble_exit();                          // ui.cpp on_unload: motors stop, triggers released (waits for the writes)
 // input.cpp's window procedure and pad poll (rumble.cpp): the game window is the foreground application or not (the motors
 // stop while it is not and come back with it); the game window is destroyed (every motor stops, at once); controller
 // 0..3 is connected again after a poll found it missing (what it should run at is sent again). Never wait for a write.
@@ -394,19 +429,24 @@ void rumble_pad_connected(uint32_t controller);
 void rumble_flush();
 // dualsense.cpp (kiln_ui_input.h touch_status, touch_read; ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33.3, kiln#271):
 // the wired DualSense backend (dualsense.h). Any thread.
-void dualsense_attached();         // input.cpp input_attach: the capability rows wait for the first rumble or touch call
-bool dualsense_start();            // the first rumble or touch call starts it (a client with its window): true running
+void dualsense_attached();         // input.cpp input_attach: the capability rows wait for the first rumble, trigger or touch call
+bool dualsense_start();            // the first rumble, trigger or touch call starts it (a client with its window): true running
 bool dualsense_running();
+void dualsense_after_frame();      // own_world_poll, UI thread, each frame: starts it once the game reads a DualSense
+// The controller slot for the input of the game's DualSense at device path `path` (lower case), or a ds::Manager::kNo..
+// value (dualsense.h). `mine`: the slot it has (-1 none); `taken`: the slots of the game's other DirectInput pads.
+int dualsense_place(const std::string& path, int mine, uint32_t taken);
 void dualsense_devices_changed();  // input.cpp WM_DEVICECHANGE: look at the devices now
-bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* result);  // rumble.cpp: true when routed there
+// rumble.cpp: sets both motors and both triggers. False: no wired DualSense has this slot, use XInput
+bool dualsense_output(uint32_t controller, float low, float high, const trigger::Triggers& triggers, uint32_t* result);
 uint32_t dualsense_slot(uint32_t controller);  // KILN_UI_PAD_SLOT_* (ABSENT while not running)
 int dualsense_active_slot();  // the current slot of the last wired controller moved, or -1
 bool dualsense_served();  // a wired DualSense has an open port at any controller
 uint64_t dualsense_samples(uint32_t controller);
 void dualsense_focus(bool foreground);
-void dualsense_world_changed();  // client generation changed, before this frame reaches mods
-void dualsense_crash_zero();       // rumble.cpp's crash stop
-void dualsense_exit();             // rumble_exit: motors to 0, reads cancelled
+void dualsense_world_changed(uint32_t generation);  // client generation changed, before this frame reaches mods
+void dualsense_crash_zero();       // rumble.cpp's crash stop: motors and triggers
+void dualsense_exit();             // rumble_exit: motors to 0, triggers released, reads cancelled
 const char* dualsense_slot_name(uint32_t slot);
 KilnResult dualsense_touch_status(uint32_t controller, KilnUiTouchStatus* out);
 KilnResult dualsense_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap, uint32_t* written);
@@ -415,6 +455,20 @@ KilnResult dualsense_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t
 uint32_t input_probe_xinput(bool wired);  // scan thread only: new slots no poll announced (no probe unless wired)
 uint32_t input_xinput_connected_mask();
 void input_pad_moved(uint32_t controller);
+// dinput_pad.cpp (issue 401): a wired DualSense's own input, from the game's DirectInput reads (dinput_pad.h)
+void dinput_pad_install();  // input_xinput_game_ready: never under the loader lock
+// One read of the game's: its reader, the reader's DirectInput device, GetDeviceState's result and state (DIJOYSTATE2,
+// changed to what the game may see). The game's input thread.
+void dinput_pad_read(uintptr_t reader, void* device, long result, void* state);
+// input.cpp: the slots for it (kiln::ui::dinput::Seat's Host). `reader` 0..3.
+uint32_t input_reader_take(int reader, uint32_t slot);  // its turn, 0 when another controller has the slot
+bool input_reader_has(int reader, uint32_t slot, uint32_t turn);
+void input_reader_lost(int reader, uint32_t slot, uint32_t turn);
+kiln::ui::dinput::Fed input_reader_poll(int reader, uint32_t slot, uint32_t turn, const kiln::ui::PadState& pad, uint32_t packet);
+uint32_t input_reader_slots(int but);  // bit c: a reader other than `but` has slot c
+bool input_captured();                 // the game sees an idle controller (pad_captured)
+bool input_focused();                  // the game window has the keyboard focus
+void input_reader_hooked();            // pad_state answers from now on
 // input.cpp (input_device.h, 0.2.0-dev.32.2): kiln.ui.widgets' input (this overlay frame's snapshot: the device used last,
 // the glyph family, triggers, right stick, held buttons; INVALID_ARGUMENT: NULL or size too small) and set_glyphs (the
 // player's KILN_UI_PAD_GLYPHS_*; INVALID_ARGUMENT: not one). Any thread; the table's caller rules are widgets_core.cpp's.
@@ -434,8 +488,25 @@ bool imgui_ready();
 bool imgui_create(HWND hwnd, float dpi_scale);  // context + Win32 backend + fonts (render thread)
 void imgui_destroy();
 
+// ---- input_share.cpp (kiln.ui.input's shares; the rules: input_share.h) ----
+uint32_t own_world_generation();                  // input_own.cpp: kiln.client's world generation, 0 without it
+void share_frame(const KilnUiScreen& screen);     // game.cpp, each UI frame: the screen and the world
+void share_focus_lost();                          // the window lost the focus
+bool share_escape();                              // Escape went down: true = a mouse panel took it
+void share_menu_held();                           // Menu / Start was held on a pad (input.cpp)
+share::Effective share_effective();               // what the reads apply now
+void share_owner_retired(KilnOwner owner);        // owner_retire.cpp
+KilnResult share_take(KilnOwner owner, const KilnUiShare* share, KilnUiShareEndFn end, void* user, KilnHandle* out);
+KilnResult share_set(KilnHandle share, const KilnUiShare* values);
+KilnResult share_release(KilnHandle share);
+KilnResult share_movement(float* out_xy);
+KilnResult share_list(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, uint32_t* count);
+int64_t game_ingame_hud();                        // game.cpp: keen::HudScreenType InGame of this build, -1 unknown
+
 // ---- wheel.cpp (the radial wheel: native/services/ui/wheel_math.h has its rules) ----
 KilnResult wheel_open(KilnOwner owner, const KilnUiWheel* def, KilnUiWheelFn fn, void* user, KilnHandle* out);
+KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWheelFn fn, void* user, KilnHandle* out);
+bool wheel_rings_shown();  // kiln.json "ui": {"wheelRings": true}: a wheel's sub-entries are outer rings (off: one ring)
 KilnResult wheel_close(KilnHandle handle);
 void wheel_frame(float width, float height, float dpi);  // render thread, inside the ImGui frame, when wheel_active()
 bool wheel_on_key(const KilnUiKey& key);                 // window thread: Esc and the hold key; true = consumed
@@ -530,6 +601,7 @@ size_t style_depth();                        // looks pushed now (render thread)
 void style_frame_begin();                    // render thread, before NewFrame: fonts, colours, looks and textures
 void style_frame_end();                      // render thread, after the frame: unbalanced pushes
 float style_scale();
+uint64_t KILN_CALL style_generation();  // changes to the overlay's looks and font sources, any thread
 float user_scale();                          // the player's scale (set_look), any thread
 bool style_push_font_handle(KilnHandle font);  // inside a frame: a mod font; false = not in the atlas (nothing pushed)
 KilnResult theme_create(KilnOwner owner, const KilnUiThemeDef* def, KilnHandle* out);  // any thread
@@ -557,6 +629,9 @@ bool image_texture(KilnHandle h, ImTextureRef* out);  // render thread
 
 // ---- render.cpp (kiln.render: drawing for mods, the game's camera) ----
 bool render_install();                 // plugin main: the camera hook (feature render.camera)
+// The camera of the frame being rendered, for code that runs inside the frame's render (render.instanceStage), where
+// kiln.render's own snapshot is still the last frame's: metres, a unit direction, the third-person distance.
+bool render_frame_camera(double eye[3], double forward[3], double* distance);
 const void* render_table();            // the KilnRenderApi
 
 // ---- outline.cpp (kiln.render v2's outlines: the game's highlight on an entity's model; outline_core.h) ----
@@ -571,6 +646,11 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus* out);
 // v5 (0.2.0-dev.32.13): a through-walls request's model shape, and whether shapes work here
 KilnResult KILN_CALL outline_shape(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
 KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus* out);
+// 1.0: the colour of a running outline, how many colours show at once, the living copy of a COPY outline
+KilnResult KILN_CALL outline_set_color(KilnHandle handle, uint32_t rgba, uint32_t pulse);
+KilnResult KILN_CALL outline_color(KilnHandle handle, KilnRenderOutlineColor* out);
+KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors* out);
+KilnResult KILN_CALL outline_copy(KilnHandle handle, KilnRenderOutlineCopy* out);
 
 // ---- gate_kind.cpp (the Gate's client-owned kind localRender, lane G15) ----
 void gate_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the game's UI goes in
@@ -605,11 +685,20 @@ bool hooks();  // install alongside fog and glow until demand is known
 
 // ---- fog_shader.cpp (kiln#203: the fog shader patch; its Vulkan hooks are declared in fog_shader.h, which needs the Vulkan headers) ----
 void fog_shader_start();  // plugin main, right after overlay_guard_start: kiln.json ui.fogPatch, KILN_FOG_PATCH, the state files
-bool fog_shader_on();     // the patch is on: vk.cpp hands the game its two hooks (never while Kiln's overlay hooks are off)
+bool fog_shader_on();     // ui.fogPatch and the overlay's hooks are on
+bool compute_patches_on(); // voxel shading needs these two hooks independently of ui.fogPatch
 
 // ---- mesh_glow_shader.cpp (kiln#325: held-weapon G-buffer shader patch; Vulkan hooks in mesh_glow_shader.h) ----
 void mesh_glow_shader_start();
 bool mesh_glow_shader_on();
+// The same swap with the character overlay linked into the shader (mesh_glow_shader.cpp; overlay_patch.h).
+bool mesh_glow_swap_on();                  // vk.cpp hands the game the swap's hooks: the glow, or overlays
+void overlay_shader_demand();              // a mod uses overlays (any thread); counts before the first G-buffer shader
+// false: overlays are not drawn, and why; `choice`: nothing is wrong (no mod, switched off, or a restart is needed)
+bool overlay_shader_on(std::string* why, bool* choice = nullptr);
+bool overlay_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);  // once a linked shader runs
+// Once any linked shader exists, drawing or not: every record the upload tap writes keeps its tint bytes honest.
+bool overlay_shader_linked(uint32_t* member3_off, uint32_t* member4_off);
 uint32_t mesh_glow_shaders_patched();
 bool mesh_glow_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);
 bool mesh_glow_shader_watch_missed();
@@ -621,11 +710,14 @@ std::string mesh_glow_shader_off_reason();
 bool vk_install();  // called once vulkan-1.dll is loaded (from the LoadLibraryExW hook)
 void vk_memory_check_start();  // plugin main, beside fog_shader_start: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK (the overlay's graphics-memory check)
 bool vk_video_memory(uint64_t* used, uint64_t* budget);  // the card's memory (ui_memory_internal.h). Any thread
+bool vk_device_name(char* out, size_t cap);  // the name of the card the game draws with; false until it is known. Any thread
 void vk_extent(uint32_t* width, uint32_t* height);  // the game window's swapchain (any thread; 0 before one exists)
 void vk_status(KilnUiStatus* out);
 // A window message the display's scale follows (display_scale.h: WM_DPICHANGED, WM_DISPLAYCHANGE, WM_WINDOWPOSCHANGED):
 // noted for the next overlay frame, which works the scale out again. The window procedure's thread (input.cpp).
 void vk_display_message(HWND hwnd, uint32_t msg, uint64_t wparam);
+// A Vulkan function of the game's device, from the driver and not through Kiln's own hooks. Any thread; null: none yet.
+void* vk_device_function(void* device, const char* name);
 uint64_t vk_presents();  // frames the game presented through Kiln's present hook (the overlay crash guard)
 bool vk_drawing();       // a present call is making the overlay's frame right now (vk.cpp draw(), past its checks)
 KilnResult vk_subscribe_pre_overlay(KilnOwner owner, KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out);

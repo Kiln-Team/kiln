@@ -48,7 +48,6 @@
 #include "hold_filter.h"
 #include "guard_events.h"
 #include "guard_readers_internal.h"
-#include "../world/kiln_world_slots_internal.h"
 #include "hit_shape_damage.h"
 #include "reflected_hit.h"
 #include "inline_hit.h"
@@ -3532,17 +3531,20 @@ KilnResult t_set_invulnerable_gated(KilnOwner owner, KilnEntity e, bool on) {
 
 bool t_invulnerable(KilnEntity e) { return god_has(e); }
 
-// Keep 33.x mods' holds on the entity id. Only the player's health floor belongs to the old session.
+// kiln.players (tick thread, Pre): a player who leaves, or another who joins the slot, ends the mods' god mode on that id
+// (god_table.h); as kiln.combat.hostility and .shelter end theirs
 void KILN_CALL god_on_player(const KilnPlayerEvent* ev, void*) {
     if (!ev || (ev->kind != KILN_PLAYER_LEFT && ev->kind != KILN_PLAYER_JOINED) || !is_player_id(ev->player.entity)) return;
     const uint32_t e = ev->player.entity;
-    size_t prior = 0;
+    std::vector<KilnOwner> gone;
     {
         std::lock_guard lock(g_mu);
-        prior = god_player_change(g_god, g_god_floor, e, kGateGodHolder, ev->seq);
+        gone = god_player_gone(g_god, g_god_floor, e, kGateGodHolder, ev->seq);
+        g_god_count.store(static_cast<uint32_t>(g_god.size()));
     }
-    if (prior && ev->kind == KILN_PLAYER_JOINED)
-        LOGW("player %u joined with god mode still held by %zu mod(s). Release SetInvulnerable on Players.Left for per-session protection.", e, prior);
+    for (const KilnOwner o : gone) kc::gatebind::god_hold(o, e, false);  // their Gate pins, outside g_mu
+    if (!gone.empty())
+        LOGI("player %u %s: god mode held by %zu mod(s) on it ends", e, ev->kind == KILN_PLAYER_LEFT ? "left" : "joined", gone.size());
 }
 
 // release_owner's part after the drain (never waits): god mode, max-health raises, queued hits, the Gate's god pins
@@ -4356,7 +4358,7 @@ void KILN_CALL register_blocks_and_parries(bool hit_event, bool parry_event) {
         const char* program = g_blocks_ok && hit_event ? "kiln_combat_blocks" : "kiln_combat_parries";
         KilnProgramDesc d{};
         d.size = sizeof d;
-        d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X;
+        d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS;
         d.name = KilnStr{program, std::strlen(program)};
         d.each = &guard_each;
         d.events_in = KilnNames{events, count, 0};
@@ -4443,7 +4445,7 @@ void KILN_CALL on_ready(void*) {
         g_after_roster = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &after_roster, nullptr, &late) == KILN_OK;
         if (!g_after_roster) LOGW("could not schedule player health restoration after the roster check");
     } else
-        LOGW("kiln.players is unavailable. God mode cannot reset the health floor on player changes.");
+        LOGW("kiln.players is not here: god mode on a player id stays when the player leaves (mods end it at Players.Left)");
     char path[1024] = {};
     size_t len = 0;
     if (g_api->path(KILN_PATH_DATA, path, sizeof path - 32, &len) == KILN_OK) {

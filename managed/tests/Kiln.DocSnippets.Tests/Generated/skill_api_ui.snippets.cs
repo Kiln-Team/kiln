@@ -6,7 +6,7 @@ namespace DocSnippets.skill_api_ui_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 212 "agent/skills/kiln-modding/references/api-ui.md"
+#line 211 "agent/skills/kiln-modding/references/api-ui.md"
 private readonly UiScrollList _list = new();          // one per list, kept across frames
 private readonly List<string> _homes = new() { "Harbour", "Ridge" };
 
@@ -37,7 +37,7 @@ namespace DocSnippets.skill_api_ui_2
     {
         public async Task Run()
         {
-#line 303 "agent/skills/kiln-modding/references/api-ui.md"
+#line 302 "agent/skills/kiln-modding/references/api-ui.md"
 if (!Ui.GameHud.PlayDisplayAvailable) return;
 using var hold = Ui.GameHud.HidePlayDisplay();
 await scene;
@@ -57,7 +57,7 @@ namespace DocSnippets.skill_api_ui_3
     {
         public async Task Run()
         {
-#line 319 "agent/skills/kiln-modding/references/api-ui.md"
+#line 318 "agent/skills/kiln-modding/references/api-ui.md"
 var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["keyboard.second"] = "G" }, () => Cast());
 #line default
         }

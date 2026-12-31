@@ -4,7 +4,7 @@
 //   RegisterTemplateInfo copies TemplateResource+0x0a (farCulling) -> TemplateInfo+0xa5 and
 //   TemplateResource+0x0b (omitTransformReplication) -> TemplateInfo+0xa7 once when a template is registered.
 //   Later store writes (Kiln clone definition fields, CreatureBlock tweaks, data-pack rules, runtime gamedata
-//   edits, reverts on unload/reload/rollback) mutate TemplateResource in place without refreshing TemplateInfo.
+//   edits, reverts on unload/reload) mutate TemplateResource in place without refreshing TemplateInfo.
 //   This module mirrors only actual changed flag bytes into each live world's TemplateInfo table, skipping
 //   untouched templates and no-op writes so untouched templates keep exact game bytes.
 #pragma once
@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -169,8 +170,7 @@ public:
             lay_ = Layout{};
             ready_.store(false, std::memory_order_release);
             why_ = "TemplateInfo replication-flag layout verification failed";
-            emit_once("gamedata.template_flags unavailable (" + why_ +
-                      "): post-registration farCulling and omitTransformReplication edits will not mirror into TemplateInfo");
+            emit_once(why_);
             return;
         }
         lay_ = lay;
@@ -187,8 +187,6 @@ public:
         ready_.store(false, std::memory_order_release);
         why_ = why && *why ? why : "unavailable";
         caches_.clear();
-        emit_once("gamedata.template_flags unavailable (" + why_ +
-                  "): post-registration farCulling and omitTransformReplication edits will not mirror into TemplateInfo");
     }
 
     bool ready() const noexcept {
@@ -200,6 +198,15 @@ public:
     std::string reason() const {
         std::lock_guard lock(mu_);
         return why_;
+    }
+
+    bool resource_flag_offsets(int64_t* far_off, int64_t* omit_off) const noexcept {
+        if (!ready()) return false;
+        std::lock_guard lock(mu_);
+        if (!ready()) return false;
+        if (far_off) *far_off = lay_.tmplres_far_culling;
+        if (omit_off) *omit_off = lay_.tmplres_omit_transform;
+        return true;
     }
 
     // Mirrors `changes` into `world`'s TemplateInfo array. Returns how many individual flag bytes actually changed.
@@ -461,5 +468,44 @@ inline size_t flush_client(uintptr_t client_world) { return global().flush_clien
 inline void forget_world(uintptr_t world) { global().forget_world(world); }
 
 inline void reset_worlds() { global().reset_worlds(); }
+
+// Mirrors live resource_rules / Overrides edits on keen::ecs::TemplateResource that touch farCulling or
+// omitTransformReplication into `world` (and queues for a hosted client world when `queue_for_client` is true).
+// Reads the effective byte from `home + offset` via `read_mem`, so store layers and reverts are both respected.
+inline size_t sync_resource_spans(const uint8_t guid[16], uintptr_t home, size_t home_size,
+                                  const std::map<uint32_t, uint32_t>& spans, uintptr_t world, bool queue_for_client,
+                                  bool (*read_mem)(uintptr_t, void*, size_t)) noexcept {
+    if (!guid || !home || !world || !read_mem || spans.empty() || !active()) return 0;
+    int64_t far_off = -1, omit_off = -1;
+    if (!global().resource_flag_offsets(&far_off, &omit_off)) return 0;
+    auto touches = [&](int64_t off) -> bool {
+        if (off < 0 || static_cast<size_t>(off) >= home_size) return false;
+        const uint64_t u = static_cast<uint64_t>(off);
+        for (const auto& [at, sz] : spans) {
+            if (u >= at && u < static_cast<uint64_t>(at) + sz) return true;
+        }
+        return false;
+    };
+    Change ch{};
+    std::memcpy(ch.guid.data(), guid, 16);
+    if (touches(far_off)) {
+        uint8_t v = 0;
+        if (read_mem(home + static_cast<uintptr_t>(far_off), &v, 1)) {
+            ch.mask |= kFlagFarCulling;
+            ch.far_culling = v ? 1u : 0u;
+        }
+    }
+    if (touches(omit_off)) {
+        uint8_t v = 0;
+        if (read_mem(home + static_cast<uintptr_t>(omit_off), &v, 1)) {
+            ch.mask |= kFlagOmitTransform;
+            ch.omit_transform = v ? 1u : 0u;
+        }
+    }
+    if (!ch.mask) return 0;
+    const size_t n = sync_world(world, &ch, 1);
+    if (queue_for_client) queue_client(&ch, 1);
+    return n;
+}
 
 }  // namespace kc::gd::template_flags

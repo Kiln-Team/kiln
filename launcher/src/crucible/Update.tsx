@@ -8,15 +8,21 @@
 // Play. With the game closed the profile is updated and written into the game, so Play just starts; while the game runs
 // with the profile, only the download and the Library part run and the update waits for the next Play
 // (pack_apply_queued, shell/play.ts beforeStart).
+// A newer version may link to mods (./linked.ts): the screen says where they come from, one that can't be had keeps the
+// update out (an optional one is left out instead), and a waiting update that did not go in says why.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import * as api from "../api/commands";
 import type { CrucibleUpdate, GameInstall, PackChoice, PackUpdateOutcome, PackUpdatePlan, ProfileId } from "../api/commands";
 import { qk, useGame, useGameStatus, useLibrary, useProfiles } from "../api/hooks";
 import { t, useT } from "../i18n";
+import { packLinkedLine, packUndoError } from "../modInstall";
+import { heldWhy, linkedNames, notCarried } from "./linked";
+import { packLinkedError, packLinkedProblem } from "../modInstall";
 import { Banner, Button, Modal, ProgressBar, Skeleton, Spinner, fmtBytes, runTask, toast, useTasks } from "../ui";
 import { notifyActivation } from "../shell/notices";
 import { usePlayControl } from "../shell/play";
+import { KilnOldBanner, kilnOld } from "./KilnOld";
 import { crk, crucibleError, refreshCrucible, useCrucibleOn, useCrucibleUi, useUpdates } from "./state";
 
 /** "1.0.0 → 1.1.0": the versions, as the update screen's title and Settings > Profiles say them (dev.30.2: the banner said
@@ -29,8 +35,10 @@ export function keptWords(settings: number, data: number, mods: number): string 
     mods ? t("crucible.update.keptMods", { count: mods }) : ""].filter(Boolean).join(", ");
 }
 
-/** The banner's sentence. */
-export function updateLine(u: CrucibleUpdate): string {
+/** The banner's sentence, and that the version needs a newer Kiln. */
+export const updateLine = (u: CrucibleUpdate): string => [changeLine(u), kilnOld(u.kiln)].filter(Boolean).join(" ");
+
+function changeLine(u: CrucibleUpdate): string {
   const head = u.by ? t("crucible.banner.headBy", { name: u.name, change: fromTo(u), by: u.by }) : t("crucible.banner.head", { name: u.name, change: fromTo(u) });
   if (!u.counts) return t("crucible.banner.ready", { head });
   const parts = [u.counts.added ? t("crucible.change.addedWord", { count: u.counts.added }) : "", u.counts.updated ? t("crucible.change.updatedWord", { count: u.counts.updated }) : "",
@@ -72,6 +80,7 @@ export function tookWords(ms: number): string {
 
 /** The result line after Update: a tone, a title and one sentence. */
 export function resultLine(o: PackUpdateOutcome, name: string): { tone: "ok" | "info" | "warn"; title: string; text: string } {
+  if (!o.updated && o.held) return { tone: "warn", title: t("crucible.linked.heldTitle"), text: heldWhy(o.held) };
   if (!o.updated && o.waiting) return { tone: "info", title: t("crucible.update.waitingTitle", { name, version: o.waiting.version }), text: t("crucible.update.waitingText") };
   const version = o.updated?.instance.version ?? "";
   const title = t("crucible.update.done", { name, version });
@@ -107,7 +116,7 @@ export function CrucibleUpdateBanner({ game, profileId }: { game: GameInstall; p
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
 /** The update waiting for the game to close, for this profile (pack_queued). */
-function useQueued(profileId: ProfileId) {
+export function useQueued(profileId: ProfileId) {
   return useQuery({ queryKey: ["pack_queued"], queryFn: api.packQueued, retry: false, staleTime: 5_000,
     select: (all) => all.find(([pid]) => pid === profileId)?.[1] ?? null });
 }
@@ -146,20 +155,31 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
   const overlaps = plan?.local?.overlaps ?? [];
   const renamed = plan?.files.filter((f) => f.renamedFrom) ?? [];
   const open = conflicts.filter((c) => !choice[c.key2]);
+  // linked mods: a needed one that can't be had (or nothing could be found out) keeps the update out; optional ones
+  // are left out with their switches off
+  const linked = plan?.linked ?? null;
+  const needed = linked?.cant?.filter((c) => !c.optional) ?? [];
+  const gone = linked?.cant?.filter((c) => c.optional) ?? [];
+  const stop = needed.length
+    ? (linked!.fetches ? packLinkedError({ reason: "linked-unavailable", mods: needed }) || t("crucible.linked.cantInstall") : notCarried(needed))
+    : linked?.problem ? packLinkedProblem(linked.problem, linked.missing) : null;
   const running = !!status.data?.running;
   // the game runs with this profile: Update does the safe part now, the rest at the next Play
   const waits = running && active;
   // a start is under way and the game does not run yet (its cook, the profile written, Steam asked): Update would write
   // the profile under it, so it waits for the game (then the safe part) or for the start to end
   const starting = ctl.busy && !running;
+  // the version needs a newer Kiln: shown, not installed
+  const old = kilnOld(q.data?.plan.kiln);
   const steps = stepsFor(waits, active);
   const at = stepAt(steps, task?.stage);
   const go = async () => {
-    if (!plan || !q.data || !game || open.length || starting) return;
+    if (!plan || !q.data || !game || open.length || starting || stop || old) return;
     setBusy(true);
     try {
       const keep = drop.filter((k) => overlaps.some((o) => o.key === k));
-      const extra = { resolve: choice, ...(keep.length ? { drop: keep } : {}) };
+      const off = Object.fromEntries(gone.map((c) => [c.id, false]));
+      const extra = { resolve: choice, ...(keep.length ? { drop: keep } : {}), ...(gone.length ? { optional: off } : {}) };
       const r = await runTask<PackUpdateOutcome>(async () => {
         const id = path ? await api.packUpdate({ profile: profileId, source: { path }, consent: true, ...extra })
           : await api.crucibleUpdate(game.id, { profile: profileId, versionId: q.data!.versionId!, consent: true, ...extra });
@@ -180,7 +200,7 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
   };
   const undo = async () => {
     try { await api.packUndo(profileId); refreshCrucible(qc, game?.id); toast.ok(t("crucible.update.undone", { name, version: plan?.from ?? "" })); close(); }
-    catch (e) { toast.error(e, t("crucible.update.undoFailed")); }
+    catch (e) { toast.error(packUndoError(e), t("crucible.update.undoFailed")); }
   };
   const play = () => { close(); ctl.play("profile"); };
   const result = done ? resultLine(done, name) : null;
@@ -193,9 +213,11 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
         {done.updated && active && <Button variant="primary" disabled={!ctl.canPlay} onClick={play} data-testid="crucible-update-play">{t("crucible.update.play")}</Button>}
       </> : <>
         <Button variant="ghost" onClick={close} disabled={busy} data-testid="crucible-not-now">{t("crucible.update.notNow")}</Button>
-        <Button variant="primary" loading={busy} disabled={!plan || open.length > 0 || starting}
-          title={starting ? t("play.banner.behindStarting") : open.length ? t("crucible.update.chooseFirst") : undefined}
-          onClick={() => void go()} data-testid="crucible-update-go">{t("crucible.update.update")}</Button>
+        <Button variant="primary" loading={busy} disabled={!plan || open.length > 0 || starting || !!old || !!stop}
+          title={old ?? stop ?? (starting ? t("play.banner.behindStarting") : open.length ? t("crucible.update.chooseFirst") : undefined)}
+          onClick={() => void go()} data-testid="crucible-update-go">
+          {needed.length ? t("crucible.linked.cantUpdate") : gone.length ? t("crucible.linked.updateWithout", { count: gone.length }) : t("crucible.update.update")}
+        </Button>
       </>}>
       <div className="kcr-update" data-testid="crucible-update">
         {result ? (
@@ -212,6 +234,7 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
           : q.error ? <Banner tone="err" title={t("crucible.update.cantRead")}>{crucibleError(q.error)}</Banner>
           : plan && (
             <>
+              <KilnOldBanner kiln={q.data?.plan.kiln} onLeave={close} />
               {plan.changes && <p className="kcr-p kcr-quote">{plan.changes}</p>}
               <ul className="kcr-diff" data-testid="crucible-diff">
                 {plan.mods.added.map((m) => <li key={"a" + m.id} className="add"><b>+</b> {modName(m.id, m.name)} {m.version}</li>)}
@@ -237,7 +260,11 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
                 </div>
               )}
               {active && !waits && <p className="k-hint" data-testid="crucible-saves-first">{t("crucible.update.savesFirst")}</p>}
-              {q.data && q.data.download > 0 && <p className="k-hint">{t("crucible.update.download", { size: fmtBytes(q.data.download) })}</p>}
+              {linked?.fetches && linked.count > 0 && <p className="k-hint" data-testid="crucible-update-linked">{packLinkedLine(linked.count)}</p>}
+              {stop && <div data-testid="crucible-update-stop"><Banner tone={needed.length ? "err" : "warn"} title={needed.length ? t("crucible.linked.cantUpdate") : t("crucible.linked.unchecked")}
+                actions={needed.length ? undefined : <Button size="s" loading={q.isFetching} onClick={() => void q.refetch().then((r) => r.data && setPlan(r.data.plan))}>{t("common.retry")}</Button>}>{stop}</Banner></div>}
+              {!stop && gone.length > 0 && <div data-testid="crucible-update-gone"><Banner tone="info" title={t("crucible.linked.notAvailable")}>{t("crucible.linked.leftOut", { count: gone.length, names: linkedNames(gone) })}</Banner></div>}
+              {!stop && q.data && q.data.download > 0 && <p className="k-hint">{t("crucible.update.download", { size: fmtBytes(q.data.download) })}</p>}
               {conflicts.length > 0 && (
                 <div className="kcr-conflicts" data-testid="crucible-conflicts">
                   <div className="kcr-label">{t("crucible.update.needsYou", { count: conflicts.length })}</div>
@@ -253,7 +280,9 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
                   ))}
                 </div>
               )}
-              {queued.data && !waits && <p className="k-hint" data-testid="crucible-queued">{t("crucible.update.queuedHint", { version: queued.data.version })}</p>}
+              {queued.data && !waits && <p className="k-hint" data-testid="crucible-queued">{queued.data.why
+                ? t("crucible.linked.waiting", { version: queued.data.version, why: heldWhy(queued.data.why) })
+                : t("crucible.update.queuedHint", { version: queued.data.version })}</p>}
               {waits && <p className="k-hint" data-testid="crucible-while-running">{t("crucible.update.whileRunning")}</p>}
               {open.length > 0 && <p className="k-hint" data-testid="crucible-choose-first">{t("crucible.update.chooseFirst")}</p>}
             </>

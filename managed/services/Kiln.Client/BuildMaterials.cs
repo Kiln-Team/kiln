@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Kiln.BuildMaterials: a mod's own materials in the build menu's list for wall, roof or terrain shapes
 // (kiln.build.materials, native/core/abi/services/kiln_build_materials.h, served by kiln-tools). Since 0.2.0-dev.33.45.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -36,9 +38,10 @@ public enum BuildShapeKind : uint
 /// come first, then the added ones in the order they were added; a few places stay free for the game. What doesn't fit
 /// isn't shown, and kiln.log says so once. <c>GameInput.AmmoOf(AmmoKinds.BuildingMaterial)</c> (Kiln.Ui) reads what the
 /// list shows.</para>
-/// <para>Each mod has its own list. A material stays while any mod lists it, and a mod's list ends when the mod unloads.
-/// Kiln doesn't check the item: an id that is no material does nothing useful, and breaks nothing. Any thread; nothing here
-/// waits for the game. Not checked in a real game yet: tell us what you see.</para>
+/// <para>Each mod has its own list. A material stays while any mod lists it, a mod's list ends when the mod unloads, and
+/// a call after the mod unloaded does nothing. Kiln doesn't check the item: an id that is no material does nothing useful,
+/// and breaks nothing. Any thread; nothing here waits for the game. Not checked in a real game yet: tell us what you
+/// see.</para>
 /// </remarks>
 /// <example><code>
 /// if (!BuildMaterials.Available || !BuildingInput.Available) return;  // Capabilities.Why(BuildMaterials.Capability) says why
@@ -65,19 +68,21 @@ public static unsafe class BuildMaterials
     /// thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
     /// <param name="shape">The kind of shape whose list gets the material.</param>
     /// <param name="material">The material's item, as the player carries it.</param>
-    /// <returns>True when this mod lists the material now, also when it did before; false only while the mod unloads.
+    /// <returns>True when this mod lists the material now, also when it did before; false when the mod has unloaded.
     /// Whether the menu has room for it: <see cref="BuildMaterials"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="material"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here; the message says why.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
     [RequiresCapability(Capability)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Add(BuildShapeKind shape, ItemId material)
     {
+        if (!ModContext.TryCaller("BuildMaterials.Add", Assembly.GetCallingAssembly(), out var mod)) return false;
         CheckShape(shape);
         if (material.IsNone) throw new ArgumentException("a material item is required", nameof(material));
         var t = Require();
-        var mod = RequireMod("BuildMaterials.Add");
+        mod = RequireMod(mod, "BuildMaterials.Add");
         return t->Add(mod.Owner, (uint)shape, material.Value) switch
         {
             BuildMaterialsNative.Ok => true,
@@ -90,15 +95,18 @@ public static unsafe class BuildMaterials
     /// and what the player carries stay. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
     /// <param name="shape">The kind of shape.</param>
     /// <param name="material">The material's item.</param>
-    /// <returns>True when this mod listed it; false when it did not, or Kiln has no such list here.</returns>
+    /// <returns>True when this mod listed it; false when it did not, when the mod has unloaded, or when Kiln has no such
+    /// list here.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="material"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Remove(BuildShapeKind shape, ItemId material)
     {
+        if (!ModContext.TryCaller("BuildMaterials.Remove", Assembly.GetCallingAssembly(), out var mod)) return false;
         CheckShape(shape);
         if (material.IsNone) throw new ArgumentException("a material item is required", nameof(material));
-        var mod = RequireMod("BuildMaterials.Remove");
+        mod = RequireMod(mod, "BuildMaterials.Remove");
         var t = BuildMaterialsNative.Members;
         return t != null && t->Remove(mod.Owner, (uint)shape, material.Value) == BuildMaterialsNative.Ok;
     }
@@ -106,35 +114,43 @@ public static unsafe class BuildMaterials
     /// <summary>Takes every material of this mod out of the list for <paramref name="shape"/>. Any thread. Since
     /// 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
     /// <param name="shape">The kind of shape.</param>
-    /// <returns>True when this mod listed at least one.</returns>
+    /// <returns>True when this mod listed at least one; false otherwise or when the mod has unloaded.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Clear(BuildShapeKind shape)
     {
+        if (!ModContext.TryCaller("BuildMaterials.Clear", Assembly.GetCallingAssembly(), out var mod)) return false;
         CheckShape(shape);
-        var mod = RequireMod("BuildMaterials.Clear");
+        mod = RequireMod(mod, "BuildMaterials.Clear");
         var t = BuildMaterialsNative.Members;
         return t != null && t->Remove(mod.Owner, (uint)shape, 0) == BuildMaterialsNative.Ok;
     }
 
-    /// <summary>The materials this mod lists for <paramref name="shape"/>, in the order it added them; empty when none, or
-    /// when Kiln has no such list here. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    /// <summary>The materials this mod lists for <paramref name="shape"/>, in the order it added them; empty when none,
+    /// when the mod has unloaded, or when Kiln has no such list here. Any thread. Since 0.2.0-dev.33.45 (mod API
+    /// 0.2.85).</summary>
     /// <param name="shape">The kind of shape.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<ItemId> Get(BuildShapeKind shape)
     {
+        if (!ModContext.TryCaller("BuildMaterials.Get", Assembly.GetCallingAssembly(), out var mod)) return [];
         CheckShape(shape);
-        var mod = RequireMod("BuildMaterials.Get");
+        mod = RequireMod(mod, "BuildMaterials.Get");
         return ReadItems(mod.Owner, shape);
     }
 
     /// <summary>The materials all mods together list for <paramref name="shape"/>, each once, in the order they were added:
-    /// the order the menu shows them in. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    /// the order the menu shows them in. Empty when the calling mod has unloaded. Any thread. Since 0.2.0-dev.33.45 (mod
+    /// API 0.2.85).</summary>
     /// <param name="shape">The kind of shape.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<ItemId> GetAll(BuildShapeKind shape)
     {
+        if (!ModContext.TryReader("BuildMaterials.GetAll", Assembly.GetCallingAssembly(), out _)) return [];
         CheckShape(shape);
         return ReadItems(0, shape);
     }
@@ -161,10 +177,10 @@ public static unsafe class BuildMaterials
             throw new ArgumentOutOfRangeException(nameof(shape), shape, "shape must be Terrain, Wall or Roof");
     }
 
-    private static ModContext RequireMod(string api)
+    private static ModContext RequireMod(ModContext? mod, string api)
     {
-        var mod = ModContext.CurrentMod
-            ?? throw new InvalidOperationException($"{api} must be called from mod code (OnLoad, a tick, a client tick, Client.Post work, an event handler or a Kiln task)");
+        if (mod is null)
+            throw new InvalidOperationException($"{api} must be called from mod code (OnLoad, a tick, a client tick, Client.Post work, an event handler or a Kiln task)");
         if (mod.Owner == 0)
             throw new InvalidOperationException($"{api}: mod '{mod.Info.Id}' has no native owner (it was not loaded by Kiln's host)");
         return mod;

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Custom humanoid body parts on the existing 102-joint player rig (0.2.0-dev.33.18, experimental KILNX037, char-3-parts):
+// Custom humanoid body parts on the existing 102-joint player rig (0.2.0-dev.33.18, char-3-parts):
 // BodyPartBlock compiles a WornLook into a keen::ItemInfo for any of the 15 BodyPartSlot slots (Head, Hair, EyeBrow, Beard,
 // Neck, Collar, Chest, Waist, Crotch, UpperArms, LowerArms, Hands, UpperLegs, LowerLegs, Feet) and registers it with
 // CharacterCatalog so mods, UIs and server character profiles can list and resolve it by name or block key.
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,12 +18,11 @@ namespace Kiln;
 /// bone with <see cref="WornLook.Attach"/>; needs <c>clients: mod</c>). Assign to a character through
 /// <see cref="Appearance.Set"/> (<see cref="CharacterLook.WithPart"/>), <see cref="BodyParts.Wear(EntityId, BlockHandle)"/>,
 /// or <see cref="Visuals.Set(EntityId, VisualOverride)"/>. Registered automatically in <see cref="CharacterCatalog"/>.
-/// Since 0.2.0-dev.33.18 (experimental).
+/// Since 0.2.0-dev.33.18.
 /// <para>With <see cref="Place"/> instead of <see cref="Part"/> it goes in a place of a mod's (<see cref="BodyPlaceBlock"/>)
 /// and adds to the character instead of replacing one of the game's parts: <see cref="BodyPlaces.Set(EntityId, BodyPlaceRef,
 /// LookItemRef, PartColors)"/> puts it there, and it is listed there (<see cref="BodyPlaces.PartsFor"/>), not in
 /// <see cref="CharacterCatalog"/>. Since 0.2.0-dev.33.34; not yet seen in a real game.</para></summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyPartBlock : IBlock, ITweakable
 {
     /// <summary>The body part's display name, as players read it in <see cref="CharacterCatalog"/> and on its item. Required.</summary>
@@ -48,38 +46,30 @@ public sealed record BodyPartBlock : IBlock, ITweakable
     internal BodyPartSlot? PartSet => _part;
 
     /// <summary>The place of a mod's this part goes in (<see cref="BodyPlaceBlock"/>): the block's name for a place of this
-    /// mod, <c>mod-id:name</c> for another mod's. A part says this or <see cref="Part"/>. Since 0.2.0-dev.33.34
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// mod, <c>mod-id:name</c> for another mod's. A part says this or <see cref="Part"/>. Since 0.2.0-dev.33.34.</summary>
     public BodyPlaceRef? Place { get; init; }
 
     /// <summary>A part in a place: not drawn while what the character wears hides any of these body parts (a chest piece that
     /// covers the waist hides what is there). What the part's own look hides doesn't count, what the character's other parts
-    /// hide does. Null: never for that. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// hide does. Null: never for that. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(NamedEnumListConverter<BodyPart>))]
     public IReadOnlyList<BodyPart>? HiddenWith { get; init; }
 
     /// <summary>A part in a place: not drawn while any of these equipment slots draws something (<c>armorUpperBody</c>,
-    /// <c>shield</c>). Null: never for that. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <c>shield</c>). Null: never for that. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(NamedEnumListConverter<BodyPart>))]
     public IReadOnlyList<BodyPart>? HiddenBy { get; init; }
 
     /// <summary>A part in a place: not drawn while any of these fits is raised (<c>hat</c>, <c>hood</c>). Null: never for
-    /// that. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// that. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(FitsConverter))]
     public Fit? HiddenFor { get; init; }
 
-    /// <summary>A part in a place: not drawn on the player's own character in first person. Since 0.2.0-dev.33.34
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>A part in a place: not drawn on the player's own character in first person. Since 0.2.0-dev.33.34.</summary>
     public bool HideInFirstPerson { get; init; }
 
     /// <summary>A part in a place: the gradient of the character's hair or beard colour, for a material of the game's that
-    /// takes one, or a mod's own with <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// takes one, or a mod's own with <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(NamedEnumConverter<PartGradient>))]
     public PartGradient Gradient { get; init; }
 
@@ -96,8 +86,7 @@ public sealed record BodyPartBlock : IBlock, ITweakable
 }
 
 /// <summary>Assigning custom body parts on characters on the server world through <see cref="Appearance"/>.
-/// Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// Since 0.2.0-dev.33.18.</summary>
 public static class BodyParts
 {
     /// <summary>Assigns a <see cref="BodyPartBlock"/>, <see cref="HairBlock"/> or <see cref="BeardBlock"/> to a character
@@ -395,9 +384,7 @@ internal static partial class Compiler
         if (look.Icon is { } icon)
         {
             worn["icon"] = icon;
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                ctx.Need(ClientsLevel.Mod, "look.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, "look.icon", owner);
+            SetIcon(d, icon, "look.icon", owner);
         }
         WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
@@ -470,7 +457,36 @@ internal static partial class Compiler
         var owner = WornOwner(ctx, bp.Look);
         CheckPartLook(ctx, look, owner);
         WarnGradient(ctx, look, owner, "look", bp.Gradient != PartGradient.None, "Give the part \"gradient\": \"hair\" or \"beard\"");
-        var regions = RegionsOf(ctx, look, owner, "look");
+        var shown = ApplyPlacedLook(d, look, owner, "look");
+        var placed = new JsonObject { ["place"] = place };
+        if (bp.HiddenWith is { } with) placed["hiddenWith"] = Names(with.Select(HideName));
+        if (bp.HiddenBy is { } by) placed["hiddenBy"] = Names(by.Select(HideName));
+        if (bp.HiddenFor is { } fitsHiding) placed["hiddenFor"] = Names(FitNames(fitsHiding));
+        if (bp.HideInFirstPerson) placed["hideInFirstPerson"] = true;
+        if (bp.Gradient != PartGradient.None) placed["gradient"] = bp.Gradient.ToString().ToLowerInvariant();
+        low.Json["placedPart"] = placed;
+        d.Commit(bp.Name, bp.Description);
+        var flags = (bp.HideInFirstPerson ? 1u : 0u) | (bp.Gradient == PartGradient.Hair ? 2u : bp.Gradient == PartGradient.Beard ? 4u : 0u);
+        var part = shown.In(ctx.Mod.Id, name, BlockIds.Fnv(d.Guid), place, bp.Name, Bits(bp.HiddenWith), Bits(bp.HiddenBy), bp.HiddenFor ?? Fit.None, flags);
+        low.AfterCommit(() => BodyPlaceCatalog.Register(part));
+        return new BlockHandle<BodyPartBlock>(ctx.Mod.Id, name, d.Guid, d.Game, bp);
+    }
+
+    private static uint Bits(IReadOnlyList<BodyPart>? list) => list?.Aggregate(0u, (m, p) => m | 1u << (int)p) ?? 0u;
+
+    /// <summary>What Kiln draws of a look in a place on the body: the models by fit, and what the look hides and raises.</summary>
+    private sealed record PlacedLook(List<PlacedModelDef> Models, string[] Regions, uint Hides, Fit Fits)
+    {
+        public ModPlacedPart In(string mod, string name, uint item, string place, string displayName, uint hiddenWith, uint hiddenBy, Fit hiddenFor, uint flags) =>
+            new(mod, name, item, place, displayName,
+                new PlacedPartDef(item, BodyPlaceCatalog.NumberOf(place), hiddenWith, hiddenBy, (uint)hiddenFor, flags, Hides, (uint)Fits, Models, []), Regions);
+    }
+
+    /// <summary>A look worn in a place, on its item: a body part's (<see cref="DefinePlacedPart"/>) and a cloak's (CloakCompiler.cs).</summary>
+    private static PlacedLook ApplyPlacedLook(Draft d, WornLook look, string owner, string path)
+    {
+        var (ctx, low) = (d.Ctx, d.Low);
+        var regions = RegionsOf(ctx, look, owner, path);
         var bones = BoneSetOf(ctx, owner, look).Number;
 
         var worn = new JsonObject();
@@ -478,23 +494,23 @@ internal static partial class Compiler
         string? wornLikeItem = null, wornLikeField = null;
         if (look.Like is { } like)
         {
-            var n = ctx.ItemName(like, "look.like");
+            var n = ctx.ItemName(like, $"{path}.like");
             d.Model = "item:" + n;
             d.Icon = "item:" + n;
             worn["like"] = n;
             wornLikeItem = n;
-            wornLikeField = "look.like";
+            wornLikeField = $"{path}.like";
         }
         if (look.Model is { } model)
         {
-            var m = WornModel(ctx, low, look, owner, model, "look.model", null, true);
+            var m = WornModel(ctx, low, look, owner, model, $"{path}.model", null, true);
             worn["model"] = m;
             if (m.StartsWith("item:", StringComparison.Ordinal))
             {
                 d.Model = m;
                 d.Icon ??= m;
                 wornLikeItem = m[5..];
-                wornLikeField = "look.model";
+                wornLikeField = $"{path}.model";
             }
             else
             {
@@ -511,17 +527,17 @@ internal static partial class Compiler
         for (var i = 0; i < (look.Lods?.Count ?? 0); i++)
         {
             if (!IsGltf(look.Lods![i]))
-                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
+                throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
             var dir = BlocksBridge.ModDirectory(owner);
             if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i])))
-                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
+                throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         }
         var files = new Dictionary<Fit, string>();
-        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, "look.female", null, false);
+        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, $"{path}.female", null, false);
         foreach (var (fit, file) in look.Variants)
         {
-            var p = $"look.variants[{FitConverter.Text(fit)}]";
-            if (fit == Fit.None) throw new BlockError(ctx.Block, "look.variants", "a variant says which fit it is for: the plain case is model");
+            var p = $"{path}.variants[{FitConverter.Text(fit)}]";
+            if (fit == Fit.None) throw new BlockError(ctx.Block, $"{path}.variants", "a variant says which fit it is for: the plain case is model");
             if (files.ContainsKey(fit)) throw new BlockError(ctx.Block, p, "says the same as female");
             files[fit] = WornModel(ctx, low, look, owner, file, p, null, false);
         }
@@ -529,13 +545,13 @@ internal static partial class Compiler
         if (files.Count > 0)
         {
             if (plain == Guid.Empty)
-                throw new BlockError(ctx.Block, "look.model", "models for other fits need a model of the mod's own to be the plain case");
+                throw new BlockError(ctx.Block, $"{path}.model", "models for other fits need a model of the mod's own to be the plain case");
             var rows = new JsonArray();
             d.VisualModels = [];
             foreach (var (fit, file) in files.OrderBy(f => (uint)f.Key))
             {
                 if (!Guid.TryParse(file, out var variant))
-                    throw new BlockError(ctx.Block, fit == Fit.Female && look.Female != null ? "look.female" : $"look.variants[{FitConverter.Text(fit)}]",
+                    throw new BlockError(ctx.Block, fit == Fit.Female && look.Female != null ? $"{path}.female" : $"{path}.variants[{FitConverter.Text(fit)}]",
                         $"\"{file}\": on a part in a place another fit's model is a file of the mod's own, or a model's GUID");
                 d.VisualModels.Add(((uint)fit, file));
                 models.Add(new((uint)fit, variant, bones));
@@ -560,29 +576,11 @@ internal static partial class Compiler
         if (look.Icon is { } icon)
         {
             worn["icon"] = icon;
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                ctx.Need(ClientsLevel.Mod, "look.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, "look.icon", owner);
+            SetIcon(d, icon, $"{path}.icon", owner);
         }
         WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
         low.Json["worn"] = worn;
-        var placed = new JsonObject { ["place"] = place };
-        if (bp.HiddenWith is { } with) placed["hiddenWith"] = Names(with.Select(HideName));
-        if (bp.HiddenBy is { } by) placed["hiddenBy"] = Names(by.Select(HideName));
-        if (bp.HiddenFor is { } fitsHiding) placed["hiddenFor"] = Names(FitNames(fitsHiding));
-        if (bp.HideInFirstPerson) placed["hideInFirstPerson"] = true;
-        if (bp.Gradient != PartGradient.None) placed["gradient"] = bp.Gradient.ToString().ToLowerInvariant();
-        low.Json["placedPart"] = placed;
-        d.Commit(bp.Name, bp.Description);
-        var item = BlockIds.Fnv(d.Guid);
-        var flags = (bp.HideInFirstPerson ? 1u : 0u) | (bp.Gradient == PartGradient.Hair ? 2u : bp.Gradient == PartGradient.Beard ? 4u : 0u);
-        var def = new PlacedPartDef(item, BodyPlaceCatalog.NumberOf(place), Bits(bp.HiddenWith), Bits(bp.HiddenBy),
-            (uint)(bp.HiddenFor ?? Fit.None), flags, Bits(hides), (uint)(look.Fits ?? Fit.None), models, []);
-        var part = new ModPlacedPart(ctx.Mod.Id, name, item, place, bp.Name, def, regions);
-        low.AfterCommit(() => BodyPlaceCatalog.Register(part));
-        return new BlockHandle<BodyPartBlock>(ctx.Mod.Id, name, d.Guid, d.Game, bp);
-
-        static uint Bits(IReadOnlyList<BodyPart>? list) => list?.Aggregate(0u, (m, p) => m | 1u << (int)p) ?? 0u;
+        return new(models, regions, Bits(hides), look.Fits ?? Fit.None);
     }
 }

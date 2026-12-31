@@ -11,7 +11,6 @@
 // section to today's page (ShellLegacyPages). The rules without drawing are PageModsModel.cs. Render thread only.
 using System.Text.Json.Nodes;
 
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (widgets, tokens, styled text, icons)
 
 namespace Kiln;
 
@@ -69,6 +68,24 @@ internal sealed partial class PageMods : IKilnPage
     /// <summary>The route of the menu entries' directory (Back returns to the mod's detail).</summary>
     internal const string EntriesRoute = "entries";
 
+    /// <summary>The route of a mod's detail where it has the page to itself (<see cref="ModsShape.Folded"/>; Back returns to
+    /// the list).</summary>
+    internal const string DetailRoute = "detail";
+
+    /// <summary>The page's shape on its canvas. <paramref name="Folded"/>: two panes side by side would cut names, so the
+    /// list has the page to itself and a mod's detail opens over it. <paramref name="Short"/>: the canvas is low, so the
+    /// list goes without its title and the detail without its picture.</summary>
+    internal readonly record struct ModsShape(bool Folded, bool Short);
+
+    // a pane narrower than this (times the player's text scale) cuts its names and filters; a page lower than this has room
+    // for one row under the full head
+    private const float PaneMinW = 420, ShortBelow = 520;
+
+    /// <summary>The shape for a work area of <paramref name="width"/> x <paramref name="height"/> units at the player's text
+    /// scale. The sizes a player starts with keep both panes and the full head on every display.</summary>
+    internal static ModsShape ShapeOf(float width, float height, float textScale) =>
+        new((width - Gutter) * ListShare < PaneMinW * Math.Max(1, textScale), height < ShortBelow);
+
     // the focus keys the shell remembers per section (IKilnPage: Focused / WantsFocus)
     // (the search is remembered as the list: focusing it again would start typing)
     internal const string FocusList = "mods.list", FocusSort = "mods.sort", FocusEngine = "mods.engine", FocusTabs = "mods.state", FocusPrimary = "mods.primary",
@@ -81,11 +98,14 @@ internal sealed partial class PageMods : IKilnPage
     private const float HeadPadX = 33, HeadPadTop = 31, LineX = 30, SearchTop = 108, ControlH = 47,
         TabsX = 31, TabsTop = 168, TabsH = 47, ListTop = 225, ListLeft = 24, ListRight = 21, FootH = 60,
         CounterSize = 19, FootSize = 17;
+    // a short page: the search this far from the panel's top, where the title was
+    private const float ShortSearchTop = 16;
     // a selector: the room before it, its least width, and its box beside its words (kiln.ui.widgets' dropdown: 13 units
     // before them, the chevron's 26 after, and rounding); the Settings and Keys pages' sort selector too (ModListSort)
     internal const float SelectGap = 12, SelectMinW = 152, SelectChrome = 42;
-    // the least width the search is left with on the selectors' line (times the player's text scale above 1)
-    private const float SearchMinW = 220;
+    // the least width the search is left with on the selectors' line (times the player's text scale above 1, and never
+    // less than its hint takes), and what a search box takes beside its words: the magnifier and the padding
+    private const float SearchMinW = 220, SearchChrome = 14 + 15 + 12 + 14;  // t_search: padding, magnifier, gap, padding
 
     /// <summary>Where the search, the two selectors, the state tabs and the list's top are, in units from the panel's corner.</summary>
     internal readonly record struct FilterPlaces(PageRect Search, PageRect Sort, PageRect Engine, PageRect Tabs, float List);
@@ -94,11 +114,13 @@ internal sealed partial class PageMods : IKilnPage
     /// <paramref name="sortText"/> and <paramref name="engineText"/> units wide: on one line (plate 01) while the search keeps
     /// room to type in, else (a small canvas, large text, a language of long words) the selectors on a line of their own
     /// under it, sharing what is left equally, and what follows that much lower.</summary>
-    internal static FilterPlaces PlaceFilters(float width, float sortText, float engineText, float textScale)
+    internal static FilterPlaces PlaceFilters(float width, float sortText, float engineText, float textScale, bool noTitle = false,
+        float hintText = 0)
     {
         float sortW = Math.Max(SelectMinW, sortText + SelectChrome), engineW = Math.Max(SelectMinW, engineText + SelectChrome);
-        float line = width - 2 * LineX, searchW = line - sortW - engineW - 2 * SelectGap, drop = 0, selectY = SearchTop;
-        if (searchW < SearchMinW * Math.Max(1, textScale))
+        float up = noTitle ? SearchTop - ShortSearchTop : 0, top = SearchTop - up;
+        float line = width - 2 * LineX, searchW = line - sortW - engineW - 2 * SelectGap, drop = 0, selectY = top;
+        if (searchW < Math.Max(SearchMinW * Math.Max(1, textScale), hintText > 0 ? hintText + SearchChrome : 0))
         {
             searchW = line;
             drop = ControlH + SelectGap;
@@ -108,8 +130,9 @@ internal sealed partial class PageMods : IKilnPage
             engineW = Math.Max(0, line - SelectGap - sortW);
         }
         var engineX = width - LineX - engineW;
-        return new FilterPlaces(new PageRect(LineX, SearchTop, searchW, ControlH), new PageRect(engineX - SelectGap - sortW, selectY, sortW, ControlH),
-            new PageRect(engineX, selectY, engineW, ControlH), new PageRect(TabsX, TabsTop + drop, width - 2 * TabsX, TabsH), ListTop + drop);
+        return new FilterPlaces(new PageRect(LineX, top, searchW, ControlH), new PageRect(engineX - SelectGap - sortW, selectY, sortW, ControlH),
+            new PageRect(engineX, selectY, engineW, ControlH), new PageRect(TabsX, TabsTop - up + drop, width - 2 * TabsX, TabsH),
+            ListTop - up + drop);
     }
 
     private readonly ModsLibrary _lib = new();
@@ -127,6 +150,8 @@ internal sealed partial class PageMods : IKilnPage
     // focus and keys this frame
     private bool _focusRow, _focusSort, _focusEngine, _focusTabs, _focusEntries;
     private bool _searchFocused, _searchTyping, _selectorOpen, _navWasVisible, _detailFocused;
+    private ModsShape _shape;
+    private bool _openDetail;  // asked to open on a mod: where the page is folded, its detail
 
     internal const double DoubleClickMs = 500;
     private string? _lastClickKey;
@@ -174,7 +199,7 @@ internal sealed partial class PageMods : IKilnPage
     internal void Invalidate()
     {
         _menuFrame = 0;
-        _settingsId = null;
+        _hasSettings.Clear();
         _facts.Invalidate();
     }
 
@@ -219,10 +244,27 @@ internal sealed partial class PageMods : IKilnPage
             _menuFrame = Math.Max(1, ui.FrameNumber);
         }
         _lib.Update(snap, _facts);
-        if (ctx.Route.Length == 0 && _lib.Selected is { } sel) ctx.SyncDetail(DetailOf(sel.Mod));
-        TakeFocus(ctx);
-
         var c = ctx.Content;
+        _shape = ShapeOf(c.Width / _s, c.Height / _s, _t.TextScale);
+        // opened on a mod where the detail has the page to itself: that detail
+        if (_openDetail && _shape.Folded && ctx.Route.Length == 0) ctx.Push(DetailRoute);
+        _openDetail = false;
+        // the canvas grew while a detail had the page (the player's sizes): both panes show it again
+        if (!_shape.Folded && ctx.Route == DetailRoute) ctx.PopToRoot();
+        if (ctx.Route != EntriesRoute && _lib.Selected is { } sel) ctx.SyncDetail(DetailOf(sel.Mod));
+        TakeFocus(ctx);
+        if (_shape.Folded) DrawFolded(ui, ctx, c, snap);
+        else DrawPanes(ui, ctx, c, snap);
+        _navWasVisible = ctx.NavVisible;
+        // a ShroudForge setting's text field or shortcut capture in the detail has the keyboard: Esc / B, Q / E, LB / RB and
+        // X wait (today's page asks the same: ModManagerPage.Typing)
+        if (ShroudForgeUi.FieldActive(ui.FrameNumber)) ctx.HoldKeys();
+        Shortcuts(ui, ctx);
+    }
+
+    // The list and the selected mod's detail side by side
+    private void DrawPanes(UiDraw ui, ShellPageContext ctx, PageRect c, CatalogSnapshot snap)
+    {
         var listW = MathF.Floor((c.Width - U(Gutter)) * ListShare);
         var list = new PageRect(c.X, c.Y, listW, c.Height);
         var detail = new PageRect(c.X + listW + U(Gutter), c.Y, c.Width - listW - U(Gutter), c.Height);
@@ -238,11 +280,33 @@ internal sealed partial class PageMods : IKilnPage
         }
         DrawLibrary(ui, ctx, list, snap);
         if (!returning) DrawDetail(ui, ctx, detail, snap);
-        _navWasVisible = ctx.NavVisible;
-        // a ShroudForge setting's text field or shortcut capture in the detail has the keyboard: Esc / B, Q / E, LB / RB and
-        // X wait (today's page asks the same: ModManagerPage.Typing)
-        if (ShroudForgeUi.FieldActive(ui.FrameNumber)) ctx.HoldKeys();
-        Shortcuts(ui, ctx);
+    }
+
+    // One pane at a time, the page's whole width: the list, or over it the detail (or the menu entries' directory)
+    private void DrawFolded(UiDraw ui, ShellPageContext ctx, PageRect c, CatalogSnapshot snap)
+    {
+        // Left on the detail goes back to the list, as it moves there between two panes
+        var back = ctx.Route == DetailRoute && _detailFocused && ctx.Entry == ShellEntry.None && !ctx.ModalUp && !ctx.HoldsKeys &&
+                   !UiWidgets.Input.TextActive && (ui.KeyPressed(UiKey.Left) || ui.KeyPressed(UiKey.GamepadDpadLeft));
+        _detailFocused = _searchFocused = false;
+        if (ctx.Route.Length == 0) DrawLibrary(ui, ctx, c, snap);
+        else
+        {
+            ClearClick();
+            _selectorOpen = _searchTyping = false;
+            DrawDetail(ui, ctx, c, snap);
+        }
+        if (!back) return;
+        ctx.PopToRoot();
+        _focusRow = true;
+    }
+
+    // Where the page is folded: the mod's detail over the list, its main action focused
+    private void OpenDetail(ShellPageContext ctx, CatalogMod mod)
+    {
+        ctx.Push(DetailRoute);
+        ctx.AnchorDetail(DetailOf(mod));
+        _focusPrimary = true;
     }
 
     // Nothing of the page's own is open for Back to close: the search box and the detail pane are only where the focus is,
@@ -289,6 +353,7 @@ internal sealed partial class PageMods : IKilnPage
             _lib.Want(engine, mod);
             if (mod is not null) ctx.VisitDetail(engine is null ? "mod:" + mod : "engine:" + engine + ";mod:" + mod);
         }
+        _openDetail = mod is not null;
         _focusRow = true;
         ClearClick();
         return true;
@@ -300,7 +365,7 @@ internal sealed partial class PageMods : IKilnPage
         var snap = Source();
         if (ReferenceEquals(snap, CatalogSnapshot.Empty) && ModCatalog.Loading) return true;
         if (snap.Version == 0 && snap.Mods.Count == 0) return true;  // no catalog loaded yet (e.g. unit test without catalog)
-        return snap.Mods.Any(m => m.Id == mod && (engine is null || m.Engine == engine));
+        return snap.Mods.Any(m => m.Is(engine, mod));
     }
 
     public void RestoreDetail(string? detail, ShellPageContext ctx)
@@ -309,7 +374,7 @@ internal sealed partial class PageMods : IKilnPage
         for (var i = 0; i < _lib.Rows.Count; i++)
         {
             var m = _lib.Rows[i].Mod;
-            if (m.Id == mod && (engine is null || m.Engine == engine))
+            if (m.Is(engine, mod))
             {
                 _lib.SelectIndex(i);
                 _focusRow = true;
@@ -338,7 +403,12 @@ internal sealed partial class PageMods : IKilnPage
 
     private void TakeFocus(ShellPageContext ctx)
     {
-        if (ctx.WantsFocus(FocusList) || ctx.WantsDefaultFocus()) _focusRow = true;
+        if (ctx.WantsFocus(FocusList)) _focusRow = true;
+        else if (ctx.WantsDefaultFocus())
+        {
+            if (ctx.Route == DetailRoute) _focusPrimary = true;
+            else _focusRow = true;
+        }
         if (ctx.WantsFocus(FocusSort)) _focusSort = true;
         if (ctx.WantsFocus(FocusEngine)) _focusEngine = true;
         if (ctx.WantsFocus(FocusTabs)) _focusTabs = true;
@@ -361,29 +431,33 @@ internal sealed partial class PageMods : IKilnPage
         if (ctx.Letter('S') || ui.KeyPressed(UiKey.GamepadX)) OpenSettings(ctx, owner);
     }
 
-    // The Settings page's owner of a row's mod (a Kiln mod with a settings form, or an EMF mod with a setting of its own), or null.
-    internal string? SettingsOf(ModsRow? row) =>
-        row is { Mod: { Engine: "kiln" or "emf" } m } && SafeHasSettings(m.Id) ? SettingsOwners.IdOf(m.Id) : null;
+    // The Settings page's owner of a row's mod (a Kiln mod with a settings form, or an EMF mod with a setting of its own), or
+    // null. A pair's is its Kiln part's form; a mod whose Kiln part has none keeps its own.
+    internal string? SettingsOf(ModsRow? row)
+    {
+        if (row is null) return null;
+        if (row.Mod.Companion is { } part && SafeHasSettings(part.Id)) return SettingsOwners.IdOf(part.Id);
+        var m = row.Mod;
+        return m.Engine is "kiln" or "emf" && SafeHasSettings(m.Id) ? SettingsOwners.IdOf(m.Id) : null;
+    }
 
-    private string? _settingsId;
-    private bool _settingsAnswer;
-    private ulong _settingsFrame;
+    private readonly Dictionary<string, (bool Has, ulong Frame)> _hasSettings = new(StringComparer.Ordinal);
 
     // UiEngine.HasSettingsFor walks the registered configs and pages: asked again every 30 frames, not every call
     private bool SafeHasSettings(string id)
     {
         var frame = _facts.Frame;
-        if (_settingsId == id && frame - _settingsFrame < 30 && frame >= _settingsFrame) return _settingsAnswer;
+        if (_hasSettings.TryGetValue(id, out var last) && frame >= last.Frame && frame - last.Frame < 30) return last.Has;
         bool has;
         try { has = HasSettings(id); }
         catch (Exception) { has = false; }
-        (_settingsId, _settingsAnswer, _settingsFrame) = (id, has, frame);
+        _hasSettings[id] = (has, frame);
         return has;
     }
 
     private void OpenSettings(ShellPageContext ctx, string owner)
     {
-        if (ctx.Route.Length == 0 && _lib.Selected is { } sel) ctx.AnchorDetail(DetailOf(sel.Mod));
+        if (ctx.Route != EntriesRoute && _lib.Selected is { } sel) ctx.AnchorDetail(DetailOf(sel.Mod));
         ctx.Go(ShellSection.Settings, "owner:" + owner);
     }
 
@@ -451,7 +525,7 @@ internal sealed partial class PageMods : IKilnPage
         }
         try
         {
-            Head(ui, r);
+            if (!_shape.Short) Head(ui, r);
             var top = Filters(ui, ctx, r, snap);
             var list = new PageRect(r.X + U(ListLeft), r.Y + U(top), r.Width - U(ListLeft + ListRight), Math.Max(0, r.Height - U(top + FootH)));
             ListRect = list;
@@ -476,18 +550,25 @@ internal sealed partial class PageMods : IKilnPage
         }
     }
 
-    // INSTALLED MODS and "46 mods" on its baseline
+    // INSTALLED MODS and "46 mods" on its baseline; where the two don't fit side by side the count goes (the list's foot
+    // says "of 46"), and a title too wide even alone is drawn smaller
     private void Head(UiDraw ui, PageRect r)
     {
         var title = KilnText.T("modspage.title");
-        var (_, th) = Measure(ui, title, GameTextStyle.UiScreenTitle);
+        var room = r.Width - 2 * U(HeadPadX);
+        var wide = Measure(ui, title, GameTextStyle.UiScreenTitle).W;
+        // (a size given is not scaled by the player's text size; the style's own is)
+        var size = wide <= room ? 0
+            : TextFit.SizeFor(wide, room, _t.TypeOf(GameTextStyle.UiScreenTitle).Size * (_t.TextScale > 0 ? _t.TextScale : 1), 26);
+        var (tw, th) = Measure(ui, title, GameTextStyle.UiScreenTitle, size);
         // the title's line box starts above its capitals (the font's ascent): 7 units up puts the capitals where
         // .panelhead's 31-unit padding puts them in the mock; the count shares its baseline
         var ty = r.Y + U(HeadPadTop - 7);
-        Text(ui, r.X + U(HeadPadX), ty, title, GameTextStyle.UiScreenTitle);
+        Text(ui, r.X + U(HeadPadX), ty, title, GameTextStyle.UiScreenTitle, size);
         var count = CountText();
         var (cw, ch) = Measure(ui, count, GameTextStyle.UiSecondary, CounterSize);
-        Text(ui, r.Right - U(HeadPadX) - cw, ty + th - ch - U(4), count, GameTextStyle.UiSecondary, CounterSize, UiToken.CaptionGold);
+        if (tw + U(16) + cw <= room)
+            Text(ui, r.Right - U(HeadPadX) - cw, ty + th - ch - U(4), count, GameTextStyle.UiSecondary, CounterSize, UiToken.CaptionGold);
     }
 
     private readonly UiHint[] _legend = new UiHint[1];
@@ -513,12 +594,14 @@ internal sealed partial class PageMods : IKilnPage
         float sortText = 0, engineText = 0;
         foreach (var e in _sorts) sortText = Math.Max(sortText, Measure(ui, e, GameTextStyle.UiControl).W);
         foreach (var e in _engines) engineText = Math.Max(engineText, Measure(ui, e, GameTextStyle.UiControl).W);
-        var at = PlaceFilters(r.Width / _s, sortText / _s, engineText / _s, _t.TextScale);
+        var hint = KilnText.T("modspage.search");
+        var at = PlaceFilters(r.Width / _s, sortText / _s, engineText / _s, _t.TextScale, _shape.Short,
+            Measure(ui, hint, GameTextStyle.UiPlaceholder).W / _s);
         void Next(PageRect p) => ui.PlaceNextWidget(r.X + U(p.X), r.Y + U(p.Y), r.X + U(p.Right), r.Y + U(p.Bottom));
 
         var search = _lib.Search;
         Next(at.Search);
-        ui.SearchField("##kiln.mods.search", ref search, KilnText.T("modspage.search"));
+        ui.SearchField("##kiln.mods.search", ref search, hint);
         var st = ui.LastWidget;
         // (typed in, the box has Esc / B and the shell waits by itself: UiWidgets.HeldBack; only focused with a term, Back
         // clears it: Back)
@@ -618,9 +701,13 @@ internal sealed partial class PageMods : IKilnPage
                 rowClicked = true;
                 _list.Selected = i;
                 _lib.SelectIndex(i);
-                ctx.VisitDetail(DetailOf(row.Mod));
-                if (IsRowDoubleClick(ui, ctx, st, row.Key) && SettingsOf(row) is { } owner)
-                    OpenSettings(ctx, owner);
+                if (_shape.Folded) OpenDetail(ctx, row.Mod);
+                else
+                {
+                    ctx.VisitDetail(DetailOf(row.Mod));
+                    if (IsRowDoubleClick(ui, ctx, st, row.Key) && SettingsOf(row) is { } owner)
+                        OpenSettings(ctx, owner);
+                }
             }
             else if (string.Equals(_lastClickKey, row.Key, StringComparison.Ordinal))
             {
@@ -639,7 +726,10 @@ internal sealed partial class PageMods : IKilnPage
         // replaces the move and deliberately preserves a hidden cursor.
         if (focused && _navWasVisible && !rowClicked && CanMoveBetweenPanes(ctx) &&
             (ui.KeyPressed(UiKey.Right, claim: true) || ui.KeyPressed(UiKey.GamepadDpadRight, claim: true)))
+        {
+            if (_shape.Folded && _lib.Selected is { } chosen) OpenDetail(ctx, chosen.Mod);
             _focusPrimary = true;
+        }
     }
 
     /// <summary>A mod's picture for Kiln's own pages: its icon, or its engine's emblem (null without an overlay).</summary>
@@ -931,7 +1021,12 @@ internal sealed partial class PageMods : IKilnPage
             if (changed) Stamp++;
         }
 
-        public bool NeedsRestart(CatalogMod m) => m.Engine == "kiln" && _restart.Contains(m.Id);
+        public bool NeedsRestart(CatalogMod m)
+        {
+            foreach (var part in m.Parts())
+                if (part.Engine == "kiln" && _restart.Contains(part.Id)) return true;
+            return false;
+        }
 
         public ModAbout? About(CatalogMod m) => page.AboutCache.Get(m);
 

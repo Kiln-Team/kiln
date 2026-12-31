@@ -45,8 +45,20 @@ KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); 
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_shape(KilnHandle, KilnRenderOutlineShape*, void*, uint32_t) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_set_color(KilnHandle, uint32_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_color(KilnHandle, KilnRenderOutlineColor*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_copy(KilnHandle, KilnRenderOutlineCopy*) { return KILN_ERR_NOT_FOUND; }
+namespace wview { KilnResult KILN_CALL query(KilnRenderViews*) { return KILN_ERR_UNAVAILABLE; } }  // view_room.cpp is Windows glue
+namespace wview {  // second_view.cpp (1.0): the same
+KilnResult KILN_CALL view_set(KilnOwner, KilnHandle, const KilnRenderView*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL view_read(KilnOwner, KilnHandle, KilnRenderViewState*) { return KILN_ERR_UNAVAILABLE; }
+void views_retire(KilnOwner) {}
+}
 // render_texture.cpp is Windows glue (its logic is render_texture_core.h, tests/render_texture_test.cpp): kTable's v6 members
 namespace rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL info(KilnHandle, KilnRenderTextureInfo*) { return KILN_ERR_NOT_FOUND; }
@@ -73,8 +85,32 @@ KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABL
 namespace gpu_frames {
 KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace gpu_frames
+namespace region {
+KilnResult KILN_CALL request(KilnOwner, KilnHandle, const KilnTerrainRequest*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnTerrainSnapshot*, uint8_t*, size_t) { return KILN_ERR_NOT_FOUND; }
+void retire(KilnOwner) {}
+}
+namespace mesh {
+KilnResult KILN_CALL submit(KilnOwner, KilnHandle, const KilnRenderMesh*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderMeshState*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL material(KilnOwner, KilnHandle, KilnRenderMaterial*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL texture(KilnOwner, KilnHandle, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL texture_read(KilnOwner, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
+}
+namespace work_time {
+KilnResult KILN_CALL read(KilnHandle, KilnRenderWork*) { return KILN_ERR_UNAVAILABLE; }
+}
+namespace stages {
+KilnResult KILN_CALL watch(KilnOwner, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KILN_ERR_NOT_FOUND; }
+void retire(KilnOwner) {}
+int ends;
+void invalidate(uint32_t) { ++ends; }
+}
 // scene_surface.cpp is Windows glue (its logic is scene_surface_core.h, tests/scene_surface_test.cpp): the scene surfaces
 namespace scene {
+KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL probe_read(KilnOwner, KilnHandle, KilnRenderProbe*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL create(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL info(KilnHandle, KilnRenderSurfaceInfo*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
@@ -87,6 +123,13 @@ KilnResult KILN_CALL clear(KilnOwner, KilnEntity) { return KILN_OK; }
 KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderGlowStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace mglow
+namespace overlay {
+KilnResult KILN_CALL image_create(KilnOwner, const void*, size_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL image_destroy(KilnOwner, uint64_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL set(KilnOwner, KilnEntity, const KilnRenderOverlayLayer*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderOverlayStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace overlay
 namespace mcolor {
 KilnResult KILN_CALL set(KilnOwner, const KilnRenderModelColors*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL clear(KilnOwner, KilnEntity, uint32_t) { return KILN_OK; }
@@ -163,18 +206,28 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 480 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
+    assert(kTable.header.size == 648 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
            kTable.outline_shape_status && kTable.image_quad && kTable.texture_status && kTable.faces_create &&
            kTable.faces_status && kTable.gpu_frames == &kui::gpu_frames::query && kTable.surface_create == &kui::scene::create &&
            kTable.surface_info == &kui::scene::info && kTable.surface_release == &kui::scene::release &&
            kTable.surface_clear == &kui::scene::clear && kTable.surface_status == &kui::scene::status &&
            kTable.glow_set == &kui::mglow::set && kTable.glow_clear == &kui::mglow::clear &&
            kTable.glow_clear_owner == &kui::mglow::clear_owner && kTable.glow_status == &kui::mglow::status &&
+           kTable.overlay_image_create == &kui::overlay::image_create && kTable.overlay_image_destroy == &kui::overlay::image_destroy &&
+           kTable.overlay_set == &kui::overlay::set && kTable.overlay_clear_owner == &kui::overlay::clear_owner &&
+           kTable.overlay_status == &kui::overlay::status &&
            kTable.model_colors_set == &kui::mcolor::set && kTable.model_colors_clear == &kui::mcolor::clear &&
            kTable.model_colors_clear_owner == &kui::mcolor::clear_owner && kTable.model_colors_status == &kui::mcolor::status &&
            kTable.texture_set_pixels == &kui::rtex::set_pixels && kTable.texture_set_png == &kui::rtex::set_png &&
-           kTable.texture_reads == &kui::rtex::reads);
-    for (const void* kept : kTable.reserved_384) assert(!kept);  // 1.0's overlays: a caller of theirs reads NULL here
+           kTable.texture_reads == &kui::rtex::reads && kTable.surface_probe == &kui::scene::probe &&
+           kTable.surface_probe_read == &kui::scene::probe_read && kTable.stages_watch == &kui::stages::watch &&
+           kTable.stages_read == &kui::stages::read && kTable.mesh_draw == &kui::mesh::submit && kTable.mesh_read == &kui::mesh::read &&
+           kTable.mesh_material == &kui::mesh::material && kTable.mesh_texture == &kui::mesh::texture &&
+           kTable.mesh_texture_read == &kui::mesh::texture_read && kTable.work_read == &kui::work_time::read && kTable.texture_photo == &kui::rtex::texture_photo &&
+           kTable.terrain_watch == &kui::region::request && kTable.terrain_read == &kui::region::read &&
+           kTable.camera_photo == &kui::rtex::camera_photo && kTable.outline_set_color == &kui::outline_set_color &&
+           kTable.outline_color == &kui::outline_color && kTable.outline_colors == &kui::outline_colors &&
+           kTable.outline_copy == &kui::outline_copy && kTable.view_room == &kui::wview::query && kTable.view_set == &kui::wview::view_set && kTable.view_read == &kui::wview::view_read);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op
@@ -496,7 +549,9 @@ int main() {
             ev.kind = KILN_WORLD_CLIENT;
             ev.session = 1;
             ev.world = kLiveWorld;
+            const int before = kui::stages::ends;
             world_cb(&ev, world_user);
+            assert(kui::stages::ends == before);  // a mod's world-start handler may have run first and made its models
         }
 
         alignas(8) uint8_t fake_game[0x40] = {};
@@ -659,13 +714,25 @@ int main() {
         // World stopping clears the visual camera at once.
         write_visual(kLiveWorld, 40.0, 0.0, 0.0, 0.0f, 1.0f, kW / kH, 0.1f, 2000.0f);
         if (world_cb) {
+            double eye[3], forward[3], distance;
+            assert(kui::render_frame_camera(eye, forward, &distance) && eye[0] == 40.0);
             KilnWorldEvent ev{};
             ev.size = sizeof ev;
-            ev.event = KILN_WORLD_STOPPING;
             ev.kind = KILN_WORLD_CLIENT;
-            ev.session = 1;
+            ev.session = 2;
             ev.world = kLiveWorld;
+            // A new session can reuse the previous address. A client without a STOPPING
+            // notification must not read the old app renderer before the first new frame.
+            ev.event = KILN_WORLD_STARTED;
             world_cb(&ev, world_user);
+            assert(!kui::render_frame_camera(eye, forward, &distance));
+            write_visual(kLiveWorld, 41.0, 0.0, 0.0, 0.0f, 1.0f, kW / kH, 0.1f, 2000.0f);
+            assert(kui::render_frame_camera(eye, forward, &distance) && eye[0] == 41.0);
+            ev.event = KILN_WORLD_STOPPING;
+            const int before = kui::stages::ends;
+            world_cb(&ev, world_user);
+            assert(!kui::render_frame_camera(eye, forward, &distance));
+            assert(kui::stages::ends == before + 1);
         }
         kui::g_test_presents.store(103);
         {

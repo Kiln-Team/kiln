@@ -264,15 +264,22 @@ public sealed class RequestTests
         Assert.Equal(new CameraNative.Turn { YawDegrees = 180, PitchDegrees = -85, DegreesPerSecond = 5 },
             Of(new CameraTurn { YawDegrees = 180, PitchDegrees = -85, DegreesPerSecond = 5, RestsFor = TimeSpan.Zero }));
 
+        foreach (var pitch in new[] { 85.1f, 120f, -150f, 170f, -170f }) Assert.Equal(pitch, Of(new CameraTurn { PitchDegrees = pitch }).PitchDegrees);   // since 1.0.4: more than is shown
+        // its share of the rate while the player looks around lies behind the turn, not in it
+        float Share(CameraTurn? turn) => Local(Follow(p with { Turn = turn })).Request.TurnWhileLooking;
+        Assert.Equal((0f, 0f, 0.4f, 1f), (Share(null), Share(new CameraTurn()), Share(new CameraTurn { WhileLooking = 0.4f }), Share(new CameraTurn { WhileLooking = 1 })));
+        Assert.Equal(Of(new CameraTurn { YawDegrees = 5 }), Of(new CameraTurn { YawDegrees = 5, WhileLooking = 0.4f }));
+
         void Refused(string names, CameraTurn turn, CameraProfile? of = null)
         {
             var e = Assert.Throws<ArgumentException>(() => Local(Follow((of ?? p) with { Turn = turn })));
             Assert.Contains(names, e.Message);
         }
         foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 180.1f, -181f }) Refused("Turn.YawDegrees", new CameraTurn { YawDegrees = bad });
-        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 85.1f, -86f }) Refused("Turn.PitchDegrees", new CameraTurn { PitchDegrees = bad });
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 170.1f, -171f, 171f }) Refused("Turn.PitchDegrees", new CameraTurn { PitchDegrees = bad });
         foreach (var bad in new[] { float.NaN, float.PositiveInfinity, 0f, -25f, 4.9f, 90.1f }) Refused("Turn.DegreesPerSecond", new CameraTurn { DegreesPerSecond = bad });
         foreach (var bad in new[] { TimeSpan.FromMilliseconds(-1), TimeSpan.FromTicks(5), TimeSpan.FromMilliseconds(5001) }) Refused("Turn.RestsFor", new CameraTurn { RestsFor = bad });
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -0.001f, 1.001f, 25f }) Refused("Turn.WhileLooking", new CameraTurn { WhileLooking = bad });
         foreach (var mode in new[] { CameraRotationMode.FollowHeading, CameraRotationMode.FixedWorld }) Refused("RotationMode.FreeOrbit", new CameraTurn { YawDegrees = 5 }, p with { RotationMode = mode });
         // a free orbit still refuses a rotation of its own, with a turn too
         Refused("Profile.Rotation", new CameraTurn { YawDegrees = 5 }, p with { Rotation = Quaternion.CreateFromYawPitchRoll(0.5f, 0, 0) });
@@ -316,5 +323,48 @@ public sealed class RequestTests
         Bad(Shake(0.1f, float.PositiveInfinity));
         Bad(Shake(0.1f, 1, 2.001));   // longer than the duration
         Bad(Shake(float.NaN, 1));
+    }
+
+    // ToOverride (Camera.InfoOf): what kiln.camera keeps of a built request, back as a CameraOverride
+    private static CameraOverride Back(CameraBuilt built) => CameraRequests.ToOverride(built.Request, built.Keys);
+
+    [Fact]
+    public void A_stored_request_reads_back_as_the_override_that_made_it()
+    {
+        var lens = new CameraOverride(Lens: new CameraLens(40), Shake: new CameraShake(0.25f, 6, TimeSpan.FromMilliseconds(300), 9), Duration: TimeSpan.FromSeconds(3),
+            Priority: 7, Blend: new CameraBlend(TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500)), InputPolicy: CameraInputPolicy.AimToo);
+        Assert.Equal(lens, Back(Local(lens)));
+        // a zero duration is kept as the 10 s it means, a zero blend as none
+        Assert.Equal(new CameraOverride(Lens: new CameraLens(40), Duration: TimeSpan.FromSeconds(10)),
+            Back(Local(new CameraOverride(Lens: new CameraLens(40), Blend: new CameraBlend(TimeSpan.Zero, TimeSpan.Zero)))));
+
+        var mode = new CameraOverride(Mode: new CameraModeRequest(CameraMode.PlayerCameraSitting, CameraTransitionOverride.BlinkLerpSpeed), Duration: TimeSpan.FromSeconds(5),
+            Priority: -3, InputPolicy: CameraInputPolicy.StockMode);
+        Assert.Equal(mode, Back(CameraRequests.Build(mode, CameraEndpoint.ServerMode, Player, "test")));
+
+        var follow = Follow(new CameraProfile(new EntityId(77), 4, new Vector3(0, 1.5f, -0.5f), 0.25f, CameraRotationMode.FollowHeading,
+            Quaternion.CreateFromYawPitchRoll(0.5f, 0, 0)));
+        var back = Back(Local(follow with { Duration = TimeSpan.FromSeconds(1) }));
+        Assert.Equal(follow.Profile! with { Rotation = null }, back.Profile! with { Rotation = null });
+        Assert.True(Quaternion.Dot(follow.Profile!.Rotation!.Value, back.Profile!.Rotation!.Value) > 0.99999f);
+        // an identity rotation reads as none, as the profile's own default
+        Assert.Null(Back(Local(Follow(new CameraProfile(new EntityId(77), 4, Vector3.Zero)))).Profile!.Rotation);
+    }
+
+    [Fact]
+    public void A_path_reads_back_with_its_keys_and_a_keyed_lens_on_them()
+    {
+        var plain = Path(Key(0, 1), Key(1, 2), Key(2, 3));
+        var back = Back(Local(plain));
+        Assert.Equal(plain.Path!.Keys, back.Path!.Keys);
+        Assert.Null(back.Lens);
+        Assert.Equal(plain with { Path = null }, back with { Path = null });
+
+        var built = Local(Path(Key(0, 1, 50), Key(2, 3, 70)));   // keys with their own field of view: a keyed lens
+        Assert.Equal(CameraNative.LensKeys, built.Request.LensSource);
+        var read = Back(built);
+        Assert.Equal([50f, 70f], read.Path!.Keys.Select(k => k.FieldOfViewDegrees!.Value));
+        Assert.Null(read.Lens);
+        Assert.Empty(CameraRequests.ToOverride(built.Request, []).Path!.Keys);   // no key buffer: the path is there, its keys are not
     }
 }

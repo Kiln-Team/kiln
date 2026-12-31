@@ -6,7 +6,6 @@ using Xunit;
 
 namespace VisualsTests;
 
-#pragma warning disable KILNX037 // experimental character looks under test
 
 [Collection("VisualsRuntime")]
 public sealed class MissingPartsJoinedTests : IDisposable
@@ -64,6 +63,25 @@ public sealed class MissingPartsJoinedTests : IDisposable
         VisualsRuntime.ClientPump();
         Assert.Equal(new ItemId(FirstPart), Shown(VisualSlot.BodyHead));
         Assert.Equal(colored, client.ExCalls);
+    }
+
+    [Fact]
+    public void A_joined_glider_waits_for_its_real_item_and_follows_later_changes()
+    {
+        JoinedClient();
+        StandInItems.Add(FirstPart);
+        var delta = Assert.Single(VisualsWire.EncodeDeltaChunks([new VisualsWireChange(P.Value, (byte)VisualSlot.Glider,
+            (byte)VisualsNative.ModeItem, 0, FirstPart, 0)], VisualsWire.MaxMessageBytes, VisualsWire.FormatVersionV4));
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgDelta, delta));
+        Assert.Null(Shown(VisualSlot.Glider));
+        Assert.Null(VisualsRuntime.ServerGlider(P));
+        StandInItems.Set([]);
+        VisualsRuntime.ClientPump();
+        Assert.Equal(new ItemId(FirstPart), Shown(VisualSlot.Glider));
+        Assert.Equal(new ItemId(FirstPart), VisualsRuntime.ServerGlider(P));
+        StandInItems.Add(FirstPart);
+        VisualsRuntime.ClientPump();
+        Assert.Null(Shown(VisualSlot.Glider));
     }
 
     [Fact]

@@ -7,7 +7,10 @@ your game uses.
 
 - **Settings:** in the Kiln Launcher, open **Tools > Load order**, then the **Configs** tab. With a profile loaded, it
   lists the settings files your game uses, including Kiln's own such as `rules.json` and `rules/creative.json`, and you
-  can change them there.
+  can change them there. **Open config folder** above the list (since 1.0) opens the folder they are in: the profile's
+  `config` folder from the table below, or the profile's own folder while no mod has written a setting yet. A server's
+  **Configs** page in the launcher has the same button, running or stopped, for `<server folder>/kiln/config/`; a remote
+  server's files are on its machine, so its page has none.
 - **Log:** in the launcher, open **Tools > Logs** and click **Open folder**.
 - In the launcher's Classic look there is no **Tools**: **Load order** is a link above the mod list on **Play**, and
   **Logs** is at the top.
@@ -59,7 +62,11 @@ A file that is not there means the defaults apply. Kiln writes most of them the 
 | `sync.json` | whether your game takes a server's settings while you play there | [sync.md](sync.md) |
 | `keybinds.json` | the keys you changed in Kiln's menu | [ui.md](ui.md) |
 | `menus-client.json`, `game-look-client.json`, `backdrop-client.json`, `ui-placement.json`, `_hud-layout.json` | how Kiln's menu, windows and the HUD look on your screen | [ui.md](ui.md) |
+| `_ui-layout-undo.json` | the UI layout you used last in this profile, and what was there before it (Undo) | [ui.md](ui.md#your-layouts-since-10) |
 | `native.json`, the `.schema` folder | which native mods are on, and what each setting is. Kiln and the launcher keep them: leave them alone | [native-mods.md](native-mods.md), [config.md](config.md) |
+
+Your saved UI layouts are the same in every profile, so they are not in a settings folder: `<game folder>/kiln/data/kiln-ui/layouts.json`
+([ui.md](ui.md#your-layouts-since-10)).
 
 A dedicated server has a few more: see [its settings](dedicated-servers.md#kilns-server-settings-kilnconfig).
 
@@ -76,8 +83,8 @@ server's does, and yours does not count.
   `config rules: reloaded from the file: allowCharacterFlight`. A setting marked **Restart** in the launcher ("Requires
   a restart" in the game) counts once its mod loads again, usually at the next start of the game.
 - `rules/creative.json` counts from the next time you turn Creative on.
-- **Close the game first** for EMF mods' `.ini` files, `keybinds.json`, `ui-placement.json` and `_hud-layout.json`. Kiln
-  reads them when the game starts, and may write over your change while it runs. In the game, change them in Kiln's menu.
+- **Close the game first** for EMF mods' `.ini` files, `keybinds.json`, `ui-placement.json`, `_hud-layout.json` and
+  `layouts.json`. Kiln reads them when the game starts, and may write over your change while it runs. In the game, change them in Kiln's menu.
 - To get the defaults back, close the game, then rename or delete the file.
 - **Creative says a power is "Not available: This server's creative setup leaves it out"?** Then `rules/creative.json`
   does not name that power. Kiln's own file leaves some out, such as **No fall damage** (**Invulnerability** already

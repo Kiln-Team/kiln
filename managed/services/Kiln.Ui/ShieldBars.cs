@@ -60,31 +60,38 @@ public static partial class Ui
         /// <summary>Shows a shield of <paramref name="amount"/> health points on <paramref name="entity"/>'s health bars,
         /// in <paramref name="color"/> (null: <see cref="DefaultColor"/>); 0 or less takes your mod's off. Replaces your
         /// mod's earlier value for the entity. Display only. On a server it goes to every Kiln client. A player's
-        /// shield stays through death and is cleared on the server when the player leaves (since 0.2.0-dev.33.38). Any thread.</summary>
+        /// shield stays through death and is cleared on the server when the player leaves (since 0.2.0-dev.33.38). A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) shows nothing (since 1.0). Any
+        /// thread.</summary>
         /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>
         [AnyThread]
         public static void Set(EntityId entity, int amount, Color? color = null)
         {
             if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
-            var mod = UiModCalls.Caller;
+            if (!UiModCalls.TryCaller("Ui.ShieldBars.Set", out var mod)) return;
             UiModCalls.RequireAlive(mod);
             UiModCalls.Watch(mod);
             ShieldBarsRuntime.WatchSession();  // the first mod update may precede the new world's first UI tick
             ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, entity.Value, amount, (color ?? DefaultColor).Rgba);
         }
 
-        /// <summary>Takes your mod's shield off <paramref name="entity"/> (others' stay). Any thread.</summary>
+        /// <summary>Takes your mod's shield off <paramref name="entity"/> (others' stay). A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing off, not even Kiln's own
+        /// (since 1.0). Any thread.</summary>
         [AnyThread]
         public static void Clear(EntityId entity)
         {
-            if (entity.IsNone) return;
-            var mod = UiModCalls.Caller;
+            if (entity.IsNone || !UiModCalls.TryOwner("Ui.ShieldBars.Clear", out var mod)) return;
             ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, entity.Value, 0, 0);
         }
 
-        /// <summary>Takes every shield your mod set off. Any thread.</summary>
+        /// <summary>Takes every shield your mod set off. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// takes nothing off, not even Kiln's own (since 1.0). Any thread.</summary>
         [AnyThread]
-        public static void ClearAll() => ShieldBarsRuntime.RemoveSource(ShieldBarsRuntime.SourceOf(UiModCalls.Caller));
+        public static void ClearAll()
+        {
+            if (UiModCalls.TryOwner("Ui.ShieldBars.ClearAll", out var mod)) ShieldBarsRuntime.RemoveSource(ShieldBarsRuntime.SourceOf(mod));
+        }
 
         /// <summary>The shield <paramref name="entity"/> shows on this side, in health points (every mod's and status's,
         /// and on a joined client its server's); 0 for none. Any thread.</summary>
@@ -166,6 +173,7 @@ internal static unsafe class ShieldBarsRuntime
         ModContext.CurrentMod = null;  // the channel and the tick are Kiln's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _tick = ServiceTick.Add("kiln shield bars", static (in TickInfo t) => Tick(t.Step));
             if (!Network.Available) return;
             _channel = Network.Channel(ChannelName, ChannelVersion, required: false)
@@ -225,17 +233,13 @@ internal static unsafe class ShieldBarsRuntime
                 // Only start the player event pump when somebody actually sets a player shield.
                 // The listener serves every source, even after the first mod unloads.
                 var outer = ModContext.CurrentMod;
-                var flow = ModAttribution.Enter(null);
                 ModContext.CurrentMod = null;
                 try
                 {
+                    using var noModFlow = ModAttribution.WithoutModFlow();
                     _left = Events.OnBeforeMods<PlayerLeftEvent>(static e => RemoveEntity(e.Player.Entity.Value));
                 }
-                finally
-                {
-                    ModContext.CurrentMod = outer;
-                    ModAttribution.Restore(flow);
-                }
+                finally { ModContext.CurrentMod = outer; }
             }
             UiModCalls.RequireAlive(owner);
             if (!Sources.TryGetValue(source, out var map)) Sources[source] = map = new Dictionary<uint, Entry>();

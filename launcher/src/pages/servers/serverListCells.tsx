@@ -5,6 +5,7 @@ import { MoreHorizontal } from "lucide-react";
 import type { ServerStatus } from "../../api/commands";
 import { Badge, Button, Menu, Sparkline, StepTrack, type MenuItem, type Tone } from "../../ui";
 import { useT, type TFunction } from "../../i18n";
+import { canDuplicate } from "./DuplicateServer";
 import { openServerPath } from "./ServerFolder";
 import { runnerLabel, type ServerInstanceX } from "./serverApi";
 import { elapsed, flowStepAt, type Flow, type FlowStep } from "./serverActions";
@@ -35,6 +36,7 @@ export interface RowActions {
   backup: (r: ServerRow) => void;
   kiln: (r: ServerRow) => void;
   console: (r: ServerRow) => void;
+  duplicate: (r: ServerRow) => void;
   remove: (r: ServerRow) => void;
 }
 
@@ -47,6 +49,7 @@ export function flowWord(f: Flow, step: FlowStep | undefined, t: TFunction): str
   }
   switch (f.kind) {
     case "create": return t("servers.list.word.installing");
+    case "duplicate": return t("servers.duplicate.word");
     case "backup": return t("servers.list.word.backingUp");
     case "reset": return t("servers.reset.word");
     case "restart": return t("servers.list.word.restarting");
@@ -131,14 +134,15 @@ export function HealthCell({ row }: { row: ServerRow }) {
   );
 }
 
-export function KilnCell({ row }: { row: ServerRow }) {
+/** `tight` (a narrow window): the version breaks onto a second line, and the Update word stands on the row's button alone. */
+export function KilnCell({ row, tight }: { row: ServerRow; tight?: boolean }) {
   const t = useT();
   if (!row.st) return null;
   if (!row.kiln) return <span className="k-muted">-</span>;
   return (
-    <span className="k-srow-kiln">
+    <span className={"k-srow-kiln" + (tight ? " tight" : "")}>
       <span className="k-mono" data-menu-copy={row.kiln} title={row.kiln}>{shortKiln(row.kiln)}</span>
-      {row.update && <Badge tone="warn" title={t("servers.list.updateTitle", { version: row.update })}>{t("servers.list.updateWord")}</Badge>}
+      {row.update && !(tight && !row.remote) && <Badge tone="warn" title={t("servers.list.updateTitle", { version: row.update })}>{t("servers.list.updateWord")}</Badge>}
     </span>
   );
 }
@@ -194,7 +198,7 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
   // the quick Update button: an update waits and the newest bundle is known (as before)
   const canKiln = !row.remote && !busy && !moving && !!st && !!target && (!!row.update || !row.kiln);
   const quick = row.update && !row.remote ? (
-    <Button size="s" variant="ghost" disabled={!canKiln} onClick={() => act.kiln(row)} aria-label={t("servers.list.updateNamed", { name })}>{t("servers.head.updateKiln")}</Button>
+    <Button size="s" variant="ghost" disabled={!canKiln} onClick={() => act.kiln(row)} aria-label={t("servers.list.updateNamed", { name })}>{t("servers.list.updateKiln")}</Button>
   ) : state === "running" && !row.remote ? (
     <Button size="s" variant="ghost" onClick={() => act.console(row)} aria-label={t("servers.list.consoleNamed", { name })}>{t("servers.list.console")}</Button>
   ) : null;
@@ -204,6 +208,8 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
     // (0.2.0-dev.32.25) where its files are
     ...(srv.dir && !row.remote ? [{ label: t("servers.folder.open"), onSelect: () => openServerPath(srv.dir!) }] : []),
     { label: t("servers.backups.now"), disabled: !!busy || moving, title: busy || moving ? t("contextMenu.busy") : undefined, onSelect: () => act.backup(row) },
+    // (1.0.0) a second server from this one; it may run
+    ...(canDuplicate(srv) ? [{ label: t("servers.duplicate.menu"), disabled: !!busy || moving, title: busy || moving ? t("contextMenu.busy") : undefined, onSelect: () => act.duplicate(row) }] : []),
     ...(!row.remote ? [{
       label: <>{item.kind === "reinstall" ? t("servers.list.reinstallKiln") : item.kind === "update" ? t("servers.head.updateKiln") : t("servers.head.installKiln")}
         {item.enabled && item.version && <span className="k-mono">{shortKiln(item.version)}</span>}</>,

@@ -136,7 +136,7 @@ internal static unsafe class BootPhase
         }
         var request = new JsonObject
         {
-            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory,
+            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory, ["builtFor"] = ModApiBuiltFor.Of(m)?.ToString(),
             ["staged"] = new JsonArray(staged.Select(s => (JsonNode)new JsonObject { ["kind"] = s.Kind, ["key"] = s.Key, ["json"] = s.Json }).ToArray()),
         };
         JsonObject answer;
@@ -660,7 +660,11 @@ internal sealed partial class ModManager
             .ToArray();
 
     /// <summary>A boot mod's inputs as they are now: its folder without the folders written while the game runs.</summary>
-    internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory), _dataDirectory, KilnPaths.Config);
+    internal BootInputs ReadBootInputs(string directory)
+    {
+        var physical = CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory);
+        return BootInputs.ReadPackage(physical, _packages.Sources.GetValueOrDefault(physical)?.Package, _dataDirectory, KilnPaths.Config);
+    }
 
     /// <summary>A boot mod's frozen inputs (BootInputs.cs): what a later runtime load of it compares, set when its generation commits;
     /// with the configs and dependents its OnBoot read.</summary>
@@ -779,7 +783,15 @@ internal sealed partial class ModManager
         uint gameplayRequested = 0;
         var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
+        // the crash guard: written down until OnBoot returns; a mod it skips stays out of this boot
+        if (BeginStart(manifest, sourceDirectory, source?.Package, out var startMark) is { } skipped)
+        {
+            // for a required boot mod this is the line the start stops with, so it says what to do too
+            why = $"its OnBoot did not run: the mod is {skipped}. Update it, press Try again in the launcher, or switch it off";
+            return false;
+        }
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
+            GameplayBuildDemand.Demand(_host, GameplayBuildDemand.UsesOf(assembly));
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
             if (demand!=0) {
                 gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
@@ -866,6 +878,7 @@ internal sealed partial class ModManager
         }
         finally
         {
+            EndStart(startMark);
             alc.Unload();
             ModCodeRan();
         }
@@ -889,7 +902,7 @@ internal sealed partial class ModManager
                 return $"RestartRequiredBoot: mod {m.Id}'s files changed while this process's boot phase ran, so its boot content matches no version " +
                        "of it; restart the game (or the server) to load it";
             var physical = CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory);
-            var now = BootInputs.Read(physical, _dataDirectory, KilnPaths.Config);
+            var now = BootInputs.ReadPackage(physical, _packages.Sources.GetValueOrDefault(physical)?.Package, _dataDirectory, KilnPaths.Config);
             if (now.Error != null)
                 return $"RestartRequiredBoot: mod {m.Id}'s files cannot be read to compare them with its boot content ({now.Error}); " +
                        "restart the game (or the server) to load it";

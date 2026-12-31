@@ -40,6 +40,16 @@ internal static unsafe class ShellScenes
         // or without scaling; and the arrange mode over a stand-in HUD: a drag near the middle of the screen (the snap's guide), an
         // inner part selected, the question about unsaved changes, a controller with a hidden part selected, a player's bar dragged
         ["hud"] = new(1920, 1080, r => HudScenes.Page(r, new())),
+        ["hud-mouse-en"] = new(1280, 720, r => HudScenes.Mouse(r, false, false)) { UiScale = 1 },
+        ["hud-mouse-de"] = new(1280, 720, r => HudScenes.Mouse(r, true, false)) { UiScale = 1 },
+        ["keys-hud-mouse-plain-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true, clash: false)),
+        ["keys-hud-mouse-plain-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true, clash: false)),
+        ["keys-hud-mouse-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true)),
+        ["keys-hud-mouse-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true)),
+        ["keys-hud-mouse-max-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-hud-mouse-max-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-hud-mouse-max-de-800"] = new(1280, 800, r => HudScenes.Mouse(r, true, true)) { UiScale = 1, TextScale = 1.4f },
+        ["keys-hud-mouse-max-de-wide"] = new(3440, 1440, r => HudScenes.Mouse(r, true, true)) { UiScale = 2, TextScale = 1.4f },
         ["hud-edited"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true })),
         ["hud-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Downs = 2 })) { Input = "xbox" },
         ["hud-paused"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Screen = ScreenKind.PauseMenu })),
@@ -61,6 +71,24 @@ internal static unsafe class ShellScenes
         ["hud-bars-unavailable"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:health", BarsOff = true })),
         ["hud-bars-nopanel"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:all", PanelOff = true })),
         ["hud-bars-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:stamina" })) { Input = "xbox" },
+        // the player's layouts on the HUD page: none saved, three saved, a pasted code before it is saved, a code that was cut; and the
+        // stand-in HUD before and after one is called up
+        ["hud-layouts-none"] = new(1920, 1080, r => HudScenes.Layouts(r, HudScenes.Lay.None)),
+        ["hud-layouts-three"] = new(1920, 1080, r => HudScenes.Layouts(r, HudScenes.Lay.Three)),
+        ["hud-layouts-paste"] = new(1920, 1080, r => HudScenes.Layouts(r, HudScenes.Lay.Pasted)),
+        ["hud-layouts-badcode"] = new(1920, 1080, r => HudScenes.Layouts(r, HudScenes.Lay.BadCode)),
+        ["hud-layouts-controller"] = new(1920, 1080, r => HudScenes.Layouts(r, HudScenes.Lay.Three)) { Input = "xbox" },
+        ["hud-layouts-before"] = new(1920, 1080, r => HudScenes.LayoutUsed(r, false)),
+        ["hud-layouts-after"] = new(1920, 1080, r => HudScenes.LayoutUsed(r, true)),
+        ["hud-layouts-none-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.None)),
+        ["hud-layouts-three-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Three)),
+        ["hud-layouts-paste-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Pasted)),
+        ["hud-layouts-before-800"] = new(1280, 800, r => HudScenes.LayoutUsed(r, false)),
+        ["hud-layouts-after-800"] = new(1280, 800, r => HudScenes.LayoutUsed(r, true)),
+        // Kiln's UI at full size on a small screen: the foot keeps the buttons that count most, the others scroll with the text
+        ["hud-layouts-none-800-large"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.None)) { UiScale = 1 },
+        ["hud-layouts-three-800-large"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Three)) { UiScale = 1 },
+        ["hud-layouts-paste-800-large"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Pasted)) { UiScale = 1 },
         // Kiln's own settings with the row that opens the HUD page: in a world (the button is on) and outside one (greyed, with its reason)
         ["hud-settings"] = new(1920, 1080, r => HudScenes.Settings(r, true)),
         ["hud-settings-outside"] = new(1920, 1080, r => HudScenes.Settings(r, false)) { UiScale = 0.75f },  // the smallest Kiln size: the whole form shows
@@ -116,6 +144,22 @@ internal static unsafe class ShellScenes
         ["keys-many"] = new(1920, 1080, PlatesSystemPages.KeysMany),
         ["keys-many-large"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f },
         ["keys-many-max"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f, TextScale = 1.4f },
+        // its filters: the marks of four keys that are not their default, only those rows (also at the largest sizes, where the
+        // filters have a line of their own), only the conflicts, and the two together with nothing left
+        ["keys-marks"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, false)),
+        ["keys-changed"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)),
+        ["keys-changed-max"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-conflicts"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, false)),
+        // actions that say when they work (kiln#332), and at the largest sizes
+        ["keys-context"] = new(1920, 1080, PlatesSystemPages.KeysContext),
+        ["keys-context-large"] = new(1920, 1080, PlatesSystemPages.KeysContext) { UiScale = 1.5f },
+        ["keys-context-max"] = new(1920, 1080, PlatesSystemPages.KeysContext) { UiScale = 1.5f, TextScale = 1.4f },
+        // a captured key is asked about: one another mod uses, a controller combination, and at the largest sizes
+        ["keys-asked"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")),
+        ["keys-asked-pad"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "Pad:LB+X")) { Input = "xbox" },
+        ["keys-asked-large"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f },
+        ["keys-asked-max"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-filtered-empty"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, true)),
         // the Server page with 7, 12 and 64 offered windows (kiln#409: the list ended at the Open button), at 100 %, at 4K and the
         // reporter's Kiln size 80 %, and at the largest Kiln size and text scale
         ["server-windows-2"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 2)),  // the list fits: the picture stays
@@ -134,6 +178,62 @@ internal static unsafe class ShellScenes
         ["ui-kit-empty"] = new(1920, 1080, r => KitSample.Scene(r, "obsidian")),
         ["ui-kit-controller"] = new(1920, 1080, r => KitSample.Scene(r, downs: 2)) { Input = "xbox" },
         ["ui-kit-max"] = new(1920, 1080, r => KitSample.Scene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the full-screen Equipment Manager (EquipmentScenes.cs): six slots, a controller, opened at a slot, all 32, a backpack
+        // with nothing that fits, the largest Kiln size and text scale, 21:9 and 4:3; and its button in the game's menu header
+        ["equipment"] = new(1920, 1080, r => EquipmentScenes.Page(r, 6)),
+        ["equipment-controller"] = new(1920, 1080, r => EquipmentScenes.Page(r, 6)) { Input = "xbox" },
+        ["equipment-at-slot"] = new(1920, 1080, r => EquipmentScenes.Page(r, 20, open: "mod2:slot18")),
+        ["equipment-many"] = new(1920, 1080, r => EquipmentScenes.Page(r, 32)),
+        ["equipment-nothing"] = new(1920, 1080, r => EquipmentScenes.Page(r, 1, fits: false)),
+        ["equipment-max"] = new(1920, 1080, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-wide"] = new(3440, 1440, r => EquipmentScenes.Page(r, 12)),
+        ["equipment-wide-max"] = new(3440, 1440, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-4x3-max"] = new(1024, 768, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        // Kiln's slot for a glider that is only looked at (1.0), empty and with a glider: the page, and the box on the Character page
+        ["equipment-glider"] = new(1920, 1080, r => EquipmentScenes.Glider(r, filled: true)),
+        ["equipment-glider-empty"] = new(1920, 1080, r => EquipmentScenes.Glider(r, filled: false)),
+        ["equipment-boxes-glider"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(true), hover: 0)),
+        ["equipment-boxes-glider-empty"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(false), hover: 0)),
+        ["equipment-boxes-glider-german"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(true), hover: 0, german: true)),
+        ["equipment-boxes-glider-and-slot"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderSheet(true))),
+        // Kiln's slot for a cloak (1.0), under the glider's
+        ["equipment-cloak"] = new(1920, 1080, r => EquipmentScenes.Cloak(r, filled: true)),
+        ["equipment-cloak-empty"] = new(1920, 1080, r => EquipmentScenes.Cloak(r, filled: false)),
+        ["equipment-boxes-cloak"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.CloakAlone(true), hover: 0)),
+        ["equipment-boxes-cloak-empty"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.CloakAlone(false), hover: 0)),
+        ["equipment-boxes-cloak-and-glider"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.CloakSheet(true))),
+        ["equipment-button"] = new(1920, 1080, r => EquipmentScenes.Button(r)),
+        ["equipment-button-controller"] = new(1920, 1080, r => EquipmentScenes.Button(r)) { Input = "xbox" },
+        ["equipment-button-long"] = new(1920, 1080, r => EquipmentScenes.Button(r, "AUSRÜSTUNGSVERWALTUNG DER FLAMMENGEBORENEN")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-button-wide"] = new(3440, 1440, r => EquipmentScenes.Button(r)),
+        // the panel for the same slots while the Equipment Manager is off (EquipmentPanelScenes.cs)
+        ["equipment-panel"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 3)),
+        ["equipment-panel-many"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 16)),
+        // the boxes for modded slots on the game's Character page (EquipmentBoxScenes.cs; kiln#408): 1, 3 and more slots than
+        // room at 16:9, 21:9, 16:10, 4:3 and the largest Kiln size and text scale, the pointer on one, a controller, German
+        // (the line beside the game's tool slots has the least room with one box), and the game's own UI a quarter larger
+        ["equipment-boxes-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-hover"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1)),
+        ["equipment-boxes-controller"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3)) { Input = "xbox" },
+        ["equipment-boxes-controller-on"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, focus: true)) { Input = "xbox" },
+        ["equipment-boxes-wide-1"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-wide-3"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-wide-many"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 32)),
+        ["equipment-boxes-16x10-1"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-16x10-3"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-16x10-many"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-4x3-1"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-4x3-3"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-4x3-many"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-german"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1, german: true)),
+        ["equipment-boxes-german-controller"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1, german: true)) { Input = "xbox" },
+        ["equipment-boxes-german-4x3-max"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 1, german: true)) { Input = "xbox", UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-game-large"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, gameUi: 1.25f)),
+        ["equipment-boxes-max-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-max-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-max-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, focus: true)) { Input = "xbox", UiScale = 1.5f, TextScale = 1.4f },
         // the creative menu (CreativeScenes.cs; Jace's report 12-01: 2560x1440, the default Kiln size, creative mode off, the
         // Items page clipped at its right edge and its list through the frame): off and on at 1440p, at the largest Kiln size and
         // text scale (150 % and 140 %), at 1080p, a controller in the item grid, the Powers and World pages, a search without a
@@ -158,7 +258,83 @@ internal static unsafe class ShellScenes
         ["creative-world-1080-max"] = new(1920, 1080, r => CreativeScenes.Scene(r, new() { On = true, Tab = 2 })) { UiScale = 1.5f, TextScale = 1.4f },
         ["creative-4k"] = new(3840, 2160, r => CreativeScenes.Scene(r, new() { On = true, Pick = HammerEpic })),
         ["creative-powers-old"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 1, Effects = false })),
+        // the panel at the Gem Forge that opens mods' recipes there (GemForgeScenes.cs)
+        ["gem-forge"] = new(1920, 1080, r => GemForgeScenes.Scene(r)),
+        ["gem-forge-max"] = new(1920, 1080, r => GemForgeScenes.Scene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // a mod and its Kiln settings part ("settingsFor") as one row of the Mods page (PairScenes.cs): the pair, the pair with
+        // its Kiln part or both parts failed, the settings part of a mod that is off, and the pair at the largest Kiln size and text scale
+        ["mods-pair"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)),
+        ["mods-pair-failed"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Failed)),
+        ["mods-pair-both"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.BothFailed)),
+        ["mods-pair-off"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.GameOff)),
+        ["mods-pair-max"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the Keys page's clash rows as controls (PlatesSystemPages.KeysClash): nothing clashing, two and five actions on one
+        // key, and a row waiting for its new key; also at the largest Kiln size and text scale
+        ["keys-noclash"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 1)),
+        ["keys-noclash-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-two"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2)),
+        ["keys-clash-two-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-five"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 5)),
+        ["keys-clash-five-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 5)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-listen"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)),
+        ["keys-clash-listen-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the Mods page at the sizes a player picks: the Kiln size and text scale at their most, on three displays, and in
+        // the languages with the longest words (German, Russian) and the ones that break anywhere (Japanese)
+        ["mods-page"] = new(1920, 1080, r => ModsSizes(r)),
+        ["mods-page-800"] = new(1280, 800, r => ModsSizes(r)),
+        ["mods-page-wide"] = new(3440, 1440, r => ModsSizes(r)),
+        ["mods-page-large"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.25f, TextScale = 1.2f },
+        // PlateSpec.UiScale is pixels per unit, including the display's min(w/1920, h/1080) factor.
+        ["mods-page-max-800"] = new(1280, 800, r => ModsSizes(r)) { UiScale = 1f, TextScale = 1.4f },
+        ["mods-page-max"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-wide"] = new(3440, 1440, r => ModsSizes(r)) { UiScale = 2f, TextScale = 1.4f },
+        ["mods-detail-max"] = new(1920, 1080, r => ModsSizes(r, detail: true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-detail-max-800"] = new(1280, 800, r => ModsSizes(r, detail: true)) { UiScale = 1f, TextScale = 1.4f },
+        ["mods-page-max-de"] = new(1920, 1080, r => ModsSizes(r, "de")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-ru"] = new(1920, 1080, r => ModsSizes(r, "ru")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-ja"] = new(1920, 1080, r => ModsSizes(r, "ja")) { UiScale = 1.5f, TextScale = 1.4f },
+        // signs players write on (SignScenes.cs): the window, a refusal in it, and texts on boards
+        ["sign-window"] = new(1920, 1080, r => SignScenes.Window(r, "Smithy\nopen until dusk")),
+        ["sign-window-pad"] = new(1920, 1080, SignScenes.Pad) { Input = "xbox" },
+        ["sign-window-refused"] = new(1920, 1080, r => SignScenes.Window(r, "Smithy", TextTexts.NotAllowed.ToString())),
+        ["sign-boards"] = new(1920, 1080, SignScenes.Boards),
+        // formatted texts: the window with its buttons at the displays and sizes a player has, and boards by day, dusk and night
+        ["sign-board-window"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu)),
+        ["sign-board-window-marked"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu, (8, 32))),
+        ["sign-board-window-paints"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu, picker: true)),
+        ["sign-board-window-dark"] = new(1920, 1080, r => SignScenes.Board(r, "[b]Smithy[/b]\nswords, [i]axes[/i], nails", surface: 0.14f)),
+        ["sign-board-window-plain"] = new(1920, 1080, r => SignScenes.Board(r, "Smithy\n[b]swords[/b]", formatting: false)),
+        ["sign-board-window-large"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu)) { TextScale = 1.4f },
+        ["sign-board-window-800"] = new(1280, 800, r => SignScenes.Board(r, SignScenes.Menu)),
+        ["sign-board-window-800-large"] = new(1280, 800, r => SignScenes.Board(r, SignScenes.Menu)) { TextScale = 1.4f },
+        ["sign-board-window-4k"] = new(3840, 2160, r => SignScenes.Board(r, SignScenes.Menu)),
+        ["sign-board-window-click"] = new(1920, 1080, SignScenes.Click),
+        ["sign-formatted"] = new(1920, 1080, SignScenes.Formatted),
+        ["sign-paints"] = new(1920, 1080, SignScenes.Paints),
+        // the shell's other pages at those sizes (the plates' fixtures)
+        ["page-server-max"] = new(1920, 1080, PlatesSystemPages.Server) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-server-setup-max"] = new(1920, 1080, PlatesSystemPages.ServerSetup) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-conflicts-max"] = new(1920, 1080, PlatesSystemPages.Conflicts) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-tools-max"] = new(1920, 1080, PlatesSystemPages.Tools) { UiScale = 1.5f, TextScale = 1.4f },
     };
+
+    // The Mods page as plate 01 has it (the review profile's mods, Flame Altars chosen), Kiln's own words in a language
+    private static void ModsSizes(PlateRun r, string? language = null, bool detail = false)
+    {
+        if (language is not null)
+        {
+            var folder = KilnText.Directory;
+            KilnText.Directory = PlatesSettings.RuntimeLocales();
+            PlayerLook.Use(PlayerLook.Current with { Language = language });
+            r.Owned.Add(new Undo(() =>
+            {
+                KilnText.Directory = folder;
+                PlayerLook.Use(PlayerLook.Current with { Language = LookSettings.Default.Language });
+            }));
+        }
+        Sections(r, 0, null, null);
+        if (detail) PlatesShell.Open(r, ShellSection.Mods, "mod:flame-altars");
+    }
 
     private const int ImGuiKeyRight = 514;
     private const string HammerEpic = "Weapon_T6_2H_HammerEpic_01";  // Hammer Of The Piercing Gaze: gear, levels, a rarity
@@ -185,10 +361,14 @@ internal static unsafe class ShellScenes
             using (var run = new PlateRun(spec, work, w, h, mock))
             {
                 Plates.Reset(spec);
-                if (scene.TextScale is { } ts)
+                // The HUD shortcut shares F2 with Journal. Hold its glow steady too, even with the list filtered out.
+                var still = name == "keys-filtered-empty" || name.StartsWith("keys-clash-", StringComparison.Ordinal)
+                    || name.StartsWith("keys-hud-mouse-", StringComparison.Ordinal);
+                if (scene.TextScale.HasValue || still)
                 {
-                    PlayerLook.Use(PlayerLook.Current with { TextScale = ts });
-                    UiGameLook.SetPlayer(ts, false, false);
+                    var ts = scene.TextScale ?? 1f;
+                    PlayerLook.Use(PlayerLook.Current with { TextScale = ts, ReducedMotion = still });
+                    UiGameLook.SetPlayer(ts, false, still);
                 }
                 Plates.SetInput(Plates.Lib, glyphs ?? scene.Input ?? "keyboard");
                 scene.Draw(run);

@@ -103,6 +103,16 @@ internal sealed class BlockContext(ModBlocks mod, string block)
     /// <summary>The block a field names, compiled now when it waits in a data file.</summary>
     public BlockHandle Named(string name, string path) => Lookup(name, path);
 
+    /// <summary>This mod has a block of that name (no "mod:"): made, waiting in a data file, left out for a mistake, or of its boot
+    /// definitions. For a word of Kiln's a mod may have used as a name before.</summary>
+    public bool Has(string name)
+    {
+        if (Mod.TryHandle(name, out _)) return true;
+        if (Lowered._bootLowering) return false;  // only what this OnBoot staged before it
+        var authored = Mod.Authored;
+        return authored.Pending.ContainsKey(name) || authored.Broken.ContainsKey(name) || BootHandles.Find(authored.Id, name) is not null;
+    }
+
     private BlockHandle Lookup(string name, string path)
     {
         if (Lowered._bootLowering) return BootLowering.Reference(Mod, Block, name, path);  // only what this OnBoot staged before it
@@ -210,7 +220,7 @@ internal static partial class Compiler
         TwinNameFree(mod, name, block, label);
         var ctx = new BlockContext(mod, label);
         // a new item or template is drawn by the player's game; an effect alone is nothing a client sees; a VFX or material asks for more, and says so itself
-        if (block is not EffectBlock and not VfxBlock and not MaterialBlock and not AbilityBlock and not TriggerBlock and not MaterialTweakBlock and not StrengthBlock and not SurfaceBlock and not BuildingMaterialBlock and not BuildingMaterialPoolBlock and not TerrainMaterialBlock and not ScreenEffectBlock and not LootTableBlock and not INpcBlock and not IQuestBlock and not IUiBlock and not AffixBlock and not AffixPoolBlock and not RarityRollBlock and not RarityUpgradeBlock and not PetBlock and not TamingBlock and not CharacterColorBlock and not CharacterPresetBlock and not BoneSetBlock and not BoneClipBlock) ctx.Need(ClientsLevel.Kiln, null, "vanilla clients cannot show new items, spells or statuses: Kiln clients then get the definitions from the server");
+        if (block is not EffectBlock and not VfxBlock and not MaterialBlock and not AbilityBlock and not TriggerBlock and not MaterialTweakBlock and not StrengthBlock and not SurfaceBlock and not BuildingMaterialBlock and not BuildingMaterialPoolBlock and not TerrainMaterialBlock and not ScreenEffectBlock and not LootTableBlock and not INpcBlock and not IQuestBlock and not IUiBlock and not AffixBlock and not AffixPoolBlock and not RarityRollBlock and not RarityUpgradeBlock and not GameFurnitureBlock and not PetBlock and not TamingBlock and not CharacterColorBlock and not CharacterPresetBlock and not BoneSetBlock and not BoneClipBlock) ctx.Need(ClientsLevel.Kiln, null, "vanilla clients cannot show new items, spells or statuses: Kiln clients then get the definitions from the server");
         var low = new Lowered(mod);
         ctx.Low = low;
         BlockHandle handle = block switch
@@ -235,11 +245,21 @@ internal static partial class Compiler
             RoutineBlock r => DefineRoutine(ctx, low, name, r),
             RarityRollBlock r => DefineRarityRoll(ctx, low, name, r),
             RarityUpgradeBlock u => DefineRarityUpgrade(ctx, low, name, u),
+            GameFurnitureBlock f => DefineGameFurniture(ctx, low, name, f),
             CharacterColorBlock c => DefineCharacterColor(ctx, low, name, c),
             CharacterPresetBlock p => DefineCharacterPreset(ctx, low, name, p),
             _ => DefineItemBlock(ctx, low, name, block) ?? DefineAbilityBlock(ctx, low, name, block) ?? DefineScreenBlock(ctx, low, name, block) ?? DefineNpcBlock(ctx, low, name, block) ?? DefineQuestBlock(ctx, low, name, block) ?? DefineUiBlock(ctx, low, name, block) ?? DefinePetBlock(ctx, low, name, block) ?? DefineTamingBlock(ctx, low, name, block) ?? DefineBoneBlock(ctx, low, name, block) ?? throw new BlockError(label, null, $"{typeof(T).Name} is not a block Kiln can compile yet"),
         };
-        if (block is ITweakable { Tweak.Count: > 0 } tweak) low.Tweak(label, block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items", handle.GameName, tweak.Tweak);
+        NameItemClass(ctx, low, handle.GameName, block);
+        if (block is ITweakable { Tweak.Count: > 0 } tweak)
+        {
+            var section = block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items";
+            low.Tweak(label, section, handle.GameName, tweak.Tweak, block switch
+            {
+                CosmeticBlock { Slot: CosmeticSlot.Glider } => (ctx, "a cosmetic glider"),
+                _ => low.CloakItem ? (ctx, "a cloak") : null,
+            });
+        }
         if (ctx.Tolerated.Count > 0)
         {
             low.Tolerated.AddRange(ctx.Tolerated);
@@ -392,6 +412,7 @@ internal static partial class Compiler
         }
         else if (cast.Animation?.Sequence == CastAnimation.Channel.Sequence)
             throw new BlockError(ctx.Block, "cast.animation", "the channel motion is held: say so with cast.channel (its manaPerSecond), and deliver a beam");
+        var fatigueOff = channel != null && !ShroudFatigue(ctx, low, channel);
         // like a game channel spell with a delivery of Kiln's: the channel spawns from its own sequence, so its copy launches this spell's projectile
         var channelLike = channel == null && !keeps && s.Like is { } likeSpell && IsGameChannel(likeSpell);
         if (channelLike) CheckChannelLike(ctx, s);
@@ -434,6 +455,8 @@ internal static partial class Compiler
             if (s.Like == null)
                 refs["equipment.visualEntity"] = "item:" + (channel != null && ReferenceEquals(s.Delivery is PlacedDelivery pd ? pd.Look : null, ProjectileLook.IceBolt) ? ChannelStarter : delivery.HandItem);
         }
+        // a held cast's charge-up is its item's hand template, which the game shows while the staff charges: a VFX of the cast's is on a copy of it
+        if (channel != null && cast.Vfx is { } chargeVfx) refs["equipment.visualEntity"] = ChargeUp(ctx, low, key, name, chargeVfx, delivery!.HandItem).ToString();
         // a bonus is read by the game's equipment program, which the spell slot runs only for an item that names it (a spell item names none);
         // a mod's own attribute (EquipBonus.Of) is the item's mod bonus (ModBonuses: applied while the spell is in its slot, as arrows are)
         if (GameConfigs(s.Bonus)) refs["equipment.impactEntity"] = SpellEquipmentImpact;
@@ -456,6 +479,13 @@ internal static partial class Compiler
         if (charge is { } chargeSeconds) rules["impactValues.0x579b2657"] = chargeSeconds;
         if (cast.StaminaCost > 0) rules["impactValues.StaminaCost"] = cast.StaminaCost;
         if (ring != null) RingRules(ring, rules);
+        if (fatigueOff)
+        {
+            // the channel item's own: the buff it applies, and the Time in the Shroud the game's equipment program takes by it (before the
+            // spell's bonus, so a bonus of its own on that config is what stands)
+            rules["equipment.appliedBuff"] = "none";
+            rules["impactValues.0xbc3567e0"] = 0;
+        }
         var rows = new List<JsonObject>();
         var modBonus = new Dictionary<Stat, double>();
         if (s.Bonus != null) SpellBonus(ctx, s.Bonus, "bonus", rules, rows, modBonus);
@@ -473,6 +503,8 @@ internal static partial class Compiler
             var times = new JsonObject();
             if (cast.Charges == 0)
                 for (var k = 0; k < ChannelPayments; k++) times[$"events[PayUsageCost#{k}].consume"] = false;
+            // the cast's own Shroud Fatigue: without it the event would apply what the item names, so both are cleared
+            if (fatigueOff) times["events[ApplyBuffEvent#0].buffTypeOverride"] = "none";
             low.Clone("sequences", seqGuid, seqName, sequence!, times);
             var seqRules = new JsonObject { ["events[SpawnEntityEvent#0].templateReference"] = delivery!.PlacedEntity.ToString() };
             // an event's own cost replaces the item's: the payments of the loop's second half pay the second half of the second
@@ -815,9 +847,45 @@ internal static partial class Compiler
         if (s.Cast.ManaCost != 0) throw new BlockError(ctx.Block, "cast.manaCost", "a held cast pays cast.channel.manaPerSecond while it is held: leave manaCost out");
         if (s.Cast.Charges is > 1) throw new BlockError(ctx.Block, "cast.charges", $"{s.Cast.Charges}: a held cast takes one charge at each payment (twice a second), or none with 0");
         if (s.Cast.ReleaseAt != null) throw new BlockError(ctx.Block, "cast.releaseAt", "a held cast's beam comes when its charge is done and lasts while it is held: leave releaseAt out");
-        if (s.Cast.Vfx != null) throw new BlockError(ctx.Block, "cast.vfx", "the channel's motion has no hand VFX of its own to replace: give the beam a vfx instead");
         if (s.Cast.Animation is { } a && (a.Sequence != CastAnimation.Channel.Sequence || a.Animation != null || a.HitAt != null))
             throw new BlockError(ctx.Block, "cast.animation", "a held cast plays the game's channel motion: leave the animation out, or give \"channel\" (C#: CastAnimation.Channel, its ChargeSeconds may change)");
+    }
+
+    private static readonly Version OwnShroudFatigueSince = new(1, 0, 0);
+
+    /// <summary>Whether a held cast brings Shroud Fatigue: what <see cref="ChannelBlock.ShroudFatigue"/> says, else only in a mod made before mod API
+    /// <see cref="OwnShroudFatigueSince"/> (<c>ModContext.BuiltForApi</c>; not known counts as before), which casts as it did and is told once.</summary>
+    private static bool ShroudFatigue(BlockContext ctx, Lowered low, ChannelBlock channel)
+    {
+        if (channel.ShroudFatigue is { } said) return said;
+        var blocks = ctx.Mod;
+        // OnBoot's definitions lower before any loaded mod lists the mod (BootLowering): the boot request says it
+        var made = blocks.BootBuiltFor ?? NpcCompiler.ContextOf(blocks.Id)?.BuiltForApi;
+        if (made is { } v && v >= OwnShroudFatigueSince) return false;
+        var text = $"block {ctx.Block}: cast.channel.shroudFatigue: the mod is made for mod API {(made is null ? "(not known)" : made.ToString())}, before 1.0, so holding this cast brings Shroud Fatigue as the game's Shroud Beam does, as before 1.0. " +
+                   $"cast.channel.shroudFatigue false leaves it off, and so does a build for mod API {OwnShroudFatigueSince}";
+        low.AfterCommit(() => BlocksBridge.Log(LogLevel.Info, $"blocks: {blocks.Id}: {text}"));
+        return true;
+    }
+
+    // The hand templates of the looks a held cast starts from (their items' equipment.visualEntity): the Shroud Beam's, and the Fireball's for its
+    // look. A template is cloned by its name: "item:<name>" names what an item places, not what it shows in the hand.
+    private const string BeamHandTemplate = "VFX_Ability_Casting_Fog", FireballHandTemplate = "VFX_Ability_Casting_Fire";
+
+    /// <summary>A held cast's charge-up of its own (<see cref="CastBlock.Vfx"/>): a copy of the hand template the cast would show, with this VFX in
+    /// its place. The server spawns it while the cast is charged, so others see it too, and the game writes the charge's time into its VFX's
+    /// <c>spell_charge_duration</c>, when the VFX has one.</summary>
+    private static Guid ChargeUp(BlockContext ctx, Lowered low, string key, string name, VfxRef vfx, string handItem)
+    {
+        var mod = ctx.Mod.Id;
+        var template = $"{mod}.{name}.charge";
+        var guid = BlockIds.Derive(mod, "template", $"{key}.charge");
+        var add = new List<string>();
+        var fields = VfxData.Component(ctx, VfxData.Lower(ctx, vfx, "cast.vfx"), template, add);
+        low.Clone("templates", guid, template, handItem == ProjectileLook.Fireball.HandItem ? FireballHandTemplate : BeamHandTemplate, fields,
+            addComponents: add.Count > 0 ? add : null);
+        low.Json["chargeLook"] = new JsonObject { ["template"] = template, ["vfx"] = vfx.Name };
+        return guid;
     }
 
     // The rows a spell's tooltip shows, each only if the spell has it. Loca ids are the game's: Mana Cost, Charge Time, Debuff Duration, Radius.
@@ -846,9 +914,27 @@ internal static partial class Compiler
         foreach (var (k, v) in add) into[k] = v?.DeepClone();
     }
 
-    /// <summary>A status's shield and controls (since 0.2.0-dev.32.37): a root is <c>move-speed: -1</c> in what it modifies (a stun roots too: a player has no hold
-    /// yet); a looping custom VFX, a shield, a stun, <c>invisible</c>, <c>shelter</c> or <c>breakOnAction</c> has its program signal Kiln when it starts and ends
-    /// (<see cref="StatusControls"/>), and a shield's OnAbsorb is a program of its own.</summary>
+    private static readonly Version OwnPlayerStunSince = new(1, 0, 0);
+
+    /// <summary>Whether a stun status also holds a player's actions: what <see cref="StatusBlock.StunPlayers"/> says, else
+    /// true in a mod made for mod API <see cref="OwnPlayerStunSince"/> or later (<c>ModContext.BuiltForApi</c>; not known
+    /// counts as before, which keeps the 0.x root-only behaviour and logs once).</summary>
+    private static bool StunPlayers(BlockContext ctx, Lowered low, StatusBlock s)
+    {
+        if (s.Controls != StatusControl.Stun) return false;
+        if (s.StunPlayers is { } said) return said;
+        var blocks = ctx.Mod;
+        var made = blocks.BootBuiltFor ?? NpcCompiler.ContextOf(blocks.Id)?.BuiltForApi;
+        if (made is { } v && v >= OwnPlayerStunSince) return true;
+        var text = $"block {ctx.Block}: stunPlayers: the mod is made for mod API {(made is null ? "(not known)" : made.ToString())}, before 1.0, so this stun only roots players as before 1.0. " +
+                   $"stunPlayers true enables full player stun, and so does a build for mod API {OwnPlayerStunSince}";
+        low.AfterCommit(() => BlocksBridge.Log(LogLevel.Info, $"blocks: {blocks.Id}: {text}"));
+        return false;
+    }
+
+    /// <summary>A status's shield and controls (since 0.2.0-dev.32.37): a root is <c>move-speed: -1</c> in what it modifies (a stun roots too, and since 1.0.0
+    /// also holds a player's actions when <see cref="StatusBlock.StunPlayers"/> applies); a looping custom VFX, a shield, a stun, <c>invisible</c>, <c>shelter</c>
+    /// or <c>breakOnAction</c> has its program signal Kiln when it starts and ends (<see cref="StatusControls"/>), and a shield's OnAbsorb is a program of its own.</summary>
     private static (StatusBlock Status, uint? Signal) StatusControlsOf(BlockContext ctx, Lowered low, string key, string name, StatusBlock s, Guid buff, StatusControls.Aura? aura)
     {
         if (!Enum.IsDefined(s.Controls)) throw new BlockError(ctx.Block, "controls", $"{s.Controls} is not a control: none, root or stun");
@@ -860,13 +946,22 @@ internal static partial class Compiler
             status = s with { Modifies = new Dictionary<Stat, double>(s.Modifies) { [Stat.MoveSpeed] = -1 } };
         }
         if (!Enum.IsDefined(s.StunImmune)) throw new BlockError(ctx.Block, "stunImmune", $"{s.StunImmune} is not one: none, boss or elite");
-        if (s.Controls != StatusControl.Stun && (s.StunImmune != StunImmunity.None || s.StunDiminish != null))
-            throw new BlockError(ctx.Block, s.StunDiminish != null ? "stunDiminish" : "stunImmune", "only a stun (controls: stun) has diminishing returns and immunity");
+        if (s.Controls != StatusControl.Stun && (s.StunImmune != StunImmunity.None || s.StunDiminish != null || s.StunPlayers != null))
+            throw new BlockError(ctx.Block, s.StunPlayers != null ? "stunPlayers" : s.StunDiminish != null ? "stunDiminish" : "stunImmune",
+                "only a stun (controls: stun) has diminishing returns, immunity and stunPlayers");
         if (s.StunDiminish is { } dr)
         {
             if (!(double.IsFinite(dr.Window) && dr.Window > 0)) throw new BlockError(ctx.Block, "stunDiminish.window", $"{dr.Window} must be more than 0 seconds");
             if (!(dr.Factor >= 0 && dr.Factor < 1)) throw new BlockError(ctx.Block, "stunDiminish.factor", $"{dr.Factor} must be from 0 to less than 1: how long each stun lasts against the one before");
             if (!(s.Seconds > 0)) throw new BlockError(ctx.Block, "stunDiminish", "diminishing returns shorten the status's Seconds: give it some");
+        }
+        Color? outline = null;
+        if (s.InvisibleOutline is { } text)
+        {
+            if (!s.Invisible) throw new BlockError(ctx.Block, "invisibleOutline", "set invisible to true to outline the hidden player");
+            if (!UiColors.TryParse(text, out var tint) || tint.A == 0)
+                throw new BlockError(ctx.Block, "invisibleOutline", $"choose a colour with nonzero alpha ({UiColors.Known})");
+            outline = tint;
         }
         if (s.Absorbs == null && s.Controls != StatusControl.Stun && !s.Invisible && !s.Shelter && !s.BreakOnAction && aura == null) return (status, null);
         Guid? onAbsorb = null;
@@ -893,10 +988,11 @@ internal static partial class Compiler
             }
         }
         var tag = StatusControls.TagOf(ctx.Mod.Id, key);
+        var stunPlayers = StunPlayers(ctx, low, s);
         // invisible, shelter, breakOnAction (0.2.0-dev.32.37): the same start and end signals; breakOnAction takes the buff off
         var spec = new StatusControls.Spec(ctx.Mod.Id, name, s.Absorbs?.Amount, types, onAbsorb, s.Controls == StatusControl.Stun, shieldColor)
         {
-            Aura = aura, Invisible = s.Invisible, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish,
+            Aura = aura, Invisible = s.Invisible, InvisibleOutline = outline, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish, StunPlayers = stunPlayers,
         };
         low.AfterCommit(() => StatusControls.Add(tag, spec));
         return (status, tag);
@@ -974,6 +1070,9 @@ internal sealed class Lowered(ModBlocks mod)
     private readonly HashSet<Guid> _carriers = new();
 
     public JsonObject Json { get; } = new();
+
+    /// <summary>The block makes a cloak: an item without one of the game's equipment types.</summary>
+    public bool CloakItem { get; set; }
 
     /// <summary>The block's fields that loaded in 0.2.0-dev.30.6 and still load with a warning (<see cref="BlockContext.Tolerated"/>).</summary>
     public List<(string Field, string Problem)> Tolerated { get; } = new();
@@ -1067,6 +1166,8 @@ internal sealed class Lowered(ModBlocks mod)
         if (d.Props is { Count: > 0 }) json["props"] = new JsonArray(d.Props.Select(x => (JsonNode)new JsonObject { ["id"] = $"0x{x.Id:x8}", ["index"] = x.Index }).ToArray());
         if (d.MenuGroup is { } group) json["menuGroup"] = group.ToString();
         if (d.TrackCrafted) json["trackCrafted"] = true;
+        if (d.NpcWorkshop) json["npcWorkshop"] = true;
+        if (d.WorkshopNameTag is { } wtag) json["workshopNameTag"] = $"0x{wtag:x8}";
         Arr("recipes").Add(json);
     }
 
@@ -1077,12 +1178,24 @@ internal sealed class Lowered(ModBlocks mod)
     }
 
     /// <summary>What the author set below the block: applied with the block's other rules, after them.</summary>
-    public void Tweak(string block, string section, string entry, FieldValues values)
+    public void Tweak(string block, string section, string entry, FieldValues values, (BlockContext Ctx, string What)? noSlot = null)
     {
         try { values.Require(section, "tweak"); }
         catch (ArgumentException e) { throw new BlockError(block, "tweak", e.Message); }
         var rules = new JsonObject();
-        foreach (var (path, value) in values.Json) rules[path] = value.DeepClone();
+        foreach (var (path, value) in values.Json)
+        {
+            // This runs after the starter's equipment type was cleared. Restoring it would give the
+            // cosmetic glider the starter's real flight stats, and a cloak would go on as a ring. Other tweaks still apply.
+            if (noSlot is { } own && (path.Equals("equipment.slot", StringComparison.OrdinalIgnoreCase) ||
+                                          path.Equals("equipment", StringComparison.OrdinalIgnoreCase)))
+            {
+                own.Ctx.Warn("tweak." + path, $"{own.What} cannot be equipped in the game's own slot. Kiln ignores this field.");
+                continue;
+            }
+            rules[path] = value.DeepClone();
+        }
+        if (rules.Count == 0) return;
         _rules.Add((section, entry, rules));
         Json[section == "templates" ? "templateTweak" : "tweak"] = rules.DeepClone();
     }

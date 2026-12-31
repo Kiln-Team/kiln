@@ -197,6 +197,9 @@ pub fn from_bridge(text: &str) -> Option<String> {
     if !BRIDGE_HOSTS.iter().any(|h| h.eq_ignore_ascii_case(host)) || !BRIDGE_PATHS.contains(&path) {
         return None;
     }
+    if let Some(link) = crate::updates::before_hook().and_then(|h| h.bridge_link(query)) {
+        return Some(link);
+    }
     if let Some(pack) = query.strip_prefix("pack=") {
         if let Some(code) = link_code(pack) {
             return Some(format!("kiln://crucible/{code}"));

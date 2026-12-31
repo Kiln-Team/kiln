@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_camera.h (kiln.camera v1). The sizes are pinned by Kiln.Camera.Tests to the
-// numbers of native/services/camera/abi_asserts.h.
+// Mirror of native/core/abi/services/kiln_camera.h (kiln.camera v1, and the lease read appended in 1.0). The sizes are
+// pinned by Kiln.Camera.Tests to the numbers of native/services/camera/abi_asserts.h.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -12,7 +12,8 @@ internal static unsafe class CameraNative
     public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5, Revoked = 6;
 
     // KilnCameraRequest.parts
-    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16;
+    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
+    public const uint PartCut = 64, PartDetail = 128, PartRadius = 256, PartSlope = 512;
     // KilnCameraRequest.lens_source
     public const uint LensNone = 0, LensConstant = 1, LensKeys = 2;
     // KilnCameraResult.flags
@@ -118,8 +119,13 @@ internal static unsafe class CameraNative
         public Closer Closer;
         public Motion Motion;
         public Tilt Tilt;
-        public fixed byte ReservedV10[64];   // what 1.0 has here
+        public float NearPlane, FarPlane, CutAbove, DetailRadius;
+        public double DetailX, DetailY, DetailZ;
+        public double CutPointX, CutPointZ;
+        public float CutRiseX, CutRiseZ;
         public Turn Turn;
+        public float TurnWhileLooking;   // since 1.0.4
+        public uint Reserved2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -168,12 +174,39 @@ internal static unsafe class CameraNative
         public delegate* unmanaged[Cdecl]<ulong, void*, int> BindTransport;
         public delegate* unmanaged[Cdecl]<ulong, int> UnbindTransport;
         public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, NativeStr, int> TransportEnded;
-        // lease_info and leases_of come with 1.0: only their places
-        public void* LeaseInfo;
-        public void* LeasesOf;
+        // since 1.0 (the version stays 1): only when the header covers them (R)
+        public delegate* unmanaged[Cdecl]<ulong, LeaseInfo*, Key*, uint, int> LeaseInfo;
+        public delegate* unmanaged[Cdecl]<uint, uint, ulong*, uint, uint*, int> LeasesOf;
         // since 0.2.0-dev.33.28
         public delegate* unmanaged[Cdecl]<ulong, ulong, KickPush*, uint*, int> Kick;
     }
+
+    // KilnCameraLeaseInfo.state and .flags (since 1.0)
+    public const uint LeasePending = 1, LeaseActive = 2, LeaseEnding = 3;
+    public const uint LeaseUpdatePending = 1;
+
+    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0) has 584 bytes with the request at 56.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LeaseInfo
+    {
+        public uint Size, State, Endpoint, Player, Generation, Flags;
+        public ulong Owner, Lease, Revision;
+        public uint ElapsedMs, Reserved;
+        public Request Request;
+    }
+
+    /// <summary>The service's table when it has the lease read (kiln.camera of 1.0 or later: the header covers lease_info and
+    /// leases_of), else null.</summary>
+    public static Table* R
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= LeaseReadEnd ? t : null;
+        }
+    }
+
+    private const uint LeaseReadEnd = 104;
 
     /// <summary>KilnCameraTransport: the bridge Kiln.Camera binds (CameraBridgeStartup). 40 bytes.</summary>
     [StructLayout(LayoutKind.Sequential)]

@@ -84,11 +84,12 @@ KilnRenderGpuFrames record() {
 void abi() {
     CHECK(KILN_RENDER_VERSION >= 8u);  // v9 (0.2.0-dev.32.28) adds an outline flag, no member
     CHECK(offsetof(KilnRenderApi, gpu_frames) == 304);
-    // 0.2.0-dev.33.3 appended scene surfaces (312..352); 0.2.0-dev.33.10 mesh glow (352..384); 0.2.0-dev.33.28 model colours
-    // (424..456) after five slots kept for 1.0; 0.2.0-dev.33.42 the pixel upload (456..480, #440)
+    // 0.2.0-dev.33.3 appended scene surfaces (312..352); 0.2.0-dev.33.10 mesh glow (352..384); 1.0 character overlays (384..424);
+    // 0.2.0-dev.33.28 model colours (424..456); 1.0 the pixel upload (456..480, #440)
     CHECK(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, glow_set) == 352 &&
-          offsetof(KilnRenderApi, model_colors_set) == 424 &&
-          offsetof(KilnRenderApi, texture_set_pixels) == 456 && sizeof(KilnRenderApi) == 480);
+          offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, model_colors_set) == 424 &&
+          offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536 && offsetof(KilnRenderApi, terrain_watch) == 544 && offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592 && offsetof(KilnRenderApi, view_room) == 600 && offsetof(KilnRenderApi, mesh_texture) == 608 &&
+          offsetof(KilnRenderApi, work_read) == 624 && sizeof(KilnRenderApi) == 648);
     CHECK(sizeof(KilnRenderGpuFrames) == 168 && offsetof(KilnRenderGpuFrames, completed) == 24 &&
           offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 && offsetof(KilnRenderGpuFrames, detail) == 40);
 }
@@ -403,6 +404,15 @@ void service() {
     kui::gpu_frames::note_application(f.at());
     r = query_now();
     CHECK(r.available == 1 && r.next == 43 && r.submitted == 42 && r.completed == 41 && r.frames_in_flight == 2 && r.detail[0] == 0);
+    uintptr_t app{}, graph{}, graphics{};
+    CHECK(kui::gpu_frames::recording(app, graph, graphics, r) && app == f.at() &&
+          graph == uintptr_t(f.owner) && graphics == uintptr_t(f.device));
+    f.counters(41, 42, 42);
+    CHECK(!kui::gpu_frames::recording(app, graph, graphics, r));
+    uint64_t through{};
+    CHECK(kui::gpu_frames::photo_clock(graph, graphics, through) && through == 42);
+    CHECK(!kui::gpu_frames::photo_clock(graph + 8, graphics, through));
+    CHECK(!kui::gpu_frames::photo_clock(graph, graphics + 8, through));
     f.counters(42, 43, 44);
     r = query_now();
     CHECK(r.available == 1 && r.next == 44 && r.completed == 42);

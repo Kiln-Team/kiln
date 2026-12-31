@@ -8,7 +8,6 @@
 using System.Globalization;
 using System.Text.Json;
 
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones, hint actions)
 
 namespace Kiln;
 
@@ -256,7 +255,9 @@ internal static class ConflictsModel
         if (f.ValueKind != JsonValueKind.Object || Str(f, "registry") is not { Length: > 0 } registry || Str(f, "field") is not { Length: > 0 } field)
             return null;
         if (!f.TryGetProperty("writers", out var ws) || ws.ValueKind != JsonValueKind.Array) return null;
-        var whos = ws.EnumerateArray().Where(w => w.ValueKind == JsonValueKind.Object).Select(w => Str(w, "who") ?? "").Where(w => w.Length > 0)
+        // a writer that was removed (its mod unloaded, nothing of it is in the value any more) is no side of a conflict
+        var whos = ws.EnumerateArray().Where(w => w.ValueKind == JsonValueKind.Object && !(w.TryGetProperty("removed", out var gone) && gone.ValueKind == JsonValueKind.True))
+            .Select(w => Str(w, "who") ?? "").Where(w => w.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (whos.Length < 2) return null;
         var changes = whos.Select(w => new GateChange(Name(w, modName), w, "", false)).ToArray();

@@ -440,7 +440,7 @@ impl CookTools {
     /// Fingerprint of the cook tools' sources (first 16 hex chars of SHA-256): [`copy_id`] for a shipped build, or
     /// the same length-prefixed hash over the checkout's Python cook tools (`tools/{animcook,impact,kfc,modelcook,soundcook}`).
     /// Passed to tools via `KILN_COOK_TOOL_ID` so `kiln cook` re-cooks when the tool code itself changes.
-    pub(crate) fn tool_id(&self) -> Option<String> {
+    pub fn tool_id(&self) -> Option<String> {
         if self.source == Source::Shipped {
             return Some(copy_id().to_owned());
         }
@@ -717,21 +717,25 @@ mod tests {
         assert_eq!(unusable(p, (3, 14), &Some("stdlib".into())), None);
     }
 
+    /// Writes a script that can be started at once. Another program writes it: with the file open for writing in this
+    /// process, a test starting a program at that moment would pass the open file on, and the script would be "busy"
+    /// (ETXTBSY) for as long as that program needs to start.
+    #[cfg(unix)]
+    fn script(p: &Path, text: &str) {
+        let mut sh = Command::new("sh").arg("-c").arg("cat > \"$0\" && chmod 755 \"$0\"").arg(p).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        std::io::Write::write_all(&mut sh.stdin.take().unwrap(), text.as_bytes()).unwrap();
+        assert!(sh.wait().unwrap().success());
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_first_python_that_is_good_enough_is_taken_and_the_error_says_why_none_was() {
-        use std::os::unix::fs::PermissionsExt;
         let cache = tmp("python");
         let root = unpack(&cache).unwrap();
         let bin = tmp("python-bin");
         let fake = |name: &str, answer: &str| {
             let p = bin.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-            // a process that another test starts right now still holds the file open for writing: ETXTBSY until it is on its way
-            while std::process::Command::new(&p).output().is_err_and(|e| e.raw_os_error() == Some(26)) {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
+            script(&p, &format!("#!/bin/sh\necho '{answer}'\n"));
             p
         };
         // too old on the path: the error names it and the version that is needed
@@ -844,11 +848,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_python_that_hangs_is_stopped_at_the_probes_limit() {
-        use std::os::unix::fs::PermissionsExt;
         let bin = tmp("python-hang");
         let p = bin.join("python3");
-        std::fs::write(&p, "#!/bin/sh\nsleep 600 &\nsleep 600\n").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&p, "#!/bin/sh\nsleep 600 &\nsleep 600\n");
         let t = std::time::Instant::now();
         assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(1)), None);
         assert!(t.elapsed() < std::time::Duration::from_secs(30), "{:?}", t.elapsed());
@@ -857,9 +859,9 @@ mod tests {
         assert_eq!(probe_within(&p, &bin, &stop, std::time::Duration::from_secs(60)), None);
         assert!(t.elapsed() < std::time::Duration::from_secs(15));
         // one that answers as a Python does and then never ends is none either
-        std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n").unwrap();
+        script(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n");
         assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(1)), None);
-        std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n").unwrap();
+        script(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n");
         assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(30)), Some(((3, 14), Some("stdlib".into()))));
         let _ = std::fs::remove_dir_all(&bin);
     }

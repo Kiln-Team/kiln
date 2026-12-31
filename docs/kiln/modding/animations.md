@@ -437,10 +437,17 @@ A movement of your own on top of the gait, such as a tail swish or heavy breathi
 a layer: blend from the reference pose, which adds nothing, to the movement, and hold the number
 [from C#](#a-creatures-numbers-from-c). At 0 the gait plays as it is, at 1 the whole movement is added.
 
+An adding layer is worked out in local space, each joint against its parent (the cook writes the game's
+`Additive_LocalSpace`): how a joint of the layer's clip differs from the same joint in the `reference` clip is put on top
+of what plays below. Which of the two turns the engine applies first has not been measured, so where large turns about
+different axes meet, look at the result in the game.
+
 ```json
 "layers": [ { "name": "swish", "reference": "Still", "bones": ["tail_01", "tail_02"], "loop": true,
   "blend": { "input": "swish", "circular": false, "clips": { "0": "Still", "1": "Swish" } } } ]
 ```
+
+**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip and an opening or closing clip that loops or moves the whole thing, and it warns when a door's `leaf` joint stands still, when `blend` exceeds 60 s or a clip's length, or when two clips that follow each other do not meet ([limits](limits.md#known-to-work-and-above-it)). Such a graph takes no `feet`, and its layers no `states`.
 
 #### A layer with states of its own
 
@@ -524,7 +531,7 @@ change has `"blendIn": 0`. A layer and a leg solver cost one more too.
 
 Since 0.2.0-dev.33.45 Kiln makes more room when a graph needs it, in the player's graph too, where the states of all mods
 come together. The cook counts what a graph needs and puts it in its report (`poses`: `most`, `room`, `needBytes`). When that is
-more than the game's own room it cooks with a warning: put `"kiln": ">=0.2.0-dev.33.45"` under
+more than the game's own room it cooks with a warning: put `"kiln": ">=1.0.2-beta.1"` under
 [`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release), because on an older Kiln such a creature writes past its
 memory. The game counts and makes room again when it starts, for every graph a mod brings. If there is no more room to be had
 (on a game version Kiln does not know yet, or when memory runs out), a graph that needs more is left out, and `kiln.log` names
@@ -693,7 +700,7 @@ outside the game, 1 to 60 legs of 3 to 12 joints work.
 
 #### Legs that plan their steps
 
-Since 0.2.0-dev.33.43 (mod API 0.2.83), experimental (`KILNX039`). Require `"kiln": ">=0.2.0-dev.33.43"`.
+Since 0.2.0-dev.33.43 (mod API 0.2.83). Require `"kiln": ">=0.2.0-dev.33.43"`.
 Use this on a creature with its own body and a cooked foot solver. Leave out `mode` or use `"game"` to keep
 today's solver and any look-ahead settings. Only `"planned"` registers a leg planner. The client still runs the
 game's solver. Kiln takes over the turns of just the named leg joints before the game places its slots. The body,
@@ -724,7 +731,6 @@ Here is the `feet` part of an animation block for one straight leg. Add one entr
 The same settings in C# and a way to read all the legs on this client follow.
 
 ```csharp
-#pragma warning disable KILNX039
 public static FeetBlock PlannedLeg() => new()
 {
     Mode = "planned", Legs = [["base", "knee", "tip"]],
@@ -751,7 +757,6 @@ public int ReadLandings(EntityId creature)
     if (!Capabilities.Is("creatures.leg_solver")) return 0;
     return CreatureFeet.Landings(creature, _legs);
 }
-#pragma warning restore KILNX039
 ```
 
 **Measure the bends first.** The first joint is a ball joint, free to aim at the foot. Each interior joint needs
@@ -866,7 +871,7 @@ Into `<out>` (default `cooked/`), listed in `assets/assets.json` with `--update-
 | `<name>.skeleton.bin`, `<name>.skeleton.json` | the skeleton, and a description of it for other tools |
 | `clip_<name>.bin`, `.rootmotion.bin`, `.lve.bin`, `.events.bin`, `.notify.bin` | the clip and its siblings under its GUID; `.events.<i>.bin` when a reworked game clip has several event sequences |
 | `clips.json` | each clip's guid, duration, loop |
-| `graph_<name>.bin`, `<name>.graph.json` | the graph, and its states with ids and GUIDs, nodes, inputs, overlays, warnings |
+| `graph_<name>.bin`, `<name>.graph.json` | the graph, and its states with ids and GUIDs, nodes, inputs, overlays, warnings; with `furniture`, what Kiln checks before it shows the lid or the door |
 | `mask_<graph>.<layer>.bin` | a layer's bone mask |
 | `cook-report.json` | sources and hashes: what makes a later cook skip |
 
@@ -1119,8 +1124,8 @@ public static class Shivers
 
 ## Where in its clip a creature is
 
-Since mod API 0.2.80 (0.2.0-dev.33.37). For what has to keep step with a clip (the push of a swimming stroke, a
-footfall, the moment a bite lands) ask the creature instead of running a clock of your own, which drifts:
+Since mod API 0.2.80 (0.2.0-dev.33.37). For what has to keep step with a clip (the push of a swimming stroke, a footfall, the moment a bite lands) ask
+the creature instead of running a clock of your own, which drifts:
 
 - `ActorAnimations.TimeOf(creature)` (server, tick thread): how far into its clip the creature is, from 0 to 1, as its
   graph played it in the last step;
@@ -1170,13 +1175,13 @@ input; in a state machine the state it is in.
 - `Length` is the seconds from start to end at speed 1, and `Seconds` is `Share` of it. A clip played faster goes through
   them faster.
 - `Loops`: it wraps from 1 to 0. A clip that does not repeat stays at 1.
+- In a [part of a clip](../services/playeranim.md#playing-part-of-a-clip) `Share`, `Length` and `Seconds` are the whole
+  clip's: seconds 1 to 2 of a three-second clip go from 0.33 to 0.67. A part without a last second goes to 1 and stays
+  there, or begins again at its first second. `Loops` is about the state's own clip, not the part.
 - `Fading`: the creature is on the way from one state to another, and the number is already the new state's. A state that
   has just been entered reads 0 for one step.
 - `Node` changes when another clip or blend takes over, also inside one state (a choice between clips): then `Share` counts
   something new.
-- In a [part of a clip](../services/playeranim.md#playing-part-of-a-clip) `Share`, `Length` and `Seconds` are the whole
-  clip's: seconds 1 to 2 of a three-second clip go from 0.33 to 0.67. A part without a last second goes to 1 and stays
-  there, or begins again at its first second. `Loops` is about the state's own clip, not the part.
 
 **What it can't say.**
 
@@ -1297,8 +1302,8 @@ no `/`):
 | `sync` | `true`: it [begins in the stride](#a-state-that-begins-in-the-stride). Both stand still while they are faded, so it has no fade unless `blendIn` gives one; the cook warns above 0.1 s |
 | `comment` | for you |
 
-A step with `from` takes no `states`, `layers`, `entry`, `slots`, `raw`, `flightRoles` or `feet`: all of that is the
-game graph's.
+A step with `from` takes no `states`, `furniture`, `layers`, `entry`, `slots`, `raw`, `flightRoles` or `feet`: all of
+that is the game graph's.
 
 ### Which states a `like` may name
 
@@ -1464,7 +1469,7 @@ refused, and another name fixes it.
 
 Since 0.2.0-dev.33.33. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
 `"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on
-every machine that has your mod, over its own merge of the player's melee moves into it
+every machine that has your mod, over its own merge of the player's combat moves into it
 ([villager-moves.md](../services/villager-moves.md)). That merge runs when one state asks for it, also in a start without a
 fighting villager.
 
@@ -1475,7 +1480,11 @@ fighting villager.
 | a state of `SM_Attack_Unarmed_FullBody`, `SM_Attack_Sword_Shield_FullBody`, `SM_Attack_Greatsword_FullBody`, `SM_Attack_Hammer_FullBody` or `SM_Attack_Dual_Daggers_FullBody` | the same place |
 | `Block_FullBody` | the same place; `SM_Main/Block_FullBody` names it too |
 | a pose like `Parry_FullBody` | beside the villagers' hit state: they have no parry |
-| staff, wand, bow, jump attack, dodge, sneak attack, kick, every overlay | no such place: refused for villagers, and the player's graph still takes it |
+| a supported staff, wand or bow state or overlay present in both graphs | the same place since 1.0. The built-in shots need no added state. |
+| jump attack, dodge, sneak attack, kick, overlays missing from the villager graph | refused for villagers. The player's graph still takes them. |
+
+The [eight crafters with separate skeletons](../services/villager-moves.md#the-eight-crafters) receive the built-in combat moves.
+`Villagers = true` adds your own states only to the shared graph on the player skeleton.
 
 An attack, a guard and a pose, whole. `assets/player-states.json`, with three clips of the mod's own cook:
 
@@ -1708,11 +1717,10 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   states. What is past that, in the machines' order in the graph and then by mod id and state name, is refused, each state
   with its reason.
 - **Every state costs memory, once per player.** The game keeps the animation of all players, villagers and creatures in one
-  block of a fixed size: 25 MB on a client and 44 MB on a server, 8 MB of either taken from the start. When it is full, the
-  game can stop with "Out of memory". A player takes about 0.7 MB of it without mods. 250 mod states add about 0.04 MB to
-  every player, 480 add 0.24 MB, 2,000 add 0.8 MB and 5,700 add 2 MB (worked out from the game's code, not measured). Kiln
-  doesn't refuse a state for this, so keep thousands of states to small groups: with 2,000, sixteen players close together
-  are too many for a client.
+  block of a fixed size: 25 MiB on a client and 44 MiB on a server, 8 MB of either taken from the start. A player takes about
+  0.6 MB of it without mods. 250 mod states add about 0.04 MB to every player, 480 add 0.24 MB, 2,000 add 0.8 MB and 5,700
+  add 2 MB (worked out from the game's code, not measured). Since 1.0 Kiln adds memory when the block is full:
+  [Room for animated bodies](#room-for-animated-bodies-since-10).
 - **More states can move others** to another nested machine at a later start. State ids stay, and nothing needs doing. A
   nested state's own `blendIn` counts when the state before it sits in the same nested machine; coming from anywhere else,
   the fade takes the length of the way in of one neighbour: the `like` of the first state in the machine it goes into, not
@@ -1727,6 +1735,71 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   `Attack_Unarmed_01` goes on to `Attack_Unarmed_02` but not straight on to `Attack_Unarmed_01`.
 - **Game updates.** A neighbour the game renames or removes refuses the states that name it; a format the merge cannot prove
   on a new game build turns all player states off, and the game's own graph stays.
+
+### Room for animated bodies (since 1.0)
+
+Players, creatures and villagers share a fixed heap in each world. A failed allocation can leave a body still or end the
+game. These estimates for player bodies come from the game code. Nobody has measured them in a running game.
+
+| States of mods in the player's graph | One player's body | On a server (44 MiB) | On a player's screen (25 MiB) |
+|---|---|---|---|
+| none | 0.60 MB | 63 | 30 |
+| 480 | 0.83 MB | 45 | 21 |
+| 2,000 | 1.38 MB | 27 | 12 |
+
+A creature costs what its own graph and skeleton need, so ask instead of guessing (below).
+
+**When Kiln adds memory.** Mods with player states, villager states, animation graphs or higher limits request growth for
+worlds opened after the request. An existing store keeps its policy until it closes. With no request Kiln leaves new stores
+alone. The normal steps start at 32 MiB and double up to 256 MiB. The size of a request and available memory can change
+the step. Kiln returns the extra memory when the heap closes.
+
+Each process handles its own stores. A 33.x client joining a 1.0 server keeps its 25 MiB display heap. A 1.0 client on a
+33.x server can request growth locally. Neither limit changes the join requirements. Only client 27410447 and server
+27410843 have been checked in code. If growth is off after a request, `AnimatedBodies.OffReason` explains why.
+
+**When a mod only spawns many of the game's own creatures,** nothing asks by itself. Ask with the
+[limits registry](registries/limits.md): `animatedBodyMemory` in bytes, and `animatedBodies` for more than 2,048 bodies in one
+world.
+
+**Read it.** `AnimatedBodies.Read` gives one world's room, and `AnimatedBodies.Kinds` what one body of each kind costs:
+
+```csharp
+[Command("bodies", Description = "Room for animated bodies on this server")]
+public void Bodies(CommandContext ctx)
+{
+    if (AnimatedBodies.Read(WorldKind.Server) is not { } store)
+    {
+        ctx.Reply(AnimatedBodies.Room == AnimatedBodyRoom.Off
+            ? $"Kiln adds no room here: {AnimatedBodies.OffReason}"
+            : "No watched server store is open");
+        return;
+    }
+    ctx.Reply($"{store.Bodies} of {store.Places} bodies, {store.UsedBytes >> 20} of {store.RoomBytes >> 20} MiB " +
+              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} failed requests");
+    foreach (var kind in AnimatedBodies.Kinds(WorldKind.Server))
+        ctx.Reply($"{kind.Count} on graph {kind.Graph}: {kind.BytesEach >> 10} KiB each");
+    foreach (var source in AnimatedBodies.Sources())
+        ctx.Reply($"{source.Mod} brings {source.What}");
+}
+```
+
+`WorldKind.Server` answers on a server and in a hosting player's game, `WorldKind.Client` and `WorldKind.Prediction` in a
+player's own game. `Room` describes new stores. A late request can yield `Grows` while `Read` still returns null. After
+withdrawal, `Read` can still see a store opened earlier. `Kinds` scans every occupied record and estimates memory from its
+pointers. Counts can change during a read. Use it occasionally. `Sources` lists current state and graph requests.
+
+**When memory runs low.** After peak use reaches 85% of the original heap, Kiln logs a sample of up to 256 bodies on a
+world tick. Several expansions can appear in one report. The peak includes the check for extra places at creation.
+`Refused` counts failed allocation requests. Some failures leave a body still. Others can end the game even when Windows
+reports free memory. Across all body heaps Kiln can borrow one piece of up to 4 MiB from the reserve.
+
+**Other limits.** A world starts with 2,048 places. `limits.animatedBodies` requests more, up to the 16-bit limit of
+65,535. Each place takes a 4,048-byte record. Kiln warns about untested increases and keeps the original count if the
+larger array cannot fit in one allocation. Prediction keeps eight places. On screen the separate 8 MiB joint buffer holds
+about 1,700 models with the player's 102 joints. A model without room there may be skipped.
+
+Growth and higher counts still need in-game testing.
 
 ### Status
 

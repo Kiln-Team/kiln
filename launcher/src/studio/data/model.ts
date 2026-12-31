@@ -17,11 +17,13 @@ export const FILES = {
 } as const;
 
 export interface Doc { ok: boolean; value: Obj; error?: string }
-/** A layer file as an object (comments and trailing commas allowed, as kiln.content reads it). Missing: an empty doc. */
+/** A layer file as an object (parse trailing commas for editing, kiln lint flags them on save). Missing: an empty doc. */
 export function readDoc(text: string | undefined): Doc {
   if (text === undefined || text.trim() === "") return { ok: true, value: { format: 1 } };
   const errors: ParseError[] = [];
-  const v = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
+  let v: unknown;
+  try { v = parse(text, errors, { allowTrailingComma: true, disallowComments: false }); }
+  catch { return { ok: false, value: {} }; } // Even deeply nested, unfinished files must reopen in Raw JSON.
   if (errors.length || !isObj(v)) return { ok: false, value: {}, error: errors.length ? "offset " + errors[0].offset : "not an object" };
   return { ok: true, value: v as Obj };
 }

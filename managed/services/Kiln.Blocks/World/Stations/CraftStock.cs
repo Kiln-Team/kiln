@@ -176,6 +176,7 @@ internal static class CraftStockStartup
     {
         CraftStock.Start();
         UpgradeNet.Start();
+        GemForgeStation.Start();  // waits for a recipe at the Gem Forge: until then nothing
     }
 }
 
@@ -239,6 +240,7 @@ internal static class CraftStock
         ModContext.CurrentMod = null;  // Kiln's own channel, not a mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
         }
         catch (Exception e)
@@ -782,6 +784,7 @@ internal static class CraftStock
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Ui.Screens.Changed += ClientChanged;  // screen changes only: no work in other frames
         }
         finally
@@ -821,6 +824,7 @@ internal static class CraftStock
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             if (on) Ui.Screens.UiTick += ClientTick;
             else Ui.Screens.UiTick -= ClientTick;
         }

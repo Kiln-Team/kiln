@@ -62,7 +62,7 @@ per-entity query, supply flags such as `["hostOnly"]` and at least one required 
 once, under `write`. `TryReadOther<T>` and `TryWriteOther<T>` use declared accessors for another entity. Sizes must match the game's reflected component size.
 `TryRead`/`TryWrite` get that size from kiln.types: on a build without it they return false (the mod log says so once
 per program). Each name is looked up once per program and world, so calling them per entity costs no allocation or lock.
-The lists need no particular order: kiln.world lays a declaration out by the type order of the world that
+The lists need no particular order (since 0.2.0-dev.33.25): kiln.world lays a declaration out by the type order of the world that
 runs it, which is not name order in general (`DynamicAggro` is type #7 and `CurrentTransform` #129 on one game build),
 and a call whose world has stopped reads nothing (false, no events; the mod log says so once per program). That holds
 for the declarations a C# mod binds; a native plugin that binds one with `bind_program` or `bind_program_world` gets
@@ -102,6 +102,12 @@ A program of the mod's own can also run in this player's **client world** or **p
 A client program runs after the game's client programs it conflicts with (so a write to what `slot_attachment` reads is
 drawn from the next client step), and the entities the server sends keep the server's ids in your client world: see
 [services/world.md](../services/world.md#a-client-program-on-the-games-entities-what-holds-020-dev2918).
+
+Since 1.0, use `EcsPrograms.ClientIncarnation(EntityId.None)` at load to watch client-world births. A program can
+keep `context.Entity` and `context.ClientIncarnation` together. Check the second number against
+`EcsPrograms.ClientIncarnation(id)` before using the id again. A new record gets a new number even when the client
+reuses an id. Zero means unknown, including births before tracking began, prediction rows and older client cores.
+Only compare nonzero numbers on the same client. Tracking ends when the last mod that asked unloads.
 
 `systems.wraps.client` is open since 0.2.0-dev.29. Managed callers select `WrapOptions.World = WorldKind.Client`; native plugins can select the client world too, when symbols and lifecycle support resolve and no conflicting runtime disables wraps. Native callers must release and drain before freeing callback memory. The implemented `06a-wraps.client` guided check counts callbacks and filtered admissions on workers; what ran in a real game is in [kiln.systems' limits](../services/systems.md#limits).
 

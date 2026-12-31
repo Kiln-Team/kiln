@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
-// The public face of parts in mods' places and of hidden regions of the body (0.2.0-dev.33.34, experimental KILNX037):
+// The public face of parts in mods' places and of hidden regions of the body (0.2.0-dev.33.34):
 // BodyPlaces, BodyRegions, the names and records they use, and the client's event. The saved look layer and what is sent is
 // AppearanceRuntime.cs; the catalogue of the loaded mods' places, parts and regions is BodyPlaceCatalog.cs; what a Kiln
 // client shows is BodyPlacesClient.cs.
-using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
 
 /// <summary>A place on the character that holds one part, by its full name (<c>mod-id:name</c>). Mods make places with
-/// <c>BodyPlaceBlock</c>. A string converts to it. Since 0.2.0-dev.33.34 (experimental, not yet seen in a real game).</summary>
+/// <c>BodyPlaceBlock</c>. A string converts to it. Since 0.2.0-dev.33.34 (not yet seen in a real game).</summary>
 /// <param name="Key">The full name.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [JsonConverter(typeof(BodyPlaceRefConverter))]
 public readonly record struct BodyPlaceRef(string Key)
 {
@@ -40,10 +40,9 @@ internal sealed class BodyPlaceRefConverter : JsonConverter<BodyPlaceRef>
 }
 
 /// <summary>A region of the game's own body that can be hidden, by its full name (<c>mod-id:name</c>). Mods describe regions
-/// with <c>BodyRegionBlock</c>. A string converts to it. Since 0.2.0-dev.33.34 (experimental, not yet seen in a real
+/// with <c>BodyRegionBlock</c>. A string converts to it. Since 0.2.0-dev.33.34 (not yet seen in a real
 /// game).</summary>
 /// <param name="Key">The full name.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct BodyRegionRef(string Key)
 {
     /// <summary>The region's name as players read it, never null or empty. Any thread.</summary>
@@ -56,8 +55,7 @@ public readonly record struct BodyRegionRef(string Key)
     public override string ToString() => Key ?? "";
 }
 
-/// <summary>A place mods can put parts in. Since 0.2.0-dev.33.34 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>A place mods can put parts in. Since 0.2.0-dev.33.34.</summary>
 public sealed class BodyPlaceInfo
 {
     internal BodyPlaceInfo(ModPlace p)
@@ -92,8 +90,7 @@ public sealed class BodyPlaceInfo
     public override string ToString() => DisplayName;
 }
 
-/// <summary>A part that goes in a place. Since 0.2.0-dev.33.34 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>A part that goes in a place. Since 0.2.0-dev.33.34.</summary>
 public sealed class PlacedPartInfo
 {
     internal PlacedPartInfo(ModPlacedPart p)
@@ -127,11 +124,10 @@ public sealed class PlacedPartInfo
 /// <summary>Up to three colours of a part's own (sRGB). A null one is the character's: the skin, eyebrow and eye colour, in
 /// that order. They show where the part's material has a tint mask: a game material's, or a material block's
 /// <c>TintMask</c> (since 0.2.0-dev.33.42). A material without one keeps its own colours. Since
-/// 0.2.0-dev.33.34 (experimental).</summary>
+/// 0.2.0-dev.33.34.</summary>
 /// <param name="Main">The first colour.</param>
 /// <param name="Second">The second colour.</param>
 /// <param name="Third">The third colour.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record PartColors(Color? Main = null, Color? Second = null, Color? Third = null)
 {
     /// <summary>A short text of the colours, never empty.</summary>
@@ -140,18 +136,16 @@ public sealed record PartColors(Color? Main = null, Color? Second = null, Color?
     private static string Name(Color? c) => c is { } v ? $"#{v.R:x2}{v.G:x2}{v.B:x2}" : "character's";
 }
 
-/// <summary>What a place holds on one character. Since 0.2.0-dev.33.34 (experimental).</summary>
+/// <summary>What a place holds on one character. Since 0.2.0-dev.33.34.</summary>
 /// <param name="Part">The part.</param>
 /// <param name="Colors">Colours of its own; null: the character's.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record PlacedPart(LookItemRef Part, PartColors? Colors = null)
 {
     /// <summary>The part's name, never null or empty.</summary>
     public string DisplayName => BodyPlaceCatalog.PartByItem(Part.Value)?.Name ?? Part.DisplayName;
 }
 
-/// <summary>Whether a worn part is drawn here now, and if not, why. Since 0.2.0-dev.33.34 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Whether a worn part is drawn here now, and if not, why. Since 0.2.0-dev.33.34.</summary>
 public enum PlacedPartState
 {
     /// <summary>It is drawn.</summary>
@@ -219,7 +213,7 @@ internal static class PlaceColors
 /// character's animation, size, skin, hat and hood variants and hiding by itself. What a character wears is saved with it and
 /// sent to players who have Kiln; players without Kiln, and an older Kiln, see the plain character. Hits and collision don't
 /// change, and the game's own previews (paper doll, character creator, barber) don't show the parts. Since 0.2.0-dev.33.34
-/// (experimental, KILNX037; not yet seen in a real game).
+/// (not yet seen in a real game).
 /// </summary>
 /// <example><code>
 /// var parts = BodyPlaces.PartsFor("fox:tail");                   // the catalogue, also registry kiln:bodyPlaces
@@ -227,7 +221,6 @@ internal static class PlaceColors
 /// BodyPlaces.TryOn(me, "fox:tail", parts[0].Id);                 // client: only on this PC, not saved
 /// BodyPlaces.EndTryOn(me);
 /// </code></example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class BodyPlaces
 {
     /// <summary>The capability a game client needs to draw parts in places.</summary>
@@ -319,24 +312,48 @@ public static class BodyPlaces
             : AppearanceRuntime.Of(character)?.Places ?? Nothing;
     }
 
-    /// <summary>Draws a part on this PC only, over what the character wears, until <see cref="EndTryOn"/> or a world change.
-    /// Nothing is saved or sent.</summary>
+    /// <summary>Draws a part on this PC only, over what the character wears. The latest try-on in a place shows.
+    /// Since 1.0 a mod can undo its choice with <see cref="EndTryOnAt"/> and loses its choices on unload.
+    /// <see cref="EndTryOn"/> or a world change clears every mod's choices. Nothing is saved or sent.</summary>
     /// <param name="character">A character's entity.</param>
     /// <param name="place">The place.</param>
     /// <param name="part">The part's item; null: the place empty.</param>
     /// <param name="colors">Colours of its own; null: the character's.</param>
     /// <returns>False without a game client that draws parts in places, or for a place or part no loaded mod has.</returns>
-    [ClientOnly, TickThreadOnly]
+    /// <seealso cref="TriedOn"/>
+    [ClientOnly, TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool TryOn(EntityId character, BodyPlaceRef place, LookItemRef? part, PartColors? colors = null)
     {
+        if (!ModContext.TryCaller("BodyPlaces.TryOn", Assembly.GetCallingAssembly(), out var mod)) return false;
         if (character.IsNone || !AppearanceRuntime.IsClient || BodyPlaceCatalog.FindPlace(place.Key) is not { } p) return false;
         var number = BodyPlaceCatalog.NumberOf(p.Key);
-        if (part is not { IsNone: false } item) return BodyPlacesClient.TryOn(character.Value, number, null);
+        if (part is not { IsNone: false } item) return BodyPlacesClient.TryOn(character.Value, number, null, mod);
         if (BodyPlaceCatalog.PartByItem(item.Value) is null) return false;
-        return BodyPlacesClient.TryOn(character.Value, number, PlaceColors.Row(number, item.Value, PlaceColors.Saved(colors)));
+        return BodyPlacesClient.TryOn(character.Value, number, PlaceColors.Row(number, item.Value, PlaceColors.Saved(colors)), mod);
     }
 
-    /// <summary>Takes back every <see cref="TryOn"/> on a character: it shows what it wears again.</summary>
+    /// <summary>What <see cref="TryOn"/> has over what a character wears on this PC, by place: the part tried there, or null
+    /// for a place tried empty. Empty when nothing is tried on. Since 1.0.</summary>
+    /// <param name="character">A character's entity.</param>
+    /// <returns>The places being tried.</returns>
+    [ClientOnly, TickThreadOnly]
+    public static IReadOnlyDictionary<BodyPlaceRef, PlacedPart?> TriedOn(EntityId character) =>
+        BodyPlacesClient.TriedOn(character.Value);
+
+    /// <summary>Takes back this mod's <see cref="TryOn"/> in one place, even a choice to show it empty.
+    /// The most recent remaining choice shows, or what the character wears now. Since 1.0.</summary>
+    /// <param name="character">A character's entity.</param>
+    /// <param name="place">The place to restore.</param>
+    /// <returns>True if this mod had a choice there and it was removed, even if another mod's choice was showing.</returns>
+    [ClientOnly, TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool EndTryOnAt(EntityId character, BodyPlaceRef place)
+    {
+        if (!ModContext.TryCaller("BodyPlaces.EndTryOnAt", Assembly.GetCallingAssembly(), out var mod)) return false;
+        if (character.IsNone || !AppearanceRuntime.IsClient || BodyPlaceCatalog.FindPlace(place.Key) is not { } p) return false;
+        return BodyPlacesClient.EndTryOnAt(character.Value, BodyPlaceCatalog.NumberOf(p.Key), mod);
+    }
+
+    /// <summary>Takes back every mod's <see cref="TryOn"/> on a character. It shows what it wears again.</summary>
     /// <param name="character">A character's entity.</param>
     [ClientOnly, TickThreadOnly]
     public static void EndTryOn(EntityId character)
@@ -360,8 +377,7 @@ public static class BodyPlaces
 }
 
 /// <summary>The parts a character shows on this PC changed: the server's list, or a <see cref="BodyPlaces.TryOn"/>. Client,
-/// tick thread. Since 0.2.0-dev.33.34 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// tick thread. Since 0.2.0-dev.33.34.</summary>
 public sealed class BodyPartsShownEvent : KilnEvent
 {
     internal BodyPartsShownEvent(EntityId character, IReadOnlyDictionary<BodyPlaceRef, PlacedPart> parts,
@@ -389,8 +405,7 @@ public sealed class BodyPartsShownEvent : KilnEvent
     public string DisplayName => Parts.Count == 0 ? "No parts in places" : string.Join(", ", Parts.Values.Select(p => p.DisplayName));
 }
 
-/// <summary>A region a mod describes. Since 0.2.0-dev.33.34 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>A region a mod describes. Since 0.2.0-dev.33.34.</summary>
 public sealed class BodyRegionInfo
 {
     internal BodyRegionInfo(ModRegion r)
@@ -417,11 +432,10 @@ public sealed class BodyRegionInfo
     public override string ToString() => DisplayName;
 }
 
-/// <summary>A region hidden on a character, and who asks for it. Since 0.2.0-dev.33.34 (experimental).</summary>
+/// <summary>A region hidden on a character, and who asks for it. Since 0.2.0-dev.33.34.</summary>
 /// <param name="Region">The region.</param>
 /// <param name="By"><c>"code"</c> (<see cref="BodyRegions.Hide"/>), the block of a worn part (<c>mod-id:name</c>), or
 /// <c>"server"</c> on a joined client, which isn't told who.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct HiddenRegion(BodyRegionRef Region, string By)
 {
     /// <summary>The region's name and who asks, never empty.</summary>
@@ -430,8 +444,7 @@ public readonly record struct HiddenRegion(BodyRegionRef Region, string By)
 
 /// <summary>Regions of the game's own body hidden on a character (ears under a hat of one's own, for example), with or without
 /// a part. The region is described by a <c>BodyRegionBlock</c> and made on the player's PC from their game's models. Since
-/// 0.2.0-dev.33.34 (experimental, KILNX037; not yet seen in a real game).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// 0.2.0-dev.33.34 (not yet seen in a real game).</summary>
 public static class BodyRegions
 {
     /// <summary>The capability a game client needs to hide regions.</summary>

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Where in its clip a creature is (docs/kiln/modding/animations.md, "Where in its clip a creature is"; since
-// mod API 0.2.80 (0.2.0-dev.33.37)). kiln.creatures reads the game's own animation instance (native: anim_time.cpp).
-// Nothing is watched or kept, before a call or after it.
+// Where in its clip a creature is (docs/kiln/modding/animations.md, "Where in its clip a creature is"; since mod API 0.2.80 (0.2.0-dev.33.37)).
+// kiln.creatures reads the game's own animation instance (native: anim_time.cpp). Nothing is watched or kept, before a
+// call or after it.
 namespace Kiln;
 
-/// <summary>What an <see cref="ActorAnimationTime"/> has to say: a number, or why there is none. Since
-/// mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+/// <summary>What an <see cref="ActorAnimationTime"/> has to say: a number, or why there is none. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum ActorAnimationTimeStatus
 {
     /// <summary>No call made this answer: a default value.</summary>
@@ -27,8 +26,8 @@ public enum ActorAnimationTimeStatus
     /// <summary>A check on what was read failed, and kiln.log names it once. No number is given rather than a wrong one.</summary>
     Unreadable = 7,
     /// <summary>This game build or Kiln cannot tell (<see cref="Capabilities.Why"/> with
-    /// <c>"creatures.animation_time"</c>), or this process draws nothing (<see cref="ActorAnimations.ScreenTimeOf"/> on a
-    /// server).</summary>
+    /// <c>"creatures.animation_time"</c>), this process draws nothing (<see cref="ActorAnimations.ScreenTimeOf"/> on a
+    /// server), or the call came from a mod that had already unloaded.</summary>
     Unavailable = 8,
 }
 
@@ -81,16 +80,18 @@ public static unsafe partial class ActorAnimations
     /// the game's own graphs ask about with their "relevant animation time" nodes. From the graph's root it goes through a
     /// layer's base, containers, kept poses, choices and state machines (the state each one is in) to the first clip or
     /// number blend, and answers for that one. Asking starts nothing: no hook, nothing followed or kept; a call only reads
-    /// the creature's own animation, from the graph's root down. For something drawn on a player's screen use
-    /// <see cref="ScreenTimeOf"/>: the server and each player's game play their graphs on their own clocks.</summary>
+    /// the creature's own animation, from the graph's root down. For something drawn on a player's screen use <see cref="ScreenTimeOf"/>: the
+    /// server and each player's game play their graphs on their own clocks.</summary>
     /// <remarks>A graph that is not being played (a creature at rest far from everyone) keeps its number, as its picture
     /// stands still. In a state a creature's graph has just entered the number reads 0 for one step. Inside a program on the
-    /// tick thread the answer is <see cref="ActorAnimationTimeStatus.InsideStep"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</remarks>
+    /// tick thread the answer is <see cref="ActorAnimationTimeStatus.InsideStep"/>. A late call (code of a mod that already
+    /// unloaded) answers <see cref="ActorAnimationTimeStatus.Unavailable"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</remarks>
     /// <param name="actor">The creature (or player: the time of the lowest layer of their graph, as a rule the legs).</param>
     [ServerOnly]
     [TickThreadOnly]
     public static ActorAnimationTime TimeOf(EntityId actor)
     {
+        if (!ModContext.TryCaller("ActorAnimations.TimeOf", out _)) return NoAnimationTime;
         Game.AssertTickThread();
         var table = GraphNumbersNative.GetTimes();
         return table == null || table->TimeGet == null ? NoAnimationTime
@@ -101,7 +102,7 @@ public static unsafe partial class ActorAnimations
     /// player's own world: <see cref="TimeOf"/> for what this player sees, to draw by. Call it on the client's main thread,
     /// from a frame callback or a client event. Each player's screen has its own answer, and none of them is the server's to
     /// the picture. Asking starts nothing.</summary>
-    /// <remarks>Fading and a graph at rest: as <see cref="TimeOf"/>. A server draws nothing and answers
+    /// <remarks>Fading, a graph at rest and a late call: as <see cref="TimeOf"/>. A server draws nothing and answers
     /// <see cref="ActorAnimationTimeStatus.Unavailable"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</remarks>
     /// <param name="actor">The creature, by the id this client knows it by.</param>
     /// <exception cref="InvalidOperationException">Called on a thread other than the client's main thread.</exception>
@@ -109,6 +110,7 @@ public static unsafe partial class ActorAnimations
     [ClientMainThread]
     public static ActorAnimationTime ScreenTimeOf(EntityId actor)
     {
+        if (!ModContext.TryCaller("ActorAnimations.ScreenTimeOf", out _)) return NoAnimationTime;
         var table = GraphNumbersNative.GetTimes();
         return table == null || table->ScreenTimeGet == null ? NoAnimationTime
             : ReadAnimationTime(table->ScreenTimeGet, actor, "ActorAnimations.ScreenTimeOf must run on the client's main thread.");

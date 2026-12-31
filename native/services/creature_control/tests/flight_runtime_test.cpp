@@ -169,6 +169,7 @@ struct FakeEntity {
     FlightVector collider_normal{};
     float max_acceleration = 12.0f;
     float run_speed = 9.0f;
+    float template_run = -1;  // the template's Movement run speed; below 0: its template has no Movement
     float own_run_speed = 0;  // kiln.creatures holds a speed change on it: the run speed from before (0: none is held)
     uint64_t actor_flags = kReadyBit | kFlyingBit;
     bool action_active = false;
@@ -439,7 +440,8 @@ struct Harness {
     uint32_t broker_program_id = 10;
 
     KilnApi api{};
-    KilnWorldApi world_api{};
+    KilnWorldTemplateReadApi world_table{};
+    KilnWorldApi& world_api = world_table.base.base;
     KilnQueriesApi queries_api{};
     KilnRegistryDeclaredApi profiles_api{};
     KilnCapsApi caps_api{};
@@ -584,12 +586,27 @@ struct Harness {
         };
         switch (h) {
             case 3: return ent.has_flying ? ret(ent.flying_bytes.data(), static_cast<uint32_t>(ent.flying_bytes.size())) : nullptr;
+            case 5: {
+                if (!(ent.template_run >= 0)) return nullptr;
+                static std::array<uint8_t, 80> own;
+                own.fill(0);
+                std::memcpy(own.data() + 8 + 4 * sizeof(float), &ent.template_run, sizeof ent.template_run);
+                return ret(own.data(), static_cast<uint32_t>(own.size()));
+            }
             case 6:
                 return ent.has_collider_config
                            ? ret(ent.collider_config_bytes.data(), static_cast<uint32_t>(ent.collider_config_bytes.size()))
                            : nullptr;
             default: return nullptr;
         }
+    }
+    static KilnResult KILN_CALL world_template_read(KilnEntity e, uint32_t h, void* out, uint32_t capacity, uint32_t* size) {
+        uint32_t whole = 0;
+        const void* value = world_template_component(e, h, &whole);
+        if (size) *size = value ? whole : 0;
+        if (!value) return KILN_ERR_NOT_FOUND;
+        if (capacity) std::memcpy(out, value, std::min(capacity, whole));
+        return KILN_OK;
     }
     static KilnResult KILN_CALL world_position(KilnEntity e, KilnVec3* out) {
         auto it = g_h->entities.find(e);
@@ -898,10 +915,11 @@ struct Harness {
         api.constant = &api_constant;
         api.world = &api_world;
 
-        world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
+        world_api.header = {sizeof world_table, KILN_WORLD_VERSION};
         world_api.component_hash = &world_hash;
         world_api.component = &world_component;
         world_api.template_component = &world_template_component;
+        world_table.template_read = &world_template_read;
         world_api.position = &world_position;
         world_api.exists = [](KilnEntity e) {
             const auto it = g_h->entities.find(e);
@@ -1578,6 +1596,32 @@ void test_hover_momentum_and_profiles() {
 }
 
 // Without a ceiling the modes don't ask for the ground: nothing is known below, high over it or in a step without a ray.
+void test_take_off_takes_the_creatures_own_speed() {
+    // A take-off without a profile flies as fast as the creature runs by its template: not as a top speed, a speed factor
+    // or a mod's own write left the living body. Without a template value, or a core that can't read one, the body's.
+    struct Case {
+        float body, own;
+        bool old_world;
+        float expected;
+    };
+    for (const Case c : {Case{3, 9, false, 9}, Case{40, 9, false, 9}, Case{3, -1, false, 3}, Case{3, 0, false, 3},
+                         Case{3, 9, true, 3}}) {
+        Harness h;
+        if (c.old_world) h.world_api.header.size = offsetof(KilnWorldTemplateReadApi, template_read);
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3700);
+        body.position = {0, 20, 0};
+        body.run_speed = c.body;
+        body.template_run = c.own;
+        const auto a = h.authority_of(h.grant_lease(3700));
+        KilnFlightState s{};
+        s.size = sizeof s;
+        CHECK(flight_start(kOwner, &a, nullptr, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.read(a).profile.horizontal_mps == c.expected);
+    }
+}
+
 void test_open_ceiling_needs_no_ground() {
     for (const bool momentum : {false, true}) {
         for (const float ceiling : {14.0f, INFINITY}) {
@@ -2717,7 +2761,6 @@ void test_falling_retake_and_modes() {
         auto& body = h.add_entity(3040);
         body.position = {0, 20, 0};
         const auto a = armed(h, 3040);
-        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);  // one call of 33.28: the new rules count
         body.actor_flags = kReadyBit;  // knocked out of the air
         h.tick();
         CHECK(h.read(a).phase == KILN_FLIGHT_FALLING && h.read(a).result == KILN_FLIGHT_NOT_READY);
@@ -2928,10 +2971,15 @@ void test_running_take_off() {
     CHECK(body.read_input_world_move().x == 0);  // the held order ended with the attempt
     CHECK(h.emitted.size() == 1);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
-    // A pivot is within 16 m of the feet, as a flight's. A caller from before it sends the shorter command.
-    for (const float pivot : {16.5f, -16.5f, std::nanf("")}) {
+    // Non-finite pivots are refused; finite pivots beyond ±16 m are accepted with a warning (W16).
+    for (const float pivot : {std::nanf(""), std::numeric_limits<float>::infinity()}) {
         command.pivot = pivot;
         CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    for (const float pivot : {16.5f, -16.5f}) {
+        command.pivot = pivot;
+        // No pivot stages installed in this harness: accepted past validation and reported as PivotUnavailable.
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_PIVOT_UNAVAILABLE);
     }
     command.size = offsetof(KilnGroundDriveCommand, pivot);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
@@ -3163,9 +3211,13 @@ void test_ground_pivot_command() {
     command.size = offsetof(KilnGroundDriveCommand, pivot);  // a mod built before there was a pivot
     CHECK((moved() == std::array<double, 2>{0, 0}));
     command.size = sizeof command;
-    for (const float wrong : {std::nanf(""), INFINITY, -100.5f}) {
+    for (const float wrong : {std::nanf(""), INFINITY}) {
         command.pivot = wrong;
         CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    for (const float far_pivot : {-100.5f, 16.5f}) {
+        command.pivot = far_pivot;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
     }
     command.pivot = 1, command.reserved2 = 1;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
@@ -4535,9 +4587,12 @@ void test_pivot_input() {
     Tilted t;
     uint32_t res = 99;
     const Quat q = turned(0, 0, 10);
-    for (const FlightVector bad : {FlightVector{NAN, 0, 0}, FlightVector{0, INFINITY, 0}, FlightVector{0, 0, 16.01f}, FlightVector{0, -16.01f, 0}})
+    for (const FlightVector bad : {FlightVector{NAN, 0, 0}, FlightVector{0, INFINITY, 0}})
         CHECK(t.h.pivot_order(t.a, q, bad, &res) == KILN_ERR_INVALID_ARGUMENT && res == KILN_FLIGHT_NOT_READY);
     CHECK(t.h.pivot_order(t.a, q, {-16, 16, 16}, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+    // Finite pivots beyond ±16 m are accepted with a warning (W16).
+    for (const FlightVector wide : {FlightVector{0, 0, 16.01f}, FlightVector{0, -16.01f, 0}})
+        CHECK(t.h.pivot_order(t.a, q, wide, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
     // Without its flag the point isn't read.
     CHECK(t.h.pivot_order(t.a, q, {NAN, 0, 0}, &res, {}, sizeof(KilnFlightVelocity), 1) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
 }
@@ -4909,7 +4964,6 @@ void test_over_but_in_the_air() {
             body.collider_enabled = true;
         } else {
             a = flying(h, 3305, profile);
-            CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);
             steered(h, 3305);
             body.actor_flags = kReadyBit;
             h.tick();
@@ -5053,7 +5107,7 @@ void test_water_ends_a_flight() {
         h.tick();
         CHECK(h.emitted.size() == 1 && h.emitted[0].name == "StartFlyingEvent" && h.read(a).phase == KILN_FLIGHT_TAKING_OFF);
     }
-    // Where the game's layout doesn't match, and for a flight of the older calls, water is a fall as before.
+    // Where the game's layout doesn't match, water is a fall as before.
     {
         Harness h;
         CHECK(h.register_flight(true, true, true, true, true, true, true, false));
@@ -5069,11 +5123,11 @@ void test_water_ends_a_flight() {
         CHECK(h.register_flight());
         auto& body = h.add_entity(3405);
         body.position = {0, 20, 0};
-        const auto a = armed(h, 3405);
+        const auto a = armed(h, 3405);  // and one that only uses the calls of 33.27: 1.0 has one rule for every flight
         body.actor_flags = kReadyBit;
         body.moves = kSwims;
         h.tick(3);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3405));
     }
 }
 
@@ -5161,7 +5215,7 @@ void test_take_off_out_of_the_water() {
         s.size = sizeof s;
         CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_NOT_READY);
         CHECK(!flight_owns_body(3413));
-        // Begun on the ground and pushed into the water, an older flight sends nothing either.
+        // Begun on the ground and pushed into the water, it lifts from there: 1.0 has one rule for every flight.
         auto& body = h.entities.at(3413);
         body.actor_flags = kReadyBit | kGroundedBit;
         body.moves = 0;
@@ -5169,8 +5223,8 @@ void test_take_off_out_of_the_water() {
         body.actor_flags = kReadyBit;
         body.moves = kSwims;
         h.emitted.clear();
-        h.tick(5);
-        CHECK(h.emitted.empty() && h.inspect(a).phase == KILN_FLIGHT_TAKING_OFF);
+        h.tick();
+        CHECK(h.emitted.size() == 1 && h.emitted[0].name == "StartFlyingEvent" && h.inspect(a).phase == KILN_FLIGHT_TAKING_OFF);
     }
     // Where the game's layout doesn't match, Kiln can't see the water: only a take-off at a run starts there.
     {
@@ -5324,8 +5378,8 @@ void test_drop() {
         h.tick();
         CHECK(h.stops() == 1 && h.read(b).phase == KILN_FLIGHT_LANDING);
     }
-    // The drop is the first call of 0.2.0-dev.33.28 about a flight. When its body stopped being ready, the rules it had until
-    // then ended it, and the engine flies the body on: that is asked again until the ground is there, and never left up there.
+    // The drop is the first call of 0.2.0-dev.33.28 about a flight whose body stopped being ready. That flight waits like every
+    // other (1.0 has one rule): the drop is asked again until the ground is there, and the body is never left up there.
     for (const bool acts : {false, true}) {
         Harness h;
         CHECK(h.register_flight());
@@ -5337,10 +5391,10 @@ void test_drop() {
         h.emitted.clear();
         body.actor_flags = kFlyingBit;
         h.tick(3);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);  // as 33.27 says it
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && flight_owns_body(3427));
         CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING);
         CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING && h.stops() == 0);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);  // a no changes nothing
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && flight_owns_body(3427));  // a no changes nothing
         body.actor_flags = kReadyBit | kFlyingBit;
         body.action_active = acts;
         CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
@@ -5400,7 +5454,7 @@ void test_flight_waits_for_a_body_that_is_not_ready() {
                                s.result == KILN_FLIGHT_ACCEPTED && flight_owns_body(3400);
             CHECK(waits);
             if (!waits) break;
-            // DriveFlightVelocity keeps returning Accepted (preserving callers made before mod API 0.2.80) and stores the order.
+            // DriveFlightVelocity keeps returning Accepted (preserving 0.2.0-dev.33.28-33.30 callers) and stores the order.
             CHECK(h.fly(a, {15, 0, 0}) == KILN_FLIGHT_ACCEPTED);
             h.tick();
             CHECK(h.invoke_store(true, 3400).velocity.x == 15);
@@ -5427,7 +5481,7 @@ void test_flight_waits_for_a_body_that_is_not_ready() {
 
 // When MovementCollider.isWorldColliderReady drops (even before Actor.IsReadyForGameplay clears), ResolveActorCollider
 // snaps CurrentTransform back to LastTransform every step: ReadFlight reports Suspended / NotReady with zero velocity,
-// while DriveFlightVelocity keeps returning Accepted (so callers made before mod API 0.2.80 do not drop their flight/lease
+// while DriveFlightVelocity keeps returning Accepted (so 0.2.0-dev.33.28-33.30 callers do not drop their flight/lease
 // or flood logs) and InspectFlight stays on the stable Airborne phase.
 void test_flight_suspended_when_world_collider_not_ready() {
     Harness h;
@@ -5444,7 +5498,7 @@ void test_flight_suspended_when_world_collider_not_ready() {
     // Server stops moving the body: isWorldColliderReady = false while Velocity still holds 20 m/s.
     flight_lines();
     body.collider_world_ready = false;
-    // Simulate a caller made before mod API 0.2.80 that checks DriveFlightVelocity == Accepted every tick and
+    // Simulate an old-style 0.2.0-dev.33.28-33.30 caller that checks DriveFlightVelocity == Accepted every tick and
     // would abort/log on any other FlightResult.
     bool old_caller_dropped = false;
     int old_caller_errors = 0;
@@ -5500,57 +5554,6 @@ void test_flight_suspended_when_world_collider_not_ready() {
     CHECK(h.fly(a, {18, 0, 0}) == KILN_FLIGHT_ACCEPTED);
     h.tick();
     CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED && h.read(a).velocity[0] == 18);
-}
-
-// The collider alone counts only for a flight in the air that waits. The others go on as in 0.2.0-dev.33.36, which read the
-// Actor's word alone: the game writes that one every 16 steps, so a collider without its world for a moment ended nothing.
-void test_a_collider_without_its_world_ends_no_flight() {
-    for (const bool followed : {false, true}) {
-        Harness h;
-        CHECK(h.register_flight());
-        auto& body = h.add_entity(3432);
-        body.position = {0, 200, 0};
-        const auto a = armed(h, 3432);  // a flight of the older calls
-        flight_lines();
-        body.collider_world_ready = false;
-        for (int i = 0; i < 15; ++i) {
-            CHECK(h.drive(a, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
-            h.tick();
-            CHECK(h.invoke_store(true, 3432).velocity.x > 0);
-            if (!followed) continue;
-            const auto r = h.look(a);  // the followers hear that the body is held, and that it goes nowhere
-            CHECK(r.phase == KILN_FLIGHT_SUSPENDED && r.result == KILN_FLIGHT_NOT_READY);
-            CHECK((r.flags & KILN_FLIGHT_READING_AHEAD) && r.ahead_seconds == 0 && r.ahead.x == body.position.x);
-        }
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && h.inspect(a).result == KILN_FLIGHT_ACCEPTED);
-        CHECK(flight_owns_body(3432) && flight_lines().empty());
-        body.collider_world_ready = true;
-        h.tick();
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE);
-        if (followed) CHECK(h.look(a).phase == KILN_FLIGHT_AIRBORNE);
-        body.actor_flags = kFlyingBit;  // the Actor's word ends it, as it always has
-        h.tick();
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
-    }
-    // A take-off, old or new, begins and goes on.
-    for (const bool older : {true, false}) {
-        Harness h;
-        CHECK(h.register_flight());
-        h.tick();
-        auto& body = h.add_entity(3433);
-        body.actor_flags = kReadyBit | kGroundedBit;
-        body.collider_world_ready = false;
-        const auto a = h.authority_of(h.grant_lease(3433));
-        const auto profile = h.hover_profile();
-        KilnFlightState s{};
-        s.size = sizeof s;
-        if (older) CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
-        else CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
-        h.tick(2);
-        CHECK(!h.emitted.empty());
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_TAKING_OFF);
-        if (!older) CHECK(h.read(a).phase == KILN_FLIGHT_TAKING_OFF && h.read(a).result == KILN_FLIGHT_ACCEPTED);
-    }
 }
 
 // It doesn't wait for good, and a body that lost what a flight needs, or is gone, ends it at once.
@@ -5663,7 +5666,7 @@ void test_flight_ends_when_nobody_can_steer() {
         const auto lines = flight_lines();
         CHECK(says(lines, 1, "10 s") && lines[0].find("TakingOff -> TimedOut") != std::string::npos);
     }
-    // A flight that never used a call of 33.28 ends at once, as in 33.27. Only the line is new.
+    // A flight that only uses the calls of 33.27 is waited for as well: 1.0 has one rule for every flight.
     for (const bool followed : {false, true}) {
         Harness h;
         CHECK(h.register_flight());
@@ -5676,11 +5679,11 @@ void test_flight_ends_when_nobody_can_steer() {
         body.actor_flags = kFlyingBit;
         h.tick();
         if (followed) h.look(a);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
-        CHECK(says(flight_lines(), 1, "not ready for gameplay"));
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && flight_owns_body(3415));
+        CHECK(says(flight_lines(), 1, "not ready"));
         body.actor_flags = kReadyBit | kFlyingBit;
-        h.tick(5);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3415));
+        steered(h, 3415, 5);  // the engine has the body again
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && h.inspect(a).result == KILN_FLIGHT_ACCEPTED && flight_owns_body(3415));
     }
 }
 
@@ -5853,68 +5856,14 @@ void test_nobody_flies_reads_nothing() {
     CHECK(steps(1) > 0);  // the count counts
 }
 
-// A mod that knows only the calls of 33.27 sees what it saw there, also while Kiln follows its flight in every step for
-// another mod's phase event or for the gaits.
-void test_older_calls_keep_their_rules(bool followed) {
+// Kiln itself follows a flight in every step, for another mod's phase event or for the gaits: that asks for nothing.
+void test_a_look_prepares_nothing(bool followed) {
     const auto follow = [followed](Harness& h, const KilnFlightAuthority& a, int steps = 1) {
         for (int i = 0; i < steps; ++i) {
             h.tick();
             if (followed) h.look(a);
         }
     };
-    // Out of the air the flight is over, also when the body flies again or stands.
-    for (const uint64_t later : {kFlyingBit, kGroundedBit}) {
-        Harness h;
-        CHECK(h.register_flight());
-        auto& body = h.add_entity(3320);
-        body.position = {0, 20, 0};
-        const auto a = armed(h, 3320);
-        follow(h, a);
-        if (followed) CHECK(h.look(a).phase == KILN_FLIGHT_AIRBORNE);
-        body.actor_flags = kReadyBit;
-        follow(h, a);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3320));
-        body.actor_flags = kReadyBit | later;
-        follow(h, a, 5);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3320));
-        CHECK(h.drive(a, {1, 0, 0}) != KILN_FLIGHT_ACCEPTED);
-    }
-    // The first step in the air stops the body; a take-off of 33.28 keeps the speed it has.
-    for (const bool older : {true, false}) {
-        Harness h;
-        CHECK(h.register_flight());
-        auto& body = h.add_entity(3321);
-        body.position = {0, 5, 0};
-        body.velocity = {5, 0, 0};
-        const auto a = h.authority_of(h.grant_lease(3321));
-        const auto profile = h.hover_profile();
-        KilnFlightState s{}; s.size = sizeof s;
-        if (older) CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
-        else CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
-        if (followed) h.look(a);
-        follow(h, a);
-        CHECK(h.invoke_store(false, 3321, {4, 5, 6}).velocity.x == (older ? 0 : 5));
-    }
-    // A take-off that timed out on the ground is not tried again under the same lease.
-    {
-        Harness h;
-        CHECK(h.register_flight());
-        auto& stuck = h.add_entity(3322);
-        stuck.actor_flags = kReadyBit | kGroundedBit;
-        stuck.collider_enabled = false;
-        const auto a = h.authority_of(h.grant_lease(3322));
-        const auto profile = h.hover_profile();
-        KilnFlightState s{}; s.size = sizeof s;
-        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
-        follow(h, a);
-        h.tick(55, 12);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_TIMED_OUT);
-        if (followed) h.look(a);
-        stuck.collider_enabled = true;
-        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.phase == KILN_FLIGHT_TIMED_OUT);
-        h.tick(3);
-        CHECK(h.emitted.empty() && !flight_owns_body(3322));
-    }
     // No landing answer is prepared for it: every mod shares the one volume query of a step.
     {
         Harness h;
@@ -5941,57 +5890,6 @@ void test_older_calls_keep_their_rules(bool followed) {
         h.read(a);
         h.tick();
         CHECK(h.air.size() == 1 && h.look(a).height > 0);
-    }
-}
-
-// A LandFlight that never comes to the ground, by the answers of 0.2.0-dev.33.27: out of flight before the stop event the
-// flight is over at once, after it the landing times out in 5 s. Neither answer changes with what the body does later.
-void test_older_landing_keeps_its_answers(bool followed) {
-    for (const bool stopped : {false, true}) {
-        for (const uint64_t later : {kGroundedBit, kFlyingBit}) {
-            Harness h;
-            CHECK(h.register_flight());
-            auto& body = h.add_entity(3325);
-            body.position = {0, stopped ? 0.4 : 5.0, 0};
-            body.velocity = {};
-            const auto a = h.authority_of(h.grant_lease(3325));
-            const auto profile = h.hover_profile();
-            const auto pass = [&](int steps, uint32_t clock_delta) {
-                for (int i = 0; i < steps; ++i) {
-                    h.tick(1, clock_delta);
-                    if (followed) h.look(a);
-                }
-            };
-            KilnFlightState s{}; s.size = sizeof s;
-            CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
-            pass(1, 1);
-            h.invoke_store(false, 3325);
-            pass(1, 1);
-            h.invoke_store(true, 3325);
-            const KilnVec3 site{0, 0, 0};
-            CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
-            pass(1, 1);
-            CHECK(h.emitted.size() == (stopped ? 1u : 0u));
-            const auto over = [&] {
-                const auto now = h.inspect(a);
-                return now.phase == (stopped ? KILN_FLIGHT_TIMED_OUT : KILN_FLIGHT_LOST_AUTHORITY) &&
-                       now.result == (stopped ? KILN_FLIGHT_LANDING_ABORTED : KILN_FLIGHT_NO_AUTHORITY) &&
-                       h.drive(a, {1, 0, 0}) == (stopped ? KILN_FLIGHT_NOT_STARTED : KILN_FLIGHT_NO_AUTHORITY) &&
-                       flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.phase == now.phase && !flight_owns_body(3325);
-            };
-            body.actor_flags = kReadyBit;  // neither flying nor on the ground
-            pass(1, 1);
-            if (stopped) {
-                CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING);
-                pass(29, 10);
-                CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING);
-                pass(2, 10);
-            }
-            CHECK(over());
-            body.actor_flags = kReadyBit | later;
-            pass(5, 1);
-            CHECK(over());
-        }
     }
 }
 
@@ -6989,6 +6887,7 @@ int main() {
     test_registration_and_gamefunctions_current_entity_id();
     test_grounded_takeoff_collider_gate_and_retry();
     test_hover_momentum_and_profiles();
+    test_take_off_takes_the_creatures_own_speed();
     test_open_ceiling_needs_no_ground();
     test_controlled_landing_and_post_landing_handoff();
     test_authority_driver_loss_and_ridden_gate();
@@ -7056,16 +6955,13 @@ int main() {
     test_drop();
     test_flight_waits_for_a_body_that_is_not_ready();
     test_flight_suspended_when_world_collider_not_ready();
-    test_a_collider_without_its_world_ends_no_flight();
     test_flight_ends_when_nobody_can_steer();
     test_landing_waits_for_a_body_that_is_not_ready();
     test_many_flyers_share_the_query();
     test_a_refused_owner_holds_nobody_up();
     test_no_looks_for_an_older_flight();
-    test_older_calls_keep_their_rules(false);
-    test_older_calls_keep_their_rules(true);
-    test_older_landing_keeps_its_answers(false);
-    test_older_landing_keeps_its_answers(true);
+    test_a_look_prepares_nothing(false);
+    test_a_look_prepares_nothing(true);
     test_nobody_flies_reads_nothing();
     test_landing_through_a_hiccup();
     test_running_goes_down_to_the_ground();

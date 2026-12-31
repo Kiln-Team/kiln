@@ -14,6 +14,7 @@ public sealed class SummonLootBodyTests
     {
         var bodies = new Dictionary<uint, (long At, ulong Serial, WorldPosition? Place)> { [40] = (1000, 7, null), [41] = (1000, 0, null) };
         Assert.False(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 8, noLoot: false));  // a wolf with id 40 now
+        Assert.False(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 0, noLoot: false));
         Assert.True(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 7, noLoot: false));   // the summon's own body
         bodies[40] = (1000, 7, null);
         Assert.False(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 0, noLoot: false));  // present without a stamp

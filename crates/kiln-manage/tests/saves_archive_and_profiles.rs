@@ -80,7 +80,7 @@ impl Fixture {
                 label: "kiln-characters".into(),
                 path: chars,
                 steam_id: None,
-                recursive: false,
+                recursive: true,
             });
         }
         out
@@ -796,6 +796,157 @@ fn data_folder_move_preserves_save_archives_and_profile_saves() {
     assert_eq!(archives[0].id, arch.archive.id);
     assert!(archive::verify_archive(&new_dirs, &f.install, &arch.archive.id).is_ok());
     assert!(profile_saves::stash_dir(&new_dirs, &f.install.id, &SaveOwner::Profile { profile_id: creative.id }).join("set.json").is_file());
+}
+
+/// The item values that travel with a character (`Persist.Carried`) are part of its record: a backup holds them and a
+/// restore puts that moment's back. A backup from before 1.0.0 has none and leaves the ones that are there now.
+#[test]
+fn a_backup_holds_the_item_values_of_characters_and_an_older_one_leaves_those_of_now() {
+    let f = Fixture::new("carried-backup");
+    let (c0, _, compact) = sv2c_bytes(0x40, b"hero");
+    let items = f.install.path.join(format!("kiln/data/characters/items/{compact}.json"));
+    f.put(&f.remote.join("character0.ksd"), &c0);
+    f.put(&f.install.path.join(format!("kiln/data/characters/{compact}.json")), b"record");
+
+    let older = saves::backup_before_start(&f.dirs, &f.install, &f.save_dirs(), Some("kms1-a"), None).unwrap();
+    f.put(&items, b"kills 3");
+    f.put(&items.with_extension("json.prev"), b"kills 2");
+    let with = saves::backup_before_start(&f.dirs, &f.install, &f.save_dirs(), Some("kms1-a"), None).unwrap();
+    assert_eq!(with.files, older.files + 2);
+    f.put(&items, b"kills 9");
+
+    saves::restore_to(&f.dirs, &f.install, &f.save_dirs(), &older.id).unwrap();
+    assert_eq!(std::fs::read(&items).unwrap(), b"kills 9", "a backup without item values says nothing about them");
+    saves::restore_to(&f.dirs, &f.install, &f.save_dirs(), &with.id).unwrap();
+    assert_eq!(std::fs::read(&items).unwrap(), b"kills 3");
+    assert_eq!(std::fs::read(items.with_extension("json.prev")).unwrap(), b"kills 2");
+
+    // listed with the save slots: the character's record, not its item values as slots of their own
+    let listed: Vec<String> = saves::list_in(&f.save_dirs()).unwrap().into_iter().map(|s| s.file).collect();
+    assert_eq!(listed, ["character0.ksd".to_string(), format!("{compact}.json")]);
+}
+
+#[test]
+fn an_archived_character_brings_its_item_values_back_and_no_other_characters() {
+    let f = Fixture::new("carried-archive");
+    let (c0, _, compact) = sv2c_bytes(0x48, b"hero");
+    let items = f.install.path.join("kiln/data/characters/items");
+    f.put(&f.remote.join("character0.ksd"), &c0);
+    f.put(&items.join(format!("{compact}.json")), b"kills 3");
+    f.put(&items.join(format!("{compact}.json.prev")), b"kills 2");
+    f.put(&items.join("ffffffffffffffffffffffffffffffff.json"), b"another character");
+
+    let res = archive::archive_slot_in(
+        &f.dirs, &f.install, &f.save_dirs(), f.remote.join("character0.ksd").to_str().unwrap(),
+        "Aldric", None, true, &|| Ok(false),
+    ).unwrap();
+    assert!(res.archive.has_kiln_data);
+    let m = archive::verify_archive(&f.dirs, &f.install, &res.archive.id).unwrap();
+    let mut kiln: Vec<&str> = m.entries.iter().filter(|e| e.role == "kiln-characters").map(|e| e.rel.as_str()).collect();
+    kiln.sort();
+    assert_eq!(kiln, [format!("items/{compact}.json"), format!("items/{compact}.json.prev")]);
+
+    f.put(&items.join(format!("{compact}.json")), b"kills 9");
+    archive::restore_archive_in(
+        &f.dirs, &f.install, &f.save_dirs(), &res.archive.id, None, true, &|| Ok(false),
+    ).unwrap();
+    assert_eq!(std::fs::read(items.join(format!("{compact}.json"))).unwrap(), b"kills 3");
+    assert_eq!(std::fs::read(items.join("ffffffffffffffffffffffffffffffff.json")).unwrap(), b"another character");
+}
+
+#[test]
+fn profiles_with_their_own_characters_have_their_own_item_values() {
+    let f = Fixture::new("carried-profiles");
+    let creative = profile::create(&f.dirs, "Creative", None).unwrap();
+    let own = SaveOwner::Profile { profile_id: creative.id.clone() };
+    let to = |owner: &SaveOwner| {
+        profile_saves::sync_for_owner_in(&f.dirs, &f.install, &f.save_dirs(), owner, &|| Ok(false)).unwrap();
+    };
+    let (c0, _, compact) = sv2c_bytes(0x50, b"hero");
+    let items = f.install.path.join(format!("kiln/data/characters/items/{compact}.json"));
+    f.put(&f.remote.join("character0.ksd"), &c0);
+    f.put(&items, b"shared: kills 3");
+    // the same character in both, each with its own values from here on
+    profile_saves::set_profile_isolation_in(
+        &f.dirs, &creative.id, Some((&f.install, &f.save_dirs())), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+    ).unwrap();
+    to(&own);
+    assert_eq!(std::fs::read(&items).unwrap(), b"shared: kills 3");
+    f.put(&items, b"creative: kills 50");
+    to(&SaveOwner::Shared);
+    assert_eq!(std::fs::read(&items).unwrap(), b"shared: kills 3");
+    // none in this set: the values of the other one do not stay on the same character
+    std::fs::remove_file(&items).unwrap();
+    to(&own);
+    assert_eq!(std::fs::read(&items).unwrap(), b"creative: kills 50");
+    to(&SaveOwner::Shared);
+    assert!(!items.exists());
+    to(&own);
+
+    // The shared set as a Kiln before 1.0.0 leaves it: no mark, no item values, and the files stayed in the game folder.
+    // They may be the only copy of that set's characters' values, so they stay.
+    let set = profile_saves::stash_dir(&f.dirs, &f.install.id, &SaveOwner::Shared).join(profile_saves::SET_JSON);
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&set).unwrap()).unwrap();
+    assert_eq!(json.as_object_mut().unwrap().remove("characterItems"), Some(true.into()));
+    std::fs::write(&set, serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+    to(&SaveOwner::Shared);
+    assert_eq!(std::fs::read(&items).unwrap(), b"creative: kills 50");
+    assert_eq!(std::fs::read(f.remote.join("character0.ksd")).unwrap(), c0);
+}
+
+/// A `world<N>.ksd` whose directory holds the game's `world_metadata` block with `name`.
+fn named_world(guid_seed: u8, name: &str) -> Vec<u8> {
+    let mut block = b"S2BH\x02\0\0\0\x0b\0\x03\0\0\0".to_vec();
+    block.extend([0; 57]);
+    block.extend((name.len() as u32).to_le_bytes());
+    block.extend(name.as_bytes());
+    let mut bytes = sv2c_bytes(guid_seed, &block).0;
+    let dir_off = bytes.len() as u32;
+    bytes[40..44].copy_from_slice(&(dir_off - 40).to_le_bytes());
+    bytes[44..48].copy_from_slice(&1u32.to_le_bytes());
+    for word in [20, 14, 48, block.len() as u32, 0] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend(b"world_metadata");
+    bytes
+}
+
+#[test]
+fn a_world_goes_by_its_own_name_in_the_list_an_archive_the_slot_picker_and_a_backup() {
+    let f = Fixture::new("world-names");
+    let w0 = f.remote.join("world0.ksd");
+    f.put(&w0, &named_world(0x10, "Mega Citadel"));
+    f.put(&f.remote.join("world3.ksd"), &sv2c_bytes(0x20, b"no name in here").0);
+    let names = |slots: Vec<archive::LogicalSaveSlot>| {
+        slots.into_iter().map(|s| (s.slot_index, s.display_name)).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(archive::list_slots_in(&f.install, &f.save_dirs()).unwrap()),
+        [(Some(0), Some("Mega Citadel".into())), (Some(3), None)]
+    );
+
+    let backup = saves::backup_from(&f.dirs, &f.install, &f.save_dirs(), BackupReason::Manual, None, None).unwrap();
+    let kept = archive::archive_slot_in(
+        &f.dirs, &f.install, &f.save_dirs(), w0.to_str().unwrap(), "World slot 1", None, true, &|| Ok(false),
+    ).unwrap().archive;
+    let listed = archive::list_archives(&f.dirs, &f.install).unwrap();
+    assert_eq!(listed[0].display_name.as_deref(), Some("Mega Citadel"));
+    let json = std::fs::read_to_string(archive::archive_dir(&f.dirs, &f.install, &kept.id).unwrap().join("archive.json")).unwrap();
+    assert!(!json.contains("displayName"), "the name is read, never written");
+
+    f.put(&w0, &named_world(0x30, "Winter Farm"));
+    let slots = archive::slot_options_in(&f.dirs, &f.install, &f.save_dirs(), &kept.id).unwrap();
+    assert_eq!(slots[0].existing_name.as_deref(), Some("Winter Farm"));
+    assert_eq!((slots[1].occupied, slots[1].existing_name.clone()), (false, None));
+    assert_eq!((slots[3].occupied, slots[3].existing_name.clone()), (true, None));
+
+    // the backup has the world of its day, not the one in the slot now
+    let inside = archive::backup_slots(&f.dirs, &f.install, &backup.id).unwrap();
+    assert_eq!(
+        inside.into_iter().map(|s| (s.slot_index, s.display_name)).collect::<Vec<_>>(),
+        [(Some(0), Some("Mega Citadel".into())), (Some(3), None)]
+    );
+    assert_eq!(archive::backup_slots(&f.dirs, &f.install, "nope").unwrap_err().code, ErrorCode::NotFound);
 }
 
 /// A legacy slot with a rolling copy of a different world. Only the primary selects a list.

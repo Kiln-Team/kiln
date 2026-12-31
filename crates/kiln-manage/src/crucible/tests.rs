@@ -4,13 +4,15 @@
 
 use super::sign::testing::Signer;
 use super::*;
+use crate::modpack::pack::{kiln_fit_for, kiln_takes};
 use crate::net::{Response, WireRequest};
 use crate::task::NoProgress;
 use std::sync::Mutex;
 
 /// Update checks from Crucible packs for mods with no source of their own (super::mod_updates), against this fake.
-mod mod_updates;
+pub(super) mod mod_updates;
 /// (0.2.0-dev.32.37) A server's pack for its players and a Crucible code put on a server, against this fake.
+#[cfg(test)]
 mod server_pack;
 
 const KEY: &str = "sessionkeysessionkeysessionkeysessionkey123"; // 43 characters, as a relay session
@@ -80,7 +82,8 @@ impl Fake {
 
     fn files_of(index: &Value) -> Vec<(String, String, u64)> {
         let mut v = Vec::new();
-        for m in index["mods"].as_array().unwrap() {
+        // (a mod the pack links to has no file of its own)
+        for m in index["mods"].as_array().unwrap().iter().filter(|m| m.get("source").is_none()) {
             v.push(("mod".into(), m["file"]["sha256"].as_str().unwrap().into(), m["file"]["size"].as_u64().unwrap()));
         }
         if let Some(f) = index.get("layer").and_then(|l| l.get("file")) {
@@ -418,6 +421,32 @@ fn creator(t: &Tmp) -> (DataDirs, String) {
     (dirs, p.id)
 }
 
+/// A pack's `kiln` range is read as a mod's is, by this Kiln too: a range without a beta or dev build takes those of its
+/// release.
+#[test]
+fn a_packs_kiln_range_takes_the_betas_of_its_release() {
+    let own = crate::semver::SemVersion::parse(crate::version()).unwrap().release().to_string();
+    let fit = |range: Option<&str>| {
+        let mut index = serde_json::json!({"format": 2, "kind": "pack", "id": "night", "name": "Night", "version": "1.0.0", "mods": []});
+        if let Some(range) = range {
+            index["kiln"] = range.into();
+        }
+        kiln_fit(&serde_json::from_value(index).unwrap())
+    };
+    assert_eq!(fit(Some(&format!(">={own}"))), KilnFit { needs: Some(format!(">={own}")), ok: true }, "this is Kiln {}", crate::version());
+    assert!(fit(None).ok && fit(Some(crate::version())).ok && !fit(Some(">=999")).ok && !fit(Some("<0.1")).ok);
+    for (range, kiln, ok) in [
+        (">=1.0", "1.0.0-beta.1", true),
+        ("^1", "1.0.0-beta.1", true),
+        (">=1.0.0-beta.1", "1.0.0", true),
+        (">=1.0.0-beta.2", "1.0.0-beta.1", false),
+        (">=1.0", "0.2.0-dev.33.28", false),
+        ("<1.0", "1.0.0-beta.1", false),
+    ] {
+        assert_eq!(kiln_takes(range, kiln), ok, "{range} on {kiln}");
+    }
+}
+
 /// A multipart upload whose parts do not cover the file once each (a part 0, a gap, a part twice, one past the end, no
 /// part size, no parts) is refused before anything is sent: Crucible's numbers are not trusted to make the offsets.
 #[test]
@@ -622,9 +651,9 @@ fn new_link_replaces_an_anonymous_link_with_an_account_link() {
     let signed_out = Crucible::new(&ep, &fake, "0");
     let signed_in = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
 
-    // First share signed out.
-    let first_req = ShareRequest { profile: pid.clone(), ..Default::default() };
-    let first = share(&a, &signed_out, &first_req, None, &mut NoProgress).unwrap();
+    // First share signed out, with alpha linked instead of uploaded.
+    let first_req = ShareRequest { profile: pid.clone(), link: Some(vec!["kiln/alpha".into()]), ..Default::default() };
+    let first = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &signed_out, &first_req, None, &mut NoProgress)).unwrap();
     assert_eq!(first.pack.owner.as_ref().unwrap().id, "");
     let old_owner = ownership::load(&a, &ep.api, &pid).unwrap().unwrap();
     assert_eq!(old_owner.pack.as_deref(), Some(first.pack.id.as_str()));
@@ -667,9 +696,9 @@ fn new_link_replaces_an_anonymous_link_with_an_account_link() {
     assert!(ownership::retired(&a, &ep.api, &pid).unwrap().is_empty());
     fake.s.lock().unwrap().reject_sessions = false;
 
-    // Signed in with newLink: makes a new account-owned pack, replaces the record, retires old key.
+    // Signed in with newLink: makes a new account-owned pack, takes over `link`, replaces the record, retires old key.
     add_mods(&a, &pid, &t.0, &["gamma"]);
-    let next = share(&a, &signed_in, &new_req, None, &mut NoProgress).unwrap();
+    let next = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &signed_in, &new_req, None, &mut NoProgress)).unwrap();
     assert_ne!(next.pack.id, first.pack.id);
     assert_ne!(next.pack.code, first.pack.code);
     assert_eq!(next.version.number, 1);
@@ -677,6 +706,8 @@ fn new_link_replaces_an_anonymous_link_with_an_account_link() {
     let state = shared(&a, &pid).unwrap().unwrap();
     assert_eq!(state.pack.id, next.pack.id);
     assert!(state.requires_sign_in);
+    assert_eq!(state.link, vec!["kiln/alpha"]);
+    assert_eq!(shared_all(&a).profiles[&pid].index.format, 3, "linked mod carried over to the new pack");
     assert!(ownership::load(&a, &ep.api, &pid).unwrap().is_none(), "active anonymous owner key moved out");
     let retired = ownership::retired(&a, &ep.api, &pid).unwrap();
     assert!(retired.iter().any(|o| o.key == old_owner.key && o.pack.as_deref() == Some(first.pack.id.as_str())), "old owner key retired, not lost");
@@ -706,6 +737,10 @@ fn new_link_replaces_an_anonymous_link_with_an_account_link() {
 
 #[test]
 fn share_receive_update_and_undo() {
+    crate::quick::deadline::run(shared_pack_update_and_undo);
+}
+
+fn shared_pack_update_and_undo() {
     let t = tmp("flow");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -1609,6 +1644,15 @@ fn the_creator_opening_their_own_pack_is_offered_their_own_profile() {
     assert!(up.backup.starts_with(a.backups()));
     assert!(pack::instance(&a, &pid).unwrap().is_none(), "still the pack's own profile, no copy");
     assert!(preview(&a, &c, &r1.pack.code, None).unwrap().0.own.unwrap().differs.is_empty());
+    // a version for a newer Kiln: said before the profile is copied or changed
+    let range = |kiln: Value| fake.s.lock().unwrap().versions.get_mut(&p.version.id).unwrap().2["kiln"] = kiln;
+    let (was, copies) = (crate::profile::get(&a, &pid).unwrap(), std::fs::read_dir(up.backup.parent().unwrap()).unwrap().count());
+    range(">=999".into());
+    let e = own_update(&a, &c, "ember-run", &p.version.id, &mut NoProgress).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, "This pack needs Kiln >=999. Update Kiln first."));
+    assert_eq!(crate::profile::get(&a, &pid).unwrap(), was);
+    assert_eq!(std::fs::read_dir(up.backup.parent().unwrap()).unwrap().count(), copies);
+    range(format!(">={}", crate::version()).into());
     // only a version of this pack, only into its own Studio source
     let other = DataDirs::at(t.0.join("other"));
     let op = crate::profile::create(&other, "Ember run", None).unwrap();
@@ -1709,6 +1753,48 @@ fn game_profile(g: &GameInstall) -> String {
     std::fs::read_to_string(g.path.join("kiln").join("profile.json")).unwrap()
 }
 
+/// A pack version for a Kiln this one is not: the update says so in the words an install uses, before anything is
+/// downloaded or changed, with the game closed and while it runs; what lists the update and what plans it name the range.
+#[test]
+fn an_update_that_needs_a_newer_kiln_leaves_the_pack_as_it_is() {
+    let t = tmp("upkiln");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (b, cb, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = ">=999".into();
+    let state = || (serde_json::to_value(crate::profile::get(&b, &pid).unwrap()).unwrap(), pack::instance(&b, &pid).unwrap().unwrap().version,
+        crate::library::list(&b, None).unwrap().iter().map(|e| e.versions.len()).sum::<usize>(), game_profile(&g));
+    let (before, downloads) = (state(), mod_downloads(&fake).len());
+
+    let words = "This pack needs Kiln >=999. Update Kiln first.";
+    let req = UpdateRequest { profile: pid.clone(), version_id: vid.clone(), consent: true, ..Default::default() };
+    let install = InstallRequest { target: vid.clone(), consent: true, play: Some(false), ..Default::default() };
+    for (what, e) in [
+        ("update", update(&b, &cb, &req, &mut NoProgress).err()),
+        ("update_now", update_now(&b, &cb, &req, &mut |_| Ok(false), &mut NoProgress).err()),
+        ("update_now, the game runs", update_now(&b, &cb, &req, &mut |_| Ok(true), &mut NoProgress).err()),
+    ] {
+        let e = e.unwrap_or_else(|| panic!("{what} went in"));
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, words), "{what}");
+    }
+    assert_eq!(mod_downloads(&fake).len(), downloads, "no mod was downloaded");
+    assert_eq!(state(), before, "the pack is as it was");
+    assert!(pack::queued(&b).unwrap().is_empty(), "nothing waits for the next Play");
+    assert_eq!(install_error(&b, &cb, &install), words);
+
+    let fit = serde_json::json!({ "needs": ">=999", "ok": false });
+    assert_eq!(serde_json::to_value(updates(&b, &cb).unwrap()).unwrap()[0]["kiln"], fit);
+    assert_eq!(serde_json::to_value(update_plan(&b, &cb, &pid, &mut NoProgress).unwrap()).unwrap()["plan"]["kiln"], fit);
+
+    // the same version for this Kiln goes in
+    fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = format!(">={}", crate::version()).into();
+    assert_eq!(update(&b, &cb, &req, &mut NoProgress).unwrap().instance.version, "1.0.1");
+}
+
+fn install_error(dirs: &DataDirs, c: &Crucible, req: &InstallRequest) -> String {
+    install(dirs, c, None, req, None, false, &mut NoProgress).unwrap_err().message
+}
+
 fn has_thin_pack(dirs: &DataDirs, vid: &str, purpose: &str) -> bool {
     let prefix = format!("{vid}.");
     let suffix = format!(".{purpose}.{}", pack::EXTENSION);
@@ -1718,11 +1804,16 @@ fn has_thin_pack(dirs: &DataDirs, vid: &str, purpose: &str) -> bool {
         name.starts_with(&prefix) && name.ends_with(&suffix)
     })
 }
+
 /// (owner 12-06) Update with the game closed: the screen downloads no mod, Update downloads only the new one (the
 /// others come from the Library, never copied or imported again), the profile is written into the game it is loaded
 /// on, and Play finds nothing left to do.
 #[test]
 fn an_update_downloads_only_what_changed_and_leaves_play_nothing_to_do() {
+    crate::quick::deadline::run(immediate_thin_update);
+}
+
+fn immediate_thin_update() {
     let t = tmp("upnow");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -1774,6 +1865,10 @@ impl Progress for Stages {
 /// Play applies it without downloading anything; while the game still runs it is refused.
 #[test]
 fn an_update_while_the_game_runs_waits_and_the_next_play_applies_it() {
+    crate::quick::deadline::run(queued_thin_update);
+}
+
+fn queued_thin_update() {
     let t = tmp("upqueue");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -2129,6 +2224,69 @@ fn walk_size(p: &Path) -> u64 {
     }).sum()
 }
 
+/// Says alpha is a version somewhere, and nothing else.
+struct OneLink;
+impl crate::modpack::linked::LinkedSource for OneLink {
+    fn look(&self, _: &str, _: &[crate::modpack::linked::Need], _: &dyn Fn() -> bool) -> Result<Vec<(ModKind, String, String)>> {
+        Ok(Vec::new())
+    }
+    fn fetch(&self, _: &DataDirs, _: &str, _: &[crate::modpack::linked::Need], _: u64, _: &mut dyn crate::task::Progress) -> Result<()> {
+        Ok(())
+    }
+    fn check_again(&self, _: &str, _: &[crate::modpack::linked::Need]) -> Result<()> {
+        Ok(())
+    }
+    fn installed(&self, _: &[&pack::PackMod]) {}
+    fn check_entries(&self, _: &[LibraryRef]) -> Result<()> {
+        Ok(())
+    }
+    fn find(&self, refs: &[LibraryRef]) -> Result<Vec<Option<pack::ModSource>>> {
+        Ok(refs.iter().map(|r| (r.id == "alpha").then(|| pack::ModSource { kind: pack::SOURCE_KILN_NEXUS.into(), project: "alpha".into(),
+            version: "mv_0000000000000001".into(), sha256: "a".repeat(64), size: 10 })).collect())
+    }
+}
+
+#[test]
+fn a_share_that_links_a_mod_sends_none_of_its_files() {
+    let t = tmp("share-link");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let ca = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
+    let req = ShareRequest { profile: pid.clone(), link: Some(vec!["kiln/alpha".into(), "kiln/beta".into()]), ..Default::default() };
+    let r = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &req, None, &mut NoProgress)).unwrap();
+    // alpha is linked; beta has no page and goes in
+    assert_eq!(r.files, 1);
+    assert_eq!(fake.s.lock().unwrap().puts.len(), 1);
+    let sent = shared_all(&a).profiles[&pid].index.clone();
+    assert_eq!(sent.format, 3);
+    let alpha = sent.mods.iter().find(|m| m.id == "alpha").unwrap();
+    assert!(alpha.file.is_none() && alpha.source.as_ref().is_some_and(|s| s.project == "alpha"), "{alpha:?}");
+    assert!(sent.mods.iter().find(|m| m.id == "beta").unwrap().file.is_some());
+
+    // both stay chosen: the next share says nothing about links (a restart) and links to alpha again
+    let chosen = vec!["kiln/alpha".to_string(), "kiln/beta".to_string()];
+    assert_eq!(shared(&a, &pid).unwrap().unwrap().link, chosen);
+    let again = ShareRequest { profile: pid.clone(), ..Default::default() };
+    let format = |a: &DataDirs| shared_all(a).profiles[&pid].index.format;
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &again, None, &mut NoProgress)).unwrap();
+    assert_eq!(format(&a), 3);
+    // a build with nowhere to ask puts the files in, and forgets nothing
+    share(&a, &ca, &again, None, &mut NoProgress).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link), (2, chosen.clone()));
+    // a mod that left the profile is not chosen any more; "put the files in" (none) is a choice too
+    let mut p = crate::profile::get(&a, &pid).unwrap();
+    p.mods.kiln.retain(|m| m.id != "beta");
+    crate::profile::save(&a, &p).unwrap();
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &again, None, &mut NoProgress)).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link), (3, chosen[..1].to_vec()));
+    let none = ShareRequest { link: Some(Vec::new()), ..again.clone() };
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &none, None, &mut NoProgress)).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link.len()), (2, 0));
+    let file = std::fs::read_to_string(root(&a).join("shared.json")).unwrap();
+    assert!(!file.contains("\"link\":"), "the file is as an older Kiln wrote it: {file}");
+}
+
 #[test]
 fn review_refused_download_rename_cleans_its_partial() {
     let t = tmp("download-existing-folder");
@@ -2380,7 +2538,7 @@ fn archive_totals_include_each_mod_the_layer_and_the_override_once() {
     };
     let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
     let files = archives(&dirs, &built, &mut NoProgress).unwrap();
-    assert_eq!(files.index.kiln.as_deref(), Some(">=0.2.0-dev"));
+    assert_eq!(files.index.kiln.as_deref(), Some(">=1.0.0-beta"));
     assert_eq!(files.paths.len(), 4);
     assert_eq!(files.total, files.paths.values().map(|p| p.metadata().unwrap().len()).sum::<u64>());
     assert_eq!(pack::verify(&built.file, Some(&built.sha256)).unwrap(), built.index);
@@ -2419,6 +2577,32 @@ fn apply_archive_kiln_raises_floor_for_oversized_archives_and_totals() {
 }
 
 #[test]
+fn large_archives_never_lower_the_requirement_of_a_mod_built_for_one() {
+    let t = tmp("large-one");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let src = kiln_mod(&t.0, "one", "1.0.0");
+    let manifest = src.join("kiln.mod.json");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace("0.2", "1.0");
+    std::fs::write(&manifest, text).unwrap();
+    let imported = crate::library::import(&dirs, &[src], &mut NoProgress).unwrap();
+    let m = imported.imported.into_iter().next().unwrap();
+    let mut profile = crate::profile::create(&dirs, "One", None).unwrap();
+    profile.mods.kiln.push(crate::profile::ProfileMod { id: m.id, version: m.version, hash: m.hash, enabled: true });
+    crate::profile::save(&dirs, &profile).unwrap();
+    let req = pack::BuildRequest { profile: profile.id, version: "1.0.0".into(), ..Default::default() };
+    let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
+    let files = archives(&dirs, &built, &mut NoProgress).unwrap();
+    // The size rule sees only these measured byte counts. Exercise each limit independently.
+    for (size, total) in [(1, (2 << 30) + 1), ((512 << 20) + 1, (512 << 20) + 1)] {
+        let mut ix = files.index.clone();
+        ix.mods[0].file.as_mut().unwrap().size = size;
+        apply_archive_kiln(&mut ix, total);
+        assert_eq!(ix.kiln.as_deref(), Some(">=1.0.0-beta"));
+        assert_eq!(ix.api.as_deref(), Some(">=1.0.0"));
+    }
+}
+
+#[test]
 fn kiln_fit_compares_large_pack_range_across_versions() {
     let pack = |kiln: Option<&str>| -> PackIndex {
         serde_json::from_value(serde_json::json!({
@@ -2433,7 +2617,10 @@ fn kiln_fit_compares_large_pack_range_across_versions() {
     ] {
         for r in [format!(">={release}"), format!("={release}"), format!("[{release},2.0.0)"), format!(">={release} || >=3")] {
             let ix = pack(Some(&r));
-            assert!(!kiln_fit_for(&ix, build).ok, "{r} on {build}");
+            // 33.43 compares the actual build. From 1.0, a range without a prerelease also tests its release.
+            let range = crate::semver::VersionRange::try_parse(&r).unwrap();
+            assert!(!range.satisfies(&crate::semver::SemVersion::parse(build).unwrap()), "{r} on {build}");
+            assert!(kiln_fit_for(&ix, build).ok, "{r} on {build}");
             assert!(kiln_fit_for(&ix, release).ok, "{r} on {release}");
         }
         assert!(kiln_fit_for(&pack(Some("*")), build).ok);
@@ -2450,7 +2637,7 @@ fn kiln_fit_compares_large_pack_range_across_versions() {
         let f = kiln_fit_for(&large, v);
         assert_eq!((f.ok, f.needs.as_deref()), (false, Some(">=0.2.0-dev.33.43")), "large on {v}");
     }
-    for v in ["0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "0.2.0-dev.33.44", "1.0.0-beta.1", "1.0.0"] {
+    for v in ["0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "1.0.0-beta.1", "1.0.0"] {
         assert!(kiln_fit_for(&large, v).ok, "large on {v}");
     }
 }

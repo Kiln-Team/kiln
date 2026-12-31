@@ -1,1 +1,2424 @@
 #nullable enable
+*REMOVED*[KILNX037]Kiln.Appearance
+*REMOVED*[KILNX037]Kiln.BodyPartInfo
+*REMOVED*[KILNX037]Kiln.BodyPartInfo.BlockKey.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyPartInfo.DebugName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPartInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPartInfo.Id.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.BodyPartInfo.IsMod.get -> bool
+*REMOVED*[KILNX037]Kiln.BodyPartInfo.Number.get -> int
+*REMOVED*[KILNX037]Kiln.BodyPartInfo.Part.get -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Beard = 3 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Chest = 6 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Collar = 5 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Crotch = 8 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.EyeBrow = 2 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Feet = 14 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Hair = 1 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Hands = 11 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Head = 0 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.LowerArms = 10 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.LowerLegs = 13 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Neck = 4 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.UpperArms = 9 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.UpperLegs = 12 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartSlot.Waist = 7 -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartsShownEvent
+*REMOVED*[KILNX037]Kiln.BodyPartsShownEvent.Character.get -> Kiln.EntityId
+*REMOVED*[KILNX037]Kiln.BodyPartsShownEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPartsShownEvent.HiddenRegions.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyRegionRef>!
+*REMOVED*[KILNX037]Kiln.BodyPartsShownEvent.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+*REMOVED*[KILNX037]Kiln.BodyPartsShownEvent.TryOn.get -> bool
+*REMOVED*[KILNX037]Kiln.BodyPlaceInfo
+*REMOVED*[KILNX037]Kiln.BodyPlaceInfo.Description.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyPlaceInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPlaceInfo.ModId.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPlaceInfo.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedPartInfo!>!
+*REMOVED*[KILNX037]Kiln.BodyPlaceInfo.Place.get -> Kiln.BodyPlaceRef
+*REMOVED*[KILNX037]Kiln.BodyPlaceInfo.Unlock.get -> Kiln.LookUnlock!
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef.BodyPlaceRef() -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef.BodyPlaceRef(string! Key) -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef.Deconstruct(out string! Key) -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef.Equals(Kiln.BodyPlaceRef other) -> bool
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef.Key.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPlaceRef.Key.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaces
+*REMOVED*[KILNX037]Kiln.BodyProportions
+*REMOVED*[KILNX037]Kiln.BodyProportions.<Clone>$() -> Kiln.BodyProportions!
+*REMOVED*[KILNX037]Kiln.BodyProportions.Arms.get -> Kiln.BoneSize?
+*REMOVED*[KILNX037]Kiln.BodyProportions.Arms.init -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.BodyProportions() -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneSize!>!
+*REMOVED*[KILNX037]Kiln.BodyProportions.Bones.init -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyProportions.Equals(Kiln.BodyProportions? other) -> bool
+*REMOVED*[KILNX037]Kiln.BodyProportions.Feet.get -> Kiln.BoneSize?
+*REMOVED*[KILNX037]Kiln.BodyProportions.Feet.init -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.Hands.get -> Kiln.BoneSize?
+*REMOVED*[KILNX037]Kiln.BodyProportions.Hands.init -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.Head.get -> Kiln.BoneSize?
+*REMOVED*[KILNX037]Kiln.BodyProportions.Head.init -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.IsNormal.get -> bool
+*REMOVED*[KILNX037]Kiln.BodyProportions.Legs.get -> Kiln.BoneSize?
+*REMOVED*[KILNX037]Kiln.BodyProportions.Legs.init -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.Neck.get -> Kiln.BoneSize?
+*REMOVED*[KILNX037]Kiln.BodyProportions.Neck.init -> void
+*REMOVED*[KILNX037]Kiln.BodyProportions.Torso.get -> Kiln.BoneSize?
+*REMOVED*[KILNX037]Kiln.BodyProportions.Torso.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionInfo
+*REMOVED*[KILNX037]Kiln.BodyRegionInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyRegionInfo.ModId.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyRegionInfo.Of.get -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyRegionInfo.Region.get -> Kiln.BodyRegionRef
+*REMOVED*[KILNX037]Kiln.BodyRegionRef
+*REMOVED*[KILNX037]Kiln.BodyRegionRef.BodyRegionRef() -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionRef.BodyRegionRef(string! Key) -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionRef.Deconstruct(out string! Key) -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionRef.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyRegionRef.Equals(Kiln.BodyRegionRef other) -> bool
+*REMOVED*[KILNX037]Kiln.BodyRegionRef.Key.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyRegionRef.Key.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegions
+*REMOVED*[KILNX037]Kiln.BodyShape
+*REMOVED*[KILNX037]Kiln.BodyShape.<Clone>$() -> Kiln.BodyShape!
+*REMOVED*[KILNX037]Kiln.BodyShape.BodyShape() -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.Camera.get -> float?
+*REMOVED*[KILNX037]Kiln.BodyShape.Camera.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.Colliders.get -> float?
+*REMOVED*[KILNX037]Kiln.BodyShape.Colliders.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyShape.Equals(Kiln.BodyShape? other) -> bool
+*REMOVED*[KILNX037]Kiln.BodyShape.Height.get -> float
+*REMOVED*[KILNX037]Kiln.BodyShape.Height.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.IsNormal.get -> bool
+*REMOVED*[KILNX037]Kiln.BodyShape.Labels.get -> float?
+*REMOVED*[KILNX037]Kiln.BodyShape.Labels.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.OwnBones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneAdjustment!>!
+*REMOVED*[KILNX037]Kiln.BodyShape.OwnBones.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
+*REMOVED*[KILNX037]Kiln.BodyShape.Proportions.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.Step.get -> float?
+*REMOVED*[KILNX037]Kiln.BodyShape.Step.init -> void
+*REMOVED*[KILNX037]Kiln.BodyShape.Width.get -> float?
+*REMOVED*[KILNX037]Kiln.BodyShape.Width.init -> void
+*REMOVED*[KILNX037]Kiln.BodyType
+*REMOVED*[KILNX037]Kiln.BodyType.Female = 0 -> Kiln.BodyType
+*REMOVED*[KILNX037]Kiln.BodyType.Male = 1 -> Kiln.BodyType
+*REMOVED*[KILNX037]Kiln.BoneAdjustment
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.<Clone>$() -> Kiln.BoneAdjustment!
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.BoneAdjustment() -> void
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.IsNormal.get -> bool
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Offset.init -> void
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Rotation.init -> void
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Scale.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.BoneAdjustment.Scale.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipEndedEvent
+*REMOVED*[KILNX037]Kiln.BoneClipEndedEvent.Character.get -> Kiln.EntityId
+*REMOVED*[KILNX037]Kiln.BoneClipEndedEvent.Clip.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipEndedEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipEndedEvent.Involves(Kiln.EntityId entity) -> bool
+*REMOVED*[KILNX037]Kiln.BoneClipInfo
+*REMOVED*[KILNX037]Kiln.BoneClipInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX037]Kiln.BoneClipInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipInfo.Loop.get -> bool
+*REMOVED*[KILNX037]Kiln.BoneClipInfo.Mod.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipInfo.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipInfo.Seconds.get -> float
+*REMOVED*[KILNX037]Kiln.BoneClipInfo.Set.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipStartedEvent
+*REMOVED*[KILNX037]Kiln.BoneClipStartedEvent.Character.get -> Kiln.EntityId
+*REMOVED*[KILNX037]Kiln.BoneClipStartedEvent.Clip.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipStartedEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipStartedEvent.Involves(Kiln.EntityId entity) -> bool
+*REMOVED*[KILNX037]Kiln.BonePlayOptions
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.<Clone>$() -> Kiln.BonePlayOptions!
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.BonePlayOptions() -> void
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Equals(Kiln.BonePlayOptions? other) -> bool
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Fade.get -> float?
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Fade.init -> void
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Place.get -> float?
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Place.init -> void
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Speed.get -> float?
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Speed.init -> void
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Weight.get -> float?
+*REMOVED*[KILNX037]Kiln.BonePlayOptions.Weight.init -> void
+*REMOVED*[KILNX037]Kiln.BoneSetInfo
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Mod.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
+*REMOVED*[KILNX037]Kiln.BoneSize
+*REMOVED*[KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
+*REMOVED*[KILNX037]Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
+*REMOVED*[KILNX037]Kiln.BoneSize.Deconstruct(out float Length, out float Thickness) -> void
+*REMOVED*[KILNX037]Kiln.BoneSize.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSize.Equals(Kiln.BoneSize? other) -> bool
+*REMOVED*[KILNX037]Kiln.BoneSize.Length.get -> float
+*REMOVED*[KILNX037]Kiln.BoneSize.Length.init -> void
+*REMOVED*[KILNX037]Kiln.BoneSize.Thickness.get -> float
+*REMOVED*[KILNX037]Kiln.BoneSize.Thickness.init -> void
+*REMOVED*[KILNX037]Kiln.BoneTurn
+*REMOVED*[KILNX037]Kiln.BoneTurn.<Clone>$() -> Kiln.BoneTurn!
+*REMOVED*[KILNX037]Kiln.BoneTurn.BoneTurn() -> void
+*REMOVED*[KILNX037]Kiln.BoneTurn.Equals(Kiln.BoneTurn? other) -> bool
+*REMOVED*[KILNX037]Kiln.BoneTurn.Offset.get -> System.Numerics.Vector3?
+*REMOVED*[KILNX037]Kiln.BoneTurn.Offset.init -> void
+*REMOVED*[KILNX037]Kiln.BoneTurn.Replaces.get -> bool
+*REMOVED*[KILNX037]Kiln.BoneTurn.Replaces.init -> void
+*REMOVED*[KILNX037]Kiln.BoneTurn.Rotation.get -> System.Numerics.Quaternion?
+*REMOVED*[KILNX037]Kiln.BoneTurn.Rotation.init -> void
+*REMOVED*[KILNX037]Kiln.BoneTurn.Scale.get -> System.Numerics.Vector3?
+*REMOVED*[KILNX037]Kiln.BoneTurn.Scale.init -> void
+*REMOVED*[KILNX037]Kiln.BoneTurn.Weight.get -> float
+*REMOVED*[KILNX037]Kiln.BoneTurn.Weight.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterBody
+*REMOVED*[KILNX037]Kiln.CharacterBones
+*REMOVED*[KILNX037]Kiln.CharacterCatalog
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Base.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Block.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Gradient.get -> System.Guid
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Id.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.IsMod.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Kind.get -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Knowledge.get -> uint
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Mod.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Number.get -> int
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Swatch.get -> Kiln.Color
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Tint.get -> Kiln.Color
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Tips.get -> Kiln.Color
+*REMOVED*[KILNX037]Kiln.CharacterColorInfo.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorKind.Beard = 5 -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorKind.EyeBrows = 4 -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorKind.Eyes = 3 -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorKind.Hair = 2 -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorKind.Skin = 1 -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorKind.Unknown = 0 -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.CharacterColorRef() -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.CharacterColorRef(uint Value) -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.Deconstruct(out uint Value) -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.Equals(Kiln.CharacterColorRef other) -> bool
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.IsNone.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.Value.get -> uint
+*REMOVED*[KILNX037]Kiln.CharacterColorRef.Value.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterDisplayPlace
+*REMOVED*[KILNX037]Kiln.CharacterDisplayPlace.CharacterList = 0 -> Kiln.CharacterDisplayPlace
+*REMOVED*[KILNX037]Kiln.CharacterEditor
+*REMOVED*[KILNX037]Kiln.CharacterEditorCamera
+*REMOVED*[KILNX037]Kiln.CharacterEditorCamera.Default = 0 -> Kiln.CharacterEditorCamera
+*REMOVED*[KILNX037]Kiln.CharacterEditorCamera.Eyes = 3 -> Kiln.CharacterEditorCamera
+*REMOVED*[KILNX037]Kiln.CharacterEditorCamera.FullBody = 1 -> Kiln.CharacterEditorCamera
+*REMOVED*[KILNX037]Kiln.CharacterEditorCamera.Head = 2 -> Kiln.CharacterEditorCamera
+*REMOVED*[KILNX037]Kiln.CharacterEditorDraftResetEvent
+*REMOVED*[KILNX037]Kiln.CharacterEditorDraftResetEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterEditorDraftResetEvent.Look.get -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterEditorDraftResetEvent.Mode.get -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorFinishedEvent
+*REMOVED*[KILNX037]Kiln.CharacterEditorFinishedEvent.Applied.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterEditorFinishedEvent.Character.get -> Kiln.CharacterKey
+*REMOVED*[KILNX037]Kiln.CharacterEditorFinishedEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterEditorFinishedEvent.Look.get -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterEditorFinishedEvent.Mode.get -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorFinishedEvent.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorMode.Barber = 1 -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorMode.Creation = 2 -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorMode.None = 0 -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorOpenedEvent
+*REMOVED*[KILNX037]Kiln.CharacterEditorOpenedEvent.Character.get -> Kiln.CharacterKey
+*REMOVED*[KILNX037]Kiln.CharacterEditorOpenedEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterEditorOpenedEvent.Look.get -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterEditorOpenedEvent.Mode.get -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorOpenedEvent.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterEditorShow
+*REMOVED*[KILNX037]Kiln.CharacterEditorShow.Barber = 2 -> Kiln.CharacterEditorShow
+*REMOVED*[KILNX037]Kiln.CharacterEditorShow.Both = Kiln.CharacterEditorShow.Creation | Kiln.CharacterEditorShow.Barber -> Kiln.CharacterEditorShow
+*REMOVED*[KILNX037]Kiln.CharacterEditorShow.Creation = 1 -> Kiln.CharacterEditorShow
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabChangedEvent
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabChangedEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabChangedEvent.Mode.get -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabChangedEvent.TabId.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabChangedEvent.TabIndex.get -> int
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.Beard = 4 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.BeardColor = 5 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.Body = 0 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.EyeBrows = 7 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.Eyes = 6 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.Hair = 2 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.HairColor = 3 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.Name = 9 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.Skin = 1 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterEditorTabIcon.Voice = 8 -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.CharacterLook
+*REMOVED*[KILNX037]Kiln.CharacterLook.<Clone>$() -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLook.Beard.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.Beard.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.BeardColor.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.BeardColor.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Body.get -> Kiln.BodyType
+*REMOVED*[KILNX037]Kiln.CharacterLook.Body.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.CharacterLook() -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterLook.Encode() -> byte[]!
+*REMOVED*[KILNX037]Kiln.CharacterLook.Equals(Kiln.CharacterLook? other) -> bool
+*REMOVED*[KILNX037]Kiln.CharacterLook.EyeBrows.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.EyeBrows.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Eyes.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.Eyes.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Hair.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.Hair.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.HairColor.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.HairColor.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.NewProportions.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterLook.NewProportions.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Part(Kiln.BodyPartSlot slot) -> Kiln.LookItemRef?
+*REMOVED*[KILNX037]Kiln.CharacterLook.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+*REMOVED*[KILNX037]Kiln.CharacterLook.Parts.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Place(Kiln.BodyPlaceRef place) -> Kiln.PlacedPart?
+*REMOVED*[KILNX037]Kiln.CharacterLook.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+*REMOVED*[KILNX037]Kiln.CharacterLook.Places.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Preset.get -> Kiln.CharacterPresetRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.Preset.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Shape.get -> Kiln.BodyShape!
+*REMOVED*[KILNX037]Kiln.CharacterLook.Shape.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.Skin.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.Skin.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.ToHex() -> string!
+*REMOVED*[KILNX037]Kiln.CharacterLook.Voice.get -> Kiln.VoicePackRef
+*REMOVED*[KILNX037]Kiln.CharacterLook.Voice.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterLook.WithPart(Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLook.WithPlace(Kiln.BodyPlaceRef place, Kiln.PlacedPart! part) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLook.WithPreset(Kiln.CharacterPresetRef preset) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLook.WithoutPart(Kiln.BodyPartSlot slot) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLook.WithoutParts() -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLook.WithoutPlace(Kiln.BodyPlaceRef place) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLook.WithoutPlaces() -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLookChangedEvent
+*REMOVED*[KILNX037]Kiln.CharacterLookChangedEvent.Character.get -> Kiln.EntityId
+*REMOVED*[KILNX037]Kiln.CharacterLookChangedEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterLookChangedEvent.Look.get -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLookChangedEvent.Old.get -> Kiln.CharacterLook?
+*REMOVED*[KILNX037]Kiln.CharacterLookChangedEvent.Source.get -> Kiln.LookChangeSource
+*REMOVED*[KILNX037]Kiln.CharacterLookChangingEvent
+*REMOVED*[KILNX037]Kiln.CharacterLookChangingEvent.Character.get -> Kiln.EntityId
+*REMOVED*[KILNX037]Kiln.CharacterLookChangingEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterLookChangingEvent.Look.get -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLookChangingEvent.Look.set -> void
+*REMOVED*[KILNX037]Kiln.CharacterLookChangingEvent.Old.get -> Kiln.CharacterLook?
+*REMOVED*[KILNX037]Kiln.CharacterLookChangingEvent.Source.get -> Kiln.LookChangeSource
+*REMOVED*[KILNX037]Kiln.CharacterLookDisplayingEvent
+*REMOVED*[KILNX037]Kiln.CharacterLookDisplayingEvent.CharacterId.get -> System.Guid
+*REMOVED*[KILNX037]Kiln.CharacterLookDisplayingEvent.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.set -> void
+*REMOVED*[KILNX037]Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace
+*REMOVED*[KILNX037]Kiln.CharacterLookDisplayingEvent.TryGetCarried<T>(string! key, out T? value) -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Base.get -> Kiln.CharacterPresetRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Beard.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.BeardColor.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Block.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Body.get -> Kiln.BodyType
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Data.get -> System.Text.Json.JsonElement?
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.EyeBrows.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Eyes.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Group.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Hair.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.HairColor.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Id.get -> Kiln.CharacterPresetRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.InCreator.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.IsMod.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Look.get -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Mod.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Number.get -> int
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Offered.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Preview.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Skin.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Voice.get -> Kiln.VoicePackRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.CharacterPresetRef() -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.CharacterPresetRef(uint Value) -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.Deconstruct(out uint Value) -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.Equals(Kiln.CharacterPresetRef other) -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.IsNone.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.Value.get -> uint
+*REMOVED*[KILNX037]Kiln.CharacterPresetRef.Value.init -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone
+*REMOVED*[KILNX037]Kiln.DrawnBone.Deconstruct(out Kiln.WorldPosition Position, out System.Numerics.Quaternion Rotation, out System.Numerics.Vector3 LocalPosition, out System.Numerics.Quaternion LocalRotation, out System.Numerics.Vector3 LocalScale) -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone.DrawnBone() -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone.DrawnBone(Kiln.WorldPosition Position, System.Numerics.Quaternion Rotation, System.Numerics.Vector3 LocalPosition, System.Numerics.Quaternion LocalRotation, System.Numerics.Vector3 LocalScale) -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone.Equals(Kiln.DrawnBone other) -> bool
+*REMOVED*[KILNX037]Kiln.DrawnBone.LocalPosition.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.DrawnBone.LocalPosition.init -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone.LocalRotation.get -> System.Numerics.Quaternion
+*REMOVED*[KILNX037]Kiln.DrawnBone.LocalRotation.init -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone.LocalScale.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.DrawnBone.LocalScale.init -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone.Position.get -> Kiln.WorldPosition
+*REMOVED*[KILNX037]Kiln.DrawnBone.Position.init -> void
+*REMOVED*[KILNX037]Kiln.DrawnBone.Rotation.get -> System.Numerics.Quaternion
+*REMOVED*[KILNX037]Kiln.DrawnBone.Rotation.init -> void
+*REMOVED*[KILNX037]Kiln.EditorButtonRow
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Color.get -> Kiln.Color?
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Color.init -> void
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Deconstruct(out string! Id, out string! Label, out System.Action? OnClick, out Kiln.Color? Color, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.EditorButtonRow(string! Id, string! Label, System.Action? OnClick = null, Kiln.Color? Color = null, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Equals(Kiln.EditorButtonRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.OnClick.get -> System.Action?
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.OnClick.init -> void
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Small.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Choices.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Choices.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<string!>! Choices, out int SelectedIndex, out System.Action<int>? OnSelect, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.EditorChoiceRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<string!>! Choices, int SelectedIndex = 0, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Equals(Kiln.EditorChoiceRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.OnSelect.get -> System.Action<int>?
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.OnSelect.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.get -> int
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Small.init -> void
+*REMOVED*[KILNX037]Kiln.EditorImage
+*REMOVED*[KILNX037]Kiln.EditorImage.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorImage.Height.get -> int
+*REMOVED*[KILNX037]Kiln.EditorImage.Rgba8.get -> System.ReadOnlyMemory<byte>
+*REMOVED*[KILNX037]Kiln.EditorImage.Width.get -> int
+*REMOVED*[KILNX037]Kiln.EditorLabelRow
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Color.get -> Kiln.Color?
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Color.init -> void
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Deconstruct(out string! Id, out string! Text, out Kiln.Color? Color, out bool Small) -> void
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.EditorLabelRow(string! Id, string! Text, Kiln.Color? Color = null, bool Small = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Equals(Kiln.EditorLabelRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Small.init -> void
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Text.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorLabelRow.Text.init -> void
+*REMOVED*[KILNX037]Kiln.EditorRow
+*REMOVED*[KILNX037]Kiln.EditorRow.Deconstruct(out string! Id, out string! Label, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorRow.Disabled.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorRow.Disabled.init -> void
+*REMOVED*[KILNX037]Kiln.EditorRow.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorRow.EditorRow(Kiln.EditorRow! original) -> void
+*REMOVED*[KILNX037]Kiln.EditorRow.EditorRow(string! Id, string! Label, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorRow.Id.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorRow.Id.init -> void
+*REMOVED*[KILNX037]Kiln.EditorRow.Label.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorRow.Label.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Color.get -> Kiln.Color?
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Color.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Deconstruct(out string! Id, out string! Label, out float Min, out float Max, out float Value, out float Step, out Kiln.Color? Color, out System.Action<float>? OnChange, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.EditorSliderRow(string! Id, string! Label, float Min, float Max, float Value, float Step = 0, Kiln.Color? Color = null, System.Action<float>? OnChange = null, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Equals(Kiln.EditorSliderRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Max.get -> float
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Max.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Min.get -> float
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Min.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.OnChange.get -> System.Action<float>?
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.OnChange.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Small.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Step.get -> float
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Step.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Value.get -> float
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Value.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatch
+*REMOVED*[KILNX037]Kiln.EditorSwatch.<Clone>$() -> Kiln.EditorSwatch!
+*REMOVED*[KILNX037]Kiln.EditorSwatch.Color.get -> Kiln.Color
+*REMOVED*[KILNX037]Kiln.EditorSwatch.Color.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatch.Deconstruct(out Kiln.Color Color, out string? Label) -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatch.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorSwatch.EditorSwatch(Kiln.Color Color, string? Label = null) -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatch.Equals(Kiln.EditorSwatch? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorSwatch.Label.get -> string?
+*REMOVED*[KILNX037]Kiln.EditorSwatch.Label.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.Columns.get -> int
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.Columns.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>! Swatches, out int SelectedIndex, out int Columns, out System.Action<int>? OnSelect, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.EditorSwatchesRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>! Swatches, int SelectedIndex = -1, int Columns = 8, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.Equals(Kiln.EditorSwatchesRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.OnSelect.get -> System.Action<int>?
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.OnSelect.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.SelectedIndex.get -> int
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.SelectedIndex.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.Swatches.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>!
+*REMOVED*[KILNX037]Kiln.EditorSwatchesRow.Swatches.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab
+*REMOVED*[KILNX037]Kiln.EditorTab.<Clone>$() -> Kiln.EditorTab!
+*REMOVED*[KILNX037]Kiln.EditorTab.Camera.get -> Kiln.CharacterEditorCamera
+*REMOVED*[KILNX037]Kiln.EditorTab.Camera.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Deconstruct(out string! Id, out string! Title, out System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>! Rows, out Kiln.CharacterEditorShow Modes, out int Order, out Kiln.CharacterEditorTabIcon Icon, out Kiln.EditorImage? IconImage, out Kiln.CharacterEditorCamera Camera) -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTab.EditorTab(string! Id, string! Title, System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>! Rows, Kiln.CharacterEditorShow Modes = Kiln.CharacterEditorShow.Both, int Order = 0, Kiln.CharacterEditorTabIcon Icon = Kiln.CharacterEditorTabIcon.Body, Kiln.EditorImage? IconImage = null, Kiln.CharacterEditorCamera Camera = Kiln.CharacterEditorCamera.Default) -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Equals(Kiln.EditorTab? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorTab.Icon.get -> Kiln.CharacterEditorTabIcon
+*REMOVED*[KILNX037]Kiln.EditorTab.Icon.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.IconImage.get -> Kiln.EditorImage?
+*REMOVED*[KILNX037]Kiln.EditorTab.IconImage.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Id.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTab.Id.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Modes.get -> Kiln.CharacterEditorShow
+*REMOVED*[KILNX037]Kiln.EditorTab.Modes.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Order.get -> int
+*REMOVED*[KILNX037]Kiln.EditorTab.Order.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Place.get -> Kiln.EditorTabPlace?
+*REMOVED*[KILNX037]Kiln.EditorTab.Place.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Rows.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>!
+*REMOVED*[KILNX037]Kiln.EditorTab.Rows.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTab.Title.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTab.Title.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTabHideResult
+*REMOVED*[KILNX037]Kiln.EditorTabHideResult.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTabHideResult.Dispose() -> void
+*REMOVED*[KILNX037]Kiln.EditorTabHideResult.Modes.get -> Kiln.CharacterEditorShow
+*REMOVED*[KILNX037]Kiln.EditorTabHideResult.Ok.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorTabHideResult.Reason.get -> string?
+*REMOVED*[KILNX037]Kiln.EditorTabHideResult.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+*REMOVED*[KILNX037]Kiln.EditorTabPlace
+*REMOVED*[KILNX037]Kiln.EditorTabPlace.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTabPlace.Equals(Kiln.EditorTabPlace? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorTabRef
+*REMOVED*[KILNX037]Kiln.EditorTabRef.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTabRef.Equals(Kiln.EditorTabRef? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorTabRef.GameTab.get -> Kiln.CharacterEditorTabIcon?
+*REMOVED*[KILNX037]Kiln.EditorTabRef.ModId.get -> string?
+*REMOVED*[KILNX037]Kiln.EditorTabRef.TabId.get -> string?
+*REMOVED*[KILNX037]Kiln.EditorTile
+*REMOVED*[KILNX037]Kiln.EditorTile.<Clone>$() -> Kiln.EditorTile!
+*REMOVED*[KILNX037]Kiln.EditorTile.Color.get -> Kiln.Color?
+*REMOVED*[KILNX037]Kiln.EditorTile.Color.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTile.Deconstruct(out string! Label, out Kiln.Color? Color, out Kiln.EditorImage? Image) -> void
+*REMOVED*[KILNX037]Kiln.EditorTile.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTile.EditorTile(string! Label, Kiln.Color? Color = null, Kiln.EditorImage? Image = null) -> void
+*REMOVED*[KILNX037]Kiln.EditorTile.Equals(Kiln.EditorTile? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorTile.Image.get -> Kiln.EditorImage?
+*REMOVED*[KILNX037]Kiln.EditorTile.Image.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTile.Label.get -> string!
+*REMOVED*[KILNX037]Kiln.EditorTile.Label.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.Columns.get -> int
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.Columns.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>! Tiles, out int SelectedIndex, out int Columns, out float TileAspect, out System.Action<int>? OnSelect, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.EditorTilesRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>! Tiles, int SelectedIndex = -1, int Columns = 4, float TileAspect = 1, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.Equals(Kiln.EditorTilesRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.OnSelect.get -> System.Action<int>?
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.OnSelect.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.SelectedIndex.get -> int
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.SelectedIndex.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.TextTabs.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.TextTabs.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.TileAspect.get -> float
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.TileAspect.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.Tiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>!
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.Tiles.init -> void
+*REMOVED*[KILNX037]Kiln.EditorToggleRow
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Checked.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Checked.init -> void
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Deconstruct(out string! Id, out string! Label, out bool Checked, out System.Action<bool>? OnToggle, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.EditorToggleRow(string! Id, string! Label, bool Checked, System.Action<bool>? OnToggle = null, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Equals(Kiln.EditorToggleRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.OnToggle.get -> System.Action<bool>?
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.OnToggle.init -> void
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Small.init -> void
+*REMOVED*[KILNX037]Kiln.HiddenRegion
+*REMOVED*[KILNX037]Kiln.HiddenRegion.By.get -> string!
+*REMOVED*[KILNX037]Kiln.HiddenRegion.By.init -> void
+*REMOVED*[KILNX037]Kiln.HiddenRegion.Deconstruct(out Kiln.BodyRegionRef Region, out string! By) -> void
+*REMOVED*[KILNX037]Kiln.HiddenRegion.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.HiddenRegion.Equals(Kiln.HiddenRegion other) -> bool
+*REMOVED*[KILNX037]Kiln.HiddenRegion.HiddenRegion() -> void
+*REMOVED*[KILNX037]Kiln.HiddenRegion.HiddenRegion(Kiln.BodyRegionRef Region, string! By) -> void
+*REMOVED*[KILNX037]Kiln.HiddenRegion.Region.get -> Kiln.BodyRegionRef
+*REMOVED*[KILNX037]Kiln.HiddenRegion.Region.init -> void
+*REMOVED*[KILNX037]Kiln.LookChangeSource
+*REMOVED*[KILNX037]Kiln.LookChangeSource.Barber = 1 -> Kiln.LookChangeSource
+*REMOVED*[KILNX037]Kiln.LookChangeSource.Creator = 2 -> Kiln.LookChangeSource
+*REMOVED*[KILNX037]Kiln.LookChangeSource.Join = 0 -> Kiln.LookChangeSource
+*REMOVED*[KILNX037]Kiln.LookChangeSource.Mod = 3 -> Kiln.LookChangeSource
+*REMOVED*[KILNX037]Kiln.LookItemInfo
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Base.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Block.get -> string?
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorRef>!
+*REMOVED*[KILNX037]Kiln.LookItemInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Id.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.LookItemInfo.IsMod.get -> bool
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Kind.get -> Kiln.LookItemKind
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Knowledge.get -> uint
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Mod.get -> string?
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Number.get -> int
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Preview.get -> string?
+*REMOVED*[KILNX037]Kiln.LookItemInfo.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.LookItemKind
+*REMOVED*[KILNX037]Kiln.LookItemKind.Beard = 1 -> Kiln.LookItemKind
+*REMOVED*[KILNX037]Kiln.LookItemKind.Hair = 0 -> Kiln.LookItemKind
+*REMOVED*[KILNX037]Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.LookItemRef.Deconstruct(out uint Value) -> void
+*REMOVED*[KILNX037]Kiln.LookItemRef.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.LookItemRef.Equals(Kiln.LookItemRef other) -> bool
+*REMOVED*[KILNX037]Kiln.LookItemRef.IsNone.get -> bool
+*REMOVED*[KILNX037]Kiln.LookItemRef.Item.get -> Kiln.ItemId
+*REMOVED*[KILNX037]Kiln.LookItemRef.LookItemRef() -> void
+*REMOVED*[KILNX037]Kiln.LookItemRef.LookItemRef(uint Value) -> void
+*REMOVED*[KILNX037]Kiln.LookItemRef.Value.get -> uint
+*REMOVED*[KILNX037]Kiln.LookItemRef.Value.init -> void
+*REMOVED*[KILNX037]Kiln.LookUnlock
+*REMOVED*[KILNX037]Kiln.LookUnlock.Allows(Kiln.EntityId character) -> bool
+*REMOVED*[KILNX037]Kiln.LookUnlock.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.LookUnlock.IsModOnly.get -> bool
+*REMOVED*[KILNX037]Kiln.LookUnlock.KnowledgeName.get -> string?
+*REMOVED*[KILNX037]Kiln.PartColors
+*REMOVED*[KILNX037]Kiln.PartColors.<Clone>$() -> Kiln.PartColors!
+*REMOVED*[KILNX037]Kiln.PartColors.Deconstruct(out Kiln.Color? Main, out Kiln.Color? Second, out Kiln.Color? Third) -> void
+*REMOVED*[KILNX037]Kiln.PartColors.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.PartColors.Equals(Kiln.PartColors? other) -> bool
+*REMOVED*[KILNX037]Kiln.PartColors.Main.get -> Kiln.Color?
+*REMOVED*[KILNX037]Kiln.PartColors.Main.init -> void
+*REMOVED*[KILNX037]Kiln.PartColors.PartColors(Kiln.Color? Main = null, Kiln.Color? Second = null, Kiln.Color? Third = null) -> void
+*REMOVED*[KILNX037]Kiln.PartColors.Second.get -> Kiln.Color?
+*REMOVED*[KILNX037]Kiln.PartColors.Second.init -> void
+*REMOVED*[KILNX037]Kiln.PartColors.Third.get -> Kiln.Color?
+*REMOVED*[KILNX037]Kiln.PartColors.Third.init -> void
+*REMOVED*[KILNX037]Kiln.PlacedPart
+*REMOVED*[KILNX037]Kiln.PlacedPart.<Clone>$() -> Kiln.PlacedPart!
+*REMOVED*[KILNX037]Kiln.PlacedPart.Colors.get -> Kiln.PartColors?
+*REMOVED*[KILNX037]Kiln.PlacedPart.Colors.init -> void
+*REMOVED*[KILNX037]Kiln.PlacedPart.Deconstruct(out Kiln.LookItemRef Part, out Kiln.PartColors? Colors) -> void
+*REMOVED*[KILNX037]Kiln.PlacedPart.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.PlacedPart.Equals(Kiln.PlacedPart? other) -> bool
+*REMOVED*[KILNX037]Kiln.PlacedPart.Part.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.PlacedPart.Part.init -> void
+*REMOVED*[KILNX037]Kiln.PlacedPart.PlacedPart(Kiln.LookItemRef Part, Kiln.PartColors? Colors = null) -> void
+*REMOVED*[KILNX037]Kiln.PlacedPartInfo
+*REMOVED*[KILNX037]Kiln.PlacedPartInfo.BlockKey.get -> string!
+*REMOVED*[KILNX037]Kiln.PlacedPartInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.PlacedPartInfo.Id.get -> Kiln.LookItemRef
+*REMOVED*[KILNX037]Kiln.PlacedPartInfo.ModId.get -> string!
+*REMOVED*[KILNX037]Kiln.PlacedPartInfo.Place.get -> Kiln.BodyPlaceRef
+*REMOVED*[KILNX037]Kiln.PlacedPartState
+*REMOVED*[KILNX037]Kiln.PlacedPartState.Drawn = 0 -> Kiln.PlacedPartState
+*REMOVED*[KILNX037]Kiln.PlacedPartState.Hidden = 1 -> Kiln.PlacedPartState
+*REMOVED*[KILNX037]Kiln.PlacedPartState.NoPose = 3 -> Kiln.PlacedPartState
+*REMOVED*[KILNX037]Kiln.PlacedPartState.NotLoaded = 2 -> Kiln.PlacedPartState
+*REMOVED*[KILNX037]Kiln.PlacedPartState.SceneFull = 4 -> Kiln.PlacedPartState
+*REMOVED*[KILNX037]Kiln.PlacedPartState.Unavailable = 5 -> Kiln.PlacedPartState
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.<Clone>$() -> Kiln.PlayingBoneClip!
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Clip.get -> string!
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Clip.init -> void
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Deconstruct(out string! Clip, out float Weight, out float Speed, out float? Place, out long StartedMs) -> void
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Equals(Kiln.PlayingBoneClip? other) -> bool
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Place.get -> float?
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Place.init -> void
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.PlayingBoneClip(string! Clip, float Weight, float Speed, float? Place, long StartedMs) -> void
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Speed.get -> float
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Speed.init -> void
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.StartedMs.get -> long
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.StartedMs.init -> void
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Weight.get -> float
+*REMOVED*[KILNX037]Kiln.PlayingBoneClip.Weight.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia
+*REMOVED*[KILNX037]Kiln.SpringInertia.Angular.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInertia.Angular.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.Deconstruct(out double Linear, out double Vertical, out double Angular) -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.Equals(Kiln.SpringInertia other) -> bool
+*REMOVED*[KILNX037]Kiln.SpringInertia.Linear.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInertia.Linear.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.SpringInertia() -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1) -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.SpringInertia(double all) -> void
+*REMOVED*[KILNX037]Kiln.SpringInertia.Vertical.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInertia.Vertical.init -> void
+*REMOVED*[KILNX037]Kiln.SpringInfo
+*REMOVED*[KILNX037]Kiln.SpringInfo.<Clone>$() -> Kiln.SpringInfo!
+*REMOVED*[KILNX037]Kiln.SpringInfo.Bone.get -> string!
+*REMOVED*[KILNX037]Kiln.SpringInfo.Damping.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Drag.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
+*REMOVED*[KILNX037]Kiln.SpringInfo.GravityScale.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
+*REMOVED*[KILNX037]Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.SpringInfo.MaxSquash.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.MaxTilt.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
+*REMOVED*[KILNX037]Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
+*REMOVED*[KILNX037]Kiln.SpringInfo.Squash.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Stiffness.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Tilt.get -> double
+*REMOVED*[KILNX037]Kiln.SpringInfo.Wind.get -> double
+*REMOVED*[KILNX037]Kiln.StrandInfo
+*REMOVED*[KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
+*REMOVED*[KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool
+*REMOVED*[KILNX037]Kiln.StrandInfo.Preset.get -> string?
+*REMOVED*[KILNX037]Kiln.StrandInfo.Preset.init -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.RootBone.get -> string!
+*REMOVED*[KILNX037]Kiln.StrandInfo.RootBone.init -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
+*REMOVED*[KILNX037]Kiln.StrandInfo.TipBone.get -> string!
+*REMOVED*[KILNX037]Kiln.StrandInfo.TipBone.init -> void
+*REMOVED*[KILNX037]Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]Kiln.VisualOverride.GradientColor.init -> void
+*REMOVED*[KILNX037]Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyChest = 17 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyCollar = 16 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyCrotch = 19 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyEyeBrow = 14 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyFeet = 25 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyHands = 22 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyHead = 13 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyLowerArms = 21 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyLowerLegs = 24 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyNeck = 15 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyUpperArms = 20 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyUpperLegs = 23 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.BodyWaist = 18 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.EyeBrows = 9 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.Eyes = 10 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.Hair = 11 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VisualSlot.Skin = 8 -> Kiln.VisualSlot
+*REMOVED*[KILNX037]Kiln.VoicePackInfo
+*REMOVED*[KILNX037]Kiln.VoicePackInfo.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.VoicePackInfo.Id.get -> Kiln.VoicePackRef
+*REMOVED*[KILNX037]Kiln.VoicePackInfo.Knowledge.get -> uint
+*REMOVED*[KILNX037]Kiln.VoicePackInfo.Number.get -> int
+*REMOVED*[KILNX037]Kiln.VoicePackInfo.Resource.get -> System.Guid
+*REMOVED*[KILNX037]Kiln.VoicePackRef
+*REMOVED*[KILNX037]Kiln.VoicePackRef.Deconstruct(out uint Value) -> void
+*REMOVED*[KILNX037]Kiln.VoicePackRef.DisplayName.get -> string!
+*REMOVED*[KILNX037]Kiln.VoicePackRef.Equals(Kiln.VoicePackRef other) -> bool
+*REMOVED*[KILNX037]Kiln.VoicePackRef.IsNone.get -> bool
+*REMOVED*[KILNX037]Kiln.VoicePackRef.Value.get -> uint
+*REMOVED*[KILNX037]Kiln.VoicePackRef.Value.init -> void
+*REMOVED*[KILNX037]Kiln.VoicePackRef.VoicePackRef() -> void
+*REMOVED*[KILNX037]Kiln.VoicePackRef.VoicePackRef(uint Value) -> void
+*REMOVED*[KILNX037]abstract Kiln.EditorRow.<Clone>$() -> Kiln.EditorRow!
+*REMOVED*[KILNX037]const Kiln.BodyPlaces.Capability = "visuals.body_places" -> string!
+*REMOVED*[KILNX037]const Kiln.BodyRegions.Capability = "visuals.body_regions" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterBody.DrawnCapability = "visuals.body_scale" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterBody.LabelsCapability = "visuals.body_labels" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterBody.ProportionsCapability = "visuals.body_proportions" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterBones.LayerCapability = "visuals.bone_layer" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterBones.OwnBonesCapability = "visuals.own_bones" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.Capability = "ui.character_editor" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.NativeTabsCapability = "ui.character_editor.native" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.PresetTilesCapability = "ui.character_editor.presets" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.PreviewCapability = "ui.character_editor.preview" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.PreviewPartsCapability = "visuals.preview_parts" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.PreviewShapeCapability = "visuals.body_preview" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterLook.OldPackedSize = 37 -> int
+*REMOVED*[KILNX037]const Kiln.CharacterLook.PackedSize = 38 -> int
+*REMOVED*[KILNX037]const Kiln.Visuals.BodyCapability = "visuals.body" -> string!
+*REMOVED*[KILNX037]const Kiln.Visuals.BodyColorsCapability = "visuals.body_colors" -> string!
+*REMOVED*[KILNX037]const Kiln.Visuals.BodyPartsCapability = "visuals.body_parts" -> string!
+*REMOVED*[KILNX037]const Kiln.Visuals.HairColorsCapability = "visuals.hair_colors" -> string!
+*REMOVED*[KILNX037]override Kiln.BodyPartInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyPlaceInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyPlaceRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BodyPlaceRef.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyProportions.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BodyProportions.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BodyProportions.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyRegionInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyRegionRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BodyRegionRef.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyShape.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BodyShape.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BodyShape.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneAdjustment.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BoneAdjustment.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BoneAdjustment.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneClipInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BonePlayOptions.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BonePlayOptions.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BonePlayOptions.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneSetInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneSize.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BoneSize.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BoneSize.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneTurn.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BoneTurn.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BoneTurn.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.CharacterColorInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.CharacterColorRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.CharacterColorRef.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.CharacterLook.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.CharacterLook.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.CharacterLook.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.CharacterPresetInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.CharacterPresetRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.CharacterPresetRef.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.DrawnBone.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorButtonRow.<Clone>$() -> Kiln.EditorButtonRow!
+*REMOVED*[KILNX037]override Kiln.EditorButtonRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorButtonRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorButtonRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.<Clone>$() -> Kiln.EditorChoiceRow!
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorImage.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorLabelRow.<Clone>$() -> Kiln.EditorLabelRow!
+*REMOVED*[KILNX037]override Kiln.EditorLabelRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorLabelRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorLabelRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorSliderRow.<Clone>$() -> Kiln.EditorSliderRow!
+*REMOVED*[KILNX037]override Kiln.EditorSliderRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorSliderRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorSliderRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorSwatch.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorSwatch.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorSwatch.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorSwatchesRow.<Clone>$() -> Kiln.EditorSwatchesRow!
+*REMOVED*[KILNX037]override Kiln.EditorSwatchesRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorSwatchesRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorSwatchesRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorTab.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorTab.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorTab.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorTabHideResult.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorTabPlace.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorTabPlace.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorTabPlace.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorTabRef.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorTabRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorTabRef.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorTile.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorTile.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorTile.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorTilesRow.<Clone>$() -> Kiln.EditorTilesRow!
+*REMOVED*[KILNX037]override Kiln.EditorTilesRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorTilesRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorTilesRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorToggleRow.<Clone>$() -> Kiln.EditorToggleRow!
+*REMOVED*[KILNX037]override Kiln.EditorToggleRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorToggleRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorToggleRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.HiddenRegion.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.LookItemInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.LookItemRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.LookItemRef.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.LookUnlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.PartColors.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.PartColors.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.PartColors.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.PlacedPart.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.PlacedPart.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.PlacedPart.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.PlacedPartInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.PlayingBoneClip.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.PlayingBoneClip.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.PlayingBoneClip.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.SpringInertia.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.SpringInfo.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.SpringInfo.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.SpringInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.StrandInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.VoicePackInfo.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.VoicePackRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.VoicePackRef.ToString() -> string!
+*REMOVED*[KILNX037]override sealed Kiln.EditorButtonRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]override sealed Kiln.EditorChoiceRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]override sealed Kiln.EditorLabelRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]override sealed Kiln.EditorSliderRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]override sealed Kiln.EditorSwatchesRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]override sealed Kiln.EditorTilesRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]override sealed Kiln.EditorToggleRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]static Kiln.Appearance.GameLook(Kiln.EntityId character) -> Kiln.CharacterLook?
+*REMOVED*[KILNX037]static Kiln.Appearance.Of(Kiln.EntityId character) -> Kiln.CharacterLook?
+*REMOVED*[KILNX037]static Kiln.Appearance.Set(Kiln.EntityId character, Kiln.CharacterLook! look) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaceRef.implicit operator Kiln.BodyPlaceRef(string! key) -> Kiln.BodyPlaceRef
+*REMOVED*[KILNX037]static Kiln.BodyPlaceRef.operator !=(Kiln.BodyPlaceRef left, Kiln.BodyPlaceRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaceRef.operator ==(Kiln.BodyPlaceRef left, Kiln.BodyPlaceRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPlaceInfo!>!
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.Clear(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.ClearAll(Kiln.EntityId character) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.EndTryOn(Kiln.EntityId character) -> void
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.Find(string! name) -> Kiln.BodyPlaceInfo?
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.FindPart(string! name) -> Kiln.PlacedPartInfo?
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.Of(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.PartsFor(Kiln.BodyPlaceRef place) -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedPartInfo!>!
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.Set(Kiln.EntityId character, Kiln.BodyPlaceRef place, Kiln.LookItemRef part, Kiln.PartColors? colors = null) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.Set(Kiln.EntityId character, Kiln.BodyPlaceRef place, string! part, Kiln.PartColors? colors = null) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.StateOf(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> Kiln.PlacedPartState
+*REMOVED*[KILNX037]static Kiln.BodyPlaces.TryOn(Kiln.EntityId character, Kiln.BodyPlaceRef place, Kiln.LookItemRef? part, Kiln.PartColors? colors = null) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyProportions.operator !=(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyProportions.operator ==(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyRegionRef.implicit operator Kiln.BodyRegionRef(string! key) -> Kiln.BodyRegionRef
+*REMOVED*[KILNX037]static Kiln.BodyRegionRef.operator !=(Kiln.BodyRegionRef left, Kiln.BodyRegionRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyRegionRef.operator ==(Kiln.BodyRegionRef left, Kiln.BodyRegionRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyRegions.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyRegionInfo!>!
+*REMOVED*[KILNX037]static Kiln.BodyRegions.Find(string! name) -> Kiln.BodyRegionInfo?
+*REMOVED*[KILNX037]static Kiln.BodyRegions.HiddenOn(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.HiddenRegion>!
+*REMOVED*[KILNX037]static Kiln.BodyRegions.Hide(Kiln.EntityId character, Kiln.BodyRegionRef region) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyRegions.Show(Kiln.EntityId character, Kiln.BodyRegionRef region) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyShape.Normal.get -> Kiln.BodyShape!
+*REMOVED*[KILNX037]static Kiln.BodyShape.Uniform(float factor) -> Kiln.BodyShape!
+*REMOVED*[KILNX037]static Kiln.BodyShape.operator !=(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyShape.operator ==(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneAdjustment.Euler(float x, float y, float z) -> Kiln.BoneAdjustment!
+*REMOVED*[KILNX037]static Kiln.BoneAdjustment.operator !=(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneAdjustment.operator ==(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BonePlayOptions.operator !=(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BonePlayOptions.operator ==(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneSize.operator ==(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneTurn.Euler(float x, float y, float z) -> Kiln.BoneTurn!
+*REMOVED*[KILNX037]static Kiln.BoneTurn.To(System.Numerics.Quaternion direction) -> Kiln.BoneTurn!
+*REMOVED*[KILNX037]static Kiln.BoneTurn.operator !=(Kiln.BoneTurn? left, Kiln.BoneTurn? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneTurn.operator ==(Kiln.BoneTurn? left, Kiln.BoneTurn? right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBody.Of(Kiln.EntityId character) -> Kiln.BodyShape?
+*REMOVED*[KILNX037]static Kiln.CharacterBody.Reset(Kiln.EntityId character) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBody.Set(Kiln.EntityId character, Kiln.BodyShape! shape) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Clear(Kiln.EntityId character, string! bone) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.ClearAll(Kiln.EntityId character) -> void
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Clips.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneClipInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.DrawnBone?
+*REMOVED*[KILNX037]static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.get -> float
+*REMOVED*[KILNX037]static Kiln.CharacterBones.PlayerSpringStrength.set -> void
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Playing(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayingBoneClip!>!
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.AllParts.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.BeardColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Beards.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookItemInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Color(Kiln.CharacterColorRef id) -> Kiln.CharacterColorInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.EyeBrowColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.EyeColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.FindColor(Kiln.CharacterColorKind kind, string! name) -> Kiln.CharacterColorInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.FindPart(Kiln.BodyPartSlot part, string! name) -> Kiln.BodyPartInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.FindPart(string! name) -> Kiln.BodyPartInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.FindPreset(string! name) -> Kiln.CharacterPresetInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.FindStyle(Kiln.LookItemKind kind, string! name) -> Kiln.LookItemInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.FindVoice(string! name) -> Kiln.VoicePackInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.FromGame.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.HairColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.HairStyles.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookItemInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Nearest(Kiln.CharacterColorKind kind, Kiln.Color color) -> Kiln.CharacterColorInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Part(Kiln.LookItemRef id) -> Kiln.BodyPartInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Parts(Kiln.BodyPartSlot part) -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Preset(Kiln.CharacterPresetRef id) -> Kiln.CharacterPresetInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Presets.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.SkinColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Style(Kiln.LookItemRef id) -> Kiln.LookItemInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Voice(Kiln.VoicePackRef id) -> Kiln.VoicePackInfo?
+*REMOVED*[KILNX037]static Kiln.CharacterCatalog.Voices.get -> System.Collections.Generic.IReadOnlyList<Kiln.VoicePackInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterColorRef.Of(System.Guid color) -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]static Kiln.CharacterColorRef.operator !=(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterColorRef.operator ==(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.Available.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.ClearHiddenTabs() -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.ClearPreview() -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.ClearTabOrder() -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.ClearTabs() -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.CurrentCharacter.get -> Kiln.CharacterKey
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.CurrentLook.get -> Kiln.CharacterLook?
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.CurrentMode.get -> Kiln.CharacterEditorMode
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.CurrentName.get -> string!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.HiddenTabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.HideTabs(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! tabs, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> Kiln.EditorTabHideResult!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.IsOpen.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.NativeTabsAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PresetTiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PresetTilesAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PreviewAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PreviewPartsAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PreviewShape.get -> Kiln.BodyShape?
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PreviewShapeAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.RemoveTab(string! tabId) -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.SetDraft(Kiln.CharacterLook! look) -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.SetPreview(Kiln.CharacterLook? look) -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.SetPreview(Kiln.VisualOverride entry) -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.SetTab(Kiln.EditorTab! tab) -> System.IDisposable!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.SetTabOrder(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! order, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> System.IDisposable!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.TabOrder.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+*REMOVED*[KILNX037]static Kiln.CharacterLook.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]static Kiln.CharacterLook.FromHex(string! hex) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]static Kiln.CharacterLook.FromPreset(Kiln.CharacterPresetRef preset) -> Kiln.CharacterLook!
+*REMOVED*[KILNX037]static Kiln.CharacterLook.operator !=(Kiln.CharacterLook? left, Kiln.CharacterLook? right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterLook.operator ==(Kiln.CharacterLook? left, Kiln.CharacterLook? right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterPresetRef.Of(System.Guid preset) -> Kiln.CharacterPresetRef
+*REMOVED*[KILNX037]static Kiln.CharacterPresetRef.operator !=(Kiln.CharacterPresetRef left, Kiln.CharacterPresetRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterPresetRef.operator ==(Kiln.CharacterPresetRef left, Kiln.CharacterPresetRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.DrawnBone.operator !=(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
+*REMOVED*[KILNX037]static Kiln.DrawnBone.operator ==(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorButtonRow.operator !=(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorButtonRow.operator ==(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorChoiceRow.operator !=(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorChoiceRow.operator ==(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorImage.FromRgba(int width, int height, System.ReadOnlySpan<byte> rgba8) -> Kiln.EditorImage!
+*REMOVED*[KILNX037]static Kiln.EditorImage.FromSolid(int width, int height, Kiln.Color color) -> Kiln.EditorImage!
+*REMOVED*[KILNX037]static Kiln.EditorLabelRow.operator !=(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorLabelRow.operator ==(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorRow.operator !=(Kiln.EditorRow? left, Kiln.EditorRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorRow.operator ==(Kiln.EditorRow? left, Kiln.EditorRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorSliderRow.operator !=(Kiln.EditorSliderRow? left, Kiln.EditorSliderRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorSliderRow.operator ==(Kiln.EditorSliderRow? left, Kiln.EditorSliderRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorSwatch.operator !=(Kiln.EditorSwatch? left, Kiln.EditorSwatch? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorSwatch.operator ==(Kiln.EditorSwatch? left, Kiln.EditorSwatch? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorSwatchesRow.operator !=(Kiln.EditorSwatchesRow? left, Kiln.EditorSwatchesRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorSwatchesRow.operator ==(Kiln.EditorSwatchesRow? left, Kiln.EditorSwatchesRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTab.operator !=(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTab.operator ==(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTabPlace.After(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+*REMOVED*[KILNX037]static Kiln.EditorTabPlace.Before(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+*REMOVED*[KILNX037]static Kiln.EditorTabPlace.First.get -> Kiln.EditorTabPlace!
+*REMOVED*[KILNX037]static Kiln.EditorTabPlace.Last.get -> Kiln.EditorTabPlace!
+*REMOVED*[KILNX037]static Kiln.EditorTabPlace.operator !=(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTabPlace.operator ==(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Beard.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.BeardColor.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Body.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.EyeBrows.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Eyes.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Hair.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.HairColor.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Mod(string! modId, string! tabId) -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Name.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Skin.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.Voice.get -> Kiln.EditorTabRef!
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.operator !=(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTabRef.operator ==(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTile.operator !=(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTile.operator ==(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTilesRow.operator !=(Kiln.EditorTilesRow? left, Kiln.EditorTilesRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorTilesRow.operator ==(Kiln.EditorTilesRow? left, Kiln.EditorTilesRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorToggleRow.operator !=(Kiln.EditorToggleRow? left, Kiln.EditorToggleRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorToggleRow.operator ==(Kiln.EditorToggleRow? left, Kiln.EditorToggleRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.HiddenRegion.operator !=(Kiln.HiddenRegion left, Kiln.HiddenRegion right) -> bool
+*REMOVED*[KILNX037]static Kiln.HiddenRegion.operator ==(Kiln.HiddenRegion left, Kiln.HiddenRegion right) -> bool
+*REMOVED*[KILNX037]static Kiln.LookItemRef.implicit operator Kiln.ItemId(Kiln.LookItemRef style) -> Kiln.ItemId
+*REMOVED*[KILNX037]static Kiln.LookItemRef.implicit operator Kiln.LookItemRef(Kiln.ItemId item) -> Kiln.LookItemRef
+*REMOVED*[KILNX037]static Kiln.LookItemRef.operator !=(Kiln.LookItemRef left, Kiln.LookItemRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.LookItemRef.operator ==(Kiln.LookItemRef left, Kiln.LookItemRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.LookUnlock.Always.get -> Kiln.LookUnlock!
+*REMOVED*[KILNX037]static Kiln.LookUnlock.Knowledge(string! name) -> Kiln.LookUnlock!
+*REMOVED*[KILNX037]static Kiln.LookUnlock.ModOnly.get -> Kiln.LookUnlock!
+*REMOVED*[KILNX037]static Kiln.LookUnlock.When(System.Func<Kiln.EntityId, bool>! test, string? displayName = null) -> Kiln.LookUnlock!
+*REMOVED*[KILNX037]static Kiln.PartColors.operator !=(Kiln.PartColors? left, Kiln.PartColors? right) -> bool
+*REMOVED*[KILNX037]static Kiln.PartColors.operator ==(Kiln.PartColors? left, Kiln.PartColors? right) -> bool
+*REMOVED*[KILNX037]static Kiln.PlacedPart.operator !=(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
+*REMOVED*[KILNX037]static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
+*REMOVED*[KILNX037]static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+*REMOVED*[KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInertia.implicit operator Kiln.SpringInertia(double all) -> Kiln.SpringInertia
+*REMOVED*[KILNX037]static Kiln.SpringInertia.operator !=(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+*REMOVED*[KILNX037]static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+*REMOVED*[KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+*REMOVED*[KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+*REMOVED*[KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
+*REMOVED*[KILNX037]static Kiln.Visuals.BodyAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.Visuals.BodyPartsAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.VoicePackRef.Of(System.Guid voicePack) -> Kiln.VoicePackRef
+*REMOVED*[KILNX037]static Kiln.VoicePackRef.operator !=(Kiln.VoicePackRef left, Kiln.VoicePackRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.VoicePackRef.operator ==(Kiln.VoicePackRef left, Kiln.VoicePackRef right) -> bool
+*REMOVED*[KILNX037]static readonly Kiln.CharacterColorRef.None -> Kiln.CharacterColorRef
+*REMOVED*[KILNX037]static readonly Kiln.CharacterPresetRef.None -> Kiln.CharacterPresetRef
+*REMOVED*[KILNX037]static readonly Kiln.LookItemRef.None -> Kiln.LookItemRef
+*REMOVED*[KILNX037]static readonly Kiln.VoicePackRef.None -> Kiln.VoicePackRef
+*REMOVED*[KILNX037]virtual Kiln.EditorRow.EqualityContract.get -> System.Type!
+*REMOVED*[KILNX037]virtual Kiln.EditorRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]virtual Kiln.EditorRow.PrintMembers(System.Text.StringBuilder! builder) -> bool
+*REMOVED*~[KILNX037]override Kiln.BodyPlaceRef.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.BodyRegionRef.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.CharacterColorRef.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.CharacterPresetRef.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.DrawnBone.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.DrawnBone.ToString() -> string
+*REMOVED*~[KILNX037]override Kiln.HiddenRegion.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.HiddenRegion.ToString() -> string
+*REMOVED*~[KILNX037]override Kiln.LookItemRef.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.SpringInertia.Equals(object obj) -> bool
+*REMOVED*~[KILNX037]override Kiln.SpringInertia.ToString() -> string
+*REMOVED*~[KILNX037]override Kiln.VoicePackRef.Equals(object obj) -> bool
+Kiln.Appearance
+Kiln.BodyPartInfo
+Kiln.BodyPartInfo.BlockKey.get -> string?
+Kiln.BodyPartInfo.DebugName.get -> string!
+Kiln.BodyPartInfo.DisplayName.get -> string!
+Kiln.BodyPartInfo.Id.get -> Kiln.LookItemRef
+Kiln.BodyPartInfo.IsMod.get -> bool
+Kiln.BodyPartInfo.Number.get -> int
+Kiln.BodyPartInfo.Part.get -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Beard = 3 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Chest = 6 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Collar = 5 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Crotch = 8 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.EyeBrow = 2 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Feet = 14 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Hair = 1 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Hands = 11 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Head = 0 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.LowerArms = 10 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.LowerLegs = 13 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Neck = 4 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.UpperArms = 9 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.UpperLegs = 12 -> Kiln.BodyPartSlot
+Kiln.BodyPartSlot.Waist = 7 -> Kiln.BodyPartSlot
+Kiln.BodyPartsShownEvent
+Kiln.BodyPartsShownEvent.Character.get -> Kiln.EntityId
+Kiln.BodyPartsShownEvent.DisplayName.get -> string!
+Kiln.BodyPartsShownEvent.HiddenRegions.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyRegionRef>!
+Kiln.BodyPartsShownEvent.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+Kiln.BodyPartsShownEvent.TryOn.get -> bool
+Kiln.BodyPlaceInfo
+Kiln.BodyPlaceInfo.Description.get -> string?
+Kiln.BodyPlaceInfo.DisplayName.get -> string!
+Kiln.BodyPlaceInfo.ModId.get -> string!
+Kiln.BodyPlaceInfo.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedPartInfo!>!
+Kiln.BodyPlaceInfo.Place.get -> Kiln.BodyPlaceRef
+Kiln.BodyPlaceInfo.Unlock.get -> Kiln.LookUnlock!
+Kiln.BodyPlaceRef
+Kiln.BodyPlaceRef.BodyPlaceRef() -> void
+Kiln.BodyPlaceRef.BodyPlaceRef(string! Key) -> void
+Kiln.BodyPlaceRef.Deconstruct(out string! Key) -> void
+Kiln.BodyPlaceRef.DisplayName.get -> string!
+Kiln.BodyPlaceRef.Equals(Kiln.BodyPlaceRef other) -> bool
+Kiln.BodyPlaceRef.Key.get -> string!
+Kiln.BodyPlaceRef.Key.init -> void
+Kiln.BodyPlaces
+Kiln.BodyProportions
+Kiln.BodyProportions.<Clone>$() -> Kiln.BodyProportions!
+Kiln.BodyProportions.Arms.get -> Kiln.BoneSize?
+Kiln.BodyProportions.Arms.init -> void
+Kiln.BodyProportions.BodyProportions() -> void
+Kiln.BodyProportions.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneSize!>!
+Kiln.BodyProportions.Bones.init -> void
+Kiln.BodyProportions.DisplayName.get -> string!
+Kiln.BodyProportions.Equals(Kiln.BodyProportions? other) -> bool
+Kiln.BodyProportions.Feet.get -> Kiln.BoneSize?
+Kiln.BodyProportions.Feet.init -> void
+Kiln.BodyProportions.Hands.get -> Kiln.BoneSize?
+Kiln.BodyProportions.Hands.init -> void
+Kiln.BodyProportions.Head.get -> Kiln.BoneSize?
+Kiln.BodyProportions.Head.init -> void
+Kiln.BodyProportions.IsNormal.get -> bool
+Kiln.BodyProportions.Legs.get -> Kiln.BoneSize?
+Kiln.BodyProportions.Legs.init -> void
+Kiln.BodyProportions.Neck.get -> Kiln.BoneSize?
+Kiln.BodyProportions.Neck.init -> void
+Kiln.BodyProportions.Torso.get -> Kiln.BoneSize?
+Kiln.BodyProportions.Torso.init -> void
+Kiln.BodyRegionInfo
+Kiln.BodyRegionInfo.DisplayName.get -> string!
+Kiln.BodyRegionInfo.ModId.get -> string!
+Kiln.BodyRegionInfo.Of.get -> Kiln.BodyPartSlot
+Kiln.BodyRegionInfo.Region.get -> Kiln.BodyRegionRef
+Kiln.BodyRegionRef
+Kiln.BodyRegionRef.BodyRegionRef() -> void
+Kiln.BodyRegionRef.BodyRegionRef(string! Key) -> void
+Kiln.BodyRegionRef.Deconstruct(out string! Key) -> void
+Kiln.BodyRegionRef.DisplayName.get -> string!
+Kiln.BodyRegionRef.Equals(Kiln.BodyRegionRef other) -> bool
+Kiln.BodyRegionRef.Key.get -> string!
+Kiln.BodyRegionRef.Key.init -> void
+Kiln.BodyRegions
+Kiln.BodyShape
+Kiln.BodyShape.<Clone>$() -> Kiln.BodyShape!
+Kiln.BodyShape.BodyShape() -> void
+Kiln.BodyShape.Camera.get -> float?
+Kiln.BodyShape.Camera.init -> void
+Kiln.BodyShape.Colliders.get -> float?
+Kiln.BodyShape.Colliders.init -> void
+Kiln.BodyShape.DisplayName.get -> string!
+Kiln.BodyShape.Equals(Kiln.BodyShape? other) -> bool
+Kiln.BodyShape.Height.get -> float
+Kiln.BodyShape.Height.init -> void
+Kiln.BodyShape.IsNormal.get -> bool
+Kiln.BodyShape.Labels.get -> float?
+Kiln.BodyShape.Labels.init -> void
+Kiln.BodyShape.OwnBones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneAdjustment!>!
+Kiln.BodyShape.OwnBones.init -> void
+Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
+Kiln.BodyShape.Proportions.init -> void
+Kiln.BodyShape.Step.get -> float?
+Kiln.BodyShape.Step.init -> void
+Kiln.BodyShape.Width.get -> float?
+Kiln.BodyShape.Width.init -> void
+Kiln.BodyType
+Kiln.BodyType.Female = 0 -> Kiln.BodyType
+Kiln.BodyType.Male = 1 -> Kiln.BodyType
+Kiln.BoneAdjustment
+Kiln.BoneAdjustment.<Clone>$() -> Kiln.BoneAdjustment!
+Kiln.BoneAdjustment.BoneAdjustment() -> void
+Kiln.BoneAdjustment.DisplayName.get -> string!
+Kiln.BoneAdjustment.Equals(Kiln.BoneAdjustment? other) -> bool
+Kiln.BoneAdjustment.IsNormal.get -> bool
+Kiln.BoneAdjustment.Offset.get -> System.Numerics.Vector3
+Kiln.BoneAdjustment.Offset.init -> void
+Kiln.BoneAdjustment.Rotation.get -> System.Numerics.Quaternion
+Kiln.BoneAdjustment.Rotation.init -> void
+Kiln.BoneAdjustment.Scale.get -> System.Numerics.Vector3
+Kiln.BoneAdjustment.Scale.init -> void
+Kiln.BoneClipEndedEvent
+Kiln.BoneClipEndedEvent.Character.get -> Kiln.EntityId
+Kiln.BoneClipEndedEvent.Clip.get -> string!
+Kiln.BoneClipEndedEvent.DisplayName.get -> string!
+Kiln.BoneClipEndedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.BoneClipInfo
+Kiln.BoneClipInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.BoneClipInfo.DisplayName.get -> string!
+Kiln.BoneClipInfo.Loop.get -> bool
+Kiln.BoneClipInfo.Mod.get -> string!
+Kiln.BoneClipInfo.Name.get -> string!
+Kiln.BoneClipInfo.Seconds.get -> float
+Kiln.BoneClipInfo.Set.get -> string!
+Kiln.BoneClipStartedEvent
+Kiln.BoneClipStartedEvent.Character.get -> Kiln.EntityId
+Kiln.BoneClipStartedEvent.Clip.get -> string!
+Kiln.BoneClipStartedEvent.DisplayName.get -> string!
+Kiln.BoneClipStartedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.BonePlayOptions
+Kiln.BonePlayOptions.<Clone>$() -> Kiln.BonePlayOptions!
+Kiln.BonePlayOptions.BonePlayOptions() -> void
+Kiln.BonePlayOptions.Equals(Kiln.BonePlayOptions? other) -> bool
+Kiln.BonePlayOptions.Fade.get -> float?
+Kiln.BonePlayOptions.Fade.init -> void
+Kiln.BonePlayOptions.Place.get -> float?
+Kiln.BonePlayOptions.Place.init -> void
+Kiln.BonePlayOptions.Speed.get -> float?
+Kiln.BonePlayOptions.Speed.init -> void
+Kiln.BonePlayOptions.Weight.get -> float?
+Kiln.BonePlayOptions.Weight.init -> void
+Kiln.BoneSetInfo
+Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.BoneSetInfo.DisplayName.get -> string!
+Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
+Kiln.BoneSetInfo.Mod.get -> string!
+Kiln.BoneSetInfo.Name.get -> string!
+Kiln.BoneSetInfo.Springs.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
+Kiln.BoneSize
+Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
+Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
+Kiln.BoneSize.Deconstruct(out float Length, out float Thickness) -> void
+Kiln.BoneSize.DisplayName.get -> string!
+Kiln.BoneSize.Equals(Kiln.BoneSize? other) -> bool
+Kiln.BoneSize.Length.get -> float
+Kiln.BoneSize.Length.init -> void
+Kiln.BoneSize.Thickness.get -> float
+Kiln.BoneSize.Thickness.init -> void
+Kiln.BoneTurn
+Kiln.BoneTurn.<Clone>$() -> Kiln.BoneTurn!
+Kiln.BoneTurn.BoneTurn() -> void
+Kiln.BoneTurn.Equals(Kiln.BoneTurn? other) -> bool
+Kiln.BoneTurn.Offset.get -> System.Numerics.Vector3?
+Kiln.BoneTurn.Offset.init -> void
+Kiln.BoneTurn.Replaces.get -> bool
+Kiln.BoneTurn.Replaces.init -> void
+Kiln.BoneTurn.Rotation.get -> System.Numerics.Quaternion?
+Kiln.BoneTurn.Rotation.init -> void
+Kiln.BoneTurn.Scale.get -> System.Numerics.Vector3?
+Kiln.BoneTurn.Scale.init -> void
+Kiln.BoneTurn.Weight.get -> float
+Kiln.BoneTurn.Weight.init -> void
+Kiln.CharacterBody
+Kiln.CharacterBones
+Kiln.CharacterCatalog
+Kiln.CharacterColorInfo
+Kiln.CharacterColorInfo.Base.get -> Kiln.CharacterColorRef
+Kiln.CharacterColorInfo.Block.get -> string?
+Kiln.CharacterColorInfo.DisplayName.get -> string!
+Kiln.CharacterColorInfo.Gradient.get -> System.Guid
+Kiln.CharacterColorInfo.Id.get -> Kiln.CharacterColorRef
+Kiln.CharacterColorInfo.IsMod.get -> bool
+Kiln.CharacterColorInfo.Kind.get -> Kiln.CharacterColorKind
+Kiln.CharacterColorInfo.Knowledge.get -> uint
+Kiln.CharacterColorInfo.Mod.get -> string?
+Kiln.CharacterColorInfo.Number.get -> int
+Kiln.CharacterColorInfo.Swatch.get -> Kiln.Color
+Kiln.CharacterColorInfo.Tint.get -> Kiln.Color
+Kiln.CharacterColorInfo.Tips.get -> Kiln.Color
+Kiln.CharacterColorInfo.Unlock.get -> Kiln.LookUnlock?
+Kiln.CharacterColorKind
+Kiln.CharacterColorKind.Beard = 5 -> Kiln.CharacterColorKind
+Kiln.CharacterColorKind.EyeBrows = 4 -> Kiln.CharacterColorKind
+Kiln.CharacterColorKind.Eyes = 3 -> Kiln.CharacterColorKind
+Kiln.CharacterColorKind.Hair = 2 -> Kiln.CharacterColorKind
+Kiln.CharacterColorKind.Skin = 1 -> Kiln.CharacterColorKind
+Kiln.CharacterColorKind.Unknown = 0 -> Kiln.CharacterColorKind
+Kiln.CharacterColorRef
+Kiln.CharacterColorRef.CharacterColorRef() -> void
+Kiln.CharacterColorRef.CharacterColorRef(uint Value) -> void
+Kiln.CharacterColorRef.Deconstruct(out uint Value) -> void
+Kiln.CharacterColorRef.DisplayName.get -> string!
+Kiln.CharacterColorRef.Equals(Kiln.CharacterColorRef other) -> bool
+Kiln.CharacterColorRef.IsNone.get -> bool
+Kiln.CharacterColorRef.Value.get -> uint
+Kiln.CharacterColorRef.Value.init -> void
+Kiln.CharacterDisplayPlace
+Kiln.CharacterDisplayPlace.CharacterList = 0 -> Kiln.CharacterDisplayPlace
+Kiln.CharacterEditor
+Kiln.CharacterEditorCamera
+Kiln.CharacterEditorCamera.Default = 0 -> Kiln.CharacterEditorCamera
+Kiln.CharacterEditorCamera.Eyes = 3 -> Kiln.CharacterEditorCamera
+Kiln.CharacterEditorCamera.FullBody = 1 -> Kiln.CharacterEditorCamera
+Kiln.CharacterEditorCamera.Head = 2 -> Kiln.CharacterEditorCamera
+Kiln.CharacterEditorDraftResetEvent
+Kiln.CharacterEditorDraftResetEvent.DisplayName.get -> string!
+Kiln.CharacterEditorDraftResetEvent.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterEditorDraftResetEvent.Mode.get -> Kiln.CharacterEditorMode
+Kiln.CharacterEditorFinishedEvent
+Kiln.CharacterEditorFinishedEvent.Applied.get -> bool
+Kiln.CharacterEditorFinishedEvent.Character.get -> Kiln.CharacterKey
+Kiln.CharacterEditorFinishedEvent.DisplayName.get -> string!
+Kiln.CharacterEditorFinishedEvent.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterEditorFinishedEvent.Mode.get -> Kiln.CharacterEditorMode
+Kiln.CharacterEditorFinishedEvent.Name.get -> string!
+Kiln.CharacterEditorFinishedEvent.OpenedBy.get -> string?
+Kiln.CharacterEditorMode
+Kiln.CharacterEditorMode.Barber = 1 -> Kiln.CharacterEditorMode
+Kiln.CharacterEditorMode.Creation = 2 -> Kiln.CharacterEditorMode
+Kiln.CharacterEditorMode.None = 0 -> Kiln.CharacterEditorMode
+Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.AnotherScreen = 3 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.Busy = 5 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.Dead = 7 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.HudHidden = 2 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.ModUnloaded = 64 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.NoAnswer = 9 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.NoKiln = 8 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.None = 0 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.NotInWorld = 1 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.NotSeen = 4 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenRefusal.Unavailable = 6 -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenResult
+Kiln.CharacterEditorOpenResult.<Clone>$() -> Kiln.CharacterEditorOpenResult!
+Kiln.CharacterEditorOpenResult.CharacterEditorOpenResult(Kiln.EntityId Player, Kiln.CharacterEditorOpenRefusal Refusal, string! Message) -> void
+Kiln.CharacterEditorOpenResult.Deconstruct(out Kiln.EntityId Player, out Kiln.CharacterEditorOpenRefusal Refusal, out string! Message) -> void
+Kiln.CharacterEditorOpenResult.Equals(Kiln.CharacterEditorOpenResult? other) -> bool
+Kiln.CharacterEditorOpenResult.Message.get -> string!
+Kiln.CharacterEditorOpenResult.Message.init -> void
+Kiln.CharacterEditorOpenResult.Ok.get -> bool
+Kiln.CharacterEditorOpenResult.Opened.get -> bool
+Kiln.CharacterEditorOpenResult.Player.get -> Kiln.EntityId
+Kiln.CharacterEditorOpenResult.Player.init -> void
+Kiln.CharacterEditorOpenResult.Reason.get -> string?
+Kiln.CharacterEditorOpenResult.Refusal.get -> Kiln.CharacterEditorOpenRefusal
+Kiln.CharacterEditorOpenResult.Refusal.init -> void
+Kiln.CharacterEditorOpenedEvent
+Kiln.CharacterEditorOpenedEvent.Character.get -> Kiln.CharacterKey
+Kiln.CharacterEditorOpenedEvent.DisplayName.get -> string!
+Kiln.CharacterEditorOpenedEvent.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterEditorOpenedEvent.Mode.get -> Kiln.CharacterEditorMode
+Kiln.CharacterEditorOpenedEvent.Name.get -> string!
+Kiln.CharacterEditorOpenedEvent.OpenedBy.get -> string?
+Kiln.CharacterEditorShow
+Kiln.CharacterEditorShow.Barber = 2 -> Kiln.CharacterEditorShow
+Kiln.CharacterEditorShow.Both = Kiln.CharacterEditorShow.Creation | Kiln.CharacterEditorShow.Barber -> Kiln.CharacterEditorShow
+Kiln.CharacterEditorShow.Creation = 1 -> Kiln.CharacterEditorShow
+Kiln.CharacterEditorTabChangedEvent
+Kiln.CharacterEditorTabChangedEvent.DisplayName.get -> string!
+Kiln.CharacterEditorTabChangedEvent.Mode.get -> Kiln.CharacterEditorMode
+Kiln.CharacterEditorTabChangedEvent.OpenedBy.get -> string?
+Kiln.CharacterEditorTabChangedEvent.TabId.get -> string?
+Kiln.CharacterEditorTabChangedEvent.TabIndex.get -> int
+Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.Beard = 4 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.BeardColor = 5 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.Body = 0 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.EyeBrows = 7 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.Eyes = 6 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.Hair = 2 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.HairColor = 3 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.Name = 9 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.Skin = 1 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterEditorTabIcon.Voice = 8 -> Kiln.CharacterEditorTabIcon
+Kiln.CharacterLook
+Kiln.CharacterLook.<Clone>$() -> Kiln.CharacterLook!
+Kiln.CharacterLook.Beard.get -> Kiln.LookItemRef
+Kiln.CharacterLook.Beard.init -> void
+Kiln.CharacterLook.BeardColor.get -> Kiln.CharacterColorRef
+Kiln.CharacterLook.BeardColor.init -> void
+Kiln.CharacterLook.Body.get -> Kiln.BodyType
+Kiln.CharacterLook.Body.init -> void
+Kiln.CharacterLook.CharacterLook() -> void
+Kiln.CharacterLook.DisplayName.get -> string!
+Kiln.CharacterLook.Encode() -> byte[]!
+Kiln.CharacterLook.Equals(Kiln.CharacterLook? other) -> bool
+Kiln.CharacterLook.EyeBrows.get -> Kiln.CharacterColorRef
+Kiln.CharacterLook.EyeBrows.init -> void
+Kiln.CharacterLook.Eyes.get -> Kiln.CharacterColorRef
+Kiln.CharacterLook.Eyes.init -> void
+Kiln.CharacterLook.Hair.get -> Kiln.LookItemRef
+Kiln.CharacterLook.Hair.init -> void
+Kiln.CharacterLook.HairColor.get -> Kiln.CharacterColorRef
+Kiln.CharacterLook.HairColor.init -> void
+Kiln.CharacterLook.NewProportions.get -> bool
+Kiln.CharacterLook.NewProportions.init -> void
+Kiln.CharacterLook.Part(Kiln.BodyPartSlot slot) -> Kiln.LookItemRef?
+Kiln.CharacterLook.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+Kiln.CharacterLook.Parts.init -> void
+Kiln.CharacterLook.Place(Kiln.BodyPlaceRef place) -> Kiln.PlacedPart?
+Kiln.CharacterLook.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+Kiln.CharacterLook.Places.init -> void
+Kiln.CharacterLook.Preset.get -> Kiln.CharacterPresetRef
+Kiln.CharacterLook.Preset.init -> void
+Kiln.CharacterLook.Shape.get -> Kiln.BodyShape!
+Kiln.CharacterLook.Shape.init -> void
+Kiln.CharacterLook.Skin.get -> Kiln.CharacterColorRef
+Kiln.CharacterLook.Skin.init -> void
+Kiln.CharacterLook.ToHex() -> string!
+Kiln.CharacterLook.Voice.get -> Kiln.VoicePackRef
+Kiln.CharacterLook.Voice.init -> void
+Kiln.CharacterLook.WithPart(Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> Kiln.CharacterLook!
+Kiln.CharacterLook.WithPlace(Kiln.BodyPlaceRef place, Kiln.PlacedPart! part) -> Kiln.CharacterLook!
+Kiln.CharacterLook.WithPreset(Kiln.CharacterPresetRef preset) -> Kiln.CharacterLook!
+Kiln.CharacterLook.WithoutPart(Kiln.BodyPartSlot slot) -> Kiln.CharacterLook!
+Kiln.CharacterLook.WithoutParts() -> Kiln.CharacterLook!
+Kiln.CharacterLook.WithoutPlace(Kiln.BodyPlaceRef place) -> Kiln.CharacterLook!
+Kiln.CharacterLook.WithoutPlaces() -> Kiln.CharacterLook!
+Kiln.CharacterLookChangedEvent
+Kiln.CharacterLookChangedEvent.Character.get -> Kiln.EntityId
+Kiln.CharacterLookChangedEvent.DisplayName.get -> string!
+Kiln.CharacterLookChangedEvent.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterLookChangedEvent.Old.get -> Kiln.CharacterLook?
+Kiln.CharacterLookChangedEvent.Source.get -> Kiln.LookChangeSource
+Kiln.CharacterLookChangingEvent
+Kiln.CharacterLookChangingEvent.Character.get -> Kiln.EntityId
+Kiln.CharacterLookChangingEvent.DisplayName.get -> string!
+Kiln.CharacterLookChangingEvent.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterLookChangingEvent.Look.set -> void
+Kiln.CharacterLookChangingEvent.Old.get -> Kiln.CharacterLook?
+Kiln.CharacterLookChangingEvent.Source.get -> Kiln.LookChangeSource
+Kiln.CharacterLookDisplayingEvent
+Kiln.CharacterLookDisplayingEvent.CharacterId.get -> System.Guid
+Kiln.CharacterLookDisplayingEvent.DisplayName.get -> string!
+Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterLookDisplayingEvent.Look.set -> void
+Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace
+Kiln.CharacterLookDisplayingEvent.TryGetCarried<T>(string! key, out T? value) -> bool
+Kiln.CharacterPresetInfo
+Kiln.CharacterPresetInfo.Base.get -> Kiln.CharacterPresetRef
+Kiln.CharacterPresetInfo.Beard.get -> Kiln.LookItemRef
+Kiln.CharacterPresetInfo.BeardColor.get -> Kiln.CharacterColorRef
+Kiln.CharacterPresetInfo.Block.get -> string?
+Kiln.CharacterPresetInfo.Body.get -> Kiln.BodyType
+Kiln.CharacterPresetInfo.Data.get -> System.Text.Json.JsonElement?
+Kiln.CharacterPresetInfo.DisplayName.get -> string!
+Kiln.CharacterPresetInfo.EyeBrows.get -> Kiln.CharacterColorRef
+Kiln.CharacterPresetInfo.Eyes.get -> Kiln.CharacterColorRef
+Kiln.CharacterPresetInfo.Group.get -> string?
+Kiln.CharacterPresetInfo.Hair.get -> Kiln.LookItemRef
+Kiln.CharacterPresetInfo.HairColor.get -> Kiln.CharacterColorRef
+Kiln.CharacterPresetInfo.Id.get -> Kiln.CharacterPresetRef
+Kiln.CharacterPresetInfo.InCreator.get -> bool
+Kiln.CharacterPresetInfo.IsMod.get -> bool
+Kiln.CharacterPresetInfo.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterPresetInfo.Mod.get -> string?
+Kiln.CharacterPresetInfo.Number.get -> int
+Kiln.CharacterPresetInfo.Offered.get -> bool
+Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+Kiln.CharacterPresetInfo.Preview.get -> string?
+Kiln.CharacterPresetInfo.Skin.get -> Kiln.CharacterColorRef
+Kiln.CharacterPresetInfo.Unlock.get -> Kiln.LookUnlock?
+Kiln.CharacterPresetInfo.Voice.get -> Kiln.VoicePackRef
+Kiln.CharacterPresetRef
+Kiln.CharacterPresetRef.CharacterPresetRef() -> void
+Kiln.CharacterPresetRef.CharacterPresetRef(uint Value) -> void
+Kiln.CharacterPresetRef.Deconstruct(out uint Value) -> void
+Kiln.CharacterPresetRef.DisplayName.get -> string!
+Kiln.CharacterPresetRef.Equals(Kiln.CharacterPresetRef other) -> bool
+Kiln.CharacterPresetRef.IsNone.get -> bool
+Kiln.CharacterPresetRef.Value.get -> uint
+Kiln.CharacterPresetRef.Value.init -> void
+Kiln.DrawnBone
+Kiln.DrawnBone.Deconstruct(out Kiln.WorldPosition Position, out System.Numerics.Quaternion Rotation, out System.Numerics.Vector3 LocalPosition, out System.Numerics.Quaternion LocalRotation, out System.Numerics.Vector3 LocalScale) -> void
+Kiln.DrawnBone.DrawnBone() -> void
+Kiln.DrawnBone.DrawnBone(Kiln.WorldPosition Position, System.Numerics.Quaternion Rotation, System.Numerics.Vector3 LocalPosition, System.Numerics.Quaternion LocalRotation, System.Numerics.Vector3 LocalScale) -> void
+Kiln.DrawnBone.Equals(Kiln.DrawnBone other) -> bool
+Kiln.DrawnBone.LocalPosition.get -> System.Numerics.Vector3
+Kiln.DrawnBone.LocalPosition.init -> void
+Kiln.DrawnBone.LocalRotation.get -> System.Numerics.Quaternion
+Kiln.DrawnBone.LocalRotation.init -> void
+Kiln.DrawnBone.LocalScale.get -> System.Numerics.Vector3
+Kiln.DrawnBone.LocalScale.init -> void
+Kiln.DrawnBone.Position.get -> Kiln.WorldPosition
+Kiln.DrawnBone.Position.init -> void
+Kiln.DrawnBone.Rotation.get -> System.Numerics.Quaternion
+Kiln.DrawnBone.Rotation.init -> void
+Kiln.EditorButtonRow
+Kiln.EditorButtonRow.Color.get -> Kiln.Color?
+Kiln.EditorButtonRow.Color.init -> void
+Kiln.EditorButtonRow.Deconstruct(out string! Id, out string! Label, out System.Action? OnClick, out Kiln.Color? Color, out bool Disabled) -> void
+Kiln.EditorButtonRow.EditorButtonRow(string! Id, string! Label, System.Action? OnClick = null, Kiln.Color? Color = null, bool Disabled = false) -> void
+Kiln.EditorButtonRow.Equals(Kiln.EditorButtonRow? other) -> bool
+Kiln.EditorButtonRow.OnClick.get -> System.Action?
+Kiln.EditorButtonRow.OnClick.init -> void
+Kiln.EditorButtonRow.Small.get -> bool
+Kiln.EditorButtonRow.Small.init -> void
+Kiln.EditorChoiceRow
+Kiln.EditorChoiceRow.Choices.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.EditorChoiceRow.Choices.init -> void
+Kiln.EditorChoiceRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<string!>! Choices, out int SelectedIndex, out System.Action<int>? OnSelect, out bool Disabled) -> void
+Kiln.EditorChoiceRow.EditorChoiceRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<string!>! Choices, int SelectedIndex = 0, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+Kiln.EditorChoiceRow.Equals(Kiln.EditorChoiceRow? other) -> bool
+Kiln.EditorChoiceRow.OnSelect.get -> System.Action<int>?
+Kiln.EditorChoiceRow.OnSelect.init -> void
+Kiln.EditorChoiceRow.SelectedIndex.get -> int
+Kiln.EditorChoiceRow.SelectedIndex.init -> void
+Kiln.EditorChoiceRow.Small.get -> bool
+Kiln.EditorChoiceRow.Small.init -> void
+Kiln.EditorImage
+Kiln.EditorImage.DisplayName.get -> string!
+Kiln.EditorImage.Height.get -> int
+Kiln.EditorImage.Rgba8.get -> System.ReadOnlyMemory<byte>
+Kiln.EditorImage.Width.get -> int
+Kiln.EditorLabelRow
+Kiln.EditorLabelRow.Color.get -> Kiln.Color?
+Kiln.EditorLabelRow.Color.init -> void
+Kiln.EditorLabelRow.Deconstruct(out string! Id, out string! Text, out Kiln.Color? Color, out bool Small) -> void
+Kiln.EditorLabelRow.EditorLabelRow(string! Id, string! Text, Kiln.Color? Color = null, bool Small = false) -> void
+Kiln.EditorLabelRow.Equals(Kiln.EditorLabelRow? other) -> bool
+Kiln.EditorLabelRow.Small.get -> bool
+Kiln.EditorLabelRow.Small.init -> void
+Kiln.EditorLabelRow.Text.get -> string!
+Kiln.EditorLabelRow.Text.init -> void
+Kiln.EditorRow
+Kiln.EditorRow.Deconstruct(out string! Id, out string! Label, out bool Disabled) -> void
+Kiln.EditorRow.Disabled.get -> bool
+Kiln.EditorRow.Disabled.init -> void
+Kiln.EditorRow.DisplayName.get -> string!
+Kiln.EditorRow.EditorRow(Kiln.EditorRow! original) -> void
+Kiln.EditorRow.EditorRow(string! Id, string! Label, bool Disabled = false) -> void
+Kiln.EditorRow.Id.get -> string!
+Kiln.EditorRow.Id.init -> void
+Kiln.EditorRow.Label.get -> string!
+Kiln.EditorRow.Label.init -> void
+Kiln.EditorSliderRow
+Kiln.EditorSliderRow.Color.get -> Kiln.Color?
+Kiln.EditorSliderRow.Color.init -> void
+Kiln.EditorSliderRow.Deconstruct(out string! Id, out string! Label, out float Min, out float Max, out float Value, out float Step, out Kiln.Color? Color, out System.Action<float>? OnChange, out bool Disabled) -> void
+Kiln.EditorSliderRow.EditorSliderRow(string! Id, string! Label, float Min, float Max, float Value, float Step = 0, Kiln.Color? Color = null, System.Action<float>? OnChange = null, bool Disabled = false) -> void
+Kiln.EditorSliderRow.Equals(Kiln.EditorSliderRow? other) -> bool
+Kiln.EditorSliderRow.Max.get -> float
+Kiln.EditorSliderRow.Max.init -> void
+Kiln.EditorSliderRow.Min.get -> float
+Kiln.EditorSliderRow.Min.init -> void
+Kiln.EditorSliderRow.OnChange.get -> System.Action<float>?
+Kiln.EditorSliderRow.OnChange.init -> void
+Kiln.EditorSliderRow.Small.get -> bool
+Kiln.EditorSliderRow.Small.init -> void
+Kiln.EditorSliderRow.Step.get -> float
+Kiln.EditorSliderRow.Step.init -> void
+Kiln.EditorSliderRow.Value.get -> float
+Kiln.EditorSliderRow.Value.init -> void
+Kiln.EditorSwatch
+Kiln.EditorSwatch.<Clone>$() -> Kiln.EditorSwatch!
+Kiln.EditorSwatch.Color.get -> Kiln.Color
+Kiln.EditorSwatch.Color.init -> void
+Kiln.EditorSwatch.Deconstruct(out Kiln.Color Color, out string? Label) -> void
+Kiln.EditorSwatch.DisplayName.get -> string!
+Kiln.EditorSwatch.EditorSwatch(Kiln.Color Color, string? Label = null) -> void
+Kiln.EditorSwatch.Equals(Kiln.EditorSwatch? other) -> bool
+Kiln.EditorSwatch.Label.get -> string?
+Kiln.EditorSwatch.Label.init -> void
+Kiln.EditorSwatchesRow
+Kiln.EditorSwatchesRow.Columns.get -> int
+Kiln.EditorSwatchesRow.Columns.init -> void
+Kiln.EditorSwatchesRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>! Swatches, out int SelectedIndex, out int Columns, out System.Action<int>? OnSelect, out bool Disabled) -> void
+Kiln.EditorSwatchesRow.EditorSwatchesRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>! Swatches, int SelectedIndex = -1, int Columns = 8, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+Kiln.EditorSwatchesRow.Equals(Kiln.EditorSwatchesRow? other) -> bool
+Kiln.EditorSwatchesRow.OnSelect.get -> System.Action<int>?
+Kiln.EditorSwatchesRow.OnSelect.init -> void
+Kiln.EditorSwatchesRow.SelectedIndex.get -> int
+Kiln.EditorSwatchesRow.SelectedIndex.init -> void
+Kiln.EditorSwatchesRow.Swatches.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>!
+Kiln.EditorSwatchesRow.Swatches.init -> void
+Kiln.EditorTab
+Kiln.EditorTab.<Clone>$() -> Kiln.EditorTab!
+Kiln.EditorTab.Camera.get -> Kiln.CharacterEditorCamera
+Kiln.EditorTab.Camera.init -> void
+Kiln.EditorTab.Deconstruct(out string! Id, out string! Title, out System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>! Rows, out Kiln.CharacterEditorShow Modes, out int Order, out Kiln.CharacterEditorTabIcon Icon, out Kiln.EditorImage? IconImage, out Kiln.CharacterEditorCamera Camera) -> void
+Kiln.EditorTab.DisplayName.get -> string!
+Kiln.EditorTab.EditorTab(string! Id, string! Title, System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>! Rows, Kiln.CharacterEditorShow Modes = Kiln.CharacterEditorShow.Both, int Order = 0, Kiln.CharacterEditorTabIcon Icon = Kiln.CharacterEditorTabIcon.Body, Kiln.EditorImage? IconImage = null, Kiln.CharacterEditorCamera Camera = Kiln.CharacterEditorCamera.Default) -> void
+Kiln.EditorTab.Equals(Kiln.EditorTab? other) -> bool
+Kiln.EditorTab.Icon.get -> Kiln.CharacterEditorTabIcon
+Kiln.EditorTab.Icon.init -> void
+Kiln.EditorTab.IconImage.get -> Kiln.EditorImage?
+Kiln.EditorTab.IconImage.init -> void
+Kiln.EditorTab.Id.get -> string!
+Kiln.EditorTab.Id.init -> void
+Kiln.EditorTab.Modes.get -> Kiln.CharacterEditorShow
+Kiln.EditorTab.Modes.init -> void
+Kiln.EditorTab.Order.get -> int
+Kiln.EditorTab.Order.init -> void
+Kiln.EditorTab.Place.get -> Kiln.EditorTabPlace?
+Kiln.EditorTab.Place.init -> void
+Kiln.EditorTab.Rows.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>!
+Kiln.EditorTab.Rows.init -> void
+Kiln.EditorTab.Title.get -> string!
+Kiln.EditorTab.Title.init -> void
+Kiln.EditorTabHideResult
+Kiln.EditorTabHideResult.DisplayName.get -> string!
+Kiln.EditorTabHideResult.Dispose() -> void
+Kiln.EditorTabHideResult.Modes.get -> Kiln.CharacterEditorShow
+Kiln.EditorTabHideResult.Ok.get -> bool
+Kiln.EditorTabHideResult.Reason.get -> string?
+Kiln.EditorTabHideResult.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+Kiln.EditorTabPlace
+Kiln.EditorTabPlace.DisplayName.get -> string!
+Kiln.EditorTabPlace.Equals(Kiln.EditorTabPlace? other) -> bool
+Kiln.EditorTabRef
+Kiln.EditorTabRef.DisplayName.get -> string!
+Kiln.EditorTabRef.Equals(Kiln.EditorTabRef? other) -> bool
+Kiln.EditorTabRef.GameTab.get -> Kiln.CharacterEditorTabIcon?
+Kiln.EditorTabRef.ModId.get -> string?
+Kiln.EditorTabRef.TabId.get -> string?
+Kiln.EditorTile
+Kiln.EditorTile.<Clone>$() -> Kiln.EditorTile!
+Kiln.EditorTile.Color.get -> Kiln.Color?
+Kiln.EditorTile.Color.init -> void
+Kiln.EditorTile.Deconstruct(out string! Label, out Kiln.Color? Color, out Kiln.EditorImage? Image) -> void
+Kiln.EditorTile.DisplayName.get -> string!
+Kiln.EditorTile.EditorTile(string! Label, Kiln.Color? Color = null, Kiln.EditorImage? Image = null) -> void
+Kiln.EditorTile.Equals(Kiln.EditorTile? other) -> bool
+Kiln.EditorTile.Image.get -> Kiln.EditorImage?
+Kiln.EditorTile.Image.init -> void
+Kiln.EditorTile.Label.get -> string!
+Kiln.EditorTile.Label.init -> void
+Kiln.EditorTilesRow
+Kiln.EditorTilesRow.Columns.get -> int
+Kiln.EditorTilesRow.Columns.init -> void
+Kiln.EditorTilesRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>! Tiles, out int SelectedIndex, out int Columns, out float TileAspect, out System.Action<int>? OnSelect, out bool Disabled) -> void
+Kiln.EditorTilesRow.EditorTilesRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>! Tiles, int SelectedIndex = -1, int Columns = 4, float TileAspect = 1, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+Kiln.EditorTilesRow.Equals(Kiln.EditorTilesRow? other) -> bool
+Kiln.EditorTilesRow.OnSelect.get -> System.Action<int>?
+Kiln.EditorTilesRow.OnSelect.init -> void
+Kiln.EditorTilesRow.SelectedIndex.get -> int
+Kiln.EditorTilesRow.SelectedIndex.init -> void
+Kiln.EditorTilesRow.TextTabs.get -> bool
+Kiln.EditorTilesRow.TextTabs.init -> void
+Kiln.EditorTilesRow.TileAspect.get -> float
+Kiln.EditorTilesRow.TileAspect.init -> void
+Kiln.EditorTilesRow.Tiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>!
+Kiln.EditorTilesRow.Tiles.init -> void
+Kiln.EditorToggleRow
+Kiln.EditorToggleRow.Checked.get -> bool
+Kiln.EditorToggleRow.Checked.init -> void
+Kiln.EditorToggleRow.Deconstruct(out string! Id, out string! Label, out bool Checked, out System.Action<bool>? OnToggle, out bool Disabled) -> void
+Kiln.EditorToggleRow.EditorToggleRow(string! Id, string! Label, bool Checked, System.Action<bool>? OnToggle = null, bool Disabled = false) -> void
+Kiln.EditorToggleRow.Equals(Kiln.EditorToggleRow? other) -> bool
+Kiln.EditorToggleRow.OnToggle.get -> System.Action<bool>?
+Kiln.EditorToggleRow.OnToggle.init -> void
+Kiln.EditorToggleRow.Small.get -> bool
+Kiln.EditorToggleRow.Small.init -> void
+Kiln.GliderWing
+Kiln.HiddenRegion
+Kiln.HiddenRegion.By.get -> string!
+Kiln.HiddenRegion.By.init -> void
+Kiln.HiddenRegion.Deconstruct(out Kiln.BodyRegionRef Region, out string! By) -> void
+Kiln.HiddenRegion.DisplayName.get -> string!
+Kiln.HiddenRegion.Equals(Kiln.HiddenRegion other) -> bool
+Kiln.HiddenRegion.HiddenRegion() -> void
+Kiln.HiddenRegion.HiddenRegion(Kiln.BodyRegionRef Region, string! By) -> void
+Kiln.HiddenRegion.Region.get -> Kiln.BodyRegionRef
+Kiln.HiddenRegion.Region.init -> void
+Kiln.ItemDyeResult
+Kiln.ItemDyeResult.Applied = 0 -> Kiln.ItemDyeResult
+Kiln.ItemDyeResult.ModUnloaded = 3 -> Kiln.ItemDyeResult
+Kiln.ItemDyeResult.ModelUnavailable = 2 -> Kiln.ItemDyeResult
+Kiln.ItemDyeResult.NoChannel = 1 -> Kiln.ItemDyeResult
+Kiln.LookChangeSource
+Kiln.LookChangeSource.Barber = 1 -> Kiln.LookChangeSource
+Kiln.LookChangeSource.Creator = 2 -> Kiln.LookChangeSource
+Kiln.LookChangeSource.Join = 0 -> Kiln.LookChangeSource
+Kiln.LookChangeSource.Mod = 3 -> Kiln.LookChangeSource
+Kiln.LookItemInfo
+Kiln.LookItemInfo.Base.get -> Kiln.LookItemRef
+Kiln.LookItemInfo.Block.get -> string?
+Kiln.LookItemInfo.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorRef>!
+Kiln.LookItemInfo.DisplayName.get -> string!
+Kiln.LookItemInfo.Id.get -> Kiln.LookItemRef
+Kiln.LookItemInfo.IsMod.get -> bool
+Kiln.LookItemInfo.Kind.get -> Kiln.LookItemKind
+Kiln.LookItemInfo.Knowledge.get -> uint
+Kiln.LookItemInfo.Mod.get -> string?
+Kiln.LookItemInfo.Number.get -> int
+Kiln.LookItemInfo.Preview.get -> string?
+Kiln.LookItemInfo.Unlock.get -> Kiln.LookUnlock?
+Kiln.LookItemKind
+Kiln.LookItemKind.Beard = 1 -> Kiln.LookItemKind
+Kiln.LookItemKind.Hair = 0 -> Kiln.LookItemKind
+Kiln.LookItemRef
+Kiln.LookItemRef.Deconstruct(out uint Value) -> void
+Kiln.LookItemRef.DisplayName.get -> string!
+Kiln.LookItemRef.Equals(Kiln.LookItemRef other) -> bool
+Kiln.LookItemRef.IsNone.get -> bool
+Kiln.LookItemRef.Item.get -> Kiln.ItemId
+Kiln.LookItemRef.LookItemRef() -> void
+Kiln.LookItemRef.LookItemRef(uint Value) -> void
+Kiln.LookItemRef.Value.get -> uint
+Kiln.LookItemRef.Value.init -> void
+Kiln.LookUnlock
+Kiln.LookUnlock.Allows(Kiln.EntityId character) -> bool
+Kiln.LookUnlock.DisplayName.get -> string!
+Kiln.LookUnlock.IsModOnly.get -> bool
+Kiln.LookUnlock.KnowledgeName.get -> string?
+Kiln.OverlayGrowth
+Kiln.OverlayGrowth.Fade = 1 -> Kiln.OverlayGrowth
+Kiln.OverlayGrowth.Spread = 0 -> Kiln.OverlayGrowth
+Kiln.OverlayLayer
+Kiln.OverlayLayer.<Clone>$() -> Kiln.OverlayLayer!
+Kiln.OverlayLayer.Color.get -> Kiln.Color
+Kiln.OverlayLayer.Color.init -> void
+Kiln.OverlayLayer.Cover.get -> float
+Kiln.OverlayLayer.Cover.init -> void
+Kiln.OverlayLayer.Equals(Kiln.OverlayLayer? other) -> bool
+Kiln.OverlayLayer.FadeTime.get -> float
+Kiln.OverlayLayer.FadeTime.init -> void
+Kiln.OverlayLayer.Growth.get -> Kiln.OverlayGrowth
+Kiln.OverlayLayer.Growth.init -> void
+Kiln.OverlayLayer.Key.get -> string!
+Kiln.OverlayLayer.Key.init -> void
+Kiln.OverlayLayer.Opacity.get -> float
+Kiln.OverlayLayer.Opacity.init -> void
+Kiln.OverlayLayer.OverlayLayer() -> void
+Kiln.OverlayLayer.Priority.get -> int
+Kiln.OverlayLayer.Priority.init -> void
+Kiln.OverlayLayer.Roughness.get -> float?
+Kiln.OverlayLayer.Roughness.init -> void
+Kiln.OverlayLayer.Softness.get -> float
+Kiln.OverlayLayer.Softness.init -> void
+Kiln.OverlayLayer.Strength.get -> float
+Kiln.OverlayLayer.Strength.init -> void
+Kiln.OverlayLayer.Texture.get -> string?
+Kiln.OverlayLayer.Texture.init -> void
+Kiln.OverlayLayer.TileSize.get -> float
+Kiln.OverlayLayer.TileSize.init -> void
+Kiln.OverlayState
+Kiln.OverlayState.<Clone>$() -> Kiln.OverlayState!
+Kiln.OverlayState.CurrentStrength.get -> float
+Kiln.OverlayState.CurrentStrength.init -> void
+Kiln.OverlayState.DisplayName.get -> string!
+Kiln.OverlayState.Equals(Kiln.OverlayState? other) -> bool
+Kiln.OverlayState.FadeRemaining.get -> float
+Kiln.OverlayState.FadeRemaining.init -> void
+Kiln.OverlayState.Key.get -> string!
+Kiln.OverlayState.Key.init -> void
+Kiln.OverlayState.Layer.get -> Kiln.OverlayLayer!
+Kiln.OverlayState.Layer.init -> void
+Kiln.OverlayState.Mine.get -> bool
+Kiln.OverlayState.Mine.init -> void
+Kiln.OverlayState.Mod.get -> string!
+Kiln.OverlayState.Mod.init -> void
+Kiln.OverlayState.OverlayState() -> void
+Kiln.PartColors
+Kiln.PartColors.<Clone>$() -> Kiln.PartColors!
+Kiln.PartColors.Deconstruct(out Kiln.Color? Main, out Kiln.Color? Second, out Kiln.Color? Third) -> void
+Kiln.PartColors.DisplayName.get -> string!
+Kiln.PartColors.Equals(Kiln.PartColors? other) -> bool
+Kiln.PartColors.Main.get -> Kiln.Color?
+Kiln.PartColors.Main.init -> void
+Kiln.PartColors.PartColors(Kiln.Color? Main = null, Kiln.Color? Second = null, Kiln.Color? Third = null) -> void
+Kiln.PartColors.Second.get -> Kiln.Color?
+Kiln.PartColors.Second.init -> void
+Kiln.PartColors.Third.get -> Kiln.Color?
+Kiln.PartColors.Third.init -> void
+Kiln.PlacedPart
+Kiln.PlacedPart.<Clone>$() -> Kiln.PlacedPart!
+Kiln.PlacedPart.Colors.get -> Kiln.PartColors?
+Kiln.PlacedPart.Colors.init -> void
+Kiln.PlacedPart.Deconstruct(out Kiln.LookItemRef Part, out Kiln.PartColors? Colors) -> void
+Kiln.PlacedPart.DisplayName.get -> string!
+Kiln.PlacedPart.Equals(Kiln.PlacedPart? other) -> bool
+Kiln.PlacedPart.Part.get -> Kiln.LookItemRef
+Kiln.PlacedPart.Part.init -> void
+Kiln.PlacedPart.PlacedPart(Kiln.LookItemRef Part, Kiln.PartColors? Colors = null) -> void
+Kiln.PlacedPartInfo
+Kiln.PlacedPartInfo.BlockKey.get -> string!
+Kiln.PlacedPartInfo.DisplayName.get -> string!
+Kiln.PlacedPartInfo.Id.get -> Kiln.LookItemRef
+Kiln.PlacedPartInfo.ModId.get -> string!
+Kiln.PlacedPartInfo.Place.get -> Kiln.BodyPlaceRef
+Kiln.PlacedPartState
+Kiln.PlacedPartState.Drawn = 0 -> Kiln.PlacedPartState
+Kiln.PlacedPartState.Hidden = 1 -> Kiln.PlacedPartState
+Kiln.PlacedPartState.NoPose = 3 -> Kiln.PlacedPartState
+Kiln.PlacedPartState.NotLoaded = 2 -> Kiln.PlacedPartState
+Kiln.PlacedPartState.SceneFull = 4 -> Kiln.PlacedPartState
+Kiln.PlacedPartState.Unavailable = 5 -> Kiln.PlacedPartState
+Kiln.PlayerAttachment
+Kiln.PlayerAttachment.<Clone>$() -> Kiln.PlayerAttachment!
+Kiln.PlayerAttachment.Deconstruct(out string! Joint, out Kiln.EquipmentSlot? Slot, out Kiln.ItemId Item) -> void
+Kiln.PlayerAttachment.Equals(Kiln.PlayerAttachment? other) -> bool
+Kiln.PlayerAttachment.HideOriginal.get -> bool
+Kiln.PlayerAttachment.HideOriginal.init -> void
+Kiln.PlayerAttachment.HideWhenDrawn.get -> bool
+Kiln.PlayerAttachment.HideWhenDrawn.init -> void
+Kiln.PlayerAttachment.Item.get -> Kiln.ItemId
+Kiln.PlayerAttachment.Item.init -> void
+Kiln.PlayerAttachment.Joint.get -> string!
+Kiln.PlayerAttachment.Joint.init -> void
+Kiln.PlayerAttachment.Offset.get -> System.Numerics.Vector3
+Kiln.PlayerAttachment.Offset.init -> void
+Kiln.PlayerAttachment.PlayerAttachment(string! Joint, Kiln.EquipmentSlot? Slot = null, Kiln.ItemId Item = default(Kiln.ItemId)) -> void
+Kiln.PlayerAttachment.Rotation.get -> System.Numerics.Quaternion
+Kiln.PlayerAttachment.Rotation.init -> void
+Kiln.PlayerAttachment.Scale.get -> float
+Kiln.PlayerAttachment.Scale.init -> void
+Kiln.PlayerAttachment.Slot.get -> Kiln.EquipmentSlot?
+Kiln.PlayerAttachment.Slot.init -> void
+Kiln.PlayerAttachmentState
+Kiln.PlayerAttachmentState.<Clone>$() -> Kiln.PlayerAttachmentState!
+Kiln.PlayerAttachmentState.Attachment.get -> Kiln.PlayerAttachment!
+Kiln.PlayerAttachmentState.Attachment.init -> void
+Kiln.PlayerAttachmentState.Deconstruct(out Kiln.PlayerAttachment! Attachment, out Kiln.ItemId Item, out System.Guid Model) -> void
+Kiln.PlayerAttachmentState.DisplayName.get -> string!
+Kiln.PlayerAttachmentState.Equals(Kiln.PlayerAttachmentState? other) -> bool
+Kiln.PlayerAttachmentState.Item.get -> Kiln.ItemId
+Kiln.PlayerAttachmentState.Item.init -> void
+Kiln.PlayerAttachmentState.Model.get -> System.Guid
+Kiln.PlayerAttachmentState.Model.init -> void
+Kiln.PlayerAttachmentState.PlayerAttachmentState(Kiln.PlayerAttachment! Attachment, Kiln.ItemId Item, System.Guid Model) -> void
+Kiln.PlayerAttachments
+Kiln.PlayingBoneClip
+Kiln.PlayingBoneClip.<Clone>$() -> Kiln.PlayingBoneClip!
+Kiln.PlayingBoneClip.Clip.get -> string!
+Kiln.PlayingBoneClip.Clip.init -> void
+Kiln.PlayingBoneClip.Deconstruct(out string! Clip, out float Weight, out float Speed, out float? Place, out long StartedMs) -> void
+Kiln.PlayingBoneClip.DisplayName.get -> string!
+Kiln.PlayingBoneClip.Equals(Kiln.PlayingBoneClip? other) -> bool
+Kiln.PlayingBoneClip.Place.get -> float?
+Kiln.PlayingBoneClip.Place.init -> void
+Kiln.PlayingBoneClip.PlayingBoneClip(string! Clip, float Weight, float Speed, float? Place, long StartedMs) -> void
+Kiln.PlayingBoneClip.Speed.get -> float
+Kiln.PlayingBoneClip.Speed.init -> void
+Kiln.PlayingBoneClip.StartedMs.get -> long
+Kiln.PlayingBoneClip.StartedMs.init -> void
+Kiln.PlayingBoneClip.Weight.get -> float
+Kiln.PlayingBoneClip.Weight.init -> void
+Kiln.PropModelChangedEvent
+Kiln.PropModelChangedEvent.Before.get -> Kiln.GameModelRef
+Kiln.PropModelChangedEvent.Entity.get -> Kiln.EntityId
+Kiln.PropModelChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PropModelChangedEvent.Now.get -> Kiln.GameModelRef
+Kiln.PropModelInfo
+Kiln.PropModelInfo.Chosen.get -> Kiln.GameModelRef
+Kiln.PropModelInfo.DisplayName.get -> string!
+Kiln.PropModelInfo.Entity.get -> Kiln.EntityId
+Kiln.PropModelInfo.Model.get -> Kiln.GameModelRef
+Kiln.PropModelInfo.OwnModel.get -> Kiln.GameModelRef
+Kiln.PropModelInfo.PropModelInfo() -> void
+Kiln.PropModelInfo.Reason.get -> string!
+Kiln.PropModelInfo.State.get -> Kiln.PropModelState
+Kiln.PropModelInfo.Template.get -> System.Guid
+Kiln.PropModelInfo.TemplateName.get -> string!
+Kiln.PropModelState
+Kiln.PropModelState.Chosen = 2 -> Kiln.PropModelState
+Kiln.PropModelState.Loading = 1 -> Kiln.PropModelState
+Kiln.PropModelState.Own = 0 -> Kiln.PropModelState
+Kiln.PropModelState.Refused = 3 -> Kiln.PropModelState
+Kiln.PropModelStates
+Kiln.PropModels
+Kiln.SeenGear
+Kiln.SeenGear.AttachSlot.get -> Kiln.Slot
+Kiln.SeenGear.AttachSlot.init -> void
+Kiln.SeenGear.AttachTo.get -> Kiln.EntityId
+Kiln.SeenGear.AttachTo.init -> void
+Kiln.SeenGear.Deconstruct(out Kiln.VisualSlot Slot, out Kiln.SeenGearState State, out Kiln.ItemId Item, out Kiln.EntityId Entity, out Kiln.EntityId AttachTo, out Kiln.Slot AttachSlot) -> void
+Kiln.SeenGear.DisplayName.get -> string!
+Kiln.SeenGear.Entity.get -> Kiln.EntityId
+Kiln.SeenGear.Entity.init -> void
+Kiln.SeenGear.Equals(Kiln.SeenGear other) -> bool
+Kiln.SeenGear.Is(string! nameOrId) -> bool
+Kiln.SeenGear.IsShown.get -> bool
+Kiln.SeenGear.Item.get -> Kiln.ItemId
+Kiln.SeenGear.Item.init -> void
+Kiln.SeenGear.Name.get -> string!
+Kiln.SeenGear.SeenGear() -> void
+Kiln.SeenGear.SeenGear(Kiln.VisualSlot Slot, Kiln.SeenGearState State, Kiln.ItemId Item, Kiln.EntityId Entity, Kiln.EntityId AttachTo, Kiln.Slot AttachSlot) -> void
+Kiln.SeenGear.Slot.get -> Kiln.VisualSlot
+Kiln.SeenGear.Slot.init -> void
+Kiln.SeenGear.State.get -> Kiln.SeenGearState
+Kiln.SeenGear.State.init -> void
+Kiln.SeenGearChangedEvent
+Kiln.SeenGearChangedEvent.Before.get -> Kiln.SeenGear
+Kiln.SeenGearChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SeenGearChangedEvent.Now.get -> Kiln.SeenGear
+Kiln.SeenGearChangedEvent.Player.get -> Kiln.EntityId
+Kiln.SeenGearChangedEvent.Slot.get -> Kiln.VisualSlot
+Kiln.SeenGearState
+Kiln.SeenGearState.Empty = 1 -> Kiln.SeenGearState
+Kiln.SeenGearState.OnBody = 2 -> Kiln.SeenGearState
+Kiln.SeenGearState.OwnEntity = 3 -> Kiln.SeenGearState
+Kiln.SeenGearState.Unknown = 0 -> Kiln.SeenGearState
+Kiln.SeenGearStateNames
+Kiln.SlotLook
+Kiln.SlotLook.<Clone>$() -> Kiln.SlotLook!
+Kiln.SlotLook.Deconstruct(out Kiln.ExtraEquipmentSlot! Slot, out Kiln.VisualSlot Shown, out Kiln.VisualOverrideFlags Flags) -> void
+Kiln.SlotLook.DisplayName.get -> string!
+Kiln.SlotLook.Equals(Kiln.SlotLook? other) -> bool
+Kiln.SlotLook.Flags.get -> Kiln.VisualOverrideFlags
+Kiln.SlotLook.Flags.init -> void
+Kiln.SlotLook.Shown.get -> Kiln.VisualSlot
+Kiln.SlotLook.Shown.init -> void
+Kiln.SlotLook.Slot.get -> Kiln.ExtraEquipmentSlot!
+Kiln.SlotLook.Slot.init -> void
+Kiln.SlotLook.SlotLook(Kiln.ExtraEquipmentSlot! Slot, Kiln.VisualSlot Shown, Kiln.VisualOverrideFlags Flags) -> void
+Kiln.SpringInertia
+Kiln.SpringInertia.Angular.get -> double
+Kiln.SpringInertia.Angular.init -> void
+Kiln.SpringInertia.Deconstruct(out double Linear, out double Vertical, out double Angular) -> void
+Kiln.SpringInertia.Equals(Kiln.SpringInertia other) -> bool
+Kiln.SpringInertia.Linear.get -> double
+Kiln.SpringInertia.Linear.init -> void
+Kiln.SpringInertia.SpringInertia() -> void
+Kiln.SpringInertia.SpringInertia(double Linear = 1, double Vertical = 1, double Angular = 1) -> void
+Kiln.SpringInertia.SpringInertia(double all) -> void
+Kiln.SpringInertia.Vertical.get -> double
+Kiln.SpringInertia.Vertical.init -> void
+Kiln.SpringInfo
+Kiln.SpringInfo.<Clone>$() -> Kiln.SpringInfo!
+Kiln.SpringInfo.Bone.get -> string!
+Kiln.SpringInfo.Damping.get -> double
+Kiln.SpringInfo.Drag.get -> double
+Kiln.SpringInfo.Equals(Kiln.SpringInfo? other) -> bool
+Kiln.SpringInfo.GravityScale.get -> double
+Kiln.SpringInfo.Inertia.get -> Kiln.SpringInertia
+Kiln.SpringInfo.MaxOffset.get -> System.Numerics.Vector3
+Kiln.SpringInfo.MaxSquash.get -> double
+Kiln.SpringInfo.MaxTilt.get -> double
+Kiln.SpringInfo.MinOffset.get -> System.Numerics.Vector3
+Kiln.SpringInfo.ScaleWithBoneSize.get -> bool
+Kiln.SpringInfo.Squash.get -> double
+Kiln.SpringInfo.Stiffness.get -> double
+Kiln.SpringInfo.Tilt.get -> double
+Kiln.SpringInfo.Wind.get -> double
+Kiln.StrandInfo
+Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
+Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
+Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool
+Kiln.StrandInfo.Preset.get -> string?
+Kiln.StrandInfo.Preset.init -> void
+Kiln.StrandInfo.RootBone.get -> string!
+Kiln.StrandInfo.RootBone.init -> void
+Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
+Kiln.StrandInfo.TipBone.get -> string!
+Kiln.StrandInfo.TipBone.init -> void
+Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef
+Kiln.VisualOverride.GradientColor.init -> void
+Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyChest = 17 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyCollar = 16 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyCrotch = 19 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyEyeBrow = 14 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyFeet = 25 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyHands = 22 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyHead = 13 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyLowerArms = 21 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyLowerLegs = 24 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyNeck = 15 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyUpperArms = 20 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyUpperLegs = 23 -> Kiln.VisualSlot
+Kiln.VisualSlot.BodyWaist = 18 -> Kiln.VisualSlot
+Kiln.VisualSlot.Cloak = 26 -> Kiln.VisualSlot
+Kiln.VisualSlot.EyeBrows = 9 -> Kiln.VisualSlot
+Kiln.VisualSlot.Eyes = 10 -> Kiln.VisualSlot
+Kiln.VisualSlot.Hair = 11 -> Kiln.VisualSlot
+Kiln.VisualSlot.Skin = 8 -> Kiln.VisualSlot
+Kiln.VoicePackInfo
+Kiln.VoicePackInfo.DisplayName.get -> string!
+Kiln.VoicePackInfo.Id.get -> Kiln.VoicePackRef
+Kiln.VoicePackInfo.Knowledge.get -> uint
+Kiln.VoicePackInfo.Number.get -> int
+Kiln.VoicePackInfo.Resource.get -> System.Guid
+Kiln.VoicePackRef
+Kiln.VoicePackRef.Deconstruct(out uint Value) -> void
+Kiln.VoicePackRef.DisplayName.get -> string!
+Kiln.VoicePackRef.Equals(Kiln.VoicePackRef other) -> bool
+Kiln.VoicePackRef.IsNone.get -> bool
+Kiln.VoicePackRef.Value.get -> uint
+Kiln.VoicePackRef.Value.init -> void
+Kiln.VoicePackRef.VoicePackRef() -> void
+Kiln.VoicePackRef.VoicePackRef(uint Value) -> void
+abstract Kiln.EditorRow.<Clone>$() -> Kiln.EditorRow!
+const Kiln.BodyPlaces.Capability = "visuals.body_places" -> string!
+const Kiln.BodyRegions.Capability = "visuals.body_regions" -> string!
+const Kiln.CharacterBody.DrawnCapability = "visuals.body_scale" -> string!
+const Kiln.CharacterBody.LabelsCapability = "visuals.body_labels" -> string!
+const Kiln.CharacterBody.ProportionsCapability = "visuals.body_proportions" -> string!
+const Kiln.CharacterBones.LayerCapability = "visuals.bone_layer" -> string!
+const Kiln.CharacterBones.OwnBonesCapability = "visuals.own_bones" -> string!
+const Kiln.CharacterEditor.Capability = "ui.character_editor" -> string!
+const Kiln.CharacterEditor.NativeTabsCapability = "ui.character_editor.native" -> string!
+const Kiln.CharacterEditor.OpenCapability = "ui.character_editor.open" -> string!
+const Kiln.CharacterEditor.PresetTilesCapability = "ui.character_editor.presets" -> string!
+const Kiln.CharacterEditor.PreviewCapability = "ui.character_editor.preview" -> string!
+const Kiln.CharacterEditor.PreviewPartsCapability = "visuals.preview_parts" -> string!
+const Kiln.CharacterEditor.PreviewShapeCapability = "visuals.body_preview" -> string!
+const Kiln.CharacterLook.OldPackedSize = 37 -> int
+const Kiln.CharacterLook.PackedSize = 38 -> int
+const Kiln.PropModels.Capability = "visuals.prop_model" -> string!
+const Kiln.Visuals.BodyCapability = "visuals.body" -> string!
+const Kiln.Visuals.BodyColorsCapability = "visuals.body_colors" -> string!
+const Kiln.Visuals.BodyPartsCapability = "visuals.body_parts" -> string!
+const Kiln.Visuals.HairColorsCapability = "visuals.hair_colors" -> string!
+const Kiln.Visuals.OverlayCapability = "visuals.overlay" -> string!
+override Kiln.BodyPartInfo.ToString() -> string!
+override Kiln.BodyPlaceInfo.ToString() -> string!
+override Kiln.BodyPlaceRef.GetHashCode() -> int
+override Kiln.BodyPlaceRef.ToString() -> string!
+override Kiln.BodyProportions.Equals(object? obj) -> bool
+override Kiln.BodyProportions.GetHashCode() -> int
+override Kiln.BodyProportions.ToString() -> string!
+override Kiln.BodyRegionInfo.ToString() -> string!
+override Kiln.BodyRegionRef.GetHashCode() -> int
+override Kiln.BodyRegionRef.ToString() -> string!
+override Kiln.BodyShape.Equals(object? obj) -> bool
+override Kiln.BodyShape.GetHashCode() -> int
+override Kiln.BodyShape.ToString() -> string!
+override Kiln.BoneAdjustment.Equals(object? obj) -> bool
+override Kiln.BoneAdjustment.GetHashCode() -> int
+override Kiln.BoneAdjustment.ToString() -> string!
+override Kiln.BoneClipInfo.ToString() -> string!
+override Kiln.BonePlayOptions.Equals(object? obj) -> bool
+override Kiln.BonePlayOptions.GetHashCode() -> int
+override Kiln.BonePlayOptions.ToString() -> string!
+override Kiln.BoneSetInfo.ToString() -> string!
+override Kiln.BoneSize.Equals(object? obj) -> bool
+override Kiln.BoneSize.GetHashCode() -> int
+override Kiln.BoneSize.ToString() -> string!
+override Kiln.BoneTurn.Equals(object? obj) -> bool
+override Kiln.BoneTurn.GetHashCode() -> int
+override Kiln.BoneTurn.ToString() -> string!
+override Kiln.CharacterColorInfo.ToString() -> string!
+override Kiln.CharacterColorRef.GetHashCode() -> int
+override Kiln.CharacterColorRef.ToString() -> string!
+override Kiln.CharacterEditorOpenResult.Equals(object? obj) -> bool
+override Kiln.CharacterEditorOpenResult.GetHashCode() -> int
+override Kiln.CharacterEditorOpenResult.ToString() -> string!
+override Kiln.CharacterLook.Equals(object? obj) -> bool
+override Kiln.CharacterLook.GetHashCode() -> int
+override Kiln.CharacterLook.ToString() -> string!
+override Kiln.CharacterPresetInfo.ToString() -> string!
+override Kiln.CharacterPresetRef.GetHashCode() -> int
+override Kiln.CharacterPresetRef.ToString() -> string!
+override Kiln.DrawnBone.GetHashCode() -> int
+override Kiln.EditorButtonRow.<Clone>$() -> Kiln.EditorButtonRow!
+override Kiln.EditorButtonRow.Equals(object? obj) -> bool
+override Kiln.EditorButtonRow.GetHashCode() -> int
+override Kiln.EditorButtonRow.ToString() -> string!
+override Kiln.EditorChoiceRow.<Clone>$() -> Kiln.EditorChoiceRow!
+override Kiln.EditorChoiceRow.Equals(object? obj) -> bool
+override Kiln.EditorChoiceRow.GetHashCode() -> int
+override Kiln.EditorChoiceRow.ToString() -> string!
+override Kiln.EditorImage.ToString() -> string!
+override Kiln.EditorLabelRow.<Clone>$() -> Kiln.EditorLabelRow!
+override Kiln.EditorLabelRow.Equals(object? obj) -> bool
+override Kiln.EditorLabelRow.GetHashCode() -> int
+override Kiln.EditorLabelRow.ToString() -> string!
+override Kiln.EditorRow.Equals(object? obj) -> bool
+override Kiln.EditorRow.GetHashCode() -> int
+override Kiln.EditorRow.ToString() -> string!
+override Kiln.EditorSliderRow.<Clone>$() -> Kiln.EditorSliderRow!
+override Kiln.EditorSliderRow.Equals(object? obj) -> bool
+override Kiln.EditorSliderRow.GetHashCode() -> int
+override Kiln.EditorSliderRow.ToString() -> string!
+override Kiln.EditorSwatch.Equals(object? obj) -> bool
+override Kiln.EditorSwatch.GetHashCode() -> int
+override Kiln.EditorSwatch.ToString() -> string!
+override Kiln.EditorSwatchesRow.<Clone>$() -> Kiln.EditorSwatchesRow!
+override Kiln.EditorSwatchesRow.Equals(object? obj) -> bool
+override Kiln.EditorSwatchesRow.GetHashCode() -> int
+override Kiln.EditorSwatchesRow.ToString() -> string!
+override Kiln.EditorTab.Equals(object? obj) -> bool
+override Kiln.EditorTab.GetHashCode() -> int
+override Kiln.EditorTab.ToString() -> string!
+override Kiln.EditorTabHideResult.ToString() -> string!
+override Kiln.EditorTabPlace.Equals(object? obj) -> bool
+override Kiln.EditorTabPlace.GetHashCode() -> int
+override Kiln.EditorTabPlace.ToString() -> string!
+override Kiln.EditorTabRef.Equals(object? obj) -> bool
+override Kiln.EditorTabRef.GetHashCode() -> int
+override Kiln.EditorTabRef.ToString() -> string!
+override Kiln.EditorTile.Equals(object? obj) -> bool
+override Kiln.EditorTile.GetHashCode() -> int
+override Kiln.EditorTile.ToString() -> string!
+override Kiln.EditorTilesRow.<Clone>$() -> Kiln.EditorTilesRow!
+override Kiln.EditorTilesRow.Equals(object? obj) -> bool
+override Kiln.EditorTilesRow.GetHashCode() -> int
+override Kiln.EditorTilesRow.ToString() -> string!
+override Kiln.EditorToggleRow.<Clone>$() -> Kiln.EditorToggleRow!
+override Kiln.EditorToggleRow.Equals(object? obj) -> bool
+override Kiln.EditorToggleRow.GetHashCode() -> int
+override Kiln.EditorToggleRow.ToString() -> string!
+override Kiln.HiddenRegion.GetHashCode() -> int
+override Kiln.LookItemInfo.ToString() -> string!
+override Kiln.LookItemRef.GetHashCode() -> int
+override Kiln.LookItemRef.ToString() -> string!
+override Kiln.LookUnlock.ToString() -> string!
+override Kiln.OverlayLayer.Equals(object? obj) -> bool
+override Kiln.OverlayLayer.GetHashCode() -> int
+override Kiln.OverlayLayer.ToString() -> string!
+override Kiln.OverlayState.Equals(object? obj) -> bool
+override Kiln.OverlayState.GetHashCode() -> int
+override Kiln.OverlayState.ToString() -> string!
+override Kiln.PartColors.Equals(object? obj) -> bool
+override Kiln.PartColors.GetHashCode() -> int
+override Kiln.PartColors.ToString() -> string!
+override Kiln.PlacedPart.Equals(object? obj) -> bool
+override Kiln.PlacedPart.GetHashCode() -> int
+override Kiln.PlacedPart.ToString() -> string!
+override Kiln.PlacedPartInfo.ToString() -> string!
+override Kiln.PlayerAttachment.Equals(object? obj) -> bool
+override Kiln.PlayerAttachment.GetHashCode() -> int
+override Kiln.PlayerAttachment.ToString() -> string!
+override Kiln.PlayerAttachmentState.Equals(object? obj) -> bool
+override Kiln.PlayerAttachmentState.GetHashCode() -> int
+override Kiln.PlayerAttachmentState.ToString() -> string!
+override Kiln.PlayingBoneClip.Equals(object? obj) -> bool
+override Kiln.PlayingBoneClip.GetHashCode() -> int
+override Kiln.PlayingBoneClip.ToString() -> string!
+override Kiln.SeenGear.GetHashCode() -> int
+override Kiln.SeenGear.ToString() -> string!
+override Kiln.SeenGearChangedEvent.ToString() -> string!
+override Kiln.SlotLook.Equals(object? obj) -> bool
+override Kiln.SlotLook.GetHashCode() -> int
+override Kiln.SlotLook.ToString() -> string!
+override Kiln.SpringInertia.GetHashCode() -> int
+override Kiln.SpringInfo.Equals(object? obj) -> bool
+override Kiln.SpringInfo.GetHashCode() -> int
+override Kiln.SpringInfo.ToString() -> string!
+override Kiln.StrandInfo.Equals(object? obj) -> bool
+override Kiln.StrandInfo.GetHashCode() -> int
+override Kiln.StrandInfo.ToString() -> string!
+override Kiln.VoicePackInfo.ToString() -> string!
+override Kiln.VoicePackRef.GetHashCode() -> int
+override Kiln.VoicePackRef.ToString() -> string!
+override sealed Kiln.EditorButtonRow.Equals(Kiln.EditorRow? other) -> bool
+override sealed Kiln.EditorChoiceRow.Equals(Kiln.EditorRow? other) -> bool
+override sealed Kiln.EditorLabelRow.Equals(Kiln.EditorRow? other) -> bool
+override sealed Kiln.EditorSliderRow.Equals(Kiln.EditorRow? other) -> bool
+override sealed Kiln.EditorSwatchesRow.Equals(Kiln.EditorRow? other) -> bool
+override sealed Kiln.EditorTilesRow.Equals(Kiln.EditorRow? other) -> bool
+override sealed Kiln.EditorToggleRow.Equals(Kiln.EditorRow? other) -> bool
+static Kiln.Appearance.ClientOf(Kiln.EntityId character) -> Kiln.CharacterLook?
+static Kiln.Appearance.GameLook(Kiln.EntityId character) -> Kiln.CharacterLook?
+static Kiln.Appearance.Of(Kiln.EntityId character) -> Kiln.CharacterLook?
+static Kiln.Appearance.Set(Kiln.EntityId character, Kiln.CharacterLook! look) -> bool
+static Kiln.BodyPlaceRef.implicit operator Kiln.BodyPlaceRef(string! key) -> Kiln.BodyPlaceRef
+static Kiln.BodyPlaceRef.operator !=(Kiln.BodyPlaceRef left, Kiln.BodyPlaceRef right) -> bool
+static Kiln.BodyPlaceRef.operator ==(Kiln.BodyPlaceRef left, Kiln.BodyPlaceRef right) -> bool
+static Kiln.BodyPlaces.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPlaceInfo!>!
+static Kiln.BodyPlaces.Clear(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> bool
+static Kiln.BodyPlaces.ClearAll(Kiln.EntityId character) -> bool
+static Kiln.BodyPlaces.EndTryOn(Kiln.EntityId character) -> void
+static Kiln.BodyPlaces.EndTryOnAt(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> bool
+static Kiln.BodyPlaces.Find(string! name) -> Kiln.BodyPlaceInfo?
+static Kiln.BodyPlaces.FindPart(string! name) -> Kiln.PlacedPartInfo?
+static Kiln.BodyPlaces.Of(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+static Kiln.BodyPlaces.PartsFor(Kiln.BodyPlaceRef place) -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedPartInfo!>!
+static Kiln.BodyPlaces.Set(Kiln.EntityId character, Kiln.BodyPlaceRef place, Kiln.LookItemRef part, Kiln.PartColors? colors = null) -> bool
+static Kiln.BodyPlaces.Set(Kiln.EntityId character, Kiln.BodyPlaceRef place, string! part, Kiln.PartColors? colors = null) -> bool
+static Kiln.BodyPlaces.StateOf(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> Kiln.PlacedPartState
+static Kiln.BodyPlaces.TriedOn(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart?>!
+static Kiln.BodyPlaces.TryOn(Kiln.EntityId character, Kiln.BodyPlaceRef place, Kiln.LookItemRef? part, Kiln.PartColors? colors = null) -> bool
+static Kiln.BodyProportions.operator !=(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+static Kiln.BodyProportions.operator ==(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+static Kiln.BodyRegionRef.implicit operator Kiln.BodyRegionRef(string! key) -> Kiln.BodyRegionRef
+static Kiln.BodyRegionRef.operator !=(Kiln.BodyRegionRef left, Kiln.BodyRegionRef right) -> bool
+static Kiln.BodyRegionRef.operator ==(Kiln.BodyRegionRef left, Kiln.BodyRegionRef right) -> bool
+static Kiln.BodyRegions.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyRegionInfo!>!
+static Kiln.BodyRegions.Find(string! name) -> Kiln.BodyRegionInfo?
+static Kiln.BodyRegions.HiddenOn(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.HiddenRegion>!
+static Kiln.BodyRegions.Hide(Kiln.EntityId character, Kiln.BodyRegionRef region) -> bool
+static Kiln.BodyRegions.Show(Kiln.EntityId character, Kiln.BodyRegionRef region) -> bool
+static Kiln.BodyShape.Normal.get -> Kiln.BodyShape!
+static Kiln.BodyShape.Uniform(float factor) -> Kiln.BodyShape!
+static Kiln.BodyShape.operator !=(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
+static Kiln.BodyShape.operator ==(Kiln.BodyShape? left, Kiln.BodyShape? right) -> bool
+static Kiln.BoneAdjustment.Euler(float x, float y, float z) -> Kiln.BoneAdjustment!
+static Kiln.BoneAdjustment.operator !=(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+static Kiln.BoneAdjustment.operator ==(Kiln.BoneAdjustment? left, Kiln.BoneAdjustment? right) -> bool
+static Kiln.BonePlayOptions.operator !=(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
+static Kiln.BonePlayOptions.operator ==(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
+static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
+static Kiln.BoneSize.operator ==(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
+static Kiln.BoneTurn.Euler(float x, float y, float z) -> Kiln.BoneTurn!
+static Kiln.BoneTurn.To(System.Numerics.Quaternion direction) -> Kiln.BoneTurn!
+static Kiln.BoneTurn.operator !=(Kiln.BoneTurn? left, Kiln.BoneTurn? right) -> bool
+static Kiln.BoneTurn.operator ==(Kiln.BoneTurn? left, Kiln.BoneTurn? right) -> bool
+static Kiln.CharacterBody.Of(Kiln.EntityId character) -> Kiln.BodyShape?
+static Kiln.CharacterBody.Reset(Kiln.EntityId character) -> bool
+static Kiln.CharacterBody.Set(Kiln.EntityId character, Kiln.BodyShape! shape) -> bool
+static Kiln.CharacterBones.Clear(Kiln.EntityId character, string! bone) -> bool
+static Kiln.CharacterBones.ClearAll(Kiln.EntityId character) -> void
+static Kiln.CharacterBones.Clips.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneClipInfo!>!
+static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.DrawnBone?
+static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
+static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!
+static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool
+static Kiln.CharacterBones.PlayerSpringStrength.get -> float
+static Kiln.CharacterBones.PlayerSpringStrength.set -> void
+static Kiln.CharacterBones.Playing(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.PlayingBoneClip!>!
+static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool
+static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool
+static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
+static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!
+static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
+static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+static Kiln.CharacterCatalog.AllParts.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!
+static Kiln.CharacterCatalog.BeardColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+static Kiln.CharacterCatalog.Beards.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookItemInfo!>!
+static Kiln.CharacterCatalog.Color(Kiln.CharacterColorRef id) -> Kiln.CharacterColorInfo?
+static Kiln.CharacterCatalog.EyeBrowColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+static Kiln.CharacterCatalog.EyeColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+static Kiln.CharacterCatalog.FindColor(Kiln.CharacterColorKind kind, string! name) -> Kiln.CharacterColorInfo?
+static Kiln.CharacterCatalog.FindPart(Kiln.BodyPartSlot part, string! name) -> Kiln.BodyPartInfo?
+static Kiln.CharacterCatalog.FindPart(string! name) -> Kiln.BodyPartInfo?
+static Kiln.CharacterCatalog.FindPreset(string! name) -> Kiln.CharacterPresetInfo?
+static Kiln.CharacterCatalog.FindStyle(Kiln.LookItemKind kind, string! name) -> Kiln.LookItemInfo?
+static Kiln.CharacterCatalog.FindVoice(string! name) -> Kiln.VoicePackInfo?
+static Kiln.CharacterCatalog.FromGame.get -> bool
+static Kiln.CharacterCatalog.HairColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+static Kiln.CharacterCatalog.HairStyles.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookItemInfo!>!
+static Kiln.CharacterCatalog.Nearest(Kiln.CharacterColorKind kind, Kiln.Color color) -> Kiln.CharacterColorInfo?
+static Kiln.CharacterCatalog.Part(Kiln.LookItemRef id) -> Kiln.BodyPartInfo?
+static Kiln.CharacterCatalog.Parts(Kiln.BodyPartSlot part) -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!
+static Kiln.CharacterCatalog.Preset(Kiln.CharacterPresetRef id) -> Kiln.CharacterPresetInfo?
+static Kiln.CharacterCatalog.Presets.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+static Kiln.CharacterCatalog.SkinColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+static Kiln.CharacterCatalog.Style(Kiln.LookItemRef id) -> Kiln.LookItemInfo?
+static Kiln.CharacterCatalog.Voice(Kiln.VoicePackRef id) -> Kiln.VoicePackInfo?
+static Kiln.CharacterCatalog.Voices.get -> System.Collections.Generic.IReadOnlyList<Kiln.VoicePackInfo!>!
+static Kiln.CharacterColorRef.Of(System.Guid color) -> Kiln.CharacterColorRef
+static Kiln.CharacterColorRef.operator !=(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool
+static Kiln.CharacterColorRef.operator ==(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool
+static Kiln.CharacterEditor.Available.get -> bool
+static Kiln.CharacterEditor.CanOpen.get -> bool
+static Kiln.CharacterEditor.CanOpenFor(Kiln.EntityId player) -> bool
+static Kiln.CharacterEditor.ClearHiddenTabs() -> void
+static Kiln.CharacterEditor.ClearPreview() -> void
+static Kiln.CharacterEditor.ClearTabOrder() -> void
+static Kiln.CharacterEditor.ClearTabs() -> void
+static Kiln.CharacterEditor.CurrentCharacter.get -> Kiln.CharacterKey
+static Kiln.CharacterEditor.CurrentLook.get -> Kiln.CharacterLook?
+static Kiln.CharacterEditor.CurrentMode.get -> Kiln.CharacterEditorMode
+static Kiln.CharacterEditor.CurrentName.get -> string!
+static Kiln.CharacterEditor.CurrentOpener.get -> string?
+static Kiln.CharacterEditor.HiddenTabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+static Kiln.CharacterEditor.HideTabs(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! tabs, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> Kiln.EditorTabHideResult!
+static Kiln.CharacterEditor.IsOpen.get -> bool
+static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
+static Kiln.CharacterEditor.NativeTabsAvailable.get -> bool
+static Kiln.CharacterEditor.Open(Kiln.EntityId player, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.CharacterEditorOpenResult!>!
+static Kiln.CharacterEditor.Open(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.CharacterEditorOpenResult!>!
+static Kiln.CharacterEditor.OpenUnavailableReason.get -> string!
+static Kiln.CharacterEditor.PresetTiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+static Kiln.CharacterEditor.PresetTilesAvailable.get -> bool
+static Kiln.CharacterEditor.PreviewAvailable.get -> bool
+static Kiln.CharacterEditor.PreviewPartsAvailable.get -> bool
+static Kiln.CharacterEditor.PreviewShape.get -> Kiln.BodyShape?
+static Kiln.CharacterEditor.PreviewShapeAvailable.get -> bool
+static Kiln.CharacterEditor.RemoveTab(string! tabId) -> void
+static Kiln.CharacterEditor.SetDraft(Kiln.CharacterLook! look) -> void
+static Kiln.CharacterEditor.SetPreview(Kiln.CharacterLook? look) -> void
+static Kiln.CharacterEditor.SetPreview(Kiln.VisualOverride entry) -> void
+static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void
+static Kiln.CharacterEditor.SetTab(Kiln.EditorTab! tab) -> System.IDisposable!
+static Kiln.CharacterEditor.SetTabOrder(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! order, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> System.IDisposable!
+static Kiln.CharacterEditor.TabOrder.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+static Kiln.CharacterEditorOpenResult.operator !=(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
+static Kiln.CharacterEditorOpenResult.operator ==(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
+static Kiln.CharacterLook.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.CharacterLook!
+static Kiln.CharacterLook.FromHex(string! hex) -> Kiln.CharacterLook!
+static Kiln.CharacterLook.FromPreset(Kiln.CharacterPresetRef preset) -> Kiln.CharacterLook!
+static Kiln.CharacterLook.operator !=(Kiln.CharacterLook? left, Kiln.CharacterLook? right) -> bool
+static Kiln.CharacterLook.operator ==(Kiln.CharacterLook? left, Kiln.CharacterLook? right) -> bool
+static Kiln.CharacterPresetRef.Of(System.Guid preset) -> Kiln.CharacterPresetRef
+static Kiln.CharacterPresetRef.operator !=(Kiln.CharacterPresetRef left, Kiln.CharacterPresetRef right) -> bool
+static Kiln.CharacterPresetRef.operator ==(Kiln.CharacterPresetRef left, Kiln.CharacterPresetRef right) -> bool
+static Kiln.DrawnBone.operator !=(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
+static Kiln.DrawnBone.operator ==(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
+static Kiln.EditorButtonRow.operator !=(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+static Kiln.EditorButtonRow.operator ==(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+static Kiln.EditorChoiceRow.operator !=(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+static Kiln.EditorChoiceRow.operator ==(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+static Kiln.EditorImage.FromRgba(int width, int height, System.ReadOnlySpan<byte> rgba8) -> Kiln.EditorImage!
+static Kiln.EditorImage.FromSolid(int width, int height, Kiln.Color color) -> Kiln.EditorImage!
+static Kiln.EditorLabelRow.operator !=(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool
+static Kiln.EditorLabelRow.operator ==(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool
+static Kiln.EditorRow.operator !=(Kiln.EditorRow? left, Kiln.EditorRow? right) -> bool
+static Kiln.EditorRow.operator ==(Kiln.EditorRow? left, Kiln.EditorRow? right) -> bool
+static Kiln.EditorSliderRow.operator !=(Kiln.EditorSliderRow? left, Kiln.EditorSliderRow? right) -> bool
+static Kiln.EditorSliderRow.operator ==(Kiln.EditorSliderRow? left, Kiln.EditorSliderRow? right) -> bool
+static Kiln.EditorSwatch.operator !=(Kiln.EditorSwatch? left, Kiln.EditorSwatch? right) -> bool
+static Kiln.EditorSwatch.operator ==(Kiln.EditorSwatch? left, Kiln.EditorSwatch? right) -> bool
+static Kiln.EditorSwatchesRow.operator !=(Kiln.EditorSwatchesRow? left, Kiln.EditorSwatchesRow? right) -> bool
+static Kiln.EditorSwatchesRow.operator ==(Kiln.EditorSwatchesRow? left, Kiln.EditorSwatchesRow? right) -> bool
+static Kiln.EditorTab.operator !=(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
+static Kiln.EditorTab.operator ==(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
+static Kiln.EditorTabPlace.After(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+static Kiln.EditorTabPlace.Before(Kiln.EditorTabRef! target) -> Kiln.EditorTabPlace!
+static Kiln.EditorTabPlace.First.get -> Kiln.EditorTabPlace!
+static Kiln.EditorTabPlace.Last.get -> Kiln.EditorTabPlace!
+static Kiln.EditorTabPlace.operator !=(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+static Kiln.EditorTabPlace.operator ==(Kiln.EditorTabPlace? left, Kiln.EditorTabPlace? right) -> bool
+static Kiln.EditorTabRef.Beard.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.BeardColor.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.Body.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.EyeBrows.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.Eyes.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.Hair.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.HairColor.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.Mod(string! modId, string! tabId) -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.Name.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.Skin.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.Voice.get -> Kiln.EditorTabRef!
+static Kiln.EditorTabRef.operator !=(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
+static Kiln.EditorTabRef.operator ==(Kiln.EditorTabRef? left, Kiln.EditorTabRef? right) -> bool
+static Kiln.EditorTile.operator !=(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
+static Kiln.EditorTile.operator ==(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
+static Kiln.EditorTilesRow.operator !=(Kiln.EditorTilesRow? left, Kiln.EditorTilesRow? right) -> bool
+static Kiln.EditorTilesRow.operator ==(Kiln.EditorTilesRow? left, Kiln.EditorTilesRow? right) -> bool
+static Kiln.EditorToggleRow.operator !=(Kiln.EditorToggleRow? left, Kiln.EditorToggleRow? right) -> bool
+static Kiln.EditorToggleRow.operator ==(Kiln.EditorToggleRow? left, Kiln.EditorToggleRow? right) -> bool
+static Kiln.GliderWing.Clear(Kiln.EntityId player) -> bool
+static Kiln.GliderWing.Of(Kiln.EntityId player) -> System.Numerics.Quaternion?
+static Kiln.GliderWing.Set(Kiln.EntityId player, System.Numerics.Quaternion rotation) -> bool
+static Kiln.HiddenRegion.operator !=(Kiln.HiddenRegion left, Kiln.HiddenRegion right) -> bool
+static Kiln.HiddenRegion.operator ==(Kiln.HiddenRegion left, Kiln.HiddenRegion right) -> bool
+static Kiln.LookItemRef.implicit operator Kiln.ItemId(Kiln.LookItemRef style) -> Kiln.ItemId
+static Kiln.LookItemRef.implicit operator Kiln.LookItemRef(Kiln.ItemId item) -> Kiln.LookItemRef
+static Kiln.LookItemRef.operator !=(Kiln.LookItemRef left, Kiln.LookItemRef right) -> bool
+static Kiln.LookItemRef.operator ==(Kiln.LookItemRef left, Kiln.LookItemRef right) -> bool
+static Kiln.LookUnlock.Always.get -> Kiln.LookUnlock!
+static Kiln.LookUnlock.Knowledge(string! name) -> Kiln.LookUnlock!
+static Kiln.LookUnlock.ModOnly.get -> Kiln.LookUnlock!
+static Kiln.LookUnlock.When(System.Func<Kiln.EntityId, bool>! test, string? displayName = null) -> Kiln.LookUnlock!
+static Kiln.OverlayLayer.operator !=(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
+static Kiln.OverlayLayer.operator ==(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
+static Kiln.OverlayState.operator !=(Kiln.OverlayState? left, Kiln.OverlayState? right) -> bool
+static Kiln.OverlayState.operator ==(Kiln.OverlayState? left, Kiln.OverlayState? right) -> bool
+static Kiln.PartColors.operator !=(Kiln.PartColors? left, Kiln.PartColors? right) -> bool
+static Kiln.PartColors.operator ==(Kiln.PartColors? left, Kiln.PartColors? right) -> bool
+static Kiln.PlacedPart.operator !=(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
+static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
+static Kiln.PlayerAttachment.operator !=(Kiln.PlayerAttachment? left, Kiln.PlayerAttachment? right) -> bool
+static Kiln.PlayerAttachment.operator ==(Kiln.PlayerAttachment? left, Kiln.PlayerAttachment? right) -> bool
+static Kiln.PlayerAttachmentState.operator !=(Kiln.PlayerAttachmentState? left, Kiln.PlayerAttachmentState? right) -> bool
+static Kiln.PlayerAttachmentState.operator ==(Kiln.PlayerAttachmentState? left, Kiln.PlayerAttachmentState? right) -> bool
+static Kiln.PlayerAttachments.Clear(Kiln.EntityId player, string! place) -> bool
+static Kiln.PlayerAttachments.EndTryOn(Kiln.EntityId player, string! place) -> bool
+static Kiln.PlayerAttachments.Of(Kiln.EntityId player, string! place) -> Kiln.PlayerAttachmentState?
+static Kiln.PlayerAttachments.Set(Kiln.EntityId player, string! place, Kiln.PlayerAttachment! attachment) -> bool
+static Kiln.PlayerAttachments.Shown(Kiln.EntityId player, string! place) -> Kiln.PlayerAttachmentState?
+static Kiln.PlayerAttachments.TryOn(Kiln.EntityId player, string! place, Kiln.PlayerAttachment! attachment) -> bool
+static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+static Kiln.PropModelStates.DisplayName(Kiln.PropModelState state) -> string!
+static Kiln.PropModels.Available.get -> bool
+static Kiln.PropModels.Set(Kiln.EntityId piece, Kiln.GameModelRef model) -> void
+static Kiln.PropModels.TryGet(Kiln.EntityId piece, out Kiln.PropModelInfo info) -> bool
+static Kiln.SeenGear.operator !=(Kiln.SeenGear left, Kiln.SeenGear right) -> bool
+static Kiln.SeenGear.operator ==(Kiln.SeenGear left, Kiln.SeenGear right) -> bool
+static Kiln.SeenGearStateNames.DisplayName(this Kiln.SeenGearState state) -> string!
+static Kiln.SlotLook.operator !=(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
+static Kiln.SlotLook.operator ==(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
+static Kiln.SpringInertia.implicit operator Kiln.SpringInertia(double all) -> Kiln.SpringInertia
+static Kiln.SpringInertia.operator !=(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
+static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
+static Kiln.Visuals.AddCloakSlot() -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.AddGliderSlot() -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.BodyAvailable.get -> bool
+static Kiln.Visuals.BodyPartsAvailable.get -> bool
+static Kiln.Visuals.ClearInvisibleOutline(Kiln.EntityId player) -> bool
+static Kiln.Visuals.ClearItemTint(Kiln.ItemInstanceRef item) -> bool
+static Kiln.Visuals.ClearLocalOverlayPreview(string! key = "") -> void
+static Kiln.Visuals.ClearOverlay(Kiln.EntityId entity, string! key = "", float fadeTime = 0) -> bool
+static Kiln.Visuals.ClearOverlays(Kiln.EntityId entity, float fadeTime = 0) -> bool
+static Kiln.Visuals.ClearSlotLook(Kiln.ExtraEquipmentSlot! slot) -> bool
+static Kiln.Visuals.CloakSlot.get -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.GliderSlot.get -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.InvisibleOutlineOf(Kiln.EntityId player) -> Kiln.Color?
+static Kiln.Visuals.ItemDyeChannels(Kiln.ItemId item) -> int?
+static Kiln.Visuals.ItemTint(Kiln.ItemInstanceRef item) -> Kiln.Color?
+static Kiln.Visuals.LocalOverlayPreview(string! key = "") -> Kiln.OverlayLayer?
+static Kiln.Visuals.OverlayAvailable.get -> bool
+static Kiln.Visuals.OverlayOf(Kiln.EntityId entity, string! key = "") -> Kiln.OverlayState?
+static Kiln.Visuals.OverlaysChanged -> System.Action<Kiln.EntityId>?
+static Kiln.Visuals.OverlaysOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.OverlayState!>!
+static Kiln.Visuals.Seen(Kiln.EntityId player, Kiln.VisualSlot slot) -> Kiln.SeenGear
+static Kiln.Visuals.SetInvisibleOutline(Kiln.EntityId player, Kiln.Color tint) -> void
+static Kiln.Visuals.SetItemDye(Kiln.ItemInstanceRef item, int channel, Kiln.Color color) -> Kiln.ItemDyeResult
+static Kiln.Visuals.SetItemTint(Kiln.ItemInstanceRef item, Kiln.Color tint) -> void
+static Kiln.Visuals.SetLocalOverlayPreview(Kiln.OverlayLayer! layer) -> void
+static Kiln.Visuals.SetOverlay(Kiln.EntityId entity, Kiln.OverlayLayer! layer) -> void
+static Kiln.Visuals.SetSlotLook(Kiln.ExtraEquipmentSlot! slot, Kiln.VisualSlot shown, Kiln.VisualOverrideFlags flags = Kiln.VisualOverrideFlags.None) -> void
+static Kiln.Visuals.SlotLookOf(Kiln.ExtraEquipmentSlot! slot) -> Kiln.SlotLook?
+static Kiln.Visuals.SlotLooks.get -> System.Collections.Generic.IReadOnlyList<Kiln.SlotLook!>!
+static Kiln.VoicePackRef.Of(System.Guid voicePack) -> Kiln.VoicePackRef
+static Kiln.VoicePackRef.operator !=(Kiln.VoicePackRef left, Kiln.VoicePackRef right) -> bool
+static Kiln.VoicePackRef.operator ==(Kiln.VoicePackRef left, Kiln.VoicePackRef right) -> bool
+static readonly Kiln.CharacterColorRef.None -> Kiln.CharacterColorRef
+static readonly Kiln.CharacterPresetRef.None -> Kiln.CharacterPresetRef
+static readonly Kiln.LookItemRef.None -> Kiln.LookItemRef
+static readonly Kiln.VoicePackRef.None -> Kiln.VoicePackRef
+virtual Kiln.EditorRow.EqualityContract.get -> System.Type!
+virtual Kiln.EditorRow.Equals(Kiln.EditorRow? other) -> bool
+virtual Kiln.EditorRow.PrintMembers(System.Text.StringBuilder! builder) -> bool
+~override Kiln.BodyPlaceRef.Equals(object obj) -> bool
+~override Kiln.BodyRegionRef.Equals(object obj) -> bool
+~override Kiln.CharacterColorRef.Equals(object obj) -> bool
+~override Kiln.CharacterPresetRef.Equals(object obj) -> bool
+~override Kiln.DrawnBone.Equals(object obj) -> bool
+~override Kiln.DrawnBone.ToString() -> string
+~override Kiln.HiddenRegion.Equals(object obj) -> bool
+~override Kiln.HiddenRegion.ToString() -> string
+~override Kiln.LookItemRef.Equals(object obj) -> bool
+~override Kiln.SeenGear.Equals(object obj) -> bool
+~override Kiln.SpringInertia.Equals(object obj) -> bool
+~override Kiln.SpringInertia.ToString() -> string
+~override Kiln.VoicePackRef.Equals(object obj) -> bool

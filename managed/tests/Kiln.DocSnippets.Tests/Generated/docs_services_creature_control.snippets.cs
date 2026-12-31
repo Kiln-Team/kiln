@@ -7,7 +7,7 @@ namespace DocSnippets.docs_services_creature_control_3
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 192 "docs/kiln/services/creature-control.md"
+#line 195 "docs/kiln/services/creature-control.md"
 
 
 static GroundDriveResult TurnOnTheSpot(ControlLeaseSnapshot authority, Vector2 facing)
@@ -28,7 +28,7 @@ namespace DocSnippets.docs_services_creature_control_5
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 408 "docs/kiln/services/creature-control.md"
+#line 413 "docs/kiln/services/creature-control.md"
 
 
 private float _heading;   // radians
@@ -51,7 +51,7 @@ namespace DocSnippets.docs_services_creature_control_6
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 501 "docs/kiln/services/creature-control.md"
+#line 506 "docs/kiln/services/creature-control.md"
 
 
 // A slim body from 1 to 3 m up. A ledge more than 0.3 m above the feet doesn't hold it.

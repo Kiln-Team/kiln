@@ -98,6 +98,10 @@ public sealed class ZoneHandle : IDisposable
 
     /// <summary>Removes the zone. Calling it again does nothing.</summary>
     public void Dispose() => Gameplay.RemoveZone(this);
+
+    /// <summary>A handle that never was registered (a late call): inactive; Update and Dispose do nothing.</summary>
+    internal bool Inert { get; private init; }
+    internal static ZoneHandle Never(ProtectionZone zone) => new(0, zone, null) { Active = false, Inert = true };
 }
 
 /// <summary>A recipe of the game's recipe registry. Inputs with item 0 are category inputs ("any wood").</summary>
@@ -232,28 +236,32 @@ public static unsafe partial class Gameplay
     /// The zone is not stored and no deny bits are silently removed.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.gameplay")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ZoneHandle Protect(ProtectionZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
+        const string api = "Gameplay.Protect";
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod)) return ZoneHandle.Never(zone);
         var t = Require();
         Services.RequireTickThread("Gameplay.Protect");
         CheckZoneParts(zone, "Gameplay.Protect");
+        if (mod is not null && ModContext.LateCall(api, mod)) return ZoneHandle.Never(zone);
         var ids = new uint[1];
         var rc = WithNative(zone, z =>
         {
-            fixed (uint* pid = ids) return t->ZoneAdd(Services.CallerOwner, z, pid);
+            fixed (uint* pid = ids) return t->ZoneAdd(mod?.Owner ?? 0, z, pid);
         });
         var id = ids[0];
         CheckBuildProtection(rc, zone);
         if (rc != Ok) throw new ArgumentException($"Gameplay.Protect: the zone was refused (kiln error {rc})", nameof(zone));
         if (zone.Kinds != InteractionKinds.All) ApplyZoneKinds(id, zone);
-        var owner = ModContext.CurrentMod;
-        var h = new ZoneHandle(id, zone, owner);
+        var h = new ZoneHandle(id, zone, mod);
         lock (Gate)
         {
             ZonesById[id] = h;
-            if (owner != null && Watched.Add(owner)) owner.Retiring += () => Retire(owner);
+            if (mod is null || Watch(mod)) return h;
         }
+        RemoveZone(h);  // it unloaded meanwhile
         return h;
     }
 
@@ -343,6 +351,7 @@ public static unsafe partial class Gameplay
     internal static void UpdateZone(ZoneHandle h, ProtectionZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
+        if (h.Inert) return;
         var t = Require();
         Services.RequireTickThread("ZoneHandle.Update");
         if (!h.Active) throw new ObjectDisposedException(nameof(ZoneHandle));
@@ -389,6 +398,15 @@ public static unsafe partial class Gameplay
         if (t != null) t->ZoneRemove(h.Id);
     }
 
+    // Under Gate. Never adds a gone mod: its cleanup would never run, and the set would keep it.
+    private static bool Watch(ModContext mod)
+    {
+        if (Watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        Watched.Add(mod);
+        return true;
+    }
+
     private static void Retire(ModContext mod)
     {
         List<ZoneHandle> drop;
@@ -420,8 +438,11 @@ public static unsafe partial class Gameplay
     /// <seealso cref="NaturalSpawnEvent.Replaced"/>
     [AnyThread]
     [RequiresCapability("gameplay.spawn_replace")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable ReplaceNaturalSpawns(Guid from, Guid to, double chance = 1)
     {
+        const string api = "Gameplay.ReplaceNaturalSpawns";
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod)) return NeverAdded.Instance;
         if (chance is < 0 or > 1 || double.IsNaN(chance)) throw new ArgumentOutOfRangeException(nameof(chance));
         var t = Require();
         var set = GameplayNative.SpawnReplace(t);
@@ -430,8 +451,14 @@ public static unsafe partial class Gameplay
             Rows.Ensure();
             throw ServiceCaps.Unavailable(Caps.SpawnReplace, "Gameplay.ReplaceNaturalSpawns: this kiln.gameplay has no spawn replacement");
         }
-        var owner = Services.CallerOwner;
-        var mod = ModContext.CurrentMod;
+        if (mod is not null && ModContext.LateCall(api, mod)) return NeverAdded.Instance;
+        var owner = mod?.Owner ?? 0;
+        if (mod is not null)
+        {
+            bool watched;  // before the rule is set: its unload's clear takes it
+            lock (Gate) watched = Watch(mod);
+            if (!watched) return NeverAdded.Instance;
+        }
         Span<byte> f = stackalloc byte[16], tg = stackalloc byte[16];
         from.TryWriteBytes(f);
         to.TryWriteBytes(tg);
@@ -444,8 +471,16 @@ public static unsafe partial class Gameplay
             Rows.Ensure();
             throw ServiceCaps.Unavailable(Caps.SpawnReplace, $"Gameplay.ReplaceNaturalSpawns: refused (kiln error {rc})");
         }
-        if (mod != null) lock (Gate) if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
-        return new SpawnReplacement(owner, from, to);
+        var rule = new SpawnReplacement(owner, from, to);
+        if (mod is { Gone: true }) rule.Dispose();  // it unloaded meanwhile
+        return rule;
+    }
+
+    /// <summary>What a late call gets back: nothing was added, so disposing it does nothing.</summary>
+    private sealed class NeverAdded : IDisposable
+    {
+        public static readonly NeverAdded Instance = new();
+        public void Dispose() { }
     }
 
     private sealed class SpawnReplacement(ulong owner, Guid from, Guid to) : IDisposable
@@ -506,22 +541,25 @@ public static unsafe partial class Gameplay
 
     private static readonly List<EntityWatch> EntityWatches = new();
     private static uint _entityFilter = uint.MaxValue;  // last value sent to the native service
+    private static uint _entityEvents;                  // the part of it the mods' events are for (the rest: EntitySeen)
 
     /// <summary>Which entities <see cref="EntityJoinLevelEvent"/> / <see cref="EntityLeaveLevelEvent"/> report: the
     /// union of every mod's requests (<see cref="EntityCategories.Default"/> while subscribers exist and nobody asked).
     /// Dispose the handle (or unload the mod) to drop the request. Any thread.</summary>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable WatchEntities(EntityCategories categories)
     {
+        const string api = "Gameplay.WatchEntities";
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod)) return NeverAdded.Instance;
         EnsureListener();
         if ((categories & EntityCategories.All) != 0 && PrepareHookEvents(16) is { } why)
             throw ServiceCaps.Unavailable("gameplay.entities_hooks",why);
-        var mod = ModContext.CurrentMod;
+        if (mod is not null && ModContext.LateCall(api, mod)) return NeverAdded.Instance;
         var w = new EntityWatch(categories & EntityCategories.All, mod);
         lock (Gate)
         {
-            EntityWatches.Add(w);
-            if (mod != null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+            if (mod is null || Watch(mod)) EntityWatches.Add(w);
         }
         return w;
     }
@@ -553,6 +591,8 @@ public static unsafe partial class Gameplay
                 if (EntityWatches.Count == 0) want = (uint)EntityCategories.Default;
             }
         }
+        _entityEvents = want;
+        want |= (uint)EntitySeen.Wanted;
         if (want == _entityFilter) return;
         var f = GameplayNative.EntityFilter(GameplayNative.T);
         if (f == null) return;
@@ -764,8 +804,9 @@ public static unsafe partial class Gameplay
         if (Events.HasSubscribers<TeleportEvent>()) m |= GameplayNative.Mask(GameplayNative.Teleport);
         if (Events.HasSubscribers<TeleportedEvent>()) m |= GameplayNative.Mask(GameplayNative.Teleported);
         if (Events.HasSubscribers<NaturalSpawnEvent>()) m |= GameplayNative.Mask(GameplayNative.Spawn);
-        if (Events.HasSubscribers<EntityJoinLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityJoined);
-        if (Events.HasSubscribers<EntityLeaveLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityLeft);
+        var seen = EntitySeen.Wanted != EntityCategories.None;
+        if (seen || Events.HasSubscribers<EntityJoinLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityJoined);
+        if (seen || Events.HasSubscribers<EntityLeaveLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityLeft);
         if (Events.HasSubscribers<ItemTossEvent>()) m |= GameplayNative.Mask(GameplayNative.Discard);
         if (Events.HasSubscribers<ContainerTransferEvent>()) m |= GameplayNative.Mask(GameplayNative.Transfer);
         if (Events.HasSubscribers<ContainerActionEvent>()) m |= GameplayNative.Mask(GameplayNative.ContainerOp);
@@ -818,6 +859,11 @@ public static unsafe partial class Gameplay
         var kind = v2 ? (InteractionKinds)e->HostKind : InteractionKinds.None;
         var obj = v2 ? e->Object : 0u;
         if (e->Kind == GameplayNative.Interacted && e->Op == 1) Offers.OnAccepted(e->Actor, e->Target, e->Id);
+        if (e->Kind is GameplayNative.EntityJoined or GameplayNative.EntityLeft && EntitySeen.Wanted != EntityCategories.None)
+        {
+            EntitySeen.Tell(e->Kind == GameplayNative.EntityJoined, new EntityId(e->Actor), GuidOf(e), (EntityCategories)e->Op);
+            if ((e->Op & _entityEvents) == 0) return GameplayNative.Keep;  // no mod asked for this category
+        }
         switch (e->Kind)
         {
             case GameplayNative.Craft when Events.HasSubscribers<CraftEvent>():
@@ -894,6 +940,8 @@ public static unsafe partial class Gameplay
                     Outcome = e->Result > 0 ? BuildOutcome.Done : e->Result == 0 ? BuildOutcome.RefusedByGame
                         : obj != 0 ? BuildOutcome.DeniedByObject : BuildOutcome.DeniedByZone,
                     DeniedByZone = e->Zone,
+                    NativeBox = e->Size >= GameplayNative.EventSizeV3 && e->BoxKind == GameplayNative.BoxContains
+                        ? new BuildChangeBox(e->BoxMin.ToPosition(), e->BoxMax.ToPosition(), false) : null,
                 });
                 return GameplayNative.Keep;
             case GameplayNative.Teleport when Events.HasSubscribers<TeleportEvent>():

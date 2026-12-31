@@ -1,21 +1,23 @@
 // Update notices for installed mods, shared by the Catalog page and the main screen's mod list: one result set
 // (api/updates.ts, the updates_check command and its kiln://mod-updates event) in one query. A notice is words and an
 // "open page" link; nothing here downloads, installs or switches a mod. Also the dialog where a player sets, confirms
-// or removes a mod's update source, and the daily check (Settings, off by default).
+// or removes a mod's update source, and the checks nobody starts (daily: Settings, off by default; hourly while automatic updates are on).
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import * as api from "../api/commands";
 import type { ModRow } from "./mods";
 import type { ModKind } from "../api/commands";
-import { useGame, useGameStatus, useNexusEnabled, useSettings } from "../api/hooks";
+import { useDistribution, useGame, useGameStatus, useNexusEnabled, useSettings } from "../api/hooks";
 import * as nx from "../api/nexus";
 import * as up from "../api/updates";
 import type { CheckReport, ModUpdateStatus, UpdatesRequest, UpdatesSpec } from "../api/updates";
 import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextInput, errorText, fmtAgo, toast, useTasks } from "../ui";
 import { t, useT } from "../i18n";
 import { openCrucibleUpdate } from "./CrucibleUpdate";
+import { afterCheck, foundDetail, siteName, useAutomaticSettings, whereHint } from "../modInstall";
 import { COOK_AHEAD } from "./cookAhead";
+import { keepRhythm } from "./updateRhythm";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
 
@@ -83,14 +85,20 @@ export function uncheckedCount(r: CheckReport): number {
   return r.mods.filter((m) => m.state === "unknown" && (m.stale || m.reason !== "same_version_unbound")).length;
 }
 
-/** "Check for updates": asks the providers now and says what came back. */
-export async function checkNow(qc: QueryClient) {
+/** "Check for updates": asks the providers now and says what came back. `again`: "Check again" beside these mods
+ *  (`<kind>/<id>`): they are asked about although an answer, or a failure, is remembered, and the message is about them. */
+export async function checkNow(qc: QueryClient, again?: string[]) {
   try {
-    const r = await checkModUpdates(qc, {});
-    const n = r.mods.filter(up.hasUpdate).length;
-    const unknown = uncheckedCount(r);
-    if (n) toast.info(t("shell.modUpdates.found", { count: n }), t("shell.modUpdates.foundDetail"));
-    else toast.ok(t("shell.modUpdates.none"), unknown ? t("shell.modUpdates.unchecked", { count: unknown }) : undefined);
+    const all = await checkModUpdates(qc, again ? { refresh: true, mods: again } : {});
+    const r = again ? { ...all, mods: all.mods.filter((m) => again.includes(`${m.libraryRef.kind}/${m.libraryRef.id}`)) } : all;
+    // what this check learned: an update that is only remembered, as its source did not answer now, was not checked
+    const n = r.mods.filter((m) => up.hasUpdate(m) && !m.stale).length;
+    const unknown = uncheckedCount(r) + r.mods.filter((m) => up.hasUpdate(m) && m.stale).length;
+    const unchecked = t("shell.modUpdates.unchecked", { count: unknown });
+    if (n) toast.info(t("shell.modUpdates.found", { count: n }), unknown ? `${foundDetail()} ${unchecked}` : foundDetail());
+    // nobody answered: "No updates found" would be a guess
+    else if (unknown && unknown === r.mods.filter((m) => m.source && m.state !== "disabled").length) toast.info(t("shell.modUpdates.checkFailed"), unchecked);
+    else toast.ok(t("shell.modUpdates.none"), unknown ? unchecked : undefined);
   } catch (e) { toast.error(e, t("shell.modUpdates.checkFailed")); }
 }
 
@@ -107,11 +115,13 @@ export const noticeable = (s: ModUpdateStatus | undefined, installed?: string): 
 export const availableUpdate = (s: ModUpdateStatus | undefined, installed?: string): s is ModUpdateStatus =>
   noticeable(s, installed) && up.hasUpdate(s);
 
-/** Count real offers once per library entry, including paired companions. */
-export function countAvailableUpdates(rows: readonly ModRow[], report?: CheckReport): number {
+/** Count real offers once per library entry, including paired companions. `offered`: a build that installs updates
+ *  says which of the profile's mods can take one now (not a pinned one, not one that stays with its modpack). */
+export function countAvailableUpdates(rows: readonly ModRow[], report?: CheckReport, offered?: (row: ModRow) => boolean): number {
   if (!report) return 0;
   const byKey = new Map(report.mods.map((s) => [`${s.libraryRef.kind}/${s.libraryRef.id}`, s]));
-  return rows.filter((r) => r.lib && availableUpdate(byKey.get(r.key), r.entry?.version)).length;
+  return rows.filter((r) => r.lib && (offered && r.entry ? offered(r)
+    : availableUpdate(byKey.get(r.key), r.entry?.version))).length;
 }
 
 /** Whether an update is still something for the row's copy. Only where the status counts in the Library's versions
@@ -195,6 +205,7 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
   // shown above (state and source rows) and stays saved; the form starts at GitHub for a new choice.
   const nexusEnabled = useNexusEnabled();
   const savedNexusOff = !nexusEnabled && status?.source?.provider === "nexus";
+  const dist = useDistribution();
   const [provider, setProvider] = useState<"github" | "nexus">("github");
   const [repository, setRepository] = useState("");
   const [tagPattern, setTagPattern] = useState("");
@@ -261,12 +272,12 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
             [t("shell.modUpdates.state"), <span key="s"><Badge tone={words.tone}>{words.word}</Badge> <span className="k-hint">{words.detail}</span></span>],
             [t("shell.modUpdates.installed"), status.installedVersion],
             status.candidateVersion && [t("shell.modUpdates.published"), status.candidateVersion],
-            [t("shell.modUpdates.source"), status.source?.provider === "crucible" ? (status.source.crucible ? up.crucibleFromWords(status.source.crucible) : status.source.destination) : status.source ? t("shell.modUpdates.sourceValue", {
+            [t("shell.modUpdates.source"), (status.source && siteName(status.source)) ?? (status.source?.provider === "crucible" ? (status.source.crucible ? up.crucibleFromWords(status.source.crucible) : status.source.destination) : status.source ? t("shell.modUpdates.sourceValue", {
               provider: status.source.provider === "github" ? "GitHub" : "Nexus Mods",
               destination: status.source.destination,
               origin: status.source.origin === "manual" ? t("shell.modUpdates.originManual") : status.source.origin === "receipt" ? t("shell.modUpdates.originReceipt") : t("shell.modUpdates.originManifest"),
               auth: status.source.authenticated ? t("shell.modUpdates.withAccount") : t("shell.modUpdates.anonymous"),
-            }) : t("shell.modUpdates.noSource")],
+            }) : t("shell.modUpdates.noSource"))],
             status.checkedAt && [t("shell.modUpdates.lastAnswer"), fmtAgo(status.checkedAt)],
           ]} />
         )}
@@ -289,7 +300,7 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
         {error && <Banner tone="err" title={t("shell.modUpdates.notSaved")}>{error}</Banner>}
         {savedNexusOff && status.source && <Banner tone="info" title={t("shell.modUpdates.nexusOff")}>{t("shell.modUpdates.nexusOffBody", { destination: status.source.destination })}</Banner>}
         {loading ? <Skeleton lines={4} /> : <>
-        <Field label={t("shell.modUpdates.where")} htmlFor="us-provider" hint={t("shell.modUpdates.whereHint")}>
+        <Field label={t("shell.modUpdates.where")} htmlFor="us-provider" hint={whereHint(dist)}>
           <Select id="us-provider" value={chosen} onChange={(v) => { setProvider(v as "github" | "nexus"); setConflict(null); }} options={providers} />
         </Field>
         {chosen === "github" ? (
@@ -311,15 +322,26 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
   );
 }
 
-/** Mounted once in the shell: keeps the shared result in step with the backend's event, and runs the daily check
- *  when Settings asks for it (off by default): a while after the start, then about once a day, and only while the
- *  launcher is idle (no task running, the game not running). */
+/** Whether a check nobody started may run: no game, no task, no other such check. */
+let checking = false;
+const idle = (running: boolean) => !running && !checking
+  && !Object.values(useTasks.getState().tasks).some((task) => task.kind !== COOK_AHEAD && (task.state === "queued" || task.state === "running"));
+
+/** Mounted once in the shell: keeps the shared result in step with the backend's event, and runs the checks nobody
+ *  starts, only while the launcher is idle (no task running, the game not running):
+ *  the daily one of every source, when Settings asks for it (off by default) or automatic updates are on: a while after
+ *  the start, then about once a day; and while automatic updates are on the hourly one (./updateRhythm.ts) of the
+ *  sources they install from, the site and GitHub. Nexus Mods and Crucible are asked by the daily one only. */
 export function ModUpdatesWatcher() {
   const qc = useQueryClient();
   const settings = useSettings();
   const { game } = useGame();
   const running = useGameStatus(game?.id).data?.running === true;
-  const daily = settings.data?.modUpdatesDaily === true;
+  // (a server on this PC has a switch of its own)
+  const choices = useAutomaticSettings().data?.choices;
+  const automatic = choices?.automatic === true || !!choices?.servers?.length;
+  const daily = settings.data?.modUpdatesDaily === true || automatic;
+  const gameId = game?.id;
   useEffect(() => {
     let live = true;
     let off: (() => void) | undefined;
@@ -332,14 +354,29 @@ export function ModUpdatesWatcher() {
     if (!daily) return;
     const test = (window as unknown as { __kilnDailyMs?: number }).__kilnDailyMs;
     let timer: ReturnType<typeof setTimeout>;
-    const idle = () => !running && !Object.values(useTasks.getState().tasks).some((task) => task.kind !== COOK_AHEAD && (task.state === "queued" || task.state === "running"));
     const tick = () => {
-      if (!idle()) { timer = setTimeout(tick, test ?? up.dailyDelay("busy", 0)); return; }
-      void checkModUpdates(qc, { automatic: true }).catch(() => {});
+      if (!idle(running)) { timer = setTimeout(tick, test ?? up.dailyDelay("busy", 0)); return; }
+      checking = true;
+      void checkModUpdates(qc, { automatic: true }).then(() => (automatic && gameId ? afterCheck(qc, gameId) : undefined))
+        .catch(() => {}).finally(() => { checking = false; });
       timer = setTimeout(tick, up.dailyDelay("next", Math.random()));
     };
     timer = setTimeout(tick, test ?? up.dailyDelay("first", Math.random()));
     return () => clearTimeout(timer);
-  }, [daily, running, qc]);
+  }, [daily, automatic, gameId, running, qc]);
+  useEffect(() => {
+    if (!automatic || !gameId || running) return;
+    return keepRhythm({
+      idle: () => idle(false),
+      run: async () => {
+        checking = true;
+        try {
+          await checkModUpdates(qc, { automatic: true, providers: ["catalog", "github"] });
+          return await afterCheck(qc, gameId);
+        } finally { checking = false; }
+      },
+      test: (window as unknown as { __kilnDailyMs?: number }).__kilnDailyMs,
+    });
+  }, [automatic, gameId, running, qc]);
   return null;
 }

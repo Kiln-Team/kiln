@@ -259,7 +259,7 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
         }
     }
     let mut out = Vec::new();
-    let recipe = read_jsonc(tree, "assets/cook.json", MAX_BLOCKS);
+    let recipe = read_jsonc(tree, "assets/cook.json", MAX_RECIPE);
     // the recipe first, from its end: a step that names the same file as a block or an earlier step wins in the cook (cook/recipe.py)
     for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten().rev() {
         match step.get("op").and_then(Value::as_str) {
@@ -311,7 +311,7 @@ fn bone_set_models(tree: &ModTree) -> HashMap<String, String> {
             }
         }
     }
-    let recipe = read_jsonc(tree, "assets/cook.json", MAX_BLOCKS);
+    let recipe = read_jsonc(tree, "assets/cook.json", MAX_RECIPE);
     for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten() {
         let text = |k: &str| step.get(k).and_then(Value::as_str);
         if let (Some("boneSet"), Some(name), Some(m)) = (text("op"), text("name"), text("model")) {
@@ -414,18 +414,17 @@ impl<'a> Models<'a> {
         // a look that wears another look's file in its own way has a model of its own: whichever does, the block report says it
         let mut own_looks: HashMap<String, NamedModel> = HashMap::new();
         for (name, attach, mats, bones, look) in &named {
-            if let (Some(look), Some(file)) = (look, lower.get(&name.to_ascii_lowercase())) {
+            let key = name.to_ascii_lowercase();
+            if let (Some(look), Some(file)) = (look, lower.get(&key)) {
                 let guid = derive_guid(mod_id, "model", &format!("{name}-look-{look}"));
-                if let Some(Some(set)) = bones {
+                // Hash what was written. The cook takes omitted fields from the file's plain model.
+                if let Some(set) = bones.as_ref().and_then(Option::as_ref).or_else(|| bone_hints.get(&key).and_then(Option::as_ref)) {
                     boned.entry(guid.clone()).or_insert_with(|| set.clone());
                 }
-                // Hash what was written. The cook takes omitted fields from the file's plain model.
-                let key = name.to_ascii_lowercase();
                 let at = attach.clone().or_else(|| hints.get(&key).cloned());
                 let mapping = mats.clone().filter(|m| !m.is_empty()).or_else(|| mat_hints.get(&key).cloned()).or_else(|| mats.clone());
                 own_looks.entry(guid).or_insert_with(|| (file.clone(), at, mapping));
             }
-            let key = name.to_ascii_lowercase();
             if let Some(a) = attach {
                 if !bone_hints.contains_key(&key) {
                     hints.entry(key.clone()).or_insert_with(|| a.clone());
@@ -670,8 +669,10 @@ fn names(v: Option<&Value>) -> Option<Value> {
 
 /// Kiln.Visuals' table of the game's looks (`kind  number  id  knowledge  debugName` rows).
 const TABLE: &str = include_str!("../../../../managed/services/Kiln.Visuals/Data/character-looks.tsv");
-/// The largest `blocks/*.json` and `kiln.mod.json` read, and the largest entry DLL looked into.
+/// The largest `blocks/*.json` and `kiln.mod.json` read, the largest `assets/cook.json` recipe read,
+/// and the largest entry DLL looked into.
 const MAX_BLOCKS: u64 = 4 << 20;
+const MAX_RECIPE: u64 = 32 << 20;
 const MAX_DLL: u64 = 64 << 20;
 /// The largest preview picture copied.
 const MAX_PICTURE: u64 = 8 << 20;
@@ -1645,7 +1646,7 @@ mod tests {
         let id = "two-looks";
         let dir = root.join("mods").join(id);
         let (red, blue) = ("00000000-0000-0000-0000-00000000b0d1", "00000000-0000-0000-0000-00000000fac3");
-        for name in ["hat", "cap"] {
+        for name in ["hat", "cap", "rig"] {
             put(&dir.join(format!("models/{name}.glb")), &glb(&json!({ "asset": { "version": "2.0" } })));
         }
         let look = |file: &str, m: &str, attach: &str| json!({ "model": file, "attach": attach, "materials": { "*": m } });
@@ -1657,7 +1658,10 @@ mod tests {
         }} }}"#, look("models/hat.glb", red, "Head"), look("models/hat.glb", blue, "Hips"));
         put(&dir.join("blocks/hats.json"), format!("\u{feff}{blocks}").as_bytes());
         let step = |m: &str| json!({ "op": "worn", "model": "models/cap.glb", "attach": "Head", "materials": { "*": m } });
-        put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({ "format": 1, "steps": [step(red), step(blue)] })).unwrap().as_slice());
+        let mut last = step(blue);
+        last["bones"] = json!("cap");
+        let rig = json!({ "op": "boneSet", "name": "cap", "model": "models/rig.glb" });
+        put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({ "format": 1, "steps": [rig, step(red), last] })).unwrap().as_slice());
         let own = |file: &str, look: &Value| derive_guid(id, "model", &format!("{file}-look-{}", look_key(look, true).unwrap()));
         let plain = |file: &str| derive_guid(id, "model", file);
         let hat_b = own("models/hat", &look("", blue, "Hips"));
@@ -1677,6 +1681,10 @@ mod tests {
             assert_eq!((&model(k)["materials"], &model(k)["attach"]), (&json!({ "*": m }), &json!(attach)), "{k}");
         }
         assert_eq!(model("a")["gltf"], model("b")["gltf"]);
+        for k in ["c", "d"] {
+            assert_eq!(model(k)["bones"], true, "{k}");
+            assert_eq!(model(k)["rig"], "modded/looks/two-looks/models/rig.glb", "{k}");
+        }
         assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1725,6 +1733,28 @@ mod tests {
         assert_eq!(item["model"]["bones"], json!(true), "{item}");
         assert_eq!(v["items"].as_array().unwrap().len(), 1, "{v}");
         assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn five_megabyte_cook_recipe_is_read_for_preview_models_and_bone_sets() {
+        let root = tmp("large-recipe");
+        let dir = root.join("mods/large");
+        let mut recipe = String::with_capacity(5_300_000);
+        recipe.push_str(r#"{"format":1,"tool":"modelcook","steps":["#);
+        let pad = r#"{"op":"worn","name":"pad","model":"models/pad.glb","note":"0123456789abcdef0123456789abcdef"},"#;
+        while recipe.len() < 5_278_000 {
+            recipe.push_str(pad);
+        }
+        recipe.push_str(r#"{"op":"boneSet","name":"mane_set","model":"models/mane.glb"},"#);
+        recipe.push_str(r#"{"op":"model","name":"mount","gltf":"models/mount.glb","bones":"mane_set"}]}"#);
+        assert!(recipe.len() > 5_000_000);
+        put(&dir.join("assets/cook.json"), recipe.as_bytes());
+        let tree = ModTree::Folder { dir: dir.clone(), root: std::fs::canonicalize(&dir).ok() };
+        let sets = bone_set_models(&tree);
+        assert_eq!(sets.get("mane_set").map(String::as_str), Some("models/mane.glb"));
+        let models = named_models(&tree);
+        assert!(models.iter().any(|(name, _, _, bones, _)| name == "mount" && bones.as_ref().and_then(Option::as_deref) == Some("mane_set")));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

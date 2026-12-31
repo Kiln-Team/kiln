@@ -7,17 +7,21 @@
 // What it pins (docs/kiln/engines/greeneye.md "Kiln's hook chain"): a Greeneye hook at a function's start is a raw link of
 // the mod's own owner, priority 1, newest first, so a Kiln link on the same function reads the game's call from caller();
 // the order against Kiln's links and other mods; hot reloads and declined starts; every case that keeps Greeneye's own
-// jump; redirectCall (the case it does not fix); threads calling the function while the hook is written and swapped.
+// jump; redirectCall at named and unnamed calls; threads calling the function while the hook is written and swapped.
 // The assertions do not depend on the chain existing: without KILN_GREENEYE_HAS_CHAIN (greeneye_internal.h) the same
 // scenarios run Greeneye's own jump, and the ones that pin the chain fail ("red").
 #include "../src/hot.cpp"
 
 #include <atomic>
+#include <cstdlib>
+#include <latch>
 #include <thread>
 
 #include "chain_host.h"
 #include "kiln_hook.hpp"
+#include "services/game_functions_core.h"
 #include "services/hooks_chain.h"
+#include "../../../services/queries/shroud_core.h"
 
 namespace chain = kiln::hooks::chain;
 
@@ -519,9 +523,9 @@ void scenario_fallbacks() {
     }
 }
 
-// 8. redirectCall: the case the chain does not fix
+// 8. redirectCall without a name
 void scenario_redirect_call() {
-    std::puts("== 8 redirectCall (unchanged)");
+    std::puts("== 8 redirectCall (unnamed)");
     P<14>::install(at(14));
     gh::g_owners["m"] = 25;
     gh::Mod mod("m");
@@ -549,13 +553,25 @@ void scenario_threads() {
     stop = false;
     issued = 0;
     wrong = 0;
+    static std::atomic<bool> pause{false};
+    std::latch parked(4), release(1), idle(1);
     std::vector<std::thread> callers;
     for (int t = 0; t < 4; ++t)
-        callers.emplace_back([] {
+        callers.emplace_back([&, t] {
             while (!stop) {
                 const uint64_t v = site15(3, 4);
                 if (v != want(15, 3, 4) + 1 && v != want(15, 3, 4) + 1001) ++wrong;
                 ++issued;
+                if (pause) {
+                    if (t == 0) hot::Enter(D<20>::token);
+                    parked.count_down();
+                    if (t == 0) {
+                        release.wait();
+                        hot::Leave();
+                        idle.count_down();
+                    }
+                    pause.wait(true);
+                }
             }
         });
     while (issued < 200) Sleep(1);
@@ -563,7 +579,26 @@ void scenario_threads() {
     const int first = issued;
     while (issued < first + 300) Sleep(1);
     D<21>::tag = '2';
-    const bool b = mod.reload([](const GreeneyeHost* h) { return D<21>::hook(h, g_game[15]); });
+    // Poll never waits for callers. Four tight loops can overlap their leases forever, so exercise
+    // both a busy poll and a gap between calls instead of hoping the scheduler supplies a gap.
+    auto* next = mod.generation([](const GreeneyeHost* h) {
+        // Let the callers race the actual rebind while this generation holds the exclusive gate.
+        pause = false;
+        pause.notify_all();
+        return D<21>::hook(h, g_game[15]);
+    });
+    mod.mod->pending = next;
+    pause = true;
+    parked.wait();
+    hot::Poll();
+    check(mod.mod->pending == next && mod.mod->active.load() == D<20>::token,
+          "a worker's lease keeps the reload pending");
+    release.count_down();
+    idle.wait();
+    hot::Poll();
+    const bool b = mod.mod->active.load() == next;
+    pause = false; // also release the callers if the new generation failed to start
+    pause.notify_all();
     const int second = issued;
     while (issued < second + 300) Sleep(1);
     stop = true;
@@ -577,55 +612,98 @@ void scenario_threads() {
           std::to_string(D<20>::calls.load()) + " + " + std::to_string(D<21>::calls.load()));
 }
 
-// 10. A mod that passes an unreadable key to host->keep faults inside SafeStart; g_keepLock stays unlocked and nothing is left behind
+std::string hook_list() {
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    hot::g_gameDir = temp + (L"kiln-hook-list-" + std::to_wstring(GetCurrentProcessId())) + L"\\";
+    CreateDirectoryW(hot::g_gameDir.c_str(), nullptr);
+    hot::WriteHookList();
+    std::string list;
+    if (FILE* f = _wfopen((hot::g_gameDir + L"greeneye\\hooks.txt").c_str(), L"r")) {
+        char buf[4096];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) != 0;) list.append(buf, n);
+        std::fclose(f);
+    }
+    DeleteFileW((hot::g_gameDir + L"greeneye\\hooks.txt").c_str());
+    RemoveDirectoryW((hot::g_gameDir + L"greeneye").c_str());
+    RemoveDirectoryW(hot::g_gameDir.c_str());
+    hot::g_gameDir.clear();
+    return list;
+}
+
+// 10. greeneye\hooks.txt says which module had a place first
+void scenario_hook_list() {
+    std::puts("== 10 hook-list");
+    // another tool's "jmp [rip+x]" on game function 16, into kernel32: the mod's own jump takes over the pointer it reads
+    static void* pointer = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetTickCount64"));
+    const std::string there = hot::ModuleOf(pointer);  // kernel32.dll, or the module it forwards to
+    uint8_t jump[6] = {0xFF, 0x25};
+    const auto rel = static_cast<int32_t>(reinterpret_cast<uint8_t*>(&pointer) - (g_game[16] + 6));
+    std::memcpy(jump + 2, &rel, 4);
+    check(jumppatch::Write(g_game[16], jump, sizeof jump) && !there.empty(), "another tool's jump is there first", there);
+    gh::g_owners["o"] = 27;
+    gh::Mod mod("o");
+    D<22>::tag = 'o';
+    g_pad_targets = 495;  // no room in the chain: Greeneye's own jump
+    check(mod.start([](const GreeneyeHost* h) { return D<22>::hook(h, g_game[16]) && D<22>::hook(h, g_game[17]); }),
+          "a mod hooks that function and one nobody had");
+    g_pad_targets = 0;
+    check(order_labels(16).empty(), "it is Greeneye's own jump", order_labels(16));
+
+    const auto list = hook_list();
+    const auto line = [&](int k) {
+        char at_text[32];
+        std::snprintf(at_text, sizeof at_text, "exe+0x%06llx  ", static_cast<unsigned long long>(at(k) - g_image_lo));
+        const size_t from = list.find(at_text);
+        return from == std::string::npos ? std::string() : list.substr(from, list.find('\n', from) - from);
+    };
+    check(line(16).ends_with("hook 12 bytes  o  << patched before us (goes into " + there + ")"),
+          "the line names the module that was there first, not the mod's own", line(16));
+    check(line(17).ends_with("hook 12 bytes  o"), "a place that was the game's own has no note", line(17));
+}
+
+#include "named_calls.h"
+
+// 12. Keep shares the 1.0 store. A failed start must leave it usable from another thread.
 void scenario_keep_fault() {
-    std::puts("== 10 keep-fault");
+    std::puts("== 12 keep-fault");
     gh::g_owners["keepfault"] = 27;
     gh::Mod mod("keepfault");
     static const char* bad_key = nullptr;
     void* guard_page = VirtualAlloc(nullptr, 4096, MEM_RESERVE, PAGE_NOACCESS);
     check(guard_page != nullptr, "allocated an inaccessible address for the bad key");
+    if (!guard_page) return;
     bad_key = static_cast<const char*>(guard_page);
-    const size_t before = hot::g_keep.size();
+    const size_t before = hot::g_keep.count();
     const bool started = mod.start([](const GreeneyeHost* h) {
         (void)h->keep(bad_key, 64);
         return true;
     });
+    VirtualFree(guard_page, 0, MEM_RELEASE);
     check(!started, "a mod calling host->keep with an unreadable key fails to start");
-    check(hot::g_keep.size() == before, "the faulting host->keep leaves no entry in g_keep",
-          std::to_string(hot::g_keep.size()) + " vs " + std::to_string(before));
-    bool other_locked = false;
+    size_t after_fault = 0;
     void* other_mem = nullptr;
     std::thread other([&] {
-        if (TryEnterCriticalSection(&hot::g_keepLock)) {
-            other_locked = true;
-            LeaveCriticalSection(&hot::g_keepLock);
-            other_mem = hot::Keep("after-fault", 64);
-            if (other_mem) std::memset(other_mem, 0x5A, 64);
-        }
+        after_fault = hot::g_keep.count();
+        other_mem = hot::Keep("after-fault", 64);
+        if (other_mem) std::memset(other_mem, 0x5A, 64);
     });
-    other.join();
-    check(other_locked, "another thread acquires g_keepLock after the fault");
-    check(other_mem != nullptr, "the next host->keep call allocates and returns memory");
-    if (other_mem) {
-        void* again = hot::Keep("after-fault", 64);
-        check(again == other_mem && static_cast<uint8_t*>(again)[0] == 0x5A,
-              "repeating host->keep for the same key returns the same memory");
-        const size_t after_valid = hot::g_keep.size();
-        void* null_mem = hot::Keep(nullptr, 64);
-        check(null_mem == nullptr && hot::g_keep.size() == after_valid,
-              "host->keep(nullptr) returns null and leaves nothing behind");
-        bool still_free = false;
-        std::thread probe([&] {
-            if (TryEnterCriticalSection(&hot::g_keepLock)) {
-                still_free = true;
-                LeaveCriticalSection(&hot::g_keepLock);
-            }
-        });
-        probe.join();
-        check(still_free, "g_keepLock stays unlocked after host->keep(nullptr)");
+    if (WaitForSingleObject(other.native_handle(), 5000) != WAIT_OBJECT_0) {
+        std::fputs("FAIL another thread could not use Keep after the fault\n", stderr);
+        std::fflush(stderr);
+        std::quick_exit(1);
     }
-    if (guard_page) VirtualFree(guard_page, 0, MEM_RELEASE);
+    other.join();
+    check(after_fault == before, "the faulting host->keep leaves no entry in the store");
+    check(other_mem != nullptr, "the next host->keep call allocates and returns memory on another thread");
+    if (other_mem) {
+        void* again = hot::Keep("after-fault", 1);
+        check(again == other_mem && static_cast<uint8_t*>(again)[0] == 0x5A,
+              "the first size still wins and data survives");
+    }
+    check(hot::Keep(nullptr, 64) == nullptr && hot::g_keep.count() == before + 1,
+          "host->keep(nullptr) returns null and leaves nothing behind");
+    check(hot::Keep("zero-size", 0) != nullptr, "a new zero-size request still allocates");
 }
 }  // namespace
 
@@ -658,7 +736,8 @@ int main(int argc, char** argv) {
                      {"reload-same", scenario_reload_same_place}, {"reload-new", scenario_reload_new_place},
                      {"declined", scenario_declined_start},   {"ordering", scenario_ordering},
                      {"fallbacks", scenario_fallbacks},       {"redirect", scenario_redirect_call},
-                     {"threads", scenario_threads},           {"keep-fault", scenario_keep_fault}};
+                     {"threads", scenario_threads},           {"hook-list", scenario_hook_list},
+                     {"named", named::scenario},              {"keep-fault", scenario_keep_fault}};
     for (const auto& s : scenarios)
         if (only.empty() || only == s.name) s.run();
     {

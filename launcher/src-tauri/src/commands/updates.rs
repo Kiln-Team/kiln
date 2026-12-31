@@ -2,10 +2,10 @@
 //! notices"). One command, `updates_check`, and one event, `kiln://mod-updates`, with the same payload (the
 //! `CheckReport` of `kiln updates check --json`): the Catalog page and the main screen's mod list both read it.
 //!
-//! A check ends in a notice and a link. Nothing here downloads a mod, installs one, changes a profile or reloads
-//! anything. GitHub sources are read anonymously (no credential can be sent: kiln_manage::updates::github); mods
-//! installed from Nexus Mods are checked through the launcher's own catalog, with the player's sign-in when there is
-//! one, as before.
+//! A check only reads: it downloads no mod, installs none, changes no profile and reloads nothing (what installs an
+//! update is mod_updates.rs, in a build with the self-update). GitHub sources are read anonymously (no credential can be
+//! sent: kiln_manage::updates::github); mods installed from Nexus Mods are checked through the launcher's own catalog,
+//! with the player's sign-in when there is one, as before.
 //!
 //! Mods with no source of their own may get a candidate from a Crucible pack (kiln_manage::crucible::mod_updates: the
 //! player's installed packs, then a bounded public search; nothing while Crucible is off). Such a candidate is shown with
@@ -28,11 +28,39 @@ use kiln_manage::updates::{CrucibleProvider, ModUpdateStatus, Provider};
 use kiln_manage::crucible::{mod_updates, Crucible};
 use kiln_manage::Error;
 use serde::Deserialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 /// Emitted after every check with its `CheckReport`.
 pub const EVENT: &str = "kiln://mod-updates";
+
+/// How often a game was started from here: a check nobody started ends when that changes.
+static STARTS: AtomicU64 = AtomicU64::new(0);
+
+/// Play: a check nobody started asks nobody any more. What it learned so far is kept.
+pub(crate) fn stop_automatic() {
+    STARTS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The progress of a check: an automatic one is canceled by a start after it began.
+struct UntilPlay {
+    automatic: bool,
+    starts: u64,
+}
+
+impl UntilPlay {
+    fn new(automatic: bool) -> UntilPlay {
+        UntilPlay { automatic, starts: STARTS.load(Ordering::Relaxed) }
+    }
+}
+
+impl Progress for UntilPlay {
+    fn report(&mut self, _: Option<f32>, _: &str) {}
+    fn canceled(&self) -> bool {
+        self.automatic && STARTS.load(Ordering::Relaxed) != self.starts
+    }
+}
 
 /// One check at a time in this launcher.
 static CHECKING: Mutex<()> = Mutex::new(());
@@ -57,11 +85,15 @@ pub struct UpdatesRequest {
     pub offline: bool,
     /// Ask again although a recent answer is remembered (a provider's request limit still holds).
     pub refresh: bool,
-    /// The daily background check: a source answered within the last day is not asked again.
+    /// A check nobody started: a source answered within the last day is not asked again, except GitHub about the mods that
+    /// update by themselves. Play ends it ([`stop_automatic`]).
     pub automatic: bool,
     /// The providers this check asks; the others answer from what is remembered, as in an offline check. None: all.
     /// The Catalog page asks Nexus Mods only, so opening it sends nothing to GitHub.
     pub providers: Option<Vec<Provider>>,
+    /// `<kind>/<id>` of the mods this check asks about; the others answer from what is remembered. None: all. "Check
+    /// again" beside one mod asks (with `refresh`) about that one, not about every mod of the Library.
+    pub mods: Option<Vec<String>>,
     pub source: Option<SourceChange>,
 }
 
@@ -84,6 +116,48 @@ impl UpdateProvider for Remembered<'_> {
     }
     fn check_unsourced(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
         self.0.check_unsourced(targets, &CheckOptions { offline: true, refresh: false, automatic: false, ..opts.clone() }, progress)
+    }
+    fn claim(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
+        self.0.claim(targets, &CheckOptions { offline: true, refresh: false, automatic: false, ..opts.clone() }, progress)
+    }
+}
+
+/// A provider that is asked about some of the mods; it answers for the others from what it remembers.
+struct Only<'a>(&'a dyn UpdateProvider, &'a [String]);
+
+impl Only<'_> {
+    fn names(&self, r: &kiln_manage::library::LibraryRef) -> bool {
+        self.1.iter().any(|m| m.split_once('/').is_some_and(|(kind, id)| kind == r.kind.as_str() && id == r.id))
+    }
+    /// `list` in its order, the named ones answered by `ask` and the others by `recall`.
+    fn split<T: Clone, S>(&self, list: &[T], of: impl Fn(&T) -> &kiln_manage::library::LibraryRef,
+        mut ask: impl FnMut(&[T]) -> kiln_manage::Result<Vec<S>>, mut recall: impl FnMut(&[T]) -> kiln_manage::Result<Vec<S>>) -> kiln_manage::Result<Vec<S>> {
+        let (named, others): (Vec<T>, Vec<T>) = list.iter().cloned().partition(|x| self.names(of(x)));
+        // what is remembered first: a provider's own list may be written anew by the question
+        let mut others = if others.is_empty() { Vec::new() } else { recall(&others)? }.into_iter();
+        let mut named = if named.is_empty() { Vec::new() } else { ask(&named)? }.into_iter();
+        Ok(list.iter().filter_map(|x| if self.names(of(x)) { named.next() } else { others.next() }).collect())
+    }
+}
+
+impl UpdateProvider for Only<'_> {
+    fn provider(&self) -> Provider {
+        self.0.provider()
+    }
+    fn check(&self, items: &[CheckItem], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<ModUpdateStatus>> {
+        let progress = std::cell::RefCell::new(progress);
+        self.split(items, |i| &i.target.library_ref, |l| self.0.check(l, opts, &mut **progress.borrow_mut()),
+            |l| Remembered(self.0).check(l, opts, &mut **progress.borrow_mut()))
+    }
+    fn check_unsourced(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
+        let progress = std::cell::RefCell::new(progress);
+        self.split(targets, |t| &t.library_ref, |l| self.0.check_unsourced(l, opts, &mut **progress.borrow_mut()),
+            |l| Remembered(self.0).check_unsourced(l, opts, &mut **progress.borrow_mut()))
+    }
+    fn claim(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
+        let progress = std::cell::RefCell::new(progress);
+        self.split(targets, |t| &t.library_ref, |l| self.0.claim(l, opts, &mut **progress.borrow_mut()),
+            |l| Remembered(self.0).claim(l, opts, &mut **progress.borrow_mut()))
     }
 }
 
@@ -116,10 +190,15 @@ pub fn run(dirs: &DataDirs, providers: &[&dyn UpdateProvider], request: &Updates
     }
     let opts = CheckOptions { offline: request.offline, refresh: request.refresh && !request.offline, automatic: request.automatic, now, ..CheckOptions::manual() };
     let remembered: Vec<Remembered> = providers.iter().map(|p| Remembered(*p)).collect();
-    let providers: Vec<&dyn UpdateProvider> = providers.iter().zip(&remembered)
-        .map(|(p, r)| if request.offline || request.asks(p.provider()) { *p } else { r as &dyn UpdateProvider })
+    let only: Vec<Only> = providers.iter().map(|p| Only(*p, request.mods.as_deref().unwrap_or_default())).collect();
+    let providers: Vec<&dyn UpdateProvider> = providers.iter().zip(&remembered).zip(&only)
+        .map(|((p, r), o)| match (request.offline || request.asks(p.provider()), &request.mods) {
+            (false, _) => r as &dyn UpdateProvider,
+            (true, Some(_)) if !request.offline => o,
+            (true, _) => *p,
+        })
         .collect();
-    coordinator::check(dirs, &providers, &opts, &mut kiln_manage::task::NoProgress)
+    coordinator::check(dirs, &providers, &opts, &mut UntilPlay::new(request.automatic))
 }
 
 /// The transport of an offline check: it cannot send anything.
@@ -143,9 +222,26 @@ pub async fn updates_check(app: AppHandle, request: Option<UpdatesRequest>) -> R
 pub async fn check(request: UpdatesRequest) -> Result<CheckReport, Error> {
     blocking(move || {
         let _one = CHECKING.lock().unwrap_or_else(|e| e.into_inner());
-        check_now(&request)
+        check_now(&request).inspect(remember)
     })
     .await
+}
+
+/// The last check's answers, as the window has them.
+static LAST: Mutex<Option<CheckReport>> = Mutex::new(None);
+
+fn remember(report: &CheckReport) {
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(report.clone());
+}
+
+/// The last check's answers, or what is remembered on disk when there was none since the start. Blocks; no request.
+/// (The installing of mod updates reads it for every list it draws: an offline check hashes every Kiln mod.)
+pub fn last_report() -> Result<CheckReport, Error> {
+    if let Some(r) = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Ok(r);
+    }
+    let _one = CHECKING.lock().unwrap_or_else(|e| e.into_inner());
+    check_now(&UpdatesRequest { offline: true, ..Default::default() }).inspect(remember)
 }
 
 /// (0.2.0-dev.32.36) What the last checks remember for each installed mod, no request sent (an offline check, no
@@ -169,7 +265,10 @@ fn check_now(request: &UpdatesRequest) -> Result<CheckReport, Error> {
     let dirs = dirs()?;
     let real = net::UreqTransport::with_timeouts(github::REQUEST_TIMEOUT, github::REQUEST_TIMEOUT);
     let transport: &dyn Transport = if request.asks(Provider::Github) { &real } else { &NoNetwork };
-    let github = GithubProvider::new(&dirs, transport, &github::user_agent());
+    let mut github = GithubProvider::new(&dirs, transport, &github::user_agent());
+    if let Some(mods) = crate::program::get().mod_updates.and_then(|u| u.by_themselves(&dirs)) {
+        github = github.by_themselves(mods);
+    }
     // the launcher's own catalog (the player's sign-in, if any); none in a build with Nexus Mods off
     let catalog = super::nexus::the_catalog().ok();
     let nexus = NexusProvider::new(&dirs, catalog.as_deref());
@@ -183,7 +282,10 @@ fn check_now(request: &UpdatesRequest) -> Result<CheckReport, Error> {
     if let Some(p) = packs.as_ref().filter(|p| p.enabled()) {
         providers.push(p);
     }
-    run(&dirs, &providers, request, kiln_manage::util::now_unix())
+    match crate::program::get().mod_updates {
+        Some(u) => u.check(&dirs, &providers, request),
+        None => run(&dirs, &providers, request, kiln_manage::util::now_unix()),
+    }
 }
 
 /// The player's Install of an update a Crucible pack offers for a mod with no source of its own (a task; result
@@ -318,6 +420,30 @@ mod tests {
         assert!(UpdatesRequest::default().asks(Provider::Github));
     }
 
+    /// "Check again" beside one mod: that one is asked about, however recent its answer, and the others are not. Each
+    /// answer stays with its own mod.
+    #[test]
+    fn a_check_of_one_mod_asks_about_that_one_alone() {
+        let (_t, dirs) = library("one-mod");
+        let gh = Fake(Provider::Github, Mutex::default());
+        let map = |id: &str, repo: &str| request(serde_json::json!({"offline": true, "source": {"action": "map", "kind": "kiln", "id": id,
+            "spec": {"provider": "github", "repository": repo}}}));
+        run(&dirs, &[&gh], &map("local-tweaks", "example-org/local-tweaks"), NOW).unwrap();
+        gh.1.lock().unwrap().clear();
+        for (mods, asked, recalled) in [(serde_json::json!(["kiln/local-tweaks"]), 1, 1), (serde_json::json!(["kiln/lantern-glow", "kiln/local-tweaks"]), 2, 0),
+            (serde_json::json!(["emf/lantern-glow", "gone"]), 0, 2)] {
+            let r = run(&dirs, &[&gh], &request(serde_json::json!({"refresh": true, "mods": mods})), NOW).unwrap();
+            let ids: Vec<&str> = r.mods.iter().map(|m| m.library_ref.id.as_str()).collect();
+            assert_eq!(ids, ["lantern-glow", "local-tweaks"]);
+            let count = |refresh: bool| gh.1.lock().unwrap().iter().filter(|(_, o)| o.refresh == refresh && o.offline != refresh).map(|(n, _)| n).sum::<usize>();
+            assert_eq!((count(true), count(false)), (asked, recalled));
+            gh.1.lock().unwrap().clear();
+        }
+        // offline: nothing is asked, whatever is named
+        run(&dirs, &[&gh], &request(serde_json::json!({"offline": true, "refresh": true, "mods": ["kiln/local-tweaks"]})), NOW).unwrap();
+        assert!(gh.1.lock().unwrap().iter().all(|(n, o)| *n == 2 && o.offline && !o.refresh));
+    }
+
     /// Crucible's packs, for mods with no source: asked only when the request asks Crucible; otherwise offline.
     #[test]
     fn crucible_is_asked_only_about_mods_with_no_source_and_only_when_the_request_names_it() {
@@ -393,6 +519,15 @@ mod tests {
         // a mod that is not there
         let ghost = request(serde_json::json!({"source": {"action": "confirm", "kind": "kiln", "id": "ghost"}}));
         assert_eq!(run(&dirs, &[&gh], &ghost, NOW).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn play_ends_a_check_nobody_started_and_not_the_players_own() {
+        assert!(!UntilPlay::new(true).canceled());
+        // a game started after the check did
+        let before = STARTS.load(Ordering::Relaxed).wrapping_sub(1);
+        assert!(UntilPlay { automatic: true, starts: before }.canceled());
+        assert!(!UntilPlay { automatic: false, starts: before }.canceled());
     }
 
     /// The launcher half of "no auto install" on the Rust side: a check that finds updates leaves the library and the

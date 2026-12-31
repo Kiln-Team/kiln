@@ -55,7 +55,7 @@ public sealed class ExperimentalIdTests
         var comp = CSharpCompilation.Create("TestMod",
             [CSharpSyntaxTree.ParseText("global using System; global using System.Threading.Tasks; global using Kiln;", parse),
              CSharpSyntaxTree.ParseText(source, parse, "Mod.cs")],
-            Harness.References, options);
+            Harness.References.Add(MetadataReference.CreateFromFile(typeof(EditorTabPlace).Assembly.Location)), options);
         return comp.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ToList();
     }
 
@@ -77,13 +77,32 @@ public sealed class ExperimentalIdTests
 
     [Theory]
     [InlineData(Lab, "public static class M { public static void Run() => ComponentChanges.LabCounters(); }")]
-    [InlineData("KILNX002", "public static class M { public static string Run() => SteamGuard.Capability; }")]
+    [InlineData("KILNX002", "[System.Diagnostics.CodeAnalysis.Experimental(\"KILNX002\")] public static class FutureApi { public static int Call() => 1; } public static class M { public static int Run() => FutureApi.Call(); }")]
     public void Retired_task_opt_in_does_not_suppress_other_experimental_API(string id, string source)
     {
         var d = Build(source, Reads);
         Assert.NotEmpty(d);
         Assert.All(d, x => Assert.Equal((id, DiagnosticSeverity.Error), (x.Id, x.Severity)));
         Assert.Empty(Build(source, id));
+    }
+
+    [Fact]
+    public void Graduated_1_0_APIs_compile_without_opt_in_and_with_retired_NoWarn_or_pragma()
+    {
+        const string source = """
+            public static class M
+            {
+                public static string Guard() => SteamGuard.Capability;
+                public static LookRef Look() => new("test");
+                public static FlightBlock Flight() => new() { StartsFlying = true };
+                public static FlightLooks Looks() => FlightLooks.Mod;
+                public static LegPlanBlock Leg() => new();
+                public static EditorTabPlace Order() => EditorTabPlace.First;
+            }
+            """;
+        Assert.Empty(Build(source));
+        Assert.Empty(Build(source, "KILNX002", "KILNX037", "KILNX038", "KILNX039"));
+        Assert.Empty(Build("#pragma warning disable KILNX038, KILNX039\n" + source + "\n#pragma warning restore KILNX038, KILNX039"));
     }
 
     private static string? Id(MemberInfo m) => m.GetCustomAttribute<ExperimentalAttribute>(inherit: false)?.DiagnosticId;

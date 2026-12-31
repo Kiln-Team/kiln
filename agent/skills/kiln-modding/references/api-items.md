@@ -46,6 +46,12 @@ removed exactly that item from the same player, after Kiln checked the ref's sta
 re-creation and `GiveEquip` over worn gear name nothing. Worn, held or gem-slot gear is `Refused`; a moved, gone or stale ref
 `SlotChanged`. Check `Items.ReplacesAvailable`. Guide: `docs/kiln/modding/inventory.md` (Replacing an item so other mods can
 follow it).
+1.0+: `await Items.ReplaceStack(owner, slot, item, count, gear, options)` gives an item in place of a whole plain stack in one
+transaction: `slot` as read (`TakeSlot`'s), checked when it runs (another item or count: `SlotChanged`, nothing changes); the
+whole stack goes, the new item comes in that slot first, then empty slots, never on other stacks, or neither (`NoRoom` keeps
+the old stack). Gear in the slot is `Invalid` (use `Replace`). The new item's `ItemsReceivedEvent` is a give's, `Replaces`
+none. No item instances needed; the TestKit fake runs it. Check `Items.StackReplacesAvailable`. Guide:
+`docs/kiln/modding/inventory.md` (Replacing a whole stack).
 dev.32.11+: `await Items.TakeChecked(target, slot, dryRun)` is `TakeSlot` that never destroys a socketed gem: kiln.items reads
 the item's gem slot again in the take's own transaction, right before the removal. A gem in it is `GemSocketed`, another item
 or stamp `SlotChanged`, an unreadable gem slot `Refused` (gear is never taken blindly); nothing is taken then. An empty gem
@@ -313,3 +319,12 @@ private void CheckCharm(EntityId player)  // call on the server tick thread
     if (_charm?.Equipped(player) is { } worn) Log.Info($"wearing {worn.DisplayName}");
 }
 ```
+
+Cosmetic slots (1.0+, `Kiln.Visuals`): `Visuals.SetSlotLook(slot, VisualSlot.Head)` shows the slot's item in place of the worn one,
+with stats unchanged. Read the link with `Visuals.SlotLookOf(slot)`. Any `Visuals.Set` wins over it.
+`Visuals.AddGliderSlot()` in a server mod's `OnLoad` gives players the slot all mods share (`Visuals.GliderSlot`).
+A `CosmeticBlock` with `CosmeticSlot.Glider` requests it automatically. On a joined client these calls have no effect.
+Cloaks (1.0+): `CosmeticSlot.Cloak` (a look) or `ArmorSlot.Cloak` (with stats), JSON `"slot": "cloak"`, get the shared slot
+`Visuals.CloakSlot` by themselves; Kiln draws them beside the chest piece (`VisualSlot.Cloak`) and runs their stats. Never use a
+ring slot for one. An old ring cloak moves with `await Visuals.CloakSlot.EquipWorn(player, EquipmentSlot.Ring0)`.
+Worn changes: `PlayerEquipmentChangedEvent`; cosmetic changes: `ExtraEquipmentChangedEvent`.

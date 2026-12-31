@@ -23,14 +23,33 @@ async function open(page: Page, query = "", route = "/catalog") {
 
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { opened: () => string[] } }).__kilnMock.opened());
 const nxm = (page: Page, url: string) => page.evaluate((u) => (window as unknown as { __kilnNexusMock: { nxm: (u: string) => boolean } }).__kilnNexusMock.nxm(u), url);
+/** Links that wait in the inbox. */
+const waiting = (page: Page) => page.evaluate(() => (window as unknown as { __kilnNexusMock: { state: () => { links: number } } }).__kilnNexusMock.state().links);
+type Hold = { __kilnMock: { holdTasks: (kind: string, hold: { gate: string }) => void; openGate: (gate: string) => void } };
+/** Every download from now on stays unfinished until `finishDownloads`. */
+const holdDownloads = (page: Page) => page.evaluate(() => (window as unknown as Hold).__kilnMock.holdTasks("nexus_install", { gate: "download" }));
+const finishDownloads = (page: Page) => page.evaluate(() => (window as unknown as Hold).__kilnMock.openGate("download"));
 const future = () => Math.floor(Date.now() / 1000) + 3600;
 const grid = (page: Page) => page.getByRole("list", { name: "Mods" });
 const card = (page: Page, name: string) => grid(page).getByRole("listitem", { name, exact: true });
 
 test.describe("desktop", () => {
+  test("a second nxm link starts while the first still downloads", async ({ page }) => {
+    await open(page);
+    await holdDownloads(page);
+    await nxm(page, `nxm://enshrouded/mods/313/files/1003?key=k&expires=${future()}`);
+    await expect.poll(() => waiting(page)).toBe(0);
+    await nxm(page, `nxm://enshrouded/mods/317/files/1017?key=k&expires=${future()}`);
+    await expect.poll(() => waiting(page)).toBe(0);
+    await finishDownloads(page);
+    await expect(page.getByText("Added Night Sky").first()).toBeVisible();
+    await expect(page.getByText("Added Cozy Camp").first()).toBeVisible();
+    await expect(page.getByText("That link is gone")).toHaveCount(0);
+  });
+
   test("Kiln mods by default; all, installed and search; an update is shown, never applied by itself", async ({ page }) => {
     await open(page);
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Catalog" })).toHaveClass(/active|on/);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Nexus Mods" })).toHaveClass(/active|on/);
     await expect(card(page, "Lantern Glow")).toBeVisible();
     for (const n of ["Night Sky", "Ember Core", "Weather Plus", "Cozy Camp"]) await expect(card(page, n)).toBeVisible();
     // not Kiln mods: left out by default, Kiln's own page too
@@ -223,7 +242,7 @@ test.describe("Deck mode", () => {
   test("the Catalog tab with the pad: rows, X and Y, a mod's page, Add (premium), the added dialog", async ({ page }) => {
     await page.goto("/?deck=steamdeck&nexus=premium#/");
     await expect.poll(() => focused(page)).toBe("mouth");
-    for (let i = 0; i < 3; i++) await pad(page, "rb");
+    for (let i = 0; i < 4; i++) await pad(page, "rb");
     await expect.poll(() => screen(page)).toBe("catalog");
     await expect.poll(() => focused(page)).toBe("cat-310");
     await expect(page.locator('[data-deck-id="cat-316"]')).toContainText("Update");
@@ -309,10 +328,12 @@ test.describe("Deck mode", () => {
 
   test("switching UI during an nxm task preserves the added dialog", async ({ page }) => {
     await open(page, "", "/");
+    await holdDownloads(page);
     await nxm(page, `nxm://enshrouded/mods/313/files/1003?key=k&expires=${future()}`);
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __kilnNexusMock: { state: () => { links: number } } }).__kilnNexusMock.state().links)).toBe(0);
+    await expect.poll(() => waiting(page)).toBe(0);
     await page.evaluate(() => { location.hash = "#/deck"; });
     await expect(page.locator(".deck")).toBeVisible();
+    await finishDownloads(page);
     await expect(page.locator('[data-deck-dialog="catalog-added"]')).toContainText("Added Night Sky");
   });
 });
@@ -323,7 +344,7 @@ test.describe("disabled Nexus build", () => {
     // every tab shown by the player (Settings > General > Tabs hides Catalog by default): without Nexus it still has none
     await open(page, "?nexus=disabled&tabs=all", "/");
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Logs" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Catalog" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Nexus Mods" })).toHaveCount(0);
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page.locator("#nexus")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Sign in to Nexus Mods|Reconnect/ })).toHaveCount(0);
@@ -338,12 +359,12 @@ test.describe("disabled Nexus build", () => {
   test("Deck hides catalog and settings, skips its tab and blocks its route", async ({ page }) => {
     await page.goto("/?deck=steamdeck&nexus=disabled#/deck");
     await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Deck tabs" }).getByRole("button", { name: "Catalog", exact: true })).toHaveCount(0);
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Next tab", exact: true }).click();
+    await expect(page.getByRole("navigation", { name: "Deck tabs" }).getByRole("button", { name: "Nexus Mods", exact: true })).toHaveCount(0);
+    for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Next tab", exact: true }).click();
     await expect(page.locator('[data-deck-screen="kiln"]')).toBeVisible();
     await page.locator('[data-hint="start"]').click();
     await expect(page.locator('[data-deck-dialog="menu"]')).toBeVisible();
-    await expect(page.locator('[data-deck-dialog="menu"]').getByText("Catalog", { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-deck-dialog="menu"]').getByText("Nexus Mods", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.getByRole("navigation", { name: "Deck tabs" }).getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.locator('[data-deck-id="set-nexus"]')).toHaveCount(0);

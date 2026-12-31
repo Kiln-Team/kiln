@@ -165,7 +165,7 @@ void test_group_leader_zero_tie() {
 }
 
 void test_abi_compat_both_ways() {
-    // 1. Old 33.28..33.36 listener (152-byte struct) stepping over a 33.42 (232-byte) batch by events[0].size.
+    // 1. Old 33.28..33.30 listener (152-byte struct) stepping over a 1.0 (232-byte) batch by events[0].size.
     KilnCombatEvent batch[2]{};
     batch[0].size = sizeof(KilnCombatEvent);
     batch[0].kind = KILN_COMBAT_HURT;
@@ -185,7 +185,7 @@ void test_abi_compat_both_ways() {
     batch[1].material_b = 404;
 
     const uint32_t stride = batch[0].size;
-    check(stride == 232, "batch stride is 232");
+    check(stride == 232, "1.0 batch stride is 232");
     auto* base = reinterpret_cast<uint8_t*>(batch);
     // An older listener reads/writes only its 152-byte prefix via stride.
     auto* e0 = reinterpret_cast<KilnCombatEvent*>(base + 0 * stride);
@@ -195,7 +195,7 @@ void test_abi_compat_both_ways() {
     e1->amount = 55;
     check(batch[1].amount == 55, "old 152B listener mutation lands in event 1");
 
-    // 2. Old 33.28..33.36 drop_claim caller passing a 152-byte buffer (size = 152) with 0xCC guard canary after byte 152.
+    // 2. Old 33.28..33.30 drop_claim caller passing a 152-byte buffer (size = 152) with 0xCC guard canary after byte 152.
     KilnCombatEvent src{};
     src.size = sizeof(KilnCombatEvent);
     src.kind = KILN_COMBAT_DROPS;
@@ -215,7 +215,7 @@ void test_abi_compat_both_ways() {
           "152B drop_claim writes exact 152B prefix");
     for (size_t i = 152; i < sizeof buf152; ++i) check(buf152[i] == 0xCC, "152B drop_claim never overflows past byte 152");
 
-    // 3. Old 32.37..33.27 drop_claim caller passing size == 0 (per its "any size field" doc) into 144-byte buffer.
+    // 3. Old 32.37..33.27 drop_claim caller passing size == 0 (per pre-1.0 "any size field" doc) into 144-byte buffer.
     alignas(KilnCombatEvent) uint8_t buf144[232];
     std::memset(buf144, 0xCC, sizeof buf144);
     auto* out144 = reinterpret_cast<KilnCombatEvent*>(buf144);
@@ -236,7 +236,7 @@ void test_abi_compat_both_ways() {
     alignas(KilnCombatEvent) uint8_t bufGarbage[232];
     std::memset(bufGarbage, 0xCC, sizeof bufGarbage);
     auto* outGarbage = reinterpret_cast<KilnCombatEvent*>(bufGarbage);
-    outGarbage->size = 0xCCCCCCCCu;  // uninitialized MSVC debug stack fill under the old "any size" contract
+    outGarbage->size = 0xCCCCCCCCu;  // uninitialized MSVC debug stack fill under pre-1.0 "any size" contract
     check(!kc::hitshape::copy_event_out(outGarbage, outGarbage->size, src), "0xCCCCCCCC garbage size rejected");
     check(outGarbage->size == 0xCCCCCCCCu && bufGarbage[8] == 0xCC, "rejected garbage size writes nothing");
     outGarbage->size = 100000u;

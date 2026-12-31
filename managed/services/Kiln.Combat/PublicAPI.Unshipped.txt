@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.MaxHealthRefusal.ModUnloaded = 8 -> Kiln.MaxHealthRefusal
+static Kiln.Combat.BodyMaterial(Kiln.EntityId player) -> Kiln.HitMaterial?

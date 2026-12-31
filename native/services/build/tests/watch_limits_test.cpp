@@ -41,10 +41,32 @@ void animation_heaps() {
     CHECK(!read_heap(m, 0, kHeapLayout, kServer, kSize, &s));
     CHECK(!read_heap(m, 0x900000, kHeapLayout, kServer, kSize, &s));
 
-    // A heap that grew since (Kiln or another loader gave it more) is counted at its new size, a smaller one is not it.
+    // A heap that grew since (Kiln's 1.0 body_store or another loader gave it more) is counted at its new size, keeps the
+    // game's stock size in stock_capacity, never warns at 95% of stock, and speaks of the real size if it fills.
     st.total_capacity_bytes = 2 * kSize;
+    st.used_bytes = 43 * kMiB;
+    st.peak_used_bytes = 43 * kMiB;
     m = heap(kServer, st);
-    CHECK(read_heap(m, kHeap, kHeapLayout, kServer, kSize, &s) && s.capacity == 2 * kSize);
+    CHECK(read_heap(m, kHeap, kHeapLayout, kServer, kSize, &s) && s.capacity == 2 * kSize && s.stock_capacity == kSize);
+    {
+        watchtest::Host h;
+        Watch w("animation.graph.bytes", KILN_LIMIT_SCOPE_WORLD, KILN_WORLD_SERVER, 0,
+                {"the world's animation memory", " MiB", kMiB, "Near.", "Full."});
+        CHECK(w.note(h, 1, s, 1000));
+        CHECK(h.lines.empty());  // 43 of 88 MiB is well under 95% of the real size
+        CHECK(h.has("\"stockCapacity\":" + std::to_string(kSize)));
+        CHECK(h.has("\"effectiveCapacity\":" + std::to_string(2 * kSize)));
+        CHECK(h.has("\"expanded\":true"));
+        st.used_bytes = 84 * kMiB;
+        st.peak_used_bytes = 84 * kMiB;
+        m = heap(kServer, st);
+        CHECK(read_heap(m, kHeap, kHeapLayout, kServer, kSize, &s));
+        w.note(h, 1, s, 2000);
+        CHECK(h.lines.size() == 1 && h.lines[0] == "the world's animation memory is 95% full (84 of 88 MiB). Near.");
+        CHECK(h.refused == 0);
+    }
+    st.used_bytes = 10 * kMiB;
+    st.peak_used_bytes = 14 * kMiB;
     st.total_capacity_bytes = kSize - 1;
     m = heap(kServer, st);
     CHECK(!read_heap(m, kHeap, kHeapLayout, kServer, kSize, &s));
@@ -77,6 +99,79 @@ void animation_heaps() {
     CHECK(own.note(h, 1, {16 * kMiB, 3333, 0, 0, 0}, 1000));
     CHECK(h.has("\"peakUsed\":1111") && h.has("\"peakUsed\":2222") && h.has("\"peakUsed\":3333") && h.refused == 0);
 }
+
+// count_heap of watch_limits.cpp over a heap of the real registry slot: what it writes depends on whether body_store.cpp
+// grows the heap and whether the machine has memory to give.
+namespace counted {
+using namespace kb::vstore_dyn;
+using kiln::limits::WatchHost;
+using kiln::limits::WatchText;
+Memory game;
+SlotTable slots;
+OsMemBudget machine;
+std::vector<std::string> lines;
+const KilnApi* const g_api = nullptr;  // log lines only
+constexpr KilnOwner g_owner = watchtest::kOwner;
+const HeapLayout g_heap_l = kHeapLayout;
+bool guarded(void* out, uintptr_t at, size_t n) { return game(out, at, n); }
+InstanceSlot* store_growth_pin(void* alloc, SlotPin& pin) {
+    InstanceSlot* slot = slots.find(alloc);
+    return slot && pin.acquire(*slot, alloc) ? slot : nullptr;
+}
+OsMemBudget store_growth_os_budget(uint64_t) { return machine; }
+namespace watch = kb::watch;
+#define KB_W(format, line) lines.emplace_back(line)
+#include "watch_limits_count.inc"
+#undef KB_W
+
+Heap server_heap() {
+    return {{"animation.graph.bytes", KILN_LIMIT_SCOPE_WORLD, KILN_WORLD_SERVER, 0,
+             {"the world's animation memory", " MiB", kMiB, "Near.", "Full."}},
+            "AnimationGraph_Server",
+            kSize};
+}
+void use(uint64_t used, uint64_t capacity) {
+    AllocatorStatsSnapshot st{};
+    st.used_bytes = st.peak_used_bytes = used;
+    st.total_capacity_bytes = capacity;
+    game = heap("AnimationGraph_Server", st);
+}
+
+void lines_of_a_heap_kiln_grows() {
+    auto* alloc = reinterpret_cast<void*>(kHeap);
+    machine.safe_headroom = 1ull << 30;
+    use(43 * kMiB, kSize);
+    Heap stock = server_heap();  // no mod asked for more: the game's own fixed heap
+    count_heap(stock, kHeap, 1, 1000, true);
+    CHECK(lines.size() == 1 && lines[0] == "the world's animation memory is 97% full (43 of 44 MiB). Near.");
+    lines.clear();
+
+    slots[0].kind = StoreKind::Bodies;
+    slots[0].publish(alloc);
+    Heap grown = server_heap();
+    count_heap(grown, kHeap, 1, 1000, true);  // about to get another piece
+    use(74 * kMiB, 76 * kMiB);
+    count_heap(grown, kHeap, 1, 2000, true);
+    CHECK(lines.empty());
+    machine.safe_headroom = kMinStepBytes - 1;  // the machine's memory is used up: nothing comes after this piece
+    count_heap(grown, kHeap, 1, 3000, true);
+    count_heap(grown, kHeap, 1, 4000, true);
+    CHECK(lines.size() == 1 && lines[0] == "the world's animation memory is 97% full (74 of 76 MiB). Near.");
+    lines.clear();
+    use(30 * kMiB, 76 * kMiB);  // a next world with room says nothing, however little the machine has
+    count_heap(grown, kHeap, 2, 5000, true);
+    CHECK(lines.empty());
+
+    machine.safe_headroom = 1ull << 30;
+    use(43 * kMiB, kSize);
+    count_heap(grown, kHeap, 3, 6000, true);
+    slots[0].close_and_drain(nullptr);  // the world closes: no pin any more, and still no line
+    count_heap(grown, kHeap, 3, 7000, true);
+    CHECK(lines.empty());
+    count_heap(grown, kHeap, 4, 8000, true);  // a world made after the last mod that asked is gone
+    CHECK(lines.size() == 1);
+}
+}  // namespace counted
 
 void water_messages() {
     Memory m;
@@ -111,6 +206,7 @@ void water_messages() {
 
 int main() {
     animation_heaps();
+    counted::lines_of_a_heap_kiln_grows();
     water_messages();
     return watchtest::done("watch_limits_test");
 }

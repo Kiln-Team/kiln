@@ -11,7 +11,7 @@ test("desktop: every section, the full privacy page and the terms", async ({ pag
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await page.getByTestId("kc-privacy-link").click();
   const d = page.getByTestId("kc-privacy");
-  await expect(d).toContainText("Nothing is sent until you press a button on a screen that shows what goes.");
+  await expect(d).toContainText("The Community page sends nothing until you press a button on a screen that shows what goes.");
   for (const head of ["When you sign in", "When you send a report", "Rich Presence", "When you volunteer as a tester", "What frostdev.io keeps", "Undo any of it"]) {
     await expect(d.locator(".k-label", { hasText: head })).toBeVisible();
   }

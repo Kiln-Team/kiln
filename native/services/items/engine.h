@@ -69,6 +69,7 @@ struct Engine {
     // (sigdb @items/CommitGuards): flags byte (bit 0x40 = roll back), the InventoryEmptyState accessor's slot, the touched
     // inventories' count. A set refuses before the commit when either would make the commit roll back by itself.
     int64_t tx_guard_flags = 0, tx_empty_state = 0, tx_touched_count = 0;
+    bool commit_guards_ok = false; // chest moves and equipment sets both need the commit's two rollback tests
     // 0.2.0-dev.32.11, items received and moves like a pickup (docs/re/items.md section 25): the op record's fields and the
     // kinds the commit's event step (items/CommitEvents) counts, the transaction's flags byte, pickup bit, source word and
     // knowledge-queue word. received_ok: feature items.received (kiln.items.received, received.cpp); pickup_move_ok:
@@ -82,6 +83,8 @@ struct Engine {
     int64_t tx_attributes = 0, tx_owner = 0, tx_slot_selection = 0, op_emptied = 0;
     bool tx_layout_ok = false, op_layout_ok = false;
     uint8_t op_put_moved = 0, op_take_moved = 0, op_take = 0;
+    uint8_t op_destroy = 0;     // a whole stack thrown away (1.0.0, listen_contents)
+    bool contents_ok = false;   // kiln.items.received v4 (feature items.contents)
     int64_t tx_flags = 0, tx_source = 0, tx_knowledge = 0;
     uint8_t tx_pickup = 0;
     bool received_ok = false;
@@ -186,6 +189,8 @@ struct Job {
     uint32_t old_stamp = 0;    //   and the stamp its item entity (r.pide) must have; a take with KILN_ITEMS_TAKE_CHECKED
                                //   (KilnItemsCheckedTakeRequest.stamp, checked-take): the same for the item it takes
     uint32_t old_socket = 0;   //   and the gem slot the caller saw on it (KILN_ITEMS_REPLACE_SOCKET_*)
+    uint32_t old_count = 0;    // KILN_ITEMS_REPLACE_STACK (KilnItemsStackReplaceRequest, 1.0, GitHub #416): the whole count
+                               //   of the stack replaced (old_item names its item)
     uint64_t mark = 0;         // a take with KILN_ITEMS_TAKE_UNMOVED (KilnItemsUnmovedTakeRequest.mark, 0.2.0-dev.32.12,
                                //   take-unchanged): the move mark the item entity (r.pide) must still have
 };
@@ -210,6 +215,10 @@ bool run_give_equip(const Access& a, const KilnItemsGiveEquipRequest& r, uint8_t
 // item entity, item, a stamp, the gem slot seen: KILN_ITEMS_REPLACE_SOCKET_NONE or _EMPTY), with no RECIPE or REPLACE and
 // its reserved words 0. submit's check; tested on the host.
 bool replace_linked_request_valid(const KilnItemsRequest* r);
+// KILN_ITEMS_REPLACE_STACK (1.0, GitHub #416): the request is a whole KilnItemsStackReplaceRequest naming the stack replaced
+// (slot, old_item, old_count 1..100000, pide 0), with no RECIPE, REPLACE or REPLACE_LINKED and its reserved words 0.
+// submit's check; tested on the host.
+bool replace_stack_request_valid(const KilnItemsRequest* r);
 // KILN_ITEMS_TAKE_CHECKED (0.2.0-dev.32.11, checked-take): with EXACT_SLOT and a slot; the request is a plain
 // KilnItemsRequest or a whole KilnItemsCheckedTakeRequest (reserved 0; a stamp only with a pide). With
 // KILN_ITEMS_TAKE_UNMOVED (0.2.0-dev.32.12, take-unchanged) a whole KilnItemsUnmovedTakeRequest with a pide and a mark
@@ -249,6 +258,8 @@ struct ReadOut {
     // set by the caller: leave the stamp table alone (slot.reserved stays 0). kiln.stations.client reads the client world,
     // whose item entities the server-world stamp table must not learn (review 31.13).
     bool no_stamp = false;
+    // A linked page or setup was unreadable or did not fit the walk. Internal callers may still inspect partial data.
+    bool incomplete = false;
 };
 bool read_inventory(uintptr_t world, void* registry, KilnEntity entity, ReadOut* out, unsigned long* code);
 // Entity-map scan. ids: capacity entries; *total = matches.
@@ -265,6 +276,7 @@ struct RawItem {
     uint8_t guid[16];
     uint16_t max_stack;
     uint8_t category, rarity, equip_slot, gear;
+    uint8_t item_class;  // KilnItemInfo.item_class
     uint32_t item_flags, level_min, level_max;
     uint32_t guid_id;  // GuidToItemId(guid): must equal id
     uint16_t name_len;
@@ -333,7 +345,7 @@ struct MoveOutcome {
 // (moves.h DestRules): a person or not, the action bars, SlotSelection.equipment. Not guarded.
 void dest_rules_for(const Access& a, KilnEntity to, const PageSet& tp, bool actionbar, const uint8_t* info, DestRules* r);
 uint32_t move_stack_in(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
-                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out);
+                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out, uint32_t rule_kind = 0);
 
 // The slots of an entity's inventories as KilnItemsSlot rows (what a transfer handler's `read` returns).
 uint32_t read_slots(const Access& a, KilnEntity e, KilnItemsSlot* out, uint32_t capacity);
@@ -356,7 +368,9 @@ bool access_from_tx_reads(void* tx, Access* a, TxWhy* why);  // with why it did 
 struct MoveJob {
     KilnItemsMoveRequest r{};
     KilnItemsSlotWitness source{}, destination{};
+    KilnItemsChestWitness chest{};
 };
+int32_t check_chest_move(const KilnItemsChestWitness& witness, KilnEntity chest, const char** why);
 bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code);
 
 // ---- kiln.component_changes (since 0.2.0-dev.29, chapter 07 S7) ----

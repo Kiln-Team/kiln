@@ -39,6 +39,19 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
     /// <summary>Kept but not drawn (no overlay frame is drawn for it). Since 0.2.0-dev.33.3.</summary>
     public bool Hidden { get; init; }
 
+    /// <summary>An optional full-view <see cref="RenderTexture.CaptureWorldEvery"/> with read-back. Each new picture
+    /// of the world estimates the brightness under this surface and dims its RGB tint, keeping its alpha. Share one
+    /// small capture across surfaces. The caller owns it. Until a reading arrives, or if the capture ends, the original
+    /// tint applies. See <see cref="SurfaceDraw.Brightness"/>. Since 1.0.</summary>
+    public RenderTexture? LightFrom { get; init; }
+
+    /// <summary>How bright white paint is under the <see cref="LightFrom"/> estimate, 1..16 (default 1). The estimate is the
+    /// brightness of the scene's own pixels at the surface, so it holds the colour of the wall as well as its light: white on dark
+    /// wood comes out as dark as the wood. A gain takes the wall's colour out again: about 1 / (the wall's own brightness in
+    /// daylight), 2.2 for wood. Each colour of <see cref="Tint"/> is multiplied by gain and estimate and stays at most 1, so the
+    /// picture never gets brighter than it was made. Used only while <see cref="LightFrom"/> is set. Since 1.0.</summary>
+    public float LightGain { get; init; } = 1f;
+
     /// <summary>Also draw while one of the game's menus covers the world (map, inventory, crafting, pause, settings, ...),
     /// matching <see cref="RenderFrameEvent.WorldOverMenus"/>. Default false: surfaces hide over the game's menus and stay
     /// visible when the game's "Hide HUD" toggle is on. Since 0.2.0-dev.33.44.</summary>
@@ -53,6 +66,7 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
             throw new ArgumentOutOfRangeException(param, UvTransform, "texture coordinates are finite, within 1e6");
         if (!InRange(DepthBias, 0, 1000)) throw new ArgumentOutOfRangeException(param, DepthBias, "DepthBias is 0..1000 m");
         if (!InRange(DepthBiasPerMetre, 0, 1)) throw new ArgumentOutOfRangeException(param, DepthBiasPerMetre, "DepthBiasPerMetre is 0..1");
+        if (!InRange(LightGain, 1, 16)) throw new ArgumentOutOfRangeException(param, LightGain, "LightGain is 1..16");
     }
 
     private static bool Finite(float v) => float.IsFinite(v) && Math.Abs(v) <= 1e6f;

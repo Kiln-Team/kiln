@@ -6,10 +6,23 @@
 #include <cstdarg>
 #include <cstdlib>
 #include "../render_texture.cpp"
+namespace kui::photo { void disconnect() {} }
+namespace kui::gpu_frames {
+bool photo_clock(uintptr_t, uintptr_t, uint64_t&) { return false; }
+KilnResult KILN_CALL query(KilnRenderGpuFrames*) { std::abort(); }
+}
+// No game graph or picture lease in this overlay test.
+namespace kui::scene_pictures {
+void drop(KilnHandle) {}
+bool expects(KilnHandle) { return false; }
+bool pending(KilnHandle, uint64_t) { std::abort(); }
+void executed(uint64_t) { std::abort(); }
+}
 #include "../scene_surface.h"
 
 #define REQUIRE(x) do { if (!(x)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 #define OK(x) REQUIRE((x) == VK_SUCCESS)
+#include "mesh_gpu_test.h"
 
 namespace rt = kui::rtex;
 namespace scene = kui::scene;
@@ -18,6 +31,8 @@ kui::vkext::Registry reg;
 uint64_t ms = 1, presents = 0, handles = 0;
 std::atomic<int> validation{0};
 int warnings = 0;
+VkImage depth{};
+bool wants_depth = false;
 VKAPI_ATTR VkBool32 VKAPI_CALL message(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT,
                                        const VkDebugUtilsMessengerCallbackDataEXT* data, void*) {
     std::fprintf(stderr, "validation: %s\n", data->pMessage);
@@ -77,10 +92,19 @@ bool render_camera(krender::Camera* out) {
 }
 namespace faces_depth {
 void want() {}
-void surfaces_wanted(bool) {}
+void surfaces_wanted(bool on) { host::wants_depth = on; }
 kfaces::DepthState state() { return {}; }
 }
-namespace faces { bool surface_depth(const Frame&, SurfaceDepth*) { return false; } }
+namespace faces {
+bool surface_depth(const Frame& f, SurfaceDepth* out) {
+    if (!host::depth) return false;
+    out->image = host::depth;
+    out->presents = f.presents - 1;
+    out->near_plane = 0.1f, out->far_plane = 100.f;
+    out->w = out->h = 64;
+    return true;
+}
+}
 namespace vk {
 ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
                                         VkImageLayout expected, VkDevice device, bool counted) {
@@ -106,8 +130,14 @@ int main() {
     const char* layer = "VK_LAYER_KHRONOS_validation";
     const char* ext = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, &app, 1, &layer, 1, &ext};
-    if (const VkResult made = vkCreateInstance(&ici, nullptr, &instance); made != VK_SUCCESS)
-        return std::printf("render_texture_gpu: no Vulkan with its validation layer here (%d): skipped\n", int(made)), 77;
+    // The host suite is also discovered on CPU runners. Only a physical GPU with validation
+    // can establish a tested warning threshold. The pipeline records 77 as a skip.
+    const auto created = vkCreateInstance(&ici, nullptr, &instance);
+    if (created == VK_ERROR_LAYER_NOT_PRESENT || created == VK_ERROR_EXTENSION_NOT_PRESENT)
+        return std::puts("render_texture_gpu: no Vulkan validation layer or debug extension: skipped"), 77;
+    if (created == VK_ERROR_INCOMPATIBLE_DRIVER)
+        return std::puts("render_texture_gpu: no Vulkan 1.1 driver: skipped"), 77;
+    OK(created);
     VkDebugUtilsMessengerCreateInfoEXT debug{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
     debug.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
     debug.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
@@ -131,12 +161,17 @@ int main() {
         std::printf("render_texture_gpu: %s, %s\n", prop.deviceName, layer);
         break;
     }
-    if (!chip) return std::puts("render_texture_gpu: no graphics chip here: skipped"), 77;
+    if (!chip) {
+        destroy(instance, messenger, nullptr);
+        vkDestroyInstance(instance, nullptr);
+        return std::puts("render_texture_gpu: no physical graphics chip here: skipped"), 77;
+    }
     vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, nullptr);
     std::vector<VkQueueFamilyProperties> families(n);
     vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, families.data());
     uint32_t family = 0;
-    while (family < n && !(families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) ++family;
+    const VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+    while (family < n && (families[family].queueFlags & required) != required) ++family;
     REQUIRE(family < n);
     const float priority = 1;
     VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, nullptr, 0, family, 1, &priority};
@@ -173,6 +208,8 @@ int main() {
         OK(vkAllocateMemory(d, &a, nullptr, &m));
         return m;
     };
+    mesh_test::draw(d, queue, cb, ops.pool, ops.layout, allocate_memory);
+    REQUIRE(!host::validation.load());
     VkImageCreateInfo target{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, nullptr, 0, VK_IMAGE_TYPE_2D, format, {side, side, 1}, 1, 1,
                              VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
     VkImage image{};
@@ -205,6 +242,12 @@ int main() {
     OK(vkBindBufferMemory(d, buffer, ram, 0));
     void* map{};
     OK(vkMapMemory(d, ram, 0, size, 0, &map));
+    target.format = VK_FORMAT_R32_SFLOAT;
+    target.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+    OK(vkCreateImage(d, &target, nullptr, &host::depth));
+    vkGetImageMemoryRequirements(d, host::depth, &req);
+    auto dm = allocate_memory(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    OK(vkBindImageMemory(d, host::depth, dm, 0));
     const auto frame = [&](bool draw) {
         host::ms += 300;
         rt::Frame f{instance, chip, d, vkGetInstanceProcAddr, vkGetDeviceProcAddr, cb, image, format,
@@ -216,6 +259,19 @@ int main() {
         kui::faces::Frame ff{instance, chip, d, f.gipa, f.gdpa, cb, pass, f.extent, 0, f.serial, f.presents};
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         OK(vkBeginCommandBuffer(cb, &begin));
+        if (scene::probes_due()) {
+            VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            b.image = host::depth;
+            b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+            VkClearColorValue wall{};
+            wall.float32[0] = 0.1f * (100.f / 1.9f - 1.f) / 99.9f;
+            vkCmdClearColorImage(cb, host::depth, VK_IMAGE_LAYOUT_GENERAL, &wall, 1, &b.subresourceRange);
+            REQUIRE(scene::record_probes(ff));
+        }
         if (rt::due()) rt::record(f);
         if (draw) {
             REQUIRE(scene::plan(ff) && scene::prepare(ff));
@@ -238,6 +294,10 @@ int main() {
         OK(vkQueueWaitIdle(queue));
         host::reg.end_frame(false);
         rt::frame_end(f.serial, true);
+        // An unrelated present can collect after the fence, before the submitting thread reports success.
+        scene::after_present();
+        scene::probes_submitted(f.serial, true);
+        scene::after_present();
         rt::after_present();
     };
     const auto upload = [&](KilnHandle h, uint32_t w, uint32_t colour) {
@@ -282,11 +342,93 @@ int main() {
     verify(pictures[0].first, 0xff3715a3);
     verify(pictures[13].first, pictures[13].second);
     REQUIRE(rt::clear(1) == KILN_OK && rt::clear(2) == KILN_OK);
+    REQUIRE(!scene::probes_due() && !host::wants_depth);
+    KilnRenderSurface area{sizeof area};
+    area.center[2] = 2;
+    area.right[0] = area.up[1] = area.width = area.height = 1;
+    KilnHandle first{}, second{};
+    REQUIRE(scene::probe(1, &area, &first) == KILN_OK && scene::probe(2, &area, &second) == KILN_OK);
+    REQUIRE(scene::probes_due() && host::wants_depth);
+    KilnRenderProbe result{sizeof result};
+    REQUIRE(scene::probe_read(2, first, &result) == KILN_ERR_NOT_FOUND);
+    REQUIRE(scene::probe_read(1, first, &result) == KILN_OK && result.state == KILN_RENDER_PROBE_PENDING);
+    REQUIRE(scene::probe_read(2, second, nullptr) == KILN_OK);
+    frame(false);
+    REQUIRE(scene::probe_read(1, first, &result) == KILN_OK && result.state == KILN_RENDER_PROBE_HIT);
+    REQUIRE(std::abs(result.bias - 0.1f) < 0.001f && std::abs(result.position[2] - 1.9) < 0.001);
+    REQUIRE(scene::probe_read(1, first, nullptr) == KILN_OK && !scene::probes_due() && !host::wants_depth);
+    std::puts("surface probe: idle, two owners, cancel, 1.9 m wall, 0.1 m bias, idle again");
+
+    // A second mod's full-view world copy lights a white picture. Feed the real compute pipeline
+    // a synthetic linear HDR wall, then check the pixels that the surface shader actually draws.
+    g_backend.world = true;
+    KilnHandle light{}, white{}, lit{};
+    REQUIRE(rt::create(2, 16, 16, &light) == KILN_OK && rt::create(1, 2, 2, &white) == KILN_OK);
+    upload(white, 2, 0xffffffff);
+    KilnRenderCapture capture{sizeof capture};
+    capture.flags = KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_READBACK;
+    REQUIRE(rt::capture(light, &capture) == KILN_OK);
+    frame(false);  // allocate world images and read-back
+    target.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    target.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkImage hdr{};
+    OK(vkCreateImage(d, &target, nullptr, &hdr));
+    vkGetImageMemoryRequirements(d, hdr, &req);
+    auto hm = allocate_memory(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    OK(vkBindImageMemory(d, hdr, hm, 0));
+    vi.image = hdr, vi.format = target.format;
+    VkImageView hdr_view{};
+    OK(vkCreateImageView(d, &vi, nullptr, &hdr_view));
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    OK(vkBeginCommandBuffer(cb, &begin));
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.image = hdr;
+    barrier.subresourceRange = vi.subresourceRange;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+    VkClearColorValue grey{{0.25f, 0.25f, 0.25f, 1}};
+    vkCmdClearColorImage(cb, hdr, barrier.newLayout, &grey, 1, &barrier.subresourceRange);
+    barrier.oldLayout = barrier.newLayout;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+    REQUIRE(rt::record_world(cb, {hdr_view, side, side, side, side, target.format}) == 1);
+    OK(vkEndCommandBuffer(cb));
+    VkSubmitInfo game{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    game.commandBufferCount = 1, game.pCommandBuffers = &cb;
+    OK(vkQueueSubmit(queue, 1, &game, VK_NULL_HANDLE));
+    OK(vkQueueWaitIdle(queue));
+    KilnRenderLitSurface picture{area, light};
+    auto& s = picture.base;
+    s.size = sizeof picture, s.flags = KILN_RENDER_SURFACE_LIGHT, s.texture = white;
+    s.width = s.height = 4;
+    s.uv[0] = s.uv[1] = 1;
+    for (auto& v : s.tint) v = 1;
+    s.depth_mode = KILN_RENDER_DEPTH_PLAIN;
+    REQUIRE(scene::create(1, &s, &lit) == KILN_OK);
+    frame(true);
+    frame(true);
+    KilnRenderSurfaceInfo reading{sizeof reading};
+    REQUIRE(scene::info(lit, &reading) == KILN_OK && reading.reserved == 138);
+    for (uint32_t i = 0; i < side * side; ++i) REQUIRE(static_cast<uint32_t*>(map)[i] == 0xff898989);
+    REQUIRE(rt::clear(2) == KILN_OK);
+    frame(true);
+    REQUIRE(scene::info(lit, &reading) == KILN_OK && !reading.reserved && *static_cast<uint32_t*>(map) == 0xffffffff);
+    REQUIRE(scene::release(lit) == KILN_OK && rt::clear(1) == KILN_OK);
+    vkDestroyImageView(d, hdr_view, nullptr);
+    vkDestroyImage(d, hdr, nullptr);
+    vkFreeMemory(d, hm, nullptr);
+    std::puts("surface light: linear 0.25 wall -> 137/255, white again after the other owner releases");
     host::ms += 2000;
     for (int i = 0; i < 3; ++i) frame(false);
     host::reg.forget_device(&ops, d, "gone");
     rt::device_gone(d);
     scene::device_gone(d);
+    vkDestroyImage(d, host::depth, nullptr);
+    vkFreeMemory(d, dm, nullptr);
     REQUIRE(!g_bytes.load());
     vkUnmapMemory(d, ram);
     vkDestroyBuffer(d, buffer, nullptr);

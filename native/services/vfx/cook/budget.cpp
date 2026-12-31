@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
-// The budget: what the game's VFX system can still take. Fatal pools refuse on overflow (docs/re/vfx.md 4.3);
-// materials (4,096 Pbr materials alive at once) is non-fatal (extra models silently don't draw), so overflow warns and proceeds.
+// The budget: what the game's VFX and material tables can still take.
+// Fatal pools (VFX, meshes, mesh memory, sounds, curves, decals, streamed textures) abort the game when exceeded (docs/re/vfx.md 4.3, 5.2),
+// so a mod that does not fit those is refused. Pbr materials (4,096) and Grid transparent materials (128) come from a free list whose
+// exhaustion only puts overflowed materials into state 4 so their models do not draw — nothing aborts (docs/re/vfx.md 5.1, MaterialAcquire
+// 0xcf540 / MaterialUpdate 0xd1490) — so those warn and admit the mod.
 #include "vfxcook.h"
 
 #include <algorithm>
@@ -395,6 +398,7 @@ BudgetCheck Budget::check_add(const BudgetNeed& need) const {
             c.curve_bytes_needed > room ? c.curve_bytes_needed : (next_curve_demand - cap_.curve_bytes + room);
         line("curve memory (bytes)", report_need, room, &c.curve_bytes_over);
     }
+    line("decals (the game's decal material table)", need.decals, room_decals(), nullptr);
     line("streamed textures", c.new_streamed, room_streamed_textures(), nullptr);
 
     if (!over.empty()) {
@@ -409,9 +413,17 @@ BudgetCheck Budget::check_add(const BudgetNeed& need) const {
 
     c.ok = true;
     if (need.materials > room_materials()) {
-        c.warn = "materials: needs " + std::to_string(need.materials) + ", " + std::to_string(room_materials()) +
-                 " left (above " + std::to_string(cap_.materials) +
-                 " Pbr materials alive at once, extra models may not draw; registering anyway)";
+        const uint32_t total = game_.materials + materials_ + need.materials;
+        c.warnings.push_back("materials: needs " + std::to_string(need.materials) + ", " + std::to_string(room_materials()) +
+                             " left of the game's " + std::to_string(cap_.materials) + " Pbr material slots (" + std::to_string(total) +
+                             " total); once they are taken, models that need another one do not draw, the game's own included");
+    }
+    if (need.grid_materials > room_grid_materials()) {
+        const uint32_t total = game_.grid_materials + grid_materials_ + need.grid_materials;
+        c.warnings.push_back("transparent materials (the game's Grid pool, which its building grid shares): needs " +
+                             std::to_string(need.grid_materials) + ", " + std::to_string(room_grid_materials()) + " left of " +
+                             std::to_string(cap_.grid_materials) + " (" + std::to_string(total) +
+                             " total); once they are taken, what needs another one does not draw, the game's own included");
     }
     return c;
 }
@@ -427,6 +439,8 @@ bool Budget::commit_add(const BudgetNeed& need, const BudgetCheck* checked) {
 
     vfx_ += need.vfx;
     materials_ += need.materials;
+    grid_materials_ += need.grid_materials;
+    decals_ += need.decals;
     streamed_.insert(need.streamed_textures.begin(), need.streamed_textures.end());
     sounds_.insert(need.sounds.begin(), need.sounds.end());
 
@@ -450,13 +464,13 @@ bool Budget::commit_add(const BudgetNeed& need, const BudgetCheck* checked) {
     return true;
 }
 
-bool Budget::try_add(const BudgetNeed& need, std::string* why, std::string* warn) {
-    const BudgetCheck c = check_add(need);
+bool Budget::try_add(const BudgetNeed& need, std::string* why, std::vector<std::string>* warnings) {
+    BudgetCheck c = check_add(need);
     if (!c.ok) {
         if (why) *why = c.why;
         return false;
     }
-    if (warn && !c.warn.empty()) *warn = c.warn;
+    if (warnings) warnings->insert(warnings->end(), c.warnings.begin(), c.warnings.end());
     return commit_add(need, &c);
 }
 

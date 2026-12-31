@@ -52,13 +52,19 @@ pub const RENDER_SET: &str = "KILN_LAUNCHER_RENDER_SET";
 /// A browser or another WebKit program the launcher starts keeps its sandbox: a program of the host never gets it.
 pub const SANDBOX_VARS: [&str; 1] = ["WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS"];
 pub const SANDBOX_SET: &str = "KILN_LAUNCHER_SANDBOX_SET";
+/// (1.0.2) Inside the AppImage the Linux launcher gives GStreamer a plugin list of its own (launcher/src-tauri/src/media.rs)
+/// and names what it set in [`MEDIA_SET`]. A player or a game it starts uses the desktop's list.
+pub const REGISTRY_VAR: &str = "GST_REGISTRY_1_0";
+pub const REGISTRY_FORK_VAR: &str = "GST_REGISTRY_FORK";
+pub const MEDIA_VARS: [&str; 2] = [REGISTRY_VAR, REGISTRY_FORK_VAR];
+pub const MEDIA_SET: &str = "KILN_LAUNCHER_MEDIA_SET";
 
 /// Each list variable and the launcher's own variables it may name: what the launcher set for its webview only.
 #[cfg(unix)]
-const LAUNCHER_ONLY: [(&str, &[&str]); 2] = [(RENDER_SET, &RENDER_VARS), (SANDBOX_SET, &SANDBOX_VARS)];
+const LAUNCHER_ONLY: [(&str, &[&str]); 3] =
+    [(RENDER_SET, &RENDER_VARS), (SANDBOX_SET, &SANDBOX_VARS), (MEDIA_SET, &MEDIA_VARS)];
 
-/// [`RENDER_SET`], [`SANDBOX_SET`] and the variables they name ([`RENDER_VARS`], [`SANDBOX_VARS`]), as removals. Any
-/// other name in a list is left alone.
+/// Each list of [`LAUNCHER_ONLY`] and the variables it names, as removals. Any other name in a list is left alone.
 #[cfg(unix)]
 fn launcher_only_removals(vars: &[(OsString, OsString)]) -> Vec<(OsString, Option<OsString>)> {
     let mut out: Vec<(OsString, Option<OsString>)> = Vec::new();
@@ -606,6 +612,16 @@ mod tests {
         }
         // the player's own value: no list, nothing changes
         assert!(changes(vars(&[("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")])).is_empty());
+    }
+
+    #[test]
+    fn the_launchers_plugin_list_stays_with_the_launcher() {
+        let list = (REGISTRY_VAR, "/home/p/.cache/gstreamer-1.0/kiln-launcher.bin");
+        let c = changes(vars(&[(MEDIA_SET, "GST_REGISTRY_1_0"), list, (REGISTRY_FORK_VAR, "yes")]));
+        assert_eq!(of(&c, REGISTRY_VAR), Some(&None), "{c:?}");
+        assert_eq!(of(&c, MEDIA_SET), Some(&None));
+        assert_eq!(of(&c, REGISTRY_FORK_VAR), None, "the player's own: not in the list");
+        assert!(changes(vars(&[list])).is_empty());
     }
 
     /// kiln#164 (Bazzite KDE, the AppImage from the start menu: "Open folder" did nothing). The desktop's opener gets

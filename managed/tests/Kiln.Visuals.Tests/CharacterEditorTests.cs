@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Unit tests for CharacterEditor (KILNX037, 0.2.0-dev.33.18): creator/barber lifecycle events, 3D draft preview
+// Unit tests for CharacterEditor (0.2.0-dev.33.18): creator/barber lifecycle events, 3D draft preview
 // layering (CharacterEditor.SetPreview over Visuals.SetLocalPreview, auto-clear on close), SetDraft vanilla split
 // + client sidecar / barber overlay handoff, native tab registration/update/dispose/mod-unload cleanup, row action
 // callback dispatch, RGBA image dedup & release, and non-empty DisplayName on every public type.
@@ -19,6 +19,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool HooksAvailable { get; set; } = true;
         public bool NativeTabsAvailable { get; set; } = true;
         public bool PreviewAvailable { get; set; } = true;
+        public bool OpenAvailable { get; set; } = true;
         public bool PreviewShapeAvailable { get; set; } = true;
         public readonly List<DrawnShape> PreviewShapes = [];  // what native was told, in order
         public bool ShowPreviewShape(DrawnShape shape)
@@ -331,8 +332,59 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return 0;
         }
 
+        // Opening the barber screen, as kiln.character_editor v2: one request at a time, answered by an event.
+        public readonly List<(ulong Owner, ulong Id)> Opens = [];
+        public readonly List<ulong> CancelledOpens = [];
+        public int OpenResult;
+        public bool GameAsked;   // too late to take a request back
         public bool Dead;
-        public bool IsDead(EntityId player) => Dead;
+
+        public int Open(ulong owner, out ulong id)
+        {
+            id = 0;
+            if (OpenResult != 0) return OpenResult;
+            id = (ulong)Opens.Count + 1;
+            Opens.Add((owner, id));
+            return 0;
+        }
+
+        public int CancelOpen(ulong owner, ulong id)
+        {
+            if (GameAsked) return 2;
+            CancelledOpens.Add(id);
+            return 0;
+        }
+
+        public Action? CheckDead;
+        public bool IsDead(EntityId player)
+        {
+            CheckDead?.Invoke();
+            return Dead;
+        }
+
+        public void AnswerOpen(ulong id, uint result)
+        {
+            if (result == CharacterEditorNative.OpenShown)
+            {
+                EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
+                Tag(id);
+            }
+            CharacterEditorNative.EventStruct ev = default;
+            ev.Size = (uint)sizeof(CharacterEditorNative.EventStruct);
+            ev.Kind = CharacterEditorNative.EvOpenResult;
+            ev.TabId = id;
+            ev.TabIndex = result;
+            PendingEvents.Enqueue(ev);
+        }
+
+        /// <summary>The last event queued is about request <paramref name="id"/>'s screen.</summary>
+        public void Tag(ulong id)
+        {
+            var all = PendingEvents.ToArray();
+            all[^1].TabId = id;
+            PendingEvents.Clear();
+            foreach (var ev in all) PendingEvents.Enqueue(ev);
+        }
 
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay) =>
             SavedOverlays.Add((characterId, overlay.Copy()));
@@ -835,7 +887,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             CharacterEditor.SetDraft(draft(CharacterEditor.CurrentLook!));
             _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
             CharacterEditorRuntime.Pump();
-            CharacterEditorRuntime.OnServiceTick(default);  // the finished draft is handed over on the service tick
+            CharacterEditorRuntime.OnServiceTick(default);  // 1.0: the finished draft is handed over on the service tick
             return Assert.Single(_host.AppliedBarberOverlays).Overlay;
         }
 

@@ -3,6 +3,8 @@ use crate::{Error, ErrorCode, Result};
 use std::path::Path;
 
 pub(crate) const FILE: u64 = 64 << 30;
+#[doc(hidden)]
+pub const SITE_FILE: u64 = 10 << 30;
 pub(crate) const PACK: u64 = 2 * FILE;
 #[cfg(all(feature = "zip", feature = "http"))]
 pub(crate) const SITE_UPLOAD: u64 = 4 << 30;

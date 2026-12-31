@@ -11,7 +11,6 @@
 //  - SettingPreviewTileBrowse: hover/focus arbitration for swatch/item tile choices (stationary cursor never steals focus);
 //  - SettingPreviewCache / SettingPreviewStore: bounded off-render-thread PNG reader + render-thread UiImage LRU cache with
 //    epoch/stale-load discard, one-shot diagnostics, and explicit GPU handle release on close, owner switch and mod retire.
-#pragma warning disable KILNX033 // experimental preview metadata and widget state
 
 using System.Runtime.CompilerServices;
 
@@ -710,6 +709,7 @@ internal sealed class SettingPreviewCache
     private static UiImage? DecodeImage(byte[] png)
     {
         if (!UiNative.HasGameUi) return null;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         var saved = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's cache owns explicit lifetime via Free()
         UiImage? img;

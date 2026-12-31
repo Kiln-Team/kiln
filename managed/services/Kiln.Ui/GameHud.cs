@@ -4,11 +4,8 @@
 // game's bar and reports the compass's layout; this keeps the mods' registrations, picks what shows each UI frame (the
 // screen, the mod's condition, the device in use) and draws the compass marks. After Greeneye's MIT mods (GreeneyeDS /
 // Greeneye0: Quick Deposit, The Worst Map Mod, Find); docs/kiln/services/game-hud.md.
-#pragma warning disable KILNX033 // UiGameLook (scale, art) and UiWidgets.Input (the device in use): Kiln's own experimental surface
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -57,6 +54,10 @@ public sealed class GameHint
     /// <summary>Kiln's entries are ordered by this (lower first, then in the order they were set). They come before the
     /// game's own.</summary>
     public int Order { get; init; }
+
+    /// <summary>Also show this hint on the item's card and chest rows while a nonempty inventory slot is
+    /// pointed at. The main bar still follows Screens and When. Since 1.0.</summary>
+    public bool OnItemCard { get; init; }
 
     /// <summary>The label in the game's language now; never null.</summary>
     public string DisplayName => Label.ToString();
@@ -123,7 +124,7 @@ public readonly record struct GameHudResult(bool Ok, string Reason) : IKilnResul
     internal static GameHudResult No(string why) => new(false, why);
 }
 
-/// <summary>The pieces of the game's own HUD that Kiln can move, hide and scale (<see cref="Ui.GameHud"/>). The numbers are
+/// <summary>The game's play HUD parts and the hide-only map edge (<see cref="Ui.GameHud"/>). The numbers are
 /// kiln-core's part ids. Since 0.2.0-dev.33.1.</summary>
 public enum GameHudPart
 {
@@ -155,10 +156,14 @@ public enum GameHudPart
     Multitool = 12,
     /// <summary>The floating stamina ring drawn beside the player while sprinting, gliding or climbing. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     StaminaRing = 13,
+    /// <summary>The border art around the world on the map. Hide only, without a layout rectangle. Since 1.0.</summary>
+    MapEdge = 14,
+    /// <summary>The warning below the Shroud timer. Hide only, without a layout rectangle. Since 1.0.</summary>
+    ShroudMessage = 15,
 }
 
 /// <summary>Options for <see cref="Ui.GameHud.HidePlayDisplay"/>: a disposable hold that hides the game's whole play
-/// display (all HUD parts, floating stamina ring, prompts, world names and health bars, damage numbers, tips, banners
+/// display (all play HUD parts including the floating stamina ring, prompts, world names and health bars, damage numbers, tips, banners
 /// and vignettes) while keeping menus, dialogs, the pause menu, chat and the death screen visible. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class PlayDisplayHoldOptions
 {
@@ -167,10 +172,10 @@ public sealed class PlayDisplayHoldOptions
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>Also hide Kiln's own play-time overlays (mod HUD lines, <see cref="RenderFrameEvent"/> overlays,
-    /// <see cref="Ui.Frame"/> drawing, non-interactive <see cref="UiWindow"/>s, everyday toasts and native markers)
-    /// while playing. Default: <c>false</c>, so a mod's subtitles or skip prompt stay visible over the hidden game
-    /// display. Frame handlers keep running. Interactive windows, screens, confirmations, safety notices and the Kiln
-    /// menu always stay visible.</summary>
+    /// <see cref="Ui.Frame"/> drawing, non-interactive <see cref="UiWindow"/>s, everyday toasts, native markers and
+    /// creature speech bubbles) while playing. Default: <c>false</c>, so a mod's subtitles or skip prompt stay visible
+    /// over the hidden game display. Frame handlers keep running. Interactive windows, screens, confirmations, safety notices and the Kiln menu
+    /// always stay visible.</summary>
     public bool HideKilnOverlay { get; init; }
 
     /// <summary>Optional short diagnostic label shown in <see cref="Ui.GameHud.PlayDisplay"/> readback (for example,
@@ -243,7 +248,7 @@ public sealed class GameHudPartInfo
     /// (<see cref="GameHudPart.Crosshair"/>), or no frame has measured the display yet.</summary>
     public UiRect? ScreenRect { get; }
     /// <summary>The part is hidden on purpose, by the player's layout or by a mod's <see cref="Ui.GameHud.Hide"/>. False
-    /// while an arrangement is open: it shows the hidden parts.</summary>
+    /// for play HUD parts while an arrangement is open. The map edge keeps its own hide handles.</summary>
     public bool IsHidden { get; }
     /// <summary>The part's name for players, in Kiln's language: "Hotbar", "Quest tracker". Never null or empty.</summary>
     public string DisplayName => GameHudPartsPlan.Title(Part);
@@ -289,7 +294,7 @@ public static partial class Ui
         [AnyThread]
         public static PlayDisplayState PlayDisplay => GameHudPlayHide.Read();
 
-        /// <summary>Hides everything the game draws while playing (all HUD parts, floating stamina ring, interaction
+        /// <summary>Hides everything the game draws while playing (all play HUD parts including the floating stamina ring, interaction
         /// prompts, names and health bars over heads, damage numbers, tips, banners and vignettes) until the returned
         /// handle is disposed, its <see cref="PlayDisplayHoldOptions.Timeout"/> expires, your mod unloads or throws an
         /// unhandled exception, or the player returns to the main menu. Multiple mods' holds are reference-counted: the
@@ -301,11 +306,10 @@ public static partial class Ui
         /// <returns>A disposable hold handle owned by your mod.</returns>
         /// <exception cref="ArgumentOutOfRangeException"><see cref="PlayDisplayHoldOptions.Timeout"/> is zero or negative.</exception>
         /// <exception cref="KilnUnavailableException"><see cref="PlayDisplayAvailable"/> is false.</exception>
-        /// <remarks>While your mod unloads it holds nothing and returns a handle that does nothing.</remarks>
+        /// <remarks>A late call (your mod has unloaded) holds nothing and returns a handle that does nothing.</remarks>
         [AnyThread, RequiresCapability(PlayDisplayCapability)]
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public static IDisposable HidePlayDisplay(PlayDisplayHoldOptions? options = null) =>
-            GameHudPlayHide.Hide(UiModCalls.Caller ?? ModAttribution.Calling("Ui.GameHud.HidePlayDisplay", Assembly.GetCallingAssembly()), options);
+            UiModCalls.TryOwner("Ui.GameHud.HidePlayDisplay", out var mod) ? GameHudPlayHide.Hide(mod, options) : UiModCalls.Nothing();
 
         /// <summary>The parts can be read, moved and hidden here (capability <c>ui.game_hud_parts</c>): a game client whose HUD
         /// scopes Kiln found, with a kiln-core that has the parts. A check only: it does not hook the HUD (reading
@@ -344,15 +348,19 @@ public static partial class Ui
 
         /// <summary>Hides the game's <paramref name="part"/> for your mod until you dispose the handle or your mod unloads.
         /// A part is hidden while the player's layout hides it or any mod's handle does, and shown while an arrangement is
-        /// open so an editor can select it. Moving a part you hid is the player's layout's business. A part inside another
+        /// open so an editor can select it. The map edge is hide-only and independent of arrangements and
+        /// <see cref="HidePlayDisplay"/>. A part inside another
         /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>, <see cref="GameHudPart.Oxygen"/>) goes with its outer
         /// part. The hide takes effect at the next UI frame once the hooks are in. Any thread.</summary>
         /// <param name="part">Which part.</param>
         /// <returns>A handle your mod owns: dispose it to show the part again (when nothing else hides it).</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not one of the parts.</exception>
         /// <exception cref="KilnUnavailableException"><see cref="PartsAvailable"/> is false.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) hides nothing and
+        /// returns a handle that does nothing. Since 1.0.</remarks>
         [AnyThread, RequiresCapability(Capability)]
-        public static IDisposable Hide(GameHudPart part) => GameHudParts.Hide(UiModCalls.Caller, part);
+        public static IDisposable Hide(GameHudPart part) =>
+            UiModCalls.TryCaller("Ui.GameHud.Hide", out var mod) ? GameHudParts.Hide(mod, part) : UiModCalls.Nothing();
     }
 
     /// <summary>A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of
@@ -386,8 +394,16 @@ public static partial class Ui
         /// <param name="id">Your mod's name for the entry (any text; another mod's ids are its own).</param>
         /// <param name="hint">The entry.</param>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="hint"/> is null.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) keeps nothing and is
+        /// refused with the reason "the mod has unloaded". Since 1.0.</remarks>
         [AnyThread]
-        public static GameHudResult Set(string id, GameHint hint) => GameHintsRuntime.Set(UiModCalls.Caller, id, hint);
+        public static GameHudResult Set(string id, GameHint hint)
+        {
+            // the documented ArgumentNullException comes first, for a late call too (as before 1.0)
+            ArgumentNullException.ThrowIfNull(id);
+            ArgumentNullException.ThrowIfNull(hint);
+            return UiModCalls.TryCaller("Ui.GameHints.Set", out var mod) ? GameHintsRuntime.Set(mod, id, hint) : GameHudResult.No(UiModCalls.Unloaded);
+        }
 
         /// <summary>Your mod's entry <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
         /// refused, removed, or your mod's entries were cleared). Another mod's entries are not seen. Any thread. Since
@@ -397,17 +413,34 @@ public static partial class Ui
         /// <example><code>
         /// if (Ui.GameHints.Get("dig") is null) Ui.GameHints.Set("dig", new GameHint("Dig") { Key = new KeyChord('G', KeyMods.None) });
         /// </code></example>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads null. Since
+        /// 1.0.</remarks>
         [AnyThread]
-        public static GameHint? Get(string id) => GameHintsRuntime.Get(UiModCalls.Caller, id);
+        public static GameHint? Get(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return UiModCalls.TryOwner("Ui.GameHints.Get", out var mod) ? GameHintsRuntime.Get(mod, id) : null;
+        }
 
-        /// <summary>Takes your mod's entry <paramref name="id"/> away; false when there was none. Any thread.</summary>
+        /// <summary>Takes your mod's entry <paramref name="id"/> away; false when there was none. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away and answers false
+        /// (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
-        public static bool Remove(string id) => GameHintsRuntime.Remove(UiModCalls.Caller, id);
+        public static bool Remove(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return UiModCalls.TryOwner("Ui.GameHints.Remove", out var mod) && GameHintsRuntime.Remove(mod, id);
+        }
 
-        /// <summary>Takes all of your mod's entries away (unloading the mod does too). Any thread.</summary>
+        /// <summary>Takes all of your mod's entries away (unloading the mod does too). A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away (since 1.0). Any
+        /// thread.</summary>
         [AnyThread]
-        public static void Clear() => GameHintsRuntime.RemoveOwnedBy(UiModCalls.Caller);
+        public static void Clear()
+        {
+            if (UiModCalls.TryOwner("Ui.GameHints.Clear", out var mod)) GameHintsRuntime.RemoveOwnedBy(mod);
+        }
     }
 
     /// <summary>A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass
@@ -439,25 +472,50 @@ public static partial class Ui
         /// <param name="id">Your mod's name for the mark.</param>
         /// <param name="mark">The mark.</param>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="mark"/> is null.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) keeps nothing and is
+        /// refused with the reason "the mod has unloaded". Since 1.0.</remarks>
         [AnyThread]
-        public static GameHudResult Set(string id, GameCompassMark mark) => GameCompassRuntime.Set(UiModCalls.Caller, id, mark);
+        public static GameHudResult Set(string id, GameCompassMark mark)
+        {
+            // the documented ArgumentNullException comes first, for a late call too (as before 1.0)
+            ArgumentNullException.ThrowIfNull(id);
+            ArgumentNullException.ThrowIfNull(mark);
+            return UiModCalls.TryCaller("Ui.GameCompass.Set", out var mod) ? GameCompassRuntime.Set(mod, id, mark) : GameHudResult.No(UiModCalls.Unloaded);
+        }
 
         /// <summary>Your mod's mark <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
         /// refused, removed, or your mod's marks were cleared). Another mod's marks are not seen. Any thread. Since
         /// 0.2.0-dev.33.23.</summary>
         /// <param name="id">Your mod's name for the mark.</param>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+        /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads null. Since
+        /// 1.0.</remarks>
         [AnyThread]
-        public static GameCompassMark? Get(string id) => GameCompassRuntime.Get(UiModCalls.Caller, id);
+        public static GameCompassMark? Get(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return UiModCalls.TryOwner("Ui.GameCompass.Get", out var mod) ? GameCompassRuntime.Get(mod, id) : null;
+        }
 
-        /// <summary>Takes your mod's mark <paramref name="id"/> away; false when there was none. Any thread.</summary>
+        /// <summary>Takes your mod's mark <paramref name="id"/> away; false when there was none. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away and answers false
+        /// (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
-        public static bool Remove(string id) => GameCompassRuntime.Remove(UiModCalls.Caller, id);
+        public static bool Remove(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return UiModCalls.TryOwner("Ui.GameCompass.Remove", out var mod) && GameCompassRuntime.Remove(mod, id);
+        }
 
-        /// <summary>Takes all of your mod's marks away (unloading the mod does too). Any thread.</summary>
+        /// <summary>Takes all of your mod's marks away (unloading the mod does too). A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away (since 1.0). Any
+        /// thread.</summary>
         [AnyThread]
-        public static void Clear() => GameCompassRuntime.RemoveOwnedBy(UiModCalls.Caller);
+        public static void Clear()
+        {
+            if (UiModCalls.TryOwner("Ui.GameCompass.Clear", out var mod)) GameCompassRuntime.RemoveOwnedBy(mod);
+        }
 
         /// <summary>Where <paramref name="position"/> sits on the game's compass in <paramref name="frame"/>, to draw a mark
         /// of your own there: false while marks cannot show, the camera is not known, or the bearing is past the compass's
@@ -483,7 +541,8 @@ internal static unsafe class GameHudNative
     public const uint Hints = 1, Compass = 2, Parts = 4, PartScale = 8, PlayHide = 16;
     public const uint PartHidden = 1, PartOutline = 2;
     public const uint PartSeen = 1, PartDrawn = 2, PartEdited = 4;
-    public const int PartCount = 14;
+    public const int PlayPartCount = (int)GameHudPart.StaminaRing + 1;
+    public const int PartCount = (int)GameHudPart.ShroudMessage + 1;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
     public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33.1)";
@@ -771,6 +830,7 @@ internal static unsafe class GameHintsRuntime
     {
         var n = new GameHudNative.Hint
         {
+            Reserved = h.OnItemCard ? 1u : 0u,
             Key = key.VirtualKey, KeyMods = (uint)(key.Mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt)),
             Pad = pad.VirtualKey, PadMods = (uint)(pad.Mods & PadKeys.Mods),
         };
@@ -804,8 +864,17 @@ internal static unsafe class GameHintsRuntime
         {
             var gamepad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
             var language = GameLanguage.KeyOf(screen.LanguageId);
+            bool? pointed = null;
             foreach (var (h, key, pad) in Pick(screen, gamepad))
-                Scratch[count++] = ToNative(h, key, pad, language);
+            {
+                var entry = ToNative(h, key, pad, language);
+                if (h.OnItemCard)
+                {
+                    pointed ??= UiInventoryBridge.PointerScreen(screen) && Ui.Inventory.Pointed is { Item.Value: > 0 };
+                    if (!pointed.Value) entry.Reserved = 0;
+                }
+                Scratch[count++] = entry;
+            }
         }
         var now = Scratch.AsSpan(0, count);
         if (Same(now, _pushed)) return;

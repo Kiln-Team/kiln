@@ -102,8 +102,8 @@ private:
     std::vector<Replacement> replacements_;
     uint64_t next_token_ = 1;
     std::atomic<uint64_t> generation_{1};
-    // Moves only when a record is added or removed (add_locked, remove_locked), before the writer changes the bytes:
-    // code_changes() below. generation_ also moves for observations, which a hosted runtime must not refetch for.
+    // Moves only when a record is added or removed (add_locked, remove_locked) or a patch's bytes go back, before the
+    // writer changes the bytes: code_changes() below. generation_ also moves for observations, which a hosted runtime must not refetch for.
     std::atomic<uint64_t> changes_{1};
     // Only the last range asked about is kept, so a query for another range moves the generation (kiln_hooks.h says
     // so). A map of every range callers ever asked about would grow for the life of the process.
@@ -114,6 +114,27 @@ private:
     std::vector<uint8_t> observed_;
     std::vector<Protection> protections_;
     size_t protected_bytes_ = 0;
+
+public:
+    // A place a patch group holds (hooks.cpp): no other patch, group or new detour may take it, on or off.
+    struct Reservation {
+        uint64_t token;  // one per group: all of its places
+        uintptr_t address;
+        size_t size;
+        std::string holder;  // the owner's name
+        KilnOwner replacement = 0;  // this candidate alone may reuse a paused owner's reservation
+    };
+
+    // A call of the game that mods wrap by name (hooks_chain.h install_call): a patch or a patch group over it would
+    // silently stop every wrapper, so those writers refuse it. New detours may still take it (they chain).
+    struct WrappedCall {
+        uintptr_t address;
+        std::string who;  // the wrappers' owners
+    };
+
+private:
+    std::vector<Reservation> reservations_;
+    std::vector<WrappedCall> wrapped_calls_;
 
     // [a, a + n) and [b, b + m) share a byte (n, m nonzero); never forms a + n or b + m, so no wraparound.
     static bool overlaps(uintptr_t a, size_t n, uintptr_t b, size_t m) { return a >= b ? a - b < m : b - a < n; }
@@ -155,7 +176,8 @@ public:
         return std::unique_lock(mutex_);
     }
     // Writers call these ONLY while holding lock(), including the physical write. Prepare all allocations before
-    // changing code. Tokens are never reused; a detour's fact is process-lifetime, as is its trampoline.
+    // changing code. Tokens are never reused; a detour's fact lives as long as its bytes are over the function (mostly the
+    // process: hooks_chain.cpp take_off).
     // A writer records a change BEFORE it writes the bytes, and removes the record BEFORE it writes the old bytes back
     // (both moves changes_ first): a hosted runtime that copied live bytes and then sees changes_ unmoved knows the list
     // it holds covers every byte it copied (code_changes() below).
@@ -175,6 +197,54 @@ public:
             touch_locked();
             changes_moved_locked();
         }
+    }
+    // lock() held: whether a Kiln detour or patch is recorded over some byte of [address, address + size).
+    bool recorded_over_locked(uintptr_t address, size_t size) const { return recorded_locked(address, size); }
+    // The same without the record `own` (0: none is left out), for a writer whose own change is there.
+    bool other_record_over_locked(uintptr_t address, size_t size, uint64_t own) const {
+        for (const Replacement& x : replacements_)
+            if (x.token != own && !x.installed.empty() && overlaps(address, size, x.address, x.installed.size())) return true;
+        return false;
+    }
+    // Patch groups' places (lock() held). reserve_locked adds one place of the group `token` (new_token_locked()).
+    uint64_t new_token_locked() { return next_token_++; }
+    void reserve_locked(uint64_t token, uintptr_t address, size_t size, const std::string& holder) {
+        reservations_.push_back({token, address, size, holder});
+    }
+    void release_reservations_locked(uint64_t token) {
+        reservations_.erase(std::remove_if(reservations_.begin(), reservations_.end(),
+                                           [=](const Reservation& r) { return r.token == token; }),
+                            reservations_.end());
+    }
+    void allow_replacement_locked(uint64_t token, KilnOwner replacement) {
+        for (Reservation& r : reservations_)
+            if (r.token == token) r.replacement = replacement;
+    }
+    const Reservation* reserved_overlap_locked(uintptr_t address, size_t size, KilnOwner writer = 0) const {
+        if (!size) return nullptr;
+        for (const Reservation& r : reservations_)
+            if ((!writer || writer != r.replacement) && overlaps(address, size, r.address, r.size)) return &r;
+        return nullptr;
+    }
+    // Wrapped calls (lock() held). A call's five bytes are listed while it has a wrapper.
+    void wrap_call_locked(uintptr_t address, const std::string& who) {
+        for (WrappedCall& w : wrapped_calls_)
+            if (w.address == address) {
+                w.who = who;
+                return;
+            }
+        wrapped_calls_.push_back({address, who});
+    }
+    void unwrap_call_locked(uintptr_t address) {
+        wrapped_calls_.erase(std::remove_if(wrapped_calls_.begin(), wrapped_calls_.end(),
+                                            [=](const WrappedCall& w) { return w.address == address; }),
+                             wrapped_calls_.end());
+    }
+    const WrappedCall* wrapped_overlap_locked(uintptr_t address, size_t size) const {
+        if (!size) return nullptr;
+        for (const WrappedCall& w : wrapped_calls_)
+            if (overlaps(address, size, w.address, 5)) return &w;
+        return nullptr;
     }
     // lock() held: how many bytes the Kiln detour or patch recorded at exactly `address` writes (the longest when
     // several are; 0: none). kiln.gate.functions' overlap refusal uses it for hooks already installed.
@@ -400,7 +470,10 @@ public:
             // A Kiln detour or patch recorded over the range counts even when the live bytes are the file's (a patch that
             // put the original back over another one): unpatch, revoke and revoke_owner are not checked, and undoing it
             // would change the code.
-            if (state == KILN_CODE_ORIGINAL && recorded_locked(r.address, r.size)) state = KILN_CODE_MANAGED;
+            // A patch group's place counts too: turning the group on would write over a protected range.
+            if (state == KILN_CODE_ORIGINAL &&
+                (recorded_locked(r.address, r.size) || reserved_overlap_locked(r.address, r.size)))
+                state = KILN_CODE_MANAGED;
             if (state != KILN_CODE_ORIGINAL) {
                 o.state = state;
                 o.address = r.address;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (joint-attached creature hit shapes: reads skeleton joint transforms via kiln::gate::functions anim/ExportJoints and drives child collider entities in kiln.world ECS program kiln_hit_shapes)
-// Joint-attached creature hit shapes (since mod API 0.2.80):
+// Joint-attached creature hit shapes (v1-hit-shapes, 1.0):
 //  - Reads arbitrary skeleton joint model-space transforms on the server via anim/ExportJoints After hook
 //    without consuming any of the 36 AttachmentSlots.
 //  - Drives child hit-shape collider entities via ECS program `kiln_hit_shapes` (CurrentTransform, LastTransform,
@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "../owner_retire.h"
-#include "../world/kiln_world_slots_internal.h"
 #include "anim_time.h"
 #include "game_functions/creatures.g.h"
 #include "hit_shapes_math.h"
@@ -414,8 +413,8 @@ void hit_shapes_init(const void* world_api) {
     };
     KilnProgramDesc d{};
     d.size = sizeof d;
-    const bool world_slots = (g_world->capabilities() & KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X) != 0;
-    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | (world_slots ? KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X : 0u);
+    const bool world_slots = (g_world->capabilities() & KILN_WORLD_CAP_WORLD_SLOTS) != 0;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | (world_slots ? KILN_PROGRAM_WORLD_SLOTS : 0u);
     d.name = kstr("kiln_hit_shapes");
     d.each = &hit_shapes_program_each;
     d.other_write = KilnNames{kWrites, 4, 0};

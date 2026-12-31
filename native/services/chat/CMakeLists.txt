@@ -1,4 +1,4 @@
-kiln_service(chat chat.cpp)
+kiln_service(chat chat.cpp hidden.cpp)
 
 # chat-layers-test.exe: kiln.chat, kiln-emf's client hooks and kiln.ui's chat log (production sources), and a Greeneye mod
 # hooked through hot.cpp (tests/greeneye_mod.cpp), on one function in the real kiln.hooks v2 registry engine, under Wine, no
@@ -7,11 +7,13 @@ add_executable(chat-layers-test
     tests/chat_layers_test.cpp
     tests/greeneye_mod.cpp
     chat.cpp
+    hidden.cpp
     ../../plugins/emf/src/api_net_client.cpp
     ../../plugins/emf/src/net/net_line.cpp
     ../ui/chat_log.cpp
     ../../core/src/services/hooks_chain.cpp
     ../../core/src/services/hooks_chain_asm.cpp
+    ../../core/src/services/hooks_fingerprint.cpp
     ../../core/src/services/hooks_seh.cpp
     ../../core/src/services/game_functions_core.cpp)
 target_include_directories(chat-layers-test PRIVATE

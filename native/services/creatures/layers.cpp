@@ -16,6 +16,7 @@
 // (or the id now names another entity) its state is dropped without touching the world.
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <limits>
 #include <map>
@@ -75,11 +76,23 @@ struct EntityState {
     uintptr_t template_info = 0;
     std::map<uint32_t, FieldState> fields;  // key field << 8 | index
     std::vector<Copy> copies;
+    bool before_first_step = false;  // a feature or home layer was set before enemy01's first step: brain_started()
 };
 
 std::unordered_map<KilnEntity, EntityState> g_ents;
 std::atomic<uint32_t> g_session{0};  // the server world that runs, as the core counts them
-std::unordered_set<KilnOwner> g_top_warned;  // owners told once that their top speed is beyond what Kiln has tried
+std::unordered_set<uint64_t> g_field_warned;  // (owner << 8) | field: warn once per owner and soft-limited field
+
+void warn_field_once(KilnOwner owner, uint32_t field, const char* fmt, ...) {
+    const uint64_t k = (owner << 8) | (field & 0xFFu);
+    if (!g_field_warned.insert(k).second) return;
+    char buf[384];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, args);
+    va_end(args);
+    KC_W("%s", buf);
+}
 struct Pending {
     uint8_t* p;
     uint64_t at;  // kiln::play_clock, ms
@@ -96,9 +109,13 @@ struct MarkReq {
 std::unordered_map<KilnEntity, MarkReq> g_marks;
 std::atomic<bool> g_marks_pending{false};
 
-// DynamicEnemy01BehaviorState offsets resolved by reflection (home position, guard entity, enabled switch).
-int64_t g_off_home = -1, g_off_guard = -1, g_off_enabled = -1;
+// DynamicEnemy01BehaviorState offsets resolved by reflection (home position, guard entity, enabled switch, state).
+int64_t g_off_home = -1, g_off_guard = -1, g_off_enabled = -1, g_off_state = -1;
 bool g_dyn_resolved = false;
+// EnemySettings by reflection: maxTargetDistanceToHomeZone (the chase leash, KILN_CF_LEASH) and its two feature masks
+int64_t g_off_leash = -1, g_off_set_on = -1, g_off_set_off = -1;
+bool g_settings_resolved = false;
+constexpr uint8_t kStateStart = 1;  // enemy01::State: Invalid 0, Start 1
 
 // DynamicEnemyScaling offsets resolved by reflection (enemy_scaling cache invalidation).
 struct ScalingLayout {
@@ -130,6 +147,23 @@ void resolve_dyn() {
     if (resolve_path(t, "homeZonePosition.x", &f, &err) && f.kind == VKind::Float) g_off_home = f.offset;
     if (resolve_path(t, "guardEntityId", &f, &err)) g_off_guard = f.offset;
     if (resolve_path(t, "enabled", &f, &err) && f.bytes == 1) g_off_enabled = f.offset;
+    if (resolve_path(t, "state", &f, &err) && f.bytes == 1) g_off_state = f.offset;
+}
+
+void resolve_settings() {
+    if (g_settings_resolved || !F.reflection) return;
+    g_settings_resolved = true;
+    TypeInfo t;
+    std::string err;
+    FieldRef f;
+    const bool have = type_info("keen::ecs::EnemySettings", &t, &err);
+    if (have && resolve_path(t, "enabledFeatures", &f, &err) && f.bytes == 4) g_off_set_on = f.offset;
+    if (have && resolve_path(t, "disabledFeatures", &f, &err) && f.bytes == 4) g_off_set_off = f.offset;
+    if (have && resolve_path(t, "maxTargetDistanceToHomeZone", &f, &err) && f.kind == VKind::Float && f.bytes == 4)
+        g_off_leash = f.offset;
+    else
+        KC_W("chase leash: this build has no float32 keen::ecs::EnemySettings.maxTargetDistanceToHomeZone%s%s; every leash is refused",
+             err.empty() ? "" : ": ", err.c_str());
 }
 
 void resolve_scaling() {
@@ -276,6 +310,14 @@ bool read_field(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureValue*
             v->vec = KilnVec3{p[0], p[1], p[2]};
             return true;
         }
+        case KILN_CF_LEASH: {
+            resolve_settings();
+            auto* c = static_cast<uint8_t*>(component(e, H::Settings, &n));
+            float m = 0;
+            if (g_off_leash < 0 || !rdc(c, n, static_cast<uint32_t>(g_off_leash), &m)) return false;
+            v->number = m;
+            return true;
+        }
         default: return false;
     }
 }
@@ -356,16 +398,24 @@ void scaling_changed(KilnEntity e, const std::vector<uint8_t>& before, const std
 }
 
 // Writes a value into the game's component; requests replication marks.
-bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue& v, FieldState* fs) {
+bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue& v, FieldState* fs,
+                 bool warn = false, KilnOwner warn_owner = 0) {
     uint32_t n = 0;
     switch (field) {
         case KILN_CF_LEVEL: {
             auto* c = static_cast<uint8_t*>(component(e, H::Level, &n));
             uint32_t mx = 0;
             if (!rdc(c, n, 12, &mx)) return false;
-            uint32_t lv = static_cast<uint32_t>(std::llround(v.number));
-            if (lv < 1) lv = 1;
-            if (mx && lv > mx) lv = mx;
+            if (!std::isfinite(v.number)) return false;
+            // below 1 counts as 1 and past the field's width as its most, as the clamp to levelMax below
+            uint32_t lv = static_cast<uint32_t>(std::llround(std::clamp(v.number, 1.0, double{std::numeric_limits<uint32_t>::max()})));
+            if (mx && lv > mx) {
+                if (warn)
+                    warn_field_once(warn_owner, KILN_CF_LEVEL,
+                                    "creature level %u exceeds levelMax %u and stays clamped to %u because the game pulls Level back to Level_Max; raise creatures.levelMax in the registry to go higher",
+                                    lv, mx, mx);
+                lv = mx;
+            }
             if (!wrc(c, n, 8, lv)) return false;
             // the next enemy_scaling step re-scales health and stamina to a changed level: docs/re/creatures.md 1.5,
             // docs/re/combat.md (an unchanged level re-runs nothing: scaling_check_soon)
@@ -383,7 +433,11 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
         }
         case KILN_CF_SCALE: {
             const float s = static_cast<float>(v.number);
-            if (!(s > 0) || !std::isfinite(s)) return false;
+            if (!std::isfinite(v.number) || !std::isfinite(s) || !(s > 0.0f)) return false;
+            if (warn && !(s > 0.01f && s < 100.f))
+                warn_field_once(warn_owner, KILN_CF_SCALE,
+                                "creature scale %.6g is outside the tested (0.01, 100) range; extreme scales can break colliders or rendering",
+                                s);
             bool any = false;
             auto* c = static_cast<uint8_t*>(component(e, H::Scale, &n));
             if (c) any |= wrc(c, n, 0, s);
@@ -425,14 +479,24 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
         case KILN_CF_RESIST: {
             auto* c = static_cast<uint8_t*>(component(e, H::Resist, &n));
             const float x = static_cast<float>(v.number);
-            if (index >= 19 || !(x >= 0) || !std::isfinite(x) || !wrc(c, n, 8 + 4 * index, x)) return false;
+            if (index >= 19 || !std::isfinite(v.number) || !std::isfinite(x) || !wrc(c, n, 8 + 4 * index, x)) return false;
+            if (warn && !(x >= 0.f && x <= 100.f))
+                warn_field_once(warn_owner, KILN_CF_RESIST,
+                                "creature resistance %.6g is outside the tested 0..100 range; negative values may invert damage and large values amplify hits",
+                                x);
             mark_request(e, MK_RESIST);
             return true;
         }
         case KILN_CF_SPEED: {
             auto* c = static_cast<uint8_t*>(component(e, H::Movement, &n));
             const double f = v.number;
-            if (!c || n < 8 + 4 * 16 || !(f >= 0 && f <= 20) || !fs) return false;
+            if (!c || n < 8 + 4 * 16 || !std::isfinite(f) || f < 0.0 || !fs) return false;
+            for (int s : kSpeedSlots)
+                if (!std::isfinite(static_cast<float>(fs->speed_orig[s] * f))) return false;
+            if (warn && f > 20.0)
+                warn_field_once(warn_owner, KILN_CF_SPEED,
+                                "creature speed factor %.6g exceeds the tested 0..20 range; extreme speeds can break pathing or tunnel through geometry",
+                                f);
             for (int s : kSpeedSlots) wrc(c, n, 8 + 4 * s, static_cast<float>(fs->speed_orig[s] * f));
             mark_request(e, MK_MOVEMENT);
             return true;
@@ -441,9 +505,16 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
             auto* c = static_cast<uint8_t*>(component(e, H::Damage, &n));
             float base = 0, add = 0;
             const float m = static_cast<float>(v.number);
-            if (!(m >= 0 && m <= 1000) || !rdc(c, n, 8 + 4, &base) || !rdc(c, n, 8 + 12, &add)) return false;
+            if (!std::isfinite(v.number) || !std::isfinite(m) || m < 0.0f || !rdc(c, n, 8 + 4, &base) || !rdc(c, n, 8 + 12, &add))
+                return false;
+            const float total = base * m + add;
+            if (!std::isfinite(total)) return false;
+            if (warn && m > 1000.f)
+                warn_field_once(warn_owner, KILN_CF_DAMAGE,
+                                "creature damage multiplier %.6g exceeds the tested 0..1000 range; extreme multipliers can overflow game damage math",
+                                m);
             wrc(c, n, 8 + 8, m);
-            wrc(c, n, 8, base * m + add);  // DamageMod = base * multiplier + adder (the attribute's own formula)
+            wrc(c, n, 8, total);  // DamageMod = base * multiplier + adder (the attribute's own formula)
             mark_request(e, MK_DAMAGE);
             return true;
         }
@@ -473,6 +544,14 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
             mark_request(e, MK_AI);
             return true;
         }
+        case KILN_CF_LEASH: {
+            // enemy01 reads it per entity while it fights (server 27410843 0x1353bc, client 27410447 0x377d2f). Not marked:
+            // only a marked component is saved, and a layer's leash is not the creature's own
+            resolve_settings();
+            auto* c = static_cast<uint8_t*>(component(e, H::Settings, &n));
+            const float m = static_cast<float>(v.number);
+            return g_off_leash >= 0 && std::isfinite(m) && m >= 0 && wrc(c, n, static_cast<uint32_t>(g_off_leash), m);
+        }
         default: return false;
     }
 }
@@ -487,7 +566,7 @@ const FieldState* field_of(const EntityState& st, uint32_t field) {
 double top_layer(const FieldState* fs, double none) { return fs && !fs->stack.empty() ? fs->stack.back().v.number : none; }
 
 // Writes every speed of the body from its own: none above the top speed, the sprint at it, then the factor on all of them.
-// `tried`: a value `owner` just set for one of the two, in place of the layer that counts for it now.
+// `tried`: a value `owner` just set for one of the two, in place of the layer that counts for it now, warned about here.
 bool write_speeds(EntityState& st, uint32_t tried = 0, double value = 0, KilnOwner owner = 0) {
     const FieldState* factors = field_of(st, KILN_CF_SPEED);
     const FieldState* tops = field_of(st, KILN_CF_TOP_SPEED);
@@ -497,18 +576,23 @@ bool write_speeds(EntityState& st, uint32_t tried = 0, double value = 0, KilnOwn
     auto* c = static_cast<uint8_t*>(component(st.e, H::Movement, &n));
     const double factor = tried == KILN_CF_SPEED ? value : top_layer(factors, 1.0);
     const double top = tried == KILN_CF_TOP_SPEED ? value : top_layer(tops, -1.0);
-    if (!c || n < 8 + 4 * 16 || !(factor >= 0 && factor <= 20)) return false;
+    if (!c || n < 8 + 4 * 16 || !std::isfinite(factor) || factor < 0.0) return false;
     float speeds[std::size(kSpeedSlots)];
     for (size_t i = 0; i < std::size(kSpeedSlots); ++i) {
         const int s = kSpeedSlots[i];
         double speed = own->speed_orig[s];
         if (top >= 0.0) speed = s == kSprintSlot ? top : std::min(speed, top);
         speeds[i] = static_cast<float>(speed * factor);
-        if (top >= 0.0 && !std::isfinite(speeds[i])) return false;
+        if (!std::isfinite(speeds[i])) return false;
     }
-    if (tried == KILN_CF_TOP_SPEED && top > kTriedTopSpeed && g_top_warned.insert(owner).second)
-        KC_W("creature top speed %.6g m/s is beyond what Kiln has tried (%.0f m/s); a very fast body can go through "
-             "walls or run ahead of the world's loading", top, kTriedTopSpeed);
+    if (tried == KILN_CF_SPEED && factor > 20.0)
+        warn_field_once(owner, KILN_CF_SPEED,
+                        "creature speed factor %.6g exceeds the tested 0..20 range; extreme speeds can break pathing or tunnel through geometry",
+                        factor);
+    if (tried == KILN_CF_TOP_SPEED && top > kTriedTopSpeed)
+        warn_field_once(owner, KILN_CF_TOP_SPEED,
+                        "creature top speed %.6g m/s is beyond what Kiln has tried (%.0f m/s); a very fast body can go through "
+                        "walls or run ahead of the world's loading", top, kTriedTopSpeed);
     for (size_t i = 0; i < std::size(kSpeedSlots); ++i) wrc(c, n, 8 + 4 * kSpeedSlots[i], speeds[i]);
     mark_request(st.e, MK_MOVEMENT);
     return true;
@@ -530,6 +614,41 @@ void apply(EntityState& st, uint32_t field, uint32_t index, FieldState& fs) {
         return;
     }
     write_field(e, field, index, fs.stack.empty() ? fs.original : fs.stack.back().v, &fs);
+}
+
+// enemy01 writes over two kinds of layer once, when it first runs (server 27410843): entering Start it copies EnemySettings'
+// feature masks over its own when the creature has that component (0x1258d6; client 27410447 0x368256), and entering
+// Spawning it makes the place it stands its home (0x13c781). A layer set before that (a variant's or a mod's right after the
+// spawn, an order to a villager whose enemy brain never ran) is put back at the first Pre after it, once; what the game
+// wrote becomes what the creature goes back to when the layer goes.
+bool brain_not_started(KilnEntity e) {
+    resolve_dyn();
+    uint32_t n = 0;
+    auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &n));
+    uint8_t s = 0;
+    return d && g_off_state >= 0 && rdc(d, n, static_cast<uint32_t>(g_off_state), &s) && s <= kStateStart;
+}
+
+void brain_started(EntityState& st) {
+    st.before_first_step = false;
+    resolve_settings();
+    for (const uint32_t f : {uint32_t{KILN_CF_FEATURES_ON}, uint32_t{KILN_CF_FEATURES_OFF}, uint32_t{KILN_CF_HOME}}) {
+        auto it = st.fields.find(key(f, 0));
+        if (it == st.fields.end()) continue;
+        FieldState& fs = it->second;
+        if (is_mask(f)) {
+            // the creature's own bits are the ones it was given, whether the copy came before the layer or after it; without
+            // the component nothing was copied, and what Kiln added stands
+            uint32_t n = 0, own = 0, want = 0;
+            auto* c = static_cast<uint8_t*>(component(st.e, H::Settings, &n));
+            const int64_t off = f == KILN_CF_FEATURES_ON ? g_off_set_on : g_off_set_off;
+            for (auto& l : fs.stack) want |= static_cast<uint32_t>(static_cast<int64_t>(l.v.number));
+            if (off >= 0 && rdc(c, n, static_cast<uint32_t>(off), &own)) fs.mask_added = want & ~own;
+        } else if (KilnCreatureValue now{}; read_field(st.e, f, 0, &now)) {
+            fs.original = now;
+        }
+        apply(st, f, 0, fs);
+    }
 }
 
 // keen::actor::StateFlag Dead on the creature's Actor
@@ -667,7 +786,7 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
             auto* c = static_cast<uint8_t*>(component(e, H::Movement, &n));
             for (int s : kSpeedSlots) rdc(c, n, 8 + 4 * s, &tmp.speed_orig[s]);
         }
-        return write_field(e, field, index, *v, &tmp) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+        return write_field(e, field, index, *v, &tmp, true, 0) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
     }
     EntityState* st = state_of(e, true);
     if (!st) return KILN_ERR_NOT_FOUND;
@@ -702,8 +821,11 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
     if (is_mask(field)) {
         apply(*st, field, index, fs);
         ok = true;
+    } else if (is_speed(field)) {
+        ok = write_speeds(*st, field, v->number, owner);
+        if (ok && under_gate) apply(*st, field, index, fs);
     } else {
-        ok = is_speed(field) ? write_speeds(*st, field, v->number, owner) : write_field(e, field, index, *v, &fs);
+        ok = write_field(e, field, index, *v, &fs, true, owner);
         if (ok && under_gate) apply(*st, field, index, fs);
     }
     if (!ok) {
@@ -714,6 +836,7 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
         drop_if_empty(e);
         return KILN_ERR_INVALID_ARGUMENT;
     }
+    if ((is_mask(field) || field == KILN_CF_HOME) && !st->before_first_step) st->before_first_step = brain_not_started(e);
     return KILN_OK;
 }
 
@@ -1063,8 +1186,8 @@ uint32_t release_owner_now(KilnOwner owner) {
     }
     for (auto it = g_ents.begin(); it != g_ents.end();)
         it = it->second.fields.empty() && it->second.copies.empty() ? g_ents.erase(it) : std::next(it);
+    std::erase_if(g_field_warned, [owner](uint64_t k) { return (k >> 8) == owner; });
     ai_release_owner(owner);
-    g_top_warned.erase(owner);
     rules_release_owner(owner);
     brains_release_owner(owner);
     anim_state_release_owner(owner);
@@ -1125,6 +1248,7 @@ void layers_pre() {
                 seh_write(s, &c.data, 8);
                 if (is_scaling) scaling_changed(st.e, scaling_before, scaling_view(st.e, c.type.size));
             }
+            if (st.before_first_step && !brain_not_started(st.e)) brain_started(st);
             ++it;
         }
         // invalidations enemy_scaling took (lastLevel no longer Kiln's sentinel), or of entities that are gone
@@ -1192,7 +1316,7 @@ bool layers_own_run(KilnEntity e, float* out) {
     EntityState* st = state_of(e, false);
     if (!st) return false;
     const FieldState* fs = field_of(*st, KILN_CF_SPEED);
-    if (!fs) fs = field_of(*st, KILN_CF_TOP_SPEED);  // a top speed changes the same slots
+    if (!fs) fs = field_of(*st, KILN_CF_TOP_SPEED);  // 1.0: a top speed changes the same slots
     if (!fs) return false;
     *out = fs->speed_orig[4];  // Movement's run slot
     return true;

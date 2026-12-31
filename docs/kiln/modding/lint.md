@@ -361,20 +361,22 @@ fix adds `kiln`. With either one, a server running the mod refuses vanilla clien
 (`kiln/config/network.json`, [network.md](../network.md)). See [manifest.md](manifest.md).
 
 ### KL202 clients-assets
-Warning. The mod ships what only clients use (PNG icons, textures, model, material and UI texture resources, cooked
-models, sounds or voice-overs) but does not say `"clients": "mod"`. The server never sends assets, so players without
-the mod do not get them.
+Warning. The mod ships what only clients use (textures, model, material and UI texture resources, cooked models, sounds,
+voice-overs, the PNG icon of a status or a perk) but does not say `"clients": "mod"`. The server never sends assets, so
+players without the mod do not get them. An item's PNG icon is no reason (since 1.0): a player without the mod sees the
+item's other icon ([blocks.md](blocks.md#a-png-icon-of-your-own)).
 ```text
-kiln.mod.json:7:3: warning KL202: this mod ships a PNG item icon but says no "clients" (side "server" means "none"): players without the mod never see them; declare "clients": "mod" so the server's modpack delivers it
+kiln.mod.json:1:118: warning KL202: this mod ships a PNG icon that isn't an item's but says "clients": "kiln": the server does not send assets (textures, models, sounds, the PNG icon of a status or a perk): Kiln clients without the mod go without them; declare "clients": "mod" so the server's modpack delivers it
 ```
 Fix: declare `"clients": "mod"` (quick fix).
 
 ### KL203 side-assets
 Warning. Client-only assets in a `side: "server"` mod, which does not load on a joined client (only when a player hosts).
 ```text
-kiln.mod.json:7:11: warning KL203: a PNG item icon is drawn by clients, but side "server" mods do not load on a joined client (only when a player hosts); use side "both"
+kiln.mod.json:1:81: warning KL203: a PNG item icon is drawn from the mod's own files, but side "server" mods do not load on a joined client (only when a player hosts): players who join see the item's other icon (the item its look is like, or its base). Use side "both" for players who install the mod to see the PNG, with "clients": "kiln" if the others may still join
 ```
-Fix: declare `"side": "both"` (quick fix).
+Fix: declare `"side": "both"` (quick fix). Without `clients`, `both` means `mod`: for an item's PNG icon say `"clients":
+"kiln"` too, unless every player should install the mod.
 
 ### KL204 side-clients
 Info. `"clients": "mod"` with `side: "server"` and nothing a client would use: players must install a mod that never
@@ -421,12 +423,16 @@ impact/natives.json:3:14: warning KL208: a Kiln native is named "<modid>.<Name>"
 Fix: rename the native after your mod's id.
 
 ### KL210 clients-quests
-A quest in the game's journal (the default), dialogue in the game's NPC menu (the default) or an NPC clone, in a mod that does not say `"clients": "mod"`. A client builds them at
+A quest in the game's journal (the default), a guide there, dialogue in the game's NPC menu (the default) or an NPC clone, in a mod that does not say `"clients": "mod"`. A client builds them at
 boot from the mod's own files, and no server sends them, so a player without those files sees nothing. Error with `"clients": "none"` (or nothing, on side `server`) and with `"clients": "kiln"`.
 ```text
 kiln.mod.json:7:14: error KL210: this mod has a quest in the game's journal (the default), dialogue in the game's NPC menu or an NPC clone but says "clients": "none": a client builds them at boot from the mod's files, so a player without those sees nothing; declare "clients": "mod" and side "both" (servers then refuse players without it). For a mod vanilla clients join, every quest says "journal": "chat" and every dialogue "native": false
 ```
-Fix: declare `"clients": "mod"` (quick fix). For a mod vanilla clients must be able to join: `"journal": "chat"` on every quest and `"native": false` on every dialogue, which is chat lines, `/quests` and `/talk`.
+A journal guide (a `guides` entry, since 1.0) is the same, with its own message:
+```text
+kiln.mod.json:7:14: error KL210: this mod has a guide in the game's journal but says "clients": "kiln": a client builds its pages at boot from the mod's files, so a player without those sees nothing; declare "clients": "mod" and side "both" (servers then refuse players without it)
+```
+Fix: declare `"clients": "mod"` (quick fix). For a mod vanilla clients must be able to join: `"journal": "chat"` on every quest and `"native": false` on every dialogue, which is chat lines, `/quests` and `/talk`. A guide has no such form.
 
 ### KL211 clients-vfx
 Error. A block in the `vfx` or `materials` section, or a `vfx` field that names one (anything but `"game:<name>"` or a GUID), in a mod that doesn't say `"clients": "mod"`. A client builds a new VFX or material at boot
@@ -507,11 +513,14 @@ Fix: follow the reader's message (for an id: pick one that does not start with `
 ## KL3xx: ids, GUIDs and names
 
 ### KL301 duplicate-guid
-Error. One mod defines a GUID twice. Templates, sequences, perks and buffs share one id space.
+Error. One mod defines a GUID twice. Templates, sequences, perks and buffs share one id space. Two material blocks or two
+VFX blocks of one id count too: the game's start refuses the second one.
 ```text
 content/x.json:12:15: error KL301: GUID 7c6c2a10-9b1e-4c3a-8d7f-1e2a3b4c5d60 is defined twice in this mod (the later definition replaces the earlier one)
+blocks/x.json:5:5: error KL301: material "iron" has the id of "steel" (check "was"): the game's start refuses the second one
 ```
-Fix: give one of them a new GUID.
+Fix: give one of them a new GUID. A block's id follows from its name, or the old name in `was`: take out the `was` that names
+another block.
 
 ### KL302 profile-duplicate-guid
 Error. Two mods linted together define the same GUID (use `--profile` or lint both).
@@ -535,10 +544,14 @@ content/x.json:9:15: error KL304: GUID <this GUID> hashes to id 0x1234abcd, like
 Fix: pick a new GUID. A released definition keeps its GUID, so change the newer one.
 
 ### KL305 duplicate-name
-Error. A debug name is defined twice in one mod, or a talent tree has a node id twice. A variant id given twice is a
-warning.
+Error. A debug name or a block is defined twice in one mod, or a talent tree has a node id twice. For a block the message says
+which of the two stays, which depends on its kind. Blocks of two kinds that both make the same thing of that name are an error too:
+an item (a spell and a weapon), a projectile, a placed delivery or a cast sequence (a spell and an ability), or a key binding. The
+game has only one of them, even when `was` or `identity` gives an item another id. One name for blocks of two other kinds is a
+warning, and so is a variant id given twice.
 ```text
 content/x.json:9:17: warning KL305: variant id "dup" is defined twice in this mod
+blocks/b.json:4:5: error KL305: material "steel" is defined twice in this mod (the game's start builds only the first valid one)
 skills/trees.json:14:15: error KL305: tree my-mod:arts: node "a" twice (Kiln.Skills refuses the tree)
 ```
 Fix: rename one of them.
@@ -623,7 +636,7 @@ Warning; since 0.2.0-dev.33.31 an error where the game is certain to leave the b
 A `vfx` field's `"game:<name>"` and GUIDs are [KL323](#kl323-vfx-reference)'s.
 An animation's `"then"` names a state of the same graph, not a block: one the graph lacks is said as a missing state (a graph from a premade or the game's has states the file doesn't show, so none is
 judged there). The `slot` of a body's `attachmentPoints` is one of the engine's (`Generic00`), no armor slot.
-Since 0.2.0-dev.33.45 a `visual.like` that leads back to its own block (`"a"` like `"b"`, `"b"` like `"a"`) is an error as well: Kiln.Blocks refuses every block of the circle. `kiln cook` says this rule's findings too.
+Since 1.0.2-beta.1 (0.2.0-dev.33.45) a `visual.like` that leads back to its own block (`"a"` like `"b"`, `"b"` like `"a"`) is an error as well: Kiln.Blocks refuses every block of the circle. `kiln cook` says this rule's findings too.
 With the catalog, the same goes for an item a block names (`recipe.needs`, an eternal twin's `recipe.extra`, `like`, `dropsLike`, `dropped`) that is neither a block of the mod nor an item of the game.
 An item block's game name, `"<mod>.<block>"` (the form Kiln.Blocks names it by, and an eternal spell's default recipe uses), and the
 twin of a spell with an `eternal`, `"<mod>.<spell>-eternal"`, are the mod's own items.
@@ -651,7 +664,8 @@ something else: a weapon, a wand, a tool, an arrow, a watering can, a water pouc
 the ground. In the hand a player sees the held model of the game item the block starts from, and nothing for a potion or food. Kiln makes a
 held template with your model when the look has a `vfx` (or `animated`), and for a potion or food also when the look has a `carry`
 (`"None"` holds it plainly). Your own template goes in with `"tweak": { "equipment.visualEntity": "<GUID>" }`. A material is never held,
-and gets no warning.
+and gets no warning. A glider gets the warning too: its model shows on the ground only, and the wing in flight is `animated`
+([A glider's wing](item-blocks.md#a-gliders-wing)); not when the tweak sets `equipment.placedEntity`.
 
 ```
 blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...
@@ -659,7 +673,7 @@ blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on th
 
 ### KL317 container-slots
 
-Kiln rounds a chest's `slots` up to the next row of 8, with at least 8 and at most 128 slots. Use the suggested number to clear the warning.
+Kiln rounds the `slots` of a container, and of the game's furniture that `holds` items, up to the next row of 8, with at least 8 and at most 128 slots. Use the suggested number to clear the warning.
 A block defined in code gets a warning in `kiln.log`. In JSON, use a whole number that fits a signed 32-bit integer. For example, write `30` instead of `30.0`.
 
 ```
@@ -697,7 +711,7 @@ Fix: share effects between blocks, or split the mod so that a player chooses.
 Error. `"parameters"` on a `vfx` field that Kiln.Blocks refuses when the block loads.
 
 Since 0.2.0-dev.33.42, held models and worn armor or vanity pieces take parameters, tint and size too. A VFX block takes
-`color`, `size`, `speed`, `brightness`, `count` and, since 0.2.0-dev.33.28, `number0` to `number7`. Lint checks the names.
+`color`, `size`, `speed`, `brightness`, `count`, since 1.0 `age` and, since 0.2.0-dev.33.28, `number0` to `number7`. Lint checks the names.
 With a catalog it also checks the names and types on game VFX. A declared `keen::VfxResource` copy uses the original VFX's parameters.
 The value's form decides the type: a number is a float (`3` too), `{"int": 7}` an int, `[x, y, z]` a float3, `"#rrggbb"` or
 `"#rrggbbaa"` a colour (a whole number also fits an unsigned or float parameter, and a true-or-false one as 0 or 1). Also refused: a `tint` on a game VFX
@@ -1013,7 +1027,7 @@ Warning. A recipe's water that does not do what it looks like:
 - **More water a craft than the station's tank holds**: it never fills enough to start.
 
 The station is the definition's `"0x<workshop id>"`, or the workshop of the game recipe it names as its `station` or
-`base` (with the catalog), or the game recipe a change names. Crafting menus (`"hand"`, the Workbench, the Kitchen, the
+`base` (with the catalog), or the game recipe a change names. Crafting menus (`"hand"`, `"gem-forge"`, the Workbench, the Kitchen, the
 NPCs) take a recipe's water from the crafter and the base's wells and barrels, as the game's own Kitchen recipes do: no
 warning there. How the game pays it: [docs/re/stations.md](../../re/stations.md) section 3.6.
 ```text
@@ -1116,9 +1130,16 @@ Fix: correct the name (quick fix when a close match exists), or declare the inpu
 ### KL512 cook-unlisted
 Warning. A model or Impact step writes a file `assets.json` does not list, so kiln.assets never serves it.
 ```text
-assets/cook.json:10:40: warning KL512: this step writes built/unlisted.bin, which assets/assets.json does not list: kiln.assets will not serve it (cook with --update-manifest)
+assets/cook.json:10:40: warning KL512: this step writes built/unlisted.bin, which assets/assets.json does not list: kiln.assets will not serve it, and a .kiln whose cook at install adds it is refused (cook with --update-manifest, then pack)
 ```
 Fix: cook with `--update-manifest`. soundcook writes its own entries, so sound steps are not checked.
+
+A `.kiln` is read-only: a player's cook may fill `assets/cooked` and nothing else. When it would change the package's own
+`assets/assets.json` or `assets/cook.json`, the launcher refuses the package at install. Since 1.0 `kiln pack` says so
+where it can tell from the files: this warning, and sound blocks whose steps `assets/cook.json` lacks (that second check
+needs the cook tools' Python). It still makes the package. It does not look at everything (the entries of sound and
+animation steps in `assets.json`, a `worn` step, a model step without a `stem`, `blocks/*.materials.json`), so `kiln cook`
+on the project before `kiln pack` is still the way to be sure.
 
 ### KL513 cook-stem
 Error. Two steps write the same output: a `stem` used twice (the outputs overwrite each other), or a sound, cue or
@@ -1131,8 +1152,8 @@ Fix: give each step its own name or stem.
 ### KL514 native-hash
 Kiln reports an error when a native's `hash` differs from the FNV-1a of its name or its `argc` differs from the number
 of entries in `args`. Kiln also refuses a mod's native if its name hashes to `kiln.AimPoint` or `kiln.Summon` (since 0.2.0-dev.32.37),
-`kiln.ZoneGround` (since 0.2.0-dev.32.38), `kiln.ZoneLine` or `kiln.MaxHealthShare` (since 0.2.0-dev.33.23), even when the declaration
-omits `hash`.
+`kiln.ZoneGround` (since 0.2.0-dev.32.38), `kiln.ZoneLine` or `kiln.MaxHealthShare` (since 0.2.0-dev.33.23), or `kiln.HasMovement`,
+`kiln.AreaProps` or `kiln.AreaPropNext` (since 1.0), even when the declaration omits `hash`.
 ```text
 impact/natives.json:4:15: error KL514: hash 0x12345678 is not FNV-1a("fixture-files.Ping") = 0x8807b1ea: the ECALLs would call nothing
 ```

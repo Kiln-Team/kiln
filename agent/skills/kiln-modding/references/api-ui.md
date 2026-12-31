@@ -157,14 +157,13 @@ Client, `Kiln.Ui`. See `docs/kiln/ui.md` under "Mod HUD panels" for separate pan
   label or calling covered providers. EMF's Lua lines and the game's own HUD are separate.
 
 ## Mod windows in the game's look and UiKit (dev.32.2+, UiKit dev.32.9+)
-Kiln.Ui, client. Experimental (`KILNX033`): opt in once with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`; names, tokens and widget options
-can still change. A mod built with this kit asks for mod API 0.2.35 (the widget set) or 0.2.37 (`UiKit`), so an older Kiln refuses to
+Kiln.Ui, client. Normal API since 1.0.0 (before it, opt in once with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`). A mod built with this kit asks for mod API 0.2.35 (the widget set) or 0.2.37 (`UiKit`), so an older Kiln refuses to
 load it instead of failing at the first call. Pages: `docs/kiln/modding/game-look-ui.md` (the guide), `docs/kiln/modding/ui-kit.md`,
 `docs/kiln/modding/mod-icons.md`; `docs/kiln/kiln-menu.md` shows players the menu. Not yet seen in a real game with a mod's own page.
 - **The window.** A `Ui.Window` or `Ui.Screen` of a mod built for 0.2.35 or later gets the game's frame, a title row with a close
   button, a solid reading surface, the world dimmed and blurred behind it (`UiWindowOptions.Backdrop = false` keeps it sharp,
   `TitleBar = false` drops the title row) and the player's UI scale. dev.32.37+: the title row shows the mod's own icon
-  (`UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark`, KILNX033, default `UiTitleMark.OwnerIcon`; Kiln's mark when the
+  (`UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark`, default `UiTitleMark.OwnerIcon`; Kiln's mark when the
   mod has no icon; a default change, no rebuild needed); `TitleMark = UiTitleMark.KilnMark` keeps Kiln's mark, `UiTitleMark.Of(image)` or a `UiImage` shows any
   image while it lives (Kiln does not own it), `UiTitleMark.Of(ModIcons.Of(id))` another mod's picture. Plain ImGui drawn inside takes the look's colours and font:
   `ui.TokenLook()`. Leave `Style` at `UiStyle.Player` and define no theme: a custom `UiThemeSpec` takes the frame away. A screen's
@@ -183,7 +182,7 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
   becomes a Settings form with no code; `Ui.AddSettingsActions(modId, new UiSettingsActions { ... })` adds a row of buttons under it.
   `Ui.AddMenuSection(modId, new UiMenuSection { Title, Draw, ... })` (mod API 0.2.36) adds a page of your own to the menu's rail: two
   per mod, refused with a reason on the handle (`Added`, `RefusedReason`) and never thrown; `Ui.OpenMenuSection(modId)` opens it.
-  `Ui.OpenSettings(modId)` (experimental `KILNX033`) opens the menu's **Settings** section on your mod's settings form (the directory with no mod
+  `Ui.OpenSettings(modId)` opens the menu's **Settings** section on your mod's settings form (the directory with no mod
   named; false when the mod has nothing in Settings or the overlay is unavailable). `await Ui.Confirm(title, body, yes, no, token)` asks a yes or no (the safe choice focused). `Ui.OpenEntityScreen`,
   `Ui.CreateCharacterPreview` and `Ui.CharacterPreviewCapability` open the game's own screens and draw a character (check their
   capabilities first). Since 0.2.0-dev.32.30, `UiCharacterPreview.Rotation` gets or sets the preview's yaw angle in radians from
@@ -204,10 +203,10 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
   numbers of your own.
 - **Never ship the game's art.** The font, UI textures, sounds and glyphs are read from the player's own game while it runs; where
   one cannot be read, the kit draws Kiln's flat fallback.
-- `UiKit`, the widget set and the game look are left out of [api-index/](api-index/INDEX.md) (experimental): read the pages above and
-  the XML docs of Kiln.Api. Sample (the repository's UI preview): `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`.
+- The signatures of `UiKit`, the widget set and the game look are in [api-index/](api-index/INDEX.md); how to use them is in the
+  pages above. Sample (the repository's UI preview): `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`.
 
-A panel with a list (client; `KILNX033`; the screen made and the key registered in `OnLoad`):
+A panel with a list (client; the screen made and the key registered in `OnLoad`):
 ```csharp
 private readonly UiScrollList _list = new();          // one per list, kept across frames
 private readonly List<string> _homes = new() { "Harbour", "Ridge" };
@@ -308,7 +307,7 @@ Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arran
 ## Also new in dev.33
 Client only. Each has its own capability or refusal: read it in the XML docs before relying on it. Most were tried only in
 tests, not in a running game ([versions.md](versions.md)).
-- `Ui.OpenSettings()` (33.11+, experimental `KILNX033`): opens Kiln's settings at your mod; false when it cannot.
+- `Ui.OpenSettings()` (33.11+): opens Kiln's settings at your mod; false when it cannot.
 - Map: `Map.DrawCanvas`, `Map.LimitPan` (33.3+), `Map.OpenMenu(MapMenuTab.Inventory)` (33.7+, the game's menu at a tab).
 - World: `Render.DrawSurface(surface, pass)` (33.3+, a render texture on a rectangle in the world, hidden by walls).
 - `Ui.CreateEntityPreview(subject, width, height)` (33.7+, a creature or player drawn in your window).
@@ -401,6 +400,9 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
 - **Controller keys** (30.5): `KeyBindings.Register("fav.mark", "Pad:LS", ...)`. Names `Pad:A` `B` `X` `Y` `LB` `RB` `LT`
   `RT` `LS` `RS` `Start` `Back` `Up` `Down` `Left` `Right`, and combinations with a shoulder or trigger held (`Pad:LB+A`).
   They never mix with Ctrl, Shift or Alt; an older Kiln's `KeyChord.TryParse` says false. `KeyChord.IsPad`.
+- **Key contexts** (`KeyContext`, `binding.SetContext(context, value)`): the binding fires only while
+  `context.Active == value`; `SetContext(null)` makes it global again. 1.0+: `binding.Context` (the same `KeyContext`
+  instance) and `binding.ContextValue` read it back, null when none; any thread. Page `docs/kiln/ui.md` "Contexts and clicks".
 - **Controller rumble** (dev.32.37+, mod API 0.2.56, Kiln.Ui, client only; not yet tried in a real game): `PadRumble.Play(
   PadRumble.ActiveController, low: 0.8f, high: 0.3f, TimeSpan.FromMilliseconds(250), fade: true)` returns a `RumbleHandle`
   (default = refused or not available; `IsValid`). `low` = the heavy left motor, `high` = the light right one, 0..1 (clamped);
@@ -411,6 +413,18 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   Steam Input on (shown to the game as an Xbox pad); a DirectInput pad gets nothing (`State(c).LastResult` 1167). Calls never
   wait for the pad (writes on Kiln's thread); motors pause while the game is not in front, stop on exit and on a crash. The game's own vibration sounds:
   `Audio.OnGamepadVibration` (Kiln.Audio, `quests-talents-sounds.md`). Docs: `docs/kiln/ui.md` "Controller rumble".
+- **Adaptive triggers** (1.0.0+, client only, wired DualSense or DualSense Edge on USB; seen in the game on a DualSense,
+  also through this C# API): `PadTriggers.Set(controller, PadTrigger.R2, effect, duration)` returns a `TriggerHandle` (default =
+  refused, or no backend; a valid one can still wait for a controller: ask `State(c)`). Effects: `PadTriggerEffect.Resistance(start 0..9, strength 1..8)`, `.Weapon(start 0..8, end
+  start+1..9, strength)`, `.Vibration(start, strength, hz 1..255)`. `TimeSpan.Zero` holds until stopped, mod unload or world change. `TryGet(handle, out slot, out side, out effect, out duration)` reads the live request. The
+  newest effect on a trigger plays and the one before it comes back, so to replace one, `Set` the new effect first
+  and `Stop` the old handle after it (the other order lets the trigger go loose for a moment). `StopAll()`,
+  `State(c)` (`Available`, `Reason`, `L2`, `R2`). `PadTriggers.OnGameEffect(c => ...)` (always `None` while the player
+  uses mouse and keyboard): which effect the
+  game requests (`c.Effect`, a `GameTriggerEffect` such as `BowCharging`, `SpellFire`, `FishingReelIn`), first the last one Kiln
+  knew (can be an old `None` for one step; no call before the game's first request), then each change, on the UI thread; `c.Enabled` = the player's setting, which your mod must respect itself. The game gives no
+  strength and no trigger. Throws `KilnUnavailableException` when `ui.pad_triggers.game` is off. Tests:
+  `kiln.Input.SetGameTrigger(...)`. Docs: `docs/kiln/modding/windows-content-and-controller.md` "Adaptive triggers".
 - **Outlines** (30.3+): `Ui.World.Outline(entity, new OutlineOptions { Color, Pulse, Priority, Duration, ThroughWalls = true })`
   lights an entity's model with the game's highlight and returns a `WorldOutline` to dispose. `ThroughWalls` (30.5, row
   `ui.world_outline.through_walls`, `Ui.World.ThroughWallsAvailable`) adds Kiln's own silhouette that shows through walls;
@@ -418,8 +432,13 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   (convex) shape: `OutlineOptions.Silhouette` = `SilhouetteShape.Auto` (default: the model's hull, the box until it is
   known), `Box` or `Mesh` (only the model's shape; row `ui.world_outline.mesh`, `Ui.World.MeshSilhouettesAvailable`,
   else `KilnUnavailableException`); `GlowIntensity` (0..1] scales its halo, fill and edge. `WorldOutline.SilhouetteShown`
-  (Mesh, Box or null) and `SilhouetteReason` say what the last frame drew and why not. Client only; not yet seen in a
-  running game. `docs/kiln/render.md`.
+  (Mesh, Box, Live or null) and `SilhouetteReason` say what the last frame drew and why not. Client only.
+  Since 1.0 (not yet seen in a running game): `outline.SetColor(color, pulse)` recolours a running outline, every frame if
+  you like (`Color`, `Pulse`, `ShownColor` read it). Up to four colours at once: `Ui.World.OutlineColors` (`Room`, `Used`,
+  `Wanted`, `TakenByOthers`, `Reason`). `SilhouetteShape.Live` = a creature's moving shape through walls (at most 32, each
+  costs like one more creature; `Ui.World.LiveSilhouettesAvailable`; drawn as Auto where it can't be).
+  `Ui.World.ShapeOutline(GameModelRef, position, ShapeOutlineOptions)` shows a model's shape where the game draws nothing
+  (`MoveTo`, `SetColor`, `State`; guard with `Ui.World.ShapeOutlinesAvailable`). `docs/kiln/render.md`.
 
 ## Visual overrides and transmog (Kiln.Visuals, dev.32.30+)
 Add `<KilnServices>Visuals</KilnServices>` (page: `docs/kiln/services/visuals.md`). Visual overrides change what an actor wears or
@@ -434,6 +453,13 @@ glides with visually on players and NPCs without modifying inventory or stats.
   `VisualOverride.Clear(slot)`. Within each `(entity, slot)`, higher `Priority` wins across mods, and equal priorities break
   deterministically by native owner id. `VisualOverrideFlags` supports `ApplyWhenEmpty`, `ClearDye`, and `PreserveAnimationSets`
   (for instance, keeping fist/weapon animations when replacing or hiding held gear).
+- **What a player is seen in (1.0+).** `Visuals.Seen(player, slot)` returns `SeenGear`: `State` (`Unknown` = can't be read now,
+  `Empty` = nothing there, `OnBody`, `OwnEntity`), `Item`, `Entity`, and `AttachTo` + `AttachSlot`, the pair to give `Vfx.PlayOn` for
+  every slot. `SeenGearChangedEvent` (`Player`, `Slot`, `Before`, `Now`) is how to play a loop on an open glider wing: play when
+  `Now.IsShown`, stop when not. Server and client. One certain piece: `seen.Is("Armor_T0_Fur_Chest")` (internal name, id,
+  `"my-mod:item"` or the name players see), the same on a joined client, where `Items.Get` and `Items.Lookup` are null; for a worn
+  piece `player.Equipment?[slot].Is(...)`. Lasting loops belong in each player's game (`Client.Post`): a joiner doesn't see a loop the
+  server started. A full example: `modding/worn-effects.md`.
 - **World actors vs. client previews.** Server tick-thread code calls `Visuals.Set(entity, ...)` / `Visuals.Clear(entity, slot)` /
   `Visuals.ClearAll(entity)` (single entry or `ReadOnlySpan<VisualOverride>`), and any thread can read the winning entry via
   `Visuals.Effective(entity, slot)` (watch server-authoritative changes with `Visuals.EffectiveChanged`). Client UIs (such as

@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Byte comparison with the Python model maker. Set KILN_TEST_MODELS to a built kiln to exercise its pipe."""
 import base64
-import io
 import json
 import os
 import random
 import struct
 import sys
 import time
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock, skipUnless
 
@@ -171,30 +170,25 @@ class Compiled(Both, M.Base):
         self.assertTrue(server.pop("skipped"))
         self.assertEqual(json.dumps(server), json.dumps({k: client[k] for k in server}))
 
-    def check_replay(self, expected, jobs=1):
-        with redirect_stderr(io.StringIO()) as log:
-            self.assertEqual(self.cook(jobs=jobs), expected)
-        self.assertEqual(log.getvalue().count("using Python"), 1, log.getvalue())
-
     def test_blocked_launch_and_invalid_payload(self):
         from cook import native
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
+        with python_only():
             expected = self.cook(jobs=1)
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable):
-            with mock.patch("subprocess.Popen", side_effect=PermissionError("blocked")):
-                self.check_replay(expected)
-            with mock.patch.object(native, "_exchange", side_effect=lambda exe, jobs, play: [b"nonsense"] * len(jobs)):
-                self.check_replay(expected)
+            for failure in (mock.patch("subprocess.Popen", side_effect=PermissionError("blocked")),
+                            mock.patch.object(native, "_exchange", side_effect=lambda exe, jobs, play: [b"nonsense"] * len(jobs))):
+                with failure, mock.patch.object(native.pool, "_say") as say:
+                    self.assertEqual(self.cook(jobs=1), expected)
+                    say.assert_called_once()
+                    self.assertIn("falling back to Python", say.call_args.args[0])
 
     def test_unavailable_helper(self):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             expected = self.cook(jobs=1)
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(self.root / "absent")):
-            self.check_replay(expected)
-        with mock.patch.dict(os.environ, KILN_COOK_VERSION="test", KILN_COOK_MODELS=""):
-            expected = self.cook(jobs=1)
-            os.environ.pop("KILN_COOK_MODELS", None)
-            self.check_replay(expected)
+        from cook import pool
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(self.root / "absent")), mock.patch.object(pool, "_say") as say:
+            self.assertEqual(self.cook(jobs=1), expected)
+        say.assert_called_once_with("modelcook: compiled model maker is not available: falling back to Python")
 
     def test_size_pass_identifies_python_only_sources(self):
         from cook import native
@@ -341,14 +335,19 @@ class Compiled(Both, M.Base):
         from cook import native
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             reference = self.cook(jobs=1)
-        for i, body in enumerate(("exit 1", "ulimit -c 0\nkill -ILL $$", "printf 'KMR3\\377\\377\\377\\177'", "printf 'KMR2\\0\\0\\0\\0'",
-                                  "printf 'KMR3\\001'; exec sleep 60", "exec sleep 60", "exec cat /dev/zero")):
+        for i, (body, why) in enumerate((("exit 1", "exit code 1"), ("printf 'KMR3\\377\\377\\377\\177'", "no whole answer"), ("printf 'KMR2\\0\\0\\0\\0'", "no whole answer"),
+                                         ("printf 'KMR3\\001'; exec sleep 60", "no answer in 0.3 seconds"),
+                                         ("exec sleep 60", "no answer in 0.3 seconds"), ("exec cat /dev/zero", "no whole answer"))):
             exe = self.root / f"broken{i}"
             exe.write_text("#!/bin/sh\n" + body + "\n")
             exe.chmod(0o700)
             start = time.monotonic()
-            with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(exe)), mock.patch.object(native, "TIMEOUT", .3):
-                self.check_replay(reference)
+            with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(exe)), mock.patch.object(native, "TIMEOUT", .3), \
+                    mock.patch.object(native.pool, "_say") as say:
+                self.assertEqual(self.cook(jobs=1), reference)
+            (line,), _ = say.call_args
+            self.assertEqual(say.call_count, 1, "one line, whatever the number of models")
+            self.assertRegex(line, f"^modelcook: compiled model maker failed .*{why}.*: falling back to Python$")
             self.assertLess(time.monotonic() - start, 8)
 
     def test_no_spare_place_means_no_extra_worker(self):
@@ -371,9 +370,11 @@ class Compiled(Both, M.Base):
         with python_only():
             reference = self.cook(jobs=1)
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable), \
-                mock.patch.object(native, "_exchange", return_value=[b"short"]) as exchange:
-            self.check_replay(reference)
-        self.assertEqual(exchange.call_count, 1)
+                mock.patch.object(native, "_exchange", return_value=[b"short"]) as exchange, \
+                mock.patch.object(native.pool, "_say") as say:
+            self.assertEqual(self.cook(jobs=1), reference)
+        self.assertEqual((exchange.call_count, say.call_count), (1, 1))
+        self.assertIn("falling back to Python", say.call_args.args[0])
 
     def test_play_is_checked_each_batch_while_python_is_busy(self):
         from cook import native
@@ -391,9 +392,10 @@ class Compiled(Both, M.Base):
         with python_only():
             reference = self.cook(jobs=1)
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable), \
-                mock.patch.object(native, "_exchange", side_effect=[[None], OSError("helper gone")]) as exchange:
-            self.check_replay(reference)
-        self.assertEqual(exchange.call_count, 2)
+                mock.patch.object(native, "_exchange", side_effect=[[None], OSError("helper gone")]) as exchange, \
+                mock.patch.object(native.pool, "_say") as say:
+            self.assertEqual(self.cook(jobs=1), reference)
+        self.assertEqual((exchange.call_count, say.call_count), (2, 1))
 
     def test_busy_meter_survives_batches_and_counts_the_waiting_cook(self):
         from cook import native, places
@@ -459,5 +461,5 @@ os.kill(os.getpid(), signal.SIGKILL)
                 mock.patch.object(native.places.Places, "cap", return_value=3), \
                 mock.patch.object(native.places.Places, "take_more", return_value=[-1, -2]), \
                 mock.patch.object(native.Request, "unpack") as unpack:
-            self.check_replay(reference, jobs=3)
+            self.assertEqual(self.cook(jobs=3), reference)
             unpack.assert_not_called()

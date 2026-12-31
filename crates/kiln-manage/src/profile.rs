@@ -684,9 +684,12 @@ pub fn greeneye_off_warning(count: usize) -> String {
             crate::install::GREENEYE_OFF, if count == 1 { "" } else { "s" }, if count == 1 { "it" } else { "them" })
 }
 
-fn greeneye_warning(game: &Path, mods: &ProfileMods, preview: bool) -> Option<String> {
-    let ids: Vec<_> = mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
+fn greeneye_warning(dirs: &DataDirs, game: &Path, profile: &Profile, preview: bool) -> Option<String> {
+    let ids: Vec<_> = profile.mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
     if ids.is_empty() { return None; }
+    if crate::native_hosts::host_for_profile(dirs, profile, game, "greeneye").is_some() {
+        return None;
+    }
     let issue = crate::install::greeneye_issue(game)?;
     if preview && issue == crate::install::GreeneyeIssue::Off {
         return Some(greeneye_off_warning(ids.len()));
@@ -735,7 +738,7 @@ pub fn runtime_build(dirs: &DataDirs, receipt: &crate::install::InstallReceipt) 
 }
 
 /// Kiln.Mods.ApiVersion of this Kiln (managed/Kiln.Api/Mods.cs; a test keeps them equal).
-pub const KILN_API: &str = "0.2.86";
+pub const KILN_API: &str = "1.0.0";
 pub const META: &str = "meta.json";
 
 use crate::library::LibraryRef;
@@ -1136,7 +1139,8 @@ pub fn delete(dirs: &DataDirs, id: &str) -> Result<()> {
 
 /// A native.json as the resolver's manifest (same rules: requires = dependency, after/before, incompatible, the
 /// `kiln` range as a `kiln` dependency).
-fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
+#[doc(hidden)]
+pub fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
     let mut deps: Vec<Dependency> = n.requires.iter().map(|r| Dependency { id: r.clone(), range: "*".into(), optional: false }).collect();
     if let Some(k) = &n.kiln {
         deps.push(Dependency { id: crate::manifest::KILN_ID.into(), range: k.clone(), optional: false });
@@ -1287,8 +1291,9 @@ pub fn resolve_preview(dirs: &DataDirs, profile: &Profile, side: RunSide) -> Res
 /// the player's own world ([`hosted_server_mods`]), and EMF's dependencies over the game's emf/mods folder too.
 /// Resolver-planned native mods use this game's receipt's runtime version for `native.json`'s `kiln` requirement.
 /// Missing/unreadable/invalid receipts (including an invalid runtime version) keep the launcher-scoped native preview,
-/// with a warning; a readable receipt is a snapshot, not a check of the installed DLLs or its age. Managed mods retain
-/// their launcher-scoped environment/API; game-folder placements retain their separate planning rules.
+/// with a warning; a readable receipt is a snapshot, not a check of the installed DLLs or its age. A managed preview
+/// with verified community libraries uses the installed API and, for 1.x, the product supplying it. Other managed
+/// previews remain launcher-scoped. Game-folder placements retain their separate planning rules.
 pub fn resolve_preview_in(dirs: &DataDirs, profile: &Profile, side: RunSide, game: Option<&Path>) -> Result<ResolvePreview> {
     preview_with(dirs, profile, side, game.is_none_or(hosted_server_mods), game)
 }
@@ -1299,8 +1304,21 @@ pub fn resolve_preview_for(dirs: &DataDirs, profile: &Profile, side: RunSide, ho
     preview_with(dirs, profile, side, hosted, None)
 }
 
+/// [`resolve_preview_in`] against the Kiln `(version, mod API)` installed in that game, not this launcher's (None: the
+/// launcher's, when the game's cannot be told).
+#[doc(hidden)]
+pub fn resolve_against(dirs: &DataDirs, profile: &Profile, side: RunSide, game: Option<&Path>,
+                       runtime: Option<(&str, &str)>) -> Result<ResolvePreview> {
+    preview_env(dirs, profile, side, game.is_none_or(hosted_server_mods), game, runtime)
+}
+
 /// The preview; EMF's dependencies (checked once) over the Library's mods, and with `game` its emf/mods folder too.
 fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, game: Option<&Path>) -> Result<ResolvePreview> {
+    preview_env(dirs, profile, side, hosted, game, None)
+}
+
+fn preview_env(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, game: Option<&Path>,
+               runtime: Option<(&str, &str)>) -> Result<ResolvePreview> {
     let mut warnings = Vec::new();
     // managed mods
     let mut candidates = Vec::new();
@@ -1339,15 +1357,21 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     candidates.extend(extra);
     let has_libraries = candidates.iter().any(|c| c.manifest.as_ref().is_some_and(|m| m.libraries.is_some()));
     let mut managed_env = environment(side);
+    if let Some((kiln, api)) = runtime {
+        (managed_env.kiln, managed_env.api) = (kiln.into(), api.into());
+    }
     let library_target = if has_libraries {
-        let target = game.and_then(|root| crate::community_libraries::Target::installed(dirs, root, side));
-        if let Some(verified) = &target {
+        if let Some((verified, kiln)) = game.and_then(|root| crate::community_libraries::Target::verified_runtime(dirs, root, side).ok()) {
+            if verified.api.starts_with("1.") || managed_env.api.starts_with("1.") {
+                managed_env.kiln = kiln;
+            }
             managed_env.api.clone_from(&verified.api);
             warnings.push("Community libraries have a matching installation. This is a static preview. Check the running host for live status.".into());
+            Some(verified)
         } else {
             warnings.push("Community library runtime unverified. Use matching host and API files. Check Doctor for missing providers or disabled library support.".into());
+            None
         }
-        target
     } else { None };
     let mut kiln = crate::resolver::resolve_process(&candidates, &managed_env, library_target.as_ref(), hosted)?;
     let mut starts_with_world = Vec::new();
@@ -1439,7 +1463,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
         }
     }
     if let Some(game) = game {
-        warnings.extend(greeneye_warning(game, &profile.mods, true));
+        warnings.extend(greeneye_warning(dirs, game, profile, true));
     }
     let mut native_env = environment(side);
     if !ncands.is_empty() {
@@ -1458,6 +1482,9 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
                 }
             }
         }
+    }
+    if let Some((kiln, api)) = runtime {
+        (native_env.kiln, native_env.api) = (kiln.into(), api.into());
     }
     let nres = crate::resolver::resolve(&ncands, &native_env)?;
     let mut ordered: Vec<NativePlanEntry> = nres
@@ -1579,7 +1606,7 @@ fn game_or_copy(host: &Path, install: &GameInstall, mode: PathMode, rel: impl Fn
 /// A native mod may use a Windows reader with a fixed path buffer for a DLL or shader. Length alone says
 /// nothing about whether that reader will fail. In particular it must never move the profile's writable data.
 /// Only inspect enabled Library entries in a rendered profile, never a preview or a placed copy.
-fn native_path_warnings(dirs: &DataDirs, install: &GameInstall, file: &ProfileFile) -> Vec<String> {
+pub fn native_path_warnings(dirs: &DataDirs, install: &GameInstall, file: &ProfileFile) -> Vec<String> {
     let Some(mode @ (PathMode::Z | PathMode::Native)) = file.path_mode else { return Vec::new() };
     // Library versions are content-addressed. Remember the relative name across the cook and Play refreshes.
     // An in-place edit deep inside an imported folder may go unnoticed until the launcher restarts.
@@ -1775,7 +1802,11 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
         }
     }
     for m in &profile.mods.plugin {
-        let dll = crate::library::path_of(dirs, &lref(ModKind::Plugin, m))?;
+        let dll = match crate::library::path_of(dirs, &lref(ModKind::Plugin, m)) {
+            // a switched-off plugin the Library doesn't have (a pack's optional mod nobody downloaded): not written
+            Err(e) if !m.enabled && e.code == ErrorCode::NotFound => continue,
+            dll => dll?,
+        };
         let file = dll.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         let path = game_or_copy(&dll, install, mode, || format!("{}/{file}", copy_rel(pid, ModKind::Plugin, &m.id)))?;
         mods.plugin.push(PluginMod { id: Some(m.id.clone()), version: Some(m.version.clone()), path, hash: Some(m.hash.clone()), enabled: m.enabled });
@@ -1859,7 +1890,8 @@ pub fn read_game_profile(game_dir: &std::path::Path) -> Result<Option<ProfileFil
     Ok(p)
 }
 
-pub(crate) fn running_process_with(
+#[doc(hidden)]
+pub fn running_process_with(
     dir: &Path,
     selected: &str,
     mut find: impl FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>,
@@ -1875,7 +1907,7 @@ pub(crate) fn running_process_with(
 }
 
 fn running_process(install: &GameInstall) -> Result<Option<crate::proc::ProcessInfo>> {
-    running_process_with(&install.path, &install.exe, crate::proc::find_exe)
+    running_process_with(&install.path, &install.exe, crate::proc::check_exe)
 }
 
 pub(crate) fn refuse_running(install: &GameInstall) -> Result<()> {
@@ -2563,7 +2595,7 @@ fn prepare(dirs: &DataDirs, profile: &Profile, install: &GameInstall, route: &cr
     } else {
         Vec::new()
     };
-    warnings.extend(greeneye_warning(&install.path, &profile.mods, false));
+    warnings.extend(greeneye_warning(dirs, &install.path, profile, false));
     if mode == PathMode::Copy {
         // the game's config copy of another data folder's profile with this id is that folder's: kept aside, not
         // copied back here and not deleted

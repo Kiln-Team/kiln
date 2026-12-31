@@ -420,7 +420,7 @@ internal static class VfxData
         if (v.Seconds is { } said) seconds = said;
         else if (v.Block is { } block)
         {
-            var (stop, loops) = VfxTiming.Of(block);
+            var (stop, loops) = VfxTiming.Of(block, VfxParameterBlock.Speed(v.Play));
             if (loops)
                 throw new BlockError(ctx.Block, v.Path, $"\"{v.Text}\" runs until it is stopped, and nothing stops what an effect spawns: give its particles and light an end, say how long with Seconds, or put it on a status");
             seconds = stop;
@@ -527,8 +527,9 @@ internal static class VfxData
 }
 
 /// <summary>
-/// The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h). Factors on what the block says:
+/// The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h). Five are factors on what the block says:
 /// <c>color</c> (a tint, <c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>; alpha multiplies alpha), <c>size</c>, <c>speed</c>, <c>brightness</c> (particles and light), <c>count</c> (burst and rate), each 0 to 16.
+/// <c>age</c> (since 1.0; seconds, 0 by default) starts the effect that far into its life: given at the start, not changed afterwards.
 /// And, since 0.2.0-dev.33.28, the effect's own numbers <c>number0</c> to <c>number7</c>: any finite number, 0 when not set, with no meaning
 /// but what the block's own shader hooks give them.
 /// The 64-byte block is the same on every client, so a server lays it out for a sequence or a buff with no VFX of its own.
@@ -537,10 +538,11 @@ public static class VfxParameterBlock
 {
     /// <summary>The names, in the block's order.</summary>
     public static readonly IReadOnlyList<string> Names =
-        ["color", "size", "speed", "brightness", "count", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"];
+        ["color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"];
     private const uint Magic = 0x4e4c494b;   // KX_MAGIC_VALUE, "KILN"
-    private const float MaxFactor = 16;
-    private const int FirstNumber = 5;       // in Names; its word in the block is NumberWord (KX_NUMBERS)
+    private const float MaxFactor = 16, MaxAge = 1_000_000;  // KX_MAX_FACTOR, KX_MAX_AGE: what the modules hold a value to
+    private const int Age = 5;
+    private const int FirstNumber = 6;       // in Names; its word in the block is NumberWord (KX_NUMBERS)
     private const int NumberWord = 6;
 
     /// <summary>The defaults: white, all factors 1, and the word that says the block is Kiln's.</summary>
@@ -552,6 +554,9 @@ public static class VfxParameterBlock
         w[15] = Magic;
         return w;
     }
+
+    /// <summary>The speed in a block of <see cref="Of"/>, 1 without one.</summary>
+    internal static float Speed(uint[]? block) => block is { Length: > 2 } w ? BitConverter.UInt32BitsToSingle(w[2]) : 1;
 
     /// <summary>The block with these values over the defaults. <paramref name="error"/> makes the exception for a field and what is wrong with it.</summary>
     public static uint[] Of(IReadOnlyDictionary<string, VfxValue> values, Func<string, string, Exception> error)
@@ -570,6 +575,15 @@ public static class VfxParameterBlock
             {
                 if (value.Value is not string s || ColourWord(s) is not { } c) throw error(name, "takes a colour: \"#rrggbb\" or \"#rrggbbaa\"");
                 w[0] = c;
+            }
+            else if (index == Age)
+            {
+                if (value.Value is not float a || !float.IsFinite(a) || a < 0)
+                    throw error(name, "takes a finite number of seconds >= 0: how far into its life the effect starts");
+                if (a > MaxAge)
+                    SoftLimits.WarnOnce("VfxParameterBlock.age",
+                        () => $"VfxParameterBlock: age {a:G} s exceeds the tested {MaxAge:0} s (long ages lose float32 precision and starter GPU modules clamp at {MaxAge:0} s); keeping requested value");
+                w[index] = BitConverter.SingleToUInt32Bits(a);
             }
             else
             {
@@ -596,10 +610,19 @@ internal static class VfxTiming
     private const int MaxSpawnsPerTick = 64;
     private const float BurstDuration = 0.001f, TicksPerSecond = 60;
 
-    /// <summary>Seconds until a one-shot has spawned everything and the last particle is gone. Loops: it runs until stopped.</summary>
-    public static (double Seconds, bool Loops) Of(VfxBlock block)
+    /// <summary>Seconds until a one-shot, played at <paramref name="speed"/>, has spawned everything and the last particle is gone. Loops: it runs until stopped.</summary>
+    public static (double Seconds, bool Loops) Of(VfxBlock block, float speed = 1)
+    {
+        var (length, loops) = Length(block);
+        return (length.At(speed), loops);
+    }
+
+    /// <summary>The same for a play at any speed.</summary>
+    public static (VfxLength Length, bool Loops) Length(VfxBlock block)
     {
         var stop = 0f;
+        // of the emitters on the play's clock (ParticleTime.Speed): the longest delay and duration at speed 1, and the longest rest
+        float emission = 0, after = 0;
         var loops = false;
         var particles = block.Particles ?? [];
         foreach (var p in particles)
@@ -613,13 +636,25 @@ internal static class VfxTiming
             }
             if (rate <= 0 && duration <= 0) duration = BurstDuration;
             var spawning = MathF.Ceiling((float)(p.Burst ?? 0) * 16 / MaxSpawnsPerTick) / TicksPerSecond;
-            stop = Math.Max(stop, (p.Delay ?? 0) + duration + spawning + (p.Lifetime?.Max ?? 1));
+            var life = p.Lifetime?.Max ?? 1;
+            if (p.Time == ParticleTime.Speed)
+            {
+                emission = Math.Max(emission, (p.Delay ?? 0) + duration);
+                after = Math.Max(after, spawning + life);
+            }
+            else stop = Math.Max(stop, (p.Delay ?? 0) + duration + spawning + life);
         }
         if (block.Light is { } light)
         {
             if (light.Lifetime is > 0) stop = Math.Max(stop, light.Lifetime.Value);
             else if (particles.Count == 0) loops = true;
         }
-        return (stop, loops);
+        // cook/build.cpp: a decal without a lifetime lasts as long as its effect, so with nothing else that ends it the effect runs until stopped
+        foreach (var decal in block.Decals ?? [])
+        {
+            if (decal.Lifetime is > 0) stop = Math.Max(stop, decal.Lifetime.Value);
+            else if (particles.Count == 0 && block.Light?.Lifetime is not > 0) loops = true;
+        }
+        return (new(stop, emission, after), loops);
     }
 }

@@ -16,6 +16,7 @@
 
 #include "launch.h"
 #include "services/boot_archive_eml.h"
+#include "services/boot_files_eml.h"
 
 namespace kiln::launch {
 uint32_t t_backend = KILN_LAUNCH_BACKEND_NONE;

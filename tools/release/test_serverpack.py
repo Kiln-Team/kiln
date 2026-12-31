@@ -331,6 +331,24 @@ class NoExeTests(Base):
                  "kiln/client-only.exe": ("client-tool", b"MZ client tool"), **NOT_EXES, **EXES, **(extra or {})}
         return runtime_fixture(self.dir / name, files, components=comps), files
 
+    def test_cooktools_preserves_linked_destination(self):
+        target = self.dir / "existing"
+        target.mkdir()
+        keep = target / "unrelated"
+        keep.write_bytes(b"saved")
+        dest = self.dir / "cooktools"
+        try:
+            dest.symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(str(exc))
+        done = subprocess.run([sys.executable, "-I", str(HERE.parent / "package" / "stage-cooktools.py"),
+                               str(HERE.parent.parent), str(dest), "--version", "1.0.0"],
+                              capture_output=True, text=True)
+        self.assertTrue(keep.exists(), "staging removed unrelated files")
+        self.assertEqual(keep.read_bytes(), b"saved")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("link", done.stderr)
+
     def test_no_exe_file_is_in_the_pack(self):
         rt, files = self.runtime()
         out, r = self.build(rt)
@@ -400,6 +418,71 @@ class NoExeTests(Base):
                                  str(rt), "--readme", str(readme), "--version", "9.9.9-test", "--epoch", str(EPOCH)],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def cook_repo(self):
+        repo = self.dir / "repo"
+        for name in ("animcook", "impact", "kfc", "modelcook", "soundcook"):
+            shutil.copytree(HERE.parent / name, repo / "tools" / name, ignore=shutil.ignore_patterns("tests", "native", "lab", "samples"))
+        package = repo / "tools/package"
+        package.mkdir()
+        archive = repo / ".cache/python-win-x64/python.zip"
+        archive.parent.mkdir(parents=True)
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("python.exe", "fixture")
+            z.writestr("LICENSE.txt", "licence")
+        (package / "fetch-python.sh").write_text("SHA256=" + hashlib.sha256(archive.read_bytes()).hexdigest())
+        return repo, archive
+
+    def test_cooktools_missing_or_wrong_archive(self):
+        repo, archive = self.cook_repo()
+        dest = self.dir / "stage"
+        cmd = [sys.executable, "-I", str(HERE.parent / "package/stage-cooktools.py"), str(repo), str(dest)]
+        archive.unlink()
+        for release in ("0", "1"):
+            done = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, KILN_RELEASE_BUILD=release))
+            self.assertIn("missing", done.stderr)
+            self.assertEqual(done.returncode == 0, release == "0")
+        self.assertFalse((dest / "python.zip").exists())
+        archive.write_bytes(b"wrong")
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("not the pinned", done.stderr)
+        self.assertFalse((dest / "python.zip").exists())
+
+    def test_staged_cooktools_component_joins_server_pack_with_no_exes(self):
+        repo, archive = self.cook_repo()
+        staged = self.dir / "cooktools-stage"
+        r = subprocess.run([sys.executable, "-I", str(HERE.parent / "package/stage-cooktools.py"),
+                            str(repo), str(staged), "--version", "9.9.9-test"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        extra = {}
+        for p in sorted(staged.rglob("*")):
+            if p.is_file():
+                rel = "kiln/cooktools/" + p.relative_to(staged).as_posix()
+                self.assertFalse(sp.is_exe(rel), rel)
+                extra[rel] = ("cooktools", p.read_bytes())
+        self.assertEqual(extra["kiln/cooktools/python.zip"], ("cooktools", archive.read_bytes()))
+        self.assertIn("kiln/cooktools/VERSION", extra)
+        self.assertIn("kiln/cooktools/tools/modelcook/modelcook.py", extra)
+        self.assertIn("kiln/cooktools/tools/animcook/animcook.py", extra)
+        self.assertIn("kiln/cooktools/tools/impact/impact.py", extra)
+        self.assertIn("kiln/cooktools/tools/soundcook/soundcook.py", extra)
+        self.assertIn("kiln/cooktools/tools/kfc/kfc/archive.py", extra)
+        rt, _ = self.runtime()
+        with zipfile.ZipFile(rt) as z:
+            comps = json.loads(z.read(sp.MANIFEST))["components"]
+        comps["cooktools"] = {"sides": ["server"], "default": True, "requires": ["core"]}
+        with zipfile.ZipFile(rt) as z:
+            base = {f["path"]: (f["component"], z.read(f["path"])) for f in json.loads(z.read(sp.MANIFEST))["files"]}
+        rt2 = runtime_fixture(self.dir / "rt-cook.zip", {**base, **extra}, components=comps)
+        out, res = self.build(rt2, "pack-cook.zip")
+        self.assertIn("cooktools", res["components"])
+        with zipfile.ZipFile(out) as z:
+            names = set(z.namelist())
+            for rel in extra:
+                self.assertIn(rel, names)
+            self.assertEqual(z.read("kiln/cooktools/python.zip"), archive.read_bytes())
+        self.assertEqual(sp.check(str(out), str(rt2), TEMPLATE, "9.9.9-test", EPOCH), [])
 
     def test_the_readme_and_the_guide_say_so(self):
         for text in (TEMPLATE, (HERE.parent.parent / "docs/kiln/dedicated-servers.md").read_text()):

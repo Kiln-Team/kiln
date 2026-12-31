@@ -19,7 +19,6 @@
 #include "hit_shapes.h"
 #include "internal.h"
 #include "kiln_creatures_internal.h"
-#include "rows_1_0.h"
 #include "xp_factor.h"
 #include "../owner_retire.h"
 #include "services/kiln_spawn.h"
@@ -58,6 +57,13 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (!seh_component(world(), hash, e, &p, &n)) return nullptr;
     if (size) *size = n;
     return p;
+}
+
+const void* template_value(KilnEntity e, uint32_t hash) {
+    const auto* w = g_api && g_api->service ? static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1)) : nullptr;
+    if (!w || w->header.size < offsetof(KilnWorldApi, template_component) + sizeof(void*) || !w->template_component) return nullptr;
+    uint32_t size = 0;
+    return w->template_component(e, hash, &size);
 }
 
 bool entity_exists(KilnEntity e) {
@@ -535,12 +541,13 @@ const KilnCreaturesApi kTable = {
     &npc_motion_api, &npc_go_to_api, &npc_go_to_drop_api, &calm_api, &calm_ready_api,
     &anim_state_set_api, &anim_state_get_api, &anim_state_status_api,
     &villager_return_to_post_api, &target_forget_api,
-    &control_target_later, &rules_job_handler_get_later, &rules_job_handlers_later,  // 1.0's (rows_1_0.h)
+    &program_control_target,
+    &rules_job_handler_get_api, &rules_job_handlers_api,
     &graph_input_hold_api, &graph_input_set_api, &graph_input_release_api, &graph_input_hold_state_api,
     &graph_input_get_api, &graph_state_get_api, &graph_of_api,
     &graph_input_show_api, &graph_input_hide_api, &graph_screen_get_api,
-    &hit_shapes_bind_api, &hit_shapes_unbind_api, &hit_shapes_set_enabled_api, &hit_shapes_get_api,
-    &hit_shapes_status_api, &make_noise_later, &last_noise_later,  // 1.0's (rows_1_0.h)
+    &hit_shapes_bind_api, &hit_shapes_unbind_api, &hit_shapes_set_enabled_api, &hit_shapes_get_api, &hit_shapes_status_api,
+    &program_make_noise, &program_last_noise,
     &circle_set_api, &circle_stop_api, &circle_get_api,
     &graph_time_get_api, &graph_screen_time_get_api,
     &rouse_api, &rouse_ready_api,

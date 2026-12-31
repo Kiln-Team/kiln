@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The blocks boneSets and boneClips (0.2.0-dev.33.34, experimental KILNX037): bones of a mod's own on the player's skeleton,
+// The blocks boneSets and boneClips (0.2.0-dev.33.34): bones of a mod's own on the player's skeleton,
 // and clips for them and for the player's. They go into the catalogue CharacterBones reads (Kiln.Visuals/Bones); the models
 // and the clips themselves are cooked, and every player's game draws them. docs/kiln/modding/character-bones.md.
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,7 +14,7 @@ namespace Kiln;
 /// <see cref="WornLook.Bones"/>; a <see cref="BoneClipBlock"/> moves its bones, and <see cref="CharacterBones"/> turns them by
 /// code. Its full name is <c>mod:block</c>, its bones are <c>mod:block/bone</c>. Needs <c>clients: mod</c>.
 /// Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url), BlockClients(ClientsLevel.Mod)]
+[BlockClients(ClientsLevel.Mod)]
 public sealed record BoneSetBlock : IBlock
 {
     /// <summary>The set's name as players read it. Null: the block's name.</summary>
@@ -65,7 +64,6 @@ public sealed record BoneSetBlock : IBlock
 
 /// <summary>What the female body has of its own on a <see cref="BoneSetBlock"/> with strands, springs, or bones that follow the body or can
 /// be adjusted. What is left null stays as the set's. Not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneSetFemaleBlock
 {
     /// <summary>Optional glTF or GLB file in the mod's folder holding the female resting pose (no mesh needed).
@@ -84,7 +82,7 @@ public sealed record BoneSetFemaleBlock
 /// <summary>A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Kiln plays it while the
 /// player is in <see cref="While"/>'s state, or a mod starts it with <see cref="CharacterBones.Play"/>. Its full name is
 /// <c>mod:block</c>. Needs <c>clients: mod</c>. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url), BlockClients(ClientsLevel.Mod)]
+[BlockClients(ClientsLevel.Mod)]
 public sealed record BoneClipBlock : IBlock
 {
     /// <summary>The clip's name as players read it. Null: the block's name.</summary>

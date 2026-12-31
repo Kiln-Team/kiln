@@ -14,6 +14,9 @@ void ready(const KilnApi* api, KilnOwner owner);
 // character_preview.cpp's RecordFrame entry link, every frame: the application the game records the frame for (rcx).
 // One relaxed load, and a store only when it changed.
 void note_application(uintptr_t app);
+// Only inside a synchronous render link. None of these addresses may outlive that call.
+bool recording(uintptr_t& app, uintptr_t& graph, uintptr_t& graphics, KilnRenderGpuFrames& counters);
+bool photo_clock(uintptr_t graph, uintptr_t graphics, uint64_t& submitted);
 }  // namespace kui::gpu_frames
 
 namespace kui {

@@ -75,8 +75,8 @@
     "native/services/creatures/anim_time.cpp#read_time": [
       "void read_time(uintptr_t"
     ],
-    "native/services/creatures/anim_time.h#Walk": [
-      "struct Walk {"
+    "native/services/creatures/anim_time.h#Walk::down": [
+      "// From `id` down to"
     ],
     "native/services/creatures/anim_time.h#time_of": [
       "Answer time_of(const"
@@ -115,10 +115,10 @@
       "template <class Cast"
     ],
     "native/services/creatures/hit_shapes.cpp#ensure_export_hook": [
-      "void ensure_export_hook"
+      "auto sub = gf::creatures"
     ],
     "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each": [
-      "void KILN_CALL hit_shapes_program_each"
+      "if (auto* cur_dst = static_cast"
     ],
     "native/services/creatures/leg_frame.h#write_turns": [
       "inline bool write_turns"
@@ -165,8 +165,8 @@
     "sigdb/symbols/client.d/leg-solver.json#creatures.leg_solver": [
       "\"creatures.leg_solver"
     ],
-    "sigdb/symbols/server.d/anim-time.json#creatures.animation_time": [
-      "\"creatures.animation_time"
+    "sigdb/symbols/server.d/anim-time.json#symbols": [
+      "\"@anim/NodeFind.head\":"
     ],
     "sigdb/symbols/server.d/creature-stats.json": [
       "\"symbols\": {"

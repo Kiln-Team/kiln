@@ -304,7 +304,7 @@ pub const ENGINES: &[EngineInfo] = &[
     EngineInfo { engine: Engine::Enshwick, word: "enshwick", name: "Enshwick", proxies: &["powrprof.dll"],
         exports: &[], texts: &["enshwick"], what: "a mod framework" },
     EngineInfo { engine: Engine::Greeneye, word: "greeneye", name: "Greeneye Loader",
-        proxies: &["dbgcore.dll", "umpdc.dll", "cfgmgr32.dll"], exports: &[], texts: &["greeneye"],
+        proxies: &["dbgcore.dll", "umpdc.dll", "cfgmgr32.dll", "dinput8.dll"], exports: &[], texts: &["greeneye"],
         what: "a DLL mod loader" },
     EngineInfo { engine: Engine::Shroudtopia, word: "shroudtopia", name: "Shroudtopia", proxies: &["winmm.dll"],
         exports: &[], texts: &["shroudtopia"], what: "a DLL mod loader (also its Shroudweave fork)" },
@@ -876,7 +876,7 @@ fn detected(kind: DetectKind, engine: Option<Engine>, path: &Path, reason: Strin
     Detected {
         kind,
         path: path.display().to_string(),
-        id: name.as_deref().map(crate::library::id_from_name),
+        id: name.as_deref().map(crate::library::file_id),
         version: None,
         name,
         reason,
@@ -1294,7 +1294,7 @@ pub fn detect_folder(dir: &Path) -> Option<Detected> {
                 && shroudlink_dir
             {
                 let stem = dll.file_stem().map(|s| s.to_string_lossy().into_owned());
-                found.id = stem.as_deref().map(crate::library::id_from_name).or(d.id);
+                found.id = stem.as_deref().map(crate::library::file_id).or(d.id);
                 found.name = stem.or(d.name);
             }
             return Some(found);
@@ -1475,6 +1475,8 @@ mod tests {
         assert_eq!(kind_of(&["PowerGetActiveScheme"], b"shrouded_engine_tweaks\\plugins"), ProxyKind::Set);
         assert_eq!(kind_of(&["PowerGetActiveScheme"], b"mods\\enshwick\\enshwick.dll"), ProxyKind::Enshwick);
         assert_eq!(kind_of(&["MiniDumpWriteDump"], b"Greeneye Loader 1.2.2"), ProxyKind::Greeneye);
+        // 1.2.4 on Linux: renamed to dinput8.dll, and it reads dinput8-chain.ini
+        assert_eq!(kind_of(&[d8, "MiniDumpWriteDump"], b"dinput8-chain.ini Greeneye Loader 1.2.4 as %s"), ProxyKind::Greeneye);
         assert_eq!(kind_of(&["timeGetTime"], b"shroudtopia.dll"), ProxyKind::Shroudtopia);
         assert_eq!(kind_of(&[d8], b"FlameStartRuntime\0flame.json"), ProxyKind::Flame);
         assert_eq!(kind_of(&["SteamAPI_Init"], b"shroudlink server"), ProxyKind::Shroudlink);

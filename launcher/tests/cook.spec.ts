@@ -151,13 +151,21 @@ test("a server's modpack: its Launch cooks first as Play does (the cook, then th
   await expect(page.locator(".k-head-state")).toHaveText(/Starting|Running/, { timeout: 10_000 });
 });
 
-type Ahead = { __kilnMock: { cookAhead: (gameId: string) => string | null } };
+type Ahead = { __kilnMock: {
+  cookAhead: (gameId: string) => string | null;
+  holdTasks: (kind: string, hold: { gate: string; stage?: string }) => void;
+  openGate: (name: string) => void;
+} };
+// Keep the mock at the step being inspected even when opening the tray takes longer than a tool line.
+const holdCook = (page: Page, stage?: string) => page.evaluate((stage) =>
+  (window as unknown as Ahead).__kilnMock.holdTasks("cook_ahead", { gate: "cook", stage }), stage);
+const resumeCook = (page: Page) => page.evaluate(() => (window as unknown as Ahead).__kilnMock.openGate("cook"));
 /** A mod was installed: the backend cooks it in the background (the mock's part of commands/cook_ahead.rs). */
 const cookAhead = (page: Page) => page.evaluate(() => (window as unknown as Ahead).__kilnMock.cookAhead("client-steam"));
 
 test("a mod cooked in the background shows it on its row; Play stays usable, waits for it and cooks nothing twice", async ({ page }) => {
   await desktop(page);
-  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(2500));
+  await holdCook(page);
   await setCook(page, "new-items", { reason: "notCooked" });
   await expect(row(page, "New Items")).toBeVisible({ timeout: 10_000 });
   await cookAhead(page);
@@ -180,6 +188,7 @@ test("a mod cooked in the background shows it on its row; Play stays usable, wai
   await tray.click();
   await expect(cooks).toHaveCount(1);
   await expect(cooks).not.toContainText("in the background");
+  await resumeCook(page);
   await expect.poll(async () => (await calls(page)).filter((c) => c === "launch_play").length, { timeout: 15_000 }).toBe(1);
   await expect(cooks).toHaveCount(1);
   await expect(cooks).toContainText("Done");
@@ -224,6 +233,7 @@ test("several mods cook side by side in one task with steady progress, long name
   await page.locator(".k-splash").waitFor({ state: "detached" });
   const longName = "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition";
   await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(2500));
+  await holdCook(page, "client-steam/new-items,more-hotbars,weather-plus");
   await setCook(page, "new-items", { reason: "notCooked" });
   await setCook(page, "more-hotbars", { reason: "notCooked", fails: TOOL_TEXT });
   await setCook(page, "weather-plus", { reason: "notCooked" });
@@ -239,6 +249,7 @@ test("several mods cook side by side in one task with steady progress, long name
   const shots = process.env.KILN_COOK_SHOTS;
   if (shots) await page.screenshot({ path: `${shots}/desktop-multi-cooking.png` });
   // Step 2: 1 of 3 done, 2 still cooking, percentage moves forward cleanly.
+  await resumeCook(page);
   await expect(task.locator(".k-task-msg")).toHaveText("Cooking 2 mods (1 of 3 done)", { timeout: 10_000 });
   await expect(task.locator(".k-task-pct")).toHaveText("33%");
   // Wait for the batch to finish: failed mod is reported while the other two succeeded cleanly.

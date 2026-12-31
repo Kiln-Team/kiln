@@ -67,6 +67,9 @@ internal static partial class Compiler
             foreach (var (field, value) in change.Fields) p.Fields[field] = value?.DeepClone();
         }
         else if (has == FurnitureKinds.Parts.None) CheckKind(ctx, low, b, p.Template, starter);
+        // a look that moves: its pair waits for content, and the template stays the complete starter until then
+        var motion = b is ContainerBlock or DoorBlock ? AnimatedFurniture(ctx, b, look, p, name) : null;
+        p.Moves = motion != null;
         TakeLookRules(p, b, source);
         var kind = new JsonObject { ["kind"] = b.GetType().Name.Replace("Block", "").ToLowerInvariant(), ["starter"] = starter };
         switch (b)
@@ -75,10 +78,7 @@ internal static partial class Compiler
                 if (c.Slots is { } asked)
                 {
                     var slots = ContainerSlots(asked);
-                    if (slots != asked)
-                        ctx.Warn("slots", asked > MaxContainerSlots
-                            ? $"{asked}: the game gives a chest at most {MaxContainerSlots} slots, so it gets {slots}"
-                            : $"{asked}: the game counts a chest's slots in rows of {SlotRow}, so it gets {slots}");
+                    if (slots != asked) ctx.Warn("slots", SlotsSaid(asked, slots));
                     // Vanilla chest templates also carry InventorySetupOverwrite.genericSlotCount, which overrides InventorySetup on placement.
                     // addComponents is idempotent: it preserves the component when the starter has it and adds it zeroed when the starter lacks it.
                     Components(p, "InventorySetupOverwrite");
@@ -102,7 +102,7 @@ internal static partial class Compiler
                     var (template, block, mod2) = (p.Guid, ctx.Block, ctx.Mod);
                     low.AfterCommit(() => ContainerRuntime.Register(mod2, template, block, plan));
                 }
-                if (c.Lid is { } lid) ApplyLid(p, ctx, lid, kind);
+                if (c.Lid is { } lid) ApplyLid(p, ctx, lid, kind, motion);
                 break;
             case DoorBlock door:
                 ApplyDoor(p, low, ctx, door, kind);
@@ -126,6 +126,7 @@ internal static partial class Compiler
         PlacedParts(p, b, starterIsLook: look?.Like != null);
         var upgrade = KeepsItsKind(p, b, has, source?.UpgradeSource);
         CommitPlaced(ctx, low, p, b, name, key);
+        if (motion != null) CommitMotion(ctx, low, motion, kind);
         has = p.Is(has);
         var shows = LookOf(p, b);
         return b switch
@@ -267,9 +268,20 @@ internal static partial class Compiler
     }
 
     // The lid is the game's toggle animation (ToggleAnimation: two states of the entity's animation graph), which the container's use flips. A client sight; the template says it.
-    private static void ApplyLid(Placed p, BlockContext ctx, LidBlock lid, JsonObject kind)
+    private static void ApplyLid(Placed p, BlockContext ctx, LidBlock lid, JsonObject kind, FurnitureMotion? motion)
     {
         var json = new JsonObject { ["moves"] = lid.Moves };
+        if (motion != null)
+        {
+            if (!lid.Moves) throw new BlockError(ctx.Block, "lid.moves", "visual.animated brings a lid that moves: leave one of the two out");
+            if (lid.Graph is { } other && other != motion.Graph.Guid) throw new BlockError(ctx.Block, "lid.graph", "visual.animated.graph is the lid's graph: leave lid.graph out, or name the same one");
+            foreach (var (field, state, own) in new[] { ("openState", lid.OpenState, LidBlock.Open), ("shutState", lid.ShutState, LidBlock.Shut) })
+                if (state is { } s && s != own) throw new BlockError(ctx.Block, $"lid.{field}", $"the graph of visual.animated has the states of the game's own lids: leave lid.{field} out");
+            // the graph goes on the template with its model, not before (FurnitureMotion)
+            json["graph"] = motion.Graph.Guid.ToString();
+            kind["lid"] = json;
+            return;
+        }
         if (!lid.Moves)
         {
             if (lid.Graph != null || lid.OpenState != null || lid.ShutState != null)
@@ -299,9 +311,66 @@ internal static partial class Compiler
         kind["lid"] = json;
     }
 
+    // A model and an animation of the mod's own (or of the block this one looks like): checked here as far as the block says it; the rest is read when the block is
+    // committed and when content is ready (FurnitureMotion).
+    private static FurnitureMotion? AnimatedFurniture(BlockContext ctx, PropBlock b, VisualBlock? look, Placed p, string name)
+    {
+        const string Path = "visual.animated";
+        ((Guid Guid, string Name) Model, (Guid Guid, string Name) Graph, string Owner) pair;
+        if (look?.Animated is { } a)
+        {
+            var owner = PartOwner(b.Visual?.Name, ctx.Mod.Id);
+            var (model, graph, _, _) = AnimatedParts(ctx, a, Path, twoHands: false, owner);
+            pair = ((model, a.Model!), (graph, a.Graph!), owner);
+        }
+        else if (FurnitureMotion.Of(p.Starter) is { } like && like.Door == b is DoorBlock)
+        {
+            if (!Takes(ctx, b, look!, like)) return null;
+            pair = (like.Model, like.Graph, like.Owner);
+        }
+        else return null;
+        ctx.Need(ClientsLevel.Mod, Path, "a model of the mod's own has to be on every player's game: nothing can send it");
+        foreach (var field in MachineLocalPaths)
+            if (b.TweakPlaced.ContainsKey(field)) throw new BlockError(ctx.Block, "tweakPlaced", $"visual.animated sets {field}: a tweak of it would split the model from its graph");
+        return new(ctx.Mod.Id, name, p.Template, p.Guid, p.Item.Starter, b is DoorBlock, pair.Model, pair.Graph, pair.Owner);
+    }
+
+    // Whether a block takes the pair of the one it looks like. That block may be another mod's and may have got its pair in an update, so what this one says
+    // itself always goes first and is never an error: it stays the block it was, and players' worlds have it.
+    private static bool Takes(BlockContext ctx, PropBlock b, VisualBlock look, FurnitureMotion like)
+    {
+        if (look.Model != null) return false;   // it shows that one
+        var lid = b is ContainerBlock c ? c.Lid : null;
+        var why = lid is { Moves: false } ? "lid.moves is false"
+            : lid?.Graph is { } graph && graph != like.Graph.Guid ? "lid.graph names another graph"
+            : (lid?.OpenState ?? LidBlock.Open) != LidBlock.Open || (lid?.ShutState ?? LidBlock.Shut) != LidBlock.Shut ? "lid names other states"
+            : MachineLocalPaths.FirstOrDefault(b.TweakPlaced.ContainsKey) is { } field ? $"tweakPlaced sets {field}"
+            : (ctx.Mod.ManifestClients ??= BlocksBridge.ManifestClients(ctx.Mod.Id)) != "mod" ? "its mod does not say \"clients\": \"mod\", and the model has to be on every player's game"
+            : null;
+        if (why == null) return true;
+        var text = $"block {ctx.Block}, visual.like: it does not take the model and the animation of {like.Mod}:{like.Block}, as {why}. It keeps the look of the game's own it starts from";
+        lock (ctx.Mod.Warnings) ctx.Mod.Warnings.Add(text);
+        ctx.Mod.ReportDirty = true;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: {ctx.Mod.Id}: {text}");
+        return false;
+    }
+
+    private static void CommitMotion(BlockContext ctx, Lowered low, FurnitureMotion motion, JsonObject kind)
+    {
+        kind["animated"] = new JsonObject { ["model"] = motion.Model.Guid.ToString(), ["graph"] = motion.Graph.Guid.ToString(), ["machineLocal"] = !motion.Door };
+        var mod = ctx.Mod;
+        low.AfterCommit(() =>
+        {
+            // a lid is only seen: each machine keeps the pair it cooked, as a held model's. A door's leaf is solid, so the server's pair goes to the players' games.
+            if (!motion.Door)
+                foreach (var field in MachineLocalPaths) ContentSync.MarkMachineLocal("templates", motion.Guid, field);
+            FurnitureMotion.Add(mod, motion);
+        });
+    }
+
     // The game's door has two ways to swing, DirectionalInteraction's front and back: each plays its own state of the door's graph, the one on the side the player is. The game's doors
     // that swing one way only play the same state from both. Sides is Kiln's: a player on the other side is declined, as every check of Kiln's declines.
-    private static readonly Guid DoorSwingBack = new("03deda2f-3d10-4127-96bb-12d438533e4f");
+    internal static readonly Guid DoorSwingBack = new("03deda2f-3d10-4127-96bb-12d438533e4f");
 
     private static void ApplyDoor(Placed p, Lowered low, BlockContext ctx, DoorBlock door, JsonObject kind)
     {
@@ -337,7 +406,7 @@ internal static partial class Compiler
         }
     }
 
-    private static bool HasComponent(GameDataEntry t, string component)
+    internal static bool HasComponent(GameDataEntry t, string component)
     {
         try { return t.GetJson(component) != null; }
         catch (KeyNotFoundException) { return false; }
@@ -346,6 +415,10 @@ internal static partial class Compiler
     /// <summary>The slots a chest gets for a number its author wrote: the next whole row, within what the game takes. With a number that is no whole row the
     /// game never sets the chest up, and it has no slot at all.</summary>
     private static int ContainerSlots(int asked) => (Math.Clamp(asked, 1, MaxContainerSlots) + SlotRow - 1) / SlotRow * SlotRow;
+    private static int? WholeRows(int? asked) => asked is { } n ? ContainerSlots(n) : null;
+    private static string SlotsSaid(int asked, int gets) => asked > MaxContainerSlots
+        ? $"{asked}: the game gives a chest at most {MaxContainerSlots} slots, so it gets {gets}"
+        : $"{asked}: the game counts a chest's slots in rows of {SlotRow}, so it gets {gets}";
 
     // The guest's offset: in the thing's own axes, turned about its vertical.
     private static void Spot(Placed p, BlockContext ctx, SpotBlock s, string path)
@@ -423,8 +496,13 @@ internal static partial class Compiler
             if (!double.IsFinite(up.Range) || up.Range is < 1 or > 64) throw new BlockError(ctx.Block, $"{path}upgrade.range", $"{up.Range} is outside 1 to 64 metres");
             if (i.Toggle != null) throw new BlockError(ctx.Block, $"{path}upgrade", "an upgrade and a toggle: each use would flip it too; use one interaction for each");
         }
-        if (i.Verb == null && i.Prompt == null && i.Plays == null && i.Toggle == null && i.Requires == null && i.Effects is not { Count: > 0 } && i.Upgrade == null)
-            throw new BlockError(ctx.Block, path.TrimEnd('.'), "an interaction that changes nothing: give it verb, prompt, plays, toggle, requires, effects or upgrade");
+        if (i.Write is { } write)
+        {
+            if (string.IsNullOrWhiteSpace(write)) throw new BlockError(ctx.Block, $"{path}write", "names a text place of the block (texts)");
+            if (i.Toggle != null || i.Upgrade != null) throw new BlockError(ctx.Block, $"{path}write", "the text window and a toggle or an upgrade: each use would do both; use one interaction for each");
+        }
+        if (i.Verb == null && i.Prompt == null && i.Plays == null && i.Toggle == null && i.Requires == null && i.Effects is not { Count: > 0 } && i.Upgrade == null && i.Write == null)
+            throw new BlockError(ctx.Block, path.TrimEnd('.'), "an interaction that changes nothing: give it verb, prompt, plays, toggle, requires, effects, upgrade or write");
     }
 
     /// <summary>What a placed thing does when used, on its template; and what Kiln does on the server.</summary>
@@ -449,9 +527,9 @@ internal static partial class Compiler
             p.Fields["InteractionOfferRuntime.defaultSequence"] = plays.Id;
             json["plays"] = plays.Sequence.ToString();
         }
-        else if (i.Upgrade != null)
+        else if (i.Upgrade != null || i.Write != null)
         {
-            // the hand on it: an upgrade's use opens nothing of the game's (a station's menu would open over the toast or the window)
+            // the hand on it: an upgrade's or a text's use opens nothing of the game's (a station's menu would open over the toast or the window)
             p.Fields["InteractionOfferRuntime.defaultSequence"] = InteractPlay.Toggle.Id;
         }
         if (i.Toggle is { } t)
@@ -546,15 +624,16 @@ internal static partial class Compiler
                     problem($"block {block}, {path}upgrade.rule: no loaded mod defines the rarity upgrade \"{rule}\" (rarityUpgrades)");
             }));
         }
+        if (i.Write != null) json["write"] = i.Write;
         low.Json["interact"] = json;
-        if (effects != null || refused != null || when != null || unless != null || i.Requires?.If != null || upgrade != null)
+        if (effects != null || refused != null || when != null || unless != null || i.Requires?.If != null || upgrade != null || i.Write != null)
         {
             var guid = p.Guid;
-            var entry = new InteractRuntime.Entry(ctx.Mod.Id, ctx.Block, effects, refused, when, unless, i.Requires?.If, upgrade);
+            var entry = new InteractRuntime.Entry(ctx.Mod.Id, ctx.Block, effects, refused, when, unless, i.Requires?.If, upgrade, i.Write);
             low.AfterCommit(() => InteractRuntime.Add(ctx.Mod, guid, entry));
         }
         // a look with no interaction of its own says what the player plays, or there is nothing to start
-        if (i.Plays == null && i.Toggle == null && i.Upgrade == null)
+        if (i.Plays == null && i.Toggle == null && i.Upgrade == null && i.Write == null)
         {
             var (template, block, mod) = (p.Template, ctx.Block, ctx.Mod);
             low.AfterCommit(() => BlockRuntime.AddReady(mod, problem =>
@@ -566,7 +645,7 @@ internal static partial class Compiler
                     problem($"block {block}, {path.TrimEnd('.')}: {template} starts from a look with no interaction of its own: say what the player plays (plays), or start from a game item that has one");
             }));
         }
-        if (i.Toggle != null || i.Verb != null || i.Prompt != null || i.Plays != null || i.Upgrade != null || i.Requires is { Item: not null } or { Time: not null })
+        if (i.Toggle != null || i.Verb != null || i.Prompt != null || i.Plays != null || i.Upgrade != null || i.Write != null || i.Requires is { Item: not null } or { Time: not null })
             Components(p, "InteractionOfferRuntime", "ClientInteractionOffer", "CheckPlayerInRange");
     }
 

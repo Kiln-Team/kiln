@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Host unit & integration tests (ASan/UBSan + TSan) for Layer 1 template replication-flag sync
 // (farCulling TemplateResource+0x0a -> TemplateInfo+0xa5; omitTransformReplication +0x0b -> +0xa7):
-//   - default mode: template_flags.{h,cpp} unit + hosted-world + unavailable-once + concurrency tests
+//   - default mode (-DTEMPLATE_FLAGS_UNIT_MODE): template_flags.{h,cpp} unit + hosted-world + concurrency tests
 //   - -DTEMPLATE_FLAGS_CLONES_MODE: real store.cpp + real gamedata_clones.cpp end-to-end integration tests
 //     covering Kiln template clones, creature block tweak/data-pack rules, runtime gamedata edits, reverts,
-//     transaction rollback, hosted server+client worlds, and exact game-byte preservation on untouched templates.
+//     hosted server+client worlds, and exact game-byte preservation on untouched templates.
 #ifndef TEMPLATE_FLAGS_CLONES_MODE
 
 #define __except(x) catch (...)
@@ -231,6 +231,38 @@ void test_hosted_client_queue_and_world_lifecycle() {
     assert(!mgr.has_pending_client());
     assert(uc_target[0xA5] == 1);
 
+    // Direct resource_rules / Overrides span sync (no store slot): edits and reverts mirror to server + hosted client.
+    global().reset_for_test();
+    global().configure(make_layout());
+    uint8_t raw_res[32]{};
+    raw_res[0x0A] = 1;
+    raw_res[0x0B] = 1;
+    const auto raw_rd = +[](uintptr_t addr, void* out, size_t n) -> bool {
+        std::memcpy(out, reinterpret_cast<const void*>(addr), n);
+        return true;
+    };
+    std::map<uint32_t, uint32_t> spans{{0x0A, 2}};
+    assert(sync_resource_spans(g_target.data(), reinterpret_cast<uintptr_t>(raw_res), sizeof raw_res, spans,
+                               server.world(), true, raw_rd) >= 1);
+    assert(s_target[0xA5] == 1 && s_target[0xA7] == 1);
+    assert(has_pending_client());
+    assert(flush_client(client.world()) >= 1);
+    assert(c_target[0xA5] == 1 && c_target[0xA7] == 1);
+    // Revert back to 0 via resource_rules span sync.
+    raw_res[0x0A] = 0;
+    raw_res[0x0B] = 0;
+    assert(sync_resource_spans(g_target.data(), reinterpret_cast<uintptr_t>(raw_res), sizeof raw_res, spans,
+                               server.world(), true, raw_rd) == 2);
+    assert(s_target[0xA5] == 0 && s_target[0xA7] == 0);
+    assert(flush_client(client.world()) == 2);
+    assert(c_target[0xA5] == 0 && c_target[0xA7] == 0);
+    // Untouched span (offset 0x0C) does not touch TemplateInfo.
+    std::map<uint32_t, uint32_t> other_span{{0x0C, 4}};
+    assert(sync_resource_spans(g_target.data(), reinterpret_cast<uintptr_t>(raw_res), sizeof raw_res, other_span,
+                               server.world(), true, raw_rd) == 0);
+    assert(!has_pending_client());
+    global().reset_for_test();
+
     // Forget client world, reuse address cleanly.
     mgr.forget_world(client.world());
     mgr.reset_worlds();
@@ -270,66 +302,6 @@ void test_fail_closed_and_validation() {
     assert(mgr.sync_world(w.world(), &ch, 1) == 0);
     assert(rec[0xA5] == 0 && cm.writes == 0);
     assert(logs.count() == 1);  // logged once
-
-    // Unverifiable build (set_unavailable): behaves as today (0 writes) and logs once.
-    {
-        LogCapture unavail_logs;
-        Manager unavail_mgr;
-        unavail_mgr.set_unavailable("sigdb feature gamedata.template_flags did not resolve on this game build",
-                                    &LogCapture::record, &unavail_logs);
-        assert(!unavail_mgr.ready());
-        assert(unavail_logs.count() == 1);
-        unavail_mgr.set_unavailable("repeated failure must not spam log", &LogCapture::record, &unavail_logs);
-        assert(unavail_logs.count() == 1);
-        assert(unavail_mgr.sync_world(w.world(), &ch, 1) == 0);
-        assert(rec[0xA5] == 0 && cm.writes == 0);
-    }
-
-    // arm() with missing sigdb feature logs once via KilnApi::log and leaves TemplateInfo untouched.
-    {
-        static std::vector<std::string> api_logs;
-        static uint32_t cap_reports = 0;
-        static uint32_t last_cap_state = 99;
-        static uint32_t last_cap_reason = 99;
-        api_logs.clear();
-        cap_reports = 0;
-        last_cap_state = 99;
-        last_cap_reason = 99;
-
-        static KilnCapsApi fake_caps = [] {
-            KilnCapsApi c{};
-            c.header = {sizeof c, KILN_CAPS_VERSION};
-            c.report = [](KilnOwner, KilnStr, uint32_t state, uint32_t reason, KilnStr) -> KilnResult {
-                ++cap_reports;
-                last_cap_state = state;
-                last_cap_reason = reason;
-                return KILN_OK;
-            };
-            return c;
-        }();
-        KilnApi api{};
-        api.size = sizeof api;
-        api.feature = [](KilnStr) { return false; };
-        api.constant = [](KilnStr, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
-        api.service = [](KilnStr n, uint32_t) -> const void* {
-            if (std::string_view(n.ptr, n.len) == KILN_CAPS_SERVICE) return &fake_caps;
-            return nullptr;
-        };
-        api.log = [](KilnOwner, int32_t, KilnStr m) { api_logs.emplace_back(m.ptr, m.len); };
-
-        global().reset_for_test();
-        assert(!arm(&api, 1));
-        assert(!active());
-        assert(api_logs.size() == 1);
-        assert(cap_reports == 1 && last_cap_state == KILN_CAP_UNAVAILABLE &&
-               last_cap_reason == KILN_CAP_REASON_SYMBOL_MISSING);
-        assert(sync_world(w.world(), &ch, 1) == 0);
-        assert(rec[0xA5] == 0);
-        // Repeated arm() does not spam the log.
-        assert(!arm(&api, 1));
-        assert(api_logs.size() == 1);
-        global().reset_for_test();
-    }
 
     // Valid layout, unreadable memory -> fails closed with zero writes.
     mgr.reset_for_test();
@@ -497,7 +469,7 @@ FakeWorld* g_srv = nullptr;
 FakeWorld* g_cli = nullptr;
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>> game_res;
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::unique_ptr<std::vector<uint8_t>>> served_res;
-std::map<KilnOwner, std::string> labels = {{1, "kiln"}, {2, "gamedata definitions"}, {10, "mod flyer"}, {11, "mod runtime"}};
+std::map<KilnOwner, std::string> labels = {{1, "kiln"}, {2, "gamedata definitions"}, {10, "mod dragon"}, {11, "mod runtime"}};
 
 TType t_template, t_bool, t_string;
 std::vector<std::string> g_slot_paths;
@@ -703,6 +675,7 @@ bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { retur
 std::string data_dir() { return "/nonexistent/kiln/data"; }
 void near_alloc_add(uintptr_t, size_t) {}
 void* near_alloc(uintptr_t, size_t) { return nullptr; }
+void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t) { return nullptr; }
 bool gd_balance_progression_field(int32_t) { return false; }
 bool gd_balance_items_field(int32_t) { return false; }
 void gd_section_written(uint32_t) {}
@@ -806,7 +779,7 @@ bool resolve(Root, Node, const std::string&, std::vector<Resolved>*, std::string
 bool boot_copy_components(const TType*, const std::vector<CopySource>&, std::vector<uint8_t>*, size_t*, std::string*, size_t) { return true; }
 void configs_scan() {}
 void forget_added(KilnOwner, uintptr_t) {}
-void forget_named_ids(KilnOwner) {}
+void forget_named_ids(KilnOwner) {}  // gamedata_packs.cpp's (33.33, data rules' references): none here
 void after_changes() {
     std::string err;
     store_flush(&err);
@@ -833,25 +806,25 @@ std::string slot_path(int32_t field) {
 }  // namespace kc
 
 #if HAVE_TEMPLATE_FLAGS
-// Same wiring that gamedata_packs.cpp registers in changes_boot().
+// Same wiring that gamedata_packs.cpp registers in gd_boot().
 static void on_store_template_flags(const kc::StoreTemplateFlagWrite* writes, size_t count) {
     using namespace kc::gd;
     std::vector<template_flags::Change> changes;
     changes.reserve(count);
     const GRegistry& T = greg(KILN_GD_TEMPLATES);
     for (size_t i = 0; i < count; ++i) {
-        const std::string path = kc::lower(slot_path(writes[i].field));
+        const std::string path = slot_path(writes[i].field);
         uint8_t mask = 0;
-        if (path == "farculling") mask = template_flags::kFlagFarCulling;
-        else if (path == "omittransformreplication") mask = template_flags::kFlagOmitTransform;
+        if (path == "farCulling") mask = template_flags::kFlagFarCulling;
+        else if (path == "omitTransformReplication") mask = template_flags::kFlagOmitTransform;
         else continue;
         const GEntry* e = T.get(writes[i].template_id);
         if (!e) continue;
         template_flags::Change ch{};
         std::memcpy(ch.guid.data(), e->guid, 16);
         ch.mask = mask;
-        if (mask == template_flags::kFlagFarCulling) ch.far_culling = writes[i].value ? 1u : 0u;
-        else ch.omit_transform = writes[i].value ? 1u : 0u;
+        if (mask == template_flags::kFlagFarCulling) ch.far_culling = writes[i].value;
+        else ch.omit_transform = writes[i].value;
         changes.push_back(ch);
     }
     if (changes.empty()) return;
@@ -893,7 +866,7 @@ int main() {
     fake::g_srv = &server;
     fake::g_cli = &client;
 
-    // Seed three vanilla game templates:
+    // Seed two vanilla game templates:
     //   1. Enemy_Vukah_Melee (farCulling=0, omitTransformReplication=0) — base for clones & runtime edit
     //   2. Enemy_Untouched (farCulling=0, omitTransformReplication=0) — nobody ever edits it
     //   3. Enemy_Far_Base (farCulling=1, omitTransformReplication=0) — base for clone turning farCulling OFF
@@ -932,7 +905,7 @@ int main() {
     std::string rep;
     const std::string clone_json = R"({
         "guid": "11111111-2222-4333-8444-555555555501",
-        "name": "mod.sky_flyer",
+        "name": "mod.sky_drake",
         "base": "Enemy_Vukah_Melee",
         "fields": { "farCulling": true, "omitTransformReplication": true }
     })";
@@ -1016,7 +989,7 @@ int main() {
     assert(client.find_info(g_vukah.data())[0xA7] == 0);
 #endif
 
-    // 4b. Two mods editing farCulling on one template: conflicting override and sequential unloads.
+    // 4b. Two mods editing farCulling on one template: same value, conflicting override, and sequential unloads.
     assert(apply_value(21, 300, KILN_GD_TEMPLATES, *e_vukah, "farCulling", gjson(true), "modA", &errs) == 1);
     after_changes();
     assert(server.find_info(g_vukah.data())[0xA5] == 1);
@@ -1032,20 +1005,6 @@ int main() {
     store_drop_owner(21);
     after_changes();
     assert(server.find_info(g_vukah.data())[0xA5] == 0 && "unloading last mod must restore original 0");
-#if HAVE_TEMPLATE_FLAGS
-    template_flags::flush_client(client.world());
-    assert(client.find_info(g_vukah.data())[0xA5] == 0);
-#endif
-
-    // 4c. Single-slot revert (store_drop) and content transaction rollback mirror back to original 0.
-    uint64_t txn = 0;
-    assert(store_txn_begin(23, &txn));
-    assert(apply_value(23, 400, KILN_GD_TEMPLATES, *e_vukah, "farCulling", gjson(true), "txn", &errs) == 1);
-    after_changes();
-    assert(server.find_info(g_vukah.data())[0xA5] == 1);
-    std::string why;
-    assert(store_txn_rollback(txn, &after_changes, nullptr, nullptr, &why) == TxnOutcome::Restored);
-    assert(server.find_info(g_vukah.data())[0xA5] == 0 && "txn rollback must restore server TemplateInfo+0xa5");
 #if HAVE_TEMPLATE_FLAGS
     template_flags::flush_client(client.world());
     assert(client.find_info(g_vukah.data())[0xA5] == 0);

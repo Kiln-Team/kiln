@@ -141,7 +141,7 @@
         "native/services/assets/hooks.cpp#on_io_create_override"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.20 the default \"auto\" requests the disk container just like \"disk\" on Windows 11. Use \"off\" for the memory queue. Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
+      "note": "Since 0.2.0-dev.33.20 the default \"auto\" requests the disk container just like \"disk\" on Windows 11. Use \"off\" for the queue Kiln answers. Set assets.blobs to \"memory\" as well to keep all blobs in memory. Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically. A server, Windows 10, Wine and --disable-ioring use the queue Kiln answers from mod files or memory."
     },
     "assets.loaded": {
       "kind": "service-row",
@@ -611,7 +611,7 @@
         "native/services/assets/assets.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
-      "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."
+      "note": "Kiln's own state for other Kiln services: the asset registry's generation counter, carried values, a mod sound's state, whether an override came while a world runs, whose block a resource's bytes are (that one also asks the game for its own copy, as assets.resources does)."
     }
   }
 }

@@ -22,7 +22,7 @@ thread, cancel meaning and writable fields: read it before relying on one. Bus e
 synchronous hooks (`SpellEvents.*`, `Combat.OnRelease`/`OnCost`/`OnRegen`/`OnDamageCalculated`, `Abilities.OnDamage`,
 `[ImpactNative]`, `Content.OnRoll`) run on game job threads: per-thread table in docs/kiln/events.md ("Which thread runs a handler"). Some player-facing events are built but not yet
 confirmed with a real player. dev.29+ events a mod can refuse (`EntityDyingEvent`, `ItemPickingUpEvent`,
-`PlayerEquippingEvent`) and component watches: [gameplay.md](gameplay.md). Since 0.2.0-dev.32.30, subscribing only to
+`PlayerEquippingEvent`, and `PiecePlacingEvent` since 1.0.0) and component watches: [gameplay.md](gameplay.md). Since 0.2.0-dev.32.30, subscribing only to
 `EntityDamagedEvent` captures `ImpactId`, `ProgramId`, `DamageByType`, and `OwnerPlayer` without enabling `kiln.combat`'s
 1-step hit hold (since 0.2.0-dev.32.37 also `AttackCategory`/`Attacks`: `AttackCategories` Melee, Ranged, Magic, Tool,
 Other, Area, SkillShot, as on `EntityHurtEvent`; and `RootTarget`: a weak spot with health reports twice, the weak spot and
@@ -112,7 +112,9 @@ first service tick (`Kiln.Creatures`, `CommandPermission.Admin`).
 `Chat.Say(player, text, to)`, `Chat.Players`, `Chat.FindPlayer(name)`. Tick thread for sends.
 dev.29.17+: a `/` line that names no Kiln command passes through untouched to the game and other mods (other loaders'
 slash commands work). `"unknownCommands": "reply"` in `kiln/config/chat.json` brings back Kiln's "Unknown command";
-`Commands.UnknownCommands` reads or sets it. Page `docs/kiln/services/chat.md`.
+`Commands.UnknownCommands` reads or sets it. Rich lines (dev.32.11+): `Chat.Styles.Prefix(chatText)` puts the calling
+mod's prefix in front of its rich lines (null removes it; the server's `chat.json` `"prefixes"` wins when sent); 1.0+
+`Chat.Styles.PrefixOf()` reads the mod's own back (null: none). Page `docs/kiln/services/chat.md`.
 
 ## Players and progression
 `Players.Available`, `Players.All`, `Players.Find(name | EntityId)`, `FindBySteamId`, `PositionOf`,
@@ -131,7 +133,7 @@ login); `PlayerBannedEvent`, `PlayerUnbannedEvent`. Capabilities `players.kick`,
 comes once per connection when it names its player (`Name`, `SteamId`, `HasKiln`): set `Reason` and `Cancel()` to
 refuse it. A player with Kiln reads the reason; one without gets the game's own "could not join".
 
-Player state (any of 350 states from the game's own enums, `docs/kiln/modding/player-states.md`): `player.Is(PlayerStateId.Soaked)`, `player.IsGliding`, `IsSwimming`, `IsAttacking`..., `player.Snapshot()` (`Health`, `Mana`, `Stamina`, `ShroudTimeLeft`, `Action`, `Active`), `player.Equipment`, `player.Buffs`. Live on the tick thread. Events: `PlayerStateChangedEvent` (any state), `PlayerActionEvent` (any action sequence, `Cancel` stops it), `PlayerConsumeEvent` (`e.Item == GameItems.Food_...`, `Cancel`: item stays), `PlayerConsumedEvent`, `PlayerClientActionEvent` (any client command), `PlayerJumpEvent`, `PlayerGlideEvent`, `PlayerEquipmentChangedEvent`, `PlayerHotbarChangedEvent`. Buffs of any entity (dev.32.37+): `BuffGainedEvent` / `BuffEndedEvent` (`Reason`: Expired, Removed, TargetGone), players always, others via `Abilities.WatchBuffs(entity)`. Check the dated wiki status for player-facing verification.
+Player state (any of 350 states from the game's own enums, `docs/kiln/modding/player-states.md`): `player.Is(PlayerStateId.Soaked)`, `player.IsGliding`, `IsSwimming`, `IsAttacking`..., `player.Snapshot()` (`Health`, `Mana`, `Stamina`, `ShroudTimeLeft`, `Action`, `Active`), `player.Equipment`, `player.Buffs`. Live on the tick thread. Events: `PlayerStateChangedEvent` (any state), `PlayerActionEvent` (any action sequence, `Cancel` stops it), `PlayerConsumeEvent` (`e.Item == GameItems.Food_...`, `Cancel`: item stays), `PlayerConsumedEvent`, `PlayerClientActionEvent` (any client command), `PlayerJumpEvent`, `PlayerGlideEvent` (`Glider` is worn, `ShownGlider` is seen, 1.0+), `PlayerEquipmentChangedEvent`, `PlayerHotbarChangedEvent`. Buffs of any entity (dev.32.37+): `BuffGainedEvent` / `BuffEndedEvent` (`Reason`: Expired, Removed, TargetGone), players always, others via `Abilities.WatchBuffs(entity)`. Check the dated wiki status for player-facing verification.
 dev.27+: `PlayerStates.AimOf(player)` → `PlayerAim?` (`Origin`, `Direction`, `At(metres)`; null before the player's game
 sent a camera; capability `players.aim`). It is the camera, behind the character: a "what does the player look at"
 ray starts at `Origin`.
@@ -187,3 +189,10 @@ cubed) and `MineAnyMaterial` (tools break any material, unbreakable included; `a
 `Rules.ToolRadiusAvailable` / `Rules.MineAnyMaterialAvailable` (capabilities `rules.tool_radius`, `rules.mine_any`);
 without them the rules are denied (`toolRadiusUnavailable`, `mineAnyMaterialUnavailable`). Per-group values are the
 mod's: apply a rule set to each player of the group. Not yet seen in a running game.
+1.0+ movement: `PlayerRules.AirJumps` (jumps in the air per fall), `AirJumpSpeed` (m/s, least upward speed of one),
+`UpdraftsPerFlight` (1 = the game's) and `NoLandingRoll`; guards `RulesStatus.AirJumps` / `Updrafts` / `NoLandingRoll`.
+Glider rules include `GlideBoostRule.MinSpeed`, `DiveThrust`, `DiveMaxSpeed` and `GlideSteerRule.PullUpFactor`. `PlayerRules.GlideTurn` works with or without `GlideSteer`. `GlideTurnRule.Factor` sets the turn rate, `FactorWhileBack` overrides it while Back is held if set, and `DiveOnHeldForward` lets a player dive on take-off. Players without Kiln keep the game's controls.
+
+The server decides fast travel in 1.0 and later.
+`TravelFromShroud`, `TravelWhileFalling`, `TravelWhileGliding`, `TravelUnderWater`, `TravelWaitForGround`. Not yet seen in
+a running game.

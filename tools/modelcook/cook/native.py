@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Send the binary attributes of independent meshes to Kiln. The recipe consumes them in order.
 
-Only the numeric loops leave Python. The usual reader resolves scene nodes, files and bind matrices, and chains.py plans the swinging lines.
-A zero length answer, broken pipe or unsupported primitive leaves that entire mesh to steps._bound.
+Only the numeric loops leave Python. The usual reader resolves scene nodes, files and bind matrices, chains.py plans the
+swinging lines, and skin.py works out the bones of a model shaped in a pose. What such a model is said to have wrong comes
+back as numbers. A zero length answer, broken pipe or unsupported primitive leaves that entire mesh to steps._bound.
 """
 import hashlib
 import math
@@ -25,14 +26,8 @@ MAX_VERTICES = 1_000_000
 MAX_INDICES = 6_000_000
 MAX_DELTAS = 4_000_000  # vertices times blend shapes of one model
 MAX_BATCH = 16
+PER_LOOK = 64 << 10  # a further RenderModel, side file, list entry and report held by the cook until it writes them
 WORD = struct.Struct("<I")
-
-
-def _fallback(reason):
-    try:
-        print(f"modelcook: compiled helper {reason}, using Python for affected models", file=sys.stderr, flush=True)
-    except (OSError, ValueError):
-        pass
 
 
 def _read(stream, n):
@@ -125,7 +120,6 @@ class Batches:
         self.exe, self.k, self.t = exe, k, t
         self.wanted = wanted
         self.farm = None
-        self.reported = False
         self.rigs = {}, {}  # what files of one skeleton share: the world matrices of its nodes, and what is sent of its bones
         self.todo = {}
         self.results = {}
@@ -134,17 +128,15 @@ class Batches:
         # A new meter would always return "idle" on its first sample.
         self.meter = places.BusyMeter()
         largest = max(sum(sizes.get(f, 0) for f in files) for files, _ in self.todo.values())
-        self.each = max(pool.PER_HELPER, (100 << 20) + pool.PER_BYTE * largest)
+        # The first model is in the mesh estimate. Further looks share the request and its reply,
+        # but the cook keeps their individual outputs even after the mesh has been released.
+        further = len(jobs) - len(self.todo)
+        self.each = max(pool.PER_HELPER, (100 << 20) + pool.PER_BYTE * largest) + PER_LOOK * further
 
     def take(self, mesh):
         if mesh in self.todo:
             self._fill()
         return self.results.pop(mesh, None)
-
-    def _fallback(self, reason):
-        if not self.reported:
-            _fallback(reason)
-            self.reported = True
 
     def _fill(self):
         # A mixed recipe has a single set of locks. While Python helpers are running,
@@ -180,15 +172,12 @@ class Batches:
                 indices += job.indices
             if not batch:
                 return
-            failed = "did not start or finish correctly"
             try:
                 # With Python workers alive we skipped cap(), which normally refreshes the Play lock.
                 replies = _exchange(self.exe, batch, pl.is_play(force=busy))
-                failed = "returned an invalid model"
                 answers = {}
                 for job, reply in zip(batch, replies, strict=True):
-                    if reply is None:
-                        self._fallback("declined a model")
+                    if reply is None:  # the maker declined this mesh
                         continue
                     try:
                         answers[job.mesh] = job.unpack(reply)
@@ -196,9 +185,10 @@ class Batches:
                         continue  # the reference step will diagnose the file in recipe order
                     except Exception as e:
                         raise ValueError("invalid model data in answer") from e
-            except (OSError, ValueError, subprocess.SubprocessError, RuntimeError):
-                self._fallback(failed)
+            except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as e:
                 self.todo.clear()  # one failed launch or timeout per recipe
+                why = f"no answer in {TIMEOUT:g} seconds" if isinstance(e, subprocess.TimeoutExpired) else f"{type(e).__name__}: {e}"
+                pool._say(f"modelcook: compiled model maker failed ({why}): falling back to Python")
                 return
             self.results.update(answers)
         finally:
@@ -228,9 +218,7 @@ def needs_python(doc):
 
 def start(k, t, jobs, wanted, sizes, python_files=None):
     exe = os.environ.get("KILN_COOK_MODELS")
-    if not exe or not os.path.isabs(exe) or not os.path.isfile(exe):
-        if exe or os.environ.get("KILN_COOK_VERSION"):
-            _fallback("unavailable")
+    if not exe:
         return None
 
     def eligible(job):
@@ -238,7 +226,12 @@ def start(k, t, jobs, wanted, sizes, python_files=None):
         return _known(kw) and (not python_files or python_files.isdisjoint(args[0]))
 
     eligible_jobs = [job for job in jobs if eligible(job)]
-    return Batches(exe, k, t, eligible_jobs, wanted, sizes) if eligible_jobs else None
+    if not eligible_jobs:
+        return None
+    if not os.path.isabs(exe) or not os.path.isfile(exe):
+        pool._say("modelcook: compiled model maker is not available: falling back to Python")
+        return None
+    return Batches(exe, k, t, eligible_jobs, wanted, sizes)
 
 
 def _known(kw):
@@ -250,7 +243,7 @@ def _known(kw):
         return False
     if attach is not None and target is not None and target.kiln_poses:
         return False
-    return attach is None or target is not None
+    return target is not None if attach is not None or kw.get("shaped_in_pose") else True
 
 
 _IDENT = skin._identity()
@@ -266,6 +259,25 @@ def _matrix(m, weighted=False):
     if any(type(v) not in (float, int) or not math.isfinite(v) or (type(v) is int and abs(v) > 2**53) for v in values):
         raise ValueError
     return struct.pack("<I21d", 1 if det > 0 else 2, *values)
+
+
+def _bone(doc, target, joint, node, ibm):
+    """What the vertices of a model shaped in a pose need of one bone (skin._to_rest): 0 for one scaled to nothing, or its matrices; 2 where only
+    Python can say what comes of them."""
+    try:
+        got = skin._undone(doc, target, joint, node, ibm)
+        if got is None:
+            return WORD.pack(0)
+        to_rest, to_file, size = got
+        stretch = skin._stretch(doc, node, ibm) if ibm is not None else None
+    except ArithmeticError:
+        return WORD.pack(2)
+    values = [v for m in (to_rest, to_file) for row in m[:3] for v in row] + [size]
+    if stretch:
+        values += [v for row in stretch for v in row[:3]]
+    if not all(map(math.isfinite, values)):
+        return WORD.pack(2)
+    return struct.pack("<I25dI", 1, *values[:25], 0 if stretch is None else 2 if stretch else 1) + struct.pack(f"<{len(values) - 25}d", *values[25:])
 
 
 def _attribute(out, doc, buffers, index, count, kinds, dims):
@@ -336,7 +348,8 @@ class Request:
         self.mesh, self.read, self.docs = mesh, set(), []
         self.target = target = kw.get("target")
         attach, physics = kw.get("attach"), kw.get("physics")
-        if not _known(kw):
+        self.shaped = bool(kw.get("shaped_in_pose"))
+        if not _known(kw) or (self.shaped and attach is not None):
             raise ValueError
         self.plan = chains.plan(physics, target, physics.where) if physics is not None and physics.chains else None
         self.joint = steps.attach_joint(k, t, target, attach) if attach is not None else None
@@ -347,13 +360,14 @@ class Request:
             for b in target.bind:
                 out.extend(struct.pack("<3d", b[0][3], b[1][3], b[2][3]))
         lines = self.plan.chains if self.plan else ()
-        out.extend(struct.pack("<II", 0, len(lines)))  # 0: not shaped in a pose (cookmodels/pose.rs), which only Kiln 1.0's cook asks for
+        out.extend(struct.pack("<II", self.shaped, len(lines)))
         for c, path, anchor in lines:
             out.extend(struct.pack(f"<{3 + len(path)}I", bool(c.from_set), anchor, len(path), *path))
         self.limit = 2048
         self.vertices = self.indices = self.deltas = 0
         self.shapes = set()  # the model's blend shapes, by their place in kfc's list
         self._skin_headers, self._skins = {}, skins
+        self.flat = set()  # (document, skin, slot) of the bones scaled to nothing where the model was shaped
         for li, path in enumerate(files):
             layouts = []
             doc = gltf.read(path, sources=self.read, layouts=layouts, worlds=worlds)
@@ -378,7 +392,7 @@ class Request:
             raise ValueError
         prim.update(n=n, ni=ni)
         out.extend(struct.pack("<III", li, n, ni))
-        self.limit += 256 + n * 168 + ni * 2  # the streams, and at worst each vertex among the farthest
+        self.limit += 256 + n * 168 + ni * 2  # the streams, and at worst each vertex among the farthest: once for the model, once for its pose, in three ranks
         if sk is not None:
             if self.target is None or self.joint is not None:
                 raise ValueError
@@ -387,19 +401,27 @@ class Request:
             joints = spec["joints"]
             if not 0 < len(joints) <= 65535:
                 raise ValueError
-            self.limit += 4 * min(len(joints), 4 * n)
+            self.limit += (20 if self.shaped else 4) * min(len(joints), 4 * n)
             skin_key = (id(doc), sk)
             header = self._skin_headers.get(skin_key)
             if header is None:
                 hb = bytearray(WORD.pack(len(joints)))
                 ibm = spec["ibm"]
+                if self.shaped and not ibm:
+                    raise ValueError
                 world = doc["world"]
-                turned = gltf.kept(self._skins, [ibm, [world[node] for node in joints]], lambda: [
+                turned = () if self.shaped else gltf.kept(self._skins, [ibm, [world[node] for node in joints]], lambda: [
                     _matrix(gltf._mat_mul(world[node], ibm[i] if ibm else _IDENT), True) for i, node in enumerate(joints)])
                 for i, node in enumerate(joints):
                     j = self.target.joint_of(doc, node)
                     hb.extend(WORD.pack(j if j is not None else 0xffffffff))
-                    hb.extend(turned[i])
+                    if self.shaped:
+                        bone = _bone(doc, self.target, j, node, ibm[i]) if j is not None else WORD.pack(2)
+                        if bone == WORD.pack(0):
+                            self.flat.add((id(doc), sk, i))
+                        hb.extend(bone)
+                    else:
+                        hb.extend(turned[i])
                 header = bytes(hb)
                 self._skin_headers[skin_key] = header
             if len(out) + len(header) > MAX_INPUT:
@@ -416,6 +438,8 @@ class Request:
                     j, node = skin._nearest_joint(doc, prim, self.target)
                     prim["parent"] = (j, node)
                 out.extend(struct.pack("<II", j, self.joint is not None))
+                if self.shaped:
+                    out.extend(_bone(doc, self.target, j, node, None))
         for name, dims, kinds in (("POSITION", (3,), (5126,)), ("NORMAL", (3,), (5126,)), ("TANGENT", (4,), (5126,)),
                                   ("TEXCOORD_0", (2,), (5121, 5123, 5126)), ("COLOR_0", (3, 4), (5121, 5123, 5126))):
             if name in at and at[name] is None:
@@ -445,6 +469,20 @@ class Request:
             out.extend(WORD.pack(i))
             _shape(out, raw, buffers, shapes[i], n)
 
+    def _posed(self, doc, pi, p, slots, squashed, far, furthest):
+        """What skin._to_rest says of a primitive with weight on these slots of its skin."""
+        nodes = {}
+        if "skin" in p:
+            joints = doc["skins"][p["skin"]]["joints"]
+            for s in slots:
+                nodes.setdefault(self.target.joint_of(doc, joints[s]), (joints[s], s))
+        else:
+            j, node = p["parent"]
+            nodes[j] = node, None
+        flat = sorted(j for j, (_, s) in nodes.items() if (id(doc), p.get("skin"), s) in self.flat)
+        called = {j: doc["node_names"][node] for j, (node, _) in nodes.items()}
+        return skin._pose_said(f"{doc['file']}, primitive {pi}", called, flat, squashed, far, furthest)
+
     def unpack(self, data):
         from . import steps
         view = memoryview(data)
@@ -459,16 +497,15 @@ class Request:
 
         def get(fmt):
             fmt = "<" + fmt
-            values = struct.unpack(fmt, take(struct.calcsize(fmt)))
-            if fmt.endswith("d") and not all(map(math.isfinite, values)):
-                raise ValueError
-            return values
+            return struct.unpack(fmt, take(struct.calcsize(fmt)))
+
+        def tally():
+            n, joints = get("II")
+            return n, dict(struct.iter_unpack("<II", take(8 * joints)))
 
         self.data = None
         self.lo, self.hi, self.off, self.scale, center = (get("3d") for _ in range(5))
         self.sphere = (center, get("d")[0])
-        if self.sphere[1] < 0 or min(self.scale) < 0 or any(a > b for a, b in zip(self.lo, self.hi)):
-            raise ValueError
         weighted, palette = (list(get(f"{get('I')[0]}H")) for _ in range(2))
         nj = len(weighted)
         if nj > 256 or bool(nj) != bool(self.target) or weighted != sorted(set(weighted)) or (nj and weighted[-1] >= len(self.target)):
@@ -490,12 +527,19 @@ class Request:
             level = []
             self.checked_streams.append(level)
             rest = {}
-            for p in doc["primitives"]:
+            for pi, p in enumerate(doc["primitives"]):
                 p["sphere"] = (get("3d"), get("d")[0])
                 count, = get("I")
-                if p["sphere"][1] < 0 or count > 65535:
+                if count > 65535:
                     raise ValueError
-                if "skin" in p:
+                if self.shaped:
+                    if bool(count) != ("skin" in p):
+                        raise ValueError
+                    slots = get(f"{count}I")
+                    said = [tally(), tally()]
+                    furthest = max((math.dist(v, (0., 0., 0.)) for v in struct.iter_unpack("<3d", take(24 * get("I")[0]))), default=0.)
+                    self.warnings += self._posed(doc, pi, p, slots, *said, furthest)
+                elif "skin" in p:
                     slots = get(f"{count}I")
                     # Run the reference bind-pose consistency checks on the exact set of
                     # slots used, including influences which rounded to zero in the stream.

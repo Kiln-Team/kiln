@@ -93,8 +93,8 @@ SITES = BASE_SITES if a.no_released else BASE_SITES + ("released",)
 
 lab, name = os.environ["KILN_LAB_DIR"], os.environ["KILN_LAB_NAME"]
 if not os.environ.get("KILN_LAB_CTL") and os.name == "nt":
-    raise SystemExit("verify_world_reset.py restarts the lab server, and a win1 lab gives its driver no way to: run it "
-                     "on hz1 or the PC")
+    raise SystemExit("verify_world_reset.py restarts the lab server, and a lab on Windows gives its driver no way to: run "
+                     "it on Linux")
 klog = os.path.join(lab, "kiln/logs/kiln.log")
 out_dir = os.environ.get("KILN_LAB_OUT", ".")
 os.makedirs(out_dir, exist_ok=True)

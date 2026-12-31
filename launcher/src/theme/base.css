@@ -99,10 +99,15 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
   .k-head-state { min-width: 0; }
   .k-tray-btn .k-sc { max-width: 120px; }
 }
+/* Every tab shown (Settings > General > Tabs), 13 with Browse: a little closer together, so they still fit at 1280.
+   :where keeps this as weak as .k-navb: Hearth Dusk and the small windows below set their own. */
+@media (max-width: 1450px) {
+  :where(.k-nav:has(> .k-navb:nth-child(13))) .k-navb { padding: 0 5px; font-size: 16.5px; }
+}
 /* Scaled/small viewports below 1024x640 (e.g. 200% scaling on 1080p = 960x540 or 200% zoom on 1280x800 = 640x400):
    keep every page, header control and the Play mouth inside the viewport instead of clipping at 1024x640. */
 @media (max-width: 1023px), (max-height: 639px) {
-  .k-head { height: 60px; padding: 0 56px 0 14px; gap: 8px; }
+  .k-head { height: 60px; padding: 0 80px 0 14px; gap: 8px; }
   .k-nav, .k-navb { height: 60px; }
   .k-navb { padding: 0 6px; font-size: 15px; }
   .k-nav-dia { bottom: 8px; }
@@ -258,7 +263,11 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mods-fx { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0; pointer-events: none; visibility: hidden; }
 .k-mods-acts { position: relative; z-index: 1; }
 /* reduced motion: nothing flies and the dot is simply there (BarGenie ends a flight as it is turned on; this backs it up) */
-@media (prefers-reduced-motion: reduce) { .k-mods-fx { display: none; } .k-more-dot { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .k-mods-fx { display: none; } .k-more-dot { transition: none; } .k-mods-prep { animation: none; } }
+/* background preparation before the next start (shell/cookAhead.tsx BackgroundPrepBanner): shown only while work is due */
+.k-mods-prep { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
+  background: rgba(255, 190, 90, .06); animation: k-fade .12s ease-out; }
+.k-mods-prep-text { font-family: var(--k-font-label); font-weight: 500; font-size: 15px; color: var(--k-text-1); font-variant-numeric: tabular-nums; }
 /* a bulk switch's Undo, at once, right under the bar it was made from */
 .k-mods-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
   background: rgba(255, 190, 90, .1); animation: k-fade .12s ease-out; }
@@ -563,7 +572,16 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 /* where the server's files are (ServerFolder.tsx): head, Overview */
 .k-srv-folder { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; color: var(--k-text-2); font-size: 14.5px; }
 .k-srv-folder .k-path { max-width: min(560px, 60vw); }
-.k-sov-folder { display: flex; min-width: 0; }
+.k-sov-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
+/* (1.0.0) "Join at": each address and the port in a row that wraps, the words under them */
+.k-sjoin { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.k-sjoin dl { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.k-sjoin dl > div { padding: 6px 8px 6px 12px; border-radius: var(--k-radius-s); background: var(--k-bg-3); min-width: 0; }
+.k-sjoin dt { font-size: 14.5px; color: var(--k-text-2); }
+.k-sjoin dt small { font-size: inherit; overflow-wrap: anywhere; }
+.k-sjoin dd { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--k-text-0); font-size: 16px; }
+.k-sjoin p { margin: 0; font-size: 14.5px; color: var(--k-text-2); max-width: 90ch; }
+.k-sjoin-error { margin: 0; }
 .k-rented-panes { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); min-height: 320px; }
 .k-rented-panes .k-srv-lib { max-height: 520px; }
 /* (0.2.0-dev.33.18, peter) a rented server's mods and backups: card rows (.k-list-item) as the Library's beside them. The

@@ -4,7 +4,7 @@
 
 Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.
 
-Schema version 0.1.11, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -30,6 +30,8 @@ Groups of fields:
 - `bonus`: What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).
 - `restore`: What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.
 - `glider`: How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.
+- `fishingRod`: How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.
+- `fishingBait`: Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -122,6 +124,12 @@ Groups of fields:
 | `placedMaterial` | ref materials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The building material a block item places (a wall, floor or roof block); absent for an item that places no building material. |
 | `placedTerrain` | ref terrainMaterials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material. |
 | `ammunition` | enum (none, arrow, spell, fishingBait) | now | read-only | 0.1.9 | mapped | serverOnly | The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}. |
+| `itemClass` | enum (none, warrior, mage, ranger) | now | set | 1.0.0 | mapped | now | The class the item is for. The game uses it for item lists and what the screen shows of an item, and nothing on the server was found that reads it: a change gives nobody a bonus and stops nobody from using the item. none: the game names no class, which is so for its gliders, vanity pieces, weapons and a few armour sets, so a list of items is the way to tell those apart. Mods read it with Items.ClassOf. Not a skill's class numbers. |
+| `fishingRod.shoeWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal). |
+| `fishingRod.trashWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal). |
+| `fishingBait.boosts` | list of entries, at most 512 | restart | list | 1.0.0 | mapped | serverOnly | Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart). |
+| `fishingBait.boosts[].item` | ref items | restart | set | 1.0.0 | mapped | serverOnly | The fish item boosted by this bait. |
+| `fishingBait.boosts[].weightFactor` | float 0..1000 | restart | number | 1.0.0 | mapped | serverOnly | Weight multiplier applied to that fish while using this bait. |
 
 ## Traits
 
@@ -139,7 +147,7 @@ Selectors ask for these with `has` / `hasNot`.
 - Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Shown texts (since 0.2.0-dev.32.37): an add takes `name` and `description`, a text in every language or per language (`{"en": ..., "de": ...}`); without them the entry shows its like entry's. An alter or final edit with `select` and no field changes them on entries a mod added. [Names and descriptions](README.md#names-and-descriptions-of-added-entries).
 - Remove (hidden): GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 
@@ -179,6 +187,11 @@ An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact confi
   item's own rows, and a relative edit is refused there (the item has no number to change). The whole-number ones refuse a
   fraction (`not_exact`). An item that applies a buff with its own amount replaces the buff's `magnitude` ([buffs](buffs.md)):
   edit the item's field.
+
+`itemClass` (since Kiln 1.0) is the class the game names for an item: `none`, `warrior`, `mage` or `ranger`. The game uses it for
+item lists and for what the screen shows, and mods read it with `Items.ClassOf`. We found nothing on the server that reads it, so
+changing it gives nobody a bonus. The game names no class for its vanity pieces, gliders and weapons, for some shields and for
+some armour sets: they read `none`. A 0.2.0-dev.33.x Kiln doesn't know the field and leaves such an edit out.
 
 Weapon and gear attributes (items 0.1.10, attr-gear), any item, the game's own included, the tooltip following:
 
@@ -402,6 +415,9 @@ texts in its own language; a vanilla client has no definition of an added item a
   relative edit never adds one. The whole `configs` map lists the configs the item carries in the game's data: a key an edit
   added reads by its own name (`configs.0x...`) or its named field. Gear already worn keeps its numbers until it is taken off and
   put on again. `overcharge` on a melee weapon changes the tooltip only (the swing program never reads it).
+- `fishingBait.boosts` is written at the game's start, for the game's own items only. An item a mod adds keeps the list of its
+  like item, so make your bait like the game's bait that fits it best. A value for the list, in the add or in an edit, is refused
+  alone and named in `kiln.log`; the item itself is made.
 - An item that holds one config id twice (on this build 80 wands' `0x63d242a0`, four gliders' `0x9c371827`, an epic bow's
   `0xef8da388`, and the unused heal-over-time potions' `0xbbe4bf53`, `restore.health`): its `configs` key, and a named field on that
   id, is the last of the two (the `scaled` list comes after `simple`), the one Kiln reads and writes. That is the one the game's

@@ -7,7 +7,7 @@
     <RootNamespace>Kiln.RegistryTests</RootNamespace>
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
-    <NoWarn>$(NoWarn);CS1591;KILNX031</NoWarn>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- review-gate-g13 R11: a fake kiln.registry.declared table (function pointers) under the native backend -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -23,5 +23,9 @@
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" />
     <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- the late-call tests (Kiln.Api's internals for it) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>

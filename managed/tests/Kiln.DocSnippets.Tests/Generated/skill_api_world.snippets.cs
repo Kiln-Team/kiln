@@ -20,7 +20,7 @@ namespace DocSnippets.skill_api_world_1
     {
         public async Task Run()
         {
-#line 92 "agent/skills/kiln-modding/references/api-world.md"
+#line 99 "agent/skills/kiln-modding/references/api-world.md"
 // A downed player waits for a revive (dev.33.23+): PlayerDownedEvent, PlayerRevivedEvent, PlayerGaveUpEvent.
 if (Capabilities.Is("players.revive") && Players.IsDowned(player))
 {
@@ -75,7 +75,7 @@ namespace DocSnippets.skill_api_world_2
     {
         public async Task Run()
         {
-#line 146 "agent/skills/kiln-modding/references/api-world.md"
+#line 153 "agent/skills/kiln-modding/references/api-world.md"
 
 
 // Server tick thread. creature is the EntityId of a live creature of your mod.

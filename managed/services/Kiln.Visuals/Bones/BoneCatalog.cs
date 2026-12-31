@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The bone sets and bone clips of the loaded mods (blocks boneSets and boneClips, Kiln.Blocks fills this). Numbers are
 // FNV-1a 32 of "mod:set" or "mod:clip" in UTF-8, so every game with the mod agrees on them; 0 is no number.
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Kiln;
@@ -16,12 +15,10 @@ public sealed record SwingingLine(string RootBone, string TipBone, double Wind);
 /// <param name="RootBone">The first bone of the strand, as the glTF file has it.</param>
 /// <param name="TipBone">The last bone of the strand, below <paramref name="RootBone"/> along one branch.</param>
 /// <param name="Preset">The preset name it started from (from <c>strand_presets.json</c>, e.g. <c>hair</c>, <c>frontLock</c>, <c>beard</c>, <c>braid</c>, <c>tail</c>, <c>ribbon</c>, <c>chain</c>), or null when none was recorded.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record StrandInfo(string RootBone, string TipBone, string? Preset = null);
 
 /// <summary>A bone set of a loaded mod: the bones it adds to the player's skeleton (<see cref="CharacterBones.Sets"/>).
 /// Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class BoneSetInfo
 {
     internal BoneSetInfo(string name, string mod, IReadOnlyList<string> bones, IReadOnlyList<SwingingLine> lines, string displayName,
@@ -70,7 +67,6 @@ public sealed class BoneSetInfo
 
 /// <summary>A bone clip of a loaded mod (<see cref="CharacterBones.Clips"/>). Since 0.2.0-dev.33.34, not yet seen in a real
 /// game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class BoneClipInfo
 {
     internal BoneClipInfo(string name, string mod, string set, IReadOnlyList<string> bones, float seconds, bool loop, string displayName)

@@ -5,7 +5,8 @@
 - `Delivery { get; init; } -> IDeliveryBlock?` — A flight of its own.
 - `Power { get; init; } -> int?` — The power it adds to the bow's.
 
-## AnimatedModel — A held model that moves: the skinned model and the graph, each a GUID or the name of the `model` or `graph` step of `assets/cook.json` that makes it (the cook derives...
+## AnimatedModel — A model that moves, for the hand, a glider's wing, a chest or a door: the skinned model and the graph, each a GUID or the name of the `model` or `graph` step of...
+- `DisplayName { get; } -> string` `1.0.0` — Its name for people, never null or empty: `AnimatedModel.Model` as written, else "Animated model".
 - `Graph { get; init; } -> string?` — The graph that plays its clip: a GUID, or the name of its `graph` step.
 - `LeftGraph { get; init; } -> string?` — Daggers only: the left hand's graph.
 - `LeftModel { get; init; } -> string?` — Daggers only: the left hand's model.
@@ -13,6 +14,7 @@
 
 ## ArmorBlock — Something worn: its slot, its stats and its look.
 - `Description { get; init; } -> string?` — The piece's description in its tooltip.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Look { get; init; } -> PartRef<WornLook>?` — What it looks like on the body: a model of the mod's own, skinned or on one joint, for both bodies...
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The piece's name, as players read it in its tooltip.
@@ -49,6 +51,7 @@
 ## ArmorSet — A family of looks, one per slot.
 - `Arms { get; init; } -> ArmorLook?` — The look for the arms slot: a `VisualBlock` or a `WornLook`.
 - `Chest { get; init; } -> ArmorLook?` — The look for the chest slot: a `VisualBlock` or a `WornLook`.
+- `Cloak { get; init; } -> ArmorLook?` `1.0.0` — The look for the cloak slot: a `WornLook`.
 - `Feet { get; init; } -> ArmorLook?` — The look for the feet slot: a `VisualBlock` or a `WornLook`.
 - `Head { get; init; } -> ArmorLook?` — The look for the head slot: a `VisualBlock` or a `WornLook`.
 - `Key { get; init; } -> string` — How JSON names a premade.
@@ -60,6 +63,7 @@
 ## ArmorSlot — Where a piece is worn.
 - `static readonly Arms -> ArmorSlot` — The arms slot.
 - `static readonly Chest -> ArmorSlot` — The chest slot.
+- `static readonly Cloak -> ArmorSlot` `1.0.0` — The cloak slot, on the back beside the chest piece.
 - `static readonly Feet -> ArmorSlot` — The feet slot.
 - `static readonly Head -> ArmorSlot` — The head slot.
 - `Key { get; init; } -> string` — How JSON names a premade.
@@ -83,10 +87,13 @@
 - `static Wear(EntityId character, uint item, bool beard) -> bool` — The same with an item id: a game hair or beard (`VC_Hair_*`, `VC_Beard_*`), a mod's, or 0 for none.
 
 ## BeardBlock — A beard: a `WornLook` on the jaw.
+- `Colors { get; init; } -> IReadOnlyList<LookRef>` `1.0.0` — The colours pickers offer with it: hair `CharacterColorBlock`s (beards: hair or beard ones) or the game's hair...
 - `Description { get; init; } -> string?` — What the item says about the beard, as players read it.
 - `Look { get; init; } -> PartRef<WornLook>` — The look worn on the jaw: a `WornLook` written in place, by handle or by block name.
 - `Name { get; init; } -> string` — The beard's name, as players read it on its item.
+- `Preview { get; init; } -> string?` `1.0.0` — Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left out...
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes.
+- `Unlock { get; init; } -> LookUnlock?` `1.0.0` — Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
 ## BlockIdentity `0.2.14` — A fixed identity for an item or recipe block, in place of the one Kiln derives from the mod and the block's name: `Identity = BlockIdentity.Legacy(new Guid("..."))`.
@@ -97,6 +104,76 @@
 
 ## BodyPart — A body part or a worn piece a look hides while it is worn.
 enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms, LowerArms, Hands, UpperLegs, LowerLegs, Feet, ArmorHead, ArmorUpperBody, ArmorArms, ArmorLowerBody, ArmorFeet, RingLeft, RingRight, Shield, MainHand
+
+## BodyPartBlock `1.0.0` — A custom humanoid body part on the existing player rig: a `WornLook` for one of the 15 `BodyPartSlot` slots (for example `BodyPartSlot.Head`, `BodyPartSlot.EyeBrow`...
+- `Description { get; init; } -> string?` — What the item says about the body part.
+- `Gradient { get; init; } -> PartGradient` — A part in a place: the gradient of the character's hair or beard colour, for a material of the game's that takes...
+- `HiddenBy { get; init; } -> IReadOnlyList<BodyPart>?` — A part in a place: not drawn while any of these equipment slots draws something (`armorUpperBody`, `shield`).
+- `HiddenFor { get; init; } -> Fit?` — A part in a place: not drawn while any of these fits is raised (`hat`, `hood`).
+- `HiddenWith { get; init; } -> IReadOnlyList<BodyPart>?` — A part in a place: not drawn while what the character wears hides any of these body parts (a chest piece that covers...
+- `HideInFirstPerson { get; init; } -> bool` — A part in a place: not drawn on the player's own character in first person.
+- `Look { get; init; } -> PartRef<WornLook>` — What the body part looks like on the player rig: a `WornLook` written in place, by handle or by block name.
+- `Name { get; init; } -> string` — The body part's display name, as players read it in `CharacterCatalog` and on its item.
+- `Part { get; init; } -> BodyPartSlot` — Which of the game's 15 humanoid body slots this part occupies, replacing the game's part there.
+- `Place { get; init; } -> BodyPlaceRef?` — The place of a mod's this part goes in (`BodyPlaceBlock`): the block's name for a place of this mod, `mod-id:name`...
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes.
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+
+## BodyParts `1.0.0` — Assigning custom body parts on characters on the server world through `Appearance`.
+- `static Clear(EntityId character, BodyPartSlot slot) -> bool` — Removes any custom body-part override for `slot` on `character` so the character's preset part draws again.
+- `static Wear(EntityId character, BlockHandle part) -> bool` — Assigns a `BodyPartBlock`, `HairBlock` or `BeardBlock` to a character (player or villager) through `Appearance.Set`...
+- `static Wear(EntityId character, BodyPartSlot slot, LookItemRef item) -> bool` — Assigns a body part item (a game part from `CharacterCatalog`, a mod part, or `LookItemRef.None` to hide the slot)...
+
+## BodyPlaceBlock `1.0.0` — A place on the character that holds one body part: a spot of a mod's own beside the game's 15 slots.
+- `Description { get; init; } -> string?` — What the place is for, as pickers show it.
+- `Name { get; init; } -> string` — The place's name, as pickers show it (its `DisplayName`).
+- `Unlock { get; init; } -> LookUnlock?` — Who may pick a part for it in Kiln's pickers (null: anyone).
+- `Was { get; init; } -> string?` — The block's earlier name, after a rename: saved characters keep the parts they have in the place.
+
+## BodyRegionBlock `1.0.0` — A region of one of the game's own body parts that a worn part can hide (`WornLook.HidesRegions`), or code (`BodyRegions.Hide`): the ears of the head, say, without...
+- `Bone { get; init; } -> string?` — A joint of the player's skeleton: everything weighted at least half to it belongs to the region.
+- `Model { get; init; } -> string?` — A closed mesh of the mod's own (a .glb or .gltf file) that holds the region, in the same space as the volumes.
+- `Name { get; init; } -> string` — The region's name, as tools show it (its `DisplayName`).
+- `Of { get; init; } -> BodyPartSlot` — Which of the game's body parts the region is on: every model the game has for that slot gets the region.
+- `Volumes { get; init; } -> IReadOnlyList<RegionVolume>?` — Ellipsoids that hold the region.
+- `Was { get; init; } -> string?` — The block's earlier name, after a rename: saved characters keep the region hidden.
+
+## BoneClipBlock `1.0.0` — A clip for bones: a bone set's own, the player's, or both, laid over what the game plays.
+- `Animation { get; init; } -> string?` — The animation's name in the file.
+- `Bones { get; init; } -> IReadOnlyDictionary<string, float>?` — The bones the clip moves and how much of it each takes (0 to 1), by bone or group (`Head`, `Legs`).
+- `Fade { get; init; } -> float` — Seconds it blends in and out.
+- `Gltf { get; init; } -> string` — The glTF or GLB file in the mod's folder that holds the animation.
+- `KeepsDirection { get; init; } -> IReadOnlyList<string>` — Bones of the player's (or groups) that keep the direction the game gave them: what turns above them does not turn them.
+- `Loop { get; init; } -> bool` — True: it starts over at its end.
+- `Name { get; init; } -> string?` — The clip's name as players read it.
+- `Order { get; init; } -> int` — Where it applies among the clips a character plays: a higher order lies over a lower one.
+- `Set { get; init; } -> string?` — The bone set whose own bones the clip may move, by block name (`mod:name` for another mod's).
+- `Speed { get; init; } -> float` — How fast: 1 as the file has it, 0 holds its first frame.
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+- `Weight { get; init; } -> float` — How much of the pose it takes, 0 to 1.
+- `While { get; init; } -> PlayerStateRef?` — When Kiln plays it by itself: `"always"`, or a player state or action as `PlayerStateRef` reads it...
+
+## BoneRules `1.0.0` — What one bone of a set does differently from the rest of it (`BoneSetBlock.Bones`).
+- `Adjustable { get; init; } -> bool?` — Whether a character's look may adjust the bone.
+- `FollowProportions { get; init; } -> bool?` — Whether the bone follows the body's proportions.
+
+## BoneSetBlock `1.0.0` — Bones of a mod's own on the player's skeleton, read from one glTF file made from `kiln skeleton player`: all 102 of the player's bones, and the mod's own hanging...
+- `Adjustable { get; init; } -> bool` — Whether a character's look may move, turn and size its bones, each character's by itself: what a slider needs.
+- `Bones { get; init; } -> IReadOnlyDictionary<string, BoneRules>` — What single bones do differently from `BoneSetBlock.FollowProportions` and `BoneSetBlock.Adjustable`, by the bone's...
+- `Female { get; init; } -> BoneSetFemaleBlock?` — Optional overrides for the female body, on the sets `BoneSetBlock.Rest` is for: a resting pose file, springs or...
+- `FollowProportions { get; init; } -> bool` — Whether its bones follow the body's proportions: a longer or thicker bone of the player's moves and thickens the own...
+- `Model { get; init; } -> string` — The glTF or GLB file in the mod's folder whose armature has the player's bones and the mod's.
+- `Name { get; init; } -> string?` — The set's name as players read it.
+- `Rest { get; init; } -> string?` — Optional glTF or GLB file in the mod's folder holding the resting pose of the set's own bones (no mesh needed; only...
+- `Springs { get; init; } -> IReadOnlyList<SpringBlock>` — Springs on its bones, one a bone.
+- `Strands { get; init; } -> IReadOnlyList<StrandBlock>` — Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8).
+- `Swing { get; init; } -> IReadOnlyList<ModelChainBlock>` — Lines of own bones the game swings by itself (tail, cloth tassel, braid).
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+
+## BoneSetFemaleBlock `1.0.0` — What the female body has of its own on a `BoneSetBlock` with strands, springs, or bones that follow the body or can be adjusted.
+- `Rest { get; init; } -> string?` — Optional glTF or GLB file in the mod's folder holding the female resting pose (no mesh needed).
+- `Springs { get; init; } -> IReadOnlyList<SpringBlock>?` — Optional springs for the female body; an empty list gives it none.
+- `Strands { get; init; } -> IReadOnlyList<StrandBlock>?` — Optional strand list for the female body (1 to 76 strands over the same own bones).
 
 ## CarryStyle `0.2.74` — How a thing is carried: the game's weapon families (`keen::PrimaryAnimationSet`), by which a player's poses are picked.
 - `static readonly Bow -> CarryStyle` — A bow.
@@ -111,19 +188,50 @@ enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms,
 - `static readonly TwoHanded -> CarryStyle` — A two-handed weapon.
 - `static readonly Wand -> CarryStyle` — A wand.
 
-## CosmeticBlock — A piece for a vanity slot: it shows over what the player wears there, with no stats of its own and none taken away.
+## CharacterColorBlock `1.0.0` — A named character colour of a mod: a skin, hair, beard, eye or eyebrow colour pickers offer beside the game's (`CharacterCatalog`) and looks name (`Appearance.Set`, a...
+- `Base { get; init; } -> string?` — The game's colour of the same list the game's bytes keep ("Skin 03", "Hair Colour 12", its number or its id); null...
+- `Color { get; init; } -> string` — The colour, `"#rrggbb"`: a hair or beard colour's at the root.
+- `Kind { get; init; } -> CharacterColorKind` — Which list it is in: `CharacterColorKind.Skin`, `CharacterColorKind.Hair` (hair and beards)...
+- `Name { get; init; } -> string` — The colour's name on every picker (its `DisplayName`).
+- `Tips { get; init; } -> string?` — Hair and beard: the colour at the tips, `"#rrggbb"`; null: `CharacterColorBlock.Color` all along.
+- `Unlock { get; init; } -> LookUnlock?` — Who may pick it in the barber and Kiln's pickers (null: anyone).
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+
+## CharacterPresetBlock `1.0.0` — A character preset of a mod: what a character made from it looks like (body type, voice, hairstyle, beard, the five colours, body part items), grouped by the mod's...
+- `Base { get; init; } -> string` — The game's preset it starts from ("Preset 07", its number, or its id): every field left out is its, and the game's...
+- `Beard { get; init; } -> LookRef?` — The beard: a `BeardBlock`, one of the game's, or `"none"`; null: `CharacterPresetBlock.Base`'s.
+- `BeardColor { get; init; } -> LookRef?` — The beard colour: a hair or beard `CharacterColorBlock` or one of the game's hair colours; null...
+- `Body { get; init; } -> BodyType?` — The body type; null: `CharacterPresetBlock.Base`'s.
+- `Data { get; init; } -> object?` — The mod's own data of the preset (any value JSON can hold: `new { darkvision = 18 }`), handed back as...
+- `EyeBrows { get; init; } -> LookRef?` — The eyebrow colour: an eyebrow `CharacterColorBlock` or one of the game's; null: `CharacterPresetBlock.Base`'s.
+- `Eyes { get; init; } -> LookRef?` — The eye colour: an eye `CharacterColorBlock` or one of the game's; null: `CharacterPresetBlock.Base`'s.
+- `Group { get; init; } -> string?` — The mod's grouping of its presets ("Race", "Class", "Faction"): pickers show presets by group.
+- `Hair { get; init; } -> LookRef?` — The hairstyle: a `HairBlock`, one of the game's ("Pony Bun", "VC_Hair_04_01_pixie") or `"none"` (bald); null...
+- `HairColor { get; init; } -> LookRef?` — The hair colour: a hair `CharacterColorBlock` or one of the game's hair colours; null: `CharacterPresetBlock.Base`'s.
+- `InCreator { get; init; } -> bool` — True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's, and picking...
+- `Name { get; init; } -> string` — The preset's name on every picker (its `DisplayName`).
+- `Parts { get; init; } -> IReadOnlyDictionary<BodyPart, ItemRef>` — The preset's own body parts, by part: `BodyPart.Head` and `BodyPart.Neck` to `BodyPart.Feet` (the parts a game...
+- `Places { get; init; } -> IReadOnlyDictionary<BodyPlaceRef, string>` — Parts in mods' places, by place: the place (a `BodyPlaceBlock` of this mod by its name, or `mod-id:name`) and the...
+- `Preview { get; init; } -> string?` — The preset's picture for pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left out...
+- `Skin { get; init; } -> LookRef?` — The skin colour: a skin `CharacterColorBlock` or one of the game's; null: `CharacterPresetBlock.Base`'s.
+- `Unlock { get; init; } -> LookUnlock?` — Who may pick it in Kiln's pickers and as a tile (`CharacterPresetBlock.InCreator`; null: anyone).
+- `Voice { get; init; } -> string?` — The voice: one of the game's ("Voice 04", its number or id); null: `CharacterPresetBlock.Base`'s.
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+
+## CosmeticBlock — A piece for a vanity slot, or a glider that is only looked at: it shows over what the player wears there, with no stats of its own and none taken away.
 - `Description { get; init; } -> string?` — The piece's description in its tooltip.
 - `Dyes { get; init; } -> bool` — Takes the game's dyes.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the piece is for: Warrior, Mage or Ranger.
 - `Look { get; init; } -> PartRef<WornLook>` — What it looks like on the body.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The piece's name, as players read it in its tooltip.
 - `Recipe { get; init; } -> RecipeBlock?` — How it is crafted.
-- `Slot { get; init; } -> CosmeticSlot` — The vanity slot it goes in.
+- `Slot { get; init; } -> CosmeticSlot` — The slot it goes in.
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
-## CosmeticSlot — Which vanity slot it goes in.
-enum: Head, UpperBody, Arms, LowerBody, Feet
+## CosmeticSlot — Which slot it goes in.
+enum: Head, UpperBody, Arms, LowerBody, Feet, Glider `1.0.0`, Cloak `1.0.0`
 
 ## DropPlace — A place in the game's drop tables: where an item goes into a table the game already has.
 - `Chance { get; init; } -> double` — 0..1.
@@ -267,6 +375,12 @@ enum: Head, UpperBody, Arms, LowerBody, Feet
 - `Whole { get; init; } -> bool` — True: whole points (or seconds, milliseconds), so the value must be a whole number.
 - `static readonly WoodChopping -> EquipBonus` `0.2.56` — Wood chopping strength, a share: 0.05 is 5%.
 
+## EquipBonusRegistry `1.0.0` — Gear bonuses on an entry of the items registry: `stage.Items["game:weapon_t5_2h_greataxe_02"].Bonus(EquipBonus.CritChanceMelee, 0.08)`.
+- `static AddBonus(this Registry.ItemEntry item, EquipBonus bonus, double amount) -> void` — Adds `amount` to the item's bonus: a relative edit (a data pack's `{"add": amount}`), so the adds of two mods stack.
+- `static Bonus(this Registry.ItemEntry item, EquipBonus bonus) -> double?` — The bonus the item carries, in the bonus's units, or null when it has none.
+- `static Bonus(this Registry.ItemEntry item, EquipBonus bonus, double value) -> void` — Sets the bonus on the item: the config `EquipBonus.Config` to `value` times `EquipBonus.Scale`, added where the item...
+- `static KeyOf(EquipBonus bonus) -> uint` — The `items.configs` key the bonus is in: the game's config id (`EquipBonus.ConfigId`), or for a mod's own attribute...
+
 ## FishingBlock — How a fishing rod fights a fish.
 - `Endurance { get; init; } -> double?` — How long it holds out: the tooltip's Endurance (30 and 45).
 - `Strength { get; init; } -> double?` — How hard it pulls: the tooltip's Strength (the game's simple rod: 1, the improved one: 2).
@@ -275,10 +389,13 @@ enum: Head, UpperBody, Arms, LowerBody, Feet
 enum: None, Female, Hat, Hood, Jaw01, Jaw02, Jaw03, Jaw04, Jaw05, Jaw06, Jaw07, Jaw08, Jaw09, Jaw10, Jaw11, Jaw12, Jaw13, Jaw14, Jaw15, Jaw16, NoArmor, Shield, Tight, ArmsTight01, LegsBeltTight, LegsFeetTight, LegsFeetTight01
 
 ## HairBlock — A hair style: a `WornLook` on the head.
+- `Colors { get; init; } -> IReadOnlyList<LookRef>` `1.0.0` — The colours pickers offer with it: hair `CharacterColorBlock`s (beards: hair or beard ones) or the game's hair...
 - `Description { get; init; } -> string?` — What the item says about the style, as players read it.
 - `Look { get; init; } -> PartRef<WornLook>` — The look worn on the head: a `WornLook` written in place, by handle or by block name.
 - `Name { get; init; } -> string` — The hair style's name, as players read it on its item.
+- `Preview { get; init; } -> string?` `1.0.0` — Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left out...
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes.
+- `Unlock { get; init; } -> LookUnlock?` `1.0.0` — Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
 ## Harvest — Shorthands for `ToolBlock.Harvests`.
@@ -324,46 +441,3 @@ enum: None, Female, Hat, Hood, Jaw01, Jaw02, Jaw03, Jaw04, Jaw05, Jaw06, Jaw07, 
 - `VanillaLook { get; init; } -> string?` `0.2.17` — The game item players without this mod see in its place (a vanilla client, a Kiln client without this mod's...
 - `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
-
-## ItemConfigs `0.2.63` — Equipment bonuses in the same units as an item block, on a single stamped copy.
-Extension members (C# 14): call them on the receiver (`GearState.X`, `Items.X`), not on `ItemConfigs`.
-- `GearState.BonusOverride(EquipBonus bonus) -> double?` — The explicit choice in the bonus's units, or null for an inherited or unread value.
-- `Items.SetBonus(ItemInstanceRef item, EquipBonus bonus, double? value) -> Task<GearResult>` — Set an absolute equipment bonus on a single copy.
-- `Items.SetBonuses(ItemInstanceRef item, IReadOnlyDictionary<EquipBonus, double?> changes) -> Task<GearResult>` — Patch several game bonuses in one confirmed write.
-
-## ItemKind — What sort of item it is: one of these, each checked for the fields it uses.
-- `static readonly Ammo -> ItemKind` — An arrow, which adds to the bow that shoots it.
-- `static readonly Consumable -> ItemKind` — A potion or other consumable, used by whoever holds it.
-- `static readonly Food -> ItemKind` — Food: eating it gives a status (`ItemBlock.Feeds`).
-- `Key { get; } -> string` — How JSON names it.
-- `static readonly Material -> ItemKind` — Something to craft with or keep: the default when nothing else fits.
-- `Starter { get; } -> string` — The game item it starts from.
-- `static readonly Tool -> ItemKind` — A tool: what it harvests says what it does.
-- `static readonly WateringCan -> ItemKind` — The game's watering can: filled at a lake or a well, poured on crops and soil.
-- `static readonly WaterPouch -> ItemKind` — The game's water pouch: filled at a lake or a well, a sip at a time to drink.
-
-## ItemPerksApi `0.2.57` — Named perk choices on one existing item.
-Extension members (C# 14): call them on the receiver (`Items.X`, `PerkSlot.X`), not on `ItemPerksApi`.
-- `PerkSlot.Perk { get; } -> PerkRef?`
-- `Items.SetPerk(ItemInstanceRef item, int slot, PerkRef? perk) -> Task<GearResult>` — Change one perk of this gear copy and keep it through saves.
-- `Items.SetPerks(ItemInstanceRef item, IReadOnlyList<PerkRef?> perks) -> Task<GearResult>` — Change several perks on one gear copy in a single write.
-- `Items.SetPerkValue(ItemInstanceRef item, int slot, PerkRef perk, double value) -> Task<GearResult>` `0.2.63` — Give one copy a game perk with its own numeric effect and game tooltip value.
-- `PerkSlot.ValueOverride { get; } -> float?` `0.2.63`
-- `PerkSlot.ValueSource { get; } -> PerkRef?` `0.2.63`
-
-## ItemSource `0.2.12` — Which creations of an item a `RarityRollBlock` rolls.
-enum: None, Craft, Loot, Give
-
-## LootBlock — Where it can be found, besides being made.
-- `Like { get; init; } -> ItemRef?` — It is rolled in chests and world pickups where this item is, with its chances.
-- `Rolled { get; init; } -> bool` — Gear only: a roll gives it a level and rarity of its own, rather than the one fixed level and rarity.
-- `StackMax { get; init; } -> int?` — The most in the stack a roll gives.
-- `StackMin { get; init; } -> int?` — The fewest in the stack a roll gives.
-- `Tables { get; init; } -> IReadOnlyList<DropPlace>?` — The game's own drop tables it goes into: what enemies and fixed chests hold.
-
-## LootEntry — One stack a `LootTableBlock` can give.
-- `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
-- `CountMax { get; init; } -> int?` — How many, at most.
-- `CountMin { get; init; } -> int` — How many, at least.
-- `Item { get; init; } -> ItemRef` — A `GameItems` constant, or an item of this mod by its block name (or `"other-mod:name"`).
-- `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked, among the table's.

@@ -21,6 +21,49 @@ public sealed class JsonTests
     private static string Write(CameraOverride request) => (string)Invoke(typeof(CameraOverride).GetMethod("ToJson", Type.EmptyTypes), request)!;
 
     [Fact]
+    public void CutSlopeRoundTripsWithItsHeight()
+    {
+        var request = Read("""{"cutAbove":12.6,"cutSlope":{"pointX":123456.789,"pointZ":-30,"riseX":-0.2,"riseZ":0.6}}""");
+        using var doc = JsonDocument.Parse(Write(request));
+        var slope = doc.RootElement.GetProperty("cutSlope");
+        Assert.Equal(123456.789, slope.GetProperty("pointX").GetDouble());
+        Assert.Equal(-30, slope.GetProperty("pointZ").GetDouble());
+        Assert.Equal(-.2f, slope.GetProperty("riseX").GetSingle());
+        Assert.Equal(.6f, slope.GetProperty("riseZ").GetSingle());
+        Assert.Equal(request, Read(Write(request)));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(request, CameraEndpoint.Remote, new EntityId(1), "test"));
+        Assert.Throws<ArgumentException>(() => Read("""{"cutSlope":{"pointX":0,"pointZ":0,"riseX":0,"riseZ":0}}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"cutAbove":0,"cutSlope":{"pointX":0,"pointZ":0,"riseX":0}}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"cutAbove":0,"cutSlope":{"pointX":0,"pointZ":0,"riseX":0,"riseZ":1e80}}"""));
+    }
+
+    [Fact]
+    public void LevelViewRoundTripsLocally()
+    {
+        var request = Read("""{"cutAbove":12.6,"detailCenter":[-1.25,10,170],"detailRadius":120}""");
+        using var doc = JsonDocument.Parse(Write(request));
+        Assert.Equal(12.6f, doc.RootElement.GetProperty("cutAbove").GetSingle());
+        Assert.Equal(-1.25, doc.RootElement.GetProperty("detailCenter")[0].GetDouble());
+        Assert.Equal(120f, doc.RootElement.GetProperty("detailRadius").GetSingle());
+        Assert.Equal(request, Read(Write(request)));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(request, CameraEndpoint.Remote, new EntityId(1), "test"));
+        Assert.Throws<ArgumentException>(() => Read("""{"detailRadius":10}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"detailCenter":[0,0,0],"detailRadius":0}"""));
+        Assert.Throws<ArgumentException>(() => Read("""{"detailCenter":[1e20,0,0]}"""));
+    }
+
+    [Fact]
+    public void ClipPlanesRoundTripOnlyOnTheClient()
+    {
+        var lens = new CameraOverride { NearPlane = 2, FarPlane = 100 };
+        var request = lens;
+        Assert.Equal(lens, Read(Write(request)));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(request, CameraEndpoint.Remote, new EntityId(1), "test"));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(lens with { NearPlane = 110 }, CameraEndpoint.Local, default, "test"));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(lens with { FarPlane = null }, CameraEndpoint.Local, default, "test"));
+    }
+
+    [Fact]
     public void Lens_json_is_the_typed_record_in_camelCase_and_integer_milliseconds()
     {
         var request = new CameraOverride(Lens: new CameraLens(40), Duration: TimeSpan.FromMilliseconds(1500), Blend: new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20)));
@@ -120,6 +163,24 @@ public sealed class JsonTests
         Assert.Null(Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":null}}""").Profile!.Turn);
     }
     [Fact]
+    public void A_turn_that_goes_on_while_the_player_looks_around_round_trips()
+    {
+        // 1.0.4
+        var plain = new CameraProfile(new EntityId(12), 8, new Vector3(0, 2, 0));
+        string Text(CameraTurn turn) => Write(new CameraOverride(Profile: plain with { Turn = turn }));
+        Assert.DoesNotContain("whileLooking", Text(new CameraTurn { PitchDegrees = -40 }));   // it waits, as before: the text an older Kiln reads too
+        Assert.Contains("\"whileLooking\":0.4", Text(new CameraTurn { WhileLooking = 0.4f }));
+        foreach (var share in new[] { 0f, 0.001f, 0.4f, 1f })
+        {
+            var turn = new CameraTurn { PitchDegrees = -40, WhileLooking = share };
+            Assert.Equal(plain with { Turn = turn }, Read(Text(turn)).Profile);
+        }
+        Assert.Equal(0f, Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"pitchDegrees":-40}}}""").Profile!.Turn!.WhileLooking);
+        Assert.Equal(1f, Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"turn":{"whileLooking":1}}}""").Profile!.Turn!.WhileLooking);
+        foreach (var pitch in new[] { -170f, -150f, 120f })
+            Assert.Equal(plain with { Turn = new CameraTurn { PitchDegrees = pitch } }, Read(Text(new CameraTurn { PitchDegrees = pitch })).Profile);
+    }
+    [Fact]
     public void A_top_down_base_view_from_300_m_reads_from_json()
     {
         // 0.2.0-dev.31.25: no distance or size caps beyond the world bound
@@ -182,8 +243,11 @@ public sealed class JsonTests
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"tilt":[1,2]}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"trembleHz":-1}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"yaw":4}}}""")]
-    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"pitchDegrees":86}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"pitchDegrees":171}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"restsFor":0.5}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"whileLooking":1.1}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"whileLooking":-0.1}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"turn":{"whileLooking":true}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"rotationMode":"FollowHeading","turn":{}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"trembleHz":null}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"bySpeed":[{"metresPerSecond":2,"trembleMetres":-0.1}]}}""")]

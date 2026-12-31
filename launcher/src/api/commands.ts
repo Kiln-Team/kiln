@@ -197,6 +197,8 @@ export interface LauncherSettings {
    *  from an older backend: on). Off: every start of this launcher (launchWithPreflight) passes `skipBackup`, so Play
    *  copies no saves. Manual backups, restores and a modpack's own copy are not affected. */
   backUpSaves?: boolean;
+  /** (1.0) "Warn before Play when memory is short" (Settings > Game & Kiln > Games). On by default; off: "Don't show again". */
+  memoryNotice?: boolean;
   /** Check for launcher updates at the start and every 6 hours (default on). */
   updateCheck: boolean;
   /** Absent or null: the channel of the running build (a dev build follows dev, a test build beta). */
@@ -224,6 +226,9 @@ export interface LauncherSettings {
   modUpdatesDaily?: boolean;
   /** (dev.30) "Count my installs (anonymous)": Crucible's anonymous daily install counts (default on; absent: on). */
   crucibleStats?: boolean;
+  /** (1.0) "Send which Kiln features are in my mods' code": after a game ends, Kiln's own names in the loaded mods' code go
+   *  to frostdev.io (default on; absent: on). */
+  usageCounts?: boolean;
   /** (dev.29) "Earlier versions to keep": how many earlier versions of a mod an update keeps for a roll back, with
    *  their settings (0 to KEEP_MAX; default 1; absent from an older backend). */
   keepVersions?: number;
@@ -512,6 +517,49 @@ export interface RuntimeBundle {
   components: string[];
   /** Every component with its sides and whether it is a default (kiln_manage::bundle::BundlePart). */
   parts: BundlePart[];
+  /** The runtime this launcher belongs to, while it is not downloaded: an install downloads it first. Absent for
+   *  a bundle that is there, and in builds that ship their runtime. */
+  pending?: RuntimePending;
+}
+/** What the download of a runtime is (kiln_manage::runtime_fetch::PairStatus). */
+export interface RuntimePending {
+  /** "different": a file has its name and is not it (damaged, or another build's). */
+  state: "missing" | "different";
+  /** Bytes to download, and how many of them arrived already. */
+  size: number;
+  arrived: number;
+  /** The file to get by hand on a PC without internet, and where it is. */
+  zipName: string;
+  zipSize: number;
+  zipUrl: string;
+}
+/** A game or server by the name the player knows (kiln_manage::runtime_cleanup::User); `path`: its folder, or the
+ *  launcher's file about it when that is what cannot be read. */
+export interface RuntimeUser { name: string; path: string }
+/** Why a runtime stays (kiln_manage::runtime_cleanup::Reason). "unknown": what `by` have cannot be read, and it could be
+ *  this one. */
+export type RuntimeKept = { why: "launcher" } | { why: "installing" } | { why: "used" | "unknown"; by: RuntimeUser[] };
+/** A runtime zip in the launcher's own folders ("Remove old runtimes"; kiln_manage::runtime_cleanup::OldRuntime). */
+export interface OldRuntime {
+  file: string;
+  /** Which file it was when it was listed: goes back with `file`. */
+  stamp: string;
+  version: string;
+  created: string | null;
+  size: number;
+  /** Another file took its place; nothing reads it any more. */
+  setAside: boolean;
+  /** Ticked as the dialog opens. */
+  ticked: boolean;
+  /** null: the player can remove it. */
+  kept: RuntimeKept | null;
+}
+export type RuntimeStayed = { file: string } & ({ stayed: "gone" | "changed" } | { stayed: "kept"; kept: RuntimeKept } | { stayed: "failed"; message: string });
+export interface RuntimesRemoved {
+  removed: { file: string; version: string; size: number }[];
+  stayed: RuntimeStayed[];
+  /** The bytes of the files that are gone. */
+  freed: number;
 }
 export interface BundlePart {
   name: string;
@@ -629,6 +677,10 @@ export interface InstallState {
    *  the receipt's version while the file is the receipt's. Absent: no core, one that cannot be told, older backends.
    *  The last start's boot.json says only which core ran then. */
   coreVersion?: string | null;
+  /** An install stopped in the game and could not put every file back, or the launcher closed while one ran
+   *  (kiln_manage::install::half_refusal): every start with Kiln is refused until an install goes through, so Runtime
+   *  offers Repair even when every file the receipt lists is as it says. Absent: no such stop, older backends. */
+  halfInstalled?: boolean;
 }
 
 // profiles
@@ -1144,6 +1196,8 @@ export interface LaunchResult {
   started: string;
   /** Mode profile: the activation when the active profile had changed and was written again before the start. */
   activation?: Activation;
+  /** Warnings for the profile selected just for this start. */
+  onceWarnings?: string[];
   /** (dev.29.17) How the game was started; `uri` is empty for a direct start. */
   via?: StartMode;
 }
@@ -1349,6 +1403,22 @@ export interface BootState {
    *  "failed at the last start" finding reads the same files). */
   failed?: StartFailure[];
   preferSystem32?: PreferSystem32 | null;
+}
+/** One mod Kiln's crash guard skips (`launch_crash_skips`; kiln_manage::crash_skips): the game crashed in its start, or its
+ *  start was cut off twice. With `keptBy` it is started all the same. */
+export interface CrashSkip {
+  /** `client` or `server`: whose list it is on. */
+  side: string;
+  /** kiln | native | dllmod | greeneye | emf | flame | shroudtopia | shroudlink | set */
+  kind: string;
+  id: string;
+  /** The mod's display name, else its id. */
+  name: string;
+  since: string;
+  /** `crashed` (Kiln saw the game crash) or `cut-off` (cut off twice, and Kiln saw no crash). */
+  why: string;
+  /** Not skipped, because this world could lose these things of it ("3ad85aea: Big Forge"). */
+  keptBy?: string;
 }
 /** kiln.log's error lines of the run that wrote boot.json (`launch_state.log`). */
 export interface LogErrors {
@@ -1610,6 +1680,16 @@ export interface SaveArchive {
   /** (0.2.0-dev.33.33) The files came out of a `migrated` folder (old copies the game doesn't load): they go back
    *  there and into no save slot. */
   fromOldCopies?: boolean;
+  /** (1.0.0) The world's or character's own name, read from the archived save. */
+  displayName?: string | null;
+}
+/** (1.0.0) A world or character inside a save backup. */
+export interface BackupSlot {
+  kind: ArchiveKind;
+  format: SlotFormat;
+  slotKey: string;
+  slotIndex?: number | null;
+  displayName?: string | null;
 }
 /** (0.2.0-dev.33.33) A `migrated` folder with saves of the old format, and how many worlds and characters it holds. */
 export interface OldSaveCopies {
@@ -1627,10 +1707,16 @@ export interface SlotOccupancy {
   file: string;
   occupied: boolean;
   existingFile?: string | null;
+  /** (1.0.0) The own name of what is in an occupied slot. */
+  existingName?: string | null;
   isOriginal: boolean;
   recommended: boolean;
   targetDirLabel: string;
   steamCloud: boolean;
+}
+export interface SaveRestoreResult {
+  worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export interface RestoreArchiveResult {
   archiveId: string;
@@ -1638,6 +1724,8 @@ export interface RestoreArchiveResult {
   restoredFiles: string[];
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export type SaveOwner = { kind: "shared" } | { kind: "profile"; profileId: ProfileId };
 export type SeedMode = "copy-current" | "empty" | "keep-existing";
@@ -1664,6 +1752,7 @@ export interface SetIsolationResult {
   status?: ProfileSavesStatus | null;
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
 }
 export type TransferScope = "kiln-only" | "full";
 export interface TransferProfileMeta {
@@ -1721,6 +1810,8 @@ export interface TransferImportResult {
   overwrittenFiles: number;
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export interface EditorSaveFile {
   path: string;
@@ -1834,6 +1925,20 @@ export interface ServerStatus {
   /** (since 0.2.0-dev.32.17) Kiln is in the folder of this running local server, yet this run never loaded it: the
    * server page's warning with Repair (KilnSilentNotice). Absent otherwise. */
   kilnSilent?: KilnSilent | null;
+  /** (since 1.0.0) New building or terrain materials defined while this running local server is up that wait for the
+   * next start (PendingMaterialsNotice). Absent when none wait, while not running, and for remote/rented servers. */
+  pendingMaterials?: PendingMaterials | null;
+}
+/** kiln_manage::server::pending_materials::PendingMaterials: new building or terrain materials waiting for the next
+ * start on a running local server. */
+export interface PendingMaterials {
+  count: number;
+  mods: PendingMaterialMod[];
+}
+export interface PendingMaterialMod {
+  id: string;
+  name?: string | null;
+  count: number;
 }
 /** kiln_manage::server::KilnSilent: the run (`pid`, `started`) wrote no `kiln/logs/proxy.log` (`proxyLog`: the last
  * one, from an earlier start; null: none). Windows: whether the server process (`serverPrefersSystem32`) and this
@@ -2278,6 +2383,8 @@ export interface LocaleFiles {
   errors: { file: string; message: string }[];
 }
 export const appLocales = () => call<LocaleFiles>("app_locales");
+/** (1.0) The last usage counts the launcher sent, exactly as sent; null when it sent none, or while the switch is off. */
+export const appUsageLast = () => call<string | null>("app_usage_last");
 /** Local game assets for the save editor and the admin map (`kiln-asset` protocol roots). */
 export interface AssetsStatus {
   root: string;
@@ -2352,7 +2459,8 @@ export interface UpdateStatus {
   page: string;
   phase: UpdatePhase;
   checked: string | null;
-  available: { version: string; notes: string | null; date: string | null; source: string; page: string; runtime: string | null } | null;
+  /** api: the mod API version of that release, when its manifest says it. */
+  available: { version: string; notes: string | null; date: string | null; source: string; page: string; runtime: string | null; api?: string | null } | null;
   /** Sources that failed in the last check or download, also when the next one then worked. */
   failures: UpdateFailure[];
   progress: { received: number; total: number | null; source: string } | null;
@@ -2588,6 +2696,9 @@ export const gameStartSet = (gameId: GameId, settings: StartSettings) => call<Ga
 // runtime.rs
 export const runtimeList = () => call<RuntimeBundle[]>("runtime_list");
 export const runtimeImport = (path: string) => call<RuntimeBundle>("runtime_import", { path });
+export const runtimeOld = () => call<OldRuntime[]>("runtime_old");
+/** Each file is looked at again first; what stayed is in the answer, not an error. */
+export const runtimeRemoveOld = (files: Pick<OldRuntime, "file" | "stamp">[]) => call<RuntimesRemoved>("runtime_remove_old", { files });
 export const runtimeStatus = (gameId: GameId) => call<InstallState>("runtime_status", { gameId });
 /** Task result: InstallReceipt. `forStart`: the install a start needs before its cook: it waits for a cook of the game
  *  that runs (canceled meanwhile: `detail.kind` `waiting_for_cook`); any other install is refused after ten seconds. */
@@ -3419,6 +3530,8 @@ export const libraryLint = (entry: LibraryRef | null, profileId: ProfileId | nul
 
 // config.rs
 export const configList = (target: ConfigTarget) => call<ConfigFileInfo[]>("config_list", { target });
+/** The Configs window's "Open config folder": the folder those files are in, in the file manager. The backend knows where it is. */
+export const configOpenFolder = (target: ConfigTarget) => call<null>("config_open_folder", { target });
 export const configRead = (target: ConfigTarget, file: string) => call<ConfigDocument>("config_read", { target, file });
 /** The settings' words of the file's mod (kiln#505); a separate call, so the texts stay when config_set gives the document again. */
 export const configTexts = (target: ConfigTarget, file: string) => call<ConfigTexts>("config_texts", { target, file });
@@ -3463,6 +3576,9 @@ export interface SfResolution {
   refusal: "settingInvalid" | "interpreterHeld" | null;
   /** One line in the core's words. */
   reason: string;
+  /** Which sentence `reason` is (kiln_manage::sfi_backend::ReasonCode), to show it in the launcher's language; absent, or
+   *  one this launcher does not know: the sentence as it is. */
+  reasonCode?: string;
   /** KILN_SHROUDFORGE=0: main's note. */
   envOffNote: string | null;
 }
@@ -3472,6 +3588,9 @@ export interface SfBackendCard {
   next: SfResolution;
   /** Why Kiln's interpreter cannot be chosen now; absent: it can. */
   interpreterHeld?: string;
+  /** Which sentence `interpreterHeld` is (kiln_manage::sfi_release::HoldCode), as `reasonCode`; `checks`: the names of the
+   *  tests it waits for, as they are. */
+  interpreterHeldCode?: { code: string; checks?: string };
   /** With kiln selected for the next start: what it meets in the game folder. */
   interpreterRoute?: "ready" | "env-off" | "missing" | "own-loader" | "eml-r";
   ownLoader?: string;
@@ -3480,7 +3599,7 @@ export interface SfBackendCard {
   /** The kiln.json bytes this card was read from; a choice is written only over them. */
   revision: string;
   /** kiln/state/launch.json: the last start as the core froze it. */
-  last?: { backend: string | null; reasonClass: string | null; reason: string | null; pid: number | null };
+  last?: { backend: string | null; reasonClass: string | null; reason: string | null; reasonCode?: string; pid: number | null };
 }
 export interface SfBackendPreview {
   gameId: GameId;
@@ -3507,6 +3626,11 @@ export const launchState = (gameId: GameId) => call<BootState>("launch_state", {
 export const launchPrestart = (gameId: GameId) => call<PreStart | null>("launch_prestart", { gameId });
 /** The error lines behind Mod Health's count (kiln#344): null in the same cases as `launch_state.log`. */
 export const launchHealthLog = (gameId: GameId) => call<HealthLog | null>("launch_health_log", { gameId });
+/** (1.0) The mods Kiln's crash guard leaves out of this game's or server's starts; empty for a remote server. */
+export const launchCrashSkips = (target: LogTarget) => call<CrashSkip[]>("launch_crash_skips", { target });
+/** (1.0) Takes one mod off that list: the next start of the game starts it. False when it is not on it. */
+export const launchTryAgain = (target: LogTarget, side: string, kind: string, id: string) =>
+  call<boolean>("launch_try_again", { target, side, kind, id });
 /** Play was pressed (before the cook): the launcher times the start's own steps from now. */
 export const launchBegin = (gameId: GameId, mode: LaunchMode) => call<void>("launch_begin", { gameId, mode });
 /** What the start is doing now (null: nothing to show). */
@@ -3596,10 +3720,12 @@ export const savesList = (gameId: GameId) => call<SaveSlot[]>("saves_list", { ga
 export const savesBackups = (gameId: GameId) => call<SaveBackup[]>("saves_backups", { gameId });
 export const savesBackup = (gameId: GameId, note: string | null = null, expectedWorlds?: string[]) =>
   call<SaveBackup>("saves_backup", { gameId, note, expectedWorlds });
-export const savesRestore = (gameId: GameId, backupId: string) => call<null>("saves_restore", { gameId, backupId });
+export const savesRestore = (gameId: GameId, backupId: string) => call<SaveRestoreResult>("saves_restore", { gameId, backupId });
 export const savesDelete = (gameId: GameId, backupId: string) => call<null>("saves_delete", { gameId, backupId });
 export const savesSlots = (gameId: GameId) => call<LogicalSaveSlot[]>("saves_slots", { gameId });
 export const savesOldCopies = (gameId: GameId) => call<OldSaveCopies[]>("saves_old_copies", { gameId });
+/** (1.0.0) The worlds and characters inside a backup, by their own names. */
+export const savesBackupSlots = (gameId: GameId, backupId: string) => call<BackupSlot[]>("saves_backup_slots", { gameId, backupId });
 export const savesArchives = (gameId: GameId) => call<SaveArchive[]>("saves_archives", { gameId });
 export const savesArchive = (gameId: GameId, path: string, name: string, note: string | null, freeSlot: boolean) =>
   call<ArchiveSlotResult>("saves_archive", { gameId, path, name, note, freeSlot });
@@ -3653,7 +3779,7 @@ export const editorFileInfo = (path: string) => call<EditorFileInfo>("editor_fil
 export const editorReadFile = (path: string) => call<ArrayBuffer>("editor_read_file", { path });
 export const editorZstdDecompress = (data: Uint8Array | number[]) => call<ArrayBuffer>("editor_zstd_decompress", { data: bytes(data) });
 export const editorZstdCompress = (data: Uint8Array | number[]) => call<ArrayBuffer>("editor_zstd_compress", { data: bytes(data) });
-export const editorGameRunning = () => call<boolean>("editor_game_running");
+export const editorGameRunning = () => call<boolean | null>("editor_game_running");
 export const editorBackupFile = (path: string) => call<string>("editor_backup_file", { path });
 export const editorWriteSave = (path: string, data: Uint8Array | number[]) => call<null>("editor_write_save", { path, data: bytes(data) });
 export const editorListBackups = (target: string) => call<EditorBackup[]>("editor_list_backups", { target });
@@ -3677,6 +3803,45 @@ export const serverList = () => call<ServerInstance[]>("server_list");
 export const serverGet = (serverId: ServerId) => call<ServerInstance>("server_get", { serverId });
 /** Task result: ServerInstance. */
 export const serverCreate = (spec: ServerSpec) => call<TaskId>("server_create", { spec });
+/** (1.0.0) kiln_manage::server::duplicate: a copy of a server on this PC. */
+export interface DuplicateSpec {
+  from: ServerId;
+  id: ServerId;
+  name: string;
+  /** a new or empty folder */
+  dir: string;
+  port: number;
+  withWorld: boolean;
+}
+export interface DuplicatePlan {
+  from: ServerId;
+  id: ServerId;
+  dir: string;
+  port: number;
+  bytes: number;
+  files: number;
+  /** 0: it has no world yet */
+  worldBytes: number;
+  free: number | null;
+  running: boolean;
+}
+export interface Duplicated {
+  server: ServerInstance;
+  bytes: number;
+  files: number;
+  /** the disk shares the unchanged files between both servers */
+  shared: boolean;
+  world: boolean;
+  /** what signs somebody in and stayed behind: files, and "file key" for a value left empty */
+  leftOut: string[];
+  /** the player groups with a new password */
+  newPasswords: string[];
+  warnings: string[];
+}
+/** What a copy takes, with a free id, folder and port (nothing changes). */
+export const serverDuplicatePlan = (serverId: ServerId) => call<DuplicatePlan>("server_duplicate_plan", { serverId });
+/** Task result: Duplicated. */
+export const serverDuplicate = (spec: DuplicateSpec) => call<TaskId>("server_duplicate", { spec });
 export const serverImport = (dir: string, name: string) => call<ServerInstance>("server_import", { dir, name });
 export const serverRemove = (serverId: ServerId, deleteFiles = false) => call<null>("server_remove", { serverId, deleteFiles });
 export const serverStatus = (serverId: ServerId) => call<ServerStatus>("server_status", { serverId });
@@ -3722,6 +3887,18 @@ export const serverBackupCreate = (serverId: ServerId) => call<TaskId>("server_b
 export const serverBackupRestore = (serverId: ServerId, name: string) => call<TaskId>("server_backup_restore", { serverId, name });
 /** (dev.32.37) Reset world: the stopped server's world backed up, then deleted (a fresh one at the next start). Task result: WorldReset. */
 export const serverWorldReset = (serverId: ServerId) => call<TaskId>("server_world_reset", { serverId });
+/** (1.0.0) kiln_manage::server::join: where a server on this PC is joined, for the game's "Search by IPv4". */
+export type ServerJoinKind = "this-pc" | "network" | "vpn" | "public";
+export interface ServerJoin {
+  serverId: ServerId;
+  /** UDP (queryPort) */
+  port: number;
+  /** the one address the server listens on, when enshrouded_server.json names one */
+  only: string | null;
+  /** the likeliest first */
+  addresses: { address: string; kind: ServerJoinKind; adapter: string | null }[];
+}
+export const serverJoin = (serverId: ServerId) => call<ServerJoin>("server_join", { serverId });
 export const serverQuery = (serverId: ServerId) => call<ServerQuery>("server_query", { serverId });
 export const serverModpackStatus = (serverId: ServerId) => call<ModpackPublishState>("server_modpack_status", { serverId });
 /** Task result: BuiltModpack. */
@@ -3972,26 +4149,26 @@ export const COMMANDS = [
   "snapshot_status", "snapshot_continue", "launcher_peer_show", "launcher_peer_close", "launcher_peer_retry",
   "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_file", "app_open_url", "app_open_discord", "app_clipboard_text", "task_list", "task_get", "task_cancel",
   "game_list", "game_detect", "game_add", "game_remove", "game_status", "game_start_get", "game_start_set",
-  "runtime_list", "runtime_import", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
+  "runtime_list", "runtime_import", "runtime_old", "runtime_remove_old", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
   "profile_list", "profile_get", "profile_create", "profile_save", "profile_delete", "profile_resolve", "profile_activate",
   "profile_deactivate", "profile_active", "activation_notices", "notices_unseen", "notices_shown",
   "mod_package_files",
   "library_list", "library_detect", "library_icon", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
-  "config_list", "config_read", "config_texts", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
-  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log",
+  "config_list", "config_open_folder", "config_read", "config_texts", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
+  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log", "launch_crash_skips", "launch_try_again",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read", "registry_pack_level_cap",
   "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
-  "saves_slots", "saves_old_copies", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
+  "saves_slots", "saves_old_copies", "saves_backup_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
   "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage", "editor_look_write",
-  "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
+  "server_list", "server_get", "server_create", "server_duplicate_plan", "server_duplicate", "server_import", "server_remove", "server_status", "server_start", "server_stop",
   "server_keep_running", "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
-  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_open_panel", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query",
+  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_open_panel", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query", "server_join",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",
   "admin_connect", "admin_open_web_panel", "admin_close_web_panel", "admin_web_panels", "admin_web_panel_settings", "admin_web_panel_settings_set", "admin_disconnect", "admin_sessions", "admin_call", "admin_subscribe", "admin_unsubscribe",
   "modpack_pending", "last_server_get", "modpack_inspect", "modpack_install", "modpack_dismiss",
@@ -4016,8 +4193,26 @@ export const COMMANDS = [
   "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report", "app_render_stall",
   "updates_check",
   "updates_crucible_install",
+  "mod_updates_rows",
+  "mod_updates_plan",
+  "mod_updates_update", "mod_updates_switch",
+  "mod_updates_apply_queued",
+  "mod_updates_cancel",
+  "mod_updates_history",
+  "mod_updates_undo_preview",
+  "mod_updates_undo",
+  "mod_updates_settings",
+  "mod_updates_set",
+  "mod_updates_told",
+  "mod_updates_manage",
+  "mod_updates_auto",
+  "mod_updates_news",
+  "mod_updates_match",
+  "mod_install_links", "mod_install_look", "mod_install_picture", "mod_install_view", "mod_install_start", "mod_install_added", "mod_install_close", "mod_install_restart",
+  "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_check", "mod_updates_server_written", "mod_updates_server_went_back",
   "app_desktop_set",
   "app_locales",
+  "app_usage_last",
   "app_sandbox_set",
   "app_dialog_default", "app_dialog_remember",
   "vendor_status", "vendor_license", "vendor_download", "vendor_remove",
@@ -4028,7 +4223,8 @@ export const COMMANDS = [
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
   "mod_links", "mod_link_info", "mod_link_fetch", "mod_link_ready", "mod_link_discard",
-  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack", "studio_server_pack_plan",
+  "datapack_drafts", "datapack_open", "datapack_save", "datapack_delete", "datapack_pick", "datapack_export",
+  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_links", "studio_link_set", "studio_server_pack", "studio_server_pack_plan",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
   // the tray icon and desktop notifications
@@ -4037,6 +4233,8 @@ export const COMMANDS = [
   "status_feed_get", "status_feed_refresh", "status_feed_wake",
   // AI assistants (the launcher's MCP server)
   "mcp_status", "mcp_rotate", "mcp_confirm_answer",
+  // pre-Play memory notice and per-mod breakdown
+  "memory_notice_get", "memory_notice_ack",
 ] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
@@ -4058,6 +4256,9 @@ export interface KilnEvents {
   "kiln://nxm": { count: number };
   /** The result of a mod update check (updates_check; api/updates.ts). */
   "kiln://mod-updates": import("./updates").CheckReport;
+  /** Something happened to a mod update without a click: `mod_updates_news` has it (../modInstall). */
+  "kiln://mod-updates-news": null;
+  "kiln://mod-install": { count: number };
   /** A profile was written again without profile_activate and its notices wait: take them with activation_notices. */
   "kiln://activation": { gameId: GameId };
   /** The Discord features (community_*): something the Community page shows changed (`changed`: a sign-in, a post's
@@ -4369,17 +4570,32 @@ export type PackNeed = "required" | "optional" | "unsupported";
 export interface PackEnv { client: PackNeed; server: PackNeed }
 export interface PackStoredFile { sha256: string; size: number; url?: string }
 export interface PackCredit { author: string; source: string; match?: string }
+/** A mod the pack links to instead of carrying its file (format 3): which version of which project, and its file. */
+export interface PackModSource { type: string; project: string; version: string; sha256: string; size: number }
 export interface PackMod {
-  kind: ModKind; id: string; version: string; name?: string; path: string; hash: string;
-  dep: "required" | "optional"; default?: boolean; env?: PackEnv; file?: PackStoredFile; credit?: PackCredit;
+  kind: ModKind; id: string; version: string; name?: string; path: string; hash: string; contentHash?: string;
+  dep: "required" | "optional"; default?: boolean; env?: PackEnv; file?: PackStoredFile; credit?: PackCredit; source?: PackModSource;
 }
+/** A linked mod that can't be had (kiln_manage::modpack::linked::CantHave). `why`: a word, or empty when nothing here
+ *  can get linked mods; `have`: other versions of it the Library has. */
+export interface PackCantHave { kind: ModKind; id: string; name: string; version: string; why: string; optional: boolean; have?: string[]; same?: boolean }
+/** What a window says of a pack's linked mods before anything is installed (linked::Survey). `download`: what comes for
+ *  them with the switches as they stand; `problem`: "offline", "update-kiln" or "unchecked"; `fetches`: this build can
+ *  get them. */
+export interface PackLinked {
+  count: number; download: number; missing: number; cant?: PackCantHave[]; problem?: string; fetches: boolean;
+  /** `adult`: its page has the Adult label. */
+  pages?: { kind: ModKind; id: string; maker: string | null; page: string; adult?: boolean }[];
+}
+/** Why something that waited did not go in: the engine's sentence and the parts a window says in its own words. */
+export interface PackHeld { message: string; detail?: unknown }
 export interface PackLayer { id: string; version: string; path: string; hash: string; file?: PackStoredFile }
 export type PackSide = "both" | "client" | "server";
 export type PackMergeMode = "merge-patch" | "ini" | "replace";
 export interface PackOverride { path: string; mode: PackMergeMode; side: PackSide; sha256: string; size?: number }
 export interface CrucibleRef { pack?: string; version?: string; slug?: string; code?: string }
 export interface PackIndex {
-  format: 2; kind: "pack"; id: string; name: string; version: string; created?: string; authors?: string[];
+  format: 2 | 3; kind: "pack"; id: string; name: string; version: string; created?: string; authors?: string[];
   description?: string; game?: { builds: number[] }; kiln?: string; api?: string; crucible?: CrucibleRef; mods: PackMod[];
   layer?: PackLayer; order: { kiln: string[]; late: string[] }; dropins?: ModKind[]; overrides?: PackOverride[];
   server?: { settings?: unknown; notes?: string }; changes?: string;
@@ -4410,6 +4626,9 @@ export interface PackUpdatePlan {
   mods: { added: PackPlanMod[]; updated: PackPlanUpdate[]; removed: PackPlanMod[]; yours: PackPlanMod[]; keptSwitches: string[] };
   layer: { from?: string; to?: string; changed: boolean }; files: PackFileMerge[]; conflicts: number;
   local?: PackLocalPlan | null;
+  linked?: PackLinked | null;
+  /** Not ok: the version needs a newer Kiln, and Update is refused. */
+  kiln: PackKilnFit;
 }
 /** One finding of the pack analysis (kilnctl pack check). */
 export interface PackCheckFinding { level: "error" | "warning" | "note"; code: string; message: string; mod?: string; file?: string }
@@ -4430,6 +4649,10 @@ export interface PackPreview {
   installed?: string | null;
   /** The player made this pack here (absent otherwise): see OwnPack. */
   own?: OwnPack | null;
+  /** The pack links to mods (absent: it carries them all). */
+  linked?: PackLinked | null;
+  /** Red, blocks the install and the update, when !ok. */
+  kiln: PackKilnFit;
 }
 /** A pack the player made in Pack Studio on this PC (kiln_manage::modpack::studio::OwnPack): the install and join
  *  dialogs lead with playing its own profile instead of installing another copy (whose settings would be its own). */
@@ -4440,8 +4663,9 @@ export interface OwnPack {
   profile: ProfileId;
   profileName: string;
   /** Mods that differ between that profile and the version shown (empty: the same mods at the same versions).
-   *  `profile` absent: only the version has it; `pack` absent: only the profile has it. */
-  differs: { kind: ModKind; id: string; name: string; profile?: string | null; pack?: string | null }[];
+   *  `profile` absent: only the version has it; `pack` absent: only the profile has it. `settingsFor`: it is the
+   *  settings part of that mod (one mod with it, a line of its own where its versions say something the mod's do not). */
+  differs: { kind: ModKind; id: string; name: string; profile?: string | null; pack?: string | null; settingsFor?: SettingsFor }[];
 }
 /** What "Update your profile from the pack" did (crucible_own_update's task result). */
 export interface OwnUpdateResult {
@@ -4465,6 +4689,8 @@ export interface PackLacking {
   names: string[];
   /** Bytes to download (from Crucible). */
   download: number;
+  /** How many of `missing` the pack links to: with all of them, no pack file is needed. */
+  linked?: number;
 }
 /** What "Download missing mods" did (crucible_repair's task result). The profile, the instance and its version stay. */
 export interface PackRepairResult {
@@ -4540,11 +4766,12 @@ export interface CruciblePreview {
   /** A yellow note when !fits. */
   game: { builds: number[]; current: number | null; fits: boolean };
   /** Red, blocks the install, when !ok. */
-  kiln: { needs: string | null; ok: boolean };
+  kiln: PackKilnFit;
   /** The player ticked "Always trust packs from <owner>" before. */
   trusted: boolean;
   /** The player made this pack here (absent otherwise). */
   own?: OwnPack | null;
+  linked?: PackLinked | null;
 }
 /** crucible_open's `busy` error detail while the creator's upload is not finished (no preview yet): "still uploading"
  *  + Wait (crucible_open again every ~10 s). */
@@ -4561,6 +4788,8 @@ export interface CrucibleInstallResult {
   /** Bytes downloaded. */
   downloaded: number;
 }
+/** kiln_manage::modpack::pack::KilnFit: the Kiln versions a pack asks for, and whether this launcher's is one of them. */
+export interface PackKilnFit { needs: string | null; ok: boolean }
 export interface CrucibleUpdate {
   profile: string; pack: string; name: string; from: { version: string; number: number | null };
   to: { versionId: string; version: string; number: number };
@@ -4568,6 +4797,8 @@ export interface CrucibleUpdate {
    *  "3 -> 4 by Emberfox: 1 added, 2 updated, 1 removed" without a download. Absent: the banner says less. */
   by?: string | null;
   counts?: { added: number; updated: number; removed: number };
+  /** Whether the new version runs on this launcher's Kiln; absent: it could not be read. */
+  kiln?: PackKilnFit;
 }
 export interface CrucibleUpdatePlan { versionId: string; download: number; plan: PackUpdatePlan }
 export type PackChoice = "pack" | "mine";
@@ -4588,6 +4819,8 @@ export interface PackUpdateOutcome {
   updated?: CrucibleUpdateResult | null;
   waiting?: { game: GameId; version: string; imported: LibraryRef[] } | null;
   activated: Activation[]; notActivated: string[];
+  /** The waiting update stays waiting: the profile is as it was. */
+  held?: PackHeld | null;
   /** Bytes downloaded; how long it took (ms). */
   downloaded: number; tookMs: number;
 }
@@ -4595,6 +4828,8 @@ export interface PackUpdateOutcome {
 export interface PackQueued {
   version: string; source: PackSource; versionId?: string | null; optional?: Record<string, boolean>;
   resolve?: Record<string, PackChoice>; all?: PackChoice | null; drop?: string[]; queued: string;
+  /** Why it did not go in when it was last tried: it keeps waiting. */
+  why?: PackHeld | null;
 }
 /** A pack update from a file (a dropped .kilnpack of an installed pack): the same request as Crucible's with the file. */
 export interface PackUpdateRequest {
@@ -4608,6 +4843,7 @@ export interface CrucibleResume { firstStart: boolean; code: string | null; pack
 /** Same profile again = a new version of its pack (unless `newLink` replaces an anonymous link with an account link). */
 export interface CrucibleShareRequest {
   profile: string; title?: string;
+  /** Mods (kind/id) to link to instead of carrying; left out: those of the last share. */ link?: string[];
   /** Replace an anonymous link with a new account-owned link for the same profile (ignored if already account-owned or unshared). */ newLink?: boolean;
 }
 export interface CrucibleShareResult {
@@ -4627,6 +4863,8 @@ export interface CrucibleShared {
   pending?: boolean;
   /** Account-owned shares still require sign-in to update; native owner capabilities never cross IPC. */
   requiresSignIn: boolean;
+  /** The mods (kind/id) the next share links to instead of carrying, as the last one was asked to. */
+  link?: string[];
 }
 export interface CrucibleTrust { id: string; name: string; since: string }
 
@@ -4687,7 +4925,7 @@ export interface RentedSettingsRead { dir: string; files: number; gameSettings: 
 export const rentedPlayersSettings = (serverId: ServerId) => call<TaskId>("rented_players_settings", { serverId });
 export const rentedPlayersSettingsLast = (serverId: ServerId) => call<RentedSettingsRead | null>("rented_players_settings_last", { serverId });
 /** A task; result CrucibleShareResult. The next share of the same server is the next version under the same code. */
-export const crucibleShareServer = (serverId: ServerId, title?: string | null) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null });
+export const crucibleShareServer = (serverId: ServerId, title?: string | null, link?: string[]) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null, link: link ?? null });
 export const crucibleServerShared = (serverId: ServerId) => call<CrucibleShared | null>("crucible_server_shared", { serverId });
 /** A task; result CrucibleServerPreview (downloads what the Library lacks of the pack's server part; the server does not change). */
 export const crucibleServerPreview = (serverId: ServerId, target: string) => call<TaskId>("crucible_server_preview", { serverId, target });
@@ -4784,6 +5022,22 @@ export const packPeekFormat = (path: string) => call<1 | 2>("pack_peek_format", 
 export const packInstall = (gameId: GameId, request: PackInstallRequest) => call<TaskId>("pack_install", { gameId, request });
 
 // ---------------------------------------------------------------- Pack Studio (dev.30)
+// Standalone Pack Studio projects. The key identifies a local draft, independently of its editable mod ID.
+export interface DatapackDetails { id: string; name: string; version: string; author: string; description: string; license: string }
+export interface DatapackListing { key: string; details: DatapackDetails | null; error: string | null }
+export interface DatapackDraft { details: DatapackDetails; files: Record<string, string> }
+export interface DatapackBase { key: string; revision: string }
+export interface DatapackProject { base: DatapackBase; draft: DatapackDraft; lint: LintReport; hasChanges: boolean }
+export type DatapackExport = { status: "exists"; file: string; fingerprint: string } | { status: "saved"; file: string };
+export const datapackDrafts = () => call<DatapackListing[]>("datapack_drafts");
+export const datapackOpen = (key: string) => call<DatapackProject>("datapack_open", { key });
+export const datapackSave = (base: DatapackBase | null, draft: DatapackDraft) => call<DatapackProject>("datapack_save", { base, draft });
+export const datapackDelete = (key: string) => call<null>("datapack_delete", { key });
+export const datapackPick = (key: string, section: string, query: string, hidden: boolean) =>
+  call<StudioPickHit[]>("datapack_pick", { key, section, query, hidden });
+export const datapackExport = (base: DatapackBase, outDir: string, replace: string | null) =>
+  call<DatapackExport>("datapack_export", { base, outDir, replace });
+
 // The creator's tool (DESIGN 3; kiln_manage::modpack::studio, crucible::publish; commands/studio.rs; docs
 // launcher/pack-studio.md). A pack source is <data>/studio/<id>/: its profile's mods, order and settings, the chosen
 // settings keys, the pack layer (content/*.json), credits, what was published. The UI lives in src/studio/; the mock
@@ -4799,14 +5053,23 @@ export interface PackSourceDoc {
   summary?: string | null; description?: string | null; authors?: string[]; tags?: string[]; changes?: string | null;
   mods: Record<string, StudioModChoice>; overrides: StudioOverrideSpec[]; serverSettings?: { gameSettings?: Record<string, Json> } | null;
   visibility: StudioVisibility; gameBuilds?: number[]; published?: StudioPublished | null; testProfile?: ProfileId | null; testStarted?: string | null;
+  /** "Link to its page" by kind/id (only studio_link_set changes it). */
+  links?: Record<string, { hash: string; source?: PackModSource }>;
   created: string; updated: string;
 }
 export interface StudioMod {
   kind: ModKind; id: string; name: string; version: string; hash: string; enabled: boolean; side?: "client" | "server" | "both";
   dep: "required" | "optional"; default?: boolean; env: PackEnv; credit?: PackCredit;
+  /** "Link to its page" is chosen; `linked`: what the pack points to. Chosen without it, the mod goes into the pack. */
+  link?: boolean; linked?: PackModSource;
 }
+/** What the Mods tab offers (studio::StudioLinks). `can`: the mods that could be linked, by kind/id; `leave`: those whose
+ *  authors ask modpacks to leave them out. */
+export interface StudioLinks { studio: Studio; offered: boolean; can: string[]; leave: string[] }
 export interface Studio {
   dir: string; source: PackSourceDoc; mods: StudioMod[]; credits: Record<string, PackCredit>; profileName?: string; layerFiles: number;
+  /** With a linked mod: the Kiln version players need at least. */
+  needsKiln?: string;
   /** Changes with anything a build reads (source, credits, layer files, profile): the analysis is made again. */
   revision: string;
 }
@@ -4877,6 +5140,8 @@ export interface StudioPublishResult {
   file: string;
 }
 export interface PackServerInstallResult { mods: unknown[]; imported: LibraryRef[]; overrides: string[]; settings: boolean; leftOut: string[]; modpack?: BuiltModpack | null;
+  /** Optional mods the pack links to that can't be had, left out. */
+  gone?: PackCantHave[];
   /** (0.2.0-dev.32.25) The launcher's mods the pack left out, taken off into the backups (`backup`: Undo, serverModsUndo); `kept`: the ones the player kept. */
   removed?: RemovedMod[]; backup?: string | null; kept?: string[]; notes?: string[] }
 /** (0.2.0-dev.32.25) What the player said yes to when a list becomes the server's whole set of launcher mods (a pack on
@@ -4890,6 +5155,11 @@ export interface PackServerInstallPlan {
   /** the launcher's mods the pack leaves out: they come off into the backups (`effects.skillCosts`: warned) */
   remove: MatchRemoval[];
   notNeeded: ServerAddItem[]; refused: ServerAddItem[]; running: boolean; leftOut: string[];
+  /** Optional mods the pack links to that can't be had: the server gets the pack without them. */
+  gone?: PackCantHave[];
+  /** The pack's Kiln range against the server's own Kiln (pack::ServerKilnFit). `has` null: no Kiln there; "unknown": its
+   *  version cannot be told. `ok` null: not known, the pack may go on; false: refused until the server's Kiln is updated. */
+  kiln: { needs: string | null; has: string | null; ok: boolean | null };
   packSkipped?: PackSkipped[];
 }
 
@@ -4943,8 +5213,63 @@ export const studioPublish = (packId: string, request: StudioPublishRequest, gam
 /** "Make public" / "Link only" for a published pack (no new version); Crucible's refusal comes back as needs. */
 export const studioSetVisibility = (packId: string, visibility: StudioVisibility, attest: boolean) =>
   call<StudioVisibilityResult>("studio_set_visibility", { packId, visibility, attest });
+export const studioLinks = (packId: string) => call<StudioLinks>("studio_links", { packId });
+export const studioLinkSet = (packId: string, mods: string[], on: boolean) => call<Studio>("studio_link_set", { packId, mods, on });
 /** A server pack from a published version, on one of the launcher's servers (a task; result PackServerInstallResult). */
 export const studioServerPack = (packId: string, version: string, serverId: ServerId, answers?: ServerExactOptions) =>
   call<TaskId>("studio_server_pack", { packId, version, serverId, answers: answers ?? null });
 /** What studioServerPack would change on the server (a task; result PackServerInstallPlan). */
 export const studioServerPackPlan = (packId: string, version: string, serverId: ServerId) => call<TaskId>("studio_server_pack_plan", { packId, version, serverId });
+
+// ---------------------------------------------------------------- memory notice (1.0)
+
+export interface ModMemoryEntry {
+  id: string;
+  name: string;
+  kind: string;
+  ramBytes: number;
+  videoBytes: number;
+  uncookedEstimate?: boolean;
+}
+
+export interface ProfileMemoryEstimate {
+  profileId: string | null;
+  profileName: string | null;
+  totalRamBytes: number;
+  kilnBaseBytes: number;
+  effectVideoAddedBytes: number;
+  effectTextureBytes: number;
+  effectTextureCount: number;
+  mods: ModMemoryEntry[];
+  modSetHash: string;
+  diskContainer: boolean;
+}
+
+export interface PoolCheck {
+  freeBytes: number;
+  needBytes: number;
+  shortBytes: number;
+  isShort: boolean;
+  heldByOthersBytes?: number | null;
+}
+
+export interface MemoryNotice {
+  profile: ProfileMemoryEstimate;
+  hasRecord: boolean;
+  ram?: PoolCheck | null;
+  ramIncludesSwap: boolean;
+  unifiedPool: boolean;
+  commit?: PoolCheck | null;
+  video?: PoolCheck | null;
+  maxShortBytes: number;
+  showNote: boolean;
+  confirmCommit: boolean;
+  quietReason?: string | null;
+}
+
+/** Profile memory breakdown and, when a previous session peak exists, pre-Play RAM/commit/VRAM comparison. */
+export const memoryNoticeGet = (gameId?: GameId | null, profileId?: ProfileId | null) =>
+  call<MemoryNotice>("memory_notice_get", { gameId: gameId ?? null, profileId: profileId ?? null });
+/** Marks the pre-Play memory notice seen for this mod list and shortage gap (quiet until mod list changes or gap grows by 1 GB). */
+export const memoryNoticeAck = (gameId: GameId, modSetHash: string, maxShortBytes: number) =>
+  call<null>("memory_notice_ack", { gameId, modSetHash, maxShortBytes });

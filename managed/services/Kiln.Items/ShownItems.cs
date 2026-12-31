@@ -64,7 +64,7 @@ internal static class ShownItems
     }
 
     /// <summary>The item shown for <paramref name="id"/> with <paramref name="flags"/>, a kiln.content item's root base asked
-    /// only when the table swaps it and the item is no game item (kiln.content's listing is read again on a miss, as
+    /// only when the table swaps it and the item is no game item (as
     /// ItemNames.Known does). Any thread; never waits.</summary>
     internal static uint AsShown(uint id, uint flags)
     {
@@ -107,8 +107,8 @@ internal static class ShownItems
             if (ResourceFlags.TryGetValue(id, out var have)) return have;
         try
         {
-            if (!ResourceStore.Available || ResourceGuid(id) is not { } guid || FlagsOffset() is not { } at) return null;
-            if (ResourceStore.Read(new ResourceId(guid, ItemInfoType, 0)) is not { } bytes || FlagsIn(bytes, at) is not { } flags) return null;
+            if (!ResourceStore.Available || FlagsOffset() is not { } at || ResourceBytes(id) is not { } bytes || FlagsIn(bytes, at) is not { } flags)
+                return null;
             lock (Gate) ResourceFlags[id] = flags;
             return flags;
         }
@@ -118,9 +118,14 @@ internal static class ShownItems
         }
     }
 
+    /// <summary>The item's ItemInfo resource; null when it is not known (yet) or there is none. Never waits. Throws as
+    /// ResourceStore.Read does.</summary>
+    internal static byte[]? ResourceBytes(uint id) =>
+        ResourceStore.Available && ResourceGuid(id) is { } guid ? ResourceStore.Read(new ResourceId(guid, ItemInfoType, 0)) : null;
+
     /// <summary>The GUID of the item's ItemInfo resource: a game item's, or a kiln.content item's listed with the game's
     /// (GameNames); else, once the game's list is read, a kiln.content item defined after that read (a mod's clone of a
-    /// shape: kiln.content's own listing). Null: not known (yet). Never waits.</summary>
+    /// shape: from its definition). Null: not known (yet). Never waits.</summary>
     internal static Guid? ResourceGuid(uint id)
     {
         var item = new ItemId(id);

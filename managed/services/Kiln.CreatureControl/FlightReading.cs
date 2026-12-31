@@ -6,7 +6,6 @@ namespace Kiln;
 /// <summary>How a flight behaves without an order. <see cref="Hover"/> is 0, so that an empty <see cref="FlightTakeOff"/> is
 /// a hover flight. Since 0.2.0-dev.33.28.</summary>
 /// <remarks><c>RideFlightMode</c> has other numbers: a code that needs both translates by name, never by a cast.</remarks>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightMode
 {
     /// <summary>Brakes to a hover.</summary>
@@ -16,7 +15,6 @@ public enum FlightMode
 }
 
 /// <summary>How a creature goes over into flight. The counterpart of <see cref="LandingStyle"/>. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum TakeOffStyle
 {
     /// <summary>The engine's take-off: it waits for the running action, plays the creature's take-off clip if it has one,
@@ -30,7 +28,6 @@ public enum TakeOffStyle
 
 /// <summary>How to take off. An empty value is a lift from a stand into hover flight with the creature's own limits.
 /// Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightTakeOff
 {
     /// <summary>What the flight does without an order.</summary>
@@ -60,11 +57,10 @@ public readonly record struct FlightTakeOff
 /// roll included. Since 0.2.0-dev.33.28.</summary>
 /// <remarks>Everything else of the creature goes through rock, walls and trees, and so does a rider outside the capsule.
 /// It turns about the same point as the creature: the feet, or <see cref="FlightVelocity.Pivot"/>.
-/// Kiln takes any capsule whose ends are within 16 m of the feet and whose radius is 0.05 to 8 m.</remarks>
+/// Tested for ends within ±16 m of the feet and radius 0.05 to 8 m; larger or thinner finite positive capsules warn once and still run.</remarks>
 /// <param name="From">One end of the line, in metres from the creature's feet, at world size: X to its right, Y up, Z ahead.</param>
 /// <param name="To">The other end. The same place as <paramref name="From"/> makes a ball.</param>
 /// <param name="Radius">The thickness around the line, in metres. The capsule reaches this far beyond both ends.</param>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightBody(Vector3 From, Vector3 To, float Radius)
 {
     /// <summary>How far above the feet the game begins to look for ground that holds the creature in the air, in metres, or
@@ -83,7 +79,6 @@ public readonly record struct FlightBody(Vector3 From, Vector3 To, float Radius)
 /// little for a soft start:
 /// the flight acceleration of the creature (<c>ai.flight.acceleration</c>) counts only for hover and momentum.</param>
 /// <param name="Look">Where the creature faces in the world. Zero keeps the last facing.</param>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Look)
 {
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
@@ -98,7 +93,7 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     public Quaternion? Attitude { get; init; }
 
     /// <summary>The point of the body it turns about on its way to <see cref="Attitude"/>, or null: its feet. In metres from
-    /// the feet, at world size, in the creature's own directions: X to its right, Y up, Z ahead. Within 16 m on each axis.
+    /// the feet, at world size, in the creature's own directions: X to its right, Y up, Z ahead. Tested within ±16 m on each axis (farther finite pivots warn once and still run).
     /// That point flies at <see cref="MetresPerSecond"/>, and the feet swing round it: with the middle of the body here, a
     /// creature rolls and loops on the spot. A <see cref="FlightTakeOff.Body"/> turns about the same point, and
     /// <see cref="FlightReading.Velocity"/> leaves the feet's swing out. Counts only together with an attitude: a body that
@@ -132,7 +127,6 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
 }
 
 /// <summary>How a creature comes down. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum LandingStyle
 {
     /// <summary>Kiln slows the creature over the place, lowers it and sets it down, as
@@ -150,7 +144,6 @@ public enum LandingStyle
 }
 
 /// <summary>Where and how to land. An empty value settles on the ground right below. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightLanding
 {
     /// <summary>The surface to land on, or null for the ground right below. At most 3 m to the side and 32 m down.
@@ -163,7 +156,6 @@ public readonly record struct FlightLanding
 
 /// <summary>Whether a landing is possible, and if not, why. Only <see cref="None"/> is a yes; a later Kiln may add other
 /// reasons, so treat a value you don't know as a no. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum LandingRefusal
 {
     /// <summary>Not known yet. Ask again in a few steps; Kiln is looking. Also what an empty value says.</summary>
@@ -193,7 +185,6 @@ public enum LandingRefusal
 }
 
 /// <summary>An answer about a landing. An empty value says no (<see cref="LandingRefusal.Pending"/>). Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct LandingCheck : IKilnResult
 {
     /// <summary>True when a landing is possible (a check, a reading) or has begun (a land call): exactly when
@@ -233,7 +224,6 @@ public readonly record struct LandingCheck : IKilnResult
 }
 
 /// <summary>What is under a flying creature. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightGround
 {
     /// <summary>Kiln can't tell: nothing is loaded there or the query is off.</summary>
@@ -246,7 +236,6 @@ public enum FlightGround
 
 /// <summary>What became of a flight order that stays on the ground (<see cref="FlightVelocity.StayOnGround"/>). Since
 /// mod API 0.2.80 (0.2.0-dev.33.37).</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightWalk
 {
     /// <summary>No such order was carried out in this step.</summary>
@@ -266,7 +255,6 @@ public enum FlightWalk
 }
 
 /// <summary>What a flying creature hit. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightContactKind
 {
     /// <summary>The game doesn't say, as for most objects under the feet, or Kiln can't read it on this game version.</summary>
@@ -289,7 +277,6 @@ public enum FlightContactKind
 /// along a wall and on over level ground. The ground under the feet counts like any other surface. A graze along a wall that
 /// costs less than a tenth of the step's way is no contact: the game doesn't report it. A creature that keeps pushing against
 /// a wall has a contact in every step. Of several surfaces in one step the one hit hardest counts.</remarks>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightContact
 {
     /// <summary>The server step it happened in. Compare it with the last one you handled.</summary>
@@ -331,7 +318,6 @@ public readonly record struct FlightContact
 
 /// <summary>One server step of a flight. An empty value says nothing yes: no result, no take-off, and a landing that has not
 /// been looked at. Since 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightReading
 {
     /// <summary>Ground, take-off, air, landing, falling or suspended. Also <see cref="FlightPhase.Airborne"/> (or
@@ -438,7 +424,6 @@ public readonly record struct FlightReading
 /// Kiln saw it, for every lease acquired through <see cref="CreatureControl.Acquire"/> or a ride. Watch only. The phase a
 /// creature has when its lease begins, or when the first handler subscribes, is where it starts and posts nothing. Since
 /// 0.2.0-dev.33.28.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 [ServerOnly]
 public sealed class FlightPhaseChangedEvent : KilnEvent
 {

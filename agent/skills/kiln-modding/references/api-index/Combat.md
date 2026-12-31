@@ -121,6 +121,7 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 ## Combat — Health, damage, healing, kills and god mode on the server world, through the engine's own paths: health writes go through the attribute system (the game copies Health...
 - `static AddHealingReceived(EntityId entity, double share) -> IDisposable` `0.2.56` — Changes the healing `entity` receives by `share`: 0.25 is a quarter more, -0.5 half, -1 none.
 - `static Available { get; } -> bool` — True when health access works on this build and a server world runs.
+- `static BodyMaterial(EntityId player) -> HitMaterial?` `1.0.0` — What a player's body is made of when something hits it, as the game holds it at this moment: plate, chain mail...
 - `static Damage(EntityId target, int amount, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Deals `amount` damage to `target` as an engine hit from `attacker` (kill credit and XP go to the attacker when it is...
 - `static DamageOfKind(EntityId target, int amount, DamageType kind, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` `0.2.71` — Deals `amount` damage of kind `kind` to `target` as the game's own hit from `attacker`: the target's resistances to...
 - `static GetHealth(EntityId entity) -> Health?` — The entity's health, or null when it has none (props without Health, unknown ids).
@@ -260,7 +261,7 @@ Extension members (C# 14): call them on the receiver (`CostResource.X`), not on 
 - `static Clear(EntityRef creature) -> void` — Removes this mod's multiplier for the creature (the other mods' stay).
 - `static DisplayName { get; } -> string` — A readable name for this feature (logs, menus).
 - `static Get(EntityRef creature) -> double` — The creature's effective multiplier now: every mod's value for its current body multiplied (1.0 when there is none...
-- `static PresentationAvailable { get; } -> bool` — Whether the host supports local playback of a matching live attack (`combat.creature_speed.client`).
+- `static PresentationAvailable { get; } -> bool` — Whether this game client plays scaled creature attacks at their rate (`combat.creature_speed.client`): a host its...
 - `static Reason { get; } -> string?` — Why `CreatureAttackSpeed.Available` or `CreatureAttackSpeed.PresentationAvailable` is false, or null when both parts...
 - `static Set(EntityRef creature, double multiplier) -> void` — Sets this mod's multiplier for the creature's attacks; it replaces this mod's earlier value for the same creature.
 
@@ -549,7 +550,7 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 enum: Pending, Applied, Dropped
 
 ## MaxHealthRefusal `0.2.39` — Why `Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
-enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
+enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity, ModUnloaded `1.0.0`
 
 ## MaxHealthResult `0.2.39` — An entity's maximum health and Kiln's share of it (`Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
 - `MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget)`

@@ -2,11 +2,15 @@
 
 ## Camera `0.2.17` — Camera overrides.
 - `static Changed -> Action<CameraChange>?` — Every change of every camera lease: applied, updated, ended (with the reason).
+- `static CurrentOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraLeaseInfo?` `1.0.0` — The lease in force on one camera (Active or Ending), or null: the camera is the game's own, or only a Pending...
 - `static End(CameraLease lease) -> Task<CameraResult>` — Ends a lease of the calling mod.
 - `static GetCapabilities(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraCapability` — What the camera service can do for `endpoint`.
 - `static GetVisual() -> CameraVisualResult` — The camera the newest frame was drawn with.
+- `static InfoOf(CameraLease lease) -> CameraLeaseInfo?` `1.0.0` — The lease as kiln.camera holds it now: its state, the request in force and whose it is.
+- `static Kick(CameraLease lease, Vector3 metres, TimeSpan rises, TimeSpan falls) -> CameraResult` `1.0.0` — Pushes the view of a visual lease once: a wing beat, a hoof on hard ground, a blow.
+- `static LeasesOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> IReadOnlyList<CameraLeaseInfo>` `1.0.0` — The live leases of one camera: the one in force (Active or Ending) first, then the one that waits to replace it...
 - `static Set(EntityId player, CameraOverride request) -> Task<CameraResult>` — A camera request of the server for `player`: a mode lock (see `Camera.SetMode`), or visual parts for a player whose...
-- `static SetLocal(CameraOverride request) -> Task<CameraResult>` — A render-only camera for this client's own player: a path, a follow profile, a lens, a shake.
+- `static SetLocal(CameraOverride request) -> Task<CameraResult>` — A camera for this client's own player: a path, a follow profile, a lens, a shake.
 - `static SetMode(EntityId player, CameraMode mode, TimeSpan duration, CameraTransitionOverride transition = CameraTransitionOverride.None, int priority = 0) -> Task<CameraResult>` — Locks `player`'s camera to one of the game's own modes for `duration`.
 - `static Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing = CameraUpdateTiming.Preserve) -> Task<CameraResult>` — Replaces the whole request of a lease (not a merge).
 
@@ -16,7 +20,7 @@
 - `Out { get; init; } -> TimeSpan` — The fade back to the game's own view over the duration's last part (and after `Camera.End`).
 
 ## CameraCapability `0.2.17` — What the camera service can do here; one bit per capability row `camera.*`.
-enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile
+enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`, LocalCloser `1.0.0`, LocalMotion `1.0.0`, LocalKick `1.0.0`, LocalTilt `1.0.0`, LocalCut `1.0.0`, LocalDetail `1.0.0`, LocalTurn `1.0.0`, LocalTurnWhileLooking `1.0.0`
 
 ## CameraChange `0.2.17` — A lease was applied, updated or ended (`Camera.Changed`).
 - `CameraChange(CameraLease Lease, ulong Revision, CameraChangeKind Kind, CameraEndReason EndReason, CameraReason ReasonCode, string? Reason, ulong Frame)`
@@ -31,11 +35,26 @@ enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedS
 ## CameraChangeKind `0.2.17` — What happened to a lease (`CameraChange`).
 enum: Applied, Updated, Ended
 
+## CameraCloser `1.0.0` — How a `CameraCollisionPolicy.Closer` camera keeps clear of terrain and buildings.
+- `BallMetres { get; init; } -> float` — The ball's radius in metres: how far the camera stays from rock.
+- `In { get; init; } -> TimeSpan` — How long coming closer takes, in whole milliseconds: after that long 95 % of the way is done.
+- `LeastMetres { get; init; } -> float` — The camera does not come nearer to the point it turns around than this, in metres, unless its place at that distance...
+- `Out { get; init; } -> TimeSpan` — How long going back takes once there is room, in whole milliseconds: after that long 95 % of the way is done.
+
 ## CameraCollisionPolicy `0.2.17` — What a follow profile's camera does with terrain and buildings in its way.
-enum: None
+enum: None, Closer `1.0.0`
 
 ## CameraCommitScope `0.2.17` — What an `Ok` result proves.
 enum: None, ServerState, ClientFrame
+
+## CameraCutSlope `1.0.0` — How a local camera cut follows a ramp.
+- `CameraCutSlope()`
+- `CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ)`
+- `DisplayName { get; } -> string` — Both rises in metres per metre, for a camera settings panel.
+- `PointX { get; init; } -> double` — World X in metres where the cut height is given.
+- `PointZ { get; init; } -> double` — World Z in metres where the cut height is given.
+- `RiseX { get; init; } -> float` — Metres the cut rises for each metre east.
+- `RiseZ { get; init; } -> float` — Metres the cut rises for each metre south.
 
 ## CameraEndpoint `0.2.17` — Whose camera a request is for, and who carries it out.
 enum: ServerMode, Local, Remote
@@ -52,6 +71,11 @@ enum: VisualOnly, StockMode, AimToo
 - `FieldOfViewDegrees { get; init; } -> float?` — The field of view then.
 - `Pose { get; init; } -> CameraPose` — Where the camera is then.
 
+## CameraLead `1.0.0` — The point a follow camera turns around runs ahead of its target along the flight: by the target's velocity times `CameraLead.Seconds`, at most `CameraLead.MostMetres`.
+- `Ease { get; init; } -> TimeSpan` — How long a change takes, in whole milliseconds: after about this time it has arrived, softly at both ends.
+- `MostMetres { get; init; } -> float` — Never further than this, in metres.
+- `Seconds { get; init; } -> float` — How far ahead, in seconds of flight; negative: behind.
+
 ## CameraLease `0.2.17` — A camera request that was accepted: what `Camera.Update` and `Camera.End` take.
 - `CameraLease()`
 - `CameraLease(ulong Value, CameraEndpoint Endpoint, EntityId Player, uint SessionGeneration)`
@@ -59,6 +83,21 @@ enum: VisualOnly, StockMode, AimToo
 - `Player { get; init; } -> EntityId` — The player whose camera it is.
 - `SessionGeneration { get; init; } -> uint` — The world the lease belongs to: it ends when that world stops.
 - `Value { get; init; } -> ulong` — The lease's number; never reused while the game runs.
+
+## CameraLeaseInfo `1.0.0` — One live camera lease as kiln.camera holds it now (`Camera.InfoOf`, `Camera.LeasesOf`, `Camera.CurrentOf`): its state, the request in force and whose it is.
+- `DisplayName { get; init; } -> string` — Whose lease and what it does, for a player or an admin: "\<holder>: \<parts>".
+- `Elapsed { get; init; } -> TimeSpan` — Time on the lease's clock as this process saw it, in whole milliseconds: from the step its first revision took...
+- `FromServer { get; init; } -> bool` — A server's `Camera.Set` as this client shows it (a joined client, or a hosting client's own player): a...
+- `Lease { get; init; } -> CameraLease` — The lease, as `CameraResult.Lease` gave it.
+- `Mine { get; init; } -> bool` — The mod whose code reads it holds it (the same native owner: on a hosting client a mod's client and server instances...
+- `Mod { get; init; } -> string?` — The id of the loaded mod that holds it; null when none does (Kiln's own, a native plugin, or a server's request...
+- `Request { get; init; } -> CameraOverride` — The whole request in force (an `Camera.Update` replaces it whole); while `CameraLeaseState.Pending`, the one asked.
+- `Revision { get; init; } -> ulong` — The revision in force: 1 after the first apply, higher after each update (as `CameraResult.Revision`); 0 while...
+- `State { get; init; } -> CameraLeaseState` — Pending, Active or Ending.
+- `UpdatePending { get; init; } -> bool` — An `Camera.Update` of it waits for its answer; `CameraLeaseInfo.Request` and `CameraLeaseInfo.Revision` are still...
+
+## CameraLeaseState `1.0.0` — Where a live camera lease stands (`CameraLeaseInfo.State`).
+enum: Pending, Active, Ending
 
 ## CameraLens `0.2.17` — A field of view, alone or next to a path, profile or shake.
 - `CameraLens(float FieldOfViewDegrees)`
@@ -75,12 +114,18 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 ## CameraOverride `0.2.17` — One camera request.
 - `CameraOverride(CameraModeRequest? Mode = null, CameraProfile? Profile = null, CameraPath? Path = null, CameraLens? Lens = null, CameraShake? Shake = null, TimeSpan Duration = default(TimeSpan), int Priority = 0, CameraBlend? Blend = null, CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly)`
 - `Blend { get; init; } -> CameraBlend?` — Fade in and out; null: none.
+- `CutAbove { get; init; } -> float?` `1.0.0` — Hide the scene above this world Y in metres in the local view.
+- `CutSlope { get; init; } -> CameraCutSlope?` `1.0.0` — Lean the cut through the given point.
+- `DetailCenter { get; init; } -> WorldPosition?` `1.0.0` — Build fine terrain around this world point for the local view.
+- `DetailRadius { get; init; } -> float?` `1.0.0` — Minimum full-detail radius in metres around `CameraOverride.DetailCenter`.
 - `Duration { get; init; } -> TimeSpan` — How long the lease lasts, 1 ms to 120 s in whole milliseconds; zero means 10 s.
+- `FarPlane { get; init; } -> float?` `1.0.0` — Local far clip distance in metres.
 - `static FromJson(Json.JsonElement json) -> CameraOverride` — Reads one request object in a larger authoring document, with the rules of `CameraOverride.FromJson`.
 - `static FromJson(string json) -> CameraOverride` — Reads an authored request: camelCase fields, exact enum names, position/vector/quaternion arrays, and integer...
 - `InputPolicy { get; init; } -> CameraInputPolicy` — What the request may touch besides the picture.
 - `Lens { get; init; } -> CameraLens?` — A field of view.
 - `Mode { get; init; } -> CameraModeRequest?` — A stock camera mode lock.
+- `NearPlane { get; init; } -> float?` `1.0.0` — Local near clip distance in metres.
 - `Path { get; init; } -> CameraPath?` — A keyed camera.
 - `Priority { get; init; } -> int` — -1000 to 1000.
 - `Profile { get; init; } -> CameraProfile?` — A follow camera.
@@ -109,14 +154,21 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 
 ## CameraProfile `0.2.17` — A camera that follows an entity at a fixed distance.
 - `CameraProfile(EntityId Follow, float Distance, Vector3 OffsetLocal, float OffsetWorldY = 0, CameraRotationMode RotationMode = CameraRotationMode.FreeOrbit, Quaternion? Rotation = null, CameraCollisionPolicy Collision = CameraCollisionPolicy.None)`
+- `BySpeed { get; init; } -> IReadOnlyList<CameraSpeedRow>?` `1.0.0` — What the camera adds at which speed of its target: up to 16 rows with rising speeds and straight lines between them...
+- `Closer { get; init; } -> CameraCloser?` `1.0.0` — The numbers of `CameraCollisionPolicy.Closer`; null: its defaults.
 - `Collision { get; init; } -> CameraCollisionPolicy` — `CameraCollisionPolicy.None`: through terrain and buildings; `CameraCollisionPolicy.Closer`: it comes closer instead.
 - `Distance { get; init; } -> float` — Metres from the pivot to the camera, 0 or more.
 - `Follow { get; init; } -> EntityId` — The entity to follow; `EntityId.None`: the local player.
+- `Lead { get; init; } -> CameraLead?` `1.0.0` — The point the camera turns around runs ahead of the target; null: it stays with it.
 - `LockRotation { get; } -> bool` — Whether the profile fixes the orientation (any mode but `CameraRotationMode.FreeOrbit`).
 - `OffsetLocal { get; init; } -> Vector3` — The pivot's offset from the target in the target's own axes, metres.
 - `OffsetWorldY { get; init; } -> float` — The pivot's offset straight up, metres.
 - `Rotation { get; init; } -> Quaternion?` — See `CameraRotationMode`; null is identity.
 - `RotationMode { get; init; } -> CameraRotationMode` — Where the orientation comes from.
+- `SpeedEase { get; init; } -> TimeSpan` `1.0.0` — How long the camera takes to follow a change of speed in `CameraProfile.BySpeed`, in whole milliseconds: after about...
+- `Tilt { get; init; } -> CameraTilt?` `1.0.0` — The picture leans into the target's turns; null: it stays upright.
+- `TrembleHz { get; init; } -> float` `1.0.0` — How many times a second the camera trembles where a row of `CameraProfile.BySpeed` says so...
+- `Turn { get; init; } -> CameraTurn?` `1.0.0` — The view turns softly this much further than the player's own, while the player leaves the mouse alone; null: it...
 
 ## CameraProjection `0.2.17` — A world point on the screen.
 - `CameraProjection(bool WithinDepth, bool OnScreen, Vector2? Pixel, float DepthMetres, ulong Frame)`
@@ -150,8 +202,27 @@ enum: FreeOrbit, FollowHeading, FixedWorld
 - `FrequencyHz { get; init; } -> float` — 0 or more.
 - `Seed { get; init; } -> uint` — Picks the shake's phases.
 
+## CameraSpeedRow `1.0.0` — What a follow camera adds at one speed of its target (`CameraProfile.BySpeed`).
+- `CameraSpeedRow(float MetresPerSecond, float AddMetres = 0, float AddDegrees = 0)`
+- `AddDegrees { get; init; } -> float` — Added to the vertical field of view (the request's `CameraLens`, or the game's own); negative: narrower.
+- `AddMetres { get; init; } -> float` — Added to the profile's distance; negative: nearer.
+- `MetresPerSecond { get; init; } -> float` — The target's speed, all three directions together: 0 or more.
+- `TrembleMetres { get; init; } -> float` — How far the camera trembles at that speed, in metres: 0 or more, and never further than this from its place.
+
+## CameraTilt `1.0.0` — The picture leans into the turns of a follow camera's target: by `CameraTilt.DegreesPerTurnRate` for each degree a second its heading turns, at most...
+- `DegreesPerTurnRate { get; init; } -> float` — Degrees of lean for each degree a second of turning; negative: to the outside.
+- `Ease { get; init; } -> TimeSpan` — How long a change takes, in whole milliseconds: after about this time it has arrived, softly at both ends.
+- `MostDegrees { get; init; } -> float` — Never more than this, in degrees.
+
 ## CameraTransitionOverride `0.2.17` — How the game moves into a locked stock mode.
 enum: None, BlinkLerpSpeed, CameraTransitionLerpSpeed
+
+## CameraTurn `1.0.0` — A soft extra turn of a `CameraRotationMode.FreeOrbit` follow camera (`CameraProfile.Turn`): the view is the player's own, turned this much further.
+- `DegreesPerSecond { get; init; } -> float` — The fastest it turns, both angles together, in degrees a second: 5 to 90.
+- `PitchDegrees { get; init; } -> float` — Up, about the view's right, in degrees: -170 to 170 (before 1.0.4: -85 to 85).
+- `RestsFor { get; init; } -> TimeSpan` — How long the player has to leave the view alone before it turns, in whole milliseconds: 0 to 5 s.
+- `WhileLooking { get; init; } -> float` — The share of `CameraTurn.DegreesPerSecond` at which it goes on while the player turns the view and until...
+- `YawDegrees { get; init; } -> float` — To the right, about the world's up, in degrees: -180 to 180.
 
 ## CameraUpdateTiming `0.2.17` — What `Camera.Update` does with the lease's clock.
 enum: Preserve, Restart
@@ -170,9 +241,16 @@ enum: Preserve, Restart
 - `FarPlane { get; init; } -> float` — The distance of the far clipping plane in front of the camera, in metres.
 - `FieldOfViewDegrees { get; init; } -> float` — The frame's vertical field of view, in degrees.
 - `Frame { get; init; } -> ulong` — Counts the frames this was taken from.
+- `HeldCloserMetres { get; init; } -> float` `1.0.0` — How many metres nearer than its profile asks terrain or a building held a `CameraCollisionPolicy.Closer` camera in...
+- `KickMetres { get; init; } -> Vector3` `1.0.0` — What `Camera.Kick` adds to the camera's place in this frame, in metres in the camera's own axes (+X, +Y up, +Z forward).
 - `NearPlane { get; init; } -> float` — The distance of the near clipping plane in front of the camera, in metres.
 - `PickRay(Vector2 pixel, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraPickRay?` `0.2.63` — The world ray through a pixel of this frame's logical perspective view, the inverse of `CameraVisualSnapshot.Project`.
 - `Pose { get; init; } -> CameraPose` — Where the drawn camera was and where it looked.
 - `Project(WorldPosition point, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraProjection` — Where `point` appears in this frame's logical view, without jitter or lens distortion.
 - `SessionGeneration { get; init; } -> uint` — The client world it belongs to.
 - `TargetSampleStep { get; init; } -> ulong` — The client step whose positions the frame's camera was built from.
+- `TargetSpeed { get; init; } -> float` `1.0.0` — How fast the target of its follow profile moves in this frame, as the camera sees it: metres a second, all three...
+- `TargetTurnRate { get; init; } -> float` `1.0.0` — How fast the heading of that target turns in this frame, as the camera sees it: degrees a second, smoothed over...
+- `TiltDegrees { get; init; } -> float` `1.0.0` — How far `CameraProfile.Tilt` leans the picture in this frame, in degrees, with the sign of...
+- `TurnPitchDegrees { get; init; } -> float` `1.0.0` — How far `CameraProfile.Turn` has turned the view up in this frame, in degrees (negative: down); 0: not at all.
+- `TurnYawDegrees { get; init; } -> float` `1.0.0` — How far `CameraProfile.Turn` has turned the view to the right in this frame, in degrees (-180 to 180; negative: to...

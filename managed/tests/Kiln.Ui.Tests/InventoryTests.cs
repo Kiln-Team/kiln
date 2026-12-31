@@ -177,6 +177,20 @@ public sealed unsafe class InventoryTests : IDisposable
         Assert.Equal(HudScreen.StorageChest, c.Screen.Hud);
     }
 
+    [Theory]
+    [InlineData("Pad:LS", false)]
+    [InlineData("Pad:LS+Y", true)]
+    [InlineData("Pad:LS+Y", false)]
+    public void EquipmentChecksBothStickAndFullChordEvenWhenNotTaken(string binding, bool take)
+    {
+        var launch = KeyChord.Parse("Pad:LS+Y");
+        using var reg = Ui.Inventory.OnClick(new SlotClickOptions { Pad = KeyChord.Parse(binding), Take = take }, _ => { });
+        Assert.True(UiInventoryBridge.HasSlotBinding(launch));
+        Assert.False(UiInventoryBridge.HasSlotBinding(KeyChord.Parse("Pad:RS+X")));
+        reg.Dispose();
+        Assert.False(UiInventoryBridge.HasSlotBinding(launch));
+    }
+
     [Fact]
     public void Worker_pad_polls_do_not_run_slot_click_handlers()
     {
@@ -219,6 +233,40 @@ public sealed unsafe class InventoryTests : IDisposable
         Assert.Equal((ItemRarity.Epic, 12, new EntityId(950)), (c.Rarity!.Value, c.Level, c.Slot.ServerEntity));
         Deliver(FakeInventory.Subscribed[0].User, 1, 0, Slot(0xAA, 900));  // no ItemValues: an older core
         Assert.Equal(((ItemRarity?)null, 0), (got[1].Rarity, got[1].Level));
+    }
+
+    [Fact]
+    public void Pointed_changes_on_enter_move_item_change_and_leave_but_not_redraw()
+    {
+        var first = UiInventoryBridge.ToVisible(Slot(0xAA, 900));
+        var second = UiInventoryBridge.ToVisible(Slot(0xAA, 900, index: 3));
+        var updates = new List<VisibleSlot?>();
+        var watch = new PointedChange(updates.Add);
+        watch.Update(null);
+        watch.Update(first);
+        watch.Update(first with { Occurrence = 42, OuterUi = null });
+        watch.Update(second);
+        watch.Update(second with { Item = new ItemId(0xBB) });
+        watch.Update(null);
+        watch.Update(null);
+        Assert.Equal(4, updates.Count);
+        Assert.Equal(second, updates[1]);
+        Assert.Null(updates[^1]);
+    }
+
+    [Fact]
+    public void Sign_fits_inside_each_slot_corner()
+    {
+        var box = new UiRect(20, 40, 80, 100);
+        foreach (var corner in Enum.GetValues<SlotCorner>())
+        {
+            var r = SlotSigns.Rect(box, corner);
+            Assert.InRange(r.X, 21, 99 - r.Width);
+            Assert.InRange(r.Y, 41, 139 - r.Height);
+            Assert.Equal(r.Width, r.Height);
+            Assert.Equal(corner is SlotCorner.TopLeft or SlotCorner.BottomLeft, r.X < 60);
+            Assert.Equal(corner is SlotCorner.TopLeft or SlotCorner.TopRight, r.Y < 90);
+        }
     }
 
     [Fact]
@@ -316,6 +364,24 @@ public sealed unsafe class InventoryTests : IDisposable
         finally { HostAccess.Current = previous; }
         mod.Retire();
         Assert.Contains(500UL, FakeInventory.Unsubscribed);
+    }
+
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its dead
+    // instance's Mark and MarkWhen are refused exactly as before ("the mod is unloading"); with no mod on its thread they used
+    // to act as Kiln's own: now they mark nothing and throw nothing. Unmark and ClearMarks throw nothing in any shape.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_marks_nothing_and_clears_nothing_of_kiln()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("inventory-late", "Late", "1.0.0", Path.GetTempPath()), 73, Path.GetTempPath());
+        var kilnOwn = new SlotMark(Color.Green);
+        Ui.Inventory.Mark(new EntityId(911), kilnOwn);   // Kiln's own (no mod)
+        int Marks() => UiInventoryBridge.ByItem().Count;
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Inventory.Mark(new EntityId(910), new SlotMark(Color.Red)), Marks);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Inventory.MarkWhen(_ => new SlotMark(Color.Red)), () => UiInventoryBridge.RuleCount);
+        UiLateExact.ThrowsNothing(mod, () => Ui.Inventory.Unmark(new EntityId(911)), Marks);
+        UiLateExact.ThrowsNothing(mod, () => Ui.Inventory.ClearMarks(), Marks);
+        Assert.Equal(kilnOwn, Ui.Inventory.MarkOf(new EntityId(911)));
+        Ui.Inventory.ClearMarks();
     }
 
     [Fact]

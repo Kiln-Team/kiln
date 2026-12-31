@@ -8,21 +8,27 @@ Two Windows client features from 0.2.0-dev.33.3 that add no new I/O call for mod
 - **`ui.pad_rumble.usb`** and **`ui.pad_touch`**: a DualSense or DualSense Edge plugged in by USB (which the game reads
   through DirectInput) rumbles with `PadRumble`, and its touchpad reaches client mods through `PadInput.Touchpad` and
   `PadInput.OnTouchpad`.
+- **`ui.pad_input.dinput`** (since 1.0.0): the buttons, sticks and triggers of a wired DualSense, for Kiln's screens, the
+  Keys page, `Pad:` bindings, `KeyInput` and `PadInput`.
+- **`ui.pad_triggers.usb`** and **`ui.pad_triggers.game`** (since 1.0.0): a mod's effects on the adaptive triggers of a wired
+  DualSense, and the effect that the game requests for them (`PadTriggers`).
 
 Mod-facing guide with examples: [../modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md).
 
 > **Evidence.** Host tests use fake files and HID reports. The checks also include managed tests and a
 > read-only study of client 27234833. The disk container became the default in 0.2.0-dev.33.20.
-> The DualSense report bytes still need confirmation with a real controller.
+> The touchpad bytes of the DualSense report still need confirmation with a real controller.
 
 | Layer | Where |
 |---|---|
 | Disk container | `native/services/assets/container_disk.h` (portable rules), `container_disk_win.cpp` (the file), `store.cpp` (publication), `assets.cpp` (admission), `hooks.cpp` (the game's open), `ioring_gate.h` (the setting) |
 | DualSense | `native/services/ui/dualsense.h` (reports, slots, touch feed, manager; portable), `dualsense.cpp` (Windows HID transport, table glue), `rumble.cpp` (routing), `input.cpp` (device changes, the active slot) |
-| C table | `native/core/abi/services/kiln_ui_input.h`: `touch_status`, `touch_read`, `KilnUiRumbleState.backend/slot` (appended) |
-| Managed | `Kiln.Ui`: `PadBackend`, `PadRumbleState.Backend/Reason`, `PadInput.Touchpad`, `PadInput.OnTouchpad`, `TouchContact`, `PadTouch`, `TouchpadStatus` |
-| TestKit | `KilnHarness.Input.PlugDualSense`, `Touch`, `UnplugDualSense` |
-| Tests | `native/services/assets/tests/` (`test_container_disk`, `test_store`, `test_ioring_gate`), `native/services/ui/tests/dualsense_test.sh`, `Kiln.Ui.Tests` (`PadTouch*`, `PadRumble*`), `Kiln.TestKit.Tests` (`PadTouchKit*`), `Kiln.Contract.Tests` (`AssetsDisk*`) |
+| DualSense input | `native/services/ui/dinput_pad.h` (mapping, what the game may see, a reader's memory; portable), `dinput_pad.cpp` (the hook), `input.cpp` (the slots, shared with XInput), `sigdb/symbols/client.d/client-dinput-pad.json` |
+| Adaptive triggers | `native/services/ui/trigger_mix.h` (a mod's effects and which one plays; portable), `dualsense.h` and `rumble.cpp` (the report), `game_triggers.h` (the game's requests; portable), `game_triggers.cpp` (the tap), `sigdb/symbols/client.d/client-adaptive-triggers.json` |
+| C table | `native/core/abi/services/kiln_ui_input.h`: `touch_status`, `touch_read`, `KilnUiRumbleState.backend/slot`, `trigger_play` to `game_trigger_read` (appended) |
+| Managed | `Kiln.Ui`: `PadBackend`, `PadRumbleState.Backend/Reason`, `PadInput.Touchpad`, `PadInput.OnTouchpad`, `TouchContact`, `PadTouch`, `TouchpadStatus`, `PadTriggers` |
+| TestKit | `KilnHarness.Input.PlugDualSense`, `SetDualSense`, `Touch`, `UnplugDualSense`, `SetGameTrigger` |
+| Tests | `native/services/assets/tests/` (`test_container_disk`, `test_store`, `test_ioring_gate`), `native/services/ui/tests/dualsense_test.sh`, `Kiln.Ui.Tests` (`PadTouch*`, `PadRumble*`, `PadTriggers*`), `Kiln.TestKit.Tests` (`PadTouchKit*`, `PadTriggersKit*`), `Kiln.Contract.Tests` (`AssetsDisk*`) |
 
 ## The disk container (`assets.disk_container`)
 
@@ -33,7 +39,7 @@ their capability (`assets.content`). With the disk container on, kiln.assets wri
 file. The game reads those ranges through its I/O ring. A mod that wants to know can ask `Capabilities.Is("assets.disk_container")`.
 
 The disk container requires a Windows 11 game client with a working I/O ring, including when you host a world.
-A dedicated server, Windows 10, Wine/Proton or `--disable-ioring` uses the memory queue for every setting below.
+A dedicated server, Windows 10, Wine/Proton or `--disable-ioring` uses [Kiln's answers](assets.md#where-a-mods-blobs-are-10) for every setting below.
 
 ### The setting (operators)
 
@@ -44,14 +50,14 @@ The table assumes a working ring and successful file setup.
 |---|---|---|
 | `"auto"` (default) | kept | from Kiln's file since 0.2.0-dev.33.20 |
 | `"disk"` (since 0.2.0-dev.33.3) | kept | from Kiln's file |
-| `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from memory |
+| `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from Kiln's answers ([where they are](assets.md#where-a-mods-blobs-are-10)) |
 | `"on"`, `"1"`, `"true"` | never hidden | files Kiln serves for mods may not load |
 
 Since 0.2.0-dev.33.20 `"auto"` requests the same file as `"disk"`. Kiln leaves your settings file unchanged.
 If Kiln cannot prepare that file, it uses the [earlier automatic rules](assets.md#the-games-io-ring-020-dev3237).
 It switches to memory when a mod needs files or is new or updated. Otherwise the game keeps the ring without
-Kiln's file. Check the `I/O ring decision` line in kiln.log for the reason. To force memory, use `"off"` and
-restart. Stretched or repeated terrain textures have also been seen with the ring on. Their cause remains open.
+Kiln's file. Check the `I/O ring decision` line in kiln.log for the reason. To force memory, set
+`"assets": {"ioRing": "off", "blobs": "memory"}` and restart. Stretched or repeated terrain textures have also been seen with the ring on. Their cause remains open.
 
 ### Publication, refusal and ownership
 
@@ -94,7 +100,7 @@ Read statically in client 27234833:
 - The ring then sets bypass I/O (`0xf64df8`) and creates the ring (`0xf64f5c`).
 
 A Windows 11 check needs to show the game opening the file and reading content added after the open.
-Proton uses the memory queue.
+Proton uses Kiln's answers.
 
 ## The wired DualSense (`ui.pad_rumble.usb`, `ui.pad_touch`)
 
@@ -106,8 +112,10 @@ Proton uses the memory queue.
   input and 48-byte output reports. A matching USB parent is required before a descriptor query. Kiln checks
   the gamepad usage, IDs and both lengths again on the shared handle. It opens the controller without exclusivity, so it stays the game's DirectInput
   controller.
-- **What Kiln writes.** Only the rumble output report 0x02: flags 0x03 and 0x04, the two motor bytes, every other byte
-  zero. The report that stops the motors has no flags either: with them on, the controller ignores haptic audio.
+- **What Kiln writes.** Only the output report 0x02: flags 0x03 and 0x04 and the two motor bytes, the trigger bytes while Kiln
+  has an effect or a release for them (below), every other byte zero. When both motors are 0, the motor flags are 0 too: the
+  motors stop, and the controller can play haptic audio again (since 1.0.0). A controller whose motors and triggers Kiln never
+  used gets nothing, also not at the game's exit or after a crash (since 1.0.0).
 - **What Kiln reads.** Only input report 0x01.
 - **Never opened or written:**
   - a DualSense over Bluetooth (report 0x31 would switch the controller's mode);
@@ -116,11 +124,12 @@ Proton uses the memory queue.
 
 ### Backend readiness
 
-- **Start.** The backend starts at the first rumble or touch call (`PadRumble.Play`, `PadRumble.State`,
-  `PadInput.Touchpad`, `PadInput.OnTouchpad`). It needs the game window to be up; until then it is asked again at the next
-  call.
-- **Unavailable.** If Windows' HID libraries cannot be loaded, both rows are UNAVAILABLE with the reason, and XInput
-  rumble works as before. Under Wine/Proton both rows are UNAVAILABLE (service-missing) from the start: Kiln loads no
+- **Start.** The backend starts at the first rumble, trigger or touch call (`PadRumble.Play`, `PadRumble.State`,
+  `PadTriggers.Set`, `PadTriggers.State`, `PadInput.Touchpad`, `PadInput.OnTouchpad`), or once the game reads a DualSense (since 1.0.0). It needs the game window
+  to be up; until then it is asked again at the next call.
+- **Unavailable.** If Windows' HID libraries cannot be loaded, all three rows (`ui.pad_rumble.usb`, `ui.pad_triggers.usb`,
+  `ui.pad_touch`) are UNAVAILABLE with the reason, and XInput
+  rumble works as before. Under Wine/Proton they are UNAVAILABLE (service-missing) from the start: Kiln loads no
   HID library, starts no scan and opens no controller, so Linux players keep the game's own controller handling.
 - **Scanning.** Once started, Kiln looks for controllers every second and at each device change. It opens a controller
   after a successful query only, and a controller that failed is retried after 5 s. A device listing that fails is not
@@ -175,6 +184,34 @@ unplugged controller may already be unreachable. Crash cleanup is best effort an
 
 No report is ever sent to a controller Kiln does not serve.
 
+### Adaptive triggers (`ui.pad_triggers.usb`, since 1.0.0)
+
+- **The effects.** `PadTriggers.Set` takes resistance (mode 0x21), weapon (0x25) or vibration (0x26), in the 10 zones and 8
+  steps of the controller. A weapon effect takes two ordered zones. Kiln warns once and still sends it if either zone
+  lies outside 2 through 8. A vibration takes 1 to 255 Hz.
+- **The newest wins.** For each trigger the newest effect that has not ended plays. Two effects are never mixed.
+- **One report.** Motors and triggers go out in the same report. The bit of a trigger is set only while it has an effect or its
+  release is due, so a rumble leaves the triggers alone, and a trigger effect leaves the motors running.
+- **Released.** A world change ends the old world's effects, including those waiting for a controller.
+  Kiln sends mode 0x05 (off) when the last effect on a trigger ends, on focus loss, when the window closes, when
+  the slot moves or is left to Steam or XInput, at the exit and, as one try, at a crash. A release that fails is sent
+  again by the scans until it arrives, also when the controller comes back at another slot.
+- **An effect that fails.** Kiln schedules a retry within a second, even if only a held trigger effect remains.
+  `State` shows the last confirmed mixer output. `TryGet` reads a live request even if the controller is missing.
+- **XInput.** XInput has no adaptive triggers. A trigger effect makes no `XInputSetState` call.
+
+### The trigger effect that the game requests (`ui.pad_triggers.game`, since 1.0.0)
+
+In each step of the client world the game requests one of 16 effects for the local player, from a function that does nothing
+on PC. Kiln reads the effect and the player's setting just before that call (the tap `ui.adaptiveTriggers.picked`,
+`sigdb/symbols/client.d/client-adaptive-triggers.json`). It plays none of them.
+
+- **Only while somebody listens.** The tap goes in with the first `PadTriggers.OnGameEffect` and comes out one frame after the
+  last listener went.
+- **The end.** The effect becomes 0 at a world change, after two steps without a request, or after 250 ms without a step.
+- **Mouse and keyboard.** The game requests an effect only while the player's last input came from a controller. Otherwise the effect is 0.
+- **When it is off.** On a game build where the place is not found, only this feature is off. Setting effects still works.
+
 ### The touchpad
 
 - **Coordinates.** `X` runs from 0 at the pad's left edge to 1 at its right edge, from the report's 12-bit value
@@ -204,6 +241,11 @@ No report is ever sent to a controller Kiln does not serve.
 
 ### The C table (`kiln_ui_input.h`, appended)
 
+- **`trigger_play(owner, const KilnUiTrigger*, handle*)`**, **`trigger_stop(handle)`**, **`trigger_stop_owner(owner)`** and
+  **`trigger_state(controller, KilnUiTriggerState*)`** (since 1.0.0) set and read the effects on the adaptive triggers.
+- **`trigger_get(handle, KilnUiTrigger*)`** (since 1.0.0) reads a live request with its resolved controller slot.
+- **`game_trigger_listen(owner, handle*)`**, **`game_trigger_unlisten(handle)`** and **`game_trigger_read(after, out, item_size,
+  cap, written)`** (since 1.0.0) give the changes of the effect that the game requests. The last change is the last known state.
 - **`touch_status(controller, KilnUiTouchStatus*)`** gives the slot's backend, its `KILN_UI_PAD_SLOT_*`, the contacts per
   sample (1, or 0 when not served) and the samples published so far.
 - **`touch_read(after, out, item_size, cap, written)`** copies the samples after `after`, oldest first. `seq` rises
@@ -213,20 +255,67 @@ No report is ever sent to a controller Kiln does not serve.
 
 Readers check `header.size` against each slot they call.
 
+## A wired DualSense's input (`ui.pad_input.dinput`)
+
+The game reads a DualSense through DirectInput, so Kiln's XInput hooks never see it. Kiln hooks the one place where the
+game reads its DirectInput pads, right after `GetDeviceState`, and hands the state to the code behind the XInput hooks.
+
+- **What it serves.** A DualSense (054C:0CE6) by USB. The DualShock 4, the DualSense Edge and Bluetooth are left as they
+  are.
+- **Buttons.** Cross, Circle, Square, Triangle are A, B, X, Y. L1, R1, L2, R2, L3, R3 are LB, RB, LT, RT, LS, RS. Create
+  is Back and Options is Start. The sticks and triggers have XInput's ranges, and Kiln's screens use XInput's dead zones.
+- **What the game gets.** Its own state, unchanged, unless Kiln has the input or a mod kept a button.
+- **Slots.** The slot of the rules above, whether or not the motors could be opened. Where Kiln runs no scan (Wine and
+  Proton, or no HID library), it is the lowest slot without an XInput controller. An XInput controller that comes to the
+  slot takes it at its first good poll. A failed XInput poll leaves the DualSense's slot alone.
+- **Wine and Proton.** Not tried. In Wine's source DirectInput answers the two questions Kiln asks the pad (its ids and
+  its path), so its buttons should arrive there. The path does not name Bluetooth there, so a DualSense over Bluetooth may
+  count as well.
+- **Steam Input.** While the DualSense is left to Steam, Kiln counts none of its presses. The game still reads an idle pad
+  while Kiln has the input.
+- **Letting go.** When the pad is lost or its slot changes, everything it held is released there. A button that is down
+  all that time counts again only once it was let go. A button the game did not see go down stays hidden from it until
+  then.
+- **Another window in front.** From the game's code, it reads no controller at all then, XInput or DirectInput. What was
+  held stays held for Kiln until the player comes back. The first DirectInput read then fails, which is such a loss.
+- **A busy mod.** A mod's handler for a press runs while Kiln holds that controller's slot. Another thread that polls the
+  same controller meanwhile waits 5 ms at most. Then the game reads what was decided at the last poll, and a button that
+  went down since waits for the next one. This holds for XInput controllers too.
+- **When it is off.** On a game build where the place is not found, only this feature is off, and kiln.log says so. If the
+  place is there but the hook fails, `ui.pad_input.dinput` is UNAVAILABLE (faulted) with the reason.
+
 ### Evidence
+
+The input's rules have host tests (`dinput_pad_test`) and tests against fake DirectInput and XInput pads in the window
+input harness (`pad-dinput`; `pad-locks` for two threads at one controller). `pad_input_sigdb_test.py` checks the place in a client exe. With
+0.2.0-dev.33.30 and this change, a DualSense was used in the game on Windows (client 27410447): Kiln's menu, the Keys
+page, a `Pad:` binding, unplugged with a button held, two DualSenses, and an Xbox controller that came and went with
+Steam's overlay loaded. Wine and Proton were not tried with a controller.
 
 The report layout follows the public DualSense documentation. The host tests feed fake descriptors and reports:
 
 - device kinds: USB, Edge, Bluetooth, DualShock 4, Xbox, short and unknown devices;
 - slot changes: hotplug, slot moves with zeroing, two pads, a refused open, failed I/O and retry, Steam;
-- touch and lifetime: focus and world resets, shutdown and crash zeroing.
+- touch and lifetime: focus and world resets, shutdown and crash zeroing;
+- triggers: the bytes of each effect, which effect plays, a rumble and a trigger effect together, each release and a release
+  that fails.
+
+The game's requests have host tests (`game_triggers_test`), the whole path with a stand-in core in the window input harness
+(`game-triggers`), and `game_triggers_sigdb_test.py`, which checks the place in a client exe. The place, the effects and the times
+of the requests were seen in the running game (client 27410447) with a debugger, and then with Kiln.
+
+**Seen with a DualSense on USB in the game** (Windows, client 27410447, the native part of this change on 0.2.0-dev.33.33): the
+three trigger effects on L2 and on R2, a rumble of 8 seconds, a rumble together with a trigger effect, the release while
+another window is in front and when the game closes, an effect that comes back after an unplug, and the effects that the game
+requests for a bow and a staff. On 0.2.0-dev.33.35 a C# mod used `PadTriggers` and
+`PadRumble` for the three trigger effects, a rumble together with a resistance, and a resistance on R2 that follows the bow. Its
+effects ended when it was reloaded. For that test, a few helper calls in `PadTriggers` for mods that are unloading were replaced,
+because 0.2.0-dev.33.35 does not have them.
 
 TSan covers the manager, and the Windows build compiles.
 
 **Still to be seen with a real controller on Windows:**
 
-- the motors turning at the report's strengths, and a rumble longer than five seconds playing to its end;
 - haptic audio still playing after a mod's rumble;
 - the click and X following a finger, edge to edge;
-- the Steam Input rule with Steam's overlay;
-- hotplug.
+- the Steam Input rule with Steam's overlay.

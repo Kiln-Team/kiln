@@ -84,8 +84,7 @@ test.describe("deck", () => {
       throw new Error("the add did not end");
     });
     await expect.poll(() => focused(page)).toBe("mouth");
-    await pad(page, "rb");
-    await pad(page, "rb");
+    for (let i = 0; i < 3; i++) await pad(page, "rb");
     await expect(page.locator(".deck-title")).toHaveText("Downloads");
     await expect.poll(() => focused(page)).toBe("file-lantern-glow-1.2.0.zip");
     await pad(page, "a");

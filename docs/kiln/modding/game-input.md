@@ -45,6 +45,26 @@ _repeat = GameInput.Repeat(GameAction.PrimaryAttack, TimeSpan.FromMilliseconds(i
 _watch = GameInput.OnSample((ref GameInputSample s) => _heldMelee = s.HeldKind == ActionKind.Melee);
 ```
 
+## A short press and a long press of one key (since 1.0)
+
+In the air the jump key jumps and opens the glider. To give a short press to one and a long press to the other:
+
+```csharp
+GameInput.TapOrHold(new()
+{
+    Source = [GameAction.Jump, GameAction.Glide],
+    Tap = [GameAction.Jump],
+    Hold = [GameAction.Glide],
+    When = () => InTheAir(),   // your own test: is the player in the air?
+});
+```
+
+`When` is what keeps the jump key normal on the ground. Without it, a jump there waits until the key is let go, and a long
+press does not jump at all. Keep the `IDisposable` that `TapOrHold` returns, to switch it off again. The rules:
+[tap or hold](../services/client-game-input.md#tap-or-hold-since-10). Reading the movement, and replacing it (steering a
+glider, standing still while casting): [movement](../services/client-game-input.md#movement-since-10) and
+[sharing the game's input](../ui.md#sharing-the-games-input-gameinputshare-since-10).
+
 ## A bow that releases itself when fully drawn
 
 ```csharp
@@ -132,7 +152,9 @@ public sealed class Combo : Mod
 
 Read back what you played (since 0.2.0-dev.33.23): `p.IsHeld(action)` is this player's own steps only, from the first
 sample of a step to its up sample. `GameInput.IsHeld(action)` is the game's own sample of the keys, taken before any
-play's input is written, so a play's holds are never in it: `p.IsHeld(action) || GameInput.IsHeld(action)` covers both.
+play's input is written, so a play's holds are never in it: `p.IsHeld(action) || GameInput.IsHeld(action)` is the keys or
+this player, and no other mod. For "is the game getting this action, whoever presses it" ask
+`GameInput.IsHeldInGame(action)` (since 1.0).
 `GameInput.HotbarSlot` is the game's own selection, the number a server reads as `HotbarIndex`: what `SelectSlot`,
 `StepSlot`, the slot keys and the wheel change. Both are cheap, any thread, and never throw.
 

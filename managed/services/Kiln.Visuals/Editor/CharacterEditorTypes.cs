@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Public types and events for CharacterEditor (KILNX037, 0.2.0-dev.33.18).
-using System.Diagnostics.CodeAnalysis;
+// Public types and events for CharacterEditor (0.2.0-dev.33.18).
 
 namespace Kiln;
 
 /// <summary>Which customization screen is open on this client (<see cref="CharacterEditor.CurrentMode"/>). Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// 0.2.0-dev.33.18.</summary>
 public enum CharacterEditorMode
 {
     /// <summary>Neither the character creator nor the barber is open.</summary>
@@ -19,10 +17,8 @@ public enum CharacterEditorMode
     Creation = 2,
 }
 
-/// <summary>Which editor screens show a mod's native tab (<see cref="EditorTab.Modes"/>). Since 0.2.0-dev.33.18
-/// (experimental).</summary>
+/// <summary>Which editor screens show a mod's native tab (<see cref="EditorTab.Modes"/>). Since 0.2.0-dev.33.18.</summary>
 [Flags]
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum CharacterEditorShow
 {
     /// <summary>Show in the main-menu character creator.</summary>
@@ -35,9 +31,7 @@ public enum CharacterEditorShow
     Both = Creation | Barber,
 }
 
-/// <summary>Camera framing the preview uses when the player switches to a mod's native tab. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Camera framing the preview uses when the player switches to a mod's native tab. Since 0.2.0-dev.33.18.</summary>
 public enum CharacterEditorCamera
 {
     /// <summary>Keep the game's default framing (full body).</summary>
@@ -54,8 +48,7 @@ public enum CharacterEditorCamera
 }
 
 /// <summary>Built-in tab bar icon reused from one of the game's customization tabs (also used as fallback while a custom
-/// <see cref="EditorTab.IconImage"/> uploads). Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <see cref="EditorTab.IconImage"/> uploads). Since 0.2.0-dev.33.18.</summary>
 public enum CharacterEditorTabIcon
 {
     /// <summary>Body / preset tab icon.</summary>
@@ -83,8 +76,7 @@ public enum CharacterEditorTabIcon
 internal enum EditorTabPlaceKind : uint { First = 1, Last, Before, After }
 
 /// <summary>Identifies a game tab such as <see cref="Body"/> or a mod tab created with <see cref="Mod"/>.
-/// Since 0.2.0-dev.33.43 (mod API 0.2.83, experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 public sealed class EditorTabRef : IEquatable<EditorTabRef>
 {
     private EditorTabRef(CharacterEditorTabIcon? gameTab, string? modId, string? tabId)
@@ -188,8 +180,7 @@ public sealed class EditorTabRef : IEquatable<EditorTabRef>
 }
 
 /// <summary>A requested position for a custom <see cref="EditorTab"/> in the creator or barber tab bar
-/// (<see cref="EditorTab.Place"/>). Since 0.2.0-dev.33.43 (mod API 0.2.83, experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// (<see cref="EditorTab.Place"/>). Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
 {
     private EditorTabPlace(EditorTabPlaceKind kind, EditorTabRef? target)
@@ -245,8 +236,7 @@ public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
 }
 
 /// <summary>The result of <see cref="CharacterEditor.HideTabs"/>. Dispose to release this request.
-/// Unloading the mod releases all its requests. Mod API 0.2.85 (experimental). Since 0.2.0-dev.33.45.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// Unloading the mod releases all its requests. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
 public sealed class EditorTabHideResult : IKilnResult, IDisposable
 {
     private Action? _release;
@@ -287,9 +277,7 @@ public sealed class EditorTabHideResult : IKilnResult, IDisposable
 }
 
 /// <summary>An RGBA8 bitmap drawn on a tile (<see cref="EditorTile.Image"/>) or custom tab button
-/// (<see cref="EditorTab.IconImage"/>) inside the native character editor. Immutable. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// (<see cref="EditorTab.IconImage"/>) inside the native character editor. Immutable. Since 0.2.0-dev.33.18.</summary>
 public sealed class EditorImage
 {
     private readonly byte[] _rgba8;
@@ -364,10 +352,9 @@ public sealed class EditorImage
     public override string ToString() => DisplayName;
 }
 
-/// <summary>One colour swatch inside an <see cref="EditorSwatchesRow"/>. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>One colour swatch inside an <see cref="EditorSwatchesRow"/>. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Color">The swatch's colour.</param>
 /// <param name="Label">An optional caption; null for none.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSwatch(Color Color, string? Label = null)
 {
     /// <summary>Short description, never empty.</summary>
@@ -376,39 +363,36 @@ public sealed record EditorSwatch(Color Color, string? Label = null)
 
 /// <summary>One visual tile inside an <see cref="EditorTilesRow"/>. Draws <see cref="Image"/> when supplied and ready,
 /// otherwise fills with <see cref="Color"/> (or a neutral tile plate), with optional <see cref="Label"/>. Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
+/// 0.2.0-dev.33.18.</summary>
 /// <param name="Label">The caption under the tile; empty for none.</param>
 /// <param name="Color">The fill colour while no image is drawn; null for the neutral tile plate.</param>
 /// <param name="Image">The picture drawn on the tile once uploaded; null for none.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTile(string Label, Color? Color = null, EditorImage? Image = null)
 {
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(Label) ? (Image?.DisplayName ?? Color?.ToString() ?? "Tile") : Label;
 }
 
-/// <summary>Base class for native rows drawn inside an <see cref="EditorTab"/>. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>Base class for native rows drawn inside an <see cref="EditorTab"/>. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside or above the row's control.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public abstract record EditorRow(string Id, string Label, bool Disabled = false)
 {
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(Label) ? (string.IsNullOrWhiteSpace(Id) ? GetType().Name : Id) : Label;
 }
 
-/// <summary>A native text header or informational label row. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>A native text header or informational label row. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Text">The text drawn (also the row's <see cref="EditorRow.Label"/>).</param>
 /// <param name="Color">The text colour; null for the game's white.</param>
 /// <param name="Small">Draws the text in the smaller font.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorLabelRow(string Id, string Text, Color? Color = null, bool Small = false)
     : EditorRow(Id, Text, Disabled: false);
 
 /// <summary>A grid of clickable colour swatches drawn with native UI rectangles; <c>Columns</c> is clamped to 1..16. Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
+/// 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text above the grid.</param>
 /// <param name="Swatches">The swatches, in grid order.</param>
@@ -416,7 +400,6 @@ public sealed record EditorLabelRow(string Id, string Text, Color? Color = null,
 /// <param name="Columns">Swatches per line (1..16).</param>
 /// <param name="OnSelect">Called with the index of the swatch the player clicks; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSwatchesRow(
     string Id,
     string Label,
@@ -427,7 +410,7 @@ public sealed record EditorSwatchesRow(
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
 /// <summary>A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); <c>Columns</c> is
-/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 UI units) to 0.4..6.0. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 UI units) to 0.4..6.0. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text above the grid.</param>
 /// <param name="Tiles">The tiles, in grid order.</param>
@@ -436,7 +419,6 @@ public sealed record EditorSwatchesRow(
 /// <param name="TileAspect">The tile height, 1 = 72 UI units (0.4..6.0).</param>
 /// <param name="OnSelect">Called with the index of the tile the player clicks; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTilesRow(
     string Id,
     string Label,
@@ -452,7 +434,7 @@ public sealed record EditorTilesRow(
 }
 
 /// <summary>A slider with a clickable track, optional dragging and decrement/increment buttons. Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
+/// 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the slider.</param>
 /// <param name="Min">The lowest value.</param>
@@ -462,7 +444,6 @@ public sealed record EditorTilesRow(
 /// <param name="Color">The colour of the filled track; null for the game's gold.</param>
 /// <param name="OnChange">Called with the new value when the player moves the slider; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSliderRow(
     string Id,
     string Label,
@@ -479,14 +460,13 @@ public sealed record EditorSliderRow(
 }
 
 /// <summary>A selector that advances one value per click and wraps to the first. Since 0.2.0-dev.33.43
-/// (mod API 0.2.83, experimental).</summary>
+/// (mod API 0.2.83).</summary>
 /// <param name="Id">Stable id unique within the tab.</param>
 /// <param name="Label">Text on the left of the selector.</param>
 /// <param name="Choices">One or more nonempty labels in selection order. A single value is read-only.</param>
 /// <param name="SelectedIndex">Zero-based index of the displayed value.</param>
 /// <param name="OnSelect">Receives the next index. Keep it when setting the tab again.</param>
 /// <param name="Disabled">Dim the row and ignore clicks.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorChoiceRow(
     string Id,
     string Label,
@@ -499,13 +479,12 @@ public sealed record EditorChoiceRow(
     public bool Small { get; init; }
 }
 
-/// <summary>A native switch. Click anywhere on the row to change its value. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>A native switch. Click anywhere on the row to change its value. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the toggle.</param>
 /// <param name="Checked">Whether the toggle is drawn ON.</param>
 /// <param name="OnToggle">Called with the new state when the player clicks the toggle; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorToggleRow(
     string Id,
     string Label,
@@ -517,13 +496,12 @@ public sealed record EditorToggleRow(
     public bool Small { get; init; }
 }
 
-/// <summary>A clickable native action button row. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>A clickable native action button row. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The button's text.</param>
 /// <param name="OnClick">Called when the player clicks the button; null for none.</param>
 /// <param name="Color">The button's background colour; null for the game's own.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorButtonRow(
     string Id,
     string Label,
@@ -535,8 +513,7 @@ public sealed record EditorButtonRow(
     public bool Small { get; init; }
 }
 
-/// <summary>A native customization tab added to the game's character creator and/or barber tab bar. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
+/// <summary>A native customization tab added to the game's character creator and/or barber tab bar. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The tab's id, unique within the mod: <see cref="CharacterEditor.SetTab"/> with the same id updates the tab in
 /// place.</param>
 /// <param name="Title">The tab's title.</param>
@@ -546,7 +523,6 @@ public sealed record EditorButtonRow(
 /// <param name="Icon">The game's tab icon shown on the tab button (also while <paramref name="IconImage"/> uploads).</param>
 /// <param name="IconImage">A picture of the mod's own for the tab button; null for <paramref name="Icon"/>.</param>
 /// <param name="Camera">How the preview is framed while the tab is selected.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTab(
     string Id,
     string Title,
@@ -566,17 +542,17 @@ public sealed record EditorTab(
     public string DisplayName => string.IsNullOrWhiteSpace(Title) ? (string.IsNullOrWhiteSpace(Id) ? "Tab" : Id) : Title;
 }
 
-/// <summary>Raised on the client when the character creator or the in-game barber opens. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Raised on the client when the character creator or the in-game barber opens. Since 0.2.0-dev.33.18.</summary>
 public sealed class CharacterEditorOpenedEvent : KilnEvent
 {
-    internal CharacterEditorOpenedEvent(CharacterEditorMode mode, CharacterKey character, string name, CharacterLook look)
+    internal CharacterEditorOpenedEvent(CharacterEditorMode mode, CharacterKey character, string name, CharacterLook look,
+        string? openedBy = null)
     {
         Mode = mode;
         Character = character;
         Name = name;
         Look = look;
+        OpenedBy = openedBy;
     }
 
     /// <summary>Which customization screen opened (<see cref="CharacterEditorMode.Creation"/> or
@@ -593,14 +569,18 @@ public sealed class CharacterEditorOpenedEvent : KilnEvent
     /// <summary>The initial character look when the editor opened.</summary>
     public CharacterLook Look { get; }
 
+    /// <summary>The id of the mod that opened the barber screen with <see cref="CharacterEditor.Open(CancellationToken)"/>, or
+    /// on the server with <see cref="CharacterEditor.Open(EntityId, CancellationToken)"/>; null when the player opened it
+    /// at the barber, and in <see cref="CharacterEditorMode.Creation"/>. Since 1.0.</summary>
+    public string? OpenedBy { get; }
+
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => $"{Mode} opened: {Look.DisplayName}";
 }
 
 /// <summary>Raised on the client after the player presses Reset at the barber and Kiln restores the draft.
 /// A handler can update its tab, set a new draft or change its preview. The creator has no such Reset.
-/// Since 0.2.0-dev.33.43 (mod API 0.2.83, experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 public sealed class CharacterEditorDraftResetEvent : KilnEvent
 {
     internal CharacterEditorDraftResetEvent(CharacterEditorMode mode, CharacterLook look)
@@ -622,17 +602,18 @@ public sealed class CharacterEditorDraftResetEvent : KilnEvent
 /// <summary>Raised on the client when the character creator or the in-game barber closes (either finished/applied or
 /// cancelled). Any draft preview set via <see cref="CharacterEditor.SetPreview(CharacterLook?)"/> is already cleared when
 /// this event runs. Does not duplicate <see cref="CharacterLookChangingEvent"/> or <see cref="CharacterLookChangedEvent"/>.
-/// Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// Since 0.2.0-dev.33.18.</summary>
 public sealed class CharacterEditorFinishedEvent : KilnEvent
 {
-    internal CharacterEditorFinishedEvent(CharacterEditorMode mode, bool applied, CharacterKey character, string name, CharacterLook look)
+    internal CharacterEditorFinishedEvent(CharacterEditorMode mode, bool applied, CharacterKey character, string name, CharacterLook look,
+        string? openedBy = null)
     {
         Mode = mode;
         Applied = applied;
         Character = character;
         Name = name;
         Look = look;
+        OpenedBy = openedBy;
     }
 
     /// <summary>Which customization screen closed.</summary>
@@ -652,20 +633,24 @@ public sealed class CharacterEditorFinishedEvent : KilnEvent
     /// <summary>The character's look at the moment the screen closed (including any staged mod look overlay).</summary>
     public CharacterLook Look { get; }
 
+    /// <summary>The id of the mod that opened the barber screen with <see cref="CharacterEditor.Open(CancellationToken)"/>, or
+    /// on the server with <see cref="CharacterEditor.Open(EntityId, CancellationToken)"/>; null when the player opened it
+    /// at the barber, and in <see cref="CharacterEditorMode.Creation"/>. Since 1.0.</summary>
+    public string? OpenedBy { get; }
+
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => $"{Mode} {(Applied ? "finished" : "cancelled")}: {Look.DisplayName}";
 }
 
-/// <summary>Raised on the client when the player switches tabs inside the character creator or barber. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Raised on the client when the player switches tabs inside the character creator or barber. Since 0.2.0-dev.33.18.</summary>
 public sealed class CharacterEditorTabChangedEvent : KilnEvent
 {
-    internal CharacterEditorTabChangedEvent(CharacterEditorMode mode, int tabIndex, string? tabId)
+    internal CharacterEditorTabChangedEvent(CharacterEditorMode mode, int tabIndex, string? tabId, string? openedBy = null)
     {
         Mode = mode;
         TabIndex = tabIndex;
         TabId = tabId;
+        OpenedBy = openedBy;
     }
 
     /// <summary>Which customization screen is open.</summary>
@@ -676,6 +661,10 @@ public sealed class CharacterEditorTabChangedEvent : KilnEvent
 
     /// <summary>The mod's <see cref="EditorTab.Id"/> when a custom tab is active; null for vanilla tabs.</summary>
     public string? TabId { get; }
+
+    /// <summary>The id of the mod that opened the barber screen. Null in the creator or when the player visited
+    /// the barber. Since 1.0.</summary>
+    public string? OpenedBy { get; }
 
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => TabId is not null ? $"{Mode} tab '{TabId}'" : $"{Mode} tab #{TabIndex}";

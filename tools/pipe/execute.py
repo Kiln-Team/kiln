@@ -477,7 +477,7 @@ class Task:
 
 class Engine:
     def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, anew=(), keep_going=False, say=print, estimate=None,
-                 far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None):
+                 far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None, preflight=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
@@ -490,6 +490,7 @@ class Engine:
         self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
         self.lists = {}          # {step: file}: what it took in when the release was made (cold.lists, --same-bytes)
         self.grows = grows       # a build still makes the input folders (stages.Growing), or None
+        self.preflight = preflight  # order only: the gate and its fetch run first, without changing the keys of shared builds
         self.all_cores = cores
         self.cores = early_cores or cores if grows else cores   # so many while it is at it
         self.asked = 0.0         # when it was last looked at
@@ -744,7 +745,13 @@ class Engine:
     def _look_at(self, t):
         """A step that waits: must it be left out, does it need no run? True if that ended it; else it may be ready."""
         s = t.step
-        bad = [d for d in s.deps if self.tasks[d].state == "skipped" or (self.tasks[d].state == "done" and not self._passed(self.tasks[d]))]
+        deps = s.deps
+        if self.preflight and s.name != self.preflight and s.kind != "fetch":
+            gate = self.tasks[self.preflight]
+            if gate.state not in ("done", "skipped"):
+                return False
+            deps = [*deps, self.preflight]
+        bad = [d for d in deps if self.tasks[d].state == "skipped" or (self.tasks[d].state == "done" and not self._passed(self.tasks[d]))]
         if bad:
             if any(self.tasks[d].state == "done" and self.tasks[d].result["verdict"] == "UNSURE" for d in bad):
                 return False  # a person may still accept it

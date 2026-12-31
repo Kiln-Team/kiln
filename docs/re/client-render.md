@@ -224,7 +224,7 @@ Used by kiln.render (`sigdb/symbols/client.d/render.json`, feature `render.camer
   `0x8666e8..0x86672d` and `0x866e44..0x866ebc` -> `0x867e50` -> `0xf7df0` -> `0x12dd40` `"render_renderView"`, then
   stores the projection descriptor and hits `camera/VisualFrameReady` at `0x86740f`), and `EndFrame` (`0x10384e0` ->
   `0x10383f0` -> `0x10149c0` -> `CmdExecute` -> `vkQueuePresentKHR` `0x101563a`). Because `CameraWritten` runs before
-  the client update, using it alone puts overlays one frame behind while moving or turning and uses the fixed input FOV.
+  the client update, its pose predates that frame's movement and its FOV is fixed.
 - **Final-camera overlay alignment:** `kiln.render` (`native/services/ui/render.cpp`) also observes
   `camera/VisualFrameReady` (`camera.rendered_snapshot`) on the live client world's renderer, reading its pose, aspect,
   near, far and vertical FOV and stamping the snapshot with `vk_presents()` before `EndFrame` presents. Inside
@@ -304,6 +304,12 @@ pose/lens; fallback is 65° in radians.
 - `float* perspective_raw(float out[16],float fovY,float aspect,float near,float far)` C `0xf6a050`: RCX/XMM1/
   XMM2/XMM3/stack argument 5, returns out. Computes `1/tan(fovY/2)`; out[5]=vertical scale, out[0]=scale/aspect.
   It and descriptor wrapper `0xf69ae0` are inspection anchors, not qualified arbitrary-thread calls.
+- **Which way is up [dis] [spv]** (client 27410447): that function (there C `0xf8e3d0`) writes out[5] = +cot(fovY/2), so clip
+  y is up. `render/PassBegin` ends in C `0x6a030`, which always records the viewport 0, 0, width, height, 0, 1 (`0x6a640`,
+  command 0) and a scissor of the same size; the executor turns the four unsigned numbers into floats (`0x1047308`), so
+  a height is never negative and clip y = -1 is the top row. The game's scene vertex programs negate y just before
+  `gl_Position`. A pipeline of Kiln's in the game's passes must do the same (kiln#528). In the pipeline description, byte 106
+  is the culling (0 none, 1 front, 2 back), 107 the fill (1 filled) and 108 the front face.
 
 [seen, session 4 joined client] The corrected selection MID gave visible narrow/wide views for 0.698132/1.309
 radians; releasing the request used fresh game output, without saved-lens restoration. **Final acquisition and
@@ -408,8 +414,15 @@ Group3 6, Group4 7. Each render instance carries one; the renderer colours it fr
 - `keen::CursorConfig.highlightHoveredEntity` (+84, a bool in the cursor's data) switches the cursor's hover highlight per
   cursor type.
 - Other tools on this build: Greeneye's Quick Deposit uses group 6 (Group3) and recolours it green by redirecting the
-  group-6 conversion calls; Find and The Worst Map Mod use group 7 (Group4) and recolour it through the converter.
-  Kiln takes groups 4 and 5 and leaves 6 and 7 to them.
+  group-6 conversion calls; Find uses group 7 (Group4) and recolours it through the converter. The Worst Map Mod (1.5.1,
+  `src/chest_glow.inl`) uses 4, 5 and 7: 7 for what it lights, 4 (red, fighting) and 5 (amber, alerted) for its copies of
+  living creatures. It redirects the four conversion calls of Group1 and Group2 and answers its own two colours there while
+  it has any such copy, whatever colour the call was given; it sets the group of each copy again at every pass. A call that
+  is no `E8` when it loads it leaves alone, and then has no colours of its own.
+  The game itself never sets 6 or 7 either. Kiln takes 4 and 5, and since 1.0 also 6 and 7 while it has seen no other tool
+  set them. It watches SetGroups and reads the group bytes of the instances it looks at, while more colours are asked for
+  than 4 and 5 can show, or while one of the four calls of Group1 and Group2 is redirected (looked at with the first outline
+  and every 30 client steps after it). A tool that sets one gets it back at once.
 
 ### Where the group lives and how it is set [static]
 - A model's handle is `keen::ecs::ModelComponent.modelHandle` (u32 = generation << 24 | index) on the entity in the client
@@ -437,10 +450,22 @@ Group3 6, Group4 7. Each render instance carries one; the renderer colours it fr
 ### The palette [static]
 Two render functions (`0x123e80`, `0x13fef0`, the render thread, once per frame each) read the palette from the
 resource (rbx) and convert each colour with `ColorConvert(float4* out, u32 colour)` (`0x125b80`): `mov edx, [rbx+0x4c..0x64];
-call ColorConvert`, then scale by the intensity into the frame's constants (16 bytes per group). Kiln's mid hooks sit on
-the calls for Group1 (`[rbx+0x58]`) and Group2 (`[rbx+0x5c]`) in both functions (`outline/Palette0.Group1` ...
-`outline/Palette1.Group2`) and replace edx with Kiln's colour (pulsed by time) while Kiln uses the group; otherwise the
-game's transparent entry passes. The calls of Group3/Group4 (Quick Deposit's and Find's) are not touched.
+call ColorConvert`, then scale by the intensity into the frame's constants (16 bytes per group). Kiln's mid hooks sit right after
+the calls for Group1 (`[rbx+0x58]`) and Group2 (`[rbx+0x5c]`) in both functions (`outline/Palette0.Group1Linear` ...
+`outline/Palette1.Group2Linear`) and replace the converted colour with Kiln's (pulsed by time) while Kiln uses the group;
+otherwise what the call returned passes: the game's transparent entry, or the colour of a tool that redirected the call.
+Before 1.0 they sat on the calls (`outline/Palette0.Group1` ... `outline/Palette1.Group2`) and replaced edx: a redirected
+call then dropped Kiln's colour, and a tool that loaded later found no `E8` to redirect. On 27410447 the four places are
+RVAs `12633f`, `12639d`, `142444` and `1424ae`. On 27410447 and 27234833 the optional Group3 and Group4 taps
+(`outline/Palette0.Group3` through `outline/Palette1.Group4`, feature `ui.world_outline.colors`) sit after the calls
+to `0x127510`, at RVAs `1263f8`, `126454`, `14250e` and `142571`. The converter takes RCX (output) and EDX (colour);
+it is the plain sRGB curve (x / 12.92 up to 0.04045, else ((x + 0.055) / 1.055)^2.4; alpha / 255), which Kiln applies itself.
+The game loads the returned float4 with `movups xmm3,[rax]`. Only XMM3 changes, at `mulss xmm0,xmm3`, before the game
+applies intensity. No stack argument or palette resource changes. This leaves the calls free for other tools.
+A third requested colour, or a tool's model in group 4 or 5, starts these taps and the watch on SetGroups. For 6 and 7 a
+redirected conversion or an observed tool group keeps that colour out of use. For 4 and 5 only a tool's model in the group
+does, until 60 stage steps after the last one is gone: Kiln's colour is set after the redirect. A tool that lit an unrelated model before the watch and never changes it or redirects a
+conversion cannot be identified from this setter alone.
 
 ### Through walls
 The group is a property of the instance drawn with the model (`RenderInstanceData`), so the highlight is depth-tested
@@ -452,7 +477,30 @@ reads the request's entity position from its `keen::ecs::RenderTransform` (176 b
 Kiln.Ui projects a box there and draws its hull on its UI layer. The model's own bounds (the 432-byte render instance's)
 were not mapped: the box is a fixed 1.2 m.
 
+### A second instance of a creature's model [static]
+Client 27410447, since 1.0 (`KILN_RENDER_OUTLINE_COPY`, feature `ui.world_outline.live`; addresses in
+`sigdb/symbols/client.d/outline.json`). No depth-free pass takes a highlight (above), so a creature's moving shape needs a
+second instance that stands in front of the walls:
+- The renderer makes an instance from a model GUID, which the model resource keeps at +0x18, and destroys it by handle. A
+  handle whose generation no longer matches gives no instance (above), so a stale one reaches nothing.
+- An instance names the animation it is skinned with at +0x130. A second instance with the same value takes the same bone
+  matrices: nothing is animated twice.
+- The copy's place: each point p of the source goes to eye + k (p - eye), with one factor k below 1 for the whole model.
+  Every point stays on its ray from the eye, so the copy covers the same pixels, nearer. A uniform scale and a new origin
+  do that, without a change to the bones. It is set before the frame's instances are packed (`render.instanceStage`) with
+  the camera of that frame; making, binding and removing happen in Kiln's stage on the client step.
+- Not read: whether the copy is left out of the shadow passes. It is a small model near the camera, so a small shadow is
+  possible.
+
+### Does Kiln's own silhouette follow a fast camera? [static] [host test]
+Yes, by reading; nothing was changed in 1.0. `render.cpp` `snapshot()` projects with the camera the game captured at the
+end of the visual frame that is being presented (its stamp is the number of the present under way), not with the one
+before. Only when that capture is missing does it take the player's input camera, which can be a frame off. The host test
+"visual camera alignment and fallback checks" covers both. See "Final-camera overlay alignment".
+
 ### Open (real-game checks)
+- The living copy (1.0): its look close to a wall and at the near plane, its shadow, its cost with many, the end at a death.
+- Four colours at once, and Quick Deposit, Find or The Worst Map Mod taking a group back.
 - Hover an outlined dynamic entity (a chest) with the building cursor, then move away: does Kiln's outline come back, or
   does the cursor leave a stale ValidState on it (a zero `HighlightColor` does not reset the group, above)?
 - Two palette functions: which passes they feed (both are hooked).
@@ -514,3 +562,46 @@ Static analysis (python capstone, `pefile`, KFC template/material/shader survey 
   calling `outlineInstance` + `outlineMarkDirty(renderer, inst, 2)` only when a weapon's packed glow changes or clears.
 - Real-game visual observation on a live Vulkan client remains unverified (unit/ASan/UBSan/`spirv-val` + 6-build sigdb
   verified).
+
+## Whole-character overlay (client 27410447)
+
+Used by `kiln.render` (`native/services/ui/overlay*`, `shaders/model_overlay.frag`, `ui.model_overlay`) and `Kiln.Visuals`
+(`Visuals.SetOverlay`, since 1.0). Static analysis and a headless GPU run; nothing here was observed on a live client.
+Addresses are evidence; code resolves them by sigdb patterns.
+
+### The game's wet look [static] [data]
+A GPU simulation with no value per character on the CPU: the instance packer (`0x1175c0`) writes `dynamicWetnessOffset`,
+`weather_dynamic_wetness.gpc` updates one sample per joint (rain map, shelter height, water surface), the vertex shader
+blends the samples by skin weight, and the fragment shader darkens albedo by porosity and lowers roughness. A mod can't
+set it and it has no texture, so the overlay does the same two things in the same shader, after the weather.
+
+### Instance bytes [static] [data]
+`RenderInstanceData.albedoTintDefaultColors[3]` is at `+0x60`. An audit of all 1,502 shader modules (1,144 distinct)
+finds that only the four G-buffer fragment shaders read these words, and only their RGB bytes; the upload copies the struct
+whole. The game's own data can be nonzero there (`0xffffffff`), so the top bytes count only behind a tag Kiln wrote: the
+23 glow bits, which the game leaves zero.
+
+### Shader inputs [data]
+In all four `Model_GBuffer_*GpuCulling2*` modules the last four inputs by Location are vec4 (bind-pose position,
+normal.x), vec2 (normal.yz), vec3 and float (wetness); the location numbers differ between variants. Outputs 0 to 2
+(albedo and AO; octahedral normal, roughness; metal, reflectance, translucency, flags) are stored by consecutive
+`OpStore` in the last block. Set 4 binding 0 is the bindless `image2D[32768]`; set 2 has one sampler (linear, wrap). The
+vertex and mesh shaders pass the raw bind-pose position in metres and the raw normal, and every skinned piece of a
+character shares one skeleton and bind pose, so a projection in that space runs seamlessly over body and armour.
+
+### Bindless table [static] [log]
+- `bind(device, slot, texture*)` (`0x1045170`) writes the slot and a dirty bit with no lock and no atomics, so Kiln binds
+  only from the thread the UI binds from.
+- `AllocateBindlessRange(device, 0, count)` (`0xfea160`) returns `{base, count}`, first fit; `{0, 0}` and a log line when
+  no range fits. 32,768 slots; player logs show 26,632 to 32,767 (6,136 slots) free.
+- The end of frame ORs dirty bits into every frame context's pending set, so rebinding a slot with frames in flight is
+  safe.
+- Older supported clients (27054636 to 27234833) have the same code; 26430625 has other field offsets, which the patterns
+  capture.
+
+### Which instances [static] [data] [refl]
+`RenderEquipment.modelHandles` (24, at `+0`: body parts, armour, rings, shield, main hand), written by
+`render_equipment_models_ag2`; attached items are child entities with `ModelComponent`, `SlotAttachment` and `DespawnLink`
+up to the character, one or two links; a plain creature has its own `ModelComponent.modelHandle` in
+`dynamic_render_model`. Inventory and character-editor previews are separate instances and are not covered.
+

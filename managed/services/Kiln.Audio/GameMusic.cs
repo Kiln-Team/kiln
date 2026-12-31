@@ -137,22 +137,21 @@ public sealed class SoundPreload : IDisposable
 public static partial class Audio
 {
     /// <summary>Hold the local game's music at a fraction of normal until disposal, timeout, a mod fault, unload or
-    /// world end. Opt into keeping it through the menu. The quietest request wins. Client only. Since mod API 0.2.80
-    /// (0.2.0-dev.33.37).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    /// world end. Opt into keeping it through the menu. The quietest request wins. Client only. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusic(float volume = 0, TimeSpan fadeOut = default, TimeSpan fadeIn = default,
         TimeSpan? timeout = null, bool throughMenu = false, string? reason = null) =>
-        MusicControl.Caller("Audio.HoldGameMusic", Assembly.GetCallingAssembly(), out var mod)
+        ModContext.TryCaller("Audio.HoldGameMusic", Assembly.GetCallingAssembly(), out var mod)
             ? MusicControl.Hold(mod, volume, fadeOut, fadeIn, timeout, throughMenu, reason)
             : MusicControl.Empty;
 
     /// <summary>On the server tick, hold one player's game music until disposal, world exit or timeout.
     /// Older clients ignore this request. The server receives no playback acknowledgement.</summary>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusicFor(EntityId player, float volume = 0, TimeSpan fadeOut = default,
         TimeSpan fadeIn = default, TimeSpan? timeout = null, string? reason = null) =>
-        MusicControl.Caller("Audio.HoldGameMusicFor", Assembly.GetCallingAssembly(), out var mod)
+        ModContext.TryCaller("Audio.HoldGameMusicFor", Assembly.GetCallingAssembly(), out var mod)
             ? AudioRelay.HoldMusic(mod, player, volume, fadeOut, fadeIn, timeout, reason)
             : MusicControl.Empty;
 
@@ -161,18 +160,17 @@ public static partial class Audio
 
     /// <summary>Start all layers together on this client, or none. A layer whose sound is still loading holds the others
     /// back. When one cannot start, <see cref="SoundGroup.Failure"/> names it and why. Stopping one layer before the start
-    /// cancels the group. Leaving the world stops every group. Since mod API 0.2.80
-    /// (0.2.0-dev.33.37).</summary>
+    /// cancels the group. Leaving the world stops every group. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <param name="layers">The sounds, in the order of <see cref="SoundGroup.Layers"/>.</param>
     /// <param name="wait">How long the sounds may take to load. Two seconds by default. Zero fails on the first look when
     /// one isn't loaded yet.</param>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static unsafe SoundGroup PlayGroup(IReadOnlyList<SoundLayer> layers, TimeSpan? wait = null)
     {
         ArgumentNullException.ThrowIfNull(layers);
         if (layers.Count == 0) throw new ArgumentException("Give the group at least one layer.", nameof(layers));
         if (wait < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(wait));
-        if (!MusicControl.Caller("Audio.PlayGroup", Assembly.GetCallingAssembly(), out var mod))
+        if (!ModContext.TryCaller("Audio.PlayGroup", Assembly.GetCallingAssembly(), out var mod))
             return new SoundGroup(new SoundHandle[layers.Count]);
         var t = MusicControl.Require();
         var plays = new AudioNative.Play[layers.Count];
@@ -207,13 +205,12 @@ public static partial class Audio
         return new SoundGroup(Array.ConvertAll(ids, id => new SoundHandle(id)));
     }
 
-    /// <summary>Ask the local mixer to keep a cue's takes loaded without playing them. Since mod API 0.2.80
-    /// (0.2.0-dev.33.37).</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    /// <summary>Ask the local mixer to keep a cue's takes loaded without playing them. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static unsafe SoundPreload Preload(SoundId cue)
     {
         if (cue.IsNone) throw new ArgumentException("Choose a cue.", nameof(cue));
-        if (!MusicControl.Caller("Audio.Preload", Assembly.GetCallingAssembly(), out var mod))
+        if (!ModContext.TryCaller("Audio.Preload", Assembly.GetCallingAssembly(), out var mod))
             return new(cue, 0);
         var bytes = stackalloc byte[16];
         AudioNative.WriteGuid(cue.Cue, bytes);
@@ -239,22 +236,6 @@ internal static unsafe class MusicControl
     internal static KilnUnavailableException Unavailable() =>
         new("audio.mixer", "Game music, sound groups and preloading need a game with Kiln 0.2.0-dev.33.37 or later and mixer support.");
     internal static AudioNative.Table* Require() => Table != null ? Table : throw Unavailable();
-
-    /// <summary>The mod a call belongs to, null for Kiln's own. False once that mod has unloaded: the call then does nothing.</summary>
-    internal static bool Caller(string api, Assembly calling, out ModContext? mod)
-    {
-        mod = ModContext.CurrentMod ?? ModAttribution.Calling(api, calling);
-        return mod is not { Alive: false };
-    }
-    /// <summary>Runs <paramref name="cleanup"/> when the mod unloads. False, with nothing left behind, when it already has.</summary>
-    internal static bool OnRetiring(ModContext mod, Action cleanup)
-    {
-        if (!mod.Alive) return false;
-        mod.Retiring += cleanup;
-        if (mod.Alive) return true;
-        mod.Retiring -= cleanup;  // it unloaded on another thread meanwhile
-        return false;
-    }
 
     private static readonly object Gate = new();
     private static readonly List<Lease> Active = [];
@@ -302,7 +283,7 @@ internal static unsafe class MusicControl
             Active.RemoveAll(h => !h.Live);
             if (mod != null && !Watched.Contains(mod))
             {
-                if (!OnRetiring(mod, () => Retire(mod))) return Empty;
+                if (!mod.TryOnRetiring(() => Retire(mod))) return Empty;
                 Watched.Add(mod);
                 mod.CallbackFaulted += Remove;
             }

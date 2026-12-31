@@ -54,6 +54,8 @@ public static partial class Blocks
     public static BlockHandle<T> Define<T>(string name, T block) where T : class, IBlock
     {
         ArgumentNullException.ThrowIfNull(block);
+        // an affix or a pool of a boot-time author's code after its OnBoot: nothing, the inert handle Affixes.Define answers
+        if (AffixRuntime.LateBlock(name, block) is { } inert) return (BlockHandle<T>)inert;
         KindCompiler.RefuseInsideCompile("Blocks.Define");
         // Mod.OnBoot stages with BootDefinitions: a live definition there would register before the generation is checked
         if (BootFrame.Current is { } boot)
@@ -103,7 +105,6 @@ public static partial class Blocks
     /// <summary>Returns whether a pool is in the served boot table, durably accepted for the next start, or refused.
     /// RequireRegistered never writes pending storage. AcceptedNextStart consumes zero current entries and is rechecked at boot.</summary>
     [TickThreadOnly,RequiresCapability("worldtables.material_pools")]
-#pragma warning disable KILNX028
     public static DefinitionRegistrationResult Define(string name,BuildingMaterialPoolBlock block,DefinitionRegistrationOptions options)
     {
         ArgumentNullException.ThrowIfNull(block);ArgumentNullException.ThrowIfNull(options);
@@ -112,7 +113,6 @@ public static partial class Blocks
         Game.AssertTickThread();
         return Compiler.DefinePoolResult(CallerMod(),name,block,options);
     }
-#pragma warning restore KILNX028
 
     /// <summary>Defines a new terrain material as the calling mod's. The game reads its material tables once at start, so one new to this game is there from the next start;
     /// see <see cref="TableBlockHandle{T}.Status"/>. One in a data file's "terrainMaterials" section is there at once.</summary>
@@ -128,14 +128,25 @@ public static partial class Blocks
     /// <summary>Defines a dialogue as the calling mod's. The handle goes where a <see cref="DialogueDefinition"/> does (<c>new NpcBlock { Talk = handle }</c>); a block names it by its name (<c>TalkName</c>).</summary>
     public static DialogueHandle Define(string name, DialogueBlock block) => (DialogueHandle)Define<DialogueBlock>(name, block);
 
+    /// <summary>Defines a journal guide as the calling mod's: <see cref="Guides.Define"/> gets what it lowers to. The handle's
+    /// <see cref="GuideHandle.FullId"/> is what <see cref="Guides.Unlock(QuestHolder, string, string?)"/> and
+    /// <see cref="Guides.State(QuestHolder, string)"/> take. A guide in <c>blocks/*.json</c> builds at the first start; one in C#
+    /// builds at the first start when baked by Kiln.Sdk, otherwise from the next start. Since 1.0.</summary>
+    public static GuideHandle Define(string name, GuideBlock block) => (GuideHandle)Define<GuideBlock>(name, block);
+
     /// <summary>Defines an affix (a kind of rolled modifier on one item) as the calling mod's: the same registration as
     /// <see cref="Affixes.Define"/> and a data file's "affixes" section. The handle's <see cref="AffixHandle.Id"/>,
-    /// <c>"mod:name"</c>, is what rolled items keep. It asks nothing of players' games.</summary>
+    /// <c>"mod:name"</c>, is what rolled items keep. It asks nothing of players' games. For a late call it answers what
+    /// <see cref="Affixes.Define"/> answers the same caller: a boot-time author's code after its OnBoot defines nothing, not
+    /// even in the mod's blocks (<see cref="Find"/> finds none), and gets a handle of nothing defined, since 1.0; the retired
+    /// instance's own call and code with no mod on the thread get "must be called from live mod code", as before 1.0.</summary>
     public static AffixHandle Define(string name, AffixBlock block) => (AffixHandle)Define<AffixBlock>(name, block);
 
     /// <summary>Defines an affix pool (which items roll which affixes) as the calling mod's: the same as
     /// <see cref="Affixes.DefinePool"/> and a data file's "affixPools" section. Its entries name affixes of this mod's code or
-    /// data files, or another loaded mod's. The handle rolls: <see cref="AffixPoolHandle.Roll"/>.</summary>
+    /// data files, or another loaded mod's. The handle rolls: <see cref="AffixPoolHandle.Roll"/>. A late call answers as for an
+    /// affix (<see cref="Define(string, AffixBlock)"/>): a boot-time author's code after its OnBoot gets a pool of nothing
+    /// defined, whose <see cref="AffixPoolHandle.Roll"/> rolls nothing and throws nothing, since 1.0.</summary>
     public static AffixPoolHandle Define(string name, AffixPoolBlock block) => (AffixPoolHandle)Define<AffixPoolBlock>(name, block);
 
     /// <summary>Defines a rarity roll (which item types roll which rarity when they are crafted or dropped as loot) as the
@@ -234,6 +245,7 @@ public static partial class Blocks
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             BlocksStartup.CompileLoaded(except: caller);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -482,6 +494,9 @@ internal sealed class ModBlocks(string id, ulong owner)
     /// <summary>The mod's folder while its OnBoot definitions lower (BootLowering.LowerOwner): no loaded mod lists the mod yet, so the
     /// files its blocks name are read against the folder the boot phase gives. Null on every other ledger.</summary>
     public string? BootDirectory;
+    /// <summary>The mod API the mod was made for while its OnBoot definitions lower (BootLowering.LowerOwner), for what a block does by default
+    /// in a mod made for 1.0 or later: no loaded mod lists the mod yet, so the boot phase says it. Null on every other ledger, or not known.</summary>
+    public Version? BootBuiltFor;
     /// <summary>The folder a block's file of mod <paramref name="mod"/> is read against: the boot phase's for this ledger's own mod while its
     /// OnBoot definitions lower, else the loaded mod's (empty when no loaded mod is <paramref name="mod"/>).</summary>
     public string DirectoryOf(string mod) => BootDirectory is { Length: > 0 } dir && mod == Id ? dir : BlocksBridge.ModDirectory(mod);
@@ -558,12 +573,16 @@ internal sealed class ModBlocks(string id, ulong owner)
         RowMerges.Clear();
         GearRuntime.Forget(this);
         WornVfx.Forget(this);
+        GliderSlots.Forget(this);
+        CloakSlots.Forget(this);
+        CloakRuntime.Forget(this);
         PlayerTriggers.Forget(Id);
         StatusHooks.Forget(Id);
         LootRuntime.Forget(Id);
         AffixRuntime.Forget(Id);
         RoutineRegistry.Forget(Id);
         RarityRollRuntime.Forget(Id);
+        GameFurnitureRuntime.Forget(Id);
         ModLooks.Forget(Id);
         BodyPlaceCatalog.Forget(Id);
         ItemUpgrades.Forget(Id);
@@ -574,7 +593,12 @@ internal sealed class ModBlocks(string id, ulong owner)
         FootLeadRuntime.Forget(this);
         UiRuntime.Forget(Id);
         ContainerRuntime.Forget(Id);
+        ContainerRules.Forget(Id);
+        ContainerLooks.Forget(Id);
+        ContainerUpgrades.Forget(Id);
+        PlacedTextRules.Forget(Id);
         InteractRuntime.Forget(Id);
+        FurnitureMotion.Forget(Id);
         StatusControls.Forget(Id);
         Volleys.Forget(Id);
         BoneClipStates.Forget(Id);
@@ -595,6 +619,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         NpcRuntime.Forget(Id);
         HitShapesRuntime.Unload(Id);
         PetsRuntime.ModUnloaded(Id, owner, dataOwner: dataOwner);
+        NpcRuntime.ForgetPets(Id);
         ToolFamilyRuntime.Forget(Id, owner, dataOwner);
     }
 

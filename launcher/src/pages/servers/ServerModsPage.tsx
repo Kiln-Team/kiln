@@ -18,7 +18,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { create } from "zustand";
 import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp, useInAdminProvider } from "../../api/admin";
 import * as api from "../../api/commands";
@@ -47,6 +47,7 @@ import {
   type LibraryRow,
 } from "./serverModsModel";
 import { useT } from "../../i18n";
+import { AddMenu, DetailsUpdate, ModName, RowHome, rowSays, ServerRowUpdate, ServerUpdates, useAskedSite, useServerModInstall, type ModInstall, type RowMod } from "../../modInstall";
 import type { ModUpdateStatus } from "../../api/updates";
 import { checkTargets, markCount, serverModUpdate, serverVersion, statusFor, upToDate, updateBlock, type MatchMod, type ServerModUpdate } from "./serverModUpdates";
 
@@ -70,6 +71,13 @@ interface Row {
 /** A row as the update check reads it: the files on disk, else what the running Kiln reports (a Kiln mod). */
 const checkMod = (r: Row): MatchMod | null =>
   r.disk ?? (r.live ? { id: r.live.id, kind: "kiln", version: r.live.version || null, source: null } : null);
+
+/** A row as mod updates see it (../../modInstall): the version the update check works from. */
+const rowMod = (r: Row): RowMod => {
+  const d = r.disk;
+  const version = d ? d.version ?? d.source?.version : r.live?.version;
+  return { kind: d?.kind ?? "kiln", id: r.id, entry: version ? { version, hash: d?.source?.hash ?? "" } : null, failedLast: r.live?.state === "Failed" };
+};
 
 /** Kiln's own admin mod: it comes and goes with Kiln, so it has no update mark. */
 const isAdminRow = (r: Row) => (!!r.disk && isAdmin(r.disk)) || r.id === "kiln-admin";
@@ -118,12 +126,15 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const lib = useLibrary(null);
   const [q, setQ] = useState("");
   const [lq, setLq] = useState("");
-  const [sel, setSel] = useState<string | null>(null);
+  // the address can name a mod to show (`inspect`: its kind and id) or a pack for this server (`pack`)
+  const [params, setParams] = useSearchParams();
+  const [sel, setSel] = useState<string | null>(params.get("inspect"));
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [libPicked, setLibPicked] = useState<Set<string>>(new Set());
   const [version, setVersion] = useState<{ title: string; name: string; choices: { version: LibraryVersion; current: boolean }[]; onPick: (v: LibraryVersion) => void } | null>(null);
   const [matching, setMatching] = useState(false);
-  const [coding, setCoding] = useState(false);
+  const pack = params.get("pack");
+  const [coding, setCoding] = useState(!!pack);
   // one change at a time per server, whichever page started it (serverModsModel.ts useModsActing)
   const busy = useModsActing((s) => !!s.ids[id]);
   const srv = useServer(id);
@@ -154,7 +165,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   }, [disk.data, live]);
   const shown = q ? rows.filter((r) => `${r.id} ${r.name} ${r.live?.state ?? ""}`.toLowerCase().includes(q.toLowerCase())) : rows;
   // the facts of the row the player clicked, below the list (none until one is clicked: the list keeps the room)
-  const cur = rows.find((r) => r.key === sel) ?? null;
+  const cur = rows.find((r) => r.key === sel || `${r.disk?.kind ?? "kiln"}/${r.id}` === sel) ?? null;
   const library = lib.data ?? [];
   const libAll = useMemo(() => libraryRows(library, disk.data ?? []), [library, disk.data]);
   const libShown = useMemo(() => (lq ? libraryRows(library, disk.data ?? [], lq) : libAll), [library, disk.data, lq, libAll]);
@@ -178,7 +189,11 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   })), [checked, updates.data]);
   const marked = markCount([...rowUpdates.values()].map((u) => u.mark));
   const conflicts = packageConflicts(disk.data ?? []);
-  const canWrite = !remote && !busy;
+  // mod updates (0.2.0-dev.33.x): P4's button, window and words for each mod, on this PC or through Kiln.Admin
+  const installRows = useMemo(() => rows.filter((r) => !isAdminRow(r) && !r.disk?.folderConflict).map(rowMod), [rows]);
+  const mi = useServerModInstall(id, installRows, st.data?.state);
+  const updating = !!mi && installRows.some((r) => mi.state(r)?.is === "busy");
+  const canWrite = !remote && !busy && !updating;
   const writeHint = canWrite ? undefined : remote ? t("servers.addMods.remoteTitle") : t("contextMenu.busy");
 
   // ---------------------------------------------------------------- actions
@@ -193,6 +208,14 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     if (await removeFromServer(ms, mods)) setPicked(new Set());
   });
   const enable = (r: Row, on: boolean) => { if (r.disk) void act(() => switchMod(ms, r.disk!, on, !!live)); };
+  // Remove and Go back of a mod's warning (../../modInstall): the page's own removal and add, with their questions
+  useAskedSite((asked) => {
+    const r = rows.find((x) => x.id === asked.id && x.disk && (x.disk.kind ?? "kiln") === asked.kind);
+    if (!r) return;
+    if (!canWrite) { toast.info(writeHint ?? ""); return; }
+    if (asked.do === "remove") void removeRows([r]);
+    else void act(() => addToServer(ms, [{ kind: asked.kind, id: asked.id, version: asked.version, hash: asked.hash }], disk.data, setLeftOut));
+  });
   const pickVersion = (title: string, nm: string, choices: { version: LibraryVersion; current: boolean }[], go: (v: LibraryVersion) => void) =>
     setVersion({ title, name: nm, choices, onPick: (v) => { setVersion(null); go(v); } });
   const updateTo = (r: Row) => {
@@ -246,6 +269,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
       if (path && dir && !remote) items.push({ label: t("servers.mods.menu.show"), sep: true, onSelect: () => openServerPath(dir, path) });
       if (path) items.push({ label: t("servers.mods.menu.copyPath"), sep: !dir || remote, onSelect: () => void copyText(dir && !remote ? joinPath(dir, path) : path, t("servers.mods.menu.pathCopied")) });
     }
+    if (mi && !admin && !m?.folderConflict) items.push(...mi.menu(rowMod(r)));
     items.push({ label: t("servers.mods.menu.copyId"), sep: !m, onSelect: () => void copyText(r.id, t("servers.mods.menu.idCopied")) });
     items.push(
       { label: t("servers.mods.menu.settings"), sep: true, onSelect: () => nav(`/servers/${encodeURIComponent(id)}/configs?mod=${encodeURIComponent(r.id)}`) },
@@ -290,8 +314,10 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
         {r.disk && !isAdmin(r.disk) && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
         <NameId name={r.name} id={r.id} dim={!!r.disk && !r.disk.enabled} />
         {(r.live?.version ?? r.disk?.version) && <span className="k-mono k-muted k-srv-mod-ver">{r.live?.version ?? r.disk?.version}</span>}
-        {rowUpdates.get(r.key)?.mark && <ServerUpdateMark mark={rowUpdates.get(r.key)!.mark!} name={r.name} server={name} block={block} disabled={!canWrite}
-          onUpdate={(v) => updateRow(r, v)} />}
+        <RowHome mi={mi} mod={rowMod(r)} name={r.name} />
+        {!isAdminRow(r) && !r.disk?.folderConflict && <ServerRowUpdate mi={mi} mod={rowMod(r)} players={r.disk?.clients === "mod"} disabled={busy}
+          fallback={rowUpdates.get(r.key)?.mark && <ServerUpdateMark mark={rowUpdates.get(r.key)!.mark!} name={r.name} server={name} block={block} disabled={!canWrite}
+            onUpdate={(v) => updateRow(r, v)} />} />}
         {r.disk && isPackage(r.disk.folder) && <span className="k-badge k-tone-idle" title={r.disk.folder}>.kiln</span>}
         {r.disk && (r.disk.kind ?? "kiln") !== "kiln" && <span className="k-badge k-tone-idle" data-testid="srv-kind-badge">{badgeWord(KIND_SHORT[r.disk.kind!] ?? r.disk.kind!)}</span>}
         {r.disk?.side === "client" && <span className="k-badge k-tone-warn">{t("servers.mods.clientOnly")}</span>}
@@ -315,8 +341,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     ) },
   ];
   const addButton = (
-    <Button size="s" disabled={remote || !api.isTauri()} title={remote ? t("servers.addMods.remoteTitle") : api.isTauri() ? t("servers.addMods.addHint") : t("ui.dropZone.needsDesktop")}
-      onClick={() => void pickMods(take)}>{t("servers.addMods.add")}</Button>
+    <AddMenu into={{ kind: "server", id }}><Button size="s" data-testid="server-mods-add" disabled={remote || !api.isTauri()} title={remote ? t("servers.addMods.remoteTitle") : api.isTauri() ? t("servers.addMods.addHint") : t("ui.dropZone.needsDesktop")}
+      onClick={() => void pickMods(take)}>{t("servers.addMods.add")}</Button></AddMenu>
   );
   // (0.2.0-dev.33.2) not before the server's mods are read: the plan's updates are told against them (MatchDialog onServer)
   const matchButton = <Button size="s" disabled={!canWrite || !disk.data} onClick={() => setMatching(true)} data-testid="match-profile">{t("servers.mods.match.button")}</Button>;
@@ -326,7 +352,9 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
       <PageHeader title={t("servers.mods.title")} sub={say} actions={<div className="k-row" style={{ gap: 8 }}><CheckUpdatesButton />{matchButton}<CrucibleCodeButton disabled={!canWrite} onClick={() => setCoding(true)} />{addButton}</div>} />
       {remote && <RemoteAddNote id={id} host={srv.data?.remote?.host ?? null} kilnwarden={kilnwarden} />}
       {!remote && <span className="k-hint">{t("servers.addMods.dropHint", { name })}</span>}
-      {marked > 0 && <span className="k-tone-warn" data-testid="server-updates-count">{t("shell.modUpdates.found", { count: marked })}</span>}
+      {/* (a build that updates mods says it on Update all, and what waits is no update any more) */}
+      {marked > 0 && !mi && <span className="k-tone-warn" data-testid="server-updates-count">{t("shell.modUpdates.found", { count: marked })}</span>}
+      <ServerUpdates mi={mi} />
       {liveError && <Banner tone="warn" title="Kiln.Admin">{liveError}</Banner>}
       {disk.error && !remote && <Banner tone="warn" title={t("servers.mods.files")}>{api.toKilnError(disk.error).message}</Banner>}
       {conflicts.map(({ pkg, folder }) => (
@@ -350,7 +378,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
             </div>
           )}
           <div className="k-srv-pane-body">
-            <Table aria-label={t("servers.mods.serverMods")} fill columns={cols} rows={shown} rowKey={(r) => r.key} selectedKey={cur?.key ?? null} onRowClick={(r) => setSel(r.key)}
+            <Table aria-label={t("servers.mods.serverMods")} fill grow={!!mi} columns={cols} rows={shown} rowKey={(r) => r.key} selectedKey={cur?.key ?? null} onRowClick={(r) => setSel(r.key)}
               rowClass={(r) => (picked.has(r.key) ? "picked" : undefined)}
               empty={disk.isLoading ? t("servers.mods.reading") : t("servers.mods.empty")} />
             <PaneDrop at={drag.at} pane="server" text={t("servers.mods.dropAdd", { server: name })} />
@@ -358,7 +386,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
           {cur && (
             <aside className="k-srv-detail" aria-label={t("servers.mods.selected")}>
               <IconButton className="k-srv-detail-close" size="s" label={t("common.close")} icon={<X />} onClick={() => setSel(null)} />
-              <ModDetail id={id} row={cur} live={!!live} canWrite={canWrite} onEnable={(on) => enable(cur, on)} onDone={refresh}
+              <ModDetail id={id} row={cur} live={!!live} canWrite={canWrite} onEnable={(on) => enable(cur, on)} onDone={refresh} mi={mi}
                 update={rowUpdates.get(cur.key) ? { ...rowUpdates.get(cur.key)!, server: name, block, onUpdate: (v) => updateRow(cur, v) } : null} />
             </aside>
           )}
@@ -368,7 +396,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
       </div>
       {adding && <ServerAddDialog id={id} name={name} paths={adding} onLeftOut={setLeftOut} onClose={() => setAdding(null)} />}
       {version && <VersionDialog title={version.title} name={version.name} choices={version.choices} onPick={version.onPick} onClose={() => setVersion(null)} />}
-      {coding && <ServerCrucibleCode id={id} name={name} onClose={() => setCoding(false)} />}
+      {coding && <ServerCrucibleCode id={id} name={name} start={pack} onClose={() => { setCoding(false); if (pack) setParams({}, { replace: true }); }} />}
       {matching && <MatchDialog id={id} server={name} onServer={disk.data} onClose={() => setMatching(false)} onApply={async (_, choice) => (await act(() => applyMatch(ms, choice))) === true} />}
       <AskHost />
       <DragChip at={drag.at} />
@@ -378,8 +406,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   );
 }
 
-function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
-  id: string; row: Row; live: boolean; canWrite: boolean; onEnable: (on: boolean) => void; onDone: () => void;
+function ModDetail({ id, row, live, canWrite, onEnable, onDone, update, mi }: {
+  id: string; row: Row; live: boolean; canWrite: boolean; onEnable: (on: boolean) => void; onDone: () => void; mi: ModInstall | null;
   update: (RowUpdate & { server: string; block: "remote" | null; onUpdate: (v: LibraryVersion) => void }) | null;
 }) {
   const m = row.live;
@@ -388,10 +416,16 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
   const report = useTests((s) => s.by[`${id}|${row.id}`]);
   const per = m ? (m.preMsPerStep ?? 0) + (m.postMsPerStep ?? 0) : 0;
   const d = row.disk;
+  // where mod updates speak of this mod (it has a source, or a way back), their part stands for the Updates line
+  const mod = rowMod(row);
+  const theirs = !!mi && !self && !d?.folderConflict;
+  const own = theirs && (mi.hasSource(mod) || !!mi.back(mod) || rowSays(mi, mod));
+  // ("Up to date" and the like stay; an offer, a reason or a wait is mod updates' to say)
+  const said = theirs && (rowSays(mi, mod) || !!mi.data.server?.pending.some((e) => e.mods.some((x) => x.id === row.id)));
   return (
     <div className="k-stack" style={{ gap: 14 }}>
       <div>
-        <div style={{ fontSize: 20, fontWeight: 500, color: "var(--k-text-0)", overflowWrap: "anywhere" }}>{row.name}</div>
+        <div style={{ fontSize: 20, fontWeight: 500, color: "var(--k-text-0)", overflowWrap: "anywhere" }}><ModName mi={mi} mod={mod}>{row.name}</ModName></div>
         <div className="k-mono k-muted" style={{ fontSize: 14.5 }}>{row.id}{(m?.version ?? d?.version) ? `, ${m?.version ?? d?.version}` : ""}</div>
       </div>
       {d?.folderConflict && <Banner tone="warn" title={t("shell.mods.folderWins")} />}
@@ -399,6 +433,7 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
       {!!d?.effects?.changesCharacters && <Banner tone="warn" title={joinTitle(t, row.name, d.effects.changesWorldOnly)}>{joinText(d.effects.changesCharacters, d.effects.changesCharactersIn)}</Banner>}
       {m?.description && <p style={{ fontSize: 16, color: "var(--k-text-1)" }}>{m.description}</p>}
       {live && m ? <LiveActions id={id} m={m} self={self} onDone={onDone} /> : live ? null : <span className="k-hint">{t("servers.mods.startToAct")}</span>}
+      {own && <DetailsUpdate mi={mi!} mod={mod} />}
       {m?.error && !/\.disabled/.test(m.error) && <Banner tone={m.state === "Failed" ? "err" : "warn"} title={m.state === "Failed" ? t("servers.mods.failed") : t("servers.mods.note")}>{m.error}</Banner>}
       {m?.lastFault && <Banner tone="warn" title={t("servers.mods.lastFault")}>{m.lastFault}</Banner>}
       {report && <Tests report={report} />}
@@ -409,7 +444,7 @@ function ModDetail({ id, row, live, canWrite, onEnable, onDone, update }: {
         m?.state === "Loaded" && [t("servers.mods.cost"), <span className="k-mono">{t("servers.mods.costValue", { ms: per.toFixed(3), peak: (m.maxMs ?? 0).toFixed(1) })}</span>],
         !!m?.faults && [t("servers.mods.faults"), <span className="k-tone-warn">{m.faults}</span>],
         !!m?.dependencies?.length && [t("servers.mods.needs"), m.dependencies.join(", ")],
-        update && !self && (update.match !== "checked" || update.mark || update.status) && [t("servers.mods.updates.label"),
+        !said && update && !self && (update.match !== "checked" || update.mark || update.status) && [t("servers.mods.updates.label"),
           <ServerUpdateLine mark={update.mark} status={update.status} match={update.match} current={update.current} name={row.name}
             server={update.server} block={update.block} disabled={!canWrite} onUpdate={update.onUpdate} />],
         d && [t("servers.mods.playersNeed"), d.clients === "mod" ? t("servers.mods.theMod") : d.clients === "kiln" ? "Kiln" : t("servers.mods.nothing")],

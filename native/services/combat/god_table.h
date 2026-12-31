@@ -4,7 +4,7 @@
 #pragma once
 
 #include <cstdint>
-#include <cstddef>
+#include <vector>
 
 namespace kc {
 
@@ -15,25 +15,33 @@ struct GodHold {
     int32_t health;
 };
 
-// On 33.x SetInvulnerable holds the entity id until the mod releases it or unloads. Never carry the old
-// occupant's health into a new session. The Gate owns its separate, session-scoped sentinel.
+// A player left, or another joined the slot: Combat.SetInvulnerable names a bare entity id, and player ids are reused, so
+// the mods that held god mode on it let go (the next player in the slot is not in god mode, nor healed to the old
+// floor). The Gate's own holder stays: its pin is keyed by the slot too, and the Gate decides about it. Returns the owners
+// that let go (the caller ends their Gate pins, outside its lock).
 template <class GodMap, class FloorMap, class Owner>
-std::size_t god_player_change(const GodMap& god, FloorMap& floor, uint32_t e, Owner gate_holder, uint64_t event_seq) {
-    auto it = god.find(e);
-    if (it == god.end()) return 0;
-    std::size_t prior = 0;
-    int32_t fresh_floor = INT32_MIN;  // the first successful read after the scan starts the new floor
+std::vector<Owner> god_player_gone(GodMap& god, FloorMap& floor, uint32_t e, Owner gate_holder, uint64_t event_seq) {
+    std::vector<Owner> gone;
+    const auto it = god.find(e);
+    if (it == god.end()) return gone;
+    int32_t fresh_floor = 0;
     bool fresh = false;
     for (const auto& [o, hold] : it->second) {
         if (o == gate_holder) continue;
-        if (hold.roster_seq < event_seq) ++prior;
+        if (hold.roster_seq < event_seq) gone.push_back(o);
         else {
-            if (hold.health > fresh_floor) fresh_floor = hold.health;
+            if (!fresh || hold.health > fresh_floor) fresh_floor = hold.health;
             fresh = true;
         }
     }
-    if (prior || fresh) floor[e] = fresh_floor;
-    return prior;
+    for (const Owner o : gone) it->second.erase(o);
+    if (it->second.empty()) {
+        god.erase(it);
+        floor.erase(e);
+    } else if (fresh) {
+        floor[e] = fresh_floor;
+    }
+    return gone;
 }
 
 }  // namespace kc

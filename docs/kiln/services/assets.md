@@ -103,7 +103,12 @@ subfolders are allowed; absolute paths and `..` are rejected.
 - **`guid`**: a resource GUID, in .NET `Guid` text form. The GUID bytes match `Guid.ToByteArray()` = the game's
   resource-id order = the bytes of `ItemInfo.objectId`.
 - **`type`**: a qualified reflection name (`keen::UiTextureResource`) hashed FNV-1a-32, or `"0x<hash>"`.
-- **`mode`** (resource): `override` (the key must exist in the game), `new` (it must not), or omitted (either).
+- **`mode`** (resource): `override` (the game has the key, or a mod makes it), `new` (the game must not have it), or omitted (either).
+  An override that is put while a world runs (`Assets.Override`, a Gate write) counts **from the next world on** for creature templates,
+  buffs, enemy arsenals, recipes, the skill tree and the balancing table: the game asked for them in the world's first frame and keeps
+  what it got. kiln.log says so once per resource. Items, perks and action sequences are asked for just after that: an override put in
+  `OnLoad` on a dedicated server is in time, a later one counts from the next world on too, and nothing is logged. To change values in
+  the running world, change fields ([field edits](gamedata.md#field-edits-and-data-rules-on-one-resource)) or use a data rule.
 - **`patch`** (resource): writes a referenced blob's 16-byte `ContentHash` at `offset` in the resource bytes before
   serving — so a cooker need not precompute the hash; it emits the offset of the `ResourceContentReference.hash` field.
 - **`blob`** with a `file` only: a new blob (hash derived from the bytes). With a `hash`: the file is served under that hash, whether or
@@ -241,7 +246,8 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   `Kiln.Assets` call (`Register`, `Override`, `OverrideTexture`, `AddBlob`, `OverrideBlob`, `RegisterIcon`), a native call of
   `kiln.assets`, kiln.vfx's built VFX and materials, kiln.playeranim's merged graph (the pin), Kiln.Blocks' Impact programs,
   Kiln.Audio's cue overrides, and a Gate write. The **served layer** is the one the store serves: the last registration of
-  a key or hash (an owner's second registration replaces its first in place), with **two stacks** (owner decision Q1): a
+  a key or hash (an owner's second registration replaces its first in place; an override is
+  above the resource another mod made, whichever came first), with **two stacks** (owner decision Q1): a
   layer of a mod built for the Gate (generation 1) is served over every layer of an older mod (generation 0), whatever the
   load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
   takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
@@ -272,7 +278,7 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   VFX block: `<mod>:vfx/<block>`, used by its VFX resource). The namespace does not make another entry: one resource key is
   one entry. A retexture's or an icon's pixel blob is a layer of the texture or icon, not an asset of its own.
 - **The report**: `registry_json` (C: `kiln_assets.h`; C#: `Assets.RegistryJson()`, typed `Assets.Registry()` and
-  `Assets.RegistryEntry(id)`, KILNX032) lists every asset with a layer: kind, whether the game has it, where the served bytes
+  `Assets.RegistryEntry(id)`) lists every asset with a layer: kind, whether the game has it, where the served bytes
   come from (game, file, code, kiln), the winner, every layer (who, mod, the layer's generation, via, origin, source, label,
   served, state: beneath, pending until the game's resources are up, skipped or refused with the reason) and what uses it,
   plus a conflict line (`overridden`) for each asset two owners layer. These three build the whole registry when a layer
@@ -377,7 +383,7 @@ resolver calls it. `resource_data(key, &ptr, &len)` (appended last) gives a **ze
 resource's live loaded bytes (a Kiln override/new resource if registered, else the game's resident copy), valid until
 the next tick — for workers that read lots of game resource data cheaply (gamedata, abilities, creatures). Do not
 write through it. Both answer what the game gets for the key. A put the game does not take is **skipped** (an override of
-a resource the game does not have, a new resource whose key the game has; kiln.log and the registry's layer say so), and
+a resource neither the game nor a mod has, a new resource whose key the game has; kiln.log and the registry's layer say so), and
 its bytes are never returned: the read gives the resource that is served, else the game's own, else `KILN_ERR_NOT_FOUND`
 (`null` from `Assets.ReadResource`). The kiln.log line names the mod, the resource and what to put instead. An owner's next
 put of a resource it already serves is never skipped, whichever of new and override it names: it replaces the bytes (an
@@ -501,7 +507,8 @@ never drawn from the model at run time. So a mod that changes a model ships the 
 ## How it runs
 - At boot (hooks on): kiln.assets hooks the resource service slots (`assets.resources`), the content reader and the
   async IO queue (`assets.content`), and on the client the UI texture cache's populate (`assets.ui_icons`). It adds one
-  empty container (`kiln/data/assets/kiln-content.dat`) to the IO queue and answers reads of it from memory.
+  empty container (`kiln/data/assets/kiln-content.dat`) to the IO queue and answers reads of it (see
+  [where a mod's blobs are](#where-a-mods-blobs-are-10)).
 - Before the game unpacks its own resource data (`assets.resource_room`): the game reserves 490 MiB for it and never checks
   whether it fits, so a .kfc that data mods made larger ends the start. Kiln reads the need from the .kfc and makes the room
   larger when it can. If the hook or its settings are unavailable, Kiln can only report the default .kfc and warn
@@ -517,9 +524,54 @@ never drawn from the model at run time. So a mod that changes a model ships the 
   bytes. A new content blob's hash is `SHA-256(bytes)[0:12]` + the size; an override reuses the game's hash. Textures
   and models work under that key. Shader code and streamed sounds are checked against the real `ContentHash`: VFX
   cooks compute it ([docs/re/vfx.md](../../re/vfx.md) §6.3), sounds are handled as below.
+- **An override of a resource another mod made** works as one of a game resource does, in either load order: it is served in its
+  place, under the handle the game has, and the resource is listed once. Among several overrides the order is the one for a game
+  resource. The override removed, the first mod's bytes are served again; the mod that made the resource unloaded, the resource is
+  gone and the override is skipped until a mod makes it again, then it applies to that one. The registry lists the mod that made it
+  first (`beneath`) and the override above it (`served`), and kiln.log has a line that names both.
+- **What the game has read already** it keeps, for a resource of its own and for one a mod made alike: the copy stays valid and
+  unchanged, and the new bytes are used the next time the game reads the resource by its key or handle.
 - Icons registered after boot become visible within a few UI frames (kiln.assets makes the cache refill once there is
   room). Overrides of a resource the game already uploaded (a UI texture, a streamed mesh) apply at the next load/
   eviction — so put visual overrides in assets.json.
+
+### Where a mod's blobs are (1.0)
+
+With the default `"assets": {"blobs": "auto"}`, Kiln reads cooked files from installed `.kiln` packages as
+the game asks for them. On a Windows 11 client using the I/O ring, Kiln still copies the bytes into its
+[content file](#the-games-io-ring-020-dev3237) and the game reads that file directly.
+
+| What the mod supplies | Client with Kiln's content file | Other clients | Dedicated server |
+|---|---|---|---|
+| A package file named by `blob` or a resource patch in `assets.json` | Content file | Mod file | Mod file if the server uses it, including fixed-hash overrides and blobs with no patch reference |
+| Models from `looks.v1.json`, render models, render materials, render and UI textures, sound resources and sound containers | Resources in memory, blobs in content file | Resources in memory, package blobs in mod files | Skipped, including ordinary blobs patched only into those resources |
+| A folder mod's blob | Content file | Memory | Memory if used |
+| A blob registered from bytes, e.g. `Assets.AddBlob` | Content file | Memory | Memory |
+| Icons, texture replacements and effect pictures | Generated blobs in content file | Memory | Skipped |
+| Other resources, including `VoiceoverResource` | Memory | Memory | Memory unless marked client-only |
+
+- **To switch back**, set `"assets": {"blobs": "memory"}` in `kiln.json` and restart. This restores the previous
+  behavior, including the Windows 11 content file. To keep blobs in memory even there, set
+  `"assets": {"ioRing": "off", "blobs": "memory"}`. To use files for editable folder mods too, set `"blobs": "disk"`.
+  Kiln warns about an unknown value and uses `"auto"`. These settings go at the top level under `assets`.
+- **At startup**, Kiln reads the bytes to check them and keeps the same open file for later reads. A patch and a
+  regular blob entry naming the same file share that read. Kiln can hold up to 256 such files under Wine/Proton
+  and 4096 on native Windows, across mods. If one manifest would exceed the remaining limit, Kiln gives its
+  larger files priority. Smaller blobs stay in memory. Kiln also keeps the bytes if it cannot
+  watch the game's container close. The `assets: blobs` line in `kiln.log` gives counts, sizes and worker choices.
+- **During play**, the game's request for a range in a mod file returns pending. Four workers answer requests on
+  Wine, on drives of unknown type and on drives that report no seek penalty. On hard disks one worker continues
+  forward through the current file, then takes the file waiting longest. After two seconds on one read, a standby
+  worker can serve other files. The first load may take longer on a hard disk. The operating system caches reads.
+  A mod calling `Assets.ReadBlob` waits on its own thread.
+- **An update or removal** can replace, rename or delete a file while Kiln keeps reading the original until unload.
+  Windows blocks writing it in place and may block renaming its parent folder. Under Wine, avoid editing a live
+  file in place. Kiln checks size and write time, so a same-size write within one clock tick can escape detection.
+- **If a game read fails**, Kiln tries the same range once more on the same open file. If both attempts fail, the
+  game gets zeros there. The model or sound may be missing, or the game may stop. Restart with `"blobs": "memory"`
+  if this happens. Kiln logs the file and reason once in `kiln.log`.
+  `blob_read` returns `KILN_ERR_INTERNAL`. Kiln keeps served resource blocks alive because the game holds pointers
+  into them.
 
 ### Sound blobs (0.2.0-dev.33.27)
 The game's sound loader checks a streamed take's bytes against the `ContentHash` its SoundResource names, and drops the
@@ -541,14 +593,14 @@ answered N of M bytes`, or a warning with the reason it will not play. Where the
 
 Since 0.2.0-dev.33.20 the Windows 11 client uses the [disk container](windows-content-and-controller.md#the-disk-container-assetsdisk_container)
 by default. Kiln writes mod files into one file the game's I/O ring reads directly. Mods can add files after the
-game opens it. The game can also load mod files from Kiln's memory through its `ReadFile` and completion-port queue.
+game opens it. The game can also load mod files through its `ReadFile` and completion-port queue, which Kiln answers.
 
 - **Settings.** In kiln.json, `"assets": {"ioRing": "auto"}` and `"disk"` both request the disk container.
-  To load from memory, set `"ioRing": "off"` and restart. Kiln then hides the ring from the game. With `"on"` the game
+  To have Kiln answer the reads itself, set `"ioRing": "off"` and restart. Kiln then hides the ring from the game. With `"on"` the game
   keeps its ring without Kiln's container, so mod files can be missing. A valid `KILN_IORING` setting takes
   precedence ([client.md](../client.md#kilnjson-per-side)). Dedicated servers, Windows 10, Wine/Proton and
-  `--disable-ioring` use the memory queue even with `"on"`.
-- **Timing.** Kiln decides once after boot, at the game's first I/O ring lookup or the content queue's `AsyncIoCreate`,
+  `--disable-ioring` use Kiln's answers even with `"on"`.
+- **Timing.** Kiln reads the settings before loading manifests. It decides once after boot, at the game's first I/O ring lookup or the content queue's `AsyncIoCreate`,
   whichever comes first. By then Kiln knows about assets.json blobs, queued icons and textures, cooked effects,
   boot content and the materials reported by `KilnWorldTablesApi.defined_count`. Managed mods can register more
   files later in `OnLoad`.
@@ -571,6 +623,9 @@ game opens it. The game can also load mod files from Kiln's memory through its `
   `assets: I/O ring decision:` in kiln.log to see the choice and any setup failure. In `assets status`, the hooks
   object shows `ioRing` as `undecided`, `hidden` or `game`. With `game`, check `diskContainer` and `diskOpen`.
   Both are true when the game has opened Kiln's file and the queue is active.
+- **Launcher memory estimate.** The launcher accounts for the content file, package and folder settings, and the
+  shared limit on open files. The archive itself is released after unpacking. Cooked resources stay in memory.
+  Kiln may keep more bytes than estimated if it cannot use a file.
 - **Another DLL in the same imports (0.2.0-dev.33.13).** Kiln serves its container through five KERNEL32 imports of the
   game exe (`CreateFileW`, `CreateIoCompletionPort`, `ReadFile`, `CloseHandle`, `GetProcAddress`). Just before the game
   makes its kfc queue, Kiln checks each again (`native/services/assets/iat_reassert.h`): Kiln's hook stays; Windows' own
@@ -739,7 +794,7 @@ Client (icons, retextures, meshes): deploy with
 5. Open: the spiral handedness of the cube blade (the game camera stays behind the character; synthetic pointer moves
    don't rotate it), and unloading the mod in a live session.
 
-`side`: `client` on an entry skips it on a dedicated server (soundcook writes it on sounds and cues, in the manifest the mod ships). Entries of models, sounds and cues need no mark: a server skips them by their type (sounds and cues since 0.2.0-dev.33.45). A voice-over is served on both sides.
+`side`: `client` on an entry skips it on a dedicated server (soundcook writes it on sounds and cues, in the manifest the mod ships). A model's entries need no mark: a server skips them by their type.
 
 ## Read it back
 

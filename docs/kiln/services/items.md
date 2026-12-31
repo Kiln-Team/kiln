@@ -47,6 +47,7 @@ parking, travel and trust limits.
 For a visible slot on the Character tab, use [`Items.RegisterEquipmentSlot`](../modding/inventory.md#extra-equipment-slots).
 The server moves one item at a time and raises `ExtraEquipmentChangedEvent`. A game client reads its own
 copy with `Items.LocalExtraEquipment`. Extra slots share the storage budget and grant no automatic effects.
+Since 1.0 [`Visuals.SetSlotLook`](visuals.md#show-an-extra-slots-item-since-10) shows a slot's item on the player.
 
 ## Give straight into equipment (since 0.2.0-dev.30.6)
 
@@ -233,13 +234,22 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   registry.json), and the catalog is read again at each registry generation, so a live `Registry.Change` shows too (a tick or
   two after the change, when the registry's report moved on); a write the registry reports later within the same
   generation (another loader's, code over the registry's layer) shows within about 10 s.
+- **By name or id on every side** (since 1.0, any thread, never waits; also on a joined client, where `Get` and `Lookup` find
+  nothing): `item.Is("Armor_T0_Fur_Chest")` on an `ItemId` or a `PlayerItem` (and `seen.Is(...)` on a
+  [`SeenGear`](visuals.md#what-a-player-is-seen-in-since-10)) says whether it is that item. `Items.IdsOf(nameOrId)` gives every item
+  called so, and `Items.NameOf(id)` the internal name (`""` when Kiln knows none). A name is an id (`"0x45458b76"`, decimal), a Kiln id
+  (`"game:..."`, `"my-mod:frost_crown"`), the internal name, a mod's own name for its item, or the name players see: in English
+  everywhere, in the player's language on a game client. Capitals don't matter; the first kind that fits decides, and items that
+  share the name players see all match. A name is resolved once and again when the item list changes, so asking at every step is
+  fine. `Is` with a name no item has is one warning, once the items are read. Example:
+  [one piece, its own effect](../modding/worn-effects.md#one-piece-its-own-effect).
 - `Items.DisplayName(item)` (since 0.2.0-dev.29.15, any side, any thread, never waits): the item's name for players. On a game
   client in the game's text language, read from the game's own texts (its loca table of that language), also on a joined
   client and in the main menu; a new item of kiln.content: its definition's text for that language (`Texts`, then
   `DisplayName`, else its base item's name). On a dedicated server (no texts in its data), and until the game's texts are read
   (the first call starts that in the background), the English name Kiln ships. Null for an id Kiln knows no name of
   (`ItemInfo.DisplayName` is never null: it ends with a name made from the debug name). Icons: `Ui.ItemImage` ([ui.md](../ui.md#item-icons-and-names)).
-- **Every client's catalog: `GameItemCatalog`** (since 0.2.0-dev.32.24, experimental KILNX033, any side, any thread, never
+- **Every client's catalog: `GameItemCatalog`** (since 0.2.0-dev.32.24, any side, any thread, never
   waits): the items this game knows from its own data, on a joined client and in the main menu too, where `Items.All` is
   empty: `All` (sorted by category, then name), `Named` (the items with a real name: what a picker offers), `Get(id)`,
   `Search(text, category)` (every word in the name, the English name or the debug name; case and accents ignored),
@@ -310,6 +320,25 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
 - Lab (`mods/tests/aim-effects-test`): 60,000 logs to a lab bot gave 9,997 (`Partial`) and dropped 50,003 as one
   pickup at its feet.
 - Blocks give items from an effect with `gives: { item, count }` ([blocks.md](../modding/blocks.md)).
+
+## The class of an item (since Kiln 1.0)
+
+`ItemInfo.Class` is the class the game names for an item: `ItemClass.Warrior`, `Mage`, `Ranger`, or `None` when it names none.
+`Items.ClassOf(id)` answers it on every side, so from an equipment event it is one line: `Items.ClassOf(new ItemId(e.Now.Id))`.
+`DisplayName()` gives the word to show.
+
+- **On a joined client** `ItemInfo` isn't there (`Items.Get` is null). `Items.ClassOf` reads the class from that game's own data, with
+  what the mods on that machine changed; a class only the server changed isn't in it. `null` says Kiln can't tell (yet): the data is
+  read in the first seconds after the start.
+- **`None` is not "for everybody".** The game names no class for its vanity pieces, gliders and weapons, for some shields and
+  for some armour sets. A mod that wants those too keeps a list of items, by id.
+- **It gives nobody anything.** The game uses it for item lists and for what the screen shows. We found nothing on the server that
+  reads it.
+- A value the game adds later reads as `None`, as it does on a version of the game where Kiln doesn't find the field.
+- To set it: `ItemClass` on [a mod's own item](../modding/item-blocks.md#the-class-of-an-item-since-kiln-10), or `items.itemClass`
+  in the [registry](../modding/registries/items.md) for any item.
+- **Not a skill's numbers.** `SkillNode.ClassAlignment` counts from 0 for the warrior. `ItemClassNames.FromSkillNode` turns it into
+  an `ItemClass`.
 
 ## Water in containers (`Items.Fuel`)
 Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute. The default is 64 units per
@@ -451,7 +480,55 @@ transaction, in the step it runs, so nothing changes between the check and the m
   the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
   exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
 
-**Transfers without a Fuel accessor** (after 0.2.0-dev.32.38, KR-3B7E). A Quick Stack Station, the R key and Move All
+### Chest access and moves
+
+Since 1.0, on the server tick, `Items.MayAccessChest(player, chestId, checkLocks)` answers for both taking and
+putting. See the [one-item example](../modding/inventory.md#one-item-between-a-player-and-a-chest).
+
+| `ChestAccessCheck.Answer` | Meaning |
+|---|---|
+| `Allowed` | The requested checks passed for this login. |
+| `NoGroupRight` | The current player lacks `PlayerPermissions.AccessInventories`. |
+| `NotStorage` | No initialized storage container, or a player, NPC, player storage holder or production station. |
+| `Locked` | A requested interaction lock condition failed. |
+| `Unknown` | Kiln could not confirm the login, right, storage or requested lock. |
+
+An ordinary chest and another plain container with the same inventory setup look alike. Choose the containers
+your mod offers. Pass true to test the active `InteractionLock` (required item already paid, group permissions,
+buffs, time of day, toggle and water). The read spends nothing. Pass false to skip that lock, including one your
+mod supplied. Neither call tests base membership, building rights, proximity, actor health, another mod's protections
+or whether the game offers an interaction. The [game's transfer handler](../../re/admin-protect.md) (section 3.1)
+checks a 50 m range and the target actor's life. It has no separate take and put rights or base test.
+
+Keep `access.Chest` and `((PlayerRef)player).Entity` with the slots you showed. The chest ref carries the
+[server world's serial](../modding/contract.md) even for a newly placed chest whose `EntityRef.Of` uses a spawn
+stamp. A read can allow access while `access.Chest.HasSerial` is false. In that case wait and read everything
+again. Never attach a fresh serial to an old selection.
+
+`Items.MoveChestItem(player, from, expected, to, destination)` moves one item. Both slots are required, including
+an empty destination. The transaction checks the current login and inventory right, the chest's world and life,
+storage type, page membership and both slots as for `MoveChecked`. It refuses equipped, held and action bar slots.
+Only the read checks locks. The move cannot grant another slot or a partial amount. It verifies that just one item
+left and arrived before committing. A plain stack replaced with the same item and count still matches.
+
+Check `MoveResult.Succeeded` and `Message`. A replaced chest or changed slot gives `SlotChanged`, a full destination
+`NoRoom`, a lost right or login `Refused`, a closed world `Dropped`. A missing or busy lifetime ledger gives
+`Unavailable`. `Items.ChestMovesAvailable` checks move support, including the game's commit checks. The move also
+needs player records, the [linked storage checks](stations.md), `world.entity_incarnation`, and `items.instances`
+for gear. With an older native service the read gives `Unknown` and the move is unavailable. A 33.x server lacks
+these APIs. A 1.0 server can use them with 33.x clients. No new network messages are needed.
+
+Native callers check `KilnItemsStatus2.reserved & KILN_ITEMS_HAS_CHEST_MOVE` and use `KilnItemsChestMoveRequest`
+with `KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_CHEST`. The player witness keeps the full handle and join step.
+An older kiln.items refuses the flag. The `kiln.items.inventory_kinds` v1 table appends `check_chest` in
+`KilnItemsChestApi`. Check the table size first. This part checks storage and optional locks using the supplied
+permissions. The managed read checks the login and group right.
+
+Tested with simulated inventories and player records. A live server and a hosted world still need a game check.
+
+### Transfers without a Fuel accessor
+
+After 0.2.0-dev.32.38 (KR-3B7E), a Quick Stack Station, the R key and Move All
 leave the setup's Fuel word at `+0x70` zero. `InventoryTxInit` copies that zero to `tx[7]`. Neither the transfer hooks
 nor craft payments need Fuel. A handler's `move` uses the game's own slot transfer on that same transaction.
 
@@ -528,7 +605,9 @@ Events.On<ItemsReceivedEvent>(e =>
   `Step`, and since 0.2.0-dev.32.11 `Replaces` and `ReplacesDisplayName` (the item an `Items.Replace` took the place of;
   `ItemInstanceRef.None` and "Nothing" otherwise; [Replacing an item](#replacing-an-item-since-020-dev3211)), and since
   0.2.0-dev.32.12 `SourceOrigin` and `SourceMod` (who made a pickup's loose source entity;
-  [below](#who-made-a-pickups-source-since-020-dev3212)).
+  [below](#who-made-a-pickups-source-since-020-dev3212)), and since 1.0.0 `Fresh`, `RewardId`, `RewardSource` and
+  `RewardFromGround` (the items are a fresh reward from gathering, and which;
+  [Gathering](#gathering-who-gets-what-and-when-since-10)).
 - **`Kind` (`ReceivedKind`, stable codes):** `Inventory` (taken out of another inventory: `Source` is that holder: a chest, a
   corpse, a villager, another player, a player storage holder), `World` (picked up or gathered: the game made the items and
   named the entity, a loose item or a plant, usually gone by the time of the event), `Created` (no source: crafting output, a
@@ -556,7 +635,9 @@ Events.On<ItemsReceivedEvent>(e =>
   the v1 row, then `replaces`, `replaces_stamp`, `replaces_item`, `replaces_slot` (any other record size is refused). The
   72-byte rows stay as they are; a v1 row of a replacement carries the flag `KILN_RECEIVED_REPLACES` only. v3
   (0.2.0-dev.32.12): `listen_v3(owner, sizeof(KilnItemsReceivedV3), fn, user, &handle)`, 184-byte rows: the v2 row, then
-  `source_origin` (`KILN_RECEIVED_ORIGIN_*`), `source_owner`, `source_stamp`, `source_mod` (below). Evidence:
+  `source_origin` (`KILN_RECEIVED_ORIGIN_*`), `source_owner`, `source_stamp`, `source_mod` (below). v5 (1.0.0):
+  `listen_v5(owner, sizeof(KilnItemsReceivedV5), fn, user, &handle)`, 200-byte rows: the v3 row, then `reward`,
+  `reward_source` (`KILN_GATHER_*`) and `reward_flags`. Evidence:
   `docs/re/items.md` section 25. Tests: `native/services/items/tests/received_test.cpp` (the rule on fake transactions,
   `received_logic_test.sh`), `move_test.cpp` mode `received` (the hook against the fake inventory world),
   `received_sigdb_test.py` (the five builds), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs` and `ReplaceTests.cs`.
@@ -598,6 +679,170 @@ Events.On<ItemsReceivedEvent>(e =>
   generation reuse, a world restart), `native/services/items/tests/received_test.cpp` (the v3 rows),
   `native/plugins/emf/tests/spawn_test.cpp` (EMF's `give_item`), `managed/tests/Kiln.Items.Tests/ReceivedTests.cs`. Not
   yet seen in a lab or a game.
+
+## Gathering: who gets what, and when (since 1.0)
+`Gathering.OnReward` calls your mod once for every fresh reward: after the game's own bonuses, before the items go into the bag
+or onto the ground. It says who did it, what it came from and where, and has the items in a list you can change: more, fewer,
+none, another item, one more. What is in the list when the last mod is done is what the game delivers, in its own way. Asked
+for in [496](https://github.com/Kiln-Team/kiln/issues/496).
+
+| What gives it (`Source`) | One reward is | Who (`Player`) | Already counted in | Goes to | No room in the bag | Afterwards, `ItemsReceivedEvent` |
+|---|---|---|---|---|---|---|
+| A crop, a wild plant, a berry bush picked by hand (`Plant`) | the plant | who picked it | what the plant's loot table rolled | the bag | the plant stays, nothing is given | `World`, `Fresh` |
+| A tree, trunk, rock or ore vein (`Node`) | one blow or blast per node. `Last` marks the felling blow. A fallen trunk pays separately | who struck or threw the bomb | the skill bonus for the blow | the ground or, for some nodes, the bag (`ToBag`) | a failed pickup leaves the drop. A direct grant can fail per piece | `Fresh`, plus `RewardFromGround` for whoever picks up a loose piece |
+| The ground, dug or blasted (`Terrain`) | one dig or blast | who dug | tool, skills, `terrainMaterials.blocksPerLoot` | the bag | the ground is dug and nothing is given | `Created`, `Fresh` |
+| A barrel, a crate, a pot and other things that break (`Breakable`) | one thing; a big one may pay piece by piece | who broke it, when a blow did | the thing's own roll | the ground | - | as for a tree |
+| Fruit that grew back on a plant (`Regrowth`) | one kind of fruit on one plant | nobody | nothing | the plant's own inventory | the plant keeps what fits, its own fruit first | picking it is a take out of the plant (`Inventory`), not `Fresh` |
+
+Use the event for the stage you need. `LootEvent` can stop a loot action. `Harvesting.Hit` can cause a normal node reward.
+
+- Change a catch in [`FishCaughtEvent`](fishing.md). Its items are `Fresh` afterwards with source `Fishing`.
+- For container rolls use [`Content.OnRoll`](content.md#changing-the-level-of-a-loot-roll). For enemy drops use
+  `EntityDropsEvent`. Taking items from the container or body is an inventory transfer.
+- Catches, container loot, crafting, quests, refunds and loose items placed by the world skip `OnReward`.
+
+Picking up a log never runs `OnReward` again. `ItemPickingUpEvent.Amount` is read-only because a partial grant can consume the
+whole drop. Check `ItemsReceivedEvent.Count` for the amount actually received, including when it joins an existing stack.
+
+This example assumes your mod has registered the `double-wheat` perk in `green-thumb:farming`. The tick refreshes the perk
+cache about once a second, so a player who just joined or changed skills may have to wait that long for double wheat.
+
+```csharp
+using System.Collections.Concurrent;
+
+public sealed class GreenThumb : Mod
+{
+    private readonly ConcurrentDictionary<EntityId, bool> _farmers = new();
+
+    public override void OnLoad()
+    {
+        if (!Gathering.Available) return;       // Capabilities.Why("items.gathering") says why
+        Context.Tick.Pre += (in TickInfo tick) =>
+        {
+            if (tick.Step % 25 != 0 || !Players.Available) return;   // about once a second
+            foreach (var player in Players.All)
+                _farmers[player.Entity] = Skills.Has(player.Entity, "green-thumb:farming", "double-wheat");
+        };
+        Gathering.OnReward(reward =>
+        {
+            if (reward.Source != GatherSource.Plant || reward.Planted != true) return;   // planted by a player, not wild
+            if (!_farmers.GetValueOrDefault(reward.Player)) return;
+            foreach (var line in reward.Lines)
+                if (line.Item.Is("Material_T3_Wheat_Grains")) line.Amount *= 2;
+        });
+    }
+}
+```
+
+A tree that gives resin besides, once, when it falls:
+
+```csharp
+if (!Gathering.Available) return;
+Gathering.OnReward(reward =>
+{
+    if (reward.Source == GatherSource.Node && reward.Last && trees.Contains(reward.Template))
+        reward.Add(resin, 2);   // it lies on the ground beside the logs
+});
+```
+
+And afterwards: what a player really got, without counting anything twice.
+
+```csharp
+Events.On<ItemsReceivedEvent>(e =>
+{
+    if (e.Fresh) Log.Info($"{e.Player} gathered {e.Count} x {e.DisplayName} ({e.RewardSource}, reward {e.RewardId})");
+});
+```
+
+- **Several mods** run by descending `priority`, then registration order. Each sees the previous edits. `GameItem` and
+  `GameAmount` stay original. Two doubles make four times as much. Kiln discards a throwing handler's edits and logs it once.
+- **Big amounts** split into stacks. Above 256 pieces Kiln uses larger pieces where possible. A loose node item holds up to
+  65,535 and a broken object's drop holds 255. Thousands of entities can stall play. If one reward would overflow all
+  16,384 pickup marks, Kiln logs a warning and keeps the original reward. These extremes have only been tested offline.
+- **Bag space matters.** A doubled crop stays until the entire reward fits. If it exceeds the largest bag, the mod must
+  reduce it before anyone can harvest it. Giving a second payout on the tick can duplicate items on the next attempt.
+  Clearing the list or setting every amount to zero still uses up the plant or node's yield.
+- **Digs** pass the edited materials to `ApplyMaterials`. Undo uses the stored amounts even after the mod leaves. Normally
+  spending the materials blocks undo. A zero payout costs nothing to undo. A heap list can only hold as many different
+  lines as the game allocated. Kiln logs a warning if it has to omit extra lines.
+- **Unknown items** fall back to the original line or disappear if added. New gear uses game defaults. Changing only a
+  pickup template's amount keeps its level and rarity. A line that is no item, such as the flame a node gives back, ignores
+  `Amount`, so "one more of everything" is safe. `Remove` takes it out. An edited drop of a broken object lies there as an
+  ordinary loose item, also where the game has a special look for it.
+- **`Planted`** is null if unknown. For a hit, `Abilities.CauseOf(reward.Player, reward.Causer, 0).Item` may identify the source item. It can be ammo, a perk or unknown. There is no reliable tool for every source.
+- **Handlers run on [game job threads](../events.md#which-thread-runs-a-handler)** and can overlap. Never wait or call
+  tick-only methods there. Queue other work with `Context.Scheduler.Post`.
+- **Only the server world** runs handlers, including a host's. A 33.x guest sees ordinary items from a 1.0 server.
+  A 1.0 guest on a 33.x server adds no gathering edits. Guests need no gathering mod.
+- **The first handler or received subscriber** installs the hooks. They stay installed and skip reward work when idle.
+- **`Fresh` needs a mark.** Kiln remembers the last 16,384 uncollected drops. The first committed pickup consumes the mark.
+  A player can pick up another player's drop. `RewardId` links its pieces to the same blow.
+  Restarts and gaps between subscribers clear marks. Older drops may read false. Check `Items.FreshRewardsAvailable`.
+- **Capability** `items.gathering`, on server 27410843 and client 27410447. C: `kiln.gather` v1 (`kiln_gather.h`), and
+  `listen_v5` of `kiln.items.received`. Evidence: `docs/re/gathering.md`.
+- **Tests:** `native/services/items/tests/gather_core_test.cpp`, `gather_runtime_test.cpp` (the real hook code over a made-up
+  game), `gather_hook_test.cpp` (the hook library with and without memory near the code), `gather_sigdb_test.py`,
+  `managed/tests/Kiln.Items.Tests/GatheringTests.cs`, `managed/tests/Kiln.Contract.Tests/GatheringTemplateTests.cs`. Not yet
+  seen in a lab or a game.
+
+## A container's contents changed (since 1.0)
+`ContainerContentsEvent` says that what is in a container changed, whatever changed it: a player's drag, quick stack, move
+all, the deposit of a base, crafting that takes from chests, a villager, the loot a block rolls into itself, any mod's
+`Items.Give`, `Take` or `Move`. One event per container and step, after the change, with what came and what went.
+Subscribe on any thread. Handlers run on the server tick thread. After your mod unloads, a late call to
+`Items.OnContentsChanged` returns an inactive subscription.
+
+```csharp
+// a shelf of my mod tells its players what they put in and took out
+var shelf = Blocks.Define("bookshelf", new ContainerBlock { Name = "Bookshelf", Slots = 16 });
+Items.OnContentsChanged(shelf.PlacedTemplate, e =>
+{
+    Log.Info($"{e.Container}: {string.Join(", ", e.Came)} in, {string.Join(", ", e.Went)} out");
+    if (!e.Player.IsNone) Log.Info($"by {e.Player}");
+    if (Capabilities.Is("kiln.items") && Items.Read(e.Container) is { } now) Log.Info($"{now.UsedSlots} of {now.AvailableSlots} slots are in use");
+});
+```
+
+**Which event for what**
+
+| You want to know | Use |
+|---|---|
+| what a container holds changed, whoever did it | `ContainerContentsEvent` (this one) |
+| the same for one kind of container only | `Items.OnContentsChanged(template, handler)`: the template is a block's `PlacedTemplate` (its `Guid` is the item) or one of the game's pieces |
+| the same for one container only | `Events.On<ContainerContentsEvent>(handler, EventFilter.ForEntity(chest))` |
+| that something is about to be moved, to stop it | `ContainerTransferEvent` (Kiln.Gameplay): before, cancelable, a player's moves |
+| what one quick stack or move all did, with both sides | `InventoryTransferEvent` |
+| that a player got something, and from where | `ItemsReceivedEvent` ([above](#items-received-since-020-dev3211)) |
+
+- **A container** is everything with an inventory that is no player: a chest, a station, a villager, a corpse, a tamed
+  animal, the holder of a player storage, and a piece a mod gave an inventory while the world runs. `Container` is the thing
+  itself, never one of its inventory pages. `Template` is its kind.
+- **The counts are the net of the step.** `Came` and `Went` have one entry per item. A sort, a split, a merge and something put
+  in and taken out again within the step are no change and no event. Gear is followed piece by piece: another sword in the
+  place of the old one is one in both lists. `NetOf(item)` is the difference.
+- **Who:** `Player` is the player whose inventory the items came from or went to, or who crafted or ordered the move, where
+  the game says so; none for a villager, the game itself and a mod's own call. More than one player in the same step:
+  `SeveralPlayers`, and `Player` is none. `Mod` is the mod whose Kiln calls alone made the change (`"kiln"`: Kiln's own work),
+  null when the game had a part in it.
+- **No change:** loading the world, an area that streams in or out, and a container that is dismantled or destroyed. What a
+  container held before somebody listened is not told either: read it with `Items.Read`.
+- **`Incomplete`** means a transaction or a container's changes exceeded 512 entries, a discarded stack could not be
+  counted or an inventory page could no longer be read after the commit. Both lists can be empty in this case. Read
+  the container again when the exact number matters.
+- **When:** on the tick thread, in the Pre after the step the change was committed in. A handler that moves items causes the
+  next event one step later, never one inside this one; a handler that always answers with a move runs in a circle.
+- **Where:** the server world: a dedicated server, or the game of the player who hosts.
+- **Cost** starts with the first listener. When the last leaves, the hooks stay installed and stop reading changes for
+  this event. With a listener, every commit of the game's inventories
+  costs one pass over its entries and a few reads per inventory it touches; the changes wait in memory for the next Pre (at
+  most 4096 containers a step). `OnContentsChanged` reads the kind of each changed container once.
+- `Items.ContentsEventsAvailable`, capability `items.contents`; `Capabilities.Why("items.contents")` says why it is off.
+- C: `kiln.items.received` v4 (`kiln_items_received.h`, check `header.size`): `listen_contents(owner,
+  sizeof(KilnItemsContents), fn, user, &handle)`, 48-byte rows, one per container and item; status `reserved2` bit
+  `KILN_RECEIVED_HAS_CONTENTS`. Evidence: `docs/re/items.md` section 25. Tests:
+  `native/services/items/tests/contents_test.cpp` (the rule), `move_test.cpp` mode `received` (the hooks against the fake
+  inventory world), `received_sigdb_test.py`, `managed/tests/Kiln.Items.Tests/ContentsTests.cs`. In a unit test:
+  `FakeInventory.MoveTo` is a player's drag ([modding/unit-tests.md](../modding/unit-tests.md)). Not seen in a running game yet.
 
 ## Replacing an item (since 0.2.0-dev.32.11)
 `Items.Replace(owner, old, item, count, gear, options)` gives an item **in place of one particular item**, in one
@@ -664,6 +909,47 @@ Events.On<ItemsReceivedEvent>(e =>
   slot cases: empty, a gem in it, unreadable, changed since the request, read right before the take) and `received` (the link through the hooked commit), `received_test.cpp` (the rule: refused
   links), `Kiln.Items.Tests/ReplaceTests.cs`. Not seen in a real game yet (the game calls are those of Kiln's re-creation and
   of items received, both lab-checked).
+
+## Replacing a stack (since 1.0)
+`Items.ReplaceStack(owner, slot, item, count, gear, options)` gives an item **in place of a whole plain stack**, in one
+transaction: the stack in `slot` (an `InventorySlot` as read, as `Items.TakeSlot` takes it) is taken out of `owner`'s
+inventories and the new item is created, in that slot first and then in empty slots, never on top of other stacks; or neither
+happens. Asked for by Living Larder (GitHub #416), whose food spoils on a timer: a `TakeSlot` and then a `Give` are two
+transactions, and the player may eat from the stack in between.
+
+```csharp
+if (Items.StackReplacesAvailable && Items.Read(player) is { } inventory)
+    foreach (var s in inventory.Slots)
+        if (s.Item == freshMeat)
+            _ = Items.ReplaceStack(player, s, spoiledMeat, s.Count);
+```
+
+- **Checked when it runs.** When the replacement runs (the next sim step, in kiln.items' program, like a give), the slot must
+  be one of `owner`'s and still hold exactly the item and the count of the read: another item, another count (one was eaten
+  or added since), an empty slot or another holder's slot is `SlotChanged`, and nothing changes. The transaction's own take
+  must then be one take of that whole stack out of that slot.
+- **The whole stack.** Always all of it: for part of a stack, `Take` and then `Give`. `count` is the new item's count, any
+  count: what does not fit in the slot (a smaller stack size) goes into empty slots. All or nothing and no merging always
+  hold: `NoRoom` when the new count does not fit, with the old stack still in place.
+- **Plain stacks only.** A slot with gear in it (an item entity) is `Invalid` before anything is sent: `Items.Replace`
+  replaces one piece of gear (and links it). C: kiln.items answers `Refused` for one.
+- **Items received.** The new item's `ItemsReceivedEvent` is a give's: `Kind` `Created`, `Mod` the replacing mod. `Replaces`
+  stays none: a plain stack has no ref, and Kiln does not make one up. As for any take and give in one transaction, the row
+  counts what the player has more of: the same item in another count is received only as far as the new count is above the
+  old one, and the old stack's take is no row.
+- `GiveOptions.Notify` adds the game's "+N" popup and PickupEvent for the new item; `DryRun` says what would happen. Needs
+  only kiln.items, not item instances (a plain stack has no stamp). Server only. **Statuses:** a give's (`Done`,
+  `SlotChanged`, `Refused`, `NoRoom`, `Unavailable`, `Invalid`, `Dropped`); only `Done` changed anything.
+- `Items.StackReplacesAvailable`: kiln.items takes stack replacements (status2 bit `KILN_ITEMS_HAS_REPLACE_STACK`; an older
+  Kiln: false, and `ReplaceStack` is `Unavailable`, "update Kiln", without sending anything). Kiln.TestKit's fake inventory
+  gives them too, with these rules.
+- C: a give with `KILN_ITEMS_REPLACE_STACK` (0x20000) and a `KilnItemsStackReplaceRequest` (`kiln_items.h`: the
+  `KilnItemsRequestEx`, then `old_item` and `old_count`, the whole count; `slot` names the stack and `pide` is 0; `item`,
+  `count` and the gear options the new item). Not with `RECIPE`, `REPLACE` or `REPLACE_LINKED`; anything else is
+  `KILN_ERR_INVALID_ARGUMENT`, and an older kiln.items refuses the flag. Tests: `move_test.cpp` modes `replace-stack` (the
+  checks and the transaction: another item or count, gear, no room, a smaller stack size, a dry run, a chest, a refused
+  add and commit, the request's check) and `received` (the new item's row), `Kiln.Items.Tests/ReplaceStackTests.cs`,
+  `Kiln.TestKit.Tests/ItemsFakeTests.cs`. Not seen in a real game yet (the game calls are those of `Items.Replace`).
 
 ## Taking gear without its gem (since 0.2.0-dev.32.11)
 `Items.TakeChecked(target, slot, dryRun = false)` takes everything in one slot as read, as `TakeSlot` does, but never destroys
@@ -1854,7 +2140,7 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   armour values; Kiln multiplies what that one piece adds. Both act on the server world only; the first scale of a kind
   installs its hooks (a server that never uses them hooks nothing). `Status` `Done`, `Stale`, `Full` (8,192 items with a
   multiplier in this world. Once Kiln retires an item's stamp, its place becomes available on the next pass through the
-  table, about two seconds at 60 steps per second).
+  table, about two seconds at 60 steps per second), `ModUnloaded` (a call of a mod that already unloaded, since 1.0).
 - `SetDurabilityMax(item, max, options)` → `Task<GearResult>` (capability `items.gear.write`): the max in place, current
   at the same share (`DurabilityRule.Repair`: full). `null` hands the item back to the game's own max (computed again in its
   next step, the share kept). `Refused` while the game has not computed the item's durability yet (its first step);
@@ -2003,6 +2289,99 @@ and mod, never reverted). Two members are new: `KILN_ITEMS_GEAR_DURABILITY` (a g
 request's `durability` word) and `gear_scale_by` (gear_scale with the caller's owner; the unowned gear_scale is told under
 kiln.items' own owner). Not told yet: fuel_keep's refills, equipment sets, player storage, the forge's gem actions, socket
 rolls and the transfer handlers' decisions (the lane G8 report).
+
+## Loot: reach, filters and what a thing teaches (since 1.0)
+
+`Kiln.Loot` (kiln.items) and `PlayerRules.LootReach` / `InstantPickup` (Kiln.Rules). Server side; a player's game
+needs no Kiln. Ported from Greeneye0's Auto Loot (MIT).
+
+**What collects by itself.** The game has one automatic pickup: the loot pass that pulls loose items to a player
+(holding the loot key, or the auto-collect option, `PlayerStates.SetAutoCollect`). `LootReach.Loose` sets how far that
+pass reaches for one player and `InstantPickup` makes a drop land in the bags at once instead of flying. Corpses, chests
+and wild plants the game never collects by itself, so a number for them makes Kiln do it: about four times a second it
+takes the nearest ones in reach, accepts the game's own offer, waits half a second and sends the game's own loot
+request with its interaction and lock checks on. Other mods' protected zones and objects, and their `InteractEvent` and
+`LootEvent` handlers, see these requests like a player's (`Injected`).
+
+What the filters leave is judged first. A corpse or chest with nothing in it for the player is not opened; it is tried
+again when its contents, the player's bags or the filters change. The same goes for what full bags left behind. Some
+corpses show what that enemy always carries at once, and the game rolls the rest only when somebody opens them. Kiln opens
+such a corpse once even when the filters leave all that shows, and judges it after the roll; only a rule that leaves
+everything keeps it shut.
+
+Kiln's collecting leaves alone:
+
+- anything a quest, a collection or the map counts. The game notes that when the player takes the thing themselves;
+  Kiln's request cannot carry the note, so taking it for them would cost them the progress. It is asked again after a
+  minute, since a quest moves on;
+- player storage, lost backpacks and locked chests;
+- planted crops (`Crops` in [queries.md](queries.md) says which are ripe);
+- for a minute, a chest another player opened by hand.
+
+A second player waits while the first one's request is on its way.
+
+**A chest's loot arrives late.** A chest with random loot is filled when the game accepts its opening, and a quest's item
+may not be in it for up to 500 ms. A mod that empties chests itself waits that long after the accept.
+
+**Filters.** `Loot.SetFilter(rules, player)` says what automatic collecting leaves: by item, category, rarity, gear
+level, loot node, source (ground, corpses, chests, plants) and whether a quest or a collection counts the thing; a rule
+leaves it or takes it only up to an amount. `LootRule.LeaveAllBut(items)` takes only the items named, and
+`new LootRule { BelowLevel = 20 }` leaves weaker gear. An amount counts what the player carries; to count a base's
+chests too, read them (`Items.FindInventories`, `Items.Read`) and set or dispose a filter as they fill. Filters of all
+mods stack: leave wins, the smallest amount wins. For corpses, chests and plants a filter acts on what Kiln collects;
+opening one and taking by hand is never filtered. `Loot.Filters()` lists the filters in force and `Loot.LeftOf(player)`
+what was left lately, by which rule.
+
+**Nothing is deleted.** What a filter leaves stays on the ground or in the container, and the player can take it by hand.
+Holding the loot key lets every loose item within normal hand reach through the filter, even with **Auto-collect
+loose loot** on. Release the key and automatic pickup follows the filter again. On older builds where Kiln cannot read
+the key, it logs that once and uses the game's collecting signal with auto-collect off.
+The game counts a corpse or chest as emptied, and lets it vanish, only when its own slots are all empty. So a corpse with
+something left in it stays as long as one whose loot did not fit into full bags, and goes when the game clears away
+corpses that were never emptied. A plant has no slots: the game hands out all it gives or nothing. It is left only when
+the filters leave every item it gives, and a player's own key press that meets Kiln's request for the plant is declined, so
+it gives its yield once.
+
+**What taking teaches.** `Loot.KnowledgeOf(entity, player)` asks the game what it would note (quest steps, collections,
+map pieces). The game answers on the player's own loot pass, a step or two later.
+
+**Cost.** Until a filter, a reach, instant pickup or a knowledge read is asked for, nothing is hooked. Afterwards each
+player's pass costs one atomic load, one read of whose pass it is and a look at a short list; a player no filter or rule
+names stops there, without a lock. With 16 players and one of them set up, the other 15 pay only that. A filter for
+everyone makes every pass judge the items it found.
+
+**A player without Kiln** sees their game's own pickup prompt and distance; items the server collects or pulls appear
+in their bags as usual, and what a filter leaves stays where it is. With instant pickup their game may show a drop
+still lying or flying for the moment until the server's answer arrives.
+
+## Salvage (since 1.0)
+
+`Items.Salvage(player, slot)` salvages one piece of gear as the game's own salvage action does, and says what came out.
+Server side. The game does all of it: what comes out, the swap, and keeping the piece when there is no room.
+
+```csharp
+var result = await Items.Salvage(player, slot);
+if (result.Outcome == SalvageOutcome.Salvaged)
+    foreach (var got in result.Got)
+        Log.Info($"{result.DisplayName}: {got.Count} x {got.DisplayName}");
+```
+
+| Outcome | Meaning |
+|---|---|
+| `Salvaged` | the piece is gone; `Got` is what came into the player's bags |
+| `Refused` | the game kept the piece: no room for what would come out, or it cannot be salvaged |
+| `Gone` | the piece was no longer in that slot, or the player had left; nothing was done |
+| `Worn` | the player wears the piece or holds it; nothing was done |
+| `NotRun` | the player's own item actions were in the way for two seconds, or the world closed |
+
+How: around one run of the game's `inventory_actions` system Kiln puts the game's Trash request into the player's input
+and takes it out again. It does that only while the player has no item action, move or sort of their own waiting, and
+puts their last action back, so theirs is never lost and what came out is not mixed up with what they moved. The game
+swaps the piece for what comes out in one transaction inside that run, or leaves it; `Got` is the player's bags after the
+run less what was in them right before. Nothing is hooked until something is salvaged. One piece waits once; at most 32
+salvages wait. A player without Kiln sees the inventory change like any other server change.
+
+Offline test: `native/services/items/tests/salvage_runtime_test.cpp`.
 
 ## C (native plugins and services)
 ```c
@@ -2173,8 +2552,79 @@ Kiln.Items followed [the API contract](../modding/contract.md) since dev.26; dev
 10-equipment-sets. The set model (`EquipmentSet`, `EquipmentSetEntry`, `EquipmentSetSelection`, `InventorySnapshotToken`)
 is declared here as chapter 10 has it. Capability `events.equip`. [decisions.md](decisions.md#equipment).
 
+## Keeping part of a stack (since 1.0.0)
+
+`Items.Transfers.KeepAmount` keeps a minimum across the source's bag pages. If you have 23 wood in two stacks and
+keep 10, up to 13 can move. The largest matching amount wins. Wood in a locked bag slot counts toward the 10.
+Equipment and action bars do not count. Quick stack includes a station's area deposit. Move all includes Kiln's
+individual stack moves. A silent move bypasses rules. Sorting does not change the total.
+
+```csharp
+if (!Capabilities.Is("items.transfer")) return;
+if (!Capabilities.Is("items.move")) return;
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+int minimum = Items.Transfers.KeptAmount(wood, player);
+var moved = await Items.QuickStack(player, chest);
+Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
+```
+
+The read reports amount rules only. Leave out the player to read rules that apply to everyone. Disposing a rule or
+unloading its mod releases that rule. An older server without amount rules returns zero and refuses to register one.
+
+## Deposit into a base
+
+Since 1.0.0, a server mod can quick-stack a player's bags into the chests of the base they stand in.
+Choose `DepositTarget.ForBase(index)` or name a Quick Stack Station there. Both cover the entire base.
+The player needs inventory access. Only storage that accepts deposits participates. The game tries matching
+items in base storage order. `MaxChests` limits the number tried. Zero means all of them.
+
+```csharp
+if (!Capabilities.Is("items.deposit")) return;
+if (!Capabilities.Is("items.transfer")) return;
+var target = DepositTarget.ForStation(station);
+if (!Items.DepositAreaAvailable || Items.DepositTargets(player, target).Count == 0) return;
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+var result = await Items.DepositArea(player, target, new DepositOptions { MaxChests = 0 });
+foreach (var row in result.Entries)
+    Log.Info($"{row.Count} {row.DisplayName} {row.Reason} {row.Chest}");
+```
+
+Ask on the server tick. Only one request per player can wait. An invalid location or missing rights gives
+`ArgumentException`. A missing capability (`items.deposit`), an older Kiln or a second pending request gives
+`KilnUnavailableException`. A player's own station use gets priority. After five seconds without a suitable
+pass the result is `NotRun`. A failed transaction gives `Refused` with no committed amounts.
+
+After a commit, `AreaDepositedEvent` and the task give the same result. Each moved amount names its chest.
+A row with no chest stayed in the bags because of a minimum, no matching stack, a canceled transfer, or
+no room in an eligible stack. `Done` can mean nothing fit. A joined player without Kiln sees the game's
+ordinary inventory changes. The receipt is for server mods.
+
+## When the local player uses a Quick Stack Station
+
+Since 1.0.0, a client mod can handle `StationUsedEvent` before the game accepts a station interaction.
+Subscribe to this exact type. The callback may run on a game worker. Decide from copied values and
+thread-safe mod state. Schedule any later game work on a tick. The local event sends no network message.
+Only cancel if your mod can handle the use. Cancellation suppresses the ordinary station action.
+
+```csharp
+if (!Capabilities.Is("items.station_use")) return;
+var blocked = station;
+Events.On<StationUsedEvent>(use =>
+{
+    if (use.Station == blocked) use.Cancel();
+});
+```
+
+`use.DisplayName` is the station's name for the player. `Items.StationUseListening` tells you whether the client
+bridge is listening. A client without Kiln keeps the ordinary station action.
+The server needs its own deposit mod to accept a request. An older server still handles normal station use.
+Tests cover transfers and cancellation with simulated inventories and interactions. Live multiplayer and
+save and reload during a deposit still need an in-game check.
+
 ## Read it back
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Items.DepositArea(player, target)` → `Items.DepositTargets(player, target)` and the committed amounts on the task.
 
 - `Items.SetBuffDuration(item, seconds)` → `Items.GearOf(item)?.BuffDuration` (new): the stamped seconds, or null for the default (`GearOf` is null when the item is gone).

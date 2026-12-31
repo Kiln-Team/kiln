@@ -69,7 +69,9 @@ bool RenderLayout::readable(uint64_t offset, size_t n) const {
            inside(offset, n, proj_aspect - 4u, 20);
 }
 
-bool RenderLayout::writable(uint64_t offset, size_t n) const { return pose && n && inside(offset, n, pose, kPoseValueBytes); }
+bool RenderLayout::writable(uint64_t offset, size_t n) const {
+    return pose && n && (inside(offset, n, pose, kPoseValueBytes) || (offset == sel_near && n == 8));
+}
 
 bool Renderer::read(uint32_t offset, void* dst, size_t n, bool* fault) const {
     if (!layout_.readable(offset, n)) return false;
@@ -116,6 +118,7 @@ void Frames::world_started(uint32_t epoch, uint64_t world_id) {
 
 void Frames::world_stopping() {
     epoch_.store(0, std::memory_order_release);  // first: no hook takes the world for live after this
+    level_gen_.store(0);
     world_id_.store(0, std::memory_order_release);
 }
 
@@ -123,9 +126,10 @@ void Frames::world_stopping() {
 
 void Frames::put_pending(const Pending& p) {
     uint64_t w[sizeof(Pending) / 8];
-    std::memcpy(w, &p, sizeof w);
+    const size_t bytes = (p.expected.wrote & kWroteLevel) ? sizeof p : kPrefix;
+    std::memcpy(w, &p, bytes);
     pend_seq_.fetch_add(1, std::memory_order_acq_rel);
-    for (size_t i = 0; i < sizeof w / 8; ++i) pend_words_[i].store(w[i], std::memory_order_relaxed);
+    for (size_t i = 0; i < bytes / 8; ++i) pend_words_[i].store(w[i], std::memory_order_relaxed);
     pend_seq_.fetch_add(1, std::memory_order_release);
 }
 
@@ -133,10 +137,14 @@ bool Frames::get_pending(Pending* out) const {
     const uint64_t before = pend_seq_.load(std::memory_order_acquire);
     if (before & 1) return false;
     uint64_t w[sizeof(Pending) / 8];
-    for (size_t i = 0; i < sizeof w / 8; ++i) w[i] = pend_words_[i].load(std::memory_order_relaxed);
+    for (size_t i = 0; i < kPrefix / 8; ++i) w[i] = pend_words_[i].load(std::memory_order_relaxed);
+    std::memcpy(static_cast<void*>(out), w, kPrefix);
+    if (out->expected.wrote & kWroteLevel) {
+        for (size_t i = kPrefix / 8; i < sizeof w / 8; ++i) w[i] = pend_words_[i].load(std::memory_order_relaxed);
+        std::memcpy(static_cast<void*>(&out->expected.level), w + kPrefix / 8, sizeof(Level));
+    }
     std::atomic_thread_fence(std::memory_order_acquire);
     if (pend_seq_.load(std::memory_order_relaxed) != before) return false;
-    std::memcpy(out, w, sizeof w);
     return true;
 }
 
@@ -170,16 +178,100 @@ void Frames::expect(uint64_t selection, const Expected& e) {
     if (!selection || sel_pending_.selection != selection) return;
     sel_pending_.expected = e;
     put_pending(sel_pending_);
+    if (e.wrote & kWroteLevel) level_gen_.store(e.gen, std::memory_order_release);
 }
 
-void Frames::push_outcome(uint64_t gen, uint64_t frame, bool matched) {
+bool Frames::uncaptured(uintptr_t renderer, uint32_t epoch, Pending* p) const {
+    return get_pending(p) && p->selection > captured_selection_.load(std::memory_order_acquire) &&
+           p->renderer == renderer && p->epoch == epoch;
+}
+
+uint64_t Frames::selection_for_draw(uintptr_t renderer, uint32_t epoch, uint64_t plan, uint64_t after, Expected* out) const {
+    Pending p;
+    if (!selection_hooked_ || !renderer || !epoch || !plan || !uncaptured(renderer, epoch, &p) ||
+        p.selection <= after || p.expected.gen != plan || !p.expected.wrote || p.selection != latest_selection() ||
+        faulted() || epoch != this->epoch()) return 0;
+    if (out) *out = p.expected;
+    return p.selection;
+}
+
+bool Frames::level_for_draw(uint64_t gen, uintptr_t& renderer, kphoto::Pin& pin, Level& level) const {
+    Pending p;
+    if (!gen || !get_pending(&p) || p.expected.gen != gen || !(p.expected.wrote & kWroteLevel) ||
+        p.epoch != epoch() || !p.epoch || p.selection != latest_selection() ||
+        p.selection <= captured_selection_.load() || level_gen() != gen) return false;
+    renderer = p.renderer;
+    pin.plan = gen;
+    pin.session = p.epoch;
+    level = p.expected.level;
+    return true;
+}
+
+bool Frames::selected_photo(const Renderer& r, const kphoto::Pin& pin, kphoto::Draw& d) const {
+    Expected e{};
+    d.selection = selection_for_draw(r.base(), pin.session, pin.plan, pin.after, &e);
+    if (!d.selection) return false;
+    d.frame = published() + 1;
+    d.cut = e.wrote & kWroteLevel ? e.level.cut : kphoto::Cut{};
+    const auto& v = d.view;
+    EnginePose pose{};
+    float lens[3]{};
+    bool fault{};
+    if (v.kind || !lens_ok(v.fov, 1, v.near_plane, v.far_plane) || !scale_ok(v.scale) ||
+        !r.read(layout_.pose, &pose, kPoseValueBytes, &fault) ||
+        !r.read(layout_.sel_near, lens, sizeof lens, &fault) ||
+        std::memcmp(&pose, &v, kPoseValueBytes) || lens[0] != v.near_plane || lens[1] != v.far_plane || lens[2] != v.fov)
+        return false;
+    if (e.wrote & kWrotePose) {
+        if (std::memcmp(e.position, v.position, sizeof e.position)) return false;
+        for (int i = 0; i < 4; ++i)
+            if (!(std::fabs(v.rotation[i] - e.rotation[i]) <= 1e-5f)) return false;
+    }
+    if ((e.wrote & kWroteFov) && !(std::fabs(v.fov - e.fov) <= 1e-5f)) return false;
+    if ((e.wrote & kWroteClip) && (v.near_plane != e.clip[0] || v.far_plane != e.clip[1])) return false;
+    return selection_for_draw(r.base(), pin.session, pin.plan, pin.after) == d.selection;
+}
+
+// Called only by a photo's FrameReady observer, after the regular capture.
+// The verdict can match a lens-only plan even if the full camera is invalid.
+bool Frames::captured_photo(const Renderer& r, const kphoto::Pin& pin, const kphoto::Draw& d) const {
+    Pending p;
+    Snapshot s{};
+    Outcome o{};
+    uint64_t cursor = outcome_count_.load(std::memory_order_acquire);
+    if (!cursor || !d.selection || d.selection <= pin.after || !get_pending(&p) || p.renderer != r.base() ||
+        p.selection != d.selection || p.epoch != pin.session || p.expected.gen != pin.plan ||
+        captured_selection_.load(std::memory_order_acquire) != d.selection || !store_.try_read(&s) ||
+        s.reason || s.epoch != pin.session || s.frame != d.frame) return false;
+    if (d.cut != (p.expected.wrote & kWroteLevel ? p.expected.level.cut : kphoto::Cut{})) return false;
+    --cursor;
+    if (!next_outcome(&cursor, &o) || !o.matched || o.gen != pin.plan || o.frame != d.frame) return false;
+    const auto& v = d.view;
+    EnginePose pose{};
+    bool fault{};
+    if (!r.read(layout_.pose, &pose, kPoseValueBytes, &fault) || std::memcmp(&pose, &v, kPoseValueBytes) ||
+        s.aspect != d.aspect || s.near_plane != v.near_plane || s.far_plane != v.far_plane ||
+        !(std::fabs(s.fov - v.fov) <= 1e-5f)) return false;
+    for (int i = 0; i < 3; ++i) if (s.position[i] != fixed_to_metres(v.position[i])) return false;
+    for (int i = 0; i < 4; ++i) if (!(std::fabs(s.rotation[i] - v.rotation[i]) <= 1e-5f)) return false;
+    return latest_selection() == d.selection && published() == d.frame && epoch() == pin.session && !faulted();
+}
+
+void Frames::push_outcome(const Outcome& o) {
     const uint64_t n = outcome_count_.load(std::memory_order_relaxed);
     OutcomeSlot& s = outcomes_[n % kOutcomes];
     s.seq.store(2 * n + 1, std::memory_order_relaxed);  // being written
     std::atomic_thread_fence(std::memory_order_release);
-    s.gen.store(gen, std::memory_order_relaxed);
-    s.frame.store(frame, std::memory_order_relaxed);
-    s.matched.store(matched ? 1 : 0, std::memory_order_relaxed);
+    s.gen.store(o.gen, std::memory_order_relaxed);
+    s.frame.store(o.frame, std::memory_order_relaxed);
+    s.matched.store((o.matched ? 1u : 0u) | (o.pose ? 2u : 0u), std::memory_order_relaxed);
+    for (int i = 0; i < 3; ++i) s.position[i].store(static_cast<uint64_t>(o.position[i]), std::memory_order_relaxed);
+    for (int i = 0; i < 2; ++i) {
+        uint64_t w = 0;
+        std::memcpy(&w, &o.rotation[2 * i], sizeof w);
+        s.rotation[i].store(w, std::memory_order_relaxed);
+    }
+    s.captured.store(static_cast<uint64_t>(o.captured_ns), std::memory_order_relaxed);
     s.seq.store(2 * n + 2, std::memory_order_release);
     outcome_count_.store(n + 1, std::memory_order_release);
 }
@@ -195,7 +287,15 @@ bool Frames::next_outcome(uint64_t* cursor, Outcome* out) const {
         Outcome o;
         o.gen = s.gen.load(std::memory_order_relaxed);
         o.frame = s.frame.load(std::memory_order_relaxed);
-        o.matched = s.matched.load(std::memory_order_relaxed) != 0;
+        const uint64_t flags = s.matched.load(std::memory_order_relaxed);
+        o.matched = (flags & 1) != 0;
+        o.pose = (flags & 2) != 0;
+        for (int i = 0; i < 3; ++i) o.position[i] = static_cast<int64_t>(s.position[i].load(std::memory_order_relaxed));
+        for (int i = 0; i < 2; ++i) {
+            const uint64_t w = s.rotation[i].load(std::memory_order_relaxed);
+            std::memcpy(&o.rotation[2 * i], &w, sizeof w);
+        }
+        o.captured_ns = static_cast<int64_t>(s.captured.load(std::memory_order_relaxed));
         std::atomic_thread_fence(std::memory_order_acquire);
         if (s.seq.load(std::memory_order_relaxed) != seq) continue;
         *out = o;
@@ -221,8 +321,8 @@ void Frames::capture(const Renderer& r) {
     Pending p;
     if (selection_hooked_) {
         // the selection of this frame, of this renderer, of this world, not taken yet; otherwise this is not a new frame
-        if (!get_pending(&p) || !p.selection || p.selection == captured_selection_ || p.renderer != r.base() || p.epoch != epoch) return;
-        captured_selection_ = p.selection;
+        if (!uncaptured(r.base(), epoch, &p)) return;
+        captured_selection_.store(p.selection, std::memory_order_release);
         step = p.sample_step;
     }
     const RenderLayout& l = layout_;
@@ -233,17 +333,39 @@ void Frames::capture(const Renderer& r) {
     EnginePose pose;
     std::memcpy(&pose, raw, sizeof pose);
     const uint64_t frame = frames_.fetch_add(1, std::memory_order_acq_rel) + 1;
+    Quat q{pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]};
+    const bool valid = read && lens_ok(lens[3], lens[0], lens[1], lens[2]) && scale_ok(pose.scale) && engine_unit(&q);
     const Expected& e = p.expected;
     Expected drawn;  // what the snapshot says of it, when the frame shows it
     if (e.gen) {
         // what the selection wrote is what this frame shows, or something after us changed it
-        bool same = read;
+        bool same = read && (!(e.wrote & kWroteLevel) || level_seen_.load(std::memory_order_acquire) == p.selection);
         if (same && (e.wrote & kWrotePose)) {
             for (int i = 0; i < 3; ++i) same = same && pose.position[i] == e.position[i];
             for (int i = 0; i < 4; ++i) same = same && std::fabs(pose.rotation[i] - e.rotation[i]) <= 1e-5f;
         }
         if (same && (e.wrote & kWroteFov)) same = std::fabs(lens[3] - e.fov) <= 1e-5f;
-        push_outcome(e.gen, frame, same);
+        if (e.wrote & kWroteClip) {
+            // Projection has copied the selected pair. Give the game's source back even when
+            // a different projection won. A later writer's source always takes precedence.
+            same = same && lens[1] == e.clip[0] && lens[2] == e.clip[1];
+            float now[2]{};
+            if (r.read(l.sel_near, now, sizeof now, &fault) && !std::memcmp(now, e.clip, sizeof now) &&
+                std::memcmp(now, e.original_clip, sizeof now))
+                r.write(l.sel_near, e.original_clip, sizeof now, &fault);
+            if (fault) same = false;
+        }
+        Outcome o;
+        o.gen = e.gen;
+        o.frame = frame;
+        o.matched = same;
+        o.pose = valid && same && (e.wrote & kWrotePose);
+        if (o.pose) {  // the pose this frame showed, as the frame holds it; where it sways, the still one
+            for (int i = 0; i < 3; ++i) o.position[i] = e.sways ? e.aim_position[i] : pose.position[i];
+            for (int i = 0; i < 4; ++i) o.rotation[i] = e.sways ? e.aim_rotation[i] : pose.rotation[i];
+            o.captured_ns = clock_->now_ns();
+        }
+        push_outcome(o);
         if (same) drawn = e;
     }
     if (!read) {
@@ -251,8 +373,7 @@ void Frames::capture(const Renderer& r) {
         publish_invalid(epoch, step, KILN_CAMERA_REASON_NO_CAMERA_FRAME, frame);
         return;
     }
-    Quat q{pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]};
-    if (!lens_ok(lens[3], lens[0], lens[1], lens[2]) || !scale_ok(pose.scale) || !engine_unit(&q)) {
+    if (!valid) {
         // the game's own view is one v1 does not describe: say "no frame" rather than keep an older one valid
         publish_invalid(epoch, step, KILN_CAMERA_REASON_NO_CAMERA_FRAME, frame);
         return;

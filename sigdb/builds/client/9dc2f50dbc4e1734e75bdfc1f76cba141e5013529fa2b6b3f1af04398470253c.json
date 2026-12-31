@@ -25,12 +25,17 @@
       "level": "static",
       "date": "2026-12-29",
       "evidence": "Client 27054636: feet ray call chain, try-reader, filter, hit layout and capacity check in client_ray_sigdb_test.py. Live behavior pending."
+    },
+    "render.primary_frame": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame 0x867910 by entry and FrameReady caller. Stack target and result loads at 0x867d27 identify its call to InnerRender 0xf7eb0. R9+56 camera copy matches the scene projection input. Perspective descriptor offsets 0/4/8/12/16, rotation at 68 and reversed depth at 72. No client run."
     }
   },
   "declared": {
-    "symbols": 2091,
-    "constants": 2190,
-    "features": 453
+    "symbols": 2103,
+    "constants": 2207,
+    "features": 457
   },
   "features": {
     "abilities.attributes": true,
@@ -156,6 +161,7 @@
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
     "gamedata.template_clones": true,
+    "gamedata.template_flags": true,
     "gameplay.altar_actions": true,
     "gameplay.blueprint_material": true,
     "gameplay.build": true,
@@ -235,6 +241,7 @@
     "markers.game_visibility": true,
     "markers.map_delete": true,
     "markers.map_pin_color": true,
+    "markers.map_pin_size": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
     "models.chain2.readers": true,
@@ -296,6 +303,7 @@
     "quests.quest_rewards": true,
     "render.camera": true,
     "render.gpu_frames": true,
+    "render.primary_frame": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -483,6 +491,7 @@
     "world.programs": true,
     "world.queue": true,
     "world.read_other": true,
+    "world.relevance_range": true,
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
@@ -1157,6 +1166,8 @@
     "quests/QuestRewardPaid": "0x420a45",
     "quests/StaticPlayerFind": "0x1249670",
     "quests/StaticWorldFind": "0x12497a0",
+    "render/PrimaryFrame": "0x867910",
+    "render/PrimaryFrame.PrimaryViewCall": "0x867d27",
     "render/UploadHeapAlloc": "0xfe9610",
     "render/client.CameraWritten": "0x3b3e78",
     "repl/AckReceive": "0x9cc890",
@@ -1826,6 +1837,8 @@
     "world/ReadOther": "0x9b9270",
     "world/RegisterAllPrograms": "0x4b28d0",
     "world/RegisterProgram": "0x9e95b0",
+    "world/RelevanceAvx2": "0xa2a820",
+    "world/RelevanceScalar": "0xa2a5f0",
     "world/ResolveAccess": "0xa089a0",
     "world/ResolveEvents": "0x990ae0",
     "world/ResolveSingletons": "0x990e40",
@@ -2304,7 +2317,12 @@
     "gamedata/buffreg.collection": "0x20",
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
+    "gamedata/tinfo.always_relevant": "0xa4",
+    "gamedata/tinfo.far_culling": "0xa5",
+    "gamedata/tinfo.omit_transform": "0xa7",
     "gamedata/tmpl.array": "0x280",
+    "gamedata/tmplres.far_culling": "0xa",
+    "gamedata/tmplres.omit_transform": "0xb",
     "gameplay/blueprint.material_id": "0x458",
     "gameplay/buffer.stride": "0x18",
     "gameplay/buffer.used": "0x10",
@@ -2558,12 +2576,14 @@
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
     "markers/entry.label_len": "0x58",
+    "markers/entry.own_pin": "0x88",
     "markers/entry.position": "0x10",
     "markers/entry.size": "0xa0",
     "markers/entry.tag": "0x8",
     "markers/entry.type": "0x30",
     "markers/entry.visibility": "0x34",
     "markers/entry.z": "0x20",
+    "markers/item.size": "0x40",
     "markers/labels.capacity_offset": "0x3c2030",
     "markers/labels.count": "0x3c2028",
     "markers/list.capacity": "0x400",
@@ -3967,6 +3987,14 @@
     "world/job.write_count": "0x4ba",
     "world/layout.offsets": "0x84",
     "world/layout.strides": "0xa84",
+    "world/observer.hot_x": "0xc",
+    "world/observer.hot_z": "0x10",
+    "world/observer.normal_radius": "0x18",
+    "world/observer.pos_z": "0x8",
+    "world/observer.slot": "0x14",
+    "world/observer.stride": "0x20",
+    "world/observers.count": "0x204",
+    "world/observers.entries": "0x4",
     "world/programs.count": "0xe18b50",
     "world/programs.max": "0x380",
     "world/programs.names": "0x746360",
@@ -3991,6 +4019,7 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/relmasks.pred_inv": "0x4",
     "world/scene_cell.size": "0x100",
     "world/send_state.factor": "0x125844",
     "world/send_state.player": "0x4",
@@ -4015,6 +4044,7 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
+    "world/track.flags": "0xd",
     "world/world.may_finalize": "0xe19558",
     "worldtables/alloc.alloc": "0x8",
     "worldtables/alloc.free": "0x10",
@@ -4513,6 +4543,20 @@
       },
       "features": {
         "crafting.build_ui": "static"
+      }
+    },
+    "calls": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "PrimaryFrame caller and player view call resolved offline.",
+      "symbols": {
+        "@render/PrimaryFrameCaller": "static",
+        "render/PrimaryFrame": "static",
+        "render/PrimaryFrame.PrimaryViewCall": "static"
+      },
+      "constants": {},
+      "features": {
+        "render.primary_frame": "static"
       }
     },
     "character-preview": {
@@ -6634,6 +6678,7 @@
       "symbols": {
         "@gamedata/LoadBalancingTable.fields": "static",
         "@gamedata/RegisterTemplateInfo.fields": "static",
+        "@gamedata/RegisterTemplateInfo.flags": "static",
         "gamedata/GetBuffType": "static",
         "gamedata/LoadBalancingTable": "static",
         "gamedata/RegisterTemplateInfo": "static"
@@ -6643,12 +6688,18 @@
         "gamedata/buffreg.collection": "static",
         "gamedata/tarr.cap": "static",
         "gamedata/tarr.count": "static",
-        "gamedata/tmpl.array": "static"
+        "gamedata/tinfo.always_relevant": "static",
+        "gamedata/tinfo.far_culling": "static",
+        "gamedata/tinfo.omit_transform": "static",
+        "gamedata/tmpl.array": "static",
+        "gamedata/tmplres.far_culling": "static",
+        "gamedata/tmplres.omit_transform": "static"
       },
       "features": {
         "gamedata.balance_resident": "static",
         "gamedata.buff_lookup": "static",
-        "gamedata.template_clones": "static"
+        "gamedata.template_clones": "static",
+        "gamedata.template_flags": "static"
       }
     },
     "gameplay": {
@@ -7425,6 +7476,22 @@
         "map.view.clip": "static"
       }
     },
+    "markers": {
+      "level": "static",
+      "date": "2026-12-23",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@markers/CustomPins.own": "static",
+        "@markers/MapIconDraw.size": "static"
+      },
+      "constants": {
+        "markers/entry.own_pin": "static",
+        "markers/item.size": "static"
+      },
+      "features": {
+        "markers.map_pin_size": "static"
+      }
+    },
     "markers-map-delete": {
       "level": "static",
       "date": "2026-12-03",
@@ -8062,6 +8129,27 @@
         "players.progression_events": "static",
         "players.skill_knowledge": "static",
         "players.skills": "static"
+      }
+    },
+    "queries-client-ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "symbols": {
+        "@queries/ClientRay.cast": "static",
+        "@queries/ClientRay.filter": "static",
+        "@queries/ClientRay.reader": "static",
+        "@queries/ClientRay.system": "static",
+        "queries/ClientRayCast": "static",
+        "queries/ClientRayFilter": "static"
+      },
+      "constants": {
+        "queries/ray.lock": "static",
+        "queries/ray.physics": "static",
+        "queries/ray.scene": "static"
+      },
+      "features": {
+        "queries.client_ray": "static"
       }
     },
     "queries-ground": {
@@ -10455,25 +10543,32 @@
         "ui.world_faces.depth": "static"
       }
     },
-    "queries-client-ray": {
+    "world-relevance": {
       "level": "static",
-      "date": "2026-12-29",
-      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "date": "2026-12-24",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "@queries/ClientRay.cast": "static",
-        "@queries/ClientRay.filter": "static",
-        "@queries/ClientRay.reader": "static",
-        "@queries/ClientRay.system": "static",
-        "queries/ClientRayCast": "static",
-        "queries/ClientRayFilter": "static"
+        "@world/ObserverList.radii": "static",
+        "@world/RelevanceScalar.body": "static",
+        "@world/RelevanceScalar.entry": "static",
+        "@world/RelevanceScalar.stride": "static",
+        "world/RelevanceAvx2": "static",
+        "world/RelevanceScalar": "static"
       },
       "constants": {
-        "queries/ray.lock": "static",
-        "queries/ray.physics": "static",
-        "queries/ray.scene": "static"
+        "world/observer.hot_x": "static",
+        "world/observer.hot_z": "static",
+        "world/observer.normal_radius": "static",
+        "world/observer.pos_z": "static",
+        "world/observer.slot": "static",
+        "world/observer.stride": "static",
+        "world/observers.count": "static",
+        "world/observers.entries": "static",
+        "world/relmasks.pred_inv": "static",
+        "world/track.flags": "static"
       },
       "features": {
-        "queries.client_ray": "static"
+        "world.relevance_range": "static"
       }
     }
   }

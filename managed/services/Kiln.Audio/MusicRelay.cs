@@ -58,7 +58,7 @@ internal static partial class AudioRelay
             {
                 if (mod != null)
                 {
-                    if (!MusicControl.OnRetiring(mod, Dispose)) return;
+                    if (!mod.TryOnRetiring(Dispose)) return;
                     mod.CallbackFaulted += Fault;
                 }
                 var outer = ModAttribution.Capture();

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
-// The public face of a character's look (KILNX037): Appearance.Of / GameLook / Set and the CharacterLookChanging /
+// The public face of a character's look: Appearance.Of / GameLook / Set and the CharacterLookChanging /
 // CharacterLookChanged events. The runtime is AppearanceRuntime.cs.
+
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace Kiln;
 
-/// <summary>What changed a character's look (<see cref="CharacterLookChangingEvent.Source"/>). Since 0.2.0-dev.33.17
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>What changed a character's look (<see cref="CharacterLookChangingEvent.Source"/>). Since 0.2.0-dev.33.17.</summary>
 public enum LookChangeSource
 {
     /// <summary>A player came into the world with the look of their character (the first look Kiln reads for them), or
@@ -28,7 +27,7 @@ public enum LookChangeSource
 }
 
 /// <summary>A character's look on the server world: what the game draws (<see cref="CharacterLook"/>) and Kiln's look
-/// overlay for what the game's own lists don't have. Server or host, tick thread. Since 0.2.0-dev.33.17 (experimental).</summary>
+/// overlay for what the game's own lists don't have. Server or host, tick thread. Since 0.2.0-dev.33.17.</summary>
 /// <remarks>
 /// <para>The game keeps a character's look in its <c>CharacterSetup</c> and sends it to every player. Kiln keeps those
 /// bytes a look every game can draw: <see cref="Set"/> writes the game's presets, colours and styles there, and puts
@@ -56,7 +55,6 @@ public enum LookChangeSource
 ///     if (e.Source == LookChangeSource.Barber &amp;&amp; e.Look.Body != e.Old!.Body) e.Cancel();   // no body change at the barber
 /// }
 /// </code></example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class Appearance
 {
     /// <summary>The character's look as players with Kiln see it: the game's look with the overlay over it. Null when the
@@ -74,6 +72,30 @@ public static class Appearance
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [ServerOnly, TickThreadOnly]
     public static CharacterLook? GameLook(EntityId character) => AppearanceRuntime.GameLook(character);
+
+    /// <summary>The look the player's own game holds for a character: the local player's or any other the game draws, also
+    /// for a player who joined a server that has neither Kiln nor the mod (the game sends every character's look to every
+    /// player). Its <see cref="CharacterLook.Voice"/> is the voice that character speaks with. The game's look only, without
+    /// Kiln's overlay (<see cref="Of"/> on the server has that). Read when asked, nothing is kept. Since 1.0.</summary>
+    /// <param name="character">A player's or a villager's entity, e.g. <c>Client.LocalPlayer</c>.</param>
+    /// <returns>The look; null when this game cannot tell: no such character here, not set up yet, a dedicated server, or a
+    /// game build on which its entities cannot be read. Not seen in a running game yet.</returns>
+    /// <exception cref="InvalidOperationException">Not in a mod's code on the game's main thread (<see cref="Client.Tick"/>,
+    /// <see cref="Client.Post"/>) or on the tick, and not in a Kiln task.</exception>
+    [ClientOnly]
+    public static CharacterLook? ClientOf(EntityId character)
+    {
+        if (character.IsNone || !Client.IsClient) return null;
+        Span<byte> setup = stackalloc byte[CharacterLook.ComponentSize];
+        var read = WorldConcurrent.TryReadClient("Appearance.ClientOf", character, "CharacterSetup", setup);
+        return Seen(read, setup);
+    }
+
+    // all zero is a setup the game has not filled yet, not a look
+    internal static CharacterLook? Seen(bool read, ReadOnlySpan<byte> setup) =>
+        read && setup.Length == CharacterLook.ComponentSize && setup.IndexOfAnyExcept((byte)0) >= 0
+            ? CharacterLook.DecodeComponent(setup)
+            : null;
 
     /// <summary>Gives the character <paramref name="look"/>: <see cref="CharacterLookChangingEvent"/> (source
     /// <see cref="LookChangeSource.Mod"/>) first, then the game's bytes and the overlay, then
@@ -98,10 +120,9 @@ public static class Appearance
 /// the barber the old look goes back (the player's game may show the new one for a moment), <see cref="Appearance.Set"/>
 /// returns false, at a join the character keeps the look it came with (edits are dropped; the
 /// <see cref="CharacterLookChangedEvent"/> of the join is still raised, with that look), and when the carried look layer
-/// arrives late the character keeps the layer it had, for this visit: the one that arrived stays saved, and the next join
-/// offers it again. While it is raised, <see cref="Appearance.Of"/> gives
-/// <see cref="Old"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// arrives late the character keeps the layer it had, for this visit: the one that arrived stays saved, and at the next
+/// join it is part of the look the character comes with. While it is raised, <see cref="Appearance.Of"/> gives
+/// <see cref="Old"/>. Since 0.2.0-dev.33.17.</summary>
 public sealed class CharacterLookChangingEvent : CancelableEvent
 {
     private CharacterLook _look;
@@ -138,8 +159,7 @@ public sealed class CharacterLookChangingEvent : CancelableEvent
 
 /// <summary>A character's look changed (after <see cref="CharacterLookChangingEvent"/>, with what was applied). Tick thread,
 /// on the server world. Raised at every join, a canceled one too (with the look the character keeps), and again when the
-/// character's carried overlay arrives after the look. Since 0.2.0-dev.33.17 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// character's carried overlay arrives after the look. Since 0.2.0-dev.33.17.</summary>
 public sealed class CharacterLookChangedEvent : KilnEvent
 {
     internal CharacterLookChangedEvent(EntityId character, LookChangeSource source, CharacterLook? old, CharacterLook look)
@@ -168,7 +188,6 @@ public sealed class CharacterLookChangedEvent : KilnEvent
 
 /// <summary>Where the game is about to draw a character outside a world (<see cref="CharacterLookDisplayingEvent.Place"/>).
 /// Since 0.2.0-dev.33.45.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum CharacterDisplayPlace
 {
     /// <summary>The main menu's character list (selection, management and landing cards). Since 0.2.0-dev.33.45.</summary>
@@ -179,7 +198,6 @@ public enum CharacterDisplayPlace
 /// tick thread. Edit <see cref="Look"/> to change how the character is drawn there; edits are for display only and are
 /// never saved to the character's file or sent to any server. Raised when the list fills or a character's known look
 /// changes, never on every frame. Since 0.2.0-dev.33.45.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterLookDisplayingEvent : KilnEvent
 {
     private CharacterLook _look;
@@ -206,9 +224,11 @@ public sealed class CharacterLookDisplayingEvent : KilnEvent
     [TickThreadOnly]
     public bool TryGetCarried<T>(string key, [NotNullWhen(true)] out T? value) where T : class
     {
-        var mod = WorldStore.CallerMod("CharacterLookDisplayingEvent.TryGetCarried");
-        CharacterStore.CheckModKey(key);
+        const string api = "CharacterLookDisplayingEvent.TryGetCarried";
         value = null;
+        if (WorldStore.IsLate(api, out var caller)) return false;
+        var mod = WorldStore.CallerMod(api, caller);
+        CharacterStore.CheckModKey(key);
         if (_carried is null || !_carried.Mods.TryGetValue(mod.Info.Id, out var keys) ||
             !keys.TryGetValue(key, out var json)) return false;
         try
@@ -220,6 +240,11 @@ public sealed class CharacterLookDisplayingEvent : KilnEvent
             or FormatException or ArgumentException or OverflowException)
         {
             return false;
+        }
+        finally
+        {
+            // As in Kiln.Saves, a read during unload must not keep the retired mod's types alive.
+            if (!mod.Alive) JsonCaches.Clear();
         }
     }
 

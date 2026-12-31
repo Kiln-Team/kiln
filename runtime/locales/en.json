@@ -2,6 +2,71 @@
   "air_current": {
     "steps": "Player {0} · Air currents differed on {1} steps."
   },
+  "equipment_manager": {
+    "cosmetic_glider": "Cosmetic glider",
+    "cloak": "Cloak",
+    "appearance": "Appearance",
+    "no_answer": "The server didn't answer. Try again.",
+    "loading": "Loading your equipment…",
+    "waiting_for_server": "Waiting for the server…",
+    "storage_unavailable": "Your equipment slots can't be reached right now.",
+    "not_now": "Equipment can't be changed right now.",
+    "one_moment": "One moment…",
+    "select_slot_first": "Select a slot first.",
+    "slot_empty": "This slot is already empty.",
+    "unequip_first": "Unequip the item in this slot first.",
+    "does_not_fit": "This item doesn't fit this slot.",
+    "interrupted": "That was interrupted. Select the item again.",
+    "not_sent": "The move didn't go through. Try again.",
+    "no_room": "No room in your backpack. Free a slot first.",
+    "inventory_changed": "Your backpack changed. Select the item again.",
+    "cant_equip": "This item can't be equipped here.",
+    "refused": "The server refused this move.",
+    "unclear": "Something went wrong. Check your equipment, then try again.",
+    "level": "Level {0}",
+    "unknown_item": "Unknown item",
+    "equipment_slot": "Equipment Slot",
+    "compatible_equipment": "Compatible Equipment",
+    "equipment": "Equipment",
+    "drop_here_to_unequip": "Drop here to unequip.",
+    "no_compatible_items": "No compatible items in your backpack.",
+    "in_backpack": "In backpack",
+    "compatible": "Compatible",
+    "right_click_to_equip": "Right-click to equip.",
+    "right_click_to_unequip": "Right-click to unequip.",
+    "more_slots": "More slots: {0}",
+    "reach_slots": "Press the right stick to reach these slots.",
+    "empty": "Empty",
+    "heading_empty_slot": "EMPTY SLOT",
+    "heading_slot_occupied": "SLOT OCCUPIED",
+    "heading_equipped": "EQUIPPED",
+    "heading_compatible": "COMPATIBLE",
+    "unequip_about": "Moves this item to your backpack.",
+    "nothing_to_equip": "Carry a compatible item in your backpack to equip it here.",
+    "select_item_about": "Select an item from your backpack to inspect it before equipping.",
+    "select_or_drag_item_about": "Select an item to inspect it, or drag it onto this slot to equip it.",
+    "heading_item_type_bonuses": "ITEM TYPE BONUSES",
+    "equip": "Equip",
+    "unequip": "Unequip",
+    "select_item": "Select Item",
+    "switch_grid": "Switch grid",
+    "confirm": "Confirm",
+    "category": "Category",
+    "close": "Close",
+    "heading_equipment": "EQUIPMENT",
+    "cannot_open": "Equipment can't be opened right now",
+    "let_go_to_close": "Let go of all keys and buttons to close",
+    "open_equipment": "Open Equipment",
+    "key_help": "Opens your equipment slots in play or from the game's menu. Choose a function key, Ctrl and a letter, or Mouse5. On a controller, hold LS or RS and press X or Y. A key that something else uses does nothing here.",
+    "heading_social": "SOCIAL",
+    "heading_world": "WORLD",
+    "heading_journal": "JOURNAL",
+    "heading_crafting": "CRAFTING",
+    "heading_backpack": "BACKPACK",
+    "heading_character": "CHARACTER",
+    "heading_skills": "SKILLS",
+    "click": "Click"
+  },
   "commands": {
     "mods": "Mods",
     "all": "All",
@@ -433,6 +498,7 @@
       "error": "Error",
       "restart": "Needs restart",
       "not_loaded": "Not loaded",
+      "skipped": "Skipped",
       "do_not_save": "Do not save",
       "off_this_start": "Off this start"
     },
@@ -493,6 +559,7 @@
       "path_copied": "Copied",
       "path_not_copied": "Could not copy",
       "settings": "Settings",
+      "settings_only": "Settings only. Import or enable {id} for gameplay.",
       "raw_id": "Mod id",
       "raw_engine": "Engine",
       "raw_folder": "Folder",
@@ -508,7 +575,10 @@
       "metadata_reason_changing": "file was being written",
       "metadata_reason_missing": "file is missing",
       "metadata_reason_archive": "package archive is invalid",
-      "metadata_reason_unreadable": "file could not be read"
+      "metadata_reason_unreadable": "file could not be read",
+      "try_again": "Try again",
+      "try_again_next_start": "{mod} starts again the next time the game starts.",
+      "try_again_gone": "{mod} is not on the skipped list any more."
     },
     "safety": {
       "do_not_save": "Do not save",
@@ -525,6 +595,11 @@
       "failed": "Failed",
       "not_loaded": "Not loaded",
       "missing": "Missing"
+    },
+    "crash_skipped": {
+      "reason": "Skipped: the game crashed while it was starting.",
+      "reason_cut_off": "Skipped: its start was cut off twice. The game crashed, was closed or was ended.",
+      "help": "Kiln tries it again when its files change. Or press Try again."
     },
     "engine": {
       "native": "Native DLL mods",
@@ -634,6 +709,9 @@
       "shroudtopia_aside": "Also seen by Shroudtopia, which stood aside.",
       "aside": "Stepped aside: another {engine} loader runs these mods.",
       "aside_why": "Stepped aside: another {engine} loader runs these mods ({reason}).",
+      "hosted_by": "Hosted by {host}.",
+      "aside_host": "Stepped aside: {host} hosts the Greeneye mods.",
+      "host_failed": "{host} was to host the Greeneye mods and failed.",
       "emf_idle": "EMF went idle on this game build: {reason}",
       "eml_patched": {
         "one": "Game data patched before the game started ({count} change).",
@@ -957,6 +1035,8 @@
       "feedback": "Sound, motion and controller",
       "sounds": "Interface sounds",
       "sounds_about": "The game's own menu sounds when you move between Kiln's controls and change them.",
+      "equipment_manager": "Full-screen Equipment Manager",
+      "equipment_manager_about": "Shows the equipment slots your mods add on a screen of their own, with a box for each on the Character page. Open the screen in play with its key (F8 until you change it on the Keys page), with the Equipment button in the game's menu, or by clicking a box. Off: the slots are in a panel on the Character page.",
       "reduced_motion": "Reduced motion",
       "reduced_motion_about": "Kiln's menu, its panels and controls, and the notices drawn in the game's look appear and change at once, without sliding or fading.",
       "glyphs": "Controller glyphs",
@@ -1166,8 +1246,19 @@
   },
   "keyspage": {
     "title": "Key bindings",
-    "search": "Search by mod name",
-    "no_match": "No mods match that search.",
+    "search": "Search mods and actions",
+    "no_match": "No mod or action matches that search.",
+    "only_conflicts": "Conflicts only",
+    "only_changed": "Non-default only",
+    "only_conflicts_short": "Conflicts",
+    "only_changed_short": "Changed",
+    "no_conflicts": "No shortcuts share a key.",
+    "no_changed": "Every shortcut is at its default.",
+    "no_filtered": "No shortcuts match the search and the filters.",
+    "no_both": "No shortcuts match both filters.",
+    "not_default": "Not the default",
+    "confirm": "Confirm",
+    "keep_key": "Cancel",
     "caption": "Action bindings",
     "kiln": "Kiln",
     "menu": "Open Kiln menu",
@@ -1178,6 +1269,7 @@
     },
     "shared_with": "Shared with {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Shared with {owner}: {action} (+{count} more)",
       "other": "Shared with {owner}: {action} (+{count} more)"
@@ -1204,13 +1296,15 @@
       "press_key": "Press a keyboard key to bind “{action}”.",
       "press_modifier": "Press and release Ctrl, Shift or Alt for “{action}”. Left click stays fixed.",
       "press_pad": "Press a controller button to bind “{action}”.",
+      "change": "Change {from} to {to}?",
+      "bind": "Bind it to {to}? Nothing is bound there now.",
       "one_key": "The chat log opens from one key: the new one replaces {key}.",
       "pad_combo": "On a controller, hold {held}, then press {button}.",
       "line": "{owner} · Default: {default}",
       "menu_line": "{owner} · Default: {default}. On a controller the Kiln menu opens from the pause menu.",
       "emf_line": "{owner} · Default: {default}. One keyboard key, kept in the mod's settings.",
       "shared": "Shared bindings",
-      "shared_text": "Actions that share a key fire together. To change a key, select it in the list.",
+      "shared_text": "Actions that share a key fire together. Pick one to change it.",
       "conflict": "Conflict"
     },
     "no_clash": "No clashes",
@@ -1218,6 +1312,8 @@
       "modifier": "Release all keys, then tap Ctrl, Shift or Alt alone.",
       "want_keyboard": "That was a controller button: this column takes a keyboard key or a mouse button.",
       "want_pad": "That was a key: this column takes a controller button.",
+      "same_key": "That key already runs this action. Press another one.",
+      "same_button": "That button already runs this action. Press another one.",
       "chat_log_mouse": "That was the mouse: the chat log opens from a keyboard key (or a controller button in the Controller column).",
       "emf_input": "That was a mouse or controller button: this key is one keyboard key.",
       "emf_chord": "A mod's key is one key on its own: no Ctrl, Shift or Alt with it.",
@@ -1227,6 +1323,10 @@
     "unbind": "Unbind action",
     "unbind_keyboard": "Unbind keyboard key",
     "unbind_controller": "Unbind controller button",
+    "add_key": "Add a second key",
+    "add_button": "Add a second button",
+    "remove_key": "Remove this key",
+    "remove_button": "Remove this button",
     "reset": "Reset to default",
     "reset_owner": "Reset {owner} keys",
     "reset_group_ask": "Put every key of {owner} back to its default?",
@@ -1236,7 +1336,8 @@
     "hide_raw": "Hide raw ID",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: keys back to their defaults"
+      "reset": "{owner}: keys back to their defaults",
+      "unhidden": "{action}: turned off the search or filter that hid it"
     },
     "pad": {
       "up": "D-pad up",
@@ -1410,6 +1511,71 @@
       "arrange": "Arrange"
     }
   },
+  "hudlayouts": {
+    "group": "Layouts",
+    "now": "Current layout",
+    "used": "Used last",
+    "default_name": "Layout {n}",
+    "caption": "Layout",
+    "now_text": "Save where your windows and HUD pieces are now, and come back to it with one click. Your layouts are there in every profile.",
+    "none": "No layout saved yet. Arrange things the way you like them, then save them here.",
+    "name": "Name",
+    "save": "Save layout",
+    "use": "Use",
+    "copy": "Copy",
+    "paste": "Paste",
+    "undo": "Undo",
+    "save_over": "Save over",
+    "rename": "Rename",
+    "remove": "Remove",
+    "keep": "Save layout",
+    "cancel": "Cancel",
+    "windows": "Windows",
+    "pieces": "HUD pieces",
+    "hides": "Hides",
+    "hides_list": "Hides {list}.",
+    "nothing": "Nothing",
+    "more": {
+      "one": "{list} and {count} more",
+      "other": "{list} and {count} more"
+    },
+    "missing": {
+      "one": "{count} place is for a mod you don't have: {mods}. It is kept for when you do.",
+      "other": "{count} places are for mods you don't have: {mods}. They are kept for when you do."
+    },
+    "from_code": "Pasted layout",
+    "preview": "This is what the code holds. Save it, then click Use when you want it.",
+    "said": {
+      "saved": "Saved as {name}.",
+      "used": "{name} is in place. Undo brings back what you had.",
+      "undone": "Your layout from before is back.",
+      "copied": "Copied. Paste it into a chat to share it.",
+      "copied_long": "Copied: {count} characters. Discord takes 2,000 in one message, so send it as a file.",
+      "copy_failed": "The clipboard could not be used. Try again.",
+      "too_big": "This layout holds too much for a code.",
+      "renamed": "Now called {name}.",
+      "removed": "{name} is removed. What is on your screen stays.",
+      "taken": "You already have a layout called {name}.",
+      "no_name": "Give it a name first.",
+      "editor": "A HUD editor has unsaved changes. Apply or discard them first.",
+      "gone": "This layout is not there any more.",
+      "failed": "That did not work here."
+    },
+    "ask": {
+      "over_title": "Save over {name}?",
+      "over_text": "It will hold what is on your screen now.",
+      "remove_title": "Remove {name}?",
+      "remove_text": "Only the saved layout goes. What is on your screen stays."
+    },
+    "code": {
+      "none": "There is no layout code on your clipboard. A code starts with KILNUI1:",
+      "newer": "This code was made with a newer Kiln. Update Kiln to use it.",
+      "damaged": "This code is not complete. Copy all of it and try again.",
+      "large": "This code holds more than a layout can."
+    },
+    "unavailable": "Layouts need a game with Kiln's overlay.",
+    "read_only": "Your layouts file could not be read, so it is left as it is. What you save now is gone when you close the game."
+  },
   "hudbars": {
     "group": "Player bars",
     "name": {
@@ -1475,6 +1641,17 @@
       "keep": "Keep editing",
       "act": "Discard"
     }
+  },
+  "hudmouse": {
+    "key": "Use HUD panels",
+    "mode": "Mouse mode",
+    "hold": "Hold {key} · Mouse",
+    "press": "Press {key} · Mouse",
+    "hold_help": "Hold to click panels while walking.",
+    "toggle_help": "Press to free the mouse or give it back.",
+    "sticks": "Hold the left stick button, then press the right.",
+    "use_hold": "Switch to hold",
+    "use_toggle": "Switch to toggle"
   },
   "hudarrange": {
     "title": "Arrange the HUD",
@@ -1748,6 +1925,11 @@
     "render_off_slow": "{mod}: a render handler was turned off (too slow)"
   },
   "saves": {
+    "stopped_title": "World saving stopped",
+    "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
+    "incomplete": "A placed inventory could not be saved safely.",
+    "hook_failed": "A hook needed to protect the world save failed.",
+    "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln could not save some mod data; kiln.log says which."
   },
   "sharedkey": {
@@ -2168,6 +2350,7 @@
   "widgets": {
     "on": "On",
     "off": "Off",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Shift or a trigger held: 10 steps · Ctrl or both triggers: 100"
     },
@@ -2211,6 +2394,13 @@
       "program": "program {0}",
       "ability": "ability {0}",
       "code": "code"
+    },
+    "pools": {
+      "header": "Point pools",
+      "left": "{0} left",
+      "over": "over",
+      "node_cost": "{pool} points: {cost}  ({available} left)",
+      "node_pool": "{pool}  ({spent} / {total})"
     }
   },
   "blocks": {
@@ -2243,7 +2433,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Gem Forge: {message}"
+    "outcome": "Gem Forge: {message}",
+    "craft": {
+      "title": "Gem Forge",
+      "button": "Craft",
+      "key": "Craft at the Gem Forge",
+      "refused": "Crafting did not open: {reason}"
+    }
   },
   "dev": {
     "window_key": "{window} window",
@@ -2502,8 +2698,38 @@
       "crosshair": "Crosshair",
       "chat": "Chat",
       "notifications": "Notifications",
+      "map_edge": "Map edge",
+      "shroud_message": "Shroud warning",
       "multitool": "Multitool",
       "stamina_ring": "Stamina ring"
+    }
+  },
+  "map_pins": {
+    "heading": "Custom pins",
+    "place_menu": "Place custom pin",
+    "edit_menu": "Edit pin ({name})",
+    "remove_menu": "Remove pin ({name})",
+    "title_place": "Place custom pin",
+    "title_edit": "Edit custom pin",
+    "mod_missing_short": "(mod not loaded)",
+    "mod_missing": "(mod not loaded - fallback icon active)",
+    "position": "Position: {x}, {z}",
+    "note": "Note",
+    "colour": "Colour:",
+    "compass": "Show on compass",
+    "world": "Show in world",
+    "save": "Save",
+    "remove": "Remove",
+    "cancel": "Cancel",
+    "color": {
+      "white": "White",
+      "pink": "Pink",
+      "green": "Green",
+      "lavender": "Lavender",
+      "gold": "Gold",
+      "purple": "Purple",
+      "teal": "Teal",
+      "grey": "Grey"
     }
   }
 }

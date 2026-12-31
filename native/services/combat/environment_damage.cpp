@@ -171,7 +171,8 @@ void ready(const KilnApi *a, KilnOwner o, Read read, bool health) {
     reported_mask = UINT32_MAX;
     revisions = static_cast<const KilnWorldWrapRevisionApi *>(
         api->service(KilnStr{kWorldWrapRevision, sizeof(kWorldWrapRevision) - 1}, 1));
-    if (revisions && (revisions->header.size < sizeof(*revisions) || revisions->header.version != 1 || !revisions->read))
+    if (revisions && (revisions->header.size < offsetof(KilnWorldWrapRevisionApi, read) + sizeof(revisions->read) ||
+                      revisions->header.version != 1 || !revisions->read))
         revisions = nullptr;
     checked_session = 0;
     wraps_settled = false;

@@ -265,3 +265,23 @@ test("EMF-over-proxy refusal offers Repair with translated Kiln-host guidance", 
   expect(notice.title).toContain("Kiln runs EMF mods itself");
   expect(notice.actions?.map((a) => a.label)).toEqual([t("runtime.repair")]);
 });
+
+for (const chainable of [true, false]) test(`half-installed Kiln with ShroudForge (${chainable ? "beside" : "old"}) focuses one Repair and never lists dinput8.dll as changed`, () => {
+  const proxy = { kind: "shroudforge", version: chainable ? "1.9.0" : null, abi: null, sha256: null, size: 1, detail: null, ...(chainable ? { chainable } : {}) } as InstallState["proxy"];
+  const html = render({ halfInstalled: true, modified: ["dinput8.dll"], proxy }, { repair: true });
+  expect(html).toContain('data-testid="runtime-sf-replaced"');
+  expect(html).toContain('data-testid="runtime-half-status"');
+  expect(html).not.toContain(t("runtime.changed"));
+  const buttons = repairButtons(html);
+  expect(buttons).toHaveLength(3);
+  expect(buttons.filter((b) => b.includes("autofocus"))).toHaveLength(1);
+});
+
+test("half-installed Kiln when ShroudForge starts kiln-loader.dll offers Repair without a ShroudForge-replaced banner", () => {
+  const proxy = { kind: "shroudforge", version: "1.9.0", abi: null, sha256: null, size: 1, detail: null, chainable: true } as InstallState["proxy"];
+  const html = render({ halfInstalled: true, shroudforgeStartsKiln: true, modified: [], proxy }, { repair: true });
+  expect(html).not.toContain('data-testid="runtime-sf-replaced"');
+  expect(html).toContain('data-testid="runtime-half-status"');
+  expect(html).toContain("kiln-loader.dll");
+  expect(repairButtons(html)).toHaveLength(2);
+});

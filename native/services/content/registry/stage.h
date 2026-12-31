@@ -151,6 +151,11 @@ struct Env {
     // The world settings sliders can get room for more than 32 steps on this client build (difficulty_steps.h). Unset or
     // false: a client's difficultyUi lists hold at most 32, as the game's own.
     std::function<bool()> difficulty_steps_qualified;
+    // 1.0 start view: optional RAII guard around the startup base decode (read_base_cache + Model::fill in Runner::run)
+    // that observes base_progress::decode_progress() and reports slow (> 2 s) decodes to kiln.progress and kiln.log.
+    // Unset in unit tests that do not test progress observation.
+    std::function<std::shared_ptr<void>()> observe_decode;
+    std::function<void(std::vector<Refusal>&)> explain_limit_refusals;
 };
 
 // The boot back-end's part of one resource: the registry rows of each boot-routed field, evaluated over the value the old
@@ -172,6 +177,9 @@ struct BootField {
     bool family = false;  // an expanded balance reward family: atomic as a group, before per-entry overrides
     FieldRef target;  // a family's actual knowledge entry, also reported for resolved readback
     std::optional<uint32_t> reward_id;  // verify a knowledge entry still occupies its planned slot
+    std::shared_ptr<const map::Row> own_row;  // a raw path's: the row the stage made for it (row points at it)
+    // a list whose elements name items (a spawn table's fish): every item's 32-bit number by its id, for the writer
+    std::shared_ptr<const std::map<std::string, uint32_t>> item_nums;
 };
 struct BootResource {
     KilnAssetKey key{};
@@ -282,6 +290,17 @@ class Runner {
     // stage): taken into its batch. report: {"accepted", "refused": [{"n", "reason"}]}.
     KilnResult submit(uint64_t owner, const std::string& owner_mod, const std::string& ir, uint32_t* accepted, uint32_t* refused, std::string* report);
     void owner_gone(uint64_t owner);
+    // One number the game needs before its own code runs (limits.sceneViews, scene_views.h): what `field` composes to over `game`
+    // from the mods' content files and what their early code submitted by now, with the stage's own rules (which mods run here,
+    // their order, their edits' order). Nothing is taken from the stage: it composes the same edits again. excluded: a mod this
+    // start leaves out. false: nobody asked for it. *mods: whose edits decided it, in order. Before the stage only.
+    struct EarlyFolders {
+        std::vector<std::pair<std::string, std::string>> order;
+        std::map<std::string, uint8_t> generations;
+    };
+    bool early_number(const FieldRef& field, int64_t game, std::vector<Env::DataFile> files,
+                      const std::function<bool(const std::string& mod)>& excluded, int64_t* out, std::vector<std::string>* mods,
+                      const EarlyFolders* folders = nullptr, std::string* blocked = nullptr);
 
     // ---- the stage ----
     using OldWritesFn = std::function<std::vector<OldWrite>(model::Model&)>;
@@ -353,6 +372,8 @@ class Runner {
     void set_hook_lines(std::vector<Line> lines);
     // The writer that decided a field's result in the stage (registry.json "winner"); empty: none (the base). Any thread.
     std::string winner_of(const FieldRef& ref) const;
+    // Ensures a deferred live base is ready for reads (world thread: posts warm() and returns false without blocking).
+    bool ensure_live_for_read(std::string* why);
 
    private:
     void prune_plans();  // at the end of a successful start (finish): the plans no start needs any more (registry-fixes item 6)

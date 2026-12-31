@@ -24,6 +24,7 @@ when Kiln ran the cook (KILN_COOK_RECEIPT=1). kiln.assets loads a file of a mod'
 bytes (docs/kiln/modding/cooking.md): a cooked file a player was given (an archive, a modpack, a copy) is never loaded, only what a cook on
 this machine made from this game.
 """
+import functools
 import hashlib
 import json
 import os
@@ -41,6 +42,43 @@ NAME_HINT = ' Give the step a plain name or stem: no "/", no "..".'
 
 class Refused(Exception):
     pass
+
+
+def _server_files():
+    """In an automatic cook, keep recipe sources (including nested glTF and patch inputs) in the
+    private mod copy. Dispatched tools import this same module. The only other inputs are the
+    interpreter, these tools and the server archive. No mod code is imported or evaluated."""
+    import sys
+    work = Path(os.environ["KILN_SERVER_WORK"]).resolve()
+    game = Path(os.environ["KILN_SERVER_GAME"]).resolve()
+    read = [Path(__file__).resolve().parents[2], *(Path(p).resolve() for p in sys.path if p)]
+    write = [work]
+    for key in ("KILN_OUT", "KILN_COOK_PLACES", "KILN_COOK_REPLACED", "KILN_SERVER_RECEIPTS"):
+        if os.environ.get(key):
+            write.append(Path(os.environ[key]).resolve())
+    archive = re.compile(r"enshrouded_server(?:\.exe|\.kfc(?:_resources)?(?:\.bak)?|_[0-9]+\.dat)", re.I)
+    def check(event, args):
+        if event != "open" or isinstance(args[0], int):
+            return
+        raw = os.fsdecode(args[0])
+        if os.name == "nt":
+            raw = raw.removeprefix("\\\\?\\")
+            if raw.startswith(("\\\\", "//")) or ":" in os.path.splitdrive(raw)[1]:
+                raise PermissionError("a cook cannot use a network or device path")
+        path = Path(raw).resolve()
+        if any(path.is_relative_to(root) for root in write):
+            return
+        if not (args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)):
+            if path.parent == game and archive.fullmatch(path.name):
+                return
+            if any(path.is_relative_to(root) for root in read) or str(path) in (os.devnull, "/proc/meminfo", "/proc/self/cgroup"):
+                return
+        raise PermissionError("this file is outside the mod's cook folder")
+    sys.addaudithook(check)
+
+
+if os.environ.get("KILN_SERVER_COOK") == "1":
+    _server_files()
 
 
 def fs_path(path):
@@ -199,22 +237,78 @@ def manifest(recipe_path, target):
     return Path(mod).joinpath(*MANIFEST)
 
 
-def compare(listed, cooked, same=lambda entry, own: entry == own):
-    """assets.json's entries against the cooked ones. -> (missing, wrong, others): the cooked entries whose file is not listed at all, those that
-    are listed otherwise, and what an update keeps beside the cooked entries. A mod may list a cooked file under a second id: such an entry is
-    kept while the file's own id is listed too. Without that one nobody can tell an id of the author from an old one of the cook."""
-    def place(entry):
-        return entry.get("kind"), entry.get("file")
-    def serves(entry):
-        return str(entry.get("guid") or "").replace("-", "").lower(), entry.get("type"), entry.get("part") or 0
-    want, own = {place(e): serves(e) for e in cooked}, {}
-    for i, e in enumerate(listed):  # the last with the cook's id, else the last that names the file
-        p = place(e)
-        if p in want and (serves(e) == want[p] or not own.get(p, (0, False))[1]):
-            own[p] = i, serves(e) == want[p]
-    missing = [e for e in cooked if place(e) not in own]
-    wrong = [e for e in cooked if place(e) in own and not same(listed[own[place(e)][0]], e)]
-    return missing, wrong, [e for e in listed if place(e) not in want or own[place(e)][1] and serves(e) != want[place(e)]]
+@functools.lru_cache(maxsize=256)
+def _type_id(name):
+    """A type's name stands for its hash (FNV-1a)."""
+    h = 0x811C9DC5
+    for c in name.encode():
+        h = (h ^ c) * 0x01000193 & 0xFFFFFFFF
+    return f"0x{h:08x}"
+
+
+def _served(entry):
+    """What an entry of assets/assets.json serves, as kiln.assets reads it: (kind, GUID, type, part), or None for one without a GUID (a blob)."""
+    if not entry.get("guid"):
+        return None
+    kind, type_name = entry.get("kind"), str(entry.get("type") or "")
+    if type_name[:2].lower() != "0x":
+        type_name = _type_id(type_name or ("keen::UiTextureResource" if kind == "texture" else ""))
+    return kind, str(entry["guid"]).replace("-", "").lower(), type_name.lower(), entry.get("part") or 0
+
+
+def _name(entry):
+    return entry.get("kind"), entry.get("file")
+
+
+def _own(entries, cooked):
+    """Which of `entries` is the cook's own for each file of `cooked`: {(kind, file): (its place, whether it serves what the cook's does)}. The
+    last that serves the same resource; without one the last that names the file, which an earlier cook may have left under an old id."""
+    want, own = {_name(e): _served(e) for e in cooked}, {}
+    for i, e in enumerate(entries):
+        n = _name(e)
+        if n in want:
+            same = _served(e) == want[n]
+            if same or not own.get(n, (0, False))[1]:
+                own[n] = i, same
+    return own
+
+
+def compare(entries, cooked, same=lambda entry, own: entry == own):
+    """assets/assets.json against the entries this cook makes -> (missing, mismatched): those whose file it does not list, and those it lists
+    otherwise. A second id for the same file is the author's say, wherever it stands."""
+    own = _own(entries, cooked)
+    return ([e for e in cooked if _name(e) not in own],
+            [e for e in cooked if _name(e) in own and not same(entries[own[_name(e)][0]], e)])
+
+
+def placed(entries, cooked):
+    """The entries of assets/assets.json with `cooked`, the entries this cook makes, in them. An entry is the cook's by its kind and file;
+    one with another id for that file is kept as it is while the cook's own is listed too.
+
+    Of two entries for one resource the later wins, so where they stand is the author's say: a finished file of their own, named after the
+    cook's entry, replaces the cooked one. One of the cook's stays where it stands, as cooked now. One that is missing goes to the end, but
+    before the author's own entry of the same resource; what lies in assets/cooked is no author's file, and an entry an earlier cook left
+    under another name does not win over the new one. Everything else keeps its order."""
+    want, own, out = {_name(e): e for e in cooked}, _own(entries, cooked), []
+    for i, e in enumerate(entries):
+        n = _name(e)
+        if n not in want:
+            out.append(e)
+        elif own[n][0] == i:
+            out.append(want[n])
+        elif own[n][1] and _served(e) != _served(want[n]):
+            out.append(e)
+    for e in cooked:
+        if _name(e) in own:
+            continue
+        served, at = _served(e), len(out)
+        for i in range(len(out) - 1, -1, -1) if served else ():
+            if _served(out[i]) == served:
+                if os.path.normpath(str(out[i].get("file"))).replace("\\", "/").startswith("cooked/"):
+                    break
+                at = i
+        out.insert(at, e)
+    return out
 
 
 def source(recipe_path, relative):
@@ -408,17 +502,20 @@ def receipt(game, recipe_path, tool, written, digest=None):
         recipe = Path(os.path.abspath(recipe_path)).relative_to(os.path.abspath(mod)).as_posix()
     except ValueError:
         recipe = Path(recipe_path).name
+    if os.environ.get("KILN_SERVER_COOK") == "1":
+        # Stamp the actual destination and keep the receipts private until the entire mod succeeds.
+        mod = Path(os.environ["KILN_SERVER_MOD"])
     where = os.path.normcase(os.path.normpath(os.path.abspath(mod)))
     key = hashlib.sha256(f"{where}\n{recipe}\n{tool}".encode()).hexdigest()[:24]
-    folder = kiln.joinpath(*RECEIPTS[1:])
+    folder = (Path(os.environ["KILN_SERVER_RECEIPTS"]) if os.environ.get("KILN_SERVER_COOK") == "1"
+              else kiln.joinpath(*RECEIPTS[1:]))
     for d in (kiln / RECEIPTS[1], folder):
         if fs_path(d).is_symlink():
             raise Refused(f"{d} is a link: the cook's receipt is not written through one")
     doc = {"format": 1, "tool": tool, "mod": str(mod), "recipe": recipe, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "files": dict(sorted(files.items()))}
-    if tool != "impact":
-        if v := kiln_version():
-            doc["kiln"] = v
-        if tid := tool_id():
-            doc["tool_id"] = tid
+    if v := kiln_version():
+        doc["kiln"] = v
+    if tid := tool_id():
+        doc["tool_id"] = tid
     return write(folder / f"{key}.json", (json.dumps(doc, indent=1) + "\n").encode())

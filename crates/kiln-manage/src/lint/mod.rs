@@ -428,6 +428,37 @@ pub fn lint_text(path: &Path, text: &str, opts: &LintOptions) -> LintReport {
     l.finish(Some(&[me]))
 }
 
+/// Check the exact files Studio will pack together, including cross-file definitions and the local catalog.
+/// In-memory files have no neighbouring projects, profiles or assets to discover.
+#[cfg(feature = "datapack-links")]
+pub(crate) fn lint_datapack(manifest: &str, files: &std::collections::BTreeMap<String, String>) -> LintReport {
+    let _guard = IsolatedGuard(ISOLATED.with(|c| c.replace(true)));
+    let opts = LintOptions { no_catalog_hint: Some(LAUNCHER_CATALOG_HINT.into()), ..Default::default() };
+    let mut l = Linter::new(&opts, HashMap::new());
+    let mut m = LMod { root: PathBuf::new(), display: String::new(), id: None, native: false, report: true, files: vec![] };
+    let inputs = std::iter::once((crate::manifest::KILN_MANIFEST, manifest, "manifest"))
+        .chain(files.iter().map(|(path, text)| (path.as_str(), text.as_str(), "content")));
+    for (name, text, kind) in inputs {
+        let path = Path::new(name);
+        l.overlay.insert(path.into(), text.to_owned());
+        let entry = embedded().index.iter().find(|e| e.kind == kind).expect("embedded mod schema");
+        if let Some(file) = l.load(path, entry) {
+            if kind == "manifest" {
+                m.id = file.root.as_ref().and_then(|r| r.str_of("id")).map(str::to_owned);
+            }
+            m.files.push(file);
+        }
+    }
+    // Same strictness as website data packs. A typo or duplicate must not silently drop a change.
+    for d in &mut l.diags {
+        if matches!(d.code.as_str(), codes::DUPLICATE_KEY | codes::UNKNOWN_KEY) {
+            d.severity = Severity::Error;
+        }
+    }
+    l.mods.push(m);
+    l.finish(None)
+}
+
 thread_local! {
     /// Set while [`lint_isolated`] runs on this thread: the rules that would read a file around the linted text
     /// (referenced files, the mod's sources and DLLs, translations, a git work tree) read nothing.

@@ -79,7 +79,7 @@ export function deckMockHandlers(handlers: Record<string, Handler>): Record<stri
       let other = 0;
       for (const f of [...node!.files].sort((x, y) => x.ago - y.ago)) {
         const path = `${dir}/${f.name}`;
-        const big = (f.size ?? 0) > 0xffff_ffff;
+        const big = (f.size ?? 0) > (/\.dll$/i.test(f.name) ? 512 * 1024 ** 2 : 64 * 1024 ** 3);
         const d = /\.(zip|7z|rar|kiln|dll)$/i.test(f.name) && !/photos|wallpaper/i.test(f.name) && !big ? detect(path) : null;
         if (d && recognised(d)) mods.push({ path, file: f.name, folder: false, size: f.size ?? 0, modified: new Date(now - f.ago * 60_000).toISOString(), detected: d });
         else other++;

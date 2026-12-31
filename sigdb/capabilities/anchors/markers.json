@@ -59,6 +59,33 @@
     "native/services/markers/map_list.cpp#nearest_pin_color": [
       "uint8_t nearest_pin_color"
     ],
+    "native/services/markers/marker_kinds.cpp#hook_in": [
+      "bool hook_in() {"
+    ],
+    "native/services/markers/marker_kinds.cpp#marker_kinds_setup": [
+      "void marker_kinds_setup"
+    ],
+    "native/services/markers/marker_kinds.cpp#sync_filter": [
+      "FilterState sync_filter"
+    ],
+    "native/services/markers/marker_looks.cpp#draw_look_begin": [
+      "bool draw_look_begin"
+    ],
+    "native/services/markers/marker_looks.cpp#marker_looks_setup": [
+      "void marker_looks_setup"
+    ],
+    "native/services/markers/marker_looks.cpp#marker_looks_step": [
+      "void marker_looks_step"
+    ],
+    "native/services/markers/pin_size.cpp#item_size_begin": [
+      "std::memcpy(item + layout"
+    ],
+    "native/services/markers/pin_size.cpp#pin_size_client_post": [
+      "auto after = gf::markers"
+    ],
+    "native/services/markers/pin_size.cpp#pin_size_setup": [
+      "void pin_size_setup()"
+    ],
     "native/services/markers/pins_watch.cpp#kPinsTable": [
       "const KilnPinsApi kPinsTable"
     ],
@@ -117,6 +144,9 @@
       "\"markers.game_hidden"
     ],
     "sigdb/symbols/client.d/markers-map-delete.json": [
+      "\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/markers.json": [
       "\"format\": 1,"
     ],
     "sigdb/symbols/client.d/net.json#net.create_game_drops": [

@@ -18,7 +18,6 @@
 // Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
 // KilnSettingsPage.cs. Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 using System.Globalization;
 using System.Numerics;
 
@@ -2231,7 +2230,7 @@ internal static class SettingsIcons
             if (Mods.Get(modId)?.Directory is { Length: > 0 } dir) return ("kiln", dir);
         }
         catch (Exception) { }
-        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).Mods.FirstOrDefault(m => m.Id == modId);
+        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).AllParts().FirstOrDefault(m => m.Id == modId);
         return (row?.Engine ?? "kiln", row?.Folder);
     }
 }

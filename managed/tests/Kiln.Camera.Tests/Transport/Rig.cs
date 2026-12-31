@@ -48,7 +48,7 @@ internal sealed class Rig
     public readonly List<RemoteEnded> Ended = [];
     public ServerBinding Server;
     public ClientBinding Client;
-    private ulong _tokens = 0x7000;
+    public ulong Tokens = 0x7000;
 
     public Rig(ulong clientNonce = 0xC11E47, uint clientEpoch = 3, int clientMaxBody = CameraWireAbi.MaxBody,
         ulong clientCaps = CameraWireAbi.RemoteParts, int serverMaxBody = CameraWireAbi.MaxBody)
@@ -61,7 +61,7 @@ internal sealed class Rig
     {
         Clock = () => Now,
         Send = (id, body) => { SentToClient.Add((id, body)); ToClient.Enqueue((id, body)); },
-        Random = () => ++_tokens,
+        Random = () => ++Tokens,
         ServerNonce = 0x5E4E,
         ServerEpoch = 9,
         Player = 42,
@@ -200,6 +200,8 @@ internal static class Requests
 
     /// <summary>All of it round a view of the player's own, turned further (since 0.2.0-dev.33.46).</summary>
     public static CameraWireRequest Turn() => Orbit() with { Parts = Orbit().Parts | CameraWireAbi.PartTurn, TurnYaw = -120, TurnPitch = 40.5f, TurnRate = 30, TurnRestMs = 700 };
+    /// <summary>The same, and it goes on at a share of its rate while the player looks around (since 1.0.4).</summary>
+    public static CameraWireRequest Looking() => Turn() with { Parts = Turn().Parts | CameraWireAbi.PartTurnWhileLooking, TurnWhileLooking = 0.4f };
     /// <summary>The same without the turn.</summary>
     public static CameraWireRequest Orbit() => Tilt() with { RotationMode = CameraWireAbi.FreeOrbit, RotX = 0, RotW = 1 };
 

@@ -70,7 +70,7 @@
       },
       "writes": [
         {
-          "what": "a bait placed that the game senses (PlaceBait), on while a server world runs here: a dedicated server, or a world a game client hosts (experimental, KILNX002; lab-proven on server 27410843 and seen in a hosted world with wild dogs)",
+          "what": "a bait placed that the game senses (PlaceBait), on while a server world runs here: a dedicated server, or a world a game client hosts (lab-proven on server 27410843 and seen in a hosted world with wild dogs)",
           "at": "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming.BaitCapability"
         }
       ],
@@ -119,6 +119,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime",
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Observe",
         "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked",

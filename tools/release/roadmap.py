@@ -22,7 +22,7 @@ site's src/data/kilnRoadmap.json, which this script writes byte for byte. Stdlib
         another branch than main; git pull --ff-only origin main; stops unless the live revision on loothing-vps
         (readlink /opt/frostdev-public/current) is origin/main (deploying over a newer or different live site would
         drop someone's deploy; undeployed commits that only change the roadmap file, a failed earlier run of this
-        command, are the one exception); writes the data, stops when nothing changed; npm ci, npm run check, npm run
+        command, or the site's copy of the plan are the one exception); writes the data, stops when nothing changed; npm ci, npm run check, npm run
         build; commits "Kiln roadmap: VERSION released" (Frostdev identity); pushes; ops/deploy.sh; checks that
         https://frostdev.io/kiln/roadmap shows VERSION as released. --dry-run does everything up to the commit, then
         puts the data file back. Without --yes it asks before the commit.
@@ -61,6 +61,7 @@ README = "tools/release/roadmap/README.md"
 SITE_FILE = "src/data/kilnRoadmap.json"
 SITE_MARK = "src/lib/kilnRoadmap.ts"
 NOTES_SCRIPT = "scripts/kiln-release-notes.mjs"
+PLAN_FILE = "src/data/kilnRoadmapPlan.json"  # the site's copy of the live plan, refreshed there by hand
 NOTES_INDEX_FILE = "src/data/kilnReleaseNotes.json"
 NOTES_SERIES_DIR = "src/data/kiln-release-notes"
 GH_REPO = "Kiln-Team/kiln"
@@ -618,7 +619,7 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
             # the commits since the live one change other folders of the repository, nothing this site builds from
             print(f"origin/main has {count} commit(s) since the live {live[:8]}, none in {prefix} or design/: the live "
                   f"site is origin/main's")
-        elif not changed or any(p is None or not is_allowed_site_path(p) for p in changed):
+        elif not changed or any(p is None or p != PLAN_FILE and not is_allowed_site_path(p) for p in changed):
             raise RoadmapError(f"origin/main has {count} commit(s) the live site {live[:8]} does not have yet, beyond "
                                f"the roadmap: they would go live with it. Deploy them on purpose first (ops/deploy.sh "
                                f"after a review) or ask who pushed them, then run this again")

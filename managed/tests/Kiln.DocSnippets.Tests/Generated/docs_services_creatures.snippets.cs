@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_creatures_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 126 "docs/kiln/services/creatures.md"
+#line 129 "docs/kiln/services/creatures.md"
 void GiveSize(EntityId entity)
 {
     if (!Capabilities.Is("kiln.creatures") || !Capabilities.Is("kiln.saves")) return;
@@ -20,12 +20,79 @@ public sealed class HorseSize { public float Scale { get; set; } }
     }
 }
 
-namespace DocSnippets.docs_services_creatures_4
+namespace DocSnippets.docs_services_creatures_3
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 168 "docs/kiln/services/creatures.md"
+[ServerOnly]
+public static void Urge(CreatureRef horse, float wanted)
+{
+    if (!Capabilities.Is("kiln.creatures")) return;
+    horse.TopSpeed = wanted;   // its sprint is now this; null takes it back
+}
+
+[ServerOnly]
+public static bool MayRear(CreatureRef horse) => horse.Footing == BodyFooting.Standing;
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_5
 {
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 367 "docs/kiln/services/creatures.md"
+#line 439 "docs/kiln/services/creatures.md"
+async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
+{
+    var order = Creatures.Of(enemy).MoveAlong([side, behind], new MoveAlongOptions { Fights = MoveFights.Resume });
+    if (order.Move is not { } move) { Context.Log.Warn(order.DisplayName); return; }
+    var end = await move.Completion;  // Arrived, Stuck, TimedOut, Gone or Cancelled
+    Context.Log.Info($"The walk ended with {end}");
+}
+#line default
+#pragma warning restore KILN121
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_6
+{
+    public sealed partial class Snippet : Mod
+    {
+#pragma warning disable KILN121
+#line 487 "docs/kiln/services/creatures.md"
+async Task Wake(EntityId enemy, EntityId player)
+{
+    var body = EntityRef.Of(enemy);
+    var target = EntityRef.Of(player);
+    var c = Creatures.Of(enemy);
+    c.PreferTarget(player, seconds: 10);
+    try
+    {
+        for (var i = 0; i < 120; i++)
+        {
+            await Context.Scheduler.NextTick();
+            if (!body.IsAlive || !target.IsAlive || !c.HoldThreat(player).Ok) break;
+            if (c.Target == player) _ = c.Rouse();
+        }
+    }
+    finally
+    {
+        if (body.IsAlive) { _ = c.ReleaseThreat(player); c.ReleaseTarget(); }
+    }
+}
+#line default
+#pragma warning restore KILN121
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#pragma warning disable KILN121
+#line 530 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 

@@ -25,10 +25,10 @@ internal static partial class AffixRuntime
         /// session stamp) and a lab's stand-ins (their spawn stamp).</summary>
         IReadOnlyList<EntityRef> Wearers();
 
-        /// <summary>Every item entity in the wearer's inventories; null when the inventory cannot be read now.</summary>
+        /// <summary>Every item entity in the wearer's inventories and cloak slot; null when the inventory cannot be read now.</summary>
         IReadOnlyList<ItemInstanceRef>? Carried(EntityId wearer);
 
-        /// <summary>The items that act: in an acting equipment slot, or in hand.</summary>
+        /// <summary>The items that act: in an acting equipment slot, in the cloak slot, or in hand.</summary>
         IReadOnlyList<ItemInstanceRef> Acting(EntityId wearer);
 
         /// <summary>Whether the id still belongs to the session (or spawn) the ref was stamped with.</summary>
@@ -68,14 +68,25 @@ internal static partial class AffixRuntime
             return list;
         }
 
-        public IReadOnlyList<ItemInstanceRef>? Carried(EntityId wearer) =>
-            Items.Read(wearer) is { Initialized: true } inventory ? inventory.Slots.Where(s => !s.Ref.IsNone).Select(s => s.Ref).ToList() : null;
+        public IReadOnlyList<ItemInstanceRef>? Carried(EntityId wearer)
+        {
+            if (Items.Read(wearer) is not { Initialized: true } inventory) return null;
+            var list = inventory.Slots.Where(s => !s.Ref.IsNone).Select(s => s.Ref).ToList();
+            if (Cloak(wearer) is { } cloak) list.Add(cloak);
+            return list;
+        }
+
+        // a cloak acts from Kiln's own slot, which is no part of the player's inventory
+        private static ItemInstanceRef? Cloak(EntityId wearer) =>
+            CloakRuntime.Any && CloakSlots.Slot?.Equipped(wearer) is { Ref: { IsNone: false } worn } cloak &&
+            CloakRuntime.IsArmor(cloak.Item.Value) ? worn : null;
 
         public IReadOnlyList<ItemInstanceRef> Acting(EntityId wearer)
         {
             var list = new List<ItemInstanceRef>();
             foreach (var r in Items.HeldAndEquipped(wearer, ActingSlots))
                 if (!r.IsNone && !list.Contains(r)) list.Add(r);
+            if (Cloak(wearer) is { } cloak && !list.Contains(cloak)) list.Add(cloak);
             return list;
         }
 
@@ -259,6 +270,7 @@ internal static partial class AffixRuntime
         ModContext.CurrentMod = null;  // Kiln's own tick and rows, not the calling mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             ServiceTick.Add("kiln affixes", Tick);
             // The stat read's answer comes as a signal. kiln.abilities starts delivering signals a step after the first
             // subscriber, so the subscription is made here, long before the first read (in the lab the first read's

@@ -1,8 +1,9 @@
 schema  = 1
 id      = "server.autocook-models"
-about   = "A real server started with kilnctl prepares an uncooked model mod before the world loads, prepares nothing on the second start, and with a broken model starts and reports which mod and why"
+about   = "A real server started with kilnctl prepares an uncooked model mod before the world loads, prepares nothing on the second start, starts with a broken model and reports which mod and why, and prepares the mod itself without kilnctl"
 level   = "server"
 touches = [
+  "managed/Kiln.Host/ServerCook*.cs",
   "crates/kiln-manage/src/server/autocook.rs",
   "crates/kiln-manage/src/server/run.rs",
   "crates/kiln-manage/src/cook.rs",
@@ -10,7 +11,7 @@ touches = [
   "runner/kilnctl/src/run.rs",
   "labs/server.autocook-models/**",
 ]
-limit_s = 720
+limit_s = 1200
 
 [server]
 new  = true
@@ -20,7 +21,7 @@ rows = ["kiln.assets"]
 [[step]]
 do       = "old_driver"
 run      = ["python3", "-I", "{here}/driver.py"]
-within_s = 660
+within_s = 1140
 start    = false
 
 [[fact]]

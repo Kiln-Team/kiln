@@ -3,7 +3,6 @@
 // followProportions, adjustable, bones and springs of a boneSets block, their checks, and the KRG1 block they become in the cooked
 // <set>.kbones. The table of a spring's numbers has a twin in tools/modelcook/cook/rig.py, which writes the files, and one in
 // native/services/visuals/strand_file_core.h, which reads them. docs/kiln/modding/springs.md.
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 
@@ -11,7 +10,6 @@ namespace Kiln;
 
 /// <summary>What one bone of a set does differently from the rest of it (<see cref="BoneSetBlock.Bones"/>). Since 0.2.0-dev.33.46
 /// (mod API 0.2.86). Not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneRules
 {
     /// <summary>Whether the bone follows the body's proportions. Null: as <see cref="BoneSetBlock.FollowProportions"/> says.</summary>
@@ -24,7 +22,6 @@ public sealed record BoneRules
 /// <summary>A spring on one bone of a set (<see cref="BoneSetBlock.Springs"/>): the bone stays behind when the body moves, swings back and
 /// settles. It hangs on the bone above it, one of the player's or of the set. A bone takes one spring, and none when it is part of a
 /// strand. Since 0.2.0-dev.33.46 (mod API 0.2.86). Not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record SpringBlock
 {
     /// <summary>The bone it moves, as the glTF file names it. Required.</summary>

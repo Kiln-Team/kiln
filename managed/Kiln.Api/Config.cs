@@ -119,7 +119,6 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// <summary>The unit of an "int" or "float" entry (<see cref="RangeAttribute.Unit"/>: "m", "%"), trimmed; null when it
     /// has none or it was not valid. Kiln's settings form writes it after the entry's numbers. Display only. Since
     /// 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Unit { get; init; }
 
     // The option tags below are Kiln's own (its settings form, Kiln.Ui), not public API: three parallel lists are not the
@@ -145,18 +144,14 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
 
     /// <summary>The setting's optional local PNG or sprite-sheet preview (<see cref="PreviewImageAttribute"/>); null when
     /// none is declared or the attribute is invalid. Display only; never written to the config file or schema snapshot.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public ConfigPreview? Preview { get; init; }
 
     /// <summary>The <see cref="PreviewImageAttribute"/> metadata of the enum's options in <see cref="Options"/>' order:
     /// empty when no option has one, else one per option (null for an option without one or with an invalid one).</summary>
-#pragma warning disable KILNX033
     internal IReadOnlyList<ConfigPreview?> OptionPreviews { get; init; } = [];
-#pragma warning restore KILNX033
 
     /// <summary>The preview declared on enum <paramref name="option"/> (matched by option name, case-insensitive), or
     /// <see cref="Preview"/> when the option has none; null when neither declares a valid preview.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public ConfigPreview? PreviewFor(string option)
     {
         if (!string.IsNullOrEmpty(option) && OptionPreviews.Count == Options.Count)
@@ -278,21 +273,22 @@ public abstract partial class ConfigFile
 
     /// <summary>Raised on the tick thread after values changed (file edit or <see cref="Set"/>), in the context of the
     /// mod that added the handler. Also posted on the bus as <see cref="ConfigChangedEvent"/>. Not in
-    /// <see cref="Mod.OnBoot"/> (the boot author's instance is gone before the first change): add it in OnLoad.</summary>
+    /// <see cref="Mod.OnBoot"/> (the boot author's instance is gone before the first change): add it in OnLoad. A handler added
+    /// from the mod's own thread is the mod's too, and code of a mod that has unloaded adds nothing (since 1.0).</summary>
     public event Action<ConfigChangedEvent>? Changed
     {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that adds it
         add
         {
             if (value is null) return;
+            var calling = ModContext.CurrentMod is null ? System.Reflection.Assembly.GetCallingAssembly() : null;
+            if (!Events.TryOwner("ConfigFile.Changed", calling, value, out var mod)) return;
             if (RegistryInputOnly) throw new RegistryContextException(RegistryContextError.ReadOnly, "registry input snapshots are read-only; register live settings in OnLoad");
             if (Game.InBoot) throw new InvalidOperationException(Game.NotInBoot("ConfigFile.Changed"));
-            var mod = ModContext.CurrentMod;
-            lock (_handlers) _handlers.Add((value, mod));
-            if (mod is not null && !ReferenceEquals(mod, Owner))
-                mod.Retiring += () =>
-                {
-                    lock (_handlers) _handlers.RemoveAll(h => ReferenceEquals(h.Owner, mod));
-                };
+            if (ModContext.LateCall("ConfigFile.Changed", mod)) return;  // the retired instance, after the checks above
+            void Add() { lock (_handlers) _handlers.Add((value, mod)); }
+            if (mod is null || ReferenceEquals(mod, Owner)) Add();  // its own config goes with it
+            else if (!mod.TryRegister(Add, () => RemoveHandlersOf(mod), HandlersCleanup(this, mod))) ModContext.LateCall("ConfigFile.Changed", mod);
         }
         remove
         {
@@ -304,6 +300,22 @@ public abstract partial class ConfigFile
             }
         }
     }
+
+    private void RemoveHandlersOf(ModContext mod) { lock (_handlers) _handlers.RemoveAll(h => ReferenceEquals(h.Owner, mod)); }
+
+    // The handler's mod (a library, say) can stay loaded longer than the mod whose config this is: what it runs at its unload holds
+    // the config weakly, or the config's mod could not be collected. A method of its own, so the closure does not hold the file.
+    private static Action HandlersCleanup(ConfigFile file, ModContext mod)
+    {
+        var weak = new WeakReference<ConfigFile>(file);
+        return () =>
+        {
+            if (weak.TryGetTarget(out var config)) config.RemoveHandlersOf(mod);
+        };
+    }
+
+    /// <summary>How many handlers <see cref="Changed"/> holds (tests).</summary>
+    internal int ChangedHandlers { get { lock (_handlers) return _handlers.Count; } }
 
     /// <summary>Every entry with its running and file value.</summary>
     public IReadOnlyList<ConfigEntry> Entries =>
@@ -729,9 +741,7 @@ public abstract partial class ConfigFile
         {
             ShowWhen = node.Conditions,
             FromServer = IsFromServer(node.Path), Personal = node.Personal, ServerReads = node.ServerReads, Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
-#pragma warning disable KILNX033 // the display tags of mod API 0.2.35 and setting previews
             Unit = node.Unit, Preview = node.Preview, OptionPreviews = node.OptionPreviews,
-#pragma warning restore KILNX033
             OptionColors = node.OptionColors, OptionItems = node.OptionItems, ItemCategories = node.ItemCategories, ItemIds = node.ItemIds,
         };
     }
@@ -1473,7 +1483,7 @@ public static partial class Config
     ///     }
     /// }
     /// </code></example>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that registers
     public static ModConfig<T> Register<T>(ConfigKind kind = ConfigKind.Common, string? name = null) where T : class, new()
     {
         var caller = System.Reflection.Assembly.GetCallingAssembly();
@@ -1528,16 +1538,17 @@ public static partial class Config
     // makes, so in a mod's own code the two agree. A callback the framework runs does not switch it: a CancellationToken
     // callback or a continuation run inline, of mod A's, run inside mod B's OnBoot or tick, still finds B named there. Its
     // Register is A's: the calling code's load context says so (ModContext.OwnerOfAssembly, the first answer of
-    // ModAttribution.Calling). Register takes its caller itself ([MethodImpl(NoInlining)], Assembly.GetCallingAssembly).
-    // ModAttribution.Calling's later answers (the nearest mod frame above a framework frame, the flowed mod) are for a thread
-    // where Kiln names no mod; here it always names one, or says on purpose that none runs (ConfigLocks: Kiln's own config).
+    // ModAttribution.Calling). Register takes its caller itself (Assembly.GetCallingAssembly) and keeps that caller's frame
+    // (System.Security.DynamicSecurityMethod). ModAttribution.Calling's later answers (the nearest mod frame above a framework
+    // frame, the flowed mod) are for a thread where Kiln names no mod; here it always names one, or says on purpose that none
+    // runs (ConfigLocks: Kiln's own config).
 
     /// <summary>Which mod a registration belongs to: the mod whose code called Register, when that code is a mod's own (in
     /// its load context, bound by Kiln.Host) and not <paramref name="running"/>, the mod Kiln runs on this thread. For any
-    /// other caller (Kiln's own code, the framework's: a lambda whose last call is Register can lose its frame to a tail call;
-    /// a mod's code Kiln never bound) <paramref name="running"/>, as before and as every other API does. An assembly the
-    /// calling mod exports (kiln.mod.json <c>exports</c>) is an API its dependents call directly, sharing its code without a
-    /// Kiln entry of the provider's: code there registers for the mod that runs, as it always has.</summary>
+    /// other caller (Kiln's own code, the framework's: Register itself handed over as a delegate; a mod's code Kiln never bound)
+    /// <paramref name="running"/>, as before and as every other API does. An assembly the calling mod exports (kiln.mod.json
+    /// <c>exports</c>) is an API its dependents call directly, sharing its code without a Kiln entry of the provider's: code
+    /// there registers for the mod that runs, as it always has.</summary>
     private static ModContext? Registrant(System.Reflection.Assembly caller, ModContext? running)
     {
         if (ModContext.OwnerOfAssembly(caller) is not { } code || ReferenceEquals(code, running)) return running;

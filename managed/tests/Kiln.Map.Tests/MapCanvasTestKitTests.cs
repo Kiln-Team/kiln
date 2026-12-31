@@ -37,13 +37,29 @@ public sealed class MapCanvasTestKitTests
         Assert.False(canvas.Ready);
         Assert.Equal(Map.CanvasesUnavailableReason, canvas.Reason);
         Assert.NotEmpty(canvas.Reason);
+        Assert.Equal(MapCanvasStatus.NotMade, canvas.Status);  // since 1.0: what a mod's own test sees of a canvas here
         Assert.NotEmpty(Map.PanLimitsUnavailableReason);
         if (side != HarnessSide.DedicatedServer)
             Assert.DoesNotContain("dedicated server", canvas.Reason);
         Assert.Null(Map.PanBounds);
+        // since 1.0 (kiln#453): a mod's test sees the same refusals as a player whose Kiln has no map
+        Assert.False(Map.HoldAvailable || MapFog.CanSetLook || Map.PlayerArrowTintAvailable);
+        Assert.Contains(Map.HoldUnavailableReason, Assert.Throws<KilnUnavailableException>(() => Map.Hold()).Message);
+        Assert.Throws<KilnUnavailableException>(() => MapFog.SetLook(new MapFogLook(Opacity: 0.5f)));
+        Assert.Throws<KilnUnavailableException>(() => Map.TintPlayerArrows(new MapArrowTint(Color.White)));
+        Assert.False(Map.Select(new MapMarkerPick(new WorldPosition(1, 2, 3))).Ok);
+        Assert.False(Map.IsButtonDown(MapButton.Left));
+        Assert.False(Map.IsHeld);
+        Assert.Null(Map.Selection);
+        Assert.Null(Map.Card);
+        Assert.Null(Map.Filters);
+        Assert.Null(Map.PlayerArrows);
+        Assert.Null(MapFog.Look);
+        Assert.Null(Map.PlayerArrowTint);
         canvas.Update(view with { Visible = false });
         Assert.False(canvas.View.Visible);
         canvas.Dispose();
         Assert.True(canvas.IsDisposed);
+        Assert.Equal(MapCanvasStatus.Disposed, canvas.Status);
     }
 }

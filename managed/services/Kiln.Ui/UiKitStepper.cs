@@ -8,12 +8,10 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 
 /// <summary>How far one press of a <see cref="UiKit.Stepper"/> goes: one step, ten, or a hundred.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiStepSize
 {
     /// <summary>One step.</summary>
@@ -26,7 +24,6 @@ public enum UiStepSize
 
 /// <summary>How a <see cref="UiKit.Stepper"/> steps and looks: <c>new() { Step = 5, Tip = "Crafts to keep" }</c>. The default
 /// steps by round amounts and draws the normal size.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly struct UiStepperOptions
 {
     /// <summary>One step (above 0). 0: round amounts that grow with the value (1 below 10, 5 below 100, 50 below 1,000, 500
@@ -53,7 +50,6 @@ public readonly struct UiStepperOptions
 
 /// <summary>The stepper's arithmetic (<see cref="UiKit.Stepper"/>), for a mod that steps an amount its own way (a key of its
 /// own, a pad shortcut): the next value, whether a way is open, the step size the held keys ask for.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public static class UiStepper
 {
     /// <summary>A step that way changes <paramref name="value"/>: false at that end of <paramref name="min"/>..<paramref

@@ -9,7 +9,7 @@ updates: whether Kiln keeps it working, checks it, or leaves it to the mod.
 | **Advanced** | the game's own names: types, members and reflection paths, debug names, resource GUIDs | works while the game's names and layouts hold; Kiln checks each path against the running build's reflection and refuses an entry it cannot resolve, loudly, never with silent corruption |
 | **Native** | addresses, raw memory, native code | the mod's own risk on every update |
 
-The Stable tier describes who maintains the mapping across game updates. Registry schemas are still experimental.
+The Stable tier describes who maintains the mapping across game updates. The registries are frozen since mod API 1.0.0: they only grow.
 See [registry versions](registries/README.md) for the rules on changed fields.
 
 The hints are info level only ([analyzers.md](analyzers.md#kiln124)): they name the stable replacement where one exists
@@ -25,7 +25,7 @@ keep `"advanced": true` in the authored manifest for those hosts. Check capabili
 
 | Surface | Tier | Notes |
 |---|---|---|
-| Registries: `schema/registry/*.json`, Kiln ids (`game:<stable name>`, `<mod>:<name>`), Kiln fields | Stable | experimental (KILNX031) until marked stable; then frozen |
+| Registries: `schema/registry/*.json`, Kiln ids (`game:<stable name>`, `<mod>:<name>`), Kiln fields | Stable | frozen since mod API 1.0.0 (additive only) |
 | `Kiln.Registry`: the typed entries, `RegistryStage` (and `Entries(name)`), `RegistrySchema`, `Registries.Change` / `Read` / `Ready` | Stable | [registries/README.md](registries/README.md) |
 | `Mod.OnRegistry`, `[RegistryEntryPoints]`, `RegistryContext` (Kiln.Api) | Stable | |
 | A data pack's `registry` section (`content/*.json`) | Stable | [registries/README.md](registries/README.md) |

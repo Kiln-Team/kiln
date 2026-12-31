@@ -30,7 +30,6 @@
 // While a question is held here kiln.ui keeps building frames (Demand), so the surface closing always answers it.
 // Threads: Ask, TryPresent, SurfaceOpen, Demand and ConfirmRequest.Withdraw on any thread; KeyBack on the window thread; the
 // rest on the render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (widgets, tokens, art, styled text)
 
 namespace Kiln;
 
@@ -297,6 +296,9 @@ internal static class ConfirmPanel
         _showing = false;
         c.Answer(act);
     }
+
+    /// <summary>A confirmation is showing over a full-screen Kiln screen (window thread: blocks screen-level close keys).</summary>
+    internal static bool ActiveOnScreens => _host == ConfirmHost.Screens && _showing;
 
     /// <summary>Escape on the window thread: true when it is the confirmation's (shown over a full-screen Kiln screen); the
     /// render thread answers that question (and only that one) with the safe choice. (In the shell Esc / B reach the panel

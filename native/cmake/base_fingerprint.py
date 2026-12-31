@@ -64,6 +64,7 @@ NON_DECODER_REGISTRY_SOURCES = {
     "native/services/content/registry/replay.cpp",
     "native/services/content/registry/report.cpp",
     "native/services/content/registry/saves.cpp",
+    "native/services/content/registry/scene_views.cpp",
     "native/services/content/registry/stage.cpp",
     "native/services/content/registry/stage_service.cpp",
     "native/services/content/registry/view_service.cpp",
@@ -99,6 +100,7 @@ NON_DECODER_SIBLINGS = {
     "native/services/content/content.cpp",
     "native/services/content/nearmem.cpp",
     "native/services/content/registry/compose.cpp",
+    "native/services/content/resource_rules.cpp",
 }
 
 GENERATED_INCLUDES = {"kiln_base_fingerprint.h"}

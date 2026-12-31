@@ -160,6 +160,9 @@ fn main() {
     // the player's message (sandbox.rs, dialog.rs). Then the render watchdog.
     #[cfg(target_os = "linux")]
     kiln_launcher_lib::sandbox::prepare(&args);
+    // GStreamer's plugin list, for the clips of mod pages (media.rs).
+    #[cfg(target_os = "linux")]
+    kiln_launcher_lib::media::prepare();
     #[cfg(target_os = "linux")]
     kiln_launcher_lib::render::watch();
     kiln_launcher_lib::run(program)
@@ -181,10 +184,18 @@ mod tests {
     fn the_feature_is_the_distribution() {
         let p = this_program::this_program();
         assert_eq!(p.self_update.is_some(), cfg!(feature = "self-update"));
+        assert_eq!(p.mod_updates.is_some(), cfg!(feature = "self-update"));
         assert_eq!(p.distribution_marker, if cfg!(feature = "self-update") { "KILN-LAUNCHER-DISTRIBUTION:direct:self-update=1" }
             else { "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0" });
-        // the tests are built without a channel and a beta number
+        // only a direct build downloads its runtime (Cargo.toml: runtime-fetch brings self-update)
+        assert_eq!(p.runtime.is_some(), cfg!(feature = "runtime-fetch"));
+        assert!(p.runtime_marker.ends_with(if cfg!(feature = "runtime-fetch") { ":fetch" } else { ":carried" }));
+        assert!(cfg!(feature = "self-update") || !cfg!(feature = "runtime-fetch"));
+        // the tests are built without a channel, a beta number and a runtime pin
         assert_eq!((p.channel, p.beta, p.base_release), ("", "", ""));
+        assert!(p.runtime.and_then(|r| r.version()).is_none());
+        #[cfg(feature = "runtime-fetch")]
+        assert!(include_str!(concat!(env!("OUT_DIR"), "/kiln-runtime-pin.json")).is_empty());
     }
 
     // test = true: no second copy of the macOS Info.plist section (this_program's context already embeds it; two copies of the

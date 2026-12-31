@@ -94,6 +94,7 @@ from .gltf import external_buffers
 
 OPS = ("model", "visual", "worn", "region", "boneSet", "boneClip")
 TOOL = "modelcook"
+MATERIAL_SELECTION_VERSION = 6  # Older models could retain an id boot doesn't serve: an unadmitted definition's, or a replacement's own.
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 
@@ -176,6 +177,13 @@ def _check_bounds(i, b):
         raise RecipeError(f'step {i} (model): bounds {b!r}: {{"min": [x, y, z], "max": [x, y, z]}} in metres, in the glTF file\'s axes, min not above max')
 
 
+def _check_shaped(i, st):
+    if not isinstance(st["shapedInPose"], bool):
+        raise RecipeError(f"step {i} ({st['op']}): shapedInPose {st['shapedInPose']!r}: true (the model was shaped in the pose its file is bound in) or false")
+    if st["shapedInPose"] and (st.get("attach") is not None or (st["op"] == "model" and not (st.get("skeleton") or st.get("bones")))):
+        raise RecipeError(f"step {i} ({st['op']}): {S.SHAPED_NEEDS}")
+
+
 def load(path, given=None, *, extra_looks=True):
     """A recipe: the file at `path`, or `given` as if it were there."""
     p = Path(path)
@@ -199,9 +207,14 @@ def load(path, given=None, *, extra_looks=True):
             raise RecipeError(f"step {i}: op {st.get('op')!r} (known: {', '.join(OPS)})")
         if tool == TOOL and st.get("op") == "region":
             _check_region(p, i, st)
-        if tool == TOOL and st.get("op") == "worn" and "model" not in st:
-            raise RecipeError(f"step {i} (worn): model missing: the glTF file, relative to the mod's folder")
+        if tool == TOOL and st.get("op") in ("model", "worn") and "shapedInPose" in st:
+            _check_shaped(i, st)
+        if tool == TOOL and st.get("op") == "worn":
+            st.pop("look", None)  # only the planner can mark a step as an extra look
+            if "model" not in st:
+                raise RecipeError(f"step {i} (worn): model missing: the glTF file, relative to the mod's folder")
         if tool == TOOL and st.get("op") == "model":
+            st.pop("guidName", None)  # reserved for the planner's worn steps
             if "gltf" not in st:
                 raise RecipeError(f"step {i} (model): gltf missing")
             if not any(x in st for x in ("base", "material", "materialMap", "materials")):
@@ -391,6 +404,19 @@ def report_name(doc):
     return "cook-report.json" if doc.get("tool", TOOL) == TOOL else f"cook-report.{TOOL}.json"
 
 
+def _check_grid_owner(doc, mod_dir, steps):
+    # A recipe can supply an id without a manifest. Once installed, kiln.vfx always
+    # takes the owner from kiln.mod.json. A conflicting override would name a different
+    # resource, possibly a Pbr of another mod, with the Grid vertex format.
+    if not doc.get("mod") or not any(step.get("usesGridBlock") for step in steps):
+        return
+    if not (mod_dir / "kiln.mod.json").is_file():
+        return
+    owner = MB.mod_id({}, mod_dir)
+    if doc["mod"] != owner:
+        raise RecipeError(f'transparent material: recipe mod {doc["mod"]!r} must match kiln.mod.json id {owner!r}')
+
+
 def needs_cook(path, given=None):
     """True when the outputs are missing or the report does not match this recipe (no game access needed)."""
     p = Path(path)
@@ -418,16 +444,29 @@ def needs_cook(path, given=None):
         said = {s.get("step"): s for s in r.get("steps", [])}
         if any(_may_be_a_body(st) and "sidecar" not in said.get(i, {}) for i, st in own_steps(doc)):
             return True
+    # A new file can take precedence over a previous block and change the vertex format
+    # even if every recorded source still matches. A glTF's own blocks are outputs.
+    raw_sources = r.get("sources", {})
+    raw_made = r.get("materialOutputs", {})
+    if not isinstance(raw_sources, dict) or not isinstance(raw_made, dict):
+        return True
+    sources = _names(raw_sources, p.parent)
+    made = _names(raw_made, p.parent)
+    # The mod id participates in every named material GUID, even when the recipe
+    # supplies an explicit model GUID and every block still has the same bytes.
+    if "materialMod" in r or any(st["op"] == "model" and _names_blocks(st) for _, st in own_steps(doc)):
+        try:
+            mod_dir = _mod_dir(p)
+            if r.get("materialSelectionVersion") != MATERIAL_SELECTION_VERSION or r.get("materialMod") != MB.mod_id(doc, mod_dir):
+                return True
+            _check_grid_owner(doc, mod_dir, r.get("steps", []))
+        except (RecipeError, MB.MaterialError, KeyError, ValueError):
+            return True
     # a step that report knows nothing of: a worn look of the blocks in a recipe of another tool's, which its cook left to the looks run before
     if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", [])}:
         return True
-    had = r.get("sources", {})
-    if not isinstance(had, dict):
-        return True
-    had = _names(had, p.parent)
-    # a file a cook reads now that the last one did not: a new assets/physics.json or blocks/*.json, a glTF's .bin. The blocks a
-    # step makes from its glTF are that cook's outputs, never its sources
-    if set(sources_of(doc, p)) - set(had) - _blocks_made(doc, p):
+    # Any newly added source (assets/physics.json, blocks/*.json, material blocks, a glTF's .bin) that was absent during the last cook.
+    if any(f not in sources and f not in made for f in sources_of(doc, p)):
         return True
     try:
         from anicook import blocks as AB
@@ -440,7 +479,9 @@ def needs_cook(path, given=None):
                 return True
         except AB.BlocksError:
             return True
-    for src, h in had.items():
+    if any(not CP.matches(p.parent / f, h) for f, h in made.items()):
+        return True
+    for src, h in sources.items():
         f = p.parent / src
         if not f.exists() or CP.file_sha256(f) != h:
             return True
@@ -454,7 +495,7 @@ def _skeleton_step(doc, name):
     return None
 
 
-def _target(doc, st, inputs, k, t, base_dir, path):
+def _target(doc, st, inputs, k, t, base_dir, path, sources=None):
     """What a model step binds to: a skin.Target, or None for a rigid model."""
     ref = st.get("skeleton")
     if ref is None:
@@ -473,7 +514,7 @@ def _target(doc, st, inputs, k, t, base_dir, path):
     from anicook.gltfdoc import Doc
     from anicook.graphgen import derive
     try:
-        sk = K.from_gltf(Doc(base_dir / sk_step["gltf"]), skin=sk_step.get("skin"), root=sk_step.get("root"))
+        sk = K.from_gltf(Doc(base_dir / sk_step["gltf"], sources=sources), skin=sk_step.get("skin"), root=sk_step.get("root"))
     except K.SkeletonError as e:
         raise RecipeError(f"skeleton {ref}: {e}") from e
     return S.SK.Target.from_skeleton(sk, sk_step.get("guid") or derive(anim_recipe.mod_id(doc, path), "skeleton", ref))
@@ -562,6 +603,8 @@ def own_material_guids(path):
 
 def _names_blocks(st):
     """Whether a step may name MaterialBlocks."""
+    if st.get("materials") == "gltf":
+        return True
     values = [st.get("material")] + list(st.get("materialMap", {}).values())
     return any(isinstance(v, str) and not v.startswith("@") and not MB.GUID.match(v) for v in values)
 
@@ -582,9 +625,18 @@ def _names(files, base):
     return {_name(f, base): h for f, h in files.items()}
 
 
+def _material_files(doc, path):
+    """The mod's blocks files, when a step is made from them: a worn look, a bone set or clip, or a model that names a material block."""
+    if path is None or not any(st["op"] in ("worn", "boneSet", "boneClip") or (st["op"] == "model" and _names_blocks(st)) for _, st in own_steps(doc)):
+        return []
+    base = Path(path).resolve().parent
+    return [_rel(f, base) for f in MB.block_files(_mod_dir(path))]
+
+
 def sources_of(doc, path=None):
     """The files a cook of this recipe's own steps reads, relative to the recipe: a change in one means a new cook."""
     out = set(doc.get("blocksSources", []))
+    out.update(_material_files(doc, path))
     for _, st in own_steps(doc):
         if st.get("op") in ("worn", "boneSet", "boneClip") and path is not None:
             mod_dir = _mod_dir(path)
@@ -598,8 +650,6 @@ def sources_of(doc, path=None):
                     extra.append(fem["rest"])
             for f in [st["gltf" if st["op"] == "boneClip" else "model"], *st.get("lods", []), *extra]:
                 out.add(_rel(mod_dir / f, base))
-            for f in sorted((mod_dir / "blocks").glob("*.json")):
-                out.add(_rel(f, base))  # the look's fields and its materials
             continue
         if st.get("op") == "region" and path is not None:
             mod_dir = _mod_dir(path)
@@ -614,10 +664,6 @@ def sources_of(doc, path=None):
             continue
         out.add(st["gltf"])
         out.update(st.get("lods", []))
-        if path is not None and _names_blocks(st):
-            base = Path(path).resolve().parent
-            for f in sorted((_mod_dir(path) / "blocks").glob("*.json")):
-                out.add(_rel(f, base))
         sk = _skeleton_step(doc, st.get("skeleton"))
         if sk:
             out.add(sk["gltf"])
@@ -633,19 +679,6 @@ def sources_of(doc, path=None):
     return sorted(out)
 
 
-def _blocks_made(doc, path):
-    """The blocks files the steps make from their glTF (mod_files in run), named as sources_of names them. A worn step is made a model step only
-    when it runs (cook/worn.py), and says there whether it makes one: here its file counts as made either way."""
-    base, mod_dir = Path(path).resolve().parent, _mod_dir(path)
-    stems = set()
-    for _, st in own_steps(doc):
-        if st.get("op") == "worn":
-            stems.add(W.stem_of(_name(st["model"], mod_dir)))
-        elif st.get("materials") == "gltf" and st.get("gltf"):
-            stems.add(st.get("stem") or st.get("name") or Path(_name(st["gltf"], base)).stem)
-    return {_rel(mod_dir / "blocks" / f"{stem}.materials.json", base) for stem in stems}
-
-
 def _legacy_server_report(r):
     """Whether a cook report is the evidence that a cook marked the manifest: the report of a server's cook of 0.2.0-dev.26 (a server's report
     without the "marked" list this version writes), or a later report that found those marks and could not take them out (no update_manifest)."""
@@ -659,16 +692,21 @@ def _is_marked(have, cooked):
             and (cooked["kind"] == "blob" or cooked.get("type") in CLIENT_ONLY_TYPES) and {k: v for k, v in have.items() if k != "side"} == cooked)
 
 
-def _why_not(st, inputs, mod_dir, pictures, mod_files):
+def _why_not(st, inputs, mod_dir, pictures, mod_files, defaults, sidecars):
     """Why the model of an extra look can't be made, as far as its step says; None when it can."""
     try:
         for ref in (st.get("material"), *st.get("materialMap", {}).values()):
             _resolve(ref, inputs)
         if st.get("materials") == "gltf":
-            made = S.gltf_blocks(str(mod_dir / st["file"]), mod_dir, st["materialsStem"], pictures)[2]
-            rel = f"blocks/{st['materialsStem']}.materials.json"
+            stem = st["materialsStem"]
+            key = st["gltf"], stem
+            rel = f"blocks/{stem}.materials.json"
+            if key not in defaults:
+                names, _, made, warnings = S.gltf_blocks(str(mod_dir / st["file"]), mod_dir, stem, pictures, sources=sidecars)
+                defaults[key] = names, warnings, made[rel]
+            expected = defaults[key][2]
             f = CP.fs_path(mod_dir / rel)
-            if mod_files.get(rel) != made[rel] and not (f.is_file() and f.read_bytes() == made[rel]):
+            if mod_files.get(rel) != expected and not (f.is_file() and f.read_bytes() == expected):
                 return f"it draws with the glTF's own materials, which are in {rel}, and this look cannot add that file to the mod: map every material or give a default with '*'"
     except (RecipeError, S.StepError, ValueError, KeyError, IndexError, TypeError) as e:
         return str(e) if isinstance(e, (RecipeError, S.StepError)) else f"its glTF's materials do not read ({type(e).__name__}: {e})"
@@ -855,12 +893,23 @@ def _set_physics(mp, s, model_file):
     return replace(mp, chains=s.chains) if mp is not None else PH.ModelPhysics(model_file, chains=s.chains, source=s.where, where=s.where)
 
 
-def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=None):
+def _transparent(material, material_map, own):
+    """Which of a model step's materials are transparent blocks of the mod, () when none is: those surfaces get vertex data of another format, so what
+    this gives is part of what the mesh follows from (shared.mesh_key)."""
+    def clear(name):
+        block = own["blocks"].get(name, (None,))[0] if own else None
+        return isinstance(block, dict) and MB.effect_of(block) == "Grid"
+
+    named = {key: clear(name) for key, name in material_map.items()}
+    rest = clear(material)
+    return (rest, tuple(sorted(key for key, value in named.items() if value != rest))) if rest or any(named.values()) else ()
+
+
+def _make_models(k, t, plan, jobs, say, sources, cache=None):
     """The plan's steps in order, each with what it made: (step of the plan, (files, entries, report) or None for a step that makes nothing here).
     Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result.
-    With `cache` (a cache.ModelCache), unchanged models come back from disk without cooking again."""
-    if sources is None:
-        sources = set()
+    With `cache` (a cache.ModelCache), unchanged models come back from disk without cooking again.
+    sources: a set that takes the files beside the glTFs that were read (steps.model)."""
     models = [x["model"] for x in plan if "model" in x]
     keys = []
     hits = {}
@@ -868,11 +917,7 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
     if cache is not None and models:
         blob_memo = {}
         for idx, (args, kwargs, _) in enumerate(models):
-            try:
-                ck, ext = CA.key(k, t, *args, memo=memo, exe_sha256=exe_sha256, **kwargs)
-            except Exception:
-                # A bad input belongs to the ordinary step, with its block name and leave-out policy.
-                ck, ext = None, None
+            ck, ext = CA.key(k, t, *args, memo=memo, **kwargs)
             keys.append((ck, ext))
             if ck is not None:
                 got = cache.get(ck, args[0], blob_memo=blob_memo)
@@ -932,9 +977,10 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
                     shared.used(mesh)
                     if made is not None:
                         sources |= read
-                    if made is not None and cache is not None and keys[n][0] is not None and made[2].get("ok") and CA.sources_unchanged(args[0], memo):
-                        attempted = True
-                        cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1], written=written_blobs, digest=put_digest)
+                        if cache is not None and keys[n][0] is not None and made[2].get("ok") and CA.sources_unchanged(args[0], memo):
+                            attempted = True
+                            cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1],
+                                      written=written_blobs, digest=put_digest)
                 n += 1
                 if made is not None or "skipped" in step:
                     yield step, made
@@ -1026,8 +1072,52 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         raise RecipeError(str(error)) from error
     if body_specs:
         _checked(p, CP.npc_manifest)
-    own = None
+    # Resolve the files boot will see, including blocks written by a later step. A different
+    # winner for the same name can switch the mesh between Pbr and Grid.
+    steps, extra_steps = [], {}
+    for i, st in own_steps(doc):
+        if st["op"] == "worn":
+            worn = st
+            st = W.as_model_step(worn, base_dir.resolve(), mod_dir)
+            if "look" in worn:
+                extra_steps[i] = dict(st, file=worn["model"], where=worn["where"], first=worn["first"])
+        steps.append((i, st))
+    # Only ordinary steps can add blocks to the mod. Check an extra against those blocks once they are all known.
+    gltf_steps = [(i, st, _stem_of(st)) for i, st in steps if i not in extra_steps and st["op"] == "model" and st.get("materials") == "gltf"]
+    gltf_files = {mod_dir / "blocks" / f"{stem}.materials.json": {} for _, _, stem in gltf_steps}
+    # Ignore previous copies of our own files when looking for explicit transparent mappings.
+    # A generated Pbr default could hide the SDK definition or claim its old id. Keep the
+    # shipped blocks of existing ordinary and skinned models byte for byte.
+    grid_names = set()
+    if any(st.get("materialMap") and not st.get("skeleton") for _, st, _ in gltf_steps):
+        try:
+            declared = MB.read_blocks(mod_dir, gltf_files)
+        except MB.MaterialError as e:
+            raise RecipeError(str(e)) from e
+        grid_names = {n for n, (b, _) in declared.items() if isinstance(b, dict) and MB.effect_of(b) == "Grid"}
+    gltf_maps = {}
+    defaults = {}  # the glTF's own blocks, shared by all looks that leave materials unmapped
+    sidecars = set()  # external buffers actually read for materials or any LOD
     mod_files = {}  # what goes in the mod's folder rather than beside the recipe: blocks made from a glTF, and PNGs that were embedded in it
+    images = Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix()
+    for i, st, stem in gltf_steps:
+        mapped = {key for key, value in st.get("materialMap", {}).items() if not st.get("skeleton") and value in grid_names}
+        try:
+            names, blocks, made, warnings = S.gltf_blocks(str(base_dir / st["gltf"]), mod_dir, stem, images, sources=sidecars, mapped=mapped)
+        except Exception as e:
+            e.blocks = AB.blame(doc, st) if AB is not None else []
+            raise
+        gltf_files[mod_dir / "blocks" / f"{stem}.materials.json"] = blocks
+        gltf_maps[i] = names, warnings
+        if extra_steps and not mapped:
+            defaults[st["gltf"], stem] = names, warnings, made[f"blocks/{stem}.materials.json"]
+        mod_files.update(made)
+    own = None
+
+    def resolve_replacement(name, guid):
+        # Boot accepts a replacement only under an original material key.
+        return k.has(ResourceKey(guid, t.get("keen::RenderMaterialResource")["hash"], 0))
+
     # Every step is read first, then made: what a step needs from the recipe and the files beside it, in step order. A step that cannot be read
     # stops there, and is said after the steps before it are made, as it would be if each were read right before it is made.
     plan, unreadable = [], None
@@ -1036,19 +1126,16 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     strand_routes = {}  # source_guid -> (set_full, companion_guid)
     clip_numbers = {}
     try:
-        for i, st in own_steps(doc):
-            own_look = None
-            if st["op"] == "worn":
-                if "look" in st:
-                    own_look = {"file": st["model"], "where": st.get("where"), "first": st.get("first")}
-                st = W.as_model_step(st, base_dir.resolve(), mod_dir)
-                if own_look:
-                    own_look = {**st, **own_look}
-                    why = _why_not(own_look, inputs, mod_dir, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix(), mod_files)
-                    if why:
-                        step = {"i": i, "op": "model", "st": st, "deferred": False, "blocks": [], "own": own_look}
-                        plan.append(dict(step, skipped=([], _left_out_look(step, why))))
-                        continue
+        for i, st in steps:
+            own_look = extra_steps.get(i)
+            if own_look:
+                why = _why_not(own_look, inputs, mod_dir, images, mod_files, defaults, sidecars)
+                if why:
+                    step = {"i": i, "op": "model", "st": st, "deferred": False, "blocks": [], "own": own_look}
+                    plan.append(dict(step, skipped=([], _left_out_look(step, why))))
+                    continue
+                if st.get("materials") == "gltf":
+                    gltf_maps[i] = defaults[st["gltf"], st["materialsStem"]][:2]
             op = st["op"]
             if op == "region":
                 step = {"i": i, "op": op, "st": st, "deferred": False, "blocks": _blame(AB, doc, st)}
@@ -1090,20 +1177,18 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                 mm = {n: _resolve(g, inputs) for n, g in st.get("materialMap", {}).items()}
                 material = _resolve(st.get("material"), inputs)
                 from_gltf = []
-                if st.get("materials") == "gltf" or _names_blocks(st):
-                    if own is None:
-                        try:
-                            own = {"mod": MB.mod_id(doc, mod_dir), "blocks": MB.read_blocks(mod_dir)}
-                        except MB.MaterialError as e:
-                            raise RecipeError(f"step {i} (model): {e}") from e
-                if st.get("materials") == "gltf":
-                    stem = st.get("materialsStem") or st.get("stem") or st.get("name") or Path(st["gltf"]).stem
-                    names, blocks, made, from_gltf = S.gltf_blocks(gl[0], mod_dir, stem, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix())
+                if _names_blocks(st) and own is None:
+                    try:
+                        own = {"mod": MB.mod_id(doc, mod_dir),
+                               "blocks": MB.read_blocks(mod_dir, gltf_files, resolve_replacement=None if server else resolve_replacement)}
+                    except MB.MaterialError as e:
+                        raise RecipeError(f"step {i} (model): {e}") from e
+                if i in gltf_maps:
+                    names, from_gltf = gltf_maps[i]
                     for key, name in names.items():
                         mm.setdefault(key, name)
-                    own["blocks"] = {**own["blocks"], **{n: (b, f"blocks/{stem}.materials.json") for n, b in blocks.items()}}
-                    mod_files.update(made)
                 step["warnings"] = from_gltf
+                step["key"] = SH.mesh_key(base_dir, st, _transparent(material, mm, own))
                 base_guid = inputs[base_id]["guid"] if base_id else None
                 if bone_set is not None and bone_set.kiln_poses:
                     raw_guid = _model_guid(doc, st, inputs, p)
@@ -1134,10 +1219,12 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                         if own_look:
                             comp_step["own"] = {**own_look, "stem": comp_stem, "strandCompanion": True}
                         plan.append(step)
+                        comp_step["key"] = SH.mesh_key(base_dir, comp_st, _transparent(material, mm, own))
                         plan.append(comp_step)
                         continue
                     common_kw = dict(material=material, material_map=mm, pixel_sizes=st.get("pixelSizes"), subdir=look_out if own_look else out,
-                                     global_scale=st.get("globalScale"), own_materials=dict(own) if own else None, attach=st.get("attach"),
+                                     global_scale=st.get("globalScale"), own_materials=own, attach=st.get("attach"),
+                                     shaped_in_pose=bool(st.get("shapedInPose")),
                                      bounds=st.get("bounds"), physics=mine, features=turned_on, mod=_chain_mod(doc, p, mine), animated=None)
                     rest_kw = dict(guid=raw_guid, mode=st.get("mode"), name=st.get("name"), stem=st.get("stem"), **common_kw)
                     comp_kw = dict(guid=comp_guid, mode="new", name=comp_name, stem=comp_stem, **common_kw)
@@ -1149,6 +1236,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     if own_look:
                         comp_step["own"] = {**own_look, "stem": comp_stem, "strandCompanion": True}
                     plan.append(step)
+                    comp_step["key"] = SH.mesh_key(base_dir, comp_st, _transparent(material, mm, own))
                     plan.append(comp_step)
                     continue
                 if server and op in CLIENT_ONLY_OPS:
@@ -1160,17 +1248,18 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     step["skipped"] = (S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob"),
                                        {"op": op, "step": i, "name": st.get("name") or stem, "guid": guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
                     if _may_be_a_body(st):  # a body of the mod may have it: what Kiln.Blocks reads of it, which both sides have to agree on
-                        step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p)),
-                                        dict(attach=st.get("attach"), physics=mine))
+                        step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p, sources=sidecars)),
+                                        dict(attach=st.get("attach"), physics=mine, shaped_in_pose=bool(st.get("shapedInPose"))))
                 else:
                     kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
                                   material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=look_out if own_look else out,
-                                  target=targets[bone_set.full.partition(":")[2]] if bone_set is not None else _target(doc, st, inputs, k, t, base_dir, p),
-                                  global_scale=st.get("globalScale"), own_materials=dict(own) if own else None,  # the blocks as of this step: a later one's are not its
-                                  attach=st.get("attach"), bounds=st.get("bounds"), physics=mine, features=turned_on, mod=_chain_mod(doc, p, mine),
+                                  target=targets[bone_set.full.partition(":")[2]] if bone_set is not None else _target(doc, st, inputs, k, t, base_dir, p, sources=sidecars),
+                                  global_scale=st.get("globalScale"), own_materials=own, attach=st.get("attach"), bounds=st.get("bounds"), physics=mine,
+                                  shaped_in_pose=bool(st.get("shapedInPose")),
+                                  features=turned_on, mod=_chain_mod(doc, p, mine),
                                   animated=_animated(doc, st, base_dir) if mine is not None and mine.chains and bone_set is None else None)
                     mesh = S.mesh_id(gl, base=base_guid, **{x: kwargs[x] for x in ("target", "attach", "pixel_sizes", "bounds", "global_scale", "physics",
-                                                                                   "features", "mod", "animated")})
+                                                                                   "features", "mod", "animated", "shaped_in_pose")})
                     step["model"] = ((gl, base_guid), kwargs, mesh)
             else:
                 step["visual"] = ((inputs[base_id]["guid"], _resolve(st["model"], inputs), _resolve(st["guid"], inputs)),
@@ -1228,7 +1317,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             target = bone_set.rest_target(player, peer_guid, female=use_female) if kind == "rest" else bone_set.companion_target(player, peer_guid, female=use_female)
             kwargs["target"] = target
             mesh = S.mesh_id(gl, base=base_guid, **{x: kwargs[x] for x in ("target", "attach", "pixel_sizes", "bounds", "global_scale", "physics",
-                                                                           "features", "mod", "animated")})
+                                                                           "features", "mod", "animated", "shaped_in_pose")})
             step["model"] = ((gl, base_guid), kwargs, mesh)
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
@@ -1237,7 +1326,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     strand_weighted = {}  # bone_set.full -> set of skeleton joint indices carrying non-zero byte weight across all companion models
     bone_set_reports = {}  # bone_set.full -> step report dict
 
-    for step, made in _make_models(k, t, plan, jobs, say, cache=model_cache, exe_sha256=exe_sha256):
+    for step, made in _make_models(k, t, plan, jobs, say, sidecars, cache=model_cache):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model or region step on a dedicated server
             generated, said = step["skipped"]
@@ -1252,14 +1341,14 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                 args, kwargs = step["side"]
                 said["sidecar"] = f"{out}/{_stem_of(st)}.model.json"
                 try:
-                    files[said["sidecar"]] = S.server_side(k, t, *args, shared=boxes, **kwargs)
+                    files[said["sidecar"]] = S.server_side(k, t, *args, shared=boxes, sources=sidecars, **kwargs)
                 except Exception as e:
                     e.blocks = step["blocks"]
                     raise
             if deferred:
                 deferred_files.update(e["file"] for e in generated)
             else:
-                looks.append(SH.Model(generated, SH.mesh_key(base_dir, st), report=reports[-1]))
+                looks.append(SH.Model(generated, step["key"], report=reports[-1]))
             continue
         f, e, r = made
         if op == "model":
@@ -1289,11 +1378,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if deferred:
             deferred_files.update(entry["file"] for entry in e)
         elif op == "model":
-            looks.append(SH.Model(e, SH.mesh_key(base_dir, st), data=f[e[0]["file"]], report=r))
+            looks.append(SH.Model(e, step["key"], data=f[e[0]["file"]], report=r))
         reports.append(r)
     if unreadable is not None:
         raise unreadable
 
+    if own is not None:
+        _check_grid_owner(doc, mod_dir, reports)
     # Warn (never refuse) only when an entire strand has no weight on ANY model that uses the bone set.
     if not server:
         for s in sets.values():
@@ -1343,11 +1434,11 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     SH.place(looks, man.get("entries", []), CP.installed(p))
     entries = SH.entries(entries, looks)
     if own_looks:
-        own = _share_own_looks(own_looks.values(), looks, files)
+        look_entries = _share_own_looks(own_looks.values(), looks, files)
         for rel in [e[0]["file"] for e, _ in own_looks.values() if e[0]["file"] not in files]:
             del outputs[_checked(p, CP.cooked, base_dir / rel, f"the output {rel}")]
         rel = f"{look_out}/{W.LOOKS_FILE}"
-        files[rel] = (json.dumps({"format": 1, "entries": own}, indent=2) + "\n").encode()
+        files[rel] = (json.dumps({"format": 1, "entries": look_entries}, indent=2) + "\n").encode()
         outputs[_checked(p, CP.cooked, base_dir / rel, f"the output {rel}")] = files[rel]
     for f, data in outputs.items():
         _checked(f, CP.write, data)
@@ -1376,7 +1467,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         legacy = bool(marked) and _legacy_server_report(json.loads(CP.fs_path(report_file).read_text()))
     except (OSError, ValueError):
         legacy = False
-    missing, mismatched, others = CP.compare(man.get("entries", []), entries, lambda x, e: x == e or _is_marked(x, e))
+    missing, mismatched = CP.compare(man.get("entries", []), entries, lambda x, e: x == e or _is_marked(x, e))
     unmarked = []
     heal = legacy and update_manifest
     if update_manifest and (missing or mismatched or heal or eager or deferred_files and not mp.exists()):
@@ -1388,7 +1479,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             # the entries that differ are written as cooked; one that differs only by a mark the mod's author wrote keeps it (it counts
             # as matching above, and repairing another entry is no reason to take it out)
             authored = {(x.get("kind"), x.get("file")): x for x in marked}
-            man["entries"] = SH.without_unused(others + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
+            man["entries"] = SH.without_unused(CP.placed(man.get("entries", []), [authored.get((e["kind"], e["file"]), e) for e in entries]), looks)
         _checked(mp, CP.write, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched = [], []
 
@@ -1456,17 +1547,24 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     missing += body_missing
     mismatched += body_mismatched + ([] if update_manifest else eager)
     ok = all(r.get("ok") for r in reports) and not missing and not mismatched
+    sources = set(sources_of(doc, p))
+    sources.update(_rel(f, base_dir) for f in sidecars)
     output_digest = CP.output_hasher()
     report = {
         "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
-        "sources": {src: CP.file_sha256(base_dir / src) for src in sources_of(doc, p) if not _made_here(base_dir / src, mod_dir, mod_files)},
-        "outputs": [{"file": rel, "size": len(d), "sha256": output_digest(d)} for rel, d in files.items()],
+        "sources": {src: CP.file_sha256(base_dir / src) for src in sorted(sources) if not _made_here(base_dir / src, mod_dir, mod_files)},
+        "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": output_digest(d)} for f, d in outputs.items()],
         "manifest": dict({"missing": missing, "mismatched": mismatched, "marked": [x["file"] for x in marked]}, **({"unmarked": unmarked} if unmarked else {}),
                          **({"legacyMarks": True} if legacy and marked else {})),
         "steps": reports,
     }
+    if own is not None:
+        report["materialMod"] = own["mod"]
+        report["materialSelectionVersion"] = MATERIAL_SELECTION_VERSION
+    if own_files:
+        report["materialOutputs"] = {_rel(f, base_dir.resolve()): S.sha256(data) for f, data in own_files.items()}
     if turned_on:
         report["features"] = sorted(turned_on)
         warning = FT.warning(turned_on)

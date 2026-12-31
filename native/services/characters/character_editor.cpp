@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (creator and barber lifecycle, native mod tabs and 3D draft preview on this client; schema/registry/localUi.json; nothing of it reaches another player)
 // gate: raw-function resolves non-function data and return-address anchors ui/UiApp, ui/BarberAppearancePrefixRet, ui/CharSelAppearancePrefixRet via api->symbol, and hooks ui/CharacterSelectionPreviews via kiln.hooks raw_detour (no gameFunctions id) to read main-menu save slot GUIDs; all other game function hooks and calls use kiln::gate::functions
-// kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h, client only, 0.2.0-dev.33.18, KILNX037).
+// kiln.character_editor v2 (native/core/abi/services/kiln_character_editor.h, client only, 0.2.0-dev.33.18; v2,
+// 1.0: open the barber screen with toggleHudScreen, the call the barber's own dialogue makes).
 #include <windows.h>
 
 #include <algorithm>
@@ -30,10 +31,12 @@
 #include "game_functions/save.g.h"
 #include "game_functions/ui.g.h"
 #include "game_functions/visuals.g.h"
+#include "kiln_game_enum.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_content.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_native_image.h"
+#include "services/kiln_ui.h"
 #include "services/kiln_types.h"
 
 namespace kiln::chareditor {
@@ -45,6 +48,7 @@ constexpr const char* kCapRoot = "ui.character_editor";
 constexpr const char* kCapNative = "ui.character_editor.native";
 constexpr const char* kCapController = "ui.character_editor.controller";
 constexpr const char* kCapPreview = "ui.character_editor.preview";
+constexpr const char* kCapOpen = "ui.character_editor.open";
 constexpr const char* kCapPresets = "ui.character_editor.presets";
 
 constexpr uintptr_t kMinUserAddr = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor
@@ -128,6 +132,7 @@ static_assert(sizeof(NavigationParams) == 0x58 && offsetof(NavigationParams, col
 struct Layout {
     // Native UI & text
     uintptr_t ui_app = 0;
+    int64_t ui_data = 0, state_ui = 0, state_play = 0, play_hud = 0;
     int64_t ui_config = 0;
     int32_t frame_bytes = 0;
     int32_t text_bytes = 0;
@@ -184,6 +189,7 @@ struct HookSubs {
     gf::Subscription ap_after;
     gf::Subscription preview_update_before;
     gf::Subscription preview_gradient_tap;
+    gf::Subscription open_insert_tap;  // taken at the first open()
     // Taken with the first tile a mod asks for, or the first draft with more than the game's fields.
     gf::Subscription tile_picture_tap, tile_end_tap, barber_changed_tap;
 };
@@ -517,6 +523,79 @@ void disable_presets(const char* why) {
     g_core.presets().clear();
     logf(KILN_LOG_WARN, "character_editor: mods' presets in the first tab are off for this session: %s", why);
     report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+}
+
+// ---- Opening the barber screen (docs/re/character-editor-creator.md "Opening and closing the barber screen") ----
+void disable_open(const char* why) {
+    if (!(g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_OPEN, std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_OPEN)) return;
+    g_core.disable_open();
+    logf(KILN_LOG_WARN, "character_editor: opening the barber screen is off for this session: %s", why);
+    report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+}
+
+// The screens by the running build's own names. kiln.types can load after this service: asked again until it knows them.
+// UI thread only.
+struct HudNames {
+    int64_t in_game = -1, no_ui = -1, barber = -1;
+};
+const HudNames& hud_names() {
+    static HudNames n;
+    if (n.in_game < 0 || n.barber < 0) {
+        constexpr const char* kEnum = "keen::HudScreenType";
+        const KilnTypesApi* t = kiln::game_enum::types(g_api);
+        n.in_game = kiln::game_enum::value(t, kEnum, "InGame");
+        n.no_ui = kiln::game_enum::value(t, kEnum, "NoUi");
+        n.barber = kiln::game_enum::value(t, kEnum, "CharacterCustomization");
+    }
+    return n;
+}
+
+uint32_t client_session() {
+    KilnSessionInfo info{};
+    info.size = sizeof(info);
+    if (g_api->session(&info) != KILN_OK || !info.worlds[KILN_WORLD_CLIENT]) return 0;
+    return info.sessions[KILN_WORLD_CLIENT];
+}
+
+// kiln.ui.screen is the previous completed frame. Use the same UiApp for the live HUD and for the command.
+OpenView read_open_view(uintptr_t app, const HudNames& names) {
+    OpenView v;
+    uintptr_t data = 0, state = 0, play = 0;
+    uint8_t page = 0, hud = 0;
+    if (!app || !rd(app + g_l.ui_data, data) || !data || !rd(data, state)) return v;
+    if (state && !rd(state + g_l.state_ui, page)) return v;
+    if (page == KILN_UI_STATE_PLAY && !rd(state + g_l.state_play, play)) return v;
+    if (play && !rd(play + g_l.play_hud, hud)) return v;
+    v.readable = names.in_game >= 0 && names.barber > 0 && names.barber <= 0xff;
+    v.in_play = play != 0;
+    v.hud = hud;
+    v.in_game = names.in_game;
+    v.no_ui = names.no_ui;
+    return v;
+}
+
+// Inside the game's UI frame, where *UiApp is set (the game clears it at the frame's end): the only place this may run.
+void hk_open_insert(const gf::ui::gameUiFrame::tap_confirmInsert::Event&) {
+    if (!g_core.open_waiting() || !(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_OPEN)) return;
+    const HudNames& names = hud_names();
+    uintptr_t app = 0;
+    if (!rd(g_l.ui_app, app)) app = 0;
+    const auto view = read_open_view(app, names);
+    const auto id = g_core.open_step(view, client_session());
+    if (!id) return;
+    const auto result = gf::ui::entityScreenToggle::call(gf_api(), g_owner, reinterpret_cast<void*>(app), static_cast<uint8_t>(names.barber));
+    if (!result.ok()) disable_open("the game's toggleHudScreen faulted");
+    else if (!static_cast<uint8_t>(result.value)) g_core.open_rejected(id);  // only AL holds the game's answer
+}
+
+// After a UI frame with a request waiting: takes the place inside the frame at the first one, never before.
+void install_open() {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_OPEN)) return;
+    if (g_subs.open_insert_tap.ok()) return;
+    g_subs.open_insert_tap =
+        gf::ui::gameUiFrame::tap_confirmInsert::observe(gf_api(), g_owner, &hk_open_insert, 0, 0, "chareditor.open",
+            [](KilnHandle) { disable_open("the barber screen's UI frame hook faulted"); });
+    if (!g_subs.open_insert_tap.ok()) disable_open("kiln.gate.functions refused the place inside the UI frame");
 }
 
 // ---- Native UI widget implementation over kiln::gate::functions ----
@@ -1292,8 +1371,13 @@ void install_presets() {
 
 // ---- Hook callbacks ----
 
-void hk_game_ui_frame_after(gf::ui::gameUiFrame::AfterEvent&) {
+void hk_game_ui_frame_after(gf::ui::gameUiFrame::AfterEvent& ev) {
+    if (ev.unwinding()) return;
     const uint64_t f = g_ui_frame.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (g_core.open_waiting()) {
+        g_core.check_open_world(client_session());  // even on frames without a published UiApp
+        if (g_core.open_waiting()) install_open();
+    }
     if (g_core.presets().any() || g_core.presets().has_more()) install_presets();
     g_core.on_ui_frame_tick(f);
     pump_image_uploads();
@@ -1424,6 +1508,7 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     const bool have_b = ev.draft && seh_read(draft_b, reinterpret_cast<uintptr_t>(ev.draft) + static_cast<uintptr_t>(g_l.draft_shown), sizeof(draft_b));
     const std::string name = read_name_span(ev.nameSpan);
     const uint64_t frame = g_ui_frame.load(std::memory_order_relaxed);
+    if (mode == KILN_CHAR_EDITOR_MODE_BARBER && g_core.open_waiting()) g_core.check_open_world(client_session());
     if (mode == KILN_CHAR_EDITOR_MODE_BARBER && have_b) g_core.on_barber_page(draft_b, frame);
     page = g_core.on_customization_page(mode, have_b ? draft_b : nullptr, name, static_cast<uint32_t>(page), frame,
                                         &t_page.tab_slots);
@@ -2041,12 +2126,11 @@ KilnResult KILN_CALL api_poll_events(KilnCharEditorEvent* out, uint32_t cap, uin
     return g_core.poll_events(out, cap, count);
 }
 
-// 1.0's rows; no managed mirror in this release.
-KilnResult KILN_CALL api_open(KilnOwner, uint64_t* out_id) {
-    if (out_id) *out_id = 0;
-    return KILN_ERR_UNAVAILABLE;
+KilnResult KILN_CALL api_open(KilnOwner owner, uint64_t* out_id) {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_OPEN)) return KILN_ERR_UNAVAILABLE;
+    return g_core.request_open(owner, out_id, client_session());
 }
-KilnResult KILN_CALL api_cancel_open(KilnOwner, uint64_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL api_cancel_open(KilnOwner owner, uint64_t id) { return g_core.cancel_open(owner, id); }
 
 KilnResult KILN_CALL api_set_presets(KilnOwner owner, const KilnCharEditorPresetTile* tiles, uint32_t count) {
     if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_PRESETS)) return KILN_ERR_UNAVAILABLE;
@@ -2290,6 +2374,8 @@ bool load_preview_layout(std::string* why) {
 }  // namespace
 
 void shutdown() {
+    g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_OPEN, std::memory_order_relaxed);
+    g_core.disable_open();
     g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_PRESETS, std::memory_order_relaxed);
     g_presets_ready.store(false, std::memory_order_relaxed);
     if (g_sel_previews_hook && g_hooks && g_hooks->revoke) (void)g_hooks->revoke(g_sel_previews_hook);
@@ -2315,6 +2401,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
+        report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         return;
     }
@@ -2333,6 +2420,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapController, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
+        report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         return;
     }
@@ -2347,7 +2435,8 @@ void initialize(const KilnApi* api, KilnOwner owner) {
     } else if (load_native_layout(&native_why)) {
         g_l.has_fixed_height = gf::ui::nodeFixedHeight::is_resolved(gf);
         g_l.has_scroll = load_scroll_layout(gf);
-        g_subs.game_ui_frame_after = gf::ui::gameUiFrame::after(gf, owner, &hk_game_ui_frame_after, 0, 0, "chareditor.frame");
+        g_subs.game_ui_frame_after = gf::ui::gameUiFrame::after(gf, owner, &hk_game_ui_frame_after, 0, 0, "chareditor.frame",
+            [](KilnHandle) { disable_open("the game's UI frame observer faulted"); });
         g_subs.custom_page_before = gf::ui::customizationPage::before(gf, owner, &hk_custom_page_before, 0, 0, "chareditor.page.before");
         g_subs.custom_page_after = gf::ui::customizationPage::after(gf, owner, &hk_custom_page_after, 0, 0, "chareditor.page.after");
         g_subs.build_tabs_after = gf::ui::buildCustomizationTabs::after(gf, owner, &hk_build_tabs_after, 0, 0, "chareditor.tabs.after");
@@ -2438,6 +2527,30 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             const char* why = held ? "held by client policy" : "scroll navigation, focus, actions or hints unavailable";
             report_cap(kCapController, KILN_CAP_UNAVAILABLE, held ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING, why);
             logf(KILN_LOG_INFO, "character_editor: controller unavailable on mod tabs, mouse still active (%s)", why);
+        }
+    }
+
+    // Opening the barber screen: needs the lifecycle hooks (they see it open and close). Nothing more is hooked here.
+    {
+        const char* open_why = nullptr;
+        uint32_t open_code = KILN_CAP_REASON_SYMBOL_MISSING;
+        if (g_caps && kiln_caps_held(g_caps, ks(kCapOpen))) {
+            open_why = "held by client policy";
+            open_code = KILN_CAP_REASON_POLICY;
+        } else if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_HOOKS)) {
+            open_why = "the hooks that see the barber screen open and close are off (ui.character_editor)";
+        } else if (!feat(kCapOpen) || !api->session || !cst("ui/ui.data", &g_l.ui_data) ||
+                   !cst("ui/state.ui_state", &g_l.state_ui) || !cst("ui/state.play", &g_l.state_play) ||
+                   !cst("ui/play.hud_screen", &g_l.play_hud) || !gf::ui::entityScreenToggle::is_resolved(gf) ||
+                   !gf::ui::gameUiFrame::tap_confirmInsert::is_resolved(gf)) {
+            open_why = "sigdb feature ui.character_editor.open did not resolve on this client build";
+        }
+        if (open_why) {
+            report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, open_code, open_why);
+            logf(KILN_LOG_INFO, "character_editor: opening the barber screen unavailable (%s)", open_why);
+        } else {
+            g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_OPEN, std::memory_order_relaxed);
+            report_cap(kCapOpen, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
         }
     }
 

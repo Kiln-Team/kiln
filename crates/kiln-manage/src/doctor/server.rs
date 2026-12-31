@@ -299,10 +299,20 @@ fn server_receipt(dir: &Path) -> Result<Option<crate::install::InstallReceipt>> 
 /// a vanilla server. An unreadable receipt or a link cannot be taken as "nothing to copy".
 fn kiln_beside_program(dir: &Path) -> Result<Vec<(String, String, u64)>> {
     let Some(receipt) = server_receipt(dir)? else { return Ok(Vec::new()) };
+    let sf_starts_kiln = crate::shroudforge::starts_kiln(dir);
     let mut out = Vec::new();
     for f in receipt.files {
-        let rel = f.path.replace('\\', "/");
+        let mut rel = f.path.replace('\\', "/");
         if rel.to_ascii_lowercase().starts_with("kiln/") { continue; }
+        if rel.eq_ignore_ascii_case(crate::install::PROXY) {
+            if sf_starts_kiln {
+                // dinput8.dll belongs to ShroudForge; Kiln's own proxy lies beside it as kiln-loader.dll
+                rel = crate::shroudforge::CHAINED_KILN.to_string();
+            } else if crate::pe::classify_proxy(&dir.join(&rel)).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge) {
+                // ShroudForge replaced dinput8.dll without starting Kiln: never back up ShroudForge's file as Kiln's
+                continue;
+            }
+        }
         let from = rel_join(dir, &rel).ok_or_else(changed)?;
         crate::engine_mods::refuse_symlink_path(dir, &from)?;
         match std::fs::symlink_metadata(&from) {

@@ -235,7 +235,7 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         AssertUnavailable("blocks.vfx_registration", () => Blocks.Define(Name(), Spark, new DefinitionRegistrationOptions()));
         AssertUnavailable("blocks.vfx_registration", () => Blocks.GetVfxRegistration(Guid.NewGuid()));
         Assert.Equal(0, _calls);
-        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.subsurface"])
+        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.surface_transparent", "vfx.subsurface"])
         {
             Assert.Equal(CapabilityState.Unavailable, Capabilities.Get(row).State);
             Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get(row).Reason);
@@ -252,7 +252,8 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         AssertUnavailable("blocks.vfx_registration", () => Blocks.Define(Name(), Spark, new DefinitionRegistrationOptions(DefinitionTiming.AllowNextStart)));
         StartRows(typeof(Vfx).Assembly);
         StartRows(typeof(Blocks).Assembly);
-        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.subsurface"])
+        // a dedicated server: no kiln.vfx, so transparent materials' shaders are off there too (it builds and checks them without a renderer)
+        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.surface_transparent", "vfx.subsurface"])
         {
             var c = Capabilities.Get(row);
             Assert.Equal(CapabilityState.Unavailable, c.State);

@@ -26,6 +26,8 @@ fn write_record(path: &Path, value: &impl Serialize) -> Result<()> {
 
 /// Crucible packs (format 2, `.kilnpack`): build, verify, install as an instance, update, uninstall.
 pub mod pack;
+/// The mods a pack links to instead of carrying them.
+pub mod linked;
 /// The three-way merge of a pack's config overrides.
 pub mod merge;
 /// The player layer (`local.<pid>`) and data fields of pack layers.
@@ -981,8 +983,8 @@ pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut 
         let e = a.by_name(MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {MANIFEST}", zip_file.display())))?;
         let b = read_manifest(e)?;
         let v: serde_json::Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{MANIFEST}: {e}")))?;
-        if v.get("format").and_then(|f| f.as_u64()) == Some(u64::from(pack::FORMAT)) {
-            return Err(err(ErrorCode::Unsupported, "this is a Crucible pack (format 2), not a server modpack: install it as a pack"));
+        if let Some(n) = v.get("format").and_then(|f| f.as_u64()).filter(|n| [pack::FORMAT, pack::FORMAT_POINTED].map(u64::from).contains(n)) {
+            return Err(err(ErrorCode::Unsupported, format!("this is a Crucible pack (format {n}), not a server modpack: install it as a pack")));
         }
         serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{MANIFEST}: {e}")))?
     };

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Real-server lab for automatic server cooking via kilnctl (Kiln 0.2.0-dev.33.43).
+"""Real-server lab for automatic server cooking via kilnctl (Kiln 0.2.0-dev.33.43), and via the server itself (1.0).
 
 Starts the real dedicated server with this commit's `kilnctl` the way a player does
 (`kilnctl init`, `kilnctl start`, `kilnctl stop`):
@@ -12,6 +12,9 @@ Starts the real dedicated server with this commit's `kilnctl` the way a player d
   3. Add a mod whose model is broken (`autocook-broken`): kilnctl logs which mod failed and
      why, persists the warning in `kiln/state/server-cook.json` and `kiln/state/cooked.json`,
      and still brings the real world up.
+  4. The same mod fresh again, and the server's program alone, without kilnctl (since 1.0): the
+     server prepares it itself, before it loads it.
+  5. kilnctl once more: what the server prepared is not prepared a second time.
 """
 import hashlib
 import json
@@ -321,14 +324,58 @@ class Harness:
             stop3 = self.run_ctl(["stop", INST, "--timeout", "90"], timeout=120)
             print(f"start3 stop: {stop3.stdout.strip()}", flush=True)
 
-            # Clean up broken mod and stale logs from kilnctl Start 3 so labctl start waits for a fresh boot.
+            # =====================================================================
+            # START 4 (since 1.0): the server's program alone, without kilnctl -> it prepares the mod itself
+            # =====================================================================
+            print("=== Start 4: a fresh autocook-good, started without kilnctl ===", flush=True)
             shutil.rmtree(broken_dst, ignore_errors=True)
-            for stale in (self.lab / "logs/enshrouded_server.log", self.lab / "kiln/logs/kiln.log"):
+            shutil.rmtree(good_dst)
+            shutil.copytree(FIXTURES / "autocook-good", good_dst)
+            # labctl waits for a fresh boot, so the logs of Start 3 go too.
+            for stale in (cooked_state_path, server_cook_path, self.lab / "logs/enshrouded_server.log", self.lab / "kiln/logs/kiln.log"):
                 stale.unlink(missing_ok=True)
+            python_zip = self.lab / "kiln/cooktools/python.zip"
+            print(f"note: start4 shipped Python: {python_zip.is_file()}", flush=True)
+            starts_before = self.run_log_text().count("---- kilnctl start ")
             r_up = subprocess.run([self.ctl, "start"], capture_output=True, text=True, timeout=360)
+            kiln_log4 = (self.lab / "kiln/logs/kiln.log").read_text(encoding="utf-8", errors="replace") if (self.lab / "kiln/logs/kiln.log").is_file() else ""
+            self.save_evidence("start4-direct", r_up, [])
             r_dn = subprocess.run([self.ctl, "stop"], capture_output=True, text=True, timeout=180)
-            self.check("labctl.sanity-boot-with-cooked-mod", r_up.returncode == 0 and r_dn.returncode == 0,
+            self.check("start4.world-came-up-and-stopped", r_up.returncode == 0 and r_dn.returncode == 0,
                        f"start={r_up.returncode} {r_up.stdout} stop={r_dn.returncode} {r_dn.stdout}")
+            lines4 = kiln_log4.splitlines()
+            cook4 = [n for n, l in enumerate(lines4) if "cook: cooking autocook-good (" in l]
+            assets4 = [n for n, l in enumerate(lines4) if "assets:" in l and "autocook-good:" in l]
+            for l in lines4:
+                if "cook: " in l:
+                    print(f"note: start4 {l}", flush=True)
+            # Only new starts count: the kilnctl of Start 3 may still write its last lines after "stop" is back.
+            kilnctl_starts = self.run_log_text().count("---- kilnctl start ") - starts_before
+            self.check("start4.server-cooked-before-loading", bool(cook4) and bool(assets4) and cook4[-1] < assets4[0] and kilnctl_starts == 0,
+                       f"cook lines={cook4} assets lines={assets4} kilnctl starts={kilnctl_starts}")
+            self.check("start4.server-loads-its-own-cook", bool(assets4) and "errors 0" in lines4[assets4[-1]] and "resources 1" in lines4[assets4[-1]],
+                       str([lines4[n] for n in assets4]))
+            state4 = json.loads(cooked_state_path.read_text(encoding="utf-8")) if cooked_state_path.is_file() else {}
+            good_rec4 = (state4.get("mods") or {}).get("autocook-good") or {}
+            self.check("start4.files-and-record", (cooked_dir / "pendant_body.model.json").is_file() and (cooked_dir / "pendant_skel.skeleton.bin").is_file()
+                       and good_rec4.get("ok") is True, f"cooked.json={good_rec4}")
+
+            # =====================================================================
+            # START 5: kilnctl again -> what the server prepared is not prepared twice
+            # =====================================================================
+            print("=== Start 5: kilnctl after the server's own cook ===", flush=True)
+            before5 = file_meta(cooked_dir)
+            mark5 = len(self.run_log_text())
+            with CookWatcher(server_cook_path) as w5:
+                r5 = self.run_ctl(["start", INST, "--timeout", "300"], timeout=420, allow_fail=True)
+            run5 = self.run_log_text()[mark5:]
+            self.save_evidence("start5-after-direct", r5, w5.snapshots)
+            self.check("start5.world-came-up", r5.returncode == 0 and "LoadEcsScene to Run" in r5.stdout, r5.stdout + r5.stderr)
+            log5 = (self.lab / "kiln/logs/kiln.log").read_text(encoding="utf-8", errors="replace")
+            self.check("start5.not-prepared-twice", "cooking mod" not in run5 and "cook: cooking " not in log5 and before5 == file_meta(cooked_dir),
+                       f"run5={run5[:500]!r} files_changed={before5 != file_meta(cooked_dir)}")
+            stop5 = self.run_ctl(["stop", INST, "--timeout", "90"], timeout=120)
+            print(f"start5 stop: {stop5.stdout.strip()}", flush=True)
 
         finally:
             self.ensure_stopped()

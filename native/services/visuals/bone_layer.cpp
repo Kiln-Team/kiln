@@ -107,6 +107,8 @@ struct Character {
     float hips = 1;  // how far the hips follow the legs now
     int64_t hips_at = 0;  // when that was last looked at, 0: never
     int64_t watched_until = 0;
+    bool silhouette = false;
+    bool watched() const { return silhouette || watched_until != 0; }
     uint64_t version = 0;  // of its rows
     bool layered() const { return !playing.empty() || !turns.empty() || sized; }
 };
@@ -249,7 +251,7 @@ void publish_wanted_locked() {
     static const std::shared_ptr<const char> mark = std::make_shared<const char>('x');
     std::vector<Published<char>::Row> rows;
     for (const auto& [entity, c] : g_characters)
-        if (c.layered() || c.watched_until) rows.push_back({entity, mark});
+        if (c.layered() || c.watched()) rows.push_back({entity, mark});
     for (const auto& [entity, left] : g_release) rows.push_back({entity, mark});
     g_wanted.publish(rows);
 }
@@ -288,7 +290,7 @@ void changed_locked(uint32_t entity) {
             g_release[entity] = kReleaseSteps;
             publish_layers_locked();
         }
-        if (!c.watched_until) g_characters.erase(found);
+        if (!c.watched()) g_characters.erase(found);
     }
     publish_wanted_locked();
 }
@@ -417,7 +419,7 @@ uint32_t KILN_CALL graph_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
     if (w.longest_only) w.done.push_back(entity);
     else if (std::find(w.done.begin(), w.done.end(), entity) != w.done.end()) return 0;
     Placed at;
-    const bool placed = rows.watched_until && placed_of(w, iter, &at);
+    const bool placed = rows.watched() && placed_of(w, iter, &at);
     uint8_t* instance = nullptr;
     if (rows.layered() || released) {
         if (!w.system)
@@ -487,7 +489,7 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
         if (c == g_characters.end()) return 0;
         thick = c->second.sized && c->second.sizes.any_thickness() && g_size_phase.load() == kOn;
         if (thick) sizes = c->second.sizes;
-        watched = c->second.watched_until != 0;
+        watched = c->second.watched();
         version = c->second.version;
         if (const auto m = g_meshes.find(entity); m != g_meshes.end()) had = m->second.poses;
     }
@@ -832,16 +834,16 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             Character& c = it->second;
             if (c.watched_until && now > c.watched_until) {
                 c.watched_until = 0;
-                g_seen.erase(it->first);
+                if (!c.silhouette) g_seen.erase(it->first);
             }
-            if (!c.layered() && !c.watched_until) {
+            if (!c.layered() && !c.watched()) {
                 it = g_characters.erase(it);
                 continue;
             }
             want_tap |= c.layered();
             want_link |= c.sized && c.sizes.any_thickness();
             want_lengths |= c.sized && c.sizes.any_length();
-            watched |= c.watched_until != 0;
+            watched |= c.watched();
             ++it;
         }
         for (const auto& [entity, live] : g_live)
@@ -1012,6 +1014,37 @@ KilnResult KILN_CALL api_drawn(uint32_t entity, uint32_t joint, KilnBoneDrawn* o
     return KILN_OK;
 }
 
+// The render store exports the hierarchy's joint count. Only the animation stack pads it to four.
+uint32_t KILN_CALL api_silhouette(uint32_t entity, double* position, float* rotation, float* scale,
+                                 float* matrices, uint32_t capacity) {
+    if (!entity) return 0;
+    std::lock_guard lock(g_mu);
+    if (!matrices) {
+        auto found = g_characters.find(entity);
+        if (found != g_characters.end() && found->second.silhouette) {
+            found->second.silhouette = false;
+            if (!found->second.watched()) g_seen.erase(entity);
+            publish_wanted_locked();
+        }
+        return 0;
+    }
+    if (!position || !rotation || !scale || capacity < kJoints || g_layer_phase.load() != kOn) return 0;
+    auto& c = character_locked(entity);
+    if (!c.silhouette) {
+        c.silhouette = true;
+        publish_wanted_locked();
+    }
+    const auto seen = g_seen.find(entity);
+    if (seen == g_seen.end() || !seen->second.placed || seen->second.matrices.size() != kJoints * kMatrixFloats ||
+        kbr::clock_ms() - seen->second.when > kWatchMs) return 0;
+    const auto& at = seen->second.at;
+    std::copy_n(at.position, 3, position);
+    rotation[0] = at.turn.x, rotation[1] = at.turn.y, rotation[2] = at.turn.z, rotation[3] = at.turn.w;
+    scale[0] = at.scale.x, scale[1] = at.scale.y, scale[2] = at.scale.z;
+    std::copy(seen->second.matrices.begin(), seen->second.matrices.end(), matrices);
+    return kJoints;
+}
+
 KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
     if (!out || out->size < sizeof(KilnBoneStatus)) return KILN_ERR_INVALID_ARGUMENT;
     KilnBoneStatus s{};
@@ -1033,12 +1066,8 @@ KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
     return KILN_OK;
 }
 
-// 1.0's row at offset 56 (a watched player's whole render pose, for the local outline). This release holds its place, so that
-// `preview` sits at 1.0's offset: nothing is watched and nothing is copied.
-uint32_t KILN_CALL silhouette_later(uint32_t, double*, float*, float*, float*, uint32_t) { return 0; }
-
 const KilnBoneLayerApi kTable{{sizeof(KilnBoneLayerApi), KILN_BONE_LAYER_VERSION},
-                              &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status, &silhouette_later,
+                              &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status, &api_silhouette,
                               &kps::preview_set, &kps::preview_slot_set};
 
 bool cst(const char* name, uint32_t* out) {
@@ -1092,6 +1121,19 @@ std::string sizes_missing() {
 }  // namespace
 
 bool layer_draws_sizes() { return g_size_phase.load() == kOn; }
+
+bool joint_matrix(const void* scene, uint32_t pose, uint32_t joint, float* matrix) {
+    if (!scene || !pose || joint >= kJoints || !matrix || !layer_draws_sizes()) return false;
+    bool copied = false;
+    return guarded([&] {
+        const auto* store = read<const uint8_t*>(static_cast<const uint8_t*>(scene) + g_render_scene_poses);
+        PoseRecord record;
+        if (find_pose(store, pose, g_store_layout, &record) && record.joints == kJoints && record.matrices) {
+            std::memcpy(matrix, record.matrices + size_t{joint} * kMatrixBytes, kMatrixBytes);
+            copied = true;
+        }
+    }) && copied;
+}
 
 void layer_init(const KilnApi* api, KilnOwner owner) {
     g_api = api;

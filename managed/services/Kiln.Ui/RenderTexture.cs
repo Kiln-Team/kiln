@@ -3,7 +3,72 @@
 // RenderTexture and its captures of the game's picture; world captures (0.2.0-dev.33.3: the picture of the world before the
 // game's HUD, docs/kiln/services/scene-textures-and-surfaces.md). The idea (a picture of the game's frame, shown on a plane in the
 // world) follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
+
+/// <summary>The progress of one local photo. Since 1.0.</summary>
+public enum PhotoState
+{
+    /// <summary>No photo has been requested.</summary>
+    Idle = 0,
+    /// <summary>The local character is hidden while the view settles.</summary>
+    Settling = 1,
+    /// <summary>The copy is waiting for a submitted overlay frame.</summary>
+    Recorded = 2,
+    /// <summary>The photo was published to the texture.</summary>
+    Ready = 3,
+    /// <summary>Another photo is active or this texture already has work pending.</summary>
+    Busy = 4,
+    /// <summary>The world, owner, renderer or required hooks are unavailable.</summary>
+    Unavailable = 5,
+    /// <summary>Three seconds passed without a complete photo.</summary>
+    TimedOut = 6,
+    /// <summary>The photo ended before publication.</summary>
+    Cancelled = 7,
+    /// <summary>The pre-HUD picture was unavailable.</summary>
+    NoWorldSource = 8,
+}
+
+/// <summary>The result of taking or checking a photo of the player's view. Since 1.0.</summary>
+public sealed class PhotoReading
+{
+    internal PhotoReading(RenderNative.Photo p)
+    {
+        State = (PhotoState)p.State;
+        Generation = p.Generation;
+        Frame = p.Frame;
+        Frames = p.Frames;
+        ReadyMilliseconds = p.ReadyMs;
+        ElapsedMilliseconds = p.ElapsedMs;
+        Body = p.Body != 0;
+        Equipment = p.Equipment != 0;
+        Unequipped = p.Unequipped != 0;
+        DisplayName = State.ToString();
+    }
+
+    /// <summary>The result of the request or the last progress check.</summary>
+    public PhotoState State { get; }
+    /// <summary>The accepted request number, or zero for no request.</summary>
+    public ulong Generation { get; }
+    /// <summary>The primary frame copied, or zero before recording.</summary>
+    public ulong Frame { get; }
+    /// <summary>Consecutive ready frames.</summary>
+    public uint Frames { get; }
+    /// <summary>How long the view has stayed ready in milliseconds.</summary>
+    public uint ReadyMilliseconds { get; }
+    /// <summary>Milliseconds since the photo began, frozen when it ends.</summary>
+    public uint ElapsedMilliseconds { get; }
+    /// <summary>The last check saw the local body hide call.</summary>
+    public bool Body { get; }
+    /// <summary>The last check saw the local equipment hide call.</summary>
+    public bool Equipment { get; }
+    /// <summary>A client query confirmed no equipment was linked to the player.</summary>
+    public bool Unequipped { get; }
+    /// <summary>A readable name for this state, never null.</summary>
+    public string DisplayName { get; }
+}
 
 /// <summary>A <see cref="RenderTexture"/>'s state. Since 0.2.0-dev.32.14.</summary>
 public enum RenderTextureState
@@ -66,6 +131,8 @@ public enum RenderTextureReason
     /// (render.capture_world). Never a fallback to the presented picture: the mod asks again, or chooses
     /// <see cref="RenderTexture.Capture(RenderCaptureArea?, bool)"/>. Since 0.2.0-dev.33.3.</summary>
     NoWorldSource = 15,
+    /// <summary>A photo holds this texture. Since 1.0.</summary>
+    PhotoBusy = 16,
 }
 
 /// <summary>Readable names of <see cref="RenderTextureReason"/> values. Since 0.2.0-dev.33.3.</summary>
@@ -91,6 +158,7 @@ public static class RenderTextureReasons
         RenderTextureReason.PictureChanged => "The picture format changed",
         RenderTextureReason.ImageLimit => "The overlay's image limit",
         RenderTextureReason.NoWorldSource => "No picture of the world before the HUD",
+        RenderTextureReason.PhotoBusy => "A photo is using this texture",
         _ => $"Reason {(int)reason}",
     };
 }
@@ -162,7 +230,7 @@ public readonly record struct RenderTextureStats(bool Available, int Live, int P
 /// another starts. Where there are no render textures it is Unavailable, and with every overlay image of Kiln in use it is
 /// Failed; <see cref="Detail"/> says why. Every member works on any thread.</summary>
 [ClientOnly]
-public sealed unsafe class RenderTexture : IDisposable
+public sealed unsafe partial class RenderTexture : IDisposable
 {
     private readonly object _lock = new();
     private readonly RenderNative.TableV6* _table;
@@ -191,6 +259,16 @@ public sealed unsafe class RenderTexture : IDisposable
         ulong image = 0;
         if (table != null && handle != 0 && table->TextureImage(handle, &image) != 0) image = 0;
         Image = new UiImage { Handle = image, Width = width, Height = height, KilnOwned = true };
+    }
+
+    /// <summary>A late call's texture (since 1.0): Ended because its mod unloaded, as the unload ends a texture it made; no
+    /// native texture, never drawn, not kept.</summary>
+    internal static RenderTexture OfUnloadedMod(int width, int height, string displayName)
+    {
+        var t = new RenderTexture(null, 0, width, height, displayName, null, UiModCalls.Unloaded);
+        t._info.State = (uint)RenderTextureState.Ended;
+        t._info.Reason = (uint)RenderTextureReason.OwnerUnloaded;
+        return t;
     }
 
     /// <summary>The name given at creation, or "Render texture WxH". Never null. Since 0.2.0-dev.32.14.</summary>
@@ -340,6 +418,55 @@ public sealed unsafe class RenderTexture : IDisposable
     /// <exception cref="ObjectDisposedException">The texture was disposed.</exception>
     public RenderTextureReason CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) =>
         Request(area, RenderNative.CaptureWorld | (readBack ? RenderNative.CaptureReadBack : 0), 0);
+
+    /// <summary>Take one pre-HUD picture while hiding this player's body and equipment on their own
+    /// screen for up to three seconds. Keep the texture alive and check <see cref="ReadPhoto"/> until
+    /// it is ready. Only the mod that made the texture can ask. Since 1.0.</summary>
+    /// <param name="area">The area of the scene to copy, or the whole picture.</param>
+    /// <param name="readBack">Also copy pixels for <see cref="ReadPixels"/>.</param>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public PhotoReading CapturePhoto(RenderCaptureArea? area = null, bool readBack = false)
+    {
+        if (!ModContext.TryCaller("RenderTexture.CapturePhoto", Assembly.GetCallingAssembly(), out var mod))
+            return PhotoUnavailable();
+        var a = area ?? RenderCaptureArea.Whole;
+        if (!a.Valid) throw new ArgumentOutOfRangeException(nameof(area));
+        RenderNative.Capture request = new() { Size = (uint)sizeof(RenderNative.Capture),
+            Flags = readBack ? RenderNative.CaptureReadBack : 0, X0 = a.X0, Y0 = a.Y0, X1 = a.X1, Y1 = a.Y1 };
+        return Photo(mod, &request);
+    }
+
+    /// <summary>Read the last photo's result without starting a capture or hiding anything. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public PhotoReading ReadPhoto() =>
+        ModContext.TryReader("RenderTexture.ReadPhoto", Assembly.GetCallingAssembly(), out var mod)
+            ? Photo(mod, null) : PhotoUnavailable();
+
+    /// <summary>Stop this texture's photo immediately and keep the previous picture. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public PhotoReading CancelPhoto()
+    {
+        if (!ModContext.TryCaller("RenderTexture.CancelPhoto", Assembly.GetCallingAssembly(), out var mod))
+            return PhotoUnavailable();
+        RenderNative.Capture request = new() { Size = (uint)sizeof(RenderNative.Capture), Flags = RenderNative.CaptureStop };
+        return Photo(mod, &request);
+    }
+
+    private static PhotoReading PhotoUnavailable() => new(new RenderNative.Photo { State = (uint)PhotoState.Unavailable });
+
+    private PhotoReading Photo(ModContext? mod, RenderNative.Capture* request)
+    {
+        var owner = UiModCalls.OwnerId(mod);
+        if (owner == 0 || owner != UiModCalls.OwnerId(Owner)) return PhotoUnavailable();
+        lock (_lock)
+        {
+            var table = (RenderNative.TablePhotos*)_table;
+            if (_disposed || _handle == 0 || table == null || ((RenderNative.Table*)table)->Header.Size < sizeof(RenderNative.TablePhotos)
+                || table->TexturePhoto == null) return PhotoUnavailable();
+            RenderNative.Photo p = new() { Size = (uint)sizeof(RenderNative.Photo) };
+            return table->TexturePhoto(owner, _handle, request, &p) == 0 ? new(p) : PhotoUnavailable();
+        }
+    }
 
     /// <summary>Like <see cref="CaptureWorld"/>, again every <paramref name="interval"/> (16 ms to one hour) until
     /// <see cref="StopCapturing"/>, another request or the texture's end: a live picture of the world without the HUD.
@@ -589,7 +716,9 @@ public static partial class Render
     /// calling mod (since 0.2.0-dev.32.14). Never null: where render textures do not work it is Unavailable, with every
     /// overlay image of Kiln in use Failed, and <see cref="RenderTexture.Detail"/> says why. Kiln was tested with 16 of them a
     /// mod and 64 in all, 256 MiB a mod and 512 MiB in all: more work too, and the log says once which mod is past which
-    /// number (before 0.2.0-dev.33.42 they failed). Dispose it when done; the mod's unload does too. Any thread.</summary>
+    /// number (before 1.0 they failed). Dispose it when done; the mod's unload does too. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// gets a texture that has already Ended, with the reason OwnerUnloaded (its Detail "the mod has unloaded"), and that Kiln
+    /// does not keep (since 1.0). Any thread.</summary>
     /// <param name="width">Width in pixels, 1..4096.</param>
     /// <param name="height">Height in pixels, 1..4096.</param>
     /// <param name="displayName">A name for logs and tools; null: "Render texture WxH".</param>
@@ -599,10 +728,11 @@ public static partial class Render
     public static unsafe RenderTexture CreateTexture(int width, int height, string? displayName = null)
     {
         RenderTexture.ValidateSize(width, height);
-        var owner = UiModCalls.Caller;
+        var name = string.IsNullOrWhiteSpace(displayName) ? $"Render texture {width}x{height}" : displayName;
+        // a late call: an Ended texture (OwnerUnloaded) Kiln does not keep, not even as Kiln's own
+        if (!UiModCalls.TryCaller("Render.CreateTexture", out var owner)) return RenderTexture.OfUnloadedMod(width, height, name);
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
-        var name = string.IsNullOrWhiteSpace(displayName) ? $"Render texture {width}x{height}" : displayName;
         var table = RenderNative.T6;
         ulong handle = 0;
         var detail = RenderNative.Available ? "kiln.render has no render textures (older than 0.2.0-dev.32.14)"
@@ -610,7 +740,11 @@ public static partial class Render
         if (table != null)
         {
             var rc = table->TextureCreate(UiModCalls.OwnerId(owner), (uint)width, (uint)height, &handle);
-            if (rc == 6) throw new InvalidOperationException("the mod is unloading");
+            if (rc == 6)
+            {
+                UiModCalls.Refuse(owner);
+                return RenderTexture.OfUnloadedMod(width, height, name);
+            }
             if (rc != 0 || handle == 0)
             {
                 handle = 0;

@@ -14,8 +14,10 @@
 //! it and captures them); the build is [pack::build] fed from the source. The test instance is the built pack
 //! installed as an instance of its own ([pack::install]), so the creator tries exactly what players get.
 
+use super::linked;
 use super::merge::{self, OverrideMode};
 use super::pack::{self, BuildRequest, BuiltPack, Credit, Dep, Env, Need, OverrideSpec, PartSide};
+use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side};
 use crate::paths::DataDirs;
 use crate::task::Progress;
@@ -61,6 +63,16 @@ pub struct ModChoice {
     pub default: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Env>,
+}
+
+/// "Link to its page" for one mod: the copy it was looked up for, and the version that copy is (None: it has none, so
+/// it goes into the pack).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<pack::ModSource>,
 }
 
 /// One version published to Crucible.
@@ -129,6 +141,9 @@ pub struct PackSource {
     /// By mod id.
     #[serde(default)]
     pub mods: BTreeMap<String, ModChoice>,
+    /// The mods the creator links to instead of putting their files in, by [`pack::link_key`] ([`set_links`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<String, Link>,
     /// The settings keys the pack carries (captured from the profile's config folder, never written by hand).
     #[serde(default)]
     pub overrides: Vec<OverrideSpec>,
@@ -172,6 +187,22 @@ pub struct StudioMod {
     pub env: Env,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit: Option<Credit>,
+    /// "Link to its page" is chosen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link: bool,
+    /// What the pack points to for this copy; None with `link`: it has no page to link to, so it goes into the pack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<pack::ModSource>,
+}
+
+impl StudioMod {
+    fn library_ref(&self) -> LibraryRef {
+        LibraryRef { kind: self.kind, id: self.id.clone(), version: self.version.clone(), hash: self.hash.clone() }
+    }
+    /// [`pack::link_key`] of it.
+    pub fn key(&self) -> String {
+        pack::link_key(self.kind, &self.id)
+    }
 }
 
 /// A pack source with what it builds from.
@@ -187,6 +218,9 @@ pub struct Studio {
     pub profile_name: Option<String>,
     /// Files in layer/content.
     pub layer_files: usize,
+    /// With a linked mod: the Kiln version players need at least.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_kiln: Option<String>,
     /// Changes with anything a build reads (the source, the credits, the layer files, the profile): the UI's analysis
     /// is made again when it differs.
     pub revision: String,
@@ -373,6 +407,7 @@ fn init_with(dirs: &DataDirs, dir: &Path, id: String, name: String, profile: &cr
         tags: Vec::new(),
         changes: None,
         mods: BTreeMap::new(),
+        links: BTreeMap::new(),
         overrides: Vec::new(),
         server_settings: None,
         visibility: Visibility::Link,
@@ -429,7 +464,8 @@ pub fn open(dirs: &DataDirs, dir: &Path) -> Result<Studio> {
         rev.push_str(&format!("|{}:{}:{t}", f.path, f.size));
     }
     let revision = crate::hash::sha256_hex(rev.as_bytes())[..16].to_string();
-    Ok(Studio { dir: dir.to_path_buf(), source, mods, credits, profile_name, layer_files: files.len(), revision })
+    let needs_kiln = mods.iter().any(|m| m.linked.is_some()).then(pack::links_floor);
+    Ok(Studio { dir: dir.to_path_buf(), source, mods, credits, profile_name, layer_files: files.len(), needs_kiln, revision })
 }
 
 fn mods_of(dirs: &DataDirs, p: &crate::profile::Profile, s: &PackSource, credits: &BTreeMap<String, Credit>) -> Result<Vec<StudioMod>> {
@@ -454,7 +490,10 @@ fn mods_of(dirs: &DataDirs, p: &crate::profile::Profile, s: &PackSource, credits
             } else {
                 Env::default()
             });
+            let link = s.links.get(&pack::link_key(kind, &m.id));
             out.push(StudioMod {
+                link: link.is_some(),
+                linked: link.filter(|l| l.hash == m.hash).and_then(|l| l.source.clone()),
                 kind,
                 id: m.id.clone(),
                 name: lib.map(|e| e.name.clone()).unwrap_or_else(|| m.id.clone()),
@@ -520,6 +559,10 @@ pub struct OwnModDiff {
     /// In the version (None: only the profile has it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack: Option<String>,
+    /// It is the settings part of this mod (the Library's pair): the line says so, and with the mod's own line the two
+    /// are one mod that differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_for: Option<crate::manifest::SettingsFor>,
 }
 
 /// How a profile's mods differ from a version of its pack: by kind and id, a mod only one side has or the two at another
@@ -538,15 +581,39 @@ pub fn own_diff(profile: &crate::profile::Profile, ix: &pack::PackIndex) -> Vec<
     for m in &ix.mods {
         let name = m.name.clone().unwrap_or_else(|| m.id.clone());
         match mine.remove(&(m.kind, m.id.clone())) {
-            None => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: None, pack: Some(m.version.clone()) }),
-            Some((v, h)) if h != m.hash => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: Some(v), pack: Some(m.version.clone()) }),
+            None => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: None, pack: Some(m.version.clone()), settings_for: None }),
+            Some((v, h)) if h != m.hash => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: Some(v), pack: Some(m.version.clone()), settings_for: None }),
             Some(_) => {}
         }
     }
     for ((kind, id), (v, _)) in mine {
-        out.push(OwnModDiff { kind, name: id.clone(), id, profile: Some(v), pack: None });
+        out.push(OwnModDiff { kind, name: id.clone(), id, profile: Some(v), pack: None, settings_for: None });
     }
     out
+}
+
+/// A mod and its settings part (the Library's companion links, [crate::companions::link]) in the list of differences:
+/// both there on one side only are one line, the mod's, as they are one row of the Mods list. Any other difference of the
+/// settings part keeps its line, after the mod's when that has one: its versions are in no other line.
+fn with_pairs(dirs: &DataDirs, mut differs: Vec<OwnModDiff>) -> Vec<OwnModDiff> {
+    if differs.is_empty() {
+        return differs;
+    }
+    let Ok(library) = crate::library::list(dirs, None) else { return differs };
+    for e in &library {
+        // the gameplay side of a pair: the link of a version that declares no target of its own
+        let Some(part) = e.versions.iter().filter(|v| v.settings_for.is_none()).find_map(|v| v.companion.as_ref()) else { continue };
+        let Some(at) = differs.iter().position(|d| d.kind == part.kind && d.id == part.id) else { continue };
+        let mut settings = differs.remove(at);
+        let game = differs.iter().position(|d| d.kind == e.kind && d.id == e.id);
+        let sides = |d: &OwnModDiff| (d.profile.is_some(), d.pack.is_some());
+        if game.is_some_and(|g| sides(&settings) != (true, true) && sides(&settings) == sides(&differs[g])) {
+            continue;
+        }
+        settings.settings_for = Some(crate::manifest::SettingsFor { engine: e.kind, id: e.id.clone() });
+        differs.insert(game.map_or(at, |g| g + 1), settings);
+    }
+    differs
 }
 
 /// The Studio source a version of a pack was made from on this PC, with its profile (None: the player did not make it
@@ -566,7 +633,7 @@ pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex
             continue;
         }
         let Ok(p) = crate::profile::get(dirs, &s.profile) else { continue };
-        return Ok(Some(OwnPack { studio: s.id, differs: own_diff(&p, ix), profile: p.id, profile_name: p.name }));
+        return Ok(Some(OwnPack { studio: s.id, differs: with_pairs(dirs, own_diff(&p, ix)), profile: p.id, profile_name: p.name }));
     }
     Ok(None)
 }
@@ -595,6 +662,7 @@ pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256
     if !brings_nothing_new(dirs, &ix)? {
         return Err(err(ErrorCode::Refused, format!("That file has mods your Library does not have, so it may be another creator's pack named like {}: install it as a copy instead.", s.name)));
     }
+    pack::needs_this_kiln(&ix)?;
     pack::update_own(dirs, &s.profile, zip_file, sha256, progress)
 }
 
@@ -610,6 +678,7 @@ pub fn save(dirs: &DataDirs, dir: &Path, mut next: PackSource) -> Result<Studio>
         next.published = cur.published.clone();
         next.test_profile = cur.test_profile.clone();
         next.test_started = cur.test_started.clone();
+        next.links = cur.links.clone();
         next.name = next.name.trim().to_string();
         next.version = next.version.trim().to_string();
         for t in [&mut next.summary, &mut next.description, &mut next.changes] {
@@ -620,6 +689,8 @@ pub fn save(dirs: &DataDirs, dir: &Path, mut next: PackSource) -> Result<Studio>
         if let Ok(p) = crate::profile::get(dirs, &cur.profile) {
             let ids: std::collections::BTreeSet<String> = ModKind::ALL.iter().flat_map(|k| p.mods.list(*k).iter().map(|m| m.id.clone())).collect();
             next.mods.retain(|id, _| ids.contains(id));
+            let keys: std::collections::BTreeSet<String> = ModKind::ALL.iter().flat_map(|k| p.mods.list(*k).iter().map(|m| pack::link_key(*k, &m.id))).collect();
+            next.links.retain(|key, _| keys.contains(key));
         }
         next.overrides.retain(|o| !o.path.is_empty());
         check_source(&next)?;
@@ -627,6 +698,84 @@ pub fn save(dirs: &DataDirs, dir: &Path, mut next: PackSource) -> Result<Studio>
         *cur = next;
         Ok(())
     })?;
+    open(dirs, dir)
+}
+
+/// What the Mods tab needs to offer "Link to its page".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioLinks {
+    pub studio: Studio,
+    /// New links may be made now.
+    pub offered: bool,
+    /// The mods that could be linked, by [`pack::link_key`].
+    pub can: Vec<String>,
+    /// The mods whose authors ask modpacks to leave them out, by the same key: never linked without the maker choosing it.
+    pub leave: Vec<String>,
+}
+
+/// Writes what was found for `mods` into the source. -> the source as it is then.
+fn keep_links(dirs: &DataDirs, dir: &Path, st: Studio, mods: Vec<(String, String, Option<pack::ModSource>)>) -> Result<Studio> {
+    // Lookup ran without the writer lock. Never undo a choice made while the answer was in flight.
+    let _one = SOURCE_CHANGE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = read_source(dir)?;
+    let mut changed = false;
+    for (key, hash, source) in mods {
+        if s.links.get(&key) != st.source.links.get(&key) {
+            continue;
+        }
+        let link = Link { hash, source };
+        if s.links.get(&key) != Some(&link) {
+            s.links.insert(key, link);
+            changed = true;
+        }
+    }
+    if changed {
+        s.updated = crate::util::now_rfc3339();
+        write_source(dir, &s)?;
+    }
+    drop(_one);
+    open(dirs, dir)
+}
+
+/// Looks up which of the pack's mods can be linked, and looks the chosen ones up again (their copy may be another by
+/// now, or the version taken back). Where nothing can be asked ([`linked::current`]), nothing is offered or changed.
+pub fn links(dirs: &DataDirs, dir: &Path) -> Result<StudioLinks> {
+    let st = open(dirs, dir)?;
+    let Some(site) = linked::current() else { return Ok(StudioLinks { studio: st, offered: false, can: Vec::new(), leave: Vec::new() }) };
+    let offered = site.may_link()?;
+    let refs: Vec<LibraryRef> = st.mods.iter().map(StudioMod::library_ref).collect();
+    // said also with links off (the site refuses such a mod's file too); nothing known when it can't be asked
+    let leave: Vec<String> = site.left_out(&refs).map(|l| st.mods.iter().zip(l).filter(|(_, l)| *l).map(|(m, _)| m.key()).collect()).unwrap_or_default();
+    if !offered && st.source.links.is_empty() {
+        return Ok(StudioLinks { studio: st, offered: false, can: Vec::new(), leave });
+    }
+    let found = site.find(&refs)?;
+    let can = st.mods.iter().zip(&found).filter(|(_, f)| offered && f.is_some()).map(|(m, _)| m.key()).collect();
+    let chosen = st.mods.iter().zip(found).filter(|(m, _)| m.link).map(|(m, f)| (m.key(), m.hash.clone(), f)).collect();
+    Ok(StudioLinks { studio: keep_links(dirs, dir, st, chosen)?, offered, can, leave })
+}
+
+/// "Link to its page" (`on`) or "In the pack" for these mods (by [`pack::link_key`]) of the pack's profile. A linked
+/// mod that has no page to link to keeps the choice and goes into the pack.
+pub fn set_links(dirs: &DataDirs, dir: &Path, keys: &[String], on: bool) -> Result<Studio> {
+    let st = open(dirs, dir)?;
+    if on {
+        let Some(site) = linked::current() else { return Err(err(ErrorCode::Unsupported, "This Kiln can't link to mods.")) };
+        let mods: Vec<&StudioMod> = st.mods.iter().filter(|m| keys.contains(&m.key())).collect();
+        let found = site.find(&mods.iter().map(|m| m.library_ref()).collect::<Vec<_>>())?;
+        let chosen = mods.iter().zip(found).map(|(m, f)| (m.key(), m.hash.clone(), f)).collect();
+        return keep_links(dirs, dir, st, chosen);
+    }
+    let _one = SOURCE_CHANGE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = read_source(dir)?;
+    let before = s.links.len();
+    s.links.retain(|key, _| !keys.contains(key));
+    if s.links.len() != before {
+        s.updated = crate::util::now_rfc3339();
+        write_source(dir, &s)?;
+    }
+    drop(_one);
     open(dirs, dir)
 }
 
@@ -660,10 +809,11 @@ pub fn credit_complete(c: Option<&Credit>) -> bool {
     c.is_some_and(|c| !c.author.trim().is_empty() && c.source.starts_with("https://") && c.source.len() > "https://".len())
 }
 
-/// What public publishing still needs (empty: ready): credits of every mod, a summary.
+/// What public publishing still needs (empty: ready): credits of every mod the pack carries (a linked one is credited
+/// by its page), a summary.
 pub fn public_needs(st: &Studio) -> Vec<String> {
     let mut out = Vec::new();
-    let missing: Vec<&str> = st.mods.iter().filter(|m| !credit_complete(m.credit.as_ref())).map(|m| m.name.as_str()).collect();
+    let missing: Vec<&str> = st.mods.iter().filter(|m| m.linked.is_none() && !credit_complete(m.credit.as_ref())).map(|m| m.name.as_str()).collect();
     if !missing.is_empty() {
         out.push(format!("credits for {}", missing.join(", ")));
     }
@@ -713,6 +863,7 @@ pub fn build_request(st: &Studio) -> BuildRequest {
         env,
         // a credit of a mod the profile no longer has would make the build refuse
         credits: st.credits.iter().filter(|(k, c)| credit_complete(Some(c)) && st.mods.iter().any(|m| &m.id == *k)).map(|(k, c)| (k.clone(), c.clone())).collect(),
+        links: st.mods.iter().filter_map(|m| m.linked.clone().map(|s| (m.key(), s))).collect(),
         layer: (layer_files(&st.dir).map(|f| !f.is_empty()).unwrap_or(false)).then_some(layer),
         overrides: s.overrides.clone(),
         server_settings: s.server_settings.clone().filter(|v| v.get("gameSettings").and_then(Value::as_object).is_some_and(|m| !m.is_empty())),
@@ -729,6 +880,12 @@ pub fn build(dirs: &DataDirs, dir: &Path, out_dir: Option<&Path>, progress: &mut
 /// [build] with another version than the source's (kilnctl pack build DIR --version: the source keeps its own).
 #[cfg(feature = "zip")]
 pub fn build_as(dirs: &DataDirs, dir: &Path, version: Option<&str>, out_dir: Option<&Path>, progress: &mut dyn Progress) -> Result<BuiltPack> {
+    build_from_source(dirs, dir, version, out_dir, true, progress)
+}
+
+/// `links`: false puts every mod's files in, as if none were linked (for the analysis: it checks what players get).
+#[cfg(feature = "zip")]
+fn build_from_source(dirs: &DataDirs, dir: &Path, version: Option<&str>, out_dir: Option<&Path>, links: bool, progress: &mut dyn Progress) -> Result<BuiltPack> {
     let st = open(dirs, dir)?;
     if st.profile_name.is_none() {
         return Err(Error::not_found(format!("the profile this pack is made from ({}) is gone", st.source.profile)));
@@ -739,7 +896,13 @@ pub fn build_as(dirs: &DataDirs, dir: &Path, version: Option<&str>, out_dir: Opt
         crate::semver::SemVersion::parse(v).map_err(|_| Error::invalid(format!("{v} is not a version like 1.2.0")))?;
         req.version = v.to_string();
     }
-    pack::build(dirs, &req, &out, progress)
+    if !links {
+        req.links.clear();
+    }
+    let mut built = pack::build(dirs, &req, &out, progress)?;
+    let carried = st.mods.iter().filter(|m| links && m.link && m.linked.is_none());
+    built.notes.extend(carried.map(|m| format!("{} goes into the pack: this copy has no page to link to", m.name)));
+    Ok(built)
 }
 
 /// Keeps a built version in versions/ (a server pack is made from it later). Returns its file name.
@@ -802,7 +965,7 @@ pub fn record_published(dir: &Path, published: Published) -> Result<PackSource> 
 #[cfg(feature = "zip")]
 pub fn analyze(dirs: &DataDirs, dir: &Path, progress: &mut dyn Progress) -> Result<super::check::CheckReport> {
     let out = dir.join("out").join("analyze");
-    let built = build(dirs, dir, Some(&out), &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
+    let built = build_from_source(dirs, dir, None, Some(&out), false, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
     progress.report(Some(0.65), "checking the pack");
     let opts = super::check::CheckOptions {
         work: Some(dir.join("out")),
@@ -942,7 +1105,7 @@ pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
             out.push(cf);
             continue;
         }
-        let text = crate::manifest::decode_text(&std::fs::read(&path).map_err(crate::util::io_at(&path, "reading"))?);
+        let text = crate::manifest::decode_text(&pack::read_pack_override(&path, &mut 0)?);
         if mode == OverrideMode::Replace {
             let found = pack::secret_findings(&f.file, &text);
             if !found.is_empty() {
@@ -1292,9 +1455,22 @@ fn layer_file(dir: &Path, path: &str) -> Result<PathBuf> {
     Ok(dir.join(LAYER_DIR).join(path))
 }
 
+const STUDIO_FILE_LIMIT: usize = 4 << 20;
+
+fn read_content(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("larger than {} MiB", limit >> 20)));
+    }
+    Ok(bytes)
+}
+
 pub fn layer_read(dir: &Path, path: &str) -> Result<String> {
     let p = layer_file(dir, path)?;
-    match std::fs::read(&p) {
+    match read_content(&p, STUDIO_FILE_LIMIT) {
         Ok(b) => Ok(crate::manifest::decode_text(&b)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::not_found(format!("{path}: no such layer file"))),
         Err(e) => Err(crate::util::io_at(&p, "reading")(e)),
@@ -1305,7 +1481,7 @@ pub fn layer_read(dir: &Path, path: &str) -> Result<String> {
 pub fn layer_write(dir: &Path, path: &str, text: &str) -> Result<()> {
     read_source(dir)?;
     let p = layer_file(dir, path)?;
-    if text.len() > 4 * 1024 * 1024 {
+    if text.len() > STUDIO_FILE_LIMIT {
         return Err(err(ErrorCode::Refused, format!("{path}: larger than 4 MiB")));
     }
     let found = pack::secret_findings(path, text);
@@ -1408,38 +1584,47 @@ pub fn added_names(dirs: &DataDirs, dir: &Path) -> Result<Vec<PickHit>> {
     roots.push((format!("{}{}", pack::LAYER_PREFIX, s.id), dir.join(LAYER_DIR)));
     let mut out = Vec::new();
     for (mod_id, root) in roots {
-        let texts: Vec<Vec<u8>> = if root.is_file() {
+        let texts: Box<dyn Iterator<Item = Vec<u8>>> = if root.is_file() {
             let Ok(files) = crate::mod_package::content_files(&root, &["json", "jsonc"], 4096, 64 << 20) else { continue };
-            files.into_iter().map(|f| f.1).collect()
+            Box::new(files.into_iter().map(|f| f.1))
         } else {
             let Ok(rd) = std::fs::read_dir(root.join("content")) else { continue };
             let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("json") || x.eq_ignore_ascii_case("jsonc"))).collect();
             files.sort();
-            files.iter().filter_map(|f| std::fs::read(f).ok()).collect()
+            Box::new(files.into_iter().filter_map(|f| read_content(&f, 64 << 20).ok()))
         };
         for b in texts {
-            let Ok(tree) = crate::jsonc::parse_tree(&crate::manifest::decode_text(&b)) else { continue };
-            let v = tree.to_value();
-            let Some(obj) = v.as_object() else { continue };
-            for (section, body) in obj {
-                for a in body.get("add").and_then(Value::as_array).into_iter().flatten() {
-                    if let Some(name) = a.get("name").and_then(Value::as_str) {
-                        out.push(PickHit { section: section.clone(), name: name.to_string(), id: None, display_name: a.get("displayName").and_then(Value::as_str).map(str::to_string), from: Some(mod_id.clone()), hidden: false });
-                    }
-                }
-            }
+            add_picks(&mut out, &mod_id, &crate::manifest::decode_text(&b));
         }
     }
     Ok(out)
+}
+
+pub(crate) fn add_picks(out: &mut Vec<PickHit>, mod_id: &str, text: &str) {
+    let Ok(tree) = crate::jsonc::parse_tree(text) else { return };
+    let v = tree.to_value();
+    let Some(obj) = v.as_object() else { return };
+    for (section, body) in obj {
+        for a in body.get("add").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(name) = a.get("name").and_then(Value::as_str) {
+                out.push(PickHit { section: section.clone(), name: name.to_string(), id: None, display_name: a.get("displayName").and_then(Value::as_str).map(str::to_string), from: Some(mod_id.to_string()), hidden: false });
+            }
+        }
+    }
 }
 
 /// The data editors' picker: entries of a section whose name or display name holds the query, the pack's own first. The
 /// game's old, test and unused entries ([`crate::catalog::is_hidden_name`]) only with `hidden` ("Show hidden game entries");
 /// an exact name finds one either way (a creator typed or pasted it), marked `hidden`.
 pub fn pick(dirs: &DataDirs, dir: &Path, section: &str, query: &str, limit: usize, hidden: bool) -> Result<Vec<PickHit>> {
+    Ok(pick_from(added_names(dirs, dir)?, section, query, limit, hidden))
+}
+
+/// Search additions from a pack or a standalone draft alongside the same game catalog.
+pub(crate) fn pick_from(added: Vec<PickHit>, section: &str, query: &str, limit: usize, hidden: bool) -> Vec<PickHit> {
     let limit = if limit == 0 { 50 } else { limit.min(500) };
     let q = query.trim().to_lowercase();
-    let mut out: Vec<PickHit> = added_names(dirs, dir)?
+    let mut out: Vec<PickHit> = added
         .into_iter()
         .filter(|h| h.section == section && (q.is_empty() || h.name.to_lowercase().contains(&q) || h.display_name.as_deref().is_some_and(|d| d.to_lowercase().contains(&q))))
         .collect();
@@ -1460,7 +1645,7 @@ pub fn pick(dirs: &DataDirs, dir: &Path, section: &str, query: &str, limit: usiz
         }
     }
     out.truncate(limit);
-    Ok(out)
+    out
 }
 
 /// The game's recipe input categories (the recipe editor's "Any of" ingredient), empty without a catalog.

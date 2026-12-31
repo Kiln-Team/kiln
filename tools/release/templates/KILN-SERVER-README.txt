@@ -90,6 +90,10 @@ Mods on the server
     {"schemaVersion":1,"launcher":"EML","enabled":true,"targets":["client","server"],"settings":{}}
   kiln/logs/kiln.log names the EML mods ShroudForge has off.
 - Restart the server after adding or removing a mod.
+- Since 1.0, the server cooks mods that need it before opening the world. Python comes in this pack.
+  Leave kiln/cooktools/python.zip intact. The server works offline. If your host blocks other programs,
+  ask them to allow Kiln to start Python. If cooking fails, mods stay enabled and use existing files.
+  See kiln/logs/kiln.log for progress, missing assets and what to do.
 What players need depends on the mod (the "clients" value in its kiln.mod.json):
   none   anyone can join, with or without Kiln
   kiln   players need Kiln; the server sends them what the mod adds

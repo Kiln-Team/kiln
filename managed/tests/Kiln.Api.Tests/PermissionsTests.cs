@@ -331,36 +331,42 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
-    public void A_failed_read_before_an_edit_leaves_the_unread_file_intact()
+    public void An_edit_reads_the_rules_even_if_the_file_has_the_same_length_and_time()
     {
         PermissionStore.PollerOffForTests = true;
-        Rules("""{ "players": {} }""");
+        Rules("""{"players":{"76561190000000012":{"name":"Gus"}}}""");
         PermissionStore.Load("file");
-        const string handEdit = """{ "players": { "76561190000000011": { "nodes": ["t.run"] } } }""";
-        Rules(handEdit);
-        PermissionStore.ReadTextOf = _ => throw new IOException("busy");
-        Permissions.SetPlayerNode(Gus, "t.jump", true);
-        Assert.Equal(handEdit, File.ReadAllText(Permissions.FilePath));
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.jump"));
-        Assert.Contains(Backend.Lines, l => l.Contains("cannot read"));
-        Assert.Contains(Backend.Lines, l => l.Contains("in memory only"));
-        PermissionStore.ReadTextOf = File.ReadAllText;
-        Assert.True(PermissionStore.PollStamps());
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Steve), "t.run"));
+        var stamp = File.GetLastWriteTimeUtc(Permissions.FilePath);
+        Rules("""{"players":{"76561190000000012":{"name":"Sam"}}}""");
+        File.SetLastWriteTimeUtc(Permissions.FilePath, stamp);
+        Permissions.SetGroup("vip", admin: true);
+        Assert.Equal("Sam", PermissionStore.Model.Players[Gus].Name);
+        Assert.Contains("Sam", File.ReadAllText(Permissions.FilePath));
     }
 
     [Fact]
-    public void A_same_size_hand_edit_with_the_original_timestamp_is_kept()
+    public void An_edit_does_not_write_over_rules_it_cannot_read()
     {
         PermissionStore.PollerOffForTests = true;
-        Rules("""{ "players": { "76561190000000011": { "nodes": ["t.run"] } } }""");
-        var stamp = File.GetLastWriteTimeUtc(Permissions.FilePath);
         PermissionStore.Load("file");
-        Rules("""{ "players": { "76561190000000011": { "nodes": ["t.fly"] } } }""");
-        File.SetLastWriteTimeUtc(Permissions.FilePath, stamp);
-        Permissions.SetPlayerNode(Gus, "t.jump", true);
-        Assert.Contains("t.fly", File.ReadAllText(Permissions.FilePath));
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Steve), "t.fly"));
+        const string mine = """{"players":{"76561190000000012":{"name":"Sam"}}}""";
+        Rules(mine);
+        PermissionStore.ReadTextOf = _ => throw new IOException("editor");
+        Permissions.SetGroup("vip", admin: true);
+        Assert.Equal(mine, File.ReadAllText(Permissions.FilePath));
+        PermissionStore.ReadTextOf = File.ReadAllText;
+        Assert.True(PermissionStore.PollStamps());
+        Assert.Equal("Sam", PermissionStore.Model.Players[Gus].Name);
+    }
+
+    [Fact]
+    public void An_edit_keeps_the_file_if_an_editor_changes_it_during_the_edit()
+    {
+        PermissionStore.PollerOffForTests = true;
+        PermissionStore.Load("file");
+        const string mine = """{"players":{"76561190000000012":{"name":"Sam"}}}""";
+        PermissionStore.Edit(m => { m.GroupOf("vip").Admin = true; Rules(mine); }, "vip");
+        Assert.Equal(mine, File.ReadAllText(Permissions.FilePath));
     }
 
     [Fact]
@@ -463,6 +469,265 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
+    public void A_second_mistake_and_an_edit_before_the_next_poll_are_both_kept()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = PermissionStore.FilePath;
+        var first = "{ first";
+        Rules(first);
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        var second = System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes("{ second")).ToArray();
+        File.WriteAllBytes(path, second);
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        Assert.Equal(first, File.ReadAllText(path + ".broken"));
+        var next = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "permissions.json.broken.*"), p => p != path + ".broken");
+        Assert.Equal(second, File.ReadAllBytes(next));
+        Assert.Contains("t.z", File.ReadAllText(path));
+        PermissionStore.Load("file");
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.z"));
+    }
+
+    [Fact]
+    public void A_second_broken_save_does_not_replace_the_first_copy()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = PermissionStore.FilePath;
+        File.WriteAllText(path + ".broken", "first");
+        Rules("{ second");
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.Equal("first", File.ReadAllText(path + ".broken"));
+        var copy = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "permissions.json.broken.*"), p => p != path + ".broken");
+        Assert.Equal("{ second", File.ReadAllText(copy));
+    }
+
+    [Fact]
+    public void A_blocked_backup_name_does_not_cost_the_edit()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = PermissionStore.FilePath;
+        Directory.CreateDirectory(path + ".broken");
+        Rules("{ broken");
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        var copy = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "permissions.json.broken.*"));
+        Assert.Equal("{ broken", File.ReadAllText(copy));
+        Assert.True(Backend.Logged(copy));
+        Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void An_editor_save_during_a_change_is_kept_and_never_silently_enabled()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var edit = """{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""";
+        PermissionStore.Edit(m =>
+        {
+            Rules(edit);
+            m.PlayerOf(Gus, "Gus").SetRule("t.y", true);
+        }, "test");
+        Assert.Equal(edit, File.ReadAllText(PermissionStore.FilePath));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.True(PermissionStore.PollStamps());
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(112)]
+    [InlineData(1175)]
+    [InlineData(1176)]
+    [InlineData(1177)]
+    public void A_failed_replace_keeps_the_owners_rules_at_the_live_path(int error)
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = Permissions.FilePath;
+        var original = File.ReadAllBytes(path);
+        PermissionStore.ReplaceFile = (_, file, copy) =>
+        {
+            if (error == 1177) File.Move(file, copy); // Windows moved the original but could not install the replacement
+            if (error == 5) throw new UnauthorizedAccessException();
+            throw new IOException("replace failed", unchecked((int)0x80070000) | error);
+        };
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Backend.Logged("Could not save"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(KilnPaths.Config, "*.tmp"));
+        PermissionStore.ReplaceFile = File.Replace;
+        PermissionStore.PollStamps();
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        Assert.Contains("t.x", File.ReadAllText(path));
+        Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_displaced_file_waits_for_its_path_without_blocking_a_group_revocation()
+    {
+        PermissionStore.PollerOffForTests = true;
+        ServerGroups();
+        Rules("""{ "groups": { "builders": { "nodes": ["t.build"] } }, "userGroups": { "Friend": ["builders"] } }""");
+        Permissions.Reload();
+        var friend = PermissionSubject.ForSteamId(Gus, "Gus",
+            PlayerPermissions.AccessInventories | PlayerPermissions.EditBase | PlayerPermissions.EditWorld);
+        Assert.True(Permissions.Has(friend, "t.build"));
+        var original = File.ReadAllBytes(Permissions.FilePath);
+        PermissionStore.ReplaceFile = (_, file, copy) =>
+        {
+            File.Move(file, copy);
+            Directory.CreateDirectory(file);
+            throw new IOException("cannot install replacement", 1177);
+        };
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        File.WriteAllText(PermissionStore.ServerConfigPath, """{ "userGroups": [] }""");
+        Assert.True(PermissionStore.PollStamps());
+        Assert.False(Permissions.Has(friend, "t.build"));
+        Assert.True(Permissions.Has(friend, "t.y"));
+        Directory.Delete(Permissions.FilePath);
+        Assert.True(PermissionStore.PollStamps());
+        Assert.Equal(original, File.ReadAllBytes(Permissions.FilePath));
+        Assert.False(Permissions.Has(friend, "t.build"));
+    }
+
+    [Fact]
+    public void Restoring_a_displaced_file_never_replaces_a_competing_save()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var original = File.ReadAllBytes(Permissions.FilePath);
+        var edit = """{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""";
+        PermissionStore.ReplaceFile = (_, file, copy) =>
+        {
+            File.Move(file, copy);
+            Rules(edit);
+            throw new IOException("cannot install replacement", 1177);
+        };
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(PermissionStore.PollStamps());
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+        Assert.Equal(edit, File.ReadAllText(Permissions.FilePath));
+        var copy = Assert.Single(Directory.GetFiles(KilnPaths.Config, "permissions.json.broken.*"));
+        Assert.Equal(original, File.ReadAllBytes(copy));
+        Assert.True(Backend.Logged(copy));
+    }
+
+    [Fact]
+    public void A_windows_reader_denying_delete_leaves_the_edit_in_memory_until_the_next_write()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var path = Permissions.FilePath;
+        var original = File.ReadAllBytes(path);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Backend.Logged("Could not save"));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(KilnPaths.Config, "*.tmp"));
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        Assert.Contains("t.y", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_blocked_config_folder_does_not_reset_the_last_good_rules()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var folder = KilnPaths.Config;
+        Directory.Move(folder, folder + ".old");
+        File.WriteAllText(folder, "blocked");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Backend.Logged("Could not save"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
+        File.Delete(folder);
+        Directory.Move(folder + ".old", folder);
+        Permissions.SetPlayerNode(Gus, "t.z", true);
+        var text = File.ReadAllText(Permissions.FilePath);
+        Assert.Contains("t.x", text);
+        Assert.Contains("t.y", text);
+    }
+
+    [Fact]
+    public void A_same_stamp_save_just_after_replacement_is_seen_on_the_next_poll()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        PermissionStore.ReplaceFile = (tmp, file, copy) =>
+        {
+            var stamp = File.GetLastWriteTimeUtc(tmp);
+            File.Replace(tmp, file, copy);
+            Rules(File.ReadAllText(file).Replace("t.x", "t.h", StringComparison.Ordinal));
+            File.SetLastWriteTimeUtc(file, stamp);
+        };
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(PermissionStore.PollStamps());
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.h"));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
+        Assert.False(PermissionStore.PollStamps());
+    }
+
+    [Fact]
+    public void A_save_after_the_last_disk_check_is_kept_in_the_recovery_copy()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var edit = """{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""";
+        PermissionStore.Edit(m =>
+        {
+            m.PlayerOf(Gus, "Gus").SetRule("t.y", true);
+            PermissionStore.ReadTextOf = path =>
+            {
+                var before = File.ReadAllText(path);
+                Rules(edit);
+                return before;
+            };
+        }, "test");
+        Assert.Equal(edit, File.ReadAllText(PermissionStore.FilePath + ".broken"));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+    }
+
+    [Fact]
+    public void An_edit_uses_the_rules_on_disk_even_before_the_next_poll()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        Rules("""{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
+        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
+        Assert.Contains("t.hand", File.ReadAllText(PermissionStore.FilePath));
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_is_not_overwritten_by_an_edit()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        Rules("{ held");
+        PermissionStore.ReadTextOf = _ => throw new IOException("held");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.Equal("{ held", File.ReadAllText(PermissionStore.FilePath));
+        Assert.True(Backend.Logged("Could not save"));
+    }
+
+    [Fact]
+    public void Restoring_the_last_good_file_does_not_back_up_an_old_mistake()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var good = File.ReadAllText(PermissionStore.FilePath);
+        Rules("{ old");
+        PermissionStore.Load("file");
+        Rules(good);
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.False(File.Exists(PermissionStore.FilePath + ".broken"));
+    }
+
+    [Fact]
     public void Nodes_belong_to_their_mod()
     {
         var mod = NewMod("owner");
@@ -513,175 +778,5 @@ public sealed class PermissionsTests : KilnTest
         Assert.Contains("// STEVE: until May\n", text, StringComparison.Ordinal);
         Assert.Contains("// END\n", text, StringComparison.Ordinal);
         Assert.False(Backend.Logged("could not be kept"));
-    }
-
-    [Fact]
-    public void A_blocked_backup_keeps_the_hand_edit_and_warns_about_the_live_change()
-    {
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        Rules("{ unfinished");
-        var path = PermissionStore.FilePath;
-        Directory.CreateDirectory(path + ".broken");
-        Permissions.SetPlayerNode(Gus, "t.y", true);
-        Assert.Equal("{ unfinished", File.ReadAllText(path));
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
-        Assert.True(Backend.Logged("in memory only"));
-        Directory.Delete(path + ".broken");
-        Permissions.SetPlayerNode(Gus, "t.z", true);
-        Assert.Equal("{ unfinished", File.ReadAllText(path + ".broken"));
-        Assert.Contains("t.y", File.ReadAllText(path));
-    }
-
-    [Fact]
-    public void A_second_broken_edit_cannot_overwrite_an_earlier_recovery_copy()
-    {
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        var path = PermissionStore.FilePath;
-        File.WriteAllText(path + ".broken", "earlier");
-        var bytes = new byte[] { 0xef, 0xbb, 0xbf, 0x7b, 0xff };
-        File.WriteAllBytes(path, bytes);
-        Permissions.SetPlayerNode(Gus, "t.y", true);
-        Assert.Equal("earlier", File.ReadAllText(path + ".broken"));
-        Assert.Equal(bytes, File.ReadAllBytes(path + ".broken.2"));
-    }
-
-    [Fact]
-    public void An_edit_reverted_by_hand_does_not_leave_a_stale_recovery_copy()
-    {
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        var good = File.ReadAllText(PermissionStore.FilePath);
-        Rules("{ unfinished");
-        PermissionStore.Load("file");
-        Rules(good);
-        Permissions.SetPlayerNode(Gus, "t.y", true);
-        Assert.False(File.Exists(PermissionStore.FilePath + ".broken"));
-    }
-
-    [Fact]
-    public void An_editor_save_during_a_change_is_kept_and_never_silently_enabled()
-    {
-        PermissionStore.PollerOffForTests = true;
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        var stamp = File.GetLastWriteTimeUtc(PermissionStore.FilePath);
-        var before = File.ReadAllText(PermissionStore.FilePath);
-        var edit = before.Replace("\"t.x\"", "\"t.h\"", StringComparison.Ordinal);
-        Assert.Equal(before.Length, edit.Length);
-        PermissionStore.Edit(m =>
-        {
-            Rules(edit);
-            File.SetLastWriteTimeUtc(PermissionStore.FilePath, stamp);
-            m.PlayerOf(Gus, "Gus").SetRule("t.y", true);
-        }, "test");
-        Assert.Equal(edit, File.ReadAllText(PermissionStore.FilePath));
-        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.h"));
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
-        Assert.True(PermissionStore.PollStamps());
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.h"));
-    }
-
-    [Theory]
-    [InlineData(5)]
-    [InlineData(112)]
-    [InlineData(1175)]
-    [InlineData(1176)]
-    [InlineData(1177)]
-    public void A_failed_replace_keeps_the_owners_rules_at_the_live_path(int error)
-    {
-        PermissionStore.PollerOffForTests = true;
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        var path = Permissions.FilePath;
-        var original = File.ReadAllBytes(path);
-        PermissionStore.ReplaceFile = (_, file, copy) =>
-        {
-            if (error == 1177) File.Move(file, copy); // Windows moved the original but could not install the replacement
-            if (error == 5) throw new UnauthorizedAccessException();
-            throw new IOException("replace failed", unchecked((int)0x80070000) | error);
-        };
-        Permissions.SetPlayerNode(Gus, "t.y", true);
-        Assert.True(Backend.Logged("in memory only"));
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
-        Assert.Equal(original, File.ReadAllBytes(path));
-        Assert.Empty(Directory.GetFiles(KilnPaths.Config, "*.tmp"));
-        PermissionStore.ReplaceFile = File.Replace;
-        PermissionStore.PollStamps();
-        Permissions.SetPlayerNode(Gus, "t.z", true);
-        Assert.Contains("t.x", File.ReadAllText(path));
-        Assert.Contains("t.y", File.ReadAllText(path));
-    }
-
-    [Fact]
-    public void A_windows_reader_denying_delete_leaves_the_edit_in_memory_until_the_next_write()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        PermissionStore.PollerOffForTests = true;
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        var path = Permissions.FilePath;
-        var original = File.ReadAllBytes(path);
-        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-            Permissions.SetPlayerNode(Gus, "t.y", true);
-        Assert.True(Backend.Logged("in memory only"));
-        Assert.Equal(original, File.ReadAllBytes(path));
-        Assert.Empty(Directory.GetFiles(KilnPaths.Config, "*.tmp"));
-        Permissions.SetPlayerNode(Gus, "t.z", true);
-        Assert.Contains("t.y", File.ReadAllText(path));
-    }
-
-    [Fact]
-    public void A_blocked_config_folder_does_not_reset_the_last_good_rules()
-    {
-        PermissionStore.PollerOffForTests = true;
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        var folder = KilnPaths.Config;
-        Directory.Move(folder, folder + ".old");
-        File.WriteAllText(folder, "blocked");
-        Permissions.SetPlayerNode(Gus, "t.y", true);
-        Assert.True(Backend.Logged("in memory only"));
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
-        File.Delete(folder);
-        Directory.Move(folder + ".old", folder);
-        Permissions.SetPlayerNode(Gus, "t.z", true);
-        var text = File.ReadAllText(Permissions.FilePath);
-        Assert.Contains("t.x", text);
-        Assert.Contains("t.y", text);
-    }
-
-    [Fact]
-    public void A_same_stamp_save_just_after_replacement_is_seen_on_the_next_poll()
-    {
-        PermissionStore.PollerOffForTests = true;
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        PermissionStore.ReplaceFile = (tmp, file, copy) =>
-        {
-            var stamp = File.GetLastWriteTimeUtc(tmp);
-            File.Replace(tmp, file, copy);
-            Rules(File.ReadAllText(file).Replace("t.x", "t.h", StringComparison.Ordinal));
-            File.SetLastWriteTimeUtc(file, stamp);
-        };
-        Permissions.SetPlayerNode(Gus, "t.y", true);
-        Assert.True(PermissionStore.PollStamps());
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.h"));
-        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.x"));
-        Assert.False(PermissionStore.PollStamps());
-    }
-
-    [Fact]
-    public void A_save_after_the_last_disk_check_is_kept_in_the_recovery_copy()
-    {
-        PermissionStore.PollerOffForTests = true;
-        Permissions.SetPlayerNode(Gus, "t.x", true);
-        var edit = """{ "players": { "76561190000000012": { "nodes": ["t.hand"] } } }""";
-        PermissionStore.Edit(m =>
-        {
-            m.PlayerOf(Gus, "Gus").SetRule("t.y", true);
-            PermissionStore.ReadTextOf = path =>
-            {
-                var before = File.ReadAllText(path);
-                Rules(edit);
-                return before;
-            };
-        }, "test");
-        Assert.Equal(edit, File.ReadAllText(PermissionStore.FilePath + ".broken"));
-        Assert.False(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.hand"));
-        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
     }
 }
