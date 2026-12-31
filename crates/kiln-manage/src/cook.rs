@@ -793,8 +793,8 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
         let left = k.prev.as_deref().filter(|p| std::fs::symlink_metadata(p.join("cooked")).is_ok());
         match (back, left) {
             (Ok(()), _) => on_line(false, &format!("kiln: {} keeps the files of its last cook", dir.display())),
-            (Err(e), Some(left)) => told.push(format!("kiln: the files of {} from before this cook could not be put back ({}): they stay in \
-                {}, and become its assets/cooked again at its next cook if that folder is missing then", dir.display(), e.message,
+            (Err(e), Some(left)) => told.push(format!("kiln: the files of {} from before it was prepared could not be put back ({}): they stay in \
+                {}, and become its assets/cooked again the next time it is prepared if that folder is missing then", dir.display(), e.message,
                 left.display())),
             (Err(e), None) => told.push(format!("kiln: not everything that preparing the mod changed in {} could be put back: {}", dir.display(), e.message)),
         }
@@ -2369,7 +2369,7 @@ fn package_changed_with(
     let unpacked = c.unpack_until(package, folder, workers, &|| false);
     let restored_id = unpacked.is_ok().then(|| c.identity.clone());
     let again = unpacked.err().map(|e| format!(" (unpacking it again failed: {})", e.message)).unwrap_or_default();
-    let msg = format!("kiln: the cook changed files of the package {} itself (its assets/assets.json, assets/cook.json or \
+    let msg = format!("kiln: preparing the mod changed files of the package {} itself (its assets/assets.json, assets/cook.json or \
         blocks/*.materials.json, which its author ships as a cook writes them): a .kiln is read-only, so its folder was unpacked again{again}", package.display());
     (Some(msg), restored_id)
 }
