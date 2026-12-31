@@ -175,7 +175,7 @@
     "done": "{name} をインストールしました",
     "failed": "何もインストールされませんでした",
     "optional": {
-      "title": "任意のファイル",
+      "title": "オプションファイル",
       "needs": "{names} が必要",
       "github": "GitHub から入れた {name} {version} を置き換えます。",
       "nexus": "Nexus Mods から入れた {name} {version} を置き換えます。",
@@ -183,9 +183,9 @@
       "newerKiln": "新しい Kiln が必要です。",
       "olderKiln": "古い Kiln 向けです。",
       "byHand": "モッドのページに、手動でダウンロードするファイルがほかにもあります。",
-      "unknown": "任意のファイルを今は確認できませんでした。",
-      "menu": "任意のファイル…",
-      "done": "{name} の任意のファイルを変更しました"
+      "unknown": "オプションファイルを今は確認できませんでした。",
+      "menu": "オプションファイル…",
+      "done": "{name} のオプションファイルを変更しました"
     }
   },
   "pack": {
