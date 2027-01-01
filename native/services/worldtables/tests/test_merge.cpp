@@ -341,6 +341,54 @@ void registry_yield_test() {
     check("stack.a-cut-chain-does-not-stack", partial.size() == 1 && partial[0].stacks.empty(), std::to_string(partial.size()) + " " + why);
 }
 
+// ---- the building menu's list of shapes: ItemRegistryResource.blueprints (kiln#541) --------------------------------------
+void shape_list_test() {
+    constexpr uint32_t kList = 0x18, kSize = 72;
+    // a registry resource with the game's 52 ids, and 7 bytes of something else behind them
+    Bytes game(kSize, 0);
+    for (size_t i = 0; i < kSize; ++i) game[i] = static_cast<uint8_t>(i);
+    wr<int32_t>(game, kList, static_cast<int32_t>(kSize - kList));
+    wr<uint32_t>(game, kList + 4, 52);
+    std::vector<uint32_t> ids;
+    for (uint32_t i = 0; i < 52; ++i) ids.push_back(0x1000 + i * 77);
+    game.resize(kSize + 52 * 4 + 7, 0xee);
+    std::memcpy(game.data() + kSize, ids.data(), 52 * 4);
+    const auto shape = [](const std::string& name, bool roof) {
+        Shape s;
+        s.mod = "greenhouse", s.block = name, s.roof = roof;
+        s.item = derive_guid(s.mod, "item", name), s.item_id = item_id_of(s.item);
+        return s;
+    };
+    Bytes out;
+    std::vector<uint32_t> listed;
+    size_t own = 0;
+    std::string why;
+    check("shape-list.none-is-identical", merge_shape_list(game, kList, {}, &out, &listed, &own, &why) && out == game && listed == ids && own == 52, why);
+    const auto reads = [&](const std::vector<Shape>& shapes) {
+        std::vector<uint32_t> want = ids;
+        for (const Shape& s : shapes) want.push_back(s.item_id);
+        ArrayView v;
+        if (!merge_shape_list(game, kList, shapes, &out, &listed, &own, &why) || !array_at(out, kList, 4, &v)) return false;
+        const bool rest = std::equal(game.begin(), game.begin() + kList, out.begin()) && std::equal(game.begin() + kList + 8, game.end(), out.begin() + kList + 8);
+        return rest && listed == want && own == 52 && v.count == want.size() && std::memcmp(v.base, want.data(), want.size() * 4) == 0 &&
+               (reinterpret_cast<uintptr_t>(v.base) - reinterpret_cast<uintptr_t>(out.data())) % 4 == 0;
+    };
+    check("shape-list.one", reads({shape("gable", false)}), why);
+    check("shape-list.a-roof-shape-is-listed-alike", reads({shape("gable", false), shape("roof-glass", true), shape("ridge", true)}), why);
+    std::vector<Shape> many;
+    for (int i = 0; i < 5000; ++i) many.push_back(shape("s" + std::to_string(i), i % 3 == 0));
+    check("shape-list.very-many", reads(many), why);
+    // an id the game lists, and one twice: once is enough
+    Shape known = shape("known", false), twice = shape("twice", false);
+    known.item_id = ids[7];
+    check("shape-list.each-id-once", merge_shape_list(game, kList, {known, twice, twice}, &out, &listed, &own, &why) && listed.size() == 53 && listed.back() == twice.item_id);
+    check("shape-list.only-known-is-identical", merge_shape_list(game, kList, {known}, &out, &listed, &own, &why) && out == game && listed == ids);
+    Bytes broken = game;
+    wr<uint32_t>(broken, kList + 4, 5000);
+    for (const Bytes& b : {broken, Bytes(8, 0), Bytes(kSize, 0)})
+        check("shape-list.refuses-a-list-that-does-not-read", !merge_shape_list(b, kList, {twice}, &out, &listed, &own, &why) && out == b && why.find("doesn't read") != std::string::npos, why);
+}
+
 void crafting_props_test() {
     const CraftingPropLayout C = craft_layout();
     std::string why;
@@ -1452,6 +1500,7 @@ int main(int argc, char** argv) {
     pool_registration_test();
     jsonc_test();
     crafting_props_test();
+    shape_list_test();
     registry_yield_test();
     scaled_shapes_test();
     shape_preview_test();

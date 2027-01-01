@@ -848,9 +848,17 @@ Blocks.Define("arched-window", new BlueprintBlock
 ```jsonc
 "blueprints": { "arched-window": { "name": "Arched Window Wall", "cells": [ ["########"], ["########"], ["##....##"], ["##....##"], ["##....##"], ["###..###"], ["########"], ["########"] ] } }
 ```
-`Cells` are half a metre each, 32 at most each way: layers from the bottom up, in a layer rows from the back to the front, `#` a cell and `.` none. `Roof` lists the roof materials instead of the walls'. `Recipe`, `Was` and `Tweak` as every block.
+`Cells` are half a metre each, 32 at most each way: layers from the bottom up, in a layer rows from the back to the front, `#` a cell and `.` none. `Roof` makes it a roof shape (below). `Recipe`, `Was` and `Tweak` as every block.
 
 **What a placement takes.** One block of the chosen material for every cell it fills, as with the game's own shapes: the arched window above takes 50, the game's 4 m wall 64 and its door wall 44. Cells that are already built are left as they are and cost nothing, so the number under the cursor drops where the shape overlaps a wall or a floor. `Cost` is obsolete: the game never read it.
+
+**In the build menu.** Since Kiln 1.0.6 a shape is in the Construction Hammer's own menu without anything to switch on: behind the game's shapes, on the 4 m wall page,
+or on the 4 m roof page with `Roof`, whatever its own size. A shape with a `MaterialPool` is there too. The order stays the same from start to start. A page shows
+at most 127 shapes, the game's among them; kiln.log says so when shapes are left out. On a game version where Kiln doesn't recognize the menu, shapes still work from the action
+bar, and the capability row `worldtables.shape_menu` is off. Before 1.0.6 no shape of a mod was in this menu.
+
+**Roof shapes.** A shape with `Roof` is built from roof blocks (shingles, for example), as the game's own roofs are. A player who has wall blocks and no roof blocks can't
+place it. Leave `Roof` out for a shape that should be built from wall blocks, also when it looks like a roof.
 
 **In a bag.** The game shows every shape item in an inventory as its Construction Hammer (name, text and the "Blueprints" line), whoever made it: its own shapes never sit in one. A shape a `Recipe` makes shows its own name in build mode.
 
@@ -869,7 +877,9 @@ if (WorldTables.ScaledShapesAvailable)
 every shape this build has, with its size and the name players read; `shape.WhyNotScale(3)` says whether it fits. Each cell of the game's
 shape becomes `Scale` x `Scale` x `Scale` cells, its boxes and colliders grow with it, and it takes the materials the game's shape takes, one
 block per cell it fills. Its name is the game shape's and the factor (`Wall ×2`) unless you give `Name`. `Description`, `Recipe`, `Was` and
-`Tweak` as every block. Terrain shapes scale too.
+`Tweak` as every block. Terrain shapes scale too. Since Kiln 1.0.6 a scaled shape is in the Construction Hammer's menu on the page of the shape it is made from.
+Three of the game's shapes are in the game's data but on no page of its menu: `game:blueprint_voxel_block_stair_corner_4m`,
+`game:blueprint_voxel_block_stair_corner_inverted_4m` and `game:blueprint_voxel_whitebox_wood_foundation_4m_old`. A bigger one of these works from the action bar only.
 
 A scaled shape fits in 32 cells each way, as every shape, and its box is at most 4,096 cells: the 4 m wall (8 x 8 x 1 cells) scales x2, x3
 or x4, a 4 m stair (8 x 8 x 8) only x2, and the 4 m roof pieces (9 cells or more each way) not at all; 44 of the game's 50 shapes scale by

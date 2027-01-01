@@ -167,3 +167,4 @@ native/services/world/wait.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1
 native/services/worldtables/material_orders.cpp	symbol_lookup 2
 native/services/worldtables/pool_room.cpp	symbol_lookup 1
+native/services/worldtables/shape_menu.cpp	fn_cast 1

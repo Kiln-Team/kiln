@@ -431,6 +431,11 @@ struct CraftingPropLayout {
     uint32_t array = 0, stride = 0, guid = 0, id = 0, index = 0, name = 0, item = 0, item_ref = 0;
 };
 inline constexpr uint32_t kCraftingPropPlaces = 64;
+// The building menu's list of shapes, ItemRegistryResource.blueprints at `array` (client; kiln#541): the game's ids, then the shapes'
+// in their order. *listed: the ids as served, *game: how many are the game's. An id that is there already is not added again; nothing
+// to add: the same bytes. false + *why: the list doesn't read as its layout says.
+bool merge_shape_list(const Bytes& game_res, uint32_t array, const std::vector<Shape>& shapes, Bytes* out, std::vector<uint32_t>* listed, size_t* game,
+                      std::string* why);
 // kiln.content's tag of an item's name (a clone's name slot): what a prop's "name" shows in a recipe's tooltip, the name of the item that places it.
 uint32_t name_tag_of_item(const Guid& item);
 // Reads the "craftingProps" blocks of a document (code's define) and the "provides" of its prop blocks (data files).

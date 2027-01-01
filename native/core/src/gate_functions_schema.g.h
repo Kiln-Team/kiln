@@ -6031,6 +6031,12 @@ inline constexpr KilnSigArg kParams_Ui_MaterialOrderInsert[] = {
     {{"item", 4}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Ui_ShapePageFill[] = {
+    {{"page", 4}, KILN_SIG_PTR, 8u},
+    {{"pool", 4}, KILN_SIG_PTR, 8u},
+    {{"sizeTag", 7}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Items_CollectAddPages[] = {
     {{"list", 4}, KILN_SIG_PTR, 8u},
     {{"tx", 2}, KILN_SIG_PTR, 8u},
@@ -7052,6 +7058,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"build.materialPoolCacheFill", "Building Material Pool Cache Fill", "build/MaterialPoolCacheFill", "worldtables.material_pool_room", 0x0036054eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.ammoCycle", "Ui: Ammo / Material Selector Cycle", "ui/AmmoCycle", "ui.ammo.list", 0x0036054fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"ui.materialOrderInsert", "Ui: Material Order Insert", "ui/MaterialOrderInsert", "ui.material_orders", 0x00360556u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"ui.shapePageFill", "Ui: Shape Page Fill", "ui/ShapePageFill", "ui.shape_menu", 0x00360557u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"items.collectAddPages", "Items: Collect Add Pages", "items/CollectAddPages", "items.page_list_growth", 0x00360551u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 5u, 1u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"items.collectAllPages", "Items: Collect All Pages", "items/CollectAllPages", "items.page_list_growth", 0x00360552u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
 };
@@ -8065,6 +8072,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Build_MaterialPoolCacheFill, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Ui_AmmoCycle, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Ui_MaterialOrderInsert, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_ShapePageFill, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Items_CollectAddPages, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Items_CollectAllPages, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };

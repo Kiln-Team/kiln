@@ -1077,3 +1077,35 @@ terrain favorites. Static only, on the seven clients kept (26404966 to 27410447;
 - **What Kiln does** (`native/services/worldtables/material_orders.cpp`): a hook in front of the insert, which knows the list by the call's return address. With
   room in the list it does nothing. A full Last Used list loses its last id before the game's own insert runs; a full Favorites list takes no new one.
 - **What is left:** a full list a character takes back to the game without Kiln. The next material that is not in it is the 65th there.
+
+## 11. The shape menu (kiln#541, since 1.0.6) **[dis] [data]**
+The Construction Hammer's own menu (screen 29, `BlueprintMultiTool`) with its pages of roofs, walls and blocks. Static only, on the seven clients kept (26404966 to
+27410447; addresses below are 27410447's). The sigdb feature is `ui.shape_menu` (`sigdb/symbols/client.d/shape-menu.json`), checked by
+`native/services/worldtables/tests/shape_menu_sigdb_test.py`. A dedicated server has no menu.
+- **What it lists:** `ItemRegistryResource.blueprints` (the array at `+0x18` of the resource, type `0x72ab1cb6`), 52 item ids on the data read, and nothing else. An item in
+  the game's item map that is not in this array works in the hand and is in no menu. Kiln's shapes were such items until 1.0.6.
+- **Who reads the list:** the accessor `0xead160` has two callers. One is the page fill `ui/ShapePageFill` (`0xd2c7f0`), the other a cache of the player's interface
+  (`0x3d2250`), whose map can grow. The second runs with the player's update, so its cost grows with the number of shapes.
+- **Which page an item is on:** the fill is called with a material pool and a size tag, at eight places in the menu's drawer. It walks the whole list, takes the items with
+  that pool and that tag, writes a row of 72 bytes for each (item id `+0x08`, the tag's nominator `+0x40` and denominator `+0x44`) and sorts the page by size. A
+  clone has its base's tags: a shape made from the 4 m wall is on the 4 m wall page, one made from the 4 m flat roof on the 4 m roof page. Of the 52
+  listed, 47 have a page. The two quickbuilder hammers have no material pool, and both 4 m stair corners and `Blueprint_Voxel_Whitebox_Wood_Foundation_4m_old` have no size
+  tag the menu asks for, so the game never shows them.
+- **A page holds 16 rows:** the drawer keeps six pages on its stack as `BaseDynamicArray<row, 16>` (rows `+0`, count `+8`, capacity `+0x10`, grow `+0x18`, allocator `+0x20`,
+  the 16 places `+0x28`) and gives none of them an allocator. The game has 5 to 10 rows a page. A 17th stops it: "No allocator set in BaseDynamicArray". So
+  the list must not get longer without more room for the pages.
+- **Longer pages:** the page's drawing goes by the count: it scrolls, and keeps the selected row in view (`0xc3db40` on 26430625). Number keys reach the first 10
+  rows. The mouse wheel counts rows in a signed byte, so past 127 rows it stops turning; nothing else breaks.
+- **Picking a row** (`0xd881e0`) writes the row's own item id into the action bar's slot. There is no table of known shapes in between.
+- **What Kiln does** (`native/services/worldtables/shape_menu.cpp`): the mods' items go behind the game's in the served `blueprints` list, mod by mod,
+  and a wrapper around the page fill lends a page room while the menu is drawn. The list is only served when the wrapper is on. At the end of the drawer the game
+  resizes each page to none (`ui/ShapePageResize`), which frees rows only when the capacity is past 16: the wrapper leaves 16 there, so the game never frees Kiln's.
+
+**A roof shape in the hand.** kiln#541 also says that holding a shape with `roof` opens the menu. The code has no such path, on 26430625 and on the reporter's 27410447:
+- The flat roof and the 4 m wall, the two items Kiln clones, have the same flags and category. They differ in name, boxes and colliders, snapping rules,
+  `basementHeight` (2 and 0), material pool, model, icon offsets and tag numbers.
+- The menu opens with its key, for every item with `IsBlueprint` (`0x24b483`), and for no other reason. Roof and wall go through the same code for the ghost (`0x29a24b`) and
+  for the placement.
+- What differs is the material: a wall shape reads the wall material picked last (`+0xcc` of the client's world block), a roof shape the roof material (`+0xd0`), by
+  `0x49b720`. Without one the ghost is still drawn and the placement ends with an error (`0x3eddb9`). A player with wall blocks and no roof blocks can place the one and not the
+  other, and the game's own flat roof does the same.

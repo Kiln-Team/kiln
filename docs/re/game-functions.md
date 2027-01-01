@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 1.0.7, stable
+- Version: 1.0.8, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -1020,6 +1020,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.materialPoolCacheFill` | Building Material Pool Cache Fill | both | clientMain | internal | observe | `worldtables.material_pool_room` | `build/MaterialPoolCacheFill` | - |
 | `ui.ammoCycle` | Ui: Ammo / Material Selector Cycle | client | clientMain | internal | call, before, cancel | `ui.ammo.list` | `ui/AmmoCycle` | - |
 | `ui.materialOrderInsert` | Ui: Material Order Insert | client | clientMain | internal | before, cancel | `ui.material_orders` | `ui/MaterialOrderInsert` | - |
+| `ui.shapePageFill` | Ui: Shape Page Fill | client | clientMain | internal | before, after | `ui.shape_menu` | `ui/ShapePageFill` | - |
 | `items.collectAddPages` | Items: Collect Add Pages | both | jobWorker | internal | before | `items.page_list_growth` | `items/CollectAddPages` | - |
 | `items.collectAllPages` | Items: Collect All Pages | both | jobWorker | internal | before | `items.page_list_growth` | `items/CollectAllPages` | - |
 
@@ -12218,6 +12219,16 @@ Puts an item id into one of the build menu's Last Used or Favorites orders (nati
 - Stability: internal; capability: `ui.material_orders`
 - Parameters: list: opaquePtr (rcx), index: u64 (rdx), item: constOpaquePtr (r8)
 - Returns: `opaquePtr`
+
+### `ui.shapePageFill`
+
+Adds the building menu's shapes of one material pool and one size to a page of it and sorts the page (native/services/worldtables/shape_menu.h).
+
+- Stable id: `0x00360557`
+- Symbol: `ui/ShapePageFill` (client, clientMain, win64)
+- Stability: internal; capability: `ui.shape_menu`
+- Parameters: page: opaquePtr (rcx), pool: constOpaquePtr (rdx), sizeTag: constOpaquePtr (r8)
+- Returns: `void`
 
 ### `items.collectAddPages`
 
