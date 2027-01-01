@@ -67,6 +67,7 @@ enum {
     KILN_SAVE_EVENT_HAS_GUID = 1u << 1,  /* world_guid is valid */
     KILN_SAVE_EVENT_NEW_WORLD = 1u << 2, /* LOADED: no world file existed (a new world; its file appears at the first save) */
     KILN_SAVE_EVENT_TIMEOUT = 1u << 3,   /* FAILED: Kiln's request was not accepted within 60 s */
+    KILN_SAVE_EVENT_ADVENTURE = 1u << 4, /* LOADED, game client: an adventure, a hosted world the game never saves */
 };
 
 typedef struct KilnSaveEvent {

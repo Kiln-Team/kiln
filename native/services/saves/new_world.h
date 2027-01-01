@@ -24,4 +24,12 @@ inline bool new_world_file(const std::filesystem::path& path, bool header_read, 
         if (!absent(dir) || dir == dir.parent_path()) return false;
     }
 }
+// Asked at the same moment, on a game client. An adventure is a hosted world the game never saves: its server instance
+// keeps no save slot (GameServerInstance's slot-set byte is 0, docs/re/saves.md) and the Save2System holds no identity
+// at all: no GUID, revision or slot. Unknown is never an adventure: a byte or an identity that can't be read leaves the
+// world unknown. A dedicated server has none.
+inline bool adventure_world(bool client, bool slot_set_read, uint8_t slot_set, bool identity_read, bool has_guid,
+                            uint32_t revision, uint16_t slot) {
+    return client && slot_set_read && slot_set == 0 && identity_read && !has_guid && revision == 0 && slot == 0;
+}
 }

@@ -818,8 +818,8 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     g_inst.store(inst);
     uint8_t valid = 0;
     uint16_t slot = 0;
-    if (rd(inst + static_cast<uintptr_t>(O.inst_slot_valid), &valid) && valid)
-        rd(inst + static_cast<uintptr_t>(O.inst_slot_valid - 2), &slot);
+    const bool valid_read = rd(inst + static_cast<uintptr_t>(O.inst_slot_valid), &valid);
+    if (valid_read && valid) rd(inst + static_cast<uintptr_t>(O.inst_slot_valid - 2), &slot);
     const uintptr_t save2 = save2_of(inst);
     if (save2) g_save2.store(save2);
     uint8_t guid[16]{};
@@ -833,6 +833,8 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     ksaves::WorldSize size{};
     const bool sized = g_can_buffer && hdr && ksaves::read_world_size(file, &size);
     bool new_world = false;
+    const bool adventure =
+        kiln::saves::adventure_world(g_client, valid_read, valid, have, !zero16(guid), rev, s2slot);
     {
         std::lock_guard lk(g_mu);
         if (sized) g_fit = size;
@@ -847,6 +849,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         ev.world_unix = compatible ? h.unix_s : 0;
         new_world = kiln::saves::new_world_file(file, hdr, have, rev, !zero16(guid));
         if (new_world) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
+        if (adventure) ev.flags |= KILN_SAVE_EVENT_ADVENTURE;
         if (have && !zero16(guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, guid, 16);
@@ -865,11 +868,11 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         g_st.state = KILN_SAVES_STATE_RUNNING;
     }
     logf(KILN_LOG_INFO, "saves: world loaded: slot 0x%04x (%s), %s, revision %u (memory %s, header %s rev %u), "
-         "step %llu, server thread %lu%s%s",
+         "step %llu, server thread %lu%s%s%s",
          slot, file.empty() ? "?" : u8s(file.filename()).c_str(), have ? guid_text(guid).c_str() : "guid ?", rev,
          have ? "ok" : "unreadable", hdr ? "ok" : "missing", h.revision, static_cast<unsigned long long>(g_step.load()),
          GetCurrentThreadId(), g_api->on_tick_thread() ? " (tick thread)" : " (NOT the tick thread)",
-         new_world ? ", a new world" : "");
+         new_world ? ", a new world" : "", adventure ? ", an adventure" : "");
 }
 
 // ---- what a load needs before the game reads it (KILN_SAVE_EVENT_LOADING; docs/re/saves.md) ----

@@ -239,8 +239,8 @@ holds up the server's step; a Pre of kiln.spawn over 100 ms is logged with the p
   back after a restart (Transient, or a NeverSaved template; logged as "is not in the world: ..."), or after it was not
   found in 3 sessions. `CleanupTracked` destroys live records and drops missing ones; it re-checks the world first.
 - `origin` is the calling mod's id; `tag` is yours. Kiln.Admin should tag its spawns ("admin") and clean up by tag.
-- If the world has no save yet at boot, records go to `unknown-world.json` and move to the GUID file once the first
-  save exists.
+- If a server's world has no save yet at boot, records go to `unknown-world.json` and move to the GUID file once the first
+  save exists. A game client's hosted world writes no such file: see "In a game client".
 
 ## Who made an entity (since 0.2.0-dev.32.12)
 
@@ -358,8 +358,12 @@ Delete `kiln/data/spawn-test/state.json` to start over. Use a fresh lab copy for
 in the save until boot 2 cleans it up).
 
 ## In a game client (hosted worlds)
-- The world key comes from kiln.saves (the hosted world's GUID; a client has no server save folder). Until the world
-  has loaded the tracker runs under `unknown-world` and re-keys itself (checked every 750 steps).
+- The world key comes from kiln.saves (the hosted world's GUID; a client has no server save folder). Until the game has
+  loaded the world, the records are kept in memory (`Spawn.WorldKey` is `unknown-world`) and no sidecar is read or written;
+  then the tracker reads the world's own sidecar and adds what was spawned meanwhile to it.
+- An adventure, which the game never saves, is never named: what is spawned there is tracked while it lasts and not written.
+- Up to 1.0.5-beta.1 a hosted world ran under one `unknown-world.json`, shared by all, until it re-keyed itself about 30 s
+  in; that wrote over the world's own sidecar, so earlier sessions' records were lost. A client no longer reads that file.
 - When the game closes the server world, the sidecar is saved; the next server world opens its own at its first step and
   re-finds its records from there (records are per world GUID, ids per session).
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Where a player comes back: the last spawn bed they slept in, in each world its own (kiln/data/blocks/spawn-beds.json), with no game.
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -30,6 +31,7 @@ public sealed class SpawnBedTests : IDisposable
 
     public void Dispose()
     {
+        Adventure(false);
         InteractRuntime.UseForTests(null, null, null);
         Directory.Delete(_dir, true);
     }
@@ -40,6 +42,24 @@ public sealed class SpawnBedTests : IDisposable
         _beds.Clear();
         _beds.UnionWith(beds);
         InteractRuntime.SettleNewWorld();
+    }
+
+    // what Kiln.Saves knows once the game has loaded a hosted world that it never saves
+    private static void Adventure(bool open) =>
+        typeof(SavesRuntime).GetProperty(nameof(SavesRuntime.Adventure), BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, open);
+
+    private void OpenAdventure(params WorldPosition[] beds)
+    {
+        Leave();
+        Open(null, beds);
+        Adventure(true);
+    }
+
+    // the hosted world closes: its session is over, and no adventure is open any more
+    private static void Leave()
+    {
+        SavesRuntime.EndSession();
+        Assert.False(SavesRuntime.Adventure);
     }
 
     private static void Sleep(string player, WorldPosition at) => InteractRuntime.Remember(player, at, Cot, 7);
@@ -318,6 +338,69 @@ public sealed class SpawnBedTests : IDisposable
         Assert.Equal(500, X(Player));
         Open(One, AtOne);
         Assert.Equal(100, X(Player));
+    }
+
+    [Fact]
+    public void An_adventures_bed_counts_for_the_visit_and_never_reaches_the_file()
+    {
+        Open(One, AtOne);
+        Sleep(Player, AtOne);
+        var file = File.ReadAllText(_file);
+
+        OpenAdventure(AtTwo, AtThree);
+        Assert.Null(X(Player));
+        Sleep(Player, AtTwo);
+        Sleep(Other, AtThree);
+        Assert.Equal(500, X(Player));
+        InteractRuntime.SettleNewWorld();  // the service's own tick
+        Assert.Equal(500, X(Player));
+        _beds.Remove(AtTwo);  // taken down: it says nothing any more, as in any world
+        Assert.Null(X(Player));
+        _beds.Add(AtTwo);
+        Assert.Null(X(Player));
+        Assert.Equal(700, X(Other));
+
+        // the next visit starts with nothing, and so does a world with the same beds on the same spots, in this run and after a start
+        OpenAdventure(AtTwo, AtThree);
+        Assert.Null(X(Other));
+        Sleep(Player, AtTwo);
+        Leave();
+        Open(Two, AtTwo, AtThree);
+        Assert.Null(X(Player));
+        Assert.Null(X(Other));
+        Start();
+        Open(Two, AtTwo, AtThree);
+        Assert.Null(X(Player));
+        Assert.Equal(file, File.ReadAllText(_file));
+        Open(One, AtOne);
+        Assert.Equal(100, X(Player));
+    }
+
+    [Fact]
+    public void An_adventure_between_takes_nothing_from_a_new_world_and_leaves_it_nothing()
+    {
+        // a new world whose first save was interrupted, then an adventure with the same bed on the same spot
+        Open(null, AtOne);
+        Sleep(Player, AtOne);
+        OpenAdventure(AtOne);
+        Assert.Null(X(Player));
+        Sleep(Player, AtOne);
+        Assert.Equal(100, X(Player));
+        Leave();
+        Open(One, AtOne);
+        Assert.Equal(100, X(Player));
+
+        // a new world after an adventure waits for its name as before
+        OpenAdventure(AtTwo);
+        Sleep(Player, AtTwo);
+        Leave();
+        Open(null, AtTwo, AtThree);
+        Assert.Null(X(Player));
+        Sleep(Player, AtThree);
+        Assert.Equal(700, X(Player));
+        Open(Two, AtTwo, AtThree);
+        Assert.Equal(700, X(Player));
+        Assert.Equal(700.0, (double)Written()["worlds"]![Two]![Player]!["x"]!);
     }
 
     [Fact]
