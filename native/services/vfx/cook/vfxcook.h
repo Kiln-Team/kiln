@@ -95,9 +95,10 @@ struct Capacity {
     uint64_t mesh_bytes = 0x1100000;
     uint64_t mesh_margin = 16384;  // kept free: the allocator's own needs were not read
     uint64_t curve_bytes = 0x2000; // stock VfxSystem curve GPU buffer & OffsetAllocator size (8,192 B)
-    uint32_t materials = 4096;            // Pbr materials alive at once (render system create, 0x103695). Over it a model silently doesn't draw
-    // 16,384 slots less slot 0. "too many streamed textures" is fatal at boot (0xb2fb0). The game's own number, which a cook without the
-    // game counts against; in the game kiln.assets says what a start can have (kiln_assets_internal.h stream_textures).
+    // materials, streamed_textures, grid_materials: the game's own numbers, which a cook without the game counts against. In the game
+    // kiln.assets says what a start can have (kiln_assets_internal.h materials, stream_textures).
+    uint32_t materials = 4096;            // Pbr materials alive at once (render system create, 0x103695). Over it a model doesn't draw
+    // 16,384 slots less slot 0. "too many streamed textures" is fatal at boot (0xb2fb0).
     uint32_t streamed_textures = 16383;
     uint32_t grid_materials = 128;        // the Grid effect's pool (renderer init, client 27410447 0x104dd8). Over it a model with one doesn't draw (state 4)
     uint32_t decals = 2048;               // the decal material table (app init parameters): every RenderDecal loaded takes one

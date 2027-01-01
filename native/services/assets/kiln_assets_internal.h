@@ -99,6 +99,15 @@
  * stream_textures() (appended in 1.0.6; check header.size): the most streamed textures this start can have, the game's own
  * included: 16,383, or 20,479 where Kiln can make the renderer's cache larger when a start needs it (stream_room.cpp). Known from
  * the service's install on, so a cook that runs before the renderer fills no more than that. Any thread, lock-free.
+ *
+ * materials(kind) (appended in 1.0.6; check header.size): the same for the materials of a kind alive at once, by the renderer's
+ * number of it: 1 (PBR) 4,096 or 8,192, 6 (grid) 128 or 1,024, any other kind 128 (material_room.cpp). From the
+ * renderer's start on it is what the renderer was made with.
+ *
+ * resource_source(mod, guid, type, created) (appended in 1.0.6; check header.size): a package of EML or of Kiln's hosted ShroudForge created
+ * (1) or changed (0) the keen::RenderModel or keen::RenderMaterialResource (type: its hash) with this GUID (16 bytes) in the game's files before
+ * this start. kiln.content supplies this start's
+ * journal, package by package, before the game runs. Only for the names in material_notice: nothing is served or changed.
  */
 #pragma once
 #include <stddef.h>
@@ -224,21 +233,30 @@ typedef struct KilnAssetsInternalApi {
                                           char* mod_out, size_t mod_cap, size_t* out_len);
     /* 1.0.5 (check header.size): what Kiln.Ui tells the player once the game refused a material for want of room, one notice
      * a call, each given once. Lines: "models" (not drawn) or "textures" (blurry); "first" or "more" (mods hit later);
-     * "others" or "" (models no mod of Kiln's brought); then one mod id each. *out_len 0: nothing to say. */
+     * "others" or "" (models nobody can name a mod for); then one mod id each, "eml:<id>" or "shroudforge:<id>" for those packages. *out_len 0: nothing to say. */
     KilnResult(KILN_CALL* material_notice)(char* out, size_t cap, size_t* out_len);
     uint32_t(KILN_CALL* stream_textures)(void); /* 1.0.6 */
+    uint32_t(KILN_CALL* materials)(uint32_t kind); /* 1.0.6 */
+    void(KILN_CALL* resource_source)(KilnStr mod, const uint8_t* guid, uint32_t type, uint32_t created); /* 1.0.6 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus
 }
+inline const KilnAssetsInternalApi* kiln_assets_internal(const KilnApi* api) {
+    return api && api->service ? static_cast<const KilnAssetsInternalApi*>(api->service(
+                                     KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION))
+                               : nullptr;
+}
 /* stream_textures() of the kiln.assets that is there, else `known`. */
 inline uint32_t kiln_assets_stream_textures(const KilnApi* api, uint32_t known) {
-    const auto* a = api && api->service
-                        ? static_cast<const KilnAssetsInternalApi*>(api->service(
-                              KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION))
-                        : nullptr;
+    const auto* a = kiln_assets_internal(api);
     return a && a->header.size >= offsetof(KilnAssetsInternalApi, stream_textures) + sizeof a->stream_textures && a->stream_textures
                ? a->stream_textures()
                : known;
+}
+/* materials(kind), the same way. */
+inline uint32_t kiln_assets_materials(const KilnApi* api, uint32_t kind, uint32_t known) {
+    const auto* a = kiln_assets_internal(api);
+    return a && a->header.size >= offsetof(KilnAssetsInternalApi, materials) + sizeof a->materials && a->materials ? a->materials(kind) : known;
 }
 #endif

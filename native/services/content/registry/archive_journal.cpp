@@ -80,6 +80,9 @@ bool changes_of(const json& c, ArchiveJournal::Package* p, ArchiveJournal& journ
             if (!changed && k.contains("typeHash") && k["typeHash"] == "9fd4a561" &&  // FNV-1a("keen::actor::ActorSequenceResource")
                 k.contains("part") && k["part"].is_number_unsigned() && k["part"] == 0)
                 journal.sequence_creators.try_emplace(g, p->id);
+            if (k.contains("typeHash") && k.contains("part") && k["part"].is_number_unsigned() && k["part"] == 0)
+                for (const auto& [hash, type] : {std::pair{"177394c7", ArchiveJournal::Package::kModel}, std::pair{"aee1894b", ArchiveJournal::Package::kMaterial}})
+                    if (k["typeHash"] == hash) p->drawn.push_back({g, type, !changed});
             if (changed && journal.format == 2) {
                 if (!k.contains("paths") || !k["paths"].is_array() || k["paths"].empty() || k["paths"].size() > kArchiveJournalPaths)
                     return *why = "a \"changed\" row of " + who + " has no list of 1 to " + std::to_string(kArchiveJournalPaths) + " member paths", false;
@@ -295,9 +298,11 @@ ArchiveJournal parse_archive_journal(const std::string& text, const std::string&
     return parse_doc(json::parse(text, nullptr, false), live_generation, writer, false);
 }
 
-std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer) {
+std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer,
+                                                            ArchiveJournal* read) {
     const auto doc = json::parse(text, nullptr, false);
     const auto journal = parse_doc(doc, live_generation, writer, false);
+    if (read) *read = journal;
     std::map<std::string, std::string> creators;
     if (journal.state != "read") return creators;
     for (size_t i = 0; i < journal.packages.size(); ++i) {

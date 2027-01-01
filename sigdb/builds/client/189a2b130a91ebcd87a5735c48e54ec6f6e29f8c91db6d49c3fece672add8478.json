@@ -109,9 +109,9 @@
     }
   },
   "declared": {
-    "symbols": 4314,
-    "constants": 3857,
-    "features": 725
+    "symbols": 4340,
+    "constants": 3877,
+    "features": 727
   },
   "features": {
     "abilities.attributes": true,
@@ -124,7 +124,9 @@
     "abilities.special_full": true,
     "anim.pose_stack": true,
     "assets.content": true,
+    "assets.feedback_room": true,
     "assets.material_places": true,
+    "assets.material_room": true,
     "assets.resource_room": true,
     "assets.resources": true,
     "assets.stream_limit": true,
@@ -896,10 +898,24 @@
     "anim/TimeWalk": "0x939b50",
     "assets/AsyncIoCreate": "0xf62870",
     "assets/ContentSubmit": "0x10ab8a0",
+    "assets/FeedbackCounters": "0xb676b",
+    "assets/FeedbackDrop": "0xb8efd",
+    "assets/FeedbackFree": "0xb6855",
     "assets/FeedbackHandleTake": "0xbb950",
+    "assets/FeedbackIndex": "0xb99f9",
     "assets/FeedbackListTake": "0xb6d80",
+    "assets/FeedbackMake": "0xbb9ee",
+    "assets/FeedbackMap": "0xb6608",
+    "assets/FeedbackReadBuffer": "0xc1a95",
+    "assets/FeedbackReadLoop": "0xc1b4f",
+    "assets/FeedbackReadPart": "0xc1abf",
+    "assets/FeedbackRelease": "0xb8e12",
+    "assets/FeedbackReleaseAll": "0xbf26c",
+    "assets/FeedbackUpdate": "0xbdf03",
     "assets/KfcContentMap": "0x128d710",
+    "assets/MaterialKinds": "0x104ddd",
     "assets/MaterialPlaceTake": "0xd2920",
+    "assets/MaterialTableCreate": "0xcf8e0",
     "assets/ResourceByKey": "0x10a9170",
     "assets/ResourceData": "0x10a8c60",
     "assets/ResourceGet": "0x10a8d30",
@@ -3620,6 +3636,18 @@
     "assets/feedback.lists": "0x418",
     "assets/feedback.peak": "0x60",
     "assets/feedback.pool": "0x1030",
+    "assets/feedback_room.block_lists": "0x24",
+    "assets/feedback_room.card_bytes": "0x40000",
+    "assets/feedback_room.images": "0x8",
+    "assets/feedback_room.material_count": "0x1c",
+    "assets/feedback_room.material_entry": "0xc",
+    "assets/feedback_room.most": "0xfff",
+    "assets/feedback_room.place_bits": "0xc",
+    "assets/feedback_room.place_mask": "0xfff",
+    "assets/feedback_room.places": "0x1000",
+    "assets/feedback_room.places_at": "0x60",
+    "assets/feedback_room.pool_blocks": "0x1",
+    "assets/feedback_room.times_mask": "0xffffe",
     "assets/init.area": "0x8",
     "assets/init.kfc": "0x20",
     "assets/material.array_capacity": "0x10",
@@ -3635,6 +3663,14 @@
     "assets/material.tables": "0x148",
     "assets/material.textures": "0x130",
     "assets/material.type": "0x34",
+    "assets/material_room.count_at": "0x30",
+    "assets/material_room.grid": "0x6",
+    "assets/material_room.kinds": "0x6",
+    "assets/material_room.kinds_at": "0x28",
+    "assets/material_room.other_places": "0x80",
+    "assets/material_room.pbr": "0x1",
+    "assets/material_room.pbr_places": "0x1000",
+    "assets/material_room.places_at": "0x10",
     "assets/shape.bits": "0x28",
     "assets/shape.count": "0x74",
     "assets/shape.header": "0x78",
@@ -10963,6 +10999,49 @@
         "ui.tooltip.values": "static"
       }
     },
+    "feedback-room": {
+      "level": "static",
+      "date": "2027-01-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@assets/FeedbackIndex.wide": "static",
+        "@assets/FeedbackListsOfBlock": "static",
+        "@assets/FeedbackListsOfMaterial": "static",
+        "@assets/FeedbackListsOfMaterial.entry": "static",
+        "@assets/FeedbackPool": "static",
+        "@assets/FeedbackPool.block": "static",
+        "@assets/FeedbackSetting": "static",
+        "assets/FeedbackCounters": "static",
+        "assets/FeedbackDrop": "static",
+        "assets/FeedbackFree": "static",
+        "assets/FeedbackIndex": "static",
+        "assets/FeedbackMake": "static",
+        "assets/FeedbackMap": "static",
+        "assets/FeedbackReadBuffer": "static",
+        "assets/FeedbackReadLoop": "static",
+        "assets/FeedbackReadPart": "static",
+        "assets/FeedbackRelease": "static",
+        "assets/FeedbackReleaseAll": "static",
+        "assets/FeedbackUpdate": "static"
+      },
+      "constants": {
+        "assets/feedback_room.block_lists": "static",
+        "assets/feedback_room.card_bytes": "static",
+        "assets/feedback_room.images": "static",
+        "assets/feedback_room.material_count": "static",
+        "assets/feedback_room.material_entry": "static",
+        "assets/feedback_room.most": "static",
+        "assets/feedback_room.place_bits": "static",
+        "assets/feedback_room.place_mask": "static",
+        "assets/feedback_room.places": "static",
+        "assets/feedback_room.places_at": "static",
+        "assets/feedback_room.pool_blocks": "static",
+        "assets/feedback_room.times_mask": "static"
+      },
+      "features": {
+        "assets.feedback_room": "static"
+      }
+    },
     "figure-lines": {
       "level": "static",
       "date": "2026-12-28",
@@ -13340,6 +13419,33 @@
       },
       "features": {
         "worldtables.material_pool_room": "static"
+      }
+    },
+    "material-room": {
+      "level": "static",
+      "date": "2027-01-01",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@assets/MaterialTableCreate.buffer": "static",
+        "@assets/MaterialTableCreate.call": "static",
+        "@assets/MaterialTableCreate.kinds": "static",
+        "@assets/MaterialTableCreate.records": "static",
+        "@assets/MaterialTableCreate.start": "static",
+        "assets/MaterialKinds": "static",
+        "assets/MaterialTableCreate": "static"
+      },
+      "constants": {
+        "assets/material_room.count_at": "static",
+        "assets/material_room.grid": "static",
+        "assets/material_room.kinds": "static",
+        "assets/material_room.kinds_at": "static",
+        "assets/material_room.other_places": "static",
+        "assets/material_room.pbr": "static",
+        "assets/material_room.pbr_places": "static",
+        "assets/material_room.places_at": "static"
+      },
+      "features": {
+        "assets.material_room": "static"
       }
     },
     "menu-sessions": {

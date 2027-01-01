@@ -864,13 +864,32 @@ with it; Kiln's sigdb entry is that pattern, checked to match once on all three 
 
 ### 5.1 The loader **[dis]**
 `MaterialAcquire 0xcf540` (from the model loader, `0xe105f`) finds or adds a GUID in a map, allocates a record of `0xb0` B, and `MaterialUpdate 0xd1490` walks it through states 0 to 3; 4 is failed.
-- **The block type is checked.** The loader keeps one table per effect, set at render system create (`0x103678`): {Pbr `PbrRfxRenderMaterial`, **4,096**}, {Gizmo, Grid, VfxGrid, TerraformingCursor, SkyTexture, 128 each}. A material whose `dataTypeSignature` isn't its effect's, or an effect with no table (Billboard, PbrTerrain, PbrBuilding, PbrRoof, Transparent), goes to state 4.
+- **The block type is checked.** The loader keeps one table per effect, set at render system create (`0x103678`): {Pbr `PbrRfxRenderMaterial`, **4,096**}, {Gizmo, Grid, VfxGrid, TerraformingCursor, SkyTexture, 128 each}. Kiln makes two of them larger when a start needs it ([room for more materials](#room-for-more-materials)). A material whose `dataTypeSignature` isn't its effect's, or an effect with no table (Billboard, PbrTerrain, PbrBuilding, PbrRoof, Transparent), goes to state 4.
 - **Slots come from a free list.** No slot left: state 4. A model with a material in state 4 stays unloaded and doesn't draw; nothing is logged and nothing aborts. Materials hold slots while a model holds them, so 4,096 is what's alive at once, of 3,403 Pbr materials in the game.
 - **A refusal leaves no trace.** The model loader (`0xe15c0`) asks each material for its state (`0xd07a0`), sees the 4, writes the model's error byte and gives all of its materials back in the same call. So the failed record is free again before anything else can look. Afterwards the model only holds error `0x27`, which a full cluster or model table gives too.
 - **Kiln tells the player (since 1.0.5).** `assets.material_places` observes `MaterialUpdate` (`0xd2920` in client 27410447), the only code that gives out a slot. Right after the game's own code, a material that was new has one of three ends: type written and no slot (refused: the type is written before the free count is read), a slot and a 0 among its feedback handles (blurry), or all it needs. `material_places.cpp` copies the GUID, and a thread of Kiln's finds the mods whose models name it. It writes one line per full table into `kiln.log` (later ones only for mods not named before), a notice for the player, and the highest counts into `limits.json` (`render.material.pbr`, `render.feedback`). It changes nothing of the game's. Each table keeps {items, free count, capacity} at `M + 0x168 + type * 0x50`, the feedback lists at the texture cache `+ 0x418`, their highest count at `+ 0x1090`.
 - **A block is at most `0x800` B** (fatal), **a feedback list at most 8 images** (fatal, "SmallDynamicArray is out of elements").
 - **A material can't bring a new texture late.** It looks each image up by `content.hash` (`0xb5580`) in the map the renderer filled at boot, and a texture that isn't there is fatal: "corrupted streamed texture parameters". So a material has to be there when the map is filled.
 - State 1 waits for the mip tail of every image. Then the block is copied, the bindless handle of each image is written at its `dataOffset` and the handle of each feedback list at its own, and the block is uploaded to `g_rfxMaterials`. So every texture and feedback slot is 0 in the data, 13,207 of 13,207.
+
+#### Room for more materials
+Since 1.0.6. Read in the code of all seven clients, seen in no game yet. RVAs are of 27410447, signatures in `sigdb/symbols/client.d/material-room.json`.
+
+**One table on a stack decides everything.** The renderer's constructor builds six entries (`0x104ddd`) of `0x18` B: kind, type, number. It hands them to the material system's constructor (`0xcf8e0`, this one caller at `0x104ef2`) as settings `+0x28` (entries) and `+0x30` (six). What follows from the numbers:
+
+| What | Read at | 4,096 | 8,192 |
+|---|---|---|---|
+| The block buffer on the card, number + 1 blocks of 244 B | `0xcfd73` | 0.95 MiB | 1.91 MiB |
+| The list of free places | `0xcfdb5` | 4,096 | 8,192 |
+| Records of `0xb0` B: the six numbers together, the next power of two | `0xcfb59` | 8,192 | 16,384 |
+| The map from GUIDs to records, and the lists of waiting and released ones | `0xcf400` | 8,192 | 16,384 |
+
+- Nothing else keeps the number. The shaders' view (`0xd0670`) divides the stored size by the stored stride, the upload (`0xd2eaf`) is a 32-bit product, the frame's work (`0xd2730`) goes through the waiting and released lists only.
+- **A handle holds the record in 16 bits**, so 65,536 records are the end.
+- **The place reaches the shaders as 32 bits** (`0xe2df0` writes it into the mesh draw record). In the 874 pipelines of the client the narrowest use is `and 0xffff`, in `Model_*_DetailScattering` and `VfxCpuDrawcall_GBuffer`. No shader compares it with a bound (`tools/kfc/shader_places.py`).
+- **The records have to outnumber the materials anybody can ask for.** One that waits for a place holds a record too, and a full map reads address 0 (`0xd0a06`). That is why the number isn't picked so that the records stay at 8,192.
+
+**What Kiln does** (`assets.material_room`, `native/services/assets/material_room.{h,cpp}`): the count of `assets.stream_room`, taken at the entry of the renderer's constructor, also counts the materials of the Pbr and the Grid effect, the game's and the mods'. With fewer than 256 places left, or when something could not be counted, the table says 8,192 for the length of the constructor; Grid says 1,024 with fewer than 32 left. No code is changed. When everything fits, nothing is hooked, written or logged. When the six entries read otherwise, the game's own numbers stay and `kiln.log` says why. A full renderer heap is no reason: none of the constructor's allocations asks to be refused, so the general heap gives the rest (`0x8c305e`), and the log says how full it was.
 
 ### 5.2 Textures **[dis] [data]**
 `RenderInit 0xbe410` runs once at boot. It lists 8 resource types through `ResourcesByType` (`S+0x7d0`, the slot kiln.assets answers): `BuildingMaterialBlendingResource`, `CardClusterResource`, `RenderDecal`, `DetailScatterResource`, `GiVoxelBuildingMaterialResource`, `RenderMaterialResource`, `SimpleWorldMaterialResource`, `WorldMaterialBlending2Resource`. Every `RenderStreamedTexture` in them goes to `0xb2fb0`, deduplicated by `content.hash`.
@@ -883,7 +902,7 @@ with it; Kiln's sigdb entry is that pattern, checked to match once on all three 
 | An empty `content.hash` | | Fatal: "invalid streamed texture parameters" |
 | A format or size the driver refuses | | Fatal: "could not create texture" |
 | Mip tail not served | | Fatal: "error loading streamed texture mip tail: %k" |
-| Texture feedback lists alive | 4,095 | Handle 0: nothing logged by the game, and the textures stay at their mip tail. Kiln says it for materials (since 1.0.5, above). Decals and two other world tables take lists from the same room (`0x62cf7`, `0x62d7f`, `0xbdd22`), and those are not seen |
+| Texture feedback lists alive | 4,095. Kiln makes room for 16,383 when a start needs more ([below](#room-for-more-texture-feedback-lists)) | Handle 0, nothing logged by the game. A material (`0xd2cb0`) or a distant tree (`0x62cf7`, `0x62d7f`, two lists each) keeps its textures at their mip tail. Of ground materials, building materials and decals (`0xbdd22`) the whole block fails, so a decal is missing. Kiln says it for materials only (since 1.0.5, above) |
 
 The rules of a texture in a material, all holding for 13,207 of 13,207 images: a full chain, largest first; `content` holds it all; one range per level with more than 4 KiB left, each to the end; the levels no range starts at are the tail, a second blob, the end of the chain, or the chain itself with no ranges; both blobs under their real `ContentHash`. `content.category` 1840640251, `bundleId` the material GUID's first field, `sortKey` the image's index. Tail category 1185060183, `bundleId` 0, `sortKey` its `hash2`. What reads `bundleId` wasn't followed. 9 images aren't a power of two, so the game takes those.
 
@@ -909,6 +928,33 @@ that key (including standbys). As with resource copies, an existing override out
 source. Without a map it changes only the two words in a copy. Adding or replacing an
 image also changes the two translucency fields and can move arrays. Kiln requires a byte-exact round trip of
 the input before doing that. A missing or incompatible original leaves the edit out.
+
+#### Room for more texture feedback lists
+A list names up to eight images. The shaders count, over such a list, which level of detail was looked at, and once a frame the client reads the counts back and loads finer or coarser levels. Equal lists share a place. The installed archive of client 27410447 has 4,507 different ones **[data]**: materials 3,183, distant trees 789, ground materials 249, building materials 236, decals 50. That is more than there are places, and it works because never everything is near the player.
+
+**Where the number is** (client 27410447 **[dis]**; the same bytes and distances on seven clients):
+
+| What | Where | Stock | Kiln |
+|---|---|---|---|
+| Setting +0x60 of the streamed texture cache, read at `0xb648b` | set at `0x103f44` | 4,096 | 16,384 |
+| Map from a list's images to its place | `0xb6608` | 4,096 | 16,384 |
+| Counters on the graphics card, 64 bytes a list | `0xb676b` | 0x40000 | 0x100000 |
+| List of free places, place 0 kept back | `0xb6855` | 4,095 | 16,383 |
+| Reading back: buffer, part, loop | `0xc1a95`, `0xc1abf`, `0xc1b4f` | 4,096 | 16,384 |
+| A handle is made: how often the place was given out, and the shift above the place | `0xbb9ee` | `0xffffe`, 12 | `0x3fffe`, 14 |
+| Five readers of a handle: mask and shift | `0xb8e12`, `0xb8efd`, `0xb99f9`, `0xbdf03`, `0xbf26c` | `0xfff`, 12 | `0x3fff`, 14 |
+
+- **No shader knows the split.** The third reader (`0xb99f0`) turns the handle into place × 16, in 32 bits, before the card gets it. The 67 shaders that write counters do it at that value plus the level: no mask, no bound. `tools/kfc/shader_places.py` reads that from an installed game, for a new build.
+- **The counter of reuses** goes up by two and is masked when a handle is made, so with two bits fewer it wraps as before.
+- **All or none.** With a map smaller than the list of free places, `0xb6e07` can read a wrong address; with readers that disagree, a handle names a wrong list.
+- **The order matters as well.** Four of the readers ask whether the place in a handle exists, and answer "no list" when it doesn't. The one that gives a place back (`0xb8d80`) doesn't ask. Only the readers at `0xb8efd` and `0xbf26c` call it, so they change before it, and a change that stops between two numbers leaves blurry textures at worst.
+- `0xb5dfa` computes 1 << (12 − bits), which would break above 12 bits. It runs only for a pool without a number of blocks; this one says 1 (`0xb5f49`).
+- **The loop at `0xc1af0` goes through every place in every frame**, used or not. Measured on Windows with the client's loop, buffer and kind of memory (a Radeon RX 6900 XT, 16 threads, 200 frames): every list in use 17 µs a frame at 4,096, 37 at 8,192, 82 at 16,384. With 4,000 in use it is 18, 21 and 22 µs.
+- **Memory:** about 0.9 MiB in the renderer's heap, 0.75 MiB on the card, up to 3 MiB for reading back.
+
+**What Kiln does** (`assets.feedback_room`, `native/services/assets/feedback_room.{h,cpp}`): the count of `assets.stream_room`, taken at the entry of the renderer's constructor, also counts the different lists of everything that has some. The room grows when mods add more than 256 to the game's 4,507, when the table of Pbr materials grows, or when something could not be counted. Then the 18 numbers in the code and the setting change together, at the entry of the cache's constructor (`0xb5ee0`). Each number is written once as it is first, so one that can't be changed is found while the code still says 4,096. None of that code can be running: it works on the cache, which does not exist yet. They stay until the game ends, because a handle in use must never be read with the other split. So the changes have an owner of their own, which nobody retires.
+
+Before that, Kiln looks through the client's whole code for anybody else who takes such a handle apart or makes one (`sweep`). It has to find exactly the five readers and the one maker above. Otherwise, or when a number reads otherwise or can't be changed, the game's own 4,095 stay and `kiln.log` says why. When everything fits, nothing is hooked, written or logged.
 
 ### 5.3 What the flags pick **[dis] [spv]**
 `0xe1390` makes each mesh's `RenderMeshDrawData2.pipelineBits` from the **model's** `RenderModelMaterial`: `effectId | AlphaTested << 8 | DoubleSided << 9 | DisableShadows << 10 | HashedAlpha << 11`. `Culling2_Instanced` reads a table at `pipelineBits`, or'ing in 256 while the instance is dissolving, and takes 6 bits per pass: 0 means not drawn in that pass. So a model must carry the flags of its materials, as 14,339 of 14,339 do. The table's contents are C++ and weren't read: which pipeline a bit means is from the names, `Model_{Visibility,GBuffer,Shadow}[_Discard|_HashedAlpha][_DoubleSided]_GpuCulling2_*`.

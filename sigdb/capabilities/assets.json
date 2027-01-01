@@ -452,6 +452,53 @@
       "confidence": "checked",
       "note": "kiln#536. Static on seven qualified clients, not yet seen in a game. A list within the limit is not touched. No server change. See docs/re/texture-shapes.md."
     },
+    "assets.material_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.assets",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "assets.stream_room"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "assets/MaterialTableCreate",
+          "mode": "steer",
+          "at": "native/services/assets/material_room.cpp#on_create"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Only in a start that needs more than the game's 4,096 PBR or 128 grid materials alive at once: two numbers of places in the settings the material system is made from say 8,192 and 1,024 for the length of that one constructor call. They are a local of its one caller and say the game's own again when the call is over.",
+          "via": [
+            "assets/MaterialTableCreate"
+          ],
+          "constants": [
+            "assets/material_room.pbr_places",
+            "assets/material_room.other_places",
+            "assets/material_room.kinds",
+            "assets/material_room.kinds_at",
+            "assets/material_room.count_at",
+            "assets/material_room.places_at"
+          ],
+          "at": "native/services/assets/material_room.h#make"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/assets/material_room.h#Needs",
+        "native/services/assets/material_room.h#want",
+        "native/services/assets/material_room.h#make",
+        "native/services/assets/material_room.cpp#missing",
+        "sigdb/symbols/client.d/material-room.json#assets.material_room"
+      ],
+      "confidence": "checked",
+      "note": "Static on seven qualified clients, not yet seen in a game. Mods that fit the game's own room: nothing is hooked, written or logged after the count, which is the one of assets.stream_room. No server change. See docs/re/vfx.md 5.1."
+    },
     "assets.stream_room": {
       "kind": "sigdb-feature",
       "sides": [
@@ -742,6 +789,78 @@
       ],
       "confidence": "checked",
       "note": "Kiln's own state for other Kiln services: the asset registry's generation counter, carried values, a mod sound's state, whether an override came while a world runs, whose block a resource's bytes are (that one also asks the game for its own copy, as assets.resources does)."
+    },
+    "assets.feedback_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.assets",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "assets.stream_room"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "assets/StreamCacheCreate",
+          "mode": "steer",
+          "at": "native/services/assets/stream_room.cpp#on_cache"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Only in a start whose mods need more than the game's 4,095 texture feedback lists alive at once: 18 numbers in the code of the streamed texture cache say 16,384 lists and a handle of 14 and 18 bits instead of 4,096, 12 and 20. All of them or none, through kiln.hooks, before the cache is made; they stay until the game ends, with an owner nobody retires.",
+          "via": [
+            "assets/FeedbackMap",
+            "assets/FeedbackCounters",
+            "assets/FeedbackReadBuffer",
+            "assets/FeedbackReadPart",
+            "assets/FeedbackReadLoop",
+            "assets/FeedbackRelease",
+            "assets/FeedbackDrop",
+            "assets/FeedbackIndex",
+            "assets/FeedbackUpdate",
+            "assets/FeedbackReleaseAll",
+            "assets/FeedbackMake",
+            "assets/FeedbackFree"
+          ],
+          "constants": [
+            "assets/feedback_room.places",
+            "assets/feedback_room.card_bytes",
+            "assets/feedback_room.most",
+            "assets/feedback_room.times_mask",
+            "assets/feedback_room.place_mask",
+            "assets/feedback_room.place_bits"
+          ],
+          "at": "native/services/assets/feedback_room.h#Room"
+        },
+        {
+          "what": "With them the number of lists in the settings that cache is made from says 16,384 for the length of that one constructor call.",
+          "via": [
+            "assets/StreamCacheCreate"
+          ],
+          "constants": [
+            "assets/feedback_room.places",
+            "assets/feedback_room.places_at"
+          ],
+          "at": "native/services/assets/feedback_room.h#Room"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/assets/feedback_room.h#Lists",
+        "native/services/assets/feedback_room.h#more",
+        "native/services/assets/feedback_room.h#sweep",
+        "native/services/assets/feedback_room.h#Room",
+        "native/services/assets/feedback_room.cpp#nobody_else",
+        "native/services/assets/feedback_room.cpp#missing",
+        "native/core/tests/hooks_v2_test.cpp#test_feedback_lists",
+        "sigdb/symbols/client.d/feedback-room.json#assets.feedback_room"
+      ],
+      "confidence": "checked",
+      "note": "Static on seven qualified clients, not yet seen in a game. Mods that fit the game's own room: nothing is hooked, written or logged after the count, which is the one of assets.stream_room. Off when the game's code reads such a handle in a place the signatures don't name. No server change. See docs/re/vfx.md 5.2."
     }
   }
 }

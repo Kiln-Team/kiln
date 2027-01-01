@@ -155,6 +155,28 @@ bool stream_rows_wide();
 void install_stream_room();
 uint32_t stream_places();       // of the renderer there is; before it is made, the game's own 16,384
 uint32_t stream_places_most();  // what a start can get at most, known from the install on: what a cook may fill
+// The one count before the renderer is made, for every room that can grow (stream_room.cpp). Null: it will come. Else why not.
+const char* watch_renderer_start();
+std::string renderer_heap(void* allocator);  // how full the memory is in which the renderer makes its tables, for a line in the log; or nothing
+// Room for more materials alive at once (material_room.cpp). materials_most: what a start can get at most of a kind, known from the install
+// on; once the renderer starts, what it is made with.
+namespace material_room {
+class Needs;
+}
+void install_material_room();
+void renderer_needs_materials(const material_room::Needs& needs);
+bool materials_can_grow();  // before the renderer's start
+uint32_t materials_most(uint32_t kind);
+// Room for more texture feedback lists (feedback_room.cpp). watch_cache: Kiln's hook on the constructor of the streamed texture cache, one for
+// the lists and for the textures (stream_room.cpp). make_lists: what it does first.
+namespace feedback_room {
+class Lists;
+}
+void install_feedback_room();
+bool feedback_can_grow();
+void renderer_needs_lists(const feedback_room::Lists& lists, bool more_materials);
+bool watch_cache();
+void* make_lists(void* allocator, void* settings, void* (*rest)(void*, void*));
 // A boot-only snapshot for the streamed-texture census. Content blobs identify each mod
 // even when a service packed several mods' images into one building or terrain table.
 struct ShapeSources {
@@ -163,6 +185,7 @@ struct ShapeSources {
     std::map<uintptr_t, Span> resources;
 };
 void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
+void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t type, uint32_t created);
 ShapeSources store_shape_sources();
 // Every blob Kiln serves for a mod, replacements too: of several mods' the first by name, the same at every start. Asked only by
 // a start near or over the game's limit on streamed textures (stream_limit.h).
@@ -658,8 +681,9 @@ void store_blob_report(const char* setting);
 void store_restore_blob_memory();
 std::string store_model_mods(std::string_view debug_name);
 // Whose models hang on these keen::RenderMaterialResources (material_places.cpp): the mods whose served models name one, and
-// for a material no mod's model names, the mod it is from. `others`: the game's models may use one too, or those of a mod
-// that changes the game's files, which Kiln does not serve.
+// for a material no mod's model names, the mod it is from. The packages of EML and of Kiln's hosted ShroudForge count too, as far as their
+// record of this start says (store_resource_source); one that only changed the game's own material is named when nobody else is. `others`:
+// the game's models may use one too, or those of a mod that changes the game's files without such a record.
 std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 16>>& materials, bool* others);
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on

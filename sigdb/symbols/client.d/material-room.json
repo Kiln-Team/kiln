@@ -1,0 +1,232 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Room for 8,192 PBR and 1,024 grid materials alive at once instead of 4,096 and 128: the tables are made for larger numbers, which their caller's settings name for the length of that one call. A RUNTIME CHANGE. docs/re/vfx.md 5.1. Static: seven archived client builds.",
+  "symbols": {
+    "assets/MaterialTableCreate": {
+      "comment": "The tables of all materials: (allocator, settings) -> material system. The settings name six kinds and how many of each can be alive at once. Called once, by preview/RendererInit, after the streamed texture cache.",
+      "find": [
+        {
+          "pattern": "48 89 54 24 10 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 98 04 00 00 48 8B 01 4C 8B FA 41 B1 08 C6 44 24 20 00 BA D0 05 00 00"
+        }
+      ]
+    },
+    "@assets/MaterialTableCreate.start": {
+      "comment": "The same bytes again: a call alone would name the address whatever stands there.",
+      "find": [
+        {
+          "pattern": "48 89 54 24 10 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 98 04 00 00 48 8B 01 4C 8B FA 41 B1 08 C6 44 24 20 00 BA D0 05 00 00"
+        }
+      ]
+    },
+    "assets/MaterialKinds": {
+      "comment": "The six kinds, 0x18 bytes each: kind, effect, number. Pbr is 1, grid is 6, the others are gizmo 5, effect grid 7, terraforming cursor 9 and sky 10.",
+      "find": [
+        {
+          "pattern": "C6 85 90 00 00 00 {assets/material_room.pbr:d8} E8 ?? ?? ?? ?? B9 85 78 4F D1 48 89 85 98 00 00 00 C7 85 A0 00 00 00 {assets/material_room.pbr_places:d32} C6 85 A8 00 00 00 05 E8 ?? ?? ?? ?? B9 73 28 2A 5F 48 89 85 B0 00 00 00 C7 85 B8 00 00 00 {assets/material_room.other_places:d32} C6 85 C0 00 00 00 {assets/material_room.grid:d8} E8 ?? ?? ?? ?? B9 2B DE 47 F9 48 89 85 C8 00 00 00 C7 85 D0 00 00 00 {assets/material_room.other_places:d32} C6 85 D8 00 00 00 07 E8 ?? ?? ?? ?? B9 11 51 D5 13 48 89 85 E0 00 00 00 C7 85 E8 00 00 00 {assets/material_room.other_places:d32} C6 85 F0 00 00 00 09 E8 ?? ?? ?? ?? B9 03 D3 17 4A 48 89 85 F8 00 00 00 C7 85 00 01 00 00 {assets/material_room.other_places:d32} C6 85 08 01 00 00 0A E8 ?? ?? ?? ?? 48 89 85 10 01 00 00 48 8D 55 90 C7 85 18 01 00 00 {assets/material_room.other_places:d32}"
+        }
+      ]
+    },
+    "@assets/MaterialTableCreate.call": {
+      "comment": "The one call, with these six.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialKinds",
+            "size": 320
+          },
+          "pattern": "48 8D 85 90 00 00 00 48 89 45 B8 48 C7 45 C0 {assets/material_room.kinds:d32} E8 {assets/MaterialTableCreate:rel32}"
+        }
+      ]
+    },
+    "@assets/MaterialTableCreate.kinds": {
+      "comment": "Where the settings have the kinds and their count. The numbers are added up...",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialTableCreate",
+            "size": 2048
+          },
+          "pattern": "4D 8B 4F {assets/material_room.count_at:d8} 48 8B DE 4C 8B C6 49 83 F9 02 72 41 4D 8B 57 {assets/material_room.kinds_at:d8}"
+        }
+      ]
+    },
+    "@assets/MaterialTableCreate.records": {
+      "comment": "... and rounded up to a power of two: the records, and the places of the map from a material's id to its record.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialTableCreate",
+            "size": 2048
+          },
+          "pattern": "48 8D 04 2F BF 3F 00 00 00 48 03 D8 74 09 48 8D 43 FF 48 85 C3 74 2C 48 0F BD CB 89 B4 24 E0 04 00 00 74 0B 8B C7 2B C1 75 0A 48 8B DE EB 14 B8 40 00 00 00 B9 40 00 00 00 BB 01 00 00 00 2B C8 48 D3 E3"
+        }
+      ]
+    },
+    "@assets/MaterialTableCreate.buffer": {
+      "comment": "Each kind's buffer on the card: one block more than its number.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "assets/MaterialTableCreate",
+            "size": 2048
+          },
+          "pattern": "49 8B 7F {assets/material_room.kinds_at:d8} 48 03 F9 48 8D 4C 24 48 0F B6 07 4C 8B 6F 08 44 8B 47 {assets/material_room.places_at:d8} 41 FF C0 4C 8D 3C 80 45 0F AF 45 40"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "assets/material_room.pbr": {
+      "min_votes": 1
+    },
+    "assets/material_room.grid": {
+      "min_votes": 1
+    },
+    "assets/material_room.pbr_places": {
+      "min_votes": 1
+    },
+    "assets/material_room.other_places": {
+      "min_votes": 5
+    },
+    "assets/material_room.kinds": {
+      "min_votes": 1
+    },
+    "assets/material_room.count_at": {
+      "min_votes": 1
+    },
+    "assets/material_room.kinds_at": {
+      "min_votes": 2
+    },
+    "assets/material_room.places_at": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "assets.material_room": {
+      "symbols": [
+        "assets/MaterialTableCreate",
+        "@assets/MaterialTableCreate.start",
+        "assets/MaterialKinds",
+        "@assets/MaterialTableCreate.call",
+        "@assets/MaterialTableCreate.kinds",
+        "@assets/MaterialTableCreate.records",
+        "@assets/MaterialTableCreate.buffer"
+      ],
+      "constants": [
+        "assets/material_room.pbr",
+        "assets/material_room.grid",
+        "assets/material_room.pbr_places",
+        "assets/material_room.other_places",
+        "assets/material_room.kinds",
+        "assets/material_room.count_at",
+        "assets/material_room.kinds_at",
+        "assets/material_room.places_at"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "assets/material_room.pbr": 1,
+              "assets/material_room.grid": 6,
+              "assets/material_room.pbr_places": 4096,
+              "assets/material_room.other_places": 128,
+              "assets/material_room.kinds": 6,
+              "assets/material_room.count_at": 48,
+              "assets/material_room.kinds_at": 40,
+              "assets/material_room.places_at": 16
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "assets/material_room.pbr": 1,
+              "assets/material_room.grid": 6,
+              "assets/material_room.pbr_places": 4096,
+              "assets/material_room.other_places": 128,
+              "assets/material_room.kinds": 6,
+              "assets/material_room.count_at": 48,
+              "assets/material_room.kinds_at": 40,
+              "assets/material_room.places_at": 16
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "assets/material_room.pbr": 1,
+              "assets/material_room.grid": 6,
+              "assets/material_room.pbr_places": 4096,
+              "assets/material_room.other_places": 128,
+              "assets/material_room.kinds": 6,
+              "assets/material_room.count_at": 48,
+              "assets/material_room.kinds_at": 40,
+              "assets/material_room.places_at": 16
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "assets/material_room.pbr": 1,
+              "assets/material_room.grid": 6,
+              "assets/material_room.pbr_places": 4096,
+              "assets/material_room.other_places": 128,
+              "assets/material_room.kinds": 6,
+              "assets/material_room.count_at": 48,
+              "assets/material_room.kinds_at": 40,
+              "assets/material_room.places_at": 16
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "assets/material_room.pbr": 1,
+              "assets/material_room.grid": 6,
+              "assets/material_room.pbr_places": 4096,
+              "assets/material_room.other_places": 128,
+              "assets/material_room.kinds": 6,
+              "assets/material_room.count_at": 48,
+              "assets/material_room.kinds_at": 40,
+              "assets/material_room.places_at": 16
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "assets/material_room.pbr": 1,
+              "assets/material_room.grid": 6,
+              "assets/material_room.pbr_places": 4096,
+              "assets/material_room.other_places": 128,
+              "assets/material_room.kinds": 6,
+              "assets/material_room.count_at": 48,
+              "assets/material_room.kinds_at": 40,
+              "assets/material_room.places_at": 16
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "assets/material_room.pbr": 1,
+              "assets/material_room.grid": 6,
+              "assets/material_room.pbr_places": 4096,
+              "assets/material_room.other_places": 128,
+              "assets/material_room.kinds": 6,
+              "assets/material_room.count_at": 48,
+              "assets/material_room.kinds_at": 40,
+              "assets/material_room.places_at": 16
+            }
+          }
+        ]
+      }
+    }
+  }
+}

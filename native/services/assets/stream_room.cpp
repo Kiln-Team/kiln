@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // gate: binder assets (the renderer's streamed texture cache, docs/re/texture-shapes.md "Room for more textures")
 // gate: raw-function the cache's constructor, its pool's constructor and the device's take of a range of images, hooked only in a
-// start that needs more than the game's 16,383 textures. Each calls its own continuation, the range at most once more.
+// start that needs more than the game's 16,383 textures (the first also for more feedback lists, feedback_room.cpp). Each calls its own continuation, the range at most once more.
 #include "stream_room.h"
 
 #include <atomic>
 
 #include "assets.h"
+#include "feedback_room.h"
 #include "game_functions/assets.g.h"
 #include "game_functions/preview.g.h"
 #include "kiln_hook.hpp"
+#include "material_room.h"
 
 namespace ka {
 namespace gf = kiln::gate::functions;
@@ -18,6 +20,7 @@ using namespace texture_room;
 
 std::atomic<uint32_t> g_places{kStock};
 bool g_possible = false;  // set at service install, before any cook and the renderer
+bool g_larger = false;    // the renderer's thread: this start gets the larger cache
 std::atomic<bool> g_decided{false};
 
 KilnStr str(const char* s) { return {s, std::strlen(s)}; }
@@ -68,7 +71,9 @@ struct Game {
 } g_game;
 Cache<Game> g_cache{g_game, Layout{}};
 
-void* on_cache(void* allocator, void* settings) {
+// The cache's constructor: the larger number of textures, when this start needs it...
+void* make_textures(void* allocator, void* settings) {
+    if (!g_larger) return g_game.make(allocator, settings);
     Made made;
     void* cache = g_cache.make(allocator, settings, &made);
     g_places.store(made.places, std::memory_order_release);
@@ -79,6 +84,8 @@ void* on_cache(void* allocator, void* settings) {
     }
     return cache;
 }
+// ... inside the larger number of feedback lists, when it needs that. Neither stops the other.
+void* on_cache(void* allocator, void* settings) { return make_lists(allocator, settings, &make_textures); }
 void* on_pool(void* allocator, uint32_t n) { return g_cache.pool(allocator, n); }
 uint64_t on_range(void* device, uint8_t kind, uint32_t n) { return g_cache.take(device, kind, n); }
 
@@ -86,18 +93,25 @@ constexpr const char* kTargets[kHooks] = {"assets/StreamPoolCreate", "assets/Str
 void* const kHandlers[kHooks] = {reinterpret_cast<void*>(&on_pool), reinterpret_cast<void*>(&on_range), reinterpret_cast<void*>(&on_cache)};
 struct Steps {
     bool rows(uint32_t n) { return stream_rows(n); }
-    bool hook(int i) { return g_hook[i].install(g_api, g_self, g_target[i], kHandlers[i], kTargets[i]); }
+    // The cache's own may be there already, for the feedback lists, and is never taken out: it is the last one in.
+    bool hook(int i) { return g_hook[i] || g_hook[i].install(g_api, g_self, g_target[i], kHandlers[i], kTargets[i]); }
     void unhook(int i) { g_hook[i].revoke(); }
 };
 
 // ---- the count ----
-void count_all(Count* out) {
+struct All {
+    Count textures;
+    material_room::Needs materials;
+    feedback_room::Lists lists;
+    void unsure() { textures.unsure(), materials.unsure(), lists.unsure(); }
+};
+void count_all(All* out) {
     const uintptr_t S = g_S.load(std::memory_order_acquire);
     if (!S) return out->unsure();
     auto* store = reinterpret_cast<void*>(S);
     // The whole chain, as the game's own question a moment later: with everything every mod and loader adds. A handle carries no
     // count (the game's own list gives it back into an empty slot), so taking one leaves nothing behind.
-    *out = count(
+    out->textures = count(
         [&](uint32_t type, const uint8_t** keys, uint64_t* n) {
             TypeList r{};
             if (!gf::assets::resourcesByType::call(g_self, &r, store, type, nullptr).ok() || r.error) return false;
@@ -114,9 +128,10 @@ void count_all(Count* out) {
             *bytes = d.data;
             *size = d.size;
             return true;
-        });
+        },
+        out->materials, out->lists);
 }
-void count_or_doubt(Count* out) noexcept {
+void count_or_doubt(All* out) noexcept {
     try {
         count_all(out);
     } catch (...) {
@@ -124,7 +139,7 @@ void count_or_doubt(Count* out) noexcept {
     }
 }
 // Every read is inside the size the game names. This is for a size that is wrong: the game ends at it a moment later, not here.
-bool count_guarded(Count* out) {
+bool count_guarded(All* out) {
     __try {
         count_or_doubt(out);
         return true;
@@ -133,32 +148,34 @@ bool count_guarded(Count* out) {
     }
 }
 
-// The entry of the renderer's constructor: the one way to the cache, after everything that adds resources.
+// The entry of the renderer's constructor: the one way to the cache and to the tables of materials, after everything that adds resources.
 void on_renderer_init(const gf::preview::rendererInit::tap_entry::Event&) {
-    if (g_decided.exchange(true)) return;
+    if (g_decided.exchange(true) || (!g_possible && !materials_can_grow() && !feedback_can_grow())) return;
     try {
-        Count n;
-        if (!count_guarded(&n)) n.unsure();
-        if (places_for(n.textures(), n.doubt()) == kStock) return;
+        All all;
+        if (!count_guarded(&all)) all.unsure();
+        renderer_needs_materials(all.materials);
+        renderer_needs_lists(all.lists, materials_most(material_room::kPbr) != material_room::kStockPbr);
+        const Count& n = all.textures;
+        if (!g_possible || places_for(n.textures(), n.doubt()) == kStock) return;
         LOGI("%s", counted(n).c_str());
         Steps steps;
-        if (const char* why = raise(steps)) LOGW("streamed textures: the game's own number stays, %s", why);
+        const char* why = raise(steps);
+        g_larger = !why;
+        if (why) LOGW("streamed textures: the game's own number stays, %s", why);
     } catch (...) {
         LOGW("streamed textures: the game's own number stays, out of memory");
     }
 }
 gf::Subscription g_init;
 
-// Everything the larger cache leans on, before the first change. Null: possible.
-const char* missing() {
+// What the count leans on, and its moment.
+const char* start_missing() {
     if (!g_api->feature(str("assets.stream_room")) || !g_api->feature(str("qualified/assets.stream_room"))) return "this client is not measured for it";
-    if (!stream_rows_wide()) return "the rows for their shapes can't grow";
     if (!kiln::hooks_v2(g_api) || !kiln::hooks_v2(g_api)->read) return "kiln.hooks is not available";
-    const Layout at;
-    if (!measured("assets/stream_room.places", kStock) || !measured("assets/stream_room.places_at", static_cast<int64_t>(at.places_at)) ||
-        !measured("assets/stream_room.map", static_cast<int64_t>(at.map)) || !measured("assets/stream_room.map_limit", static_cast<int64_t>(at.map_limit)) ||
-        !measured("assets/stream_room.ui_images", kUiImages) || !measured("assets/stream_list.entry", kEntry))
-        return "the cache reads otherwise";
+    for (int i = 0; i < kHooks; ++i)
+        if (g_api->symbol(str(kTargets[i]), &g_target[i]) != KILN_OK || !g_target[i]) return "a function is missing";
+    if (!measured("assets/stream_list.entry", kEntry)) return "the texture list reads otherwise";
     for (const Walk& w : kWalks) {
         uintptr_t type = 0;
         uint32_t hash = 0;
@@ -170,21 +187,38 @@ const char* missing() {
         }
         if (w.at && !measured(std::string("assets/stream_list.") + w.name + "_at", w.at)) return "the texture list reads otherwise";
     }
-    int64_t images = 0, head = 0, next = 0, range = 0;
-    if (!constant("assets/stream_room.images", &images) || !constant("assets/stream_room.free_head", &head) ||
-        !constant("assets/stream_room.free_next", &next) || !constant("assets/stream_room.free_range", &range))
-        return "the device's images read otherwise";
-    g_free = {static_cast<size_t>(images), static_cast<size_t>(head), static_cast<size_t>(next), static_cast<size_t>(range)};
-    for (int i = 0; i < kHooks; ++i)
-        if (g_api->symbol(str(kTargets[i]), &g_target[i]) != KILN_OK || !g_target[i]) return "a function is missing";
-    // Without these the line in the log doesn't say how full the heap is.
+    // Without these the lines in the log don't say how full the heap is.
     g_heap.known = constant("build/tlsf.heap", &g_heap.heap) && constant("build/tlsf.stats_used", &g_heap.used) &&
                    constant("build/heap.capacity", &g_heap.capacity) && constant("build/heap.name_ptr", &g_heap.name) &&
                    constant("build/heap.name_len", &g_heap.length);
     g_init = gf::preview::rendererInit::tap_entry::observe<&on_renderer_init>(gf::bound(), g_self, 0, 0, "preview/RendererInit.textures");
     return g_init ? nullptr : "the renderer's start can't be watched";
 }
+
+// Everything the larger cache leans on, before the first change. Null: possible.
+const char* missing() {
+    if (const char* why = watch_renderer_start()) return why;
+    if (!stream_rows_wide()) return "the rows for their shapes can't grow";
+    const Layout at;
+    if (!measured("assets/stream_room.places", kStock) || !measured("assets/stream_room.places_at", static_cast<int64_t>(at.places_at)) ||
+        !measured("assets/stream_room.map", static_cast<int64_t>(at.map)) || !measured("assets/stream_room.map_limit", static_cast<int64_t>(at.map_limit)) ||
+        !measured("assets/stream_room.ui_images", kUiImages))
+        return "the cache reads otherwise";
+    int64_t images = 0, head = 0, next = 0, range = 0;
+    if (!constant("assets/stream_room.images", &images) || !constant("assets/stream_room.free_head", &head) ||
+        !constant("assets/stream_room.free_next", &next) || !constant("assets/stream_room.free_range", &range))
+        return "the device's images read otherwise";
+    g_free = {static_cast<size_t>(images), static_cast<size_t>(head), static_cast<size_t>(next), static_cast<size_t>(range)};
+    return nullptr;
+}
 }  // namespace
+
+bool watch_cache() { return Steps{}.hook(kCacheHook); }
+const char* watch_renderer_start() {
+    static const char* const why = start_missing();
+    return why;
+}
+std::string renderer_heap(void* allocator) { return heap_text(g_game.heap(allocator)); }
 
 void install_stream_room() {
     const char* why = missing();

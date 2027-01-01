@@ -4490,11 +4490,84 @@ std::string store_model_mods(std::string_view name) {
     return out;
 }
 
+// ---- the mods that changed the game's files before this start ----
+// What the packages of EML and of Kiln's hosted ShroudForge wrote, from the record kiln-eml or the hosted ShroudForge keeps of its pass.
+// Kiln doesn't serve any of it. It is asked only when the game had no room for a material.
+namespace {
+using Guid = std::array<uint8_t, 16>;
+constexpr uint32_t kMaterialType = 0xaee1894bu;  // keen::RenderMaterialResource
+struct ArchiveWrite {
+    Guid id;  // of a model or a material: one GUID can be both
+    uint32_t type;
+    uint32_t mod;  // in g_archive_mods
+    bool created;
+};
+std::mutex g_archive_mu;
+std::vector<std::string> g_archive_mods;
+std::vector<ArchiveWrite> g_archive_writes;
+
+// kiln-game-value: kept: keen::RenderModel.materials {offset, count} of 20-byte entries, GUID first (docs/re/models.md). Only for a mod's name, every read inside the resource.
+constexpr size_t kModelList = 0x5c, kModelCount = 0x60, kModelEach = 20;
+// The materials a keen::RenderModel names. read(at, out, bytes): out of its `size` bytes.
+template <class Read, class Each>
+void model_materials(size_t size, Read read, Each each) {
+    int32_t rel = 0;
+    uint32_t count = 0;
+    if (size < kModelCount + 4 || !read(kModelList, &rel, sizeof rel) || !read(kModelCount, &count, sizeof count)) return;
+    if (rel <= 0 || static_cast<size_t>(rel) > size - kModelList || count > (size - kModelList - static_cast<size_t>(rel)) / kModelEach) return;
+    for (uint32_t i = 0; i < count; ++i) {
+        Guid id;
+        if (!read(kModelList + static_cast<size_t>(rel) + i * kModelEach, id.data(), id.size())) return;
+        each(id);
+    }
+}
+
+// Of one material: the packages that made a model naming it, the one that made the material, and those that changed it.
+struct ArchiveHit {
+    std::set<std::string> models, made, changed;
+};
+std::map<Guid, ArchiveHit> archive_hits(const std::vector<Guid>& materials) {
+    std::map<Guid, ArchiveHit> hits;
+    const std::lock_guard lock(g_archive_mu);
+    if (g_archive_writes.empty()) return hits;
+    for (const auto& m : materials) hits.try_emplace(m);
+    const uintptr_t S = g_S.load();
+    for (const auto& w : g_archive_writes) {
+        const std::string& mod = g_archive_mods[w.mod];
+        if (w.type == kMaterialType)
+            if (const auto at = hits.find(w.id); at != hits.end()) (w.created ? at->second.made : at->second.changed).insert(mod);
+        if (w.type != kRenderModelType || !w.created) continue;  // a model it only changed may have had this material before
+        Key k{};
+        std::memcpy(k.g, w.id.data(), sizeof k.g);
+        k.type = kRenderModelType;
+        DataSpan data{};
+        const uint32_t handle = S ? game_handle(S, k) : 0;
+        if (!handle || !game_data(S, handle, &data) || !data.data) continue;
+        model_materials(
+            static_cast<size_t>(data.size), [&](size_t at, void* out, size_t n) { return game_copy(out, data.data + at, n); },
+            [&](const Guid& id) {
+                if (const auto at = hits.find(id); at != hits.end()) at->second.models.insert(mod);
+            });
+    }
+    return hits;
+}
+}  // namespace
+
+void KILN_CALL store_resource_source(KilnStr mod, const uint8_t* guid, uint32_t type, uint32_t created) {
+    if (!guid || !mod.len || !mod.ptr || (type != kRenderModelType && type != kMaterialType)) return;
+    try {
+        const std::string_view name(mod.ptr, mod.len);
+        ArchiveWrite w{{}, type, 0, created != 0};
+        std::memcpy(w.id.data(), guid, w.id.size());
+        const std::lock_guard lock(g_archive_mu);
+        if (g_archive_mods.empty() || g_archive_mods.back() != name) g_archive_mods.emplace_back(name);  // package by package
+        w.mod = static_cast<uint32_t>(g_archive_mods.size() - 1);
+        g_archive_writes.push_back(w);
+    } catch (...) {  // a missing name costs only its attribution
+    }
+}
+
 std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 16>>& materials, bool* others) {
-    using Guid = std::array<uint8_t, 16>;
-    constexpr uint32_t kMaterialType = 0xaee1894bu;  // keen::RenderMaterialResource
-    // kiln-game-value: kept: keen::RenderModel.materials {offset, count} of 20-byte entries, GUID first (docs/re/models.md). Only for a mod's name, every read inside the resource.
-    constexpr size_t kList = 0x5c, kCount = 0x60, kEach = 20;
     struct Whose {
         KilnOwner owner;
         std::string mods;  // ", " between them; "": the owner's
@@ -4525,18 +4598,13 @@ std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 
                 if (at == hits.end() || !served(it)) continue;
                 at->second.own.insert(whose(it));
                 at->second.over_game = at->second.over_game || (it.flags & KILN_ASSET_PUT_OVERRIDE);
-            } else if (it.key.type == kRenderModelType && it.size >= kCount + 4) {
-                int32_t rel = 0;
-                uint32_t count = 0;
-                std::memcpy(&rel, it.bytes + kList, 4);
-                std::memcpy(&count, it.bytes + kCount, 4);
-                if (rel <= 0 || static_cast<size_t>(rel) > it.size - kList || count > (it.size - kList - static_cast<size_t>(rel)) / kEach) continue;
-                for (uint32_t i = 0; i < count; ++i) {
-                    Guid id;
-                    std::memcpy(id.data(), it.bytes + kList + static_cast<size_t>(rel) + i * kEach, id.size());
-                    const auto at = hits.find(id);
-                    if (at != hits.end() && served(it)) at->second.models.insert(whose(it));
-                }
+            } else if (it.key.type == kRenderModelType) {
+                model_materials(
+                    it.size, [&](size_t at, void* out, size_t n) { return std::memcpy(out, it.bytes + at, n), true; },
+                    [&](const Guid& id) {
+                        const auto at = hits.find(id);
+                        if (at != hits.end() && served(it)) at->second.models.insert(whose(it));
+                    });
             }
         }
     }
@@ -4556,9 +4624,14 @@ std::set<std::string> store_material_mods(const std::vector<std::array<uint8_t, 
         }
         return named;
     };
+    const auto add = [&](const std::set<std::string>& all) { return mods.insert(all.begin(), all.end()), !all.empty(); };
+    const auto archive = archive_hits(materials);
     for (const auto& [id, hit] : hits) {
-        const bool named = name(hit.models) || name(hit.own);
-        if (!named || hit.own.empty() || hit.over_game) *others = true;
+        const auto at = archive.find(id);
+        const ArchiveHit none, &file = at == archive.end() ? none : at->second;
+        const auto either = [](bool a, bool b) { return a || b; };  // both are asked
+        const bool named = either(name(hit.models), add(file.models)) || either(name(hit.own), add(file.made)) || add(file.changed);
+        if (!named || (hit.own.empty() && file.made.empty()) || hit.over_game) *others = true;
     }
     return mods;
 }

@@ -1371,6 +1371,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         opt.game.vfx += lb.b.reserved;
         opt.capacity.vfx = lb.b.admission;  // the game's own count limit where its code says it (the budget reads the live one)
         opt.capacity.streamed_textures = kiln_assets_stream_textures(g_api, opt.capacity.streamed_textures);
+        opt.capacity.materials = kiln_assets_materials(g_api, 1, opt.capacity.materials);  // 1, 6: the renderer's numbers of Pbr and Grid
+        opt.capacity.grid_materials = kiln_assets_materials(g_api, 6, opt.capacity.grid_materials);
         opt.game_has_material = [](const kvb::Guid& g) { return g_game_materials.count(g) != 0; };
         // Collect pre-existing raw keen::VfxMeshResource layers from kiln.assets in loader order so cooked blocks and
         // raw mesh mods share one exact mesh-byte accounting and trigger mesh room extension before refusal.
@@ -2068,6 +2070,8 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named, b
     const mesh_room::ActiveState ms = mesh_room::active_state();
     opt.capacity.mesh_bytes = ms.committed_capacity;
     opt.capacity.streamed_textures = kiln_assets_stream_textures(g_api, opt.capacity.streamed_textures);
+    opt.capacity.materials = kiln_assets_materials(g_api, 1, opt.capacity.materials);  // 1, 6: the renderer's numbers of Pbr and Grid
+    opt.capacity.grid_materials = kiln_assets_materials(g_api, 6, opt.capacity.grid_materials);
     std::string late_mesh_note;
     opt.request_mesh_bytes = [ms, allow_next_start, &late_mesh_note](uint64_t total_mesh_bytes, uint64_t added_mesh_bytes,
                                                                      const std::string& mod_id) -> uint64_t {
