@@ -138,7 +138,7 @@ with a reason in the log, and its models keep their resting shape.
   - **Block header (12 bytes):** `char[4] "KRG1"`, `u16 version` (1), `u16 spring_solver_version` (1), `u32 payload_length` (to
     the exact end of the file).
   - **Set header (16 bytes):** `u16 body_count` (`1` or `2`; the `KST1`'s when there is one), `u16` 0, `u32 flags` (bit 0
-    `HasRests`: set without a `KST1`, clear with one), `u32 route_count` (0..16384; 0 with a `KST1`), `u32` 0.
+    `HasRests`: set without a `KST1`, clear with one; bit 1 `FollowsSprings`, since 1.1.2), `u32 route_count` (0..16384; 0 with a `KST1`), `u32` 0.
   - **Bone flags (`own` bytes, then zeros up to a multiple of 4):** bit 0 the bone follows the body's proportions, bit 1 a
     character can adjust it.
   - **With `HasRests`:** the bind pose, then with two bodies the female rest, both `own * 28` bytes as in `KST1`. Body 0's rest is
@@ -165,6 +165,11 @@ with a reason in the log, and its models keep their resting shape.
 
     The frame turns the axes of the spring's anchor, which is the bone's parent, at the bind pose into the character's upright ones.
   - **Routes (`route_count * 32` bytes):** as in `KST1`, in ascending order of `source_guid`.
+  - **With `FollowsSprings`:** `u16 length` (not 0) and the full name of the set of another mod whose strength and tuning the
+    springs take over, `<mod id>:<set>` in UTF-8, then zeros to a multiple of 4. The managed side does the following
+    (`SpringStrengths.cs`); native only checks the field. It is in the file for a set that only `assets/cook.json` names.
+
+A Kiln before 1.1.2 refuses a file with `FollowsSprings`, as it refuses the block. Without the field a file is byte for byte what it was.
 
 A Kiln before 33.46 looks only for a `KST1` behind the names. It takes a file with a `KRG1` alone as a plain set without routes,
 and refuses the strands of a file with both. In either case the resting models are drawn.
@@ -236,7 +241,14 @@ Since 0.2.0-dev.33.46 (mod API 0.2.86). `spring_motion_core.h` (`ksp`) has the m
   until the pull has used up the push it came with.
 - **Drawn:** the offset on the bone's place; `tilt` by the part of it square to the bone, whose direction is the one to its child
   bones, or its Y axis when it has none; `squash` times the centimetres up or down on the axis nearest the character's up, the
-  other two so that the volume stays. The player's strength multiplies all three, and the bone still keeps its limits.
+  other two so that the volume stays. The strength multiplies all three, and the bone still keeps its limits.
+- **Strength and tuning** (`kop::Table`: per owner, for a set or one joint of it; the tuning since 1.1.2, `set_spring_tuning`). Each
+  factor multiplies the cooked setting, the player's strength, the set's and the bone's multiply each other, and the product is
+  clamped to the setting's cooked range, so a step never gets a number the file could not hold. The limits are not tuned. A change
+  takes over in 0.15 s (`kEases`, `Motion::settle`): the factors go to the new ones in a straight line, the mass keeps its place and
+  its speed, and each frame is still the exact solution with the factors of that frame. So the bone neither jumps nor gets a push.
+  Before 1.1.2 a changed strength took over within one frame. At strength 0 the bone goes to its rest in that time and then costs
+  what it did before. A motion that starts from rest has the new factors at once.
 - **From rest, without a kick:** another body, file, base pose or world, a teleport, more than 3 m or 60 m/s in a frame, a pause
   over 0.25 s, strength 0 before, and a figure's clock going back. A change of the shape or the proportions moves `P` and is no
   movement: the swing goes on as it was. So does a change of the character's height.

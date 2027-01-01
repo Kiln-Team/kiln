@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_springs_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 168 "docs/kiln/modding/springs.md"
+#line 169 "docs/kiln/modding/springs.md"
 // 0.6 is a short ear, 1 the one you made, 1.8 a long one
 private static void SetEars(float length)
 {
@@ -29,7 +29,7 @@ namespace DocSnippets.docs_modding_springs_2
     {
         public async Task Run()
         {
-#line 260 "docs/kiln/modding/springs.md"
+#line 261 "docs/kiln/modding/springs.md"
 _ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 switches them off
 #line default
         }
@@ -38,11 +38,44 @@ _ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 sw
 
 namespace DocSnippets.docs_modding_springs_3
 {
+#line 275 "docs/kiln/modding/springs.md"
+public sealed class SpringSettings
+{
+    [Comment("How stiff the ears are. 1: as they were made. Higher: smaller, quicker swings."), Range(0.25, 4, 0.05)]
+    public float Springiness { get; set; } = 1;
+
+    [Comment("How much the ears bounce. 1: as they were made. Higher: they swing on for longer."), Range(0.25, 4, 0.05)]
+    public float Bounce { get; set; } = 1;
+}
+
+public sealed class ElfEars : Mod
+{
+    private ModConfig<SpringSettings> _settings = null!;
+
+    public override void OnLoad()
+    {
+        if (!Client.IsClient) return;                                      // a dedicated server draws nothing
+        _settings = Config.Register<SpringSettings>(ConfigKind.Client);    // Kiln makes the sliders and the file
+        _settings.Changed += _ => Tune();                                  // while the player drags
+        Tune();                                                            // what they chose last time
+    }
+
+    private void Tune() => CharacterBones.SetSpringTuning("ear-bones", new SpringTuning
+    {
+        Stiffness = _settings.Value.Springiness,
+        Damping = 1 / _settings.Value.Bounce,                              // less damping is more bounce
+    });
+}
+#line default
+}
+
+namespace DocSnippets.docs_modding_springs_4
+{
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 293 "docs/kiln/modding/springs.md"
+#line 402 "docs/kiln/modding/springs.md"
 Blocks.Define("ear-bones", new BoneSetBlock
 {
     Name = "Elf Ears", Model = "models/elf_ears.glb",

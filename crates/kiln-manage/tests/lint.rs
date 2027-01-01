@@ -2624,7 +2624,7 @@ fn springs_guide_examples_pass() {
         };
         assert_eq!(refuses(&lint_as(&dir, &format!("f{i}/{name}"), &text), &[]), Vec::<String>::new(), "fence {i}: {fence}");
     }
-    assert_eq!((files, springs), (1, 1), "the examples this test looks for");
+    assert_eq!((files, springs), (2, 1), "the examples this test looks for");
     // the first example as the whole mod it tells the reader to make: only then two blocks of one name show (KL305)
     let fence = |key: &str| doc.split("```json\n").skip(1).map(|s| s.split("```").next().unwrap()).find(|f| f.contains(key)).unwrap_or_else(|| panic!("no example with {key}"));
     let said = |name: &str, blocks: &str, least: &[Severity]| -> Vec<String> {
