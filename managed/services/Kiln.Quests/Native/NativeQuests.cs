@@ -352,6 +352,7 @@ public static partial class NativeQuests
         Waiting.Clear();
         WaitingForPlayer.Clear();
         Unlocking.Clear();
+        Unanswered.Clear();
         QuietUntil.Clear();
         _placedThisWorld = false;
         Dialogues.ClearBindings();
@@ -686,9 +687,10 @@ public static partial class NativeQuests
     private static bool _waitHooked, _placedThisWorld;
 
     // NPCs need the world's data (who was placed, where) and the world's entities (who is there). A dedicated server has both when it
-    // starts. A hosted world starts about 10 s before the game loads it, and has its entities when its player arrives: checked any
-    // earlier, an NPC that is there looks gone (seen as "was placed once in this world and is gone" in every later world of a
-    // process, with the Warden standing there and never bound to his entity).
+    // starts (whether a roster NPC is locked it does not know yet: PlaceNpc waits for that, see Unanswered). A hosted world starts
+    // about 10 s before the game loads it, and has its entities when its player arrives: checked any earlier, an NPC that is there
+    // looks gone (seen as "was placed once in this world and is gone" in every later world of a process, with the Warden standing
+    // there and never bound to his entity).
     private static void PlaceWhenReady()
     {
         if (_placedThisWorld || !Lifecycle.IsServerRunning || !Saves.WorldDataReady) return;
@@ -730,7 +732,49 @@ public static partial class NativeQuests
         }
     }
 
-    private static void PlaceNpc(NativeNpcInfo n)
+    // The game's NPC registry says who is locked only once the world runs, and a dedicated server places its NPCs before that.
+    // "Not known" is not "unlocked": an NPC spawned then is removed by the game a second later if it turns out to be locked.
+    private static readonly List<(NativeNpcInfo Npc, int Ticks)> Unanswered = [];
+    private const int RosterWaitTicks = 300;  // of a running world
+
+    private static bool WorldRuns => Knowledge.Status is not { Changes: true, Applying: false };
+
+    // False while the roster cannot say whether the game would remove this NPC. The catalog lists every roster NPC.
+    private static bool RosterAnswers(NativeNpcInfo n, IReadOnlyList<KnowledgeNpc> all, out KnowledgeNpc? entry)
+    {
+        entry = all.FirstOrDefault(r => r.NpcId == NativeIds.Fnv(n.Guid));
+        if (entry is null) return all.Count > 0;
+        return entry.Unlock.Id == 0 || WorldRuns && entry.Unlocked is not null;
+    }
+
+    private static void WaitForRoster(NativeNpcInfo n)
+    {
+        if (Unanswered.Exists(w => w.Npc.FullId == n.FullId)) return;
+        Unanswered.Add((n, 0));
+        _pump ??= ServiceTick.Add("native quests", Pump);
+        QuestsInternals.Info($"native: NPC {n.FullId} is placed once the game's NPC roster says whether it is locked");
+    }
+
+    private static void AskRosterAgain()
+    {
+        if (Unanswered.Count == 0 || !Saves.WorldDataReady || !WorldRuns) return;
+        var all = Knowledge.Npcs;
+        for (var i = 0; i < Unanswered.Count; i++)
+        {
+            var (n, ticks) = Unanswered[i];
+            var answers = RosterAnswers(n, all, out _);
+            if (!answers && ticks < RosterWaitTicks)
+            {
+                Unanswered[i] = (n, ticks + 1);
+                continue;
+            }
+            Unanswered.RemoveAt(i--);
+            if (!answers) QuestsInternals.Warn($"native: NPC {n.FullId}: the roster does not say whether it is locked; placing it anyway");
+            PlaceNpc(n, anyway: true);
+        }
+    }
+
+    private static void PlaceNpc(NativeNpcInfo n, bool anyway = false)
     {
         var existing = Spawn.Find(n.Guid);
         if (existing.Count > 0)
@@ -748,7 +792,11 @@ public static partial class NativeQuests
         // The game destroys a roster NPC whose unlock does not hold (unique_npc_spawns, docs/re/creatures.md 7.6). A game NPC
         // placed as a giver gets its unlock, unless "unlock": false; a clone waits for its own knowledge
         // unless "unlock": true.
-        var roster = Knowledge.Npcs.FirstOrDefault(r => r.NpcId == NativeIds.Fnv(n.Guid));
+        if (!RosterAnswers(n, Knowledge.Npcs, out var roster) && !anyway)
+        {
+            WaitForRoster(n);
+            return;
+        }
         if (roster is { Unlocked: false } && roster.Unlock.Id != 0)
         {
             if (p.Unlock ?? !n.IsClone)
@@ -795,6 +843,7 @@ public static partial class NativeQuests
 
     private static void Pump(in TickInfo tick)
     {
+        AskRosterAgain();
         for (var i = Unlocking.Count - 1; i >= 0; i--)
         {
             var (n, ticks) = Unlocking[i];
