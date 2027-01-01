@@ -154,6 +154,7 @@ Kiln.BoneSetInfo.AdjustableBones.get -> System.Collections.Generic.IReadOnlyList
 Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.BoneSetInfo.DisplayName.get -> string!
 Kiln.BoneSetInfo.FemaleSprings.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpringInfo!>!
+Kiln.BoneSetInfo.FollowSprings.get -> string?
 Kiln.BoneSetInfo.FollowingBones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 Kiln.BoneSetInfo.Mod.get -> string!
@@ -922,6 +923,24 @@ Kiln.SpringInfo.Squash.get -> double
 Kiln.SpringInfo.Stiffness.get -> double
 Kiln.SpringInfo.Tilt.get -> double
 Kiln.SpringInfo.Wind.get -> double
+Kiln.SpringTuning
+Kiln.SpringTuning.<Clone>$() -> Kiln.SpringTuning!
+Kiln.SpringTuning.Damping.get -> float
+Kiln.SpringTuning.Damping.init -> void
+Kiln.SpringTuning.Equals(Kiln.SpringTuning? other) -> bool
+Kiln.SpringTuning.GravityScale.get -> float
+Kiln.SpringTuning.GravityScale.init -> void
+Kiln.SpringTuning.Inertia.get -> float
+Kiln.SpringTuning.Inertia.init -> void
+Kiln.SpringTuning.SpringTuning() -> void
+Kiln.SpringTuning.Squash.get -> float
+Kiln.SpringTuning.Squash.init -> void
+Kiln.SpringTuning.Stiffness.get -> float
+Kiln.SpringTuning.Stiffness.init -> void
+Kiln.SpringTuning.Strength.get -> float
+Kiln.SpringTuning.Strength.init -> void
+Kiln.SpringTuning.Tilt.get -> float
+Kiln.SpringTuning.Tilt.init -> void
 Kiln.StrandInfo
 Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
 Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
@@ -1208,6 +1227,9 @@ override Kiln.SpringInertia.GetHashCode() -> int
 override Kiln.SpringInfo.Equals(object? obj) -> bool
 override Kiln.SpringInfo.GetHashCode() -> int
 override Kiln.SpringInfo.ToString() -> string!
+override Kiln.SpringTuning.Equals(object? obj) -> bool
+override Kiln.SpringTuning.GetHashCode() -> int
+override Kiln.SpringTuning.ToString() -> string!
 override Kiln.StrandInfo.Equals(object? obj) -> bool
 override Kiln.StrandInfo.GetHashCode() -> int
 override Kiln.StrandInfo.ToString() -> string!
@@ -1278,9 +1300,11 @@ static Kiln.CharacterBody.Reset(Kiln.EntityId character) -> bool
 static Kiln.CharacterBody.Set(Kiln.EntityId character, Kiln.BodyShape! shape) -> bool
 static Kiln.CharacterBones.Clear(Kiln.EntityId character, string! bone) -> bool
 static Kiln.CharacterBones.ClearAll(Kiln.EntityId character) -> void
+static Kiln.CharacterBones.ClearSpringTuning(string! set, string? bone = null) -> void
 static Kiln.CharacterBones.Clips.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneClipInfo!>!
 static Kiln.CharacterBones.Drawn(Kiln.EntityId character, string! bone) -> Kiln.DrawnBone?
 static Kiln.CharacterBones.GetSpringStrength(string! set) -> float
+static Kiln.CharacterBones.GetSpringTuning(string! set, string? bone = null) -> Kiln.SpringTuning!
 static Kiln.CharacterBones.Of(Kiln.EntityId character, string! bone) -> System.Collections.Generic.IReadOnlyList<(string! Mod, Kiln.BoneTurn! Turn)>!
 static Kiln.CharacterBones.Play(Kiln.EntityId character, string! clip, Kiln.BonePlayOptions? options = null) -> bool
 static Kiln.CharacterBones.PlayerSpringStrength.get -> float
@@ -1289,6 +1313,7 @@ static Kiln.CharacterBones.Playing(Kiln.EntityId character) -> System.Collection
 static Kiln.CharacterBones.Set(Kiln.EntityId character, string! bone, Kiln.BoneTurn! turn) -> bool
 static Kiln.CharacterBones.SetPlace(Kiln.EntityId character, string! clip, float place) -> bool
 static Kiln.CharacterBones.SetSpringStrength(string! set, float strength) -> bool
+static Kiln.CharacterBones.SetSpringTuning(string! set, Kiln.SpringTuning! tuning, string? bone = null) -> bool
 static Kiln.CharacterBones.Sets.get -> System.Collections.Generic.IReadOnlyList<Kiln.BoneSetInfo!>!
 static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
 static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
@@ -1468,6 +1493,8 @@ static Kiln.SpringInertia.operator !=(Kiln.SpringInertia left, Kiln.SpringInerti
 static Kiln.SpringInertia.operator ==(Kiln.SpringInertia left, Kiln.SpringInertia right) -> bool
 static Kiln.SpringInfo.operator !=(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
 static Kiln.SpringInfo.operator ==(Kiln.SpringInfo? left, Kiln.SpringInfo? right) -> bool
+static Kiln.SpringTuning.operator !=(Kiln.SpringTuning? left, Kiln.SpringTuning? right) -> bool
+static Kiln.SpringTuning.operator ==(Kiln.SpringTuning? left, Kiln.SpringTuning? right) -> bool
 static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 static Kiln.SwingingLine.operator !=(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool

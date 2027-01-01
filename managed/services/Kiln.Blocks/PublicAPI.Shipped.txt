@@ -1150,6 +1150,8 @@ Kiln.BoneSetBlock.Female.get -> Kiln.BoneSetFemaleBlock?
 Kiln.BoneSetBlock.Female.init -> void
 Kiln.BoneSetBlock.FollowProportions.get -> bool
 Kiln.BoneSetBlock.FollowProportions.init -> void
+Kiln.BoneSetBlock.FollowSprings.get -> string?
+Kiln.BoneSetBlock.FollowSprings.init -> void
 Kiln.BoneSetBlock.Model.get -> string!
 Kiln.BoneSetBlock.Model.init -> void
 Kiln.BoneSetBlock.Name.get -> string?
@@ -7766,6 +7768,8 @@ Kiln.VfxBlock.Equals(Kiln.VfxBlock? other) -> bool
 Kiln.VfxBlock.GameSpriteModule.init -> void
 Kiln.VfxBlock.Light.get -> Kiln.LightBlock?
 Kiln.VfxBlock.Light.init -> void
+Kiln.VfxBlock.Load.get -> Kiln.VfxLoad?
+Kiln.VfxBlock.Load.init -> void
 Kiln.VfxBlock.Particles.get -> System.Collections.Generic.IReadOnlyList<Kiln.ParticleBlock!>?
 Kiln.VfxBlock.Particles.init -> void
 Kiln.VfxBlock.Sound.get -> string?
@@ -7779,6 +7783,10 @@ Kiln.VfxBlockStatus
 Kiln.VfxBlockStatus.NotHere = 2 -> Kiln.VfxBlockStatus
 Kiln.VfxBlockStatus.Pending = 1 -> Kiln.VfxBlockStatus
 Kiln.VfxBlockStatus.Registered = 0 -> Kiln.VfxBlockStatus
+Kiln.VfxLoad
+Kiln.VfxLoad.Auto = 0 -> Kiln.VfxLoad
+Kiln.VfxLoad.Play = 2 -> Kiln.VfxLoad
+Kiln.VfxLoad.Start = 1 -> Kiln.VfxLoad
 Kiln.VfxParameterBlock
 Kiln.VfxRange
 Kiln.VfxRange.Deconstruct(out float Min, out float Max) -> void

@@ -362,6 +362,23 @@ Kiln.VfxLayout.Parameters.get -> System.Collections.Generic.IReadOnlyList<Kiln.V
 Kiln.VfxLayout.SizeParameter.get -> Kiln.VfxParameterInfo?
 Kiln.VfxLayout.TintParameter.get -> Kiln.VfxParameterInfo?
 Kiln.VfxLayout.Vfx.get -> System.Guid
+Kiln.VfxLoadInfo
+Kiln.VfxLoadInfo.Equals(Kiln.VfxLoadInfo other) -> bool
+Kiln.VfxLoadInfo.Held.get -> bool
+Kiln.VfxLoadInfo.Held.init -> void
+Kiln.VfxLoadInfo.PictureBytes.get -> long?
+Kiln.VfxLoadInfo.PictureBytes.init -> void
+Kiln.VfxLoadInfo.Pictures.get -> int?
+Kiln.VfxLoadInfo.Pictures.init -> void
+Kiln.VfxLoadInfo.PreparedSeconds.get -> float
+Kiln.VfxLoadInfo.PreparedSeconds.init -> void
+Kiln.VfxLoadInfo.State.get -> Kiln.VfxLoadState
+Kiln.VfxLoadInfo.State.init -> void
+Kiln.VfxLoadInfo.VfxLoadInfo() -> void
+Kiln.VfxLoadState
+Kiln.VfxLoadState.Loaded = 2 -> Kiln.VfxLoadState
+Kiln.VfxLoadState.Loading = 1 -> Kiln.VfxLoadState
+Kiln.VfxLoadState.Unloaded = 0 -> Kiln.VfxLoadState
 Kiln.VfxMoveResult
 Kiln.VfxMoveResult.Attached = 3 -> Kiln.VfxMoveResult
 Kiln.VfxMoveResult.Invalid = 4 -> Kiln.VfxMoveResult
@@ -421,6 +438,23 @@ Kiln.VfxParams.TryGet(string! name, out bool value) -> bool
 Kiln.VfxParams.TryGet(string! name, out float value) -> bool
 Kiln.VfxParams.TryGet(string! name, out int value) -> bool
 Kiln.VfxParams.VfxParams() -> void
+Kiln.VfxPictureUse
+Kiln.VfxPictureUse.Equals(Kiln.VfxPictureUse other) -> bool
+Kiln.VfxPictureUse.FreeBytes.get -> long
+Kiln.VfxPictureUse.FreeBytes.init -> void
+Kiln.VfxPictureUse.HeldBytes.get -> long
+Kiln.VfxPictureUse.HeldBytes.init -> void
+Kiln.VfxPictureUse.ModBytes.get -> long
+Kiln.VfxPictureUse.ModBytes.init -> void
+Kiln.VfxPictureUse.PoolBytes.get -> long
+Kiln.VfxPictureUse.PoolBytes.init -> void
+Kiln.VfxPictureUse.Slots.get -> int
+Kiln.VfxPictureUse.Slots.init -> void
+Kiln.VfxPictureUse.SlotsUsed.get -> int
+Kiln.VfxPictureUse.SlotsUsed.init -> void
+Kiln.VfxPictureUse.TakesTurns.get -> bool
+Kiln.VfxPictureUse.TakesTurns.init -> void
+Kiln.VfxPictureUse.VfxPictureUse() -> void
 Kiln.VfxPoolUse
 Kiln.VfxPoolUse.Deconstruct(out int Running, out int Max, out int Peak) -> void
 Kiln.VfxPoolUse.Equals(Kiln.VfxPoolUse other) -> bool
@@ -483,6 +517,8 @@ Kiln.VfxUsage.Effects.init -> void
 Kiln.VfxUsage.Equals(Kiln.VfxUsage other) -> bool
 Kiln.VfxUsage.Instances.get -> Kiln.VfxPoolUse
 Kiln.VfxUsage.Instances.init -> void
+Kiln.VfxUsage.Pictures.get -> Kiln.VfxPictureUse?
+Kiln.VfxUsage.Pictures.init -> void
 Kiln.VfxUsage.Simulating.get -> Kiln.VfxPoolUse
 Kiln.VfxUsage.Simulating.init -> void
 Kiln.VfxUsage.VfxUsage() -> void
@@ -537,9 +573,11 @@ override Kiln.VfxInfo.Equals(object? obj) -> bool
 override Kiln.VfxInfo.GetHashCode() -> int
 override Kiln.VfxInfo.ToString() -> string!
 override Kiln.VfxLayout.ToString() -> string!
+override Kiln.VfxLoadInfo.GetHashCode() -> int
 override Kiln.VfxParameterInfo.Equals(object? obj) -> bool
 override Kiln.VfxParameterInfo.GetHashCode() -> int
 override Kiln.VfxParameterInfo.ToString() -> string!
+override Kiln.VfxPictureUse.GetHashCode() -> int
 override Kiln.VfxPoolUse.GetHashCode() -> int
 override Kiln.VfxStatus.Equals(object? obj) -> bool
 override Kiln.VfxStatus.GetHashCode() -> int
@@ -608,6 +646,7 @@ static Kiln.Vfx.IsKnown(Kiln.VfxId vfx) -> bool
 static Kiln.Vfx.IsPlaying(Kiln.VfxHandle h) -> bool
 static Kiln.Vfx.IsPreloaded(Kiln.VfxId vfx) -> bool
 static Kiln.Vfx.Layout(Kiln.VfxId vfx) -> Kiln.VfxLayout?
+static Kiln.Vfx.LoadInfo(Kiln.VfxId vfx) -> Kiln.VfxLoadInfo?
 static Kiln.Vfx.Move(Kiln.VfxHandle h, Kiln.WorldPosition to, System.Numerics.Quaternion? rotation = null) -> Kiln.VfxMoveResult
 static Kiln.Vfx.MoveAvailable.get -> bool
 static Kiln.Vfx.ParametersOf(Kiln.VfxHandle h) -> uint[]?
@@ -615,6 +654,7 @@ static Kiln.Vfx.PlayAt(Kiln.VfxId vfx, Kiln.WorldPosition at, System.Numerics.Qu
 static Kiln.Vfx.PlayFor(Kiln.EntityId player, Kiln.VfxId vfx, Kiln.WorldPosition at, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null) -> Kiln.VfxHandle
 static Kiln.Vfx.PlayOn(Kiln.VfxId vfx, Kiln.EntityId entity, Kiln.Slot slot = Kiln.Slot.Root, Kiln.Offset offset = default(Kiln.Offset), Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
 static Kiln.Vfx.Preload(Kiln.VfxId vfx) -> void
+static Kiln.Vfx.Prepare(Kiln.VfxId vfx, float seconds = 30) -> bool
 static Kiln.Vfx.ResourceBudget.get -> Kiln.CapacityQueryResult!
 static Kiln.Vfx.ScreenSlotOf(Kiln.EntityId body, Kiln.Slot slot, out Kiln.ScreenSlotState state, System.Numerics.Vector3 offset = default(System.Numerics.Vector3)) -> Kiln.ScreenSlot?
 static Kiln.Vfx.Set(Kiln.VfxHandle h, string! parameter, Kiln.Color value) -> void
@@ -667,8 +707,12 @@ static Kiln.VfxId.operator !=(Kiln.VfxId left, Kiln.VfxId right) -> bool
 static Kiln.VfxId.operator ==(Kiln.VfxId left, Kiln.VfxId right) -> bool
 static Kiln.VfxInfo.operator !=(Kiln.VfxInfo? left, Kiln.VfxInfo? right) -> bool
 static Kiln.VfxInfo.operator ==(Kiln.VfxInfo? left, Kiln.VfxInfo? right) -> bool
+static Kiln.VfxLoadInfo.operator !=(Kiln.VfxLoadInfo left, Kiln.VfxLoadInfo right) -> bool
+static Kiln.VfxLoadInfo.operator ==(Kiln.VfxLoadInfo left, Kiln.VfxLoadInfo right) -> bool
 static Kiln.VfxParameterInfo.operator !=(Kiln.VfxParameterInfo? left, Kiln.VfxParameterInfo? right) -> bool
 static Kiln.VfxParameterInfo.operator ==(Kiln.VfxParameterInfo? left, Kiln.VfxParameterInfo? right) -> bool
+static Kiln.VfxPictureUse.operator !=(Kiln.VfxPictureUse left, Kiln.VfxPictureUse right) -> bool
+static Kiln.VfxPictureUse.operator ==(Kiln.VfxPictureUse left, Kiln.VfxPictureUse right) -> bool
 static Kiln.VfxPoolUse.operator !=(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool
 static Kiln.VfxPoolUse.operator ==(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool
 static Kiln.VfxStatus.operator !=(Kiln.VfxStatus? left, Kiln.VfxStatus? right) -> bool
@@ -694,6 +738,10 @@ virtual Kiln.ScreenEffect.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override Kiln.VfxDrawDistance.ToString() -> string
 ~override Kiln.VfxHandle.Equals(object obj) -> bool
 ~override Kiln.VfxId.Equals(object obj) -> bool
+~override Kiln.VfxLoadInfo.Equals(object obj) -> bool
+~override Kiln.VfxLoadInfo.ToString() -> string
+~override Kiln.VfxPictureUse.Equals(object obj) -> bool
+~override Kiln.VfxPictureUse.ToString() -> string
 ~override Kiln.VfxPoolUse.Equals(object obj) -> bool
 ~override Kiln.VfxPoolUse.ToString() -> string
 ~override Kiln.VfxUsage.Equals(object obj) -> bool
