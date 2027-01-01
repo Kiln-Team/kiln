@@ -132,15 +132,15 @@ test("Switch off for a selection, with Undo; Escape clears it", async ({ page })
 test("keyboard only: Tab to a box, Space selects it, Shift+Space a range, Ctrl+A every row shown, Escape none", async ({ page }) => {
   await desktop(page);
   await kind(page, "Kiln");
-  // from the Kind field, Tab until a row's box has the focus
+  // from the Kind field, Tab until a row's box has the focus (a press each 50 ms: at one a second a busy machine ran out of time)
   await page.getByRole("combobox", { name: "Kind" }).focus();
   const onBox = () => page.evaluate(() => document.activeElement?.getAttribute("role") === "checkbox" ? document.activeElement.getAttribute("aria-label") : null);
-  await expect.poll(async () => { if (await onBox()) return onBox(); await page.keyboard.press("Tab"); return onBox(); }, { timeout: 15_000 }).toBe("Select Big Stacks");
+  await expect.poll(async () => { if (await onBox()) return onBox(); await page.keyboard.press("Tab"); return onBox(); }, { timeout: 15_000, intervals: [50] }).toBe("Select Big Stacks");
   await page.keyboard.press("Space");
   await expect.poll(() => checked(page)).toEqual(["Big Stacks"]);
   // to the next row's box (switch, More), Shift+Space: the range
-  await expect.poll(async () => { await page.keyboard.press("Tab"); return onBox(); }, { timeout: 15_000 }).toBe("Select More Hotbars");
-  await expect.poll(async () => { if ((await onBox()) === "Select New Items") return onBox(); await page.keyboard.press("Tab"); return onBox(); }, { timeout: 15_000 }).toBe("Select New Items");
+  await expect.poll(async () => { await page.keyboard.press("Tab"); return onBox(); }, { timeout: 15_000, intervals: [50] }).toBe("Select More Hotbars");
+  await expect.poll(async () => { if ((await onBox()) === "Select New Items") return onBox(); await page.keyboard.press("Tab"); return onBox(); }, { timeout: 15_000, intervals: [50] }).toBe("Select New Items");
   await page.keyboard.press("Shift+Space");
   await expect.poll(() => checked(page)).toEqual(kilnNames);
   await page.keyboard.press("Control+a");
