@@ -134,7 +134,8 @@ public sealed class WorldSavedEvent : KilnEvent
 
 /// <summary>Posted once on the server tick thread when Kiln can no longer safely write this world's save.
 /// A single failed write that the game can retry does not raise this event. Read <see cref="Saves.SavingStopped"/>
-/// for a stop that happened before your mod loaded.</summary>
+/// for a stop that happened before your mod loaded, and to see whether it still holds: a save that took longer than three
+/// minutes raises this event and can be finished after all. No event says so, and a later stop raises this one again.</summary>
 public sealed class WorldSavingStoppedEvent : KilnEvent
 {
     internal WorldSavingStoppedEvent(DateTimeOffset since, string reason)
@@ -334,8 +335,9 @@ public static class Saves
     /// <summary>Last save, interval, counters; null when unavailable.</summary>
     public static SaveStatus? Status => SavesRuntime.Ensure() ? SavesRuntime.ReadStatus() : null;
 
-    /// <summary>The first permanent stop of world saving in this session, or null while no stop is known.
-    /// The last successful world file remains on disk. Further changes to the world will be lost.</summary>
+    /// <summary>The stop of world saving that holds now, or null while no stop is known.
+    /// The last successful world file remains on disk. Further changes to the world will be lost. A stop lasts until the
+    /// world closes, except for a save that took longer than three minutes: once that one is finished, this is null again.</summary>
     public static WorldSavingStoppedEvent? SavingStopped => SavesRuntime.SavingStopped;
 
     /// <summary>The player-storage persistence degradation reason, or null. A failed pending write or a bounded stage
