@@ -69,9 +69,10 @@ internal static class FolderPicker
     };
     internal static Func<bool> HasFocus = UrlOpener.GameHasFocus;
 
-    /// <summary>The picker itself: (initialPath) to the answer. Null: no picker can be shown. The real one is
-    /// <see cref="ShowWithSystemDialog"/>; tests fake this.</summary>
-    internal static Func<string?, Task<FolderPickResult>>? Show;
+    /// <summary>The picker itself: (initialPath) to the answer. The system dialog by default
+    /// (<see cref="ShowWithSystemDialog"/>, as UrlOpener's Launch is ShellOpen — the real implementation lives in this
+    /// assembly); tests fake this, and an explicit null (a fake's "no picker") answers Unavailable.</summary>
+    internal static Func<string?, Task<FolderPickResult>>? Show = ShowWithSystemDialog;
     internal static Action<string> Warn = static text =>
     {
         try { Backend.Current.Log(0, LogLevel.Warn, text); }
@@ -98,7 +99,7 @@ internal static class FolderPicker
             catch (Exception e) when (e is InvalidOperationException or TypeLoadException) { return false; }
         };
         HasFocus = UrlOpener.GameHasFocus;
-        Show = null;
+        Show = ShowWithSystemDialog;
     }
 
     public static async Task<FolderPickResult> Open(string? initialPath)
