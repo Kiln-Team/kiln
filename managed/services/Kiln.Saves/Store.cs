@@ -94,9 +94,9 @@ internal sealed unsafe partial class WorldStore
     internal bool RetryLoad()
     {
         if (_deferred is not { } d || !Writer.Idle) return false;
-        var meanwhile = ModValuesInMemory();  // stored while the data was unavailable: the load replaces it
+        HoldForRetry();  // stored while the data was unavailable: the load replaces it
         Load(d.Revision, d.Unix);
-        WarnDropped(meanwhile.Select(v => (v, "this world's mod data could not be read yet")));
+        SettleEarly(idless: false);
         if (_deferred != null) return false;
         if (_matching)
         {
@@ -198,7 +198,9 @@ internal sealed unsafe partial class WorldStore
     public void OnWorldLoaded(string? id, uint revision, uint unix, bool newWorld)
     {
         // no world open and none loaded without an id: what is in memory was stored before this load (Early.cs)
-        if (WorldId == null && ProvisionalWorld == Guid.Empty) HoldEarly(newWorld && revision == 0 && unix == 0);
+        if (WorldId == null && ProvisionalWorld == Guid.Empty) HoldEarly(id == null || (newWorld && revision == 0 && unix == 0));
+        else _takesEarly = false;
+        _hadWorld = true;
         _closed = false;
         EnsureOpen();
         _libraryNewWorld = newWorld && revision == 0 && unix == 0 && _loadedRevision == 0
@@ -209,7 +211,6 @@ internal sealed unsafe partial class WorldStore
             _deferred = null;
             if (WorldId == null && ProvisionalWorld == Guid.Empty) ProvisionalWorld = Guid.NewGuid();
             SettleEarly(idless: true);
-            _hadWorld = true;
             GateRecords.Read(0);
             Entities.StartMatching();
             Instances.StartMatching();
@@ -279,7 +280,7 @@ internal sealed unsafe partial class WorldStore
         _loadedRevision = _loadedUnix = 0;
         _deferred = null;
         _matching = false;
-        _early = null;
+        ForgetEarly();
         NewSession();
         _opened = false;
         _closed = true;

@@ -148,7 +148,8 @@ data (objects are serialized when the mod unloads and read into the new instance
   writer has written everything it was handed, and while it writes nothing; they wait for that at most 10 s, so a disk
   that never answers cannot hold the server for good. A load that cannot read then is **deferred**: the world's mod
   data is unavailable as a hosted world's is before its load (`Saves.WorldDataReady` false, the data stores empty, what
-  is written to them is dropped, with a warning, instance data throws `KilnUnavailableException`), nothing is staged or confirmed over it (that
+  is written to them is dropped, with one warning for each mod, except in a new world that
+  [takes early data](#data-stored-before-the-world-is-open), instance data throws `KilnUnavailableException`), nothing is staged or confirmed over it (that
   save's world file gets no generation of its own; loading it later takes the newest one on disk, the data this world
   had), and it is read at the first pump (about once a second) after the writer is done; `WorldLoadedEvent` waits for
   that, and so do character sessions (carried progress imports and player storage restores). A backup fails if the writer is still busy, the latest staging failed or no usable manifest matches
@@ -1503,10 +1504,11 @@ A brand-new world has no id yet when a dedicated server's mods load, so what the
 - it was stored since that world's server started (a game client's menu, and a server it joined, are before that);
 - the world has no value under the key.
 
-An object `Get` gave out before the load then stays the stored one. Everything else is dropped when the world opens,
-and `kiln.log` warns once for each mod, with the keys. So an existing world's data is never overwritten or added to by
-what was stored before it opened, and nothing passes from one world of a game client to the next. Data every world
-needs is best stored from `WorldLoadedEvent` on. (An existing world is different on a dedicated server: it is open when
+An object `Get` gave out before the load then stays the stored one. Everything else is dropped when the world opens (or
+closes without having opened), and `kiln.log` warns once for each mod, with the keys. If such a new world's folder cannot
+be read yet when the game loads it, the data stays in memory until it can, with what mods store meanwhile. So an
+existing world's data is never overwritten or added to by what was stored before it opened, and nothing passes from one
+world of a game client to the next. Data every world needs is best stored from `WorldLoadedEvent` on. (An existing world is different on a dedicated server: it is open when
 `OnLoad` runs, and what is stored there goes straight into it.)
 
 Server characters switch on after mods load. So on a dedicated server that has them, `CharacterData` in `OnLoad` still

@@ -263,24 +263,199 @@ public sealed class EarlyDataTests : IDisposable
         Assert.Equal(afterAnotherWorld ? null : "x", Read("early"));
     }
 
+    private static void Unreadable() => WorldStore.IoHook = op => { if (op == "list") throw new IOException("busy"); };
+
+    // The pump tries again about once a second, for as long as the folder stays unreadable.
     [Fact]
-    public void AWorldWhoseDataCannotBeReadYetTakesNothing()
+    public void ANewWorldWhoseDataCannotBeReadYetKeepsWhatWasStored()
     {
         Set("early", "x");
-        WorldStore.IoHook = op => { if (op == "list") throw new IOException("busy"); };
+        Unreadable();
         NewWorld(Guid.NewGuid());
         Assert.True(Store.LoadDeferred);
-        Assert.Contains("cannot be read yet", Assert.Single(Warnings));
-        _log.Lines.Clear();
-
-        Set("meanwhile", "y");
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal("x", Read("early"));
+            Set("meanwhile", $"y{i}");  // the world is open to its mods, only its folder is not read
+            Assert.False(Store.RetryLoad());
+        }
         WorldStore.IoHook = _hook;
         Assert.True(Store.RetryLoad());
+        Assert.Equal("x", Read("early"));
+        Assert.Equal("y2", Read("meanwhile"));
+        Assert.Empty(Warnings);
+
+        var world = Guid.Parse(Store.WorldId!);
+        Save();
+        SavesRuntime.LabCloseWorld();
+        Saved(world);
+        Assert.Equal("x", Read("early"));
+        Assert.Equal("y2", Read("meanwhile"));
+    }
+
+    [Theory]
+    [InlineData(false)]  // an existing world
+    [InlineData(true)]   // the game calls it new, and the folder, once it can be read, holds a record
+    public void AnExistingWorldWhoseDataCannotBeReadYetTakesNothingAndSaysSoOnce(bool calledNew)
+    {
+        Start(hosted: true);
+        var world = Guid.NewGuid();
+        NewWorld(world);
+        Set("kept", "stored");
+        Save();
+        SavesRuntime.EndSession();
+        Start(hosted: true);
+        _log.Lines.Clear();
+
+        Set("kept", "early");
+        Set("other", "z", _other);
+        Unreadable();
+        if (calledNew) NewWorld(world);
+        else Saved(world);
+        Assert.True(Store.LoadDeferred);
+        for (var i = 0; i < 5; i++)
+        {
+            Set($"meanwhile{i % 2}", "y");
+            Assert.False(Store.RetryLoad());
+        }
+        WorldStore.IoHook = _hook;
+        Assert.True(Store.RetryLoad());
+
+        Assert.Equal(calledNew ? null : "stored", Read("kept"));  // a load of revision 0 reads no later generation
+        Assert.Null(Read("meanwhile0"));
+        Assert.Null(Read("meanwhile1"));
+        Assert.Null(Read("other", _other));
+        Assert.Equal(2, Warnings.Count);  // one for each mod, with every key it lost
+        var line = Assert.Single(Warnings, l => l.Contains("mod early-mod:"));
+        Assert.Contains("WorldData \"kept\"", line);
+        Assert.Contains("WorldData \"meanwhile0\"", line);
+        Assert.Contains("WorldData \"meanwhile1\"", line);
+    }
+
+    // a hosted world that closes before its folder could be read: nothing of it is saved, and nothing of it stays
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWorldThatClosesUnreadLeavesNothingToTheNextOne(bool newWorld)
+    {
+        Start(hosted: true);
+        Unreadable();
+        Lifecycle.Phase = ServerPhase.Booting;
+        Set("early", "x");
+        if (newWorld) NewWorld(Guid.NewGuid());
+        else Saved(Guid.NewGuid());
+        Set("meanwhile", "y");
+        SavesRuntime.LabCloseWorld();
+        var line = Assert.Single(Warnings);
+        Assert.Contains("WorldData \"early\"", line);
+        Assert.Contains("WorldData \"meanwhile\"", line);
+
+        WorldStore.IoHook = _hook;
+        Lifecycle.Phase = ServerPhase.Booting;
+        NewWorld(Guid.NewGuid());
         Assert.Null(Read("early"));
         Assert.Null(Read("meanwhile"));
-        var line = Assert.Single(Warnings);
-        Assert.Contains("could not be read yet", line);
-        Assert.Contains("WorldData \"meanwhile\"", line);
+        Assert.Single(Warnings);
+    }
+
+    // The game could not load the save: no load is reported, and the hosted world stops. The next one is the process's
+    // first as far as the store knows; what was stored for the failed one must not reach it.
+    [Fact]
+    public void WhatWasStoredForAWorldThatFailedToLoadStaysOutOfTheNextOne()
+    {
+        Start(hosted: true);
+        Lifecycle.Phase = ServerPhase.Booting;
+        Set("failed", "x");
+        SavesRuntime.LabCloseWorld();
+        Assert.Contains("WorldData \"failed\"", Assert.Single(Warnings));
+
+        Lifecycle.Phase = ServerPhase.Booting;
+        Set("second", "y");
+        NewWorld(Guid.NewGuid());
+        Assert.Null(Read("failed"));
+        Assert.Equal("y", Read("second"));
+        Assert.Single(Warnings);
+    }
+
+    // the save slot of a deleted world: the new world has an id of its own, and the old one's folder is not touched
+    [Fact]
+    public void ADeletedWorldsDataStaysItsOwn()
+    {
+        var deleted = Guid.NewGuid();
+        NewWorld(deleted);
+        Set("kept", "the deleted world's");
+        Save();
+        SavesRuntime.EndSession();
+
+        Set("early", "x");
+        var world = Guid.NewGuid();
+        NewWorld(world);
+        Assert.Null(Read("kept"));
+        Assert.Equal("x", Read("early"));
+        Save();
+        SavesRuntime.EndSession();
+
+        Start(hosted: true);
+        Saved(deleted);
+        Assert.Equal("the deleted world's", Read("kept"));
+        Assert.Null(Read("early"));
+    }
+
+    // a restored backup is an older revision of a world Kiln knows
+    [Fact]
+    public void ARestoredBackupTakesNothing()
+    {
+        var world = Guid.NewGuid();
+        NewWorld(world);
+        Set("kept", "first save");
+        Save();
+        Set("kept", "second save");
+        Save(revision: 2, unix: 1800);
+        SavesRuntime.EndSession();
+        Start(hosted: true);
+        _log.Lines.Clear();
+
+        Set("kept", "early");
+        Set("more", "early");
+        Saved(world);  // revision 1 again
+        Assert.Equal("first save", Read("kept"));
+        Assert.Null(Read("more"));
+        Assert.Contains("not a new one", Assert.Single(Warnings));
+    }
+
+    // a second load report with no close between (no stop event, or a server that loads again): as before this rule
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASecondLoadWithoutACloseBringsNothingAlong(bool another)
+    {
+        Set("early", "x");
+        var world = Guid.NewGuid();
+        NewWorld(world);
+        Save();
+        Set("later", "not saved");
+        if (another) NewWorld(Guid.NewGuid());
+        else Saved(world);
+        Assert.Equal(another ? null : "x", Read("early"));
+        Assert.Equal(another ? null : "not saved", Read("later"));  // the same world at the revision it has: nothing is read again
+        Assert.Empty(Warnings);
+    }
+
+    // who reads first at a load: the per-world settings (their Changed handlers), then WorldLoadedEvent
+    [Fact]
+    public void TheDataIsInPlaceBeforeAnythingHearsOfTheWorld()
+    {
+        var seen = new List<string?>();
+        var before = RegistryRuntime.WorldChanged;
+        RegistryRuntime.WorldChanged = _ => seen.Add("settings " + Read("early"));
+        try
+        {
+            using var loaded = Events.On<WorldLoadedEvent>(_ => seen.Add("loaded " + Read("early")));
+            Set("early", "x");
+            NewWorld(Guid.NewGuid());
+        }
+        finally { RegistryRuntime.WorldChanged = before; }
+        Assert.Equal(["settings x", "loaded x"], seen);
     }
 
     // Kiln.Content touches its record of a new world before the load; the record starts at the load all the same

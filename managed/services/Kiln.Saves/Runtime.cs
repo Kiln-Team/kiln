@@ -202,6 +202,7 @@ internal static unsafe partial class SavesRuntime
         _worldFile = null;
         var closed = Store.WorldId;
         _loadedEventDeferred = null;
+        Store.DropUnopened();
         Store.CloseWorld();
         _loadedEventSeen = _boundFromSave = false;
         NewWorldSession = false;
