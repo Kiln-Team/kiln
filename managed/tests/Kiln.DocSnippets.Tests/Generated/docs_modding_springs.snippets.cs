@@ -38,7 +38,10 @@ _ = CharacterBones.SetSpringStrength("ear-bones", 0.5f);    // half as far; 0 sw
 
 namespace DocSnippets.docs_modding_springs_3
 {
+    using Kiln;
 #line 275 "docs/kiln/modding/springs.md"
+
+
 public sealed class SpringSettings
 {
     [Comment("How stiff the ears are. 1: as they were made. Higher: smaller, quicker swings."), Range(0.25, 4, 0.05)]
@@ -75,7 +78,7 @@ namespace DocSnippets.docs_modding_springs_4
     {
         public async Task Run()
         {
-#line 402 "docs/kiln/modding/springs.md"
+#line 408 "docs/kiln/modding/springs.md"
 Blocks.Define("ear-bones", new BoneSetBlock
 {
     Name = "Elf Ears", Model = "models/elf_ears.glb",

@@ -1154,6 +1154,43 @@ void test_tuning_eases() {
             x.step(1 / hz), t += 1 / hz;
             NEAR(len(x.offset()) / was, 1 + std::min(1.0, t / 0.15), 2e-3);
         }
+        // Changed in every frame, as by a slider being dragged: at most 0.15 s behind, and there 0.15 s after the last change.
+        for (int i = 1; i <= 1.4 * hz; ++i) {
+            const double asked = 2 + 2 * std::min(1.0, i / hz);
+            twice.strength = float(asked);
+            x.step(1 / hz);
+            const double drawn = len(x.offset()) / was;
+            CHECK(drawn < asked + 2e-3 && drawn > asked - 2 * 0.15 - 2e-3);
+            if (i > 1.2 * hz) NEAR(drawn, 4, 2e-3);
+        }
+    }
+}
+
+// Changed together with a teleport, a pause or a way no frame has: from rest, and from there on as if it had never been otherwise.
+void test_tuning_from_rest() {
+    for (int how = 0; how < 3; ++how) {
+        Character c;
+        Spring s = c.spring(c.add(17, {0.1, 1.7, 0}));
+        wide(s);
+        s.gravity = 0.5f, s.tilt = 2;
+        Worn changed(c, {s}), always(c, {s});
+        kop::SpringTuning by;
+        const kop::SpringTuning fresh{.strength = 2, .stiffness = 0.5f, .damping = 0.3f, .tilt = 3};
+        changed.frame.tunings = &by, always.frame.tunings = &fresh;
+        V at{};
+        for (int i = 0; i < 60; ++i) {
+            const bool now = i == 20;
+            if (now) by = fresh;
+            at = at + V{0, 0, now && how == 2 ? 4.0 : i % 15 < 6 ? 0.05 : 0.0};
+            c.stand(at);
+            changed.frame.jumped = always.frame.jumped = now && how == 0;
+            const double dt = now && how == 1 ? 0.3 : 1.0 / 60;
+            CHECK(changed.step(dt) && always.step(dt));
+            const bool same = std::memcmp(changed.out.data(), always.out.data(), always.out.size() * sizeof(kop::Joint)) == 0;
+            if (i == 19) CHECK(!same);
+            if (i >= 20) CHECK(same);
+        }
+        CHECK(!always.at_rest());
     }
 }
 
@@ -1455,6 +1492,7 @@ int main(int argc, char** argv) {
     test_strength();
     test_tuned_as_cooked();
     test_tuning_eases();
+    test_tuning_from_rest();
     test_tuning_of_one_bone();
     test_pulls();
     test_sizes();

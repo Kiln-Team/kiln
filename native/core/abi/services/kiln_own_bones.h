@@ -77,7 +77,8 @@ typedef struct KilnOwnBonesShape {
 } KilnOwnBonesShape;
 
 /* What the cooked numbers of a set's springs are multiplied by (since 1.1.2): 1 leaves one as it is. Each from 0 to 100. A spring's
- * numbers stay within the ranges a cooked one may have (docs/re/bone-layer.md), and its limits are never changed. */
+ * numbers stay within the ranges a cooked one may have (docs/re/bone-layer.md), and its limits are never changed. C#'s SpringTuning
+ * takes less on purpose: a strength to 4, stiffness and damping from 0.1 to 10, the others to 10. */
 typedef struct KilnOwnBonesTuning {
     uint16_t joint;    /* 102 and up: one of the set's own bones; 0: every spring of the set. A bone gets both, multiplied. */
     uint16_t reserved; /* 0 */

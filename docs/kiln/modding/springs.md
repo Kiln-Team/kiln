@@ -272,6 +272,8 @@ chose, and sets it again at the next start. Copy it into the C# project of your 
 of your own bone set in place of `ear-bones`:
 
 ```csharp
+using Kiln;
+
 public sealed class SpringSettings
 {
     [Comment("How stiff the ears are. 1: as they were made. Higher: smaller, quicker swings."), Range(0.25, 4, 0.05)]
@@ -313,8 +315,12 @@ The player finds the two sliders in Kiln's menu, **Settings**, on the page of yo
 | `Squash` | 0 to 10 | It stretches and flattens more, if the spring has a `squash` |
 | `Strength` | 0 to 4 | All of it goes further. 0 switches the springs off. This is the number of `SetSpringStrength` |
 
-- **What you leave out is 1.** Each call says the whole tuning. To change one number and keep the others, start from what there is:
-  `CharacterBones.GetSpringTuning("ear-bones") with { Damping = 0.5f }`.
+- **What you leave out is 1.** Each call says the whole tuning, `Strength` too. To change one number and keep the others, start from
+  what there is: `CharacterBones.GetSpringTuning("ear-bones") with { Damping = 0.5f }`. A mod with a slider for the strength as well puts
+  that number into `Strength`, and doesn't need `SetSpringStrength` any more.
+- **A change goes over in 0.15 seconds,** one of `SetSpringStrength` too, so nothing jumps. You can call it in every frame, for a slider or
+  for an animation of your own: what you see is then at most 0.15 seconds behind. A wave of more than about one a second comes out flatter.
+  After a teleport or a loading screen the new numbers count at once.
 - **One bone:** `SetSpringTuning("ear-bones", tuning, "ear_L")`. What you say for the set and for the bone is multiplied.
   `GetSpringTuning("ear-bones", "ear_L")` gives back what you said for that bone alone.
 - **Back to as made:** `CharacterBones.ClearSpringTuning("ear-bones")`, with all its bones, or with a bone's name as the second argument only

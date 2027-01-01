@@ -247,6 +247,9 @@ Since 0.2.0-dev.33.46 (mod API 0.2.86). `spring_motion_core.h` (`ksp`) has the m
   clamped to the setting's cooked range, so a step never gets a number the file could not hold. The limits are not tuned. A change
   takes over in 0.15 s (`kEases`, `Motion::settle`): the factors go to the new ones in a straight line, the mass keeps its place and
   its speed, and each frame is still the exact solution with the factors of that frame. So the bone neither jumps nor gets a push.
+  Factors that change in every frame are followed 0.15 s less one frame behind, at any frame rate; of a wave of 1 Hz about three
+  quarters of its height are left, of 4 Hz a quarter. The C table takes each factor from 0 to 100, as it only guards the sums; what a
+  mod may say is narrower (`SpringTuning.cs`: strength 0 to 4, stiffness and damping 0.1 to 10, the others 0 to 10).
   Before 1.1.2 a changed strength took over within one frame. At strength 0 the bone goes to its rest in that time and then costs
   what it did before. A motion that starts from rest has the new factors at once.
 - **From rest, without a kick:** another body, file, base pose or world, a teleport, more than 3 m or 60 m/s in a frame, a pause
