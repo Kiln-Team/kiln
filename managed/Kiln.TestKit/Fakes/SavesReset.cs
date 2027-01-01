@@ -21,7 +21,7 @@ internal static class SavesReset
     internal static readonly string[] RuntimeFields = ["_shutdownAnnounced", "_loadedEventSeen", "_worldFile", "_savingSeq", "_snapshotSeq", "_savingRevision", "_warning"];
 
     internal sealed record Members(Type Runtime, FieldInfo Store, FieldInfo Requests, FieldInfo[] Flags, MethodInfo CloseWorld, FieldInfo Closed,
-        FieldInfo State, FieldInfo Looked);
+        FieldInfo State, FieldInfo Looked, FieldInfo HadWorld);
 
     /// <summary>Every member the reset needs; throws naming the first one that is missing.</summary>
     internal static Members Resolve(Assembly saves)
@@ -38,7 +38,9 @@ internal static class SavesReset
         if (state.FieldType != typeof(int)) throw Missing("SavesRuntime._state as an int");
         var looked = (saves.GetType("Kiln.SavesNative") ?? throw Missing("type Kiln.SavesNative")).GetField("_looked", Static) ?? throw Missing("SavesNative._looked");
         if (looked.FieldType != typeof(bool)) throw Missing("SavesNative._looked as a bool");
-        return new Members(runtime, store, requests, flags, close, closed, state, looked);
+        var had = store.FieldType.GetField("_hadWorld", Instance) ?? throw Missing("WorldStore._hadWorld");
+        if (had.FieldType != typeof(bool)) throw Missing("WorldStore._hadWorld as a bool");
+        return new Members(runtime, store, requests, flags, close, closed, state, looked, had);
     }
 
     private static InvalidOperationException Missing(string what) =>
@@ -61,6 +63,7 @@ internal static class SavesReset
         var store = m.Store.GetValue(null) ?? throw Missing("SavesRuntime.Store's value");
         m.CloseWorld.Invoke(store, null);  // drops the old world's data, id and folder; announces "no world" to per-world configs
         m.Closed.SetValue(store, false);   // a dedicated server's world opens at first use, before the game loads it
+        m.HadWorld.SetValue(store, false); // and what a mod stores before a new world loads goes into it, as in a new process
         foreach (var f in m.Flags) f.SetValue(null, f.FieldType.IsValueType ? Activator.CreateInstance(f.FieldType) : null);
         if (m.Requests.GetValue(null) is IList requests)
             lock (requests) requests.Clear();  // requests made outside a mod; a mod's went with its unload

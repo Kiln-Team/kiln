@@ -125,10 +125,10 @@ The copy is rewritten only for characters that have a carried record in this wor
 own copy holds for the same value (kind, scale and epoch): a world that does not hold the mod, a world the player's offer
 was refused by, or a first visit before the offer is merged passes the player's copy on unchanged.
 
-A new world has no id until its first save. Until then its values use a provisional world id for the session (the
-records are in memory, as all of a new world's mod data is, and go to disk with that save); the first save gives the
-real id, the values stay, the stream starts over with a new nonce, and a compare-and-set made with a version from before
-the save is refused once as `StaleRevision`.
+A brand-new world has its id when the game loads it, and its values use it from the start. Only when a world's id is not
+known at its load do they use a provisional world id for the session (the records are in memory and go to disk with the
+first save); that save gives the real id, the values stay, the stream starts over with a new nonce, and a compare-and-set
+made with a version from before the save is refused once as `StaleRevision`.
 
 ## Capability rows
 | Row | Side | What |

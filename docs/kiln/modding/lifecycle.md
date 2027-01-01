@@ -314,8 +314,9 @@ public sealed class ShopMod : Mod
   (or the defaults, and a new file) takes their place, and `Changed` fires with `Source == ConfigChangeSource.World` for every
   entry whose value differs. That happens before `WorldLoadedEvent`, so read `rules.Value` there. While no world is open
   `Value` holds the defaults (in memory; nothing is written).
-- **A new world** has no id until its first save. The config runs on the defaults, `Set` works in memory, and the file is written
-  with the id.
+- **A brand-new world** has its id when the game loads it, before `WorldLoadedEvent`, but not yet when a dedicated server's mods
+  load. Until then the config runs on the defaults and `Set` works in memory; when the id arrives, the file is written with the
+  values as they are then.
 - **Edits** of the file while the world runs are picked up like any config (file watcher, five-second poll), `Source == File`.
   `[RequiresRestart]` entries wait for the next time this world opens, as Enshwick's settings do.
 - `[Synced]` entries reach Kiln clients like those of a server config. `Config.All` and `Config.Schema()` (what the dashboard reads) list the

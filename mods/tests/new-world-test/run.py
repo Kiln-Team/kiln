@@ -4,8 +4,8 @@
 KILN_LAB_CTL, KILN_LAB_OUT), with the mod new-world-test:
 
     run.py earlier   one new world, made by the Kiln of this build; its save and Kiln data go to KILN_LAB_OUT/world/
-    run.py repaired  (with --save <that folder>): a new world with no save folder, the same world after a restart, then
-                     the world `earlier` made
+    run.py repaired  a new world with no save folder, the same world after a restart, a second world in one process (on
+                     Kiln's lab hooks), then, with --save <earlier's folder>, the world `earlier` made
 
 "earlier" is for a Kiln from before the repair and only reports; "repaired" exits non-zero on a FAIL.
 """
@@ -42,6 +42,15 @@ def guid_of_save():
     return str(uuid.UUID(bytes_le=b[0x0C:0x1C])), struct.unpack("<I", b[0x1C:0x20])[0]
 
 
+def stored(guid, prefix, key):
+    """Whether the world's Kiln data on disk has this mod's key in a scope that starts with prefix."""
+    for blob in LAB.rglob(f"{guid}/blobs/*/*.json"):
+        doc = json.loads(blob.read_text())
+        if doc["scope"].startswith(prefix) and doc["scope"].endswith(f"/{TAG}") and key in doc["keys"]:
+            return True
+    return False
+
+
 def start(name):
     LOG.unlink(missing_ok=True)
     print(f"== {name}: savegame {'present' if SAVES.is_dir() else 'ABSENT'} before the start", flush=True)
@@ -63,7 +72,7 @@ def start(name):
     (OUT / f"kiln-{name}.log").write_text(text)
     for line in text.splitlines():
         if any(s in line for s in (f"{TAG}:", "saves: world loaded", "server-characters:", "missing gamedata:",
-                                   "has no record of its saves", "terrain:", "new world (no file yet)")):
+                                   "has no record of its saves", "terrain:", "new world (no file yet)", "is dropped")):
             print("   " + line[:420], flush=True)
     return text
 
@@ -76,7 +85,10 @@ def read(text):
         "core_new": sum(line.rstrip().endswith(", a new world") for line in core),
         "terrain": dict(re.findall(rf"{TAG}: terrain (\w+) (\w+)", text)),
         "requested": len(re.findall(rf"{TAG}: saved reason Request ", text)),
-        "early": "".join(re.findall(rf"{TAG}: what OnLoad wrote is (\w+)", text)),
+        "early": " ".join(" ".join(m) for m in re.findall(
+            rf"{TAG}: what OnLoad wrote is (\w+) player (\w+) held (\w+) (\d+)", text)),
+        "dropped": [line for line in text.splitlines() if "while no world's data was open is dropped" in line],
+        "second": "".join(re.findall(rf"{TAG}: second world: what was stored while closed is (\w+)", text)),
         "no_record": "has no record of its saves" in text,
         "ready": f"{TAG}: READY save True" in text,
     }
@@ -101,8 +113,11 @@ def earlier():
 def repaired():
     # --save put the earlier Kiln's world into the lab's save folder: keep it aside for the last start
     aside = LAB / "earlier-world"
-    shutil.move(SAVES, aside)
-    world = json.loads((aside / "world.json").read_text())
+    world = None
+    if (SAVES / "world.json").is_file():
+        shutil.move(SAVES, aside)
+        world = json.loads((aside / "world.json").read_text())
+    shutil.rmtree(SAVES, ignore_errors=True)
     shutil.rmtree(KILN / "data", ignore_errors=True)
     config = KILN / "config/server-characters.json"
     config.parent.mkdir(parents=True, exist_ok=True)
@@ -119,17 +134,34 @@ def repaired():
     check(r["requested"] == 1, "new world: no save was asked for but the mod's own")
     check(r["terrain"] == {"first": "Completed"}, f"new world: the plan installs without being asked ({r['terrain']})")
     check(not r["no_record"], "new world: no 'no record of its saves' line")
-    check(r["early"] == "gone", f"new world: data written in OnLoad does not stay, as the docs say ({r['early']})")
+    check(r["early"] == "there there True 10",
+          f"new world: what OnLoad stored is the world's, and the object got there is still the stored one ({r['early']})")
+    # server characters switch on after mods load, so what OnLoad stores for a character is in the ordinary set
+    check(stored(guid, "character/", "early"), "new world: the character value OnLoad stored is saved with the world")
+    check(not r["dropped"], "new world: nothing is dropped")
 
     r = read(start("same-world-again"))
     load = r["load"][0] if r["load"] else ("", "", "", "", "", "")
     check(r["ready"] and len(r["load"]) == 1, "restart: loaded once and the plans ran")
     check(r["core_new"] == 0 and load[2] == "False", "restart: not new")
     check(load[0] == guid and int(load[1] or 0) >= 1 and load[4] == "2", "restart: the same world and its data")
-    check(r["early"] == "there", f"restart: data written in OnLoad stays in a world that was saved before ({r['early']})")
+    check(r["early"] == "there there True 21",
+          f"restart: the same, and the change made after the first load was saved ({r['early']})")
+    check(not r["dropped"], "restart: nothing is dropped")
     check(r["terrain"] == {"first": "AlreadyApplied", "later": "Completed"},
           f"restart: the record is kept, and a plan added later installs in a world made under the ledger ({r['terrain']})")
 
+    marker = KILN / "data" / TAG / "second-world"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("")
+    r = read(start("second-world"))
+    marker.unlink()
+    check(r["ready"] and r["second"] == "gone", f"second world: what was stored while closed is not in it ({r['second']})")
+    check(len(r["dropped"]) == 1 and f"mod {TAG}:" in r["dropped"][0] and 'WorldData "closed"' in r["dropped"][0],
+          f"second world: one warning names the mod and the key ({r['dropped']})")
+
+    if world is None:
+        return
     new_world = LAB / "new-world"
     shutil.move(SAVES, new_world)
     SAVES.mkdir()

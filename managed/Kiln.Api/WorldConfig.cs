@@ -38,8 +38,9 @@ public static partial class Config
     /// world's sidecar folder (<c>kiln/data/worlds/&lt;world id&gt;/config/&lt;modid&gt;[-&lt;name&gt;]-world.json</c>,
     /// beside <c>WorldData</c>), created from the schema when the world has none. The values are those of the world
     /// that is open: <see cref="ConfigFile.Changed"/> fires with <see cref="ConfigChangeSource.World"/> when another world
-    /// replaces them (a game client hosting one world after another), before <c>WorldLoadedEvent</c>. A world that has
-    /// no id yet (a new world before its first save) runs on the defaults, and its file appears with its first save.
+    /// replaces them (a game client hosting one world after another), before <c>WorldLoadedEvent</c>. A brand-new world has
+    /// its id when the game loads it, but not yet when a dedicated server's mods load: until then the config runs on the
+    /// defaults, and its file is written with the values of that moment when the id arrives.
     /// Tick thread (e.g. <c>OnLoad</c>). The config goes away when the mod unloads; the files stay.
     /// </summary>
     /// <param name="name">For a second per-world config of the mod: becomes part of the file name.</param>

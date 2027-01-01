@@ -367,6 +367,7 @@ public sealed class WorldTests
         Assert.Equal(SavesReset.RuntimeFields.Length, m.Flags.Length);
         Assert.Equal("CloseWorld", m.CloseWorld.Name);
         Assert.Equal(typeof(bool), m.Closed.FieldType);
+        Assert.Equal(typeof(bool), m.HadWorld.FieldType);
     }
 
     [Fact]

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Kiln's sign for a brand-new world on a lab server, player free. Prints "new-world-test: ..." lines to kiln.log:
 //   load     what WorldLoadedEvent said at this load
-//   what OnLoad wrote is there / gone (the docs: gone in a new world, whose data opens with this load)
+//   what OnLoad wrote is there / gone (WorldData, PlayerData; "held" is an object got in OnLoad: whether it is still the
+//            stored one, and its count: +10 in each OnLoad, +1 after each load). OnLoad also stores CharacterData: run.py
+//            looks for that on disk, as it goes to the ordinary set and this server reads the server characters' set
+//   second world   with the file data/new-world-test/second-world: the world closes on Kiln's lab hooks, something is
+//            stored, and another new world loads: what was stored while closed must not be in it
 //   saved    every world save with its reason
 //   terrain  what Terrain.Apply answered for a kept plan half of whose cells are air over air. A world Kiln cannot prove
 //            new answers NeedsAdoption; a new one installs. "first" is applied at every load, "later" from the world's
@@ -17,6 +21,11 @@ public sealed class Boots { public int Count { get; set; } }
 public sealed class NewWorldTestMod : Mod
 {
     private const string Tag = "new-world-test";
+    private const ulong Player = 76561198000000001;
+    private static readonly CharacterKey Character = new(1, Guid.Parse("7d1c0b8e-6a35-4d0a-9a53-2f6f0c1f4e12"));
+
+    private Boots _held = new();
+    private bool _second;
 
     public override void OnLoad()
     {
@@ -28,31 +37,50 @@ public sealed class NewWorldTestMod : Mod
         });
         Log.Info($"{Tag}: OnLoad world {Saves.WorldId ?? "none"}, item {item}");
         WorldData.Set("early", new Boots { Count = 1 });
+        PlayerData.Set(Player, "early", new Boots { Count = 1 });
+        CharacterData.Set(Character, "early", new Boots { Count = 1 });
+        _held = WorldData.Get<Boots>("held");
+        _held.Count += 10;
         Events.On<WorldSavedEvent>(e => Log.Info($"{Tag}: saved reason {e.Reason} revision {e.Revision} ok {e.Success}"));
         Events.On<WorldLoadedEvent>(e => _ = Loaded(e));
     }
 
     private async Task Loaded(WorldLoadedEvent e)
     {
+        if (_second) return;  // the lab hooks' load below
         try
         {
             var boots = WorldData.Get<Boots>("boots");
             boots.Count++;
             Log.Info($"{Tag}: load world {e.WorldId ?? "none"} revision {e.Revision} new {e.NewWorld} data {e.Data} " +
                      $"boot {boots.Count} server-characters {ServerCharacters.Enabled}");
-            Log.Info($"{Tag}: what OnLoad wrote is {(WorldData.Contains("early") ? "there" : "gone")}");
+            static string Is(bool there) => there ? "there" : "gone";
+            var held = WorldData.Get<Boots>("held");
+            Log.Info($"{Tag}: what OnLoad wrote is {Is(WorldData.Contains("early"))} player {Is(PlayerData.Contains(Player, "early"))} " +
+                     $"held {ReferenceEquals(held, _held)} {held.Count}");
+            held.Count++;
             for (var i = 0; i < 24 * 300 && !(Spawn.Available && Spawn.WorldRunning && Build.Available && Build.Grid is not null); i++)
                 await Context.Scheduler.NextTick();
             for (var i = 0; i < 24 * 5; i++) await Context.Scheduler.NextTick();
             await Plan("first", 3024);
             if (boots.Count >= 2) await Plan("later", 3040);
             var saved = await Saves.Request();
+            if (File.Exists(Path.Combine(Context.DataDirectory, "second-world"))) SecondWorld();
             Log.Info($"{Tag}: READY save {saved.Success} revision {saved.Revision}");
         }
         catch (Exception ex)
         {
             Log.Warn($"{Tag}: threw {ex}");
         }
+    }
+
+    private void SecondWorld()
+    {
+        _second = true;
+        Saves.LabCloseWorld();
+        WorldData.Set("closed", new Boots { Count = 1 });
+        Saves.LabWorldLoaded(Guid.NewGuid().ToString(), 0, 0, newWorld: true);
+        Log.Info($"{Tag}: second world: what was stored while closed is {(WorldData.Contains("closed") ? "there" : "gone")}");
     }
 
     private async Task Plan(string id, float x)
