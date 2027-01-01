@@ -2806,8 +2806,8 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
 }
 
 // ---- item room: a world's item list and recipe list grow (docs/re/gamedata.md "Item room"; id_map_room.h) ----
-// The game makes both lists for its own entries: room for 8,192 items (4,213 of its own on Patch #2) and 4,096 recipes
-// (2,546). The server world's list of what random loot may be (loot_sync) is a third, with room for 8,192. When an entry of a
+// The game makes both lists for its own entries: room for 8,192 items (4,335 of its own on Patch #2) and 4,096 recipes
+// (2,570). The server world's list of what random loot may be (loot_sync) is a third, with room for 8,192. When an entry of a
 // mod's does not fit, the list gets a table with room for every entry still to come, by the game's own map functions. No
 // number of Kiln's: the next power of two that holds them all.
 // Only where nothing reads the list: in Kiln's Pre of its world, or right after the game's own update of the registry, on the

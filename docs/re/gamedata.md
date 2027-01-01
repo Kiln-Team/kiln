@@ -491,9 +491,9 @@ rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
 
 | Registry | Map at | Made by | Room, and the game's own on Patch #2 |
 |---|---|---|---|
-| `g38_items::ItemRegistry` | `+0x38` (`content/itemmap.reg_offset`) | ItemRegistryUpdate, for the resource's `itemRefs` count, growable | 8,192 of 16,384 slots; 4,213 |
-| `g38_items::RecipeRegistry` | `+0x48` (`content/recipemap.reg_offset`) | RecipeFinishLoading, for its recipe count, growable | 4,096 of 8,192 slots; 2,546 |
-| the random-loot registry (`LootGenerationSystem` `+0x18`) | `+0x40` (`content/lootmap.reg_offset`) | its create (S `0x937260` / C `0xe9f730`), for 5,120 entries, **not** growable: the map's `+0x00` is 0 and its limit `+0x50` is 5,120 | 8,192 of 16,384 slots; 4,213 |
+| `g38_items::ItemRegistry` | `+0x38` (`content/itemmap.reg_offset`) | ItemRegistryUpdate, for the resource's `itemRefs` count, growable | 8,192 of 16,384 slots; 4,335 |
+| `g38_items::RecipeRegistry` | `+0x48` (`content/recipemap.reg_offset`) | RecipeFinishLoading, for its recipe count, growable | 4,096 of 8,192 slots; 2,570 |
+| the random-loot registry (`LootGenerationSystem` `+0x18`) | `+0x40` (`content/lootmap.reg_offset`) | its create (S `0x937260` / C `0xe9f730`), for 5,120 entries, **not** growable: the map's `+0x00` is 0 and its limit `+0x50` is 5,120 | 8,192 of 16,384 slots; 4,335 |
 
 - **The same code** **[dis]**, signatures on all 13 recorded builds (sigdb features `content.item_map`, `content.recipe_map`,
   `content.loot_map`; `tests/limits_4_ids_sigdb_test.py`). Each registry has its own stamped copy of the template: the item
@@ -511,7 +511,8 @@ rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
   both sides) gives back a place in the values, and each caller takes the pointer out of it at once; no one keeps it. Programs
   run inside StepPrograms, which waits for its tasks; the loaders and the UI run on the thread that steps their world. The client
   world, the hosted server world and the main menu each have registries of their own. The random-loot map is read by programs of
-  the server world only (LootFind S `0x941230`); what a roll counts its candidates with is 16 bits wide, so 65,536 of them.
+  the server world only (LootFind S `0x941230`); what a roll counts its candidates with is 16 bits wide, so 65,536 of them. The list a roll
+  collects them in ends at 1,024 in the game and grows too ([content.md](content.md) 8.4 "More than 1,024 candidates").
 - **Checks before a growth.** The header names the registry's allocator four times (the loot map's `+0x00` must be 0 instead) and
   the limit belongs to the slots; the create gives an empty table of the size asked for; every entry is copied by the game's
   probe and then found with its value. A check that fails, or a build whose signatures do not match, leaves the game's map and its
@@ -526,6 +527,11 @@ rest in `newcontent.cpp` ("item room"; `tests/item_room_test.cpp`).
 - **Saves and the wire.** Neither holds a place in a map: an item is its id everywhere. A new start begins with the game's own
   table again. A world whose mods are gone still grows it where it has to: each item the world ever had gets its stand-in
   ("Missing content: placeholders" in [content.md](../kiln/services/content.md)), and each stand-in takes a place.
+- **A recipe that isn't there** **[static]** (server 27410843). A production station keeps the running and the next recipe's id in
+  the world (`FactoryStation` `+4` and `+0x28`). Every reader of the recipe map (`0x952420`, eight callers) tests for "not found":
+  the station starts nothing, a craft in progress waits (the end check at `0xf7ab4` passes it by) and goes on once the recipe is
+  there again. Only a new recipe chosen at that station meanwhile replaces it, because cancelling (`0xef3c0`) finds no ingredients
+  to give back: then the ingredients of that one craft are gone, as after removing any mod.
 - **Joining.** A player whose Kiln cannot grow a list has the game's room: what does not fit is missing in their game and their
   `kiln.log` says how many and why.
 

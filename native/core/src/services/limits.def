@@ -1293,13 +1293,13 @@ KILN_LIMIT(192, "content.items", "Item ID map",
     Both, World, World, Items, 0, ClassB, Extend4, GrowOwnedStorage,
     "content", "distinct_item_id", Live, "content_item_id_map", "sigdb:content/ItemIdMapCreate", "content.item_map",
     8192ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescActiveWriter | DescPow2 | DescDoubleOnGrow,
-    "", "", "item", 4213LL, "4,213 / 8,192 stock")
+    "", "", "item", 4335LL, "4,335 / 8,192 stock")
 
 KILN_LIMIT(193, "content.recipes", "Recipe ID map",
     Both, World, World, Recipes, 0, ClassB, Extend4, GrowOwnedStorage,
     "content", "distinct_recipe_id", Live, "content_recipe_id_map", "sigdb:content/RecipeIdMapCreate", "content.recipe_map",
     4096ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescActiveWriter | DescPow2 | DescDoubleOnGrow,
-    "", "", "recipe", 2546LL, "2,546 / 4,096 stock")
+    "", "", "recipe", 2570LL, "2,570 / 4,096 stock")
 
 KILN_LIMIT(194, "content.near_addressing.bytes", "Self-relative i32 address reach",
     Both, Process, Process, Bytes, 0, ClassD, CannotExtend, None,

@@ -440,6 +440,22 @@ weaponCategoryReference`, `+0x118 blendShapeMask`, `+0x11c hideMask`, `+0x128 im
   **[rt]**: "random loot rolls see 4214 item(s) (4213 of the game's + 1 new)"; 20 spawned `LootContainer_*` entities
   made 4 rolls through the getter, all 4 with the new entry; the self-check (getter called through the hook +
   LootFind) `{"count":4214,"newAtTheEnd":1,"lootFind":1}`.
+- **More than 1,024 candidates** (since 1.1.2; sigdb feature `content.loot_candidates` on all 13 recorded builds,
+  `native/services/content/loot_candidates.h`) **[dis]** (S server 27410843, C client 27410447). Both rolls (the single one S
+  `0x170430` / C `0x3ceaf0`, the container fill S `0x1700c0`) collect their candidates in a list on their stack: {entries, count,
+  capacity `+0x10`, grow callback `+0x18`, allocator word `+0x20` (bit 0: it may grow), 1,024 entries of 12 bytes from `+0x28`}, and
+  the allocator is 0. The 1,025th candidate calls the callback (S `0x16d350`, used by these two alone), that the list's
+  ChangeCapacity (S `0x1715f0` / C `0x3cfcb0`), and the game stops: "No allocator set in BaseDynamicArray". A shuffle bag's draw
+  (S `0x94c1c0` / C `0xeb46d0`, called by both) then makes four bit sets in the world's scratch (0x2f0 bytes, made by S `0x9373d0`
+  with the loot registry's allocator, kept in its first field) as long as there are candidates: the sets at `+0x20`, `+0xc0` and
+  `+0x160` have that allocator, the one at `+0x1f8` has none and 1,024 bits inline ("Allocator not set in BitArray").
+  **[rt]** a lab with 12,000 random-loot items: the server stopped 1.5 s after a player joined. The game's own items never come
+  near; about a thousand of mods' that match one container do, also within the lists' own room.
+  Before the first item of a mod's becomes random loot Kiln hooks these two functions. A list about to pass its inline room
+  gets Kiln's allocator (`quests/summon_room_core.h`, as the journal's NPC lists), the fourth set the allocator of the other
+  three, if all around it is as the game makes it; the game then grows, copies and frees both itself (the rolls free a grown list
+  through the same word, the scratch's destructor S `0x926110` the set through its own allocator). Up to 1,024 candidates nothing
+  is written. Without the feature, the random-loot list keeps the game's own room and `kiln.log` says so once it is full.
 - **Drop tables**: `applyDefaultInventory` (`0x19b830` / `0x19bc90`) acquires the table, walks it from the root group
   (`0x1a1cb0`, headers re-read at every visit), releases the handle (`h+0` resource system, `h+0x10` id; `h+8` data
   is not used for the release). Selector groups (`0x1a2140`) pick by weight among at most **64** entries (stacks'
@@ -850,10 +866,11 @@ Limits found by defining many blocks at once (whole lab mod set, server 26430253
 | What | Limit | Why | Message |
 |---|---|---|---|
 | Template clones | about 730 (12,269 game templates, table of 13,000); since 0.2.0-dev.33.29 about 4,100 on that build | `TemplateInfo` array inline at `storage+0x280`; growing it later would move every `TemplateInfo*`, so Kiln swaps in a 16,384-record block while it is still empty (docs/re/gamedata.md "Templates") | `the world's template table is full (16384 of 16384)` |
-| New items | as many as the mods need since 1.1.2 ([gamedata.md "Item room"](gamedata.md)); before, and where the list cannot grow, 3,979 (4,213 game items, 8,192 at the load factor) | the game reserves 2 x next_pow2(n) slots; Kiln keeps its load factor | `the game's item list is full (8192 of 8192) and did not grow (kiln.log says why)` |
-| New recipes | the same: no fixed number since 1.1.2; 1,550 otherwise (2,546 of the game's, 4,096 at the load factor) | the same | `the game's recipe list is full (4096 of 4096) and did not grow (kiln.log says why)` |
-| Items that are random loot | the same: no fixed number since 1.1.2; 3,979 otherwise (the map is made for 5,120 entries, 8,192 at the load factor, the game's 4,213 in it) | the game makes the map once for a fixed size | `the game's random-loot list is full (8192 of 8192) and did not grow (kiln.log says why)` |
-| Recipes at one workshop | 512 in all; a mod that rewrites the loader's numbers makes the lists longer, and Kiln takes them from the running code (`native/services/recipe_list.h`) | inline `SmallDynamicArray<RecipeInfo*, 512>` | `the workshop list is full (512)` |
+| New items | as many as the mods need since 1.1.2 ([gamedata.md "Item room"](gamedata.md)); before, and where the list cannot grow, 3,857 (4,335 game items, 8,192 at the load factor) | the game reserves 2 x next_pow2(n) slots; Kiln keeps its load factor | `the game's item list is full (8192 of 8192) and did not grow (kiln.log says why)` |
+| New recipes | the same: no fixed number since 1.1.2; 1,526 otherwise (2,570 of the game's, 4,096 at the load factor) | the same | `the game's recipe list is full (4096 of 4096) and did not grow (kiln.log says why)` |
+| Items that are random loot | the same: no fixed number since 1.1.2; 3,857 otherwise (the map is made for 5,120 entries, 8,192 at the load factor, the game's 4,335 in it) | the game makes the map once for a fixed size | `the game's random-loot list is full (8192 of 8192) and did not grow (kiln.log says why)` |
+| Items one random-loot roll chooses from | as many as there are since 1.1.2 (8.4 "More than 1,024 candidates"); before, the game stopped at the 1,025th | `BaseDynamicArray<12 B, 1024>` on the roll's stack, without an allocator | none: the game's `No allocator set in BaseDynamicArray` |
+| Recipes at one workshop | 512 in all, the game's own included. Recipes Kiln knows before the game loads its own (data packs, a mod's `OnBoot`) make the lists longer where they need it (since 0.2.0-dev.33.45, `recipe_room_runtime.cpp`); one that a mod registers in `OnLoad` on a dedicated server comes after that and has the room the lists were made with. A mod that rewrites the loader's numbers makes them longer too, and Kiln takes them from the running code (`native/services/recipe_list.h`) | inline `SmallDynamicArray<RecipeInfo*, 512>` | `the workshop list is full (512)` |
 | Buff clones | 1,024 | Kiln's own: the buff collection's header is rebuilt for each clone defined while the world runs (once per turn at world load), so more costs near memory quadratically | `Kiln's buff collection is full (1024 clones)` |
 
 Items, weapons and armor use no template. A wand attack or a spell uses two, a station one, so templates run out first for spells, and a workshop's list for crafted gear.
