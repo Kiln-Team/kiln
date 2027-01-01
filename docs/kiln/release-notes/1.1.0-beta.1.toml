@@ -5,7 +5,7 @@ channels = ["beta"]
 sdk_site = true
 headline = "The first test build of Kiln 1.1, with new tools for how mods look. Back up your worlds before testing."
 summary  = "The first beta of Kiln 1.1. Mod API 1.1.0, everything in it is added to 1.0."
-hold     = "Not before 1.0.4 is out: Sunday, January 3, 2027, on James's go."
+hold     = ""
 
 [nexus]
 banner = ""
