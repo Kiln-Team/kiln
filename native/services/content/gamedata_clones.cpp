@@ -59,6 +59,7 @@
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
 #include "ground_start.h"
+#include "id_map_room.h"
 #include "template_flags.h"
 #include "nearmem.h"
 #ifdef _WIN32
@@ -949,21 +950,8 @@ struct IdMap {
 };
 std::vector<IdMap> g_seq_maps, g_perk_maps;
 
-struct MapView {
-    uint64_t cap = 0;
-    uint32_t count = 0;
-    uint64_t* bits = nullptr;
-    uint32_t* keys = nullptr;
-    uint64_t* values = nullptr;
-};
-bool map_view(uintptr_t map, MapView* m) {
-    uintptr_t b = 0, k = 0, v = 0;
-    if (!rdv(map + E.hm_cap, m->cap) || !rdv(map + E.hm_count, m->count) || !rdv(map + E.hm_bits, b) ||
-        !rdv(map + E.hm_keys, k) || !rdv(map + E.hm_values, v))
-        return false;
-    m->bits = reinterpret_cast<uint64_t*>(b), m->keys = reinterpret_cast<uint32_t*>(k), m->values = reinterpret_cast<uint64_t*>(v);
-    return m->cap && (m->cap & (m->cap - 1)) == 0 && m->cap <= (1ull << 24) && m->count <= m->cap && b && k && v;
-}
+using MapView = idmap::Table;
+bool map_view(uintptr_t map, MapView* m) { return idmap::table_at(map, m); }
 // The bytes map_view reads from a candidate header: where its farthest field ends, from the build's content/hmap.* captures
 // (the u32 count at +0x54 on every build so far: 0x58). Since 0.2.0-dev.32.16 the id-map scan's candidate size; 0: a field
 // before the header's start, nothing to scan.
@@ -2732,19 +2720,13 @@ uintptr_t perk_map_of(uintptr_t world, std::string* err) {
 // Perk room (docs/re/gamedata.md "Perk room", 0.2.0-dev.33); sequence room (the same, for the ActionSequenceRegistry's
 // map, 0.2.0-dev.33.29: docs/re/gamedata.md "Sequence room"). Both are the engine's HashMap<u32, T> with one create,
 // insert and destroy, so Kiln does the same with each; what differs is in MapKind. The words below are the perk map's.
-// The PerkRegistry loader makes its id map once per world with the engine's HashMap create: 2 x next_pow2(n) slots for
-// the n perks of the game's list, half of them usable (the game's load factor: linear probing must always meet a free
-// slot). 372 perks on Patch #2 give 1,024 slots and room for 512: 140 for every mod together. The game never grows it.
-// When a clone needs a slot past that, Kiln calls the same create (gamedata/PerkMapCreate) on a zeroed header of its own
-// with the registry's own allocator and more room, copies every entry in by the game's probe, checks that each one is
-// found with its value, and swaps the header into the registry. The game's allocator owns the new arrays, so the game
-// frees them with the world as it would its own. Only at a quiet point: Kiln's Pre of that world on its own thread
-// (QuietPoint), when no program of the world runs (StepPrograms waits for its tasks before it returns, docs/re/world.md
-// "World stop and the world's jobs"); a definition registered elsewhere waits ("waiting") for clones_tick, in Pre.
+// 372 perks on Patch #2 give 1,024 slots and room for 512: 140 for every mod together. The game never grows the map; how
+// Kiln does is in id_map_room.h. Only at a quiet point: Kiln's Pre of that world on its own thread (QuietPoint), when no
+// program of the world runs (StepPrograms waits for its tasks before it returns, docs/re/world.md "World stop and the world's
+// jobs"); a definition registered elsewhere waits ("waiting") for clones_tick, in Pre.
 // The arrays the map had before stay allocated through the Pre of the growth and the whole step after it (a reader that kept
-// their pointers reads a complete table), then at the world's next Pre the game's own destroy frees them (perk_old_free:
-// a copy of the old header, the map's destroy gamedata/PerkMapDestroy); where the build does not verify that destroy they
-// are kept, a few KB per growth.
+// their pointers reads a complete table), then at the world's next Pre the game's own destroy frees them (perk_old_free);
+// where the build does not verify that destroy they are kept, a few KB per growth.
 thread_local uintptr_t g_quiet_world = 0;
 thread_local uint64_t g_quiet_id = 0;       // this thread's current Pre (a number from g_quiet_seq, more with every Pre; 0: none)
 thread_local uint32_t g_quiet_depth = 0;    // how many Pres this thread is inside (1: the outermost)
@@ -2759,13 +2741,10 @@ struct MapRoom {
 };
 using PerkRoom = MapRoom;
 std::vector<PerkRoom> g_perk_rooms;
-// A table a growth replaced: a copy of the old header (Kiln's memory, taken before the swap) that the game's own destroy
-// frees the arrays through at a later Pre of the same world. g_mu.
-struct MapOld {
-    uintptr_t world = 0, map = 0;
-    uint64_t pre = 0;                // the Pre (g_quiet_id) the growth ran in: freed in a later one
-    uint64_t bytes = 0;
-    std::vector<uint64_t> header;    // the old header's bytes; the destroy zeroes it
+// A table a growth replaced, freed at a later Pre of the same world. g_mu.
+struct MapOld : idmap::Old {
+    uintptr_t world = 0;
+    uint64_t pre = 0;  // the Pre (g_quiet_id) the growth ran in: freed in a later one
 };
 using PerkOld = MapOld;
 std::vector<PerkOld> g_perk_old;
@@ -2787,23 +2766,7 @@ int g_seq_free = -1;
 std::string g_seq_free_off;
 int64_t g_seqreg_map = 0;       // gamedata/seqreg.map: the id map's offset in the ActionSequenceRegistry
 std::atomic<bool> g_seq_room_on{true};  // the player's creature room switch (clones_sequence_room_switch)
-constexpr uint64_t kPerkMapMaxSlots = 1ull << 24;  // map_view's own bound on a map's capacity
-// The header's three array allocators (the create sets each to its allocator argument; the destroy frees the bits through
-// the one at +0x18 and the keys and values through +0x20 and +0x38: literal bytes of sigdb's @gamedata/PerkMapDestroy.body).
-constexpr uintptr_t kMapAllocBits = 0x18, kMapAllocKeys = 0x20, kMapAllocValues = 0x38;  // kiln-game-value: sigdb @gamedata/PerkMapDestroy.body
-
-// The game's create on a header of Kiln's: true when it made the arrays. Tests replace it (no game there).
-bool call_perk_map_create(uintptr_t header, uintptr_t allocator, uint64_t count) {
-    const auto r = gf::gamedata::perkMapCreate::call(g_owner, reinterpret_cast<void*>(header), reinterpret_cast<void*>(allocator), count, 1);
-    return r.ok() && r.value != 0;
-}
-bool (*g_perk_map_create)(uintptr_t header, uintptr_t allocator, uint64_t count) = &call_perk_map_create;
-
-// The game's destroy on a header of Kiln's: frees the arrays the header names and zeroes the header. Tests replace it.
-bool call_perk_map_destroy(uintptr_t header) {
-    return gf::gamedata::perkMapDestroy::call(g_owner, reinterpret_cast<void*>(header)).ok();
-}
-bool (*g_perk_map_destroy)(uintptr_t header) = &call_perk_map_destroy;
+constexpr uint64_t kPerkMapMaxSlots = idmap::kMaxSlots;
 
 // Whether this build lets Kiln grow the perk map: the create and the header it writes are verified by sigdb
 // (gamedata.perk_map_layout), and that header is the one Kiln reads (content/hmap.*): bits, keys and values where Kiln
@@ -2936,96 +2899,18 @@ MapRoom& map_room_of(std::vector<MapRoom>& rooms, uintptr_t world, uintptr_t map
     return rooms.back();
 }
 
-// Every entry of `old` into `n` (an empty table the game's create made) by the game's probe: key & (cap - 1), then the
-// next slot while it is taken. false: a read or write faulted, or `n` ran out of free slots.
-KC_NOINLINE bool perk_map_copy(const MapView& old, const MapView& n, uint32_t* copied) {
-    __try {
-        uint32_t c = 0;
-        for (uint64_t i = 0; i < old.cap; ++i) {
-            if (!((old.bits[i >> 6] >> (i & 63)) & 1)) continue;
-            const uint32_t key = old.keys[i];
-            uint64_t j = key & (n.cap - 1);
-            for (uint64_t probes = 0; (n.bits[j >> 6] >> (j & 63)) & 1; j = j + 1 < n.cap ? j + 1 : 0)
-                if (++probes >= n.cap) return false;
-            n.values[j] = old.values[i];
-            n.keys[j] = key;
-            n.bits[j >> 6] |= 1ull << (j & 63);
-            ++c;
-        }
-        *copied = c;
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-// Every entry of `old` is found in `n` with its value by the game's own find (PerkRegistryFind: stops at the first free slot).
-KC_NOINLINE bool perk_map_same(const MapView& old, const MapView& n) {
-    __try {
-        for (uint64_t i = 0; i < old.cap; ++i) {
-            if (!((old.bits[i >> 6] >> (i & 63)) & 1)) continue;
-            const uint32_t key = old.keys[i];
-            bool found = false;
-            uint64_t j = key & (n.cap - 1);
-            for (uint64_t probes = 0; probes < n.cap && ((n.bits[j >> 6] >> (j & 63)) & 1); ++probes, j = j + 1 < n.cap ? j + 1 : 0)
-                if (n.keys[j] == key) {
-                    found = n.values[j] == old.values[i];
-                    break;
-                }
-            if (!found) return false;
-        }
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-// The new header into the registry: the count to 0 first (a reader that starts now finds nothing, PerkRegistryFind's
-// first test), then every field before the limit as qwords but the capacity, the capacity, the limit, and the count last.
-// The capacity after the arrays: a reader that mixes the two headers indexes the bigger arrays with the smaller mask, never
-// the smaller arrays with the bigger one (the quiet point is what keeps readers out; this only bounds a stray one).
-KC_NOINLINE bool perk_map_swap(uintptr_t map, const uint8_t* header, uint32_t count) {
-    __try {
-        auto* live_count = reinterpret_cast<volatile uint32_t*>(map + E.hm_count);
-        *live_count = 0;
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        const uintptr_t limit_at = static_cast<uintptr_t>(E.hm_count - 4), cap_at = static_cast<uintptr_t>(E.hm_cap);
-        auto put = [&](uintptr_t o) {
-            uint64_t v = 0;
-            std::memcpy(&v, header + o, 8);
-            *reinterpret_cast<volatile uint64_t*>(map + o) = v;
-        };
-        for (uintptr_t o = 0; o < limit_at; o += 8)
-            if (o != cap_at) put(o);
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        put(cap_at);
-        uint32_t limit = 0;
-        std::memcpy(&limit, header + limit_at, 4);
-        *reinterpret_cast<volatile uint32_t*>(map + limit_at) = limit;
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        *live_count = count;
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
 // What is wrong with a map Kiln would grow (nullptr: nothing); *allocator: its registry's. The sequence map is found by its
 // contents (strict), so it must also be where the signature says and as the game's create leaves it: another loader's header
 // is left alone.
-const char* map_strange(const MapKind& k, uintptr_t world, uintptr_t map, uint64_t cap, uintptr_t* allocator) {
+const char* map_strange(const MapKind& k, uintptr_t world, uintptr_t map, uintptr_t* allocator) {
     uintptr_t own = 0;
     if (!rdv(map - static_cast<uintptr_t>(k.reg_map), *allocator) || !rdv(map, own) || !*allocator || own != *allocator)
         return "the map's allocator is not its registry's";
     if (!k.strict) return nullptr;
     constexpr char kRegistry[] = "ActionSequenceRegistry";
     const uintptr_t reg = g_api->singleton(world, KilnStr{kRegistry, sizeof kRegistry - 1});
-    uint32_t limit = 0;
-    uintptr_t a_bits = 0, a_keys = 0, a_values = 0;
     if (!reg || reg + static_cast<uintptr_t>(k.reg_map) != map) return "the list is not where this game build keeps it";
-    if (!rdv(map + E.hm_count - 4, limit) || limit != cap / 2 || !rdv(map + kMapAllocBits, a_bits) || !rdv(map + kMapAllocKeys, a_keys) ||
-        !rdv(map + kMapAllocValues, a_values) || a_bits != *allocator || a_keys != *allocator || a_values != *allocator)
-        return "the list is not as the game makes it (another mod loader?)";
+    if (!idmap::as_the_game_made(map, *allocator)) return "the list is not as the game makes it (another mod loader?)";
     return nullptr;
 }
 
@@ -3064,42 +2949,19 @@ bool map_room(const MapKind& k, uintptr_t world, uintptr_t map, uint64_t need, s
         return false;
     }
     // At least twice the slots (the limit at least doubles), and enough for everything asked at once.
-    uint64_t want = std::max<uint64_t>(uint64_t{m.count} + need, m.cap), limit = 16;
-    while (limit < want) limit <<= 1;
-    if (limit * 2 > kPerkMapMaxSlots) return refuse(" and it cannot grow past " + std::to_string(kPerkMapMaxSlots / 2) + " " + many);
-    const uintptr_t extent = map_header_extent();
+    const uint64_t limit = idmap::next_limit(uint64_t{m.count} + need, m.cap);
+    if (!limit) return refuse(" and it cannot grow past " + std::to_string(kPerkMapMaxSlots / 2) + " " + many);
     uintptr_t allocator = 0;
-    if (const char* why = map_strange(k, world, map, m.cap, &allocator)) return refuse(std::string(" and Kiln cannot make it bigger: ") + why);
-    std::vector<uint64_t> fresh((extent + 7) / 8, 0);  // the new header, Kiln's memory; the arrays it gets are the game's
-    const uintptr_t header = reinterpret_cast<uintptr_t>(fresh.data());
-    if (!g_perk_map_create(header, allocator, limit))
-        return refuse(" and the game could not allocate a bigger one (" + std::to_string(limit * 2) + " slots)");
+    if (const char* why = map_strange(k, world, map, &allocator)) return refuse(std::string(" and Kiln cannot make it bigger: ") + why);
     MapView n;
-    uint32_t copied = 0;
-    if (!map_view(header, &n) || n.cap != limit * 2 || n.count != 0 || !perk_map_copy(m, n, &copied) || copied != m.count ||
-        !perk_map_same(m, n)) {
-        // the new arrays are the game's: left to its allocator unfreed (never swapped in, never read)
-        return refuse(" and the bigger copy did not check out (" + std::to_string(copied) + " of " + std::to_string(m.count) + " entries)");
-    }
-    std::memcpy(reinterpret_cast<uint8_t*>(header) + E.hm_count, &copied, 4);
-    // The table this growth replaces: a copy of its header, taken before the swap, so the game's own destroy can free its
-    // arrays at a later Pre (perk_old_free). Only when the copy is that table's, whole, and its allocators are the registry's.
     PerkOld old;
-    if (k.free_ready()) {
-        old.header.assign((extent + 7) / 8, 0);
-        const uintptr_t at = reinterpret_cast<uintptr_t>(old.header.data());
-        MapView c;
-        uintptr_t a_bits = 0, a_keys = 0, a_values = 0;
-        if (!rd(map, old.header.data(), extent) || !map_view(at, &c) || c.cap != m.cap || c.bits != m.bits || c.keys != m.keys ||
-            c.values != m.values || !rdv(at + kMapAllocBits, a_bits) || !rdv(at + kMapAllocKeys, a_keys) ||
-            !rdv(at + kMapAllocValues, a_values) || a_bits != allocator || a_keys != allocator || a_values != allocator)
-            old.header.clear();
-    }
-    if (!perk_map_swap(map, reinterpret_cast<const uint8_t*>(header), copied)) return refuse(" and writing the bigger one faulted");
+    if (const std::string why = idmap::grow(map, allocator, limit, &n, &old); !why.empty()) return refuse(" and " + why);
+    const uint32_t copied = n.count;
+    if (!k.free_ready()) old.header.clear();
     room.map = map;
     const bool frees = !old.header.empty();
     if (frees) {
-        old.world = world, old.map = map, old.pre = g_quiet_id, old.bytes = m.cap * 12 + m.cap / 8;
+        old.world = world, old.pre = g_quiet_id;
         k.old.push_back(std::move(old));
         k.old_n.store(static_cast<uint32_t>(k.old.size()), std::memory_order_relaxed);
     }
@@ -3107,13 +2969,13 @@ bool map_room(const MapKind& k, uintptr_t world, uintptr_t map, uint64_t need, s
         LOGW("gamedata: the %s world now holds more %s than the game's own room (%llu): Kiln clients from %s make their "
              "list bigger too; a player whose Kiln cannot (an older Kiln, a game build Kiln cannot verify) %s",
              wname(world), many.c_str(), static_cast<unsigned long long>(room.game_cap / 2), k.since, k.without);
-    room.kept_bytes += m.cap * 12 + m.cap / 8;
+    room.kept_bytes += idmap::table_bytes(m.cap);
     LOGI("gamedata: the %s world's %s list grew from %llu to %llu slots: room for %llu %s, %u now (%u of the game's own); "
          "made by the game's own map function with its registry's allocator, so the game frees it with the world (the old table, "
          "%llu bytes, %s)",
          wname(world), k.one, static_cast<unsigned long long>(m.cap), static_cast<unsigned long long>(n.cap), static_cast<unsigned long long>(n.cap / 2),
          many.c_str(),
-         copied, game, static_cast<unsigned long long>(m.cap * 12 + m.cap / 8),
+         copied, game, static_cast<unsigned long long>(idmap::table_bytes(m.cap)),
          frees ? "is freed by the game's own destroy at the world's next step" : "stays allocated");
     return true;
 }
@@ -3131,26 +2993,12 @@ bool seq_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* er
 // into them across a call (docs/re/gamedata.md "Perk room"). Refused (the table stays allocated, as before) when the
 // registry's map still points into it, the old header's allocators are not the registry's, or the destroy fails. g_mu.
 void map_old_release(const MapKind& k, MapOld& p, std::string* why) {
-    const uintptr_t at = reinterpret_cast<uintptr_t>(p.header.data());
-    MapView live, old;
-    uintptr_t allocator = 0, a_bits = 0, a_keys = 0, a_values = 0;
-    if (!k.free_ready()) {
-        *why = k.free_off;
-    } else if (!map_view(p.map, &live) || !map_view(at, &old) || !rdv(p.map - static_cast<uintptr_t>(k.reg_map), allocator) ||
-               !rdv(at + kMapAllocBits, a_bits) || !rdv(at + kMapAllocKeys, a_keys) || !rdv(at + kMapAllocValues, a_values)) {
-        *why = "a map is not readable";
-    } else if (live.bits == old.bits || live.keys == old.keys || live.values == old.values || live.cap <= old.cap) {
-        *why = "the registry's map still reads the table";
-    } else if (!allocator || a_bits != allocator || a_keys != allocator || a_values != allocator) {
-        *why = "the table's allocators are not the registry's";
-    } else if (!g_perk_map_destroy(at)) {
-        *why = "the game's destroy failed";
-    } else {
-        // the destroy zeroes the header it was given: nothing left to free through it
-        uintptr_t bits = 0, keys = 0, values = 0;
-        if (rdv(at + E.hm_bits, bits) && rdv(at + E.hm_keys, keys) && rdv(at + E.hm_values, values) && (bits || keys || values))
-            LOGW("gamedata: the game's destroy left the replaced %s table's header set (it frees the arrays and clears it)", k.one);
-    }
+    uintptr_t allocator = 0;
+    bool left = false;
+    if (!k.free_ready()) *why = k.free_off;
+    else if (!rdv(p.map - static_cast<uintptr_t>(k.reg_map), allocator)) *why = "a map is not readable";
+    else *why = idmap::release(p, allocator, &left);
+    if (left) LOGW("gamedata: the game's destroy left the replaced %s table's header set (it frees the arrays and clears it)", k.one);
 }
 
 void map_old_free(const MapKind& k) {
@@ -4987,7 +4835,7 @@ SequenceRoom clones_sequence_room(uintptr_t world) {
     for (const MapRoom& r : g_seq_rooms)
         if (r.world == world && r.map == map) out.grown = r.grows != 0, failed = !r.failed.empty();
     uintptr_t allocator = 0;
-    if (!failed && !map_strange(seq_kind(), world, map, m.cap, &allocator)) out.grows_to = kPerkMapMaxSlots / 2;
+    if (!failed && !map_strange(seq_kind(), world, map, &allocator)) out.grows_to = kPerkMapMaxSlots / 2;
     return out;
 }
 
@@ -6339,6 +6187,7 @@ bool gd_template_defined(const uint8_t guid[16]) {
 }
 
 uint64_t gd_template_generation() { return gd::g_template_gen.load(std::memory_order_relaxed); }
+bool gd_quiet_point(uintptr_t world) { return world && gd::g_quiet_world == world; }
 uint64_t gd_definition_changes() { return gd::g_export_changes.load(std::memory_order_relaxed); }  // no lock: the client's Pre asks
 
 // A perk clone kiln.gamedata defines and has not refused (a mod's PerkBlock lowers to one, a data pack's "add" list too): an

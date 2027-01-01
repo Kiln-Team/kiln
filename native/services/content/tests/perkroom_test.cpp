@@ -264,8 +264,7 @@ void make_process() {
         return 0u;
     };
     kiln::gate::functions::bind(&g_gate);
-    g_perk_map_create = &game_create;
-    g_perk_map_destroy = &game_destroy;
+    kc::idmap::g_game = {&game_create, &game_destroy};
 }
 
 void guid_of(const char* tag, uint32_t i, uint8_t out[16]) {
