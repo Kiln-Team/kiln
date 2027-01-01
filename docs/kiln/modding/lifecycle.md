@@ -313,7 +313,9 @@ public sealed class ShopMod : Mod
   one world after another: when the next one opens, the old values are put away (its file keeps them), the new world's file
   (or the defaults, and a new file) takes their place, and `Changed` fires with `Source == ConfigChangeSource.World` for every
   entry whose value differs. That happens before `WorldLoadedEvent`, so read `rules.Value` there. While no world is open
-  `Value` holds the defaults (in memory; nothing is written).
+  `Value` holds the defaults (in memory; nothing is written). What is set after a world has closed applies until the next
+  hosted world starts: its server start puts the defaults back (`Changed` fires, `Source == World`), so nothing set in between
+  gets into the next world's file. What a mod sets from `ServerStartingEvent` on, or a server-side mod in `OnLoad`, does.
 - **A brand-new world** has its id when the game loads it, before `WorldLoadedEvent`, but not yet when a dedicated server's mods
   load. Until then the config runs on the defaults and `Set` works in memory; when the id arrives, the file is written with the
   values as they are then.

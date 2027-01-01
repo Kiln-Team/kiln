@@ -1080,6 +1080,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         _prediction.Reset();
         _started = true;
         Lifecycle.Phase = ServerPhase.Booting;
+        WorldConfigs.NewServer();
         var hosted = _mods.StartHosting();
         Lifecycle.Phase = ServerPhase.Starting;
         _mods.PostEvent(new ServerStartingEvent(step));
