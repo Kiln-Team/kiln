@@ -1512,7 +1512,7 @@ A brand-new world has no id yet when a dedicated server's mods load, so what the
 `PlayerData` or `CharacterData` is only in memory. It goes into the world that opens next when all of these hold:
 - that world is a new one (`WorldLoadedEvent.NewWorld`) and Kiln has no record of it;
 - it is the first world the process opens;
-- it was stored since that world's server started (a game client's menu, and a server it joined, are before that);
+- it was stored since that world's server started (a game client's menu, and a server it joined, are before that; for an object from `Get`, the first time a mod asked for it counts, not a later change);
 - the world has no value under the key.
 
 An object `Get` gave out before the load then stays the stored one. Everything else is dropped when the world opens (or

@@ -6,7 +6,8 @@ namespace Kiln;
 // it can be told apart safely from data that belongs elsewhere:
 //   - the world is a new one (the game's sign, revision 0, no world file) and Kiln has no record of it;
 //   - it is the first world this process opens: what is stored after a world closed may be about the closed one;
-//   - it was stored since this world's server started: a game client's menu, and a server it joined, are before that;
+//   - it was stored since this world's server started: a game client's menu, and a server it joined, are before that
+//     (an object from Get counts from the first time it was asked for, whatever was changed in it since);
 //   - the world has no value under the key.
 // Everything else is dropped, with one warning for each mod and world. An id-less world (kept in memory until its first save)
 // keeps its early values under the same rules for the process and the server.
