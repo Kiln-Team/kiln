@@ -5,7 +5,7 @@
        Kiln.Api of the same pack. KilnModApiVersion must match Kiln.Mods.ApiVersion (without a last .0: 1.1 for 1.1.0) in managed/Kiln.Api/Mods.cs;
        templates/*/.template.config/template.json default to the base, and pack.sh writes the full version into the packed ones. -->
   <PropertyGroup>
-    <KilnSdkVersion>1.0.5</KilnSdkVersion>
+    <KilnSdkVersion>1.0.6</KilnSdkVersion>
     <KilnModApiVersion>1.0.5</KilnModApiVersion>
   </PropertyGroup>
 </Project>

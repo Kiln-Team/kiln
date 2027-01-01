@@ -2,7 +2,7 @@
 
 Wiki: [dev kit](https://frostdev.io/kiln/wiki/dev-kit), [your first mod](https://frostdev.io/kiln/wiki/first-mod).
 
-`Kiln.Api`, `Kiln.Sdk`, `Kiln.Templates` and `Kiln.TestKit` share the full MDK pack version: `1.0.5-beta.2` for this release
+`Kiln.Api`, `Kiln.Sdk`, `Kiln.Templates` and `Kiln.TestKit` share the full MDK pack version: `1.0.6-beta.1` for this release
 (the four `.nupkg` files on its GitHub release), or a unique
 `0.2.0-dev.local.<date>.<time>` for a local pack. `0.2.0` is only the source's base version. These packages use a local feed,
 not nuget.org: pass the MDK feed as `--feed` or `$KILN_FEED`. Every template writes a `nuget.config` that clears the sources and maps
@@ -11,12 +11,12 @@ KL801 from `kiln lint` and `kiln build` (snippet: docs `mdk.md`, "Package source
 `Kiln.Templates.<version>.nupkg` file, never `dotnet new install Kiln.Templates` by name. Use the actual pack version when editing a project by hand.
 
 ## A test build's SDK (beta)
-A release in beta (1.0.5) has one SDK per test build: `1.0.5-beta.N`, never plain `1.0.5`. Use it by naming that version
-(`<Project Sdk="Kiln.Sdk/1.0.5-beta.N">`, `kiln-local` = `https://frostdev.io/kiln/downloads/1.0.5-beta.N/sdk/feed/index.json`
-or the test build's `sdk` folder, `dotnet new install` its `Kiln.Templates.1.0.5-beta.N.nupkg` file with `--force`). Go
+A release in beta (1.0.6) has one SDK per test build: `1.0.6-beta.N`, never plain `1.0.6`. Use it by naming that version
+(`<Project Sdk="Kiln.Sdk/1.0.6-beta.N">`, `kiln-local` = `https://frostdev.io/kiln/downloads/1.0.6-beta.N/sdk/feed/index.json`
+or the test build's `sdk` folder, `dotnet new install` its `Kiln.Templates.1.0.6-beta.N.nupkg` file with `--force`). Go
 back by naming the release's version and feed again and rebuilding; no NuGet cache needs clearing. A mod built with a
 beta records it (the `kilnBuild` version in kiln.mod.json ends `.beta.N`): it loads on later betas and the release, kiln.log and the launcher say
-"built with 1.0.5 beta N; build it again for 1.0.5", and a missing or changed member names that as the likely reason
+"built with 1.0.6 beta N; build it again for 1.0.6", and a missing or changed member names that as the likely reason
 (docs `mdk.md`, "A test build's SDK").
 
 ## New project
@@ -59,13 +59,13 @@ installed MDK to confirm availability. These add typed blocks and/or `blocks/*.j
 **dev.26+:** `dotnet new kiln-unit-test -n MyMod.Tests --mod ../MyMod/MyMod.csproj` makes an xunit project on
 the `Kiln.TestKit` package ([testing.md](testing.md)). `Game` in `KilnServices` references `Kiln.Game` (`Kiln.Ecs` typed reads);
 the build then writes `kiln.gametypes.json` beside the mod, which Kiln checks at load. Release packs carry their full version
-(`1.0.5-beta.2`) and an SDK feed folder (`sdk/feed/`). The launcher can move its data folder (Settings, Library, Data
+(`1.0.6-beta.1`) and an SDK feed folder (`sdk/feed/`). The launcher can move its data folder (Settings, Library, Data
 folder); after a move, delete a native mod project's `build` folder once (CMake keeps the old SDK path). Not run in a real
 launcher window yet.
 
 The project file:
 ```xml
-<Project Sdk="Kiln.Sdk/1.0.5-beta.2">
+<Project Sdk="Kiln.Sdk/1.0.6-beta.1">
   <PropertyGroup>
     <KilnModId>my-mod</KilnModId>
     <Version>1.0.0</Version>
