@@ -187,6 +187,7 @@ internal sealed unsafe partial class WorldStore
         var root = SavesNative.GetPath(SavesNative.PathData);
         if (root == null) return;
         WorldId = id;
+        ProvisionalWorld = Guid.Empty;
         Root = Path.Combine(root, id);
         _hadWorld = true;
         Load(revision, unix);
@@ -198,7 +199,8 @@ internal sealed unsafe partial class WorldStore
     public void OnWorldLoaded(string? id, uint revision, uint unix, bool newWorld)
     {
         // no world open and none loaded without an id: what is in memory was stored before this load (Early.cs)
-        if (WorldId == null && ProvisionalWorld == Guid.Empty) HoldEarly(id == null || (newWorld && revision == 0 && unix == 0));
+        // (one without an id that is named now has its memory replaced too)
+        if (WorldId == null && (ProvisionalWorld == Guid.Empty || id != null)) HoldEarly(id == null || (newWorld && revision == 0 && unix == 0));
         else _takesEarly = false;
         _hadWorld = true;
         _closed = false;
@@ -239,6 +241,22 @@ internal sealed unsafe partial class WorldStore
                                         (_deferred != null
                                             ? "not read yet (folder unavailable): waiting to retry"
                                             : $"generation {Generation} ({Match}), {_bundles.Count} bundles, {Entities.Summary}, {Instances.Summary}"));
+    }
+
+    /// <summary>A world was loaded without an id, so it passed for a new one. Its save of revision <paramref name="saving"/> names
+    /// it: true when it is not new and Kiln has data of it, which <see cref="AdoptWorld"/> would start over.</summary>
+    internal bool KnowsLateWorld(string id, uint saving)
+    {
+        if (WorldId != null || _closed || saving <= 1 || SavesNative.GetPath(SavesNative.PathData) is not { } root) return false;
+        var dir = Path.Combine(root, id, "manifests");
+        try
+        {
+            return Directory.Exists(dir) && ListManifests(dir).Count != 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;  // the folder is there and busy: the load waits for it
+        }
     }
 
     /// <summary>A new world got its id with its first save.</summary>

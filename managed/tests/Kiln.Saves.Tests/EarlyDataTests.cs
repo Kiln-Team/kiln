@@ -377,6 +377,74 @@ public sealed class EarlyDataTests : IDisposable
         Assert.Single(Warnings);
     }
 
+    // The load could tell neither id nor header, so the world passed for a new one; its next save names it, and it has data.
+    [Fact]
+    public void AnIdThatComesLateNeverStartsOverAnExistingWorldsData()
+    {
+        var world = Guid.NewGuid();
+        NewWorld(world);
+        Set("kept", "stored");
+        Save();
+        SavesRuntime.EndSession();
+        Start(hosted: false);
+        _log.Lines.Clear();
+
+        SavesRuntime.LabWorldLoaded(null, 0, 0, newWorld: false);
+        Set("kept", "as if new");
+        Set("more", "as if new");
+        var told = new List<(string? World, string? Kept)>();
+        using (Events.On<WorldLoadedEvent>(e => told.Add((e.WorldId, Read("kept")))))
+            SavesRuntime.Adopt(world.ToString(), saving: 2);
+        Assert.Equal([(world.ToString(), "stored")], told);  // mods take their data again
+        Assert.Null(Read("more"));
+        Assert.Contains("WorldData \"more\"", Assert.Single(Warnings));
+
+        Save(revision: 2, unix: 1800);
+        SavesRuntime.EndSession();
+        Start(hosted: true);
+        Saved(world, revision: 2, unix: 1800);
+        Assert.Equal("stored", Read("kept"));
+    }
+
+    // the same while the folder is busy: nothing is staged over it, and it is read as soon as it can be
+    [Fact]
+    public void AnIdThatComesLateWaitsForAFolderThatCannotBeRead()
+    {
+        var world = Guid.NewGuid();
+        NewWorld(world);
+        Set("kept", "stored");
+        Save();
+        SavesRuntime.EndSession();
+        Start(hosted: false);
+        _log.Lines.Clear();
+
+        SavesRuntime.LabWorldLoaded(null, 0, 0, newWorld: false);
+        Set("kept", "as if new");
+        Unreadable();
+        SavesRuntime.Adopt(world.ToString(), saving: 2);
+        Assert.True(Store.LoadDeferred);
+        Save(revision: 2, unix: 1800);
+        WorldStore.IoHook = _hook;
+        Assert.True(Store.RetryLoad());
+        Assert.Equal("stored", Read("kept"));
+        Assert.Single(Warnings);
+    }
+
+    // the usual late id: a world that is new, and one Kiln never saw, keep what they have
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    public void AnIdThatComesLateToAWorldWithoutDataKeepsWhatIsInMemory(uint saving)
+    {
+        SavesRuntime.LabWorldLoaded(null, 0, 0, newWorld: true);
+        Set("kept", "x");
+        var world = Guid.NewGuid();
+        SavesRuntime.Adopt(world.ToString(), saving);
+        Assert.Equal(world.ToString(), Store.WorldId);
+        Assert.Equal("x", Read("kept"));
+        Assert.Empty(Warnings);
+    }
+
     // the save slot of a deleted world: the new world has an id of its own, and the old one's folder is not touched
     [Fact]
     public void ADeletedWorldsDataStaysItsOwn()

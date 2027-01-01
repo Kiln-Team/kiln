@@ -64,7 +64,8 @@ internal sealed unsafe partial class WorldStore
     /// The slots stay in memory; a load replaces them, and <see cref="SettleEarly"/> decides.</summary>
     private void HoldEarly(bool newWorld)
     {
-        var why = _hadWorld ? "a world was already open in this session" : !newWorld ? "the world that opened is not a new one" : null;
+        var why = ProvisionalWorld != Guid.Empty ? "it was stored before this world's data was read"
+            : _hadWorld ? "a world was already open in this session" : !newWorld ? "the world that opened is not a new one" : null;
         _takesEarly = why == null;
         _early = new(ModValuesInMemory(), why);
     }
