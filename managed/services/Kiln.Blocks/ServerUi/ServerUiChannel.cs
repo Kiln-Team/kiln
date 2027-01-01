@@ -181,7 +181,7 @@ internal static class ServerUiChannel
         _channel!.Register<T>(id, static (m, w) => w.Raw(ServerUiWire.Encode(m)), static (ref NetReader r) => ServerUiWire.Decode<T>(r.Rest()), handler, direction);
 
     /// <summary>The client rows: the renderer needs the overlay and masked text fields; the link dialog needs the overlay;
-    /// the clipboard (Client.CopyToClipboard) only a game client.</summary>
+    /// the clipboard (Client.CopyToClipboard) and the folder picker (Client.OpenFolderDialog) only a game client.</summary>
     internal static void ReportClientRows()
     {
         bool client;
@@ -192,6 +192,7 @@ internal static class ServerUiChannel
             ServiceCaps.Report(ServerUi.ClientCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, "a dedicated server draws no windows: it offers them (ui.server_windows)");
             ServiceCaps.Report(Client.OpenUrlCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, "a dedicated server opens no browser");
             ServiceCaps.Report(Client.ClipboardCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, "a dedicated server has no player's clipboard");
+            ServiceCaps.Report(Client.OpenFolderDialogCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, "a dedicated server shows no folder picker");
             return;
         }
         bool overlay, masked;
@@ -211,6 +212,8 @@ internal static class ServerUiChannel
         var clipboard = Client.ClipboardAvailable;
         ServiceCaps.Report(Client.ClipboardCapability, clipboard ? CapabilityState.Available : CapabilityState.Unavailable,
             clipboard ? CapabilityReason.None : CapabilityReason.ServiceMissing, clipboard ? null : "no system clipboard Kiln can write here");
+        // Client.OpenFolderDialog (1.0.4): the system's own folder picker, no overlay needed (the game is always a Windows PE)
+        ServiceCaps.Report(Client.OpenFolderDialogCapability, CapabilityState.Available, CapabilityReason.None, null);
     }
 
     private static long _dispatchedAt;  // Environment.TickCount64 of the hosted world's last step here (0: none yet)

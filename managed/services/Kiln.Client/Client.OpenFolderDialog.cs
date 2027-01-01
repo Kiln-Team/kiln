@@ -292,6 +292,7 @@ internal static class FolderRules
     /// Z:\ rewriting happens here).</summary>
     internal static bool Rooted(string path)
     {
+        if (path.Length == 0) return false;
         if (path[0] is '/' or '\\') return true;
         return path.Length >= 3 && path[0] is >= 'A' and <= 'Z' or >= 'a' and <= 'z' && path[1] == ':' && path[2] is '/' or '\\';
     }
