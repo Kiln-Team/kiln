@@ -678,6 +678,10 @@ With kilnctl: `kilnctl stop myserver`, `kilnctl deploy myserver --bundle kiln-ru
 start myserver`. kilnctl removes files the new version no longer has, keeps your `kiln/kiln.json`, and backs up
 anything it overwrites.
 
+**Going back to a Kiln older than 1.1.2** with more than about 3,850 items of mods: it has no room for the items past the 8,192nd and
+leaves them out of chests and bags at its next save. Make a backup before going back
+([client.md](client.md#going-back-to-a-kiln-older-than-112)).
+
 ### Old Kiln files in kiln/sigdb
 
 Uploading a new pack over FTP replaces files but never deletes any, so skipping step 2 leaves the old Kiln's files

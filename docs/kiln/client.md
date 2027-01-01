@@ -217,6 +217,19 @@ the mod's one was built on, with the same parts and at least as many slots, at t
   to the game without Kiln's game data (`kiln.gamedata`), such as a native mod's own edits of the game's files, aren't in
   Kiln's record either.
 
+## Going back to a Kiln older than 1.1.2
+
+Since 1.1.2 a world has room for as many items as your mods have. A Kiln older than 1.1.2 has no room for the items past the 8,192nd
+and leaves them out of chests and bags at its next save. **Make a backup of your worlds and characters before going back.**
+
+- It matters only with more than about 3,850 items of mods: the game has 4,335 of its own. kiln.log of 1.1.2 and later says so
+  once per start, when a world's item list grows.
+- The copy of the world that Kiln 1.0.5 makes before that first save ([above](#a-world-that-misses-a-mod-is-copied-first-020-dev3323))
+  should bring the chests back, but not a player's own bag: that is in the character, which the copy doesn't hold. This is read in
+  the code, not seen in a running game yet.
+- Recipes past the 4,096th are only missing at their station. A craft in progress waits for its recipe; if someone picks another
+  recipe there meanwhile, the ingredients of that one craft are gone.
+
 ## Profiles, chain loading, native mods
 On a client, the Kiln Launcher activates a **profile** by writing `<client>/kiln/profile.json`: the managed, native,
 plugin and EMF mods to load (usually `Z:\…` paths into the launcher library), the config folder and the per-mod data
