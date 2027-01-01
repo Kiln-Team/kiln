@@ -414,7 +414,8 @@ is used only after a frame of the same world session and upscaler setting has
 agreed, so the first frame after either changes is drawn without it. Where the
 two differ by more than a hundredth of a pixel, or what is read is not such a
 pair, models are drawn without the offset for that session and setting, and Kiln
-says so once in the log. A client where the place is not found draws without it.
+says so once in the log. After eight such settings none is used until the game
+restarts. A client where the place is not found draws without it.
 `AfterScene` follows the upscaler and never has an offset. Nothing of this has
 been seen in a game.
 

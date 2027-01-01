@@ -385,6 +385,29 @@ void frame_offset_check() {
     assert(is(ask(12, other, {}), 0, 0) && !check.on());
     assert(is(ask(12, other, {}, &one), 0, 0) && differs);
     assert(is(ask(13, other, one), 0, 0));
+    // A setting that failed never comes back and never says so again, however many follow. After eight there is no offset at
+    // all: a good setting before the eighth is used, and not after it.
+    JitterCheck many;
+    unsigned said = 0;
+    const auto turn = [&](uint64_t frame, const JitterCheck::Setting& s, const JitterCheck::Read& truth) {
+        bool now{};
+        many.at(frame, s, two, nullptr, now);
+        many.at(frame, s, two, &truth, now);
+        said += now;
+    };
+    const JitterCheck::Setting good{1, 2, {0, 1, 0, 0}};
+    uint64_t frame = 1;
+    for (uint32_t bad = 2; bad < 9; ++bad) turn(frame++, {bad, 2, {0, 1, 0, 0}}, far_two);
+    assert(said == 7);
+    turn(frame++, good, two);
+    assert(is(many.at(frame++, good, two, nullptr, differs), .3f, -.4f) && !differs);
+    for (int again = 0; again < 3; ++again)
+        for (uint32_t bad = 2; bad < 40; ++bad) turn(frame++, {bad, 2, {0, 1, 0, 0}}, far_two);
+    assert(said == 8);
+    for (const auto& s : {good, JitterCheck::Setting{2, 2, {0, 1, 0, 0}}, JitterCheck::Setting{50, 3, {0, 0, 1, 0}}}) {
+        turn(frame++, s, two);
+        assert(is(many.at(frame++, s, two, nullptr, differs), 0, 0) && !many.on() && said == 8);
+    }
     std::puts("mesh: this frame's offset moves x right and y down, is used once it matched and dropped when it differs");
 }
 void replacement() {

@@ -74,6 +74,7 @@ inline void add_jitter(Projection& c, const Jitter& j, uint32_t width, uint32_t 
 // stage reads it where SceneRender keeps it, and BeforeAA proves that place: what was read against what the game hands on.
 // A pair is used only once a frame of this session and upscaler setting has agreed, and never again for a setting where
 // one differed by more than a hundredth of a pixel: a wrong offset makes a picture tremble, which is worse than none.
+// After eight such settings the place is wrong, not a setting: none is used again until the game restarts.
 // One for each drawer, on the render thread.
 class JitterCheck {
 public:
@@ -110,8 +111,8 @@ public:
                 if (!refused(s)) good_ = s, proven_ = true;
             } else if (!refused(s)) {
                 differs = true;
-                refused_[refusals_++ % refused_.size()] = s;
-                if (proven_ && good_ == s) proven_ = false;
+                refused_[refusals_++] = s;
+                proven_ = false;  // another setting shows itself again, if there is still room
                 if (first) on_ = false;  // no pass of this frame has drawn with it yet
             }
         }
@@ -123,9 +124,8 @@ public:
 
 private:
     bool refused(const Setting& s) const {
-        for (size_t i = 0; i < std::min<size_t>(refusals_, refused_.size()); ++i)
-            if (refused_[i] == s) return true;
-        return false;
+        const auto end = refused_.begin() + refusals_;
+        return refusals_ == refused_.size() || std::find(refused_.begin(), end, s) != end;
     }
     bool latched_{}, on_{}, checked_{}, proven_{};
     uint64_t frame_{};
