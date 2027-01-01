@@ -127,7 +127,8 @@ with a lab player; should work the same in a player's game, which nobody has see
   server with 24,000 templates, Kiln 1.0.5 kept 4,472 of 8,571 placed things. 1.0.5 copies the world before that save
   (`kiln/backups/new-build/`). Items and recipes too: [client.md](../client.md#going-back-to-a-kiln-older-than-106).
 - **Joining.** The network carries GUIDs, not places. A player whose own table is too small (a Kiln older than 1.0.6, or the
-  switch off) does not get the templates that do not fit, and does not see what is made of them.
+  switch off) does not get the templates that do not fit, and does not see what is made of them. Where the server's mods add
+  buffs, such a player can't join: the game has to take the server's content whole there, and the refusal says what did not fit.
 
 ## Player buff slots (since 0.2.0-dev.33.38)
 
