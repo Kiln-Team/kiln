@@ -127,8 +127,10 @@ def grew(log):
             re.findall(r"server world's (item|recipe|random-loot) list grew from room for (\d+) to room for (\d+): (\d+) in it", log)}
 
 
-def whole(state, items, recipes, name):
-    check(state.get("items") == {"registered": items} and state.get("items_found") == items, f"{name}: the world has all {items} items")
+def whole(state, items, recipes, name, gone=0):
+    """`gone`: items the world has had and this start does not have."""
+    check(state.get("items") == {"registered": items, **({"placeholder": gone} if gone else {})} and state.get("items_found") == items + gone,
+          f"{name}: the world has all {items} items" + (f" and a stand-in for each of the {gone} that are gone" if gone else ""))
     check(state.get("recipes") == {"registered": recipes} and state.get("recipes_found") == recipes, f"{name}: and all {recipes} recipes")
 
 
@@ -198,7 +200,7 @@ def many():
 
     for name, new in (("many", True), ("many-again", False)):
         s = start(name, items, recipes, later=3 if new else 0, loot=True, new=new)
-        whole(s, items, recipes, name)
+        whole(s, items, recipes, name, 0 if new else 3)
         loot = s.get("loot") or {}
         check(loot.get("newAtTheEnd") == items and loot.get("lootFind") == items, f"{name}: all of them are random loot ({loot})")
         if new:
@@ -218,7 +220,7 @@ def many():
 
     s = start("fewer", 100, 50, loot=True)
     say("   the other items are stand-ins (the world remembers every item it had)")
-    check(s.get("items", {}).get("registered") == 100 and s.get("recipes") == {"registered": 50}, "fewer: the mod's 100 items and 50 recipes")
+    whole(s, 100, 50, "fewer", items + 3 - 100)
     if bot := player():
         c = chest(bot, "look")
         check(sorted(x["count"] for x in c.get("holds") or []) == [3, 4, 5], f"fewer: no stack is lost ({c})")
@@ -228,7 +230,7 @@ def many():
     stop("fewer")
 
     s = start("back", items, recipes, loot=True)
-    whole(s, items, recipes, "back")
+    whole(s, items, recipes, "back", 3)
     if bot := player():
         c = chest(bot, "look")
         check(stacks(c) == holds and not any(x["placeholder"] for x in c["holds"]), f"back: the three stacks are the mod's items again ({c})")

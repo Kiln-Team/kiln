@@ -12,15 +12,14 @@ namespace ItemRoomTest;
 ///   DEFINED  how long the registering in OnLoad took
 ///   READY    the definitions' states, how many the lists find, the room kiln.limits tells, the random-loot getter
 ///   LATER    the same after "later" more of each were registered while the world ran, one per step
-///   irt chest   a chest beside the player with stacks of the first, a middle and the last item; the world is saved
-///   irt look    what that chest holds now
+///   irt chest   stacks of the first, a middle and the last item into a container of the world; the world is saved
+///   irt look    which of the mod's items that container holds now
 ///   irt save    the same, and the world is saved
 /// </summary>
 public sealed class ItemRoomTestMod : Mod
 {
     private const string Me = "item-room-test", Base = "Material_T1_Metal_Scraps";
-    private static readonly Guid Chest = new("65baa890-022a-454b-9cb7-b92cb8c06cd4");  // Prop_Decoration_T1_Storage_24
-    private int _items, _recipes, _later;
+    private int _items, _recipes, _later, _asked;
     private bool _loot, _ran;
 
     private static Guid ItemGuid(int i) => new($"17e3b00b-0001-4000-8000-{i:x12}");
@@ -33,6 +32,7 @@ public sealed class ItemRoomTestMod : Mod
     {
         var ask = JsonNode.Parse(File.ReadAllText(Path.Combine(Context.Info.Directory, "..", "..", "config", $"{Me}.json")))!;
         (_items, _recipes, _later, _loot) = ((int)ask["items"]!, (int)ask["recipes"]!, (int)ask["later"]!, (bool)ask["loot"]!);
+        _asked = _items;
         var sw = Stopwatch.StartNew();
         for (var i = 0; i < _items; i++) AddItem(i);
         var items = sw.ElapsedMilliseconds;
@@ -44,7 +44,7 @@ public sealed class ItemRoomTestMod : Mod
             _ran = true;
             _ = Run();
         });
-        Commands.Register("irt", ctx => _ = Asked(ctx.Args.FirstOrDefault(), ctx.Source.Player), usage: "<chest|look|save>", description: "Item room lab");
+        Commands.Register("irt", ctx => _ = Asked(ctx.Args.FirstOrDefault()), usage: "<chest|look|save>", description: "Item room lab");
     }
 
     private void AddItem(int i) => Content.Items.Register(new ItemDefinition
@@ -119,11 +119,11 @@ public sealed class ItemRoomTestMod : Mod
         return new JsonObject { ["ok"] = r.Ok, ["why"] = r.Reason, ["room"] = r.Budget.Capacity, ["game"] = r.Budget.GameUsed, ["mods"] = r.Budget.KilnUsed, ["grown"] = r.Budget.Expanded };
     }
 
-    private async Task Asked(string? what, EntityId player)
+    private async Task Asked(string? what)
     {
         try
         {
-            if (what == "chest") await PutChest(player);
+            if (what == "chest") await PutChest();
             if (what is "chest" or "save")
             {
                 var saved = await Saves.Request();
@@ -137,35 +137,34 @@ public sealed class ItemRoomTestMod : Mod
         }
     }
 
-    private async Task PutChest(EntityId player)
+    private async Task PutChest()
     {
-        var at = World.Position(player) ?? throw new InvalidOperationException("the player is nowhere");
-        var chest = Build.PlaceProp(Chest, at with { X = at.X + 2 });
-        if (chest.IsNone) throw new InvalidOperationException("the chest was refused");
-        for (var i = 0; i < 200 && Items.Read(chest) is not { Initialized: true }; i++) await Steps(1);
-        foreach (var (i, count) in new[] { (0, 3), (_items / 2, 4), (_items - 1, 5) })
+        // one of the world's own: what Build.PlaceProp places outside a base does not come back after a restart
+        var chest = Items.FindInventories(InventoryKinds.Containers | InventoryKinds.NonEmpty)
+            .FirstOrDefault(e => Items.Read(e) is { Initialized: true } c && c.FreeSlots() >= 3 && (!EntityData.Available || EntityData.IsPersistent(e)));
+        if (chest.IsNone) throw new InvalidOperationException("no container of the world has three free slots");
+        foreach (var (i, count) in new[] { (0, 3), (_asked / 2, 4), (_asked - 1, 5) })
         {
             var given = await Items.Give(chest, new ItemId(Content.Items.Get(ItemName(i))?.Id ?? 0), count);
             if (!given.Ok) throw new InvalidOperationException($"{ItemName(i)} is not in the chest: {given.Status} {given.Message}");
         }
         await Steps(5);
-        var p = World.Position(chest)!.Value;
         Directory.CreateDirectory(Context.DataDirectory);
-        File.WriteAllText(Place, JsonSerializer.Serialize(new[] { p.X, p.Y, p.Z }));
+        File.WriteAllText(Place, chest.Value.ToString());
     }
 
     private void Look()
     {
-        var p = JsonSerializer.Deserialize<double[]>(File.ReadAllText(Place))!;
-        var found = Spawn.Find(Chest, new WorldPosition(p[0], p[1], p[2]), 1, 4);
+        var chest = Items.Read(new EntityId(uint.Parse(File.ReadAllText(Place))));
         var all = NewContent.Definitions().Where(d => d.Kind == ContentKind.Items).ToDictionary(d => d.Id);
-        var held = found.Count == 1 ? Items.Read(found[0])?.Slots.Where(s => !s.IsEmpty).ToList() : null;
+        var mine = Enumerable.Range(0, 20000).ToDictionary(i => NewContent.IdOf(ItemGuid(i)), ItemName);  // also what this start does not have
+        var held = chest?.Slots.Where(s => !s.IsEmpty && mine.ContainsKey(s.Item.Value)).ToList();
         Say("CHEST", new JsonObject
         {
-            ["chests"] = found.Count,
+            ["chest"] = chest is not null,
             ["holds"] = held is null ? null : new JsonArray([.. held.Select(s => (JsonNode)new JsonObject
             {
-                ["name"] = all.GetValueOrDefault(s.Item.Value)?.Name ?? $"0x{s.Item.Value:x8}", ["count"] = s.Count,
+                ["name"] = mine[s.Item.Value], ["count"] = s.Count,
                 ["placeholder"] = all.GetValueOrDefault(s.Item.Value)?.IsPlaceholder,
                 ["id"] = $"0x{s.Item.Value:x8}", ["state"] = all.GetValueOrDefault(s.Item.Value)?.State,
             })]),
