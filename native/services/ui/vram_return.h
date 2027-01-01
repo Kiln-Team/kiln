@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (vk.cpp's part: reads the create info the game hands to Vulkan for its device; the rest are Kiln's own Vulkan calls)
 // kiln.ui: asks NVIDIA's driver under Wine to take the game's memory back into graphics memory once there is room again
 // (kiln.json ui.videoMemoryReturn, KILN_UI_VIDEO_MEMORY_RETURN). The rule is vram_return_core.h; this is the Vulkan side:
 // which devices it may run on, and the ask itself. vk.cpp, the fake-driver test and the graphics-card test all use this
@@ -18,7 +19,7 @@ namespace kui::vram {
 
 inline constexpr uint64_t kAskBytes = kMiB;    // enough: the driver looks at all memory of the device, whatever the size
 inline constexpr float kAskPriority = 1.0f;    // below the game's own (0.5 and 0.75) the block never gets onto a full card
-inline constexpr uint32_t kVendorNvidia = 0x10DE;
+inline constexpr uint32_t kVendorNvidia = 0x10DE;  // kiln-game-value: not a game value: NVIDIA's PCI vendor number
 
 enum class Why : uint32_t { ok, switched_off, not_wine, not_nvidia, extensions, no_budget, no_memory_type, no_functions };
 inline const char* why_text(Why w) {
