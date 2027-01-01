@@ -153,10 +153,12 @@ internal static class WorldConfigs
     /// <summary>Kiln.Host: a game client's hosted server world starts, before its mods load. After a world closed, what was set in
     /// the menu may be about that world, so the configs go back to the defaults: the next world's file is written from
     /// them and from what is set from here on. Nothing was open before the process's first world: what a mod's OnLoad set
-    /// goes into it, as on a dedicated server. Tick thread.</summary>
+    /// goes into it, as on a dedicated server. An adventure is such a world too, though no folder of it is ever announced. Tick thread.</summary>
     internal static void NewServer()
     {
-        if (!_hadWorld || _directory is not null) return;
+        var first = !_hadWorld;
+        _hadWorld = true;
+        if (first || _directory is not null) return;
         foreach (var f in Config.All)
         {
             try
