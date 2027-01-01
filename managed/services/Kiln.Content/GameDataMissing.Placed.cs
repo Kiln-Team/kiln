@@ -367,7 +367,7 @@ internal static unsafe partial class GameDataMissing
     // Update's part for templates: adds and refreshes what is known to be saved; defers unsure ones until known, unless a
     // save is running now (saving = true, so a saved template is never missing from the record). Never-saved templates leave
     // the record at once once known.
-    private static int UpdatePlaced(Record rec, GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs, DateTime now, bool saving)
+    private static int UpdatePlaced(Record rec, GameDataDefinition d, TemplatesByName all, DateTime now, bool saving)
     {
         var key = d.Guid.ToString("D");
         var info = TemplateOf(d.Guid);
@@ -384,10 +384,10 @@ internal static unsafe partial class GameDataMissing
             if (info is null || !info.LoadedByGame) _nextUnsureMissing = true;
             if (!saving) return 0;  // not written as needed until known; written conservatively if a save runs first
         }
-        return WritePlaced(rec, key, d, info, defs, now);
+        return WritePlaced(rec, key, d, info, all, now);
     }
 
-    private static int WritePlaced(Record rec, string key, GameDataDefinition d, TemplateInfo? info, IReadOnlyList<GameDataDefinition> defs, DateTime now)
+    private static int WritePlaced(Record rec, string key, GameDataDefinition d, TemplateInfo? info, TemplatesByName all, DateTime now)
     {
         _live.Add(key);
         var added = 0;
@@ -402,7 +402,7 @@ internal static unsafe partial class GameDataMissing
         s.DisplayName = DisplayOf(d.DefinitionJson);
         s.Family = info?.Family ?? "";
         s.StoodIn = false;  // the mod's own is in the game
-        NoteShape(s, d, defs);
+        NoteShape(s, d, all);
         s.CanStandIn = s.Family is "Altar" or "Tombstone" || NoStandIn(s) is null;
         s.LastSeen = now;
         return added;
@@ -414,6 +414,7 @@ internal static unsafe partial class GameDataMissing
         var now = DateTime.UtcNow;
         IReadOnlyList<GameDataDefinition> pending = [.. _unsure.Values];
         var stillMissing = false;
+        var all = new TemplatesByName(pending);
         foreach (var d in pending)
         {
             var key = d.Guid.ToString("D");
@@ -425,7 +426,7 @@ internal static unsafe partial class GameDataMissing
                 _unsure.Remove(key);
                 continue;
             }
-            WritePlaced(rec, key, d, info, pending, now);
+            WritePlaced(rec, key, d, info, all, now);
             if (saved == true) _unsure.Remove(key);
             else if (info is null || !info.LoadedByGame) stillMissing = true;
         }
@@ -435,12 +436,12 @@ internal static unsafe partial class GameDataMissing
 
     // What a stand-in needs, noted for a later Kiln: nothing in this one reads it. Read once for each definition (a mod's update
     // reads it again); what the game cannot tell keeps what an earlier save noted.
-    private static void NoteShape(SeenPlaced s, GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs)
+    private static void NoteShape(SeenPlaced s, GameDataDefinition d, TemplatesByName all)
     {
         var key = d.Guid.ToString("D");
         var definition = d.Base + "\n" + d.DefinitionJson;
         if (_shapeOf.TryGetValue(key, out var read) && read == definition && s.Components != null) return;
-        if (RootOf(d, defs) is { } root) s.Root = root;
+        if (RootOf(d, all) is { } root) s.Root = root;
         if (ReadShape(d.Id) is not { } shape) return;
         (s.Components, s.Slots) = shape;
         _shapeOf[key] = definition;
@@ -448,15 +449,14 @@ internal static unsafe partial class GameDataMissing
 
     /// <summary>The first base in the chain of <paramref name="d"/> that is no template of a mod, as its definition names it; null for a
     /// chain that goes round or is longer than kiln.gamedata follows. An <c>item:</c> base is taken as it is (the item's template).</summary>
-    internal static string? RootOf(GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs)
+    internal static string? RootOf(GameDataDefinition d, TemplatesByName all)
     {
         var at = d;
         for (var depth = 0; depth < 8; depth++)
         {
             var name = at.Base;
             if (name.Length == 0 || Names(at, name)) return null;
-            var parent = name.StartsWith("item:", StringComparison.Ordinal) ? null
-                : defs.FirstOrDefault(p => p.Section == GameDataSection.Templates && !ReferenceEquals(p, at) && Names(p, name));
+            var parent = name.StartsWith("item:", StringComparison.Ordinal) ? null : all.Find(name);
             if (parent is null) return name;
             if (ReferenceEquals(parent, d)) return null;
             at = parent;
@@ -468,6 +468,31 @@ internal static unsafe partial class GameDataMissing
     private static bool Names(GameDataDefinition p, string name) =>
         string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) || Guid.TryParse(name, out var g) && g == p.Guid ||
         string.Equals($"0x{p.Id:x8}", name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The templates of one list of definitions by what <see cref="Names(GameDataDefinition, string)"/> takes, the first of the
+    /// list for each. Every definition asks for its base, and a world can have tens of thousands.</summary>
+    internal sealed class TemplatesByName(IReadOnlyList<GameDataDefinition> defs)
+    {
+        private Dictionary<string, int>? _at;
+
+        internal GameDataDefinition? Find(string name)
+        {
+            if (_at is null)
+            {
+                _at = new(defs.Count * 3, StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < defs.Count; i++)
+                {
+                    if (defs[i].Section != GameDataSection.Templates) continue;
+                    _at.TryAdd(defs[i].Name, i);
+                    _at.TryAdd(defs[i].Guid.ToString("D"), i);
+                    _at.TryAdd($"0x{defs[i].Id:x8}", i);
+                }
+            }
+            var at = _at.GetValueOrDefault(name, int.MaxValue);
+            if (Guid.TryParse(name, out var g)) at = Math.Min(at, _at.GetValueOrDefault(g.ToString("D"), int.MaxValue));
+            return at < defs.Count ? defs[at] : null;
+        }
+    }
 
     /// <summary>What the game holds of a template: its components by type name, in order, and the slots of a new inventory (null:
     /// none). Null: kiln.gamedata cannot say, or names a component it has no type for (the list would be wrong).</summary>
@@ -548,19 +573,22 @@ internal static unsafe partial class GameDataMissing
         var waits = false;
         var todo = new List<(Guid Guid, SeenPlaced Seen)>();
         var none = new List<string>();
+        var templates = new Dictionary<Guid, GameDataDefinition>();
+        foreach (var d in defs)
+            if (d.Section == GameDataSection.Templates) templates.TryAdd(d.Guid, d);
         foreach (var (key, seen) in rec.Placed)
         {
             // an altar is the game's own template in a save, and tombstones are made by the game
             if (seen.Family is "Altar" or "Tombstone" || !Guid.TryParse(key, out var guid)) continue;
             // the mod's own (or an earlier world's stand-in) is in the game; a definition it refused is not
-            if (defs.FirstOrDefault(d => d.Section == GameDataSection.Templates && d.Guid == guid && d.State != "error") is { } have)
+            if (templates.GetValueOrDefault(guid) is { State: not "error" } have)
             {
                 if (have.IsPlaceholder) _standIns.Add(guid);
                 continue;
             }
             if (TemplateOf(guid) is { LoadedByGame: true }) continue;
             // (one its mod defined and was refused is missing, whenever it was defined before)
-            var its = seen.Mod is { } mod && Mods.IsLoaded(mod) && !defs.Any(d => d.Section == GameDataSection.Templates && d.Guid == guid);
+            var its = seen.Mod is { } mod && Mods.IsLoaded(mod) && !templates.ContainsKey(guid);
             if (whom != ForWhom.All && its != (whom == ForWhom.LoadedMods))
             {
                 waits |= its;

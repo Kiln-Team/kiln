@@ -2275,7 +2275,27 @@ void run_file_reload_race_tests() {
     check(!bad.load() && FakeFile::open == 0, "file.race: reads during unload and reload saw whole blobs, and every file was closed");
 }
 
+// GUIDs a mod numbered itself (7e57ab1e-...-000000000001, ...2): a table looks at the low bits of the hash, so those have to differ.
+template <class K, class Hash>
+size_t fullest_bucket(bool from_the_end) {
+    std::vector<size_t> in(4096);
+    for (uint32_t i = 0; i < in.size(); ++i) {
+        K k{};
+        std::memset(k.g, 0x7e, sizeof k.g);
+        for (int b = 0; b < 4; ++b) k.g[from_the_end ? 15 - b : b] = static_cast<uint8_t>(i >> (8 * b));
+        ++in[Hash{}(k) % in.size()];
+    }
+    return *std::max_element(in.begin(), in.end());
+}
+void numbered_guids() {
+    for (bool end : {true, false}) {
+        check(fullest_bucket<Key, KeyHash>(end) < 16, "numbered GUIDs: 4,096 keys spread over 4,096 buckets");
+        check(fullest_bucket<Guid16, GuidHash>(end) < 16, "numbered GUIDs: 4,096 GUIDs spread over 4,096 buckets");
+    }
+}
+
 int main(int argc, char** argv) {
+    numbered_guids();
     KilnApi api{};
     api.log = log_line;
     api.service = fake_service;

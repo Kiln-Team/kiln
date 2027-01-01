@@ -94,7 +94,9 @@ struct GuidHash {
         uint64_t a = 0, b = 0;
         std::memcpy(&a, g.data(), 8);
         std::memcpy(&b, g.data() + 8, 8);
-        return static_cast<size_t>(a ^ (b * 0x9E3779B97F4A7C15ull));
+        uint64_t h = a ^ (b * 0x9E3779B97F4A7C15ull);
+        h = (h ^ h >> 32) * 0xff51afd7ed558ccdull;  // GUIDs numbered at their end differ in the high bits only, a table looks at the low ones
+        return static_cast<size_t>(h ^ h >> 32);
     }
 };
 

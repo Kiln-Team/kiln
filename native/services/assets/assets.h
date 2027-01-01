@@ -42,12 +42,18 @@ struct Key {  // the game's ResourceId without its 8 reserved bytes
     bool operator==(const Key& o) const { return std::memcmp(this, &o, sizeof(Key)) == 0; }
 };
 static_assert(sizeof(Key) == 24);
+// A hash table looks at the low bits only, and GUIDs that were numbered by hand (...-000000000001) differ in the highest ones
+// alone: without this they all land in one bucket, and every rebuild of the served resources compares each with each.
+inline size_t low_bits_of_all(uint64_t h) {
+    h = (h ^ h >> 32) * 0xff51afd7ed558ccdull;
+    return static_cast<size_t>(h ^ h >> 32);
+}
 struct KeyHash {
     size_t operator()(const Key& k) const {
         uint64_t a, b;
         std::memcpy(&a, k.g, 8);
         std::memcpy(&b, k.g + 8, 8);
-        return static_cast<size_t>(a * 0x9E3779B97F4A7C15ull ^ b ^ (static_cast<uint64_t>(k.type) << 32 | k.part));
+        return low_bits_of_all(a * 0x9E3779B97F4A7C15ull ^ b ^ (static_cast<uint64_t>(k.type) << 32 | k.part));
     }
 };
 struct Guid16 {
@@ -59,7 +65,7 @@ struct GuidHash {
         uint64_t a, b;
         std::memcpy(&a, k.g, 8);
         std::memcpy(&b, k.g + 8, 8);
-        return static_cast<size_t>(a * 0x9E3779B97F4A7C15ull ^ b);
+        return low_bits_of_all(a * 0x9E3779B97F4A7C15ull ^ b);
     }
 };
 struct HashK {  // keen::ContentHash

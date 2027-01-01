@@ -10,6 +10,7 @@
 #define __except(x) catch (...)
 #include "../template_flags.cpp"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -386,7 +387,20 @@ void test_table_that_moved() {
     bridge.store(nullptr);
 }
 
+// GUIDs a mod numbered itself differ in their last bytes only: a table looks at the low bits of the hash, so those have to differ.
+static void test_numbered_guids() {
+    std::vector<size_t> in(4096);
+    for (uint32_t i = 0; i < in.size(); ++i) {
+        Guid g;
+        g.fill(0x7e);
+        g[15] = static_cast<uint8_t>(i), g[14] = static_cast<uint8_t>(i >> 8);
+        ++in[GuidHash{}(g) % in.size()];
+    }
+    assert(*std::max_element(in.begin(), in.end()) < 16);
+}
+
 int main() {
+    test_numbered_guids();
     test_sync_revert_and_untouched_bytes();
     test_table_that_moved();
     test_hosted_client_queue_and_world_lifecycle();
@@ -400,6 +414,7 @@ int main() {
 
 #include <windows.h>
 
+#include <algorithm>
 #include <algorithm>
 #include <array>
 #include <atomic>

@@ -1854,11 +1854,31 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         var b = Def(Bench, "m.b.prop", Chest.ToString("D"));
         var self = Def(Box, "m.self.prop", "M.SELF.PROP");
         var deep = Enumerable.Range(0, 10).Select(i => Def(Guid.NewGuid(), $"m.d{i}.prop", $"m.d{i + 1}.prop")).ToList();
-        IReadOnlyList<GameDataDefinition> defs = [a, b, self, .. deep];
-        Assert.Null(GameDataMissing.RootOf(a, defs));
-        Assert.Null(GameDataMissing.RootOf(self, defs));
-        Assert.Null(GameDataMissing.RootOf(deep[0], defs));        // more than kiln.gamedata follows
-        Assert.Equal("m.d10.prop", GameDataMissing.RootOf(deep[3], defs));
+        var all = new GameDataMissing.TemplatesByName([a, b, self, .. deep]);
+        Assert.Null(GameDataMissing.RootOf(a, all));
+        Assert.Null(GameDataMissing.RootOf(self, all));
+        Assert.Null(GameDataMissing.RootOf(deep[0], all));        // more than kiln.gamedata follows
+        Assert.Equal("m.d10.prop", GameDataMissing.RootOf(deep[3], all));
+    }
+
+    [Fact]
+    public void A_base_is_found_by_its_name_its_GUID_or_its_id_and_the_first_of_the_list_counts()
+    {
+        GameDataDefinition Def(Guid g, string name, GameDataSection section = GameDataSection.Templates) =>
+            new(section, g, NewContent.IdOf(g), name, "Game_Chest", "registered", "mod:m", "m", false, null, [], "{}");
+        var perk = Def(Guid.NewGuid(), "m.same", GameDataSection.Perks);
+        var first = Def(Chest, "m.same");
+        var second = Def(Bench, "M.Same");
+        var named = Def(Box, Bench.ToString("D"));  // its name is the second one's GUID
+        var all = new GameDataMissing.TemplatesByName([perk, first, second, named]);
+        Assert.Same(first, all.Find("M.SAME"));
+        Assert.Same(first, all.Find(Chest.ToString("B").ToUpperInvariant()));
+        Assert.Same(second, all.Find($"0X{second.Id:X8}"));
+        Assert.Same(second, all.Find(Bench.ToString("N")));
+        Assert.Same(second, all.Find(Bench.ToString("D")));
+        Assert.Null(all.Find("m.other"));
+        Assert.Null(all.Find(Guid.NewGuid().ToString("D")));
+        Assert.Null(new GameDataMissing.TemplatesByName([]).Find("m.same"));
     }
 
     // What 0.2.0-dev.33.22 (no Placed) and 0.2.0-dev.33.23 without these fields keep of the record: the Saves store's options.

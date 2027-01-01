@@ -2164,6 +2164,7 @@ internal static unsafe partial class GameDataMissing
         _updated = rec;
         _live.Clear();
         BeginUnsure();
+        var all = new TemplatesByName(defs);
         for (var i = 0; i < defs.Count; i++)
         {
             var d = defs[i];
@@ -2173,7 +2174,7 @@ internal static unsafe partial class GameDataMissing
             unchecked { sig += EntryHash(d); }
             if (placeable)
             {
-                placed += UpdatePlaced(rec, d, defs, now, saving);
+                placed += UpdatePlaced(rec, d, all, now, saving);
                 continue;
             }
             var key = d.Guid.ToString("D");
