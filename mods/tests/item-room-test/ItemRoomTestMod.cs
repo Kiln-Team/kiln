@@ -37,9 +37,9 @@ public sealed class ItemRoomTestMod : Mod
         var items = sw.ElapsedMilliseconds;
         for (var i = 0; i < _recipes; i++) AddRecipe(i);
         Say("DEFINED", new JsonObject { ["items"] = _items, ["recipes"] = _recipes, ["items_ms"] = items, ["recipes_ms"] = sw.ElapsedMilliseconds - items });
-        Content.OnReady(_ =>
+        Content.OnReady(ready =>
         {
-            if (_ran) return;
+            if (_ran || ready.Reload) return;
             _ran = true;
             _ = Run();
         });
