@@ -337,6 +337,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   "$here/test_stream_shapes.cpp" -o "$out/test_stream_shapes"
 "$out/test_stream_shapes"
 python3 -I "$here/stream_shapes_sigdb_test.py"
+python3 -I "$here/stream_room_sigdb_test.py"
 }
 par stream_shapes t_stream_shapes
 par_wait
