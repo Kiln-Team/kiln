@@ -110,9 +110,12 @@ public sealed class ItemRoomTestMod : Mod
         });
     }
 
-    private static JsonObject Room(string name)
+    // null: a Kiln from before the two rows (the older one of run.py)
+    private static JsonObject? Room(string name)
     {
-        var r = Limits.GetRoom(name, CapacityWorldKind.Server);
+        CapacityQueryResult r;
+        try { r = Limits.GetRoom(name, CapacityWorldKind.Server); }
+        catch (ArgumentException) { return null; }
         return new JsonObject { ["ok"] = r.Ok, ["why"] = r.Reason, ["room"] = r.Budget.Capacity, ["game"] = r.Budget.GameUsed, ["mods"] = r.Budget.KilnUsed, ["grown"] = r.Budget.Expanded };
     }
 

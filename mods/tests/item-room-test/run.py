@@ -34,7 +34,7 @@ LAB, OUT, CTL = Path(os.environ["KILN_LAB_DIR"]), Path(os.environ["KILN_LAB_OUT"
 LOG, SAVES, DATA, GAME_LOG = LAB / "kiln/logs/kiln.log", LAB / "savegame", LAB / "kiln/data", LAB / "logs/enshrouded_server.log"
 OLDER = "https://github.com/Kiln-Team/kiln/releases/download/v1.0.5-beta.1/"  # kiln-server-1.0.5.zip and its SHA256SUMS
 ABOUT = re.compile(r"list grew from room|could not make it longer|stays allocated|not registered in the|has no random-loot entry|"
-                   r"missing content: \d+ item|world \S+: \d+ new item|maxContentKiB|workshop list|recipe room|random loot: |the sync of the|\[E ")
+                   r"missing content: (?!item )|\bcop(y|ied)\b.*world|world.*\bcop(y|ied)\b|maxContentKiB|workshop list|recipe room|random loot: |the sync of the|\[E ")
 fails = 0
 
 
@@ -238,13 +238,13 @@ def many():
 
 def other_kiln(store, name):
     """Puts the other Kiln's files into the server's folder, as unpacking its package over this one does: what belongs to the
-    world, the mods and the owner (data, config, state, mods, kiln.json) stays."""
+    world, the mods and the owner (data, config, state, mods, backups, kiln.json) stays."""
     here = {"kiln": LAB / "kiln", "dll": LAB / "dinput8.dll"}
     now = (store / "now").read_text()
     for k, p in here.items():
         p.rename(store / now / k)
         (store / name / k).rename(p)
-    for stays in ("data", "config", "state", "mods", "kiln.json"):
+    for stays in ("data", "config", "state", "mods", "backups", "kiln.json"):
         old, new = store / now / "kiln" / stays, here["kiln"] / stays
         if old.exists():
             shutil.rmtree(new) if new.is_dir() else new.unlink(missing_ok=True)
@@ -255,7 +255,7 @@ def other_kiln(store, name):
 
 
 def older():
-    items, recipes = 12000, 8000
+    items, recipes = 4400, 2000  # a few hundred past each of the game's rooms
     store = Path(tempfile.mkdtemp(prefix=".older-", dir=LAB.parent))
     try:
         for n in ("this Kiln", "Kiln 1.0.5"):
@@ -283,7 +283,9 @@ def older():
                 bot.leave()
             return c
 
-        whole(start("grown", items, recipes, new=True), items, recipes, "grown")
+        s = start("grown", items, recipes, new=True)
+        whole(s, items, recipes, "grown")
+        fit = 8192 - (s["item_room"]["game"] + s["item_room"]["mods"] - items)
         holds = held(items)
         put = look("grown", "chest")
         check(stacks(put) == holds, "grown: the chest holds the first, the middle and the last item, and the world is saved")
@@ -294,10 +296,11 @@ def older():
         for name in ("1.0.5", "1.0.5-again"):
             s = start(name, items, recipes)
             registered = s.get("items", {}).get("registered", 0)
-            check(0 < registered < items // 2 and s.get("item_room", {}).get("room") == 8192, f"{name}: the list does not grow, {registered} of the mod's items fit")
+            check(registered == fit, f"{name}: the list does not grow, {registered} of the mod's items fit")
             c = look(name, "save")
             check(sorted((x["id"], x["count"]) for x in c.get("holds") or []) == ids, f"{name}: the three stacks stay, same items and counts")
             log = stop(name, own=False)
+            say(f"   Kiln's copies of worlds: {sorted(p.name for p in (LAB / 'kiln/backups/new-build').glob('*'))}")
             check("list grew" not in log and "Kiln 1.0.5" in log, f"{name}: it was Kiln 1.0.5")
 
         other_kiln(store, "this Kiln")
@@ -314,6 +317,9 @@ def older():
         say(f"   with 3,000 items that are random loot, Kiln 1.0.5's server {'runs on' if running() else 'stops'}")
         stop("1.0.5-loot", own=False)
     finally:
+        subprocess.run([CTL, "stop"], capture_output=True)
+        if (store / "now").is_file() and (store / "now").read_text() != "this Kiln":
+            other_kiln(store, "this Kiln")
         shutil.rmtree(store, ignore_errors=True)
 
 
