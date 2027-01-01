@@ -60,6 +60,7 @@
 #include "id_counts.h"  // how many items and recipes a world's lists hold, for `kiln limits` and Kiln.Limits.GetRoom
 #include "held_warning.h"  // a kitbash "perks" reference's warning held back while a mod's PerkBlock may still come
 #include "item_find_priority.h"
+#include "loot_candidates.h"  // a random-loot roll holds as many candidates as there are
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "missing_input.h"  // the attack release while the held item is one this client lacks (plain logic)
 #include "missing_item_texts.h"  // the null item's ("Missing mod item") texts in every language Kiln ships
@@ -971,7 +972,11 @@ struct Alias {
 using AliasMap = std::unordered_map<GuidKey, Alias, GuidHash>;
 std::atomic<const AliasMap*> g_alias[kShards] = {};  // as the texts: copy on write, in shards
 std::atomic<bool> g_any_alias{false};
-std::atomic<const AliasMap*>& alias_shard(const GuidKey& k) { return g_alias[k.a & (kShards - 1)]; }
+// By all of the GUID: a mod may count up its items' GUIDs in the last digits, and every new key copies its whole shard.
+std::atomic<const AliasMap*>& alias_shard(const GuidKey& k) {
+    static_assert(kShards == 256);
+    return g_alias[(GuidHash()(k) * 0x9E3779B97F4A7C15ull) >> 56];
+}
 GuidKey gk(const uint8_t g[16]) {
     GuidKey k;
     std::memcpy(&k.a, g, 8);
@@ -3639,6 +3644,9 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled) {
         return !d.orphan && !(lj.is_boolean() && !lj.get<bool>());
     };
     std::vector<uintptr_t> extra;
+    // The game's rolls must be able to choose from as many as there are (loot_candidates.h), before the first one joins them.
+    std::string rolls_why;
+    const bool rolls = std::none_of(defs.begin(), defs.end(), [&](const DefPtr& d) { return wants(*d); }) || lootroom::ready(&rolls_why);
     for (size_t at = 0; at < defs.size(); ++at) {
         Def& d = *defs[at];
         if (!wants(d)) continue;
@@ -3675,6 +3683,7 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world, bool quiet, bool* settled) {
         bool no_room = false;
         int rc = map_put(lreg + E.lootreg_map, d.id, d.loot_entry, true, &other, &why, &no_room);
         if (no_room) {
+            if (!rolls && g_loot_kind.off.empty()) g_loot_kind.off = rolls_why;
             const IdRoom room = id_list_room(g_loot_kind, ws.loot_list, lreg, list_place(KILN_WORLD_SERVER), quiet, [&] {
                 std::vector<uint32_t> ids;
                 for (size_t i = at; i < defs.size(); ++i)

@@ -337,6 +337,17 @@ void case_loot_unknown_build() {
     check(count_of(server.loot_map()) == kItemRoom && kc::g_loot_extra.size() == kFullItems && lines("3 more random-loot entries of mods do not fit") == 1,
           "three of them are no random loot, and the log says why once");
 }
+// A build whose rolls stop at 1,024 candidates (loot_candidates.h is not ready): the loot list stays at the game's own room.
+void case_loot_unknown_rolls() {
+    the_game(), lists_grow(), random_loot();
+    kc::lootroom::g_on = false, kc::lootroom::g_why = "Kiln has not checked how this game build rolls random loot";
+    start(server, 0x510000);
+    check(add_items(0, kFullItems + 3, kDrops), "three random-loot items more than the game has room for");
+    step(server);
+    check(found(server.item_map(), kItems, kFullItems + 3) == kFullItems + 3, "all of them are items");
+    check(count_of(server.loot_map()) == kItemRoom && kc::g_loot_extra.size() == kFullItems && lines("how this game build rolls random loot") == 1,
+          "the last three are no random loot, and the log says why once");
+}
 void case_loot_other_loader() {
     the_game(), lists_grow(), random_loot();
     start(server, 0x40000);
@@ -346,6 +357,31 @@ void case_loot_other_loader() {
     for (int i = 0; i < 3; ++i) step(server);
     check(creates == made + 1 && count_of(server.loot_map()) == kItemRoom && lines("it is not as the game makes it (another mod loader?)") == 1,
           "a loot list someone else made is left alone");
+}
+// The pictures of 12,000 items whose GUIDs count up in the last digits: each new one copies its shard, so no shard is long.
+void case_pictures() {
+    uint8_t base[16];
+    kc::guid_parse("0d1b2c3d-0000-4000-8000-00000000abcd", base);
+    const auto key = [](uint32_t i) {
+        char text[40];
+        uint8_t g[16];
+        std::snprintf(text, sizeof text, "17e3b00b-0001-4000-8000-%012x", i);
+        kc::guid_parse(text, g);
+        return kc::gk(g);
+    };
+    for (uint32_t i = 0; i < 12000; ++i) {
+        const kc::GuidKey k = key(i);
+        kc::set_alias(reinterpret_cast<const uint8_t*>(&k), base);
+    }
+    size_t longest = 0, have = 0;
+    for (const auto& shard : kc::g_alias)
+        if (const auto* m = shard.load()) longest = std::max(longest, m->size());
+    for (uint32_t i = 0; i < 12000; ++i) {
+        const auto* m = kc::alias_shard(key(i)).load();
+        const auto it = m ? m->find(key(i)) : kc::AliasMap::const_iterator{};
+        have += m && it != m->end() && it->second.to == kc::gk(base);
+    }
+    check(have == 12000 && longest <= 200, "all are found, at most " + std::to_string(longest) + " in a shard");
 }
 // Without the checked destroy the old table stays.
 void case_no_destroy() {
@@ -500,7 +536,9 @@ int main() {
         {"a player with such a build joins", &case_join_unknown_build},
         {"random loot", &case_loot},
         {"random loot on a build Kiln does not know", &case_loot_unknown_build},
+        {"random loot on a build whose rolls Kiln does not know", &case_loot_unknown_rolls},
         {"another loader's random loot", &case_loot_other_loader},
+        {"pictures", &case_pictures},
         {"no checked destroy", &case_no_destroy},
         {"worlds come and go", &case_worlds},
         {"hot reload", &case_hot_reload},

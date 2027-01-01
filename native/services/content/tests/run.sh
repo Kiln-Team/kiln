@@ -114,6 +114,7 @@ bash "$here/first_world_items_test.sh"  # 33.41: a registry item whose like item
 bash "$here/refused_items_test.sh"  # 33.41: an item a world refuses has a stand-in, and takes its id back once it is accepted
 bash "$here/id_counts_test.sh"  # how many items and recipes a world's lists hold, for `kiln limits` (id_counts.h)
 bash "$here/item_room_test.sh"  # those two lists grow when the mods need more than the game's own room (id_map_room.h, newcontent.cpp id_list_room)
+bash "$here/loot_candidates_test.sh"  # a random-loot roll with more than 1,024 items to choose from (loot_candidates.h)
 bash "$here/shown_self_test.sh"  # the game's shown-item swap: a copy of a building tool shows as itself (shown_self.h)
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"

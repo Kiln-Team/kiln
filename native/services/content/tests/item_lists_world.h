@@ -210,6 +210,7 @@ void the_game() {
 void lists_grow() {
     kc::idmap::g_game = {&game_create, &game_destroy};
     for (kc::IdListKind* k : {&kc::g_item_kind, &kc::g_recipe_kind, &kc::g_loot_kind}) k->off.clear(), k->frees = true;
+    kc::lootroom::g_tried = kc::lootroom::g_on = true;  // and its rolls hold what they can choose from (loot_candidates_test.cpp)
 }
 // Server worlds from here on have random loot, which a mod's item can be.
 void random_loot() {
