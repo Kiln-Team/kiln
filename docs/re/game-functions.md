@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 1.0.6, stable
+- Version: 1.0.7, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -1019,6 +1019,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.materialPoolLookup` | Building Material Pool Lookup | both | clientMain | internal | observe, before, after | `worldtables.material_pool_room` | `build/MaterialPoolLookup` | - |
 | `build.materialPoolCacheFill` | Building Material Pool Cache Fill | both | clientMain | internal | observe | `worldtables.material_pool_room` | `build/MaterialPoolCacheFill` | - |
 | `ui.ammoCycle` | Ui: Ammo / Material Selector Cycle | client | clientMain | internal | call, before, cancel | `ui.ammo.list` | `ui/AmmoCycle` | - |
+| `ui.materialOrderInsert` | Ui: Material Order Insert | client | clientMain | internal | before, cancel | `ui.material_orders` | `ui/MaterialOrderInsert` | - |
 | `items.collectAddPages` | Items: Collect Add Pages | both | jobWorker | internal | before | `items.page_list_growth` | `items/CollectAddPages` | - |
 | `items.collectAllPages` | Items: Collect All Pages | both | jobWorker | internal | before | `items.page_list_growth` | `items/CollectAllPages` | - |
 
@@ -12206,6 +12207,16 @@ Steps the active selector group's cursor by a signed 8-bit delta and writes {sta
 - Symbol: `ui/AmmoCycle` (client, clientMain, win64)
 - Stability: internal; capability: `ui.ammo.list`
 - Parameters: out: sretPtr (rcx), group: opaquePtr (rdx), delta: s8 (r8b)
+- Returns: `opaquePtr`
+
+### `ui.materialOrderInsert`
+
+Puts an item id into one of the build menu's Last Used or Favorites orders (native/services/worldtables/material_orders.h).
+
+- Stable id: `0x00360556`
+- Symbol: `ui/MaterialOrderInsert` (client, clientMain, win64)
+- Stability: internal; capability: `ui.material_orders`
+- Parameters: list: opaquePtr (rcx), index: u64 (rdx), item: constOpaquePtr (r8)
 - Returns: `opaquePtr`
 
 ### `items.collectAddPages`

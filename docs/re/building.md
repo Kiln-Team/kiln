@@ -1059,3 +1059,21 @@ runs the same code; checked by `tools/sigport/tests/test_gameplay_hammer.py` on 
   the selected item, as Advanced Terrain Edit's Material Overlay does at the same instruction.
 - **Not verified without a live game:** how a shape of a terrain material (1..127) looks and behaves once placed
   (digging it, its drops, its edges in a base); the feedback of a placement whose cells differ from the item.
+
+## 10. Last Used and Favorites (kiln#538, since 1.0.6) **[dis]**
+The build menu's Last Used and Favorites pages read six lists of item ids in the client's world block: walls, roofs and terrain last used, then walls, roofs and
+terrain favorites. Static only, on the seven clients kept (26404966 to 27410447; addresses below are 27410447's). The sigdb feature is `ui.material_orders`
+(`sigdb/symbols/client.d/material-orders.json`), checked by `native/services/worldtables/tests/material_orders_sigdb_test.py`. A dedicated server has none of it.
+- **The lists:** `BaseDynamicArray<ItemId, 64>` at `+0x36b8` of the block, `0x128` apart (made in `0x3aa120`): items `+0`, count `+8`, capacity `+0x10`
+  (`0x40`), grow function `+0x18`, allocator `+0x20` (none), the 64 ids `+0x28`. Arrows, spells, bait and overgrowth have no such list.
+- **What adds to them:** `ui/MaterialOrderUse` (`0x4124a0`) when a player gets or picks a material: it takes the id out if it is there and puts it in front.
+  `ui/MaterialFavoriteToggle` (`0x412ec0`) for the favorite mark. Both call `ui/MaterialOrderInsert` (`0x412570`) and nothing else does; neither reads what
+  it returns.
+- **Past 64:** count + 1 > capacity calls the grow function, which has no allocator, and the game stops: "No allocator set in BaseDynamicArray". The game knows 62
+  walls itself. A player who knows all of them and gets a third one from mods reached it, without opening a menu: learning a material is enough.
+- **The save:** the six lists are in the character's save (`itemLastUsageOrders`, `itemFavoritesOrders`; written by `0xe41c10`, read at a join by `0x3b04e0`). Reading
+  copies each list back into the same 64 places (`0x3a7590`), and a longer one stops the game there. So the lists must stay at 64: a longer one would keep that
+  character out of every world, above all without Kiln.
+- **What Kiln does** (`native/services/worldtables/material_orders.cpp`): a hook in front of the insert, which knows the list by the call's return address. With
+  room in the list it does nothing. A full Last Used list loses its last id before the game's own insert runs; a full Favorites list takes no new one.
+- **What is left:** a full list a character takes back to the game without Kiln. The next material that is not in it is the 65th there.

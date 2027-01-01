@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.6",
+      "version": "1.0.7",
       "since": "0.1.0",
       "history": [
         {
@@ -15318,6 +15318,9 @@
         },
         {
           "version": "1.0.6"
+        },
+        {
+          "version": "1.0.7"
         }
       ],
       "fields": {
@@ -47688,6 +47691,33 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "gamedata.template_map_grow",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.materialOrderInsert": {
+          "id": 1366,
+          "since": "1.0.7",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MaterialOrderInsert",
+          "modes": [
+            "before",
+            "cancel"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "list:opaquePtr@rcx",
+            "index:u64@rdx",
+            "item:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.material_orders",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

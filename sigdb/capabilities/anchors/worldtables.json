@@ -15,6 +15,18 @@
     "native/core/abi/services/kiln_worldtables.h": [
       "* Ids. A building material"
     ],
+    "native/services/worldtables/material_orders.cpp#arm": [
+      "bool arm(const KilnApi"
+    ],
+    "native/services/worldtables/material_orders.cpp#on_insert": [
+      "void on_insert(gf::ui"
+    ],
+    "native/services/worldtables/material_orders.h#List": [
+      "struct List {"
+    ],
+    "native/services/worldtables/material_orders.h#step": [
+      "inline Step step(const"
+    ],
     "native/services/worldtables/merge.cpp": [
       "bool scale_cells(uint32_t"
     ],
@@ -98,6 +110,9 @@
     ],
     "native/services/worldtables/worldtables.cpp#t_pool_budget": [
       "KilnResult KILN_CALL t_pool_budget"
+    ],
+    "sigdb/symbols/client.d/material-orders.json#features": [
+      "\"features\": {"
     ],
     "sigdb/symbols/client.d/material-pool-room.json#features": [
       "\"features\": {"

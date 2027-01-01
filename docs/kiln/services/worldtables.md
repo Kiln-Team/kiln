@@ -115,6 +115,18 @@ See `status.json` for each pool's `game`, `served`, `stockCapacity` and `capacit
 the number of building or terrain cell IDs. Clients and servers still compare their admitted materials and
 custom pools through the existing world-table handshake.
 
+### Last Used and Favorites
+Since 1.0.6 (kiln#538). The game keeps the last used and the favorite walls, roofs and terrain materials in six lists of 64, without a way to
+grow, and saves them with the character. A 65th one stopped the player's game as soon as they got the material. `material_orders.cpp` hooks the one
+function that adds to them, at every start of a game client and with any mods, because a character keeps the ids of materials whose mod is gone:
+- While a list has room, the game's own code runs untouched.
+- **Last Used** full: the material used longest ago goes and the new one comes in front. One that is already in the list only moves to the front.
+- **Favorites** full: the new favorite is not added. Taking one off makes room again. kiln.log says each of the two once a session.
+
+The lists stay at 64 on purpose: the game reads a saved list back into 64 places and stops at a longer one, so the character's save stays good with and
+without Kiln. The row `worldtables.material_orders` says whether it is on; on a build where the game's code was not recognized, nothing is hooked and kiln.log warns.
+Evidence: [docs/re/building.md](../../re/building.md) 10.
+
 ## Terrain materials
 A terrain material is a cell's low byte 1..127, as the game's dirt, stone and ores are. The game uses 1..116, so 117..127 are free: 11 for every mod together,
 a room of their own (`TerrainMaterialBlock`, section `terrainMaterials`). Evidence: [docs/re/building.md](../../re/building.md) 1.6.
@@ -328,6 +340,8 @@ other part-filled shape scales by repeating each cell, so its slope is stepped `
 
 ## Changelog
 
+- **1.0.6:** a 65th kind of wall, roof or terrain material on the build menu's Last Used or Favorites page no longer stops the game
+  ([above](#last-used-and-favorites), kiln#538).
 - **0.2.0-dev.30.7:** a blocks file holding only `toolBrushShapes` or `toolMaterialPools`, as `KilnBakeWorldTables` writes
   `blocks.tables.json` for a mod whose only world-table block is a building tool, is read at startup. Before, such a file was
   skipped unless it also had another section, so the tool's items and recipe were missing. Thanks bisdat (kiln#129).
