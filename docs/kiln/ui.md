@@ -1072,6 +1072,12 @@ feature `ui.backpack_scroll` resolves (contributed by sdfox945; `native/services
   not sorted (not tested in a game). kiln.items gives the sort's work vectors its bounded allocator (`items.sort_workspace_growth`,
   `native/services/items/sort_workspace.cpp`; `KILN_SORT_GROWTH=0` turns it off). Vanilla inventories never allocate. On
   the server, or the host of a co-op game.
+- **Adding, merging, QuickStack and crafting with an expanded backpack (kiln#533).** Picking up, Shift-clicking in,
+  merging, QuickStacking, moving between hotbar and backpack, and crafting with a backpack past 128 slots use the game's
+  page-collector lists, which hold 16 pages inline (128 slots). kiln.items gives fresh 16-entry lists its bounded
+  allocator (`items.page_list_growth`, `native/services/items/page_list.cpp`; `KILN_PAGE_LIST_GROWTH=0` turns it off) so
+  the game's own resize grows and frees them when a player has more than 16 pages; 16 pages or fewer never allocate.
+  Needed on both server and client (the client runs a rolled-back recipe trial to enable the Craft button).
 
 ## The HUD's ammunition and spell lists (0.2.0-dev.30.6)
 

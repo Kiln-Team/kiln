@@ -573,6 +573,36 @@ of the resize with Kiln's allocator: 136, 152 and 256 slots grow and free, the 1
 152-slot run of sdfox945's prototype (same allocator words, same site) sorted all 19 rows and freed its buffer; Kiln's
 own build not run in a game yet. A dense sort of more than 128 occupied stacks is untested in a game.
 
+**Expanded backpack add and transfer page lists (kiln#533; server 27410843, client 27410447; verified on all 11 kept
+builds) [dis].** Before adding, merging, QuickStacking, moving between hotbar and backpack, or crafting into a player's
+inventory, two page collectors fill a stack-local 16-entry inline vector (`{data +0, count +8, capacity +0x10 (16), grow
++0x18 (items/PageListGrow, S 0x1b28d0 / C 0x415060), allocator +0x20 (0), inline room +0x28, 16 bytes per entry}`):
+- `items/CollectAddPages` (S `0x1b8990` / C `0x41afb0`; 5 params including `SlotSelection*` on the stack): collects
+  backpack pages first and the two hotbar pages last. Callers (4): S `0x1b4550` / C `0x416c10` (add existing instance),
+  S `0x1b4750` / C `0x416e10` (add/place stack loop), S `0x1b51e0` / C `0x4178a0` (`items/InventoryAddItems`), and
+  S `0x1ba560` / C `0x41c790` (auto-target stack transfer).
+- `items/CollectAllPages` (S `0x1b8ec0` / C `0x41b4e0`; 3 params): collects all pages in link order (including the two
+  hotbar pages). Callers using the 16-entry list (4): S `0x1b29c0` / C `0x415150` (clear/destroy slots), S `0x1b6670` /
+  C `0x418c90` (hotbar/backpack move), S `0x1b6ab0` / C `0x4190d0` (`items/QuickStack`, two 16-entry lists), and
+  S `0x1b80f0` / C `0x41a710` (`items/EquipItem`, which transfers a swapped bag's contents via `items/MoveAll`). A fifth
+  caller, `items/MoveAll` (S `0x1b7230` / C `0x419850`), passes a 32-entry list with its own grow thunk and stays
+  untouched.
+
+A player's inventory combines their own pages (3), the worn bag's pages (up to 16 = 128 slots), and 2 hotbar pages.
+Past 16 pages, the collector's fallible grow calls `items/PageListGrow` -> `items/PageListResize` (S `0x1bc010` /
+C `0x41e010`), which shares the tagged allocator convention of `items.sort_workspace_growth` (`items/SortWorkspaceAlloc`
+and `items/SortWorkspaceFree`). With `allocator == 0`, growth returns 0 and the collector silently drops page 17 onward
+(slots 129+, and the hotbar pages in collector 1). Every post-collect exit (normal and error) of all eight callers frees
+a grown buffer through `items/PageListResize(0)` or an inlined `capacity > 16 -> free` path. The client runs the same
+code during `items/RecipeApply` (C `0x3fe4a0`) as a rolled-back trial to enable the Craft button, so both sides need the
+repair. kiln.items subscribes `before` hooks on `items.collectAddPages` and `items.collectAllPages` (`native/services/items/page_list.{h,cpp}`,
+feature `items.page_list_growth` in `sigdb/symbols/server.d/items.json`, shared with the client; `KILN_PAGE_LIST_GROWTH=0`
+turns it off). Only when the list matches the exact fresh 16-entry inline vector (`data == &inline_room`, `count == 0`,
+`capacity == 16`, `grow == items/PageListGrow`, `allocator == 0`), Kiln writes its tagged bounded allocator (1 KiB per
+block ceiling via `kiln::bounded_allocator`) into `allocator`; lists of 16 pages or fewer never allocate. Pinned by
+`native/services/items/tests/page_list_sigdb_test.py` (all 11 kept builds) and `page_list_test.cpp` (ASan/UBSan and
+TSan).
+
 Not known: what the client shows after a server-side move while the player's window is open (the game's own drag is predicted by the
 client, a server move is not); the meaning of move all's `mode` (kiln.items passes 1 as the game's own caller does for a client
 action); how quick stack's `feedback` reaches the client; whether anything in a real player's tx (operator, events) changes
