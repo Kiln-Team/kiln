@@ -9049,7 +9049,7 @@
       "doneText": "Su enlace y su código ya no funcionan.",
       "signIn": "Este pack pertenece a tu cuenta de Discord. Inicia sesión para eliminarlo.",
       "banned": "Tu cuenta está baneada en Crucible, así que no puede eliminar packs. Si crees que es un error, pregunta al equipo de Kiln en el Discord de Kiln.",
-      "changed": "Mientras tanto cambió el pack compartido, así que no se eliminó nada. Lee de nuevo lo que pasa y luego elige Eliminar.",
+      "changed": "El pack compartido cambió mientras tanto, así que no se eliminó nada. Vuelve a leer lo que va a pasar y luego elige Eliminar.",
       "notThisPc": "Crucible no reconoce este PC como el que compartió el pack, así que no se puede eliminar desde aquí. El enlace sigue funcionando. Si tiene que desaparecer, pregunta al equipo de Kiln en el Discord de Kiln.",
       "notFound": "Crucible no puede eliminar este pack ahora mismo. Puede que esté en revisión o que se haya retirado. Inténtalo más tarde.",
       "notYours": "Crucible no encuentra este pack en tu cuenta. Si lo compartiste con otra cuenta de Discord, inicia sesión con esa. Si no, inténtalo más tarde.",

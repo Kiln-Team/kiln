@@ -11993,8 +11993,8 @@
       "one": "Un mod dont votre monde a besoin est désactivé",
       "other": "Des mods dont votre monde a besoin sont désactivés"
     },
-    "lead": "Vos mondes contiennent des éléments de mods désactivés :",
-    "row": "{world} : {mods}",
+    "lead": "Vos mondes contiennent des éléments de mods désactivés :",
+    "row": "{world} : {mods}",
     "note": "Sans ces mods, ces éléments peuvent manquer ou avoir un autre aspect. Certains risquent d'être perdus si vous jouez dans ce monde.",
     "switchOn": "Activer et jouer",
     "quiet": {
