@@ -264,6 +264,7 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 - `Decals { get; init; } -> IReadOnlyList<DecalBlock>?` `1.0.0` — Flat images on the ground, or on whatever lies under them: a blood pool, a scorch mark, a ring.
 - `GameSpriteModule { init; }` — Data files may say it.
 - `Light { get; init; } -> LightBlock?` — A point light for the life of the effect.
+- `Load { get; init; } -> VfxLoad?` `1.0.5` — When the effect loads.
 - `Particles { get; init; } -> IReadOnlyList<ParticleBlock>?` — What spawns and how it looks.
 - `Sound { get; init; } -> string?` — A sound's name.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
@@ -274,6 +275,9 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 
 ## VfxBlockStatus — Whether a `VfxBlock` is in this game.
 enum: Registered, Pending, NotHere
+
+## VfxLoad `1.0.5` — When an effect loads (`VfxBlock.Load`).
+enum: Auto, Start, Play
 
 ## VfxParameterBlock — The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h).
 - `static Defaults() -> uint[]` — The defaults: white, all factors 1, and the word that says the block is Kiln's.

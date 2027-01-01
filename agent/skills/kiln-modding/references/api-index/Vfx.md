@@ -179,6 +179,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static IsPlaying(VfxHandle h) -> bool` — True while the VFX is queued or held by the FxController (false once it ended, after `Vfx.Stop`, and for unknown...
 - `static IsPreloaded(VfxId vfx) -> bool` `1.0.0` — Client: `Vfx.Preload` asked kiln.vfx to keep `vfx` loaded in this session, and it took the request.
 - `static Layout(VfxId vfx) -> VfxLayout?` `0.2.56` — What `vfx` takes: its parameters, their types and places, its defaults and a name for players.
+- `static LoadInfo(VfxId vfx) -> VfxLoadInfo?` `1.0.5` — Whether an effect is loaded on this client, what keeps it so and what its textures take.
 - `static Move(VfxHandle h, WorldPosition to, Quaternion? rotation = null) -> VfxMoveResult` `0.2.40` — Moves an effect played at a position (`Vfx.PlayAt`, `Vfx.PlayFor`) to `to`, turned to `rotation` (null keeps its...
 - `static MoveAvailable { get; } -> bool` `0.2.40` — True where `Vfx.Move` can move effects: in a game client, when its kiln.vfx can (capability `vfx.move`, the game's...
 - `static ParametersOf(VfxHandle h) -> uint[]?` `0.2.74` — The whole 16-word parameter block a VFX plays with now, as `VfxCarried.ParametersOf` gives an entity's: the copy...
@@ -186,6 +187,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static PlayFor(EntityId player, VfxId vfx, WorldPosition at, VfxParams? parameters = null, TimeSpan? lifetime = null) -> VfxHandle` — Server: plays `vfx` at `at` for one player (their Kiln client).
 - `static PlayOn(VfxId vfx, EntityId entity, Slot slot = Slot.Root, Offset offset = default(Offset), VfxParams? parameters = null, TimeSpan? lifetime = null, float radius = 0) -> VfxHandle` — Attaches `vfx` to `entity` at `slot`.
 - `static Preload(VfxId vfx) -> void` — Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late...
+- `static Prepare(VfxId vfx, float seconds = 30) -> bool` `1.0.5` — Loads an effect now and keeps it loaded for `seconds`, so that a play in that time shows at once: when a boss raises...
 - `static ResourceBudget { get; } -> CapacityQueryResult` `0.2.4` — Client: the game's VFX resources for this process, all mods together (chapter 17's budget).
 - `static ScreenSlotOf(EntityId body, Slot slot, out ScreenSlotState state, Vector3 offset = default(Vector3)) -> ScreenSlot?` `0.2.74` — Where a slot of a body is drawn on this screen, and how fast it goes: for what a mod draws or plays there itself...
 - `static Set(VfxHandle h, string parameter, Color value) -> void` — Sets a named parameter of a running VFX.
@@ -306,6 +308,19 @@ enum: None, Finished, Stopped, EntityGone, UnknownVfx, StartFailed, TimedOut, Wo
 - `Vfx { get; } -> Guid` — The VFX.
 - `const Words = 16 -> int` — The block's words: 64 bytes.
 
+## VfxLoadInfo `1.0.5` — Whether an effect is loaded on this client, and what keeps it so (`Vfx.LoadInfo`).
+- `Equals(VfxLoadInfo other) -> bool`
+- `Held { get; init; } -> bool` — Kiln keeps it loaded for the session: every effect block while all of them fit, else those there is room for, and...
+- `static operator !=(VfxLoadInfo left, VfxLoadInfo right) -> bool`
+- `static operator ==(VfxLoadInfo left, VfxLoadInfo right) -> bool`
+- `PictureBytes { get; init; } -> long?` — The graphics memory those take on this card, in bytes.
+- `Pictures { get; init; } -> int?` — How many different textures it has.
+- `PreparedSeconds { get; init; } -> float` — How many seconds your mod's `Vfx.Prepare` still keeps it loaded, 0 without one.
+- `State { get; init; } -> VfxLoadState` — Where it is now.
+
+## VfxLoadState `1.0.5` — Where an effect's textures and data are (`VfxLoadInfo.State`).
+enum: Unloaded, Loading, Loaded
+
 ## VfxMoveResult `0.2.40` — What `Vfx.Move` did with a request (since 0.2.0-dev.32.12).
 enum: Moved, Sent, NotFound, Attached, Invalid, Unavailable
 
@@ -341,6 +356,18 @@ enum: Unknown, Float, Float2, Float3, Float4, Color, Int, UInt, Bool, Quaternion
 - `TryGet(string name, out bool value) -> bool` `0.2.71` — The true-or-false value `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
 - `TryGet(string name, out float value) -> bool` `0.2.71` — The float `VfxParams.Set` set under `name`: the last one when it was set more than once.
 - `TryGet(string name, out int value) -> bool` `0.2.71` — The integer `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+
+## VfxPictureUse `1.0.5` — The game's effect texture pool on this client (`VfxUsage.Pictures`).
+- `Equals(VfxPictureUse other) -> bool`
+- `FreeBytes { get; init; } -> long` — What of it is free now.
+- `HeldBytes { get; init; } -> long` — What the textures of the effects take that Kiln keeps loaded.
+- `ModBytes { get; init; } -> long` — What the textures of all mods' effects take together, loaded or not.
+- `static operator !=(VfxPictureUse left, VfxPictureUse right) -> bool`
+- `static operator ==(VfxPictureUse left, VfxPictureUse right) -> bool`
+- `PoolBytes { get; init; } -> long` — How large the pool is, in bytes.
+- `Slots { get; init; } -> int` — How many textures the pool has places for.
+- `SlotsUsed { get; init; } -> int` — How many of those are taken.
+- `TakesTurns { get; init; } -> bool` — The effects of all mods don't fit at once, so some load when they first play and make room for each other.
 
 ## VfxPoolUse `0.2.74` — One of the game's effect pools on this client.
 - `VfxPoolUse()`
@@ -378,4 +405,5 @@ enum: None, Pending, Playing, Stopped, Failed
 - `Instances { get; init; } -> VfxPoolUse` — Visual effects in the world.
 - `static operator !=(VfxUsage left, VfxUsage right) -> bool`
 - `static operator ==(VfxUsage left, VfxUsage right) -> bool`
+- `Pictures { get; init; } -> VfxPictureUse?` `1.0.5` — The store for the effects' textures.
 - `Simulating { get; init; } -> VfxPoolUse` — The visual effects the graphics card is simulating.

@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 1.0.0): part 5 of 5
+# Native ABI rows (mod API 1.0.5): part 5 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -297,7 +297,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_widgets.h `KilnUiWidgetsApi.dropdown_highlight` @256 `0.2.63` — dropdown_highlight: the 0-based choice currently highlighted inside an open dropdown's pop-up this frame...
 
 ## services/kiln_vfx.h — service `kiln.vfx`
-### KilnVfxApi — 192 bytes
+### KilnVfxApi — 216 bytes
 - kiln_vfx.h `KilnVfxApi.status` @8
 - kiln_vfx.h `KilnVfxApi.play` @16 — 0: unavailable, bad arguments or too many live
 - kiln_vfx.h `KilnVfxApi.stop` @24 — immediate 0: the game's stop.
@@ -321,6 +321,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.get_culling` @168 `1.0.0` — Since 1.0.
 - kiln_vfx.h `KilnVfxApi.set_culling` @176 `1.0.0`
 - kiln_vfx.h `KilnVfxApi.clear_culling` @184 `1.0.0`
+- kiln_vfx.h `KilnVfxApi.prepare` @192 `1.0.5` — Loads the VFX now and keeps it that many seconds, so that a play in them is not late: kiln.vfx plays it...
+- kiln_vfx.h `KilnVfxApi.load_info` @200 `1.0.5` — KILN_ERR_NOT_FOUND: no such VFX.
+- kiln_vfx.h `KilnVfxApi.picture_use` @208 `1.0.5` — KILN_ERR_UNAVAILABLE: no mod brings effect textures, this build's pool is not readable (feature...
 
 ## services/kiln_villager_guard.h — service `kiln.combat.villagers`
 ### KilnVillagerGuardApi — 40 bytes

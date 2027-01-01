@@ -390,6 +390,15 @@ enum: Unknown, Empty, OnBody, OwnEntity
 - `Tilt { get; } -> double` — Degrees it turns the bone per centimetre (0.01 m) it is off its place: 2 turns it by 2 degrees at 1 cm.
 - `Wind { get; } -> double` — How much of the wind moves it.
 
+## SpringTuning `1.0.5` — How a mod changes the springs of a set, or of one bone of it, while the game runs (`CharacterBones.SetSpringTuning`).
+- `Damping { get; init; } -> float` — Bounce: a factor of `SpringInfo.Damping`, 0.1 to 10.
+- `GravityScale { get; init; } -> float` — A factor of `SpringInfo.GravityScale`, 0 (none) to 10.
+- `Inertia { get; init; } -> float` — A factor of all three numbers of `SpringInfo.Inertia`, 0 to 10: how much of the body's movement a bone takes up.
+- `Squash { get; init; } -> float` — A factor of `SpringInfo.Squash`, 0 (none) to 10.
+- `Stiffness { get; init; } -> float` — Springiness: a factor of `SpringInfo.Stiffness`, 0.1 to 10.
+- `Strength { get; init; } -> float` — How far the bones go, as `CharacterBones.SetSpringStrength`: 0 (not at all) to 4.
+- `Tilt { get; init; } -> float` — A factor of `SpringInfo.Tilt`, 0 (none) to 10.
+
 ## StrandInfo `1.0.0` — A strand of own bones driven by Kiln's hair and strand solver (`BoneSetInfo.Strands`).
 - `StrandInfo(string RootBone, string TipBone, string? Preset = null)`
 - `Preset { get; init; } -> string?` — The preset name it started from (from `strand_presets.json`, e.g. `hair`, `frontLock`, `beard`, `braid`, `tail`...
