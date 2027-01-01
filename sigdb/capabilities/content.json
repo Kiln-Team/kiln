@@ -394,6 +394,65 @@
       "confidence": "guess",
       "note": "the write path is the shared store (set_field); which loot fields packs reach was not walked entry by entry"
     },
+    "content.loot_candidates": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "content.loot_new"
+        ],
+        "capabilities": [
+          "kiln.gate.functions"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the allocator word of one random-loot roll's list of candidates, on that roll's stack, set to Kiln's own allocator when the list is about to pass its 1,024 inline entries and has none; the game then grows, copies and frees the list itself through it",
+          "via": [
+            "content/LootCandidatesGrow"
+          ],
+          "constants": [
+            "content/lootcand.cap",
+            "content/lootcand.alloc",
+            "content/lootcand.room",
+            "content/lootcand.buf",
+            "content/lootcand.alloc_slot",
+            "content/lootcand.free_slot"
+          ],
+          "at": "native/services/content/loot_candidates.h#on_grow_before"
+        },
+        {
+          "what": "the allocator of the fourth bit set in a server world's shuffle-bag scratch set to the one its other three have, when a draw has more than 1,024 candidates and everything around it is as the game makes it",
+          "via": [
+            "content/LootShufflePick"
+          ],
+          "constants": [
+            "content/lootpick.count",
+            "content/lootpick.set4",
+            "content/lootbits.alloc",
+            "content/lootbits.room",
+            "content/lootbits.buf"
+          ],
+          "at": "native/services/content/loot_candidates.h#on_pick_before"
+        }
+      ],
+      "api": [
+        "Content.Define"
+      ],
+      "evidence": [
+        "native/services/content/loot_candidates.h#install",
+        "native/services/content/newcontent.cpp#loot_sync",
+        "native/services/content/tests/loot_candidates_test.cpp",
+        "native/services/content/tests/limits_4_ids_sigdb_test.py"
+      ],
+      "note": "Belongs to LIMITS.md row 192: with more items that are random loot, a roll can have more than 1,024 to choose from, and the game's own list stops the game there. Installed when the first item of a mod's becomes random loot; nothing is written for a roll with up to 1,024. Where the feature is off, a world's random-loot list stays at the game's own room (8,192) and kiln.log says why once"
+    },
     "content.loot_map": {
       "kind": "sigdb-feature",
       "sides": [
@@ -406,6 +465,7 @@
       "inputs": {
         "features": [
           "content.loot_new",
+          "content.loot_candidates",
           "gamedata.perk_map_layout",
           "gamedata.perk_map_free"
         ]

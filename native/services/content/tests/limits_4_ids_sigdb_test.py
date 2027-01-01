@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """LIMITS.md rows 192 (content.items / content.item_map) and 193 (content.recipes / content.recipe_map) and the
-random-loot map that belongs to them (content.loot_map): static verification across all 7 archived clients (26404966..27410447) and all 6 archived dedicated servers
+random-loot map that belongs to them (content.loot_map, content.loot_candidates): static verification across all 7 archived clients (26404966..27410447) and all 6 archived dedicated servers
 (26404334..27410843).
 
 Read-only static PE analysis only; no game executable is ever executed. Verifies:
@@ -16,6 +16,8 @@ Read-only static PE analysis only; no game executable is ever executed. Verifies
   and ProgramMapDestroy have identical normalized machine code (0x90 B) calling the exact same free helper; and
   ItemIdMapInit (0x1a5 B, void aborting with 0x2a trap) is distinct from ItemIdMapCreate.
 - The loot map's init and destroy are the item map's, byte for byte; its registry alone makes it (not growable) and frees it.
+- A random-loot roll's list and the shuffle bags' scratch (content.loot_candidates): who makes, grows and frees them, so that
+  the two hooks of loot_candidates.h are on every way past 1,024 candidates.
 - Direct .text call/jump inventory, including item slot consumers, loader contexts, unused wrappers,
   recipe iterators and both member destructor paths. This does not establish runtime reader exclusion.
 - Reflected TypeDb schemas for keen::ItemRegistryResource, keen::RecipeRegistryResource, keen::ItemInfo, and
@@ -147,11 +149,46 @@ LOOT_NEW_PROBES = [
     "@content/LootIdMapDtor.body",
 ]
 
+CAND_NEW_PROBES = [
+    "@content/LootSingleRoll.candidates",
+    "@content/LootContainerFill.candidates",
+    "@content/LootSingleRoll.release",
+    "@content/LootCandidatesPolicy.tail",
+    "@content/LootCandidatesGrow.body",
+    "@content/LootCandidatesGrow.free",
+    "@content/LootCandidatesAlloc.slot",
+    "@content/LootCandidatesFree.slot",
+    "content/LootShufflePick",
+    "@content/LootShufflePick.set4",
+    "content/LootShuffleCreate",
+    "@content/LootShuffleCreate.set4",
+    "@content/LootShuffleCreate.allocator",
+    "@content/LootBitsResize.allocator",
+    "@content/LootBitsResize.room",
+    "@content/LootBitsResize.inline",
+    "content/LootShuffleDtor",
+]
+
+CAND_CONSTS = {
+    "content/lootcand.cap": 0x10,
+    "content/lootcand.alloc": 0x20,
+    "content/lootcand.room": 1024,
+    "content/lootcand.buf": 0x28,
+    "content/lootcand.alloc_slot": 0x08,
+    "content/lootcand.free_slot": 0x10,
+    "content/lootpick.count": 0x10,
+    "content/lootpick.set4": 0x1F8,
+    "content/lootbits.alloc": 0x10,
+    "content/lootbits.room": 1024,
+    "content/lootbits.buf": 0x18,
+}
+
 # feature -> (its own probes, its constants)
 OWN = {
     "content.item_map": (ITEM_NEW_PROBES, ITEM_CONSTS),
     "content.recipe_map": (RECIPE_NEW_PROBES, RECIPE_CONSTS),
     "content.loot_map": (LOOT_NEW_PROBES, LOOT_CONSTS),
+    "content.loot_candidates": (CAND_NEW_PROBES, CAND_CONSTS),
 }
 
 checks = 0
@@ -373,7 +410,7 @@ def verify_build(side, steam, sha, full_doc, sub_doc, compare_records):
     # 1. Exact constant verification + cross-checks against content.json constants
     for k, want in ITEM_CONSTS.items():
         check(consts.get(k, {}).get("value") == want, f"{side} {steam}: {k} == {want:#x}")
-    for k, want in (RECIPE_CONSTS | LOOT_CONSTS).items():
+    for k, want in (RECIPE_CONSTS | LOOT_CONSTS | CAND_CONSTS).items():
         check(consts.get(k, {}).get("value") == want, f"{side} {steam}: {k} == {want:#x}")
     for field in ("count", "cap", "bits", "keys", "values"):  # what the game's own find reads, content.loot
         check(consts["content/lootreg." + field]["value"] == LOOT_CONSTS["content/lootmap.reg_offset"] + LOOT_CONSTS["content/lootmap." + field],
@@ -484,6 +521,24 @@ def verify_build(side, steam, sha, full_doc, sub_doc, compare_records):
     check({linit + 0x23, lreg + 0x2a, ldtor + 0xd} < {a for a, _, _ in lmap[ldst]} and len(lmap[ldst]) == 4,
           f"{side} {steam}: who empties the loot map")
     check(len(lmap[ldtor]) == 2 and call_target_at(img, lreg + 0x8b) == ldtor, f"{side} {steam}: the loot registry frees its map")
+
+    # A roll's list of candidates: two rolls make it, its callback and the single roll's release change its capacity, and the
+    # shuffle scratch's sets are made by its create and resized by the draw alone.
+    grow, pick, make, bits = (rva("content/Loot" + n) for n in ("CandidatesGrow", "ShufflePick", "ShuffleCreate", "BitsResize"))
+    policy, free = rva("content/LootCandidatesPolicy"), rva("content/LootShuffleDtor")
+    lmap = callers_of_many(img, [grow, pick, make, bits, free])
+    picks = sorted(fr[0] for _, _, fr in lmap[pick])
+    lo, size = img.sections[".text"]
+    at = [lo + m.start() for m in re.finditer(rb"\x48\x8d\x05", bytes(img.img[lo:lo + size]))]
+    makers = [full_fn_range(img, a)[0] for a in at if a + 7 + struct.unpack_from("<i", img.img, a + 3)[0] == policy]
+    check(len(makers) == 2 and len(picks) == 2 and len(set(picks)) == 2, f"{side} {steam}: two rolls make the list, two places draw again")
+    single, = set(makers) & set(picks)
+    check([(a, op) for a, op, _ in lmap[grow]] == [(policy + 0x3E, 0xE9), (single + 0x4F6, 0xE8)],
+          f"{side} {steam}: the callback and the single roll's release change the list's capacity")
+    check(len(lmap[make]) == 1 and len(lmap[free]) == 2, f"{side} {steam}: who makes and frees the shuffle scratch")
+    check([(a, full_fn_range(img, a)[0]) for a, _, _ in lmap[bits] if full_fn_range(img, a)[0] in (make, pick)] ==
+          [(make + off, make) for off in (0x149, 0x185, 0x1B4)] + [(pick + off, pick) for off in (0x94, 0xEB, 0x13E, 0x1A1)],
+          f"{side} {steam}: three sets get the allocator when they are made, all four are resized by the draw")
 
     # 4. Direct .text call and jump invariants across all 13 builds
     ifind = rva("content/ItemIdMapFind")
@@ -644,7 +699,9 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
                 _, _, feats = Resolver(m, sub_doc).run()
                 check(feats.get(own_feat) is False,
                       f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: {own_feat} must fail")
-                shared = ("content.item_map", "content.recipe_map") if probe.endswith("Create.allocator") else ()
+                shared = ("content.item_map", "content.recipe_map") if probe.endswith("IdMapCreate.allocator") else ()
+                if 0 <= at - base_syms["content/LootCandidatesFree"]["rva"] < 16:  # the engine's free helper, which all three read
+                    shared = ("content.item_map", "content.recipe_map", "content.loot_candidates")
                 for other in others:
                     check(feats.get(other) is (other not in shared),
                           f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: unexpected {other} status")
@@ -689,6 +746,18 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
         for sib in ["content.item_map", "content.recipe_map", *SIBLING_FEATS]:
             check(feats.get(sib) is True, f"{side} {steam}: drift in {sym}+{off:#x} changed {sib}")
 
+    # A roll whose list goes through another function, a fourth set that gets an allocator or another inline room.
+    create4 = find_match_rva(base_img, sub_doc, "@content/LootShuffleCreate.set4")
+    for what, at in [("the callback's jump", base_syms["content/LootCandidatesPolicy"]["rva"] + 0x3F),
+                     ("the draw's fourth resize", base_syms["content/LootShufflePick"]["rva"] + 0x1A2),
+                     ("the fourth set's allocator", create4 + 1), ("the fourth set's room", create4 + 24)]:
+        m = clone_img()
+        m.img[at] ^= 1
+        _, _, feats = Resolver(m, sub_doc).run()
+        check(feats.get("content.loot_candidates") is False, f"{side} {steam}: drift in {what} must fail content.loot_candidates")
+        for sib in ["content.item_map", "content.recipe_map", "content.loot_map", *SIBLING_FEATS]:
+            check(feats.get(sib) is True, f"{side} {steam}: drift in {what} changed {sib}")
+
     # The caller inventory is part of the offline check. A probe can keep
     # resolving even after a new caller appears outside the captured function.
     target = base_syms["content/ItemIdMapFind"]["rva"]
@@ -709,6 +778,7 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
         ("content.item_map", "content.recipe_map", "content/ItemRegistryDestroy"),
         ("content.recipe_map", "content.item_map", "content/RecipeRegistryDestroy"),
         ("content.loot_map", "content.item_map", "content/LootRegistryDestroy"),
+        ("content.loot_candidates", "content.loot_map", "content/LootShufflePick"),
     ]:
         m = clone_img()
         lo, sz = m.sections[".text"]
@@ -736,7 +806,7 @@ def main():
     srv_sub = needed(srv_full, all_feats)
     cli_sub = needed(cli_full, all_feats)
 
-    # Every new probe and constant in limits-ids.json belongs to one of the three features alone.
+    # Every new probe and constant in limits-ids.json belongs to one of the four features alone.
     for side_lbl, doc in [("server", srv_full), ("client", cli_full)]:
         for feat_name, (probes, consts_d) in OWN.items():
             for n in list(probes) + list(consts_d):

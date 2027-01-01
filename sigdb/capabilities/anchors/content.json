@@ -253,6 +253,15 @@
     "native/services/content/include/kiln_scene_views.h#KILN_SCENE_VIEWS_SERVICE": [
       "#define KILN_SCENE_VIEWS_SERVICE"
     ],
+    "native/services/content/loot_candidates.h#install": [
+      "inline bool install("
+    ],
+    "native/services/content/loot_candidates.h#on_grow_before": [
+      "inline void on_grow_before"
+    ],
+    "native/services/content/loot_candidates.h#on_pick_before": [
+      "inline void on_pick_before"
+    ],
     "native/services/content/loot_roll.cpp#body": [
       "void* job = *reinterpret_cast",
       "auto& levels = *reinterpret_cast",

@@ -15087,7 +15087,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "1.0.4",
+      "version": "1.0.5",
       "since": "0.1.0",
       "history": [
         {
@@ -15312,6 +15312,9 @@
         },
         {
           "version": "1.0.4"
+        },
+        {
+          "version": "1.0.5"
         }
       ],
       "fields": {
@@ -47606,6 +47609,57 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "items.page_list_growth",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "content.lootCandidatesGrow": {
+          "id": 1363,
+          "since": "1.0.5",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "content/LootCandidatesGrow",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "list:opaquePtr@rcx",
+            "newCapacity:u64@rdx",
+            "canFail:u8@r8b"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "content.loot_candidates",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "content.lootShufflePick": {
+          "id": 1364,
+          "since": "1.0.5",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "content/LootShufflePick",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "out:opaquePtr@rcx",
+            "request:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "content.loot_candidates",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

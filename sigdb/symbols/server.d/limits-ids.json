@@ -537,6 +537,186 @@
           "pattern": "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 E8 {content/LootIdMapDestroy:rel32} 48 8B 53 {content/lootmap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 {content/LootIdMapFree:rel32} 33 FF 48 89 7B 38 48 89 7B {content/lootmap.values:d8} 48 89 7B 48 48 8B 53 {content/lootmap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 {content/LootIdMapFree:rel32} 48 89 7B 20 48 89 7B {content/lootmap.keys:d8} 48 89 7B 30 48 8B 53 {content/lootmap.bits:d8} 48 85 D2 74 11 48 8B 4B 18 45 33 C0 48 8B 01 FF 50 10 48 89 7B {content/lootmap.bits:d8} 48 89 7B 18 48 89 7B {content/lootmap.cap:d8} 48 8B 5C 24 30 48 83 C4 20 5F C3"
         }
       ]
+    },
+    "@content/LootSingleRoll.candidates": {
+      "comment": "One random-loot pick (server 27410843 0x170430, client 27410447 0x3ceaf0) sets up its list of candidates on its stack: the address of 1,024 inline entries, the grow callback, allocator 0, count 0, capacity 1,024, and then asks LootItems for every item that can be random loot. Each one whose labels match is pushed; the 1,025th calls the callback, and a list with no allocator stops the game there ('No allocator set in BaseDynamicArray').",
+      "find": [
+        {
+          "pattern": "48 8D 85 ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 8D 4C 24 ?? 48 8D 05 {content/LootCandidatesPolicy:rel32} 48 89 9D ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 89 9D ?? ?? 00 00 48 C7 85 ?? ?? 00 00 {content/lootcand.room:d32} 88 9D ?? ?? 00 00 48 8B 52 18 E8 {content/LootItems:rel32}"
+        }
+      ]
+    },
+    "@content/LootContainerFill.candidates": {
+      "comment": "The fill of a container with random loot (server 27410843 0x1700c0) sets up the same list with the same callback. These two are the only users of the callback.",
+      "find": [
+        {
+          "pattern": "48 8D 85 ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 8D 4C 24 ?? 48 8D 05 {content/LootCandidatesPolicy:rel32} 48 89 B5 ?? ?? 00 00 48 89 85 ?? ?? 00 00 48 89 B5 ?? ?? 00 00 48 C7 85 ?? ?? 00 00 {content/lootcand.room:d32} 40 88 B5 ?? ?? 00 00 48 8B 52 18 E8 {content/LootItems:rel32}"
+        }
+      ]
+    },
+    "@content/LootCandidatesPolicy.tail": {
+      "comment": "The callback (capacity doubles until the wanted count fits) ends by calling on: `movzx r8d, r9b; jmp ChangeCapacity`.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesPolicy",
+            "size": 80
+          },
+          "pattern": "49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {content/LootCandidatesGrow:rel32}"
+        }
+      ]
+    },
+    "@content/LootCandidatesGrow.body": {
+      "comment": "The one function that changes the candidate list's capacity (server 27410843 0x1715f0, client 27410447 0x3cfcb0): capacity +0x10, the allocator word +0x20 (bit 0: it may grow), 12-byte entries from +0x28 on, 1,024 of them inline; past that `newCapacity * 12` bytes, 16-byte aligned, through the allocator. With no allocator the game stops.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesGrow",
+            "size": 400
+          },
+          "pattern": "40 56 57 41 57 48 83 EC 30 4C 8B 79 {content/lootcand.cap:d8} 48 8B F2 48 8B F9 49 3B D7 75 0B B0 01 48 83 C4 30 41 5F 5F 5E C3 48 89 6C 24 28 4C 89 74 24 20 4D 85 FF 74 09 F6 41 {content/lootcand.alloc:d8} 01 49 8B D7 74 05 BA {content/lootcand.room:d32} 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 81 FF {content/lootcand.room:d32} 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 {content/lootcand.cap:d8} 48 8D 41 {content/lootcand.buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ?? 48 85 F6 75 04 33 DB EB 75 48 3B F2 77 06 48 8D 59 {content/lootcand.buf:d8} EB 6A 48 8B 41 {content/lootcand.alloc:d8} 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 39 A8 01 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB 2A 48 8D 14 76 48 C1 E2 02 45 84 C0 41 B8 10 00 00 00 74 1E 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 75 ?? 32 C0 E9 ?? ?? ?? ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {content/LootCandidatesAlloc:rel32} 48 8B D8"
+        }
+      ]
+    },
+    "@content/LootCandidatesGrow.free": {
+      "comment": "It frees the old entries when they were not the inline ones, through the allocator word without its bit 0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesGrow",
+            "size": 400
+          },
+          "pattern": "48 85 ED 74 ?? 49 81 FF {content/lootcand.room:d32} 76 ?? 48 8B 4F {content/lootcand.alloc:d8} 48 8B D5 48 83 E1 FE E8 {content/LootCandidatesFree:rel32} 48 89 1F"
+        }
+      ]
+    },
+    "@content/LootCandidatesAlloc.slot": {
+      "comment": "The engine helper it allocates through: `call [vtbl + alloc_slot]` (this, size, align, mode 0, flag byte). Kiln's allocator puts its allocate there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesAlloc",
+            "size": 48
+          },
+          "pattern": "40 53 48 83 EC 30 41 0F B6 01 49 8B D9 4C 8B 11 45 33 C9 88 44 24 20 41 FF 52 {content/lootcand.alloc_slot:d8} 48 85 C0"
+        }
+      ]
+    },
+    "@content/LootCandidatesFree.slot": {
+      "comment": "The engine helper the list is freed through: `jmp [vtbl + free_slot]` (this, pointer, flag byte 0). Kiln's allocator puts its free there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootCandidatesFree",
+            "size": 16
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {content/lootcand.free_slot:d8}"
+        }
+      ]
+    },
+    "content/LootShufflePick": {
+      "comment": "Draws again from the same candidates by shuffle bag (server 27410843 0x94c1c0, client 27410447 0xeb46d0): (out, request), where request is {scratch, candidates, count, ...}. Both rolls call it when the picked item has a shuffle bag.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 50 10 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC C8 00 00 00 4C 8B 72 {content/lootpick.count:d8} 45 33 ED 48 8B 3A 48 8B F2 0F 29 70 A8 4C 8B E1"
+        }
+      ]
+    },
+    "@content/LootShufflePick.set4": {
+      "comment": "It makes each of the scratch's four bit sets as long as there are candidates. The fourth, at +0x1f8, goes in with the allocator it has at +0x208.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootShufflePick",
+            "size": 640
+          },
+          "pattern": "48 8B 97 08 02 00 00 48 8D 8F {content/lootpick.set4:d32} 45 33 C9 44 88 6C 24 20 4D 8B C6 E8 {content/LootBitsResize:rel32} 4C 8B 97 00 02 00 00"
+        }
+      ]
+    },
+    "content/LootShuffleCreate": {
+      "comment": "Makes the shuffle scratch (0x2f0 bytes) of a server world with the same allocator as the random-loot registry, right after it.",
+      "find": [
+        {
+          "pattern": "41 54 41 55 41 57 48 83 EC 60 48 8B 01 4C 8B EA 41 B1 08 C6 44 24 20 00 BA F0 02 00 00 41 B8 08 00 00 00 4C 8B F9 FF 50 08"
+        }
+      ]
+    },
+    "@content/LootShuffleCreate.set4": {
+      "comment": "The fourth bit set gets 1,024 inline bits and allocator 0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootShuffleCreate",
+            "size": 512
+          },
+          "pattern": "49 89 8C 24 08 02 00 00 49 89 84 24 {content/lootpick.set4:d32} 49 C7 84 24 00 02 00 00 {content/lootbits.room:d32}"
+        }
+      ]
+    },
+    "@content/LootShuffleCreate.allocator": {
+      "comment": "The scratch keeps its allocator in its first field, and the first bit set is given it (rdx) at once; the second and third follow the same way. Nothing gives it to the fourth.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootShuffleCreate",
+            "size": 512
+          },
+          "pattern": "4D 89 3C 24 4D 89 6C 24 08 E8 {content/LootBitsResize:rel32} 4D 8B 44 24 28"
+        }
+      ]
+    },
+    "@content/LootBitsResize.allocator": {
+      "comment": "A bit set's resize (set, allocator, bits): the allocator it has is at +0x10; another one frees the set first.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootBitsResize",
+            "size": 64
+          },
+          "pattern": "48 8B 49 {content/lootbits.alloc:d8} 49 8B F8 48 8B F2 48 3B CA 74 0F 48 8B CB E8"
+        }
+      ]
+    },
+    "@content/LootBitsResize.room": {
+      "comment": "More than 1,024 bits need the allocator; with none the game stops ('Allocator not set in BitArray').",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootBitsResize",
+            "size": 160
+          },
+          "pattern": "48 81 FF {content/lootbits.room:d32} 76 51 48 85 C9 75 0C 38 4C 24 70 0F 84"
+        }
+      ]
+    },
+    "@content/LootBitsResize.inline": {
+      "comment": "Up to 1,024 bits live in the set itself, from +0x18 on.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LootBitsResize",
+            "size": 256
+          },
+          "pattern": "48 8D 6B {content/lootbits.buf:d8} 48 8B F5 48 8B 13 48 85 D2"
+        }
+      ]
+    },
+    "content/LootShuffleDtor": {
+      "comment": "The scratch's member destructor frees the fourth set's bits through its own allocator when they are not the inline ones.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B D9 48 81 C1 90 02 00 00 E8 ?? ?? ?? ?? 48 8B 93 {content/lootpick.set4:d32} 48 8D BB 08 02 00 00 33 F6 48 85 D2 74 1F 48 8D 83 10 02 00 00 48 3B D0 74 0C 48 8B 0F 45 33 C0 48 8B 01 FF 50 10"
+        }
+      ]
+    },
+    "@content/LootSingleRoll.release": {
+      "comment": "The single roll ends with the same function and capacity 0. It is its only other caller.",
+      "find": [
+        {
+          "pattern": "45 33 C0 41 88 1F 33 D2 E8 {content/LootCandidatesGrow:rel32} 45 33 C0 48 89 9D ?? ?? 00 00 33 D2 48 89 9D ?? ?? 00 00"
+        }
+      ]
     }
   },
   "constants": {
@@ -643,6 +823,50 @@
     "content/lootmap.count": {
       "min_votes": 2,
       "comment": "Random-loot map: its entry count (+0x54)"
+    },
+    "content/lootcand.cap": {
+      "min_votes": 2,
+      "comment": "Random-loot roll: the candidate list's capacity (+0x10)"
+    },
+    "content/lootcand.alloc": {
+      "min_votes": 3,
+      "comment": "Random-loot roll: its allocator word (+0x20; bit 0: it may grow)"
+    },
+    "content/lootcand.room": {
+      "min_votes": 5,
+      "comment": "Random-loot roll: the candidates it holds inline (1,024)"
+    },
+    "content/lootcand.buf": {
+      "min_votes": 2,
+      "comment": "Random-loot roll: its inline entries (+0x28)"
+    },
+    "content/lootcand.alloc_slot": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: the engine allocator interface's allocate slot (8)"
+    },
+    "content/lootcand.free_slot": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: its free slot (0x10)"
+    },
+    "content/lootpick.count": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: how many candidates a shuffle pick's request has (+0x10)"
+    },
+    "content/lootpick.set4": {
+      "min_votes": 3,
+      "comment": "Random-loot roll: the shuffle scratch's fourth bit set (+0x1f8)"
+    },
+    "content/lootbits.alloc": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: a bit set's allocator (+0x10)"
+    },
+    "content/lootbits.room": {
+      "min_votes": 2,
+      "comment": "Random-loot roll: the bits it holds inline (1,024)"
+    },
+    "content/lootbits.buf": {
+      "min_votes": 1,
+      "comment": "Random-loot roll: its inline bits (+0x18)"
     }
   },
   "features": {
@@ -1039,6 +1263,155 @@
               "content/lootmap.values": 64,
               "content/lootmap.limit": 80,
               "content/lootmap.count": 84
+            }
+          }
+        ]
+      }
+    },
+    "content.loot_candidates": {
+      "comment": "A random-loot roll can have more than 1,024 candidates: its list gets Kiln's allocator when it has to grow, and the fourth bit set of the shuffle scratch the allocator the other three have. Needs kiln.gate.functions.",
+      "symbols": [
+        "@content/LootSingleRoll.candidates",
+        "content/LootCandidatesPolicy",
+        "content/LootItems",
+        "@content/LootContainerFill.candidates",
+        "@content/LootSingleRoll.release",
+        "content/LootCandidatesGrow",
+        "@content/LootCandidatesPolicy.tail",
+        "@content/LootCandidatesGrow.body",
+        "content/LootCandidatesAlloc",
+        "@content/LootCandidatesGrow.free",
+        "content/LootCandidatesFree",
+        "@content/LootCandidatesAlloc.slot",
+        "@content/LootCandidatesFree.slot",
+        "content/LootShufflePick",
+        "@content/LootShufflePick.set4",
+        "content/LootBitsResize",
+        "content/LootShuffleCreate",
+        "@content/LootShuffleCreate.set4",
+        "@content/LootShuffleCreate.allocator",
+        "@content/LootBitsResize.allocator",
+        "@content/LootBitsResize.room",
+        "@content/LootBitsResize.inline",
+        "content/LootShuffleDtor"
+      ],
+      "constants": [
+        "content/lootcand.cap",
+        "content/lootcand.alloc",
+        "content/lootcand.room",
+        "content/lootcand.buf",
+        "content/lootcand.alloc_slot",
+        "content/lootcand.free_slot",
+        "content/lootpick.count",
+        "content/lootpick.set4",
+        "content/lootbits.alloc",
+        "content/lootbits.room",
+        "content/lootbits.buf"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "content/lootcand.cap": 16,
+              "content/lootcand.alloc": 32,
+              "content/lootcand.room": 1024,
+              "content/lootcand.buf": 40,
+              "content/lootcand.alloc_slot": 8,
+              "content/lootcand.free_slot": 16,
+              "content/lootpick.count": 16,
+              "content/lootpick.set4": 504,
+              "content/lootbits.alloc": 16,
+              "content/lootbits.room": 1024,
+              "content/lootbits.buf": 24
             }
           }
         ]
