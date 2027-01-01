@@ -157,6 +157,7 @@ public sealed unsafe class WorldNeedsTests : IDisposable
     [InlineData("""{"format":1,"templates":9000}""", true)]
     [InlineData("{", true)]
     [InlineData("[1]", true)]
+    [InlineData("""{"format":1,"mods":"77","mods":"78","templates":9000}""", true)]  // a name twice: nothing can be read from it
     public void An_older_Kilns_own_number_stays_where_it_is_enough(string there, bool written)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Record)!);
@@ -165,6 +166,20 @@ public sealed unsafe class WorldNeedsTests : IDisposable
         Save();
         if (!written) Assert.Equal(there, File.ReadAllText(Record));
         else Assert.Equal(14000 - GameHas, (uint)JsonNode.Parse(File.ReadAllText(Record))!["templates"]!);
+        Assert.Equal(0, _log.Of("the writer failed"));
+    }
+
+    [Fact]
+    public void A_limit_that_cannot_be_asked_leaves_the_save_as_it_is()
+    {
+        WorldNeeds.Used = _ => throw new InvalidOperationException("kiln.limits returned -1");
+        Save(placed: 8490);
+        // the rest of what follows a written save runs: the characters, whoever asked for it, the end of a session
+        Assert.Equal(0, _log.Of("handling native event"));
+        Assert.Equal(1, _log.Of("kiln.limits returned -1"));
+        Save(placed: 8490);
+        Assert.Equal(1, _log.Of("kiln.limits returned -1"));  // once a world
+        Assert.Equal(["templates-placed 8490"], Kinds(Mark));
     }
 
     [Fact]
@@ -229,6 +244,8 @@ public sealed unsafe class WorldNeedsTests : IDisposable
     [InlineData("[1, 2]")]
     [InlineData("{\"format\": \"one\", \"reasons\": []}")]
     [InlineData("{\"format\": 1, \"reasons\": 7}")]
+    [InlineData("{\"format\": 1, \"format\": 1, \"reasons\": []}")]
+    [InlineData("{\"format\": 1, \"reasons\": [{\"kind\": \"items\", \"kind\": \"items\", \"count\": 9000}]}")]
     public void A_damaged_mark_breaks_nothing_and_the_next_need_replaces_it(string text)
     {
         File.WriteAllText(Mark, text);
@@ -236,6 +253,7 @@ public sealed unsafe class WorldNeedsTests : IDisposable
         Assert.Equal(text, File.ReadAllText(Mark));
         Save(placed: 8490);
         Assert.Equal(["templates-placed 8490"], Kinds(Mark));
+        Assert.Equal(0, _log.Of("the writer failed"));  // that line comes with "the world could not be saved" in the game
     }
 
     [Fact]

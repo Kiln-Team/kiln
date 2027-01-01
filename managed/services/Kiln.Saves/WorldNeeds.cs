@@ -68,15 +68,38 @@ internal static class WorldNeeds
     }
 
     /// <summary>Another world, or the same one again: what was seen of the last one does not count.</summary>
-    public static void WorldOpens() => _without = _kept = null;
+    public static void WorldOpens()
+    {
+        _without = _kept = null;
+        _unasked = false;
+    }
+
+    /// <summary>A limit that could not be asked was said for this world.</summary>
+    private static volatile bool _unasked;
+
+    /// <summary>What a list holds, or null. Whatever goes wrong with the question stays here: what follows a written save in this
+    /// event (the characters, whoever asked for the save, the end of a session) needs none of it.</summary>
+    private static Held? Ask(string limit)
+    {
+        try
+        {
+            return Used(limit);
+        }
+        catch (Exception e)
+        {
+            if (!_unasked) SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: how full {limit} is can't be asked ({e.Message}); {FileName} goes without it");
+            _unasked = true;
+            return null;
+        }
+    }
 
     /// <summary>The world file of this save is written (the tick thread). The file is the writer's, as the save's own files are.</summary>
     public static void Written(string root, string worldId, ulong saveSeq)
     {
-        var templates = Used("content.templates");
+        var templates = Ask("content.templates");
         Look[] now =
         [
-            new(Items, ItemRoom, Used("content.items")?.All, Goes: false),
+            new(Items, ItemRoom, Ask("content.items")?.All, Goes: false),
             new(PlacedTemplates, PlacedRoom, Placed(saveSeq), Goes: true),
             new(ListedTemplates, ListRoom, templates?.All, Goes: false),
         ];
@@ -101,14 +124,17 @@ internal static class WorldNeeds
         try
         {
             path = Path.GetFullPath(path);
-            JsonObject? before = null;
+            string? mods = null;  // that Kiln's name for the mods it counted; without it the number doesn't count
+            uint? n = null;
             if (new FileInfo(path) is { Exists: true, Length: <= MostBytes })
             {
-                try { before = JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject; }
-                catch (JsonException) { }  // no number for that Kiln either
+                try
+                {
+                    if (JsonNode.Parse(File.ReadAllBytes(path)) is JsonObject before) (mods, n) = (Text(before, "mods"), Number(before, "templates"));
+                }
+                catch (Exception e) when (Damaged(e)) { }  // no number for that Kiln either
             }
-            var mods = before == null ? null : Text(before, "mods");  // that Kiln's name for the mods it counted; without it the number doesn't count
-            if (mods == null || Number(before!, "templates") is not { } n || (ulong)templates.Game + n + FirstListSpare <= FirstListRoom)
+            if (mods == null || n == null || (ulong)templates.Game + n.Value + FirstListSpare <= FirstListRoom)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 var kept = new JsonObject { ["format"] = 1, ["mods"] = mods ?? "", ["templates"] = templates.Mods };
@@ -130,7 +156,17 @@ internal static class WorldNeeds
         {
             var before = Read(path, out var there, out var later);
             if (later) return disk;  // a format of a later Kiln: its to keep
-            var (after, said) = Merge(before, now, DateTime.UtcNow);
+            JsonObject? after;
+            List<string> said;
+            try
+            {
+                (after, said) = Merge(before, now, DateTime.UtcNow);
+            }
+            catch (Exception e) when (Damaged(e))  // in one of its reasons
+            {
+                before = null;
+                (after, said) = Merge(null, now, DateTime.UtcNow);
+            }
             if (after == null)
             {
                 if (before != null) File.Delete(path);
@@ -168,11 +204,14 @@ internal static class WorldNeeds
             later = format > Format;
             return format == Format && o["reasons"] is JsonArray ? o : null;
         }
-        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
+        catch (Exception e) when (Damaged(e))
         {
             return null;
         }
     }
+
+    /// <summary>What a file that is no JSON throws, and one with a name twice in an object: that shows only when the object is read.</summary>
+    private static bool Damaged(Exception e) => e is JsonException or ArgumentException or InvalidOperationException;
 
     /// <summary>The mark after this look at the world (null: no reason is left), and what is new in it, for the log.</summary>
     internal static (JsonObject? Mark, List<string> Said) Merge(JsonObject? before, IReadOnlyList<Look> now, DateTime at)
