@@ -4232,7 +4232,7 @@ Frees the arrays of an engine HashMap<u32, Perk*> header and zeroes the header: 
 
 Makes a world's template map bigger: the grow the map's own insert calls at its limit (native/services/content/gamedata_template_room.h, template room).
 
-- Stable id: `0x00360554`
+- Stable id: `0x00360555`
 - Symbol: `gamedata/TemplateMapGrow` (both, any, win64)
 - Stability: internal; capability: `gamedata.template_map_grow`
 - Parameters: map: opaquePtr (rcx), slots: u64 (rdx)

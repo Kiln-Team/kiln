@@ -47668,7 +47668,7 @@
           "sret": false
         },
         "gamedata.templateMapGrow": {
-          "id": 1364,
+          "id": 1365,
           "since": "1.0.6",
           "kind": "function",
           "side": "both",
