@@ -11,6 +11,7 @@ kiln_service(assets
     hooks.cpp
     stream_room.cpp
     material_room.cpp
+    feedback_room.cpp
     stream_shapes.cpp
     material_places.cpp
     store.cpp

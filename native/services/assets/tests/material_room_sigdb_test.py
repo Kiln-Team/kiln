@@ -45,7 +45,10 @@ def spoiled(image, symbols, doc):
             if "scope" in find:
                 lo = symbols[find["scope"]["symbol"]]["rva"]
                 hi = lo + find["scope"]["size"]
-            spoil(image, rx.search(image.img, lo, hi).start())
+            hit = rx.search(image.img, lo, hi)
+            if not hit and len(doc["symbols"][name]["find"]) > 1:
+                continue  # one of several ways to write it, and another client's
+            spoil(image, hit.start())
             yield name, i
             image.img, image.text = good
 

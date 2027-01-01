@@ -989,10 +989,10 @@ KILN_LIMIT(148, "render.material.*", "Effect material pools (Grid, Gizmo, VfxGri
     "render.feedback", "", "material", -1LL, "cursor 48, sky 7, grid archive 0; only grid grows, mods add none of the others")
 
 KILN_LIMIT(149, "render.feedback", "Streaming feedback lists",
-    Client, Instance, Renderer, Lists, 0, ClassA | ClassD, Extend3, SizeAtCreation,
-    "assets", "distinct_material_feedback_list", Live, "render_feedback_census", "sigdb:render/FeedbackCreate", "render.feedback",
-    4095ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescExcludesNullSlot,
-    "", "", "material", -1LL, "4,096 less null handle")
+    Client, Instance, Renderer, Lists, 0, ClassA | ClassD, AlreadyGood, SizeAtCreation,
+    "assets", "distinct_material_feedback_list", Live, "render_feedback_census", "sigdb:assets/feedback_room.places", "assets.feedback_room",
+    4095ULL, 0ULL, 1ULL, 16383ULL, 0, 0, DescExcludesNullSlot,
+    "", "", "material", -1LL, "4,096 less null handle; the game's files name 4,507 different ones, never all at once")
 
 KILN_LIMIT(150, "worldtables.terrain.blend_layers", "Terrain blend layers",
     Client, Process, Process, Layers, 0, ClassC | ClassD, AlreadyGood, None,

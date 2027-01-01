@@ -20,6 +20,9 @@
     "native/core/abi/services/kiln_assets_vfx.h#KilnAssetsVfxApi": [
       "typedef struct KilnAssetsVfxApi"
     ],
+    "native/core/tests/hooks_v2_test.cpp#test_feedback_lists": [
+      "void test_feedback_lists()"
+    ],
     "native/services/assets/assets.cpp#ioring_decide_now": [
       "void ioring_decide_now"
     ],
@@ -56,6 +59,24 @@
     ],
     "native/services/assets/container_disk_win.cpp#disk_report_decision": [
       "// The decision's row"
+    ],
+    "native/services/assets/feedback_room.cpp#missing": [
+      "const char* missing()"
+    ],
+    "native/services/assets/feedback_room.cpp#nobody_else": [
+      "bool nobody_else()"
+    ],
+    "native/services/assets/feedback_room.h#Lists": [
+      "class Lists {"
+    ],
+    "native/services/assets/feedback_room.h#Room": [
+      "class Room {"
+    ],
+    "native/services/assets/feedback_room.h#more": [
+      "constexpr bool more("
+    ],
+    "native/services/assets/feedback_room.h#sweep": [
+      "inline Picture sweep(const"
     ],
     "native/services/assets/hooks.cpp#IoCfg": [
       "struct IoCfg {"
@@ -257,6 +278,9 @@
     ],
     "sigdb/symbols/client.d/assets.json#assets.ui_icons": [
       "\"assets.ui_icons\": {"
+    ],
+    "sigdb/symbols/client.d/feedback-room.json#assets.feedback_room": [
+      "\"assets.feedback_room\": {"
     ],
     "sigdb/symbols/client.d/material-places.json#assets.material_places": [
       "\"assets.material_places\": {"

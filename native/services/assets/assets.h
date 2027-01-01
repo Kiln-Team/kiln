@@ -167,6 +167,16 @@ void install_material_room();
 void renderer_needs_materials(const material_room::Needs& needs);
 bool materials_can_grow();  // before the renderer's start
 uint32_t materials_most(uint32_t kind);
+// Room for more texture feedback lists (feedback_room.cpp). watch_cache: Kiln's hook on the constructor of the streamed texture cache, one for
+// the lists and for the textures (stream_room.cpp). make_lists: what it does first.
+namespace feedback_room {
+class Lists;
+}
+void install_feedback_room();
+bool feedback_can_grow();
+void renderer_needs_lists(const feedback_room::Lists& lists, bool more_materials);
+bool watch_cache();
+void* make_lists(void* allocator, void* settings, void* (*rest)(void*, void*));
 // A boot-only snapshot for the streamed-texture census. Content blobs identify each mod
 // even when a service packed several mods' images into one building or terrain table.
 struct ShapeSources {

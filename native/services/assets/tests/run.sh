@@ -378,4 +378,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 python3 -I "$here/stream_limit_sigdb_test.py"
 }
 par stream_limit t_stream_limit
+# Room for more texture feedback lists: the count, the 18 numbers in the code all or none, and nobody else who reads one.
+t_feedback_room() {
+g++ -std=c++20 -O2 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/../../../core/abi" \
+  "$here/test_feedback_room.cpp" -o "$out/test_feedback_room"
+"$out/test_feedback_room"
+python3 -I "$here/feedback_room_sigdb_test.py" --sweep "$out/test_feedback_room"
+}
+par feedback_room t_feedback_room
 par_wait

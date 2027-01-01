@@ -2030,6 +2030,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             install_stream_shapes();
             install_stream_room();
             install_material_room();
+    install_feedback_room();
             install_material_places();
         }
         if (install_resource_hooks(&why)) {
