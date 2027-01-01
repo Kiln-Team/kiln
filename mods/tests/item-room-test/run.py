@@ -152,7 +152,8 @@ def edges():
         room(s, "item_room", 8192 if over <= 0 else 16384, 8192 + over, name)
         room(s, "recipe_room", 4096 if over <= 0 else 8192, 4096 + over, name)
         if over <= 0:
-            check("list grew" not in text(), f"{name}: no list grew, and nothing is said")
+            # up to READY: with `later` the two more are registered right after it, and the lists may have grown by now
+            check("list grew" not in text().split(f"{TAG}: READY")[0], f"{name}: no list grew, and nothing is said")
         if later:
             s = told("LATER") or {}
             say(f"   {json.dumps(told('LATER-COST', 1))}\n   {json.dumps(s)}")
@@ -182,7 +183,11 @@ def player():
 def chest(bot, word):
     since = text().count(f"{TAG}: CHEST ")
     bot.command(f"irt {word}")
-    return told("CHEST", 90, since) or {"failed": re.findall(rf"{TAG}: FAILED .*", text())[-1:]}
+    got = told("CHEST", 240 if word == "chest" else 90, since) or {"failed": re.findall(rf"{TAG}: FAILED .*", text())[-1:]}
+    if word == "chest":
+        for line in re.findall(rf"{TAG}: PLACED .*", text()):
+            say("   " + line)
+    return got
 
 
 def stacks(c):
@@ -257,6 +262,36 @@ def other_kiln(store, name):
     say(f"   the server's folder has {name}")
 
 
+def restore_copy():
+    """Puts Kiln's first ...-missing-mods copy back, as a restore does: each file of its backup.json to where it came from."""
+    copies = sorted(p for p in (LAB / "kiln/backups/new-build").glob("*missing-mods*") if (p / "backup.json").is_file())
+    if not check(bool(copies), f"restored: Kiln 1.0.5 left a copy of the world ({[p.name for p in copies]})"):
+        return False
+    copy = copies[0]  # the first: from before Kiln 1.0.5 saved anything
+    manifest = json.loads((copy / "backup.json").read_text())
+    say(f"   savegame before the restore: {sorted(p.name for p in SAVES.iterdir())}")
+    put = []
+    for e in manifest.get("entries", []) + manifest.get("worldFiles", []):
+        to = Path(re.sub(r"^[A-Za-z]:", "", e["source"].replace("\\", "/"))).resolve()
+        if LAB.resolve() not in to.parents:
+            return check(False, f"restored: {e['source']} is outside the lab's folder")
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(copy / e["dir"] / e["rel"], to)
+        put.append(f"{e['dir']}/{e['rel']}")
+    say(f"   put back {len(put)} files of {copy.name}: {put}")
+    return check(any(p.startswith("savegame/") for p in put), "restored: the copy holds the world file")
+
+
+def loaded():
+    """What Kiln says of the world it loaded."""
+    return (re.findall(r"saves: world loaded: .*?revision \d+", text()) or ["(no 'world loaded' line)"])[-1]
+
+
+def cabinet(c):
+    """The cabinet with Kiln's 48 slots that stands beside the chest (CHEST's "cabinet")."""
+    return c.get("cabinet") or {}
+
+
 def older():
     items, recipes = 4400, 2000  # a few hundred past each of the game's rooms
     store = Path(tempfile.mkdtemp(prefix=".older-", dir=LAB.parent))
@@ -291,17 +326,35 @@ def older():
         fit = 8192 - (s["item_room"]["game"] + s["item_room"]["mods"] - items)
         holds = held(items)
         put = look("grown", "chest")
-        check(stacks(put) == holds, "grown: the chest holds the first, the middle and the last item, and the world is saved")
+        # the three stacks are the condition for everything after: without them, nothing below would say anything
+        if not check(stacks(put) == holds, "grown: the chest holds the first, the middle and the last item, and the world is saved"):
+            stop("grown")
+            say("   older ends here: the three stacks were not put away (a fault of the test, nothing is known about Kiln 1.0.5)")
+            return
+        check(stacks(cabinet(put)) == holds, "grown: the cabinet holds the same three")
         ids = sorted((x["id"], x["count"]) for x in put.get("holds") or [])
         check({"item", "recipe"} == set(grew(stop("grown"))), "grown: both lists grew")
+
+        start("grown-again", items, recipes)
+        say(f"   {loaded()}")
+        again = look("grown-again")
+        stop("grown-again")
+        kept = check(again.get("game_item") == 7, "grown-again: after a restart of this Kiln the chest holds the game item put in beside them")
+        if not check(stacks(again) == holds, "grown-again: after a restart of this Kiln the three stacks are there"):
+            say("   older ends here: " + ("the chest keeps a game item and not the mod's stacks (Kiln's fault, not the test's)" if kept else
+                                          "the chest keeps nothing over a restart (a fault of the test)") + "; nothing is known about Kiln 1.0.5")
+            return
+        check(stacks(cabinet(again)) == holds, "grown-again: the cabinet's three stacks are there")
 
         other_kiln(store, "Kiln 1.0.5")
         for name in ("1.0.5", "1.0.5-again"):
             s = start(name, items, recipes)
             registered = s.get("items", {}).get("registered", 0)
             check(registered == fit, f"{name}: the list does not grow, {registered} of the mod's items fit")
+            say(f"   {loaded()}")
             c = look(name, "save")
-            check(sorted((x["id"], x["count"]) for x in c.get("holds") or []) == ids, f"{name}: the three stacks stay, same items and counts")
+            check(bool(ids) and sorted((x["id"], x["count"]) for x in c.get("holds") or []) == ids, f"{name}: the three stacks stay, same items and counts")
+            check(sorted((x["id"], x["count"]) for x in cabinet(c).get("holds") or []) == ids, f"{name}: the cabinet's three stacks stay")
             log = stop(name, own=False)
             say(f"   Kiln's copies of worlds: {sorted(p.name for p in (LAB / 'kiln/backups/new-build').glob('*'))}")
             check("list grew" not in log and "Kiln 1.0.5" in log, f"{name}: it was Kiln 1.0.5")
@@ -310,7 +363,17 @@ def older():
         whole(start("newer", items, recipes), items, recipes, "newer")
         c = look("newer")
         check(stacks(c) == holds and not any(x["placeholder"] for x in c["holds"]), "newer: the three stacks are the mod's items again, same counts")
+        check(stacks(cabinet(c)) == holds, "newer: the cabinet's three stacks are the mod's items again")
         stop("newer")
+
+        # the copy Kiln 1.0.5 made before its first save, put back and opened with this Kiln
+        if restore_copy():
+            whole(start("restored", items, recipes), items, recipes, "restored")
+            say(f"   {loaded()}")
+            c = look("restored")
+            check(stacks(c) == holds and not any(x["placeholder"] for x in c["holds"]), "restored: the copy brings the three stacks back, same counts")
+            check(stacks(cabinet(c)) == holds, "restored: and the cabinet's")
+            stop("restored")
 
         # not about the world above: what 1.0.5 does when a roll has more than 1,024 items to choose from
         other_kiln(store, "Kiln 1.0.5")
