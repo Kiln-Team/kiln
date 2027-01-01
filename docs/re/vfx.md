@@ -875,7 +875,7 @@ with it; Kiln's sigdb entry is that pattern, checked to match once on all three 
 
 | Limit | Value | Over it |
 |---|---|---|
-| Streamed textures | 16,384 slots (`0x1027d6`), slot 0 reserved (16,383 usable). Client 27410447 uses 14,169 distinct ones, so 2,214 are left | Fatal at boot: "too many streamed textures" |
+| Streamed textures | 16,384 slots (`0x1027d6`), slot 0 reserved (16,383 usable). Client 27410447 uses 14,169 distinct ones, so 2,214 are left. Kiln makes the table for 20,480 when a start needs more ([room for more textures](texture-shapes.md#room-for-more-textures)) | Fatal at boot: "too many streamed textures" |
 | [Streamed texture shapes](texture-shapes.md) | 128 combinations of width, height, format and mip count in the game. Kiln reserves one row per texture slot on qualified clients | A new shape at 128 in the unmodified game reads through null during boot |
 | Mip ranges of one texture | 16 | Fatal |
 | An empty `content.hash` | | Fatal: "invalid streamed texture parameters" |
@@ -945,7 +945,7 @@ There is **no tint in the block**: `albedoTintShaderData` masks tint with colour
 Checked on real GPUs, headless, with the game's own `fs_main` behind a small vertex shader (`tools/vfxcook/tests/material_gpu.py`): Kiln's block and BC7, BC5 and BC1 textures give the expected albedo, roughness, metallic, reflectance, occlusion, normal and emissive in the G-buffer, on an RTX 3080 Ti and an AMD iGPU. **[gpu]** The gradient with and without a texture on the instance, a tint mask before it, the direction and strength of the shine, back faces without a flip and vertex alpha: the same way, on the RTX 3080 Ti. **[gpu]**
 
 ### 5.5 Walls, floors and terrain
-They are not `RenderMaterialResource`. See `docs/re/building.md` §1.4: each surface is a slot in `BuildingMaterialBlendingResource` or `WorldMaterialBlending2Resource`, with shaders of their own. They share `RenderStreamedTexture` and these limits, so what writes a material's textures fits them too, and their textures count against the same 16,384. A `MaterialBlock` doesn't reach them.
+They are not `RenderMaterialResource`. See `docs/re/building.md` §1.4: each surface is a slot in `BuildingMaterialBlendingResource` or `WorldMaterialBlending2Resource`, with shaders of their own. They share `RenderStreamedTexture` and these limits, so what writes a material's textures fits them too, and their textures count against the same places. A `MaterialBlock` doesn't reach them.
 
 ## 6. Shaders
 ### 6.1 GpcResource **[refl] [data]**
