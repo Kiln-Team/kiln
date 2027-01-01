@@ -803,16 +803,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     uint8_t guid[16]{};
     uint32_t rev = 0;
     uint16_t s2slot = 0;
-    const bool read_ok = read_save2(save2, guid, &rev, &s2slot);
-    // If GameServerInstance names a slot while Save2System still holds a different slot (e.g. a new world
-    // hosted after leaving another world in the same client process), Save2System's cached GUID/revision belong
-    // to that previous slot, not this one.
-    const bool stale_s2 = read_ok && slot != 0 && s2slot != 0 && s2slot != slot;
-    const bool have = read_ok && !stale_s2;
-    if (stale_s2) {
-        std::memset(guid, 0, sizeof guid);
-        rev = 0;
-    }
+    const bool have = read_save2(save2, guid, &rev, &s2slot);
     if (!slot) slot = s2slot;
     std::filesystem::path file = world_file_for(slot, guid, rev, have);
     Header h;
@@ -831,7 +822,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
         // Do not pair the in-memory identity with a different world's generation or a stale revision.
         const bool compatible = hdr && (!have || (zero16(guid) ? h.revision == rev : kiln::saves::matches_world(h, guid, rev)));
         ev.world_unix = compatible ? h.unix_s : 0;
-        if (kiln::saves::new_world_file(file, hdr, read_ok, rev, !zero16(guid))) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
+        if (kiln::saves::new_world_file(file, hdr, have, rev, !zero16(guid))) ev.flags |= KILN_SAVE_EVENT_NEW_WORLD;
         if (have && !zero16(guid)) {
             ev.flags |= KILN_SAVE_EVENT_HAS_GUID;
             std::memcpy(ev.world_guid, guid, 16);
@@ -852,7 +843,7 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     logf(KILN_LOG_INFO, "saves: world loaded: slot 0x%04x (%s), %s, revision %u (memory %s, header %s rev %u), "
          "step %llu, server thread %lu%s",
          slot, file.empty() ? "?" : u8s(file.filename()).c_str(), have ? guid_text(guid).c_str() : "guid ?", rev,
-         have ? "ok" : (stale_s2 ? "stale slot" : "unreadable"), hdr ? "ok" : "missing", h.revision, static_cast<unsigned long long>(g_step.load()),
+         have ? "ok" : "unreadable", hdr ? "ok" : "missing", h.revision, static_cast<unsigned long long>(g_step.load()),
          GetCurrentThreadId(), g_api->on_tick_thread() ? " (tick thread)" : " (NOT the tick thread)");
 }
 

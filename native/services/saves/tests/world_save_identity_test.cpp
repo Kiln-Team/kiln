@@ -14,7 +14,7 @@
 using Header = kiln::saves::WorldFileHeader;
 namespace fs = std::filesystem;
 namespace gf::saves::loadSavegameStep { struct Event { void* out; void* instance; }; }
-struct { uintptr_t inst_slot_valid = 0x102; } O;
+struct { uintptr_t inst_slot_valid = 2; } O;
 std::atomic<bool> g_loaded{};
 std::atomic<uintptr_t> g_inst{}, g_save2{};
 std::mutex g_mu;
@@ -28,31 +28,22 @@ fs::path g_world_file, g_save_dir, g_local_dir = "local";
 std::vector<fs::path> g_steam_dirs{"first", "second"};
 uint16_t active_slot = 1;
 uint8_t active_guid = 1;
-uint32_t active_rev = 42;
-uint8_t inst_slot_valid_val = 0;
-uint16_t inst_slot_val = 0;
-template<class T> bool rd(uintptr_t addr, T* dest) {
-    if (addr == O.inst_slot_valid) { *dest = static_cast<T>(inst_slot_valid_val); return true; }
-    if (addr == O.inst_slot_valid - 2) { *dest = static_cast<T>(inst_slot_val); return true; }
-    *dest = 0;
-    return true;
-}
+template<class T> bool rd(uintptr_t, T* dest) { *dest = 0; return true; }
 uintptr_t save2_of(uintptr_t) { return 1; }
 bool read_save2(uintptr_t, uint8_t* guid, uint32_t* revision, uint16_t* slot) {
-    std::memset(guid, 0, 16);
     guid[0] = active_guid;
-    *revision = active_rev;
+    *revision = 42;
     *slot = active_slot;
     return true;
 }
 void push_event(const KilnSaveEvent& e) { loaded = e; }
-void put(const fs::path& dir, Header h, const char* name = "world0.ksd") {
+void put(const fs::path& dir, Header h) {
     fs::create_directories(dir);
     char bytes[0x24] = "SV2C";
     std::memcpy(bytes + 0x0c, h.guid, 16);
     std::memcpy(bytes + 0x1c, &h.revision, 4);
     std::memcpy(bytes + 0x20, &h.unix_s, 4);
-    assert(std::ofstream(dir / name, std::ios::binary).write(bytes, sizeof bytes));
+    assert(std::ofstream(dir / "world0.ksd", std::ios::binary).write(bytes, sizeof bytes));
 }
 #define logf(...) ((void)0)
 #include "load.inc"
@@ -126,33 +117,4 @@ int main() {
     load(2);
     assert(!(loaded.flags & KILN_SAVE_EVENT_HAS_GUID));
     assert(!g_st.has_guid && zero16(g_st.world_guid) && g_world_file == "dedicated/world1.ksd");
-
-    // Hosting a brand-new world in slot 0x0102 after leaving slot 0x0101 in the same client process:
-    // Save2System still holds slot 0x0101's GUID and revision, while GameServerInstance names slot 0x0102.
-    g_client = true;
-    g_steam_dirs = {"first"};
-    fs::remove("first/world1.ksd");
-    inst_slot_valid_val = 1;
-    inst_slot_val = 0x0102;
-    active_slot = 0x0101;
-    active_guid = 1;
-    active_rev = 42;
-    g_loaded = false;
-    loaded = {};
-    on_load_observe({});
-    assert(loaded.slot == 0x0102);
-    assert((loaded.flags & KILN_SAVE_EVENT_NEW_WORLD) != 0);
-    assert((loaded.flags & KILN_SAVE_EVENT_HAS_GUID) == 0);
-    assert(zero16(loaded.world_guid) && loaded.revision == 0);
-    assert(!g_st.has_guid && zero16(g_st.world_guid) && g_st.slot == 0x0102);
-
-    // Loading an existing world in slot 0x0102 while Save2System still names slot 0x0101 reads slot 0x0102's header.
-    put("first", {{9}, 7, 1234}, "world1.ksd");
-    g_loaded = false;
-    loaded = {};
-    on_load_observe({});
-    assert(loaded.slot == 0x0102);
-    assert((loaded.flags & KILN_SAVE_EVENT_NEW_WORLD) == 0);
-    assert((loaded.flags & KILN_SAVE_EVENT_HAS_GUID) != 0);
-    assert(loaded.world_guid[0] == 9 && loaded.revision == 7 && loaded.world_unix == 1234);
 }

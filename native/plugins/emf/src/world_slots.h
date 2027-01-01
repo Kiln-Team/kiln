@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: MIT
-// Per-slot world isolation for EMF mod data and persisted EMF world settings.
+// EMF mods' data of one world never turns up in another world that takes the same save slot.
 //
-// EMF stores per-world data by slot number alone:
-//   - <game>\emf\config\<mod>\<slot>.txt
-//   - <game>\emf\config\<mod>\<slot>.players.txt
-//   - <configDir>\emf\world_settings\<slot>.txt
+// EMF names a world's files by its slot alone: <game>\emf\config\<mod>\<slot>.txt and <slot>.players.txt, and the kept
+// world settings <configDir>\emf\world_settings\<slot>.txt. A Manager looks after one of these two roots. It keeps a
+// record beside the files (worlds.txt: <slot>=<world GUID>) and runs on LOADED, before any mod or the host reads them:
+//   1. The recorded GUID: nothing to do (no wait, no folder scan, no write).
+//   2. No GUID recorded yet, a world that has been saved before: the files are its own, as before. Remember it.
+//   3. Another GUID, or a brand-new world (`fresh`): the files are put aside as <slot>.<old GUID>.txt ("unknown" when
+//      nobody knows whose they are), and files put aside earlier for this GUID come back. A journal (worlds.move) lets
+//      the next load finish a move that was cut short.
+//   4. No GUID, an unreadable record, a write that does not finish, a name that is taken, a rename that fails: one
+//      warning, and everything stays (or is put back) as it was. A player's file is never deleted or overwritten.
 //
-// When a world is deleted (or a server's save is wiped) and a new world takes the same slot, those files
-// would otherwise be read by the new world. This header keeps one small record file (emf\config\emf\worlds.txt:
-// <slot>=<world GUID>) and, before any mod or the host reads the slot's files on LOADED:
-//   1. Same GUID as recorded: no-op (no directory scan, no renames, no writes).
-//   2. No GUID recorded yet (and not NEW_WORLD): adopt existing files as today and record the GUID.
-//   3. Different GUID (or NEW_WORLD): flush pending writers, put aside the old world's exact slot files as
-//      <slot>.<old GUID>.txt / <slot>.<old GUID>.players.txt, and restore any <slot>.<new GUID>.* files back to
-//      <slot>.*. A journal (emf\config\emf\worlds.move) makes interrupted moves recoverable on the next load.
-//   4. No GUID without NEW_WORLD, unreadable/corrupt record, failed flush, colliding destination, or failed
-//      rename: warn once, roll back any partial renames, and leave everything untouched. Never deletes a player file.
+// The GUID and the revision at LOADED are this world's own and final (read in client 27410447 and server 27410843): the
+// game's load job takes the slot of the world being started, reads GUID and revision from its file, or makes a new GUID
+// with revision 0 when there is no file, and only then reports success. Every world file is written with revision + 1, so
+// revision 0 means that the game itself found no file.
 //
-// Portable C++20 (no game or EmfApi types) so host unit tests run directly under ASan/UBSan/TSan on Linux, and
-// kept in one place so any future upstream EMF convention is easy to adopt.
+// Portable C++20, so the host tests run it on Linux.
 #pragma once
 
 #ifdef _WIN32
+#include <io.h>
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -45,15 +45,14 @@
 
 namespace kemf::world_slots {
 
-inline constexpr char kNewWorldMarker[] = "new";
 inline constexpr size_t kMaxRecordBytes = 64 * 1024;
 inline constexpr size_t kMaxMoveBytes = 512 * 1024;
 
-struct Paths {
+struct Paths {  // the host gives each Manager one of the two roots and leaves the other empty
     std::filesystem::path emf_config;      // <game>/emf/config (immediate mod subfolders)
     std::filesystem::path world_settings;  // <configDir>/emf/world_settings
-    std::filesystem::path record;          // <game>/emf/config/emf/worlds.txt
-    std::filesystem::path move_journal;    // <game>/emf/config/emf/worlds.move
+    std::filesystem::path record;          // worlds.txt
+    std::filesystem::path move_journal;    // worlds.move
 };
 
 struct Hooks {
@@ -67,7 +66,6 @@ struct Hooks {
 };
 
 struct LoadOutcome {
-    bool awaiting_new_guid = false;  // true when NEW_WORLD had no GUID yet; remember at first WRITTEN
     bool recovered_journal = false;
     bool changed = false;            // record or files changed
     bool failed = false;             // refused / warned due to error or unclear state
@@ -144,10 +142,6 @@ inline bool valid_slot_key(std::string_view s, uint16_t* out) {
     return true;
 }
 
-inline bool valid_record_value(std::string_view s) {
-    return s == kNewWorldMarker || valid_guid(s);
-}
-
 inline bool valid_stash_tag(std::string_view s) {
     if (valid_guid(s)) return true;
     if (s == "unknown") return true;
@@ -174,14 +168,13 @@ inline std::filesystem::path path_from_u8(std::string_view s) {
     return std::filesystem::path(u);
 }
 
-inline bool is_reparse_or_symlink(const std::filesystem::path& p) {
+inline bool is_link(const std::filesystem::path& p) {
 #ifdef _WIN32
     const DWORD attr = GetFileAttributesW(p.c_str());
     return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 #else
     std::error_code ec;
-    const auto st = std::filesystem::symlink_status(p, ec);
-    return !ec && std::filesystem::is_symlink(st);
+    return std::filesystem::is_symlink(std::filesystem::symlink_status(p, ec));
 #endif
 }
 
@@ -189,7 +182,7 @@ enum class PathKind { Missing, Regular, Directory, Unclear };
 
 inline PathKind inspect_path(const std::filesystem::path& p) {
     if (p.empty()) return PathKind::Missing;
-    if (is_reparse_or_symlink(p)) return PathKind::Unclear;
+    if (is_link(p)) return PathKind::Unclear;
     std::error_code ec;
     const auto st = std::filesystem::symlink_status(p, ec);
     if (ec == std::errc::no_such_file_or_directory || st.type() == std::filesystem::file_type::not_found)
@@ -200,58 +193,48 @@ inline PathKind inspect_path(const std::filesystem::path& p) {
     return PathKind::Unclear;
 }
 
+// Whole and on the disk before it gets its name: after a power cut the record is the old one or the new one.
 inline bool default_write_atomic(const std::filesystem::path& path, std::string_view text) {
-    if (path.empty() || is_reparse_or_symlink(path)) return false;
-    const auto dir = path.parent_path();
-    if (!dir.empty()) {
-        if (is_reparse_or_symlink(dir)) return false;
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        if (ec) return false;
-    }
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
     std::filesystem::path tmp = path;
     tmp += ".tmp";
-    if (is_reparse_or_symlink(tmp)) return false;
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f.write(text.data(), static_cast<std::streamsize>(text.size()));
-        f.flush();
-        if (!f) return false;
-    }
+    FILE* f = nullptr;
 #ifdef _WIN32
-    if (MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) return true;
-    DeleteFileW(tmp.c_str());
-    return false;
+    if (_wfopen_s(&f, tmp.c_str(), L"wb") != 0) f = nullptr;
 #else
-    std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
-    if (!ec) return true;
-    std::filesystem::remove(tmp, ec);
-    return false;
+    f = std::fopen(tmp.c_str(), "wb");
 #endif
+    if (!f) return false;
+    bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size() && std::fflush(f) == 0;
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(f)) == 0;
+    ok = std::fclose(f) == 0 && ok;
+    ok = ok && MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    ok = ok && ::fsync(::fileno(f)) == 0;
+    ok = std::fclose(f) == 0 && ok;
+    ok = ok && std::rename(tmp.c_str(), path.c_str()) == 0;
+#endif
+    if (!ok) std::filesystem::remove(tmp, ec);
+    return ok;
 }
 
 inline bool default_rename_no_replace(const std::filesystem::path& from, const std::filesystem::path& to) {
-    if (from.empty() || to.empty() || is_reparse_or_symlink(from) || is_reparse_or_symlink(to)) return false;
 #ifdef _WIN32
-    if (GetFileAttributesW(to.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
-    return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
+    for (int tries = 1;; ++tries) {
+        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH) != 0) return true;  // refuses a name that is taken
+        const DWORD e = GetLastError();
+        // a virus scanner or a cloud sync can hold a file for a moment
+        if (tries == 10 || (e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION && e != ERROR_ACCESS_DENIED)) return false;
+        Sleep(20);
+    }
 #else
-    std::error_code ec;
-    if (std::filesystem::exists(std::filesystem::symlink_status(to, ec))) return false;
-#if defined(__linux__) && defined(SYS_renameat2)
-    constexpr unsigned int kNoReplace = 1u;  // RENAME_NOREPLACE
-    return ::syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), kNoReplace) == 0;
-#else
-    std::filesystem::rename(from, to, ec);
-    return !ec;
-#endif
+    return ::syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 1u /* RENAME_NOREPLACE */) == 0;
 #endif
 }
 
 inline bool default_remove_file(const std::filesystem::path& path) {
-    if (path.empty() || is_reparse_or_symlink(path)) return false;
     std::error_code ec;
     std::filesystem::remove(path, ec);
     return !ec;
@@ -318,7 +301,7 @@ inline ReadRecordStatus read_record(const std::filesystem::path& path, std::map<
         uint16_t slot = 0;
         const std::string_view key = trim_ascii(line.substr(0, eq));
         const std::string val = lower_ascii(trim_ascii(line.substr(eq + 1)));
-        if (!valid_slot_key(key, &slot) || !valid_record_value(val)) {
+        if (!valid_slot_key(key, &slot) || !valid_guid(val)) {
             err = "invalid slot or world GUID at line " + std::to_string(line_no) + " in worlds record";
             out.clear();
             return ReadRecordStatus::Invalid;
@@ -351,9 +334,8 @@ struct MovePair {
 
 struct MoveJournal {
     uint16_t slot = 0;
-    std::string from_id;    // "" if previously unknown, "new", or GUID
     std::string stash_tag;  // GUID or "unknown[-N]" (empty only when stash is empty)
-    std::string to_id;      // GUID or "new"
+    std::string to_id;      // GUID
     std::vector<MovePair> stash;
     std::vector<MovePair> restore;
 };
@@ -365,12 +347,10 @@ inline bool safe_journal_path(const std::string& u8) {
 
 inline bool serialize_journal(const MoveJournal& j, std::string& out) {
     out.clear();
-    if (!j.slot || !valid_record_value(j.to_id)) return false;
-    if (!j.from_id.empty() && !valid_record_value(j.from_id)) return false;
+    if (!j.slot || !valid_guid(j.to_id)) return false;
     if (!j.stash.empty() && !valid_stash_tag(j.stash_tag)) return false;
     out += "kiln-emf-move 1\n";
     out += "slot " + format_slot(j.slot) + "\n";
-    out += "from " + (j.from_id.empty() ? std::string("-") : j.from_id) + "\n";
     out += "tag " + (j.stash_tag.empty() ? std::string("-") : j.stash_tag) + "\n";
     out += "to " + j.to_id + "\n";
     for (const auto& p : j.stash) {
@@ -394,7 +374,7 @@ inline bool parse_journal(const std::filesystem::path& path, MoveJournal& out, s
     std::string text;
     if (!read_bounded(path, kMaxMoveBytes, text, err)) return false;
     size_t i = 0;
-    bool saw_header = false, saw_slot = false, saw_from = false, saw_tag = false, saw_to = false, saw_end = false;
+    bool saw_header = false, saw_slot = false, saw_tag = false, saw_to = false, saw_end = false;
     bool expect_stash_to = false, expect_restore_to = false;
     std::filesystem::path pending_from;
     std::set<std::string> stash_froms, stash_tos, restore_froms, restore_tos;
@@ -453,12 +433,6 @@ inline bool parse_journal(const std::filesystem::path& path, MoveJournal& out, s
         } else if (key == "slot") {
             if (saw_slot || !valid_slot_key(val, &out.slot)) return err = "invalid slot in move journal", false;
             saw_slot = true;
-        } else if (key == "from") {
-            if (saw_from) return err = "duplicate from in move journal", false;
-            const std::string v = lower_ascii(val);
-            if (v != "-" && !valid_record_value(v)) return err = "invalid from in move journal", false;
-            out.from_id = v == "-" ? std::string() : v;
-            saw_from = true;
         } else if (key == "tag") {
             if (saw_tag) return err = "duplicate tag in move journal", false;
             const std::string v = lower_ascii(val);
@@ -468,7 +442,7 @@ inline bool parse_journal(const std::filesystem::path& path, MoveJournal& out, s
         } else if (key == "to") {
             if (saw_to) return err = "duplicate to in move journal", false;
             const std::string v = lower_ascii(val);
-            if (!valid_record_value(v)) return err = "invalid to in move journal", false;
+            if (!valid_guid(v)) return err = "invalid to in move journal", false;
             out.to_id = v;
             saw_to = true;
         } else if (key == "stash_from") {
@@ -483,7 +457,7 @@ inline bool parse_journal(const std::filesystem::path& path, MoveJournal& out, s
             return err = "unknown key in move journal", false;
         }
     }
-    if (!saw_header || !saw_slot || !saw_from || !saw_tag || !saw_to || !saw_end) {
+    if (!saw_header || !saw_slot || !saw_tag || !saw_to || !saw_end) {
         err = "incomplete move journal";
         return false;
     }
@@ -498,8 +472,8 @@ class Manager {
 public:
     Manager(Paths paths, Hooks hooks = {}) : paths_(std::move(paths)), hooks_(std::move(hooks)) {}
 
-    // Call on KILN_SAVE_EVENT_LOADED, before persisted_settings_after_load and before fire_saves(true, slot).
-    LoadOutcome on_load(uint16_t slot, bool has_guid_flag, const uint8_t guid[16], bool new_world) {
+    // `fresh`: the game found no file for this world and has just made its GUID. Says nothing without a GUID.
+    LoadOutcome on_load(uint16_t slot, bool has_guid, const uint8_t guid[16], bool fresh) {
         LoadOutcome out;
         if (!slot || paths_.record.empty()) return out;
 
@@ -522,28 +496,22 @@ public:
             return out;
         }
 
-        const bool has_guid = has_guid_flag && !is_zero_guid(guid);
-        const std::string new_id = has_guid ? format_guid(guid) : std::string(kNewWorldMarker);
-        const auto it = records.find(slot);
-        const bool have_old = it != records.end();
-        const std::string old_id = have_old ? it->second : std::string();
-
-        // 3. No GUID and not NEW_WORLD: unclear case, change nothing, warn once.
-        if (!has_guid && !new_world) {
+        // 3. An unknown world is not a new one: change nothing.
+        if (!has_guid || is_zero_guid(guid)) {
             warn("EMF world data for slot 0x" + format_slot(slot) +
                  ": world load had no world GUID; leaving per-world files as they are");
             out.failed = true;
             return out;
         }
+        const std::string new_id = format_guid(guid);
+        const auto it = records.find(slot);
+        const std::string old_id = it != records.end() ? it->second : std::string();
 
-        // 4. Normal fast path: GUID matches the remembered world for this slot.
-        if (has_guid && have_old && old_id == new_id) {
-            return out;
-        }
+        // 4. The remembered world: the normal case.
+        if (old_id == new_id) return out;
 
-        // 5. First run after update on an existing world (not NEW_WORLD, no record yet):
-        //    keep the existing files in place and remember this world's GUID.
-        if (has_guid && !have_old && !new_world) {
+        // 5. Nobody remembered yet and a world with a save: the files are its own, as before.
+        if (old_id.empty() && !fresh) {
             records[slot] = new_id;
             if (!write_atomic(paths_.record, serialize_record(records))) {
                 warn("EMF world data for slot 0x" + format_slot(slot) + ": cannot write " + path_to_u8(paths_.record) +
@@ -555,30 +523,7 @@ public:
             return out;
         }
 
-        // 5b. A prior NEW_WORLD load did not finish recording its GUID (e.g. crash before first WRITTEN),
-        //     and now an existing world loads in that slot. If no stashed files exist for `new_id`, adopt
-        //     the slot's files as belonging to that newly saved world rather than stashing them as unknown.
-        if (has_guid && have_old && old_id == kNewWorldMarker && !new_world) {
-            bool has_restore = false;
-            if (!has_stashed_files_for(slot, new_id, has_restore, err)) {
-                warn("EMF world data for slot 0x" + format_slot(slot) + ": " + err + "; leaving files as they are");
-                out.failed = true;
-                return out;
-            }
-            if (!has_restore) {
-                records[slot] = new_id;
-                if (!write_atomic(paths_.record, serialize_record(records))) {
-                    warn("EMF world data for slot 0x" + format_slot(slot) + ": cannot write " + path_to_u8(paths_.record) +
-                         "; leaving files as they are");
-                    out.failed = true;
-                    return out;
-                }
-                out.changed = true;
-                return out;
-            }
-        }
-
-        // 6. World switch or brand-new world in this slot: flush writers BEFORE inspecting or renaming files.
+        // 6. Another world in this slot: what still waits is the old world's, so it goes to the disk before the renames.
         if (hooks_.flush_writers) {
             std::string why;
             if (!hooks_.flush_writers(why)) {
@@ -592,7 +537,6 @@ public:
         // 7. Build and validate the exact rename plan (O(#mod dirs), no deep scans, no unknown files).
         MoveJournal plan;
         plan.slot = slot;
-        plan.from_id = old_id;
         plan.to_id = new_id;
         if (!build_plan(slot, old_id, new_id, plan, err)) {
             warn("EMF world data for slot 0x" + format_slot(slot) + ": " + err + "; leaving files as they are");
@@ -611,10 +555,9 @@ public:
         out.stashed = plan.stash.size();
         out.restored = plan.restore.size();
         out.stash_tag = plan.stash_tag;
-        out.awaiting_new_guid = !has_guid && new_world;
 
         if (out.stashed > 0 || out.restored > 0) {
-            std::string msg = "EMF world data for slot 0x" + format_slot(slot) + ": ";
+            std::string msg = "EMF world data for slot 0x" + format_slot(slot) + (fresh ? ", a new world: " : ", another world: ");
             if (out.stashed > 0) {
                 msg += "put aside " + std::to_string(out.stashed) + " file(s) as " + format_slot(slot) + "." +
                        out.stash_tag + ".*";
@@ -626,33 +569,6 @@ public:
             info(msg);
         }
         return out;
-    }
-
-    // Call on the first KILN_SAVE_EVENT_WRITTEN with HAS_GUID after a NEW_WORLD load that had no GUID yet.
-    bool on_written_new_world(uint16_t slot, const uint8_t guid[16]) {
-        if (!slot || is_zero_guid(guid) || paths_.record.empty()) return false;
-        if (inspect_path(paths_.move_journal) != PathKind::Missing) return false;
-        std::map<uint16_t, std::string> records;
-        std::string err;
-        const ReadRecordStatus r = read_record(paths_.record, records, err);
-        if (r != ReadRecordStatus::Ok) {
-            if (r == ReadRecordStatus::Invalid) {
-                warn("EMF world data for slot 0x" + format_slot(slot) + ": cannot read " + path_to_u8(paths_.record) +
-                     " to record new world GUID (" + err + ")");
-            }
-            return false;
-        }
-        const auto it = records.find(slot);
-        if (it == records.end() || it->second != kNewWorldMarker) return false;
-        const std::string id = format_guid(guid);
-        it->second = id;
-        if (!write_atomic(paths_.record, serialize_record(records))) {
-            warn("EMF world data for slot 0x" + format_slot(slot) + ": cannot write " + path_to_u8(paths_.record) +
-                 " to record new world GUID " + id);
-            return false;
-        }
-        info("EMF world data for slot 0x" + format_slot(slot) + ": remembered new world " + id);
-        return true;
     }
 
 private:
@@ -706,7 +622,13 @@ private:
             return RecoverStatus::Failed;
         }
         const auto rec_it = records.find(j.slot);
-        const bool already_committed = rec_it != records.end() && rec_it->second == j.to_id;
+        if (rec_it != records.end() && rec_it->second == j.to_id) {  // the record is written last: only the journal is left
+            if (!remove_file(paths_.move_journal)) {
+                warn("EMF world data: could not remove " + path_to_u8(paths_.move_journal) + "; leaving files as they are");
+                return RecoverStatus::Failed;
+            }
+            return RecoverStatus::Recovered;
+        }
 
         std::map<std::string, PathKind> stash_from_kind, stash_to_kind;
         for (const auto& sp : j.stash) {
@@ -743,7 +665,7 @@ private:
                 if (fk == PathKind::Regular) {
                     const auto rit = restore_from_kind.find(key);
                     const bool restored_here = rit != restore_from_kind.end() && rit->second == PathKind::Missing;
-                    if (!already_committed && !restored_here) {
+                    if (!restored_here) {
                         warn("EMF world data: cannot recover interrupted move for slot 0x" + format_slot(j.slot) +
                              ": both " + path_to_u8(sp.from) + " and " + path_to_u8(sp.to) + " exist");
                         return RecoverStatus::Failed;
@@ -802,14 +724,12 @@ private:
             }
         }
 
-        // Phase 3: commit worlds.txt if not already committed.
-        if (!already_committed) {
-            records[j.slot] = j.to_id;
-            if (!write_atomic(paths_.record, serialize_record(records))) {
-                warn("EMF world data: cannot recover interrupted move for slot 0x" + format_slot(j.slot) +
-                     ": could not update " + path_to_u8(paths_.record));
-                return RecoverStatus::Failed;
-            }
+        // Phase 3: commit worlds.txt.
+        records[j.slot] = j.to_id;
+        if (!write_atomic(paths_.record, serialize_record(records))) {
+            warn("EMF world data: cannot recover interrupted move for slot 0x" + format_slot(j.slot) +
+                 ": could not update " + path_to_u8(paths_.record));
+            return RecoverStatus::Failed;
         }
 
         // Phase 4: remove the completed journal.
@@ -824,70 +744,20 @@ private:
         return RecoverStatus::Recovered;
     }
 
+    // The folders that hold the slot's files. A linked folder counts like any other: the mods write through it too.
     bool collect_dirs(std::vector<std::filesystem::path>& mod_dirs, std::filesystem::path& ws_dir, std::string& err) const {
-        mod_dirs.clear();
-        ws_dir.clear();
-        if (!paths_.world_settings.empty()) {
-            const PathKind wk = inspect_path(paths_.world_settings);
-            if (wk == PathKind::Directory) ws_dir = paths_.world_settings;
-            else if (wk != PathKind::Missing) {
-                err = "world_settings path is not a regular directory";
-                return false;
-            }
+        std::error_code ec;
+        if (std::filesystem::is_directory(paths_.world_settings, ec)) ws_dir = paths_.world_settings;
+        if (!std::filesystem::is_directory(paths_.emf_config, ec)) return true;
+        std::filesystem::directory_iterator it(paths_.emf_config, ec);
+        for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            std::error_code not_a_folder;
+            if (it->is_directory(not_a_folder) && lower_ascii(path_to_u8(it->path().filename())) != "emf")  // the host's own
+                mod_dirs.push_back(it->path());
         }
-        if (!paths_.emf_config.empty()) {
-            const PathKind ek = inspect_path(paths_.emf_config);
-            if (ek == PathKind::Directory) {
-                std::error_code ec;
-                for (const auto& entry : std::filesystem::directory_iterator(paths_.emf_config, ec)) {
-                    if (ec) break;
-                    const auto p = entry.path();
-                    if (is_reparse_or_symlink(p)) continue;
-                    std::error_code sec;
-                    if (!std::filesystem::is_directory(std::filesystem::symlink_status(p, sec)) || sec) continue;
-                    const std::string name = lower_ascii(path_to_u8(p.filename()));
-                    if (name == "emf") continue;
-                    if (!ws_dir.empty()) {
-                        std::error_code eqc;
-                        if (std::filesystem::equivalent(p, ws_dir, eqc) && !eqc) continue;
-                    }
-                    mod_dirs.push_back(p);
-                }
-                if (ec) {
-                    err = "could not list " + path_to_u8(paths_.emf_config);
-                    return false;
-                }
-                std::sort(mod_dirs.begin(), mod_dirs.end());
-            } else if (ek != PathKind::Missing) {
-                err = "emf/config path is not a regular directory";
-                return false;
-            }
-        }
-        return true;
-    }
-
-    bool has_stashed_files_for(uint16_t slot, const std::string& guid_str, bool& found, std::string& err) const {
-        found = false;
-        std::vector<std::filesystem::path> mod_dirs;
-        std::filesystem::path ws_dir;
-        if (!collect_dirs(mod_dirs, ws_dir, err)) return false;
-        const std::string s = format_slot(slot);
-        auto probe = [&](const std::filesystem::path& dir, const char* suffix) -> bool {
-            const auto p = dir / (s + "." + guid_str + suffix);
-            const PathKind k = inspect_path(p);
-            if (k == PathKind::Missing) return true;
-            if (k != PathKind::Regular) {
-                err = "archived slot file is not a regular file: " + path_to_u8(p);
-                return false;
-            }
-            found = true;
-            return true;
-        };
-        for (const auto& d : mod_dirs) {
-            if (!probe(d, ".txt") || !probe(d, ".players.txt")) return false;
-        }
-        if (!ws_dir.empty() && !probe(ws_dir, ".txt")) return false;
-        return true;
+        if (ec) err = "could not list " + path_to_u8(paths_.emf_config);
+        std::sort(mod_dirs.begin(), mod_dirs.end());
+        return !ec;
     }
 
     bool build_plan(uint16_t slot, const std::string& old_id, const std::string& new_id, MoveJournal& plan,
@@ -932,8 +802,8 @@ private:
                     plan.stash.push_back({a.path, dst});
                 }
             } else {
-                // Unknown or unsaved previous occupant (e.g. pre-update files met a NEW_WORLD load):
-                // pick the first free unknown[-N] tag across all affected folders so nothing is ever overwritten.
+                // Files from before the record existed, and a brand-new world: the first "unknown[-N]" that is free in
+                // every folder.
                 bool picked = false;
                 for (int n = 1; n <= 1000; ++n) {
                     const std::string cand = n == 1 ? std::string("unknown") : ("unknown-" + std::to_string(n));
@@ -961,7 +831,7 @@ private:
             }
         }
 
-        if (valid_guid(new_id)) {
+        {
             auto probe_restore = [&](const std::filesystem::path& dir, const char* suffix) -> bool {
                 const auto src = dir / (s + "." + new_id + suffix);
                 const PathKind k = inspect_path(src);

@@ -6,7 +6,6 @@
 #include <intrin.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -18,6 +17,7 @@
 #include "character_name.h"
 #include "emf_internal.h"
 #include "hud_service.h"
+#include "ini_lock.h"
 #include "lua_libraries.h"
 #include "services/kiln_items_storage.h"
 #include "slow_parts.h"
@@ -665,94 +665,62 @@ uint64_t g_save_boundary = 0;             // a request at or before this belongs
 std::deque<PendingSave> g_save_pending;   // accepted in this world, awaiting WRITTEN
 std::deque<PendingSave> g_stale_pending;  // accepted in an earlier world, skipped before LOADED / at STARTED
 uint16_t g_last_slot = 0;
-uint16_t g_pending_new_slot = 0;  // slot loaded with KILN_SAVE_EVENT_NEW_WORLD and no GUID yet
-std::atomic<uint32_t> g_worlds_write_pending{0};
 bool g_await_load = false;
 bool g_unfinished_save = false;
 
-bool world_slots_active() {
-    if (!g_api || !g_api->world || !g_api->world(KILN_WORLD_SERVER)) return false;
-    if (P.emf.empty() && P.config.empty()) return false;
-    if (!g_mods.empty()) return true;
-    if (!P.emf.empty() && world_slots::inspect_path(P.emf) != world_slots::PathKind::Missing) return true;
-    if (!P.config.empty() && world_slots::inspect_path(P.config / L"emf" / L"world_settings") != world_slots::PathKind::Missing)
-        return true;
-    return false;
-}
-
-world_slots::Paths world_slot_paths() {
-    world_slots::Paths p;
-    if (!P.emf.empty()) {
-        p.emf_config = P.emf / L"config";
-        p.record = p.emf_config / L"emf" / L"worlds.txt";
-        p.move_journal = p.emf_config / L"emf" / L"worlds.move";
-    } else if (!P.config.empty()) {
-        p.record = P.config / L"emf" / L"worlds.txt";
-        p.move_journal = P.config / L"emf" / L"worlds.move";
-    }
-    if (!P.config.empty()) p.world_settings = P.config / L"emf" / L"world_settings";
-    return p;
-}
-
-world_slots::Hooks world_slot_hooks() {
-    world_slots::Hooks h;
-    h.flush_writers = [](std::string& why) -> bool {
-        if (const auto* saves = lua_saves.load(std::memory_order_acquire)) {
-            const uint32_t left = saves->flush(saves->self, 5000);
-            if (left) {
-                why = std::to_string(left) + " Lua mod save file(s) still not on disk";
-                return false;
-            }
-        }
-        if (g_io_flush && !g_io_flush(5000)) {
-            why = "kiln-emf's disk queue did not finish within 5 s";
-            return false;
-        }
-        return true;
-    };
-    h.log = [](bool warn, const std::string& msg) {
-        logf(warn ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", msg.c_str());
-    };
-    return h;
+// world_slots.h: on LOADED, before anything reads the slot's files. The mods' data lies in the game's folder and the kept
+// world settings in the profile's, which another profile does not see: each folder has a record of its own, beside its files.
+bool world_slots_ours(const std::filesystem::path& record) {
+    // Held until this process ends: a second server on the same folder must not move the files of the first one's world.
+    static std::map<std::filesystem::path, std::unique_ptr<ini_io::Lock>> held;
+    auto& lock = held[record];
+    if (!lock || !*lock) lock = std::make_unique<ini_io::Lock>(record, std::chrono::milliseconds(0));
+    return static_cast<bool>(*lock);
 }
 
 void world_slots_on_load(const KilnSaveEvent& e) {
-    g_pending_new_slot = 0;
-    if (!e.slot || !world_slots_active()) return;
-    if (g_worlds_write_pending.load(std::memory_order_acquire) != 0 && g_io_flush && !g_io_flush(5000)) {
-        logf(KILN_LOG_WARN,
-             "EMF world data for slot 0x%04x: prior world record write did not finish in time; leaving files as they are",
-             e.slot);
-        return;
-    }
-    world_slots::Manager mgr(world_slot_paths(), world_slot_hooks());
+    if (!e.slot || !g_api->world(KILN_WORLD_SERVER)) return;
     const bool has_guid = (e.flags & KILN_SAVE_EVENT_HAS_GUID) != 0;
-    const bool is_new = (e.flags & KILN_SAVE_EVENT_NEW_WORLD) != 0;
-    const auto res = mgr.on_load(e.slot, has_guid, e.world_guid, is_new);
-    if (res.awaiting_new_guid) g_pending_new_slot = e.slot;
-}
-
-void world_slots_on_written(uint16_t slot, const KilnSaveEvent& e) {
-    if (!g_pending_new_slot || slot != g_pending_new_slot) return;
-    if (!(e.flags & KILN_SAVE_EVENT_HAS_GUID) || world_slots::is_zero_guid(e.world_guid)) return;
-    g_pending_new_slot = 0;
-    auto paths = world_slot_paths();
-    std::array<uint8_t, 16> guid{};
-    std::memcpy(guid.data(), e.world_guid, 16);
-    g_worlds_write_pending.fetch_add(1, std::memory_order_release);
-    auto done = std::shared_ptr<void>(nullptr, [](void*) {
-        g_worlds_write_pending.fetch_sub(1, std::memory_order_release);
-    });
-    io_post("recording the new world's GUID for EMF data",
-            [paths = std::move(paths), slot, guid, done = std::move(done)] {
-                (void)done;
-                world_slots::Hooks h;
-                h.log = [](bool warn, const std::string& msg) {
-                    logf(warn ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", msg.c_str());
-                };
-                world_slots::Manager mgr(paths, std::move(h));
-                mgr.on_written_new_world(slot, guid.data());
-            });
+    // The world's own GUID with revision 0: the game found no file and has just made this world (world_slots.h).
+    // KILN_SAVE_EVENT_NEW_WORLD is not that sign: it is never set together with a GUID.
+    const bool fresh = has_guid && e.revision == 0 && e.world_unix == 0;
+    const auto look_after = [&](const std::filesystem::path& folder, world_slots::Paths paths,
+                                std::function<bool(std::string&)> flush) {
+        std::error_code ec;
+        if (g_mods.empty() && !std::filesystem::is_directory(folder, ec)) return;  // no EMF mods here, now or before
+        if (!world_slots_ours(paths.record)) {
+            logf(KILN_LOG_WARN, "EMF world data for slot 0x%04x: %s is in use by another server or cannot be written; leaving "
+                 "files as they are", e.slot, path_utf8(paths.record).c_str());
+            return;
+        }
+        world_slots::Hooks h;
+        h.flush_writers = std::move(flush);
+        h.log = [](bool warn, const std::string& msg) { logf(warn ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", msg.c_str()); };
+        world_slots::Manager(std::move(paths), std::move(h)).on_load(e.slot, has_guid, e.world_guid, fresh);
+    };
+    if (!P.emf.empty()) {
+        world_slots::Paths p;
+        p.emf_config = P.emf / L"config";
+        p.record = p.emf_config / L"emf" / L"worlds.txt";
+        p.move_journal = p.emf_config / L"emf" / L"worlds.move";
+        look_after(P.emf / L"config", std::move(p), [](std::string& why) {
+            const auto* saves = lua_saves.load(std::memory_order_acquire);  // C++ mods write on the tick: nothing waits
+            const uint32_t left = saves ? saves->flush(saves->self, 5000) : 0;
+            if (left) why = std::to_string(left) + " Lua mod save file(s) not on the disk yet";
+            return left == 0;
+        });
+    }
+    if (!P.config.empty()) {
+        world_slots::Paths p;
+        p.world_settings = P.config / L"emf" / L"world_settings";
+        p.record = p.world_settings / L"worlds.txt";
+        p.move_journal = p.world_settings / L"worlds.move";
+        look_after(P.config / L"emf" / L"world_settings", std::move(p), [](std::string& why) {
+            if (!g_io_flush || g_io_flush(5000)) return true;
+            why = "kiln-emf's disk queue did not finish";
+            return false;
+        });
+    }
 }
 
 void note_saving(std::deque<PendingSave>& q, const KilnSaveEvent& e) {
@@ -893,9 +861,7 @@ void poll_saves(bool stopping) {
             if (g_unfinished_save && !e.save_seq) continue;
             retire_written(g_save_pending, e);
             if (e.slot) g_last_slot = e.slot;
-            const uint16_t slot = e.slot ? e.slot : g_last_slot;
-            world_slots_on_written(slot, e);
-            fire_saves(false, slot);
+            fire_saves(false, e.slot ? e.slot : g_last_slot);
         }
     }
 }
@@ -1084,13 +1050,17 @@ std::vector<WsEntry> g_ws;  // cache, refreshed in Pre when kiln.settings' revis
 uint64_t g_ws_revision = UINT64_MAX;
 std::vector<WsChange> g_ws_queue;
 std::vector<std::unique_ptr<WsWatch>> g_ws_watches;
-std::map<std::string, double> g_ws_persist;  // kept for the current slot: key -> EMF value
-// G5b: which package kept each value ("" when a file of an older kiln-emf did not say): the slot's file writes it after the
-// value as "@<mod id>", and the replay after a load writes the value under that package's emf:<mod> owner again, so the Gate's
-// journal and the widened settings bound (kiln.settings) stay the package's
-std::map<std::string, std::string> g_ws_persist_mod;
-uint16_t g_ws_persist_slot = 0;
-uint64_t g_ws_persist_gen = 0;  // bumped at each world load: a slot's file read that arrives late is for an older load
+// The kept settings of one world load. The disk jobs hold theirs, so one that runs after the world has changed still reads
+// and writes that world's values and slot.
+struct KeptSettings {
+    uint16_t slot = 0;
+    std::map<std::string, double> values;  // key -> EMF value
+    // G5b: which package kept each value ("" when a file of an older kiln-emf did not say): the slot's file writes it after the
+    // value as "@<mod id>", and the replay after a load writes the value under that package's emf:<mod> owner again, so the
+    // Gate's journal and the widened settings bound (kiln.settings) stay the package's
+    std::map<std::string, std::string> by;
+};
+std::shared_ptr<KeptSettings> g_ws_kept;  // the loaded world's; null before a world save has loaded and after the world stops
 
 const std::pair<const char*, const char*> kAliases[] = {
     {"durability", "enableDurability"}, {"starving", "enableStarvingDebuff"}, {"food_buff", "foodBuffDurationFactor"},
@@ -1195,7 +1165,7 @@ bool api_ws_set(const char* key, double value, uint32_t flags) {
                format("%s: %s (the game's own range is %g to %g; a value outside it is allowed)", e->key.c_str(), why.c_str(), e->min, e->max).c_str());
         return false;
     }
-    if ((flags & EMF_WS_PERSIST) && !g_ws_persist_slot)
+    if ((flags & EMF_WS_PERSIST) && !g_ws_kept)
         return refuse(m, "world_setting_set", "persist: no world save has loaded in this session yet"), false;
     g_ws_queue.push_back({e->index, false, value, (flags & EMF_WS_PERSIST) != 0, m});
     return true;
@@ -1253,22 +1223,16 @@ bool api_ws_info(uint32_t index, EmfWorldSettingInfo* out) {
 // The slot's file is written on the disk thread (never on the tick), from the values as they are when it runs: after a
 // world load's read of the same file (same thread, in order), so a value kept before that read finished is not lost.
 void save_persist_locked() {
-    if (!g_ws_persist_slot) return;
-    const uint64_t gen = g_ws_persist_gen;
-    io_post("writing the kept EMF world settings", [gen] {
+    io_post("writing the kept EMF world settings", [kept = g_ws_kept] {
         std::string text = "; EMF world settings kept for this world slot (kiln-emf); durations in minutes\n";
-        uint16_t slot = 0;
         {
             std::lock_guard lock(g_ws_mutex);
-            if (gen != g_ws_persist_gen) return;  // world closed or another world loaded meanwhile
-            slot = g_ws_persist_slot;
-            for (const auto& [k, v] : g_ws_persist) {
-                const auto by = g_ws_persist_mod.find(k);
-                text += k + "=" + format("%.10g", v) + (by != g_ws_persist_mod.end() && !by->second.empty() ? "@" + by->second : std::string()) + "\n";
+            for (const auto& [k, v] : kept->values) {
+                const auto by = kept->by.find(k);
+                text += k + "=" + format("%.10g", v) + (by != kept->by.end() && !by->second.empty() ? "@" + by->second : std::string()) + "\n";
             }
         }
-        if (!slot) return;
-        const auto file = P.config / L"emf" / L"world_settings" / to_wide(ws_file(slot));
+        const auto file = P.config / L"emf" / L"world_settings" / to_wide(ws_file(kept->slot));
         if (!write_file_atomic(file, text)) logf(KILN_LOG_WARN, "cannot write %s", path_utf8(file).c_str());
     });
 }
@@ -1316,10 +1280,11 @@ void apply_ws_queue() {
             }
             if (c.persist) {
                 std::lock_guard lock(g_ws_mutex);
-                if (c.index == UINT32_MAX) g_ws_persist.clear(), g_ws_persist_mod.clear();
+                if (!g_ws_kept) continue;
+                if (c.index == UINT32_MAX) g_ws_kept->values.clear(), g_ws_kept->by.clear();
                 else
                     for (const auto& e : g_ws)
-                        if (e.index == c.index) g_ws_persist.erase(e.key), g_ws_persist_mod.erase(e.key);
+                        if (e.index == c.index) g_ws_kept->values.erase(e.key), g_ws_kept->by.erase(e.key);
                 save_persist_locked();
             }
             continue;
@@ -1346,8 +1311,9 @@ void apply_ws_queue() {
         mod_logf(c.mod, KILN_LOG_INFO, "world setting %s = %g%s", key.c_str(), c.value, c.persist ? " (kept for this world)" : "");
         if (c.persist) {
             std::lock_guard lock(g_ws_mutex);
-            g_ws_persist[key] = c.value;
-            g_ws_persist_mod[key] = c.mod ? c.mod->id : std::string();
+            if (!g_ws_kept) continue;
+            g_ws_kept->values[key] = c.value;
+            g_ws_kept->by[key] = c.mod ? c.mod->id : std::string();
             save_persist_locked();
         }
     }
@@ -1358,23 +1324,20 @@ void apply_ws_queue() {
 // On the tick (poll_saves): the slot changes at once; its file is read on the disk thread, which queues the kept values
 // for the next Pre's apply_ws_queue. A value a mod keeps before the read is done wins over the file's.
 void persisted_settings_after_load(uint16_t slot) {
-    uint64_t gen = 0;
+    const auto own = slot ? std::make_shared<KeptSettings>() : nullptr;
+    if (own) own->slot = slot;
     {
         std::lock_guard lock(g_ws_mutex);
-        g_ws_persist_slot = slot;
-        g_ws_persist.clear();
-        g_ws_persist_mod.clear();
-        gen = ++g_ws_persist_gen;
+        g_ws_kept = own;
     }
     if (!slot) return;
-    io_post("reading the kept EMF world settings", [slot, gen] {
+    io_post("reading the kept EMF world settings", [slot, own] {
         std::string text;
         if (!read_file(P.config / L"emf" / L"world_settings" / to_wide(ws_file(slot)), &text)) return;
         std::map<std::string, double> kept;
         std::map<std::string, std::string> kept_by;
         {
             std::lock_guard lock(g_ws_mutex);
-            if (gen != g_ws_persist_gen) return;  // another world loaded meanwhile
             size_t i = 0;
             while (i < text.size()) {
                 size_t j = text.find('\n', i);
@@ -1394,7 +1357,7 @@ void persisted_settings_after_load(uint16_t slot) {
                     if (!valid_mod_id(by)) by.clear();
                 }
                 const std::string key = line.substr(0, eq);
-                if (g_ws_persist.try_emplace(key, v).second) kept[key] = v, kept_by[key] = by, g_ws_persist_mod[key] = by;
+                if (own->values.try_emplace(key, v).second) kept[key] = v, kept_by[key] = by, own->by[key] = by;
             }
         }
         for (const auto& [k, v] : kept) {
@@ -1406,33 +1369,24 @@ void persisted_settings_after_load(uint16_t slot) {
             logf(KILN_LOG_INFO, "world setting %s = %g kept for slot 0x%04x%s%s: applying it", k.c_str(), v, slot, by ? " by " : "",
                  by ? by->id.c_str() : "");
             std::lock_guard lock(g_ws_mutex);
-            if (gen != g_ws_persist_gen) break;
+            if (own != g_ws_kept) return;  // the world stopped, or another one loaded meanwhile
             if (const WsEntry* e = ws_find_locked(k)) g_ws_queue.push_back({e->index, false, v, false, by});
             else logf(KILN_LOG_WARN, "kept world setting %s: unknown setting, skipped", k.c_str());
         }
     });
 }
 
+// The world is over: nothing queued for it reaches the next one. Its disk jobs go on with what they hold; no wait.
 void ws_close_session() {
-    bool need_flush = g_worlds_write_pending.load(std::memory_order_acquire) != 0;
-    {
-        std::lock_guard lock(g_ws_mutex);
-        need_flush = need_flush || g_ws_persist_slot != 0;
-    }
-    if (need_flush && g_io_flush) g_io_flush(5000);
     std::lock_guard lock(g_ws_mutex);
     g_ws_queue.clear();
-    g_ws_persist.clear();
-    g_ws_persist_mod.clear();
-    g_ws_persist_slot = 0;
-    ++g_ws_persist_gen;
+    g_ws_kept.reset();
 }
 
 void saves_world_started(uint32_t session) {
     if (!g_save_pending.empty()) g_unfinished_save = true;  // missed STOPPING
     g_save_pending.clear();
     g_last_slot = 0;
-    g_pending_new_slot = 0;
     if (session > 1) ws_close_session();
     // STARTED is the first step. LOADED may already be queued, or the world may still be loading.
     // Without a load hook the start itself is the only boundary we can observe.
@@ -1466,12 +1420,12 @@ void saves_world_stopping() {
     // read, so WRITTEN can still be queued shortly after STOPPING (with save_seq = 0 after drop_world).
     // Give outstanding requests a short grace period here only. A FAILED attempt can retry under the
     // same request number.
-    if (!g_save_pending.empty() && (has_save_listener() || g_pending_new_slot)) {
+    if (!g_save_pending.empty() && has_save_listener()) {
         KilnSavesStatus st{};
         st.size = sizeof st;
         if (S.saves && S.saves->status && S.saves->status(&st) == KILN_OK && (st.features & KILN_SAVES_CAN_WRITE)) {
             const auto until = steady_clock::now() + milliseconds(250);
-            while (!g_save_pending.empty() && (has_save_listener() || g_pending_new_slot) && steady_clock::now() < until) {
+            while (!g_save_pending.empty() && has_save_listener() && steady_clock::now() < until) {
                 std::this_thread::sleep_for(milliseconds(2));
                 poll_saves(true);
             }
@@ -1490,7 +1444,6 @@ void saves_world_stopping() {
     g_save_pending.clear();
     g_stale_pending.clear();
     g_last_slot = 0;
-    g_pending_new_slot = 0;
     g_await_load = true;
     ws_close_session();
 }
