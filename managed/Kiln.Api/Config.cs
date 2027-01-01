@@ -22,7 +22,7 @@ public enum ConfigChangeSource
     /// config sync), or the local values came back after leaving it.</summary>
     Server = 2,
     /// <summary>A per-world config (<see cref="Config.RegisterWorld{T}"/>): the world changed, so the values of the new
-    /// world's file (or the defaults) replaced the old world's.</summary>
+    /// world's file (or the defaults) replaced the old world's, or what was set while none was open.</summary>
     World = 3,
 }
 
@@ -1222,7 +1222,7 @@ public abstract partial class ConfigFile
     internal void BindWorld(string? worldDirectory)
     {
         if (!PerWorld || string.Equals(worldDirectory, WorldDirectory, StringComparison.Ordinal)) return;
-        var before = _values.ToDictionary(v => v.Node.Path, v => ConfigSchema.Copy(v.Node, v.Node.Get(Holder(v.Chain))), StringComparer.OrdinalIgnoreCase);
+        var before = RunningValues();
         var leaving = WorldDirectory is not null;
         var from = WorldId;
         WorldDirectory = worldDirectory;
@@ -1237,15 +1237,33 @@ public abstract partial class ConfigFile
         _unsaved = false;
         Warnings = [];
         if (worldDirectory is not null) Load(initial: true);  // reads the file, or writes it from the running values
-        var changed = new List<string>();
-        foreach (var (node, chain) in _values)
-            if (!ConfigSchema.ValueEquals(before[node.Path], node.Get(Holder(chain)))) changed.Add(node.Path);
+        var changed = ChangedSince(before);
         Log(LogLevel.Info, worldDirectory is null
             ? $"config {Id}: no world open; the defaults apply{(changed.Count > 0 ? $" ({string.Join(", ", changed)})" : "")}"
             : $"config {Id}: world {WorldId}: {(changed.Count == 0 ? "no values differ from before" : string.Join(", ", changed.Select(p => $"{p} = {FormatPath(p)}")))} ({FilePath})" +
               (from is not null ? $" (was world {from})" : ""));
         Raise(changed, [], ConfigChangeSource.World);
     }
+
+    /// <summary>A game client's next hosted server world starts (WorldConfigs.NewServer): what was set while no world was open
+    /// does not go into its file. Raises <see cref="Changed"/> as a world change does. Tick thread.</summary>
+    internal void StartNextWorld()
+    {
+        if (!PerWorld || WorldDirectory is not null) return;
+        var before = RunningValues();
+        ResetToDefaults();
+        _unsaved = false;
+        var changed = ChangedSince(before);
+        if (changed.Count == 0) return;
+        Log(LogLevel.Info, $"config {Id}: a new server world starts; what was set since the last world closed does not go into it: {string.Join(", ", changed)}");
+        Raise(changed, [], ConfigChangeSource.World);
+    }
+
+    private Dictionary<string, object?> RunningValues() =>
+        _values.ToDictionary(v => v.Node.Path, v => (object?)ConfigSchema.Copy(v.Node, v.Node.Get(Holder(v.Chain))), StringComparer.OrdinalIgnoreCase);
+
+    private List<string> ChangedSince(Dictionary<string, object?> before) =>
+        [.. _values.Where(v => !ConfigSchema.ValueEquals(before[v.Node.Path], v.Node.Get(Holder(v.Chain)))).Select(v => v.Node.Path)];
 
     private void ResetToDefaults()
     {

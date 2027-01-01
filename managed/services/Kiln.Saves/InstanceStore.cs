@@ -2327,7 +2327,7 @@ internal sealed partial class InstanceStore
             r.SatOut = key.Kind == HolderKind.Player && r.Missed > 0;
             r.Since = Math.Max(r.Since, ro["since"]?.GetValue<uint>() ?? 0);
             r.OnlyTrusted |= ro["gone"]?.GetValue<bool>() ?? false;
-            if (key.Kind == HolderKind.Player && ServerCharacters.Enabled)
+            if (key.Kind == HolderKind.Player && ServerCharacters.OwnSet)
             {
                 r.LastSlot ??= ro["lastSlot"]?.GetValue<int>();
                 r.PartOnly |= ro["partOnly"]?.GetValue<bool>() ?? false;

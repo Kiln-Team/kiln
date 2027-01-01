@@ -11,6 +11,8 @@ namespace Kiln;
 /// <remarks>
 /// <para>Loaded when first used (on a dedicated server a mod's <c>OnLoad</c> already sees the data of the world file the server is
 /// about to load; a game client's hosted world has its data once the game has loaded it: <see cref="Saves.WorldDataReady"/>).
+/// What is stored while no world is open (<c>OnLoad</c> in a brand-new world) goes into the world that opens next when that is a
+/// new one and the first of the process, and is dropped with a warning otherwise.
 /// <see cref="Get{T}"/> returns a live object: change it in place; Kiln serializes it at every world save,
 /// right after the <see cref="WorldSavingEvent"/> handlers, into the generation of that save (no "mark dirty"
 /// needed; unchanged data is not rewritten). A restart, a crash or <c>kill -9</c> at any moment gives back the
@@ -87,7 +89,7 @@ public static class WorldData
     [TickThreadOnly]
     public static IReadOnlyList<string> Keys => Bundle("WorldData.Keys") is (_, _, var b) ? b.Keys.Keys.ToList() : [];
 
-    /// <summary>The world these keys belong to (null before a new world's first save).</summary>
+    /// <summary>The world these keys belong to (null while it has no id yet: a brand-new world before the game loads it).</summary>
     public static string? WorldId => Saves.WorldId;
 
     /// <summary>Which stored generation was loaded for the world file on disk.</summary>

@@ -18,6 +18,9 @@ public sealed class WorldConfigTests : KilnTest
     /// <summary>What Kiln.Saves does when a world opens, closes or gets its id.</summary>
     private static void Open(string? dir) => WorldConfigs.Announce(dir);
 
+    /// <summary>What Kiln.Host does when a game client's hosted server world starts, before its mods load.</summary>
+    private static void NewServer() => WorldConfigs.NewServer();
+
     [Fact]
     public void Without_a_world_the_defaults_run_in_memory_and_no_file_is_written()
     {
@@ -128,6 +131,60 @@ public sealed class WorldConfigTests : KilnTest
         Open(WorldDir("cccc"));  // the id arrives with the first save
         Assert.Equal("set before the first save", cfg.Value.Greeting);
         Assert.Contains("set before the first save", File.ReadAllText(FileOf("cccc", "wcnew-world")));
+    }
+
+    // A game client: what a mod sets in the menu after a world closed may be about the closed one. The next server world
+    // starts on the defaults, like the first. What is set from its start on is that world's own.
+    [Fact]
+    public void What_was_set_after_a_world_closed_does_not_reach_the_next_one()
+    {
+        var mod = NewMod("wcmenu");
+        var cfg = Register(mod);
+        Open(WorldDir("aaaa"));
+        Open(null);
+        cfg.Set("maxHomes", 9);
+        cfg.Value.Greeting = "changed in code";  // no Set: nothing but the values shows it
+        var events = new List<ConfigChangedEvent>();
+        As(mod, () => cfg.Changed += events.Add);
+
+        NewServer();
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.Equal("Welcome!", cfg.Value.Greeting);
+        var ev = Assert.Single(events);
+        Assert.Equal(ConfigChangeSource.World, ev.Source);
+        Assert.Equal(2, ev.Changed.Count);
+        cfg.Set("pvp.enabled", true);  // a mod's ServerStarting handler
+
+        Open(WorldDir("bbbb"));
+        Assert.Equal(3, cfg.Value.MaxHomes);
+        Assert.True(cfg.Value.Pvp.Enabled);
+        var text = File.ReadAllText(FileOf("bbbb", "wcmenu-world"));
+        Assert.Contains("\"maxHomes\": 3", text);
+        Assert.DoesNotContain("changed in code", text);
+        Assert.Contains("\"enabled\": true", text);
+    }
+
+    [Fact]
+    public void What_was_set_before_the_first_world_still_goes_into_it()
+    {
+        var cfg = Register(NewMod("wcfirst"));
+        cfg.Set("maxHomes", 9);  // a both-side mod's OnLoad in the main menu
+        NewServer();
+        Open(WorldDir("aaaa"));
+        Assert.Equal(9, cfg.Value.MaxHomes);
+        Assert.Contains("\"maxHomes\": 9", File.ReadAllText(FileOf("aaaa", "wcfirst-world")));
+    }
+
+    // no stop event came for the old world: its values are still its own until the next one opens
+    [Fact]
+    public void A_server_start_leaves_the_values_of_an_open_world_alone()
+    {
+        var cfg = Register(NewMod("wcopen"));
+        Open(WorldDir("aaaa"));
+        cfg.Set("maxHomes", 9);
+        NewServer();
+        Assert.Equal(9, cfg.Value.MaxHomes);
+        Assert.Contains("\"maxHomes\": 9", File.ReadAllText(FileOf("aaaa", "wcopen-world")));
     }
 
     [Fact]

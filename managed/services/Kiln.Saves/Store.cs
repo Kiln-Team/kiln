@@ -94,7 +94,9 @@ internal sealed unsafe partial class WorldStore
     internal bool RetryLoad()
     {
         if (_deferred is not { } d || !Writer.Idle) return false;
+        HoldForRetry();  // stored while the data was unavailable: the load replaces it
         Load(d.Revision, d.Unix);
+        SettleEarly(idless: false);
         if (_deferred != null) return false;
         if (_matching)
         {
@@ -162,6 +164,7 @@ internal sealed unsafe partial class WorldStore
         public string? Json;   // last serialized form (what is on disk, or newer)
         public object? Value;  // the live object a mod holds (null: not materialized, or the mod unloaded)
         public Type? Type;
+        public readonly long ServerSession = Lifecycle.ServerSession;  // when it was stored (Early.cs)
     }
 
     // ---- identity / load ----
@@ -184,14 +187,22 @@ internal sealed unsafe partial class WorldStore
         var root = SavesNative.GetPath(SavesNative.PathData);
         if (root == null) return;
         WorldId = id;
+        ProvisionalWorld = Guid.Empty;
         Root = Path.Combine(root, id);
+        _hadWorld = true;
         Load(revision, unix);
+        SettleEarly(idless: false);  // before anything runs that could read this world's data
         WorldConfigs.Announce(Root);
     }
 
     /// <summary>The game's own load finished. Normally the same world/revision Kiln opened at first use.</summary>
     public void OnWorldLoaded(string? id, uint revision, uint unix, bool newWorld)
     {
+        // no world open and none loaded without an id: what is in memory was stored before this load (Early.cs)
+        // (one without an id that is named now has its memory replaced too)
+        if (WorldId == null && (ProvisionalWorld == Guid.Empty || id != null)) HoldEarly(id == null || (newWorld && revision == 0 && unix == 0));
+        else _takesEarly = false;
+        _hadWorld = true;
         _closed = false;
         EnsureOpen();
         _libraryNewWorld = newWorld && revision == 0 && unix == 0 && _loadedRevision == 0
@@ -201,6 +212,7 @@ internal sealed unsafe partial class WorldStore
             SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: new world (no file yet); mod data is kept in memory until the first save");
             _deferred = null;
             if (WorldId == null && ProvisionalWorld == Guid.Empty) ProvisionalWorld = Guid.NewGuid();
+            SettleEarly(idless: true);
             GateRecords.Read(0);
             Entities.StartMatching();
             Instances.StartMatching();
@@ -219,6 +231,7 @@ internal sealed unsafe partial class WorldStore
             DetachAll();
             Open(id, revision, unix);
         }
+        _early = null;  // the world's folder could not be opened at all: memory is as it was
         _matching = true;
         if (_deferred != null && RetryLoad()) return;  // the writer may have finished since: read it now (it starts the matching)
         Entities.StartMatching();
@@ -230,6 +243,22 @@ internal sealed unsafe partial class WorldStore
                                             : $"generation {Generation} ({Match}), {_bundles.Count} bundles, {Entities.Summary}, {Instances.Summary}"));
     }
 
+    /// <summary>A world was loaded without an id, so it passed for a new one. Its save of revision <paramref name="saving"/> names
+    /// it: true when it is not new and Kiln has data of it, which <see cref="AdoptWorld"/> would start over.</summary>
+    internal bool KnowsLateWorld(string id, uint saving)
+    {
+        if (WorldId != null || _closed || saving <= 1 || SavesNative.GetPath(SavesNative.PathData) is not { } root) return false;
+        var dir = Path.Combine(root, id, "manifests");
+        try
+        {
+            return Directory.Exists(dir) && ListManifests(dir).Count != 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;  // the folder is there and busy: the load waits for it
+        }
+    }
+
     /// <summary>A new world got its id with its first save.</summary>
     public void AdoptWorld(string id)
     {
@@ -239,6 +268,7 @@ internal sealed unsafe partial class WorldStore
         WorldId = id;
         ProvisionalWorld = Guid.Empty;
         Root = Path.Combine(root, id);
+        _hadWorld = true;
         Directory.CreateDirectory(Path.Combine(Root, "manifests"));
         Directory.CreateDirectory(Path.Combine(Root, "blobs"));
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: world id {id} (new world); mod data goes to {Root}");
@@ -268,6 +298,8 @@ internal sealed unsafe partial class WorldStore
         _loadedRevision = _loadedUnix = 0;
         _deferred = null;
         _matching = false;
+        ForgetEarly();
+        if (ReferenceEquals(this, SavesRuntime.Store)) ServerCharacters.ForgetStartSettings();
         NewSession();
         _opened = false;
         _closed = true;
@@ -303,6 +335,7 @@ internal sealed unsafe partial class WorldStore
     internal void Reopenable()
     {
         _closed = false;
+        _hadWorld = false;
         _commits = 0;
         Instances.EndSession();
     }
@@ -325,6 +358,7 @@ internal sealed unsafe partial class WorldStore
         _loadedUnix = unix;
         NewSession();
         DetachAll();
+        _storedManifests = 0;
         try
         {
             LoadFromDisk(revision, unix);
@@ -381,6 +415,7 @@ internal sealed unsafe partial class WorldStore
             return;
         }
         _deferred = null;
+        _storedManifests = found.Count;
         foreach (var line in found.Unusable) SavesRuntime.Log(LogLevel.Error, line);
         if (found.Manifest is { } chosen)
         {

@@ -202,6 +202,7 @@ internal static unsafe partial class SavesRuntime
         _worldFile = null;
         var closed = Store.WorldId;
         _loadedEventDeferred = null;
+        Store.DropUnopened();
         Store.CloseWorld();
         _loadedEventSeen = _boundFromSave = false;
         NewWorldSession = false;
@@ -295,7 +296,7 @@ internal static unsafe partial class SavesRuntime
             if (id == null && revision != 1) return false;
             OpenBeforeSave(id, revision);
         }
-        else if (id != null) Store.AdoptWorld(id);
+        else if (id != null) Adopt(id, revision);
         return true;
     }
 
@@ -304,15 +305,34 @@ internal static unsafe partial class SavesRuntime
         if (Store.ProvisionalWorld == Guid.Empty)
         {
             var prior = revision - 1;
-            uint unix = 0;
-            if (prior != 0 && Guid.TryParse(id, out var world) &&
-                WorldStore.ReadHeader(WorldFile) is { } header && header.Guid == world && header.Revision == prior)
-                unix = header.Unix;
-            Store.OnWorldLoaded(prior == 0 ? null : id, prior, unix, prior == 0);
+            Store.OnWorldLoaded(prior == 0 ? null : id, prior, WorldFileTime(id, prior), prior == 0);
         }
-        if (id != null) Store.AdoptWorld(id);
+        if (id != null) Adopt(id, revision);
         _boundFromSave = true;
         if (_loadedEventDeferred != null) _loadedEventSeen = true;
+        if (Store.LoadDeferred) InstanceCapabilities.Refresh();
+        else LoadedAfterAll();
+    }
+
+    private static uint WorldFileTime(string? id, uint revision) =>
+        revision != 0 && Guid.TryParse(id, out var world) &&
+        WorldStore.ReadHeader(WorldFile) is { } header && header.Guid == world && header.Revision == revision ? header.Unix : 0;
+
+    /// <summary>A save of revision <paramref name="saving"/> names its world. One that was loaded without an id keeps what it has in
+    /// memory as its data, unless it is no new world and Kiln has data of it: that is read now, as at a load, and never
+    /// written over.</summary>
+    internal static void Adopt(string id, uint saving)
+    {
+        if (!Store.KnowsLateWorld(id, saving))
+        {
+            Store.AdoptWorld(id);
+            return;
+        }
+        var prior = saving - 1;
+        Log(LogLevel.Warn, $"Kiln.Saves: the world loaded without an id is {id} at revision {prior}, which has mod data: it is read now " +
+                           "(objects mods already hold are detached)");
+        Store.OnWorldLoaded(id, prior, WorldFileTime(id, prior), newWorld: false);
+        _loadedEventDeferred = (prior, false);
         if (Store.LoadDeferred) InstanceCapabilities.Refresh();
         else LoadedAfterAll();
     }
@@ -526,7 +546,7 @@ internal static unsafe partial class SavesRuntime
                     OpenBeforeSave(id, ev.Revision);
                 }
                 Store.EnsureOpen();
-                if (id != null) Store.AdoptWorld(id);
+                if (id != null) Adopt(id, ev.Revision);
                 var sync = (ev.Flags & SavesNative.FlagSync) != 0;
                 var announced = reason == SaveReason.Shutdown && _shutdownAnnounced;  // mods had it at ServerStopping
                 if (!announced && Events.HasSubscribers<WorldSavingEvent>())
@@ -557,7 +577,7 @@ internal static unsafe partial class SavesRuntime
                     if (id == null || ev.Revision == 0 || ev.SaveSeq == 0 || ev.SaveSeq != _savingSeq) break;
                     OpenBeforeSave(id, ev.Revision);
                 }
-                if (id != null) Store.AdoptWorld(id);
+                if (id != null) Adopt(id, ev.Revision);
                 var matchingSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
                     id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
                 Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingSave, carriedSequence: matchingSave ? ev.SaveSeq : 0);
