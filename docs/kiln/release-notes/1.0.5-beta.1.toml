@@ -1,0 +1,21 @@
+schema   = 1
+version  = "1.0.5-beta.1"
+api      = "1.0.5"
+channels = ["beta"]
+sdk_site = true
+headline = "Install a mod in several places at once, with its optional files. Big backpacks and effects should work fully. Back up your worlds before testing."
+summary  = "A beta update for Kiln 1.0: installing in several places with live progress, optional files, add-ons, effects that no longer go missing, backpacks above 128 slots and many repairs. Mod API 1.0.5, everything in it is added."
+hold     = ""
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "0.2.0-dev.33.47"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
