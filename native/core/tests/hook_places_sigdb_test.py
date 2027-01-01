@@ -59,11 +59,13 @@ NO_ROOM = dict.fromkeys((
     "quests/LocalQueryEvalNotFound", "rules/BuffConsumed", "rules/CostConsumed", "saves/RetPlayerLeave",
     "speed/SeqClientRet", "stations/MaterialPageFetchRet", "stations/MaterialPreferredPageFetchRet",
     "stations/client.CraftAltStockTakeRet", "stations/client.CraftAltTakeRet", "ui/AmmoEventWishReturn",
-    "ui/NativeTextLineSetupRet", "ui/PreGameCreditsRet", "upscale/client.DlssCommandWrite",
-), RETURNS) | dict.fromkeys((
+    "ui/NativeTextLineSetupRet", "ui/PreGameCreditsRet",
+), RETURNS) | {"upscale/client.DlssCommandWrite": "no hook; only its place is known"} | dict.fromkeys((
     "combat/DamageHit", "combat/ReleaseCount", "dinput/PadStateRead", "gather/LootSpawned", "locks/LockCountRet",
     "locks/LockPaid", "respec/client.NodeCountRet", "speed/SeqClock", "ui/BackpackChestGridAfterDraw",
 ), "hooked: a fault in the function called before it finds no handler")
+ADVICE = ("After a fault in the function called there, no handler above it is found, not the game's own crash handling either. "
+          "Put the hook one instruction further on. If nothing hooks this place, name it in NO_ROOM of this test and say why.")
 
 
 # kiln.repl looks at the first byte of Kiln's jump there (msgcore.h rx_jump_bytes): it must be the jump's own.
@@ -267,7 +269,7 @@ def check_exe(side, path):
         why = NO_ROOM.get(name) or NOT_HOOKED.get(name)
         bad += not why
         lines.append(f"  {'no room' if why else 'FAIL'}: {name} at {places[name]:#x}, right behind a call, {SHORT} bytes" +
-                     (f" ({why})" if why else ": no room for the nop"))
+                     (f" ({why})" if why else f": no room for the nop. {ADVICE}"))
     # kiln.hooks must see every one of them, and take nothing else for one where a service reads Kiln's jump back.
     seen = {name for name in replaced if kiln_sees_call(image.img, plain, places[name], behind_call, functions)}
     for name in sorted(set(behind) - seen):
