@@ -127,3 +127,20 @@ The log counts distinct shapes, not duplicate physical rows on later pages.
 Journal I/O occurs in on_ready, outside renderer hooks. Missing provenance
 cannot prevent the repair. Missing qualification or a missing edit keeps
 stock behavior. If the list itself is unavailable only the limit can be logged.
+
+## The texture table, and what Kiln does when a list is too long (kiln#536)
+
+Static disassembly, client 27410447 (image base 0x140000000). The table has 16,384 places; slot zero is the constructor's entry for the zero hash, so 16,383 are usable. The renderer pointer is at [rbp+0x130] in the boot loop's frame.
+
+**What a material does with a hash that was never registered.** The lookup at b6c40 returns handle 0 for an empty hash (hash[0] == 0). For any other hash that is not in the map it calls the fatal at b6d5a: "corrupted streamed texture parameters" (string 0x141404488, error 0x2a). An inlined copy at about bda80 to bdba3 does the same (fatal at bdfe1). So the list must never simply be shortened. The lookup's callers are 60a6e (in 60a30) and d2bce (material load).
+
+**Registration.** Register at b4670 returns without taking a place when the hash is already there (b4717 to b4a06). A new hash that does not fit ("too many streamed textures", b4a24, string 0x1414043d8) stops the game. Its only caller is c1100 in the boot pass (bfad0, itself called only from bf73a). The pass runs once (flag renderer+0x1020, set at c1402 and cleared only by the constructor at b6484), so nothing registers later and no reserve is needed.
+
+**The map** is at renderer+0xf88: occupancy bits at +8, capacity at +0x10 (32,768 buckets), 16-byte keys at +0x28, 16-bit values (places) at +0x40, the threshold at +0x50 (16,384) and the count at +0x54. The records follow at renderer+0xfe8, 0x48 bytes each. The count is written by the constructor (b6384), Register and the destructor (b87c9) only, and the loop after registration walks the records 1 to count-1. All seven archived clients (26404966 to 27410447) read and write these fields with the same instructions.
+
+**The repair.** Before the first registration, a surplus mod texture's hash is written into the map as a further key whose value is the place of a plain 16x16 (or smaller) texture of the game's; the count is not changed. Register then finds the hash and takes no place, and every lookup of it returns the plain texture. The destructor (b8704 to b877b) walks every occupied bucket, so a plain texture's record is released once per name it has. That is safe: 1045170 writes a null image to the same bindless slot again, and 1012ad0 releases the pointer at record+0x30, zeroes it and does nothing when it is already null. The map is checked to hold only the constructor's entry before the first write, and an eighth of the buckets stays empty. No list, resource or code of the game's is changed and nothing runs per frame.
+
+**Which plain textures exist.** Client 27410447 as shipped has 14,169 distinct streamed textures. Among them are a flat BC5 normal map (128, 128), BC1 and BC4 constant maps in several values, and BC7 and BC1 sRGB greys, black, white and a few colours, all 16x16 or smaller and named by many of the game's materials. The six small BC6H ones cannot be read without an HDR decoder, so nothing says which is dark, and HDR textures are never left out.
+
+**The limit follows the table.** The usable places come from the map's threshold (`usable_textures`, `stream_shapes.h`), so a bigger table moves the limit with it. The shape rows (`kTextures`, 16,384) and the cook's count (`Capacity::streamed_textures`) are separate numbers and must follow such a change too.
+

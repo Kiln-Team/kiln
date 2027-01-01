@@ -875,7 +875,7 @@ with it; Kiln's sigdb entry is that pattern, checked to match once on all three 
 
 | Limit | Value | Over it |
 |---|---|---|
-| Streamed textures | 16,384 slots (`0x1027d6`), slot 0 reserved (16,383 usable). Client 27410447 uses 14,169 distinct ones, so 2,214 are left | Fatal at boot: "too many streamed textures" |
+| Streamed textures | 16,384 slots (`0x1027d6`), slot 0 reserved (16,383 usable). Client 27410447 uses 14,169 distinct ones, so 2,214 are left | Fatal at boot: "too many streamed textures". Kiln keeps mods' surplus textures out ([texture shapes](texture-shapes.md#the-texture-table-and-what-kiln-does-when-a-list-is-too-long-kiln536)) |
 | [Streamed texture shapes](texture-shapes.md) | 128 combinations of width, height, format and mip count in the game. Kiln reserves one row per texture slot on qualified clients | A new shape at 128 in the unmodified game reads through null during boot |
 | Mip ranges of one texture | 16 | Fatal |
 | An empty `content.hash` | | Fatal: "invalid streamed texture parameters" |
