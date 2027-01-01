@@ -319,8 +319,8 @@ The player finds the two sliders in Kiln's menu, **Settings**, on the page of yo
   what there is: `CharacterBones.GetSpringTuning("ear-bones") with { Damping = 0.5f }`. A mod with a slider for the strength as well puts
   that number into `Strength`, and doesn't need `SetSpringStrength` any more.
 - **A change goes over in 0.15 seconds,** one of `SetSpringStrength` too, so nothing jumps. You can call it in every frame, for a slider or
-  for an animation of your own: what you see is then at most 0.15 seconds behind. A wave of more than about one a second comes out flatter.
-  After a teleport or a loading screen the new numbers count at once.
+  for an animation of your own: what you see is then at most 0.15 seconds behind. Something that goes up and down once a second comes out
+  about a quarter flatter, and quicker ones more. After a teleport or a loading screen the new numbers count at once.
 - **One bone:** `SetSpringTuning("ear-bones", tuning, "ear_L")`. What you say for the set and for the bone is multiplied.
   `GetSpringTuning("ear-bones", "ear_L")` gives back what you said for that bone alone.
 - **Back to as made:** `CharacterBones.ClearSpringTuning("ear-bones")`, with all its bones, or with a bone's name as the second argument only
