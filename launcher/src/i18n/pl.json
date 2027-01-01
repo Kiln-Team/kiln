@@ -12617,10 +12617,10 @@
       "other": "Nie pytaj więcej o te światy"
     },
     "quietNote": {
-      "one": "Przed grą nie ma pytania o wyłączone mody dla {count} świata.",
-      "few": "Przed grą nie ma pytania o wyłączone mody dla {count} światów.",
-      "many": "Przed grą nie ma pytania o wyłączone mody dla {count} światów.",
-      "other": "Przed grą nie ma pytania o wyłączone mody dla {count} świata."
+      "one": "Dla {count} świata przed grą nie pada pytanie o wyłączone mody.",
+      "few": "Dla {count} światów przed grą nie pada pytanie o wyłączone mody.",
+      "many": "Dla {count} światów przed grą nie pada pytanie o wyłączone mody.",
+      "other": "Dla {count} świata przed grą nie pada pytanie o wyłączone mody."
     },
     "askAgain": "Pytaj znowu",
     "failed": "Nie udało się włączyć modów, więc gra nie wystartowała"

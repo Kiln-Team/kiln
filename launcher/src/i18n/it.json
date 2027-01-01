@@ -11999,8 +11999,8 @@
       "other": "Non chiedere più per questi mondi"
     },
     "quietNote": {
-      "one": "Prima di giocare non viene chiesto nulla sulle mod spente per {count} mondo.",
-      "other": "Prima di giocare non viene chiesto nulla sulle mod spente per {count} mondi."
+      "one": "Per {count} mondo, prima di giocare non viene chiesto nulla sulle mod spente.",
+      "other": "Per {count} mondi, prima di giocare non viene chiesto nulla sulle mod spente."
     },
     "askAgain": "Chiedi di nuovo",
     "failed": "Non è stato possibile accendere le mod, quindi il gioco non è partito"

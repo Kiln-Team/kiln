@@ -12002,8 +12002,8 @@
       "other": "Ne plus demander pour ces mondes"
     },
     "quietNote": {
-      "one": "Avant de jouer, rien n'est demandé sur les mods désactivés pour {count} monde.",
-      "other": "Avant de jouer, rien n'est demandé sur les mods désactivés pour {count} mondes."
+      "one": "Pour {count} monde, rien n'est demandé avant de jouer sur les mods désactivés.",
+      "other": "Pour {count} mondes, rien n'est demandé avant de jouer sur les mods désactivés."
     },
     "askAgain": "Demander de nouveau",
     "failed": "Les mods n'ont pas pu être activés, et le jeu n'a pas démarré"

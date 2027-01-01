@@ -12001,8 +12001,8 @@
       "other": "No volver a preguntar por estos mundos"
     },
     "quietNote": {
-      "one": "Antes de jugar no se pregunta por los mods desactivados en {count} mundo.",
-      "other": "Antes de jugar no se pregunta por los mods desactivados en {count} mundos."
+      "one": "En {count} mundo no se pregunta por los mods desactivados antes de jugar.",
+      "other": "En {count} mundos no se pregunta por los mods desactivados antes de jugar."
     },
     "askAgain": "Volver a preguntar",
     "failed": "No se pudieron activar los mods, así que el juego no se inició"
