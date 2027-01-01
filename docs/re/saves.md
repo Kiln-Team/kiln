@@ -237,6 +237,11 @@ have 14 families instead of 15 and the layout's fields 16 bytes lower). Server a
   minidump), and the world file keeps the save before it. kiln.log has "world write FAILED (result 3)" then: 3 is the value the write begins with (`0x7333e6`). With the hooks:
   8,193 in tables of 4,111 and 4,082; 8,490 in one 128 m cube in tables of 24, 8,192 and 274; everything is back after a restart, and a save takes as long as before (120 to
   310 ms). The game without Kiln loads the file of 8,193, leaves the clones out and saves the 4,721 templates it knows, in one table.
+  Twelve cabinets that Kiln gave 48 slots stood among them, filled: all 576 stacks were in their slots after each restart, in one table, in two, and in the cube that was cut.
+- **An older Kiln on such a world** (the published 1.0.5 on a copy of the world with 8,193, same lab). It loads everything, and the first autosave, 30 s later, ends the server as above; the world
+  file stays as it was. With the filled cabinets (`saves.writePiece` overridden) the save thread doesn't come back from that save instead: the server runs on, and each later request is dropped after
+  60 s ("not accepted by the game"). Without the mod it ends too: stand-ins for the 3,800 missing templates keep its things in the world. With 20 templates taken away before the first autosave,
+  or earlier on this Kiln, it saves again (8,173, one table). The untouched file goes on with 8,193 on this Kiln.
 - **How near the game comes.** Of its 12,454 templates, 7,641 can be in a save at all (a family, and no flag that it is never saved), so a world without mods stays below 8,192.
   The same holds for a modded world once the mods are gone.
 - **The next limits.** A save's number is a u16, and so is a thing's place in the world's template list (`0x65f970`: place + 1): past 65,534 templates in one world

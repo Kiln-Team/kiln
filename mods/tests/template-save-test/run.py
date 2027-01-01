@@ -102,8 +102,6 @@ def start(name, **config):
             break
         time.sleep(1)
     before_stop = tables()
-    if "request not accepted" in text and (pid := re.search(r"\d+", ctl("pid").stdout)):  # the save before it hangs: what does its thread do?
-        print(subprocess.run(["ps", "-L", "-o", "tid,stat,time,comm,wchan", "--sort=-time", "-p", pid[0]], capture_output=True, text=True).stdout[:900], flush=True)
     ctl("stop")
     text = LOG.read_text(errors="replace") if LOG.is_file() else ""
     (OUT / f"kiln-{name}.log").write_text(text)
