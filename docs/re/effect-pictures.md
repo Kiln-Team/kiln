@@ -136,7 +136,7 @@ Counted from the packages on this PC (levels in pages of 64 KiB):
 | Mod | Effects | Pictures | Full size | One level less | One effect: middle / 90 % / largest |
 |---|---|---|---|---|---|
 | GlimmerFX 0.1.4 | 135 | 79 | 123.2 MiB | 33.2 | 2.9 / 17.6 / 32.4 MiB |
-| War Horse 1.0.0-beta.8 | 260 | 51 | 83.7 | 22.7 | 0.5 / 6.8 / 23.1 |
+| Riders 1.0.0-beta.8 | 260 | 51 | 83.7 | 22.7 | 0.5 / 6.8 / 23.1 |
 | More Spells 0.3.10 | 232 | 93 | 53.6 | 16.4 | 0.3 / 3.5 / 11.7 |
 | Effects of the six armor sets 0.1.0 | 46 | 8 | 4.1 | 1.3 | largest 1.4 |
 | Heights 1.0.0 | 13 | 22 | 3.5 | 1.7 | largest 1.1 |
