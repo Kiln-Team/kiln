@@ -125,7 +125,7 @@ with a lab player; should work the same in a player's game, which nobody has see
   first start with these mods), the switch leaves 13,000. What is placed of a template without a place isn't in the world
   there, with what is in it, and the next save makes that final: this Kiln doesn't get it back. In a test on a dedicated
   server with 24,000 templates, Kiln 1.0.5 kept 4,472 of 8,571 placed things. 1.0.5 copies the world before that save
-  (`kiln/backups/new-build/`, [client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
+  (`kiln/backups/new-build/`). Items and recipes too: [client.md](../client.md#going-back-to-a-kiln-older-than-112).
 - **Joining.** The network carries GUIDs, not places. A player whose own table is too small (a Kiln older than 1.1.2, or the
   switch off) does not get the templates that do not fit, and does not see what is made of them.
 
