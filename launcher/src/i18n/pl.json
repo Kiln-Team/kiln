@@ -11618,11 +11618,11 @@
         "mods": "Mody z największą liczbą tekstur efektów: {mods}."
       },
       "streamed-textures": {
-        "title": "Niektóre tekstury z modów są jednolite: gra nie mieści ich więcej",
-        "text": "Twoje mody wnoszą więcej tekstur, niż gra może pomieścić (nadmiar: {over}). Aby gra mogła się uruchomić, Kiln pokazuje w ich miejsce jednolite tekstury gry.",
-        "replaced": "Zastąpione tekstury, na tle wszystkich tekstur danego moda: {mods}.",
+        "title": "Niektóre tekstury z modów wyświetlają się jako jednolite: gra nie mieści ich więcej",
+        "text": "Twoje mody dodają więcej tekstur, niż gra może pomieścić (o {over} za dużo). Aby gra mogła się uruchomić, Kiln pokazuje w ich miejsce jednolite tekstury gry.",
+        "replaced": "Zastąpione tekstury, z ogólnej liczby w każdym modzie: {mods}.",
         "stopsTitle": "Gra zatrzymuje się przy starcie: za dużo tekstur",
-        "stops": "Twoje mody wnoszą więcej tekstur, niż gra może pomieścić (nadmiar: {over}), i Kiln nie mógł zrobić dla nich miejsca.",
+        "stops": "Twoje mody dodają więcej tekstur, niż gra może pomieścić (o {over} za dużo), i Kiln nie mógł zrobić dla nich miejsca.",
         "biggest": "Mody z największą liczbą tekstur: {mods}."
       },
       "effect-data": {

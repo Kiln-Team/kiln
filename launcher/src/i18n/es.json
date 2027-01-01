@@ -11059,10 +11059,10 @@
       },
       "streamed-textures": {
         "title": "Algunas texturas de mods se ven lisas: el juego no admite más",
-        "text": "Tus mods traen más texturas de las que el juego puede tener (exceso: {over}). Para que el juego pueda iniciarse, Kiln muestra en su lugar texturas lisas del juego.",
+        "text": "Tus mods traen más texturas de las que el juego admite ({over} de más). Para que el juego pueda iniciarse, Kiln muestra en su lugar texturas lisas del juego.",
         "replaced": "Texturas reemplazadas, del total de cada mod: {mods}.",
         "stopsTitle": "El juego se detiene al iniciar: demasiadas texturas",
-        "stops": "Tus mods traen más texturas de las que el juego puede tener (exceso: {over}), y Kiln no pudo hacerles sitio.",
+        "stops": "Tus mods traen más texturas de las que el juego admite ({over} de más), y Kiln no pudo hacerles sitio.",
         "biggest": "Mods con más texturas: {mods}."
       },
       "effect-data": {

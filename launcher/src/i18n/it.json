@@ -11056,8 +11056,8 @@
         "mods": "Mod con più texture per effetti: {mods}."
       },
       "streamed-textures": {
-        "title": "Alcune texture delle mod appaiono a tinta unita: il gioco non ne contiene altre",
-        "text": "Le tue mod portano più texture di quante il gioco possa contenerne ({over} di troppo). Per far avviare il gioco, Kiln mostra al loro posto texture a tinta unita del gioco.",
+        "title": "Alcune texture delle mod appaiono a tinta unita: il gioco non ne può contenere di più",
+        "text": "Le tue mod portano più texture di quante il gioco possa contenerne ({over} di troppo). Perché il gioco possa avviarsi, Kiln mostra al loro posto texture a tinta unita del gioco.",
         "replaced": "Texture sostituite, sul totale di ogni mod: {mods}.",
         "stopsTitle": "Il gioco si ferma all’avvio: troppe texture",
         "stops": "Le tue mod portano più texture di quante il gioco possa contenerne ({over} di troppo), e Kiln non è riuscito a fare loro posto.",

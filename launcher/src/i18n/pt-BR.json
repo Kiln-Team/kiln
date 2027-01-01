@@ -11059,10 +11059,10 @@
       },
       "streamed-textures": {
         "title": "Algumas texturas de mods aparecem lisas: o jogo não comporta mais",
-        "text": "Seus mods trazem mais texturas do que o jogo comporta (excesso: {over}). Para o jogo iniciar, o Kiln mostra no lugar delas texturas lisas do jogo.",
+        "text": "Seus mods trazem mais texturas do que o jogo comporta ({over} a mais). Para o jogo iniciar, o Kiln mostra no lugar delas texturas lisas do jogo.",
         "replaced": "Texturas substituídas, do total de cada mod: {mods}.",
         "stopsTitle": "O jogo para ao iniciar: texturas demais",
-        "stops": "Seus mods trazem mais texturas do que o jogo comporta (excesso: {over}), e o Kiln não conseguiu abrir espaço para elas.",
+        "stops": "Seus mods trazem mais texturas do que o jogo comporta ({over} a mais), e o Kiln não conseguiu abrir espaço para elas.",
         "biggest": "Mods com mais texturas: {mods}."
       },
       "effect-data": {
@@ -11161,8 +11161,8 @@
       "windows-blocked": "Veja se há uma versão mais nova do mod a que o arquivo pertence e atualize-o.\nSe o Windows bloquear essa versão também, diga ao autor do mod o nome do arquivo. Se for um arquivo do próprio Kiln, envie-nos um relatório de suporte pelo Kiln.\nSe outra pessoa cuida deste PC, pergunte a ela.",
       "effect-textures": "Você não precisa fazer nada: um efeito que ficou de fora pode aparecer na próxima vez em que for reproduzido.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, reinicie o jogo. Se não ajudar, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "streamed-textures": {
-        "plain": "Para ter as texturas de volta, desative alguns mods com muitas texturas.\nUm mundo carregado sem um mod perde os itens que ele adicionou, então faça antes uma cópia do seu mundo.",
-        "stops": "Desative alguns mods com muitas texturas e inicie o jogo de novo.\nUm mundo carregado sem um mod perde os itens que ele adicionou, então faça antes uma cópia do seu mundo."
+        "plain": "Para ter as texturas de volta, desative alguns mods com muitas texturas.\nUm mundo carregado sem um mod perde os itens que esse mod adicionou, então faça antes uma cópia do seu mundo.",
+        "stops": "Desative alguns mods com muitas texturas e inicie o jogo de novo.\nUm mundo carregado sem um mod perde os itens que esse mod adicionou, então faça antes uma cópia do seu mundo."
       },
       "effect-data": "Feche o jogo e abra de novo.\nAtualize o Kiln e seus mods.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "missing-content": {
