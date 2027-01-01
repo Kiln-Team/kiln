@@ -141,6 +141,12 @@ internal static unsafe class MissingContent
     internal static void BeforeLoad(Record rec)
     {
         if (!NewContent.Available || !Ensure()) return;
+        try { StandInsFor(rec); }
+        finally { PlaceTheRest(); }
+    }
+
+    private static void StandInsFor(Record rec)
+    {
         var have = new HashSet<Guid>();
         var refused = new Dictionary<Guid, ContentDefinition>();  // the mod is here, this world did not take its item
         foreach (var d in NewContent.Definitions())
@@ -167,7 +173,6 @@ internal static unsafe class MissingContent
                     places.Add(GameDataMissing.Friendly(seen.DisplayName, seen.Mod, seen.Name));
             }
         }
-        PlaceTheRest();
         _placed.AddRange(placed);
         if (placed.Count > 0) Log(LogLevel.Warn, StandInText(placed, places, late: false));
     }
@@ -346,6 +351,7 @@ internal static unsafe class MissingContent
         catch (Exception e)
         {
             Log(LogLevel.Error, $"failed: {e}");
+            PlaceTheRest();
         }
     }
 
@@ -697,7 +703,8 @@ internal static unsafe class MissingContent
 
     private static JsonObject? _waits;  // the newest stand-in that was made with others to come, and none has come since
 
-    /// <summary>After many stand-ins: should the last one have been refused, those before it go into the world's registry now.</summary>
+    /// <summary>After many stand-ins: should the last one have been refused, or an error have ended them early, those before it go
+    /// into the world's registry now.</summary>
     private static void PlaceTheRest()
     {
         if (_waits is not { } ph) return;
@@ -724,11 +731,11 @@ internal static unsafe class MissingContent
             Log(LogLevel.Warn, $"{seen.Name} ({guid}): the recorded definition is unreadable ({e.Message}); its stacks are lost at load");
             return false;
         }
-        var ph = Placeholder(guid, seen, body);
         var label = Label(seen);
-        if (more) ph["placeholder"]!["more"] = true;
         try
         {
+            var ph = Placeholder(guid, seen, body);
+            if (more) ph["placeholder"]!["more"] = true;
             var d = NewContent.Define(ContentKind.Items, ph, _owner);
             if (d.State != "unchanged")  // else its mod has it by now
             {

@@ -542,6 +542,35 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
                                  : ["thing_0 waits", "thing_1 waits", "thing_2 waits", "thing_3 now"], made);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void An_item_whose_record_is_broken_keeps_no_other_from_its_stand_in(int broken)
+    {
+        Item[] items = [.. Enumerable.Range(0, 4).Select(i => new Item(Guid.Parse($"6666666{i}-1111-4111-8111-111111111111"), $"thing_{i}",
+            Definition: i == broken ? """{"base":"Base_Item","registryId":5}""" : """{"base":"Base_Item"}"""))];
+        WorldWithItems(WorldA, 4, items);
+        StartServer(WorldA, 5);
+        Assert.Equal(items.Where((_, i) => i != broken).Select(i => i.Name), Defined.Select(d => (string)d.Json["name"]!).Distinct());
+        Assert.Null(Defined[^1].Json["placeholder"]!["more"]);  // they are in the world's registry, not waiting for another
+        Assert.Contains(AllLines(), l => l.Contains($"thing_{broken} (6666666{broken}-", StringComparison.Ordinal) && l.Contains("no placeholder", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Stand_ins_made_before_the_record_breaks_off_go_in()
+    {
+        Item[] items = [.. Enumerable.Range(0, 4).Select(i => new Item(Guid.Parse($"6666666{i}-1111-4111-8111-111111111111"), $"thing_{i}"))];
+        WorldWithItems(WorldA, 4, items);
+        EndProcess();
+        var record = JsonSerializer.Deserialize<MissingContent.Record>("{}")!;
+        foreach (var i in items[..2]) record.Items[i.Guid.ToString("D")] = new() { Name = i.Name, Mod = i.Mod, Definition = i.Definition };
+        record.Items[items[2].Guid.ToString("D")] = null!;
+        record.Items[items[3].Guid.ToString("D")] = new() { Name = items[3].Name, Mod = items[3].Mod, Definition = items[3].Definition };
+        Assert.ThrowsAny<Exception>(() => MissingContent.BeforeLoad(record));
+        Assert.Equal(["thing_0", "thing_1", "thing_1"], Defined.Select(d => (string)d.Json["name"]!));
+        Assert.Null(Defined[^1].Json["placeholder"]!["more"]);
+    }
+
     // ---- an item whose mod is here and which the world refuses (a wrong value in its pack) ----
 
     private const string Why = "debuff: Base_Item has no debuff to make it from";
